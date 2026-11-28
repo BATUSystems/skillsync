@@ -569,7 +569,8 @@ class OtherWorktrees(AbandonCase):
         stamp = f'{int(time.time() - 15 * DAY)} +0000'
         env = {**os.environ, 'GIT_COMMITTER_DATE': stamp, 'GIT_AUTHOR_DATE': stamp}
         side = self.base / 'mono-side'
-        for args in (['init', '-q'], ['config', 'user.email', 'a@example.invalid'], ['config', 'user.name', 'a'], ['add', '.'],
+        for args in (['init', '-q'], ['config', 'maintenance.auto', 'false'], ['config', 'gc.auto', '0'],   # jak `init_git`: bez procesu w tle
+                     ['config', 'user.email', 'a@example.invalid'], ['config', 'user.name', 'a'], ['add', '.'],
                      ['commit', '-qm', 'x'], ['worktree', 'add', '-q', '-b', 'side2', str(side)]):
             subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True, env=env, timeout=30)
         self.root = app
