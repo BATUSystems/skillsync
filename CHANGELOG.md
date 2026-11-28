@@ -20,7 +20,7 @@ None.
 
 ### Fixed
 
-- **Core skills `agent-runtime-pitfalls` and `pr-run` told agents to start `skillsync` through `/usr/bin/python3`**, which fails with `ModuleNotFoundError: No module named 'skillsync_workflow'` for the uv installation. Both now call `skillsync` directly (the uv shim has its own interpreter, so an active project `.venv` does not matter); the `pr-run` Azure block no longer needs `SKILLSYNC_DIR`.
+- **Core skills `agent-runtime-pitfalls` and `pr-run` told agents to start `skillsync` through `/usr/bin/python3`**, which fails with `ModuleNotFoundError: No module named 'skillsync_workflow'` for the uv installation. Both now call `skillsync` directly (the uv shim has its own interpreter, so an active project `.venv` does not matter); the `pr-run` Azure block no longer needs `SKILLSYNC_DIR`: it runs the installed `skillsync` from `PATH`, not a checkout.
 
 ## [2.0.0] - 2026-11-28
 

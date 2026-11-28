@@ -82,8 +82,9 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Python ma potrzebne moduły). Maszyna główna użytkownika ma PyYAML także w pyenv 3.11.8, ale
   ten Python nie ma modułu `ssl`, więc `pip` nie pobierze z sieci; na innych maszynach nadal sprawdzaj.
 - **`skillsync` uruchamiaj bezpośrednio** (shim uv ma własny interpreter, aktywny `.venv`
-  projektu mu nie przeszkadza); nie wywołuj go przez `/usr/bin/python3`: systemowy Python
-  nie widzi pakietu i kończy na `ModuleNotFoundError: No module named 'skillsync_workflow'`.
+  projektu mu nie przeszkadza); nie wywołuj go przez `/usr/bin/python3`: przy instalacji uv
+  systemowy Python nie widzi pakietu i kończy na
+  `ModuleNotFoundError: No module named 'skillsync_workflow'`.
 - **GUI/IDE uruchomione przez `systemd --user` (np. przywrócenie sesji KDE) nie ma PATH z rc
   powłoki** — brakuje m.in. `~/.local/bin`, więc rozszerzenie lub agent dostaje
   `spawn skillsync ENOENT`, a w terminalu wszystko działa. Rozpoznanie: rodzic procesu IDE
