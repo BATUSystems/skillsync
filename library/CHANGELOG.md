@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-28
+
+### Fixed
+
+- **Skills `agent-runtime-pitfalls` and `pr-run`:** call `skillsync` directly instead of through `/usr/bin/python3` (that fails with `ModuleNotFoundError` for the uv installation); the Azure DevOps block of `pr-run` no longer uses `SKILLSYNC_DIR`. `PYTHON=/usr/bin/python3` stays as the advice for test scripts.
+
 ## [2.0.0] - 2026-11-28
 
 ### Breaking

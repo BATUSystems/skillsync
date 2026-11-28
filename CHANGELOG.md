@@ -12,6 +12,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-28
+
+### Breaking
+
+None.
+
+### Fixed
+
+- **Core skills `agent-runtime-pitfalls` and `pr-run` told agents to start `skillsync` through `/usr/bin/python3`**, which fails with `ModuleNotFoundError: No module named 'skillsync_workflow'` for the uv installation. Both now call `skillsync` directly (the uv shim has its own interpreter, so an active project `.venv` does not matter); the `pr-run` Azure block no longer needs `SKILLSYNC_DIR`.
+
 ## [2.0.0] - 2026-11-28
 
 Upgrading from 1.21.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 1.21.0 → 2.0.0".

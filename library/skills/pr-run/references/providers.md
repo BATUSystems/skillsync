@@ -9,11 +9,10 @@ Zapisy wykonuj wyłącznie z listy zgody skilla ([pr-run](../SKILL.md)). Organiz
 - Domyślna ścieżka to strzeżone operacje `skillsync tracker` z deskryptora `workflow/trackers/azure.yaml`. Parametr `organization` to sama nazwa (np. `example-org`), nie URL.
 - Zapis wymaga `--run --allow-write` i przechodzi odczyt kontrolny. Wynik `BLOCKED` z polem `mutation_completed` znaczy, że zapis już się wykonał: sprawdź stan, nie ponawiaj.
 - Uruchamiaj przy zalogowanym `az` (`az devops login` albo PAT); uwierzytelnienie nigdy nie trafia do parametrów.
-- Python z pyenv nie ma PyYAML: wołaj `/usr/bin/python3` jak w bloku.
-- `SKILLSYNC_DIR` to katalog repozytorium generatora skillsync; ustaw go przed użyciem bloku.
+- `skillsync` uruchamiaj bezpośrednio, jak w bloku (shim uv ma własny interpreter); nie wywołuj go przez `/usr/bin/python3`.
 
 ```bash
-sk() { op="$1"; params="$2"; shift 2; /usr/bin/python3 "$SKILLSYNC_DIR/skillsync" tracker . --provider azure --operation "$op" --params "$params" "$@"; }
+sk() { op="$1"; params="$2"; shift 2; skillsync tracker . --provider azure --operation "$op" --params "$params" "$@"; }
 # 1. istnienie (pusta lista = brak PR-a)
 sk pr-list '{"organization":"<organization>","project":"<project>","repository":"<repository>","source":"<source>","target":"<target>"}' --run
 # 2. utworzenie (zawsze draft)
