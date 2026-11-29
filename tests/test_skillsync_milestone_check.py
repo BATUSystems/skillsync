@@ -8,6 +8,9 @@ Dowód zdolności do porażki (mutacje, które muszą zaczerwienić testy):
 - rekurencja w grafie -> `LargeGraphs`;
 - kopie jednego planu liczone osobno -> `PlanCopies.test_copies_of_one_plan_are_one_plan`, `PlanCopies.test_link_warnings_count_plans`;
 - status planu z pierwszej lepszej kopii -> `PlanCopies.test_status_of_the_plan`;
+- `progress-mismatch` osobno dla każdego katalogu (iloczyn przy powtórzonym id) -> `PlanCopies.test_progress_names_one_directory_per_status`,
+  `ManyCopies.test_progress_findings_do_not_grow_with_the_directories`;
+- zgubiona flaga `excluded` uwagi o postępie -> `PlanCopies.test_progress_from_excluded_copies_only_stays_excluded`;
 - `--plan` wyłączający po samej ścieżce -> `PlanCopies.test_own_plan_is_a_path_and_a_run`;
 - `file-skipped` zebrany przez wywołującego nie blokuje -> `CollectionProblems.test_file_skipped_blocks_every_milestone`;
 - kwadratowe przejścia (deduplikacja list parsera, skan wycinków, bramek, planu wydań) -> `ProjectAtTheLimits`.
@@ -1171,6 +1174,26 @@ class PlanCopies(Project):
         found = [finding.as_dict() for finding in self.found(self.check(plans=[copy_of(status='done')]), 'progress-mismatch')]
         self.assertEqual([list(row) for row in found], [['code', 'severity', 'path', 'line', 'message']] * 2)
 
+    def named(self, plans):
+        """`(status, worktree, excluded)` of every `progress-mismatch` finding against the `planned` M1, sorted."""
+        found = self.found(self.check(plans=plans), 'progress-mismatch')
+        return sorted(((re.search(r'is `([a-z_]+)`(?:, but the package|$)', finding.message).group(1), finding.worktree or '',
+                        finding.excluded) for finding in found))
+
+    def test_progress_names_one_directory_per_status(self):
+        # plans of one status in several directories: the source, then a shown worktree, then by name
+        hidden = copy_of('a', status='in_progress', worktree='a-hidden', excluded=True)
+        shown = [copy_of('b', status='in_progress', worktree='z-shown'), copy_of('c', status='in_progress', worktree='m-shown')]
+        for plans in ([hidden, *shown], [*reversed(shown), hidden]):
+            self.assertEqual(self.named(plans), [('in_progress', 'm-shown', False)])
+        self.assertEqual(self.named([hidden, *shown, copy_of('d', status='in_progress')]), [('in_progress', '', False)])
+
+    def test_progress_from_excluded_copies_only_stays_excluded(self):
+        plans = [copy_of('a', status='done', worktree='h2', excluded=True), copy_of('b', status='done', worktree='h1', excluded=True),
+                 copy_of('c', status='in_progress', worktree='shown')]
+        # `done` comes only from excluded directories (two findings), `in_progress` from a shown one
+        self.assertEqual(self.named(plans), [('done', 'h1', True), ('done', 'h1', True), ('in_progress', 'shown', False)])
+
     def test_own_plan_is_a_path_and_a_run(self):
         plans = [copy_of(), copy_of(worktree='w1'), copy_of(worktree='w2', status='in_progress')]
         report = self.check(plans=plans, own_plan=('./docs/plans/a.md', 'r1'))
@@ -1288,7 +1311,7 @@ class ManyCopies(Project):
         self.files(doc(1, packages=[(f'P{k}', '', '', '') for k in range(1, 201)]))
         # milestones with one id (a data error): their packages share the plans
         for number in range(20):
-            self.put(f'docs/milestones/M1-again{number}.md', (self.root / path_of(1)).read_text(encoding='utf-8'))
+            self.put(f'docs/milestones/M1-again{number}.md', Path(self.root, path_of(1)).read_text(encoding='utf-8'))
         project = ms.parse_project(self.root)
         for own_run, plans_per_package in ((False, 5), (True, 5 * 64)):
             with self.subTest(own_run=own_run):
@@ -1301,9 +1324,29 @@ class ManyCopies(Project):
                 self.assertLess(max(len(finding.message) for finding in found), 800)
                 view = report.milestones[0].packages[0]
                 self.assertEqual(sum(blocker.code == 'has-plan' for blocker in view.blocked_by), 5 if not own_run else 19)
-                # progress findings: per file, package and directory, not per plan
+                # progress findings: one per file and package (one status), whatever the number of plans and directories
                 progress = [finding for finding in report.all_findings if finding.code == 'progress-mismatch']
-                self.assertEqual(len(progress), 21 * 200 * (64 if own_run else 1))
+                self.assertEqual(len(progress), 21 * 200)
+
+    def test_progress_findings_do_not_grow_with_the_directories(self):
+        """200 files with one id, plans of two statuses for every package in the source and 64 worktrees: per file and package one finding
+        for `in_progress` and two for `done` (the status of the milestone, the missing receipt), not one set per directory."""
+        files, packages = 200, 20
+        text = doc(1, packages=[(f'P{k}', '', '', '') for k in range(1, packages + 1)])
+        for number in range(files):
+            self.put(f'docs/milestones/M1-copy{number:03}.md', text)
+        trees = [None] + [f'w{tree:02}' for tree in range(64)]
+        plans = [mc.PlanLink(f'docs/plans/{status}-{k}.md', f'M1/P{k}', status, 3, run=f'{status}-{k}-{tree}', worktree=tree)
+                 for tree in reversed(trees) for status in ('in_progress', 'done') for k in range(1, packages + 1)]
+        project = ms.parse_project(self.root)
+        self.assertEqual(len(project.milestones), files)
+        started = time.monotonic()
+        report = mc.check_project(project, self.root, plans=plans)
+        assert_time(self, time.monotonic() - started, 10.0, f'check_project, {files} files with one id, {len(trees)} directories')
+        progress = [finding for finding in report.all_findings if finding.code == 'progress-mismatch']
+        self.assertEqual(len(progress), files * packages * 3)
+        self.assertEqual(len({(finding.path, finding.message) for finding in progress}), len(progress))
+        self.assertEqual({finding.worktree for finding in progress}, {None})   # the source is the named directory
 
 
 class ReleaseSectionIssues(Project):

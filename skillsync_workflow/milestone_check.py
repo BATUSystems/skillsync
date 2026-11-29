@@ -12,6 +12,8 @@ One plan, many copies (spec, "Plany z worktree"): the copies with the same relat
 Rule of readiness (spec, "Graf i gotowość"): an ERROR of `check` in a milestone or in any of its dependencies, also an indirect one, gives
 `ready: false` to the milestone and all its packages, with the code in `blockedBy` (`data-error`). The graph is walked iteratively (no
 recursion) and every pass is linear in the number of milestones, packages and edges; cycles are found with Tarjan's algorithm.
+`progress-mismatch` does not grow with the number of plans or directories, also when an id is repeated across files: one finding per file,
+package, plan status and check (the status of the milestone, the missing receipt).
 
 Paths and messages of the findings are NOT masked here (the content was masked by the parser; the caller masks the whole output).
 """
@@ -850,9 +852,9 @@ class _Linked:
 
 def _check_plans(project, items, by_id, plans, add) -> tuple[dict, dict]:
     """`(links, progress)`, both by `(M<n>, P<k>)` of an existing package. `links`: the plans with a copy that is not archived and names the
-    package, as `_Linked` in the order of the reasons (path, run). `progress`: the different `(status, worktree, excluded)` of those plans
-    (the status of the plan and the directory it comes from). Findings are one per plan (and package), never one per copy. Linear but for
-    the sorting."""
+    package, as `_Linked` in the order of the reasons (path, run). `progress`: for each known status of those plans the one copy that gives
+    it and is named (the first by `_preference`, so an excluded directory never replaces a shown one). The link findings are one per plan
+    (and package), never one per copy. Linear but for the sorting."""
     copies_of: dict = {}   # identity -> its copies, all statuses
     for copy in plans:
         copies_of.setdefault((_normal(copy.path), copy.run or None), []).append(copy)
@@ -890,7 +892,10 @@ def _check_plans(project, items, by_id, plans, add) -> tuple[dict, dict]:
         status = _status_copy(copies)
         for target, copy in targets.items():
             links.setdefault(target, []).append(_Linked(path, run, copy))
-            progress.setdefault(target, {})[(status.status, status.worktree, status.excluded)] = None
+            givers = progress.setdefault(target, {})
+            if status.status in _PLAN_ORDER and (status.status not in givers
+                                                 or _preference(status) < _preference(givers[status.status])):
+                givers[status.status] = status
     for target, group in links.items():   # in the order of (path, run): the plans were walked in it
         if len(group) < 2:
             continue
@@ -911,27 +916,23 @@ def _check_progress(items, progress, add, add_plan) -> None:
         if not item.parsed or item.id is None:
             continue
         for package in _first_packages(item).values():
-            plans = progress.get((item.id, package.id), ())
+            givers = progress.get((item.id, package.id), {})   # status -> the named copy: at most one entry per status
 
-            def mismatch(line, message, worktree, excluded):
-                add_plan('progress-mismatch', item.path, line, message, worktree, excluded)
+            def mismatch(line, message, copy):
+                add_plan('progress-mismatch', item.path, line, message, copy.worktree, copy.excluded)
 
             if item.status in ('draft', 'planned'):
                 if package.received is not None:
                     add('progress-mismatch', item.path, item.status_line, f'{item.id} is `{item.status}`, but {package.id} is received')
-                for status, worktree, excluded in plans:
+                for status, copy in givers.items():
                     if status in _STARTED_PLAN:
-                        mismatch(item.status_line, f'{item.id} is `{item.status}`, but the plan of {package.id} is `{status}`',
-                                 worktree, excluded)
+                        mismatch(item.status_line, f'{item.id} is `{item.status}`, but the plan of {package.id} is `{status}`', copy)
             elif item.status in ms.CLOSED_STATUSES:
-                for status, worktree, excluded in plans:
+                for status, copy in givers.items():
                     if status in _OPEN_PLAN:
-                        mismatch(item.status_line, f'{item.id} is `{item.status}`, but the plan of {package.id} is `{status}`',
-                                 worktree, excluded)
-            if package.received is None and package.dropped is None:
-                for status, worktree, excluded in plans:
-                    if status == 'done':
-                        mismatch(package.line, f'the plan of {package.id} is `done`, but the package is not received', worktree, excluded)
+                        mismatch(item.status_line, f'{item.id} is `{item.status}`, but the plan of {package.id} is `{status}`', copy)
+            if package.received is None and package.dropped is None and 'done' in givers:
+                mismatch(package.line, f'the plan of {package.id} is `done`, but the package is not received', givers['done'])
 
 
 def _normal(path: str | None) -> str | None:
