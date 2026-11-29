@@ -484,10 +484,13 @@ class ForeignFile(LinkBase):
         link = self.dest(project)
         link.parent.mkdir(parents=True)
         os.symlink(outside, link)
-        result = self.link(project)
+        result = subprocess.run([sys.executable, str(cases.CLI), 'link', str(project)], capture_output=True, text=True, timeout=180,
+                                cwd=str(project), env=dict(os.environ))
+        # CORE-2100-SEC D1.2: a link out of the project is a refused write (exit 1), named in an `[error]` line
+        self.assertEqual((result.returncode, 'Traceback' in result.stderr), (1, False), result.stdout + result.stderr)
         self.assertEqual(outside.read_bytes(), before, 'the target of a foreign symlink is not written')
         self.assertTrue(link.is_symlink(), 'a foreign symlink is not silently replaced')
-        self.assertTrue([line for line in self.warns(result) if 'karta.md' in line], result.stdout)
+        self.assertTrue([line for line in self.lines(result) if line.startswith('[error]') and 'karta.md' in line], result.stdout)
         self.assertFalse(any('output-styles/karta.md' in line for line in self.gitignore_lines(project)))
 
 

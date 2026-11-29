@@ -19,7 +19,7 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
-from . import claude_manifest, fsutil, guardhook
+from . import boundary, claude_manifest, fsutil, guardhook
 
 
 def load_settings(settings_path: Path):
@@ -55,6 +55,15 @@ def groups_valid(groups) -> bool:
     return isinstance(groups, list) and all(isinstance(group, dict) and isinstance(group.get("hooks", []), list) for group in groups)
 
 
+def _check_targets(settings_path, backup) -> None:
+    """D1 K1: the settings file and the backup that the write would make, checked before the write (also with --dry-run)."""
+    boundary.check(settings_path)
+    if settings_path.exists():
+        backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
+        if backup != "earliest" or not backup_path.exists():
+            boundary.check(backup_path)
+
+
 def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwrite", extra=None, same=None, drop=None) -> bool:
     """Dopisuje (`want`) albo usuwa nasz wpis zdarzenia `event`; True, gdy po wywolaniu nie zostaje w pliku nasz wpis.
 
@@ -63,7 +72,7 @@ def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwr
     poziomu) jest stosowane tylko przy `want` w tym samym odczycie i zapisie; inna wartosc sama wymusza zapis.
     `same(groups)` (domyslnie: nasze hooki rowne `entry["hooks"]`) rozstrzyga, czy wpis jest aktualny (np. takze matcher);
     `drop` (slownik) usuwa przy `not want` klucze najwyzszego poziomu o dokladnie tych wartosciach (nasze `attribution`)."""
-    from .cli import is_tracked, json_file_text, read_user_text, write_text_lf  # cli importuje ten modul
+    from .cli import is_tracked, json_file_text, read_user_text  # cli importuje ten modul
 
     settings_path = Path(settings_path)
     if not want and not settings_path.exists():
@@ -111,16 +120,17 @@ def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwr
     if settings_path.exists() and is_tracked(settings_path):
         print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
         return False
+    _check_targets(settings_path, backup)
     if dry_run:
         print(f"[dry-run] Would update: {settings_path}")
         return not want
     try:
-        settings_path.parent.mkdir(parents=True, exist_ok=True)
+        boundary.make_dirs(settings_path.parent)
         if settings_path.exists():
             backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
             if backup != "earliest" or not backup_path.exists():
-                write_text_lf(backup_path, read_user_text(settings_path))
-        write_text_lf(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
+                boundary.write_text(backup_path, read_user_text(settings_path))
+        boundary.write_text(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
     except OSError as error:
         print(f"[warn] Nie udalo sie zapisac {settings_path}: {error}")
         return False
@@ -133,7 +143,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
 
     `is_ours(wartosc)` rozpoznaje nasza wartosc klucza. Cudza wartosc nigdy nie jest nadpisana ani usuwana: przy `want` to [warn] z nazwa pliku i False.
     Sekcja `hooks` i inne klucze zostaja; plik sledzony przez git nie jest zapisywany; `backup`: jak w `merge_entry`."""
-    from .cli import is_tracked, json_file_text, read_user_text, write_text_lf  # cli importuje ten modul
+    from .cli import is_tracked, json_file_text, read_user_text  # cli importuje ten modul
 
     settings_path = Path(settings_path)
     if not want and not settings_path.exists():
@@ -160,16 +170,17 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
     if settings_path.exists() and is_tracked(settings_path):
         print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
         return False
+    _check_targets(settings_path, backup)
     if dry_run:
         print(f"[dry-run] Would update: {settings_path}")
         return not want
     try:
-        settings_path.parent.mkdir(parents=True, exist_ok=True)
+        boundary.make_dirs(settings_path.parent)
         if settings_path.exists():
             backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
             if backup != "earliest" or not backup_path.exists():
-                write_text_lf(backup_path, read_user_text(settings_path))
-        write_text_lf(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
+                boundary.write_text(backup_path, read_user_text(settings_path))
+        boundary.write_text(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
     except OSError as error:
         print(f"[warn] Nie udalo sie zapisac {settings_path}: {error}")
         return False
@@ -410,6 +421,7 @@ def copy_script(project_dir, config, name, dry_run=False) -> bool:
         print(f"[warn] Missing hook script in library: hooks/{name} (core layer)")
         return False
     dest = Path(project_dir) / HOOKS_DIR / name
+    boundary.check(dest)   # D1 K1: a link out of the project (also dangling) or into its `.git` is refused (exit 1)
     if dest.is_symlink():
         print(f"[warn] {dest} jest dowiązaniem symbolicznym, nie nadpisuję jego celu")
         return False
@@ -419,9 +431,7 @@ def copy_script(project_dir, config, name, dry_run=False) -> bool:
         if dry_run:
             print(f"[dry-run] Would write: {dest}")
             return True
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(found[1], dest)
-        dest.chmod(dest.stat().st_mode | 0o111)
+        boundary.install_file(found[1], dest, executable=True)
     except OSError as error:
         print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
         return False
@@ -435,11 +445,12 @@ def remove_script(project_dir, name, dry_run=False) -> None:
         if cli.is_tracked(dest):
             print(f"[warn] {dest} jest śledzony przez git, pomijam usunięcie")
             return
+        boundary.check(dest, "removal")
         if dry_run:
             print(f"[dry-run] Would remove: {dest}")
             return
         try:
-            dest.unlink()
+            boundary.remove(dest)
         except OSError as error:
             print(f"[warn] Nie udalo sie usunac {dest}: {error}")
 
@@ -463,14 +474,16 @@ def sync_hooks(project_dir, manifest, config, dry_run=False) -> None:
     for spec in SPECS:
         value = values[spec.key]
         ours = is_ours(spec)
-        if is_on(value):
-            copied = copy_script(project_dir, config, spec.script, dry_run)
-            entry = build_entry(spec, python_command, value)
-            merge_entry(settings_path, spec.event, entry, ours, copied, dry_run, backup="earliest", same=spec_same(spec, entry))
-        elif (project_dir / HOOKS_DIR / spec.script).is_file() or _has_entry(settings_path, spec):
-            if merge_entry(settings_path, spec.event, None, ours, False, dry_run, backup="earliest"):
-                remove_script(project_dir, spec.script, dry_run)
-    sync_statusline(project_dir, manifest, config, dry_run)
+        with boundary.step():   # D1 K1: a refused script (no entry without it) does not stop the other hooks
+            if is_on(value):
+                copied = copy_script(project_dir, config, spec.script, dry_run)
+                entry = build_entry(spec, python_command, value)
+                merge_entry(settings_path, spec.event, entry, ours, copied, dry_run, backup="earliest", same=spec_same(spec, entry))
+            elif (project_dir / HOOKS_DIR / spec.script).is_file() or _has_entry(settings_path, spec):
+                if merge_entry(settings_path, spec.event, None, ours, False, dry_run, backup="earliest"):
+                    remove_script(project_dir, spec.script, dry_run)
+    with boundary.step():
+        sync_statusline(project_dir, manifest, config, dry_run)
 
 
 def remove_ours(project_dir, dry_run=False, config=None) -> None:

@@ -869,10 +869,13 @@ class TrackedAndSymlinkedFiles(HookLinkBase):
         folder.mkdir(parents=True)
         link = child(folder, 'session-context.py')
         os.symlink(target, link)
-        result = self.link(project)
+        result = subprocess.run([sys.executable, str(cases.CLI), 'link', str(project)], capture_output=True, text=True, timeout=180,
+                                cwd=str(project), env=dict(os.environ))
+        # CORE-2100-SEC D1.2: a link out of the project is a refused write (exit 1), named in an `[error]` line
+        self.assertEqual((result.returncode, 'Traceback' in result.stderr), (1, False), result.stdout + result.stderr)
         self.assertEqual(target.read_bytes(), b'# moj\n', 'the target of the symlink is never overwritten')
         self.assertTrue(link.is_symlink())
-        self.assertTrue(any(line.startswith('[warn]') and 'session-context.py' in line for line in self.lines(result)), result.stdout)
+        self.assertTrue(any(line.startswith('[error]') and 'session-context.py' in line for line in self.lines(result)), result.stdout)
         self.assertEqual(our_hooks(self.settings(project), 'session-context.py'), [], 'no entry without our script')
 
 
