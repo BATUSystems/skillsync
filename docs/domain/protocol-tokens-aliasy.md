@@ -37,6 +37,14 @@ Wyjątki i zasady:
 - `plan_section(text, name)` przyjmuje listę nazw: wygrywa pierwszy nagłówek od góry, także pusty.
 - Hook `check-closure.py` (tylko biblioteka standardowa) ma lokalne kopie reguły `Run:`/`Przebieg:` (`_RUN_PL`, `_RUN_EN`, `find_run`), linii zamknięcia (`find_closure`, `_closure_header`) i maskowania bloków kodu (`_mask_fenced`); zgodność z `protocol_tokens.py` pilnuje `tests/test_skillsync_run_alias.py`, a zgodność werdyktu zamknięcia z `plan_closure.closure_verdict` `tests/test_skillsync_closure_verdict.py`. Lekcja: `docs/lessons/tokeny-protokolu-jedno-zrodlo.md`.
 
+Pliki milestone'ów i planu wydań (`milestones.py`) mają własną tabelę `MILESTONE_TOKENS` (pomocniki `milestone_names`, `milestone_bare`, lista sekcji `MILESTONE_SECTIONS`), osobną od `TOKENS` i poza `PL_TO_EN`: `Odbiór` to tu kolumna `Received` (w `TOKENS`: `Acceptance`), a `Id`, `Status:` i `Spec / plan` są takie same w obu językach. Pary wspólne z `TOKENS` (`Zamknięcie:`, `Data:`, `Cel`, `Ryzyka`, `Wynik`) są z niej kopiowane przez `_same`. Nazwy (polska / angielska):
+- nagłówek: `Status:`, `Zależy od:` / `Depends on:`, `Wydania:` / `Releases:`, `Zamknięcie:` / `Closure:`, `Źródło:` / `Source:`, `Zgłoszenie:` / `Ticket:`, `Szacunek:` / `Estimate:`; w planie wydań `## Wydanie <wersja>` / `## Release <wersja>`, `Status:`, `Data:` / `Date:`;
+- sekcje: Cel/Goal, Zakres/Scope, Poza zakresem/Out of scope, Kryteria zamknięcia/Closing criteria, Paczki/Packages, Śledzenie wymagań/Requirements trace, Bramki właściciela/Owner gates, Opinia/Opinion, Dziennik decyzji/Decision log, Reguły przebiegu/Run rules, Ryzyka/Risks, Wynik/Result;
+- kolumny: Paczka/Package, Wydanie/Release, Zależy od/Depends on, Obszar plików/File area, Ryzyko/Risk, Odbiór/Received, Wymaganie/Requirement, Kryterium/Criterion, Test / dowód / Test / evidence, Uwagi/Notes, Bramka/Gate, Przed/Before, Wynik/Result, Kiedy/When, Pytanie/Question, Wybór (dosłownie)/Choice (verbatim), Źródło/Source;
+- wartości: `opis`/`brief`, `porzucona`/`dropped`, `poza zakresem`/`out of scope`, `zamknięcie`/`closure`; `done`, `FRD`, statusy milestone'a i wydania są tylko angielskie.
+
+Nazwy sekcji, nagłówków i kolumn muszą być zapisane dokładnie (wielkość liter); wartości słowne tabel (`dropped`, `closure`, `done`) bez względu na wielkość liter. Oba języki wolno mieszać w jednym pliku.
+
 Poza zakresem tej zmiany: strona statusu (dashboard), serwer prototypów i decyzje wątku w skillach nie czytają jeszcze angielskich aliasów; `TAK`/`NIE` (propozycje retro) pozostaje po polsku, a alias `YES`/`NO` należy do warstwy skilli. Kod tych czytników nie był zmieniany.
 
 Dlaczego to ważne: jedna lista tokenów oznacza, że nowy token nie rozjedzie się między modułami; reguła „czytamy oba, zapisujemy po polsku” chroni istniejące dokumenty przed zmianą wyniku.

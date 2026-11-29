@@ -1,6 +1,6 @@
-"""Strażnik higieny publicznego rdzenia: specyfikacje i plany zadań nie są śledzone w repozytorium.
+"""Strażnik higieny publicznego rdzenia: specyfikacje, plany zadań, milestone'y i plan wydań nie są śledzone w repozytorium.
 
-Specyfikacje i plany żyją poza rdzeniem (repozytorium operacyjne); do rdzenia trafia kod, dokumentacja bieżącej wersji,
+Te pliki żyją poza rdzeniem (repozytorium operacyjne); do rdzenia trafia kod, dokumentacja bieżącej wersji,
 wiedza domenowa i lekcje. Test działa na każdym PR w CI (`git ls-files`). W CI (zmienne `CI` albo `GITHUB_ACTIONS`) brak gita
 lub błąd gita to FAIL, nie pominięcie; lokalnie bez gita test pomija się z powodem.
 """
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-FORBIDDEN = ('docs/specs', 'docs/plans')
+FORBIDDEN = ('docs/specs', 'docs/plans', 'docs/milestones', 'docs/releases.md')
 # odwołanie do konkretnego (datowanego) pliku specyfikacji albo planu; ogólna konwencja katalogów projektu (`docs/specs/*.md`) jest dozwolona
 DATED = re.compile(r'docs/(?:specs|plans)/[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Za-z0-9_.-]*')
 IN_CI = bool(os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'))
@@ -41,7 +41,7 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_no_tracked_specs_or_plans(self):
         files = self.need(tracked(*FORBIDDEN))
-        self.assertEqual(files, [], 'specyfikacje i plany nie należą do publicznego rdzenia (trzymaj je w repozytorium operacyjnym): '
+        self.assertEqual(files, [], 'specyfikacje, plany, milestone\'y i plan wydań nie należą do publicznego rdzenia (trzymaj je w repozytorium operacyjnym): '
                          + ', '.join(files))
 
     def test_no_references_to_dated_specs_or_plans_outside_tests(self):
@@ -99,10 +99,48 @@ class RepoHygieneTests(unittest.TestCase):
         return done.returncode, done.stdout.decode('utf-8', 'replace')
 
     def test_root_gitignore_ignores_specs_and_plans(self):
-        for path in ('docs/specs/x.md', 'docs/plans/x.md'):
+        for path in ('docs/specs/x.md', 'docs/plans/x.md', 'docs/milestones/M1-demo.md', 'docs/milestones/README.md', 'docs/releases.md'):
             code, out = self.check_ignore(path)
             self.assertEqual(code, 0, f'{path} musi być ignorowany: {out}')
             self.assertTrue(out.startswith('.gitignore:'), f'{path}: reguła ma pochodzić z .gitignore w korzeniu: {out}')
+
+    def test_the_milestone_entries_are_anchored_to_the_root(self):
+        for path in ('tests/fixtures/milestone/input/docs/milestones/M1-demo.md', 'tests/fixtures/milestone/input/docs/releases.md',
+                     'docs/domain/releases.md'):
+            code, out = self.check_ignore(path)
+            self.assertEqual(code, 1, f'{path} nie może być ignorowany: {out}')
+
+    def test_the_guard_flags_milestones_and_the_release_plan_in_a_scratch_repository(self):
+        git = shutil.which('git')
+        if not git:
+            self.need(None)
+        with tempfile.TemporaryDirectory(prefix='hygiene-') as tmp:
+            subprocess.run([git, 'init', '-q', tmp], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            (Path(tmp) / 'docs' / 'milestones').mkdir(parents=True)
+            (Path(tmp) / 'docs' / 'milestones' / 'M1-demo.md').write_text('x\n', encoding='utf-8')
+            (Path(tmp) / 'docs' / 'releases.md').write_text('x\n', encoding='utf-8')
+            subprocess.run([git, 'add', '--', 'docs'], cwd=tmp, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            self.assertEqual(sorted(self.need(tracked(*FORBIDDEN, cwd=tmp))), ['docs/milestones/M1-demo.md', 'docs/releases.md'])
+
+    def test_a_project_that_ignores_specs_and_plans_keeps_milestones_tracked(self):
+        # K15: ignorowanie specyfikacji i planów nie obejmuje milestone'ów ani planu wydań
+        git = shutil.which('git')
+        if not git:
+            self.need(None)
+        from skillsync_workflow.specs import _git_env
+        with tempfile.TemporaryDirectory(prefix='hygiene-') as tmp:
+            run = {'cwd': tmp, 'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE, 'timeout': 60, 'env': _git_env()}
+            subprocess.run([git, 'init', '-q'], check=True, **run)
+            (Path(tmp) / '.gitignore').write_text('/docs/specs/\n/docs/plans/\n', encoding='utf-8')
+            (Path(tmp) / 'docs' / 'milestones').mkdir(parents=True)
+            (Path(tmp) / 'docs' / 'specs').mkdir()
+            for path in (Path(tmp) / 'docs' / 'milestones' / 'M1-demo.md', Path(tmp) / 'docs' / 'releases.md',
+                         Path(tmp) / 'docs' / 'specs' / 'x.md'):
+                path.write_text('x\n', encoding='utf-8')
+            subprocess.run([git, 'add', '-A'], check=True, **run)
+            done = subprocess.run([git, 'ls-files', '-z', '--', 'docs'], check=True, **run)
+            self.assertEqual(sorted(name for name in done.stdout.decode('utf-8').split('\0') if name),
+                             ['docs/milestones/M1-demo.md', 'docs/releases.md'])
 
     def test_specs_info_detects_the_core_as_untracked(self):
         from skillsync_workflow.specs import specs_info

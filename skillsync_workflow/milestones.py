@@ -1,0 +1,954 @@
+"""Format and parser of the milestone files (`docs/milestones/M<n>-<slug>.md`) and of the release plan (`docs/releases.md`).
+
+The content of these files is untrusted data: it is only read, never executed, nothing is read outside the project, links are skipped
+and every secret is masked (`common.redact`) in the WHOLE text before any part of it is cut into lines or cells. The parser reports what
+is wrong in ONE file (codes `file-skipped`, `bad-header`, `unknown-status`, `id-mismatch`, `bad-table`, `bad-ticket`, `bad-source`,
+`duplicate-entry`, `bad-release-entry`, `duplicate-release`). Everything that needs several files or the FRD content (graph, readiness,
+references between ids, releases of the packages, conditions of `done`, the sha of the FRD) is not decided here.
+
+A broken value is never replaced by a harmless one without a finding: a reader that decides about readiness must treat every finding of a
+milestone as "not ready", and a broken cell is left empty (`None`, `[]`) beside the finding.
+
+The names of headers, sections, columns and values (Polish and English) come from `protocol_tokens.MILESTONE_TOKENS`.
+"""
+from __future__ import annotations
+
+import datetime
+import os
+import re
+import stat
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import protocol_tokens as tokens
+from .common import file_lines, redact
+
+MILESTONE_DIR = 'docs/milestones'
+RELEASES_PATH = 'docs/releases.md'
+MAX_FILES = 200
+MAX_FILE_BYTES = 512 * 1024
+# The total limit of `skillsync status`, `dashboard show` and the status page; the `milestone` commands pass no total limit.
+STATUS_TOTAL_BYTES = 4 * 1024 * 1024
+ORDER_HEAD_BYTES = 8 * 1024   # the status that decides the order of reading comes from the beginning of the file
+
+STATUSES = ('draft', 'planned', 'in_progress', 'done', 'abandoned')
+CLOSED_STATUSES = ('done', 'abandoned')
+RELEASE_STATUSES = ('planned', 'released', 'cancelled')
+TICKET_PROVIDERS = ('github', 'jira', 'azure')
+RECEIVED_WORD = 'done'   # no alias
+BEFORE_CLOSURE = 'closure'   # `Gate.before` of a gate before the closing of the milestone
+
+
+# --------------------------------------------------------------------------- data
+
+@dataclass(frozen=True)
+class Finding:
+    code: str
+    path: str                  # relative to the project, with `/`
+    line: int | None
+    message: str
+    severity: str = 'error'
+
+    def as_dict(self) -> dict:
+        return {'code': self.code, 'severity': self.severity, 'path': self.path, 'line': self.line, 'message': self.message}
+
+
+@dataclass
+class Received:
+    sha: str
+    date: str
+
+
+@dataclass
+class Dropped:
+    date: str
+    decision: str              # `D<k>`
+
+
+@dataclass
+class Package:
+    id: str
+    line: int
+    title: str = ''
+    release: str | None = None          # as written; the default of a single listed release is not applied here
+    depends_on: list = field(default_factory=list)
+    file_area: str = ''
+    risk: str = ''
+    spec_plan: str = ''
+    received: Received | None = None
+    dropped: Dropped | None = None
+
+
+@dataclass
+class Requirement:
+    id: str
+    line: int
+    packages: list = field(default_factory=list)
+    out_of_scope: str | None = None     # decision `D<k>` of "out of scope"
+    criterion: str = ''
+    evidence: str = ''                  # '' when empty or a dash
+    notes: str = ''
+
+
+@dataclass
+class Gate:
+    id: str
+    line: int
+    title: str = ''
+    before: str | None = None           # `P<k>`, BEFORE_CLOSURE or None (broken: there is a finding)
+    result: str | None = None           # `D<k>` or None (open)
+
+
+@dataclass
+class Decision:
+    id: str
+    line: int
+    when: str = ''
+    question: str = ''
+    choice: str = ''
+    source: str = ''
+
+
+@dataclass
+class Opinion:
+    date: str
+    text: str
+    line: int
+
+
+@dataclass
+class Section:
+    line: int                  # line of the `## ` heading
+    text: str                  # body without blank lines at both ends
+
+
+@dataclass
+class Source:
+    kind: str                  # 'frd' or 'brief'
+    line: int
+    path: str | None = None    # relative path of the FRD with `/`; only a path that passed `source_path_problem`
+    sha: str | None = None
+
+
+@dataclass
+class Ticket:
+    key: str                   # the value as written, e.g. `jira:DEMO-1`
+    provider: str
+    params: dict               # the parameters of `tracker_http.invoke(provider, 'read', params)`
+    line: int
+
+
+@dataclass
+class Closure:
+    decision: str
+    date: str
+    line: int
+
+
+@dataclass
+class Milestone:
+    path: str
+    number: int | None
+    parsed: bool = True        # False: the file was skipped (finding `file-skipped`), every other field is empty
+    title: str = ''
+    status: str | None = None  # one of STATUSES or None
+    status_line: int | None = None
+    depends_on: list = field(default_factory=list)
+    depends_line: int | None = None
+    releases: list = field(default_factory=list)
+    releases_line: int | None = None
+    closure: Closure | None = None
+    source: Source | None = None
+    ticket: Ticket | None = None
+    estimate: str | None = None
+    packages: list = field(default_factory=list)
+    requirements: list = field(default_factory=list)
+    gates: list = field(default_factory=list)
+    decisions: list = field(default_factory=list)
+    opinions: list = field(default_factory=list)
+    sections: dict = field(default_factory=dict)   # key of MILESTONE_SECTIONS -> Section
+    findings: list = field(default_factory=list)
+
+    @property
+    def id(self) -> str | None:
+        return None if self.number is None else f'M{self.number}'
+
+
+@dataclass
+class Release:
+    version: str
+    line: int
+    status: str | None = None
+    date: str | None = None
+    description: str = ''
+
+
+@dataclass
+class ReleasePlan:
+    path: str = RELEASES_PATH
+    exists: bool = False       # something stands at the path (also a link or a skipped file)
+    parsed: bool = False
+    releases: list = field(default_factory=list)   # in the order of the file = order of the releases
+    findings: list = field(default_factory=list)
+
+
+@dataclass
+class MilestoneProject:
+    milestones: list = field(default_factory=list)   # by number, skipped files included (`parsed` False)
+    release_plan: ReleasePlan = field(default_factory=ReleasePlan)
+    findings: list = field(default_factory=list)     # of all files and directories
+    enabled: bool = False                            # a `M<n>-*.md` file or a release heading exists
+
+
+# --------------------------------------------------------------------------- safe reading
+
+class SkipFile(Exception):
+    """A file of the project that is not read; the message is the reason."""
+
+
+_LINK_TAGS = tuple(getattr(stat, name) for name in ('IO_REPARSE_TAG_SYMLINK', 'IO_REPARSE_TAG_MOUNT_POINT') if hasattr(stat, name))
+
+
+def _is_link(info) -> bool:
+    """A symlink, or on Windows a junction (not a symlink for `lstat` before Python 3.12)."""
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    tag = getattr(info, 'st_reparse_tag', 0)
+    return bool(tag) and tag in _LINK_TAGS
+
+
+def _link_in_path(root: Path, parts) -> bool:
+    """Whether a component of `root/parts...` is a link; the search ends at the first missing component."""
+    current = root
+    for part in parts:
+        current = current / part
+        try:
+            info = os.lstat(current)
+        except (OSError, ValueError):
+            return False
+        if _is_link(info):
+            return True
+    return False
+
+
+def source_path_problem(root, relative: str) -> str | None:
+    """Why `relative` (a path written in a file) may not be read: absolute, leaving the project or going through a link; None when allowed.
+    A missing file is allowed. Nothing is opened. `root` None: only the shape of the path is checked."""
+    if not relative or '\0' in relative:
+        return 'empty path'
+    text = relative.replace('\\', '/')
+    parts = [part for part in text.split('/') if part not in ('', '.')]
+    # a drive in ANY component: on Windows joining `C:` after a directory leaves that directory
+    if text.startswith(('/', '~')) or any(re.match(r'[A-Za-z]:', part) for part in parts):
+        return 'the path must be relative to the project'
+    if not parts:
+        return 'the path does not name a file'
+    # Windows drops trailing dots and spaces of a component, so `.. ` would act like `..` there
+    if any(part == '..' or (part.startswith('..') and not part.rstrip(' .')) for part in parts):
+        return 'the path leaves the project'
+    if root is not None and _link_in_path(Path(root), parts):
+        return 'the path goes through a link'
+    return None
+
+
+def read_project_file(root, relative: str, limit: int = MAX_FILE_BYTES) -> bytes:
+    """Raw bytes of a regular file inside the project; SkipFile for a bad path, a link, another kind of file, more than `limit` bytes or an
+    unreadable file; FileNotFoundError when it is missing. The one reader of this module (also for the FRD named in `Source:`)."""
+    problem = source_path_problem(root, relative)
+    if problem:
+        raise SkipFile(problem)
+    path = Path(root).joinpath(*[part for part in relative.replace('\\', '/').split('/') if part not in ('', '.')])
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            raise SkipFile('not a regular file')
+        # O_NOFOLLOW and O_NONBLOCK: a file swapped for a link or a pipe after the check is neither followed nor waited for
+        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+        descriptor = os.open(path, flags)
+        with os.fdopen(descriptor, 'rb') as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise SkipFile('not a regular file')
+            data = handle.read(limit + 1)
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        raise SkipFile(f'unreadable ({type(error).__name__})') from None
+    if len(data) > limit:
+        raise SkipFile(f'over {limit // 1024} KiB')
+    return data
+
+
+def _decode(data: bytes) -> str:
+    try:
+        # NUL is dropped as in `common.decode_text`: a secret split by it must not be glued together after the masking
+        return data.decode('utf-8-sig').replace('\x00', '')
+    except UnicodeDecodeError:
+        raise SkipFile('not valid UTF-8') from None
+
+
+def _structure(lines) -> tuple[int, int]:
+    return (sum(line.lstrip().startswith('|') for line in lines), sum(line.startswith('#') for line in lines))
+
+
+class _Text:
+    """Masked lines of one file with the lines of code blocks, and whether the masking kept the structure."""
+
+    def __init__(self, text: str) -> None:
+        masked = redact(text)   # the whole text, before anything cuts it
+        self.damaged = masked != text and _structure(file_lines(text)) != _structure(file_lines(masked))
+        self.lines = file_lines(unicodedata.normalize('NFC', masked))   # editors of macOS may write decomposed letters
+        self.fenced = tokens.fenced_lines(self.lines)
+        self.unclosed_fence_line = None
+        if self.fenced and tokens.unclosed_fence('\n'.join(self.lines)):
+            start = max(self.fenced)
+            while start - 1 in self.fenced:
+                start -= 1
+            self.unclosed_fence_line = start + 1
+
+
+# --------------------------------------------------------------------------- values
+
+_DASHES = ('', '-', '–', '—')
+_NUMBER = r'[1-9][0-9]{0,8}'
+_PACKAGE_ID = re.compile('P' + _NUMBER)
+_GATE_ID = re.compile('B' + _NUMBER)
+_DECISION_ID = re.compile('D' + _NUMBER)
+_MILESTONE_ID = re.compile('M' + _NUMBER)
+_VERSION = re.compile(r'v?[0-9][^\s,|]{0,63}')
+_DATE = r'[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:[ ]?(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?))?)?'
+_SHA = r'[0-9a-fA-F]{40}'
+
+
+def _words(key: str) -> str:
+    """Case-insensitive alternative of both languages of a value token."""
+    return tokens.ci(tokens.alternation(*tokens.milestone_bare(key)))
+
+
+_RECEIVED = re.compile(tokens.ci(RECEIVED_WORD) + r'\s+(' + _SHA + r')\s+(' + _DATE + ')')
+_DROPPED = re.compile(_words('dropped') + r'\s+(' + _DATE + r')\s*\(\s*(D' + _NUMBER + r')\s*\)')
+_OUT_OF_SCOPE = re.compile(_words('out_of_scope') + r'\s*\(\s*(D' + _NUMBER + r')\s*\)')
+_CLOSING = re.compile(_words('closing'))
+_CLOSURE_VALUE = re.compile('(D' + _NUMBER + r')\s+(' + _DATE + ')')
+_OPINION_START = re.compile(r'(?:[-*+][ \t]+|#{3,6}[ \t]+)?(?:\*\*)?(' + _DATE + r')(?![0-9])')
+
+
+def _bare(value: str) -> str:
+    """A cell or header value without surrounding backticks and emphasis marks."""
+    return value.strip().strip('`*_ ').strip()
+
+
+def _is_empty(value: str) -> bool:
+    return _bare(value) in _DASHES
+
+
+def _real_date(value: str) -> bool:
+    try:
+        datetime.date.fromisoformat(value[:10])
+    except ValueError:
+        return False
+    return True
+
+
+def _frd_source(value: str) -> tuple[str, str] | None:
+    """`(path, sha)` of `FRD <path> @ <sha40>`. String operations only: a pattern with several runs of spaces is not linear."""
+    if not (value.startswith('FRD') and value[3:4].isspace()):
+        return None
+    head, at, tail = value[3:].rpartition('@')
+    path, sha = head.strip().strip('`').strip(), tail.strip().strip('`')
+    return (path, sha.lower()) if at and path and re.fullmatch(_SHA, sha) else None
+
+
+def _items(value: str) -> list[str]:
+    return [_bare(item) for item in _bare(value).split(',')]
+
+
+def parse_ticket(value: str) -> tuple[str, dict] | None:
+    """`(provider, params)` of a `Ticket:` value of one of the three shapes, or None. The parameters fit `tracker_http.invoke`."""
+    provider, colon, rest = value.partition(':')
+    if not colon:
+        return None
+    if provider == 'jira':
+        if re.fullmatch(r'[A-Z][A-Z0-9_]{0,49}-' + _NUMBER, rest):
+            return provider, {'id': rest}
+    elif provider == 'github':
+        match = re.fullmatch(r'([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})#(' + _NUMBER + ')', rest)
+        if match and '..' not in match.group(2):
+            return provider, {'repo': f'{match.group(1)}/{match.group(2)}', 'id': match.group(3)}
+    elif provider == 'azure':
+        # the characters `tracker_http._segment` accepts, so that a ticket that parses can also be read
+        segment = r'([A-Za-z0-9](?:[A-Za-z0-9_. -]{0,62}[A-Za-z0-9_-])?)'
+        match = re.fullmatch(segment + '/' + segment + '/(' + _NUMBER + ')', rest)
+        if match and '..' not in match.group(1) + '/' + match.group(2):
+            return provider, {'organization': match.group(1), 'project': match.group(2), 'id': match.group(3)}
+    return None
+
+
+# --------------------------------------------------------------------------- tables
+
+_CELL_SPLIT = re.compile(r'(?<!\\)\|')
+_SEPARATOR_CELL = re.compile(r':?-+:?')
+_INLINE_CODE = re.compile(r'`[^`]*`')
+
+
+def _cells(line: str) -> list[str]:
+    body = line.strip()[1:]
+    if body.endswith('|') and not body.endswith('\\|'):
+        body = body[:-1]
+    return [cell.strip().replace('\\|', '|') for cell in _CELL_SPLIT.split(body)]
+
+
+def _read_table(text: _Text, start: int, end: int, columns: tuple[str, ...], report) -> list[tuple[int, dict]]:
+    """Rows `(line number, {column key: cell})` of the one table of the lines `start..end`. Everything that could be a lost row is `bad-table`."""
+    state, header, rows = 'before', None, []
+    for index in range(start, end):
+        number, line = index + 1, text.lines[index]
+        stripped = line.strip()
+        if index in text.fenced:
+            if state != 'before':
+                state = 'after'
+            continue
+        if state == 'before':
+            if stripped.startswith('|'):
+                state = 'separator'
+                header = _header_keys(_cells(line), columns)
+                if header is None:
+                    report('bad-table', number, 'the columns of the table must be exactly: ' + ', '.join(
+                        tokens.milestone_names(key)[0] for key in columns))
+                width = len(_cells(line))
+            elif '|' in _INLINE_CODE.sub('', stripped):
+                report('bad-table', number, 'a table row must start with `|`')
+        elif state == 'separator':
+            cells = _cells(line) if stripped.startswith('|') else []
+            if len(cells) == width and all(_SEPARATOR_CELL.fullmatch(cell) for cell in cells):
+                state = 'rows'
+            else:
+                report('bad-table', number, 'the header of the table has no separator row with the same number of cells')
+                state = 'after'
+        elif state == 'rows':
+            if not stripped.startswith('|'):
+                state = 'after'
+                if stripped:
+                    report('bad-table', number, 'a line right after the table is not a table row')
+                continue
+            cells = _cells(line)
+            if not any(cells):
+                continue
+            if len(cells) != width:
+                report('bad-table', number, f'the row has {len(cells)} cells, the table has {width} columns')
+            elif header is not None:
+                rows.append((number, {key: cells[position] for key, position in header.items()}))
+        elif stripped.startswith('|') or '|' in _INLINE_CODE.sub('', stripped):
+            report('bad-table', number, 'a row outside the one table of the section')
+    if state == 'before':
+        report('bad-table', start, 'the section has no table')
+    elif state == 'separator':
+        report('bad-table', end, 'the table has no separator row')
+    return rows
+
+
+def _header_keys(cells: list[str], columns: tuple[str, ...]) -> dict | None:
+    found = {}
+    for position, cell in enumerate(cells):
+        name = _bare(cell)
+        key = next((key for key in columns if name in tokens.milestone_bare(key)), None)
+        if key is None or key in found:
+            return None
+        found[key] = position
+    return found if len(found) == len(columns) else None
+
+
+_TABLES = {
+    'packages': ('col_id', 'col_package', 'col_release', 'col_depends', 'col_files', 'col_risk', 'col_spec_plan', 'col_received'),
+    'trace': ('col_requirement', 'col_package', 'col_criterion', 'col_evidence', 'col_notes'),
+    'gates': ('col_id', 'col_gate', 'col_before', 'col_result'),
+    'decisions': ('col_id', 'col_when', 'col_question', 'col_choice', 'col_source'),
+}
+
+
+def _row_id(cells: dict, pattern: re.Pattern, seen: set, number: int, report) -> str | None:
+    value = _bare(cells['col_id'])
+    if not pattern.fullmatch(value):
+        report('bad-table', number, f'the id must be `{pattern.pattern[0]}<k>`')
+        return None
+    if value in seen:
+        report('duplicate-entry', number, f'{value} is used twice')
+    seen.add(value)
+    return value
+
+
+def _package_rows(rows, report) -> list[Package]:
+    found, seen = [], set()
+    for number, cells in rows:
+        identity = _row_id(cells, _PACKAGE_ID, seen, number, report)
+        if identity is None:
+            continue
+        item = Package(identity, number, title=cells['col_package'], file_area=cells['col_files'], risk=cells['col_risk'],
+                       spec_plan=cells['col_spec_plan'])
+        if not _is_empty(cells['col_release']):
+            value = _bare(cells['col_release'])
+            if _VERSION.fullmatch(value):
+                item.release = value
+            else:
+                report('bad-table', number, f'{identity}: a package belongs to one release (one version or empty)')
+        if not _is_empty(cells['col_depends']):
+            for value in _items(cells['col_depends']):
+                if _PACKAGE_ID.fullmatch(value):
+                    if value not in item.depends_on:
+                        item.depends_on.append(value)
+                else:
+                    report('bad-table', number, f'{identity}: dependencies are a list of `P<k>` of the same milestone')
+        if not _is_empty(cells['col_received']):
+            value = _bare(cells['col_received'])
+            received, dropped = _RECEIVED.fullmatch(value), _DROPPED.fullmatch(value)
+            if received and _real_date(received.group(2)):
+                item.received = Received(received.group(1).lower(), received.group(2))
+            elif dropped and _real_date(dropped.group(1)):
+                item.dropped = Dropped(dropped.group(1), dropped.group(2))
+            else:
+                report('bad-table', number, f'{identity}: expected empty, `done <sha40> <date>` or `dropped <date> (D<k>)`')
+        found.append(item)
+    return found
+
+
+def _requirement_rows(rows, report) -> list[Requirement]:
+    found, seen = [], set()
+    for number, cells in rows:
+        identity = _bare(cells['col_requirement'])
+        if identity in _DASHES:
+            report('bad-table', number, 'a requirement row without a requirement')
+            continue
+        if identity in seen:
+            report('duplicate-entry', number, f'requirement {identity} is listed twice')
+        seen.add(identity)
+        item = Requirement(identity, number, criterion=cells['col_criterion'], notes=cells['col_notes'],
+                           evidence='' if _is_empty(cells['col_evidence']) else cells['col_evidence'])
+        if not _is_empty(cells['col_package']):
+            outside = _OUT_OF_SCOPE.fullmatch(_bare(cells['col_package']))
+            if outside:
+                item.out_of_scope = outside.group(1)
+            else:
+                for value in _items(cells['col_package']):
+                    if _PACKAGE_ID.fullmatch(value):
+                        if value not in item.packages:
+                            item.packages.append(value)
+                    else:
+                        report('bad-table', number, f'{identity}: expected a list of `P<k>` or `out of scope (D<k>)`')
+        found.append(item)
+    return found
+
+
+def _gate_rows(rows, report) -> list[Gate]:
+    found, seen = [], set()
+    for number, cells in rows:
+        identity = _row_id(cells, _GATE_ID, seen, number, report)
+        if identity is None:
+            continue
+        item = Gate(identity, number, title=cells['col_gate'])
+        before = _bare(cells['col_before'])
+        if _PACKAGE_ID.fullmatch(before):
+            item.before = before
+        elif _CLOSING.fullmatch(before):
+            item.before = BEFORE_CLOSURE
+        else:
+            report('bad-table', number, f'{identity}: `Before` must be `P<k>` or `closure`')
+        if not _is_empty(cells['col_result']):
+            result = _bare(cells['col_result'])
+            if _DECISION_ID.fullmatch(result):
+                item.result = result
+            else:
+                report('bad-table', number, f'{identity}: the result must be empty or `D<k>`')
+        found.append(item)
+    return found
+
+
+def _decision_rows(rows, report) -> list[Decision]:
+    found, seen = [], set()
+    for number, cells in rows:
+        identity = _row_id(cells, _DECISION_ID, seen, number, report)
+        if identity is not None:
+            found.append(Decision(identity, number, when=cells['col_when'], question=cells['col_question'], choice=cells['col_choice'],
+                                  source=cells['col_source']))
+    return found
+
+
+_ROW_PARSERS = {'packages': ('packages', _package_rows), 'trace': ('requirements', _requirement_rows), 'gates': ('gates', _gate_rows),
+                'decisions': ('decisions', _decision_rows)}
+
+
+# --------------------------------------------------------------------------- milestone
+
+_SECTION_HEADING = re.compile(r'##[ \t](.*)')
+_TITLE_LINE = re.compile(r'#[ \t]+Milestone[ \t]+M([0-9]+):(.*)')
+
+
+def _opinions(text: _Text, start: int, end: int) -> list[Opinion]:
+    """Entries of `## Opinion`: each begins at a line that starts (without indentation; also after a list marker, `###` or `**`) with a date
+    and lasts to the next such line. Text before the first entry belongs to none."""
+    found, body = [], []
+
+    def close():
+        if found:
+            found[-1].text = '\n'.join(body).strip()
+
+    for index in range(start, end):
+        line = text.lines[index]
+        match = None if index in text.fenced else _OPINION_START.match(line)
+        if match and _real_date(match.group(1)):
+            close()
+            found.append(Opinion(match.group(1), '', index + 1))
+            body = [line]
+        elif found:
+            body.append(line)
+    close()
+    return found
+
+
+def _header(item: Milestone, text: _Text, end: int, root, report) -> None:
+    keys = ('status', 'depends', 'releases', 'closure', 'source', 'ticket', 'estimate')
+    values, title_seen = {}, False
+    for index in range(end):
+        if index in text.fenced:
+            continue
+        line = text.lines[index]
+        if line.startswith('# ') and not title_seen:
+            title_seen = True
+            match = _TITLE_LINE.fullmatch(line)
+            if not match or not match.group(2).strip():
+                report('bad-header', index + 1, 'the title must be `# Milestone M<n>: <title>`')
+                continue
+            item.title = match.group(2).strip()
+            if item.number is None or match.group(1) != str(item.number):
+                report('id-mismatch', index + 1, 'the number of the title differs from the number in the file name')
+            continue
+        for key in keys:
+            name = next((name for name in tokens.milestone_names(key) if line.startswith(name)), None)
+            if name is None:
+                continue
+            if key in values:
+                report('bad-header', index + 1, f'the header line `{name}` is repeated')
+            else:
+                values[key] = (index + 1, line[len(name):].strip())
+            break
+    if not title_seen:
+        report('bad-header', None, 'the title `# Milestone M<n>: <title>` is missing')
+    for key in ('status', 'depends', 'source'):
+        if key not in values:
+            report('bad-header', None, f'the header line `{tokens.milestone_names(key)[0]}` is missing')
+
+    if 'status' in values:
+        item.status_line, value = values['status']
+        value = _bare(value)
+        if value in STATUSES:
+            item.status = value
+        else:
+            report('unknown-status', item.status_line, 'the status must be one of: ' + ', '.join(STATUSES))
+    if 'depends' in values:
+        item.depends_line, value = values['depends']
+        if _bare(value) not in ('-', '–', '—'):
+            for entry in _items(value):
+                if _MILESTONE_ID.fullmatch(entry):
+                    if entry not in item.depends_on:
+                        item.depends_on.append(entry)
+                else:
+                    report('bad-header', item.depends_line, 'dependencies are a list of `M<n>` or `-`')
+    if 'releases' in values:
+        item.releases_line, value = values['releases']
+        if not _is_empty(value):
+            for entry in _items(value):
+                if _VERSION.fullmatch(entry):
+                    if entry not in item.releases:
+                        item.releases.append(entry)
+                else:
+                    report('bad-header', item.releases_line, 'releases are a list of versions or `-`')
+    if 'closure' in values:
+        number, value = values['closure']
+        if not _is_empty(value):
+            match = _CLOSURE_VALUE.fullmatch(_bare(value))
+            if match and _real_date(match.group(2)):
+                item.closure = Closure(match.group(1), match.group(2), number)
+            else:
+                report('bad-header', number, 'the closure line must be `D<k> <date>`')
+    if 'source' in values:
+        number, value = values['source']
+        value = value.strip().strip('`').strip()
+        frd = _frd_source(value)
+        if value in tokens.milestone_bare('brief'):
+            item.source = Source('brief', number)
+        elif frd:
+            path, sha = frd
+            problem = source_path_problem(root, path)
+            if problem:
+                report('bad-source', number, f'FRD path refused: {problem}')
+                item.source = Source('frd', number, None, sha)
+            else:
+                item.source = Source('frd', number, path.replace('\\', '/'), sha)
+        else:
+            report('bad-header', number, 'the source must be `FRD <relative path> @ <git hash-object>` or `brief`')
+    if 'ticket' in values:
+        number, value = values['ticket']
+        if not _is_empty(value):
+            value = value.strip().strip('`').strip()
+            ticket = parse_ticket(value)
+            if ticket:
+                item.ticket = Ticket(value, ticket[0], ticket[1], number)
+            else:
+                report('bad-ticket', number, 'expected `jira:<KEY>`, `github:<owner>/<repo>#<number>` or `azure:<org>/<project>/<number>`')
+    if 'estimate' in values:
+        item.estimate = values['estimate'][1] or None
+
+
+def _file_number(name: str) -> int | None:
+    match = re.match(r'[Mm]([0-9]{1,9})(?![0-9])', name)
+    return int(match.group(1)) if match else None
+
+
+_FILE_NAME = re.compile('M' + _NUMBER + r'-[a-z0-9]+(?:-[a-z0-9]+)*\.md')
+_CANDIDATE = re.compile(r'[Mm][0-9]+(?:[-_. ].*)?\.md', re.DOTALL)
+_ENABLING = re.compile(r'M' + _NUMBER + r'-.*\.md', re.DOTALL)
+
+
+def parse_milestone(content: str, path: str, root=None) -> Milestone:
+    """One milestone from the text of the file `path` (relative to the project; the name gives the number). `root`: the project directory,
+    needed to find links in the FRD path of `Source:`; without it only the shape of that path is checked."""
+    name = path.rsplit('/', 1)[-1]
+    item = Milestone(path, _file_number(name))
+
+    def report(code, line, message):
+        item.findings.append(Finding(code, path, line, message))
+
+    if not _FILE_NAME.fullmatch(name):
+        report('id-mismatch', None, 'the file name must be `M<n>-<slug>.md` (no leading zero; slug: a-z, 0-9, hyphens)')
+    text = _Text(content)
+    if text.damaged:
+        report('bad-table', None, 'masking a secret changed the structure of the file; remove the secret')
+    if text.unclosed_fence_line:
+        report('bad-table', text.unclosed_fence_line, 'a code block is not closed: the rest of the file is not read')
+    headings = []
+    for index, line in enumerate(text.lines):
+        match = None if index in text.fenced else _SECTION_HEADING.fullmatch(line)
+        if match:
+            headings.append((index, ' '.join(match.group(1).split())))
+    _header(item, text, headings[0][0] if headings else len(text.lines), root, report)
+    spans = {}
+    for position, (index, title) in enumerate(headings):
+        key = next((key for key in tokens.MILESTONE_SECTIONS
+                    if title in tokens.milestone_names('section_' + key)), None)
+        if key is None:
+            continue
+        end = headings[position + 1][0] if position + 1 < len(headings) else len(text.lines)
+        if key in spans:
+            report('bad-table' if key in _TABLES else 'bad-header', index + 1, f'the section `{title}` is repeated')
+            continue
+        spans[key] = (index + 1, end)
+        item.sections[key] = Section(index + 1, '\n'.join(text.lines[index + 1:end]).strip('\n').strip())
+    for key, columns in _TABLES.items():
+        if key not in spans:
+            report('bad-table', None, f'the section `## {tokens.milestone_names("section_" + key)[0]}` with its table is missing')
+            continue
+        attribute, parser = _ROW_PARSERS[key]
+        setattr(item, attribute, parser(_read_table(text, *spans[key], columns, report), report))
+    if 'opinion' in spans:
+        item.opinions = _opinions(text, *spans['opinion'])
+    return item
+
+
+# --------------------------------------------------------------------------- release plan
+
+_RELEASE_HEADING = re.compile(r'##[ \t]+' + tokens.alternation(*tokens.milestone_names('release'))
+                              + r'[ \t]+`?(v?[0-9][^\s,|`]{0,63})`?(.*)')
+
+
+def parse_releases(content: str, path: str = RELEASES_PATH) -> ReleasePlan:
+    """The release plan from its text. Only `## Release <version>` headings (a version begins with a digit or `v` and a digit) count."""
+    plan = ReleasePlan(path, exists=True, parsed=True)
+    text = _Text(content)
+
+    def report(code, line, message):
+        plan.findings.append(Finding(code, path, line, message))
+
+    if text.damaged:
+        report('bad-release-entry', None, 'masking a secret changed the structure of the file; remove the secret')
+    current, body, versions = None, [], set()
+    status_lines = 0
+
+    def close():
+        if current is None:
+            return
+        current.description = '\n'.join(body).strip()
+        if not status_lines:
+            report('bad-release-entry', current.line, f'release {current.version}: the `Status:` line is missing')
+
+    date_names = tokens.milestone_names('date')
+    for index, line in enumerate(text.lines):
+        number = index + 1
+        if index in text.fenced:
+            if current is not None:
+                body.append(line)
+            continue
+        if re.match(r'##?(?:[ \t]|$)', line):
+            close()
+            current, body, status_lines = None, [], 0
+            match = _RELEASE_HEADING.fullmatch(line.rstrip())
+            if match:
+                current = Release(match.group(1), number)
+                if match.group(2).strip():
+                    report('bad-release-entry', number, 'text after the version in a release heading')
+                if current.version in versions:
+                    report('duplicate-release', number, f'release {current.version} is listed twice')
+                versions.add(current.version)
+                plan.releases.append(current)
+            continue
+        if current is None:
+            continue
+        status_name = next((name for name in tokens.milestone_names('status') if line.startswith(name)), None)
+        if status_name is not None:
+            status_lines += 1
+            value = _bare(line[len(status_name):])
+            if status_lines > 1:
+                current.status = None
+                report('bad-release-entry', number, f'release {current.version}: the `Status:` line is repeated')
+            elif value in RELEASE_STATUSES:
+                current.status = value
+            else:
+                report('bad-release-entry', number, f'release {current.version}: the status must be one of: ' + ', '.join(RELEASE_STATUSES))
+            continue
+        name = next((name for name in date_names if line.startswith(name)), None)
+        if name is not None and current.date is None:
+            current.date = _bare(line[len(name):]) or None
+            continue
+        body.append(line)
+    close()
+    if text.unclosed_fence_line:
+        report('bad-release-entry', text.unclosed_fence_line, 'a code block is not closed: the rest of the file is not read')
+    return plan
+
+
+# --------------------------------------------------------------------------- project
+
+def _order_status(root, relative: str) -> str | None:
+    """The status in the first ORDER_HEAD_BYTES of a file, only to order the reading; None when it cannot be told."""
+    try:
+        if source_path_problem(root, relative):
+            return None
+        path = Path(root) / relative
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+        with os.fdopen(os.open(path, flags), 'rb') as handle:
+            head = handle.read(ORDER_HEAD_BYTES)
+    except (OSError, ValueError):
+        return None
+    lines = file_lines(head.decode('utf-8-sig', 'replace'))
+    fenced = tokens.fenced_lines(lines)
+    for index, line in enumerate(lines):
+        if index in fenced:
+            continue
+        if line.startswith('## '):
+            break
+        name = next((name for name in tokens.milestone_names('status') if line.startswith(name)), None)
+        if name is not None:
+            value = _bare(line[len(name):])
+            return value if value in STATUSES else None
+    return None
+
+
+def _skip(item, reason: str) -> None:
+    item.parsed = False
+    item.findings.append(Finding('file-skipped', item.path, None, f'file skipped: {reason}'))
+
+
+def _candidates(directory: Path) -> list[str]:
+    try:
+        return sorted(name for name in os.listdir(directory) if _CANDIDATE.fullmatch(name))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def parse_project(root, *, total_limit: int | None = None, max_files: int = MAX_FILES,
+                  max_file_bytes: int = MAX_FILE_BYTES) -> MilestoneProject:
+    """Reads `docs/releases.md` and `docs/milestones/` of the project `root`. Never raises for the content of those files.
+
+    Order of reading: the release plan, then the milestones that are not closed (also those without a readable status), then `done` and
+    `abandoned`; in each group from the highest number. `max_files` and `total_limit` (bytes of all files read; None = no limit) cut that
+    order: a file that does not fit is a `file-skipped` (a smaller file after it may still fit)."""
+    root = Path(root)
+    project = MilestoneProject()
+    used = 0
+
+    def fits(size: int) -> bool:
+        nonlocal used
+        if total_limit is not None and used + size > total_limit:
+            return False
+        used += size
+        return True
+
+    plan = project.release_plan
+    try:
+        os.lstat(root / RELEASES_PATH)
+        plan.exists = True
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except OSError:
+        plan.exists = True   # the reader below reports why
+    if plan.exists:
+        try:
+            data = read_project_file(root, RELEASES_PATH, max_file_bytes)
+            content = _decode(data)
+            if not fits(len(data)):
+                raise SkipFile('over the total limit')
+            project.release_plan = plan = parse_releases(content)
+        except FileNotFoundError:
+            plan.exists = False
+        except SkipFile as reason:
+            plan.findings.append(Finding('file-skipped', RELEASES_PATH, None, f'file skipped: {reason}'))
+    project.findings.extend(plan.findings)
+    project.enabled = bool(plan.releases)
+
+    directory = root / MILESTONE_DIR
+    try:
+        names = _candidates(directory)
+    except OSError as error:
+        project.findings.append(Finding('file-skipped', MILESTONE_DIR, None, f'directory skipped: unreadable ({type(error).__name__})'))
+        return project
+    if not names:
+        return project
+    project.enabled = project.enabled or any(_ENABLING.fullmatch(name) for name in names)
+    if _link_in_path(root, MILESTONE_DIR.split('/')):
+        # nothing behind a link is read, and no name from there is reported
+        project.findings.append(Finding('file-skipped', MILESTONE_DIR, None, 'directory skipped: the path goes through a link'))
+        return project
+
+    queue = []
+    for name in names:
+        relative = f'{MILESTONE_DIR}/{name}'
+        try:
+            relative.encode('utf-8')
+        except UnicodeEncodeError:
+            relative = relative.encode('utf-8', 'backslashreplace').decode('utf-8')
+            item = Milestone(relative, _file_number(name))
+            _skip(item, 'the name is not valid UTF-8')
+            project.milestones.append(item)
+            continue
+        closed = _order_status(root, relative) in CLOSED_STATUSES
+        queue.append((closed, -(_file_number(name) or 0), name, relative))
+    for position, (_closed, _number, name, relative) in enumerate(sorted(queue)):
+        item = Milestone(relative, _file_number(name))
+        try:
+            if position >= max_files:
+                raise SkipFile(f'over the limit of {max_files} files')
+            if '\\' in name:
+                raise SkipFile('the name has a backslash')
+            data = read_project_file(root, relative, max_file_bytes)
+            content = _decode(data)
+            if not fits(len(data)):
+                raise SkipFile('over the total limit')
+            item = parse_milestone(content, relative, root)
+        except FileNotFoundError:
+            _skip(item, 'the file disappeared while reading')
+        except SkipFile as reason:
+            _skip(item, str(reason))
+        project.milestones.append(item)
+    project.milestones.sort(key=lambda item: (item.number is None, item.number or 0, item.path))
+    for item in project.milestones:
+        project.findings.extend(item.findings)
+    return project

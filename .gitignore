@@ -12,5 +12,8 @@ AGENTS.md.skillsync-backup
 # specyfikacje i plany żyją poza rdzeniem (repozytorium operacyjne); kotwica omija fikstury w tests/fixtures
 /docs/specs/
 /docs/plans/
+# milestone'y i plan wydań: ta sama zasada (pliki mogą zawierać dosłowne wypowiedzi i klucze zgłoszeń)
+/docs/milestones/
+/docs/releases.md
 skillsync_workflow/data/i18n/.proto.lock
 skillsync_workflow/data/i18n/.*.proto.json.tmp
