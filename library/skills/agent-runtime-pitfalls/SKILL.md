@@ -76,11 +76,15 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   wymaga Node 22 (`.nvmrc`). Ustawiaj PATH bezwzględnie w tym samym poleceniu:
   `PATH=$HOME/.nvm/versions/node/v22.<x>/bin:$PATH npm …` (`nvm use` nie przetrwa między
   wywołaniami narzędzia).
-- **`python3` z PATH bywa pyenv bez potrzebnych modułów** — `skillsync` pada na
-  `No module named 'yaml'`, skrypty z PyJWT na brak `jwt`. Uruchamiaj
-  `/usr/bin/python3 ~/.local/bin/skillsync …` i przekazuj `PYTHON=/usr/bin/python3`
-  skryptom testowym. Maszyna główna użytkownika ma PyYAML także w pyenv 3.11.8, ale
+- **`python3` z PATH bywa pyenv bez potrzebnych modułów** — skrypty z PyJWT padają na
+  brak `jwt`, a skrypty z `import yaml` potrafią paść na `No module named 'yaml'`.
+  Skryptom testowym przekazuj `PYTHON=/usr/bin/python3` (Linux; najpierw sprawdź, czy ten
+  Python ma potrzebne moduły). Maszyna główna użytkownika ma PyYAML także w pyenv 3.11.8, ale
   ten Python nie ma modułu `ssl`, więc `pip` nie pobierze z sieci; na innych maszynach nadal sprawdzaj.
+- **`skillsync` uruchamiaj bezpośrednio** (shim uv ma własny interpreter, aktywny `.venv`
+  projektu mu nie przeszkadza); nie wywołuj go przez `/usr/bin/python3`: przy instalacji uv
+  systemowy Python nie widzi pakietu i kończy na
+  `ModuleNotFoundError: No module named 'skillsync_workflow'`.
 - **GUI/IDE uruchomione przez `systemd --user` (np. przywrócenie sesji KDE) nie ma PATH z rc
   powłoki** — brakuje m.in. `~/.local/bin`, więc rozszerzenie lub agent dostaje
   `spawn skillsync ENOENT`, a w terminalu wszystko działa. Rozpoznanie: rodzic procesu IDE

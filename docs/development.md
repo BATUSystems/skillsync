@@ -313,6 +313,7 @@ Zakres obsługi Windows to tryb kopii, CLI, `link` i `doctor` (bez usługi, bez 
 - Po zmianie kontraktu (nazwy skilli, ścieżki artefaktów, klucze manifestu, kody wyjścia): testy oraz aktualizacja [cli](cli.md), [manifest](manifest.md),
   [architecture](architecture.md) i `skills/skillsync/SKILL.md` w warstwie `core`.
 - Zmiana `docs/upgrading.md`: nagłówki `## Przejście …` muszą być unikalne, a sekcja przejścia na bieżącą wersję generatora musi istnieć; pilnuje tego `tests/test_skillsync_upgrading_headings.py`.
+- Testy czytają dokumenty także po dosłownych nagłówkach. Po zmianie albo przeniesieniu nagłówka, również przy rozwiązywaniu konfliktu w rebase, przed pełnym biegiem uruchom moduły czytające zmieniony plik (`grep -lF '<nazwa pliku>' tests/test_*.py`): `scripts/merge_modules.py` dla zmian samych dokumentów dobiera tylko strażników z `GUARDS`.
 - Istotna zmiana generatora lub CLI: wpis w `CHANGELOG.md` w sekcji `[Unreleased]`. Zmiana sekcji **Breaking** wymaga opisu zmiany niezgodnej.
 
 ### Help i kody wyjścia w `--help`
