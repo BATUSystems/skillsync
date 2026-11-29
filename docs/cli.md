@@ -592,7 +592,7 @@ Akcje (każda: `skillsync prototype <akcja> <projekt> …`; wszystkie przyjmują
 | Akcja i składnia | Skutek |
 |---|---|
 | `init <projekt> <slug> --requirements PLIK [--title T]` | tworzy `<root>/<slug>` z zasobów prototypu (nigdy nie nadpisuje) |
-| `sync <projekt> [slug] [--check]` | odświeża `tokens.css` i `theme.css` jednego lub wszystkich prototypów; `--check` zwraca FAIL (1) przy rozjeździe |
+| `sync <projekt> [slug] [--check]` | odświeża `tokens.css`, `theme.css` i (przy `prototype.theme.app_css`) `app-theme.css` jednego lub wszystkich prototypów. `--check` zwraca FAIL (1) przy nieaktualnym pliku (`stale`), brakującym tokenie motywu (`missing`) albo prototypie bez linku `app-theme.css` (`unlinked`); bez `--check` taki prototyp nie dostaje zapisu, a wynik zostaje PASS z ostrzeżeniem `run skillsync prototype migrate`. Plik `app-theme.css` projektu (bez nagłówka generatora), dowiązanie albo nie-plik blokuje ten prototyp (BLOCKED z listą `failed`) bez zapisu |
 | `index <projekt>` | generuje galerię `<root>/index.html` |
 | `list <projekt>` | prototypy jako JSON (ekrany, otwarte wątki komentarzy, `acceptance`, `writing`) |
 | `ids <projekt> <slug> [--check \| --fix]` | sprawdza (domyślnie, FAIL 1) albo dopisuje uchwyty `data-proto-id` w `index.html` |
@@ -651,7 +651,7 @@ Model, limity i strona: [prototypes](prototypes.md#pytania-do-eksperta), poufno�
 
 ```bash
 skillsync prototype serve . --demo                                                       # pokaz tylko do odczytu bez kont, każdy interfejs (--host 127.0.0.1 zawęża)
-skillsync prototype sync . --check                                                       # FAIL (kod 1): nieaktualne pliki albo brak wymaganych tokenów motywu (pole `missing`)
+skillsync prototype sync . --check                                                       # FAIL (kod 1): nieaktualne pliki (`stale`), brak wymaganych tokenów motywu (`missing`) albo prototyp bez linku app-theme.css (`unlinked`)
 skillsync prototype user add . ewa.ekspert@example.com --role expert --password-prompt   # konto eksperta
 skillsync prototype user roles . ewa.ekspert@example.com --role expert --role commenter  # zastępuje zbiór ról
 skillsync prototype question url .                                                       # adres strony i liczba kont expert

@@ -5437,8 +5437,10 @@ def register(subparsers):
     init.add_argument('--requirements', required=True, help='Requirements file, relative to the project directory')
     init.add_argument('--title', help='Prototype title (default: from the slug, at most 120 characters)')
     init.set_defaults(func=_run(_cmd_init, assets=True))
-    sync = actions.add_parser('sync', description='Refresh the generated tokens.css and theme.css of one prototype or of all prototypes from the active layers. With --check it writes nothing and exits 1 when files are stale.',
-        help='Refresh tokens.css and theme.css of one or all prototypes')
+    sync = actions.add_parser('sync', description='Refresh the generated theme files (tokens.css, theme.css and, with prototype.theme.app_css, app-theme.css) of one prototype or of '
+        'all prototypes from the active layers and the manifest. With --check it writes nothing and exits 1 when files are stale, a required token '
+        'is missing or index.html does not link app-theme.css.',
+        help='Refresh the theme files of one or all prototypes')
     _common(sync)
     sync.add_argument('slug', nargs='?', help='Prototype slug (default: all prototypes)')
     sync.add_argument('--check', action='store_true', help='Write nothing; exit 1 when files are stale')
