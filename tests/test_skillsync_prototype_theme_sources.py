@@ -9,7 +9,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from skillsync_workflow import prototype  # noqa: E402
 from tests.test_skillsync_prototype_cli import SpriteFixture  # noqa: E402
+from tmp_paths import descend  # noqa: E402
 
 DEFAULT_CSS = ':root { --color-bg: #ffffff; --color-text: #000000; }\n.dark { --color-bg: #000000; }\n'
 REQUIRED = '--color-bg\n--color-text\n'
@@ -49,7 +51,7 @@ class ThemeFixture(SpriteFixture):
         (self.assets / 'theme' / 'required-tokens.txt').write_text(REQUIRED, encoding='utf-8', newline='\n')
 
     def source(self, path, text):
-        target = self.root / path
+        target = descend(self.root, path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding='utf-8', newline='\n')
         return target
@@ -103,6 +105,163 @@ class WithoutNewKeysTests(ThemeFixture):
         self.assertEqual(self.read('demo', 'tokens.css'), HEADER + DEFAULT_CSS)
         self.assertEqual(self.read('demo', 'theme.css'), HEADER)
         self.assertEqual(self.files(), PROTOTYPE)
+
+
+HTML_DARK = 'html[data-theme="dark"]'
+
+
+def dark_blocks(tokens):
+    """The two dark layers of a composed `tokens.css` of the project: the explicit one and the one inside `@media`."""
+    explicit = tokens.split(':root[data-theme="dark"] {\n')[1].split('}')[0]
+    system = tokens.split(':root:not([data-theme]) {\n')[1].split('}')[0]
+    return [line.strip() for line in explicit.splitlines() if line.strip()], [line.strip() for line in system.splitlines() if line.strip()]
+
+
+class DarkSelectorsTests(ThemeFixture):
+    APP = ':root { --color-bg: #fff; }\nhtml[data-theme="dark"] { --color-bg: #222; --app-line: #333; }\n'
+
+    def compose(self, app, **options):
+        return prototype.compose_tokens_css(DEFAULT_CSS, app, 'app.css', **options)
+
+    def test_the_listed_selector_fills_both_dark_blocks(self):
+        self.use_theme(app=self.APP, dark_selectors=[HTML_DARK])
+        self.init('demo')
+        self.assertEqual(dark_blocks(self.read('demo', 'tokens.css')), (['--color-bg: #222;', '--app-line: #333;'],) * 2)
+
+    def test_without_the_key_the_block_is_ignored_silently(self):
+        content, warnings = self.compose(self.APP)
+        self.assertNotIn('data-theme', content.split(DEFAULT_CSS)[1])
+        self.assertEqual(warnings, [])
+
+    def test_the_selector_is_matched_after_normalization(self):
+        settings = prototype.resolve_prototype_settings({'theme': {'dark_selectors': ["  body[ data-theme = 'dark' ] ", HTML_DARK]}},
+                                                        self.root)
+        self.assertEqual(settings['errors'], [])
+        self.assertEqual(settings['dark_selectors'], frozenset({'body[data-theme="dark"]', HTML_DARK}))
+        content, _ = self.compose(':root{--a:1}\nhtml[data-theme=dark]{--a:2}\n', dark_selectors=frozenset({HTML_DARK}))
+        self.assertIn(':root[data-theme="dark"] {\n  --a: 2;\n}', content)
+
+    def test_the_later_declaration_wins_between_explicit_blocks(self):
+        css = 'html[data-theme="dark"] { --a: 1; }\n.dark { --a: 2; --b: 1; }\nhtml[data-theme="dark"] { --b: 3; }\n'
+        _, dark, _ = prototype.extract_tokens(css, 'a.css', frozenset({HTML_DARK}))
+        self.assertEqual(dark, {'--a': '2', '--b': '3'})
+
+    def test_another_tag_and_a_compound_selector_are_not_taken(self):
+        css = ('body[data-theme="dark"] { --a: 1; }\nhtml [data-theme="dark"] { --b: 1; }\nhtml[data-theme="dark"] .card { --c: 1; }\n'
+               'html[data-theme="light"] { --d: 1; }\n')
+        _, dark, _ = prototype.extract_tokens(css, 'a.css', frozenset({HTML_DARK}))
+        self.assertEqual(dark, {})
+
+    def test_a_required_token_only_in_the_listed_block_of_theme_css_is_missing(self):
+        own = 'html[data-theme="dark"] { --zz: 1; }\n'
+        self.assertEqual(prototype.missing_required_tokens(['--zz'], ':root{--x:1}', own), [], 'without the key it counts as before')
+        self.assertEqual(prototype.missing_required_tokens(['--zz'], ':root{--x:1}', own, frozenset({HTML_DARK})), ['--zz'])
+
+    def test_sync_check_reports_that_token_as_missing(self):
+        (self.assets / 'theme' / 'required-tokens.txt').write_text(REQUIRED + '--zz\n', encoding='utf-8')
+        self.use_theme(own='html[data-theme="dark"] { --zz: 1; }\n', dark_selectors=[HTML_DARK])
+        self.init('demo')
+        self.assertEqual(self.proto('sync', '--check', code=1)['missing'], ['--zz'])
+
+
+class DarkMediaTests(ThemeFixture):
+    def extract(self, css, language='en', dark_media=True):
+        return prototype.extract_tokens(css, 'a.css', dark_media=dark_media, language=language)
+
+    def test_the_root_rules_of_the_dark_query_are_read(self):
+        for selector in (':root', 'html', ':root:not([data-theme])', 'html:not([data-theme="light"])', ":root:not([data-theme='light'])",
+                         ':root:not([data-theme=light])', ':root:not( [data-theme] ), html'):
+            with self.subTest(selector=selector):
+                _, dark, warnings = self.extract(f'@media (prefers-color-scheme: dark) {{ {selector} {{ --a: 1; }} }}')
+                self.assertEqual((dark, warnings), ({'--a': '1'}, []))
+
+    def test_layers_around_and_inside_the_query(self):
+        css = ('@layer base { @media (prefers-color-scheme:dark) { :root { --a: 1; } } }\n'
+               '@media ( prefers-color-scheme : dark ) { @layer theme { html { --b: 2; } } }\n')
+        self.assertEqual(self.extract(css)[1:], ({'--a': '1', '--b': '2'}, []))
+
+    def test_an_explicit_dark_block_wins_in_either_order(self):
+        media = '@media (prefers-color-scheme: dark) { :root { --a: media; --b: media; } }\n'
+        explicit = '.dark { --a: explicit; }\n'
+        for css in (media + explicit, explicit + media):
+            with self.subTest(css=css):
+                self.assertEqual(self.extract(css)[1], {'--a': 'explicit', '--b': 'media'})
+
+    def test_other_selectors_are_skipped_with_a_warning(self):
+        for selector in ('.card', ':root.big', ':root:not([data-theme="dark"])', 'body', ':root, .card'):
+            with self.subTest(selector=selector):
+                _, dark, warnings = self.extract(f'@media (prefers-color-scheme: dark) {{ {selector} {{ --a: 1; }} }}')
+                self.assertEqual(dark, {})
+                self.assertEqual(len(warnings), 1, warnings)
+                self.assertIn(f'tokens of the selector {selector} ', warnings[0])
+
+    def test_a_selector_without_tokens_is_silent(self):
+        self.assertEqual(self.extract('@media (prefers-color-scheme: dark) { body { color: red; } }')[2], [])
+
+    def test_a_combined_condition_is_skipped_with_a_warning(self):
+        for condition in ('(prefers-color-scheme: dark) and (min-width: 100px)', 'screen and (prefers-color-scheme: dark)',
+                          'not (prefers-color-scheme: dark)', '(prefers-color-scheme: dark), print'):
+            with self.subTest(condition=condition):
+                _, dark, warnings = self.extract(f'@media {condition} {{ :root {{ --a: 1; }} }}')
+                self.assertEqual(dark, {})
+                self.assertEqual(len(warnings), 1, warnings)
+                self.assertIn(f'@media {condition} skipped', warnings[0])
+
+    def test_a_nested_condition_is_skipped_with_a_warning(self):
+        css = '@media (prefers-color-scheme: dark) { @supports (color: red) { :root { --a: 1; } } }'
+        _, dark, warnings = self.extract(css)
+        self.assertEqual(dark, {})
+        self.assertIn('@supports (color: red) inside', warnings[0])
+
+    def test_the_warnings_have_both_languages(self):
+        css = '@media (prefers-color-scheme: dark) { .x { --a: 1; } }'
+        self.assertIn('pominięto tokeny selektora .x', self.extract(css, 'pl')[2][0])
+        self.assertIn('tokens of the selector .x', self.extract(css, 'en')[2][0])
+
+    def test_false_keeps_the_old_warning(self):
+        css = '@media (prefers-color-scheme: dark) { :root { --a: 1; } }'
+        self.assertEqual(self.extract(css, dark_media=False)[1:],
+                         ({}, ['a.css: @media (prefers-color-scheme: dark) skipped; use .dark or [data-theme="dark"]']))
+
+    def test_the_command_writes_the_media_tokens_to_both_dark_blocks_in_the_project_language(self):
+        app = ':root { --color-bg: #fff; }\n@media (prefers-color-scheme: dark) { :root { --color-bg: #123; } .x { --y: 1; } }\n'
+        self.use_theme(app=app, dark_media=True)
+        self.manifest['language'] = 'en'
+        self.save()
+        report = self.init('demo')
+        self.assertEqual(dark_blocks(self.read('demo', 'tokens.css')), (['--color-bg: #123;'],) * 2)
+        self.assertEqual(len(report['warnings']), 1, report)
+        self.assertIn('app/styles.css: tokens of the selector .x', report['warnings'][0])
+        self.assertEqual(self.proto('sync', '--check')['status'], 'PASS')
+
+
+class DarkKeysValidationTests(ThemeFixture):
+    def errors(self, theme):
+        return prototype.validate_prototype({'theme': theme}, self.root)[0]
+
+    def test_bad_dark_selectors_are_errors_naming_the_key(self):
+        for value in ([], '', HTML_DARK, None, {}, [''], [1], ['.dark'], ['html'], ['html[data-theme="light"]'],
+                      ['html[data-theme="dark"] .x'], ['html[data-theme="dark"], body'], ['HTML[data-theme="dark"]'], [HTML_DARK, 'x y']):
+            with self.subTest(value=value):
+                errors = self.errors({'dark_selectors': value})
+                self.assertEqual(len(errors), 1, errors)
+                self.assertTrue(errors[0].startswith('prototype.theme.dark_selectors: '), errors)
+
+    def test_bad_dark_media_is_an_error(self):
+        for value in ('true', 1, 0, None, []):
+            with self.subTest(value=value):
+                self.assertEqual(self.errors({'dark_media': value}), ['prototype.theme.dark_media: must be true or false'])
+
+    def test_good_values_have_no_errors_and_no_warnings(self):
+        for theme in ({'dark_selectors': [HTML_DARK]}, {'dark_media': True}, {'dark_media': False}):
+            with self.subTest(theme=theme):
+                self.assertEqual(prototype.validate_prototype({'theme': theme}, self.root), ([], []))
+
+    def test_a_command_is_blocked_before_writing(self):
+        self.use_theme(dark_selectors=[])
+        report = self.init('demo', code=2)
+        self.assertTrue(any('prototype.theme.dark_selectors' in item for item in report['errors']), report)
+        self.assertFalse(self.proto_dir().exists())
 
 
 if __name__ == '__main__':
