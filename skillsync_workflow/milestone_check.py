@@ -1,0 +1,851 @@
+"""Checks and computations over the parsed milestones (`milestones.parse_project`): the graph of milestones, the readiness of milestones and
+packages, the slices of releases, the conditions of `done`, the sha of the FRD and every error and warning code that needs more than one file.
+
+Nothing here writes, runs git or uses the network. The only file read is the FRD named in `Source:` and only through
+`milestones.read_project_file` (relative path inside the project, no link; its bytes never reach the output). The plans of the checkout and the
+files that git does not track come from the caller (`plans`, `untracked`): `status` and the CLI collect them, this module only judges them.
+
+Rule of readiness (spec, "Graf i gotowość"): an ERROR of `check` in a milestone or in any of its dependencies, also an indirect one, gives
+`ready: false` to the milestone and all its packages, with the code in `blockedBy` (`data-error`). The graph is walked iteratively (no
+recursion) and every pass is linear in the number of milestones, packages and edges; cycles are found with Tarjan's algorithm.
+
+Paths and messages of the findings are NOT masked here (the content was masked by the parser; the caller masks the whole output).
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+
+from . import milestones as ms
+from . import protocol_tokens as tokens
+from .common import file_lines
+from .milestones import Finding
+
+ERROR_CODES = (
+    'cycle', 'unknown-dependency', 'duplicate-id', 'id-mismatch', 'bad-header', 'unknown-status', 'bad-table', 'package-cycle',
+    'unknown-package', 'duplicate-entry', 'unknown-decision', 'package-dependency-dropped', 'done-incomplete', 'dependency-abandoned',
+    'missing-release-plan', 'bad-release-entry', 'unknown-release', 'duplicate-release', 'package-release-not-listed', 'release-order',
+    'released-incomplete', 'bad-ticket', 'bad-source', 'file-skipped')
+WARNING_CODES = (
+    'no-opinion', 'started-before-dependency', 'milestone-unverified', 'unknown-plan-link', 'duplicate-plan-link', 'source-changed',
+    'source-unverified', 'untracked-files', 'unassigned-release', 'release-cancelled', 'empty-slice', 'release-dependency-order',
+    'bad-config', 'progress-mismatch', 'tracker-drift', 'tracker-unverified')
+# Errors after which `milestone graph` cannot draw a correct graph (exit 1 of `graph`); the others are shown beside a drawn graph.
+GRAPH_ERROR_CODES = ('cycle', 'duplicate-id')
+BLOCKER_CODES = ('milestone-status', 'milestone-dependency', 'package-dependency', 'open-gate', 'has-plan', 'received', 'dropped',
+                 'data-error')
+SLICE_STATES = ('empty', 'open', 'complete')
+
+FRD_MAX_BYTES = 16 * 1024 * 1024   # an FRD over this is not hashed: `source-unverified`
+PLAN_ARCHIVED = 'archived'
+_STARTED_PLAN = ('in_progress', 'done')
+_OPEN_PLAN = ('draft', 'approved', 'in_progress')
+_PLAN_LINK = re.compile(r'(M[1-9][0-9]{0,8})/(P[1-9][0-9]{0,8})')
+_PLAN_LINK_NAME = 'Milestone:'
+
+
+def severity(code: str) -> str:
+    return 'warning' if code in WARNING_CODES else 'error'
+
+
+def blob_sha(data: bytes) -> str:
+    """`git hash-object` of bytes, without git."""
+    return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
+# --------------------------------------------------------------------------- plan links
+
+@dataclass(frozen=True)
+class PlanLink:
+    """A plan of the checkout with a `Milestone:` header line. `status`: the `Status:` of the plan (`draft` ... `archived`) or None."""
+    path: str                  # relative to the project, with `/`
+    value: str                 # the value as written (after the masking of the caller)
+    status: str | None = None
+    line: int | None = None
+
+    @property
+    def target(self) -> tuple[str, str] | None:
+        """`(M<n>, P<k>)` or None for a value of another shape."""
+        match = _PLAN_LINK.fullmatch(self.value.strip().strip('`').strip())
+        return (match.group(1), match.group(2)) if match else None
+
+
+def plan_link_line(text: str) -> tuple[str, int] | None:
+    """`(value, line)` of the `Milestone:` line in the header of a plan or spec (before the first `## `, outside code blocks), or None."""
+    lines = file_lines(text)
+    fenced = tokens.fenced_lines(lines)
+    for index, line in enumerate(lines):
+        if index in fenced:
+            continue
+        if line.startswith('## '):
+            break
+        if line.startswith(_PLAN_LINK_NAME):
+            return line[len(_PLAN_LINK_NAME):].strip(), index + 1
+    return None
+
+
+# --------------------------------------------------------------------------- result data
+
+@dataclass(frozen=True)
+class Blocker:
+    code: str                  # one of BLOCKER_CODES
+    ref: str | None            # `M<n>`, `P<k>`, `B<k>`, the status, the error code (`data-error`) or None
+    path: str | None           # the file the reason is in (`has-plan`: the plan)
+
+    def as_dict(self) -> dict:
+        return {'code': self.code, 'ref': self.ref, 'path': self.path}
+
+
+@dataclass
+class Slice:
+    """The packages of one milestone assigned to one release (`version` None: the unassigned ones)."""
+    version: str | None
+    listed: bool = False       # the version is in the `Releases:` line of the milestone
+    package_ids: list = field(default_factory=list)       # without the dropped packages
+    requirement_ids: list = field(default_factory=list)   # without the requirements out of scope
+    packages_done: int = 0
+    requirements_covered: int = 0
+
+    @property
+    def packages_total(self) -> int:
+        return len(self.package_ids)
+
+    @property
+    def requirements_total(self) -> int:
+        return len(self.requirement_ids)
+
+    @property
+    def state(self) -> str:
+        if not self.package_ids and not self.requirement_ids:
+            return 'empty'
+        if self.packages_done == self.packages_total and self.requirements_covered == self.requirements_total:
+            return 'complete'
+        return 'open'
+
+    def counts(self) -> dict:
+        return {'packages': {'done': self.packages_done, 'total': self.packages_total},
+                'requirements': {'covered': self.requirements_covered, 'total': self.requirements_total}}
+
+    def as_dict(self) -> dict:
+        return {'version': self.version, 'state': self.state, **self.counts()}
+
+
+@dataclass
+class PackageState:
+    package: ms.Package
+    release: str | None        # effective: the cell, or the one listed release when the cell is empty; None = unassigned
+    ready: bool = False
+    blocked_by: list = field(default_factory=list)
+
+
+@dataclass
+class RequirementState:
+    requirement: ms.Requirement
+    release: str | None        # the slice it belongs to (None: unassigned or out of scope)
+    covered: bool = False
+    remaining: list = field(default_factory=list)   # ids of the packages left after the dropped ones
+
+
+@dataclass
+class MilestoneState:
+    milestone: ms.Milestone
+    ready: bool = False        # "ready to start": `planned`, every dependency `done`, no error here or in any dependency
+    blocked_by: list = field(default_factory=list)
+    errors: dict = field(default_factory=dict)      # error code -> path of the first file with it (own and of all dependencies)
+    packages: list = field(default_factory=list)    # PackageState, in the order of the table
+    requirements: list = field(default_factory=list)
+    slices: list = field(default_factory=list)      # listed releases in the order of the plan, other versions, then unassigned
+    issues: list = field(default_factory=list)      # findings of the file of the milestone
+    layer: int | None = None   # layer of the graph (0: no dependency); None: in or behind a cycle
+
+    @property
+    def id(self) -> str | None:
+        return self.milestone.id
+
+    @property
+    def path(self) -> str:
+        return self.milestone.path
+
+    def total(self) -> Slice:
+        whole = Slice(None)
+        for part in self.slices:
+            whole.package_ids += part.package_ids
+            whole.requirement_ids += part.requirement_ids
+            whole.packages_done += part.packages_done
+            whole.requirements_covered += part.requirements_covered
+        return whole
+
+    def slice(self, version: str | None) -> Slice | None:
+        return next((part for part in self.slices if part.version == version), None)
+
+
+@dataclass
+class ReleaseState:
+    release: ms.Release
+    milestones: list = field(default_factory=list)   # (MilestoneState, Slice) of the milestones with a slice in this release
+    issues: list = field(default_factory=list)       # findings of its section of the plan and findings about this release
+
+
+@dataclass
+class Graph:
+    layers: list = field(default_factory=list)   # [[M<n>, ...], ...]: layer 0 has no dependency; one layer can run in parallel
+    edges: list = field(default_factory=list)    # (dependency, dependent), only between existing milestones
+    cyclic: list = field(default_factory=list)   # ids in a cycle or depending on one: no layer
+
+
+@dataclass
+class Report:
+    status: str                # 'PASS' or 'FAIL' (an error); a broken input is the caller's `BLOCKED`
+    findings: list             # every finding of the parser and of the checks, sorted
+    milestones: list           # MilestoneState, by number
+    releases: list             # ReleaseState, in the order of the release plan
+    graph: Graph
+    enabled: bool = False
+
+    def milestone(self, identity: str) -> list:
+        """All states with the id (two when the id is used twice)."""
+        return [state for state in self.milestones if state.id == identity]
+
+    def graph_status(self) -> str:
+        return 'FAIL' if any(finding.code in GRAPH_ERROR_CODES for finding in self.findings) else 'PASS'
+
+
+# --------------------------------------------------------------------------- graph
+
+def strongly_connected(count: int, edges: list) -> list:
+    """Strongly connected components of the nodes `0..count-1` with successor lists `edges[node]` (iterative Tarjan, linear). A component
+    comes after every component reachable from it, so with `edges` pointing at dependencies the dependencies come first."""
+    index, low = [-1] * count, [0] * count
+    on_stack, stack, found, counter = [False] * count, [], [], 0
+    for start in range(count):
+        if index[start] != -1:
+            continue
+        index[start] = low[start] = counter
+        counter += 1
+        stack.append(start)
+        on_stack[start] = True
+        work = [[start, 0]]
+        while work:
+            frame = work[-1]
+            node, position = frame
+            successors = edges[node]
+            if position < len(successors):
+                frame[1] += 1
+                other = successors[position]
+                if index[other] == -1:
+                    index[other] = low[other] = counter
+                    counter += 1
+                    stack.append(other)
+                    on_stack[other] = True
+                    work.append([other, 0])
+                elif on_stack[other] and index[other] < low[node]:
+                    low[node] = index[other]
+                continue
+            work.pop()
+            if work and low[node] < low[work[-1][0]]:
+                low[work[-1][0]] = low[node]
+            if low[node] == index[node]:
+                component = []
+                while True:
+                    other = stack.pop()
+                    on_stack[other] = False
+                    component.append(other)
+                    if other == node:
+                        break
+                found.append(component)
+    return found
+
+
+def _cyclic(components: list, edges: list) -> set:
+    return {node for component in components for node in component
+            if len(component) > 1 or component[0] in edges[component[0]]}
+
+
+def _layers(identities: list, dependencies: dict) -> Graph:
+    """Longest-path layers (Kahn) of the ids; `dependencies[id]` are ids of existing milestones."""
+    dependents = {identity: [] for identity in identities}
+    waiting = {identity: 0 for identity in identities}
+    edges = []
+    for identity in identities:
+        for dependency in dependencies.get(identity, ()):
+            dependents[dependency].append(identity)
+            waiting[identity] += 1
+            edges.append((dependency, identity))
+    layer = {identity: 0 for identity in identities}
+    queue = [identity for identity in identities if not waiting[identity]]
+    done = []
+    for identity in queue:   # the list grows while it is walked
+        done.append(identity)
+        for other in dependents[identity]:
+            layer[other] = max(layer[other], layer[identity] + 1)
+            waiting[other] -= 1
+            if not waiting[other]:
+                queue.append(other)
+    placed = set(done)
+    graph = Graph(edges=sorted(edges, key=lambda pair: (_number(pair[0]), _number(pair[1]))))
+    for identity in identities:
+        if identity in placed:
+            while len(graph.layers) <= layer[identity]:
+                graph.layers.append([])
+            graph.layers[layer[identity]].append(identity)
+        else:
+            graph.cyclic.append(identity)
+    for row in graph.layers:
+        row.sort(key=_number)
+    return graph
+
+
+def _number(identity: str) -> int:
+    return int(identity[1:])
+
+
+# --------------------------------------------------------------------------- helpers
+
+def effective_release(milestone: ms.Milestone, package: ms.Package) -> str | None:
+    """The release of a package: its cell; an empty cell is the one release of `Releases:` when the list has exactly one, else None."""
+    if package.release is not None:
+        return package.release
+    return milestone.releases[0] if len(milestone.releases) == 1 else None
+
+
+def _first_packages(milestone: ms.Milestone) -> dict:
+    found = {}
+    for package in milestone.packages:
+        found.setdefault(package.id, package)
+    return found
+
+
+def _rank(order: dict, milestone: ms.Milestone):
+    listed = {version: position for position, version in enumerate(milestone.releases)}
+
+    def rank(version):
+        if version in order:
+            return (0, order[version], '')
+        if version in listed:
+            return (1, listed[version], '')
+        return (2, 0, version)
+    return rank
+
+
+def _slices(milestone: ms.Milestone, order: dict) -> tuple[list, list]:
+    packages = _first_packages(milestone)
+    release = {identity: effective_release(milestone, package) for identity, package in packages.items()}
+    rank = _rank(order, milestone)
+    parts = {version: Slice(version, listed=True) for version in milestone.releases}
+
+    def get(version):
+        if version not in parts:
+            parts[version] = Slice(version)
+        return parts[version]
+
+    for identity, package in packages.items():
+        if package.dropped is not None:
+            continue
+        part = get(release[identity])
+        part.package_ids.append(identity)
+        part.packages_done += package.received is not None
+    requirements = []
+    for requirement in milestone.requirements:
+        if requirement.out_of_scope:
+            requirements.append(RequirementState(requirement, None))
+            continue
+        remaining = [identity for identity in requirement.packages if identity in packages and packages[identity].dropped is None]
+        if not remaining or any(release[identity] is None for identity in remaining):
+            version = None
+        else:
+            version = max((release[identity] for identity in remaining), key=rank)
+        # a named package that does not exist is never received (`unknown-package` is reported beside)
+        covered = (bool(requirement.evidence) and bool(remaining) and all(identity in packages for identity in requirement.packages)
+                   and all(packages[identity].received is not None for identity in remaining))
+        requirements.append(RequirementState(requirement, version, covered, remaining))
+        part = get(version)
+        part.requirement_ids.append(requirement.id)
+        part.requirements_covered += covered
+    ordered = sorted((part for version, part in parts.items() if version is not None), key=lambda part: rank(part.version))
+    if None in parts:
+        ordered.append(parts[None])
+    return ordered, requirements
+
+
+# --------------------------------------------------------------------------- the check
+
+def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan: str | None = None, untracked=None,
+                  sources: bool = True, frd_limit: int = FRD_MAX_BYTES) -> Report:
+    """All checks and computations over a parsed project.
+
+    `root`: the project directory, needed only for the sha of the FRD (`sources`); None skips that check. `plans`: `PlanLink` of the plans of
+    the checkout that have a `Milestone:` line (all statuses; archived ones only count for nothing). `own_plan`: the relative path given by
+    `--plan`; that plan gives no `has-plan`. `untracked`: relative paths of milestone files and of the release plan that git does not track
+    (only `check` collects them; None: not checked)."""
+    found: list = []
+    release_notes: dict = {}   # version -> findings about it
+
+    def add(code, path, line, message, version=None):
+        finding = Finding(code, path, line, message, severity(code))
+        found.append(finding)
+        if version is not None:
+            release_notes.setdefault(version, []).append(finding)
+        return finding
+
+    items = project.milestones
+    count = len(items)
+    by_id: dict = {}
+    for position, item in enumerate(items):
+        if item.id is not None:
+            by_id.setdefault(item.id, []).append(position)
+    for identity, positions in by_id.items():
+        if len(positions) > 1:
+            names = ', '.join(items[position].path for position in positions)
+            for position in positions:
+                add('duplicate-id', items[position].path, None, f'{identity} is used by {len(positions)} files: {names}')
+
+    # graph of milestones (edges to dependencies)
+    edges = [[] for _ in range(count)]
+    for position, item in enumerate(items):
+        for dependency in item.depends_on:
+            targets = by_id.get(dependency)
+            if not targets:
+                add('unknown-dependency', item.path, item.depends_line, f'the dependency {dependency} does not exist')
+            else:
+                edges[position].extend(targets)
+    components = strongly_connected(count, edges)
+    cyclic = _cyclic(components, edges)
+    component_of = [0] * count
+    for number, component in enumerate(components):
+        for node in component:
+            component_of[node] = number
+        if any(node in cyclic for node in component):
+            names = sorted({items[node].id for node in component if items[node].id}, key=_number)
+            shown = ', '.join(names[:10]) + (', ...' if len(names) > 10 else '')
+            for node in component:
+                add('cycle', items[node].path, items[node].depends_line, f'the dependencies form a cycle: {shown}')
+
+    plan = project.release_plan
+    order: dict = {}
+    if plan.parsed:
+        for position, release in enumerate(plan.releases):
+            order.setdefault(release.version, position)
+
+    # per milestone
+    states = []
+    for position, item in enumerate(items):
+        state = MilestoneState(item)
+        states.append(state)
+        if not item.parsed:
+            continue
+        _check_dependencies(item, [items[target] for target in edges[position]], add)
+        _check_packages(item, add)
+        _check_releases(item, plan, order, add)
+        if item.status == 'done':
+            _check_done(item, add)
+        if item.status in ('planned', 'in_progress', 'done') and not item.opinions:
+            add('no-opinion', item.path, item.sections['opinion'].line if 'opinion' in item.sections else None,
+                f'{item.id}: no owner opinion is recorded (work may start; the opinion is not a gate)')
+        state.slices, state.requirements = _slices(item, order)
+
+    # releases
+    for release in plan.releases if plan.parsed else ():
+        for position, item in enumerate(items):
+            if not item.parsed:
+                continue
+            part = states[position].slice(release.version)
+            if part is None:
+                continue
+            if release.status == 'released':
+                if part.state == 'open':
+                    add('released-incomplete', item.path, item.releases_line,
+                        f'release {release.version} is `released`, but the slice of {item.id} is not complete', release.version)
+                elif part.state == 'empty' and part.listed:
+                    add('empty-slice', item.path, item.releases_line,
+                        f'release {release.version} is `released` and {item.id} has nothing in it', release.version)
+            elif release.status == 'cancelled' and part.packages_total:
+                add('release-cancelled', item.path, item.releases_line,
+                    f'release {release.version} is `cancelled`, but {item.id} still has packages in it', release.version)
+    for position, item in enumerate(items):
+        known = [order[version] for version in item.releases if version in order]
+        if not item.parsed or not known:
+            continue
+        earliest = min(known)
+        for target in edges[position]:
+            other = states[target]
+            late = [part.version for part in other.slices
+                    if part.version in order and part.state != 'empty' and order[part.version] > earliest]
+            if late:
+                add('release-dependency-order', item.path, item.releases_line,
+                    f'the dependency {other.id} has work in a later release ({", ".join(late)}) than the first release of {item.id}')
+
+    # sources
+    if sources and root is not None:
+        for item in items:
+            if item.parsed and item.source is not None and item.source.kind == 'frd' and item.source.path:
+                _check_source(item, root, frd_limit, add)
+
+    # plans
+    links = _check_plans(project, items, by_id, plans, add)
+    _check_progress(items, links, add)
+
+    for path in sorted(set(untracked or ())):
+        add('untracked-files', path, None, 'git does not track this file (ignored or not added); the milestones must be tracked')
+
+    findings = sorted(list(project.findings) + found, key=lambda finding: (finding.path, finding.line or 0, finding.code, finding.message))
+
+    # errors: own, of the release plan (for milestones with releases), then over the dependencies
+    own_errors: dict = {}
+    for finding in findings:
+        if finding.severity == 'error':
+            own_errors.setdefault(finding.path, {}).setdefault(finding.code, finding.path)
+    plan_errors = own_errors.get(plan.path, {})
+    totals: list = [None] * len(components)
+    for number, component in enumerate(components):
+        merged: dict = {}
+        for node in component:
+            for code, path in own_errors.get(items[node].path, {}).items():
+                merged.setdefault(code, path)
+            if items[node].releases:
+                for code, path in plan_errors.items():
+                    merged.setdefault(code, path)
+        for node in component:
+            for target in edges[node]:
+                if component_of[target] != number:
+                    for code, path in totals[component_of[target]].items():
+                        merged.setdefault(code, path)
+        totals[number] = merged
+
+    issues_of: dict = {}
+    for finding in findings:
+        issues_of.setdefault(finding.path, []).append(finding)
+    for position, state in enumerate(states):
+        state.errors = totals[component_of[position]]
+        state.issues = issues_of.get(state.path, [])
+        _readiness(state, [items[target] for target in edges[position]], links, own_plan)
+
+    identities = sorted(by_id, key=_number)
+    graph = _layers(identities, {identity: sorted({items[target].id for position in by_id[identity] for target in edges[position]},
+                                                 key=_number)
+                                 for identity in identities})
+    layer_of = {identity: number for number, row in enumerate(graph.layers) for identity in row}
+    for state in states:
+        state.layer = layer_of.get(state.id)
+
+    releases = []
+    for release in plan.releases if plan.parsed else ():
+        view = ReleaseState(release)
+        view.milestones = [(state, state.slice(release.version)) for state in states if state.slice(release.version) is not None]
+        releases.append(view)
+    spans = [(view, view.release.line, plan.releases[number + 1].line if number + 1 < len(plan.releases) else None)
+             for number, view in enumerate(releases)]
+    for finding in issues_of.get(plan.path, []):
+        for view, start, end in spans:
+            if finding.line is not None and finding.line >= start and (end is None or finding.line < end):
+                view.issues.append(finding)
+                break
+    for view in releases:
+        view.issues += release_notes.get(view.release.version, [])
+
+    status = 'FAIL' if any(finding.severity == 'error' for finding in findings) else 'PASS'
+    return Report(status, findings, states, releases, graph, project.enabled)
+
+
+def _check_dependencies(item, targets, add) -> None:
+    if item.status == 'abandoned':
+        return
+    for target in targets:
+        if target.status == 'abandoned':
+            add('dependency-abandoned', item.path, item.depends_line,
+                f'the dependency {target.id} is abandoned: change the dependency (owner decision)')
+    if item.status in ('in_progress', 'done') and any(target.status != 'done' for target in targets):
+        waiting = sorted({target.id for target in targets if target.status != 'done'}, key=_number)
+        add('started-before-dependency', item.path, item.status_line,
+            f'{item.id} is `{item.status}` while {", ".join(waiting)} is not `done`')
+
+
+def _check_packages(item, add) -> None:
+    packages = _first_packages(item)
+    decisions = {decision.id for decision in item.decisions}
+    identities = list(packages)
+    position = {identity: number for number, identity in enumerate(identities)}
+    edges = [[] for _ in identities]
+    for package in item.packages:
+        for dependency in package.depends_on:
+            target = packages.get(dependency)
+            if target is None:
+                add('unknown-package', item.path, package.line, f'{package.id} depends on {dependency}, which is not in the table')
+                continue
+            if packages[package.id] is package:
+                edges[position[package.id]].append(position[dependency])
+            if target.dropped is not None and package.dropped is None:
+                add('package-dependency-dropped', item.path, package.line,
+                    f'{package.id} depends on the dropped {dependency}: change the dependency')
+            if package.received is not None and target.received is None and target.dropped is None:
+                add('started-before-dependency', item.path, package.line,
+                    f'{package.id} is received while {dependency} it depends on is not')
+        if package.dropped is not None and package.dropped.decision not in decisions:
+            add('unknown-decision', item.path, package.line, f'{package.id}: the decision {package.dropped.decision} is not in the log')
+    components = strongly_connected(len(identities), edges)
+    for node in sorted(_cyclic(components, edges)):
+        package = packages[identities[node]]
+        add('package-cycle', item.path, package.line, f'{package.id}: the package dependencies form a cycle')
+    for requirement in item.requirements:
+        for identity in requirement.packages:
+            if identity not in packages:
+                add('unknown-package', item.path, requirement.line, f'requirement {requirement.id} names {identity}, which is not in the table')
+        if requirement.out_of_scope and requirement.out_of_scope not in decisions:
+            add('unknown-decision', item.path, requirement.line,
+                f'requirement {requirement.id}: the decision {requirement.out_of_scope} is not in the log')
+    for gate in item.gates:
+        if gate.before not in (None, ms.BEFORE_CLOSURE) and gate.before not in packages:
+            add('unknown-package', item.path, gate.line, f'{gate.id} is before {gate.before}, which is not in the table')
+        if gate.result is not None and gate.result not in decisions:
+            add('unknown-decision', item.path, gate.line, f'{gate.id}: the decision {gate.result} is not in the log')
+    if item.closure is not None and item.closure.decision not in decisions:
+        add('unknown-decision', item.path, item.closure.line, f'closure: the decision {item.closure.decision} is not in the log')
+
+
+def _check_releases(item, plan, order, add) -> None:
+    listed = item.releases
+    if listed and not plan.exists:
+        add('missing-release-plan', item.path, item.releases_line, f'{item.id} lists releases, but {plan.path} does not exist')
+    if listed and plan.parsed:
+        for version in listed:
+            if version not in order:
+                add('unknown-release', item.path, item.releases_line, f'release {version} is not in {plan.path}')
+    packages = _first_packages(item)
+    for package in item.packages:
+        if package.release is not None and package.release not in listed:
+            add('package-release-not-listed', item.path, package.line,
+                f'{package.id}: release {package.release} is not in the `Releases:` line of {item.id}')
+        if package.release is None and len(listed) > 1 and package.dropped is None:
+            add('unassigned-release', item.path, package.line, f'{package.id} has no release while {item.id} lists several')
+        mine = effective_release(item, package)
+        if package.dropped is not None or mine is None or mine not in order:
+            continue
+        for dependency in package.depends_on:
+            target = packages.get(dependency)
+            if target is None or target.dropped is not None:
+                continue
+            theirs = effective_release(item, target)
+            if theirs is None:
+                add('release-order', item.path, package.line, f'{package.id} (release {mine}) depends on {dependency} without a release')
+            elif theirs in order and order[theirs] > order[mine]:
+                add('release-order', item.path, package.line,
+                    f'{package.id} (release {mine}) depends on {dependency} of the later release {theirs}')
+
+
+def _check_done(item, add) -> None:
+    packages = _first_packages(item)
+    decisions = {decision.id for decision in item.decisions}
+
+    def incomplete(line, message):
+        add('done-incomplete', item.path, line, f'{item.id} is `done`, but {message}')
+
+    for requirement in item.requirements:
+        if requirement.out_of_scope:
+            continue
+        remaining = [identity for identity in requirement.packages if identity in packages and packages[identity].dropped is None]
+        if not remaining:
+            incomplete(requirement.line, f'requirement {requirement.id} has no package left: add one or decide `out of scope`')
+        elif not requirement.evidence:
+            incomplete(requirement.line, f'requirement {requirement.id} has no test or evidence')
+    for package in item.packages:
+        if package.received is None and package.dropped is None:
+            incomplete(package.line, f'{package.id} is neither received nor dropped')
+    for gate in item.gates:
+        if gate.result is None:
+            incomplete(gate.line, f'gate {gate.id} has no result')
+    result = item.sections.get('result')
+    if result is None or not result.text:
+        incomplete(result.line if result else None, 'the `## Result` section is empty')
+    if item.closure is None or item.closure.decision not in decisions:
+        incomplete(item.closure.line if item.closure else item.status_line,
+                   'no `Closure:` line names an entry of the decision log')
+
+
+def _check_source(item, root, limit, add) -> None:
+    source = item.source
+    problem = ms.source_path_problem(root, source.path)
+    if problem:
+        add('bad-source', item.path, source.line, f'FRD path refused: {problem}')
+        return
+    try:
+        data = ms.read_project_file(root, source.path, limit)
+    except FileNotFoundError:
+        add('source-unverified', item.path, source.line, 'the FRD is not in this checkout: its sha is not verified')
+        return
+    except ms.SkipFile as reason:
+        if ms.source_path_problem(root, source.path):
+            add('bad-source', item.path, source.line, f'FRD path refused: {reason}')
+        else:
+            add('source-unverified', item.path, source.line, f'the FRD is not read ({reason}): its sha is not verified')
+        return
+    current = blob_sha(data)
+    if source.sha not in (current, blob_sha(data.replace(b'\r\n', b'\n'))):
+        add('source-changed', item.path, source.line, f'the FRD changed: the file has {current}, the milestone names {source.sha}')
+
+
+def _check_plans(project, items, by_id, plans, add) -> dict:
+    """`(M<n>, P<k>) -> [PlanLink]` of the plans that are not archived and point at an existing package."""
+    links: dict = {}
+    active = [link for link in plans if link.status != PLAN_ARCHIVED]
+    if not project.enabled:
+        for link in active:
+            add('milestone-unverified', link.path, link.line,
+                f'the plan names `{link.value}`, but this checkout has no milestone files: readiness is not verified')
+        return links
+    for link in active:
+        target = link.target
+        known = False
+        if target is not None:
+            for position in by_id.get(target[0], ()):
+                if any(package.id == target[1] for package in items[position].packages):
+                    known = True
+        if not known:
+            add('unknown-plan-link', link.path, link.line, f'the plan names `{link.value}`, which is no package of a milestone')
+            continue
+        links.setdefault(target, []).append(link)
+    for target, group in links.items():
+        if len(group) > 1:
+            names = ', '.join(sorted(link.path for link in group))
+            for link in group:
+                add('duplicate-plan-link', link.path, link.line, f'{target[0]}/{target[1]} is named by several plans: {names}')
+    return links
+
+
+def _check_progress(items, links, add) -> None:
+    for item in items:
+        if not item.parsed or item.id is None:
+            continue
+        for package in _first_packages(item).values():
+            plans = links.get((item.id, package.id), [])
+            if item.status in ('draft', 'planned'):
+                if package.received is not None:
+                    add('progress-mismatch', item.path, item.status_line, f'{item.id} is `{item.status}`, but {package.id} is received')
+                for link in plans:
+                    if link.status in _STARTED_PLAN:
+                        add('progress-mismatch', item.path, item.status_line,
+                            f'{item.id} is `{item.status}`, but the plan of {package.id} is `{link.status}`')
+            elif item.status in ms.CLOSED_STATUSES:
+                for link in plans:
+                    if link.status in _OPEN_PLAN:
+                        add('progress-mismatch', item.path, item.status_line,
+                            f'{item.id} is `{item.status}`, but the plan of {package.id} is `{link.status}`')
+            if package.received is None and package.dropped is None:
+                for link in plans:
+                    if link.status == 'done':
+                        add('progress-mismatch', item.path, package.line, f'the plan of {package.id} is `done`, but the package is not received')
+
+
+def _normal(path: str | None) -> str | None:
+    if path is None:
+        return None
+    parts = [part for part in path.replace('\\', '/').split('/') if part not in ('', '.')]
+    return '/'.join(parts)
+
+
+def _readiness(state: MilestoneState, targets: list, links: dict, own_plan: str | None) -> None:
+    item = state.milestone
+    data = [Blocker('data-error', code, path) for code, path in sorted(state.errors.items())]
+    waiting = []
+    for dependency in item.depends_on:
+        found = [target for target in targets if target.id == dependency]
+        if not found:
+            waiting.append(Blocker('milestone-dependency', dependency, None))
+        for target in found:
+            if target.status != 'done':
+                waiting.append(Blocker('milestone-dependency', dependency, target.path))
+    if item.status != 'planned':
+        state.blocked_by.append(Blocker('milestone-status', item.status, item.path))
+    state.blocked_by += waiting + data
+    state.ready = not state.blocked_by
+    if not item.parsed:
+        return
+    own = _normal(own_plan)
+    packages = _first_packages(item)
+    common = []
+    if item.status not in ('planned', 'in_progress'):
+        common.append(Blocker('milestone-status', item.status, item.path))
+    common += waiting
+    for package in item.packages:
+        view = PackageState(package, effective_release(item, package))
+        blocked = list(common)
+        for dependency in package.depends_on:
+            target = packages.get(dependency)
+            if target is None or target.received is None:
+                blocked.append(Blocker('package-dependency', dependency, item.path))
+        for gate in item.gates:
+            if gate.before == package.id and gate.result is None:
+                blocked.append(Blocker('open-gate', gate.id, item.path))
+        for link in links.get((item.id, package.id), []):
+            if _normal(link.path) != own:
+                blocked.append(Blocker('has-plan', package.id, link.path))
+        if package.received is not None:
+            blocked.append(Blocker('received', package.id, item.path))
+        if package.dropped is not None:
+            blocked.append(Blocker('dropped', package.id, item.path))
+        view.blocked_by = blocked + data
+        view.ready = not view.blocked_by
+        state.packages.append(view)
+
+
+# --------------------------------------------------------------------------- JSON shapes (the caller adds `schema`, `status` and masks)
+
+def _issue(finding: Finding) -> dict:
+    return {'code': finding.code, 'severity': finding.severity, 'line': finding.line}
+
+
+def package_dict(view: PackageState, detail: bool = False) -> dict:
+    package = view.package
+    found = {'id': package.id, 'title': package.title, 'release': view.release,
+             'received': None if package.received is None else {'sha': package.received.sha, 'date': package.received.date},
+             'ready': view.ready, 'blockedBy': [blocker.as_dict() for blocker in view.blocked_by]}
+    if detail:
+        found.update({'line': package.line, 'dependsOn': list(package.depends_on), 'fileArea': package.file_area, 'risk': package.risk,
+                      'specPlan': package.spec_plan,
+                      'dropped': None if package.dropped is None else {'date': package.dropped.date, 'decision': package.dropped.decision}})
+    return found
+
+
+def requirement_dict(view: RequirementState) -> dict:
+    requirement = view.requirement
+    return {'id': requirement.id, 'line': requirement.line, 'packages': list(requirement.packages), 'remaining': list(view.remaining),
+            'outOfScope': requirement.out_of_scope, 'criterion': requirement.criterion, 'evidence': requirement.evidence,
+            'notes': requirement.notes, 'release': view.release, 'covered': view.covered}
+
+
+def milestone_dict(state: MilestoneState, detail: bool = False) -> dict:
+    """The row of `milestones[]` (spec, "`skillsync status` i strona statusu"); `detail` (for `show`) adds requirements and lines."""
+    item = state.milestone
+    found = {
+        'id': item.id, 'path': item.path, 'title': item.title, 'status': item.status, 'dependsOn': list(item.depends_on),
+        'ready': state.ready, 'blockedBy': [blocker.as_dict() for blocker in state.blocked_by],
+        'progress': state.total().counts(),
+        'packages': [package_dict(view, detail) for view in state.packages],
+        'releases': [part.as_dict() for part in state.slices],
+        'gates': [{'id': gate.id, 'title': gate.title, 'before': gate.before, 'result': gate.result} for gate in item.gates],
+        'decisions': [{'id': entry.id, 'when': entry.when, 'question': entry.question, 'choice': entry.choice, 'source': entry.source}
+                      for entry in item.decisions],
+        'opinions': [{'date': entry.date, 'text': entry.text} for entry in item.opinions],
+        'tracker': None,
+        'issues': [_issue(finding) for finding in state.issues],
+    }
+    if detail:
+        found['requirements'] = [requirement_dict(view) for view in state.requirements]
+        found['listedReleases'] = list(item.releases)
+        found['layer'] = state.layer
+    return found
+
+
+def release_dict(view: ReleaseState) -> dict:
+    release = view.release
+    return {'version': release.version, 'status': release.status, 'date': release.date,
+            'milestones': [{'id': state.id, 'state': part.state, **part.counts()} for state, part in view.milestones],
+            'issues': [_issue(finding) for finding in view.issues]}
+
+
+def graph_dict(graph: Graph) -> dict:
+    return {'layers': [list(row) for row in graph.layers], 'edges': [{'from': first, 'to': second} for first, second in graph.edges],
+            'cyclic': list(graph.cyclic)}
+
+
+def findings_dicts(findings) -> list:
+    return [finding.as_dict() for finding in findings]
