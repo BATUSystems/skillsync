@@ -37,6 +37,7 @@ import ipaddress
 import json
 import math
 import os
+import random
 import re
 import secrets
 import shutil
@@ -9626,6 +9627,38 @@ def listen_on_both_protocols(sock, address):
             pass
 
 
+# ── Two starts of one port at the same moment ──────────────────────────────
+
+LISTEN_ATTEMPTS = 5
+LISTEN_PAUSE = (0.01, 0.04)   # seconds between two attempts, random so that two starts part: about 100 ms in all
+
+
+class ListenRefused(OSError):
+    """`listen()` answered "address in use" although `bind()` succeeded: on Linux two sockets with `SO_REUSEADDR` both bind, and when
+    both listen at once both are refused. A port that somebody holds refuses `bind()` already."""
+
+
+def activate_listening(activate):
+    """`server_activate` of a server: run `activate()` and name the refusal that `retry_listen` repeats."""
+    try:
+        activate()
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        raise ListenRefused(error.errno, error.strerror) from error
+
+
+def retry_listen(start):
+    """Run `start()` (a socket made, bound and listening; it closes the socket when it fails) again after a `ListenRefused`, up to
+    `LISTEN_ATTEMPTS` times. The last refusal is raised, as every other error is at once."""
+    for _attempt in range(LISTEN_ATTEMPTS - 1):
+        try:
+            return start()
+        except ListenRefused:
+            time.sleep(random.uniform(*LISTEN_PAUSE))
+    return start()
+
+
 class PrototypeHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != 'nt'
@@ -9641,7 +9674,10 @@ class PrototypeHTTPServer(ThreadingHTTPServer):
         self.origin_kind = origin_kind   # None = the one of the configuration; a second server over the same app names its own
         if ':' in address[0]:
             self.address_family = socket.AF_INET6
-        ThreadingHTTPServer.__init__(self, address, handler)
+        retry_listen(lambda: ThreadingHTTPServer.__init__(self, address, handler))
+
+    def server_activate(self):
+        activate_listening(super().server_activate)
 
     def server_bind(self):
         listen_on_both_protocols(self.socket, self.server_address)
