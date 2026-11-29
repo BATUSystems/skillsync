@@ -6,6 +6,7 @@ A skip outside the baseline is a FAIL: a test that quietly stopped running must 
     python -m unittest discover -s tests -p 'test_skillsync*.py' -v 2>&1 | python scripts/check_skips.py
     python scripts/check_skips.py run.log --system ubuntu-latest --mode copy
     python scripts/check_skips.py run.log --emit        # print the baseline entries for this run
+    python scripts/check_skips.py run.log --partial     # a shard or a selected set of modules: only a count of the entries not met
 
 Baseline: `{"baselines": {"<system>/<mode>": [{"id": ..., "category": ...}, ...] | null}, "categories": {...}}`.
 `null` = not measured yet (the first CI run on that runner): a warning and exit 0.
@@ -115,8 +116,9 @@ def default_mode():
     return 'copy' if os.environ.get('SKILLSYNC_NO_SYMLINK') else 'symlink'
 
 
-def judge(text, baseline, key):
-    """Return `(exit_code, report_lines)`."""
+def judge(text, baseline, key, partial=False):
+    """Return `(exit_code, report_lines)`. `partial`: the log covers only some test modules (a shard, a selected set), so baseline entries
+    that did not skip are expected and reported as one count; a skip outside the baseline still fails."""
     skips, ran, summary_skipped = parse_skips(text)
     if not ran:
         raise InputError('no "Ran N tests" line in the input: zero collected tests is not a result')
@@ -157,7 +159,9 @@ def judge(text, baseline, key):
     if changed:
         lines.append(f'[FAIL] {len(changed)} test(s) skipped for another reason than their category:')
         lines.extend(f'  ~ {ident}  ({reason}); baseline category: {category}' for ident, reason, category in changed)
-    if stale:
+    if stale and partial:
+        lines.append(f'[info] partial run: {len(stale)} baseline entr{"y" if len(stale) == 1 else "ies"} not met (not listed)')
+    elif stale:
         lines.append(f'[info] {len(stale)} baseline entr{"y" if len(stale) == 1 else "ies"} not skipped in this run '
                      '(fine for a partial run; otherwise tighten the baseline):')
         lines.extend(f'  - {ident}' for ident in stale)
@@ -186,6 +190,8 @@ def main(argv=None):
     parser.add_argument('--system', help='baseline key part (linux, ubuntu-latest, windows-latest, macos-latest...); '
                                           'default from the platform')
     parser.add_argument('--mode', choices=('symlink', 'copy'), help='default: copy when SKILLSYNC_NO_SYMLINK is set')
+    parser.add_argument('--partial', action='store_true', help='the log covers only some modules (CI shard or selected tier): '
+                                                             'unmet baseline entries are only counted; a new skip still fails')
     parser.add_argument('--emit', action='store_true', help='print the baseline entries for this run and exit 0')
     args = parser.parse_args(argv)
     try:
@@ -201,7 +207,7 @@ def main(argv=None):
         return 0
     key = f'{args.system or default_system()}/{args.mode or default_mode()}'
     try:
-        code, lines = judge(text, load_baseline(args.baseline), key)
+        code, lines = judge(text, load_baseline(args.baseline), key, args.partial)
     except InputError as error:
         print(f'[error] {error}', file=sys.stderr)
         return 2

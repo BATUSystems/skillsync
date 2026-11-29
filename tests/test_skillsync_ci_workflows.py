@@ -16,12 +16,14 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import ci_plan  # noqa: E402  (the full matrix lives in the plan script: ci.yml takes the cells of the job from its output)
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
 WORKFLOWS = ROOT / ".github" / "workflows"
-HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py")
+HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py")
 SCRIPT_RE = re.compile(r"((?:scripts|tests)/[\w.-]+\.(?:py|sh|ps1))\b(.*)")
 GLOB_RE = re.compile(r"[\w./$-]*\*[\w.*-]*")
 EXPR_RE = re.compile(r"\$\{\{.*?\}\}", re.S)
@@ -104,7 +106,7 @@ def help_text(script):
 
 def problems_job_names(ci, smoke):
     errs = []
-    for name in ("test", "install-smoke", "e2e", "release-check", "leakcheck"):
+    for name in ("plan", "test", "tests", "install-smoke", "e2e", "release-check", "leakcheck"):
         if name not in ci["jobs"]:
             errs.append(f"ci.yml: brak zadania {name}")
     tags = (triggers(smoke) or {}).get("push", {}).get("tags", [])
@@ -114,45 +116,93 @@ def problems_job_names(ci, smoke):
 
 
 # Time limits of the `test` jobs: Windows 75, macOS 60, Ubuntu 45 minutes (about 1.4-1.6 times the longest job of five runs); the job names stay.
+# Windows and Python 3.14 are informational: the aggregate job `tests` relies on this exact expression (a failed cell reports success of its job).
+TEST_CONTINUE_ON_ERROR = "${{ matrix.os == 'windows-latest' || matrix.python == '3.14' }}"
+# A new push cancels the jobs of a pull request only; main, the nightly run and a manual start are never cancelled by a newer run.
+CANCEL_IN_PROGRESS = "${{ github.event_name == 'pull_request' }}"
 TEST_TIMEOUT = "${{ matrix.os == 'windows-latest' && 150 || matrix.os == 'macos-latest' && 90 || 90 }}"
 
 
-def problems_matrix(ci):
+def problems_matrix(ci, cells=None):
+    """The `test` job takes its cells from the plan; `cells` = the full matrix of scripts/ci_plan.py (a mutation hook for the tests)."""
     errs = []
     job = ci["jobs"].get("test")
     if job is None:
         return ["brak zadania test"]
+    if "plan" not in str(job.get("needs", "")):
+        errs.append(f"test: needs {job.get('needs')} (plan expected)")
     matrix = job["strategy"]["matrix"]
-    for key in ("os", "python", "mode"):
-        if key not in matrix:
-            errs.append(f"macierz bez klucza {key}")
-    if errs:
-        return errs
-    if sorted(matrix["os"]) != ["macos-latest", "ubuntu-latest", "windows-latest"]:
-        errs.append(f"os: {matrix['os']}")
-    if sorted(map(str, matrix["python"])) != ["3.11", "3.12", "3.13", "3.14"]:
-        errs.append(f"python: {matrix['python']}")
-    if sorted(matrix["mode"]) != ["copy", "symlink"]:
-        errs.append(f"mode: {matrix['mode']}")
-    combos = expand_matrix(matrix)
-    if len(combos) != 17:
-        errs.append(f"liczba kombinacji {len(combos)} != 17")
-    if any(c["os"] == "windows-latest" and c["mode"] == "symlink" for c in combos):
+    if "fromJSON(needs.plan.outputs.matrix)" not in "".join(str(matrix).split()):
+        errs.append(f"matrix not taken from the plan output: {matrix}")
+    cells = ci_plan.full_cells() if cells is None else cells
+    if len(cells) != 17:
+        errs.append(f"liczba kombinacji {len(cells)} != 17")
+    if any(c[0] == "windows-latest" and c[2] == "symlink" for c in cells):
         errs.append("kombinacja windows x symlink nie jest wykluczona")
-    keys = {(c["os"], str(c["python"]), c["mode"]) for c in combos}
+    keys = {(c[0], str(c[1]), c[2]) for c in cells}
     # 3.13 blocks like 3.11 and 3.12 on every system; 3.14 is informational and runs on Ubuntu only (both modes).
     want = ({(o, p, m) for o in ("ubuntu-latest", "macos-latest") for p in ("3.11", "3.12", "3.13") for m in ("symlink", "copy")}
             | {("windows-latest", p, "copy") for p in ("3.11", "3.12", "3.13")}
             | {("ubuntu-latest", "3.14", m) for m in ("symlink", "copy")})
     if keys != want:
         errs.append(f"zbiór kombinacji różni się od oczekiwanego: brak {sorted(want - keys)}, nadmiar {sorted(keys - want)}")
+    if not set(ci_plan.release_cells()) <= set(cells) or len(ci_plan.release_cells()) != 10:
+        errs.append(f"release matrix: {ci_plan.release_cells()}")
+    if set(ci_plan.SHARDS_BY_OS) != {"ubuntu-latest", "windows-latest", "macos-latest"} or ci_plan.SHARDS_BY_OS["macos-latest"] > 2:
+        errs.append(f"shards per system: {ci_plan.SHARDS_BY_OS} (the macOS pool is about 5 jobs)")
     if job.get("timeout-minutes") != TEST_TIMEOUT:
         errs.append(f"timeout test: {job.get('timeout-minutes')}")
     if ci["jobs"].get("e2e", {}).get("timeout-minutes") != 45:
         errs.append("timeout e2e != 45")
+    if job.get("continue-on-error") != TEST_CONTINUE_ON_ERROR:
+        errs.append(f"test: continue-on-error {job.get('continue-on-error')!r}")
     conc = ci.get("concurrency") or {}
-    if conc.get("cancel-in-progress") is not True:
-        errs.append("concurrency bez cancel-in-progress: true")
+    if conc.get("cancel-in-progress") != CANCEL_IN_PROGRESS:
+        errs.append(f"concurrency: cancel-in-progress {conc.get('cancel-in-progress')!r} (only pull requests may cancel)")
+    if "github.event_name" not in str(conc.get("group", "")):
+        errs.append("concurrency: the group must carry the event (a nightly run must not cancel the run of a push)")
+    return errs
+
+
+def problems_plan_and_aggregate(ci):
+    """Security of the plan (read-only token, no credentials, PR text only through env) and the single required check `tests`."""
+    errs = []
+    if ci.get("permissions") != {"contents": "read"}:
+        errs.append(f"permissions of the workflow: {ci.get('permissions')}")
+    for jname, job in ci["jobs"].items():
+        if "permissions" in job:
+            errs.append(f"{jname}: the job widens the permissions")
+        for step in steps_of(job):
+            if str(step.get("uses", "")).startswith("actions/checkout") and step.get("with", {}).get("persist-credentials") is not False:
+                errs.append(f"{jname}: checkout without persist-credentials: false")
+            run = step.get("run", "")
+            if re.search(r"\$\{\{\s*(github\.(event|head_ref|base_ref)|needs\.[\w-]+\.outputs)", run):
+                errs.append(f"{jname}/{step.get('name')}: github.event/head_ref/outputs interpolated in a script (use env)")
+    plan = ci["jobs"].get("plan", {})
+    pcalls = [s.get("run", "") for s in steps_of(plan)]
+    if not any("scripts/ci_plan.py" in r and "$GITHUB_OUTPUT" in r for r in pcalls):
+        errs.append("plan: no scripts/ci_plan.py with --github-output")
+    checkout = next((s for s in steps_of(plan) if str(s.get("uses", "")).startswith("actions/checkout")), {})
+    if checkout.get("with", {}).get("fetch-depth") != 0:
+        errs.append("plan: checkout needs fetch-depth: 0 (diff against the base)")
+    penv = plan.get("env", {})
+    for key, needle in (("HEAD_REF", "github.head_ref"), ("PR_LABELS", "labels"), ("BASE_SHA", "base.sha"), ("EVENT_NAME", "github.event_name")):
+        if needle not in str(penv.get(key, "")):
+            errs.append(f"plan: env {key} does not carry {needle}")
+    agg = ci["jobs"].get("tests", {})
+    if agg.get("name") != "tests":
+        errs.append(f"aggregate job name: {agg.get('name')}")
+    if set(agg.get("needs", [])) != {"plan", "test"}:
+        errs.append(f"aggregate needs: {agg.get('needs')}")
+    if "always()" not in str(agg.get("if", "")):
+        errs.append("aggregate: `if: always()` missing (a skipped or failed job must not skip the check)")
+    if "continue-on-error" in agg:
+        errs.append("aggregate: must not be continue-on-error")
+    script = " ".join(str(s.get("run", "")) for s in steps_of(agg))
+    if "|| true" in script or "continue-on-error" in str(steps_of(agg)):
+        errs.append("aggregate: the verdict must not be softened (|| true, continue-on-error)")
+    if '"$PLAN_RESULT" = success' not in script or '"$TEST_RESULT" = success' not in script:
+        errs.append("aggregate: does not require success of plan and test")
     return errs
 
 
@@ -207,13 +257,16 @@ def problems_contracts(ci, smoke):
         errs.append("test: brak SKILLSYNC_TEST_NODE")
     if "SKILLSYNC_E2E_CHROME" in text:
         errs.append("test: macierz nie może ustawiać SKILLSYNC_E2E_CHROME (K11)")
-    for need in ("py_compile", "unittest discover", "check_skips.py", "uv pip install --system -e .",
+    for need in ("py_compile", "-m unittest", "scripts/ci_shards.py", "check_skips.py", "--partial", "uv pip install --system -e .",
                  "tests/k1_grep.py", "--durations 30", "sys.version_info >= (3, 12)"):   # durations: Python 3.12+ only (3.11 rejects the option)
         if need not in text:
             errs.append(f"test: brak {need}")
     unit = next((str(s.get("run", "")) for s in steps_of(test) if s.get("name") == "Unit tests"), "")
-    if not any("unittest discover" in line and "$DURATIONS" in line for line in unit.splitlines()):
-        errs.append("test: the `unittest discover` line must carry $DURATIONS (the slowest tests in every log)")
+    if not any("-m unittest" in line and "$DURATIONS" in line and "$names" in line for line in unit.splitlines()):
+        errs.append("test: the `unittest` line must run the shard ($names) and carry $DURATIONS (the slowest tests in every log)")
+    unit_env = next((s.get("env", {}) for s in steps_of(test) if s.get("name") == "Unit tests"), {})
+    if "github.workspace" not in str(unit_env.get("PYTHONPATH", "")) or "plan.outputs.modules" not in str(unit_env.get("PLAN_MODULES", "")):
+        errs.append("test: Unit tests needs PYTHONPATH=<workspace>/tests (as `discover -s tests`) and PLAN_MODULES from the plan")
     uses = [s.get("uses", "") for s in steps_of(test)]
     for a in ("actions/setup-python", "astral-sh/setup-uv", "actions/setup-node"):
         if not any(u.startswith(a) for u in uses):
@@ -288,6 +341,15 @@ class CiWorkflowTests(unittest.TestCase):
     def test_matrix_and_limits(self):
         self.assertEqual(problems_matrix(self.ci), [])
 
+    def test_plan_is_read_only_and_the_aggregate_job_is_the_required_check(self):
+        self.assertEqual(problems_plan_and_aggregate(self.ci), [])
+
+    def test_the_plan_triggers_cover_nightly_dispatch_and_labels(self):
+        on = triggers(self.ci)
+        self.assertIn("schedule", on)
+        self.assertIn("workflow_dispatch", on)
+        self.assertTrue({"labeled", "unlabeled", "synchronize"} <= set(on["pull_request"]["types"]))
+
     def test_script_calls_match_argparse(self):
         calls = script_calls(self.ci) + script_calls(self.smoke)
         found = {c[2].split("/")[-1] for c in calls}
@@ -296,7 +358,7 @@ class CiWorkflowTests(unittest.TestCase):
 
     def test_emitted_and_used_flags_exist(self):
         # twarde dowody na pomocy rzeczywistych skryptów
-        for flag in ("--system", "--mode", "--emit"):
+        for flag in ("--system", "--mode", "--emit", "--partial"):
             self.assertIn(flag, help_text("check_skips.py"))
         for flag in ("--tag", "--version"):
             self.assertIn(flag, help_text("check_release.py"))
@@ -336,19 +398,64 @@ class MutationTests(unittest.TestCase):
         return copy.deepcopy(self.ci), copy.deepcopy(self.smoke)
 
     def test_expand_matrix_has_seventeen(self):
-        self.assertEqual(len(expand_matrix(self.ci["jobs"]["test"]["strategy"]["matrix"])), 17)
+        self.assertEqual(len(ci_plan.full_cells()), 17)
+        self.assertEqual(len(expand_matrix({"os": ["a", "b"], "mode": ["x"], "exclude": [{"os": "b"}], "include": [{"os": "c"}]})), 2)
 
     def test_python_314_is_informational_and_the_other_pythons_are_not(self):
         self.assertIn("matrix.python == '3.14'", self.ci["jobs"]["test"]["continue-on-error"])
 
     def test_drop_matrix_combination(self):
         ci, _ = self.mut()
-        ci["jobs"]["test"]["strategy"]["matrix"]["exclude"].append({"os": "macos-latest", "mode": "copy", "python": "3.12"})
-        self.assertTrue(problems_matrix(ci))
+        cells = [c for c in ci_plan.full_cells() if c != ("macos-latest", "3.12", "copy")]
+        self.assertTrue(problems_matrix(ci, cells))
 
     def test_remove_windows_exclusion(self):
         ci, _ = self.mut()
-        ci["jobs"]["test"]["strategy"]["matrix"]["exclude"] = []
+        self.assertTrue(problems_matrix(ci, ci_plan.full_cells() + [("windows-latest", "3.11", "symlink")]))
+
+    def test_matrix_not_taken_from_the_plan(self):
+        ci, _ = self.mut()
+        ci["jobs"]["test"]["strategy"]["matrix"] = {"os": ["ubuntu-latest"]}
+        self.assertTrue(problems_matrix(ci))
+
+    def test_plan_and_aggregate_mutations(self):
+        ci, _ = self.mut()
+        ci["jobs"]["tests"]["if"] = "success()"
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["tests"]["needs"] = ["test"]
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["plan"]["steps"][0]["with"]["persist-credentials"] = True
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["plan"]["steps"][-1]["run"] += ' --head-ref "${{ github.head_ref }}"'
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["permissions"] = {"contents": "write"}
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["plan"]["steps"][0]["with"]["fetch-depth"] = 1
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["tests"]["steps"][-1]["run"] += " || true"
+        self.assertTrue(problems_plan_and_aggregate(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["tests"]["steps"][-1]["continue-on-error"] = True
+        self.assertTrue(problems_plan_and_aggregate(ci))
+
+    def test_continue_on_error_and_concurrency_are_pinned_exactly(self):
+        ci, _ = self.mut()
+        ci["jobs"]["test"]["continue-on-error"] = "${{ matrix.os == 'windows-latest' }}"      # 3.14 would block
+        self.assertTrue(problems_matrix(ci))
+        ci, _ = self.mut()
+        ci["jobs"]["test"]["continue-on-error"] = True
+        self.assertTrue(problems_matrix(ci))
+        ci, _ = self.mut()
+        ci["concurrency"]["cancel-in-progress"] = True       # a push to main would cancel the nightly run
+        self.assertTrue(problems_matrix(ci))
+        ci, _ = self.mut()
+        ci["concurrency"]["group"] = "ci-${{ github.ref }}"
         self.assertTrue(problems_matrix(ci))
 
     def test_rename_job(self):
@@ -383,7 +490,7 @@ class MutationTests(unittest.TestCase):
         ci, smoke = self.mut()
         for step in ci["jobs"]["test"]["steps"]:
             if "check_skips.py" in step.get("run", "") and "--emit" not in step["run"]:
-                step["run"] += " --nieistniejaca-flaga"
+                step["run"] = step["run"].replace("$PARTIAL", "$PARTIAL --nieistniejaca-flaga")
         self.assertTrue(problems_script_calls({"ci.yml": ci, "release-smoke.yml": smoke}))
 
     def test_nonexistent_script(self):

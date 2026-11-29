@@ -151,6 +151,38 @@ class VerdictTests(CheckSkipsBase):
         self.assertEqual(self.check(log, self.baseline([{'id': A, 'category': 'needs-symlinks'}]), stdin=True).returncode, 0)
 
 
+class PartialRunTests(CheckSkipsBase):
+    """A shard or a selected set of modules (CI): entries of the baseline that are not met are no failure; a new skip still is."""
+
+    def test_a_partial_log_without_most_baseline_entries_passes_and_counts_them(self):
+        log = run_log(verbose_line(A, 'ok'))
+        baseline = self.baseline([{'id': B, 'category': 'needs-symlinks'}, {'id': CHROME_ID, 'category': 'e2e-chrome'}])
+        for args in ((), ('--partial',)):
+            result = self.check(log, baseline, *args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        partial = self.check(log, baseline, '--partial')
+        self.assertIn('partial run: 2 baseline entries not met', partial.stdout)
+        self.assertNotIn(f'- {B}', partial.stdout)
+
+    def test_a_new_skip_fails_in_a_partial_run(self):
+        log = run_log(verbose_line(A, f"skipped '{SYMLINKS}'"))
+        result = self.check(log, self.baseline([{'id': B, 'category': 'needs-symlinks'}]), '--partial')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f'+ {A}', result.stdout)
+
+    def test_a_skip_for_another_reason_fails_in_a_partial_run(self):
+        log = run_log(verbose_line(B, f"skipped '{CHROME}'"))
+        result = self.check(log, self.baseline([{'id': B, 'category': 'needs-symlinks'}]), '--partial')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def test_a_log_without_a_summary_is_still_unusable_in_a_partial_run(self):
+        result = self.check('test_a (x.Y) ... ok\n', self.baseline([]), '--partial')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+
+CHROME_ID = 'test_skillsync_c.Gamma.test_chrome'
+
+
 class NullBaselineTests(CheckSkipsBase):
     def test_a_null_key_warns_and_exits_zero_even_with_skips(self):
         log = run_log(verbose_line(A, f"skipped '{SYMLINKS}'"))

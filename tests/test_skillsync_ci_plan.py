@@ -1,0 +1,241 @@
+"""`scripts/ci_shards.py` (deterministic shards) and `scripts/ci_plan.py` (tier, matrix and modules of the CI test job)."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+import ci_plan  # noqa: E402
+import ci_shards  # noqa: E402
+
+TESTS_DIR = ROOT / 'tests'
+
+
+class ShardTests(unittest.TestCase):
+    def test_every_real_module_is_in_exactly_one_shard(self):
+        modules = ci_shards.discover(TESTS_DIR)
+        self.assertGreater(len(modules), 100)
+        for shards in (1, 2, 4, 7):
+            parts = ci_shards.split(modules, shards)
+            flat = [name for part in parts for name in part]
+            self.assertEqual(sorted(flat), modules, shards)
+            self.assertEqual(len(flat), len(set(flat)))
+            self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
+
+    def test_the_split_is_deterministic_and_ignores_input_order_and_prefix(self):
+        names = [f'test_skillsync_{letter}' for letter in 'dcbaefg']
+        first = ci_shards.split(names, 3)
+        self.assertEqual(first, ci_shards.split(['tests.' + n for n in reversed(names)], 3))
+        self.assertEqual(first[0], ['test_skillsync_a', 'test_skillsync_d', 'test_skillsync_g'])
+
+    def test_durations_balance_the_load_and_keep_the_partition(self):
+        names = ['test_skillsync_a', 'test_skillsync_b', 'test_skillsync_c', 'test_skillsync_d']
+        parts = ci_shards.split(names, 2, {'test_skillsync_a': 100.0, 'test_skillsync_b': 30.0, 'test_skillsync_c': 40.0, 'test_skillsync_d': 30.0})
+        self.assertEqual(parts, [['test_skillsync_a'], ['test_skillsync_b', 'test_skillsync_c', 'test_skillsync_d']])
+
+    def test_cli_prints_a_shard_and_checks_the_partition(self):
+        run = lambda *args, **kw: subprocess.run([sys.executable, str(ROOT / 'scripts' / 'ci_shards.py'), *args], capture_output=True, text=True, timeout=60, **kw)
+        check = run('--shards', '4', '--check')
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertIn('partition ok', check.stdout)
+        seen = []
+        for index in range(4):
+            out = run('--shards', '4', '--index', str(index))
+            self.assertEqual(out.returncode, 0, out.stderr)
+            seen.extend(out.stdout.split())
+        self.assertEqual(sorted(seen), ci_shards.discover(TESTS_DIR))
+        listed = run('--shards', '2', '--index', '1', '--stdin', input='tests.test_skillsync_b\ntests.test_skillsync_a\ntest_skillsync_c\n')
+        self.assertEqual(listed.stdout.split(), ['test_skillsync_b'])
+        self.assertEqual(run('--shards', '2', '--index', '2').returncode, 2)
+        self.assertEqual(run('--shards', '0', '--index', '0').returncode, 2)
+
+
+class DecideTests(unittest.TestCase):
+    def tier(self, changed, event='pull_request', head_ref='feat/x', labels=()):
+        return ci_plan.decide(event, head_ref, set(labels), changed)[0]
+
+    def test_events_force_the_full_matrix_and_release_branches_labels_and_unknown_diffs_the_release_matrix(self):
+        for event in ('push', 'schedule', 'workflow_dispatch'):
+            self.assertEqual(self.tier(['README.md'], event=event), 'full', event)
+        self.assertEqual(self.tier(['README.md'], head_ref='release/2.1.0'), 'release')
+        self.assertEqual(self.tier(['README.md'], labels=['ci:full']), 'release')
+        self.assertEqual(self.tier(None), 'release')
+        self.assertEqual(self.tier([]), 'release')
+
+    def test_core_and_ci_paths_force_the_release_matrix(self):
+        for path in ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'library/hooks/x.sh',
+                     '.github/workflows/ci.yml', 'tests/skip-baseline.json', 'tests/ci-durations.json', 'scripts/merge_modules.py', 'scripts/ci_plan.py',
+                     'scripts/ci_shards.py', 'pyproject.toml'):
+            self.assertEqual(self.tier(['docs/a.md', path]), 'release', path)
+
+    def test_a_path_the_module_selection_cannot_see_forces_release(self):
+        # package data, library, layers, launchers, shell scripts and non-Markdown files under docs/: merge_modules reads only Python files and tests/
+        for path in ('skillsync_workflow/data/i18n/pl.json', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/attribution-patterns.json',
+                     'skillsync_workflow/data/test_tools.json', 'library/skills/feature/SKILL.md', 'library/instructions/x.md', 'layers/core/layer.yaml',
+                     'skillsync', 'skillsync-ctl', 'install.sh', 'skillsync-windows.ps1', 'scripts/smoke.sh', 'scripts/smoke.ps1', 'docs/domain/index.yaml',
+                     'docs/site/logo.svg', 'LICENSE', '.gitleaks.toml', 'tools/x.py'):
+            for companion in (['skillsync_workflow/status.py'], ['README.md']):
+                self.assertEqual(self.tier(companion + [path]), 'release', path)
+
+    def test_documents_only_is_docs(self):
+        self.assertEqual(self.tier(['README.md', 'CHANGELOG.md', 'docs/cli.md', 'docs/lessons/new.md', 'docs/domain/x.md']), 'docs')
+
+    def test_not_docs_but_still_selected(self):
+        self.assertEqual(self.tier(['docs/cli.md', 'skillsync_workflow/status.py']), 'selected')
+        self.assertEqual(self.tier(['scripts/check_skips.py']), 'selected')
+        self.assertEqual(self.tier(['tests/test_x.py']), 'selected')
+        self.assertEqual(self.tier(['tests/fixtures/a/b.json']), 'selected')
+        self.assertEqual(self.tier(['skillsync_workflow/status.py']), 'selected')
+        self.assertEqual(self.tier(['docs/examples/personal-layer/README.md']), 'selected')       # a layer the tests walk by directory
+
+    def test_the_examples_directory_is_never_docs(self):
+        self.assertEqual(self.tier(['docs/examples/personal-layer/layer.yaml']), 'release')       # not Markdown: the analysis does not see it
+
+    def test_the_reason_is_one_printable_line(self):
+        reason = ci_plan.plan('pull_request', 'x', set(), 'b', 'HEAD', ROOT, ['docs/a.md', 'bad\nname\x1b[0m.dat'])['reason']
+        self.assertNotRegex(reason, r'[\n\r\x00-\x1f]')
+        self.assertNotIn('\n', ci_plan.one_line('a\nb\r\nc'))
+
+
+class PlanTests(unittest.TestCase):
+    def test_full_matrix_is_the_seventeen_cells_with_shards_per_system(self):
+        cells = ci_plan.full_cells()
+        self.assertEqual(len(cells), 17)
+        self.assertNotIn(('windows-latest', '3.12', 'symlink'), cells)
+        self.assertNotIn(('macos-latest', '3.14', 'copy'), cells)
+        self.assertIn(('ubuntu-latest', '3.14', 'symlink'), cells)
+        result = ci_plan.plan('push', 'main', set(), '', 'HEAD', ROOT)
+        self.assertEqual(result['tier'], 'full')
+        include = result['matrix']['include']
+        self.assertEqual(len(include), sum(ci_plan.SHARDS_BY_OS[c[0]] for c in cells))
+        self.assertEqual(result['modules'], [])
+        for item in include:
+            self.assertEqual(item['shards'], ci_plan.SHARDS_BY_OS[item['os']])
+            self.assertLess(item['index'], item['shards'])
+        self.assertEqual(len({(i['os'], i['python'], i['mode'], i['index']) for i in include}), len(include))
+
+    def test_release_matrix_has_311_and_the_highest_python_of_every_system(self):
+        cells = ci_plan.release_cells()
+        self.assertEqual(set(cells), {('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.11', 'copy'), ('ubuntu-latest', '3.14', 'symlink'),
+                                      ('ubuntu-latest', '3.14', 'copy'), ('macos-latest', '3.11', 'symlink'), ('macos-latest', '3.11', 'copy'),
+                                      ('macos-latest', '3.13', 'symlink'), ('macos-latest', '3.13', 'copy'), ('windows-latest', '3.11', 'copy'),
+                                      ('windows-latest', '3.13', 'copy')})
+        self.assertLessEqual(set(cells), set(ci_plan.full_cells()))
+        result = ci_plan.plan('pull_request', 'release/2.1.0', set(), 'b', 'HEAD', ROOT, ['README.md'])
+        self.assertEqual(result['tier'], 'release')
+        self.assertEqual(result['modules'], [])        # every module: the shards discover them
+        self.assertEqual(len(result['matrix']['include']), 4 * 4 + 4 * 2 + 2 * 3)
+
+    def test_docs_tier_runs_one_cell_with_the_guards_and_the_tests_that_name_the_document(self):
+        result = ci_plan.plan('pull_request', 'docs/x', set(), 'b', 'HEAD', ROOT, ['docs/upgrading.md'])
+        self.assertEqual(result['tier'], 'docs')
+        self.assertEqual(len(result['matrix']['include']), 1)
+        self.assertEqual(result['matrix']['include'][0]['os'], 'ubuntu-latest')
+        self.assertIn('test_skillsync_repo_hygiene', result['modules'])
+        self.assertIn('test_skillsync_upgrading_headings', result['modules'])
+
+    def test_a_new_lesson_selects_the_front_matter_tests_by_directory_and_by_force(self):
+        result = ci_plan.plan('pull_request', 'docs/x', set(), 'b', 'HEAD', ROOT, ['docs/lessons/2026-11-30-new-lesson.md'])
+        self.assertEqual(result['tier'], 'docs')
+        self.assertIn('test_skillsync_lessons_frontmatter', result['modules'])
+        self.assertIn('test_skillsync_domain_frontmatter', result['modules'])
+        # by the directory alone, without the forced pair: a test whose text names docs/lessons
+        named = ci_plan.referencing_tests(ROOT, ['docs/lessons/2026-11-30-new-lesson.md']) - set(ci_plan.FRONTMATTER_TESTS)
+        self.assertTrue(named, 'some test names docs/lessons')
+
+    def test_a_selected_pull_request_with_markdown_adds_the_tests_that_name_it(self):
+        result = ci_plan.plan('pull_request', 'fix/x', set(), 'b', 'HEAD', ROOT, ['skillsync_workflow/status.py', 'docs/upgrading.md'])
+        self.assertEqual(result['tier'], 'selected')
+        self.assertIn('test_skillsync_upgrading_headings', result['modules'])
+
+    def test_selected_tier_has_the_four_reduced_cells(self):
+        result = ci_plan.plan('pull_request', 'fix/x', set(), 'b', 'HEAD', ROOT, ['skillsync_workflow/status.py'])
+        self.assertEqual(result['tier'], 'selected')
+        self.assertEqual({(i['os'], i['python'], i['mode']) for i in result['matrix']['include']}, set(ci_plan.SELECTED_CELLS))
+        self.assertIn(('ubuntu-latest', '3.12', 'copy'), ci_plan.SELECTED_CELLS)       # a blocking copy cell (3.14 is informational)
+        self.assertNotIn(('ubuntu-latest', '3.14', 'copy'), ci_plan.SELECTED_CELLS)
+        self.assertTrue(all(i['shards'] == 1 for i in result['matrix']['include']))
+
+    def test_a_large_selected_set_uses_two_shards(self):
+        original = ci_plan.SELECTED_SPLIT
+        ci_plan.SELECTED_SPLIT = 5      # the guard set alone is 11 modules
+        try:
+            result = ci_plan.plan('pull_request', 'fix/x', set(), 'b', 'HEAD', ROOT, ['skillsync_workflow/status.py'])
+        finally:
+            ci_plan.SELECTED_SPLIT = original
+        self.assertEqual(len(result['matrix']['include']), 2 * len(ci_plan.SELECTED_CELLS))
+
+    def git_repo(self):
+        directory = tempfile.mkdtemp(prefix='skillsync-ciplan-git-')
+        self.addCleanup(__import__('shutil').rmtree, directory, ignore_errors=True)
+        def git(*args):
+            return subprocess.run(['git', '-C', directory, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        git('init', '-q')
+        return directory, git
+
+    def write(self, directory, files):
+        for name, text in files.items():
+            path = os.path.join(directory, *name.split('/'))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(text)
+
+    def test_the_git_path_selects_modules_and_falls_back_to_release(self):
+        directory, git = self.git_repo()
+        self.write(directory, {'skillsync_workflow/status.py': 'X = 1\n', 'tests/test_skillsync_status.py': 'from skillsync_workflow import status\n',
+                               'tests/test_skillsync_other.py': 'pass\n', 'tests/test_skillsync_repo_hygiene.py': '', 'README.md': 'a\n'})
+        git('add', '-A'); git('commit', '-q', '-m', 'base')
+        base = git('rev-parse', 'HEAD')
+        self.write(directory, {'skillsync_workflow/status.py': 'X = 2\n'})
+        git('add', '-A'); git('commit', '-q', '-m', 'change')
+        selected = ci_plan.plan('pull_request', 'fix/x', set(), base, 'HEAD', directory)
+        self.assertEqual(selected['tier'], 'selected')
+        self.assertIn('test_skillsync_status', selected['modules'])
+        self.assertNotIn('test_skillsync_other', selected['modules'])
+        # an empty diff (base == head) and an unknown base are not guessed: the release matrix
+        self.assertEqual(ci_plan.plan('pull_request', 'fix/x', set(), git('rev-parse', 'HEAD'), 'HEAD', directory)['tier'], 'release')
+        unknown = ci_plan.plan('pull_request', 'fix/x', set(), '0' * 40, 'HEAD', directory)
+        self.assertEqual(unknown['tier'], 'release')
+        self.assertEqual(unknown['modules'], [])
+        # a pull request without a base sha at all (the event carries none) is unknown as well
+        self.assertEqual(ci_plan.plan('pull_request', 'fix/x', set(), '', 'HEAD', directory)['tier'], 'release')
+
+    def test_a_failure_of_the_module_selection_itself_is_release(self):
+        original = ci_plan.merge_modules.select
+        def broken(*args):
+            raise ci_plan.merge_modules.GitError('boom')
+        ci_plan.merge_modules.select = broken
+        try:
+            directory, git = self.git_repo()
+            self.write(directory, {'a.py': ''})
+            git('add', '-A'); git('commit', '-q', '-m', 'one')
+            base = git('rev-parse', 'HEAD')
+            self.write(directory, {'skillsync_workflow/status.py': 'X = 1\n'})
+            git('add', '-A'); git('commit', '-q', '-m', 'two')
+            result = ci_plan.plan('pull_request', 'fix/x', set(), base, 'HEAD', directory)
+        finally:
+            ci_plan.merge_modules.select = original
+        self.assertEqual(result['tier'], 'release')
+        self.assertIn('boom', result['reason'])
+
+    def test_cli_dry_run_writes_github_outputs(self):
+        handle, name = tempfile.mkstemp(prefix='skillsync-ciplan-')
+        os.close(handle)
+        out = Path(name)
+        self.addCleanup(out.unlink, missing_ok=True)
+        done = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'ci_plan.py'), '--event', 'pull_request', '--head-ref', 'x', '--changed', 'README.md',
+                               '--github-output', str(out)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        values = dict(line.split('=', 1) for line in out.read_text(encoding='utf-8').splitlines())
+        self.assertEqual(values['tier'], 'docs')
+        self.assertEqual(len(json.loads(values['matrix'])['include']), 1)
+        self.assertIn('test_skillsync_ci_workflows', values['modules'].split())
+
+
+if __name__ == '__main__':
+    unittest.main()

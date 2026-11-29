@@ -15,8 +15,11 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
   literal      a string literal on an added or removed line of a changed product file (messages: at least 12 characters and
                a space, so identifiers, paths and module prefixes do not count; f-string placeholders are cut out) occurs in a string of the test (either contains the
                other) or in a fixture the test reads;
-  fixture      a changed non-Python file under `tests/` (fixtures) is named by a string in the test (basename, stem prefix
-               such as `expected`, or its directory);
+  version      `skillsync_workflow/__init__.py` changed only on `__version__` lines (a version bump): it does NOT start the `import` rule (every importer
+               of the package, about 270 modules, would run); the tests that mention `__version__` are selected instead. Any other change of the file works as before;
+  fixture      a changed non-Python file under `tests/` (fixtures) is named by a string in the test (basename, the last two path components
+               such as `docs/releases.md`, stem prefix
+               such as `expected`, or its directory unless the directory name is generic: GENERIC_DIRS);
   expected     any file of `skillsync_workflow/` changed and the test reads `expected*` fixtures (their content mirrors the product output);
   unparsable   the test file does not parse - selected for safety;
   artefact     a file that feeds the artefacts `skillsync link` generates changed (ARTEFACT_SOURCES: the generator `cli.py`/`layers.py`/`guardhook.py` and the helpers
@@ -54,6 +57,10 @@ ENGINE_SOURCES = ('library/skills/prototype/assets/repo/prototype.js', 'tests/fi
 ENGINE_TESTS = ('test_skillsync_prototype_engine',)
 ENGINE_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE'
 PRODUCT_DIRS = ('skillsync_workflow', 'scripts', 'tests')
+VERSION_FILE = 'skillsync_workflow/__init__.py'
+VERSION_LINE = re.compile(r'^\s*__version__\s*=')
+# Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
+GENERIC_DIRS = ('tests', 'fixtures', 'fixture', 'data', 'docs', 'expected', 'library', 'scripts', 'assets')
 MIN_LITERAL = 12
 STRING = re.compile(r"""(?P<q>'|")(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
 PLACEHOLDER = re.compile(r'\{[^{}]*\}')
@@ -98,6 +105,13 @@ def diff_literals(repo, base, head, paths):
                     if len(part) >= MIN_LITERAL and re.search(r'\s', part):
                         found.add(part)
     return found
+
+
+def only_version_lines(repo, base, head, path):
+    """True when the diff of `path` adds and removes nothing but `__version__ = ...` lines (and is not empty)."""
+    text = git(repo, 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}', '--', path)
+    body = [line[1:] for line in text.split('\n') if line and line[0] in '+-' and not line.startswith(('+++', '---'))]
+    return bool(body) and all(VERSION_LINE.match(line) for line in body)
 
 
 def dotted(path):
@@ -172,7 +186,8 @@ def select(repo, base, head):
         if text not in reasons[test]:
             reasons[test].append(text)
 
-    changed_py = {path for path, status in changed.items() if path.endswith('.py') and status != 'D'}
+    version_bump = changed.get(VERSION_FILE) == 'M' and only_version_lines(repo, base, head, VERSION_FILE)
+    changed_py = {path for path, status in changed.items() if path.endswith('.py') and status != 'D' and not (version_bump and path == VERSION_FILE)}
     changed_modules = {by_path[path] for path in changed_py if path in by_path}
     deleted_py = {path for path, status in changed.items() if path.endswith('.py') and status == 'D'}
     deleted_modules = {dotted(path) for path in deleted_py} | {dotted(path).rsplit('.', 1)[-1] for path in deleted_py if path.startswith('tests/')}  # bare `import helper` too
@@ -266,12 +281,17 @@ def select(repo, base, head):
             keys = {file.name}
             if file.stem.startswith('expected'):
                 keys.add('expected')
-            case = file.parent.name if file.parent.name not in ('tests', 'fixtures') and len(file.parent.name) >= 4 else None
-            if any(key in value for key in keys for value in values) or (case and any(case in value for value in values)):
+            keys.add(file.parent.name + '/' + file.name)   # `docs/releases.md`: the last two components name the file better than the directory alone
+            case = file.parent.name if file.parent.name not in GENERIC_DIRS and len(file.parent.name) >= 4 else None
+            if any(key in value.replace('\\', '/') for key in keys for value in values) or (case and any(case in value for value in values)):
                 add(name, f'fixture: {fixture}')
         if any(path.startswith('skillsync_workflow/') for path in changed_product) and any('expected' in value for value in values):
             add(name, 'expected: reads expected* fixtures and the product changed')
 
+    if version_bump:
+        for name, path in tests.items():
+            if '__version__' in (repo / path).read_text(encoding='utf-8-sig', errors='replace'):
+                add(name, f'version: {VERSION_FILE} changed only in __version__')
     artefact_hits = sorted(path for path, status in changed.items() if status != 'D' and path.startswith(ARTEFACT_SOURCES))
     if artefact_hits:
         for name in ARTEFACT_TESTS:
