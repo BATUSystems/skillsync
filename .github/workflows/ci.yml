@@ -149,7 +149,8 @@ jobs:
           echo "UI_VERIFY_TEST_CACHE=$RUNNER_TEMP/ui-verify-cache" >> "$GITHUB_ENV"
           UI_VERIFY_CACHE_DIR="$RUNNER_TEMP/ui-verify-cache" node library/skills/ui-verify/scripts/install.mjs
       - name: Unit tests
-        # Shard of the tier: `full` splits every module of tests/test_skillsync*.py (scripts/ci_shards.py), the reduced tiers split the module list of the plan.
+        # Shard of the tier: `full` splits every module of tests/test_skillsync*.py (scripts/ci_shards.py), the reduced tiers split the module list of the plan;
+        # scripts/ci_run_modules.py runs the shard with the loading behaviour of `unittest discover`.
         # PYTHONPATH=tests reproduces what `unittest discover -s tests` does (the helpers of tests/ import as top-level modules).
         env:
           PYTHONPATH: ${{ github.workspace }}/tests
@@ -168,7 +169,8 @@ jobs:
           fi
           if [ -z "$names" ]; then echo "::error::the shard $SHARD_INDEX/$SHARDS has no test modules"; exit 1; fi
           echo "shard $SHARD_INDEX of $SHARDS: $(echo "$names" | wc -l | tr -d ' ') modules"
-          $PY -m unittest $names -v $DURATIONS 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+          # ci_run_modules.py loads the modules like `discover`: a module-level SkipTest (install.sh on Windows) is one skipped test, not a crash of the plain unittest command line.
+          $PY scripts/ci_run_modules.py $DURATIONS $names 2>&1 | tee "$RUNNER_TEMP/unittest.log"
       - name: Skips against the baseline
         # Exit 0 = within the baseline or key `null` (warning until the first run of the runner is measured).
         # --partial (every tier except `full`): a reduced tier runs only some modules, so unmet baseline entries are not an error; a NEW skip still fails.

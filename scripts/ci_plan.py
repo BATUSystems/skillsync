@@ -10,7 +10,7 @@ Tiers (the first that applies wins):
   release   every module on the release matrix (10 cells: 3.11 and the highest Python of the system, both modes where they exist):
             a pull request from a `release/*` branch or with the label `ci:full`, or a change of the generator/link core
             (ARTEFACT_CORE), of `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `scripts/merge_modules.py`,
-            `scripts/ci_*.py` (the selection or the split itself), `pyproject.toml`; an unknown base (no diff) as well. The whole suite,
+            `scripts/ci_*.py` (the selection, the split or the runner itself), `pyproject.toml`; an unknown base (no diff) as well. The whole suite,
             but fewer cells: the free plan runs about 20 jobs at once, macOS about 5 (see SHARDS_BY_OS);
   docs      a change of only `*.md` files at the root and under `docs/` (not `docs/examples/`, not other file types): the guard set of
             `merge_modules.py`, both front matter tests and the tests that name a changed document, or its directory (`docs/lessons`), in a string,
@@ -44,7 +44,7 @@ FULL_BRANCH_PREFIX = 'release/'
 # generator and link core: a change there can break anything, so it gets the whole suite (ARTEFACT_SOURCES of merge_modules, narrowed to the core)
 ARTEFACT_CORE = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'library/hooks/')
 FULL_PATHS = ARTEFACT_CORE + ('.github/workflows/', 'tests/skip-baseline.json', 'tests/ci-durations.json', 'scripts/merge_modules.py',
-                              'scripts/ci_plan.py', 'scripts/ci_shards.py', 'pyproject.toml')
+                              'scripts/ci_plan.py', 'scripts/ci_shards.py', 'scripts/ci_run_modules.py', 'pyproject.toml')
 SYSTEMS = ('ubuntu-latest', 'windows-latest', 'macos-latest')
 PYTHONS = ('3.11', '3.12', '3.13', '3.14')
 MODES = ('symlink', 'copy')

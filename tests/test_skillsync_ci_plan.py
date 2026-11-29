@@ -69,7 +69,7 @@ class DecideTests(unittest.TestCase):
     def test_core_and_ci_paths_force_the_release_matrix(self):
         for path in ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'library/hooks/x.sh',
                      '.github/workflows/ci.yml', 'tests/skip-baseline.json', 'tests/ci-durations.json', 'scripts/merge_modules.py', 'scripts/ci_plan.py',
-                     'scripts/ci_shards.py', 'pyproject.toml'):
+                     'scripts/ci_shards.py', 'scripts/ci_run_modules.py', 'pyproject.toml'):
             self.assertEqual(self.tier(['docs/a.md', path]), 'release', path)
 
     def test_a_path_the_module_selection_cannot_see_forces_release(self):

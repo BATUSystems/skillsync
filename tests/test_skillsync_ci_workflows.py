@@ -23,7 +23,7 @@ from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
 WORKFLOWS = ROOT / ".github" / "workflows"
-HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py")
+HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py", "ci_run_modules.py")
 SCRIPT_RE = re.compile(r"((?:scripts|tests)/[\w.-]+\.(?:py|sh|ps1))\b(.*)")
 GLOB_RE = re.compile(r"[\w./$-]*\*[\w.*-]*")
 EXPR_RE = re.compile(r"\$\{\{.*?\}\}", re.S)
@@ -257,13 +257,15 @@ def problems_contracts(ci, smoke):
         errs.append("test: brak SKILLSYNC_TEST_NODE")
     if "SKILLSYNC_E2E_CHROME" in text:
         errs.append("test: macierz nie może ustawiać SKILLSYNC_E2E_CHROME (K11)")
-    for need in ("py_compile", "-m unittest", "scripts/ci_shards.py", "check_skips.py", "--partial", "uv pip install --system -e .",
+    for need in ("py_compile", "scripts/ci_run_modules.py", "scripts/ci_shards.py", "check_skips.py", "--partial", "uv pip install --system -e .",
                  "tests/k1_grep.py", "--durations 30", "sys.version_info >= (3, 12)"):   # durations: Python 3.12+ only (3.11 rejects the option)
         if need not in text:
             errs.append(f"test: brak {need}")
     unit = next((str(s.get("run", "")) for s in steps_of(test) if s.get("name") == "Unit tests"), "")
-    if not any("-m unittest" in line and "$DURATIONS" in line and "$names" in line for line in unit.splitlines()):
-        errs.append("test: the `unittest` line must run the shard ($names) and carry $DURATIONS (the slowest tests in every log)")
+    if not any("scripts/ci_run_modules.py" in line and "$DURATIONS" in line and "$names" in line for line in unit.splitlines()):
+        errs.append("test: the runner line must run the shard ($names) through scripts/ci_run_modules.py and carry $DURATIONS (the slowest tests in every log)")
+    if "-m unittest" in unit:
+        errs.append("test: `python -m unittest <names>` crashes on a module-level SkipTest (install.sh on Windows); use scripts/ci_run_modules.py")
     unit_env = next((s.get("env", {}) for s in steps_of(test) if s.get("name") == "Unit tests"), {})
     if "github.workspace" not in str(unit_env.get("PYTHONPATH", "")) or "plan.outputs.modules" not in str(unit_env.get("PLAN_MODULES", "")):
         errs.append("test: Unit tests needs PYTHONPATH=<workspace>/tests (as `discover -s tests`) and PLAN_MODULES from the plan")
@@ -443,6 +445,12 @@ class MutationTests(unittest.TestCase):
         ci, _ = self.mut()
         ci["jobs"]["tests"]["steps"][-1]["continue-on-error"] = True
         self.assertTrue(problems_plan_and_aggregate(ci))
+
+    def test_the_shard_is_not_run_with_python_m_unittest(self):
+        ci, smoke = self.mut()
+        step = next(s for s in ci["jobs"]["test"]["steps"] if s.get("name") == "Unit tests")
+        step["run"] = step["run"].replace("scripts/ci_run_modules.py $DURATIONS $names", "-m unittest $names -v $DURATIONS")
+        self.assertTrue(problems_contracts(ci, smoke))
 
     def test_continue_on_error_and_concurrency_are_pinned_exactly(self):
         ci, _ = self.mut()
