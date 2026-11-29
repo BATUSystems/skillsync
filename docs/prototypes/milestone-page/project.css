@@ -1,0 +1,107 @@
+/* Style projektu — ten plik nie jest nadpisywany przez sync ani migrate */
+/* Powłoka strony statusu (wzór: unified-page, multiwt-tabs) */
+.up-app { padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 14px; background: var(--background); color: var(--foreground); }
+.up-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.up-head-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.up-who { display: inline-flex; align-items: center; gap: 6px; }
+.mw-tabs { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.mw-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+.mw-tab:hover { background: var(--muted); color: var(--foreground); }
+.mw-tab.is-active { background: var(--card); color: var(--foreground); border-color: var(--border); margin-bottom: -1px; box-shadow: inset 0 2px 0 var(--ring); }
+.mw-tab-name { font-weight: 600; }
+.mw-tab-sub { font-size: .8em; color: var(--muted-foreground); }
+.mw-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.up-subtabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.up-sub { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
+.up-sub:hover { color: var(--foreground); }
+.up-sub.is-active { color: var(--foreground); border-bottom-color: var(--ring); font-weight: 600; }
+.up-sub-key { margin-left: auto; }
+.up-dl { display: grid; grid-template-columns: 9rem 1fr; gap: 6px 12px; margin: 0 0 8px; }
+.up-dl dt { color: var(--muted-foreground); }
+.up-dl dd { margin: 0; }
+.up-app :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.up-app h3, .up-app h4, .up-app p { margin: 0; }
+
+/* Zakładka „Milestone'y” */
+.ms-views { display: flex; flex-wrap: wrap; gap: 6px; }
+.ms-view { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--muted-foreground); font: inherit; cursor: pointer; }
+.ms-view:hover { color: var(--foreground); }
+.ms-view[aria-current="page"] { background: var(--accent); border-color: var(--ring); color: var(--accent-foreground); font-weight: 600; }
+.ms-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 12px; align-items: start; }
+.ms-summary > .card { display: flex; flex-direction: column; gap: 8px; }
+.ms-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ms-list li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.ms-list .badge { flex: none; }
+.ms-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ms-toolbar .chip { cursor: pointer; font: inherit; font-size: .8125rem; }
+.ms-layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.ms-layer { display: flex; flex-direction: column; gap: 8px; min-width: 0; border-left: 2px solid var(--border); padding-left: 10px; }
+.ms-layer > h3 { min-height: 2.6em; }
+.ms-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ms-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ms-card.is-ready { border-color: var(--status-success-icon); box-shadow: inset 3px 0 0 var(--status-success-icon); }
+.ms-card h4 a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.ms-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ms-chips .badge { white-space: normal; }
+.ms-deps { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+.ms-deps dt { font-weight: 600; }
+.ms-deps dd { margin: 0; }
+.ms-meter { display: grid; grid-template-columns: 6rem minmax(3rem, 1fr) auto; align-items: center; gap: 8px; font-size: .8125rem; }
+.ms-meter-num { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ms-meter-slim { font-size: .75rem; }
+.ms-meter-slim .progress { height: .3125rem; }
+.ms-slices { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 8px; }
+.ms-slices li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.ms-slice-name { font-size: .75rem; font-weight: 600; }
+.ms-foot { display: grid; gap: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+.ms-foot span > svg, .ms-ready-line > svg { margin-right: 6px; vertical-align: -2px; }
+.ms-ready-line { color: var(--status-success-text); font-weight: 600; }
+.ms-crumbs { display: flex; align-items: center; gap: 8px; }
+.ms-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ms-title .badge { white-space: normal; }
+.ms-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 12px; align-items: start; }
+.ms-tiles > .card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ms-tiles-wide { grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
+.ms-dt { overflow-x: auto; }
+.ms-dt .table td { vertical-align: top; }
+.ms-dt .ms-meter { grid-template-columns: 5.5rem minmax(3rem, 1fr) auto; min-width: 11rem; }
+.ms-dim td { color: var(--muted-foreground); }
+.ms-why { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ms-wrap { overflow-wrap: anywhere; }
+.ms-opinions { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ms-release .card-body { padding: 0; }
+.ms-release .dt { border: 0; border-radius: 0; box-shadow: none; }
+.ms-dashed { border-style: dashed; }
+.ms-docs { display: grid; grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr); gap: 12px; align-items: start; }
+.ms-doc-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 2px; }
+.ms-doc-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; font-size: .8125rem; text-align: left; cursor: pointer; }
+.ms-doc-item:hover { background: var(--muted); }
+.ms-doc-item[aria-current="true"] { background: var(--accent); color: var(--accent-foreground); font-weight: 600; }
+.ms-preview { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.ms-mark { background: var(--highlight); color: var(--highlight-foreground); padding: 0 .25em; border-radius: var(--radius-sm); }
+
+@media (max-width: 900px) {
+  .ms-layers, .ms-docs { grid-template-columns: minmax(0, 1fr); }
+  .ms-layer > h3 { min-height: 0; }
+}
+@media (max-width: 600px) {
+  .up-app { padding: 12px 10px 16px; }
+  .up-head-r { margin-left: 0; width: 100%; }
+  .up-sub { padding: 10px 8px; min-height: 2.75rem; }
+  .up-sub-key { display: none; }
+  .ms-view { min-height: 2.75rem; }
+  .ms-summary, .ms-tiles, .ms-tiles-wide { grid-template-columns: minmax(0, 1fr); }
+  .up-dl { grid-template-columns: minmax(0, 1fr); }
+  .ms-dt { overflow: visible; }
+  .ms-dt .table, .ms-dt .table tbody, .ms-dt .table tr { display: block; width: 100%; }
+  .ms-dt .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ms-dt .table tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .ms-dt .table tr:last-child { border-bottom: 0; }
+  .ms-dt .table td { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 8px; padding: 3px 10px; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .ms-dt .table td::before { content: attr(data-label); color: var(--muted-foreground); font-size: .75rem; font-weight: 600; overflow-wrap: anywhere; }
+  .ms-dt .table td > div { min-width: 0; }
+  .ms-dt .ms-meter { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; }
+  .ms-dt .ms-meter .ms-meter-label { display: none; }
+}
+.up-app .alert { flex-direction: row; align-items: flex-start; gap: 10px; }
+.up-app .alert > svg { flex: none; margin-top: 2px; }
