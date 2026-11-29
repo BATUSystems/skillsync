@@ -2,7 +2,7 @@
 worktree").
 
 Everything here only reads files: git is never run (no `git worktree list`), only `.git`, `commondir`, `HEAD` and the entries of
-`<common dir>/worktrees/` are read. A read error is never taken for absence: the source checkout then cannot be detected
+`<common dir>/worktrees/` are read, and `core.worktree` of the config of a common directory that is not named `.git`. A read error is never taken for absence: the source checkout then cannot be detected
 (`Undetectable`), and a plan, a folder or a worktree that cannot be read is a `file-skipped` problem that blocks readiness. The back link
 of a worktree is verified as for the tabs of the status page (`dashboard_worktrees`).
 
@@ -40,6 +40,10 @@ HEAD_BYTES = 8 * 1024                 # only the header of a plan is read; it ha
 HEAD_MARGIN = 4096                    # characters masked beyond the header, so that a secret on its end is whole when it is masked
 PLAN_STATUSES = ('draft', 'approved', 'in_progress', 'done', 'archived')
 _GITDIR = re.compile(r'gitdir:\s*(.+)')
+_CONFIG_SECTION = re.compile(r'\[\s*([A-Za-z0-9.-]+)(\s+"(?:\\.|[^"\\])*")?\s*\]\s*')
+_CONFIG_ESCAPES = {'\\': '\\', '"': '"', 'n': '\n', 't': '\t', 'b': '\b'}
+MAX_CONFIG_BYTES = 1024 * 1024
+REFTABLE_HEAD = '.invalid'            # the branch `HEAD` names in a repository with the reftable format: the real one cannot be told
 _HEADING = re.compile(rb'(?:\A|(?<=[\r\n]))## ')
 
 
@@ -59,9 +63,13 @@ def _stat(path, what: str):
         raise Undetectable(f'{what} cannot be read ({type(error).__name__})') from None
 
 
-def _read_small(path, what: str, limit: int = 64 * 1024) -> str:
+def _read_small(path, what: str, limit: int = 64 * 1024, follow: bool = True) -> str:
     try:
         flags = os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+        if not follow:
+            if os.path.islink(path):
+                raise Undetectable(f'{what} is a link')
+            flags |= getattr(os, 'O_NOFOLLOW', 0)
         with os.fdopen(os.open(path, flags), 'rb') as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise Undetectable(f'{what} is not a regular file')
@@ -121,6 +129,8 @@ def locate(directory) -> Location | None:
     value = _read_small(commondir, '`commondir`').strip()
     if not value:
         raise Undetectable('`commondir` is empty')
+    if '\0' in value:
+        raise Undetectable('`commondir` has a NUL character')
     return Location(start, current, git_dir, os.path.realpath(_resolve(git_dir, value)), True)
 
 
@@ -129,7 +139,87 @@ def _is_bare(common: str) -> bool:
     config = os.path.join(common, 'config')
     if _stat(config, 'the git config') is None:
         return False
-    return bool(re.search(r'^\s*bare\s*=\s*true\s*$', _read_small(config, 'the git config', 1024 * 1024), re.IGNORECASE | re.MULTILINE))
+    return bool(re.search(r'^\s*bare\s*=\s*true\s*$', _read_small(config, 'the git config', MAX_CONFIG_BYTES), re.IGNORECASE | re.MULTILINE))
+
+
+def _config_value(raw: str) -> str | None:
+    """A value of a git config line (quotes, escapes, comments), or None for one that is not whole."""
+    kept, quoted, end, characters = [], False, 0, iter(raw)
+    for char in characters:
+        if char == '\\':
+            char = _CONFIG_ESCAPES.get(next(characters, ''))
+            if char is None:
+                return None   # an unknown escape or a value continued on the next line
+        elif char == '"':
+            quoted, end = not quoted, len(kept)
+            continue
+        elif char in '#;' and not quoted:
+            break
+        elif char.isspace() and not quoted:
+            kept.append(char)   # kept only when more of the value follows
+            continue
+        kept.append(char)
+        end = len(kept)
+    return None if quoted else ''.join(kept[:end])
+
+
+def _core_worktree(text: str) -> str | None:
+    """The last `core.worktree` of a git config (included files are not read), or None."""
+    core, found = False, None
+    for line in text.split('\n'):
+        line = line.strip()
+        if line.startswith('['):
+            section = _CONFIG_SECTION.match(line)
+            core = bool(section) and section.group(1).lower() == 'core' and section.group(2) is None
+            line = line[section.end():] if section else ''
+        key = re.match(r'worktree\s*=\s*', line, re.IGNORECASE) if core else None
+        if key:
+            found = _config_value(line[key.end():])
+    return found
+
+
+def _configured_checkout(common: str) -> str | None:
+    """The main checkout `core.worktree` of the config of `common` names, when its `.git` is a file that points back at `common`."""
+    try:
+        text = _read_small(os.path.join(common, 'config'), 'the git config', MAX_CONFIG_BYTES + 1, follow=False)
+        value = _core_worktree(text) if len(text) <= MAX_CONFIG_BYTES else None
+        if not value:
+            return None
+        checkout = os.path.realpath(_resolve(common, value))
+        match = _GITDIR.match(_read_small(os.path.join(checkout, '.git'), '`.git`', follow=False).strip())
+        if not match or wt.normalize_key(_resolve(checkout, match.group(1).strip())) != wt.normalize_key(common):
+            return None
+    except (Undetectable, OSError, ValueError):
+        return None
+    return checkout
+
+
+def _main_checkout(common: str, named: str | None) -> tuple[str | None, bool]:
+    """`(main checkout, it cannot be located)` of a repository; `(None, False)` for a bare one. `named`: the top of the source or the session
+    directory when it is not a linked worktree of this repository, the last resort for a common directory that is not named `.git`."""
+    try:
+        bare = _is_bare(common)
+    except Undetectable:
+        bare = False   # read it: more plans, never fewer
+    if bare:
+        return None, False
+    parent = os.path.dirname(common)
+    if os.path.basename(common) == '.git' and os.path.isdir(parent):
+        return parent, False
+    found = _configured_checkout(common) or named
+    return found, found is None
+
+
+def _verify_back_link(location: Location) -> None:
+    """`Undetectable` unless the entry of a linked worktree and its directory name each other (as for the tabs of the status page)."""
+    rejected: list = []
+    try:
+        checkout = wt._accept_worktree(location.common_dir, location.git_dir, os.path.basename(location.git_dir), rejected.append)
+    except (OSError, ValueError) as error:
+        raise Undetectable(f'the worktree entry cannot be read ({type(error).__name__})') from None
+    if checkout is None or wt.normalize_key(checkout) != wt.normalize_key(location.top):
+        reason = rejected[0].rsplit('(', 1)[-1].rstrip(')') if rejected else 'the entry names another directory'
+        raise Undetectable(f'the worktree is not verified: {reason}')
 
 
 def detect_source(directory) -> Path:
@@ -147,21 +237,15 @@ def detect_source(directory) -> Path:
         raise Undetectable('the common git directory has no `HEAD`')
     if _is_bare(common):
         raise Undetectable('the repository is bare')
-    rejected: list = []
-    try:
-        checkout = wt._accept_worktree(common, location.git_dir, os.path.basename(location.git_dir), rejected.append)
-    except (OSError, ValueError) as error:
-        raise Undetectable(f'the worktree entry cannot be read ({type(error).__name__})') from None
-    if checkout is None or wt.normalize_key(checkout) != wt.normalize_key(location.top):
-        reason = rejected[0].rsplit('(', 1)[-1].rstrip(')') if rejected else 'the entry names another directory'
-        raise Undetectable(f'the worktree is not verified: {reason}')
+    _verify_back_link(location)
     source = os.path.normpath(os.path.join(os.path.dirname(common), location.relative))
     _stat(source, 'the directory in the main checkout')   # an error is not absence
     return Path(source)
 
 
-def branch_of(directory) -> tuple[bool, str | None]:
-    """`(in a repository, branch)` of a checkout; the branch is None for a detached HEAD, without a repository and when it cannot be read."""
+def _head_branch(directory) -> tuple[bool, str | None]:
+    """`(in a repository, the branch `HEAD` names)`; None for a detached HEAD, without a repository and for a `HEAD` that cannot be read or
+    holds a name that is not printable."""
     try:
         location = locate(directory)
         if location is None:
@@ -171,7 +255,13 @@ def branch_of(directory) -> tuple[bool, str | None]:
         return True, None
     prefix = 'ref: refs/heads/'
     name = text[len(prefix):].strip() if text.startswith(prefix) else ''
-    return True, name if name and name != '.invalid' else None   # `.invalid`: the placeholder of the reftable format
+    return True, name if name and ms._printable(name) else None
+
+
+def branch_of(directory) -> tuple[bool, str | None]:
+    """`(in a repository, branch)` of a checkout; the branch is None when `_head_branch` has none and with the reftable format."""
+    repository, name = _head_branch(directory)
+    return repository, None if name == REFTABLE_HEAD else name
 
 
 def source_manifest(source) -> dict | None:
@@ -188,13 +278,13 @@ def source_info(source) -> dict:
 
 
 def source_branch_problem(source) -> list:
-    """`[CollectionProblem('source-branch')]` when the manifest of the source has `delivery.base` and the source is on another branch (or on
-    a detached HEAD), else []."""
+    """`[CollectionProblem('source-branch')]` when the manifest of the source has `delivery.base` and the source is on another branch, on a
+    detached HEAD or its HEAD cannot be read, else []. A branch that cannot be determined (reftable) gives no warning."""
     base = delivery_info(source_manifest(source) or {}).get('base')
     if not base:
         return []
-    repository, branch = branch_of(source)
-    if not repository or branch == base:
+    repository, branch = _head_branch(source)
+    if not repository or branch in (base, REFTABLE_HEAD):
         return []
     shown = f'on `{branch}`' if branch else 'on no branch (detached or unreadable HEAD)'
     return [mc.CollectionProblem('source-branch', MANIFEST_PATH, f'the source checkout is {shown}, not on delivery.base `{base}`')]
@@ -222,6 +312,31 @@ def _header_end(chunk: bytes) -> int | None:
     return None
 
 
+def header_of_text(text: str) -> str:
+    """The header of a plan given as text, cut as the collector cuts a file: before the first `## ` line outside code blocks, within the
+    first HEAD_BYTES (a header that does not end there is only those bytes)."""
+    chunk = text[:HEAD_BYTES].encode('utf-8', 'replace')[:HEAD_BYTES]
+    return chunk[:_header_end(chunk)].decode('utf-8', 'ignore')
+
+
+def _run_line(text: str) -> str:
+    """The value of the first `Przebieg:`/`Run:` line of the header of `text`; '' without it."""
+    names = tokens.names('run')
+    if not any(name in text for name in names):
+        return ''
+    lines = file_lines(text)
+    fenced = tokens.fenced_lines(lines)
+    for index, line in enumerate(lines):
+        if index in fenced:
+            continue
+        if line.startswith('## '):
+            break
+        if line.startswith(names):
+            name = next(name for name in names if line.startswith(name))
+            return line[len(name):].strip().strip('`').strip()
+    return ''
+
+
 def _split_header(chunk: bytes, whole: bool) -> tuple[bytes, bytes]:
     """`(header, chunk)` as UTF-8 bytes without NUL and byte order mark; `whole`: the chunk is the complete file. A header that does not end
     within the chunk makes the plan unreadable."""
@@ -243,35 +358,41 @@ def _split_header(chunk: bytes, whole: bool) -> tuple[bytes, bytes]:
 
 
 class _Header:
-    """What the checks need from one header; copies of a plan share one object."""
-    __slots__ = ('text', 'value', 'line', 'run', '_status', '_secrets')
+    """What the checks need from one header; copies of a plan share one object. Everything but `raw_run` comes from the text masked as a
+    whole BEFORE it is cut (once, when first needed)."""
+    __slots__ = ('raw_run', 'value', 'line', '_input', '_text', '_run', '_status', '_secrets')
 
-    def __init__(self, header: bytes, chunk: bytes, secrets: list) -> None:
+    def __init__(self, length: int, data: bytes, secrets: list) -> None:
+        """`data`: the header (its first `length` bytes) and the margin after it, all that is masked."""
         try:
-            self.text = header.decode('utf-8')
+            header = data[:length].decode('utf-8')
         except UnicodeDecodeError:
             raise _Unreadable('not valid UTF-8') from None
-        self.value, self.line, self.run, self._status, self._secrets = None, None, '', None, secrets
-        names = tokens.names('run')
-        if any(name in self.text for name in names):
-            lines = file_lines(self.text)
-            fenced = tokens.fenced_lines(lines)
-            for index, line in enumerate(lines):
-                if index not in fenced and line.startswith(names):
-                    name = next(name for name in names if line.startswith(name))
-                    self.run = line[len(name):].strip().strip('`').strip()
-                    break
-        if 'Milestone:' in self.text:
-            # masked as a whole BEFORE it is cut into lines
-            found = mc.plan_link_line(_redact(chunk.decode('utf-8', 'replace')[:len(self.text) + HEAD_MARGIN], secrets))
+        self.raw_run = _run_line(header)   # tells the plans apart and names the run directory; NEVER output
+        self.value, self.line, self._input, self._secrets = None, None, data, secrets
+        self._text = self._run = self._status = None
+        if 'Milestone:' in header:
+            found = mc.plan_link_line(self._masked())
             if found:
                 self.value, self.line = found
+
+    def _masked(self) -> str:
+        if self._text is None:
+            self._text = _redact(self._input.decode('utf-8', 'replace'), self._secrets)
+        return self._text
+
+    @property
+    def run(self) -> str:
+        if self._run is None:
+            self._run = _run_line(self._masked()) if self.raw_run else ''
+        return self._run
 
     @property
     def status(self) -> str:
         if self._status is None:
             from .status import _status_fields   # lazy: `status` imports the milestone modules
-            self._status = _status_fields(self.text, PLAN_STATUSES, lambda text: _redact(text, self._secrets))[0]
+            # only the word of the closed list is used; the text is masked already and is not masked again
+            self._status = _status_fields(header_of_text(self._masked()), PLAN_STATUSES, str)[0]
         return self._status
 
 
@@ -313,11 +434,10 @@ class _Memo(dict):
 def _header_of(path: str, memo: _Memo) -> _Header:
     chunk, whole = _read_head(path)
     header, chunk = _split_header(chunk, whole)
-    key = chunk[:len(header) + HEAD_MARGIN] if b'Milestone:' in header else header
-    key = (len(header), key)
+    key = (len(header), chunk[:len(header) + HEAD_MARGIN])   # all a `_Header` is made of
     found = memo.get(key)
     if found is None:
-        found = memo[key] = _Header(header, chunk, memo.secrets)
+        found = memo[key] = _Header(*key, memo.secrets)
     return found
 
 
@@ -343,15 +463,8 @@ class _Settings:
     """Exclusion from the status page for the worktrees of one repository (`.skillsync/no-dashboard` and `dashboard.worktrees.exclude` of
     the manifest of the main checkout). A manifest that cannot be read or has a bad `dashboard:` section excludes every worktree."""
 
-    def __init__(self, common: str, relative: str) -> None:
-        self.main = None
-        parent = os.path.dirname(common)
-        if os.path.basename(common) == '.git' and os.path.isdir(parent):
-            try:
-                bare = _is_bare(common)
-            except Undetectable:
-                bare = False   # read it: more plans, never fewer
-            self.main = None if bare else parent
+    def __init__(self, common: str, relative: str, named: str | None = None) -> None:
+        self.main, self.unlocated = _main_checkout(common, named)
         self.exclude: list = []
         self.closed = False
         if self.main is None:
@@ -489,7 +602,7 @@ class _Collection:
     # ----------------------------------------------------------------------- plans
 
     def plans(self, directory: _Directory, memo: _Memo, found: dict) -> None:
-        """Appends `(directory, header)` of every plan of the directory to `found[(relative path, run)]`."""
+        """Appends `(directory, header)` of every plan of the directory to `found[(relative path, run as written)]`."""
         def skipped(path, reason):
             self.problem('file-skipped', path, f'file skipped: {reason}', directory.name, directory.excluded)
 
@@ -501,8 +614,9 @@ class _Collection:
         folder = os.path.join(directory.path, *PLANS_PARTS)
         try:
             with os.scandir(folder) as scan:
-                entries = {item.name: item.is_symlink() for item in scan
-                           if item.name.endswith('.md') and item.name.lower() != 'readme.md'}
+                entries = {item.name: 'a link' if item.is_symlink() else
+                           'a directory, not a file' if item.is_dir(follow_symlinks=False) else None
+                           for item in scan if item.name.endswith('.md') and item.name.lower() != 'readme.md'}
         except FileNotFoundError:
             return
         except OSError as error:
@@ -519,17 +633,18 @@ class _Collection:
                 skipped(f'{PLANS_DIR}/{_printable_name(name)}', 'the name has control characters or is not valid UTF-8')
                 continue
             if entries[name]:
-                skipped(path, 'a link')
+                skipped(path, entries[name])
                 continue
             try:
                 header = _header_of(prefix + name, memo)
             except _Unreadable as reason:
                 skipped(path, str(reason))
                 continue
-            found.setdefault((path, header.run), []).append((directory, header))
+            found.setdefault((path, header.raw_run), []).append((directory, header))
 
 
-def _has_run_dir(directory: _Directory, run: str, collection: _Collection) -> bool:
+def _has_run_dir(directory: _Directory, run: str, shown: str, collection: _Collection) -> bool:
+    """Whether the directory has `.skillsync/runs/<run>/`; a problem names the run as `shown` (masked)."""
     current = directory.path
     for part in ('.skillsync', 'runs', run):
         current = os.path.join(current, part)
@@ -539,7 +654,7 @@ def _has_run_dir(directory: _Directory, run: str, collection: _Collection) -> bo
         except (FileNotFoundError, NotADirectoryError):
             return False
         except (OSError, ValueError) as error:
-            collection.problem('file-skipped', f'.skillsync/runs/{run}', f'the run directory cannot be read ({type(error).__name__})',
+            collection.problem('file-skipped', f'.skillsync/runs/{shown}', f'the run directory cannot be read ({type(error).__name__})',
                                directory.name, directory.excluded)
             return False
     return True
@@ -561,9 +676,9 @@ def _links(collection: _Collection) -> list:
             if valid:
                 key = (directory.path, run)
                 if key not in runs:
-                    runs[key] = _has_run_dir(directory, run, collection)
+                    runs[key] = _has_run_dir(directory, run, header.run, collection)
                 has_run_dir = runs[key]
-            links.append(mc.PlanLink(path, header.value, header.status, header.line, run or None, directory.name, has_run_dir,
+            links.append(mc.PlanLink(path, header.value, header.status, header.line, header.run or None, directory.name, has_run_dir,
                                      directory.excluded))
     return links
 
@@ -574,23 +689,34 @@ def collect_plans(source, session) -> tuple[list, list]:
     source, session = os.path.realpath(os.fspath(source)), os.path.realpath(os.fspath(session))
     collection = _Collection(source)
     collection.add(source, source, None)
-    repositories: dict = {}   # (common key, relative) -> _Settings
-    session_place = (session, None)   # (checkout, settings)
-    for directory in (source, session):
+    places = []   # (directory, location) of the source and the session whose repository may be read
+    for directory in dict.fromkeys((source, session)):
         try:
             location = locate(directory)
+            if location is None:
+                continue
+            if directory == source:
+                # a source that is itself a worktree or a separate directory keeps its own checkout for the link check
+                collection.directories[collection.source_key] = _Directory(source, location.top, None)
+            if location.linked:
+                _verify_back_link(location)   # an unverified worktree does not lend the repository its `commondir` names
         except Undetectable as reason:
             collection.problem('file-skipped', '.git', f'the git data cannot be read: {reason}; its worktrees are not read')
             continue
-        if location is None:
-            continue
-        key = (wt.normalize_key(location.common_dir), location.relative)
+        places.append((directory, location))
+    named = {wt.normalize_key(location.common_dir): location.top for _directory, location in places if not location.linked}
+    repositories: dict = {}   # (common key, relative) -> _Settings
+    unlocated: set = set()
+    session_place = (session, None)   # (checkout, settings)
+    for directory, location in places:
+        common = wt.normalize_key(location.common_dir)
+        key = (common, location.relative)
         if key not in repositories:
-            repositories[key] = _Settings(location.common_dir, location.relative)
-            collection.repository(location.common_dir, location.relative, repositories[key])
-        if directory == source:
-            # a source that is itself a worktree or a separate directory keeps its own checkout for the link check
-            collection.directories[collection.source_key] = _Directory(source, location.top, None)
+            settings = repositories[key] = _Settings(location.common_dir, location.relative, named.get(common))
+            if settings.unlocated and common not in unlocated:
+                unlocated.add(common)
+                collection.problem('file-skipped', '.git', 'the main checkout of the repository cannot be located: its plans are not read')
+            collection.repository(location.common_dir, location.relative, settings)
         if directory == session:
             session_place = (location.top, repositories[key])
     collection.add(session, *session_place)   # read even beyond the limit or with a broken entry

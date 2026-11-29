@@ -27,7 +27,7 @@ import yaml
 from . import milestone_check as mc
 from . import milestone_source as msrc
 from . import milestones as ms
-from .common import _environment_secrets, _redact, _redact_html, is_html_field, read_project, redact
+from .common import _environment_secrets, _redact, _redact_html, file_lines, is_html_field, read_project, redact
 
 SCHEMA = 1
 STATUS_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # additive keys of `status` and `dashboard show`, in this order
@@ -74,15 +74,14 @@ def mask(value):
 # --------------------------------------------------------------------------- plan links
 
 def plan_link(text: str, masked: bool = False) -> tuple[str, int] | None:
-    """`(value, line)` of the `Milestone:` header line of a plan (`milestone_check.plan_link_line`), or None. Unless `masked`, the header
-    with a margin is masked as a whole BEFORE it is cut into lines; a plan without the word in its header costs no masking."""
-    end = -1 if text.startswith('## ') else text.find('\n## ')
-    head = text[:end + 1] if end >= 0 else text
+    """`(value, line)` of the `Milestone:` header line of a plan (`milestone_check.plan_link_line`), or None; the header is the one the
+    collector of plans reads (`milestone_source.header_of_text`). Unless `masked`, the header with a margin is masked as a whole BEFORE it
+    is cut into lines; a plan without the word in its header costs no masking."""
+    head = msrc.header_of_text(text)
     if _LINK_NAME not in head:
         return None
-    if not masked:
-        head = redact(text[:len(head) + HEAD_MARGIN])
-    return mc.plan_link_line(head)
+    found = mc.plan_link_line(head if masked else redact(text[:len(head) + HEAD_MARGIN]))
+    return found if found and found[1] <= len(file_lines(head)) else None   # nothing of the margin
 
 
 def link_target(value: str) -> str | None:
@@ -325,15 +324,27 @@ def _counts(counts: dict) -> str:
     return f"packages {counts['packages']['done']}/{counts['packages']['total']}, requirements {counts['requirements']['covered']}/{counts['requirements']['total']}"
 
 
+def _worktree_note(item: dict) -> str:
+    return f" (worktree {item['worktree']})" if item.get('worktree') else ''
+
+
+def _blocker(item: dict) -> str:
+    text = item['code'] + (f" {item['ref']}" if item.get('ref') else '')
+    if item['code'] == 'has-plan' and item.get('path'):   # the plan to update or remove
+        text += f" {item['path']}{_worktree_note(item)}"
+    return text
+
+
 def _blockers(items) -> str:
-    return ', '.join(item['code'] + (f" {item['ref']}" if item.get('ref') else '') for item in items) or '-'
+    return ', '.join(_blocker(item) for item in items) or '-'
 
 
 def _finding_lines(findings) -> list:
+    """As the lines of `finding_text`: `(excluded worktree)` for a path that must not be named, then the worktree."""
     lines = []
     for item in findings:
-        place = item['path'] + (f":{item['line']}" if item['line'] else '')
-        lines.append(f"  {item['severity']} {item['code']} {place}: {item['message']}")
+        place = item['path'] + (f":{item['line']}" if item['line'] else '') if item['path'] else '(excluded worktree)'
+        lines.append(f"  {item['severity']} {item['code']} {place}: {item['message']}{_worktree_note(item)}")
     return lines
 
 
@@ -347,6 +358,10 @@ def _milestone_lines(row: dict, detail: bool = False) -> list:
     ready_packages = [package['id'] for package in row['packages'] if package['ready']]
     if not detail:
         lines.append(f"  ready packages: {_dash(ready_packages)}")
+        for package in row['packages']:
+            plans = [item for item in package['blockedBy'] if item['code'] == 'has-plan']
+            if plans:
+                lines.append(f"  {package['id']} not ready: {_blockers(plans)}")
         return lines
     for package in row['packages']:
         state = 'ready' if package['ready'] else f"not ready ({_blockers(package['blockedBy'])})"

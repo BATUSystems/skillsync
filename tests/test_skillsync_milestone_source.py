@@ -657,5 +657,187 @@ class FunctionOff(Repos):
         self.assertEqual(self.codes(self.check(root)), ['milestone-unverified'])
 
 
+class MainCheckoutOfSeparateRepositories(Repos):
+    """The main checkout of a repository whose common directory is not `.git` (submodule, `--separate-git-dir`), read with `--source`."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = self.repo('other')
+
+    def separate(self):
+        root = self.path('work')
+        self.git(self.base, 'init', '-q', '-b', 'main', f'--separate-git-dir={self.path("store")}', str(root))
+        self.put(root, '.github/.skillsync.yaml', MANIFEST)
+        self.git(root, 'add', '-A')
+        self.git(root, 'commit', '-q', '-m', 'demo')
+        return root, self.worktree(root)
+
+    def reasons(self, session):
+        data = self.shown(session, source=self.other)
+        lost = [item for item in data['findings'] if item['code'] == 'file-skipped' and 'cannot be located' in item['message']]
+        return data, [(item['code'], item.get('worktree')) for item in self.package(data)['blockedBy']], lost
+
+    def test_a_submodule_worktree_reads_the_main_checkout_of_the_submodule(self):
+        library = self.repo('library', files=False)
+        root = self.repo('super', files=False)
+        self.git(root, 'submodule', 'add', '-q', str(library), 'module')
+        module = descend(root, 'module')
+        side = self.worktree(module, 'module-side')
+        self.put(module, PLAN, plan(run='run-m'))
+        _data, blocked, lost = self.reasons(side)
+        self.assertEqual((blocked, lost), ([('has-plan', 'module')], []))
+
+    def test_a_separate_git_dir_with_core_worktree(self):
+        root, side = self.separate()
+        self.put(root, PLAN, plan(run='run-m'))
+        for value in (str(root), '../work', f'"{root.as_posix()}"  # note'):
+            with self.subTest(value):
+                config = descend(self.path('store'), 'config')
+                before = config.read_text(encoding='utf-8')
+                config.write_text(before + f'[Core]\n\tWorktree = {value}\n', encoding='utf-8')
+                _data, blocked, lost = self.reasons(side)
+                config.write_text(before, encoding='utf-8')
+                self.assertEqual((blocked, lost), ([('has-plan', 'work')], []))
+
+    def test_a_main_checkout_that_cannot_be_located_blocks(self):
+        root, side = self.separate()
+        self.put(root, PLAN, plan(run='run-m'))
+        config = descend(self.path('store'), 'config')
+        before = config.read_text(encoding='utf-8')
+        stranger = self.path('stranger')
+        self.put(stranger, '.git', f'gitdir: {self.path("elsewhere")}\n')
+        for label, added in (('no core.worktree', ''), ('a directory without `.git`', f'[core]\n\tworktree = {self.path("nothing")}\n'),
+                             ('a `.git` of another repository', f'[core]\n\tworktree = {stranger}\n'),
+                             ('the key of a subsection', f'[core "x"]\n\tworktree = {root}\n'),
+                             ('an unterminated quote', f'[core]\n\tworktree = "{root}\n')):
+            with self.subTest(label):
+                config.write_text(before + added, encoding='utf-8')
+                data, blocked, lost = self.reasons(side)
+                self.assertEqual([(item['path'], item.get('worktree')) for item in lost], [('.git', None)])
+                self.assertEqual(blocked, [('data-error', None)])
+                self.assertNotIn(str(self.base), lost[0]['message'])
+                self.assertFalse(self.package(data, 'P2')['ready'])
+
+    def test_the_main_checkout_as_session_or_source_and_a_bare_repository(self):
+        root, side = self.separate()
+        self.put(root, PLAN, plan(run='run-m'))
+        self.assertEqual(self.reasons(root)[1:], ([('has-plan', 'work')], []))
+        data = self.shown(side, source=self.other)
+        self.assertTrue([item for item in data['findings'] if 'cannot be located' in item['message']])
+        self.put(root, 'docs/milestones/M1-demo.md', milestone())
+        self.assertNotIn('file-skipped', self.codes(self.shown(side, source=root)))
+        store = self.path('store.git')
+        self.git(self.base, 'clone', '-q', '--bare', str(self.other), str(store))
+        bare = self.worktree(store, 'from-bare')
+        self.assertEqual(self.reasons(bare)[1:], ([], []))
+
+
+class ReviewFixes(Repos):
+    def setUp(self):
+        super().setUp()
+        self.root = self.repo()
+
+    def test_a_secret_over_lines_that_starts_on_the_run_line(self):
+        first, second = 'zq-first-' + 'part-7731', 'zq-second-' + 'part-9911'
+        one, two = self.worktree(self.root, 'one'), self.worktree(self.root, 'two')
+        self.put(one, PLAN, plan(run=f'{first}\n{second}'))
+        self.put(two, PLAN, plan(run='run-b'))
+        with unittest.mock.patch.dict(os.environ, {'DEMO_TOKEN': f'{first}\n{second}'}):
+            links, problems = msrc.collect_plans(self.root, self.root)
+            data = self.check(self.root, action='show', identity='M1')
+        self.assertIn('duplicate-plan-link', self.codes(data))
+        for text in (repr(links), repr(problems), json.dumps(data)):
+            self.assertNotIn(first, text)
+        self.assertEqual(sorted(link.run for link in links), ['[REDACTED]', 'run-b'])
+
+    def test_a_linked_header_is_masked_once(self):
+        self.put(self.root, PLAN, plan(run='run-a'))
+        with unittest.mock.patch.object(msrc, '_redact', wraps=msrc._redact) as masking:
+            links, _problems = msrc.collect_plans(self.root, self.root)
+        self.assertEqual([(link.value, link.status, link.run) for link in links], [('M1/P1', 'in_progress', 'run-a')])
+        self.assertEqual(masking.call_count, 1)
+
+    def test_the_masked_text_is_what_the_cache_key_holds(self):
+        head = '# P\n\nStatus: draft\nMilestone: M1/P1\n\n'
+        paths = [self.put(self.root, f'docs/plans/{name}.md', head + '## A\n' + 'ą' * 2500 + name + '\n') for name in ('a', 'b')]
+        memo = msrc._Memo()
+        with unittest.mock.patch.object(msrc, '_redact', wraps=msrc._redact) as masking:
+            for path in paths:
+                msrc._header_of(str(path), memo)
+        limit = len(head.encode('utf-8')) + msrc.HEAD_MARGIN
+        for call in masking.call_args_list:
+            self.assertLessEqual(len(call.args[0].encode('utf-8')), limit + 2)   # a character cut in two is replaced
+
+    def test_unverified_worktrees_do_not_lend_their_repository(self):
+        foreign = self.repo('foreign', files=False)
+        original = self.worktree(foreign, 'original')
+        self.put(foreign, OTHER, plan(run='run-foreign'))
+        copied = self.path('copied')
+        shutil.copytree(original, copied)
+        self.put(copied, '.github/.skillsync.yaml', MANIFEST)
+        for session, source in ((copied, self.root), (self.root, copied)):
+            with self.subTest(session=session.name):
+                if source == copied:
+                    self.put(copied, 'docs/milestones/M1-demo.md', milestone())
+                data = self.shown(session, source=source)
+                skipped = [(item['path'], item['message']) for item in data['findings'] if item['code'] == 'file-skipped']
+                self.assertEqual([path for path, _message in skipped], ['.git'])
+                self.assertIn('not verified', skipped[0][1])
+                self.assertNotIn(OTHER, json.dumps(data))
+                self.assertFalse(self.package(data, 'P2')['ready'])
+
+    def test_text_output_names_the_worktree(self):
+        side = self.worktree(self.root, 'side')
+        self.put(side, PLAN, plan(run='run-a'))
+        self.put(side, OTHER, plan(link='M9/P9'))
+        for action, options in (('list', {}), ('show', {'identity': 'M1'})):
+            with self.subTest(action):
+                text = milestone_cli.render_text(action, self.check(self.root, action=action, **options))
+                self.assertIn(f'has-plan P1 {PLAN} (worktree side)', text)
+                line = next(line for line in text.splitlines() if 'unknown-plan-link' in line)
+                self.assertTrue(line.endswith('(worktree side)'), line)
+        hidden = {'severity': 'warning', 'code': 'unknown-plan-link', 'path': None, 'line': None, 'message': 'x'}
+        self.assertEqual(milestone_cli._finding_lines([hidden]), ['  warning unknown-plan-link (excluded worktree): x'])
+        self.assertEqual(milestone_cli._blockers([{'code': 'has-plan', 'ref': 'P1', 'path': None}]), 'has-plan P1')
+
+    def test_the_session_and_the_collector_cut_the_header_alike(self):
+        fenced = '# P\n\n```\n## not a heading\n```\nMilestone: M1/P1\n\n## A\nMilestone: M1/P2\n'
+        self.assertEqual(milestone_cli.plan_link(fenced), ('M1/P1', 6))
+        self.assertEqual(milestone_cli.plan_link(fenced, masked=True), ('M1/P1', 6))
+        long = '# P\n\n' + 'x' * msrc.HEAD_BYTES + '\nMilestone: M1/P1\n\n## A\n'
+        self.assertIsNone(milestone_cli.plan_link(long))
+        self.assertIsNone(milestone_cli.plan_link(long, masked=True))
+        wide = '# P\n\n' + 'ą' * (msrc.HEAD_BYTES // 2) + '\nMilestone: M1/P1\n'
+        self.assertIsNone(milestone_cli.plan_link(wide))   # bytes, as the collector counts
+        self.put(self.root, PLAN, fenced)
+        self.assertEqual([link.value for link in msrc.read_plans(self.root)], ['M1/P1'])
+
+    def test_a_branch_that_cannot_be_determined(self):
+        self.put(self.root, '.github/.skillsync.yaml', MANIFEST + 'delivery:\n  mode: direct\n  base: main\n')
+        head = descend(self.root, '.git/HEAD')
+        head.write_text('ref: refs/heads/.invalid\n', encoding='utf-8')
+        self.assertEqual(msrc.source_branch_problem(self.root), [])
+        self.assertEqual(msrc.branch_of(self.root), (True, None))
+        for label, content in (('unprintable', 'ref: refs/heads/ma‮in\n'), ('control', 'ref: refs/heads/a\x1bb\n'),
+                               ('damaged', 'nonsense\n')):
+            with self.subTest(label):
+                head.write_text(content, encoding='utf-8')
+                self.assertEqual(msrc.branch_of(self.root), (True, None))
+                self.assertEqual([item.code for item in msrc.source_branch_problem(self.root)], ['source-branch'])
+
+    def test_a_nul_in_commondir_is_undetectable(self):
+        side = self.worktree(self.root, 'side')
+        descend(self.root, '.git/worktrees/side/commondir').write_bytes(b'..\x00/..\n')
+        with self.assertRaises(msrc.Undetectable):
+            msrc.locate(side)
+
+    def test_a_directory_named_like_a_plan(self):
+        descend(self.root, 'docs/plans/2026-01-01-folder.md').mkdir(parents=True)
+        data = self.shown(self.root)
+        self.assertEqual([item['message'] for item in data['findings'] if item['code'] == 'file-skipped'],
+                         ['file skipped: a directory, not a file'])
+        self.assertFalse(self.package(data)['ready'])
+
+
 if __name__ == '__main__':
     unittest.main()

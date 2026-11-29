@@ -432,14 +432,23 @@ worktree repozytorium z `--separate-git-dir` albo submodułu, uszkodzonym wpisie
 da się wykryć: wynik to `BLOCKED` (kod 2) z powodem, bez odczytu kopii z worktree. `--source <katalog>` (wszystkie cztery komendy) wskazuje
 źródło jawnie: katalog jest brany bez wykrywania i musi mieć `docs/milestones/` albo `docs/releases.md`. `<projekt>` nadal jest katalogiem
 sesji: z niego pochodzą plan `--plan` i druga lista worktree. Ze źródła pochodzą też sha pliku FRD, `untracked-files` i `delivery.base`
-(ostrzeżenie `source-branch`). Wynik zawiera `milestoneSource: {path, branch}` (tekst: pierwszy wiersz `source: <ścieżka> (branch <gałąź|->)`).
+(ostrzeżenie `source-branch`: inna gałąź, odłączony albo nieczytelny `HEAD`, także z niedrukowalną nazwą; gałąź, której nie da się
+ustalić w formacie reftable, nie daje ostrzeżenia). Wynik zawiera `milestoneSource: {path, branch}` (tekst: pierwszy wiersz
+`source: <ścieżka> (branch <gałąź|->)`).
 
 **Plany.** Przy włączonej funkcji (plik `M<n>-*.md` albo nagłówek wydania w źródle) komendy czytają nagłówki (pierwsze 8 KiB) planów
 `docs/plans/*.md` ze źródła, katalogu sesji, wszystkich powiązanych worktree obu repozytoriów i ich głównych checkoutów (limity: 64
-worktree na repozytorium, 1000 planów na katalog, najnowsze według nazwy); bez niej tylko z katalogu sesji. Kopie o tej samej ścieżce
+worktree na repozytorium, 1000 planów na katalog, najnowsze według nazwy); bez niej tylko z katalogu sesji. Nagłówek to wiersze przed
+pierwszym `## ` poza blokami kodu; tak samo czytana jest linia `Milestone:` planów bieżącego katalogu. Główny checkout repozytorium,
+którego wspólny katalog git nie nazywa się `.git` (submoduł, `--separate-git-dir`), wskazuje `core.worktree` z jego `config` (bez
+plików dołączanych), gdy `.git` tego katalogu to plik wskazujący ten wspólny katalog; inaczej jest nim źródło albo katalog sesji, który
+nie jest powiązanym worktree tego repozytorium. Gdy żadne z tego nie zachodzi, a repozytorium nie jest bare, powstaje błąd `file-skipped`
+(`path` = `.git`: nie można ustalić głównego checkoutu). Ten sam błąd daje źródło albo katalog sesji będący worktree bez poprawnego
+powiązania zwrotnego: repozytorium z jego `commondir` nie jest wtedy czytane. Kopie o tej samej ścieżce
 i linii `Przebieg:` to jeden plan. Nieczytelne dane i przekroczone limity to błąd `file-skipped` (żadna paczka nie jest gotowa), brakujący
 katalog worktree bez `locked` to ostrzeżenie `worktree-skipped`. Powód `has-plan` i uwagi o planach spoza źródła niosą `worktree` (nazwa
-katalogu). Pełne reguły: [dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings).
+katalogu). W tekście `list` i `show` powód `has-plan` podaje ścieżkę planu i `(worktree <nazwa>)` (`list`: wiersz
+`P<k> not ready: has-plan …` pod milestone'em), a wiersz uwagi kończy się `(worktree <nazwa>)`. Pełne reguły: [dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings).
 
 | Komenda | Zachowanie |
 |---|---|

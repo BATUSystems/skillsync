@@ -744,10 +744,10 @@ Pola opcjonalne (CORE-2100-MILESTONE, `schema: 1`, addytywnie), te same w `dashb
 ignorowane. Dla katalogu bez `.git` i dla głównego checkoutu (także osobnego klonu, submodułu, `--separate-git-dir` i podkatalogu) to
 ten katalog; w powiązanym worktree z poprawnym powiązaniem zwrotnym, gdy wspólny katalog git nazywa się `.git` i repozytorium nie jest
 bare, to ta sama ścieżka względna w głównym checkoucie. W innym worktree, przy uszkodzonym wpisie albo błędzie odczytu źródła nie da się
-wykryć (bez uruchamiania gita: czytane są `.git` i `commondir`). `status` i `dashboard show` jawnej ścieżki nie przyjmują.
+wykryć (bez uruchamiania gita: do wykrycia źródła czytane są `.git`, `commondir` i pliki wpisu worktree). `status` i `dashboard show` jawnej ścieżki nie przyjmują.
 
 **`milestoneSource`**: `{path, branch}`: katalog źródła (ze znakami `/`) i jego gałąź; `branch` = null przy odłączonym albo nieczytelnym
-HEAD i bez repozytorium.
+HEAD (także z niedrukowalną nazwą), przy gałęzi nie do ustalenia (format reftable) i bez repozytorium.
 
 **Kiedy są.** `milestones` i `releases` są obecne, gdy checkout źródłowy ma funkcję włączoną: co najmniej jeden plik
 `docs/milestones/M<n>-*.md` (sam `README.md` nie wystarcza) albo `docs/releases.md` z co najmniej jednym nagłówkiem
@@ -762,14 +762,20 @@ nagłówków wydań, `docs/milestones/m1.md`), nie daje znalezisk.
 
 **Plany.** Przy włączonej funkcji powiązania planów z paczkami (`has-plan`, `duplicate-plan-link`, `unknown-plan-link`,
 `progress-mismatch`) pochodzą z checkoutu źródłowego, katalogu sesji, wszystkich powiązanych worktree obu repozytoriów (źródła i sesji) i ich
-głównych checkoutów, pod tą samą ścieżką względną projektu. Zakładki strony nie mają tu znaczenia. Czytany jest tylko nagłówek planu
-(pierwsze 8 KiB). Kopie o tej samej ścieżce i linii `Przebieg:` to jeden plan; blokuje go każda niezarchiwizowana kopia. Limity: 64
+głównych checkoutów, pod tą samą ścieżką względną projektu. Główny checkout repozytorium ze wspólnym katalogiem git o innej nazwie niż
+`.git` (submoduł, `--separate-git-dir`) wskazuje `core.worktree` z jego `config` (czytanego bez podążania za dowiązaniem, do 1 MiB, bez
+plików dołączanych), gdy `.git` tego katalogu to plik wskazujący ten wspólny katalog; inaczej jest nim źródło albo katalog sesji, który
+nie jest powiązanym worktree tego repozytorium. Zakładki strony nie mają tu znaczenia. Czytany jest tylko nagłówek planu
+(pierwsze 8 KiB; wiersze przed pierwszym `## ` poza blokami kodu, tak samo dla `plans[].milestone`). Kopie o tej samej ścieżce i linii `Przebieg:` to jeden plan; blokuje go każda niezarchiwizowana kopia. Limity: 64
 worktree na repozytorium i 1000 planów na katalog (najnowsze według nazwy). Błąd `file-skipped` (blokuje gotowość wszystkiego) dają:
 nieczytelny plan albo `docs/plans` (dowiązanie, ponad 512 KiB, zły UTF-8, nagłówek poza 8 KiB, brak uprawnień), przekroczony limit,
-nieczytelna lista albo wpis `worktrees/`, istniejący katalog worktree, którego nie da się zweryfikować, nieczytelny katalog przebiegu
+nieczytelna lista albo wpis `worktrees/`, istniejący katalog worktree, którego nie da się zweryfikować (także źródło albo katalog sesji
+bez poprawnego powiązania zwrotnego: repozytorium z ich `commondir` nie jest czytane), nieustalony główny checkout repozytorium, które nie
+jest bare (`path` = `.git`), katalog o nazwie `*.md` w `docs/plans`, nieczytelny katalog przebiegu
 oraz brakujący katalog worktree z blokadą `locked`. Brakujący katalog bez `locked` to ostrzeżenie `worktree-skipped`. Uwagi o wpisach
 worktree mają `path` `.git/worktrees[/<nazwa wpisu>]`. Ostrzeżenie `source-branch` (`path` = `.github/.skillsync.yaml`): manifest
-źródła ma `delivery.base`, a źródło jest na innej gałęzi.
+źródła ma `delivery.base`, a źródło jest na innej gałęzi, na odłączonym `HEAD` albo jego `HEAD` nie da się odczytać; gałąź nie do
+ustalenia (reftable) nie daje ostrzeżenia.
 
 **`milestones[]`** (po numerze, także pliki pominięte: `id` z nazwy pliku albo null, `status` null):
 `{id, path, title, status, dependsOn[], ready, blockedBy[], progress: {packages: {done, total}, requirements: {covered, total}},
