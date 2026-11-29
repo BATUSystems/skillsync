@@ -6,9 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Fixed
 
-- **Skill `feature`, zamknięcie planu `approved`:** plan z odhaczonymi wszystkimi pozycjami `## Progress` i co najmniej jedną pozycją, która nie jest krokiem aktu (`akt I`, `akt II`, `A-I`, `A-II`), jest zgłaszany do zamknięcia (`needsHuman: closure`), tak jak `in_progress`; plan z odhaczonymi tylko krokami aktów nadal czeka na „GO implement”. Bramka otwartych planów, zapis kroków aktów (`F0.1 akt I: …`) i tekst zamknięcia zaktualizowane w obu językach. Hak Stop bez zmian.
-- **Skill `dashboard`, opis etapu zamknięcia:** wymienia `approved` z ukończoną pracą obok `in_progress`.
-- **Skill `skillsync`:** wiersz `doctor` obejmuje zamknięcie planów, także `approved` z ukończoną pracą.
+- **Skill `feature`, closure of an `approved` plan:** a plan with all items of `## Progress` checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) is reported for closure (`needsHuman: closure`), as `in_progress` is; a plan with only act steps checked still waits for "GO implement". The open-plan gate, the recording of act steps (`F0.1 akt I: …`) and the closure text are updated in both languages. The Stop hook is unchanged.
+- **Skill `dashboard`, closure stage description:** names `approved` with finished work next to `in_progress`.
+- **Skill `skillsync`:** the `doctor` row covers plan closure, including `approved` with finished work; `doctor` also reports such a plan with a correct closure line (a reminder to set `Status: done`).
+- **Skill `feature`, retro candidate `ref` after a merge that changes the sha:** when a commit reaches the target branch through a squash or rebase, the sha from the working branch is not `ref` and is not in the target history (scan: `ref-not-in-history:`). Record `applied` in the main checkout with the full sha of the target-branch commit that brought the change (check with `git merge-base --is-ancestor`), without the commit-message requirement of detailed rule 3, and correct an earlier `ref` with `retro-decide --replace`.
 
 ## [2.0.1] - 2026-11-29
 

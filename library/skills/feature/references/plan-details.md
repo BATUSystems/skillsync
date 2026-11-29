@@ -113,7 +113,7 @@ PR: #123 (link: https://example.com/pr/123)
   przebieg: `READY` w trybie `pr`, `CP` w trybie `direct` (żadnego nowego słowa, przycisku ani rodzaju zgody). Po zamknięciu przebiegu (`done`) plan z
   krokiem „Odbiór” i aktywnym przebiegiem (istnieje `.skillsync/runs/<run-id>/`) ma `needsHuman: acceptance` do czasu wpisu tego słowa w `.skillsync/runs/<run-id>/approvals.jsonl` (z sha commitu, w którym plan jest już `done`)
   (przycisk strony statusu albo `skillsync approvals record` po słowie wpisanym przez użytkownika w sesji); kolejne commity nie zapalają zamkniętego planu od nowa, a
-  zaznaczenie kroku ani linia w planie niczego nie gaszą. `closure` i `acceptance` nie występują naraz: najpierw zamknięcie (`in_progress`, wszystkie `[x]`),
+  zaznaczenie kroku ani linia w planie niczego nie gaszą. `closure` i `acceptance` nie występują naraz: najpierw zamknięcie (`in_progress` albo `approved` z ukończoną pracą, wszystkie `[x]`),
   potem `acceptance` (`done`). Uwagi z odbioru wracają jako nowe kroki planu, nie jako zgoda.
 - Fazy to nagłówki poziomu 3 lub niższego; nagłówek poziomu 2 zamyka sekcję `Progress`.
 - Linia `PR: #<n> (link: <url>)` zaczyna wiersz (nie jest punktem listy ani cytatem) i stoi pod `## Progress`; opcjonalna `Ticket: <KEY> (link: <url>)` ma klucz Jira, np. `ABC-123`.

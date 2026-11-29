@@ -113,7 +113,7 @@ PR: #123 (link: https://example.com/pr/123)
   the run today: `READY` in `pr` mode, `CP` in `direct` mode (no new word, button or kind of consent). After the run is closed (`done`) a plan with the
   “Acceptance” step and an active run (`.skillsync/runs/<run-id>/` exists) has `needsHuman: acceptance` until this word is entered in `.skillsync/runs/<run-id>/approvals.jsonl` (with the sha of the commit in which the plan is already `done`)
   (a status page button or `skillsync approvals record` after a word typed by the user in the session); further commits do not light up a closed plan again, and
-  ticking the step or a line in the plan extinguishes nothing. `closure` and `acceptance` do not occur at once: first the closing (`in_progress`, all `[x]`),
+  ticking the step or a line in the plan extinguishes nothing. `closure` and `acceptance` do not occur at once: first the closing (`in_progress` or `approved` with finished work, all `[x]`),
   then `acceptance` (`done`). Findings from the acceptance return as new plan steps, not as consent.
 - Phases are headings of level 3 or lower; a level-2 heading closes the `Progress` section.
 - The line `PR: #<n> (link: <url>)` starts a row (it is not a list item or a quote) and stands under `## Progress`; the optional `Ticket: <KEY> (link: <url>)` carries a Jira key, e.g. `ABC-123`.

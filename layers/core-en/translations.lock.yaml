@@ -43,7 +43,7 @@ files:
   skills/feature/references/frd-intake.md: 0a666f9d6612ef75a419d7359770e6489402666dfb3fac7295c0adf09afdc45d
   skills/feature/references/measurement.md: b70408c6a2731331cb5aa87e86fd154f13acca9440ca65e29646cc7af0ea7e27
   skills/feature/references/multi-session.md: 8f21699cf22c981c703d55701d97a4b1c47a3d6633c2f4f185e3db47f0458811
-  skills/feature/references/plan-details.md: deab1e35811e2cd8336e1380c2f77688a4f07754d8bc31f5080fbab76f931146
+  skills/feature/references/plan-details.md: a06bc7a7138092c4b34bbd656ca7f7c95f653e7f62ca37eb1af20f0c355b9166
   skills/feature/references/plan-large.md: 63d41dd61970f78c3eb703ed3a0a54ec04597dc72c2811f77a59d9795c698fc9
   skills/feature/references/pr-after-approval.md: e3a481cd84bab67341d78e5a9f6095643088f2af29a976039ba6757c439f863e
   skills/feature/references/prepush-matrix.md: 9b93488b70f6553d6c570c6aced30ec2e914ccab0e3467be929a0fd32b0735c3
@@ -68,7 +68,7 @@ files:
   skills/prototype/references/screen-patterns.md: b81853e573b893c8ea51e905b3d143c7f176c8816b4ead53b725aa1a2cdcaa1a
   skills/prototype/references/style.md: ade1a9cab3b5c2609a58da3505503c3af9c6ea70ee9f0f8e702fa2f9e3e1806a
   skills/prototype/references/theme-check.md: 6346dc88e416870eb87f55d7405b1fc7f3ad6ea1c080568ea2ac518c4302ea5a
-  skills/skillsync/SKILL.md: 3a9830963b7495e346aeb6ec197391d36a65c39feb0ee434d4d2eed4ced826a2
+  skills/skillsync/SKILL.md: a44c25f7473d8ba1b25d8ea8370b6b46af1c26c29b0534b7cafc678a3a949dc9
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
   skills/workflow/SKILL.md: dd8cc5429af99513ce81dcb1aa6ab70d7af4eb2e665f651aa59924087527ddb3
