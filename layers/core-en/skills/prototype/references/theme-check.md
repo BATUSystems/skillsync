@@ -58,7 +58,7 @@ A JSON file with `"version": 1`. An unknown key at any level is exit code 2 with
       },
       "prototype": {
         "dirs": ["docs/prototypes/*"], "dirMarker": "index.html", "files": ["project.css", "index.html"],
-        "knownTokensFrom": ["tokens.css", "theme.css"], "onMissingFile": "fail",
+        "knownTokensFrom": ["tokens.css", "theme.css", "app-theme.css"], "onMissingFile": "fail",
         "rules": {"color": true, "font": true, "radius": {"allow": ["0", "50%", "999px", "inherit"]}, "weight": true, "lineHeight": true, "size": false, "zIndex": "tokens"}
       }
     }
@@ -83,7 +83,7 @@ The example shows all keys. A real configuration has only the checks it needs. T
 | `prototype.dirs` | non-empty list of directory patterns | required | `fnmatch` on each path segment, no `**` |
 | `prototype.dirMarker` | relative path inside a directory | `index.html` | a directory without the marker is not a prototype |
 | `prototype.files` | non-empty list of relative paths | `project.css`, `index.html` | style files to check |
-| `prototype.knownTokensFrom` | list of relative paths inside a prototype directory | `[]` | tokens from them and from `tokens.files` form the set of known tokens |
+| `prototype.knownTokensFrom` | list of relative paths inside a prototype directory | `[]` | tokens from them and from `tokens.files` form the set of known tokens; a project with `prototype.theme.app_css` adds `app-theme.css` |
 | `prototype.onMissingFile` | `fail` or `skip` | `fail` | `skip` reports INFO instead of FAIL |
 | `prototype.rules` | object of rules | `{}` (all off) | see the `prototype` check |
 
@@ -113,7 +113,7 @@ Comparison of the dark blocks according to the mode (block definitions: see "Blo
 - `mirror`: the dark block must be identical to the light one: the same tokens with the same values. No dark block is a FAIL `„brak bloku ciemnego”`. The mode fits a project with the dark theme switched off (`prototype.dark_theme: false` in the manifest; note that the manifest key and a mirrored dark block in the tokens file are two different meanings of "dark switched off": a tokens file WITHOUT a dark block in such a project needs the mode `none`, not `mirror`).
 - `none`: a dark block must not exist, so each such block is a FAIL. Declarations other than tokens in a dark block are a WARN.
 
-A selector containing the word `dark` that the engine does not recognise (for example `html[data-theme=dark]` or `body.dark`) gives a WARN.
+A selector containing the word `dark` that the engine does not recognise (for example `html[data-theme=dark]` or `body.dark`) gives a WARN. This includes `html[data-theme="dark"]` even when the project adds it in `prototype.theme.dark_selectors`: the control knows only the built-in dark selectors, so the WARN does not mean an engine error.
 
 ### forbid
 
@@ -163,7 +163,7 @@ As in the prototype engine (`extract_tokens` in the generator; `tests/test_skill
 
 - Light block: the selector exactly `:root` (also in a comma-separated list), `@theme` or `@theme inline`. It may sit in `@layer` at any depth, but not in `@media`, `@supports` or another block.
 - Dark block: the selector exactly `.dark`, `[data-theme="dark"]` or `:root[data-theme="dark"]` (quotes are normalised). A selector containing the word `dark` in another meaning (`.card-dark`, `.dark .card`) is not a dark block.
-- `@media (prefers-color-scheme: dark)` is recognised separately. It takes part in the `dark` mode and in `forbid`. The engine skips it with a warning.
+- `@media (prefers-color-scheme: dark)` is recognised separately. It takes part in the `dark` mode and in `forbid`. The engine skips it with a warning, unless the project sets `prototype.theme.dark_media: true` (then the engine reads the `:root` and `html` rules in it; this control describes the block regardless of the key).
 - The value of a token is its last definition in source order (in a file the larger line number, between files the later file).
 
 ## Output and exit codes

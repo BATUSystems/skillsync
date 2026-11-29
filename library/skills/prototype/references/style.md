@@ -1,7 +1,7 @@
 # Styl prototypu
 
-Wygląd prototypu składa się z sześciu warstw arkuszy. Każda następna może nadpisać poprzednią, więc kolejność ładowania
-w `index.html` jest częścią kontraktu.
+Wygląd prototypu składa się z sześciu warstw arkuszy, a z `prototype.theme.app_css` z siedmiu (dochodzi `app-theme.css`).
+Każda następna może nadpisać poprzednią, więc kolejność ładowania w `index.html` jest częścią kontraktu.
 
 ## Warstwy i kolejność ładowania
 
@@ -9,14 +9,16 @@ w `index.html` jest częścią kontraktu.
 |---|---|---|---|
 | 1 | `tokens.css` | generowany: motyw domyślny z biblioteki (`assets/theme/default.css`) plus tokeny z `prototype.theme.tokens_from` projektu | nie edytuj; odtwarzają go `skillsync prototype sync` i `migrate` |
 | 2 | `theme.css` | generowany: kopia `prototype.theme.css` z manifestu | nie edytuj; zmieniaj plik wskazany w manifeście (odtwarzają go `sync` i `migrate`) |
-| 3 | `prototype.css` | biblioteka (silnik): pasek, przełącznik ekranów, komentowanie, panel wątków, okna, konto | nie edytuj; aktualizuje go `skillsync prototype migrate` |
-| 4 | `components.css` | biblioteka: komponenty słownika (przyciski, pola, tabele, karty, kanban, siatka tygodnia…) | nie edytuj; `migrate` nadpisuje go w całości |
-| 5 | `screens.css` | biblioteka: układ dokumentu (strona, nagłówek ekranu, ramka) | nie edytuj; `migrate` nadpisuje go w całości |
-| 6 | `project.css` | prototyp: style ekranów projektu (`init` tworzy go bez reguł; `migrate` tworzy go i linkuje, gdy go brak), ładowany jako ostatni | tu wpisuj własny styl; `sync` i `migrate` nie zmieniają istniejącego pliku |
+| 3 | `app-theme.css` | generowany tylko przy `prototype.theme.app_css`: kopia arkusza aplikacji z nagłówkiem generatora, zaraz po `theme.css` | nie edytuj; zmieniaj plik wskazany w manifeście (odtwarzają go `sync` i `migrate`) |
+| 4 | `prototype.css` | biblioteka (silnik): pasek, przełącznik ekranów, komentowanie, panel wątków, okna, konto | nie edytuj; aktualizuje go `skillsync prototype migrate` |
+| 5 | `components.css` | biblioteka: komponenty słownika (przyciski, pola, tabele, karty, kanban, siatka tygodnia…) | nie edytuj; `migrate` nadpisuje go w całości |
+| 6 | `screens.css` | biblioteka: układ dokumentu (strona, nagłówek ekranu, ramka) | nie edytuj; `migrate` nadpisuje go w całości |
+| 7 | `project.css` | prototyp: style ekranów projektu (`init` tworzy go bez reguł; `migrate` tworzy go i linkuje, gdy go brak), ładowany jako ostatni | tu wpisuj własny styl; `sync` i `migrate` nie zmieniają istniejącego pliku |
 
 ```html
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="app-theme.css">  <!-- tylko z prototype.theme.app_css -->
 <link rel="stylesheet" href="prototype.css">
 <link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="screens.css">
@@ -24,11 +26,10 @@ w `index.html` jest częścią kontraktu.
 ```
 
 Co z tego wynika dla motywu projektu: zmieniaj wygląd **tokenami** (`components.css` używa tylko `var(--…)`); reguły nadpisujące wpisuj w `project.css`, bo przy równej swoistości wygrywa plik ładowany później, więc reguła w `theme.css`
-przegrywa z `components.css` i `prototype.css`. Z `tokens_from` silnik czyta jasne `:root`, `@theme`, `@theme inline` oraz ciemne `.dark`, `[data-theme="dark"]` i `:root[data-theme="dark"]`; blok `@media (prefers-color-scheme: dark)` jest pomijany z ostrzeżeniem
-(silnik zawsze ustawia `data-theme`): przepisz go na `[data-theme="dark"] { … }`. `sync --check` kończy się FAIL, gdy brakuje tokenów z `required-tokens.txt`. Prototyp bez ciemnego motywu: `prototype.dark_theme: false` w manifeście (atrybuty `<html>` wpisuje `init`/`migrate`).
+albo `app-theme.css` przegrywa z `components.css` i `prototype.css`. Z `tokens_from` silnik czyta jasne `:root`, `@theme`, `@theme inline` oraz ciemne `.dark`, `[data-theme="dark"]`, `:root[data-theme="dark"]` i selektory z `prototype.theme.dark_selectors`.
+Blok `@media (prefers-color-scheme: dark)` jest pomijany z ostrzeżeniem (silnik zawsze ustawia `data-theme`): przepisz go na `[data-theme="dark"] { … }`, albo ustaw `prototype.theme.dark_media: true`, który czyta w nim reguły `:root` i `html` (także z `:not([data-theme])` i `:not([data-theme="light"])`); jawny blok ciemny ma pierwszeństwo. `sync --check` kończy się FAIL, gdy brakuje tokenów z `required-tokens.txt`. Prototyp bez ciemnego motywu: `prototype.dark_theme: false` w manifeście (atrybuty `<html>` wpisuje `init`/`migrate`).
 
-`init` ostrzega, gdy szablon `index.html` z biblioteki nie linkuje `tokens.css` albo `theme.css`; `sync` i `migrate` linków
-w `index.html` prototypu nie sprawdzają. Kolory, odstępy, czcionki i promienie
+`init` ostrzega, gdy szablon `index.html` z biblioteki nie linkuje `tokens.css` albo `theme.css`. `init` i `migrate` z `app_css` odmawiają, gdy `<head>` nie ma linku `theme.css`; `migrate` dopisuje link `app-theme.css`, gdy go brak, a `sync` nie zmienia `index.html`. `sync --check` zgłasza prototyp bez linku `app-theme.css` jako `unlinked`. Kolory, odstępy, czcionki i promienie
 bierz zawsze z tokenów (`var(--primary)`, `var(--radius-md)`), nie wpisuj wartości na sztywno: wtedy prototyp zmienia się razem z motywem
 projektu, także w trybie ciemnym. Klasy autorskie ze słownika mają już reguły w `components.css`; w `project.css` dopisuj tylko to,
 czego słownik nie pokrywa (układ konkretnego ekranu), z selektorem zawężonym do ekranu (`#s3 .moja-klasa`).
@@ -63,7 +64,7 @@ W `project.css` nie ustawiaj własnych `z-index` na elementach, które mogą wej
 
 Motyw ciemny wybiera atrybut `data-theme="dark"` na `<html>` (przełącznik „Motyw” w pasku); atrybut ustawia silnik po wyborze użytkownika i ma pierwszeństwo. Bez zapisanego wyboru strona idzie za `prefers-color-scheme` już w CSS, także bez JS i przed załadowaniem silnika (bez mignięcia jasnym motywem).
 Tokeny ciemne definiują dwa bloki o tych samych wartościach (porównuje je `check_tokens.py`): `:root[data-theme="dark"]` (z projektu także `.dark` i `[data-theme=dark]`) oraz `@media (prefers-color-scheme: dark) { :root:not([data-theme]) }`; jasne definiuje blok `:root`. Token
-musi mieć wartość w bloku jasnym; sama definicja w ciemnym nie wystarcza.
+musi mieć wartość w bloku jasnym; sama definicja w ciemnym nie wystarcza. Wartości z `prototype.theme.map` (aliasy `--silnik: var(--aplikacja)`) powstają we wszystkich trzech blokach, więc w ciemnym motywie biorą wartość aplikacji.
 
 Rozszerzenia przyciemniające strony (np. Dark Reader) działają przed skryptami i psują kolory makiety. Blokada musi być więc w HTML,
 w `<head>`:
@@ -82,8 +83,9 @@ Wytyczne wizualne projektu to plik Markdown wskazany w manifeście (`prototype.g
 go przeczytać przed rysowaniem i trzymać się opisanych tam wzorców i słownictwa. Lista tokenów, które motyw musi zdefiniować,
 jest w `assets/theme/required-tokens.txt` (tło, tekst, karta, popover, kolory główne i akcentu, ramka, pole, pierścień fokusu,
 zasłony, `destructive`, `highlight`, `muted`, statusy `info|success|warning|error|neutral` w wariantach `bg`, `border` i `text`
-(`success|warning|error` także `icon`), promienie, cienie, czcionki, warstwy `--z-index-*`). `prototype sync` i `init` ostrzegają `Missing required tokens`, gdy `tokens.css` i `theme.css` razem
-nie definiują któregoś z nich (w `tokens.css` liczy się definicja w jasnym bloku: token tylko w bloku ciemnym jest brakujący; w `theme.css` projektu wystarczy dowolny blok poza ciemnym). Projekt, który ma własny `tokens_from`, uzupełnia brakujące tokeny we wskazanym pliku albo w `theme.css`.
+(`success|warning|error` także `icon`), promienie, cienie, czcionki, warstwy `--z-index-*`). `prototype sync` i `init` ostrzegają `Missing required tokens`, gdy `tokens.css`, `theme.css` i (z `app_css`) `app-theme.css` razem
+nie definiują któregoś z nich (w `tokens.css` liczy się definicja w jasnym bloku: token tylko w bloku ciemnym jest brakujący; w `theme.css` projektu wystarczy dowolny blok poza ciemnym; w `app-theme.css` tylko reguła `:root` albo `html` poza `@media`, `@supports` i blokiem ciemnym, także w `@layer`). Projekt, który ma własny `tokens_from`, uzupełnia brakujące tokeny we wskazanym pliku albo w `theme.css`.
+Kontrola `theme_check` (`references/theme-check.md`) ma znać `app-theme.css` w `knownTokensFrom`, gdy projekt ustawił `app_css`, inaczej zgłosi tokeny aplikacji jako nieznane.
 
 ## Kontrola tokenów i szablonów: check_tokens.py
 

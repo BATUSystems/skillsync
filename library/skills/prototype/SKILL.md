@@ -34,7 +34,7 @@ a zakres prac zmienia tylko użytkownik. Zwykła prośba o zmianę ekranu protot
 3. Przed pierwszą edycją ekranów wykonaj `skillsync prototype writing <projekt> <slug> start --screens <N>` (N = ile ekranów zamierzasz napisać; sekcja „Zapis ekranów”
    niżej; starszy rdzeń nie zna `--screens`: powtórz bez niego, strona pokaże pasek bez mianownika); potem zastąp ekran przykładowy własnymi ekranami w `index.html` (wzorce: [references/screen-patterns.md](references/screen-patterns.md),
    styl: [references/style.md](references/style.md)). Własne style wpisuj w `project.css` (ostatni arkusz, po `screens.css`).
-4. Gdy zmienił się motyw projektu, `skillsync prototype sync <projekt> [<slug>]` odświeża `tokens.css` i `theme.css`. `sync --check` kończy się FAIL także wtedy, gdy motyw nie definiuje wymaganych tokenów (pole `missing`). Klucz `prototype.dark_theme: false` w manifeście wyłącza ciemny motyw i przycisk „Motyw” (po zmianie: `prototype migrate`).
+4. Gdy zmienił się motyw projektu, `skillsync prototype sync <projekt> [<slug>]` odświeża `tokens.css`, `theme.css` i (przy `prototype.theme.app_css`) `app-theme.css`. `sync --check` kończy się FAIL także wtedy, gdy motyw nie definiuje wymaganych tokenów (pole `missing`) albo prototyp nie linkuje `app-theme.css` (pole `unlinked`; wtedy `migrate`). Klucz `prototype.dark_theme: false` w manifeście wyłącza ciemny motyw i przycisk „Motyw” (po zmianie: `prototype migrate`).
 5. `skillsync prototype ids <projekt> <slug> --check` kontroluje uchwyty; `--fix` dopisuje brakujące bez zmiany wyglądu.
 6. Przed zgłoszeniem „gotowy do akceptacji” sprawdź, że slug jest na stronie głównej `serve` (`prototype list`
    czyta katalogi, nie galerię), a dopiero potem wykonaj `skillsync prototype writing <projekt> <slug> done`. Pokaż prototyp (`skillsync prototype serve`, niżej), zbierz uwagi i przejdź do decyzji po przeglądzie.
@@ -78,6 +78,7 @@ przerywania pracy. Następny raport po `writing done` jest bez `eta:`. W raporci
 | `components.css`, `screens.css` | z biblioteki; `migrate` nadpisuje je w całości, więc nie edytuj ich ręcznie |
 | `project.css` | style projektu: tu zmieniasz wygląd; `init` tworzy go bez reguł, `index.html` ładuje go jako ostatni, a `sync` i `migrate` go nie ruszają |
 | `tokens.css`, `theme.css` | generowane przez `init` i `sync`; nie edytuj ręcznie |
+| `app-theme.css` | generowany tylko przy `prototype.theme.app_css` (przez `init`, `sync` i `migrate`); kopia arkusza aplikacji, nie edytuj ręcznie |
 | `README.md`, `.gitignore`, `.gitattributes` | opis dla zespołu, pliki pomijane w gicie i sterownik scalania dziennika |
 
 Sterownik scalania `comments.json` z `.gitattributes` działa dopiero po rejestracji w każdym klonie repo:
@@ -214,7 +215,7 @@ planu (przed pierwszym `## `); linię podobną, ale nie taką samą, bramka odrz
 `comments.js` przenosi do `comments.json` (dopisuje uchwyty, blokadę motywu w `<head>`; akceptacje stają się wtedy nieaktualne).
 Podmiana samej otoczki silnika (`prototype.js`, `prototype.css`) nie unieważnia akceptacji: `prototype.css` nie wchodzi do
 hasha ekranu, a `migrate` zapisuje skrót starego pliku w `prototype.json` (`engineAssetHistory`), więc akceptacje sprzed zmiany
-zostają ważne. Odświeża też generowane `tokens.css` i `theme.css`, więc osobny `sync` nie jest potrzebny; nowe tokeny zmieniają hashe ekranów,
+zostają ważne. Odświeża też generowane `tokens.css`, `theme.css` i (przy `app_css`) `app-theme.css`, a dopisuje link do `app-theme.css`, gdy go brak; osobny `sync` nie jest potrzebny; nowe tokeny zmieniają hashe ekranów,
 więc akceptacje mogą stać się nieaktualne (wynik JSON: `tokens_synced`, `tokens_files[]`). Ikony: szablon `init` ma pełny
 sprite biblioteki (`assets/icons/sprite.svg`), a `migrate` podmienia symbole `ic-*` na wersje z biblioteki i dopisuje nowe do
 `<svg>` w `index.html`; własne symbole projektu zostają (wynik JSON: `sprite.status`, `replaced[]`, `added[]`). Prototyp

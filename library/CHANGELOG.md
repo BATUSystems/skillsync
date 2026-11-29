@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+None.
+
+### Added
+
+- **Skill `prototype`:** `references/style.md` i `references/theme-check.md`: `app-theme.css` w `knownTokensFrom` projektu z `app_css`, siedem warstw arkuszy, `dark_selectors` i `dark_media`, ostrzeżenie `theme_check` o selektorze `html[data-theme="dark"]` (WARN także przy `dark_selectors`).
+- **Skills `prototype` i `skillsync`:** opis kluczy `prototype.theme` (`dark_selectors`, `dark_media`, `map`, `app_css`), linku `app-theme.css` w `init` i `migrate` oraz pola `unlinked` w `sync --check`; w skillu `prototype` także `SKILL.md`; wersje EN w `layers/core-en`.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

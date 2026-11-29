@@ -12,6 +12,18 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.1 → 2.1.0".
+
+### Breaking
+
+None.
+
+### Added
+
+- **Prototype theme, opt-in keys under `prototype.theme`:** `dark_selectors` (extra dark selectors `<tag>[data-theme="dark"]`), `dark_media` (reads the root rules of `@media (prefers-color-scheme: dark)`), `map` (aliases of engine tokens for application tokens, checked for missing targets and cycles) and `app_css` (a second stylesheet, copied as the generated `app-theme.css` and linked right after `theme.css`). Without these keys the generated files and exit codes are unchanged.
+- **`prototype sync --check`:** the new report field `unlinked` lists prototypes without the `app-theme.css` link (FAIL); `sync` writes nothing for them.
+- **Demo view (`prototype serve --demo`):** serves `app-theme.css` also to a project without the `app_css` key, when a prototype has a file of that name. This is the one exception to "no change without the key".
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking
