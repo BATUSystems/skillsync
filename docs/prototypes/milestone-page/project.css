@@ -11,7 +11,8 @@
 .mw-tab-name { font-weight: 600; }
 .mw-tab-sub { font-size: .8em; color: var(--muted-foreground); }
 .mw-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.up-subtabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.up-subbar { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.up-subtabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .up-sub { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
 .up-sub:hover { color: var(--foreground); }
 .up-sub.is-active { color: var(--foreground); border-bottom-color: var(--ring); font-weight: 600; }
@@ -23,6 +24,9 @@
 .up-app h3, .up-app h4, .up-app p { margin: 0; }
 
 /* Zakładka „Milestone'y” */
+.ms-reqs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ms-files { margin: 4px 0; padding-left: 1.2rem; }
+.ms-toolbar .chip[aria-pressed="true"] > svg { width: .875rem; height: .875rem; margin-right: 4px; }
 .ms-views { display: flex; flex-wrap: wrap; gap: 6px; }
 .ms-view { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--muted-foreground); font: inherit; cursor: pointer; }
 .ms-view:hover { color: var(--foreground); }

@@ -7,18 +7,28 @@ Klikalna makieta ekranów do przeglądu z zespołem przed implementacją. Wymaga
 ## Mapa wymagań na ekrany
 
 Wszystkie dane na ekranach są zmyślone (projekt „Aplikacja demonstracyjna”, milestone'y `M1`–`M7`, klucze `DEMO-n`,
-osoby „Osoba A” i „Osoba B”). Ekrany 1–4 pokazują jeden stan plików, a ekran 5, druga ramka ekranu 4 i stan pominiętego pliku
-na ekranie 7 drugi, z celowo zepsutymi plikami.
+osoby „Osoba A” i „Osoba B”). Ekrany 1–4 pokazują jeden stan plików. Ekran 5, druga ramka ekranu 4 i pominięte pliki na
+ekranie 7 to drugi stan, z celowo zepsutymi plikami. Ramki ekranu 7 bez plików i z filtrem to osobne checkouty.
 
 | Ekran (sN) | Nazwa | Wymaganie |
 |---|---|---|
-| s1 | Graf w warstwach, postęp, gotowe do startu, otwarte bramki | K3, K10, K14 |
-| s2 | Szczegóły: wycinki wydań, paczki z powodami, bramki, wymagania | K10, K14, K19 |
+| s1 | Graf w warstwach, postęp, gotowe do startu, otwarte bramki; ramka po angielsku | K3, K10, K14 |
+| s2 | Szczegóły: wycinki wydań, paczki z powodami, bramki, liczniki wymagań i przycisk „Dokument” | K10, K14, K19 |
 | s3 | Szczegóły: dziennik decyzji, opinie, tracker (zgodny, rozjazd, niezweryfikowane) | K10, K12, K16 |
 | s4 | Plan wydań, także wydanie z błędem | K8, K10, K14 |
-| s5 | Błędy i ostrzeżenia, wpływ na gotowość | K2, K10, K19 |
+| s5 | Błędy i ostrzeżenia, wpływ na gotowość ze źródłem odziedziczonych kodów | K2, K10, K19 |
 | s6 | Widok bez logowania: zakładka i podgląd dokumentu | K10, K21, Q11, Q15 |
-| s7 | Stany: bez plików, pusto, filtr bez wyników, plik pominięty przez limit | K9, K10, K19 |
+| s7 | Stany: bez plików (także plan z linią `Milestone:`), pusto, filtr bez wyników, pliki pominięte przez limity | K9, K10, K19 |
+
+## Pytania do właściciela
+
+Makieta pokazuje to, co spec daje w JSON statusu. Każda zmiana poniżej rozszerza kontrakt w specu.
+
+| Nr | Pytanie | Dziś w makiecie |
+|---|---|---|
+| 1 | Czy wiersz milestone'a w statusie ma nieść `requirements[]`, żeby strona pokazywała listę wymagań z dowodami? | liczniki (całość i wycinki) i przycisk „Dokument” |
+| 2 | Czy paczka w statusie ma nieść datę i decyzję porzucenia? | sam stan „porzucona” |
+| 3 | Czy wiersz milestone'a w statusie ma nieść pole `layer`, zamiast liczyć warstwy w przeglądarce? | warstwy liczone z `dependsOn` |
 
 ## Jak otworzyć prototyp
 
