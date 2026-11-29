@@ -80,6 +80,12 @@ _DARK_QUERY = re.compile(r'\(\s*prefers-color-scheme\s*:\s*dark\s*\)')   # `them
 _DARK_QUERY_PART = re.compile(r'prefers-color-scheme\s*:\s*dark')
 _ROOT_COMPOUND = re.compile(r'(?::root|html)(?::not\([^()]*\))*')
 _THEME_GUARD = re.compile(r':not\(\s*\[data-theme(?:=(?:"light"|\'light\'|light))?\]\s*\)')
+# One token of `readable_css`: an unquoted `url(…)` (a `/*` inside it opens no comment), a comment, a string (an escape in it may continue it over a line end, CRLF included) or an escape outside both.
+_CSS_TOKEN = re.compile(r'(?P<url>(?<![\w-])[uU][rR][lL]\(\s*(?![\s"\'])(?:\\.|[^\\)])*\))'
+                        r'|(?P<comment>/\*.*?(?:\*/|\Z))'
+                        r'|(?P<string>"(?:\\(?:\r\n|.)|[^"\\\n])*["\n]?|\'(?:\\(?:\r\n|.)|[^\'\\\n])*[\'\n]?)'
+                        r'|\\(?P<escaped>\r\n|.)', re.DOTALL)
+_CSS_STRING_ESCAPE = re.compile(r'\\(?:\r\n|.)', re.DOTALL)
 _CSS_URL = re.compile(r'(?<![\w-])url\(\s*(["\']?)(.*?)\1\s*\)', re.IGNORECASE)
 _DARK_MEDIA_SELECTOR = re.compile(r'(?::root|html)(?::not\(\s*\[data-theme(?:=(?:"light"|\'light\'|light))?\]\s*\))?')
 _TEMPLATE_FIELD = re.compile(r'\{\{(TITLE|SLUG|REQUIREMENTS)\}\}')
@@ -653,10 +659,27 @@ def _root_tokens(items, found):
     return found
 
 
+def _readable_token(match):
+    if match.group('comment') is not None:
+        return ''
+    quoted = match.group('string') if match.group('string') is not None else match.group('url')
+    if quoted is not None:
+        return _CSS_STRING_ESCAPE.sub('_', quoted)
+    escaped = match.group('escaped')
+    return '_' if escaped in tuple('"\'{}()[];,/*\\') else match.group(0)
+
+
+def readable_css(css):
+    """A stylesheet ready for the parser: comments removed, escapes inside strings and escaped structural characters outside them (quotes,
+    brackets, `,`, `;`, `/`, `*`, `\\`) replaced by `_`. A compiled stylesheet writes such characters in selectors and the parser does not
+    know escapes. Only for reading: the copied bytes stay as they are."""
+    return _CSS_TOKEN.sub(_readable_token, css)
+
+
 def root_tokens(css, name='CSS'):
     """The custom properties a raw stylesheet gives every page: rules of `:root` or `html` outside `@media`, `@supports` and dark blocks
     (also inside `@layer`). A browser skips `@theme`, and a class hook is not on the page, so neither counts."""
-    return _root_tokens(parse_css_blocks(strip_css_comments(css), name), {})
+    return _root_tokens(parse_css_blocks(readable_css(css), name), {})
 
 
 def missing_required_tokens(required, tokens_css, theme_css='', dark_selectors=frozenset(), app_css=''):
@@ -1152,7 +1175,11 @@ def _error_text(error, repo):
     return str(error).replace(str(repo) + os.sep, '')
 
 
-def _unguarded_dark_media(items, in_dark=False):
+def _unguarded_roots(selectors):
+    return [selector for selector in selectors if _ROOT_COMPOUND.fullmatch(selector) and not _THEME_GUARD.search(selector)]
+
+
+def _unguarded_dark_media(items, in_dark=False, parent=()):
     """The selectors of the page root (`:root`/`html`, also with `:not(…)`) with custom properties and without a theme guard
     (`:not([data-theme])` or `:not([data-theme="light"])`) inside a dark `@media` block."""
     found = []
@@ -1161,11 +1188,15 @@ def _unguarded_dark_media(items, in_dark=False):
             continue
         prelude, inner = item[1], item[2]
         if prelude.startswith('@'):
-            dark = bool(re.match(r'@media\b', prelude, re.IGNORECASE) and _DARK_QUERY_PART.search(prelude.lower()))
-            found += _unguarded_dark_media(inner, in_dark or dark)
-        elif in_dark and _has_custom_properties(inner):
-            found += [selector for selector in map(normalize_selector, _split_selectors(prelude))
-                      if _ROOT_COMPOUND.fullmatch(selector) and not _THEME_GUARD.search(selector)]
+            dark = in_dark or bool(re.match(r'@media\b', prelude, re.IGNORECASE) and _DARK_QUERY_PART.search(prelude.lower()))
+            if dark and any(entry[0] == 'decl' and _CUSTOM_PROPERTY.fullmatch(entry[1].strip()) for entry in inner):
+                found += _unguarded_roots(parent)   # nested CSS: the declarations belong to the surrounding rule
+            found += _unguarded_dark_media(inner, dark, parent)
+            continue
+        selectors = tuple(map(normalize_selector, _split_selectors(prelude)))
+        if in_dark and _has_custom_properties(inner):
+            found += _unguarded_roots(selectors)
+        found += _unguarded_dark_media(inner, in_dark, selectors) if not in_dark else []
     return found
 
 
@@ -1177,7 +1208,7 @@ def read_app_theme(settings, repo):
     if data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]
     try:
-        text = strip_css_comments(data.decode('utf-8'))
+        text = readable_css(data.decode('utf-8'))
         blocks = parse_css_blocks(text, name)
     except UnicodeDecodeError:
         raise PrototypeError(_text(language, 'proto.gen.theme.appNotUtf8', name=name)) from None

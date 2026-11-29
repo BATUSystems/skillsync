@@ -108,6 +108,54 @@ class UnguardedMediaTests(AppFixture):
                 css = f'@media (prefers-color-scheme: dark) {{ {selector} {{ --a: 1; }} }}'
                 found = prototype._unguarded_dark_media(prototype.parse_css_blocks(css, 'a.css'))
                 self.assertEqual(bool(found), reported, found)
+                nested = f'{selector} {{ color: red; @media (prefers-color-scheme: dark) {{ --a: 1; }} }}'
+                found = prototype._unguarded_dark_media(prototype.parse_css_blocks(nested, 'a.css'))
+                self.assertEqual(bool(found), reported, found)
+
+
+class CompiledStylesheetTests(AppFixture):
+    ESCAPED = rb""".a\:content-\[\'\'\]:after{content:var(--tw-content)}.b\{x\}{color:red}.c\"{color:red}.w-1\/\*{x:1}"""
+
+    def test_a_minified_sheet_with_escapes_in_a_layer_is_accepted_and_copied_byte_for_byte(self):
+        data = b'@layer utilities{' + self.ESCAPED + b'}\n'
+        self.use_app(data)
+        self.init('demo')
+        self.assertEqual(self.file('app-theme.css').read_bytes(), HEADER.encode('utf-8') + data)
+
+    def test_tokens_and_warnings_after_an_escaped_selector_are_still_seen(self):
+        (self.assets / 'theme' / 'required-tokens.txt').write_text(REQUIRED + '--zz\n', encoding='utf-8')
+        self.use_app(self.ESCAPED + b':root{--zz:1}@media (prefers-color-scheme: dark){html{--a:1}}\n')
+        report = self.init('demo')
+        self.assertEqual(self.proto('sync', '--check')['status'], 'PASS')
+        self.assertEqual(sum('prefers-color-scheme' in item and 'app/theme.css: html' in item for item in report['warnings']), 1)
+
+    def test_a_token_inside_media_after_an_escaped_brace_does_not_leave_the_media(self):
+        css = '@media (min-width:1px){.a\\{{x:1}:root{--zz:1}}'
+        self.assertEqual(prototype.root_tokens(css), {})
+        self.assertEqual(prototype.root_tokens(css + ':root{--yy:2}'), {'--yy': '2'})
+
+    def test_strings_comments_and_escapes_do_not_hide_a_later_token(self):
+        for css in (r'/* a \*/ :root{--zz:1}',
+                    r'.a{content:"/*"}@layer u{.b\'c{x:1}}/* end */:root{--zz:1}',
+                    r'.a{content:"/*"}.b\'c{x:1}:root{--zz:1}/* end */',
+                    '.a{content:"x\\\r\n{"}:root{--zz:1}',
+                    '.a{content:"x\\\n{"}:root{--zz:1}',
+                    r'.a{content:"\"{"}:root{--zz:1}',
+                    r'.a\[,:root{--zz:1}',
+                    '.a{background:url(data:image/*;base64,AAAA)}:root{--zz:1}',
+                    '@import url(https://x.test/a/*);:root{--zz:1}/* c */',
+                    '.a{mask:URL( a/*.svg )}:root{--zz:1}/* c */',
+                    '.a{content:"broken\n}:root{--zz:1}'):
+            with self.subTest(css=css):
+                self.assertEqual(prototype.root_tokens(css), {'--zz': '1'})
+
+    def test_an_escaped_comma_does_not_make_a_selector_of_the_page_root(self):
+        self.assertEqual(prototype.root_tokens(r'.a\,html{--zz:1}'), {})
+
+    def test_strings_keep_their_text_for_selectors_and_urls(self):
+        self.assertEqual(prototype.readable_css('[data-theme="light"] url("a/*b*/.png") /* c */'),
+                         '[data-theme="light"] url("a/*b*/.png") ')
+        self.assertEqual(prototype.root_tokens(':root{--a:"\\41 "}@layer x{html{--b:2}}'), {'--a': '"_1 "', '--b': '2'})
 
 
 class SyncTests(AppFixture):
