@@ -33,7 +33,7 @@ duplicate-entry unknown-decision package-dependency-dropped done-incomplete depe
 unknown-release duplicate-release package-release-not-listed release-order released-incomplete bad-ticket bad-source file-skipped""".split()
 WARNINGS = """no-opinion started-before-dependency milestone-unverified unknown-plan-link duplicate-plan-link source-changed
 source-unverified untracked-files unassigned-release release-cancelled empty-slice release-dependency-order bad-config progress-mismatch
-tracker-drift tracker-unverified""".split()
+tracker-drift tracker-unverified worktree-skipped source-branch""".split()
 TRACKER_PHASE = {'bad-config', 'tracker-drift', 'tracker-unverified'}
 # zamknięta lista kodów `blockedBy` („Graf i gotowość”)
 BLOCKERS = {'milestone-status', 'milestone-dependency', 'package-dependency', 'open-gate', 'has-plan', 'received', 'dropped', 'data-error'}
@@ -102,6 +102,9 @@ WARNING_SCENARIOS = {
 }
 # bez pary na dysku: strona `bad` powstaje w teście z kopii `ok`
 RUNTIME_SCENARIOS = {'file-skipped', 'untracked-files'}
+# kody od wywołującego (`CollectionProblem`: zbieranie planów i checkout źródłowy); bez plików na dysku, para w `CallerCodes`, z repozytoriami
+# git w `test_skillsync_milestone_integration.py`
+CALLER_CODES = {'worktree-skipped': '.git/worktrees/side', 'source-branch': '.github/.skillsync.yaml'}
 
 
 def plans_of(root):
@@ -222,7 +225,7 @@ class Temp(unittest.TestCase):
 class CodePairs(unittest.TestCase):
     def test_every_code_of_the_spec_has_a_scenario(self):
         covered = {entry[0] for entry in ERROR_SCENARIOS.values()} | {entry[0] for entry in WARNING_SCENARIOS.values()}
-        self.assertEqual(covered | RUNTIME_SCENARIOS, set(ERRORS + WARNINGS) - TRACKER_PHASE)
+        self.assertEqual(covered | RUNTIME_SCENARIOS | set(CALLER_CODES), set(ERRORS + WARNINGS) - TRACKER_PHASE)
         on_disk = {path.parent.name for path in SCENARIOS.glob('*/bad')}
         self.assertEqual(on_disk, set(ERROR_SCENARIOS) | set(WARNING_SCENARIOS))
         self.assertEqual({path.parent.name for path in SCENARIOS.glob('*/ok')}, on_disk | RUNTIME_SCENARIOS)
@@ -286,6 +289,25 @@ class CodePairs(unittest.TestCase):
                 report = run(root)
                 lines = [finding.line for finding in report.findings if finding.code == code]
                 self.assertEqual(lines, [line_of(root / 'docs' / 'milestones' / 'M1-demo.md', fragment, occurrence)])
+
+
+# --------------------------------------------------------------------------- codes of the caller
+
+class CallerCodes(unittest.TestCase):
+    """`worktree-skipped` i `source-branch` to ostrzeżenia: PASS i gotowość bez zmian („Plany z worktree”, „Źródło i zakres projektu”).
+    Kontrola: ta sama droga z `file-skipped` blokuje."""
+
+    def test_they_are_warnings_that_block_nothing(self):
+        root = SCENARIOS / 'unknown-decision-gate' / 'ok'
+        for code, path in CALLER_CODES.items():
+            with self.subTest(code=code):
+                report = run(root, problems=[mc.CollectionProblem(code, path, 'zmyślony powód')])
+                self.assertEqual([(finding.code, finding.severity, finding.path) for finding in report.findings], [(code, 'warning', path)])
+                self.assertEqual(report.status, 'PASS')
+                self.assertTrue(package(report, 'M1', 'P1').ready)
+        report = run(root, problems=[mc.CollectionProblem('file-skipped', 'docs/plans', 'zmyślony powód')])
+        self.assertEqual(report.status, 'FAIL')
+        self.assertFalse(package(report, 'M1', 'P1').ready)
 
 
 # --------------------------------------------------------------------------- K19: errors never give readiness
