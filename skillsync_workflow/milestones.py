@@ -379,6 +379,11 @@ def _frd_source(value: str) -> tuple[str, str] | None:
     return (path, sha.lower()) if at and path and re.fullmatch(_SHA, sha) else None
 
 
+def _unique(values: list) -> list:
+    """The values without repetitions, first occurrence first (linear: lists in cells and header lines may be long)."""
+    return list(dict.fromkeys(values))
+
+
 def _items(value: str) -> list[str]:
     return [_bare(item) for item in _bare(value).split(',')]
 
@@ -524,10 +529,10 @@ def _package_rows(rows, report) -> list[Package]:
         if not _is_empty(cells['col_depends']):
             for value in _items(cells['col_depends']):
                 if _PACKAGE_ID.fullmatch(value):
-                    if value not in item.depends_on:
-                        item.depends_on.append(value)
+                    item.depends_on.append(value)
                 else:
                     report('bad-table', number, f'{identity}: dependencies are a list of `P<k>` of the same milestone')
+            item.depends_on = _unique(item.depends_on)
         if not _is_empty(cells['col_received']):
             value = _bare(cells['col_received'])
             received, dropped = _RECEIVED.fullmatch(value), _DROPPED.fullmatch(value)
@@ -560,10 +565,10 @@ def _requirement_rows(rows, report) -> list[Requirement]:
             else:
                 for value in _items(cells['col_package']):
                     if _PACKAGE_ID.fullmatch(value):
-                        if value not in item.packages:
-                            item.packages.append(value)
+                        item.packages.append(value)
                     else:
                         report('bad-table', number, f'{identity}: expected a list of `P<k>` or `out of scope (D<k>)`')
+                item.packages = _unique(item.packages)
         found.append(item)
     return found
 
@@ -679,19 +684,19 @@ def _header(item: Milestone, text: _Text, end: int, root, report) -> None:
         if _bare(value) not in ('-', '–', '—'):
             for entry in _items(value):
                 if _MILESTONE_ID.fullmatch(entry):
-                    if entry not in item.depends_on:
-                        item.depends_on.append(entry)
+                    item.depends_on.append(entry)
                 else:
                     report('bad-header', item.depends_line, 'dependencies are a list of `M<n>` or `-`')
+            item.depends_on = _unique(item.depends_on)
     if 'releases' in values:
         item.releases_line, value = values['releases']
         if not _is_empty(value):
             for entry in _items(value):
                 if _VERSION.fullmatch(entry):
-                    if entry not in item.releases:
-                        item.releases.append(entry)
+                    item.releases.append(entry)
                 else:
                     report('bad-header', item.releases_line, 'releases are a list of versions or `-`')
+            item.releases = _unique(item.releases)
     if 'closure' in values:
         number, value = values['closure']
         if not _is_empty(value):

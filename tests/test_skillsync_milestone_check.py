@@ -5,7 +5,8 @@ Dowód zdolności do porażki (mutacje, które muszą zaczerwienić testy):
 - uszkodzony wiersz bramki daje paczkę gotową -> `Readiness.test_broken_gate_row_never_gives_a_ready_package`;
 - wymaganie liczone w najwcześniejszym zamiast najpóźniejszym wydaniu -> `Slices.test_example_of_the_spec`;
 - sha FRD bez wariantu CRLF->LF -> `Sources.test_crlf_variant_matches`;
-- rekurencja w grafie -> `LargeGraphs`.
+- rekurencja w grafie -> `LargeGraphs`;
+- kwadratowe przejścia (deduplikacja list parsera, skan wycinków, bramek, planu wydań) -> `ProjectAtTheLimits`.
 """
 import os
 import re
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -220,7 +222,11 @@ class EveryCheckCode(Project):
                 self.assertIn(code, codes(report))
                 finding = next(finding for finding in report.findings if finding.code == code)
                 self.assertEqual(finding.severity, mc.severity(code))
-                self.assertEqual(report.status, 'FAIL' if finding.severity == 'error' else report.status)
+                if finding.severity == 'error':
+                    self.assertEqual(report.status, 'FAIL')
+                else:   # a scenario of a warning has no error: the warning alone keeps PASS
+                    self.assertEqual([found.code for found in report.findings if found.severity == 'error'], [])
+                    self.assertEqual(report.status, 'PASS')
 
     def tearDown_root(self):
         shutil.rmtree(self.root, True)
@@ -273,6 +279,62 @@ class GraphLayers(Project):
         lines = sorted(finding.message.split(':')[0] for finding in report.findings if finding.code == 'package-cycle')
         self.assertEqual(lines, ['P1', 'P2', 'P3'])
         self.assertFalse(self.package(report, 'M1', 'P4').ready)
+
+
+def heavy_project(versions=12000, packages=4500, gates=4500, depends=28000, small=196):
+    """`{path: text}` of a project within the limits of the commands (200 files, each under 512 KiB): a release plan with `versions` releases,
+    M1 listing all of them, M2 with many packages and a gate before each, M3 with very long lists in cells, then `small` milestones, each
+    depending on all earlier ones."""
+    names = [f'1.{number}' for number in range(versions)]
+    files = {'docs/releases.md': '# R\n' + ''.join(f'## Release {version}\nStatus: planned\n' for version in names)}
+
+    def text(number, depends_on='-', releases=None, rows=(), requirements=(), gate_rows=()):
+        return doc(number, depends=depends_on, releases=releases, packages=rows, requirements=requirements, gates=gate_rows)
+
+    files[path_of(1)] = text(1, releases=', '.join(names),
+                             rows=[(f'P{k}', names[k % versions], f'P{k - 1}' if k > 1 else '', '') for k in range(1, packages + 1)])
+    files[path_of(2)] = text(2, rows=[(f'P{k}', '', '', '') for k in range(1, packages + 1)],
+                             gate_rows=[(f'B{k}', f'P{k}', '') for k in range(1, gates + 1)])
+    chain = ', '.join(f'P{k}' for k in range(1, depends + 1))
+    files[path_of(3)] = text(3, rows=[('P1', '', chain, ''), ('P2', '', '', '')], requirements=[('W1', chain, 't')])
+    for number in range(4, 4 + small):
+        files[path_of(number)] = text(number, ', '.join(f'M{k}' for k in range(1, number)), ', '.join(names[:3]), rows=[('P1', '', '', '')],
+                                      requirements=[('W1', 'P1', 't')])
+    return files
+
+
+class ProjectAtTheLimits(Project):
+    """Parse and check of a project at the limits must stay linear. On the station (Python 3.11) each part takes about 0.5 s here, while
+    the quadratic versions took about 11 s (parser) and 10 s (check); the threshold of each part leaves a margin of about 10x for slow CI."""
+    THRESHOLD = 5.0
+
+    def test_time_at_the_limits(self):
+        files = heavy_project()
+        self.assertEqual(len(files), 200)
+        self.assertLess(max(len(text.encode('utf-8')) for text in files.values()), ms.MAX_FILE_BYTES)
+        for rel, text in files.items():
+            self.put(rel, text)
+        started = time.monotonic()
+        project = ms.parse_project(self.root)
+        parsed = time.monotonic()
+        report = mc.check_project(project, self.root)
+        checked = time.monotonic()
+        self.assertTrue(all(item.parsed for item in project.milestones))
+        self.assertLess(parsed - started, self.THRESHOLD, 'parse_project')
+        self.assertLess(checked - parsed, self.THRESHOLD, 'check_project')
+        self.assertEqual(len(self.state(report, 'M1').slices), 12000)
+        self.assertEqual(blocker_codes(self.package(report, 'M2', 'P7')), [('open-gate', 'B7')])
+        self.assertEqual(len(self.state(report, 'M3').packages[0].package.depends_on), 28000)
+        self.assertEqual(len(report.releases), 12000)
+        self.assertEqual(len(self.state(report, 'M199').milestone.depends_on), 198)
+
+    def test_repeated_entries_of_long_lists_keep_the_first_order(self):
+        self.files(doc(1, depends='M3, M2, M3', releases='2.0, 1.0, 2.0', packages=[('P1', '', 'P3, P2, P3', ''), ('P2', '', '', ''),
+                                                                                  ('P3', '', '', '')],
+                       requirements=[('W1', 'P2, P1, P2', 't')]), doc(2), doc(3))
+        item = self.state(self.check(), 'M1').milestone
+        self.assertEqual((item.depends_on, item.releases), (['M3', 'M2'], ['2.0', '1.0']))
+        self.assertEqual((item.packages[0].depends_on, item.requirements[0].packages), (['P3', 'P2'], ['P2', 'P1']))
 
 
 class LargeGraphs(unittest.TestCase):
@@ -330,6 +392,13 @@ class Readiness(Project):
         self.assertEqual(blocker_codes(self.package(report, 'M2', 'P5')), [('dropped', 'P5')])
         self.assertEqual(blocker_codes(self.package(report, 'M1', 'P1')), [('milestone-status', 'done'), ('received', 'P1')])
         self.assertEqual(blocker_codes(self.package(report, 'M3', 'P1')), [('milestone-dependency', 'M2')])
+
+    def test_emphasised_or_annotated_link_still_binds_the_plan(self):
+        for value in ('**M2/P3**', 'M2/P3 (widok)'):
+            with self.subTest(value=value):
+                report = self.example(plans=[mc.PlanLink('docs/plans/e.md', value, 'in_progress', 5)])
+                self.assertEqual(blocker_codes(self.package(report, 'M2', 'P3')), [('has-plan', 'P3')])
+                self.assertNotIn('unknown-plan-link', codes(report))
 
     def test_own_plan_removes_only_its_has_plan(self):
         plans = [mc.PlanLink('docs/plans/e.md', 'M2/P3', 'in_progress', 5)]
@@ -592,6 +661,23 @@ class Sources(Project):
         self.assertEqual(codes(self.frd(b'one\r\ntwo\r\n', mc.blob_sha(b'one\ntwo\n'))), [])
         self.assertEqual(codes(self.frd(b'one\r\ntwo\r\n', mc.blob_sha(b'one\r\ntwo\r\n'))), [])
 
+    def test_message_does_not_tell_the_sha_of_the_file(self):
+        report = self.frd(b'one\n', mc.blob_sha(b'two\n'))
+        message = next(finding.message for finding in report.findings if finding.code == 'source-changed')
+        self.assertNotIn(mc.blob_sha(b'one\n'), message)
+        self.assertNotIn(mc.blob_sha(b'one\n')[:7], message)
+
+    def test_one_read_per_path(self):
+        self.put('docs/frd/demo.md', b'one\n')
+        same, other = mc.blob_sha(b'one\n'), mc.blob_sha(b'one')
+        self.files(*(doc(number, source=f'FRD docs/frd/demo.md @ {other if number == 3 else same}') for number in range(1, 6)))
+        project = ms.parse_project(self.root)
+        original = ms.read_project_file
+        with unittest.mock.patch.object(ms, 'read_project_file', side_effect=original) as reader:
+            report = mc.check_project(project, self.root)
+        self.assertEqual(reader.call_count, 1)
+        self.assertEqual({finding.path for finding in report.findings if finding.code == 'source-changed'}, {path_of(3)})
+
     def test_changed(self):
         report = self.frd(b'one\n', mc.blob_sha(b'two\n'))
         self.assertEqual(codes(report), ['source-changed'])
@@ -651,6 +737,10 @@ class PlansAndProgress(Project):
         self.assertEqual(mc.PlanLink('p', '`M2/P3`').target, ('M2', 'P3'))
         self.assertIsNone(mc.PlanLink('p', 'M2').target)
         self.assertIsNone(mc.PlanLink('p', 'M02/P1').target)
+        for value in ('**M2/P3**', '_M2/P3_', '`M2/P3` (widok)', 'M2/P3 (widok)', 'M2/P3 — widok', 'M2/P3, later'):
+            self.assertEqual(mc.PlanLink('p', value).target, ('M2', 'P3'), value)
+        for value in ('M2/P3x', 'M2/P3/P4', 'M2/P34x', 'see M2/P3'):
+            self.assertNotEqual(mc.PlanLink('p', value).target, ('M2', 'P3'), value)
 
     def test_unknown_links(self):
         self.files(doc(1, packages=[('P1', '', '', '')]))
@@ -695,6 +785,17 @@ class PlansAndProgress(Project):
 
 
 # --------------------------------------------------------------------------- JSON shapes
+
+class RepeatedRelease(Project):
+    def test_one_row_and_one_finding_per_version(self):
+        self.files(doc(1, status='in_progress', releases='1.0', packages=[('P1', '', '', '')]),
+                   releases='# R\n\n## Release 1.0\n\nStatus: released\n\n## Release 1.0\n\nStatus: released\n')
+        report = self.check()
+        self.assertEqual([view.release.version for view in report.releases], ['1.0'])
+        self.assertEqual([finding.code for finding in report.findings].count('released-incomplete'), 1)
+        self.assertEqual(sorted(finding.code for finding in report.releases[0].issues), ['duplicate-release', 'released-incomplete'])
+        self.assertEqual(len(report.releases[0].milestones), 1)
+
 
 class Shapes(Project):
     def test_milestone_row_has_the_keys_of_the_spec(self):
