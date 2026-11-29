@@ -12,6 +12,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two starts of a dashboard or prototype server on one port at the same moment** could leave no server at all on Linux: both passed `bind()` and both were refused by `listen()` with "Address already in use". The refusal of `listen()` is now retried a few times with a random pause (about 100 ms in all); a port that somebody holds is reported as before.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

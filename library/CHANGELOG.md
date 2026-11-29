@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Skill `ui-verify`, fixture `a11y/app.html`:** while it waits for the stored login, the view says what it sees (number of `localStorage` keys, checks, milliseconds); diagnostics of a test only, the audit works as before.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking
