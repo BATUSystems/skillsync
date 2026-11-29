@@ -39,6 +39,13 @@ Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: skille `agent-ru
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.0.1` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.0.1`.
 2. `skillsync link <projekt>` w projektach (albo `skillsync link` bez ścieżki), żeby skille były aktualne.
 
+## Przejście 2.0.1 → 2.0.2
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: na Windows odczyty plików prototypu ponawiają chwilową odmowę systemu przy podmianie pliku (listy i strona statusu, serwer prototypów, znacznik pytań w galerii); `plan-fresh` i ostrzeżenia o id kroków czytają `## Progress` także wtedy, gdy przed nim stoi `## Kroki` albo `## Steps`.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.0.2` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.0.2`.
+2. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
+
 ## Przejście 1.21.0 → 2.0.0
 
 Wydanie MAJOR, z wersji 1.21.0 (z 1.20.x i starszych najpierw przeczytaj wcześniejsze sekcje). Niżej każda zmiana niezgodna wstecz z krokiem migracji,
