@@ -1,4 +1,4 @@
-# Zakładka „Milestone'y” strony statusu (CORE-2100)
+# „Milestone'y” na stronie statusu (CORE-2100)
 
 Slug: milestone-page
 
@@ -6,30 +6,41 @@ Klikalna makieta ekranów do przeglądu z zespołem przed implementacją. Wymaga
 
 ## Mapa wymagań na ekrany
 
-Wszystkie dane na ekranach są zmyślone (projekt „Aplikacja demonstracyjna”, milestone'y `M1`–`M12`, klucze `DEMO-n`,
-osoby „Osoba A” i „Osoba B”). Ekrany 1–4 pokazują jeden stan plików. Ekran 5, druga ramka ekranu 4 i ramka limitu pliku na
-ekranie 7 to drugi stan, z celowo zepsutymi plikami. Pozostałe ramki ekranu 7 to osobne checkouty, także ramka limitu
-łącznego (12 milestone'ów).
+Wszystkie dane na ekranach są zmyślone (projekt „Aplikacja demonstracyjna” w `/srv/demo/aplikacja-demo`, milestone'y
+`M1`–`M12`, klucze `DEMO-n`, osoby „Osoba A” i „Osoba B”, worktree `katalog-widok`, `tagi-proba`, `import-stary`,
+`raport-b`, `archiwum-c`, `stary-eksport`). „Milestone'y” to pozycja projektu obok zakładek worktree i „Historii”, z nagłówkiem źródła (ścieżka, gałąź);
+w zakładce worktree jest tylko odnośnik z planu do paczki. Ekrany 1–4 pokazują jeden stan plików. Ekran 5, druga ramka
+ekranu 4 i ramka limitu pliku na ekranie 7 to drugi stan, z celowo zepsutymi plikami. Pozostałe ramki ekranu 7 i ramki
+ekranów 8–12 oraz trzecia ramka ekranu 5 to osobne stany. Tekst uwagi `milestone-unverified` na ekranie 8 jest przykładowy.
 
 | Ekran (sN) | Nazwa | Wymaganie |
 |---|---|---|
-| s1 | Graf w warstwach, postęp, gotowe do startu, otwarte bramki; ramka po angielsku | K3, K10, K14 |
-| s2 | Szczegóły: wycinki wydań, paczki z powodami, bramki, liczniki wymagań i przycisk „Dokument” | K10, K14, K19 |
+| s1 | Pozycja projektu, źródło, graf w warstwach, gotowe do startu, otwarte bramki; ramka po angielsku | K3, K10, K14, K20 |
+| s2 | Szczegóły: wycinki wydań, paczki z powodami i odnośnikiem do zakładki worktree, bramki, liczniki wymagań i „Dokument” | K10, K14, K19 |
 | s3 | Szczegóły: dziennik decyzji, opinie, tracker (zgodny, rozjazd, niezweryfikowane) | K10, K12, K16 |
 | s4 | Plan wydań, także wydanie z błędem | K8, K10, K14 |
-| s5 | Błędy i ostrzeżenia, wpływ na gotowość ze źródłem odziedziczonych kodów | K2, K10, K19 |
-| s6 | Widok bez logowania: zakładka i podgląd dokumentu | K10, K21, Q11, Q15 |
-| s7 | Stany: bez plików (także plan z linią `Milestone:`), pusto, filtr bez wyników, pliki pominięte przez limity | K9, K10, K19 |
+| s5 | Błędy i ostrzeżenia z kolumną worktree, wpływ na gotowość; nieodczytany plan i worktree (`file-skipped`, `worktree-skipped`, wykluczony bez ścieżki) | K2, K10, K19 |
+| s6 | Widok bez logowania: pozycja projektu i podgląd dokumentu | K10, K21, Q11, Q15 |
+| s7 | Stany danych: bez plików (także plan z linią `Milestone:`), pusto, pliki pominięte przez limity | K9, K10, K19 |
+| s8 | Źródło: `source-branch`, brak nazwy gałęzi, niewykryte (`milestone-unverified`), serwer standalone bez podglądu dokumentów | K9, K10, K20 |
+| s9 | Zakładki: dołączony worktree z odnośnikiem planu, „pokaż wszystkie” (`unattached`, `inactive`, `limit`) | K10, K23, Q18 |
+| s10 | Plany z worktree: stara kopia blokuje, worktree wykluczony bez nazwy i ścieżek, przycięte powody | K10, K19, K21, K22 |
+| s11 | Jedna zakładka: pozycja projektu i „pokaż wszystkie” przy samym katalogu głównym | K9, K10, K23 |
+| s12 | Graf z porzuconym milestonem i z cyklem | K2, K10, K19 |
 
 ## Pytania do właściciela
 
-Makieta pokazuje to, co spec daje w JSON statusu. Każda zmiana poniżej rozszerza kontrakt w specu.
+Makieta pokazuje to, co obiecuje spec. Pytania 1–3 rozszerzałyby kontrakt, 4–7 doprecyzowują wygląd.
 
 | Nr | Pytanie | Dziś w makiecie |
 |---|---|---|
 | 1 | Czy wiersz milestone'a w statusie ma nieść `requirements[]`, żeby strona pokazywała listę wymagań z dowodami? | liczniki (całość i wycinki) i przycisk „Dokument” |
 | 2 | Czy paczka w statusie ma nieść datę i decyzję porzucenia? | sam stan „porzucona” |
 | 3 | Czy wiersz milestone'a w statusie ma nieść pole `layer`, zamiast liczyć warstwy w przeglądarce? | warstwy liczone z `dependsOn` |
+| 4 | Co strona pisze przy planie z worktree wykluczonego i skąd to wie (JSON nie ma osobnego znacznika)? | „ma plan (bez nazwy worktree i ścieżki)” |
+| 5 | Czy przy niewykrytym źródle strona ma mieć pozycję „Milestone'y” z samą uwagą? | pozycji nie ma, uwaga w „Postępie” |
+| 6 | Gdzie na pasku stoi pozycja i jak wygląda na serwerze standalone? | między zakładkami worktree a „Historią”; standalone bez „Historii” i „pokaż wszystkie” |
+| 7 | Czy przy jednej zakładce pasek pojawia się dla pozycji projektu i ukrytych worktree, bez „Historii”? | tak (ekran 11) |
 
 ## Jak otworzyć prototyp
 

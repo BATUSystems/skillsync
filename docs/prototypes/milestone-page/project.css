@@ -4,7 +4,14 @@
 .up-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .up-head-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .up-who { display: inline-flex; align-items: center; gap: 6px; }
-.mw-tabs { display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.ms-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.mw-tabs { display: flex; align-items: flex-end; gap: 2px; flex-wrap: wrap; min-width: 0; }
+.mw-sep { align-self: center; width: 1px; height: 1.5rem; margin: 0 6px; background: var(--border); }
+.ms-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; overflow-wrap: anywhere; }
+.mw-proj > svg { flex: none; width: .875rem; height: .875rem; }
+.ms-all { padding: 8px 4px; font-size: .8125rem; color: var(--muted-foreground); }
+.ms-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); font-size: .8125rem; min-width: 0; }
+.ms-source > span { min-width: 0; overflow-wrap: anywhere; }
 .mw-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
 .mw-tab:hover { background: var(--muted); color: var(--foreground); }
 .mw-tab.is-active { background: var(--card); color: var(--foreground); border-color: var(--border); margin-bottom: -1px; box-shadow: inset 0 2px 0 var(--ring); }
@@ -16,7 +23,6 @@
 .up-sub { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted-foreground); font: inherit; cursor: pointer; }
 .up-sub:hover { color: var(--foreground); }
 .up-sub.is-active { color: var(--foreground); border-bottom-color: var(--ring); font-weight: 600; }
-.up-sub-key { margin-left: auto; }
 .up-dl { display: grid; grid-template-columns: 9rem 1fr; gap: 6px 12px; margin: 0 0 8px; }
 .up-dl dt { color: var(--muted-foreground); }
 .up-dl dd { margin: 0; }
@@ -27,7 +33,6 @@
 .ms-reqs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .ms-files { margin: 4px 0; padding-left: 1.2rem; }
 .ms-preview .badge { white-space: normal; }
-.ms-toolbar .chip[aria-pressed="true"] > svg { width: .875rem; height: .875rem; margin-right: 4px; }
 .ms-views { display: flex; flex-wrap: wrap; gap: 6px; }
 .ms-view { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--muted-foreground); font: inherit; cursor: pointer; }
 .ms-view:hover { color: var(--foreground); }
@@ -38,7 +43,6 @@
 .ms-list li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .ms-list .badge { flex: none; }
 .ms-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ms-toolbar .chip { cursor: pointer; font: inherit; font-size: .8125rem; }
 .ms-layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .ms-layer { display: flex; flex-direction: column; gap: 8px; min-width: 0; border-left: 2px solid var(--border); padding-left: 10px; }
 .ms-layer > h3 { min-height: 2.6em; }
@@ -93,8 +97,9 @@
   .up-app { padding: 12px 10px 16px; }
   .up-head-r { margin-left: 0; width: 100%; }
   .up-sub { padding: 10px 8px; min-height: 2.75rem; }
-  .up-sub-key { display: none; }
-  .ms-view { min-height: 2.75rem; }
+  .ms-view, .mw-tab, .ms-link { min-height: 2.75rem; }
+  .mw-sep { flex-basis: 100%; width: auto; height: 1px; margin: 4px 0; }
+  .mw-proj { border-color: var(--border); border-radius: var(--radius-md); margin-bottom: 4px; }
   .ms-summary, .ms-tiles, .ms-tiles-wide { grid-template-columns: minmax(0, 1fr); }
   .up-dl { grid-template-columns: minmax(0, 1fr); }
   .ms-dt { overflow: visible; }
