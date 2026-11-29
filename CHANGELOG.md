@@ -12,6 +12,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Fixed
+
+- **`status` and `doctor` report an `approved` plan whose work is finished.** A plan with every `## Progress` item checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) gets `needsHuman: closure` (or `pull_request` with a `Ticket:` without `PR:`) and the `doctor` warning, as an `in_progress` plan does. A plan waiting for "GO implement" (only act steps checked) is not reported. The Stop hook is unchanged and still blocks only `in_progress` plans. Plans already in this state start to be reported; see [docs/upgrading.md](docs/upgrading.md).
+- **A plan with finished work is not "abandoned".** `status`, the History tab and `plan abandon` share one definition, so such an `approved` plan is no longer offered for abandonment.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

@@ -89,7 +89,7 @@
  },
  "closure": {
   "title": "Zamknięcie przebiegu",
-  "text": "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress oznacza needsHuman: closure."
+  "text": "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress albo approved (z krokiem spoza aktów) oznacza needsHuman: closure."
  },
  "banner_wait": {
   "title": "Baner: sesja czeka na Ciebie",

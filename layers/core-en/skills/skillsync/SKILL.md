@@ -395,7 +395,7 @@ through `@tag`, or through a wildcard. The remaining skills (`workflow-retro`, `
 | Command | Result |
 |---|---|
 | `route <path> --topic testing --files <paths>` | matching instructions and indexed lessons |
-| `doctor <path>` | static validation of sources, budgets, references and adapters |
+| `doctor <path>` | static validation of sources, budgets, references, adapters and plan closure (also `approved` with finished work) |
 | `readiness <path> --plan <file> --risk high --files <paths> [--run-id <id>]` | readiness of the plan structure; with a `Spec:` line also of the spec from `docs/specs` (the `spec` field in the result); with `[UI]` phases the fields `uiPhases`, `nonUiPhases`, `uiPhasesWaiting`, `warnings`; with `--run-id` writes `.skillsync/runs/<id>/readiness.md` (first line `Readiness: PASS\|BLOCKED`) and returns `reportFile` |
 | `review <path> --risk high --files <paths> [--profile code\|docs\|prototype]` | core checklist + risk + UI/project; `profile` (`docs` when only documentation changes, `prototype` when the change is only in the prototype directory, otherwise `code`), `docsFiles` (with docs files the docs checklist items are appended) and `prototypeFiles` (with prototype files the list `workflow.review.prototype` is appended; layers append items to it) |
 | `validate <path> --profile quick` | an ordered check plan |

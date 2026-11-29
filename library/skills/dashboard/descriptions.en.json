@@ -89,7 +89,7 @@
  },
  "closure": {
   "title": "Run closure",
-  "text": "The last Progress step is done by the main session: the Result, retro-quality, checkpoint --final, Status done of the plan and implemented of the spec, a commit.\nResult: a closed run, before the state becomes waiting for READY or CP.\nPage: done when the Status of the plan is done; a plan with only [x] and status in_progress means needsHuman: closure."
+  "text": "The last Progress step is done by the main session: the Result, retro-quality, checkpoint --final, Status done of the plan and implemented of the spec, a commit.\nResult: a closed run, before the state becomes waiting for READY or CP.\nPage: done when the Status of the plan is done; a plan with only [x] and status in_progress or approved (with a step other than an act step) means needsHuman: closure."
  },
  "banner_wait": {
   "title": "Banner: the session is waiting for you",

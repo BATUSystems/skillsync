@@ -32,6 +32,8 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+**Plany `approved` z ukończoną pracą.** `skillsync status` i `doctor` zgłaszają plan `approved`, którego wszystkie pozycje `## Progress` są odhaczone i co najmniej jedna nie jest krokiem aktu (`akt I`, `akt II`, `A-I`, `A-II`); plan czekający na „GO implement” z samymi krokami aktów nie jest zgłaszany. Stare plany w tym stanie zaczną być zgłaszane (`needsHuman: closure`, a `doctor` ostrzeże o niezamkniętym planie `approved`); to tylko ostrzeżenie, nic nie jest blokowane (hak Stop nadal dotyczy tylko `in_progress`). Zgaszenie: zamknij przebieg (Wynik, `retro-quality`, `skillsync checkpoint --final`, `Status: done`), albo ustaw `Status: done` i zarchiwizuj plan (`skillsync plan archive <projekt> <plik>`). Plik planu nie jest zmieniany.
+
 ## Przejście 2.0.0 → 2.0.1
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: skille `agent-runtime-pitfalls` i `pr-run` każą uruchamiać `skillsync` bezpośrednio, a nie przez `/usr/bin/python3` (przy instalacji uv kończyło się to `ModuleNotFoundError`); blok Azure DevOps w `pr-run` używa zainstalowanego `skillsync` i nie potrzebuje `SKILLSYNC_DIR`.

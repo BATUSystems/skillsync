@@ -395,7 +395,7 @@ przez `@tag`, czy przez wildcard. Pozostałe skille (`workflow-retro`, `task-cla
 | Komenda | Wynik |
 |---|---|
 | `route <path> --topic testing --files <paths>` | pasujące instrukcje i indeksowane lekcje |
-| `doctor <path>` | statyczna walidacja źródeł, budżetów, referencji i adapterów |
+| `doctor <path>` | statyczna walidacja źródeł, budżetów, referencji, adapterów i zamknięcia planów (także `approved` z ukończoną pracą) |
 | `readiness <path> --plan <file> --risk high --files <paths> [--run-id <id>]` | gotowość struktury planu; przy linii `Spec:` także speca z `docs/specs` (pole `spec` w wyniku); przy fazach `[UI]` pola `uiPhases`, `nonUiPhases`, `uiPhasesWaiting`, `warnings`; z `--run-id` zapisuje `.skillsync/runs/<id>/readiness.md` (pierwsza linia `Readiness: PASS\|BLOCKED`) i zwraca `reportFile` |
 | `review <path> --risk high --files <paths> [--profile kod\|docs\|prototyp]` | checklista core + ryzyko + UI/project; `profile` (`docs` przy zmianie wyłącznie dokumentacji, `prototyp` przy zmianie wyłącznie w katalogu prototypu, inaczej `kod`), `docsFiles` (przy plikach docs dopisane pozycje checklisty docs) i `prototypeFiles` (przy plikach prototypu dopisana lista `workflow.review.prototype`; warstwy dopisują do niej pozycje) |
 | `validate <path> --profile quick` | uporządkowany plan kontroli |

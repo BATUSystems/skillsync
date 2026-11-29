@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Fixed
+
+- **Skill `feature`, zamknięcie planu `approved`:** plan z odhaczonymi wszystkimi pozycjami `## Progress` i co najmniej jedną pozycją, która nie jest krokiem aktu (`akt I`, `akt II`, `A-I`, `A-II`), jest zgłaszany do zamknięcia (`needsHuman: closure`), tak jak `in_progress`; plan z odhaczonymi tylko krokami aktów nadal czeka na „GO implement”. Bramka otwartych planów, zapis kroków aktów (`F0.1 akt I: …`) i tekst zamknięcia zaktualizowane w obu językach. Hak Stop bez zmian.
+- **Skill `dashboard`, opis etapu zamknięcia:** wymienia `approved` z ukończoną pracą obok `in_progress`.
+- **Skill `skillsync`:** wiersz `doctor` obejmuje zamknięcie planów, także `approved` z ukończoną pracą.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking
