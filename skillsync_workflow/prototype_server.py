@@ -8983,7 +8983,7 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
         """The answer for `<slug>/prototype.json` in the show: `slug` and `title` only (the rest, such as the path of the requirements, is
         not for a guest). `None` when the file is not a readable JSON mapping."""
         try:
-            with open(target, 'rb') as handle:
+            with retry_transient(lambda: open(target, 'rb')) as handle:
                 data = json.loads(handle.read(MAX_FILE_BYTES).decode('utf-8'))
         except (OSError, ValueError):
             return None
@@ -9012,7 +9012,7 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
         """`prototype.json` for an anonymous reader of the redacted view: its five fields, no absolute path.  None when the file is not a
         readable JSON mapping."""
         try:
-            with open(target, 'rb') as handle:
+            with retry_transient(lambda: open(target, 'rb')) as handle:
                 data = json.loads(handle.read(MAX_FILE_BYTES).decode('utf-8'))
         except (OSError, ValueError, RecursionError):
             return None

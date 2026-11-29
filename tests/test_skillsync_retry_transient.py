@@ -293,6 +293,20 @@ class PrototypeReadersRetryTheRead(unittest.TestCase):
         self.assertTrue(engine.has_questions(self.directory))
 
 
+class TrimmedPrototypeJsonRetriesTheOpen(unittest.TestCase):
+    """`prototype.json` of the anonymous view and of the show: read and trimmed by the server, outside the plain static path."""
+
+    def test_both_trimmed_answers_read_through_a_refused_open(self):
+        with tempfile.TemporaryDirectory(prefix='skillsync-retry-') as directory:
+            path = os.path.join(directory, 'prototype.json')
+            Path(path).write_text('{"slug": "demo", "title": "Demo"}', encoding='utf-8')
+            for name in ('_public_prototype_json', '_demo_prototype_json'):
+                flaky = FlakyFile(open, 'prototype.json')
+                with self.subTest(name=name), mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
+                    self.assertEqual(getattr(ps.PrototypeRequestHandler, name)(None, path), {'slug': 'demo', 'title': 'Demo'})
+                    self.assertEqual(flaky.calls, 3)
+
+
 class StaticServingRetriesTheOpen(server_tests.ServerCase):
     def test_a_file_refused_for_an_instant_is_served(self):
         Path(self.demo, 'data.txt').write_bytes(b'payload')

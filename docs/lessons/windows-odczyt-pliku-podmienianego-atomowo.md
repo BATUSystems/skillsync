@@ -7,7 +7,7 @@ verified: 2026-11-29
 ---
 **Objaw:** na Windows pojedynczy `PermissionError` na `comments.json` w teście, który odpytuje plik zapisywany przez serwer. W produkcie ta sama odmowa wychodzi z kodu jako „unreadable”, 404 albo `False` (wyczytane z kodu, na Windows nieodtworzone).
 
-**Przyczyna:** POSIX podaje czytelnikowi stary albo nowy plik, a Windows odmawia `open` na chwilę, gdy inny wątek go podmienia. Ponowienie miały magazyny (`CommentsStore`, pytania), a nie miały pozostałych czytelników: `read_regular_bytes`, `has_questions`, serwowanie statyczne i pomocnik testowy.
+**Przyczyna:** POSIX podaje czytelnikowi stary albo nowy plik, a Windows odmawia `open` na chwilę, gdy inny wątek go podmienia. Ponowienie miały magazyny (`CommentsStore`, pytania), a nie miały między innymi: `read_regular_bytes`, `has_questions`, serwowanie statyczne (także przycięty `prototype.json`) i pomocnik testowy. Bez ponowienia nadal czytają `read_index_html`, `HashCache.digest`, `engine_digests` i `_prototype_title` w `prototype_server.py` (stan z CORE-2002, skutku na Windows nie śledzono).
 
 **Reguła:** nowy odczyt pliku, który ktoś zapisuje przez `atomic_write_bytes` albo `os.replace`, opakuj w `prototype_server.retry_transient` (samo otwarcie lub odczyt, nie cała operacja). Obejmuje to testy odpytujące plik w pętli. Test regresji wstrzykuje odmowę i ustawia `_WINDOWS`, więc działa na każdym systemie.
 
