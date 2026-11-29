@@ -1024,8 +1024,8 @@ WAITING_FOR_PR = (f'All Progress steps are checked and the `{_CLOSURE_TOKEN}` li
 
 def plan_closure_findings(root, agentflow=False):
     """Ostrzeżenia o niezamkniętych planach: `done` bez zamknięcia przebiegu (ocena: `plan_closure.closure_verdict`),
-    `in_progress` ze wszystkimi krokami `Progress` odhaczonymi albo z linią zamknięcia i linia zamknięcia o złym
-    kształcie: [(ścieżka, powód)]. Tylko odczyt."""
+    `in_progress` ze wszystkimi krokami `Progress` odhaczonymi albo z linią zamknięcia, `approved` ze skończoną pracą
+    (`status.finished_work`) i linia zamknięcia o złym kształcie: [(ścieżka, powód)]. Tylko odczyt."""
     directory = Path(root) / 'docs' / 'plans'
     if directory.is_symlink() or not directory.is_dir():
         return []
@@ -1044,14 +1044,17 @@ def plan_closure_findings(root, agentflow=False):
         word = status_word(status) if status else ''
         label = f'docs/plans/{path.name}'
         closing = protocol_tokens.closure_line(text)
-        if word in ('done', 'in_progress') and not closing and protocol_tokens.closure_line_present(text):
-            found.append((label, BAD_CLOSURE_LINE))
-        if word == 'in_progress' and closing:
-            waiting = plan_text_needs_human(word, text)   # empty: open steps, the only case of a stale line
-            found.append((label, {('closure',): CLOSED_NOT_DONE, ('pull_request',): WAITING_FOR_PR}.get(tuple(waiting), STALE_CLOSURE_LINE)))
+        waiting = plan_text_needs_human(word, text) if word in ('in_progress', 'approved') else []
+        if word == 'approved' and not waiting:   # open or act-only steps: an `approved` plan gets no remark, with a closure line or not
             continue
-        if plan_text_needs_human(word, text) == ['closure']:
-            found.append((label, 'All Progress steps are checked but the plan is still in_progress'
+        if word in ('done', 'in_progress', 'approved') and not closing and protocol_tokens.closure_line_present(text):
+            found.append((label, BAD_CLOSURE_LINE))
+        if word in ('in_progress', 'approved') and closing:   # empty `waiting`: open steps, the only case of a stale line
+            reason = {('closure',): CLOSED_NOT_DONE, ('pull_request',): WAITING_FOR_PR}.get(tuple(waiting), STALE_CLOSURE_LINE)
+            found.append((label, reason.replace('still in_progress', f'still {word}')))
+            continue
+        if waiting == ['closure']:
+            found.append((label, f'All Progress steps are checked but the plan is still {word}'
                                  f' ({_closure_run_state(root, head)}); close it: Result section, '
                                  '`retro-quality`, `skillsync checkpoint --final`, Status done (spec implemented), '
                                  'or uncheck the unfinished step'))

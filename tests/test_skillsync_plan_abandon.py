@@ -350,6 +350,61 @@ class Definition(AbandonCase):
         self.assertIs(self.abandoned(), False)
 
 
+class CompletePlanIsNotAbandoned(AbandonCase):
+    """CORE-CLOSURE-APPROVED D1: plan `approved` z kompletem pozycji (także `*`, `+`, `1.`, w cytacie) czeka na zamknięcie, nie na porzucenie."""
+    BULLETS = ('*', '+', '1.', '> -')
+
+    def sheet(self, bullet, mark, eol='\n', extra=''):
+        steps = ''.join(f'{bullet} [{mark}] {step}\n' for step in ('C-1 jeden', 'C-2 dwa'))
+        return (plan(steps=None, extra=extra) + '\n## Progress\n\n' + steps).replace('\n', eol)
+
+    def history_actions(self):
+        tab = dashboard_history.TabRoot('main', 'p', self.root)
+        return [item['action'] for item in dashboard_history.collect([tab])['items'] if item['path'] == NAME]
+
+    def test_a_complete_plan_gets_closure_and_is_not_abandoned(self):
+        for bullet in self.BULLETS:
+            for eol in ('\n', '\r\n'):
+                self.put(self.sheet(bullet, 'x', eol), age=15)
+                row = self.rows()[NAME]
+                with self.subTest(bullet=bullet, eol=repr(eol), field='abandoned'):
+                    self.assertIs(row['abandoned'], False)
+                with self.subTest(bullet=bullet, eol=repr(eol), field='needsHuman'):
+                    self.assertEqual(row['needsHuman'], ['closure'])
+        self.put(self.sheet('*', 'x', extra='Ticket: ABC-1 (link: https://example.test/ABC-1)\n'), age=15)
+        row = self.rows()[NAME]
+        with self.subTest('ticket', field='abandoned'):
+            self.assertIs(row['abandoned'], False)
+        with self.subTest('ticket', field='needsHuman'):
+            self.assertEqual(row['needsHuman'], ['pull_request'])
+
+    def test_the_same_plan_with_nothing_checked_is_still_abandoned(self):
+        """Kontrola: ta sama fikstura bez odhaczeń jest porzucona, więc `False` przy komplecie wynika z odhaczeń."""
+        for bullet in self.BULLETS:
+            for eol in ('\n', '\r\n'):
+                with self.subTest(bullet=bullet, eol=repr(eol)):
+                    self.put(self.sheet(bullet, ' ', eol), age=15)
+                    row = self.rows()[NAME]
+                    self.assertEqual((row['abandoned'], row['needsHuman']), (True, []))
+                    self.assertEqual(self.history_actions(), ['abandon'])
+
+    def test_plan_abandon_refuses_a_complete_plan(self):
+        for bullet in self.BULLETS:
+            with self.subTest(bullet=bullet):
+                path = self.put(self.sheet(bullet, 'x'), age=15)
+                before, audited = path.read_bytes(), len(self.audit())
+                report = self.run_cli('plan', 'abandon', self.root, NAME, '--json', code=2)
+                self.assertEqual(report['status'], 'BLOCKED', report)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(len(self.audit()), audited)
+
+    def test_the_history_offers_no_abandon_for_a_complete_plan(self):
+        for bullet in self.BULLETS:
+            with self.subTest(bullet=bullet):
+                self.put(self.sheet(bullet, 'x'), age=15)
+                self.assertNotIn('abandon', self.history_actions())
+
+
 class AbandonCommand(AbandonCase):
     def abandon(self, *extra, code=0, name=NAME):
         return self.run_cli('plan', 'abandon', self.root, name, *extra, '--json', code=code)

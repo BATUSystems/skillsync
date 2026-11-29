@@ -1,8 +1,12 @@
 """`needsHuman: acceptance` of `skillsync status` (S33): a closed plan with the human acceptance step waits for the closing consent word
 of its delivery mode (`READY` in `pr`, `CP` in `direct`), recorded in the run's `approvals.jsonl` (its sha is a commit where the plan is `done`). Every plan of an active run (its run directory exists)
-waits on its own; the plan text never ends the wait."""
+waits on its own; the plan text never ends the wait.
+
+CORE-CLOSURE-APPROVED (K1): an `approved` plan with every Progress item checked and a step other than act I/II needs `closure` or
+`pull_request`."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -444,6 +448,261 @@ class AcceptanceByPlanState(unittest.TestCase):
         self.write_plan(plan('in_progress'), name='2026-11-15-a.md')
         self.write_plan(plan('done'), name='2026-11-16-b.md')
         self.assertEqual(status.plan_state_for_run(self.root, 'ACC-1'), 'in_progress', 'the first plan of the run by name decides')
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# CORE-CLOSURE-APPROVED (K1): `approved` z kompletem kroków dostaje `closure` / `pull_request`
+# ---------------------------------------------------------------------------------------------------------------
+WORK = '- [x] C-1 praca'   # krok spoza aktów
+TICKET = 'Ticket: ABC-1 (link: https://example.test/ABC-1)'
+PULL = 'PR: #5 (link: https://example.test/pr/5)'
+
+
+def sheet(*lines, status_word='approved', heading='## Progress', head='', before='', after='', eol='\n'):
+    text = (f'# Plan: demo\n\nStatus: {status_word}\nPrzebieg: ACC-1\n{head}\n## Cel\nx\n{before}\n{heading}\n\n'
+            + ''.join(f'{line}\n' for line in lines) + after)
+    return text.replace('\n', eol)
+
+
+class ApprovedPlanCase(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / 'docs/plans').mkdir(parents=True)
+
+    def record(self, text):
+        child(self.root / 'docs/plans', '2026-11-15-demo.md').write_bytes(text.encode('utf-8'))
+        (record,) = status.project_status(self.root, {})['plans']
+        return record
+
+    def check(self, text, expected):
+        self.assertEqual(self.record(text)['needsHuman'], expected, repr(text))
+
+
+class ApprovedContract(ApprovedPlanCase):
+    def test_every_row_of_the_contract_table(self):
+        done, mixed, acts = (WORK, '- [x] C-2 druga'), (WORK, '- [ ] C-2 druga'), ('- [x] A-I spec', '- [x] A-II plan')
+        table = [
+            ('draft-complete', sheet(*done, status_word='draft'), ['approval']),
+            ('draft-open', sheet(*mixed, status_word='draft'), ['approval']),
+            ('approved-no-section', '# Plan\n\nStatus: approved\n\n## Cel\nx\n', []),
+            ('approved-no-items', sheet('Brak kroków.'), []),
+            ('approved-one-open', sheet(*mixed), []),
+            ('approved-acts-only', sheet(*acts), []),
+            ('approved-complete', sheet(*done), ['closure']),
+            ('approved-act-and-work', sheet(*acts, WORK), ['closure']),
+            ('approved-act-and-open-work', sheet(*acts, '- [ ] C-1 praca'), []),
+            ('approved-open-act-and-work', sheet('- [ ] A-I spec', WORK), []),
+            ('approved-ticket', sheet(*done, head=TICKET + '\n'), ['pull_request']),
+            ('approved-ticket-in-progress-section', sheet(TICKET, *done), ['pull_request']),
+            ('approved-ticket-with-pr', sheet(*done, head=f'{TICKET}\n{PULL}\n'), ['closure']),
+            ('approved-pr-without-ticket', sheet(*done, head=PULL + '\n'), ['closure']),
+            ('approved-ticket-open', sheet(*mixed, head=TICKET + '\n'), []),
+            ('approved-ticket-acts-only', sheet(*acts, head=TICKET + '\n'), []),
+            ('in-progress-complete', sheet(*done, status_word='in_progress'), ['closure']),
+            ('in-progress-ticket', sheet(*done, status_word='in_progress', head=TICKET + '\n'), ['pull_request']),
+            ('in-progress-open', sheet(*mixed, status_word='in_progress'), []),
+            ('done-complete', sheet(*done, status_word='done'), []),
+            ('done-ticket', sheet(*done, status_word='done', head=TICKET + '\n'), []),
+            ('archived-complete', sheet(*done, status_word='archived'), []),
+        ]
+        for label, text, expected in table:
+            with self.subTest(label):
+                self.check(text, expected)
+
+    def test_a_note_after_the_status_word_does_not_change_the_rule(self):
+        for word in ('approved (GO plan 29.11)', 'approved (GO implement)', 'approved (blocked)', 'approved (czeka na właściciela)',
+                     'approved (blocked: czeka na „GO implement”)'):
+            with self.subTest(word=word, case='complete'):
+                self.check(sheet(WORK, status_word=word), ['closure'])
+            with self.subTest(word=word, case='ticket'):
+                self.check(sheet(WORK, status_word=word, head=TICKET + '\n'), ['pull_request'])
+            with self.subTest(word=word, case='open'):
+                self.check(sheet(WORK, '- [ ] C-2 druga', status_word=word), [])
+            with self.subTest(word=word, case='acts'):
+                self.check(sheet('- [x] akt I: spec', status_word=word), [])
+
+    def test_in_progress_counts_its_steps_as_before(self):
+        cases = [
+            ('stars-only', sheet('* [x] C-1 praca', status_word='in_progress'), []),
+            ('star-open-is-not-counted', sheet(WORK, '* [ ] C-2 druga', status_word='in_progress'), ['closure']),
+            ('open-step-in-a-code-block-is-counted', sheet(WORK, '```', '- [ ] przykład', '```', status_word='in_progress'), []),
+            ('acts-only', sheet('- [x] akt I', '- [x] A-II', status_word='in_progress'), ['closure']),
+            ('kroki-fallback', sheet(WORK, heading='## Kroki', status_word='in_progress'), ['closure']),
+        ]
+        for label, text, expected in cases:
+            with self.subTest(label):
+                self.check(text, expected)
+
+    def test_the_steps_field_does_not_change(self):
+        table = '## Kroki\n\n| Id | Krok |\n|---|---|\n| C-1 | praca |\n'
+        cases = [
+            ('stars-only', sheet('* [x] C-1 praca'), None),
+            ('code-block', sheet(WORK, '```', '- [ ] przykład', '```'), {'total': 2, 'done': 1}),
+            ('mixed-markers', sheet(WORK, '* [x] C-2 druga', '1. [x] C-3 trzecia'), {'total': 1, 'done': 1}),
+            ('table-in-kroki-first', sheet(WORK, before=table), {'total': 1, 'done': 1}),
+        ]
+        for label, text, steps in cases:
+            record = self.record(text)
+            with self.subTest(label, field='steps'):
+                self.assertEqual(record['steps'], steps)
+            with self.subTest(label, field='needsHuman'):
+                self.assertEqual(record['needsHuman'], ['closure'])
+
+
+class ActSteps(ApprovedPlanCase):
+    """D2: plan, którego `Progress` ma wyłącznie kroki aktów, czeka na „GO implement”; każda inna treść to praca."""
+    ACTS = (
+        'akt I', 'akt II', 'act I', 'act II', 'Akt I', 'AKT II', 'ACT II (plan)', 'akt I: spec', 'akt I : spec', 'akt II (plan)', 'akt I(spec)',
+        'F0.1 akt I', 'F0.1 akt I:', 'F0.1 akt I: spec i plan', '**F0.1** akt I', 'F0.1 — akt II: plan', 'F0.1 – akt I', 'F0.1 - akt I',
+        'F0.1: akt I', 'F0.1. akt I', 'S2a akt I', 'A-1 akt II', 'AB12 akt I', 'ABC-1.2b akt I', '**akt I**', '**akt I:** spec',
+        '**F0.1 akt I:** spec', 'A-I', 'A-II', '**A-I**', '**A-II**', 'A-I akt I: …', 'A-I: spec', 'A-II (plan)', 'A-I spec i plan', 'A-I\tspec', 'akt I ', 'akt II\t', '**akt I** ',
+    )
+    WORKS = (
+        'akt III', 'act III', 'akt IV', 'akt I–III', 'akt I-III', 'akt I/II', 'akt I i III', 'akt I — spec', 'akt I.', 'akt i', 'akt ii', 'aktI',
+        '[T] akt I', '[UI] akt I', '0.1 akt I', 'f0.1 akt I', 'ABCD1 akt I', 'F0.1 F0.2 akt I', 'A-III', 'A-IX', 'A-I.1', 'A-I-2', 'A-I,', 'a-i', 'a-I',
+        'poprawki po akt I', 'Review: akt I', 'Akt I wdrożenia', 'C-1 testy', '',
+    )
+
+    def test_a_plan_of_act_steps_only_is_not_reported(self):
+        for content in self.ACTS:
+            item = f'- [x] {content}'
+            with self.subTest(content=content, case='act-only'):
+                self.check(sheet(item), [])
+            with self.subTest(content=content, control='the same fixture with a work step'):
+                self.check(sheet(item, WORK), ['closure'])
+            with self.subTest(content=content, control='the same fixture in_progress'):
+                self.check(sheet(item, status_word='in_progress'), ['closure'])
+
+    def test_any_other_content_is_work(self):
+        for content in self.WORKS:
+            item = f'- [x] {content}'
+            with self.subTest(content=content, case='alone'):
+                self.check(sheet(item), ['closure'])
+            with self.subTest(content=content, case='next-to-an-act'):
+                self.check(sheet('- [x] A-I spec', item), ['closure'])
+
+    def test_several_act_steps_are_still_only_acts(self):
+        cases = {'two-core': ('- [x] A-I', '- [x] A-II'), 'two-words': ('- [x] akt I', '- [X] F0.1 akt II'),
+                 'other-markers': ('* [x] A-I', '1. [x] akt I', '> - [x] akt II', '  + [X] **A-II**')}
+        for label, lines in cases.items():
+            with self.subTest(label, case='acts'):
+                self.check(sheet(*lines), [])
+            with self.subTest(label, control='with a work step'):
+                self.check(sheet(*lines, WORK), ['closure'])
+
+
+class ProgressItems(ApprovedPlanCase):
+    FORMS = ('- [x] C-2 druga', '- [X] C-2 druga', '* [x] C-2 druga', '+ [x] C-2 druga', '1. [x] C-2 druga', '12) [x] C-2 druga',
+             '  - [x] C-2 wcięta', '\t* [X] C-2 wcięta', '> - [x] C-2 cytat', '> > * [x] C-2 cytat', '>- [x] C-2 cytat', '> 1. [x] C-2 cytat',
+             '- [x]', '* [X]')
+
+    def test_every_form_of_a_checked_item_counts(self):
+        for form in self.FORMS:
+            with self.subTest(form=form, case='alone'):
+                self.check(sheet(form), ['closure'])
+            with self.subTest(form=form, case='open-next-to-a-checked-one'):
+                self.check(sheet(WORK, re.sub(r'\[[xX]\]', '[ ]', form)), [])
+
+    def test_any_other_mark_in_the_box_is_incomplete(self):
+        for mark in (' ', '~', '-', '', '?', '>', '!', 'v', '/', '*'):
+            for bullet in ('-', '*', '1.', '> -'):
+                with self.subTest(mark=mark, bullet=bullet):
+                    self.check(sheet(WORK, f'{bullet} [{mark}] C-2 druga'), [])
+                with self.subTest(mark=mark, bullet=bullet, control='the same item checked'):
+                    self.check(sheet(WORK, f'{bullet} [x] C-2 druga'), ['closure'])
+        with self.subTest('an open item with no content'):
+            self.check(sheet(WORK, '- [ ]'), [])
+
+    def test_lines_that_are_not_items_do_not_count(self):
+        others = ('- notatka bez pola', 'Tekst [ ] w zdaniu.', '- [dokument](notatka.md)', '| [ ] | tabela |')
+        with self.subTest('alone'):
+            self.check(sheet(*others), [])
+        with self.subTest('beside a checked item'):
+            self.check(sheet(WORK, *others), ['closure'])
+
+
+class ProgressSection(ApprovedPlanCase):
+    def test_only_the_progress_heading_is_read(self):
+        open_progress = '\n## Progress\n\n- [ ] C-9 otwarta\n'
+        checklist = '- [x] C-9 kroki\n'
+        table = '## Kroki\n\n| Id | Krok |\n|---|---|\n| C-1 | praca |\n'
+        cases = [
+            ('trailing-spaces', sheet(WORK, heading='## Progress   '), ['closure']),
+            ('suffix', sheet(WORK, heading='## Progress (stan)'), []),
+            ('third-level', sheet(WORK, heading='### Progress'), []),
+            ('kroki-only', sheet(WORK, heading='## Kroki'), []),
+            ('steps-only', sheet(WORK, heading='## Steps'), []),
+            ('empty-progress-no-fallback', sheet(after=f'\n## Kroki\n\n{checklist}'), []),
+            ('suffix-complete-then-open-progress', sheet(WORK, heading='## Progress (stan)', after=open_progress), []),
+            ('suffix-open-then-complete-progress', sheet(WORK, before='## Progress (stan)\n\n- [ ] C-9 stan\n'), ['closure']),
+            ('kroki-table-first', sheet(WORK, before=table), ['closure']),
+            ('kroki-open-first', sheet(WORK, before='## Kroki\n\n- [ ] C-9 kroki\n'), ['closure']),
+            ('kroki-complete-before-open-progress', sheet('- [ ] C-1 praca', before=f'## Kroki\n\n{checklist}'), []),
+            ('open-item-before-the-section', sheet(WORK, before='## Kryteria\n\n- [ ] K1\n'), ['closure']),
+            ('open-item-in-the-next-section', sheet(WORK, after='\n## Dalej\n\n- [ ] C-9\n'), ['closure']),
+            ('open-item-under-a-subheading', sheet(WORK, after='\n### Faza 2\n\n- [ ] C-9\n'), []),
+        ]
+        for label, text, expected in cases:
+            with self.subTest(label):
+                self.check(text, expected)
+
+    def test_a_closed_code_block_is_an_example(self):
+        for fence in ('```', '~~~'):
+            def block(*lines):
+                return (fence, *lines, fence)
+
+            def above(*lines):
+                return '\n'.join(block(*lines)) + '\n'
+            cases = [
+                ('open-item-inside', sheet(WORK, *block('- [ ] przykład')), ['closure']),
+                ('open-item-outside', sheet(WORK, '- [ ] przykład'), []),
+                ('checked-items-only-inside', sheet(*block(WORK)), []),
+                ('heading-inside-then-open', sheet(WORK, *block('## Inne'), '- [ ] C-2'), []),
+                ('heading-inside-then-work', sheet('- [x] A-I', *block('## Inne'), WORK), ['closure']),
+                ('work-only-inside-next-to-an-act', sheet('- [x] A-I', *block(WORK)), []),
+                ('example-section-complete-before-open', sheet('- [ ] C-1', before=above('## Progress', '', WORK)), []),
+                ('example-section-open-before-complete', sheet(WORK, before=above('## Progress', '', '- [ ] C-9')), ['closure']),
+                ('example-section-only', sheet(heading='## Inne', before=above('## Progress', '', WORK)), []),
+            ]
+            for label, text, expected in cases:
+                with self.subTest(label, fence=fence):
+                    self.check(text, expected)
+
+    def test_an_unclosed_code_block_makes_the_plan_incomplete(self):
+        tails = {'open': '\n```\nniezamknięty\n', 'tilde': '\n~~~\nx\n', 'closing-with-note': '\n```\nx\n``` koniec\n',
+                 'shorter-closing': '\n````\nx\n```\n', 'other-mark': '\n```\nx\n~~~\n'}
+        for label, tail in tails.items():
+            with self.subTest(label, where='after-the-section'):
+                self.check(sheet(WORK, after=f'\n## Dalej\n{tail}'), [])
+            with self.subTest(label, where='inside-the-section'):
+                self.check(sheet(WORK, after=tail), [])
+        with self.subTest(where='before-the-section'):
+            self.check(sheet(WORK, before='```\nniezamknięty\n'), [])
+        with self.subTest(control='the closed block'):
+            self.check(sheet(WORK, after='\n## Dalej\n\n```\nx\n```\n'), ['closure'])
+
+    def test_windows_line_endings(self):
+        cases = [
+            ('complete', sheet(WORK, eol='\r\n'), ['closure']),
+            ('empty-content', sheet('- [x]', eol='\r\n'), ['closure']),
+            ('stars', sheet('* [x] C-1 praca', eol='\r\n'), ['closure']),
+            ('open', sheet(WORK, '- [ ] C-2', eol='\r\n'), []),
+            ('act-A-I', sheet('- [x] A-I', eol='\r\n'), []),
+            ('act-bold', sheet('- [x] **A-II**', eol='\r\n'), []),
+            ('act-word', sheet('- [x] akt I', eol='\r\n'), []),
+            ('act-with-id-and-colon', sheet('- [x] F0.1 akt I:', eol='\r\n'), []),
+            ('act-and-work', sheet('- [x] A-I', WORK, eol='\r\n'), ['closure']),
+            ('code-block', sheet(WORK, '```', '- [ ] przykład', '```', eol='\r\n'), ['closure']),
+            ('unclosed-block', sheet(WORK, '```', 'x', eol='\r\n'), []),
+            ('heading-suffix', sheet(WORK, heading='## Progress (stan)', eol='\r\n'), []),
+            ('ticket', sheet(WORK, head=TICKET + '\n', eol='\r\n'), ['pull_request']),
+            ('ticket-with-pr', sheet(WORK, head=f'{TICKET}\n{PULL}\n', eol='\r\n'), ['closure']),
+        ]
+        for label, text, expected in cases:
+            with self.subTest(label):
+                self.check(text, expected)
 
 
 if __name__ == '__main__':
