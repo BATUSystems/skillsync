@@ -12,6 +12,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster start of the CLI (lazy imports).** `skillsync --version` and the commands of `cli.py` (`link`, `list`, `skills`, ...) do not import modules they do not need; a workflow command imports only its own module (the full command tree is still built for `--help`, `completion` and unknown commands, and the usage text of an argument error still lists every command). Heavy chains were cut: `quality` loads the prototype engine only when the manifest has a `prototype` section, `prototype` loads `prototype_server` and `http.client` on first use, `test-run` loads the status page module only when it resolves a step, `env` imports `urllib.request` only for a URL health check. Output, exit codes and `--help` texts are unchanged. A new test (`tests/test_skillsync_import_budget.py`) keeps the module set small.
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking

@@ -36,7 +36,6 @@ from . import linkage
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
-from .prototype import validate_prototype
 from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
 
@@ -1253,7 +1252,10 @@ def doctor(root, manifest, library):
         finding(level, path, reason)
     for severity, message in claude_manifest.findings(manifest):
         finding(severity, '.github/.skillsync.yaml', message)
-    prototype_errors, prototype_warnings = validate_prototype(manifest.get('prototype'), root)
+    prototype_errors, prototype_warnings = [], []
+    if manifest.get('prototype') is not None:   # `validate_prototype(None, ...)` is ([], []); the prototype engine is a heavy import
+        from .prototype import validate_prototype
+        prototype_errors, prototype_warnings = validate_prototype(manifest.get('prototype'), root)
     for message in prototype_errors:
         finding('error', '.github/.skillsync.yaml', message)
     for message in prototype_warnings:

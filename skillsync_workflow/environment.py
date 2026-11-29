@@ -11,7 +11,6 @@ import sys
 import time
 import uuid
 from urllib.parse import urlsplit
-from urllib.request import urlopen
 import yaml
 from .common import add_project_arguments, contained, emit, load_layer_project, redact, strings, validate_workflow, workflow_config
 from .quality import _locks, plan_validation, run_validation, _reap_after_termination
@@ -147,6 +146,7 @@ def health(root, config):
             except BaseException:
                 _reap_after_termination(result)
                 raise
+        from urllib.request import urlopen   # local: the HTTP stack is needed only for a URL health check
         with urlopen(spec['url'], timeout=2) as response:
             return 200 <= response.status < 400
     except (OSError, ValueError, subprocess.SubprocessError):
