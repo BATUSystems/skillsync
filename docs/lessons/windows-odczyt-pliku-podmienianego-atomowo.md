@@ -1,0 +1,14 @@
+---
+title: 'Windows: odczyt pliku podmienianego przez os.replace dostaje chwilową odmowę; każdy czytelnik idzie przez retry_transient, także w testach'
+tags: [skillsync, python, windows, atomic-write, concurrency, prototype, tests]
+paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_retry_transient.py', 'tests/test_skillsync_unified_prototype_actions.py']
+source: 'CORE-2002: czerwone zadanie Windows 3.11 w CI wydania 2.0.1 (PermissionError na comments.json) i przegląd pozostałych czytelników'
+verified: 2026-11-29
+---
+**Objaw:** na Windows pojedynczy `PermissionError` na `comments.json` w teście, który odpytuje plik zapisywany przez serwer. W produkcie ta sama odmowa wychodzi z kodu jako „unreadable”, 404 albo `False` (wyczytane z kodu, na Windows nieodtworzone).
+
+**Przyczyna:** POSIX podaje czytelnikowi stary albo nowy plik, a Windows odmawia `open` na chwilę, gdy inny wątek go podmienia. Ponowienie miały magazyny (`CommentsStore`, pytania), a nie miały pozostałych czytelników: `read_regular_bytes`, `has_questions`, serwowanie statyczne i pomocnik testowy.
+
+**Reguła:** nowy odczyt pliku, który ktoś zapisuje przez `atomic_write_bytes` albo `os.replace`, opakuj w `prototype_server.retry_transient` (samo otwarcie lub odczyt, nie cała operacja). Obejmuje to testy odpytujące plik w pętli. Test regresji wstrzykuje odmowę i ustawia `_WINDOWS`, więc działa na każdym systemie.
+
+**Jak wykryć:** `grep -n "read_text\|read_bytes\|os.open(\|open(" skillsync_workflow/prototype*.py` i sprawdzenie, czy czytany plik ma równoległego pisarza.
