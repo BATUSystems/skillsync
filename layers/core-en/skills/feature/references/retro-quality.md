@@ -299,6 +299,13 @@ Validation failure (before `git add`): `git apply -R <diff>`. Commit failure (e.
 and when the new file is already in the index, also `git rm --cached -q -- <target>`. Then `git status --porcelain -- <target>` must
 be empty; a `failed` entry with a short note and a question.
 
+When the commit of the change reaches the target branch of the target repository through a merge that changes the sha (squash,
+rebase), the sha of the working branch is not the `ref`: after the merge it does not belong to the history of the target (the scan:
+`ref-not-in-history:`). Until the merge the state stays `approved` or `handoff`; after it, record `applied` in the main checkout with
+the full sha of the commit of the target branch that brought the change (check `git -C <root> merge-base --is-ancestor <ref>
+<target branch>`), without the message required by detailed rule 3. Correct a `ref` of the branch recorded earlier with
+`retro-decide --replace`.
+
 Owner `test` or `hook`: after `approved` no write, state `handoff`; the fix goes through a separate `bugfix` with a case that
 fails first. For text owners a case is not required ([lessons](../../workflow/references/lessons.md)).
 

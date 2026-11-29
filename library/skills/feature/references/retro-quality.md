@@ -299,6 +299,12 @@ Porażka walidacji (przed `git add`): `git apply -R <diff>`. Porażka commitu (n
 a gdy nowy plik jest już w indeksie, także `git rm --cached -q -- <cel>`. Potem `git status --porcelain -- <cel>` musi
 być pusty; wpis `failed` z krótką notą i pytanie.
 
+Gdy commit zmiany trafia na gałąź docelową repozytorium celu scaleniem zmieniającym sha (squash, rebase), sha z gałęzi
+roboczej nie jest `ref`: po scaleniu nie należy do historii celu (skan: `ref-not-in-history:`). Do scalenia zostaje
+`approved` albo `handoff`; po nim w głównym checkoucie zapisz `applied` z pełnym sha commita gałęzi docelowej, który
+wniósł zmianę (sprawdź `git -C <korzeń> merge-base --is-ancestor <ref> <gałąź docelowa>`), bez wymogu komunikatu
+z reguły szczegółowej 3. Wpisany wcześniej `ref` z gałęzi popraw przez `retro-decide --replace`.
+
 Właściciel `test` albo `hook`: po `approved` bez zapisu, stan `handoff`; poprawka idzie przez osobny `bugfix` z przypadkiem, który
 najpierw zawodzi. Dla właścicieli tekstowych przypadek nie jest wymagany ([lessons](../../workflow/references/lessons.md)).
 
