@@ -6,9 +6,10 @@ Klikalna makieta ekranów do przeglądu z zespołem przed implementacją. Wymaga
 
 ## Mapa wymagań na ekrany
 
-Wszystkie dane na ekranach są zmyślone (projekt „Aplikacja demonstracyjna”, milestone'y `M1`–`M7`, klucze `DEMO-n`,
-osoby „Osoba A” i „Osoba B”). Ekrany 1–4 pokazują jeden stan plików. Ekran 5, druga ramka ekranu 4 i pominięte pliki na
-ekranie 7 to drugi stan, z celowo zepsutymi plikami. Ramki ekranu 7 bez plików i z filtrem to osobne checkouty.
+Wszystkie dane na ekranach są zmyślone (projekt „Aplikacja demonstracyjna”, milestone'y `M1`–`M12`, klucze `DEMO-n`,
+osoby „Osoba A” i „Osoba B”). Ekrany 1–4 pokazują jeden stan plików. Ekran 5, druga ramka ekranu 4 i ramka limitu pliku na
+ekranie 7 to drugi stan, z celowo zepsutymi plikami. Pozostałe ramki ekranu 7 to osobne checkouty, także ramka limitu
+łącznego (12 milestone'ów).
 
 | Ekran (sN) | Nazwa | Wymaganie |
 |---|---|---|
