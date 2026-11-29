@@ -8113,7 +8113,7 @@ _API_PREFIX = '/_api/v1'
 # The show (`serve --demo`): what a guest may be given below a prototype (see `PrototypeRequestHandler._demo_static`).
 _DEMO_DENIED_NAMES = frozenset(('comments.json', 'comments.js', 'comments.v1.js', 'readme.md', 'questions.json', 'users.json'))
 _DEMO_PROTOTYPE_FILES = frozenset(('index.html', 'prototype.json', 'prototype.js', 'prototype.css', 'components.css', 'screens.css',
-                                   'tokens.css', 'theme.css', 'project.css'))
+                                   'tokens.css', 'theme.css', 'app-theme.css', 'project.css'))
 _DEMO_MEDIA = frozenset(('.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.ico', '.woff', '.woff2', '.ttf', '.otf'))
 _DEMO_TEXT = frozenset(('.css', '.js', '.html', '.json', '.txt'))
 _OPERATIONS_PATH = re.compile(r'/_api/v1/prototypes/([^/]+)/operations')

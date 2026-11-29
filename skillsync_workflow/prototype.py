@@ -638,10 +638,29 @@ def defined_tokens(css, anywhere=False, dark_selectors=frozenset()):
     return outside
 
 
-def missing_required_tokens(required, tokens_css, theme_css='', dark_selectors=frozenset()):
+def _root_tokens(items, found):
+    for item in items:
+        if item[0] != 'block':
+            continue
+        prelude, inner = item[1], item[2]
+        if prelude.startswith('@'):
+            if re.match(r'@layer\b', prelude, re.IGNORECASE):
+                _root_tokens(inner, found)
+        elif {normalize_selector(selector) for selector in _split_selectors(prelude)} & {':root', 'html'}:
+            _declarations(inner, found)
+    return found
+
+
+def root_tokens(css, name='CSS'):
+    """The custom properties a raw stylesheet gives every page: rules of `:root` or `html` outside `@media`, `@supports` and dark blocks
+    (also inside `@layer`). A browser skips `@theme`, and a class hook is not on the page, so neither counts."""
+    return _root_tokens(parse_css_blocks(strip_css_comments(css), name), {})
+
+
+def missing_required_tokens(required, tokens_css, theme_css='', dark_selectors=frozenset(), app_css=''):
     """The required tokens that no stylesheet defines: `tokens_css` (composed `tokens.css`) only in a light block, `theme_css` (the project's `theme.css`) anywhere
-    but in a dark block."""
-    defined = defined_tokens(tokens_css) | defined_tokens(theme_css, anywhere=True, dark_selectors=dark_selectors)
+    but in a dark block, `app_css` (`app-theme.css`) only in a rule of the page root (`root_tokens`)."""
+    defined = defined_tokens(tokens_css) | defined_tokens(theme_css, anywhere=True, dark_selectors=dark_selectors) | set(root_tokens(app_css))
     return [token for token in required if token not in defined]
 
 
@@ -1190,7 +1209,8 @@ def build_theme_files(settings, theme_assets, repo, missing_out=None):
     if settings['app_css'] is not None:
         files[APP_CSS], app_warnings = read_app_theme(settings, repo)
         warnings += app_warnings
-    missing = missing_required_tokens(required, tokens_css, theme_css, settings['dark_selectors'])
+    missing = missing_required_tokens(required, tokens_css, theme_css, settings['dark_selectors'],
+                                      files.get(APP_CSS, b'').decode('utf-8'))
     if missing:
         warnings.append(f'Missing required tokens: {", ".join(missing)}')
         if missing_out is not None:

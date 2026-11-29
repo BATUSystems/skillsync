@@ -7,7 +7,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from skillsync_workflow import prototype  # noqa: E402
-from tests.test_skillsync_prototype_theme_sources import HEADER, LINKS, PROTOTYPE, ThemeFixture  # noqa: E402
+from skillsync_workflow import prototype_server as ps  # noqa: E402
+from tests.test_skillsync_prototype_theme_sources import HEADER, LINKS, PROTOTYPE, REQUIRED, ThemeFixture  # noqa: E402
+from tests.test_skillsync_prototype_cli import SPRITE_HEAD  # noqa: E402
+from tests.test_skillsync_prototype_demo import DemoCase  # noqa: E402
+from tests.test_skillsync_prototype_server import write  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
@@ -255,6 +259,93 @@ class AddLinkTests(unittest.TestCase):
                 self.assertEqual(add(text), (text, status))
         commented = '<head><link rel="stylesheet" href="theme.css"><!-- ' + LINK + ' --></head>'
         self.assertEqual(add(commented)[1], 'added')
+
+
+class RequiredTokenTests(AppFixture):
+    def test_only_a_rule_of_the_page_root_defines_a_token(self):
+        for css, found in ((':root { --zz: 1; }', True), ('html { --zz: 1; }', True), ('@layer base { :root { --zz: 1; } }', True),
+                           (':root, .dark { --zz: 1; }', True), ('.hook { --zz: 1; }', False), ('@theme { --zz: 1; }', False),
+                           ('.dark { --zz: 1; }', False), ('html[data-theme="dark"] { --zz: 1; }', False), ('body { --zz: 1; }', False),
+                           ('@media (min-width: 1px) { :root { --zz: 1; } }', False), ('@supports (color: red) { :root { --zz: 1; } }', False),
+                           (':root .card { --zz: 1; }', False)):
+            with self.subTest(css=css):
+                self.assertEqual(prototype.missing_required_tokens(['--zz'], ':root{}', '', frozenset(), css),
+                                 [] if found else ['--zz'])
+
+    def test_sync_check_counts_the_application_stylesheet(self):
+        (self.assets / 'theme' / 'required-tokens.txt').write_text(REQUIRED + '--zz\n', encoding='utf-8')
+        source = self.use_app(b':root { --zz: 1; }\n')
+        self.init('demo')
+        self.assertEqual(self.proto('sync', '--check')['status'], 'PASS')
+        source.write_bytes(b'@theme { --zz: 1; }\n')
+        self.proto('sync')
+        self.assertEqual(self.proto('sync', '--check', code=1)['missing'], ['--zz'])
+
+
+THEMED_HEAD = SPRITE_HEAD.replace('</head>', '<link rel="stylesheet" href="theme.css">\n</head>')
+
+
+class AcceptanceTests(AppFixture):
+    def test_migrate_counts_the_lost_acceptances_the_same_with_and_without_dry_run(self):
+        directory = self.prepare(head=THEMED_HEAD)
+        self.migrate()
+        self.assertEqual(self.proto('list')['prototypes'][0]['acceptance']['stale'], 0, 'control: accepted before the key')
+        self.use_app()
+        dry = self.migrate('--dry-run')
+        report = self.migrate()
+        self.assertEqual(dry['acceptance'], {'lost': 2, 'screens': ['s1', 's2']})
+        self.assertEqual(report['acceptance'], dry['acceptance'])
+        self.assertEqual(self.proto('list')['prototypes'][0]['acceptance']['stale'], 2)
+        self.assertTrue((directory / 'app-theme.css').is_file())
+
+    def test_a_changed_application_stylesheet_alone_makes_them_stale(self):
+        source = self.use_app()
+        directory = self.prepare(head=THEMED_HEAD.replace('</head>', LINK + '\n</head>'))
+        self.assertEqual(self.proto('list')['prototypes'][0]['acceptance']['stale'], 0)
+        before = ps.screen_hashes(str(directory))['screens']
+        source.write_bytes(APP + b'.x{}\n')
+        report = self.migrate('--dry-run')
+        self.assertEqual(report['acceptance']['lost'], 2, report)
+        self.assertEqual(ps.screen_hashes(str(directory))['screens'], before)
+
+
+class IterationTests(AppFixture):
+    def test_an_iteration_holds_the_file_and_a_restore_keeps_the_current_look(self):
+        self.use_app()
+        self.init('demo')
+        self.proto('iterate', 'demo')
+        frozen = self.proto_dir() / 'iterations' / '1'
+        self.assertEqual((frozen / 'app-theme.css').read_bytes(), GENERATED)
+        self.assertIn(LINK, (frozen / 'index.html').read_text(encoding='utf-8'))
+
+    def test_restore_from_an_iteration_without_the_file(self):
+        self.init('demo')
+        self.proto('iterate', 'demo')
+        self.assertFalse((self.proto_dir() / 'iterations' / '1' / 'app-theme.css').exists(), 'control: an old iteration')
+        self.use_app()
+        self.migrate()
+        index = self.file('index.html')
+        text = index.read_text(encoding='utf-8')
+        self.assertEqual(text.count('Ekran B'), 1)
+        index.write_text(text.replace('Ekran B', 'Ekran B zmieniony'), encoding='utf-8')
+        users = ps.UsersFile(str(self.root / '.skillsync' / 'prototype' / 'users.json'), iterations=1000)
+        ps.add_user(users, 'ala@example.pl', role='acceptor', password='correct-horse-battery')
+        self.proto('restore', 'demo', '--screen', 's2', '--from', '1', '--reason', 'wróć', '--who', 'ala@example.pl')
+        restored = index.read_text(encoding='utf-8')
+        self.assertNotIn('zmieniony', restored)
+        self.assertIn(LINK, restored)
+        self.assertEqual(self.file('app-theme.css').read_bytes(), GENERATED)
+
+
+class ShowTests(DemoCase):
+    def test_the_guest_gets_the_application_stylesheet_and_no_other_new_file(self):
+        write(os.path.join(self.demo, 'app-theme.css'), ':root{}')
+        write(os.path.join(self.demo, 'app-other.css'), ':root{}')
+        write(os.path.join(self.demo, 'iterations', '1', 'app-theme.css'), ':root{}')
+        self.assertEqual(self.guest.get('/demo/app-theme.css').status, 200)
+        for path in ('/demo/app-other.css', '/demo/iterations/1/app-theme.css'):
+            with self.subTest(path=path):
+                self.assertEqual(self.guest.get(path).status, 404)
 
 
 if __name__ == '__main__':
