@@ -100,6 +100,10 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("retro-decide",): "no-fail",
     ("retro-scan",): "no-fail",
     ("dispatch",): "no-fail",
+    ("milestone", "list"): "no-fail",
+    ("milestone", "show"): "no-fail",
+    ("milestone", "graph"): "standard",
+    ("milestone", "check"): "standard",
     # prototype
     ("prototype", "init"): "no-fail",
     ("prototype", "sync"): "prototype",

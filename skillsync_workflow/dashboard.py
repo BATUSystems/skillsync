@@ -92,7 +92,7 @@ REF_NAME_RE = re.compile(r'^(?!-)[\w.][\w./-]{0,120}$')
 PLAN_PR_RE = re.compile(r'^PR:\s*#(?P<num>\d+)\s*\(link:\s*(?P<url>https://[^\s)]+)\)\s*$', re.MULTILINE)
 APPROVE_KINDS = {'spec': 'GO plan', 'plan': 'GO implement', 'cp': 'CP', 'ready': 'READY'}
 
-PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity')  # used to choose a plan, not part of the contract
+PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity', 'milestoneLine')  # used to choose a plan (and `milestoneLine` for the milestone checks), not part of the contract
 STATUS_RANK = {'in_progress': 0, 'approved': 1, 'draft': 2, 'done': 3}  # done: the last closed one (time for CP/READY)
 SPEC_DONE = {'approved', 'implemented', 'done', 'accepted'}
 SPEC_OPEN = {'draft', 'approved'}  # a spec that may not have a plan yet (act I)
@@ -739,8 +739,10 @@ def _cache_put(cache, key, value):
 
 
 def _plan_content(path):
-    """(title, status, spec, run, complete) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
+    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
     every change of the project and on every poll, and a plan is read whole to count its steps. None when unreadable.
+    `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
+    (`dashboard_http.waiting_signature` reads the spec at index 2).
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory on every call."""
     try:
         info = path.stat()
@@ -761,9 +763,21 @@ def _plan_content(path):
     except OSError:
         steps = []
     content = (title, doc_status(text)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
-               bool(steps) and all(step['done'] for step in steps))
+               bool(steps) and all(step['done'] for step in steps), _milestone_line(text))
     _cache_put(_PLAN_CACHE, key, (stamp, content))
     return content
+
+
+def _milestone_line(text):
+    """`(value, line, "M<n>/P<k>" or None)` of the `Milestone:` line in the (masked) header of a plan, or None; never raises."""
+    if 'Milestone:' not in text:
+        return None
+    try:
+        from . import milestone_cli
+        found = milestone_cli.plan_link(text, masked=True)
+        return None if found is None else (found[0], found[1], milestone_cli.link_target(found[0]))
+    except Exception:   # noqa: BLE001 - a plan row never breaks the page
+        return None
 
 
 def list_plans(root):
@@ -775,7 +789,7 @@ def list_plans(root):
         content = _plan_content(path)
         if content is None:
             continue
-        title, status, spec, run, complete = content
+        title, status, spec, run, complete, milestone = content
         mtime = _mtime(path) or 0
         alive, activity = False, mtime
         directory = run_dir(root, run)
@@ -783,9 +797,14 @@ def list_plans(root):
             alive = True
             activity = max([activity] + [stamp for stamp in (_mtime(directory / name) for name in ('checkpoints.md', 'approvals.jsonl'))
                                          if stamp])
-        plans.append({'path': rel, 'title': title or path.stem, 'status': status,
-                      'spec': spec, 'run': run, 'mtime': mtime,
-                      'complete': complete, 'runAlive': alive, 'activity': activity})
+        row = {'path': rel, 'title': title or path.stem, 'status': status,
+               'spec': spec, 'run': run, 'mtime': mtime,
+               'complete': complete, 'runAlive': alive, 'activity': activity}
+        if milestone is not None:   # additive: only a plan with the `Milestone:` line
+            if milestone[2]:
+                row['milestone'] = milestone[2]
+            row['milestoneLine'] = (milestone[0], milestone[1])
+        plans.append(row)
     return plans
 
 
@@ -2506,7 +2525,34 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         status['estimates'] = estimates   # additive, only when the checkpoints hold `eta:` lines
     if lang != i18n.DEFAULT_LANGUAGE:   # the renderer has its Polish built in; another language brings its catalog
         status['texts'] = i18n.catalog_for_client(lang)
+    status.update(_milestone_fields(root, plans))   # additive: only with milestone files or `Milestone:` lines (K9)
     return dashboard_tests.add_to_status(status, root, run_id, progress['phases'])
+
+
+MILESTONE_KEYS = ('milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`
+
+
+def _milestone_fields(root, plans):
+    """`milestones`, `releases` and `milestoneFindings` of the page; an exception leaves them out (the page never breaks on them)."""
+    try:
+        from . import milestone_cli
+        return milestone_cli.dashboard_fields(root, plans)
+    except Exception:   # noqa: BLE001 - the milestones never break the page
+        return {}
+
+
+def finalize_show(report, mask_tests=False):
+    """`dashboard_tests.finalize_status`, with the milestone fields masked by `milestone_cli.mask` (the same masking, once per distinct
+    string) and kept at the end."""
+    if not isinstance(report, dict) or not any(key in report for key in MILESTONE_KEYS):
+        return dashboard_tests.finalize_status(report, mask_tests)
+    rest = {key: value for key, value in report.items() if key not in MILESTONE_KEYS}
+    try:
+        from . import milestone_cli
+        extra = milestone_cli.mask({key: report[key] for key in MILESTONE_KEYS if key in report})
+    except Exception:   # noqa: BLE001 - fall back to the plain masking of everything
+        return dashboard_tests.finalize_status(report, mask_tests)
+    return {**dashboard_tests.finalize_status(rest, mask_tests), **extra}
 
 
 # --------------------------------------------------------------------------- metrics
@@ -2655,7 +2701,7 @@ def _cmd_show(args):
         report, code = build_status(root, args.plan, manifest=manifest), 0
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(dashboard_tests.finalize_status(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
+    print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
     return code
 
 

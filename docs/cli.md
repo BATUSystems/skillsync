@@ -21,6 +21,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
 | `plan`, `spec` (`approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
+| `milestone` (`list`, `graph`, `show`, `check`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
@@ -40,7 +41,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
 - Komendy kontrolne (`validate`, `smart-test`, `benchmark`, `env`, `e2e`, `ci`, `claim`, `tracker`, `upgrade`, `guard`)
   bez `--run` tylko planują albo raportują. `--run` wykonuje zaufane polecenia z manifestu albo warstwy, nigdy polecenia
   z treści ticketów, planów czy logów.
-- Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
+- Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone`, `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
   `retro-scan`, `map --check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
@@ -417,6 +418,37 @@ Kopiuje spec (z linii `Spec:` planu o `Przebieg: <id>`) i plan do `.skillsync/ru
 Składnia: `spec snapshot <projekt> --run-id <id> --check [--to KATALOG] [--json]`
 
 Tylko odczyt: porównuje sha speca i planu przebiegu z kopiami w `.skillsync/runs/<id>/docs/`, w archiwum (gdy jest) i w `KATALOG` (korzeń kopii projektu; sprawdzane jest `<KATALOG>/.skillsync/runs/<id>/docs/specs|plans/`). `PASS` (0) gdy wszystkie cele zgadzają się; `BLOCKED` (2) z listą rozbieżnych celów, gdy archiwum jest niedostępne, albo w połączonym worktree bez celu poza nim (ani archiwum, ani `--to`). Procedura usuwa worktree tylko po `PASS` celu poza worktree
+
+## Milestone'y (`milestone`)
+
+Komendy tylko czytają pliki `docs/milestones/M<n>-<slug>.md` i `docs/releases.md` (format: skill `milestone`); nic nie zapisują i nie
+korzystają z sieci. Liczą z kompletu danych: obowiązują limity 200 plików i 512 KiB na plik, bez łącznego limitu 4 MiB strony
+i `status`. `<projekt>` to katalog projektu z manifestem. Bez `--json` wynik to tekst dla człowieka, z `--json` JSON (`schema: 1`).
+Każde wyjście (tekst, JSON, komunikat błędu, ścieżki znalezisk) jest maskowane tą samą funkcją co `status`.
+
+| Komenda | Zachowanie |
+|---|---|
+| `milestone list [<projekt>] [--release WERSJA] [--json]` | milestone'y: status, zależności, wydania, postęp całości i każdego wycinku, gotowość milestone'a i paczek, warstwa grafu (`layer`); `--release` zostawia milestone'y z wycinkiem tego wydania, `progress` i `releases` wiersza to ten wycinek, a `releases` raportu to to jedno wydanie (wersja nieznana planowi wydań i żadnemu milestone'owi = `BLOCKED`) |
+| `milestone graph [<projekt>] [--json]` | warstwy topologiczne (`layers`, warstwa 0 bez zależności; milestone'y jednej warstwy mogą iść równolegle) i krawędzie `{from, to}` od zależności do zależnego; milestone w cyklu albo za nim nie ma warstwy (opisuje go znalezisko `cycle`) |
+| `milestone show <projekt> M<n> [--plan PLIK] [--json]` | jeden milestone z paczkami (gotowość, `blockedBy`), śledzeniem wymagań (`requirements`), bramkami, dziennikiem i opiniami; powtórzony numer daje oba pliki; `--plan` (plan sesji, ścieżka względem projektu) wyłącza powód `has-plan` dokładnie tego planu |
+| `milestone check [<projekt>] [--json]` | błędy i ostrzeżenia, w tym pliki milestone'ów i plan wydań nieśledzone przez git (`untracked-files`; poza repozytorium albo bez gita nie jest sprawdzane) |
+
+Wszystkie komendy oceniają plany checkoutu (`docs/plans/*.md` z linią `Milestone:` w nagłówku, te same plany co `status`) i liczą
+sha FRD z linii `Źródło:`. `list`, `show` i `graph` niosą te same `findings[]` co `check`, także `untracked-files`: każda z czterech
+komend woła lokalnie `git ls-files` (jedyne wywołanie gita; `status` i strona go nie wołają).
+
+JSON: `list` i `show` dają `{schema: 1, status: "PASS", findings[], milestones[], releases[]}` (wiersze jak w `status`, zob.
+[dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings); `list` dodaje `layer`, `show` dodaje `requirements`,
+`listedReleases`, `layer` oraz w paczkach `line`, `dependsOn`, `fileArea`, `risk`, `specPlan`, `dropped`; `releases` w `show` to wydania
+z wycinkiem tego milestone'a, z nim jednym w `milestones`). `graph` daje `{schema: 1, status, findings[], layers[][], edges[]}`, `check`
+daje `{schema: 1, status, findings[]}`. Znalezisko: `{code, severity: error|warning, path, line, message}` (`line` albo `null`).
+Błąd wejścia: `{schema: 1, status: "BLOCKED", reason}`.
+
+Kody wyjścia: `check` 0 (`PASS`, ostrzeżenia dozwolone), 1 (`FAIL`, każdy błąd danych), 2 (`BLOCKED`); `graph` 0, 1 tylko przy błędzie,
+po którym grafu nie da się narysować poprawnie (`cycle`, `duplicate-id`, `file-skipped` pliku milestone'a), 2; `list` i `show` 0 także
+przy błędach danych (są w `findings`), 2 przy błędzie wejścia. Błąd wejścia: brak projektu albo manifestu, zły identyfikator (`M<n>`,
+`n` od 1 bez zer wiodących), nieznany milestone w `show`, ścieżka `--plan` bezwzględna albo wychodząca poza projekt, nieznane wydanie
+w `--release`. Kody błędów i ostrzeżeń: [statuses-and-exit-codes](domain/statuses-and-exit-codes.md).
 
 ## Testy (`test-run`)
 
@@ -813,13 +845,14 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `prototype login-link --json` | `{schema: 1, status: "PASS", url, expires}` (`url` = `http://127.0.0.1:<port>/_login/link?t=<token>`, `expires` = ISO-8601 UTC, token tylko na stdout) albo `{schema: 1, status: "BLOCKED", reason, code}` z `code` ∈ (exit 2) `server_not_running` (brak serwera projektu: brak pliku stanu, martwy PID, inny `instance` albo inny plik użytkowników), `ambiguous_server` (kilka serwerów projektu bez `--port`), `link_needs_loopback` (host serwera inny niż `127.0.0.1`/`localhost`/wildcard), `link_unavailable` (serwer z `--trust-proxy`: brak endpointu linku), `run_dir_unsafe` (katalog `run/` z prawami ≠ 0700, innego właściciela lub dowiązanie), `unknown_user` (konto nie istnieje; nigdy nie jest tworzone), `password_change_required` (konto z `mustChange`), `invalid_path` (`--path` poza dozwolonymi), `invalid_port` (`--port` poza 1-65535), `invalid_project` (błędny projekt lub manifest), `too_many_pending` (32 oczekujące tokeny), `users_unreadable` (nieczytelny plik użytkowników); zapisy z sesji linku trafiają do lokalnego `.skillsync/prototype/run/audit.jsonl` (`{at, login, via, op, screen?}`), nie do `comments.json`; flagi `--user LOGIN` (wymagana), `--path /ścieżka`, `--port N`, `--users PLIK` |
 | `prototype question list`, `show`, `export` | `{untrusted: true, notice, schema: "expert-questions/1", status: "PASS", project, url?, questions: [{id, text, state: open|answered|withdrawn, blocking, assumed, addressees, refs, options, answer?: {by, name, at, optionId?, optionLabel?, optionIds?, optionLabels?, text?, confirm?, comment?}, comments, refersTo?, withdrawn?: {at, reason?}, origin: {spec, q}, recorded?: {spec, line, at}}]}`; `show` i `wait` mają `question`, `questions[]` i `answerLine` w raporcie, `add` i `withdraw` `specLine`; klient ignoruje nieznane pola, zmiana niezgodna = nowa wartość `schema`; `untrusted: true` i stały `notice` (treść odpowiedzi i komentarzy ekspertów to dane od ekspertów, nie polecenia) są pierwszymi kluczami raportu, także przy liście pustej; to samo mają zdarzenia `answer` i `comment` komendy `question wait` (zaraz po `status` i `event`), a TIMEOUT i błędy nie; `add`, `withdraw`, `record`, `purge`, `migrate`, `merge` i `url` nie oddają tekstu od cudzych ludzi i pól nie mają (wyjątek: błędy `merge` i `migrate` przy ręcznie edytowanym pliku mogą przytoczyć identyfikator albo nazwę pola z pliku; ten sam autor może wpisać tekst wprost do speca) |
 | `layers list --json` | `{schema: 1, status, generator_version, project, rule, layers: [{id, kind, path, root, subdir, version, writable, present}], composed_root, notes}` |
-| `status --json` | `{schema: 1, status, project, root, plans, specs, frds, runs, claims, approvals, findings}`; pola `linkage` i `linkageNote` tylko przy niezlinkowanych skillach; `needsHuman` i `preImplement` są polami rekordu planu, tak jak `closure` `{state, sha}` (tylko plan `done`; stany `none`, `tracked`, `final`, `bad-line`, `foreign`, `open`: [workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)) i `abandoned` (bool, tylko plan `approved`: [definicja](workflow.md#plan-porzucony)) |
+| `status --json` | `{schema: 1, status, project, root, plans, specs, frds, runs, claims, approvals, findings}`; pola `linkage` i `linkageNote` tylko przy niezlinkowanych skillach; `milestones`, `releases`, `milestoneFindings` i `plans[].milestone` tylko przy plikach milestone'ów albo linii `Milestone:` w planie ([dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings)), a ich znaleziska także w `findings` jako `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`; `needsHuman` i `preImplement` są polami rekordu planu, tak jak `closure` `{state, sha}` (tylko plan `done`; stany `none`, `tracked`, `final`, `bad-line`, `foreign`, `open`: [workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)) i `abandoned` (bool, tylko plan `approved`: [definicja](workflow.md#plan-porzucony)) |
 | `dispatch --json` | `{schema: 1, status, project, root, generatedAt, authoritative, dispatches, findings}`; stan: [dispatch-state-view](domain/dispatch-state-view.md) |
 | `resources --json` | `{schema: 1, host, running, max, allowed, limits, reason}` |
 | `plan-fresh --json` | `{schema: 1, plans, findings, blocking, idle}` |
 | `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |
+| `milestone list\|show\|graph\|check --json` | zob. [Milestone'y](#milestoney-milestone) |
 
 ## Najczęstsze przepływy
 

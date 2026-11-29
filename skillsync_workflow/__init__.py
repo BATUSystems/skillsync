@@ -16,6 +16,7 @@ COMMAND_MODULES = (
     ("resources", ("resources",)),
     ("servers", ("servers",)),
     ("plan_fresh", ("plan-fresh",)),
+    ("milestone_cli", ("milestone",)),
     ("environment", ("env",)),
     ("e2e", ("e2e",)),
     ("delivery", ("tracker", "ci")),

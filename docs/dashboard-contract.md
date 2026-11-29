@@ -193,6 +193,9 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | `estimates` | tablica (opcjonalne) | wiersze szacunków z linii `eta:` checkpointów, jeden na serię (brak pola = żaden checkpoint nie ma `eta:`; zob. sekcja `estimates`) |
 | `tests` | obiekt (opcjonalne) | wyniki testów kroków planu z `.skillsync/runs/<run-id>/tests/` (brak pola = zakładka „Testy” niewidoczna; zob. sekcja `tests`) |
 | `timing` | obiekt | czas pracy i czas czekania na człowieka per krok i per faza planu |
+| `milestones` | tablica (opcjonalne) | milestone'y projektu (`docs/milestones/M<n>-*.md`), tylko przy włączonej funkcji (zob. „`milestones`, `releases`, `milestoneFindings`”) |
+| `releases` | tablica (opcjonalne) | wydania z `docs/releases.md` w kolejności pliku, tylko przy włączonej funkcji |
+| `milestoneFindings` | tablica (opcjonalne) | błędy i ostrzeżenia milestone'ów i powiązań planów; przy włączonej funkcji albo przy planie z linią `Milestone:` |
 | `worktrees` | tablica (opcjonalne) | zakładki serwera projektu, tylko z `GET /api/status` serwera, który ma więcej niż jedną zakładkę; `dashboard show` jej nie ma (zob. „`worktrees[]`”) |
 
 **Formatowanie w linii** (tylko `GET /api/status`, nie `show`; addytywnie, `schema: 1`): teksty jednoliniowe mają obok pola tekstowego pole `…Html` z bezpiecznym HTML-em w linii (pogrubienie, kursywa, kod, przekreślenie, link bezpiecznego schematu; bez bloków, nagłówków, list i tabel; surowy HTML źródła escapowany; ten sam renderer co `/api/doc`). Pola: `progress.phases[].steps[].titleHtml`, `progress.current.titleHtml`, `substeps[].titleHtml` (od `title`), `run.checkpoints[].textHtml` (od `text`; serwer wyróżnia w nim id kroków i frazy kluczowe tak jak strona w wierszu bez formatowania: `<span class=\"sidc\">`, `<span class=\"ph\">`, tylko w tekście poza `<code>` i `<a>`), `waiting[].whatHtml` i `waiting[].actionHtml` (od `what` i `action`), `expertQuestions.items[].textHtml` i `expertQuestions.current.items[].textHtml` (od `text`, przycięte do tych samych 160 znaków co zwykły tekst; przycięcie na źródle PRZED renderem, nigdy w środku znacznika, a zakres kodu, linku albo pogrubienia, który przecięłaby granica, odpada w całości). Pole `…Html` jest tylko wtedy, gdy tekst ma formatowanie; bez niego klient pokazuje zwykły tekst. Pola tekstowe (`title`, `what`, `action`, `text`) zostają bez zmian, a dymki, `title` i `aria-*` używają wyłącznie ich (z zdjętymi znacznikami po stronie renderera). Tekst jest maskowany z sekretów przy odczycie planu i checkpointów, przed renderem. Strona wstawia HTML wyłącznie przez `deps.mountHtml`. Pola `…Html` (jak `result.html`) dochodzą tylko z `GET /api/status`, nie z `dashboard show`. Wtyczka edytora używa kopii renderera z rdzenia (`npm run sync:dashboard`) i czyta `show`, więc ich nie dostaje i pokazuje pola tekstowe jako zwykły tekst (znaczniki Markdown widoczne), a renderer bez `deps.mountHtml` ignoruje `…Html` także wtedy. `forecast` i `timing.acts` są w `show`, więc dochodzą do wtyczki bez zmian.
@@ -223,7 +226,7 @@ W trybach innych niż `plan` pola `plan`, `progress.phases` itd. są puste (`pla
 ### `plans[]`
 
 `path` (string), `title` (string), `status` (`draft`, `approved`, `in_progress`, `done`, `implemented` albo null), `spec`
-(ścieżka speca lub null), `run` (id przebiegu lub null). Plan wiąże się z przebiegiem linią `Przebieg: <run-id>` albo `Run: <run-id>` w nagłówku planu, czyli przed pierwszym `## ` (`parse_header`); gdy występują obie, wygrywa linia położona wcześniej. `skillsync status` (`status.py`) czyta polskie `Przebieg:` w całym tekście planu, a angielskie `Run:` tylko w nagłówku (`protocol_tokens.RUN_LINE`). Sam `checkpoint --run-id X` tworzy `.skillsync/runs/X`, ale bez tej linii `plans[].run` i `run.id` strony statusu zostają `null` (strona nie zgaduje powiązania). Tę samą regułę stosują wszystkie czytniki linii przebiegu (`quality._PLAN_RUN`, `test_gate._RUN_LINE`, a przez nie `status.plan_state_for_run`, czyli `planState` zgód): `Przebieg:` w całym tekście, `Run:` tylko w nagłówku; zob. [domain/i18n-ui](domain/i18n-ui.md).
+(ścieżka speca lub null), `run` (id przebiegu lub null), `milestone` (opcjonalne: `"M<n>/P<k>"`, tylko gdy nagłówek planu ma linię `Milestone:`, której wartość zaczyna się od tego identyfikatora; opis w „`milestones`, `releases`, `milestoneFindings`”). Plan wiąże się z przebiegiem linią `Przebieg: <run-id>` albo `Run: <run-id>` w nagłówku planu, czyli przed pierwszym `## ` (`parse_header`); gdy występują obie, wygrywa linia położona wcześniej. `skillsync status` (`status.py`) czyta polskie `Przebieg:` w całym tekście planu, a angielskie `Run:` tylko w nagłówku (`protocol_tokens.RUN_LINE`). Sam `checkpoint --run-id X` tworzy `.skillsync/runs/X`, ale bez tej linii `plans[].run` i `run.id` strony statusu zostają `null` (strona nie zgaduje powiązania). Tę samą regułę stosują wszystkie czytniki linii przebiegu (`quality._PLAN_RUN`, `test_gate._RUN_LINE`, a przez nie `status.plan_state_for_run`, czyli `planState` zgód): `Przebieg:` w całym tekście, `Run:` tylko w nagłówku; zob. [domain/i18n-ui](domain/i18n-ui.md).
 
 ### `plan`
 
@@ -729,6 +732,59 @@ PROGNOZA, nie pomiar: ile jeszcze PRACY do końca kroków planu, jeśli nikt na 
 
 **Widok na stronie.** Pole `forecast` w JSON niesie zakres (`lowSeconds`, `medianSeconds`, `highSeconds`); domyślnie strona pokazuje zakres pracy do końca kroków i orientacyjną godzinę końca (`orientacyjnie: do końca kroków ok. A–B pracy (zostało M kroków, tempo z K próbek…), bez czekania na zgody; koniec ok. HH:MM–HH:MM. Rząd wielkości, nie obietnica.`; godzina liczona z `deps.now` w chwili odświeżenia strony, bez godziny przy `paused`). Opcja `tempo` pokazuje samo tempo: „orientacyjnie, tempo: ok. N min pracy na krok, z K zakończonych kroków; zostało M kroków” (`medianSeconds / remaining`), bez sumy i godziny. Widok wybiera stała `FORECAST_VIEW` renderera (`"range"` domyślnie) albo opcja hosta `deps.forecastView` (`"range"` / `"tempo"`); zmiana nie zmienia JSON-a. Renderer pokazuje prognozę inaczej niż pomiar: etykieta „Prognoza:”, przerywana ramka i kursywa, zawsze przedział, a bez liczby powód (domyślny widok `range` pokazuje przedział, opcja `tempo` samo tempo); pomiar („Pomiar:”, ciągła ramka) to `timing.acts` w kafelkach aktów I i II. Klient bez `forecast` albo z uszkodzonym polem nie pokazuje wiersza.
 
+### `milestones`, `releases`, `milestoneFindings`
+
+Pola opcjonalne (CORE-2100-MILESTONE, `schema: 1`, addytywnie), te same w `dashboard show`, w `GET /api/status` sesji zalogowanej i w
+`skillsync status`. Liczy je `skillsync_workflow/milestone_cli.py` (`page_fields`) z parsera `milestones.py` i kontroli
+`milestone_check.py`; format plików, reguły gotowości i wydań opisuje spec skilla `milestone`.
+
+**Kiedy są.** `milestones` i `releases` są obecne, gdy funkcja jest włączona: checkout ma co najmniej jeden plik
+`docs/milestones/M<n>-*.md` (sam `README.md` nie wystarcza) albo `docs/releases.md` z co najmniej jednym nagłówkiem
+`## Wydanie <wersja>` / `## Release <wersja>` (wersja zaczyna się od cyfry albo `v` i cyfry). `milestoneFindings` jest obecne przy
+włączonej funkcji i wtedy, gdy któryś plan ma linię `Milestone:` (także w checkoucie bez plików: ostrzeżenie `milestone-unverified`).
+Bez plików i bez linii `Milestone:` w planach odpowiedź jest taka sama jak przed tą zmianą: żadnego z trzech kluczy, `plans[]`
+bez `milestone`. Zastany plik, który niczego nie włącza (`docs/releases.md` bez nagłówków wydań, `docs/milestones/m1.md`), nie daje
+znalezisk.
+
+**`milestones[]`** (po numerze, także pliki pominięte: `id` z nazwy pliku albo null, `status` null):
+`{id, path, title, status, dependsOn[], ready, blockedBy[], progress: {packages: {done, total}, requirements: {covered, total}},
+packages[], releases[], gates[], decisions[], opinions[], tracker, issues[]}`.
+
+- `ready`: „gotowy do startu” (`planned`, każda zależność `done`, żadnego błędu w nim ani w zależnościach, także pośrednich).
+- `blockedBy[]` (także w paczkach): `{code, ref, path}`, kody z zamkniętej listy `milestone-status` (`ref` = status), `milestone-dependency`
+  (`ref` = `M<n>`), `package-dependency` (`P<k>`), `open-gate` (`B<k>`), `has-plan` (`path` = plan), `received`, `dropped`, `data-error`
+  (`ref` = kod błędu, `path` = plik z błędem). `ready` jest `true` dokładnie wtedy, gdy `blockedBy` jest puste. Każda paczka powtarza
+  powody milestone'a (`milestone-status`, `milestone-dependency`, `data-error`).
+- `packages[]`: `{id, title, release, received, ready, blockedBy[]}`; `release` to wydanie efektywne (komórka albo jedyne wydanie z
+  `Wydania:`), null = nieprzypisana; `received` to `{sha, date}` albo null.
+- `releases[]` (wycinki): `{version, state, packages: {done, total}, requirements: {covered, total}}`, `state` = `empty`, `open` albo
+  `complete`; kolejność: wydania z `Wydania:` według planu wydań (także puste), inne wersje, na końcu wycinek „nieprzypisane”
+  (`version: null`, tylko gdy niepusty). `progress` to suma wycinków.
+- `gates[]`: `{id, title, before, result}` (`before` = `P<k>`, `closure` albo null przy błędnym wierszu; `result` = `D<k>` albo null).
+- `decisions[]`: `{id, when, question, choice, source}`; `opinions[]`: `{date, text}`. Treść jest dosłowna (po maskowaniu sekretów).
+- `tracker`: na razie zawsze `null` (odczyt trackera to osobna komenda; później `{key, state, readAt, drift}`).
+- `issues[]`: `{code, severity, line}`, znaleziska pliku tego milestone'a (`line` w tym pliku albo null).
+
+**`releases[]`** (kolejność sekcji `docs/releases.md`, powtórzona wersja raz): `{version, status, date, milestones: [{id, state, packages,
+requirements}], issues: [{code, severity, line}]}`. `issues` bez `path`: znaleziska sekcji wydania mają `line` w `docs/releases.md`, a
+`released-incomplete`, `empty-slice` i `release-cancelled` mają `line` wiersza `Wydania:` pliku milestone'a; pełną postać z `path`
+daje `milestoneFindings`.
+
+**`milestoneFindings[]`**: `{code, severity: error|warning, path, line, message}`, wszystkie znaleziska (także nieprzypisane do wiersza
+list powyżej). `skillsync status` ma je dodatkowo w `findings` jako napisy `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`.
+
+**Granice liczenia na stronie i w `status`.** Łączny limit treści 4 MiB (plan wydań, potem milestone'y niezamknięte, na końcu `done`
+i `abandoned`, w każdej grupie od najwyższego numeru); plik poza limitem to `file-skipped`, więc jego gotowość i gotowość zależnych
+od niego to `false`. Zamknięta zależność, która wypadła z limitu, daje więc na stronie „niegotowy”, a komendy `skillsync milestone`
+(bez łącznego limitu) mogą pokazać „gotowy”: rozstrzygają komendy. Strona i `status` nie czytają plików FRD (brak `source-changed`
+i `source-unverified` nie znaczy zgodności) i nie uruchamiają gita (brak `untracked-files`). Plany z innych worktree nie są widoczne
+(`has-plan` i postęp liczone w tym checkoucie). Błąd w pliku milestone'a nigdy nie psuje odpowiedzi; wyjątek części milestone'ów
+zostawia trzy klucze nieobecne (`status`: jedna uwaga w `findings`).
+
+**Maskowanie.** Treść plików jest maskowana w całości przez parser, zanim zostanie pocięta; całe pola (także ścieżki znalezisk, czyli
+nazwy plików) przechodzą jeszcze `milestone_cli.mask`: ta sama funkcja co `redact`, liczona raz na różny napis. Widok bez logowania
+(`PUBLIC_STATUS_KEYS`) tych trzech kluczy nie zawiera; `plans[].milestone` przechodzi razem z `plans`.
+
 ## Metryki przebiegu (`dashboard metrics`)
 
 `skillsync dashboard metrics <projekt> <run-id> [--json] [--plan <rel>]` liczy ogólne metryki jednego przebiegu (bez
@@ -797,6 +853,8 @@ Pola rekordu planu tylko w `skillsync status` (`GET /api/status` ich nie ma; kon
 
 - `plans[].closure` `{state, sha}`, tylko dla planów `done`: `state` to `none`, `tracked`, `final`, `bad-line`, `foreign` albo `open` ([workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)); `sha` (40 znaków hex z linii `Zamknięcie:`) tylko przy `tracked`, inaczej `null`. Pole nie niesie nazwy hosta ani ścieżek.
 - `plans[].abandoned` (bool), tylko dla planów `approved` ([definicja](workflow.md#plan-porzucony)).
+
+Pola milestone'ów (`milestones`, `releases`, `milestoneFindings`, `plans[].milestone`) są w obu raportach te same; `skillsync status` ma dodatkowo ich napisy w `findings`.
 
 Różnice rozstrzygnięte świadomie:
 
