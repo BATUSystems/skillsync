@@ -288,6 +288,47 @@ class MergeModules(unittest.TestCase):
         self.assertIn('tests.test_skillsync_baseline', found)
         self.assertIn('tests.test_skillsync_sub_only', found)  # runs the package __init__, which imports status
 
+    def test_a_version_bump_of_the_package_init_selects_the_version_tests_not_every_importer(self):
+        self.repo.write({'skillsync_workflow/__init__.py': '"""Doc."""\n\n__version__ = "1.0.0"\n', 'tests/test_skillsync_version.py': 'from skillsync_workflow import __version__\n'})
+        base = self.repo.commit('init with a version')
+        self.repo.write({'skillsync_workflow/__init__.py': '"""Doc."""\n\n__version__ = "1.0.1"\n'})
+        self.repo.commit()
+        _, result, _ = self.repo.select(base)
+        found = modules(result)
+        self.assertTrue(found['tests.test_skillsync_version'][0].startswith('version:'), found)
+        self.assertNotIn('tests.test_skillsync_ide_contract', found)       # imports the package, but not the version
+        self.assertNotIn('tests.test_skillsync_unrelated', found)
+
+    def test_any_other_change_of_the_package_init_still_selects_its_importers(self):
+        self.repo.write({'skillsync_workflow/__init__.py': '__version__ = "1.0.0"\n'})
+        base = self.repo.commit('init')
+        self.repo.write({'skillsync_workflow/__init__.py': '__version__ = "1.0.1"\nVALUE = 2\n'})   # the bump plus another line
+        self.repo.commit()
+        _, result, _ = self.repo.select(base)
+        self.assertIn('tests.test_skillsync_ide_contract', modules(result))
+
+    def test_a_new_fixture_in_a_generic_directory_is_not_selected_by_the_directory_name(self):
+        self.repo.write({'tests/test_skillsync_says_docs.py': "NAME = 'docs'\nOTHER = 'docs/guide.md'\n",
+                         'tests/test_skillsync_reads_releases.py': "PATH = 'docs/releases.md'\n",
+                         'tests/test_skillsync_reads_name.py': "NAME = 'releases.md'\n"})
+        base = self.repo.commit('tests')
+        self.repo.write({'tests/fixtures/docs/releases.md': 'x\n'})
+        self.repo.commit()
+        _, result, _ = self.repo.select(base)
+        found = modules(result)
+        self.assertNotIn('tests.test_skillsync_says_docs', found)
+        self.assertIn('tests.test_skillsync_reads_releases', found)     # the last two components name the file
+        self.assertIn('tests.test_skillsync_reads_name', found)         # so does the file name
+        self.assertNotIn('tests.test_skillsync_unrelated', found)
+
+    def test_a_fixture_in_a_specific_directory_is_still_selected_by_the_directory(self):
+        self.repo.write({'tests/test_skillsync_reads_dir.py': "DIR = 'dashboard'\n"})
+        base = self.repo.commit('tests')
+        self.repo.write({'tests/fixtures/dashboard/new-case.json': '{}\n'})
+        self.repo.commit()
+        _, result, _ = self.repo.select(base)
+        self.assertIn('tests.test_skillsync_reads_dir', modules(result))
+
     def test_unknown_revision_is_exit_2_and_text_output(self):
         code, _, error = self.repo.select('nonexistent')
         self.assertEqual(code, 2)

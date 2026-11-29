@@ -1,4 +1,9 @@
 # CI generatora (K13). Bez sekretów; uprawnienia tylko do odczytu.
+# Poziomy testów: zadanie `plan` (scripts/ci_plan.py) wybiera poziom z rodzaju zdarzenia i diffu: `full` (push do main, harmonogram, ręczny start:
+# 17 komórek), `release` (PR z gałęzi release/*, etykieta ci:full, zmiana rdzenia generatora/CI: wszystkie moduły, 10 komórek), `selected` (moduły
+# z scripts/merge_modules.py na 4 komórkach) albo `docs` (tylko dokumenty). Komórki `full` i `release` są dzielone na shardy zależnie od systemu
+# (ubuntu 4, windows 3, macos 2; scripts/ci_shards.py): darmowa organizacja ma ok. 20 równoległych jobów, w tym ok. 5 macOS. Wymaganym checkiem rulesetu jest
+# zadanie zbiorcze `tests`, nie pojedyncze `test (...)`: nazwy zadań testowych zależą od poziomu i shardu.
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
 # Testy E2E Chrome działają tylko w zadaniu `e2e` (K11); w macierzy nie ustawiamy SKILLSYNC_E2E_CHROME,
 # więc ich skipy muszą mieścić się w bazie (kategoria e2e-chrome).
@@ -9,13 +14,21 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `labeled`/`unlabeled`: the label `ci:full` forces the full tier (the plan reads the labels of the event).
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  schedule:
+    # Nightly full run on the default branch (the net for what the selected tier can miss).
+    - cron: '17 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request cancels its running jobs; runs of main (push, schedule, dispatch) are never cancelled by each other
+  # (the group carries the event, so a nightly run does not cancel the run of a push and the reverse).
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHON_VERSION: '3.11'
@@ -23,32 +36,53 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
+  plan:
+    # Decides the tier and the matrix of the `test` job (scripts/ci_plan.py); the PR data reaches the script only through the environment.
+    name: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tier: ${{ steps.plan.outputs.tier }}
+      reason: ${{ steps.plan.outputs.reason }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      modules: ${{ steps.plan.outputs.modules }}
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      HEAD_REF: ${{ github.head_ref }}
+      PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Tier, matrix and modules
+        id: plan
+        run: |
+          python3 scripts/ci_plan.py --event="$EVENT_NAME" --head-ref="$HEAD_REF" --labels="$PR_LABELS" --base="$BASE_SHA" --head=HEAD \
+            --github-output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan.json"
+          python3 -c "import json,sys; p=json.load(open(sys.argv[1])); print('tier:', p['tier'], '-', p['reason']); print('cells:', len(p['matrix']['include'])); print('modules:', len(p['modules']) or 'all')" "$RUNNER_TEMP/plan.json"
+
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.mode }})
+    name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.mode }}, ${{ matrix.label }})
+    needs: plan
     runs-on: ${{ matrix.os }}
     # v1.0.0 gate: Ubuntu and macOS block. Native Windows stays in the matrix for visibility but does not block (support: a later release).
     # Python 3.14 is informational (continue-on-error), 3.13 blocks like 3.11 and 3.12.
     continue-on-error: ${{ matrix.os == 'windows-latest' || matrix.python == '3.14' }}
-    # Time limits per system (the job names stay: the ruleset binds required checks by name). The suite grows with every release and the same commit
+    # Time limits per system (the ruleset requires the aggregate job `tests`, not these jobs, because their names depend on the tier and the shard). The suite grows with every release and the same commit
     # varies by up to 1.5x between runners. Measured on the 10638 tests of the pull request of 1.16.0 (#95): Windows took from 71 min to over 90 min
     # (a job was cancelled by the former limit of 90), macOS about 60-72 min, Ubuntu stayed well below its limit. The limits keep a margin above the
     # slowest job so that a slow runner does not cancel a healthy run, yet a hung job is still stopped: Windows 120, macOS 90, Ubuntu 60.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 150 || matrix.os == 'macos-latest' && 90 || 90 }}
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ['3.11', '3.12', '3.13', '3.14']
-        mode: [symlink, copy]
-        exclude:
-          # Windows runs without Developer Mode: no OS symlinks, so only the copy mode makes sense (10 jobs).
-          - os: windows-latest
-            mode: symlink
-          # 3.14 is watched on Linux only (both modes): it is informational and the other systems would only multiply the jobs.
-          - os: windows-latest
-            python: '3.14'
-          - os: macos-latest
-            python: '3.14'
+      # The cells come from the plan: tier `full` = 17 combinations (Windows only in the copy mode and not on 3.14, macOS not on 3.14, 3.14
+      # informational on Ubuntu; scripts/ci_plan.py `full_cells`) split per system (SHARDS_BY_OS), `release` = 10 of them, `selected` = 4 cells, `docs` = 1 cell.
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     defaults:
       run:
         shell: bash
@@ -115,21 +149,45 @@ jobs:
           echo "UI_VERIFY_TEST_CACHE=$RUNNER_TEMP/ui-verify-cache" >> "$GITHUB_ENV"
           UI_VERIFY_CACHE_DIR="$RUNNER_TEMP/ui-verify-cache" node library/skills/ui-verify/scripts/install.mjs
       - name: Unit tests
+        # Shard of the tier: `full` splits every module of tests/test_skillsync*.py (scripts/ci_shards.py), the reduced tiers split the module list of the plan;
+        # scripts/ci_run_modules.py runs the shard with the loading behaviour of `unittest discover`.
+        # PYTHONPATH=tests reproduces what `unittest discover -s tests` does (the helpers of tests/ import as top-level modules).
+        env:
+          PYTHONPATH: ${{ github.workspace }}/tests
+          PLAN_MODULES: ${{ needs.plan.outputs.modules }}
+          SHARDS: ${{ matrix.shards }}
+          SHARD_INDEX: ${{ matrix.index }}
         run: |
           set -o pipefail
           # The 30 slowest tests go to the end of every log (`--durations` exists from Python 3.12); the skips check ignores those lines.
           DURATIONS=""
           if $PY -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then DURATIONS="--durations 30"; fi
-          $PY -m unittest discover -s tests -p 'test_skillsync*.py' -v $DURATIONS 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+          if [ -n "$PLAN_MODULES" ]; then
+            names=$($PY scripts/ci_shards.py --shards "$SHARDS" --index "$SHARD_INDEX" --modules "$PLAN_MODULES" | tr -d '\r')
+          else
+            names=$($PY scripts/ci_shards.py --shards "$SHARDS" --index "$SHARD_INDEX" | tr -d '\r')
+          fi
+          if [ -z "$names" ]; then echo "::error::the shard $SHARD_INDEX/$SHARDS has no test modules"; exit 1; fi
+          echo "shard $SHARD_INDEX of $SHARDS: $(echo "$names" | wc -l | tr -d ' ') modules"
+          # ci_run_modules.py loads the modules like `discover`: a module-level SkipTest (install.sh on Windows) is one skipped test, not a crash of the plain unittest command line.
+          $PY scripts/ci_run_modules.py $DURATIONS $names 2>&1 | tee "$RUNNER_TEMP/unittest.log"
       - name: Skips against the baseline
         # Exit 0 = within the baseline or key `null` (warning until the first run of the runner is measured).
+        # --partial (every tier except `full`): a reduced tier runs only some modules, so unmet baseline entries are not an error; a NEW skip still fails.
+        # The `full` tier runs every module (split into shards, each of which meets only its own entries; the unmet ones are listed as information).
+        env:
+          TIER: ${{ needs.plan.outputs.tier }}
         # The Chrome E2E tests skip here (SKILLSYNC_E2E_CHROME is not set): they run in the `e2e` job.
-        run: $PY scripts/check_skips.py "$RUNNER_TEMP/unittest.log" --system "${{ matrix.os }}" --mode "${{ matrix.mode }}"
+        run: |
+          PARTIAL=--partial
+          if [ "$TIER" = full ]; then PARTIAL=; fi
+          $PY scripts/check_skips.py "$RUNNER_TEMP/unittest.log" --system "${{ matrix.os }}" --mode "${{ matrix.mode }}" $PARTIAL
       - name: Smoke (POSIX)
-        if: runner.os != 'Windows'
+        # Once per matrix cell (the first shard): the smoke does not depend on the module list.
+        if: runner.os != 'Windows' && matrix.index == 0
         run: scripts/smoke.sh
       - name: Smoke (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.index == 0
         shell: pwsh
         run: scripts/smoke.ps1
       - name: Skip baseline entries (info)
@@ -138,6 +196,24 @@ jobs:
           if [ -f "$RUNNER_TEMP/unittest.log" ]; then
             $PY scripts/check_skips.py "$RUNNER_TEMP/unittest.log" --system "${{ matrix.os }}" --mode "${{ matrix.mode }}" --emit || true
           fi
+
+  tests:
+    # The single required check of the ruleset (the names of the `test` jobs depend on the tier and the shard). Blocking = every cell that has no
+    # continue-on-error (Windows and Python 3.14 are informational: GitHub reports their failure as success of the job, so it does not fail here).
+    name: tests
+    needs: [plan, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PLAN_RESULT: ${{ needs.plan.result }}
+      TEST_RESULT: ${{ needs.test.result }}
+      TIER: ${{ needs.plan.outputs.tier }}
+    steps:
+      - name: Plan and every blocking test job succeeded
+        run: |
+          echo "tier: $TIER; plan: $PLAN_RESULT; test: $TEST_RESULT"
+          [ "$PLAN_RESULT" = success ] && [ "$TEST_RESULT" = success ] || { echo "::error::tests did not succeed (plan: $PLAN_RESULT, test: $TEST_RESULT)"; exit 1; }
 
   install-smoke:
     name: install-smoke (${{ matrix.os }})

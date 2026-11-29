@@ -16,7 +16,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-headless/` | wspólny rdzeń opakowań `claude` i zadania nieinteraktywne `claude -p` (audyt wydania, dryf dokumentacji), patrz „Zadania nieinteraktywne” |
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
-| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py` i `sync_proto_i18n.py`) |
+| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py` i `sync_proto_i18n.py`) |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
 | `docs/` | dokumentacja użytkownika (ta strona i pozostałe) |
@@ -108,7 +108,7 @@ literał komunikatu (min. 12 znaków i spacja, więc identyfikatory, ścieżki i
 fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zmiana plików, z których `link` generuje artefakty (`ARTEFACT_SOURCES`: generator `cli.py`, `layers.py`, `guardhook.py`, `common.py`, `selfcmd.py`, `fsutil.py`, `pathfmt.py`, `library/hooks|instructions|skills|agents`) dobiera testy, które uruchamiają `link` podprocesem i porównują jego wynik (`ARTEFACT_TESTS`: baseline w `layers_equivalence`, śledzone linki w `worktree_links`), bo nie nazywają żadnego pliku produktu; zmiana silnika prototypów (`library/skills/prototype/assets/repo/prototype.js`) albo jego kopii w `tests/fixtures/prototype/engine-v2/` dobiera `test_skillsync_prototype_engine` (reguła `engine`), który porównuje kopię ze źródłem tylko przy ustawionym `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` (bez niego test świeżości się pomija), więc przy takim wyborze skrypt ostrzega na stderr; stały zestaw strażników (`GUARDS` w skrypcie). Przykład uruchomienia:
 `python3 -m unittest $(python3 scripts/merge_modules.py --base <baza> --head <sha> --names)`. Analiza czyta drzewo robocze, więc checkout musi być `--head` (inaczej kod 2); diff liczony od merge-base. Usunięty lub przemianowany moduł produktu wybiera testy, które go importują albo nazywają. Zmiany samych dokumentów (`docs/`, `CHANGELOG.md`) wybierają tylko strażników, bo nie mają odwzorowania na moduły; ich treści pilnują strażnicy dokumentacji z `GUARDS`. Zestaw to dolna granica, nie zastępuje pełnego
 biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie). Szeroko
-importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone.
+importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
 
 ### Pomiary w dokumentacji
 
@@ -208,16 +208,40 @@ komunikatem `BLOCKED` i kodem wyjścia 2, bez startu Chrome.
 
 Workflow `ci` (`.github/workflows/ci.yml`) ma zadania:
 
-- `test (<system>, <python>, <tryb>)`: systemy `ubuntu-latest`, `windows-latest`, `macos-latest` × Python 3.11, 3.12, 3.13 i 3.14 × tryby `symlink`, `copy`
-  (`SKILLSYNC_NO_SYMLINK=1`). Windows biegnie tylko w trybie kopii i bez 3.14, Python 3.14 tylko na Ubuntu. Zadania Windows i Python 3.14 mają
+- `plan`: wybiera poziom testów i macierz (`scripts/ci_plan.py`, checkout z pełną historią); dane PR-a (gałąź, etykiety, baza) idą do skryptu tylko przez zmienne środowiskowe;
+- `test (<system>, <python>, <tryb>, <shard>)`: komórki macierzy pochodzą z `plan`. Poziom `full`: systemy `ubuntu-latest`, `windows-latest`, `macos-latest` × Python 3.11, 3.12, 3.13 i 3.14 × tryby `symlink`, `copy`
+  (`SKILLSYNC_NO_SYMLINK=1`; Windows tylko w trybie kopii i bez 3.14, Python 3.14 tylko na Ubuntu: 17 komórek), każda komórka w shardach zależnych od systemu (ubuntu 4, windows 3, macos 2; `scripts/ci_shards.py`: posortowane moduły `tests/test_skillsync*.py`,
+  rozdział round-robin albo, gdy istnieje `tests/ci-durations.json` (`{"test_skillsync_x": sekundy}`), według czasów; wynik zależy tylko od zbioru modułów, liczby shardów i tego pliku). Zadania Windows i Python 3.14 mają
   `continue-on-error` (widoczne w macierzy, nie blokują); blokują Ubuntu i macOS na Pythonie 3.11-3.13. Limity czasu: Ubuntu 90, macOS 90, Windows 150 minut.
   Biblioteka testowa to `library/` z checkoutu, silnik prototypu z `library/skills/prototype/assets/repo/prototype.js`. Kroki: składnia (`py_compile`, `bash -n`),
   `tests/k1_grep.py` (K1), kontrola K5 (zakaz ścieżki obok pakietu poza `selfcmd.py`: użyj `selfcmd.self_argv()`), zależności `ui-verify` (npm),
-  testy jednostkowe, skipy wobec `tests/skip-baseline.json` (`scripts/check_skips.py`) i smoke (`scripts/smoke.sh`, na Windows `scripts/smoke.ps1`);
+  testy jednostkowe shardu (`python -m unittest <moduły>` z `PYTHONPATH=tests`, jak `discover -s tests`), skipy wobec `tests/skip-baseline.json` (`scripts/check_skips.py`, z `--partial` na każdym poziomie poza `full`: zredukowany poziom nie widzi wszystkich wpisów bazy, więc
+  niespotkane wpisy są tylko liczone, a nowy skip nadal jest błędem) i smoke (`scripts/smoke.sh`, na Windows `scripts/smoke.ps1`; tylko w pierwszym shardzie komórki);
+- `tests`: zadanie zbiorcze (`needs: [plan, test]`, `if: always()`); pada, gdy `plan` albo któraś blokująca komórka `test` nie zakończyła się sukcesem (komórki z `continue-on-error` raportują sukces zadania). **To jedyny wymagany check testów w rulesecie**
+  (nazwy `test (...)` zależą od poziomu i shardu, więc nie nadają się do wiązania);
 - `install-smoke (<system>)`: budowa koła (`uv build`), `scripts/check_wheel.py`, instalacja jako narzędzie i `skillsync --version`, `--help`, `leakcheck`, `self_argv` poza checkoutem, `install.sh`;
 - `e2e (ubuntu-latest)`: E2E prototypu i `ui-verify` w Chrome (pominięty test jest błędem zadania);
 - `release-check`: `scripts/check_release.py` (sekcja CHANGELOG dla `__version__`; w PR tylko gdy zmienia `__version__`);
 - `leakcheck`: strażnik na drzewie roboczym i commitach PR-a; działa tylko w pull requestach repo `BATUSystems/skillsync`.
+
+#### Poziomy testów w CI
+
+`plan` (`scripts/ci_plan.py`) wybiera poziom; pierwszy pasujący wygrywa:
+
+| Poziom | Kiedy | Co biegnie |
+|---|---|---|
+| `full` | push do `main`, harmonogram (nocny, 02:17 UTC), `workflow_dispatch` | wszystkie moduły, 17 komórek (ubuntu 4, windows 3, macos 2 shardy) |
+| `release` | PR z gałęzi `release/*`, PR z etykietą `ci:full`, PR zmieniający rdzeń generatora (`cli.py`, `layers.py`, `guardhook.py`, `library/hooks/`), `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `scripts/merge_modules.py`, `scripts/ci_*.py`, `pyproject.toml`; nieznany diff | wszystkie moduły, 10 komórek: Python 3.11 i najwyższy wspierany na systemie (ubuntu 3.14, macos i windows 3.13), oba tryby tam, gdzie istnieją; te same shardy |
+| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 symlink, windows 3.12 copy; powyżej 120 modułów 2 shardy. Analiza widzi tylko pliki Pythona i fikstury w `tests/`, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
+| `docs` | PR zmieniający wyłącznie pliki `*.md` w katalogu głównym i pod `docs/` (bez `docs/examples/`, bez innych typów plików) | zestaw strażników, oba testy frontmatter (`lessons_frontmatter`, `domain_frontmatter`) i testy, które w tekście nazywają zmieniony dokument (ścieżką, samą nazwą pliku w cudzysłowie) albo jego katalog (`docs/lessons`, `docs/domain`: testy iterują po katalogu); ubuntu 3.11, jedna komórka. `library/**/*.md` to NIE `docs`: testy czytają teksty skilli dosłownie, a `link` generuje z nich artefakty, więc to `release`. `docs/examples/**` (warstwa testowa przeglądana po katalogu): Markdown to `selected`, inne pliki `release` |
+
+Shardy zależą od systemu, bo darmowa organizacja ma około 20 równoległych jobów, w tym około 5 macOS: czas jobu to czas zestawu przez liczbę shardów plus ok. 8 minut przygotowania (zestaw: Ubuntu 60-80, macOS 80-90, Windows 120-150 min), a każdy dodatkowy shard macOS wydłuża kolejkę do pięciu slotów (`SHARDS_BY_OS` w `scripts/ci_plan.py`). Pełna macierz zostaje na `main`, w nocy i po ręcznym starcie.
+
+Współbieżność: nowy push do PR-a anuluje jego trwające biegi, ale biegi `main` (push, nocny, ręczny) nigdy się nawzajem nie anulują (grupa zawiera rodzaj zdarzenia, `cancel-in-progress` tylko dla `pull_request`).
+
+Wymuszenie przeglądu całego zestawu w PR (poziom `release`): etykieta `ci:full` (dodanie etykiety uruchamia CI ponownie), gałąź o nazwie `release/*` albo ręczny start `workflow_dispatch` na gałęzi. Przed wydaniem zestaw pełny musi przejść (PR wydania idzie z `release/*`). Zestaw `selected` to dolna granica
+(zob. „Zestaw modułów przy scalaniu”): nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy; to, co przepuści, łapie bieg `full` po scaleniu do `main` i nocny.
+Lokalna próba decyzji: `python3 scripts/ci_plan.py --event pull_request --head-ref x --changed docs/cli.md` (bez gita), z gitem: `--base <sha> --head HEAD`. Podział na shardy: `python3 scripts/ci_shards.py --shards 4 --check`.
 
 Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sprawdza CHANGELOG względem tagu i instalację z tagu na trzech systemach.
 
