@@ -15,7 +15,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from skillsync_workflow import prototype as engine  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
+from tests import test_skillsync_prototype_server as server_tests  # noqa: E402
 from tests.test_skillsync_prototype_questions import NOON, ask  # noqa: E402
 from tests.test_skillsync_prototype_server import FakeClock  # noqa: E402
 
@@ -226,6 +228,87 @@ class StoresRetryTheRead(unittest.TestCase):
         self.assertEqual((marker['by'], marker['expiresAt']), ('agent', payload['expiresAt']))
         with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'unlink', flaky.wrap(os.unlink)):
             self.assertTrue(ps.remove_writing(directory))
+
+
+class FlakyFile:
+    """Refuses (PermissionError) the first `refusals` calls that name a file called `name`, then does the real work; other files pass."""
+
+    def __init__(self, real, name, refusals=2):
+        self.real, self.name, self.refusals, self.calls = real, name, refusals, 0
+        self.lock = threading.Lock()
+
+    def __call__(self, path, *args, **kwargs):
+        if os.path.basename(os.fspath(path)) == self.name:
+            with self.lock:
+                self.calls += 1
+                refuse = self.calls <= self.refusals
+            if refuse:
+                raise refusal()
+        return self.real(path, *args, **kwargs)
+
+
+class PrototypeReadersRetryTheRead(unittest.TestCase):
+    """The readers outside the stores: a file refused for the instant of a replace is not reported as unreadable or absent."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='skillsync-retry-')
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        engine._QUESTION_PRESENCE.clear()
+        self.addCleanup(engine._QUESTION_PRESENCE.clear)
+
+    def test_read_regular_bytes_reads_through_a_refused_open(self):
+        path = self.directory / 'comments.json'
+        path.write_bytes(b'{}')
+        flaky = FlakyFile(os.open, path.name)
+        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'open', flaky):
+            self.assertEqual(engine.read_regular_bytes(path, 100), (b'{}', None))
+        self.assertEqual(flaky.calls, 3)
+
+    def test_read_regular_bytes_reports_a_refusal_that_lasts(self):
+        path = self.directory / 'comments.json'
+        path.write_bytes(b'{}')
+        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+                mock.patch.object(os, 'open', side_effect=refusal()):
+            data, reason = engine.read_regular_bytes(path, 100)
+        self.assertIsNone(data)
+        self.assertEqual(reason, 'unreadable (Access is denied)')
+
+    def write_questions(self):
+        (self.directory / ps.QUESTIONS_FILE).write_text('{"operations": [{"type": "ask", "questionId": "qn-aaaaaa"}]}', encoding='utf-8')
+
+    def test_has_questions_reads_through_a_refused_read(self):
+        self.write_questions()
+        flaky = FlakyFile(Path.read_text, ps.QUESTIONS_FILE)
+        with mock.patch.object(ps, '_WINDOWS', True), \
+                mock.patch.object(Path, 'read_text', lambda path, *args, **kwargs: flaky(path, *args, **kwargs)):
+            self.assertTrue(engine.has_questions(self.directory))
+        self.assertEqual(flaky.calls, 3)
+
+    def test_has_questions_answers_no_for_a_refusal_that_lasts_and_does_not_cache_it(self):
+        self.write_questions()
+        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+                mock.patch.object(Path, 'read_text', side_effect=refusal()):
+            self.assertFalse(engine.has_questions(self.directory))
+        self.assertTrue(engine.has_questions(self.directory))
+
+
+class StaticServingRetriesTheOpen(server_tests.ServerCase):
+    def test_a_file_refused_for_an_instant_is_served(self):
+        Path(self.demo, 'data.txt').write_bytes(b'payload')
+        flaky = FlakyFile(open, 'data.txt')
+        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
+            response = self.client().get('/demo/data.txt')
+        self.assertEqual((response.status, response.body), (200, b'payload'))
+        self.assertEqual(flaky.calls, 3)
+
+    def test_a_refusal_that_lasts_is_still_not_found(self):
+        Path(self.demo, 'data.txt').write_bytes(b'payload')
+        flaky = FlakyFile(open, 'data.txt', refusals=10 ** 9)
+        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+                mock.patch.object(ps, 'open', flaky, create=True):
+            self.check(self.client().get('/demo/data.txt'), 404)
+        self.assertGreater(flaky.calls, 1)
 
 
 if __name__ == '__main__':

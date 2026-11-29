@@ -9118,7 +9118,7 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
             self._not_found()
             return
         try:
-            handle = open(target, 'rb')
+            handle = retry_transient(lambda: open(target, 'rb'))   # Windows: refused while the file is being replaced
         except OSError:
             self._not_found()
             return
