@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow import dashboard, plan_fresh  # noqa: E402
 
 REPORTED = ("w toku: F0.2 (kontrakty; testy), implementer: F1.1, F1.3 (opis; dalej), F1.4; "
             "zrobione: F0.1 (a; b); czeka: GO plan (spec; plan)")
@@ -178,6 +178,39 @@ class StepGaps(unittest.TestCase):
         for heading in ('Kroki', 'Steps'):
             with self.subTest(heading=heading):
                 self.assertEqual(self.tokens('- [ ] FT.1 x', heading=heading), ['FT.1'])
+
+    def test_progress_wins_over_an_earlier_steps_section(self):
+        for heading in ('Kroki', 'Steps'):
+            text = '\n'.join(['# Plan', '', f'## {heading}', '', '| Krok | Pliki |', '|---|---|', '| F1 | a |', '- [ ] FT.8 table notes', '',
+                              '## Progress', '', '### Faza 1', '- [ ] FT.1 x', '- [ ] S1 y', '', '## Next'])
+            with self.subTest(heading=heading):
+                self.assertEqual([item['token'] for item in dashboard.plan_step_gaps(text)], ['FT.1'])
+                self.assertEqual(dashboard.plan_progress_lines(text),
+                                 [('', ''), ('Faza 1', '- [ ] FT.1 x'), ('Faza 1', '- [ ] S1 y'), ('Faza 1', '')])
+
+    def test_steps_section_is_read_when_progress_has_no_check_boxes(self):
+        text = '# Plan\n\n## Kroki\n\n- [ ] FT.1 x\n\n## Progress\n\nopis\n'
+        self.assertEqual([item['token'] for item in dashboard.plan_step_gaps(text)], ['FT.1'])
+
+    def test_a_progress_without_check_boxes_before_the_steps_section_does_not_hide_it(self):
+        text = '# Plan\n\n## Progress\n\nopis\n\n## Kroki\n\n- [ ] FT.1 x\n'
+        self.assertEqual([item['token'] for item in dashboard.plan_step_gaps(text)], ['FT.1'])
+
+    def test_the_first_progress_with_check_boxes_wins(self):
+        text = '## Progress\n- [ ] FT.1 x\n## Progress\n- [ ] FT.2 y\n'
+        self.assertEqual([item['token'] for item in dashboard.plan_step_gaps(text)], ['FT.1'])
+
+    def test_plan_fresh_reads_the_progress_steps_after_a_steps_table(self):
+        text = '## Kroki\n\n| Krok |\n|---|\n| F1 |\n\n## Progress\n\n### Faza 1\n- [x] F1.1 a\n- [ ] F1.2 b\n'
+        self.assertEqual(plan_fresh.plan_steps(text),
+                         [{'phase': 'Faza 1', 'id': 'F1.1', 'done': True}, {'phase': 'Faza 1', 'id': 'F1.2', 'done': False}])
+
+    def test_progress_without_check_boxes_is_returned_when_it_is_the_only_section(self):
+        self.assertEqual(dashboard.plan_progress_lines('## Progress\nopis\n'), [('', 'opis')])
+
+    def test_a_progress_heading_in_a_fence_does_not_count(self):
+        text = '## Kroki\n- [ ] FT.1 x\n```\n## Progress\n- [ ] FT.2 y\n```\n'
+        self.assertEqual([item['token'] for item in dashboard.plan_step_gaps(text)], ['FT.1'])
 
     def test_not_reported(self):
         lines = ['| FT.1 | x |', '- [ ] Napisać testy', '- [ ] A foo', '- [ ] S1 x', '- [x] F1.2 y', '```', '- [ ] FT.2 in a fence', '```']

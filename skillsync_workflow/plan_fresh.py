@@ -43,7 +43,7 @@ SHA_IN_TEXT = re.compile(r'(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0
 
 
 def plan_steps(text):
-    """`[{phase, id, done}]` of the first section `## Progress` (older plans: `## Kroki`/`## Steps`); `phase` is the `###` heading ('' without)."""
+    """`[{phase, id, done}]` of the section `## Progress` (older plans: `## Kroki`/`## Steps`, see `dashboard.plan_progress_lines`); `phase` is the `###` heading ('' without)."""
     steps = []
     for phase, line in dashboard.plan_progress_lines(text):
         match = dashboard.STEP_RE.match(line)

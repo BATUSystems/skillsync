@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-11-29
+
+### Breaking
+
+None.
+
+### Changed
+
+- Layer version only: the library has no changes in this release (the fixes are in the generator, see the root `CHANGELOG.md`).
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

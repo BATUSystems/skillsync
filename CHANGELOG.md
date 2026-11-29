@@ -12,6 +12,17 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-11-29
+
+### Breaking
+
+None.
+
+### Fixed
+
+- **Windows: a prototype file refused for the instant of an atomic replace** was reported as unreadable (lists, comments and acceptances on the status page, `prototype` commands), served as 404, or dropped the questions link of a run in the gallery. The three readers now retry the refusal briefly, as the stores already do; a refusal that lasts behaves as before. Not reproduced on a Windows machine: the tests inject the refusal.
+- **A plan with a `## Kroki`/`## Steps` section (a table of steps) before `## Progress`**: `plan-fresh` and the step id warnings read the first of them and skipped the `Progress` lines. A `## Progress` with check boxes now wins; older plans without it are read as before.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

@@ -852,7 +852,7 @@ def read_regular_bytes(path, limit):
         return None, 'too large'
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
     try:
-        descriptor = os.open(path, flags)
+        descriptor = server.retry_transient(lambda: os.open(path, flags))   # Windows: refused while the file is being replaced
     except OSError as error:
         return None, f'unreadable ({error.strerror or error})'
     with os.fdopen(descriptor, 'rb') as handle:
@@ -1480,7 +1480,7 @@ def has_questions(directory):
         key = (str(path), stat.st_mtime_ns, stat.st_size)
         if key in _QUESTION_PRESENCE:
             return _QUESTION_PRESENCE[key]
-        operations = json.loads(path.read_text(encoding='utf-8')).get('operations')
+        operations = json.loads(server.retry_transient(lambda: path.read_text(encoding='utf-8'))).get('operations')
     except (OSError, ValueError, AttributeError):
         return False
     found = isinstance(operations, list) and any(isinstance(item, dict) and item.get('type') == 'ask'

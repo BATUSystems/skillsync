@@ -137,7 +137,8 @@ class PrototypeCase(UnifiedCase):
         write_newer(self.root / slug / "comments.json", journal_text(slug, operations).encode("utf-8"))
 
     def journal(self, slug: str = "demo") -> list:
-        return json.loads((self.root / slug / "comments.json").read_text(encoding="utf-8"))["operations"]
+        path = self.root / slug / "comments.json"
+        return json.loads(ps.retry_transient(lambda: path.read_text(encoding="utf-8")))["operations"]   # polled while the server replaces it
 
     def files(self) -> dict:
         return {path.relative_to(self.root).as_posix(): path.read_bytes() for path in sorted(self.root.rglob("*"))
