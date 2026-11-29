@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -127,11 +128,23 @@ class RepoHygieneTests(unittest.TestCase):
         git = shutil.which('git')
         if not git:
             self.need(None)
-        from skillsync_workflow.specs import _git_env
+        from skillsync_workflow import cli
+        from skillsync_workflow.specs import _git_env, specs_info
         with tempfile.TemporaryDirectory(prefix='hygiene-') as tmp:
             run = {'cwd': tmp, 'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE, 'timeout': 60, 'env': _git_env()}
             subprocess.run([git, 'init', '-q'], check=True, **run)
             (Path(tmp) / '.gitignore').write_text('/docs/specs/\n/docs/plans/\n', encoding='utf-8')
+            # wszystkie wpisy, które generator sam dopisuje do plików .gitignore projektu
+            cli.ensure_gitignore(Path(tmp) / '.github')
+            cli.ensure_root_gitignore(Path(tmp))
+            cli.ensure_root_gitignore(Path(tmp), entry='.mcp.json')
+            manifest = {'hooks': {'stop_tests': True}}
+            with unittest.mock.patch.object(cli, 'resolve_roles', return_value=['implementer']), \
+                    unittest.mock.patch.object(cli, 'project_skills', return_value=['feature', 'milestone']):
+                cli.ensure_claude_gitignore(Path(tmp) / '.claude', cli.claude_gitignore_entries(manifest, {}))
+            self.assertIn('CLAUDE.md', (Path(tmp) / '.gitignore').read_text(encoding='utf-8'))
+            self.assertIn('skills/milestone', (Path(tmp) / '.claude' / '.gitignore').read_text(encoding='utf-8'))
+            self.assertEqual(specs_info(Path(tmp), {}), {'tracked': False, 'archive': None, 'source': 'gitignore'})
             (Path(tmp) / 'docs' / 'milestones').mkdir(parents=True)
             (Path(tmp) / 'docs' / 'specs').mkdir()
             for path in (Path(tmp) / 'docs' / 'milestones' / 'M1-demo.md', Path(tmp) / 'docs' / 'releases.md',

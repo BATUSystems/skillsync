@@ -8,9 +8,11 @@ Dowód zdolności do porażki (mutacje, które muszą zaczerwienić testy):
 """
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -257,7 +259,6 @@ class PolishFile(unittest.TestCase):
         self.assertEqual(self.item.sections['goal'].text, 'Cel zmyślony.')
 
     def test_line_ends_bom_and_decomposed_letters(self):
-        import unicodedata
         for text in (PL.replace('\n', '\r\n'), unicodedata.normalize('NFD', PL)):
             item = parse(text)
             self.assertEqual((item.findings, len(item.packages), item.depends_on), ([], 3, ['M1']))
@@ -339,7 +340,15 @@ class Tickets(unittest.TestCase):
                          ('azure', {'organization': 'demo-org', 'project': 'Demo Project', 'id': '12'}))
         self.assertEqual(ms.parse_ticket('jira:AB_2-10'), ('jira', {'id': 'AB_2-10'}))
 
-    def test_parameters_pass_the_driver_validation(self):
+    def test_azure_names_of_the_spec_shape(self):
+        # spec: `azure:<organizacja>/<projekt>/<numer>` nie ogranicza znaków; odmowę sterownika zgłasza dopiero odczyt trackera
+        for project in ('Zażółć gęślą', "R&D (demo)", "Ala's", 'Проект', 'a.b'):
+            self.assertEqual(ms.parse_ticket(f'azure:demo-org/{project}/5'),
+                             ('azure', {'organization': 'demo-org', 'project': project, 'id': '5'}), project)
+            item = parse(minimal(extra=f'Ticket: azure:demo-org/{project}/5\n'), 'docs/milestones/M1-a.md')
+            self.assertEqual((item.findings, item.ticket.params['project']), ([], project))
+
+    def test_ascii_parameters_pass_the_driver_validation(self):
         from skillsync_workflow import tracker_http
         for value in ('jira:DEMO-1', 'github:a/b.c#1', 'azure:org/Proj x/3'):
             params = ms.parse_ticket(value)[1]
@@ -349,7 +358,9 @@ class Tickets(unittest.TestCase):
 
     def test_refused(self):
         for value in ('DEMO-1', 'jira:demo-1', 'jira:DEMO-0', 'jira:DEMO-1/../x', 'jira:DEMO-1?x', 'github:a/b', 'github:a/b#x',
-                      'github:a/b/c#1', 'github:a/..#1', 'github:a/b..c#1', 'azure:o/p', 'azure:o/../1', 'azure:o/p?x/1', 'azure:o/ p/1',
+                      'github:a/b/c#1', 'github:a/..#1', 'github:a/b..c#1', 'azure:o/p', 'azure:o/../1', 'azure:o/a..b/1', 'azure:o/./1',
+                      'azure:o/ p/1', 'azure:o/p /1', 'azure:o /p/1', 'azure:o//1', 'azure:/p/1', 'azure:o/p/x/1', 'azure:o/p\x07/1',
+                      'azure:o/p\u202e/1', 'azure:o/p\tq/1', 'azure:o/p/0',
                       'gitlab:a/b#1', 'GitHub:a/b#1', 'https://example.invalid/1', ''):
             self.assertIsNone(ms.parse_ticket(value), value)
         item = parse(minimal(extra='Ticket: jira:nope\n'), 'docs/milestones/M1-a.md')
@@ -390,6 +401,29 @@ class Sources(Project):
             ms.read_project_file(self.root, 'docs/frd')
         with self.assertRaises(FileNotFoundError):
             ms.read_project_file(self.root, 'docs/frd/b.md')
+
+
+class Details(unittest.TestCase):
+    def test_a_nul_in_a_path_is_named(self):
+        self.assertEqual(ms.source_path_problem(None, 'a\x00b'), 'the path has a NUL character')
+        self.assertEqual(ms.source_path_problem(None, ''), 'empty path')
+
+    def test_the_line_of_an_unclosed_block_is_its_opening_line(self):
+        # a closed block right before the unclosed one: the opening line is not the first line of the run of code lines
+        text = minimal() + '```\nx\n```\n```\ny\n'
+        item = parse(text, 'docs/milestones/M1-a.md')
+        number = len(text.split('\n')) - 2
+        self.assertEqual(text.split('\n')[number - 1], '```')
+        self.assertEqual([f.line for f in item.findings if 'not closed' in f.message], [number])
+
+    def test_impossible_times(self):
+        for stamp in ('2026-01-02 24:00', '2026-01-02T10:60', '2026-01-02 10:00:60', '2026-01-02 10:00 +24:00', '2026-01-02 10:00+01:75'):
+            item = parse(PL.replace(f'done {SHA} 2026-01-02', f'done {SHA} {stamp}'))
+            self.assertEqual((codes(item), item.packages[0].received), (['bad-table'], None), stamp)
+        for stamp in ('2026-01-02 23:59:59 +14:00', '2026-01-02T00:00Z', '2026-01-02 10:00 -0330'):
+            self.assertEqual(parse(PL.replace(f'done {SHA} 2026-01-02', f'done {SHA} {stamp}')).findings, [], stamp)
+        item = parse(PL.replace('- 2026-01-04 12:00 +01:00:', '- 2026-01-04 25:00:'))
+        self.assertEqual([o.date for o in item.opinions], ['2026-01-01', '2026-01-04'])
 
 
 class BrokenTables(unittest.TestCase):
@@ -487,6 +521,34 @@ class Masking(unittest.TestCase):
         self.assertNotIn('Zmyslone123', shown)
         self.assertNotIn(value, shown)
         self.assertIn('[REDACTED]', item.packages[0].title)
+
+    def test_a_secret_written_decomposed_or_split_by_nul_is_masked(self):
+        value = 'zażółć-' + 'sekret-123'
+        pair = 'pass\x00' + 'word=' + 'Zmyslone123'
+        decomposed = unicodedata.normalize('NFD', value)
+        self.assertNotEqual(decomposed, value)
+        for known, written in ((value, decomposed), (decomposed, decomposed), (value, value)):
+            with unittest.mock.patch.dict(os.environ, {'DEMO_TOKEN': known}):
+                item = parse(PL.replace('| P1 | Format |', f'| P1 | {written} |').replace('Demo katalogu', pair))
+            self.assertEqual(item.packages[0].title, '[REDACTED]')
+            self.assertNotIn('Zmyslone123', repr(item))
+
+    def test_masking_that_takes_the_next_header_line_is_reported(self):
+        text = minimal(extra='Estimate: token:\nReleases: 1.0\n')
+        item = parse(text, 'docs/milestones/M1-a.md')
+        self.assertEqual((codes(item), item.releases), (['bad-table'], []))
+        plan = ms.parse_releases('## Release 1.0\nowner token:\nStatus: planned\n')
+        self.assertIn('the structure', ' '.join(f.message for f in plan.findings))
+
+    def test_a_secret_that_spans_lines_is_reported(self):
+        secret = 'first-part\nsecond-part'
+        with unittest.mock.patch.dict(os.environ, {'DEMO_TOKEN': secret}):
+            item = parse(minimal() + f'\n## Risks\n\n{secret}\n', 'docs/milestones/M1-a.md')
+        self.assertEqual(codes(item), ['bad-table'])
+
+    def test_masking_inside_a_value_is_no_damage(self):
+        item = parse(minimal(extra='Estimate: token: abc\n'), 'docs/milestones/M1-a.md')
+        self.assertEqual((item.findings, item.estimate), ([], 'token: [REDACTED]'))
 
     def test_masking_that_eats_a_structural_line_is_reported(self):
         item = parse(minimal() + '\n## Risks\n\ntoken:\n## Result\n', 'docs/milestones/M1-a.md')
@@ -593,6 +655,68 @@ class Links(Project):
                 os.unlink(self.root / 'docs')
 
 
+class SpecialFiles(Project):
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'mkfifo unavailable (a FIFO needs POSIX)')
+    def test_a_pipe_does_not_hang_the_reading(self):
+        self.put('docs/milestones/M2-a.md', minimal(2))
+        os.mkfifo(descend(self.root, 'docs/milestones/M1-a.md'))
+        os.mkfifo(descend(self.root, 'docs/releases.md'))
+        # in its own process: a reader that opens the pipe would wait for a writer for ever
+        script = ('import sys; sys.path.insert(0, sys.argv[1]); from skillsync_workflow import milestones as ms; '
+                  'p = ms.parse_project(sys.argv[2]); print([(m.number, m.parsed) for m in p.milestones], [f.code for f in p.findings])')
+        done = subprocess.run([sys.executable, '-c', script, str(ROOT), str(self.root)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), "[(1, False), (2, True)] ['file-skipped', 'file-skipped']")
+
+    @unittest.skipUnless(os.name == 'nt', 'junctions exist only on Windows')
+    def test_a_junction_is_not_followed(self):
+        outside = Path(tempfile.mkdtemp(prefix='milestone-out-'))
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / 'M1-a.md').write_text(minimal(1), encoding='utf-8')
+        (self.root / 'docs').mkdir()
+        junction = self.root / 'docs' / 'milestones'
+        done = subprocess.run(['cmd', '/c', 'mklink', '/J', str(junction), str(outside)], capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.addCleanup(os.rmdir, junction)   # removes the junction itself, before the directories are cleaned
+        project = ms.parse_project(self.root)
+        self.assertEqual((project.milestones, [(f.code, f.path) for f in project.findings]),
+                         ([], [('file-skipped', 'docs/milestones')]))
+        self.assertIsNotNone(ms.source_path_problem(self.root, 'docs/milestones/M1-a.md'))
+
+    def test_a_linked_directory_is_not_listed(self):
+        outside = Path(tempfile.mkdtemp(prefix='milestone-out-'))
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.link('docs/milestones', str(outside), directory=True)
+        with unittest.mock.patch.object(ms.os, 'listdir', side_effect=AssertionError('listed behind a link')):
+            project = ms.parse_project(self.root)
+        self.assertEqual((project.enabled, [(f.code, f.path) for f in project.findings]),
+                         (True, [('file-skipped', 'docs/milestones')]))
+
+    def test_a_linked_docs_directory_without_milestones_says_nothing(self):
+        outside = Path(tempfile.mkdtemp(prefix='milestone-out-'))
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.link('docs', str(outside), directory=True)
+        project = ms.parse_project(self.root)
+        self.assertEqual((project.enabled, project.findings), (False, []))
+
+    def test_names_with_control_characters_are_skipped_and_escaped(self):
+        names = ('M1-a\nb.md', 'M2-\x1b[31m.md', 'M3-a\u202e.md')
+        for name in names:
+            try:
+                path = self.root / 'docs' / 'milestones'
+                path.mkdir(parents=True, exist_ok=True)
+                with open(os.path.join(path, name), 'w', encoding='utf-8') as handle:
+                    handle.write(minimal(1))
+            except (OSError, ValueError) as error:
+                self.skipTest(f'the system refuses such names ({type(error).__name__})')
+        project = ms.parse_project(self.root)
+        self.assertEqual([(m.number, m.parsed) for m in project.milestones], [(1, False), (2, False), (3, False)])
+        self.assertEqual([f.code for f in project.findings], ['file-skipped'] * 3)
+        for finding in project.findings:
+            self.assertTrue(finding.path.isprintable(), repr(finding.path))
+        self.assertIn('docs/milestones/M1-a\\nb.md', [f.path for f in project.findings])
+
+
 class Limits(Project):
     def fill(self):
         for number, status in ((1, 'done'), (2, 'planned'), (3, 'abandoned'), (4, 'draft'), (5, 'done'), (6, 'broken')):
@@ -613,6 +737,15 @@ class Limits(Project):
         project = self.read(max_files=3)[0]
         self.assertEqual(len(project.milestones), 6)
         self.assertEqual([f.code for f in project.findings if f.path.endswith('M5-a.md')], ['file-skipped'])
+
+    def test_the_number_of_examined_files_is_bounded(self):
+        for number in range(1, 26):
+            self.put(f'docs/milestones/M{number}-a.md', minimal(number))
+        with unittest.mock.patch.object(ms, '_order_status', wraps=ms._order_status) as heads:
+            project, read = self.read(max_files=2)
+        self.assertEqual(heads.call_count, 10)
+        self.assertEqual(read, [24, 25])
+        self.assertEqual((len(project.milestones), [f.code for f in project.findings]), (25, ['file-skipped'] * 23))
 
     def test_total_limit_reads_releases_then_open_then_closed(self):
         self.fill()

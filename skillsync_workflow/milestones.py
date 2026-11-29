@@ -235,8 +235,10 @@ def _link_in_path(root: Path, parts) -> bool:
 def source_path_problem(root, relative: str) -> str | None:
     """Why `relative` (a path written in a file) may not be read: absolute, leaving the project or going through a link; None when allowed.
     A missing file is allowed. Nothing is opened. `root` None: only the shape of the path is checked."""
-    if not relative or '\0' in relative:
+    if not relative:
         return 'empty path'
+    if '\0' in relative:
+        return 'the path has a NUL character'
     text = relative.replace('\\', '/')
     parts = [part for part in text.split('/') if part not in ('', '.')]
     # a drive in ANY component: on Windows joining `C:` after a directory leaves that directory
@@ -286,24 +288,40 @@ def _decode(data: bytes) -> str:
         raise SkipFile('not valid UTF-8') from None
 
 
-def _structure(lines) -> tuple[int, int]:
-    return (sum(line.lstrip().startswith('|') for line in lines), sum(line.startswith('#') for line in lines))
+_HEADER_TOKENS = ('status', 'depends', 'releases', 'closure', 'source', 'ticket', 'estimate', 'date')
+
+
+def _marker(line: str) -> str | None:
+    """What the parser takes a line for: a table row, a heading, a code fence or a header line; None for other text."""
+    stripped = line.lstrip()
+    if stripped.startswith(('|', '```', '~~~')):
+        return stripped[0]
+    if line.startswith('#'):
+        return line[:len(line) - len(line.lstrip('#'))]
+    return next((name for key in _HEADER_TOKENS for name in tokens.milestone_names(key) if line.startswith(name)), None)
+
+
+def _masking_damage(before: list[str], after: list[str]) -> bool:
+    """Whether the masking changed the number of lines or what a line is taken for (a key at the end of a line masks the first word of the next)."""
+    return len(before) != len(after) or any(old != new and _marker(old) != _marker(new) for old, new in zip(before, after))
 
 
 class _Text:
     """Masked lines of one file with the lines of code blocks, and whether the masking kept the structure."""
 
     def __init__(self, text: str) -> None:
-        masked = redact(text)   # the whole text, before anything cuts it
-        self.damaged = masked != text and _structure(file_lines(text)) != _structure(file_lines(masked))
-        self.lines = file_lines(unicodedata.normalize('NFC', masked))   # editors of macOS may write decomposed letters
+        text = text.replace('\x00', '')   # a secret split by NUL must not be glued together after the masking
+        composed = text
+        if not unicodedata.is_normalized('NFC', text):   # editors of macOS may write decomposed letters
+            # masked in both forms: a secret may be known composed or decomposed, and it must be composed BEFORE the last masking
+            composed = unicodedata.normalize('NFC', redact(text))
+            text = unicodedata.normalize('NFC', text)
+        masked = redact(composed)   # the whole text, before anything cuts it
+        self.lines = file_lines(masked)
+        self.damaged = masked != text and _masking_damage(file_lines(text), self.lines)
         self.fenced = tokens.fenced_lines(self.lines)
-        self.unclosed_fence_line = None
-        if self.fenced and tokens.unclosed_fence('\n'.join(self.lines)):
-            start = max(self.fenced)
-            while start - 1 in self.fenced:
-                start -= 1
-            self.unclosed_fence_line = start + 1
+        start = tokens.unclosed_fence_start(self.lines)
+        self.unclosed_fence_line = None if start is None else start + 1
 
 
 # --------------------------------------------------------------------------- values
@@ -316,6 +334,7 @@ _DECISION_ID = re.compile('D' + _NUMBER)
 _MILESTONE_ID = re.compile('M' + _NUMBER)
 _VERSION = re.compile(r'v?[0-9][^\s,|]{0,63}')
 _DATE = r'[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:[ ]?(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?))?)?'
+_TIME = re.compile(r'[T ]([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?(?:[ ]?(?:Z|[+-]([0-9]{2})(?::?([0-9]{2}))?))?')
 _SHA = r'[0-9a-fA-F]{40}'
 
 
@@ -342,11 +361,13 @@ def _is_empty(value: str) -> bool:
 
 
 def _real_date(value: str) -> bool:
+    """Whether a text of the shape `_DATE` names a real day and, when it has them, a real time and offset."""
     try:
         datetime.date.fromisoformat(value[:10])
     except ValueError:
         return False
-    return True
+    time = _TIME.fullmatch(value[10:])
+    return time is None or all(part is None or int(part) <= top for part, top in zip(time.groups(), (23, 59, 59, 23, 59)))
 
 
 def _frd_source(value: str) -> tuple[str, str] | None:
@@ -362,8 +383,20 @@ def _items(value: str) -> list[str]:
     return [_bare(item) for item in _bare(value).split(',')]
 
 
+_UNPRINTABLE = ('Cc', 'Cf', 'Cs', 'Zl', 'Zp')   # controls, format characters, surrogates, line and paragraph separators
+
+
+def _printable(text: str) -> bool:
+    return not any(unicodedata.category(char) in _UNPRINTABLE for char in text)
+
+
+def _azure_segment(text: str) -> bool:
+    return 0 < len(text) <= 200 and text == text.strip() and text != '.' and '..' not in text and _printable(text)
+
+
 def parse_ticket(value: str) -> tuple[str, dict] | None:
-    """`(provider, params)` of a `Ticket:` value of one of the three shapes, or None. The parameters fit `tracker_http.invoke`."""
+    """`(provider, params)` of a `Ticket:` value of one of the three shapes, or None. The parameters are those of `tracker_http.invoke`.
+    An Azure organisation or project may hold any printable character but `/`; a driver may still refuse such a name when it reads."""
     provider, colon, rest = value.partition(':')
     if not colon:
         return None
@@ -375,11 +408,9 @@ def parse_ticket(value: str) -> tuple[str, dict] | None:
         if match and '..' not in match.group(2):
             return provider, {'repo': f'{match.group(1)}/{match.group(2)}', 'id': match.group(3)}
     elif provider == 'azure':
-        # the characters `tracker_http._segment` accepts, so that a ticket that parses can also be read
-        segment = r'([A-Za-z0-9](?:[A-Za-z0-9_. -]{0,62}[A-Za-z0-9_-])?)'
-        match = re.fullmatch(segment + '/' + segment + '/(' + _NUMBER + ')', rest)
-        if match and '..' not in match.group(1) + '/' + match.group(2):
-            return provider, {'organization': match.group(1), 'project': match.group(2), 'id': match.group(3)}
+        parts = rest.split('/')
+        if len(parts) == 3 and _azure_segment(parts[0]) and _azure_segment(parts[1]) and re.fullmatch(_NUMBER, parts[2]):
+            return provider, {'organization': parts[0], 'project': parts[1], 'id': parts[2]}
     return None
 
 
@@ -593,9 +624,10 @@ def _opinions(text: _Text, start: int, end: int) -> list[Opinion]:
     for index in range(start, end):
         line = text.lines[index]
         match = None if index in text.fenced else _OPINION_START.match(line)
-        if match and _real_date(match.group(1)):
+        if match and _real_date(match.group(1)[:10]):
             close()
-            found.append(Opinion(match.group(1), '', index + 1))
+            # an entry with an impossible time is still an entry; only its day is kept
+            found.append(Opinion(match.group(1) if _real_date(match.group(1)) else match.group(1)[:10], '', index + 1))
             body = [line]
         elif found:
             body.append(line)
@@ -705,6 +737,7 @@ def _file_number(name: str) -> int | None:
 _FILE_NAME = re.compile('M' + _NUMBER + r'-[a-z0-9]+(?:-[a-z0-9]+)*\.md')
 _CANDIDATE = re.compile(r'[Mm][0-9]+(?:[-_. ].*)?\.md', re.DOTALL)
 _ENABLING = re.compile(r'M' + _NUMBER + r'-.*\.md', re.DOTALL)
+_HEADS_PER_FILE = 5   # the status of at most `max_files` times this many files is read to order the reading
 
 
 def parse_milestone(content: str, path: str, root=None) -> Milestone:
@@ -869,7 +902,8 @@ def parse_project(root, *, total_limit: int | None = None, max_files: int = MAX_
     """Reads `docs/releases.md` and `docs/milestones/` of the project `root`. Never raises for the content of those files.
 
     Order of reading: the release plan, then the milestones that are not closed (also those without a readable status), then `done` and
-    `abandoned`; in each group from the highest number. `max_files` and `total_limit` (bytes of all files read; None = no limit) cut that
+    `abandoned`; in each group from the highest number (the status is read from at most `5 * max_files` files, those of the highest numbers).
+    `max_files` and `total_limit` (bytes of all files read; None = no limit) cut that
     order: a file that does not fit is a `file-skipped` (a smaller file after it may still fit)."""
     root = Path(root)
     project = MilestoneProject()
@@ -905,33 +939,35 @@ def parse_project(root, *, total_limit: int | None = None, max_files: int = MAX_
     project.enabled = bool(plan.releases)
 
     directory = root / MILESTONE_DIR
+    if _link_in_path(root, MILESTONE_DIR.split('/')):
+        # checked before the listing: nothing behind a link is listed or read
+        if os.path.lexists(directory):
+            project.enabled = True
+            project.findings.append(Finding('file-skipped', MILESTONE_DIR, None, 'directory skipped: the path goes through a link'))
+        return project
     try:
         names = _candidates(directory)
     except OSError as error:
         project.findings.append(Finding('file-skipped', MILESTONE_DIR, None, f'directory skipped: unreadable ({type(error).__name__})'))
         return project
-    if not names:
-        return project
     project.enabled = project.enabled or any(_ENABLING.fullmatch(name) for name in names)
-    if _link_in_path(root, MILESTONE_DIR.split('/')):
-        # nothing behind a link is read, and no name from there is reported
-        project.findings.append(Finding('file-skipped', MILESTONE_DIR, None, 'directory skipped: the path goes through a link'))
-        return project
 
-    queue = []
-    for name in names:
+    queue, examined = [], 0
+    for name in sorted(names, key=lambda name: (-(_file_number(name) or 0), name)):
         relative = f'{MILESTONE_DIR}/{name}'
-        try:
-            relative.encode('utf-8')
-        except UnicodeEncodeError:
-            relative = relative.encode('utf-8', 'backslashreplace').decode('utf-8')
-            item = Milestone(relative, _file_number(name))
-            _skip(item, 'the name is not valid UTF-8')
+        if not _printable(name):
+            shown = ''.join(char if _printable(char) else char.encode('unicode_escape').decode('ascii') for char in relative)
+            item = Milestone(shown, _file_number(name))
+            _skip(item, 'the name has control characters or is not valid UTF-8')
             project.milestones.append(item)
             continue
-        closed = _order_status(root, relative) in CLOSED_STATUSES
-        queue.append((closed, -(_file_number(name) or 0), name, relative))
-    for position, (_closed, _number, name, relative) in enumerate(sorted(queue)):
+        if examined < max_files * _HEADS_PER_FILE:
+            group = 1 if _order_status(root, relative) in CLOSED_STATUSES else 0
+        else:
+            group = 2   # behind every examined file, so over the limit of files
+        examined += 1
+        queue.append((group, -(_file_number(name) or 0), name, relative))
+    for position, (_group, _number, name, relative) in enumerate(sorted(queue)):
         item = Milestone(relative, _file_number(name))
         try:
             if position >= max_files:

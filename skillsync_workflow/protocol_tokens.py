@@ -258,21 +258,21 @@ def plan_header(text: str) -> str:
 _FENCE = re.compile(r'^[ \t]*(`{3,}(?=[^`]*$)|~{3,})')
 
 
-def _scan_fences(lines: list[str]) -> tuple[set[int], bool]:
-    """(numery wierszy bloków kodu razem ze znacznikami, czy ostatni blok został bez zamknięcia)."""
-    opened, found = None, set()
+def _scan_fences(lines: list[str]) -> tuple[set[int], int | None]:
+    """(numery wierszy bloków kodu razem ze znacznikami, numer wiersza otwierającego blok bez zamknięcia albo None)."""
+    opened, start, found = None, 0, set()
     for index, line in enumerate(lines):
         if opened is None:
             match = _FENCE.match(line.rstrip('\r\n'))
             if match:
-                opened = match.group(1)
+                opened, start = match.group(1), index
                 found.add(index)
         else:
             found.add(index)
             stripped = line.strip()
             if stripped.startswith(opened) and not stripped.strip(opened[0]):
                 opened = None
-    return found, opened is not None
+    return found, None if opened is None else start
 
 
 def fenced_lines(lines: list[str]) -> set[int]:
@@ -283,7 +283,12 @@ def fenced_lines(lines: list[str]) -> set[int]:
 def unclosed_fence(text: str) -> bool:
     """Czy tekst ma blok kodu bez zamknięcia (brak pary, zamknięcie z dopiskiem albo krótszym znacznikiem): reszty tekstu nie da się
     wtedy ocenić, więc czytelnik, który nie może się pomylić, nie wyciąga z niej wniosków."""
-    return _scan_fences(text.split('\n'))[1]
+    return _scan_fences(text.split('\n'))[1] is not None
+
+
+def unclosed_fence_start(lines: list[str]) -> int | None:
+    """Numer (od zera) wiersza, który otwiera blok kodu bez zamknięcia, albo None."""
+    return _scan_fences(lines)[1]
 
 
 def mask_fenced(text: str) -> str:
