@@ -109,8 +109,7 @@ class ListenRefusedOnce(unittest.TestCase):
                     binds.append(1)
                     REAL_BIND(server)
 
-                with self.subTest(server=name), mock.patch.object(socketserver.TCPServer, 'server_bind', bind), \
-                        mock.patch.object(ps, '_WINDOWS', False):
+                with self.subTest(server=name), mock.patch.object(socketserver.TCPServer, 'server_bind', bind):
                     with self.assertRaises(OSError):
                         make(port)
                     self.assertEqual(len(binds), 1)

@@ -7,8 +7,10 @@
 (function show(checks = 1) {
   const stored = localStorage.getItem('ui-verify-a11y-fixture');
   if (!stored) {
-    // for the diagnosis of a failed run: what the waiting view sees
-    document.getElementById('who').textContent = 'Not signed in (localStorage keys: ' + localStorage.length + ', checks: ' + checks + ', ms: ' + Math.round(performance.now()) + ')';
+    // for the diagnosis of a failed run: what the waiting view sees, on the page and in the storage (another page of the run reads it)
+    const seen = 'localStorage keys: ' + localStorage.length + ', checks: ' + checks + ', ms: ' + Math.round(performance.now());
+    document.getElementById('who').textContent = 'Not signed in (' + seen + ')';
+    localStorage.setItem('ui-verify-a11y-waiting', seen);
     setTimeout(show, 20, checks + 1);
     return;
   }

@@ -380,7 +380,7 @@ test('e2e rtl.html (body dir=rtl): kolejnosc Tab od prawej do lewej nie jest cof
 function loginWithDiagnosis() {
   const dir = project();
   fs.writeFileSync(path.join(dir, 'diag.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>diag</title></head><body><main><p>diag</p></main>'
-    + '<script>console.error("ui-verify-diag localStorage keys: " + localStorage.length + ", login: " + (localStorage.getItem("ui-verify-a11y-fixture") ? "stored" : "missing"));</script></body></html>');
+    + '<script>console.error("ui-verify-diag localStorage keys: " + localStorage.length + ", login: " + (localStorage.getItem("ui-verify-a11y-fixture") ? "stored" : "missing") + ", app waited: " + (localStorage.getItem("ui-verify-a11y-waiting") || "no"));</script></body></html>');
   const file = path.join(dir, 'login.config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.pages.push({ id: 'storage-diag', url: 'diag.html', assert: { selector: 'main' }, checks: ['console'] });
@@ -394,6 +394,7 @@ test('e2e logowanie ze strony file: (pole, haslo ze zmiennej srodowiska, przycis
   // console.error strony aplikacji niesie haslo: to FAIL konsoli (kod 1), ale wartosc musi byc zamaskowana
   assert.equal(r.code, 1, detail(r));
   assert.equal(r.report.pages[0].assertion, 'PASS', `zalogowany widok (asercja na #who)\n${detail(r)}`);
+  assert.ok(r.report.pages[0].findings.some((f) => f.rule === 'console' && f.verdict === 'FAIL'), `blad konsoli strony app\n${detail(r)}`); // strona diagnostyczna tez daje kod 1
   const text = outputs(r);
   assert.ok(!text.includes(password) && !text.includes(encodeURIComponent(password)), 'haslo w wyniku');
   assert.ok(text.includes('***'), 'wartosc zastapiona maska');
