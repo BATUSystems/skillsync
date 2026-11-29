@@ -99,6 +99,17 @@ class InitTests(AppFixture):
         self.assertNotIn('warnings', self.init('demo'))
 
 
+class UnguardedMediaTests(AppFixture):
+    def test_which_selectors_of_the_page_root_are_reported(self):
+        for selector, reported in ((':root', True), ('html', True), (':root:not([data-theme="dark"])', True),
+                                   (':root:not([data-theme])', False), ('html:not([data-theme="light"])', False),
+                                   (":root:not( [data-theme='light'] )", False), ('.card', False), ('html .card', False)):
+            with self.subTest(selector=selector):
+                css = f'@media (prefers-color-scheme: dark) {{ {selector} {{ --a: 1; }} }}'
+                found = prototype._unguarded_dark_media(prototype.parse_css_blocks(css, 'a.css'))
+                self.assertEqual(bool(found), reported, found)
+
+
 class SyncTests(AppFixture):
     def test_a_changed_source_is_stale_and_then_written_byte_for_byte(self):
         source = self.use_app()
@@ -197,6 +208,26 @@ class SyncTests(AppFixture):
         self.assertEqual(self.snapshot(), before)
 
 
+class OnlyTheAppLinkTests(AppFixture):
+    def test_init_refuses_a_template_without_the_theme_link_even_with_the_app_link(self):
+        self.use_app()
+        template = self.assets / 'repo' / 'index.html'
+        text = template.read_text(encoding='utf-8')
+        self.assertIn('href="theme.css"', text)
+        template.write_text(text.replace('href="theme.css"', 'href="app-theme.css"'), encoding='utf-8')
+        self.assertIn('theme.css', self.init('demo', code=2)['reason'])
+        self.assertFalse(self.proto_dir().exists())
+
+    def test_sync_treats_such_a_page_as_linked(self):
+        source = self.use_app()
+        self.init('demo')
+        index = self.file('index.html')
+        index.write_text(index.read_text(encoding='utf-8').replace('<link rel="stylesheet" href="theme.css">', ''), encoding='utf-8')
+        source.write_bytes(APP + b'.x{}\n')
+        self.assertEqual(self.proto('sync')['files'], ['docs/prototypes/demo/app-theme.css'])
+        self.assertNotIn('unlinked', self.proto('sync', '--check'))
+
+
 class MigrateTests(AppFixture):
     def test_adds_the_file_and_the_link_once(self):
         self.init('demo')
@@ -225,6 +256,8 @@ class MigrateTests(AppFixture):
         engine.write_text('.new-engine{}\n', encoding='utf-8')
         for name, change in (('no theme link', lambda: index.write_text(original.replace('href="theme.css"', 'href="other.css"'),
                                                                         encoding='utf-8')),
+                             ('only the app link', lambda: index.write_text(original.replace('href="theme.css"', 'href="app-theme.css"'),
+                                                                            encoding='utf-8')),
                              ('project file', lambda: self.file('app-theme.css').write_bytes(b'.mine{}'))):
             with self.subTest(name=name):
                 index.write_text(original, encoding='utf-8')
@@ -259,6 +292,14 @@ class AddLinkTests(unittest.TestCase):
                 self.assertEqual(add(text), (text, status))
         commented = '<head><link rel="stylesheet" href="theme.css"><!-- ' + LINK + ' --></head>'
         self.assertEqual(add(commented)[1], 'added')
+        alone = '<head>' + LINK + '</head>'
+        self.assertEqual(add(alone), (alone, 'present_without_theme'))
+        for noise in ('<!-- </head> -->', '<!-- <head></head> -->'):
+            with self.subTest(noise=noise):
+                text = '<head>' + noise + '<link rel="stylesheet" href="theme.css"></head>'
+                if noise.startswith('<!-- <head>'):
+                    text = noise + text
+                self.assertEqual(add(text), (text.replace('href="theme.css">', 'href="theme.css">' + LINK), 'added'))
 
 
 class RequiredTokenTests(AppFixture):

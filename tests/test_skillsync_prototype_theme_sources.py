@@ -288,6 +288,17 @@ class WithoutTheKeyAForeignAppThemeStaysTests(ThemeFixture):
                     self.assertEqual(path.read_bytes(), b'\xff mine')
                 path.rmdir() if kind == 'directory' else path.unlink()
 
+    @unittest.skipIf(os.name == 'nt' or getattr(os, 'geteuid', lambda: 1)() == 0, 'needs POSIX permissions of an ordinary user')
+    def test_an_unreadable_file_of_that_name_is_ignored(self):
+        self.use_theme()
+        self.init('demo')
+        path = self.proto_dir() / 'app-theme.css'
+        path.write_bytes(b'.mine{}')
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o644)
+        self.assertEqual(self.proto('sync', '--check')['status'], 'PASS')
+        self.assertEqual(self.proto('sync')['files'], [])
+
 
 if __name__ == '__main__':
     unittest.main()

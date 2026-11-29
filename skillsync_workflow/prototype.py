@@ -78,6 +78,8 @@ DARK_SELECTORS = frozenset({'.dark', '[data-theme="dark"]', ':root[data-theme="d
 _EXTRA_DARK_SELECTOR = re.compile(r'[a-z][a-z0-9-]*\[data-theme="dark"\]')   # the only shape of an entry of `prototype.theme.dark_selectors`
 _DARK_QUERY = re.compile(r'\(\s*prefers-color-scheme\s*:\s*dark\s*\)')   # `theme.dark_media`: the whole condition, nothing combined with it
 _DARK_QUERY_PART = re.compile(r'prefers-color-scheme\s*:\s*dark')
+_ROOT_COMPOUND = re.compile(r'(?::root|html)(?::not\([^()]*\))*')
+_THEME_GUARD = re.compile(r':not\(\s*\[data-theme(?:=(?:"light"|\'light\'|light))?\]\s*\)')
 _CSS_URL = re.compile(r'(?<![\w-])url\(\s*(["\']?)(.*?)\1\s*\)', re.IGNORECASE)
 _DARK_MEDIA_SELECTOR = re.compile(r'(?::root|html)(?::not\(\s*\[data-theme(?:=(?:"light"|\'light\'|light))?\]\s*\))?')
 _TEMPLATE_FIELD = re.compile(r'\{\{(TITLE|SLUG|REQUIREMENTS)\}\}')
@@ -1151,7 +1153,8 @@ def _error_text(error, repo):
 
 
 def _unguarded_dark_media(items, in_dark=False):
-    """The selectors `:root`/`html` with custom properties and without a theme guard inside a dark `@media` block."""
+    """The selectors of the page root (`:root`/`html`, also with `:not(…)`) with custom properties and without a theme guard
+    (`:not([data-theme])` or `:not([data-theme="light"])`) inside a dark `@media` block."""
     found = []
     for item in items:
         if item[0] != 'block':
@@ -1161,7 +1164,8 @@ def _unguarded_dark_media(items, in_dark=False):
             dark = bool(re.match(r'@media\b', prelude, re.IGNORECASE) and _DARK_QUERY_PART.search(prelude.lower()))
             found += _unguarded_dark_media(inner, in_dark or dark)
         elif in_dark and _has_custom_properties(inner):
-            found += [selector for selector in map(normalize_selector, _split_selectors(prelude)) if selector in (':root', 'html')]
+            found += [selector for selector in map(normalize_selector, _split_selectors(prelude))
+                      if _ROOT_COMPOUND.fullmatch(selector) and not _THEME_GUARD.search(selector)]
     return found
 
 
@@ -1396,7 +1400,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
             linked = True
             if APP_CSS in expected:
                 _refuse_foreign_app_theme(directory, settings['language'])
-                linked = add_app_css_link(_read_index_html(directory))[1] == 'present'
+                linked = add_app_css_link(_read_index_html(directory))[1] in ('present', 'present_without_theme')
             for file_name in expected:
                 path = directory / file_name
                 if os.path.lexists(path):
@@ -2307,17 +2311,18 @@ def add_project_css_link(html):
 
 def add_app_css_link(html):
     """`(html, status)`: puts the link of `app-theme.css` in `<head>` right after the stylesheet link of `theme.css`. Status `added`,
-    `present` (a stylesheet link to `app-theme.css` is in the head), `no_theme_link` or `no_head` (text unchanged)."""
-    head = _HEAD_OPEN.search(html)
+    `present` (a stylesheet link to `app-theme.css` is in the head), `present_without_theme` (the same, but the head has no link of
+    `theme.css`), `no_theme_link` or `no_head` (text unchanged). Tags written inside comments do not count."""
+    masked = _mask_comments(html)
+    head = _HEAD_OPEN.search(masked)
     if not head:
         return html, 'no_head'
-    close = _HEAD_CLOSE.search(html, head.end())
+    close = _HEAD_CLOSE.search(masked, head.end())
     end = close.start() if close else len(html)
-    masked = _mask_comments(html)
     links = [(match, _link_attributes(match.group(0))) for match in _LINK_TAG.finditer(masked, head.end(), end)]
-    if any(attributes == (APP_CSS, True) for _, attributes in links):
-        return html, 'present'
     after = next((match.end() for match, attributes in links if attributes == ('theme.css', True)), None)
+    if any(attributes == (APP_CSS, True) for _, attributes in links):
+        return html, 'present' if after is not None else 'present_without_theme'
     if after is None:
         return html, 'no_theme_link'
     newline = '\r\n' if '\r\n' in html else '\n'
