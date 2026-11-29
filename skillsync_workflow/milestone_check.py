@@ -2,8 +2,12 @@
 packages, the slices of releases, the conditions of `done`, the sha of the FRD and every error and warning code that needs more than one file.
 
 Nothing here writes, runs git or uses the network. The only file read is the FRD named in `Source:` and only through
-`milestones.read_project_file` (relative path inside the project, no link; its bytes never reach the output). The plans of the checkout and the
-files that git does not track come from the caller (`plans`, `untracked`): `status` and the CLI collect them, this module only judges them.
+`milestones.read_project_file` (relative path inside the project, no link; its bytes never reach the output). The copies of the plans, the
+problems met while collecting them and the files that git does not track come from the caller (`plans`, `problems`, `untracked`): `status`
+and the CLI collect them, this module only judges them.
+
+One plan, many copies (spec, "Plany z worktree"): the copies with the same relative path and the same run line are one plan. A package has
+`has-plan` while any copy that names it is not `archived`; the link warnings count plans, never copies.
 
 Rule of readiness (spec, "Graf i gotowość"): an ERROR of `check` in a milestone or in any of its dependencies, also an indirect one, gives
 `ready: false` to the milestone and all its packages, with the code in `blockedBy` (`data-error`). The graph is walked iteratively (no
@@ -32,7 +36,9 @@ ERROR_CODES = (
 WARNING_CODES = (
     'no-opinion', 'started-before-dependency', 'milestone-unverified', 'unknown-plan-link', 'duplicate-plan-link', 'source-changed',
     'source-unverified', 'untracked-files', 'unassigned-release', 'release-cancelled', 'empty-slice', 'release-dependency-order',
-    'bad-config', 'progress-mismatch', 'tracker-drift', 'tracker-unverified', 'too-many-findings')
+    'bad-config', 'progress-mismatch', 'tracker-drift', 'tracker-unverified', 'worktree-skipped', 'source-branch', 'too-many-findings')
+# the codes the caller of `check_project` may report in `problems`; `file-skipped` there blocks the readiness of every milestone
+COLLECTION_CODES = ('file-skipped', 'worktree-skipped', 'source-branch')
 # `too-many-findings` is on both lists: an error when an error is among the findings it stands for, else a warning (its own severity).
 TOO_MANY_FINDINGS = 'too-many-findings'
 MAX_FINDINGS_PER_FILE = 50     # findings shown per file, in the order of the lines; then one `too-many-findings`
@@ -45,6 +51,7 @@ SLICE_STATES = ('empty', 'open', 'complete')
 
 FRD_MAX_BYTES = 16 * 1024 * 1024   # an FRD over this is not hashed: `source-unverified`
 PLAN_ARCHIVED = 'archived'
+_PLAN_ORDER = ('draft', 'approved', 'in_progress', 'done', PLAN_ARCHIVED)   # "the furthest status"; another or no status is before `draft`
 _STARTED_PLAN = ('in_progress', 'done')
 _OPEN_PLAN = ('draft', 'approved', 'in_progress')
 # as in the header lines of a milestone: emphasis and backticks around the value are dropped; a note after the id does not unbind the plan
@@ -66,16 +73,26 @@ def blob_sha(data: bytes) -> str:
 
 @dataclass(frozen=True)
 class PlanLink:
-    """A plan of the checkout with a `Milestone:` header line. `status`: the `Status:` of the plan (`draft` ... `archived`) or None."""
-    path: str                  # relative to the project, with `/`
-    value: str                 # the value as written (after the masking of the caller)
+    """One copy of a plan in one of the read directories. `status`: the `Status:` of this copy (`draft` ... `archived`) or None. The copies
+    with the same `path` and the same `run` are one plan. A copy without a `Milestone:` line (`value` None) binds no package, but its status
+    counts in the status of its plan."""
+    path: str                    # relative to the project, with `/`
+    value: str | None            # the value of the `Milestone:` line as written (after the masking of the caller)
     status: str | None = None
-    line: int | None = None
+    line: int | None = None      # of the `Milestone:` line
+    run: str | None = None       # the value of the `Przebieg:`/`Run:` line; None (or '') without the line
+    worktree: str | None = None  # the name of the directory of the copy; None: the source checkout
+    has_run_dir: bool = False    # that directory has `.skillsync/runs/<run>/`
+    excluded: bool = False       # the worktree is excluded from the page: `status` and the page name neither it nor its paths
+
+    @property
+    def source(self) -> bool:
+        return self.worktree is None
 
     @property
     def target(self) -> tuple[str, str] | None:
         """`(M<n>, P<k>)` at the start of the value (after `**`, `_` and backticks; a note may follow), or None for another shape."""
-        match = _PLAN_LINK.match(ms.bare(self.value))
+        match = _PLAN_LINK.match(ms.bare(self.value)) if self.value is not None else None
         return (match.group(1), match.group(2)) if match else None
 
 
@@ -93,16 +110,46 @@ def plan_link_line(text: str) -> tuple[str, int] | None:
     return None
 
 
+@dataclass(frozen=True)
+class CollectionProblem:
+    """A problem the caller met while it collected the plans (or about the source checkout): one finding with a code of COLLECTION_CODES."""
+    code: str
+    path: str                    # relative to the project, with `/`
+    message: str
+    worktree: str | None = None  # the name of the directory; None: the source checkout
+    excluded: bool = False       # as `PlanLink.excluded`
+    line: int | None = None
+
+
 # --------------------------------------------------------------------------- result data
+
+@dataclass(frozen=True)
+class PlanFinding(Finding):
+    """A finding about a plan or the collection of the plans. `as_dict` adds `worktree` only for a directory other than the source.
+    `excluded` is not output: the finding names (in `path`, `worktree` or `message`) something of a worktree excluded from the page."""
+    worktree: str | None = None
+    excluded: bool = False
+
+    def as_dict(self) -> dict:
+        found = super().as_dict()
+        if self.worktree is not None:
+            found['worktree'] = self.worktree
+        return found
+
 
 @dataclass(frozen=True)
 class Blocker:
     code: str                  # one of BLOCKER_CODES
     ref: str | None            # `M<n>`, `P<k>`, `B<k>`, the status, the error code (`data-error`) or None
     path: str | None           # the file the reason is in (`has-plan`: the plan)
+    worktree: str | None = None   # `has-plan`: the directory of the copy; None: the source checkout
+    excluded: bool = False     # not output: `path` or `worktree` is of a worktree excluded from the page
 
     def as_dict(self) -> dict:
-        return {'code': self.code, 'ref': self.ref, 'path': self.path}
+        found = {'code': self.code, 'ref': self.ref, 'path': self.path}
+        if self.worktree is not None:
+            found['worktree'] = self.worktree
+        return found
 
 
 @dataclass
@@ -163,6 +210,7 @@ class MilestoneState:
     blocked_by: list = field(default_factory=list)   # at most MAX_REASONS, in the fixed order of the spec
     truncated: bool = False    # more reasons than MAX_REASONS (`blockedByTruncated`)
     errors: dict = field(default_factory=dict)      # error code -> path of the first file with it (own and of all dependencies)
+    excluded_errors: frozenset = frozenset()        # codes of `errors` whose path is of a worktree excluded from the page
     packages: list = field(default_factory=list)    # PackageState, in the order of the table
     requirements: list = field(default_factory=list)
     slices: list = field(default_factory=list)      # listed releases in the order of the plan, other versions, then unassigned
@@ -315,9 +363,11 @@ def _layers(identities: list, dependencies: dict) -> Graph:
     return graph
 
 
-def _shown(names: list, limit: int = 10) -> str:
-    """At most `limit` names: the message of each of N findings about the same N files stays short (no N*N output)."""
-    return ', '.join(names[:limit]) + (f', ... ({len(names)} in all)' if len(names) > limit else '')
+def _shown(names: list, limit: int = 10, total: int | None = None) -> str:
+    """At most `limit` names: the message of each of N findings about the same N files stays short (no N*N output). `total`: how many there
+    are when `names` holds only the first of them."""
+    total = len(names) if total is None else total
+    return ', '.join(names[:limit]) + (f', ... ({total} in all)' if total > limit else '')
 
 
 def _number(identity: str) -> int:
@@ -394,14 +444,16 @@ def _slices(milestone: ms.Milestone, order: dict) -> tuple[list, list]:
 
 # --------------------------------------------------------------------------- the check
 
-def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan: str | None = None, untracked=None,
-                  sources: bool = True, frd_limit: int = FRD_MAX_BYTES) -> Report:
+def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan: str | tuple | None = None, untracked=None,
+                  sources: bool = True, frd_limit: int = FRD_MAX_BYTES, problems=()) -> Report:
     """All checks and computations over a parsed project.
 
-    `root`: the project directory, needed only for the sha of the FRD (`sources`); None skips that check. `plans`: `PlanLink` of the plans of
-    the checkout that have a `Milestone:` line (all statuses; archived ones only count for nothing). `own_plan`: the relative path given by
-    `--plan`; that plan gives no `has-plan`. `untracked`: relative paths of milestone files and of the release plan that git does not track
-    (only `check` collects them; None: not checked)."""
+    `root`: the project directory, needed only for the sha of the FRD (`sources`); None skips that check. `plans`: `PlanLink` of every copy
+    of the plans in the read directories (all statuses; a plan with only archived copies counts for nothing). `own_plan`: the identity
+    `(relative path, run)` of the plan given by `--plan`, with the run line of the copy in the argument directory (the caller reads it; None
+    when that directory has no such file); that plan gives no `has-plan`. A string is the identity of a plan without a run line. `untracked`:
+    relative paths of milestone files and of the release plan that git does not track (only `check` collects them; None: not checked).
+    `problems`: `CollectionProblem` of the caller; a `file-skipped` there blocks the readiness of every milestone and package."""
     found: list = []
     release_notes: dict = {}   # version -> findings about it
 
@@ -508,13 +560,24 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
                 _check_source(item, root, frd_limit, add, read)
 
     # plans
-    links = _check_plans(project, items, by_id, plans, add)
-    _check_progress(items, links, add)
+    def add_plan(code, path, line, message, worktree, excluded):
+        found.append(PlanFinding(code, path, line, message, severity(code), worktree, excluded))
+
+    blocked_everywhere = None   # the problem named by the `data-error` of every milestone: of the source first, an excluded one last
+    for problem in dict.fromkeys(problems):   # a repeated problem is one finding
+        if problem.code not in COLLECTION_CODES:
+            raise ValueError(f'not a code of a collection problem: {problem.code}')
+        add_plan(problem.code, problem.path, problem.line, problem.message, problem.worktree, problem.excluded)
+        if problem.code == 'file-skipped' and (blocked_everywhere is None or _preference(problem) < _preference(blocked_everywhere)):
+            blocked_everywhere = problem
+    links, progress = _check_plans(project, items, by_id, plans, add_plan)
+    _check_progress(items, progress, add, add_plan)
 
     for path in sorted(set(untracked or ())):
         add('untracked-files', path, None, 'git does not track this file (ignored or not added); the milestones must be tracked')
 
-    findings = sorted(list(project.findings) + found, key=lambda finding: (finding.path, finding.line or 0, finding.code, finding.message))
+    findings = sorted(list(project.findings) + found, key=lambda finding: (
+        finding.path, finding.line or 0, finding.code, finding.message, getattr(finding, 'worktree', None) or ''))
 
     # errors: own, of the release plan (for milestones with releases), then over the dependencies
     own_errors: dict = {}
@@ -542,10 +605,18 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
     issues_of: dict = {}
     for finding in shown:
         issues_of.setdefault(finding.path, []).append(finding)
+    own = None
+    if own_plan is not None:
+        own_path, own_run = (own_plan, None) if isinstance(own_plan, str) else own_plan
+        own = (_normal(own_path), own_run or None)
     for position, state in enumerate(states):
         state.errors = totals[component_of[position]]
+        if blocked_everywhere is not None and 'file-skipped' not in state.errors:   # an error of the milestone itself names its own file
+            state.errors = {**state.errors, 'file-skipped': blocked_everywhere.path}
+            if blocked_everywhere.excluded:
+                state.excluded_errors = frozenset(('file-skipped',))
         state.issues = issues_of.get(state.path, [])
-        _readiness(state, [items[target] for target in edges[position]], links, own_plan)
+        _readiness(state, [items[target] for target in edges[position]], links, own)
 
     identities = sorted(by_id, key=_number)
     graph = _layers(identities, {identity: sorted({items[target].id for position in by_id[identity] for target in edges[position]},
@@ -581,18 +652,22 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
 def cap_findings(findings: list, limit: int = MAX_FINDINGS_PER_FILE) -> list:
     """Per file at most `limit` findings in the given order (`findings` is sorted by path and line, so a file is one run), then one
     `too-many-findings` with the number left out; it is an error when an error is among them. Linear."""
-    shown, path, number, omitted, error = [], None, 0, 0, False
+    shown, path, number, omitted, error, excluded = [], None, 0, 0, False, True
 
     def flush():
         if omitted:
-            shown.append(Finding(TOO_MANY_FINDINGS, path, None, f'{omitted} more findings of this file are not shown',
-                                 'error' if error else 'warning'))
+            message, weight = f'{omitted} more findings of this file are not shown', 'error' if error else 'warning'
+            if excluded:   # every finding of the path is of an excluded worktree: so is the path in this one
+                shown.append(PlanFinding(TOO_MANY_FINDINGS, path, None, message, weight, excluded=True))
+            else:
+                shown.append(Finding(TOO_MANY_FINDINGS, path, None, message, weight))
 
     for finding in findings:
         if finding.path != path:
             flush()
-            path, number, omitted, error = finding.path, 0, 0, False
+            path, number, omitted, error, excluded = finding.path, 0, 0, False, True
         number += 1
+        excluded = excluded and getattr(finding, 'excluded', False)
         if number <= limit:
             shown.append(finding)
         else:
@@ -747,55 +822,116 @@ def _check_source(item, root, limit, add, read: dict) -> None:
         add('source-changed', item.path, source.line, f'the FRD changed: its content no longer has the sha {source.sha} named in the milestone')
 
 
-def _check_plans(project, items, by_id, plans, add) -> dict:
-    """`(M<n>, P<k>) -> [PlanLink]` of the plans that are not archived and point at an existing package."""
-    links: dict = {}
-    active = [link for link in plans if link.status != PLAN_ARCHIVED]
-    if not project.enabled:
-        for link in active:
-            add('milestone-unverified', link.path, link.line,
-                f'the plan names `{link.value}`, but this checkout has no milestone files: readiness is not verified')
-        return links
+def _preference(copy) -> tuple:
+    """Order of the copies (or problems) when one of them is named: the source, then a worktree shown on the page, then by name and path."""
+    return (copy.worktree is not None, copy.excluded, copy.worktree or '', copy.path, copy.line or 0)
+
+
+def _furthest(status) -> int:
+    return _PLAN_ORDER.index(status) if status in _PLAN_ORDER else -1
+
+
+def _status_copy(copies: list) -> PlanLink:
+    """The copy that gives the status of a plan: of the directories with `.skillsync/runs/<run>/`, without such the source, without it any;
+    among those the furthest status."""
+    pool = ([copy for copy in copies if copy.run and copy.has_run_dir]
+            or [copy for copy in copies if copy.source]
+            or copies)
+    return min(pool, key=lambda copy: (-_furthest(copy.status), _preference(copy)))
+
+
+@dataclass(frozen=True)
+class _Linked:
+    """One plan bound to one package: its identity and the copy that is named (not archived, with the line of this package)."""
+    path: str                  # normalized
+    run: str | None
+    copy: PlanLink
+
+
+def _check_plans(project, items, by_id, plans, add) -> tuple[dict, dict]:
+    """`(links, progress)`, both by `(M<n>, P<k>)` of an existing package. `links`: the plans with a copy that is not archived and names the
+    package, as `_Linked` in the order of the reasons (path, run). `progress`: the different `(status, worktree, excluded)` of those plans
+    (the status of the plan and the directory it comes from). Findings are one per plan (and package), never one per copy. Linear but for
+    the sorting."""
+    copies_of: dict = {}   # identity -> its copies, all statuses
+    for copy in plans:
+        copies_of.setdefault((_normal(copy.path), copy.run or None), []).append(copy)
     package_ids: dict = {}   # milestone id -> ids of its packages (all files with that id)
     for identity, positions in by_id.items():
         package_ids[identity] = {package.id for position in positions for package in items[position].packages}
-    for link in active:
-        target = link.target
-        known = target is not None and target[1] in package_ids.get(target[0], ())
-        if not known:
-            add('unknown-plan-link', link.path, link.line, f'the plan names `{link.value}`, which is no package of a milestone')
+
+    def report(code, copy, message, excluded=False):
+        add(code, copy.path, copy.line, message, copy.worktree, excluded or copy.excluded)
+
+    links: dict = {}
+    progress: dict = {}
+    for (path, run), copies in sorted(copies_of.items(), key=lambda entry: (entry[0][0], entry[0][1] or '')):
+        visible = [copy for copy in copies if copy.value is not None and copy.status != PLAN_ARCHIVED]
+        if not visible:
             continue
-        links.setdefault(target, []).append(link)
-    for target, group in links.items():
-        if len(group) > 1:
-            names = _shown(sorted(link.path for link in group))
-            for link in group:
-                add('duplicate-plan-link', link.path, link.line, f'{target[0]}/{target[1]} is named by several plans: {names}')
-    return links
+        if not project.enabled:
+            named = min(visible, key=_preference)
+            report('milestone-unverified', named,
+                   f'the plan names `{named.value}`, but this checkout has no milestone files: readiness is not verified')
+            continue
+        unknown = None
+        targets: dict = {}   # package -> the named copy
+        for copy in visible:
+            target = copy.target
+            if target is None or target[1] not in package_ids.get(target[0], ()):
+                if unknown is None or _preference(copy) < _preference(unknown):
+                    unknown = copy
+            elif target not in targets or _preference(copy) < _preference(targets[target]):
+                targets[target] = copy
+        if unknown is not None:
+            report('unknown-plan-link', unknown, f'the plan names `{unknown.value}`, which is no package of a milestone')
+        if not targets:
+            continue
+        status = _status_copy(copies)
+        for target, copy in targets.items():
+            links.setdefault(target, []).append(_Linked(path, run, copy))
+            progress.setdefault(target, {})[(status.status, status.worktree, status.excluded)] = None
+    for target, group in links.items():   # in the order of (path, run): the plans were walked in it
+        if len(group) < 2:
+            continue
+        paths: dict = {}
+        for linked in group:
+            paths[linked.path] = paths.get(linked.path, 0) + 1
+        named = group[:10]   # as many as `_shown` writes
+        names = _shown([linked.copy.path if paths[linked.path] == 1 else f'{linked.copy.path} (run {linked.run or "-"})'
+                        for linked in named], total=len(group))
+        hidden = any(linked.copy.excluded for linked in named)
+        for linked in group:
+            report('duplicate-plan-link', linked.copy, f'{target[0]}/{target[1]} is named by several plans: {names}', hidden)
+    return links, progress
 
 
-def _check_progress(items, links, add) -> None:
+def _check_progress(items, progress, add, add_plan) -> None:
     for item in items:
         if not item.parsed or item.id is None:
             continue
         for package in _first_packages(item).values():
-            plans = links.get((item.id, package.id), [])
+            plans = progress.get((item.id, package.id), ())
+
+            def mismatch(line, message, worktree, excluded):
+                add_plan('progress-mismatch', item.path, line, message, worktree, excluded)
+
             if item.status in ('draft', 'planned'):
                 if package.received is not None:
                     add('progress-mismatch', item.path, item.status_line, f'{item.id} is `{item.status}`, but {package.id} is received')
-                for link in plans:
-                    if link.status in _STARTED_PLAN:
-                        add('progress-mismatch', item.path, item.status_line,
-                            f'{item.id} is `{item.status}`, but the plan of {package.id} is `{link.status}`')
+                for status, worktree, excluded in plans:
+                    if status in _STARTED_PLAN:
+                        mismatch(item.status_line, f'{item.id} is `{item.status}`, but the plan of {package.id} is `{status}`',
+                                 worktree, excluded)
             elif item.status in ms.CLOSED_STATUSES:
-                for link in plans:
-                    if link.status in _OPEN_PLAN:
-                        add('progress-mismatch', item.path, item.status_line,
-                            f'{item.id} is `{item.status}`, but the plan of {package.id} is `{link.status}`')
+                for status, worktree, excluded in plans:
+                    if status in _OPEN_PLAN:
+                        mismatch(item.status_line, f'{item.id} is `{item.status}`, but the plan of {package.id} is `{status}`',
+                                 worktree, excluded)
             if package.received is None and package.dropped is None:
-                for link in plans:
-                    if link.status == 'done':
-                        add('progress-mismatch', item.path, package.line, f'the plan of {package.id} is `done`, but the package is not received')
+                for status, worktree, excluded in plans:
+                    if status == 'done':
+                        mismatch(package.line, f'the plan of {package.id} is `done`, but the package is not received', worktree, excluded)
 
 
 def _normal(path: str | None) -> str | None:
@@ -811,13 +947,13 @@ def _first_reasons(reasons) -> tuple[list, bool]:
     return found[:MAX_REASONS], len(found) > MAX_REASONS
 
 
-def _readiness(state: MilestoneState, targets: list, links: dict, own_plan: str | None) -> None:
+def _readiness(state: MilestoneState, targets: list, links: dict, own: tuple | None) -> None:
     """`ready` and `blocked_by` of the milestone and its packages. Reasons in the fixed order of the spec: `data-error` (by code),
     `milestone-status`, `milestone-dependency` (order of `Depends on:`, then path), `package-dependency` (order of the cell), `open-gate`
-    (order of the table), `has-plan` (by path), `received`, `dropped`. They are produced lazily and read up to the 21st, so the work per package
+    (order of the table), `has-plan` (by path, then run; one per plan), `received`, `dropped`. They are produced lazily and read up to the 21st, so the work per package
     does not grow with the number of dependencies; `ready` is "no reason at all"."""
     item = state.milestone
-    data = [Blocker('data-error', code, path) for code, path in sorted(state.errors.items())]
+    data = [Blocker('data-error', code, path, excluded=code in state.excluded_errors) for code, path in sorted(state.errors.items())]
     by_id: dict = {}
     for target in targets:
         by_id.setdefault(target.id, []).append(target)
@@ -840,7 +976,6 @@ def _readiness(state: MilestoneState, targets: list, links: dict, own_plan: str 
     state.ready = not state.blocked_by
     if not item.parsed:
         return
-    own = _normal(own_plan)
     packages = _first_packages(item)
     # the reasons every package shares, read once and only as far as one package could need them
     common, common_more = _first_reasons(itertools.chain(data, status_of(('planned', 'in_progress')), waiting()))
@@ -856,11 +991,9 @@ def _readiness(state: MilestoneState, targets: list, links: dict, own_plan: str 
                 yield Blocker('package-dependency', dependency, item.path)
         for gate in open_gates.get(package.id, ()):
             yield Blocker('open-gate', gate.id, item.path)
-        plans = links.get((item.id, package.id))
-        if plans:
-            for link in sorted(plans, key=lambda link: link.path):
-                if _normal(link.path) != own:   # the plan of `--plan` gives no reason and takes no place
-                    yield Blocker('has-plan', package.id, link.path)
+        for linked in links.get((item.id, package.id), ()):   # already in the order of the reasons
+            if (linked.path, linked.run) != own:   # the plan of `--plan` gives no reason and takes no place
+                yield Blocker('has-plan', package.id, linked.copy.path, linked.copy.worktree, linked.copy.excluded)
         if package.received is not None:
             yield Blocker('received', package.id, item.path)
         if package.dropped is not None:

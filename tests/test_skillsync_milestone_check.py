@@ -6,6 +6,10 @@ Dowód zdolności do porażki (mutacje, które muszą zaczerwienić testy):
 - wymaganie liczone w najwcześniejszym zamiast najpóźniejszym wydaniu -> `Slices.test_example_of_the_spec`;
 - sha FRD bez wariantu CRLF->LF -> `Sources.test_crlf_variant_matches`;
 - rekurencja w grafie -> `LargeGraphs`;
+- kopie jednego planu liczone osobno -> `PlanCopies.test_copies_of_one_plan_are_one_plan`, `PlanCopies.test_link_warnings_count_plans`;
+- status planu z pierwszej lepszej kopii -> `PlanCopies.test_status_of_the_plan`;
+- `--plan` wyłączający po samej ścieżce -> `PlanCopies.test_own_plan_is_a_path_and_a_run`;
+- `file-skipped` zebrany przez wywołującego nie blokuje -> `CollectionProblems.test_file_skipped_blocks_every_milestone`;
 - kwadratowe przejścia (deduplikacja list parsera, skan wycinków, bramek, planu wydań) -> `ProjectAtTheLimits`.
 """
 import os
@@ -38,7 +42,7 @@ unknown-release duplicate-release package-release-not-listed release-order relea
 too-many-findings""".split()
 SPEC_WARNINGS = """no-opinion started-before-dependency milestone-unverified unknown-plan-link duplicate-plan-link source-changed
 source-unverified untracked-files unassigned-release release-cancelled empty-slice release-dependency-order bad-config progress-mismatch
-tracker-drift tracker-unverified too-many-findings""".split()
+tracker-drift tracker-unverified worktree-skipped source-branch too-many-findings""".split()
 PARSER_CODES = {'file-skipped', 'bad-header', 'unknown-status', 'id-mismatch', 'bad-table', 'bad-ticket', 'bad-source', 'duplicate-entry',
                 'bad-release-entry', 'duplicate-release'}
 LATER_PHASE_CODES = {'bad-config', 'tracker-drift', 'tracker-unverified'}   # F4
@@ -143,8 +147,11 @@ class EveryCheckCode(Project):
     """One scenario per code that the check (not the parser) reports; together they must cover the whole list of the spec."""
 
     def scenario(self, code):
-        plans, untracked = (), None
-        if code == 'cycle':
+        plans, untracked, problems = (), None, ()
+        if code in ('worktree-skipped', 'source-branch'):
+            self.files(doc(1))
+            problems = [mc.CollectionProblem(code, 'docs/plans', 'a message')]
+        elif code == 'cycle':
             self.files(doc(1, depends='M2'), doc(2, depends='M1'))
         elif code == 'unknown-dependency':
             self.files(doc(1, depends='M9'))
@@ -221,7 +228,7 @@ class EveryCheckCode(Project):
             self.files(doc(1, packages=[('P1', '', '', RECEIVED)]))
         else:
             raise AssertionError(f'no scenario for {code}')
-        return self.check(plans=plans, untracked=untracked)
+        return self.check(plans=plans, untracked=untracked, problems=problems)
 
     def test_every_code_of_the_check(self):
         wanted = [code for code in SPEC_ERRORS + SPEC_WARNINGS if code not in PARSER_CODES | LATER_PHASE_CODES | CAP_CODES]
@@ -1019,6 +1026,285 @@ class PlansAndProgress(Project):
 
 
 # --------------------------------------------------------------------------- JSON shapes
+
+def copy_of(name='a', value='M1/P1', status='approved', run='r1', worktree=None, **kwargs):
+    """A copy of the plan `docs/plans/<name>.md`."""
+    return mc.PlanLink(f'docs/plans/{name}.md', value, status, 3, run=run, worktree=worktree, **kwargs)
+
+
+class PlanCopies(Project):
+    """One plan, many copies (spec, "Plany z worktree")."""
+
+    def setUp(self):
+        super().setUp()
+        self.files(doc(1, packages=[('P1', '', '', ''), ('P2', '', '', '')]))
+
+    def found(self, report, code):
+        return [finding for finding in report.findings if finding.code == code]
+
+    def reasons(self, report, package='P1'):
+        return [blocker.as_dict() for blocker in self.package(report, 'M1', package).blocked_by]
+
+    def reason(self, name='a', worktree=None, package='P1'):
+        found = {'code': 'has-plan', 'ref': package, 'path': f'docs/plans/{name}.md'}
+        return found if worktree is None else {**found, 'worktree': worktree}
+
+    def test_source_is_the_directory_without_a_name(self):
+        self.assertTrue(copy_of().source)
+        self.assertFalse(copy_of(worktree='w1').source)
+
+    def test_copies_of_one_plan_are_one_plan(self):
+        for run in ('r1', None):
+            with self.subTest(run=run):
+                report = self.check(plans=[copy_of(run=run), copy_of(run=run, worktree='w1'), copy_of(run=run, worktree='w2')])
+                self.assertEqual(codes(report), [])
+                self.assertEqual(self.reasons(report), [self.reason()])
+        self.assertEqual(codes(self.check(plans=[copy_of(run=''), copy_of(run=None, worktree='w1')])), [])
+
+    def test_another_run_or_path_is_another_plan(self):
+        for label, other in (('run', copy_of(run='r2', worktree='w1')), ('no run line', copy_of(run=None, worktree='w1')),
+                             ('path', copy_of('b', worktree='w1'))):
+            with self.subTest(label):
+                report = self.check(plans=[copy_of(), other])
+                found = self.found(report, 'duplicate-plan-link')
+                self.assertEqual(len(found), 2)
+                self.assertEqual(sorted(finding.as_dict().get('worktree', '-') for finding in found), ['-', 'w1'])
+                self.assertEqual(len(self.reasons(report)), 2)
+        # the message tells the two plans of one path apart and never names a worktree
+        message = self.found(self.check(plans=[copy_of(), copy_of(run='r2', worktree='w1')]), 'duplicate-plan-link')[0].message
+        self.assertIn('docs/plans/a.md (run r1), docs/plans/a.md (run r2)', message)
+        self.assertNotIn('w1', message)
+
+    def test_duplicates_count_plans_not_copies(self):
+        plans = [copy_of(name, worktree=worktree) for name in ('a', 'b') for worktree in (None, 'w1', 'w2')]
+        report = self.check(plans=plans)
+        found = self.found(report, 'duplicate-plan-link')
+        self.assertEqual([(finding.path, finding.worktree) for finding in found],
+                         [('docs/plans/a.md', None), ('docs/plans/b.md', None)])
+        self.assertIn('several plans: docs/plans/a.md, docs/plans/b.md', found[0].message)
+        self.assertEqual(self.reasons(report), [self.reason('a'), self.reason('b')])
+
+    def test_link_warnings_count_plans(self):
+        plans = [copy_of(value='M1/P9'), copy_of(value='M1/P8', worktree='w1'), copy_of(value='M1/P9', worktree='w2')]
+        report = self.check(plans=plans)
+        self.assertEqual([(finding.path, finding.worktree) for finding in self.found(report, 'unknown-plan-link')],
+                         [('docs/plans/a.md', None)])
+        self.assertEqual(len(self.found(self.check(plans=plans + [copy_of(value='M1/P9', run='r2')]), 'unknown-plan-link')), 2)
+        # only a worktree copy is wrong: the finding names it; the right copy still binds its package
+        report = self.check(plans=[copy_of(), copy_of(value='M1/P9', worktree='w1')])
+        self.assertEqual([finding.as_dict()['worktree'] for finding in self.found(report, 'unknown-plan-link')], ['w1'])
+        self.assertEqual(self.reasons(report), [self.reason()])
+        self.assertEqual(self.found(self.check(plans=[copy_of(value='M1/P9', status='archived')]), 'unknown-plan-link'), [])
+
+    def test_unverified_is_one_finding_per_plan(self):
+        shutil.rmtree(self.root / 'docs')
+        report = self.check(plans=[copy_of(worktree='w2'), copy_of(worktree='w1'), copy_of(status='archived')])
+        self.assertEqual([finding.as_dict().get('worktree') for finding in report.findings], ['w1'])
+        self.assertEqual(codes(report), ['milestone-unverified'])
+        self.assertEqual(len(self.check(plans=[copy_of(), copy_of(run='r2')]).findings), 2)
+
+    def test_any_copy_that_is_not_archived_blocks_and_is_named(self):
+        for status in ('draft', 'approved', 'in_progress', 'done', None, 'unknown'):
+            with self.subTest(status=status):
+                report = self.check(plans=[copy_of(status='archived'), copy_of(status=status, worktree='old')])
+                self.assertEqual(self.reasons(report), [self.reason(worktree='old')])
+        report = self.check(plans=[copy_of(status='archived'), copy_of(status='archived', worktree='old')])
+        self.assertTrue(self.package(report, 'M1', 'P1').ready)
+        # the source is named when its copy blocks: no `worktree` field
+        report = self.check(plans=[copy_of(worktree='a-first'), copy_of()])
+        self.assertEqual(self.reasons(report), [self.reason()])
+        self.assertNotIn('worktree', self.reasons(report)[0])
+
+    def test_copies_that_name_different_packages_block_both(self):
+        report = self.check(plans=[copy_of(value='M1/P2'), copy_of(value='M1/P1', worktree='old')])
+        self.assertEqual(self.reasons(report, 'P1'), [self.reason(worktree='old')])
+        self.assertEqual(self.reasons(report, 'P2'), [self.reason(package='P2')])
+        self.assertEqual(codes(report), [])
+
+    def test_many_copies_take_one_place(self):
+        plans = [copy_of(worktree=f'w{number:02}') for number in range(30)]
+        view = self.package(self.check(plans=plans), 'M1', 'P1')
+        self.assertEqual((len(view.blocked_by), view.truncated, view.blocked_by[0].worktree), (1, False, 'w00'))
+
+    def progress(self, *plans):
+        """`(status in the message, worktree)` of the `progress-mismatch` findings of a plan against the `planned` M1."""
+        return [(re.search(r'is `([a-z_]+)`(?:, but the package|$)', finding.message).group(1), finding.worktree)
+                for finding in self.found(self.check(plans=list(plans)), 'progress-mismatch')]
+
+    def test_status_of_the_plan(self):
+        started = [('in_progress', 'w1')]
+        # without a run directory the source wins, whatever the worktrees say
+        self.assertEqual(self.progress(copy_of(status='approved'), copy_of(status='in_progress', worktree='w1')), [])
+        # the directory with the run wins over the source
+        self.assertEqual(self.progress(copy_of(status='approved'),
+                                       copy_of(status='in_progress', worktree='w1', has_run_dir=True)), started)
+        self.assertEqual(self.progress(copy_of(status='in_progress'), copy_of(status='approved', worktree='w1', has_run_dir=True)), [])
+        # several run directories: the furthest status of them, not of the others
+        self.assertEqual(self.progress(copy_of(status='approved', has_run_dir=True),
+                                       copy_of(status='in_progress', worktree='w1', has_run_dir=True),
+                                       copy_of(status='done', worktree='w2')), started)
+        # no run directory and no source: the furthest status
+        self.assertEqual(self.progress(copy_of(status='approved', worktree='w0'), copy_of(status='in_progress', worktree='w1'),
+                                       copy_of(status='draft', worktree='w2')), started)
+        # `archived` is the furthest: no mismatch, though the older copy still blocks
+        plans = [copy_of(status='archived', worktree='w1'), copy_of(status='in_progress', worktree='w2')]
+        self.assertEqual(self.progress(*plans), [])
+        self.assertEqual(self.reasons(self.check(plans=plans)), [self.reason(worktree='w2')])
+        # a directory has no run directory without a run line
+        self.assertEqual(self.progress(copy_of(status='approved', run=None),
+                                       copy_of(status='in_progress', run=None, worktree='w1', has_run_dir=True)), [])
+
+    def test_copy_without_the_line_gives_status_only(self):
+        plans = [copy_of(status='approved'), copy_of(value=None, status='in_progress', worktree='w1', has_run_dir=True)]
+        self.assertEqual(self.progress(*plans), [('in_progress', 'w1')])
+        report = self.check(plans=[copy_of(value=None)])
+        self.assertEqual(codes(report), [])
+        self.assertTrue(self.package(report, 'M1', 'P1').ready)
+
+    def test_progress_findings_are_not_repeated_and_name_the_worktree(self):
+        report = self.check(plans=[copy_of(status='done', worktree=worktree) for worktree in ('w1', 'w2', 'w3')])
+        found = [finding.as_dict() for finding in self.found(report, 'progress-mismatch')]
+        self.assertEqual(len(found), 2, found)   # the status of the milestone and the missing receipt
+        self.assertEqual({row['worktree'] for row in found}, {'w1'})
+        # two plans with the same status in the same directory give the same two findings, not four
+        self.assertEqual(len(self.found(self.check(plans=[copy_of(status='done'), copy_of('b', status='done')]), 'progress-mismatch')), 2)
+        found = [finding.as_dict() for finding in self.found(self.check(plans=[copy_of(status='done')]), 'progress-mismatch')]
+        self.assertEqual([list(row) for row in found], [['code', 'severity', 'path', 'line', 'message']] * 2)
+
+    def test_own_plan_is_a_path_and_a_run(self):
+        plans = [copy_of(), copy_of(worktree='w1'), copy_of(worktree='w2', status='in_progress')]
+        report = self.check(plans=plans, own_plan=('./docs/plans/a.md', 'r1'))
+        self.assertTrue(self.package(report, 'M1', 'P1').ready)   # every copy of the own plan
+        for own in (None, ('docs/plans/a.md', 'r2'), ('docs/plans/a.md', None), 'docs/plans/a.md', ('docs/plans/b.md', 'r1')):
+            with self.subTest(own=own):
+                self.assertEqual(self.reasons(self.check(plans=plans, own_plan=own)), [self.reason()])
+        # the same path with another run stays a reason, named by its worktree
+        report = self.check(plans=plans + [copy_of(run='r2', worktree='w3')], own_plan=('docs/plans/a.md', 'r1'))
+        self.assertEqual(self.reasons(report), [self.reason(worktree='w3')])
+        self.assertIn('duplicate-plan-link', codes(report))
+        report = self.check(plans=[copy_of(run=None), copy_of(run=None, worktree='w1')], own_plan=('docs/plans/a.md', ''))
+        self.assertTrue(self.package(report, 'M1', 'P1').ready)
+
+    def test_excluded_worktree_is_marked_and_a_shown_copy_is_preferred(self):
+        report = self.check(plans=[copy_of(worktree='a-hidden', excluded=True), copy_of(worktree='b-shown')])
+        view = self.package(report, 'M1', 'P1')
+        self.assertEqual([(blocker.worktree, blocker.excluded) for blocker in view.blocked_by], [('b-shown', False)])
+        hidden = [copy_of(value='M1/P9', worktree='h', excluded=True), copy_of('b', status='done', worktree='h', excluded=True),
+                  copy_of('c', worktree='shown')]
+        report = self.check(plans=hidden)
+        self.assertEqual([(blocker.worktree, blocker.excluded) for blocker in self.package(report, 'M1', 'P1').blocked_by],
+                         [('h', True), ('shown', False)])
+        self.assertNotIn('excluded', self.reasons(report)[0])
+        self.assertTrue(self.found(report, 'unknown-plan-link')[0].excluded)
+        self.assertTrue(all(finding.excluded for finding in self.found(report, 'progress-mismatch')))
+        # the message of the shown plan names the path of the hidden one: both findings are marked
+        self.assertEqual([finding.excluded for finding in self.found(report, 'duplicate-plan-link')], [True, True])
+        self.assertTrue(all('excluded' not in finding.as_dict() for finding in report.findings))
+        report = self.check(plans=[copy_of(worktree='s1'), copy_of('b', worktree='s2')])
+        self.assertEqual([finding.excluded for finding in report.findings], [False, False])
+
+    def test_findings_of_one_path_are_cut_at_fifty(self):
+        for excluded in (True, False):
+            with self.subTest(excluded=excluded):
+                plans = [copy_of(value='M1/P9', run=f'r{number:02}', worktree=f'w{number:02}', excluded=excluded)
+                         for number in range(52)]
+                report = self.check(plans=plans)
+                self.assertEqual((len(report.findings), len(report.all_findings)), (51, 52))
+                marker = report.findings[-1]
+                self.assertEqual((marker.code, marker.severity), ('too-many-findings', 'warning'))
+                self.assertEqual(getattr(marker, 'excluded', False), excluded)
+
+
+class CollectionProblems(Project):
+    def setUp(self):
+        super().setUp()
+        self.files(doc(1, packages=[('P1', '', '', '')]), doc(2, depends='M1', packages=[('P1', '', '', '')]), doc(3))
+
+    def skipped(self, path='docs/plans/a.md', **kwargs):
+        return mc.CollectionProblem('file-skipped', path, 'plan skipped: a link', **kwargs)
+
+    def test_file_skipped_blocks_every_milestone(self):
+        self.assertTrue(self.package(self.check(), 'M1', 'P1').ready)
+        report = self.check(problems=[self.skipped(worktree='w1')])
+        self.assertEqual(report.status, 'FAIL')
+        self.assertEqual(report.graph_status(), 'PASS')
+        for state in report.milestones:
+            self.assertFalse(state.ready, state.id)
+            self.assertIn({'code': 'data-error', 'ref': 'file-skipped', 'path': 'docs/plans/a.md'},
+                          [blocker.as_dict() for blocker in state.blocked_by])
+            for view in state.packages:
+                self.assertFalse(view.ready)
+                self.assertEqual(blocker_codes(view)[0], ('data-error', 'file-skipped'))
+        self.assertEqual([finding.as_dict() for finding in report.findings],
+                         [{'code': 'file-skipped', 'severity': 'error', 'path': 'docs/plans/a.md', 'line': None,
+                           'message': 'plan skipped: a link', 'worktree': 'w1'}])
+
+    def test_warnings_of_the_collection_do_not_block(self):
+        report = self.check(problems=[mc.CollectionProblem('worktree-skipped', 'docs/plans', 'gone', worktree='w1'),
+                                      mc.CollectionProblem('source-branch', '.github/.skillsync.yaml', 'other branch')])
+        self.assertEqual(report.status, 'PASS')
+        self.assertEqual(codes(report), ['source-branch', 'worktree-skipped'])
+        self.assertEqual({finding.severity for finding in report.findings}, {'warning'})
+        self.assertTrue(self.package(report, 'M1', 'P1').ready)
+        self.assertEqual(['worktree' in finding.as_dict() for finding in report.findings], [False, True])
+
+    def test_only_codes_of_the_collection(self):
+        for code in ('cycle', 'has-plan', 'duplicate-plan-link'):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                self.check(problems=[mc.CollectionProblem(code, 'docs/plans', 'm')])
+
+    def test_a_repeated_problem_is_one_finding(self):
+        self.assertEqual(len(self.check(problems=[self.skipped(), self.skipped()]).findings), 1)
+        self.assertEqual(len(self.check(problems=[self.skipped(), self.skipped(worktree='w1')]).findings), 2)
+
+    def test_named_problem_and_excluded(self):
+        hidden = self.skipped('docs/plans/a.md', worktree='h', excluded=True)
+        report = self.check(problems=[hidden, self.skipped('docs/plans/z.md', worktree='shown')])
+        blocker = self.package(report, 'M1', 'P1').blocked_by[0]
+        self.assertEqual((blocker.path, blocker.excluded), ('docs/plans/z.md', False))
+        report = self.check(problems=[hidden])
+        blocker = self.package(report, 'M1', 'P1').blocked_by[0]
+        self.assertEqual((blocker.path, blocker.excluded), ('docs/plans/a.md', True))
+        self.assertTrue(report.findings[0].excluded)
+
+    def test_the_file_skipped_of_a_milestone_keeps_its_path(self):
+        self.put(path_of(3), b'\xff')
+        report = self.check(problems=[self.skipped(excluded=True, worktree='h')])
+        own = self.state(report, 'M3').blocked_by[0]
+        self.assertEqual((own.ref, own.path, own.excluded), ('file-skipped', path_of(3), False))
+        self.assertEqual(self.state(report, 'M1').blocked_by[0].path, 'docs/plans/a.md')
+
+
+class ManyCopies(Project):
+    """64 worktrees x 1000 plans: the cost grows with the number of copies, not with its square. Times are asserted on Linux only."""
+    TREES, PLANS = 64, 1000
+
+    def copies(self, own_run):
+        return [mc.PlanLink(f'docs/plans/p{plan:04}.md', f'M1/P{plan % 200 + 1}', 'in_progress', 3,
+                            run=f'r{plan}-{tree}' if own_run else f'r{plan}', worktree=f'w{tree:02}')
+                for tree in range(self.TREES) for plan in range(self.PLANS)]
+
+    def test_copies_of_the_same_plans_and_all_different_plans(self):
+        self.files(doc(1, packages=[(f'P{k}', '', '', '') for k in range(1, 201)]))
+        # milestones with one id (a data error): their packages share the plans
+        for number in range(20):
+            self.put(f'docs/milestones/M1-again{number}.md', (self.root / path_of(1)).read_text(encoding='utf-8'))
+        project = ms.parse_project(self.root)
+        for own_run, plans_per_package in ((False, 5), (True, 5 * 64)):
+            with self.subTest(own_run=own_run):
+                plans = self.copies(own_run)
+                started = time.monotonic()
+                report = mc.check_project(project, self.root, plans=plans)
+                assert_time(self, time.monotonic() - started, 15.0, f'check_project, {len(plans)} copies, distinct={own_run}')
+                found = [finding for finding in report.all_findings if finding.code == 'duplicate-plan-link']
+                self.assertEqual(len(found), 200 * plans_per_package)
+                self.assertLess(max(len(finding.message) for finding in found), 800)
+                view = report.milestones[0].packages[0]
+                self.assertEqual(sum(blocker.code == 'has-plan' for blocker in view.blocked_by), 5 if not own_run else 19)
+                # progress findings: per file, package and directory, not per plan
+                progress = [finding for finding in report.all_findings if finding.code == 'progress-mismatch']
+                self.assertEqual(len(progress), 21 * 200 * (64 if own_run else 1))
+
 
 class ReleaseSectionIssues(Project):
     def test_finding_in_a_section_that_is_no_release_stays_out(self):
