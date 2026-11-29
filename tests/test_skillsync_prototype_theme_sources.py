@@ -3,6 +3,7 @@
 `WithoutNewKeysTests` is the reference of K1: its literals were recorded on `main` df2d0e79, before the opt-in keys `dark_selectors`,
 `dark_media`, `map` and `app_css` existed. A manifest without those keys must keep producing exactly these bytes and these reports."""
 import hashlib
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -262,6 +263,30 @@ class DarkKeysValidationTests(ThemeFixture):
         report = self.init('demo', code=2)
         self.assertTrue(any('prototype.theme.dark_selectors' in item for item in report['errors']), report)
         self.assertFalse(self.proto_dir().exists())
+
+
+class WithoutTheKeyAForeignAppThemeStaysTests(ThemeFixture):
+    def test_sync_and_migrate_ignore_a_file_a_link_and_a_directory_of_that_name(self):
+        self.use_theme()
+        self.init('demo')
+        path = self.proto_dir() / 'app-theme.css'
+        for kind in ('file', 'link', 'directory'):
+            with self.subTest(kind=kind):
+                if kind == 'file':
+                    path.write_bytes(b'\xff mine')
+                elif kind == 'directory':
+                    path.mkdir()
+                elif os.name == 'nt':
+                    continue
+                else:
+                    os.symlink(self.root / 'docs' / 'own.css', path)
+                self.assertEqual(self.proto('sync', '--check')['status'], 'PASS')
+                self.assertEqual(self.proto('sync')['files'], [])
+                self.assertEqual(self.migrate()['tokens_files'], [])
+                self.assertTrue(os.path.lexists(path))
+                if kind == 'file':
+                    self.assertEqual(path.read_bytes(), b'\xff mine')
+                path.rmdir() if kind == 'directory' else path.unlink()
 
 
 if __name__ == '__main__':

@@ -13,6 +13,7 @@ server) live in the standalone `prototype_server` module; this module only impor
 """
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
+import codecs
 import getpass
 import hashlib
 import hmac
@@ -49,7 +50,7 @@ DEFAULT_ROOT = 'docs/prototypes'
 KNOWN_KEYS = ('root', 'theme', 'guidelines', 'commit_before_iteration', 'public_url', 'port', 'dark_theme')
 PUBLIC_URL_ENV = 'SKILLSYNC_PROTOTYPE_PUBLIC_URL'
 PORT_RANGE = (1024, 65535)
-THEME_PATH_KEYS = ('tokens_from', 'css')
+THEME_PATH_KEYS = ('tokens_from', 'css', 'app_css')
 THEME_KEYS = THEME_PATH_KEYS + ('dark_selectors', 'dark_media')
 SLUG_PATTERN = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 TITLE_MAX = 120
@@ -61,6 +62,8 @@ STATIC_FILES = ('prototype.js', 'prototype.css', 'components.css', 'screens.css'
 TEMPLATE_FILES = ('index.html', 'README.md', 'comments.json', '.gitignore', '.gitattributes')
 THEME_FILES = ('default.css', 'required-tokens.txt')
 GENERATED_FILES = ('tokens.css', 'theme.css')
+APP_CSS = 'app-theme.css'   # generated only with `prototype.theme.app_css`: a header line, then the bytes of the application stylesheet
+APP_CSS_LINK = '<link rel="stylesheet" href="app-theme.css">'
 # `project.css` belongs to the project: `init` creates it, `sync` and `migrate` never change an existing one.
 PROJECT_CSS = 'project.css'
 PROJECT_CSS_TEXT = '/* Style projektu — ten plik nie jest nadpisywany przez sync ani migrate */\n'
@@ -75,6 +78,7 @@ DARK_SELECTORS = frozenset({'.dark', '[data-theme="dark"]', ':root[data-theme="d
 _EXTRA_DARK_SELECTOR = re.compile(r'[a-z][a-z0-9-]*\[data-theme="dark"\]')   # the only shape of an entry of `prototype.theme.dark_selectors`
 _DARK_QUERY = re.compile(r'\(\s*prefers-color-scheme\s*:\s*dark\s*\)')   # `theme.dark_media`: the whole condition, nothing combined with it
 _DARK_QUERY_PART = re.compile(r'prefers-color-scheme\s*:\s*dark')
+_CSS_URL = re.compile(r'(?<![\w-])url\(\s*(["\']?)(.*?)\1\s*\)', re.IGNORECASE)
 _DARK_MEDIA_SELECTOR = re.compile(r'(?::root|html)(?::not\(\s*\[data-theme(?:=(?:"light"|\'light\'|light))?\]\s*\))?')
 _TEMPLATE_FIELD = re.compile(r'\{\{(TITLE|SLUG|REQUIREMENTS)\}\}')
 _HTML_ESCAPES = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}
@@ -776,11 +780,11 @@ def _dark_selector_list(value):
 
 def resolve_prototype_settings(section, root):
     """Validate the section and resolve its paths: dict with `errors`, `warnings`, `root`,
-    `root_value`, `tokens_from`, `css`, `guidelines` (resolved `Path` or None) and
+    `root_value`, `tokens_from`, `css`, `app_css`, `guidelines` (resolved `Path` or None) and
     `commit_before_iteration` (bool, default False; K40) and `dark_theme` (bool, default True; false = a light-only prototype),
     `dark_selectors` (frozenset of normalized extra dark selectors) and `dark_media` (bool)."""
     settings = {'errors': [], 'warnings': [], 'root': None, 'root_value': DEFAULT_ROOT,
-                'tokens_from': None, 'css': None, 'guidelines': None, 'commit_before_iteration': False,
+                'tokens_from': None, 'css': None, 'app_css': None, 'guidelines': None, 'commit_before_iteration': False,
                 'public_url': None, 'port': None, 'dark_theme': True, 'dark_selectors': frozenset(), 'dark_media': False}
     errors, warnings = settings['errors'], settings['warnings']
     if section is None:
@@ -1127,9 +1131,49 @@ def _error_text(error, repo):
     return str(error).replace(str(repo) + os.sep, '')
 
 
+def _unguarded_dark_media(items, in_dark=False):
+    """The selectors `:root`/`html` with custom properties and without a theme guard inside a dark `@media` block."""
+    found = []
+    for item in items:
+        if item[0] != 'block':
+            continue
+        prelude, inner = item[1], item[2]
+        if prelude.startswith('@'):
+            dark = bool(re.match(r'@media\b', prelude, re.IGNORECASE) and _DARK_QUERY_PART.search(prelude.lower()))
+            found += _unguarded_dark_media(inner, in_dark or dark)
+        elif in_dark and _has_custom_properties(inner):
+            found += [selector for selector in map(normalize_selector, _split_selectors(prelude)) if selector in (':root', 'html')]
+    return found
+
+
+def read_app_theme(settings, repo):
+    """`(bytes of app-theme.css, warnings)` for `prototype.theme.app_css`; a source that is not UTF-8 or not parsable stops the command
+    (before any write: every caller composes the theme first)."""
+    language, name = settings['language'], _relative(settings['app_css'], repo)
+    data = Path(settings['app_css']).read_bytes()
+    if data.startswith(codecs.BOM_UTF8):
+        data = data[len(codecs.BOM_UTF8):]
+    try:
+        text = strip_css_comments(data.decode('utf-8'))
+        blocks = parse_css_blocks(text, name)
+    except UnicodeDecodeError:
+        raise PrototypeError(_text(language, 'proto.gen.theme.appNotUtf8', name=name)) from None
+    except ValueError as error:
+        raise PrototypeError(_text(language, 'proto.gen.theme.appUnparsable', name=name, error=str(error))) from None
+    warnings = []
+    if re.search(r'@import\b', text, re.IGNORECASE):
+        warnings.append(_text(language, 'proto.gen.theme.appImport', name=name))
+    if any(value and not re.match(r'[a-z][a-z0-9+.-]*:|//|#', value.strip(), re.IGNORECASE) for _, value in _CSS_URL.findall(text)):
+        warnings.append(_text(language, 'proto.gen.theme.appUrl', name=name))
+    for selector in dict.fromkeys(_unguarded_dark_media(blocks)):
+        warnings.append(_text(language, 'proto.gen.theme.appMedia', name=name, selector=selector))
+    return CSS_HEADER.encode('utf-8') + b'\n' + data, warnings
+
+
 def build_theme_files(settings, theme_assets, repo, missing_out=None):
-    """Return `(tokens_css, theme_css, warnings)` from assets and the manifest theme files; the required tokens that no stylesheet defines are
-    also appended to the list `missing_out` (when given): `sync --check` fails on them, the other commands only warn."""
+    """Return `(files, warnings)` from assets and the manifest theme files; `files` maps the generated file names (`tokens.css`,
+    `theme.css` and, with `app_css`, `app-theme.css`) to their bytes. The required tokens that no stylesheet defines are also appended
+    to the list `missing_out` (when given): `sync --check` fails on them, the other commands only warn."""
     default_css = _read_asset(theme_assets['theme/default.css'])
     required = parse_required_tokens(_read_asset(theme_assets['theme/required-tokens.txt']))
     project_tokens = theme_css_source = None
@@ -1142,12 +1186,45 @@ def build_theme_files(settings, theme_assets, repo, missing_out=None):
     tokens_css, warnings = compose_tokens_css(default_css, project_tokens, name, settings['dark_selectors'], settings['dark_media'],
                                               settings['language'])
     theme_css = compose_theme_css(theme_css_source)
+    files = {'tokens.css': tokens_css.encode('utf-8'), 'theme.css': theme_css.encode('utf-8')}
+    if settings['app_css'] is not None:
+        files[APP_CSS], app_warnings = read_app_theme(settings, repo)
+        warnings += app_warnings
     missing = missing_required_tokens(required, tokens_css, theme_css, settings['dark_selectors'])
     if missing:
         warnings.append(f'Missing required tokens: {", ".join(missing)}')
         if missing_out is not None:
             missing_out.extend(missing)
-    return tokens_css, theme_css, warnings
+    return files, warnings
+
+
+def _foreign_app_theme(path):
+    """Why an existing `app-theme.css` must not be overwritten (`'no_header'`, `'not_a_file'`, an I/O reason), else None."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return 'not_a_file'
+    data, reason = read_regular_bytes(path, info.st_size)
+    if data is None:
+        return reason
+    return None if data.split(b'\n', 1)[0].rstrip(b'\r') == CSS_HEADER.encode('utf-8') else 'no_header'
+
+
+def _refuse_foreign_app_theme(directory, language):
+    reason = _foreign_app_theme(Path(directory) / APP_CSS)
+    if reason == 'no_header':
+        raise PrototypeError(_text(language, 'proto.gen.theme.appForeign'))
+    if reason is not None:
+        raise PrototypeError(_text(language, 'proto.gen.theme.appNotFile'))
+
+
+def _write_theme_file(path, data):
+    if path.name == APP_CSS:   # the bytes of the application stylesheet are not text for us
+        server.atomic_write_bytes(path, data, default_mode=0o666)
+    else:
+        atomic_write(path, data.decode('utf-8'))
 
 
 def _check_root_ancestors(repo, root_value, root_path):
@@ -1208,7 +1285,7 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
     created = prototype_now(environ)
     paths = asset_paths(layerset, [f'repo/{name}' for name in STATIC_FILES + TEMPLATE_FILES]
                         + [f'theme/{name}' for name in THEME_FILES], assets)
-    tokens_css, theme_css, theme_warnings = build_theme_files(settings, paths, repo)
+    theme_files, theme_warnings = build_theme_files(settings, paths, repo)
     warnings += theme_warnings
     fields = {'TITLE': title, 'SLUG': slug, 'REQUIREMENTS': requirements_value}
     rendered = {name: render_template(_read_asset(paths[f'repo/{name}']), fields) for name in TEMPLATE_FILES}
@@ -1220,6 +1297,10 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
     missing = missing_theme_links(rendered['index.html'])
     if missing:
         warnings.append(f'index.html does not link {", ".join(missing)}')
+    if APP_CSS in theme_files:
+        rendered['index.html'], status = add_app_css_link(rendered['index.html'])
+        if status not in ('added', 'present'):
+            raise PrototypeError(_text(settings['language'], 'proto.gen.theme.noThemeLink'))
     metadata = {'slug': slug, 'title': title, 'requirements': requirements_value, 'created': created,
                 'generated_by': GENERATED_BY}
     prototypes_root = settings['root']
@@ -1233,13 +1314,14 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
         for name in STATIC_FILES:
             shutil.copyfile(paths[f'repo/{name}'], staging / name)
         contents = dict(rendered)
-        contents['tokens.css'] = tokens_css
-        contents['theme.css'] = theme_css
         contents[PROJECT_CSS] = PROJECT_CSS_TEXT
         contents['prototype.json'] = json.dumps(metadata, ensure_ascii=False, indent=2) + '\n'
         for name, content in contents.items():
             with open(staging / name, 'x', encoding='utf-8', newline='\n') as handle:
                 handle.write(content)
+        for name, data in theme_files.items():
+            with open(staging / name, 'xb') as handle:
+                handle.write(data)
         if _target_exists(target):
             raise PrototypeError(f'Prototype already exists: {_relative(target, repo)}')
         os.rename(staging, target)
@@ -1275,7 +1357,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
         raise PrototypeError(f'Invalid slug {slug!r}: use lowercase letters, digits and single hyphens')
     paths = asset_paths(layerset, [f'theme/{name}' for name in THEME_FILES], assets)
     missing_tokens = []
-    tokens_css, theme_css, theme_warnings = build_theme_files(settings, paths, repo, missing_tokens)
+    expected, theme_warnings = build_theme_files(settings, paths, repo, missing_tokens)
     warnings += theme_warnings
     prototypes_root = settings['root']
     if slug is not None:
@@ -1284,15 +1366,18 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
         targets = [(slug, prototypes_root / slug)]
     else:
         targets = enumerate_prototypes(prototypes_root)
-    expected = {'tokens.css': tokens_css.encode('utf-8'), 'theme.css': theme_css.encode('utf-8')}
-    processed, files, stale, failed = [], [], [], []
+    processed, files, stale, failed, unlinked = [], [], [], [], []
     for name, directory in targets:
         try:
             _, error = read_prototype_json(directory, name)
             if error:
                 raise PrototypeError(error)
             current = {}
-            for file_name in GENERATED_FILES:
+            linked = True
+            if APP_CSS in expected:
+                _refuse_foreign_app_theme(directory, settings['language'])
+                linked = add_app_css_link(_read_index_html(directory))[1] == 'present'
+            for file_name in expected:
                 path = directory / file_name
                 if os.path.lexists(path):
                     info = os.lstat(path)
@@ -1302,14 +1387,19 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
                 if data is None and reason not in ('missing', 'too large'):
                     raise PrototypeError(f'{file_name}: {reason}')
                 current[file_name] = data
-            changed = [file_name for file_name in GENERATED_FILES if current[file_name] != expected[file_name]]
+            changed = [file_name for file_name in expected if current[file_name] != expected[file_name]]
+            if not linked:   # without the link an alias could point at a token the page never loads: no theme file is written at all
+                warnings.append(_text(settings['language'], 'proto.gen.theme.unlinked', slug=name))
+                unlinked.append(name)
             if not settings['dark_theme']:
                 warnings += _light_only_notes(directory, name)
             if check:
                 stale += [_relative(directory / file_name, repo) for file_name in changed]
+            elif not linked:
+                continue
             else:
                 for file_name in changed:
-                    atomic_write(directory / file_name, expected[file_name].decode('utf-8'))
+                    _write_theme_file(directory / file_name, expected[file_name])
                     files.append(_relative(directory / file_name, repo))
             processed.append(name)
         except (OSError, ValueError, TypeError, RuntimeError) as error:
@@ -1320,7 +1410,9 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
         report['stale'] = stale
         if missing_tokens:
             report['missing'] = missing_tokens   # the theme is incomplete: the check does not prove a complete theme, so it fails (180-P)
-        if stale or missing_tokens:
+        if unlinked:
+            report['unlinked'] = unlinked
+        if stale or missing_tokens or unlinked:
             report['status'] = 'FAIL'
     else:
         report['synced'] = processed
@@ -2193,6 +2285,29 @@ def add_project_css_link(html):
     return html[:end] + '  ' + PROJECT_CSS_LINK + newline + html[end:], 'added'
 
 
+def add_app_css_link(html):
+    """`(html, status)`: puts the link of `app-theme.css` in `<head>` right after the stylesheet link of `theme.css`. Status `added`,
+    `present` (a stylesheet link to `app-theme.css` is in the head), `no_theme_link` or `no_head` (text unchanged)."""
+    head = _HEAD_OPEN.search(html)
+    if not head:
+        return html, 'no_head'
+    close = _HEAD_CLOSE.search(html, head.end())
+    end = close.start() if close else len(html)
+    masked = _mask_comments(html)
+    links = [(match, _link_attributes(match.group(0))) for match in _LINK_TAG.finditer(masked, head.end(), end)]
+    if any(attributes == (APP_CSS, True) for _, attributes in links):
+        return html, 'present'
+    after = next((match.end() for match, attributes in links if attributes == ('theme.css', True)), None)
+    if after is None:
+        return html, 'no_theme_link'
+    newline = '\r\n' if '\r\n' in html else '\n'
+    line_start = html.rfind('\n', 0, after) + 1
+    line = html[line_start:after]
+    own_line = line.lstrip(' \t').lower().startswith('<link') and line.lower().count('<') == 1
+    indent = re.match(r'[ \t]*', line).group(0)
+    return html[:after] + (newline + indent if own_line else '') + APP_CSS_LINK + html[after:], 'added'
+
+
 _CSS_PRELUDE = re.compile(r'([^{}]*)\{')
 _CSS_CLASS = re.compile(r'\.(-?[_a-zA-Z][\w-]*)')
 
@@ -2413,11 +2528,16 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
     # Step 7 (D187): the generated theme files are refreshed like `sync` does, so one `migrate` leaves the prototype
     # current. Planned here, before any write: a symbolic link or unreadable file stops the command.
     theme_paths = asset_paths(layerset, [f'theme/{name}' for name in THEME_FILES], assets)
-    tokens_css, theme_css, theme_warnings = build_theme_files(settings, theme_paths, repo)
+    theme_expected, theme_warnings = build_theme_files(settings, theme_paths, repo)
     warnings += theme_warnings
-    theme_expected = {'tokens.css': tokens_css.encode('utf-8'), 'theme.css': theme_css.encode('utf-8')}
+    app_link = None
+    if APP_CSS in theme_expected:
+        _refuse_foreign_app_theme(directory, settings['language'])
+        locked, app_link = add_app_css_link(locked)
+        if app_link not in ('added', 'present'):
+            raise PrototypeError(_text(settings['language'], 'proto.gen.theme.noThemeLink'))
     theme_changed = {}
-    for file_name in GENERATED_FILES:
+    for file_name in theme_expected:
         path = directory / file_name
         if os.path.lexists(path):
             info = os.lstat(path)
@@ -2509,6 +2629,8 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
         record(5, 'sprite_merge', directory / 'index.html', replaced=sprite['replaced'], added=sprite['added'])
     if link_status == 'added':
         record(5, 'link_project_css', directory / 'index.html')
+    if app_link == 'added':
+        record(5, 'link_app_css', directory / 'index.html')
     if notices:
         record(5, 'remove_notices', directory / 'index.html', kinds=notices)
     if light_status in ('added', 'removed'):
@@ -2540,7 +2662,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
             record(6, 'update', directory / name)
     for file_name, data in theme_changed.items():
         if not dry_run:
-            atomic_write(directory / file_name, data.decode('utf-8'))
+            _write_theme_file(directory / file_name, data)
         record(7, 'sync_tokens', directory / file_name)
     report['tokens_synced'] = True
     report['tokens_files'] = [_relative(directory / file_name, repo) for file_name in theme_changed]
