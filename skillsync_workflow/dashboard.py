@@ -487,7 +487,7 @@ def report_warnings(text):
     return found
 
 
-PLAN_SECTION_RE = re.compile(r'^##\s+(?:Progress|Kroki|Steps)\b', re.IGNORECASE)   # the section of the step lines of a plan (older plans: `Kroki`/`Steps`)
+PLAN_SECTION_RE = re.compile(r'^##\s+(?P<name>Progress|Kroki|Steps)\b', re.IGNORECASE)   # the section of the step lines of a plan (older plans: `Kroki`/`Steps`)
 PLAN_CHECKBOX_RE = re.compile(r'^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<rest>\S.*)$')
 STEP_GAP_FRAGMENT = 80
 _LOOKS_DOTTED_RE = re.compile(r'^(?P<letters>[A-Za-z]{1,3})[._](?P<digits>\d+[a-z]?(?:\.\d+[a-z]?)?)$')
@@ -496,10 +496,12 @@ STEP_ID_GRAMMAR = 'a step id is 1-3 capital letters, an optional `-` and digits,
 
 
 def plan_progress_lines(text):
-    """`[(phase, line)]` of the lines of the first step section of a plan (`## Progress`, older plans `## Kroki`/`## Steps`) outside code
-    fences; `phase` is the text of the last `###` heading ('' before the first). The one reader of the section for `plan-fresh` and
-    the step id warnings (the status page has its own loop, `parse_progress`, which reads `## Progress` only)."""
-    found, phase, inside, fence = [], '', False, False
+    """`[(phase, line)]` of the lines of the step section of a plan outside code fences: the first `## Progress` that has a check box,
+    else the first `## Kroki`/`## Steps` (older plans; a table of steps under that heading may precede `## Progress`), else the first
+    `## Progress`. `phase` is the text of the last `###` heading ('' before the first). The one reader of the section for `plan-fresh`
+    and the step id warnings (the status page has its own loop, `parse_progress`, which reads `## Progress` only)."""
+    sections, current, fence = [], None, False   # sections: `(is_progress, [(phase, line)])` in the order of the plan
+    phase = ''
     for line in file_lines(text):
         if line.lstrip().startswith(('```', '~~~')):
             fence = not fence
@@ -507,17 +509,22 @@ def plan_progress_lines(text):
         if fence:
             continue
         if line.startswith('## '):
-            if inside:
-                break
-            inside = bool(PLAN_SECTION_RE.match(line))
+            match = PLAN_SECTION_RE.match(line)
+            current, phase = None, ''
+            if match:
+                current = []
+                sections.append((match.group('name').lower() == 'progress', current))
             continue
-        if not inside:
+        if current is None:
             continue
         if line.startswith('### '):
             phase = line[4:].strip()
             continue
-        found.append((phase, line))
-    return found
+        current.append((phase, line))
+    progress = [lines for is_progress, lines in sections if is_progress]
+    older = [lines for is_progress, lines in sections if not is_progress]
+    with_boxes = [lines for lines in progress if any(PLAN_CHECKBOX_RE.match(line) for _phase, line in lines)]
+    return (with_boxes or older or progress or [[]])[0]
 
 
 def step_id_hint(kind, token=''):
