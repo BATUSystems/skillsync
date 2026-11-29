@@ -31,6 +31,12 @@ MAX_FILE_BYTES = 512 * 1024
 # The total limit of `skillsync status`, `dashboard show` and the status page; the `milestone` commands pass no total limit.
 STATUS_TOTAL_BYTES = 4 * 1024 * 1024
 ORDER_HEAD_BYTES = 8 * 1024   # the status that decides the order of reading comes from the beginning of the file
+# Every list after commas (`Depends on:`, `Releases:`, the `Depends on` cell of a package, the `Package` cell of the trace) has at most this
+# many items, counted before the repetitions are removed and with the broken ones; the items after it are not read (`bad-header` for a header
+# line, `bad-table` for a cell, one finding per line).
+MAX_LIST_ITEMS = 50
+# The tables `Packages` and `Owner gates` have at most this many rows (every line of the table after its separator, also a broken one).
+MAX_TABLE_ROWS = 200
 
 STATUSES = ('draft', 'planned', 'in_progress', 'done', 'abandoned')
 CLOSED_STATUSES = ('done', 'abandoned')
@@ -182,6 +188,7 @@ class Release:
     status: str | None = None
     date: str | None = None
     description: str = ''
+    end: int | None = None     # the last line of its section (the line before the next `#`/`##` heading, or the last line of the file)
 
 
 @dataclass
@@ -384,8 +391,22 @@ def _unique(values: list) -> list:
     return list(dict.fromkeys(values))
 
 
-def _items(value: str) -> list[str]:
-    return [_bare(item) for item in _bare(value).split(',')]
+def bare(value: str) -> str:
+    """A value without surrounding backticks and emphasis marks, as the header lines and cells are read (also for `Milestone:` of a plan)."""
+    return _bare(value)
+
+
+def _items(value: str, overflow) -> list[str]:
+    """At most MAX_LIST_ITEMS items of a list after commas; `overflow()` is called once when there are more (the rest is not split)."""
+    parts = _bare(value).split(',', MAX_LIST_ITEMS)
+    if len(parts) > MAX_LIST_ITEMS:
+        overflow()
+        parts = parts[:MAX_LIST_ITEMS]
+    return [_bare(item) for item in parts]
+
+
+def _too_many(report, code: str, number, what: str):
+    return lambda: report(code, number, f'{what} has more than {MAX_LIST_ITEMS} items; the items after the {MAX_LIST_ITEMS}th are not read')
 
 
 _UNPRINTABLE = ('Cc', 'Cf', 'Cs', 'Zl', 'Zp')   # controls, format characters, surrogates, line and paragraph separators
@@ -433,9 +454,10 @@ def _cells(line: str) -> list[str]:
     return [cell.strip().replace('\\|', '|') for cell in _CELL_SPLIT.split(body)]
 
 
-def _read_table(text: _Text, start: int, end: int, columns: tuple[str, ...], report) -> list[tuple[int, dict]]:
-    """Rows `(line number, {column key: cell})` of the one table of the lines `start..end`. Everything that could be a lost row is `bad-table`."""
-    state, header, rows = 'before', None, []
+def _read_table(text: _Text, start: int, end: int, columns: tuple[str, ...], report, max_rows: int | None = None) -> list[tuple[int, dict]]:
+    """Rows `(line number, {column key: cell})` of the one table of the lines `start..end`. Everything that could be a lost row is `bad-table`.
+    `max_rows`: rows (every line of the table after the separator) after it are not read, with one `bad-table`."""
+    state, header, rows, counted = 'before', None, [], 0
     for index in range(start, end):
         number, line = index + 1, text.lines[index]
         stripped = line.strip()
@@ -465,6 +487,11 @@ def _read_table(text: _Text, start: int, end: int, columns: tuple[str, ...], rep
                 state = 'after'
                 if stripped:
                     report('bad-table', number, 'a line right after the table is not a table row')
+                continue
+            counted += 1
+            if max_rows is not None and counted > max_rows:
+                if counted == max_rows + 1:
+                    report('bad-table', number, f'the table has more than {max_rows} rows; the rows after the {max_rows}th are not read')
                 continue
             cells = _cells(line)
             if not any(cells):
@@ -527,7 +554,7 @@ def _package_rows(rows, report) -> list[Package]:
             else:
                 report('bad-table', number, f'{identity}: a package belongs to one release (one version or empty)')
         if not _is_empty(cells['col_depends']):
-            for value in _items(cells['col_depends']):
+            for value in _items(cells['col_depends'], _too_many(report, 'bad-table', number, f'the dependencies of {identity}')):
                 if _PACKAGE_ID.fullmatch(value):
                     item.depends_on.append(value)
                 else:
@@ -563,7 +590,7 @@ def _requirement_rows(rows, report) -> list[Requirement]:
             if outside:
                 item.out_of_scope = outside.group(1)
             else:
-                for value in _items(cells['col_package']):
+                for value in _items(cells['col_package'], _too_many(report, 'bad-table', number, f'the packages of {identity}')):
                     if _PACKAGE_ID.fullmatch(value):
                         item.packages.append(value)
                     else:
@@ -607,6 +634,7 @@ def _decision_rows(rows, report) -> list[Decision]:
     return found
 
 
+_LIMITED_TABLES = ('packages', 'gates')   # `trace` and `decisions` have no row limit (the log only grows; its cost is linear in the file)
 _ROW_PARSERS = {'packages': ('packages', _package_rows), 'trace': ('requirements', _requirement_rows), 'gates': ('gates', _gate_rows),
                 'decisions': ('decisions', _decision_rows)}
 
@@ -682,7 +710,7 @@ def _header(item: Milestone, text: _Text, end: int, root, report) -> None:
     if 'depends' in values:
         item.depends_line, value = values['depends']
         if _bare(value) not in ('-', '–', '—'):
-            for entry in _items(value):
+            for entry in _items(value, _too_many(report, 'bad-header', item.depends_line, 'the `Depends on:` line')):
                 if _MILESTONE_ID.fullmatch(entry):
                     item.depends_on.append(entry)
                 else:
@@ -691,7 +719,7 @@ def _header(item: Milestone, text: _Text, end: int, root, report) -> None:
     if 'releases' in values:
         item.releases_line, value = values['releases']
         if not _is_empty(value):
-            for entry in _items(value):
+            for entry in _items(value, _too_many(report, 'bad-header', item.releases_line, 'the `Releases:` line')):
                 if _VERSION.fullmatch(entry):
                     item.releases.append(entry)
                 else:
@@ -784,7 +812,8 @@ def parse_milestone(content: str, path: str, root=None) -> Milestone:
             report('bad-table', None, f'the section `## {tokens.milestone_names("section_" + key)[0]}` with its table is missing')
             continue
         attribute, parser = _ROW_PARSERS[key]
-        setattr(item, attribute, parser(_read_table(text, *spans[key], columns, report), report))
+        limit = MAX_TABLE_ROWS if key in _LIMITED_TABLES else None
+        setattr(item, attribute, parser(_read_table(text, *spans[key], columns, report, limit), report))
     if 'opinion' in spans:
         item.opinions = _opinions(text, *spans['opinion'])
     return item
@@ -809,9 +838,10 @@ def parse_releases(content: str, path: str = RELEASES_PATH) -> ReleasePlan:
     current, body, versions = None, [], set()
     status_lines = 0
 
-    def close():
+    def close(end):
         if current is None:
             return
+        current.end = end
         current.description = '\n'.join(body).strip()
         if not status_lines:
             report('bad-release-entry', current.line, f'release {current.version}: the `Status:` line is missing')
@@ -824,7 +854,7 @@ def parse_releases(content: str, path: str = RELEASES_PATH) -> ReleasePlan:
                 body.append(line)
             continue
         if re.match(r'##?(?:[ \t]|$)', line):
-            close()
+            close(index)
             current, body, status_lines = None, [], 0
             match = _RELEASE_HEADING.fullmatch(line.rstrip())
             if match:
@@ -855,7 +885,7 @@ def parse_releases(content: str, path: str = RELEASES_PATH) -> ReleasePlan:
             current.date = _bare(line[len(name):]) or None
             continue
         body.append(line)
-    close()
+    close(len(text.lines))
     if text.unclosed_fence_line:
         report('bad-release-entry', text.unclosed_fence_line, 'a code block is not closed: the rest of the file is not read')
     return plan

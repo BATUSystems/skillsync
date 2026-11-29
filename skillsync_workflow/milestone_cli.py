@@ -202,7 +202,7 @@ def _graph_failed(report: mc.Report) -> bool:
     (its dependencies are unknown, so its place in the layers is a guess)."""
     return any(finding.code in mc.GRAPH_ERROR_CODES
                or (finding.code == 'file-skipped' and (finding.path + '/').startswith(ms.MILESTONE_DIR + '/'))
-               for finding in report.findings)
+               for finding in report.all_findings)   # the complete list: the 50 shown findings per file may leave the cycle out
 
 
 def _list_row(state) -> dict:

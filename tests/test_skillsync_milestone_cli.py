@@ -200,6 +200,20 @@ class Commands(Tree):
         self.assertEqual(code, 0)
         self.assertFalse(self.row(data, 'M3')['ready'])
 
+    def test_graph_fails_for_a_cycle_hidden_behind_fifty_findings(self):
+        # M1 depends on itself; 49 broken items of `Depends on:` (line 4) and the name of the file (`id-mismatch`, no line) give 50 findings
+        # that sort before `cycle`, so the cycle is left out of the 50 shown ones and only `too-many-findings` stands for it
+        depends = ', '.join(['x'] * 49 + ['M1'])
+        self.put('docs/milestones/M1-Demo.md', base.doc(1, depends=depends))
+        code, graph = self.milestone('graph')
+        shown = [item['code'] for item in graph['findings']]
+        self.assertNotIn('cycle', shown)
+        self.assertEqual(shown[-1], 'too-many-findings')
+        self.assertEqual(len(shown), mc.MAX_FINDINGS_PER_FILE + 1)
+        self.assertEqual((code, graph['status']), (1, 'FAIL'))
+        code, check = self.milestone('check')
+        self.assertEqual((code, check['status']), (1, 'FAIL'))
+
     def test_a_skipped_release_plan_does_not_fail_the_graph(self):
         self.files(base.doc(1))
         self.put('docs/releases.md', b'\xff\xfe broken')

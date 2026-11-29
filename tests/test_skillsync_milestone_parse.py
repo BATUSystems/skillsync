@@ -7,6 +7,7 @@ Dowód zdolności do porażki (mutacje, które muszą zaczerwienić testy):
 - kolejność czytania inna niż: plan wydań, niezamknięte, zamknięte, od najwyższego numeru -> `Limits`.
 """
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -500,7 +501,10 @@ class HostileInput(unittest.TestCase):
         start = time.monotonic()
         item = parse(text, 'docs/milestones/M1-a.md')
         parse_plan = ms.parse_releases(f'## Release{run}1.0{run}x\n')
-        self.assertLess(time.monotonic() - start, 5.0)
+        elapsed = time.monotonic() - start
+        sys.stderr.write(f'\n[milestone timing] long runs of spaces {elapsed:.3f} s ({platform.system()})\n')
+        if platform.system() == 'Linux':   # the spec measures the thresholds on Linux; elsewhere the time is only written down
+            self.assertLess(elapsed, 5.0)
         self.assertEqual(codes(item), ['bad-header'])
         self.assertEqual(len(parse_plan.releases), 1)
 
@@ -508,6 +512,111 @@ class HostileInput(unittest.TestCase):
         number = '9' * 6000
         item = parse(minimal().replace('Depends on: -', f'Depends on: M{number}'), f'docs/milestones/M{number}-a.md')
         self.assertEqual((item.number, item.depends_on), (None, []))
+
+
+def with_rows(text, title, rows):
+    """`text` with `rows` (lines) put right after the header and the separator of the table of the section `## <title>`."""
+    start = text.index(f'## {title}\n\n') + len(f'## {title}\n\n')
+    after = text.index('\n', text.index('\n', start) + 1) + 1
+    return text[:after] + ''.join(rows) + text[after:]
+
+
+class ListAndTableLimits(unittest.TestCase):
+    """Spec, „Limity list i tabel”: 50 items per list (before the repetitions are removed, broken ones too), 200 rows of `Packages` and
+    `Owner gates`; the excess is one `bad-header` (header line) or `bad-table` (cell, rows) and is not read."""
+
+    def findings(self, item, code):
+        return [finding for finding in item.findings if finding.code == code]
+
+    def test_depends_on(self):
+        for count, codes_seen in ((50, []), (51, ['bad-header'])):
+            with self.subTest(count=count):
+                item = parse(minimal(depends=', '.join(f'M{k}' for k in range(2, 2 + count))), 'docs/milestones/M1-a.md')
+                self.assertEqual(codes(item), codes_seen)
+                self.assertEqual(item.depends_on, [f'M{k}' for k in range(2, 52)])
+                if codes_seen:
+                    self.assertEqual([finding.line for finding in item.findings], [item.depends_line])
+
+    def test_counted_before_removing_repetitions_and_with_broken_items(self):
+        item = parse(minimal(depends=', '.join(['M2'] * 51)), 'docs/milestones/M1-a.md')
+        self.assertEqual((codes(item), item.depends_on), (['bad-header'], ['M2']))
+        item = parse(minimal(depends=', '.join(['x'] * 49 + ['M2', 'M3'])), 'docs/milestones/M1-a.md')
+        overflow = [finding for finding in self.findings(item, 'bad-header') if 'more than' in finding.message]
+        self.assertEqual(len(overflow), 1)
+        self.assertEqual(item.depends_on, ['M2'])   # the 51st item (M3) is not read
+        item = parse(minimal(depends=', '.join(['M2'] * 50)), 'docs/milestones/M1-a.md')
+        self.assertEqual((codes(item), item.depends_on), ([], ['M2']))
+
+    def test_releases(self):
+        for count, codes_seen in ((50, []), (51, ['bad-header'])):
+            with self.subTest(count=count):
+                versions = ', '.join(f'1.{k}' for k in range(count))
+                item = parse(minimal(extra=f'Releases: {versions}\n'), 'docs/milestones/M1-a.md')
+                self.assertEqual(codes(item), codes_seen)
+                self.assertEqual(len(item.releases), 50)
+
+    def test_package_dependency_cell(self):
+        for count, codes_seen in ((50, []), (51, ['bad-table'])):
+            with self.subTest(count=count):
+                cell = ', '.join(f'P{k}' for k in range(2, 2 + count))
+                item = parse(with_rows(minimal(), 'Packages', [f'| P1 | a | | {cell} | f | low | | |\n']), 'docs/milestones/M1-a.md')
+                self.assertEqual(codes(item), codes_seen)
+                self.assertEqual(len(item.packages[0].depends_on), 50)
+                self.assertEqual([finding.line for finding in item.findings], [item.packages[0].line] * len(codes_seen))
+
+    def test_trace_package_cell(self):
+        for count, codes_seen in ((50, []), (51, ['bad-table'])):
+            with self.subTest(count=count):
+                cell = ', '.join(f'P{k}' for k in range(1, 1 + count))
+                item = parse(with_rows(minimal(), 'Requirements trace', [f'| W1 | {cell} | K | t | |\n']), 'docs/milestones/M1-a.md')
+                self.assertEqual(codes(item), codes_seen)
+                self.assertEqual(len(item.requirements[0].packages), 50)
+
+    def test_packages_and_gates_tables(self):
+        cases = (('Packages', lambda k: f'| P{k} | a | | | f | low | | |\n', 'packages'),
+                 ('Owner gates', lambda k: f'| B{k} | g | closure | |\n', 'gates'))
+        for title, row, attribute in cases:
+            for count, codes_seen in ((200, []), (201, ['bad-table'])):
+                with self.subTest(table=title, count=count):
+                    item = parse(with_rows(minimal(), title, [row(k) for k in range(1, count + 1)]), 'docs/milestones/M1-a.md')
+                    self.assertEqual(codes(item), codes_seen)
+                    self.assertEqual(len(getattr(item, attribute)), 200)
+                    if codes_seen:
+                        self.assertEqual(len(item.findings), 1)
+
+    def test_broken_and_blank_rows_count(self):
+        rows = [f'| P{k} | a | | | f | low | | |\n' for k in range(1, 199)] + ['| broken |\n', '| | | | | | | | |\n', '| P300 | a | | | f | low | | |\n']
+        item = parse(with_rows(minimal(), 'Packages', rows), 'docs/milestones/M1-a.md')
+        limit = [finding for finding in item.findings if 'more than 200 rows' in finding.message]
+        self.assertEqual(len(limit), 1)
+        self.assertEqual(limit[0].line, item.packages[-1].line + 3)   # the 201st line of the table
+        self.assertNotIn('P300', [package.id for package in item.packages])
+
+    def test_trace_and_log_have_no_row_limit(self):
+        text = with_rows(minimal(), 'Requirements trace', [f'| W{k} | | K | t | |\n' for k in range(1, 400)])
+        text = with_rows(text, 'Decision log', [f'| D{k} | 2026-01-01 | q | c | s |\n' for k in range(1, 400)])
+        item = parse(text, 'docs/milestones/M1-a.md')
+        self.assertEqual((codes(item), len(item.requirements), len(item.decisions)), ([], 399, 399))
+
+    def test_the_rest_of_a_long_list_is_not_split(self):
+        cell = 'P1,' * 200_000
+        start = time.monotonic()
+        item = parse(with_rows(minimal(), 'Packages', [f'| P2 | a | | {cell} | f | low | | |\n']), 'docs/milestones/M1-a.md')
+        elapsed = time.monotonic() - start
+        sys.stderr.write(f'\n[milestone timing] list of 200 000 items {elapsed:.3f} s ({platform.system()})\n')
+        if platform.system() == 'Linux':
+            self.assertLess(elapsed, 5.0)
+        self.assertEqual(item.packages[0].depends_on, ['P1'])
+        self.assertEqual(codes(item), ['bad-table'])
+
+    def test_bare_is_public(self):
+        self.assertEqual(ms.bare(' `**M2/P3**` '), 'M2/P3')
+
+
+class ReleaseSections(unittest.TestCase):
+    def test_end_of_each_section(self):
+        plan = ms.parse_releases('# R\n\n## Release 1.0\n\nStatus: planned\n\n## Notes\n\ntext\n\n## Release 2.0\n\nStatus: planned\n')
+        self.assertEqual([(release.line, release.end) for release in plan.releases], [(3, 6), (11, 13)])
 
 
 class Masking(unittest.TestCase):

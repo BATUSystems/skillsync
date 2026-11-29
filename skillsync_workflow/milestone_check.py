@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import itertools
 import re
 from dataclasses import dataclass, field
 
@@ -27,11 +28,15 @@ ERROR_CODES = (
     'cycle', 'unknown-dependency', 'duplicate-id', 'id-mismatch', 'bad-header', 'unknown-status', 'bad-table', 'package-cycle',
     'unknown-package', 'duplicate-entry', 'unknown-decision', 'package-dependency-dropped', 'done-incomplete', 'dependency-abandoned',
     'missing-release-plan', 'bad-release-entry', 'unknown-release', 'duplicate-release', 'package-release-not-listed', 'release-order',
-    'released-incomplete', 'bad-ticket', 'bad-source', 'file-skipped')
+    'released-incomplete', 'bad-ticket', 'bad-source', 'file-skipped', 'too-many-findings')
 WARNING_CODES = (
     'no-opinion', 'started-before-dependency', 'milestone-unverified', 'unknown-plan-link', 'duplicate-plan-link', 'source-changed',
     'source-unverified', 'untracked-files', 'unassigned-release', 'release-cancelled', 'empty-slice', 'release-dependency-order',
-    'bad-config', 'progress-mismatch', 'tracker-drift', 'tracker-unverified')
+    'bad-config', 'progress-mismatch', 'tracker-drift', 'tracker-unverified', 'too-many-findings')
+# `too-many-findings` is on both lists: an error when an error is among the findings it stands for, else a warning (its own severity).
+TOO_MANY_FINDINGS = 'too-many-findings'
+MAX_FINDINGS_PER_FILE = 50     # findings shown per file, in the order of the lines; then one `too-many-findings`
+MAX_REASONS = 20               # reasons in `blockedBy` of one milestone or package; more gives `blockedByTruncated: true`
 # Errors after which `milestone graph` cannot draw a correct graph (exit 1 of `graph`); the others are shown beside a drawn graph.
 GRAPH_ERROR_CODES = ('cycle', 'duplicate-id')
 BLOCKER_CODES = ('milestone-status', 'milestone-dependency', 'package-dependency', 'open-gate', 'has-plan', 'received', 'dropped',
@@ -48,6 +53,7 @@ _PLAN_LINK_NAME = 'Milestone:'
 
 
 def severity(code: str) -> str:
+    """The severity of a code; `too-many-findings` carries its own (this gives `warning` for it)."""
     return 'warning' if code in WARNING_CODES else 'error'
 
 
@@ -69,7 +75,7 @@ class PlanLink:
     @property
     def target(self) -> tuple[str, str] | None:
         """`(M<n>, P<k>)` at the start of the value (after `**`, `_` and backticks; a note may follow), or None for another shape."""
-        match = _PLAN_LINK.match(ms._bare(self.value))
+        match = _PLAN_LINK.match(ms.bare(self.value))
         return (match.group(1), match.group(2)) if match else None
 
 
@@ -138,7 +144,8 @@ class PackageState:
     package: ms.Package
     release: str | None        # effective: the cell, or the one listed release when the cell is empty; None = unassigned
     ready: bool = False
-    blocked_by: list = field(default_factory=list)
+    blocked_by: list = field(default_factory=list)   # at most MAX_REASONS, in the fixed order of the spec
+    truncated: bool = False    # more reasons than MAX_REASONS (`blockedByTruncated`)
 
 
 @dataclass
@@ -153,12 +160,13 @@ class RequirementState:
 class MilestoneState:
     milestone: ms.Milestone
     ready: bool = False        # "ready to start": `planned`, every dependency `done`, no error here or in any dependency
-    blocked_by: list = field(default_factory=list)
+    blocked_by: list = field(default_factory=list)   # at most MAX_REASONS, in the fixed order of the spec
+    truncated: bool = False    # more reasons than MAX_REASONS (`blockedByTruncated`)
     errors: dict = field(default_factory=dict)      # error code -> path of the first file with it (own and of all dependencies)
     packages: list = field(default_factory=list)    # PackageState, in the order of the table
     requirements: list = field(default_factory=list)
     slices: list = field(default_factory=list)      # listed releases in the order of the plan, other versions, then unassigned
-    issues: list = field(default_factory=list)      # findings of the file of the milestone
+    issues: list = field(default_factory=list)      # shown findings of the file of the milestone (at most 50 and `too-many-findings`)
     layer: int | None = None   # layer of the graph (0: no dependency); None: in or behind a cycle
     _index: tuple = field(default=(None, None), repr=False, compare=False)   # (the slices list it was built from, version -> Slice)
 
@@ -206,19 +214,20 @@ class Graph:
 
 @dataclass
 class Report:
-    status: str                # 'PASS' or 'FAIL' (an error); a broken input is the caller's `BLOCKED`
-    findings: list             # every finding of the parser and of the checks, sorted
+    status: str                # 'PASS' or 'FAIL' (an error among ALL findings); a broken input is the caller's `BLOCKED`
+    findings: list             # the shown findings: per file at most MAX_FINDINGS_PER_FILE in the order of the lines, then `too-many-findings`
     milestones: list           # MilestoneState, by number
     releases: list             # ReleaseState, in the order of the release plan
     graph: Graph
     enabled: bool = False
+    all_findings: list = field(default_factory=list)   # every finding, sorted; status, exit codes and readiness come from this list
 
     def milestone(self, identity: str) -> list:
         """All states with the id (two when the id is used twice)."""
         return [state for state in self.milestones if state.id == identity]
 
     def graph_status(self) -> str:
-        return 'FAIL' if any(finding.code in GRAPH_ERROR_CODES for finding in self.findings) else 'PASS'
+        return 'FAIL' if any(finding.code in GRAPH_ERROR_CODES for finding in self.all_findings) else 'PASS'
 
 
 # --------------------------------------------------------------------------- graph
@@ -510,7 +519,7 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
     # errors: own, of the release plan (for milestones with releases), then over the dependencies
     own_errors: dict = {}
     for finding in findings:
-        if finding.severity == 'error':
+        if finding.severity == 'error' and finding.code != TOO_MANY_FINDINGS:   # the complete list: readiness never depends on the cap
             own_errors.setdefault(finding.path, {}).setdefault(finding.code, finding.path)
     plan_errors = own_errors.get(plan.path, {})
     totals: list = [None] * len(components)
@@ -529,8 +538,9 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
                         merged.setdefault(code, path)
         totals[number] = merged
 
+    shown = cap_findings(findings)
     issues_of: dict = {}
-    for finding in findings:
+    for finding in shown:
         issues_of.setdefault(finding.path, []).append(finding)
     for position, state in enumerate(states):
         state.errors = totals[component_of[position]]
@@ -556,14 +566,40 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
     starts = [release.line for release in plan.releases] if plan.parsed else []
     for finding in issues_of.get(plan.path, []):
         section = bisect.bisect_right(starts, finding.line) - 1 if finding.line is not None else -1
-        if section >= 0:
+        # only inside the section of that release: a line after its end is in a section that is no release (e.g. `## Notes`)
+        if section >= 0 and (plan.releases[section].end is None or finding.line <= plan.releases[section].end):
             views[plan.releases[section].version].issues.append(finding)
+    visible = {id(finding) for finding in shown}
     for version, view in views.items():
-        view.issues += release_notes.get(version, [])
+        view.issues += [finding for finding in release_notes.get(version, []) if id(finding) in visible]
     releases = list(views.values())
 
     status = 'FAIL' if any(finding.severity == 'error' for finding in findings) else 'PASS'
-    return Report(status, findings, states, releases, graph, project.enabled)
+    return Report(status, shown, states, releases, graph, project.enabled, findings)
+
+
+def cap_findings(findings: list, limit: int = MAX_FINDINGS_PER_FILE) -> list:
+    """Per file at most `limit` findings in the given order (`findings` is sorted by path and line, so a file is one run), then one
+    `too-many-findings` with the number left out; it is an error when an error is among them. Linear."""
+    shown, path, number, omitted, error = [], None, 0, 0, False
+
+    def flush():
+        if omitted:
+            shown.append(Finding(TOO_MANY_FINDINGS, path, None, f'{omitted} more findings of this file are not shown',
+                                 'error' if error else 'warning'))
+
+    for finding in findings:
+        if finding.path != path:
+            flush()
+            path, number, omitted, error = finding.path, 0, 0, False
+        number += 1
+        if number <= limit:
+            shown.append(finding)
+        else:
+            omitted += 1
+            error = error or finding.severity == 'error'
+    flush()
+    return shown
 
 
 def _check_dependencies(item, targets, add) -> None:
@@ -769,52 +805,73 @@ def _normal(path: str | None) -> str | None:
     return '/'.join(parts)
 
 
+def _first_reasons(reasons) -> tuple[list, bool]:
+    """At most MAX_REASONS reasons of a lazy iterable and whether there were more: the iterable is read up to the 21st reason, never further."""
+    found = list(itertools.islice(reasons, MAX_REASONS + 1))
+    return found[:MAX_REASONS], len(found) > MAX_REASONS
+
+
 def _readiness(state: MilestoneState, targets: list, links: dict, own_plan: str | None) -> None:
+    """`ready` and `blocked_by` of the milestone and its packages. Reasons in the fixed order of the spec: `data-error` (by code),
+    `milestone-status`, `milestone-dependency` (order of `Depends on:`, then path), `package-dependency` (order of the cell), `open-gate`
+    (order of the table), `has-plan` (by path), `received`, `dropped`. They are produced lazily and read up to the 21st, so the work per package
+    does not grow with the number of dependencies; `ready` is "no reason at all"."""
     item = state.milestone
     data = [Blocker('data-error', code, path) for code, path in sorted(state.errors.items())]
-    waiting, by_id = [], {}
+    by_id: dict = {}
     for target in targets:
         by_id.setdefault(target.id, []).append(target)
-    for dependency in item.depends_on:
-        found = by_id.get(dependency, [])
-        if not found:
-            waiting.append(Blocker('milestone-dependency', dependency, None))
-        for target in found:
-            if target.status != 'done':
-                waiting.append(Blocker('milestone-dependency', dependency, target.path))
-    if item.status != 'planned':
-        state.blocked_by.append(Blocker('milestone-status', item.status, item.path))
-    state.blocked_by += waiting + data
+
+    def waiting():
+        for dependency in item.depends_on:
+            found = by_id.get(dependency)
+            if not found:
+                yield Blocker('milestone-dependency', dependency, None)
+                continue
+            for target in sorted(found, key=lambda target: target.path) if len(found) > 1 else found:
+                if target.status != 'done':
+                    yield Blocker('milestone-dependency', dependency, target.path)
+
+    def status_of(allowed):
+        if item.status not in allowed:
+            yield Blocker('milestone-status', item.status, item.path)
+
+    state.blocked_by, state.truncated = _first_reasons(itertools.chain(data, status_of(('planned',)), waiting()))
     state.ready = not state.blocked_by
     if not item.parsed:
         return
     own = _normal(own_plan)
     packages = _first_packages(item)
-    common = []
-    if item.status not in ('planned', 'in_progress'):
-        common.append(Blocker('milestone-status', item.status, item.path))
-    common += waiting
-    open_gates = {}   # package id -> open gates before it, in the order of the table
+    # the reasons every package shares, read once and only as far as one package could need them
+    common, common_more = _first_reasons(itertools.chain(data, status_of(('planned', 'in_progress')), waiting()))
+    open_gates: dict = {}   # package id -> open gates before it, in the order of the table
     for gate in item.gates:
         if gate.result is None and gate.before not in (None, ms.BEFORE_CLOSURE):
             open_gates.setdefault(gate.before, []).append(gate)
-    for package in item.packages:
-        view = PackageState(package, effective_release(item, package))
-        blocked = list(common)
+
+    def own_reasons(package):
         for dependency in package.depends_on:
             target = packages.get(dependency)
             if target is None or target.received is None:
-                blocked.append(Blocker('package-dependency', dependency, item.path))
+                yield Blocker('package-dependency', dependency, item.path)
         for gate in open_gates.get(package.id, ()):
-            blocked.append(Blocker('open-gate', gate.id, item.path))
-        for link in links.get((item.id, package.id), []):
-            if _normal(link.path) != own:
-                blocked.append(Blocker('has-plan', package.id, link.path))
+            yield Blocker('open-gate', gate.id, item.path)
+        plans = links.get((item.id, package.id))
+        if plans:
+            for link in sorted(plans, key=lambda link: link.path):
+                if _normal(link.path) != own:   # the plan of `--plan` gives no reason and takes no place
+                    yield Blocker('has-plan', package.id, link.path)
         if package.received is not None:
-            blocked.append(Blocker('received', package.id, item.path))
+            yield Blocker('received', package.id, item.path)
         if package.dropped is not None:
-            blocked.append(Blocker('dropped', package.id, item.path))
-        view.blocked_by = blocked + data
+            yield Blocker('dropped', package.id, item.path)
+
+    for package in item.packages:
+        view = PackageState(package, effective_release(item, package))
+        if common_more:
+            view.blocked_by, view.truncated = list(common), True
+        else:
+            view.blocked_by, view.truncated = _first_reasons(itertools.chain(common, own_reasons(package)))
         view.ready = not view.blocked_by
         state.packages.append(view)
 
@@ -830,6 +887,8 @@ def package_dict(view: PackageState, detail: bool = False) -> dict:
     found = {'id': package.id, 'title': package.title, 'release': view.release,
              'received': None if package.received is None else {'sha': package.received.sha, 'date': package.received.date},
              'ready': view.ready, 'blockedBy': [blocker.as_dict() for blocker in view.blocked_by]}
+    if view.truncated:
+        found['blockedByTruncated'] = True
     if detail:
         found.update({'line': package.line, 'dependsOn': list(package.depends_on), 'fileArea': package.file_area, 'risk': package.risk,
                       'specPlan': package.spec_plan,
@@ -850,6 +909,7 @@ def milestone_dict(state: MilestoneState, detail: bool = False) -> dict:
     found = {
         'id': item.id, 'path': item.path, 'title': item.title, 'status': item.status, 'dependsOn': list(item.depends_on),
         'ready': state.ready, 'blockedBy': [blocker.as_dict() for blocker in state.blocked_by],
+        **({'blockedByTruncated': True} if state.truncated else {}),
         'progress': state.total().counts(),
         'packages': [package_dict(view, detail) for view in state.packages],
         'releases': [part.as_dict() for part in state.slices],

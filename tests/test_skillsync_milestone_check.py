@@ -9,6 +9,7 @@ Dowód zdolności do porażki (mutacje, które muszą zaczerwienić testy):
 - kwadratowe przejścia (deduplikacja list parsera, skan wycinków, bramek, planu wydań) -> `ProjectAtTheLimits`.
 """
 import os
+import platform
 import re
 import shutil
 import sys
@@ -33,13 +34,15 @@ DROPPED = 'dropped 2026-01-06 (D1)'
 OPINION = '- 2026-01-02: "Fine." Effect: none.'
 SPEC_ERRORS = """cycle unknown-dependency duplicate-id id-mismatch bad-header unknown-status bad-table package-cycle unknown-package
 duplicate-entry unknown-decision package-dependency-dropped done-incomplete dependency-abandoned missing-release-plan bad-release-entry
-unknown-release duplicate-release package-release-not-listed release-order released-incomplete bad-ticket bad-source file-skipped""".split()
+unknown-release duplicate-release package-release-not-listed release-order released-incomplete bad-ticket bad-source file-skipped
+too-many-findings""".split()
 SPEC_WARNINGS = """no-opinion started-before-dependency milestone-unverified unknown-plan-link duplicate-plan-link source-changed
 source-unverified untracked-files unassigned-release release-cancelled empty-slice release-dependency-order bad-config progress-mismatch
-tracker-drift tracker-unverified""".split()
+tracker-drift tracker-unverified too-many-findings""".split()
 PARSER_CODES = {'file-skipped', 'bad-header', 'unknown-status', 'id-mismatch', 'bad-table', 'bad-ticket', 'bad-source', 'duplicate-entry',
                 'bad-release-entry', 'duplicate-release'}
 LATER_PHASE_CODES = {'bad-config', 'tracker-drift', 'tracker-unverified'}   # F4
+CAP_CODES = {'too-many-findings'}   # its own scenarios: `FindingsCap`
 
 
 def table(title, columns, rows):
@@ -75,6 +78,13 @@ def doc(number, status='planned', depends='-', releases=None, closure=None, sour
 
 def releases_doc(*entries):
     return '# Releases\n\n' + ''.join(f'## Release {version}\n\nStatus: {status}\n\n' for version, status in entries)
+
+
+def assert_time(test, elapsed, limit, what):
+    """The spec measures the time thresholds on Linux: there they are asserted, elsewhere the time is only written down."""
+    sys.stderr.write(f'\n[milestone timing] {what} {elapsed:.3f} s (limit {limit} s, {platform.system()})\n')
+    if platform.system() == 'Linux':
+        test.assertLess(elapsed, limit, what)
 
 
 def codes(report, path=None):
@@ -214,7 +224,7 @@ class EveryCheckCode(Project):
         return self.check(plans=plans, untracked=untracked)
 
     def test_every_code_of_the_check(self):
-        wanted = [code for code in SPEC_ERRORS + SPEC_WARNINGS if code not in PARSER_CODES | LATER_PHASE_CODES]
+        wanted = [code for code in SPEC_ERRORS + SPEC_WARNINGS if code not in PARSER_CODES | LATER_PHASE_CODES | CAP_CODES]
         for code in wanted:
             with self.subTest(code=code):
                 self.tearDown_root()
@@ -304,8 +314,9 @@ def heavy_project(versions=12000, packages=4500, gates=4500, depends=28000, smal
 
 
 class ProjectAtTheLimits(Project):
-    """Parse and check of a project at the limits must stay linear. On the station (Python 3.11) each part takes about 0.5 s here, while
-    the quadratic versions took about 11 s (parser) and 10 s (check); the threshold of each part leaves a margin of about 10x for slow CI."""
+    """Lists far over the limits of the spec (12 000 releases, 28 000 dependencies) are cut without a cost that grows with them. On the
+    station (Python 3.11) each part takes about 0.5 s here, while the quadratic versions took about 11 s (parser) and 10 s (check); the
+    threshold of each part leaves a margin of about 10x. Asserted on Linux only."""
     THRESHOLD = 5.0
 
     def test_time_at_the_limits(self):
@@ -320,13 +331,20 @@ class ProjectAtTheLimits(Project):
         report = mc.check_project(project, self.root)
         checked = time.monotonic()
         self.assertTrue(all(item.parsed for item in project.milestones))
-        self.assertLess(parsed - started, self.THRESHOLD, 'parse_project')
-        self.assertLess(checked - parsed, self.THRESHOLD, 'check_project')
-        self.assertEqual(len(self.state(report, 'M1').slices), 12000)
-        self.assertEqual(blocker_codes(self.package(report, 'M2', 'P7')), [('open-gate', 'B7')])
-        self.assertEqual(len(self.state(report, 'M3').packages[0].package.depends_on), 28000)
-        self.assertEqual(len(report.releases), 12000)
-        self.assertEqual(len(self.state(report, 'M199').milestone.depends_on), 198)
+        assert_time(self, parsed - started, self.THRESHOLD, 'parse_project, lists over the limits')
+        assert_time(self, checked - parsed, self.THRESHOLD, 'check_project, lists over the limits')
+        first = self.state(report, 'M1').milestone
+        self.assertEqual(len(first.releases), ms.MAX_LIST_ITEMS)
+        self.assertEqual(len(first.packages), ms.MAX_TABLE_ROWS)
+        self.assertEqual(blocker_codes(self.package(report, 'M2', 'P7')), [('data-error', 'bad-table'), ('open-gate', 'B7')])
+        self.assertEqual(len(self.state(report, 'M2').milestone.gates), ms.MAX_TABLE_ROWS)
+        self.assertEqual(len(self.state(report, 'M3').packages[0].package.depends_on), ms.MAX_LIST_ITEMS)
+        self.assertEqual(len(report.releases), 12000)   # the release plan has no limit of its own (only the size of the file)
+        last = self.state(report, 'M199')
+        self.assertEqual(last.milestone.depends_on, [f'M{k}' for k in range(1, 51)])
+        self.assertIn(('data-error', 'bad-header'), blocker_codes(last))
+        self.assertEqual(sorted({finding.code for finding in report.all_findings
+                                 if finding.path == path_of(199) and finding.severity == 'error'}), ['bad-header'])
 
     def test_repeated_entries_of_long_lists_keep_the_first_order(self):
         self.files(doc(1, depends='M3, M2, M3', releases='2.0, 1.0, 2.0', packages=[('P1', '', 'P3, P2, P3', ''), ('P2', '', '', ''),
@@ -335,6 +353,213 @@ class ProjectAtTheLimits(Project):
         item = self.state(self.check(), 'M1').milestone
         self.assertEqual((item.depends_on, item.releases), (['M3', 'M2'], ['2.0', '1.0']))
         self.assertEqual((item.packages[0].depends_on, item.requirements[0].packages), (['P3', 'P2'], ['P2', 'P1']))
+
+
+def limits_project(files=200, packages=200, depends=50):
+    """The fixture of the spec ("Strategia testów"): `files` milestones of `packages` packages each, every milestone depending on the 50
+    milestones before it (none `done`), every package on the 50 packages before it (none received), a gate before each package and a data
+    error (`bad-header` of `Source:`) in every file."""
+    found = {}
+    for number in range(1, files + 1):
+        rows = [(f'P{k}', '', ', '.join(f'P{j}' for j in range(max(1, k - depends), k)), '') for k in range(1, packages + 1)]
+        found[path_of(number)] = doc(number, depends=', '.join(f'M{k}' for k in range(max(1, number - depends), number)) or '-',
+                                     source='elsewhere', packages=rows, gates=[(f'B{k}', f'P{k}', '') for k in range(1, packages + 1)],
+                                     requirements=[(f'W{k}', ', '.join(f'P{j}' for j in range(max(1, k - depends + 1), k + 1)), 't')
+                                                   for k in range(1, packages + 1)])
+    return found
+
+
+class SpecLimitsFixture(Project):
+    """200 files x 200 packages, 50 unready dependencies in the header and in the cells, a data error in every file. Each package carries
+    20 reasons and `blockedByTruncated`; the reasons are made lazily, so their number (counted on `Blocker`) grows with the packages, not
+    with packages x dependencies. On the station (Python 3.11): parse 5.9 s (21 MiB, the commands have no total limit), check 1.4 s.
+    Times are asserted on Linux only."""
+
+    def test_reasons_are_cut_and_the_cost_does_not_grow_with_the_dependencies(self):
+        files = limits_project()
+        sizes = [len(text.encode('utf-8')) for text in files.values()]
+        self.assertEqual(len(files), ms.MAX_FILES)
+        self.assertLess(max(sizes), ms.MAX_FILE_BYTES)
+        for rel, text in files.items():
+            self.put(rel, text)
+        made = [0]
+
+        class Counted(mc.Blocker):
+            # the generated `__init__` of a dataclass ignores a `__post_init__` added by a subclass, so count in `__init__`
+            def __init__(self, *args, **kwargs):
+                made[0] += 1
+                super().__init__(*args, **kwargs)
+
+        started = time.monotonic()
+        project = ms.parse_project(self.root)
+        parsed = time.monotonic()
+        with unittest.mock.patch.object(mc, 'Blocker', Counted):
+            report = mc.check_project(project, self.root)
+        checked = time.monotonic()
+        rows = [mc.milestone_dict(state) for state in report.milestones]
+        assert_time(self, parsed - started, 30.0, 'parse_project, 200 x 200 packages')
+        assert_time(self, checked - parsed, 10.0, 'check_project, 200 x 200 packages')
+        self.assertTrue(all(item.parsed for item in project.milestones))
+        packages = [package for row in rows for package in row['packages']]
+        self.assertEqual(len(packages), 200 * 200)
+        self.assertFalse(any(package['ready'] for package in packages))
+        self.assertTrue(all(len(package['blockedBy']) <= mc.MAX_REASONS for package in packages))
+        # from M21 on a milestone alone gives 1 data error and at least 20 unfinished dependencies: every package of it is cut
+        late = [package for row in rows[20:] for package in row['packages']]
+        self.assertTrue(all(len(package['blockedBy']) == mc.MAX_REASONS and package.get('blockedByTruncated') is True for package in late))
+        self.assertTrue(all(row.get('blockedByTruncated') is True for row in rows[20:]))
+        self.assertNotIn('blockedByTruncated', rows[0]['packages'][0])   # M1/P1: data error and open gate only
+        last = self.package(report, 'M200', 'P200')
+        self.assertEqual(blocker_codes(last)[:2], [('data-error', 'bad-header'), ('milestone-dependency', 'M150')])
+        # without the lazy cut every package would make about 50 + 50 + 1 reasons (4 million); with it at most 21 per package
+        self.assertGreater(made[0], 0)
+        self.assertLess(made[0], 200 * 200 * (mc.MAX_REASONS + 2))
+        self.assertEqual(len(report.findings), 200)   # one data error per file, nothing to cut
+        self.assertEqual(report.status, 'FAIL')
+
+
+class FindingsCap(Project):
+    """At most 50 findings per file in the order of the lines, then one `too-many-findings`; status and readiness from all findings."""
+
+    def unknown(self, count):
+        return [(f'W{k}', 'P9', 't') for k in range(1, count + 1)]
+
+    def test_fifty_and_fifty_one(self):
+        for count, shown in ((50, 50), (51, 51)):
+            with self.subTest(count=count):
+                self.files(doc(1, requirements=self.unknown(count)))
+                report = self.check()
+                mine = [finding for finding in report.findings if finding.path == path_of(1)]
+                self.assertEqual(len(mine), shown)
+                self.assertEqual(len(report.all_findings), count)
+                if count > 50:
+                    self.assertEqual((mine[-1].code, mine[-1].severity, mine[-1].line), ('too-many-findings', 'error', None))
+                    self.assertIn('1 more', mine[-1].message)
+                    self.assertEqual([finding.line for finding in mine[:-1]], sorted(finding.line for finding in mine[:-1]))
+                else:
+                    self.assertNotIn('too-many-findings', codes(report))
+                self.assertEqual(report.status, 'FAIL')
+
+    def test_only_warnings_left_out(self):
+        self.files(doc(1, status='draft', packages=[(f'P{k}', '', '', RECEIVED) for k in range(1, 53)]))
+        report = self.check()
+        marker = report.findings[-1]
+        self.assertEqual((marker.code, marker.severity), ('too-many-findings', 'warning'))
+        self.assertIn('2 more', marker.message)
+        self.assertEqual(report.status, 'PASS')
+        self.assertIn('too-many-findings', [issue['code'] for issue in mc.milestone_dict(self.state(report, 'M1'))['issues']])
+
+    def test_a_hidden_error_still_fails_and_blocks(self):
+        # 52 warnings on the status line come first; the error on a later line is not shown
+        self.files(doc(1, status='draft', packages=[(f'P{k}', '', '', RECEIVED) for k in range(1, 53)], requirements=[('W1', 'P99', 't')]),
+                   doc(2, depends='M1', packages=[('P1', '', '', '')]))
+        report = self.check()
+        self.assertNotIn('unknown-package', [finding.code for finding in report.findings])
+        self.assertIn('unknown-package', [finding.code for finding in report.all_findings])
+        marker = [finding for finding in report.findings if finding.code == 'too-many-findings']
+        self.assertEqual([finding.severity for finding in marker], ['error'])
+        self.assertEqual(report.status, 'FAIL')
+        self.assertIn(('data-error', 'unknown-package'), blocker_codes(self.package(report, 'M2', 'P1')))
+        self.assertNotIn(('data-error', 'too-many-findings'), blocker_codes(self.package(report, 'M2', 'P1')))
+
+    def test_graph_status_uses_all_findings(self):
+        self.files(doc(1, depends='M2', status='draft', packages=[(f'P{k}', '', '', RECEIVED) for k in range(1, 60)]), doc(2, depends='M1'))
+        report = self.check()
+        self.assertEqual(report.graph_status(), 'FAIL')
+
+    def test_cap_is_per_file_and_keeps_files_apart(self):
+        self.files(doc(1, requirements=self.unknown(60)), doc(2, requirements=self.unknown(3)))
+        report = self.check()
+        self.assertEqual(len([finding for finding in report.findings if finding.path == path_of(1)]), 51)
+        self.assertEqual(len([finding for finding in report.findings if finding.path == path_of(2)]), 3)
+        self.assertEqual(len(self.state(report, 'M1').issues), 51)
+
+
+class Reasons(Project):
+    """At most 20 reasons in the fixed order; `blockedByTruncated` only when cut; the plan of `--plan` takes no place."""
+
+    def chain(self, count, received=''):
+        return [(f'P{k}', '', '', received) for k in range(1, count + 1)]
+
+    def test_twenty_and_twenty_one_package_reasons(self):
+        for count, truncated in ((20, False), (21, True)):
+            with self.subTest(count=count):
+                deps = ', '.join(f'P{k}' for k in range(1, count + 1))
+                self.files(doc(1, packages=self.chain(count) + [('P99', '', deps, '')]))
+                report = self.check()
+                view = self.package(report, 'M1', 'P99')
+                self.assertEqual(len(view.blocked_by), 20)
+                self.assertEqual(view.truncated, truncated)
+                row = mc.package_dict(view)
+                self.assertEqual('blockedByTruncated' in row, truncated)
+                if truncated:
+                    self.assertIs(row['blockedByTruncated'], True)
+                self.assertFalse(view.ready)
+
+    def test_data_error_stays_first(self):
+        deps = ', '.join(f'P{k}' for k in range(1, 21))
+        self.files(doc(1, source='elsewhere', packages=self.chain(20) + [('P99', '', deps, '')]))
+        view = self.package(self.check(), 'M1', 'P99')
+        self.assertEqual(blocker_codes(view)[0], ('data-error', 'bad-header'))
+        self.assertEqual(len(view.blocked_by), 20)
+        self.assertTrue(view.truncated)
+
+    def test_milestone_reasons(self):
+        for count, truncated in ((20, False), (21, True)):
+            with self.subTest(count=count):
+                self.files(*[doc(k) for k in range(2, count + 2)], doc(1, depends=', '.join(f'M{k}' for k in range(2, count + 2))))
+                report = self.check()
+                state = self.state(report, 'M1')
+                self.assertEqual(len(state.blocked_by), 20)
+                self.assertEqual(state.truncated, truncated)
+                self.assertEqual('blockedByTruncated' in mc.milestone_dict(state), truncated)
+                self.assertEqual(state.blocked_by[0], mc.Blocker('milestone-dependency', 'M2', path_of(2)))
+
+    def test_fixed_order(self):
+        self.files(doc(9), doc(1, status='draft', depends='M9', source='elsewhere',
+                           packages=[('P1', '', '', ''), ('P2', '', 'P1', RECEIVED)], gates=[('B1', 'P2', '')]))
+        plans = [mc.PlanLink('docs/plans/b.md', 'M1/P2', 'approved', 3), mc.PlanLink('docs/plans/a.md', 'M1/P2', 'approved', 3)]
+        view = self.package(self.check(plans=plans), 'M1', 'P2')
+        self.assertEqual(blocker_codes(view), [
+            ('data-error', 'bad-header'), ('milestone-status', 'draft'), ('milestone-dependency', 'M9'), ('package-dependency', 'P1'),
+            ('open-gate', 'B1'), ('has-plan', 'P2'), ('has-plan', 'P2'), ('received', 'P2')])
+        self.assertEqual([blocker.path for blocker in view.blocked_by if blocker.code == 'has-plan'], ['docs/plans/a.md', 'docs/plans/b.md'])
+
+    def test_own_plan_takes_no_place(self):
+        deps = ', '.join(f'P{k}' for k in range(1, 21))
+        self.files(doc(1, packages=self.chain(20) + [('P99', '', deps, '')]))
+        own = [mc.PlanLink('docs/plans/own.md', 'M1/P99', 'in_progress', 3)]
+        view = self.package(self.check(plans=own, own_plan='docs/plans/own.md'), 'M1', 'P99')
+        self.assertEqual((len(view.blocked_by), view.truncated), (20, False))
+        other = own + [mc.PlanLink('docs/plans/other.md', 'M1/P99', 'approved', 3)]
+        view = self.package(self.check(plans=other, own_plan='docs/plans/own.md'), 'M1', 'P99')
+        self.assertEqual((len(view.blocked_by), view.truncated), (20, True))
+
+    def test_reasons_are_made_lazily(self):
+        # one milestone without dependencies: 200 packages, each depending on the 50 before it (none received) and with an open gate
+        rows = [(f'P{k}', '', ', '.join(f'P{j}' for j in range(max(1, k - 50), k)), '') for k in range(1, 201)]
+        self.files(doc(1, packages=rows, gates=[(f'B{k}', f'P{k}', '') for k in range(1, 201)]))
+        project = ms.parse_project(self.root)
+        made = [0]
+
+        class Counted(mc.Blocker):
+            # the generated `__init__` of a dataclass ignores a `__post_init__` added by a subclass, so count in `__init__`
+            def __init__(self, *args, **kwargs):
+                made[0] += 1
+                super().__init__(*args, **kwargs)
+
+        with unittest.mock.patch.object(mc, 'Blocker', Counted):
+            report = mc.check_project(project, self.root)
+        self.assertEqual(sum(view.truncated for view in self.state(report, 'M1').packages), 200 - 21 + 1)
+        # at most 21 reasons are made per package (a full list would be up to 51 for most of them)
+        self.assertGreater(made[0], 180 * mc.MAX_REASONS)   # 180 packages are cut: each made its 21 reasons
+        self.assertLessEqual(made[0], 200 * (mc.MAX_REASONS + 1))
+
+    def test_ready_needs_no_reason(self):
+        self.files(doc(1, packages=[('P1', '', '', '')]))
+        view = self.package(self.check(), 'M1', 'P1')
+        self.assertEqual((view.ready, view.blocked_by, view.truncated), (True, [], False))
+        self.assertNotIn('blockedByTruncated', mc.package_dict(view))
 
 
 class LargeGraphs(unittest.TestCase):
@@ -354,7 +579,7 @@ class LargeGraphs(unittest.TestCase):
         count = 20000
         started = time.monotonic()
         report = mc.check_project(self.project(count, lambda number: [f'M{number - 1}'] if number > 1 else []))
-        self.assertLess(time.monotonic() - started, 20.0)
+        assert_time(self, time.monotonic() - started, 20.0, 'check_project, chain of 20 000')
         self.assertEqual(len(report.graph.layers), count)
         self.assertTrue(report.milestones[0].ready)
         self.assertFalse(report.milestones[-1].ready)
@@ -678,6 +903,15 @@ class Sources(Project):
         self.assertEqual(reader.call_count, 1)
         self.assertEqual({finding.path for finding in report.findings if finding.code == 'source-changed'}, {path_of(3)})
 
+    def test_cache_key_keeps_the_case_of_the_path(self):
+        self.put('docs/frd/A.md', b'upper\n')
+        if (self.root / 'docs' / 'frd' / 'a.md').exists():
+            self.skipTest('the file system ignores the case of names')
+        self.put('docs/frd/a.md', b'lower\n')
+        upper, lower = mc.blob_sha(b'upper\n'), mc.blob_sha(b'lower\n')
+        self.files(doc(1, source=f'FRD docs/frd/A.md @ {upper}'), doc(2, source=f'FRD docs/frd/a.md @ {lower}'))
+        self.assertEqual(codes(self.check()), [])
+
     def test_changed(self):
         report = self.frd(b'one\n', mc.blob_sha(b'two\n'))
         self.assertEqual(codes(report), ['source-changed'])
@@ -785,6 +1019,18 @@ class PlansAndProgress(Project):
 
 
 # --------------------------------------------------------------------------- JSON shapes
+
+class ReleaseSectionIssues(Project):
+    def test_finding_in_a_section_that_is_no_release_stays_out(self):
+        self.files(doc(1, releases='1.0'), releases='# R\n\n## Release 1.0\n\nStatus: planned\n\n## Notes\n\n```\nopen\n')
+        report = self.check()
+        self.assertIn('bad-release-entry', codes(report))
+        self.assertEqual(report.releases[0].issues, [])
+
+    def test_finding_inside_the_section_is_kept(self):
+        self.files(doc(1, releases='1.0'), releases='# R\n\n## Release 1.0\n\nStatus: someday\n')
+        self.assertEqual([finding.code for finding in self.check().releases[0].issues], ['bad-release-entry'])
+
 
 class RepeatedRelease(Project):
     def test_one_row_and_one_finding_per_version(self):
