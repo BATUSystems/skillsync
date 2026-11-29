@@ -111,13 +111,14 @@ def _message(error, limit):
     return ' '.join(redact(str(error)).split())[:limit]
 
 
-def _status_fields(text, allowed):
-    """Return (status, statusText) from the first status line; a word outside `allowed` gives `unknown`."""
-    window = redact(text[:_STATUS_WINDOW_READ])[:4000]   # masked BEFORE the window is cut and before the markers are stripped (a secret that holds `*` or a backtick)
+def _status_fields(text, allowed, mask=redact):
+    """Return (status, statusText) from the first status line; a word outside `allowed` gives `unknown`. `mask`: `redact`, or the same
+    masking with the secrets of the environment read once (a caller with many texts)."""
+    window = mask(text[:_STATUS_WINDOW_READ])[:4000]   # masked BEFORE the window is cut and before the markers are stripped (a secret that holds `*` or a backtick)
     match = _STATUS.search(window)
     status = status_word(match) if match else 'unknown'
     status_text = re.sub(r'[`*]', '', match.group('raw')).strip()[:STATUS_TEXT_MAX] if match else None
-    return status if status in allowed else 'unknown', redact(status_text) if status_text else None
+    return status if status in allowed else 'unknown', mask(status_text) if status_text else None
 
 
 def unknown_status_warning(text):
@@ -602,7 +603,7 @@ def plan_record(root, path, context=None):
             **({'milestone': milestone} if milestone else {})}
 
 
-MILESTONE_KEYS = ('milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`, named here so the masking needs no import
+MILESTONE_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`, named here so the masking needs no import
 
 
 def _milestone_link(rel, text, status, context):
@@ -623,7 +624,8 @@ def _milestone_link(rel, text, status, context):
 
 
 def _milestone_fields(root, context, findings):
-    """`milestones`, `releases`, `milestoneFindings` (only with the function on or a plan with the line) and their lines in `findings`.
+    """`milestoneSource`, `milestones`, `releases`, `milestoneFindings` (only with the function on in the source checkout, a plan with the
+    line or an undetectable source next to such files) and their lines in `findings`.
     Any exception gives one finding and no fields: `status` stays PASS."""
     try:
         from . import milestone_cli

@@ -87,7 +87,8 @@ projektu lub przebiegu). Raport komend zapisujących i `metrics --json` to JSON 
 - `input/` jest kopiowany do katalogu o nazwie `demo`, więc `project.name` = `demo`; `project.path` zastąpione `<root>`;
 - wszystkie pliki wejściowe mają czas modyfikacji `2026-01-11T10:00:00Z`, strefa `UTC` (stąd `mtime`, `lastUpdate`,
   `run.lastReportAt` = `2026-01-11T10:00:00+00:00`);
-- `generatedAt` zastąpione `2026-01-12T12:00:00+00:00`, `app.version` zastąpione `<version>`;
+- `generatedAt` zastąpione `2026-01-12T12:00:00+00:00`, `app.version` zastąpione `<version>`, `milestoneSource.path` (gdy pole jest)
+  zastąpione `<root>`;
 - bez repozytorium git (wejście to same pliki tekstowe): `git.*` ma wartości `null`, `delivery.ahead` = `null`, `delivery.commits` = `null`, `delivery.commitsMore` = `0`;
 - wyjątek: przypadek `cp-ready` wymaga repozytorium; test zakłada w kopii `input/` repozytorium git (gałąź `feat/demo`,
   jeden commit, neutralna tożsamość, bez `origin`), a sha HEAD (pełne, 12, 8 i 7 znaków) zastępuje `<head>`. Wariant
@@ -193,9 +194,10 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | `estimates` | tablica (opcjonalne) | wiersze szacunków z linii `eta:` checkpointów, jeden na serię (brak pola = żaden checkpoint nie ma `eta:`; zob. sekcja `estimates`) |
 | `tests` | obiekt (opcjonalne) | wyniki testów kroków planu z `.skillsync/runs/<run-id>/tests/` (brak pola = zakładka „Testy” niewidoczna; zob. sekcja `tests`) |
 | `timing` | obiekt | czas pracy i czas czekania na człowieka per krok i per faza planu |
-| `milestones` | tablica (opcjonalne) | milestone'y projektu (`docs/milestones/M<n>-*.md`), tylko przy włączonej funkcji (zob. „`milestones`, `releases`, `milestoneFindings`”) |
-| `releases` | tablica (opcjonalne) | wydania z `docs/releases.md` w kolejności pliku, tylko przy włączonej funkcji |
-| `milestoneFindings` | tablica (opcjonalne) | błędy i ostrzeżenia milestone'ów i powiązań planów; przy włączonej funkcji albo przy planie z linią `Milestone:` |
+| `milestoneSource` | obiekt (opcjonalne) | `{path, branch}` checkoutu źródłowego plików milestone'ów; razem z pozostałymi polami milestone'ów, gdy źródło da się wykryć (zob. „`milestones`, `releases`, `milestoneFindings`”) |
+| `milestones` | tablica (opcjonalne) | milestone'y projektu (`docs/milestones/M<n>-*.md` checkoutu źródłowego), tylko przy włączonej funkcji (zob. „`milestones`, `releases`, `milestoneFindings`”) |
+| `releases` | tablica (opcjonalne) | wydania z `docs/releases.md` checkoutu źródłowego w kolejności pliku, tylko przy włączonej funkcji |
+| `milestoneFindings` | tablica (opcjonalne) | błędy i ostrzeżenia milestone'ów i powiązań planów; przy włączonej funkcji, przy planie z linią `Milestone:` i przy niewykrytym źródle obok plików milestone'ów |
 | `worktrees` | tablica (opcjonalne) | zakładki serwera projektu, tylko z `GET /api/status` serwera, który ma więcej niż jedną zakładkę; `dashboard show` jej nie ma (zob. „`worktrees[]`”) |
 
 **Formatowanie w linii** (tylko `GET /api/status`, nie `show`; addytywnie, `schema: 1`): teksty jednoliniowe mają obok pola tekstowego pole `…Html` z bezpiecznym HTML-em w linii (pogrubienie, kursywa, kod, przekreślenie, link bezpiecznego schematu; bez bloków, nagłówków, list i tabel; surowy HTML źródła escapowany; ten sam renderer co `/api/doc`). Pola: `progress.phases[].steps[].titleHtml`, `progress.current.titleHtml`, `substeps[].titleHtml` (od `title`), `run.checkpoints[].textHtml` (od `text`; serwer wyróżnia w nim id kroków i frazy kluczowe tak jak strona w wierszu bez formatowania: `<span class=\"sidc\">`, `<span class=\"ph\">`, tylko w tekście poza `<code>` i `<a>`), `waiting[].whatHtml` i `waiting[].actionHtml` (od `what` i `action`), `expertQuestions.items[].textHtml` i `expertQuestions.current.items[].textHtml` (od `text`, przycięte do tych samych 160 znaków co zwykły tekst; przycięcie na źródle PRZED renderem, nigdy w środku znacznika, a zakres kodu, linku albo pogrubienia, który przecięłaby granica, odpada w całości). Pole `…Html` jest tylko wtedy, gdy tekst ma formatowanie; bez niego klient pokazuje zwykły tekst. Pola tekstowe (`title`, `what`, `action`, `text`) zostają bez zmian, a dymki, `title` i `aria-*` używają wyłącznie ich (z zdjętymi znacznikami po stronie renderera). Tekst jest maskowany z sekretów przy odczycie planu i checkpointów, przed renderem. Strona wstawia HTML wyłącznie przez `deps.mountHtml`. Pola `…Html` (jak `result.html`) dochodzą tylko z `GET /api/status`, nie z `dashboard show`. Wtyczka edytora używa kopii renderera z rdzenia (`npm run sync:dashboard`) i czyta `show`, więc ich nie dostaje i pokazuje pola tekstowe jako zwykły tekst (znaczniki Markdown widoczne), a renderer bez `deps.mountHtml` ignoruje `…Html` także wtedy. `forecast` i `timing.acts` są w `show`, więc dochodzą do wtyczki bez zmian.
@@ -738,13 +740,36 @@ Pola opcjonalne (CORE-2100-MILESTONE, `schema: 1`, addytywnie), te same w `dashb
 `skillsync status`. Liczy je `skillsync_workflow/milestone_cli.py` (`page_fields`) z parsera `milestones.py` i kontroli
 `milestone_check.py`; format plików, reguły gotowości i wydań opisuje spec skilla `milestone`.
 
-**Kiedy są.** `milestones` i `releases` są obecne, gdy funkcja jest włączona: checkout ma co najmniej jeden plik
+**Checkout źródłowy.** `docs/milestones/` i `docs/releases.md` są czytane tylko z niego; kopie w powiązanych worktree są
+ignorowane. Dla katalogu bez `.git` i dla głównego checkoutu (także osobnego klonu, submodułu, `--separate-git-dir` i podkatalogu) to
+ten katalog; w powiązanym worktree z poprawnym powiązaniem zwrotnym, gdy wspólny katalog git nazywa się `.git` i repozytorium nie jest
+bare, to ta sama ścieżka względna w głównym checkoucie. W innym worktree, przy uszkodzonym wpisie albo błędzie odczytu źródła nie da się
+wykryć (bez uruchamiania gita: czytane są `.git` i `commondir`). `status` i `dashboard show` jawnej ścieżki nie przyjmują.
+
+**`milestoneSource`**: `{path, branch}`: katalog źródła (ze znakami `/`) i jego gałąź; `branch` = null przy odłączonym albo nieczytelnym
+HEAD i bez repozytorium.
+
+**Kiedy są.** `milestones` i `releases` są obecne, gdy checkout źródłowy ma funkcję włączoną: co najmniej jeden plik
 `docs/milestones/M<n>-*.md` (sam `README.md` nie wystarcza) albo `docs/releases.md` z co najmniej jednym nagłówkiem
-`## Wydanie <wersja>` / `## Release <wersja>` (wersja zaczyna się od cyfry albo `v` i cyfry). `milestoneFindings` jest obecne przy
-włączonej funkcji i wtedy, gdy któryś plan ma linię `Milestone:` (także w checkoucie bez plików: ostrzeżenie `milestone-unverified`).
-Bez plików i bez linii `Milestone:` w planach odpowiedź jest taka sama jak przed tą zmianą: żadnego z trzech kluczy, `plans[]`
-bez `milestone`. Zastany plik, który niczego nie włącza (`docs/releases.md` bez nagłówków wydań, `docs/milestones/m1.md`), nie daje
-znalezisk.
+`## Wydanie <wersja>` / `## Release <wersja>` (wersja zaczyna się od cyfry albo `v` i cyfry). Worktree bez tych plików pokazuje dane
+źródła; `plans[]` i `plans[].milestone` dotyczą zawsze bieżącego katalogu. `milestoneFindings` jest obecne przy włączonej funkcji i wtedy,
+gdy któryś plan bieżącego katalogu ma linię `Milestone:` (przy źródle bez plików: ostrzeżenie `milestone-unverified`). `milestoneSource`
+towarzyszy `milestoneFindings`. Gdy źródła nie da się wykryć, a katalog sesji ma pliki milestone'ów, plan wydań z nagłówkiem wydania
+albo plan z linią `Milestone:`, jedynym polem jest `milestoneFindings` z jedną uwagą `milestone-unverified` (bez `milestoneSource`,
+`milestones` i `releases`). Bez plików w źródle i bez linii `Milestone:` w planach odpowiedź jest taka sama jak w 2.1.x: żadnego z czterech
+kluczy, `plans[]` bez `milestone`, a planów innych katalogów się nie czyta. Zastany plik, który niczego nie włącza (`docs/releases.md` bez
+nagłówków wydań, `docs/milestones/m1.md`), nie daje znalezisk.
+
+**Plany.** Przy włączonej funkcji powiązania planów z paczkami (`has-plan`, `duplicate-plan-link`, `unknown-plan-link`,
+`progress-mismatch`) pochodzą z checkoutu źródłowego, katalogu sesji, wszystkich powiązanych worktree obu repozytoriów (źródła i sesji) i ich
+głównych checkoutów, pod tą samą ścieżką względną projektu. Zakładki strony nie mają tu znaczenia. Czytany jest tylko nagłówek planu
+(pierwsze 8 KiB). Kopie o tej samej ścieżce i linii `Przebieg:` to jeden plan; blokuje go każda niezarchiwizowana kopia. Limity: 64
+worktree na repozytorium i 1000 planów na katalog (najnowsze według nazwy). Błąd `file-skipped` (blokuje gotowość wszystkiego) dają:
+nieczytelny plan albo `docs/plans` (dowiązanie, ponad 512 KiB, zły UTF-8, nagłówek poza 8 KiB, brak uprawnień), przekroczony limit,
+nieczytelna lista albo wpis `worktrees/`, istniejący katalog worktree, którego nie da się zweryfikować, nieczytelny katalog przebiegu
+oraz brakujący katalog worktree z blokadą `locked`. Brakujący katalog bez `locked` to ostrzeżenie `worktree-skipped`. Uwagi o wpisach
+worktree mają `path` `.git/worktrees[/<nazwa wpisu>]`. Ostrzeżenie `source-branch` (`path` = `.github/.skillsync.yaml`): manifest
+źródła ma `delivery.base`, a źródło jest na innej gałęzi.
 
 **`milestones[]`** (po numerze, także pliki pominięte: `id` z nazwy pliku albo null, `status` null):
 `{id, path, title, status, dependsOn[], ready, blockedBy[], progress: {packages: {done, total}, requirements: {covered, total}},
@@ -753,8 +778,13 @@ packages[], releases[], gates[], decisions[], opinions[], tracker, issues[]}`.
 - `ready`: „gotowy do startu” (`planned`, każda zależność `done`, żadnego błędu w nim ani w zależnościach, także pośrednich).
 - `blockedBy[]` (także w paczkach): `{code, ref, path}`, kody z zamkniętej listy `milestone-status` (`ref` = status), `milestone-dependency`
   (`ref` = `M<n>`), `package-dependency` (`P<k>`), `open-gate` (`B<k>`), `has-plan` (`path` = plan), `received`, `dropped`, `data-error`
-  (`ref` = kod błędu, `path` = plik z błędem). `ready` jest `true` dokładnie wtedy, gdy `blockedBy` jest puste. Każda paczka powtarza
+  (`ref` = kod błędu, `path` = plik z błędem). Powód z innego katalogu niż źródło niesie `worktree` (nazwa katalogu checkoutu). `ready` to
+  brak jakiegokolwiek powodu; lista może być pusta przy `ready: false` tylko razem z `blockedByTruncated`. Każda paczka powtarza
   powody milestone'a (`milestone-status`, `milestone-dependency`, `data-error`).
+- `blockedByTruncated`: tylko `true`, w `milestones[]` i `packages[]`, gdy lista jest przycięta: ponad 20 powodów na paczkę albo milestone,
+  a w `packages[]` także po wyczerpaniu łącznego limitu 2000 powodów w odpowiedzi (w kolejności milestone'ów i paczek: paczka, na której
+  limit się kończy, ma listę częściową, dalsze z powodami `blockedBy: []`). `ready` się przez to nie zmienia; `blockedBy[]` milestone'a do
+  limitu łącznego się nie liczy, a komendy `skillsync milestone` go nie mają.
 - `packages[]`: `{id, title, release, received, ready, blockedBy[]}`; `release` to wydanie efektywne (komórka albo jedyne wydanie z
   `Wydania:`), null = nieprzypisana; `received` to `{sha, date}` albo null.
 - `releases[]` (wycinki): `{version, state, packages: {done, total}, requirements: {covered, total}}`, `state` = `empty`, `open` albo
@@ -771,19 +801,27 @@ requirements}], issues: [{code, severity, line}]}`. `issues` bez `path`: znalezi
 daje `milestoneFindings`.
 
 **`milestoneFindings[]`**: `{code, severity: error|warning, path, line, message}`, wszystkie znaleziska (także nieprzypisane do wiersza
-list powyżej). `skillsync status` ma je dodatkowo w `findings` jako napisy `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`.
+list powyżej, do 50 na ścieżkę). Uwaga z innego katalogu niż źródło niesie `worktree`. `skillsync status` ma je dodatkowo w `findings`
+jako napisy `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`, z dopiskiem ` (worktree <nazwa>)` przy polu `worktree`.
+
+**Worktree wykluczone ze strony** (`.skillsync/no-dashboard` albo `dashboard.worktrees.exclude` w manifeście głównego checkoutu; gdy tego
+manifestu nie da się odczytać albo jego sekcja `dashboard:` jest błędna lub ma nieznany klucz, oraz gdy katalogu worktree nie da się
+ustalić, worktree liczy się jako wykluczone; główny checkout nigdy). `status` i strona nie podają jego nazwy ani ścieżek: powód ma
+`path: null` bez `worktree`; uwaga ma stały komunikat o wykluczonym worktree, bez `worktree`, z `path: null` i `line: null` (plik
+milestone'a i plan wydań, jako pliki źródła, zachowują ścieżkę i wiersz), a napis w `findings` zaczyna się wtedy od
+`milestone[<kod>] (excluded worktree):`. Komendy `skillsync milestone` pokazują wszystko.
 
 **Granice liczenia na stronie i w `status`.** Łączny limit treści 4 MiB (plan wydań, potem milestone'y niezamknięte, na końcu `done`
 i `abandoned`, w każdej grupie od najwyższego numeru); plik poza limitem to `file-skipped`, więc jego gotowość i gotowość zależnych
 od niego to `false`. Zamknięta zależność, która wypadła z limitu, daje więc na stronie „niegotowy”, a komendy `skillsync milestone`
 (bez łącznego limitu) mogą pokazać „gotowy”: rozstrzygają komendy. Strona i `status` nie czytają plików FRD (brak `source-changed`
-i `source-unverified` nie znaczy zgodności) i nie uruchamiają gita (brak `untracked-files`). Plany z innych worktree nie są widoczne
-(`has-plan` i postęp liczone w tym checkoucie). Błąd w pliku milestone'a nigdy nie psuje odpowiedzi; wyjątek części milestone'ów
-zostawia trzy klucze nieobecne (`status`: jedna uwaga w `findings`).
+i `source-unverified` nie znaczy zgodności) i nie uruchamiają gita (brak `untracked-files`). Postęp w osobnych klonach i na innych
+maszynach nie jest widoczny. Błąd w pliku milestone'a nigdy nie psuje odpowiedzi; wyjątek części milestone'ów zostawia cztery klucze
+nieobecne (`status`: jedna uwaga w `findings`).
 
 **Maskowanie.** Treść plików jest maskowana w całości przez parser, zanim zostanie pocięta; całe pola (także ścieżki znalezisk, czyli
 nazwy plików) przechodzą jeszcze `milestone_cli.mask`: ta sama funkcja co `redact`, liczona raz na różny napis. Widok bez logowania
-(`PUBLIC_STATUS_KEYS`) tych trzech kluczy nie zawiera; `plans[].milestone` przechodzi razem z `plans`.
+(`PUBLIC_STATUS_KEYS`) tych czterech kluczy nie zawiera; `plans[].milestone` przechodzi razem z `plans`.
 
 ## Metryki przebiegu (`dashboard metrics`)
 
@@ -854,7 +892,7 @@ Pola rekordu planu tylko w `skillsync status` (`GET /api/status` ich nie ma; kon
 - `plans[].closure` `{state, sha}`, tylko dla planów `done`: `state` to `none`, `tracked`, `final`, `bad-line`, `foreign` albo `open` ([workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)); `sha` (40 znaków hex z linii `Zamknięcie:`) tylko przy `tracked`, inaczej `null`. Pole nie niesie nazwy hosta ani ścieżek.
 - `plans[].abandoned` (bool), tylko dla planów `approved` ([definicja](workflow.md#plan-porzucony)).
 
-Pola milestone'ów (`milestones`, `releases`, `milestoneFindings`, `plans[].milestone`) są w obu raportach te same; `skillsync status` ma dodatkowo ich napisy w `findings`.
+Pola milestone'ów (`milestoneSource`, `milestones`, `releases`, `milestoneFindings`, `plans[].milestone`) są w obu raportach te same; `skillsync status` ma dodatkowo ich napisy w `findings`.
 
 Różnice rozstrzygnięte świadomie:
 

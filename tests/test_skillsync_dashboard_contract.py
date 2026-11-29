@@ -32,7 +32,7 @@ TOP = {
 ETA = ({'operation': str, 'until': str, 'untilIso': STR_OR_NONE, 'untilOriginalIso': STR_OR_NONE, 'since': str, 'steps': list, 'paused': bool,
         'shiftSeconds': int}, {})
 OPTIONAL_TOP = {'estimates': list,   # CORE-1150-ETA: only when the checkpoints hold `eta:` lines
-                'milestones': list, 'releases': list, 'milestoneFindings': list}   # CORE-2100-MILESTONE: only with milestone files or `Milestone:` lines
+                'milestoneSource': dict, 'milestones': list, 'releases': list, 'milestoneFindings': list}   # CORE-2100-MILESTONE: only with milestone files or `Milestone:` lines
 # Pola obiektów zagnieżdżonych: wymagane (typ) i opcjonalne (opcjonalne tylko gdy opisane w kontrakcie jako opcjonalne).
 NESTED = {
     'app': ({'name': str, 'version': str}, {}),
@@ -104,7 +104,8 @@ MILESTONE_ROW = ({'id': STR_OR_NONE, 'path': str, 'title': str, 'status': STR_OR
                   'progress': dict, 'packages': list, 'releases': list, 'gates': list, 'decisions': list, 'opinions': list,
                   'tracker': (dict, type(None)), 'issues': list}, {})
 MILESTONE_PACKAGE = ({'id': str, 'title': str, 'release': STR_OR_NONE, 'received': (dict, type(None)), 'ready': bool, 'blockedBy': list}, {})
-MILESTONE_BLOCKER = ({'code': str, 'ref': STR_OR_NONE, 'path': STR_OR_NONE}, {})
+MILESTONE_BLOCKER = ({'code': str, 'ref': STR_OR_NONE, 'path': STR_OR_NONE}, {'worktree': str})
+MILESTONE_SOURCE = ({'path': str, 'branch': STR_OR_NONE}, {})
 MILESTONE_SLICE = ({'version': STR_OR_NONE, 'state': str, 'packages': dict, 'requirements': dict}, {})
 MILESTONE_GATE = ({'id': str, 'title': str, 'before': STR_OR_NONE, 'result': STR_OR_NONE}, {})
 MILESTONE_DECISION = ({'id': str, 'when': str, 'question': str, 'choice': str, 'source': str}, {})
@@ -112,7 +113,7 @@ MILESTONE_OPINION = ({'date': str, 'text': str}, {})
 MILESTONE_ISSUE = ({'code': str, 'severity': str, 'line': (int, type(None))}, {})
 RELEASE_ROW = ({'version': str, 'status': STR_OR_NONE, 'date': STR_OR_NONE, 'milestones': list, 'issues': list}, {})
 RELEASE_MILESTONE = ({'id': STR_OR_NONE, 'state': str, 'packages': dict, 'requirements': dict}, {})
-MILESTONE_FINDING = ({'code': str, 'severity': str, 'path': str, 'line': (int, type(None)), 'message': str}, {})
+MILESTONE_FINDING = ({'code': str, 'severity': str, 'path': STR_OR_NONE, 'line': (int, type(None)), 'message': str}, {'worktree': str})
 BLOCKER_CODES = {'milestone-status', 'milestone-dependency', 'package-dependency', 'open-gate', 'has-plan', 'received', 'dropped', 'data-error'}
 
 
@@ -331,14 +332,17 @@ class DashboardContract(unittest.TestCase):
         self.assertEqual(after['project']['worktree'], cp_ready['project']['worktree'])
 
     def test_milestone_fields_follow_the_contract(self):
-        """CORE-2100-MILESTONE: the three keys only in the case with milestone files and `Milestone:` lines (K9), rows of the spec."""
+        """CORE-2100-MILESTONE: the four keys only in the case with milestone files and `Milestone:` lines (K9), rows of the spec."""
         for case in CASES:
             data = json.loads(load(case)[1])
-            present = {key for key in ('milestones', 'releases', 'milestoneFindings') if key in data}
-            self.assertEqual(present, {'milestones', 'releases', 'milestoneFindings'} if case == 'milestones' else set(), case)
+            keys = {'milestoneSource', 'milestones', 'releases', 'milestoneFindings'}
+            present = {key for key in keys if key in data}
+            self.assertEqual(present, keys if case == 'milestones' else set(), case)
             if case != 'milestones':
                 self.assertFalse([row for row in data['plans'] if 'milestone' in row], case)
         data = json.loads(load('milestones')[1])
+        self.check_shape(data['milestoneSource'], MILESTONE_SOURCE, 'milestoneSource')
+        self.assertEqual(data['milestoneSource'], {'path': '<root>', 'branch': None})
         self.each(data['milestones'], MILESTONE_ROW, 'milestones')
         for row in data['milestones']:
             self.check_shape(row['progress'], COUNTS, 'milestones.progress')
@@ -368,7 +372,7 @@ class DashboardContract(unittest.TestCase):
         p3 = next(package for package in m2['packages'] if package['id'] == 'P3')
         self.assertEqual(p3['blockedBy'], [{'code': 'has-plan', 'path': 'docs/plans/2026-01-10-widok.md', 'ref': 'P3'}])
         doc = CONTRACT_DOC.read_text(encoding='utf-8')
-        for key in ('milestones', 'releases', 'milestoneFindings', 'plans[].milestone'):
+        for key in ('milestoneSource', 'milestones', 'releases', 'milestoneFindings', 'plans[].milestone'):
             self.assertIn(f'`{key}`', doc, key)
 
     def test_top_level_keys_documented(self):

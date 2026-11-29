@@ -2529,11 +2529,12 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
     return dashboard_tests.add_to_status(status, root, run_id, progress['phases'])
 
 
-MILESTONE_KEYS = ('milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`
+MILESTONE_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`
 
 
 def _milestone_fields(root, plans):
-    """`milestones`, `releases` and `milestoneFindings` of the page; an exception leaves them out (the page never breaks on them)."""
+    """`milestoneSource`, `milestones`, `releases` and `milestoneFindings` of the page; an exception leaves them out (the page never breaks
+    on them)."""
     try:
         from . import milestone_cli
         return milestone_cli.dashboard_fields(root, plans)

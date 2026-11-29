@@ -102,16 +102,16 @@ class Commands(Tree):
         self.example()
         code, data = self.milestone('check')
         self.assertEqual((code, data['status'], data['findings']), (0, 'PASS', []))
-        self.assertEqual(set(data), {'schema', 'status', 'findings'})
+        self.assertEqual(set(data), {'schema', 'status', 'findings', 'milestoneSource'})
         code, data = self.milestone('list')
-        self.assertEqual((code, set(data)), (0, {'schema', 'status', 'findings', 'milestones', 'releases'}))
+        self.assertEqual((code, set(data)), (0, {'schema', 'status', 'findings', 'milestones', 'releases', 'milestoneSource'}))
         self.assertEqual(data['schema'], 1)
         for row in data['milestones']:
             self.assertEqual(set(row), ROW_KEYS | {'layer'})
         for row in data['releases']:
             self.assertEqual(set(row), {'version', 'status', 'date', 'milestones', 'issues'})
         code, data = self.milestone('graph')
-        self.assertEqual((code, set(data)), (0, {'schema', 'status', 'findings', 'layers', 'edges'}))
+        self.assertEqual((code, set(data)), (0, {'schema', 'status', 'findings', 'layers', 'edges', 'milestoneSource'}))
         code, data = self.milestone('show', 'M2')
         self.assertEqual(code, 0)
         self.assertEqual(len(data['milestones']), 1)
@@ -242,7 +242,8 @@ class Commands(Tree):
 
     def test_the_commands_write_nothing_and_a_project_without_files_passes(self):
         code, data = self.milestone('check')
-        self.assertEqual((code, data), (0, {'schema': 1, 'status': 'PASS', 'findings': []}))
+        self.assertEqual((code, data), (0, {'schema': 1, 'status': 'PASS', 'findings': [],
+                                            'milestoneSource': {'path': self.root.resolve().as_posix(), 'branch': None}}))
         self.example()
         self.put(PLAN, plan_text())
         before = self.snapshot()
@@ -431,10 +432,32 @@ class Masking(unittest.TestCase):
 class Timing(Tree):
     """Spec (`skillsync status` i strona statusu): on a fixture at the total limit the milestone part takes under 1.0 s and the whole
     `skillsync status` under 2.0 s. Both thresholds are asserted on a Linux station (no `CI`), only the whole `status` in CI on Linux; other
-    systems print the times without an assertion. The fixture: 200 files, 4 MiB together, mostly prose with tables (generated here)."""
+    systems print the times without an assertion. The fixture: 200 files, 4 MiB together, mostly prose with tables, and 16 worktrees with 20
+    plans each (generated here)."""
     PART, WHOLE = 1.0, 2.0
+    WORKTREES, PLANS = 16, 20
+
+    def worktrees(self):
+        """A main checkout and 16 worktrees written as git writes them, each with the same 20 plans of packages."""
+        self.put('.git/HEAD', 'ref: refs/heads/main\n')
+        self.put('.git/config', '[core]\n\tbare = false\n')
+        directories = [self.root]
+        for number in range(self.WORKTREES):
+            name = f'tree-{number:02d}'
+            target, entry = descend(self.base, name), descend(self.root, f'.git/worktrees/{name}')
+            target.mkdir()
+            self.put(f'.git/worktrees/{name}/gitdir', f'{target / ".git"}\n')
+            self.put(f'.git/worktrees/{name}/commondir', '../..\n')
+            (target / '.git').write_text(f'gitdir: {entry}\n', encoding='utf-8')
+            directories.append(target)
+        for directory in directories:
+            descend(directory, 'docs/plans').mkdir(parents=True, exist_ok=True)
+            for number in range(1, self.PLANS + 1):
+                descend(directory, f'docs/plans/2026-01-01-p{number:02d}.md').write_text(
+                    plan_text(f'M{number}/P2').replace('Status: in_progress', f'Status: in_progress\nPrzebieg: run-{number}'), encoding='utf-8')
 
     def fixture(self):
+        self.worktrees()
         names = [f'1.{number}' for number in range(30)]
         self.put('docs/releases.md', '# R\n' + ''.join(f'## Release {version}\nStatus: planned\n\nOpis {version}.\n' for version in names))
         texts = {}
@@ -447,7 +470,7 @@ class Timing(Tree):
         pad = (ms.STATUS_TOTAL_BYTES - 1024 - used) // len(texts)
         for number, text in texts.items():
             self.put(f'docs/milestones/M{number}-demo.md', text + '\n## Ryzyki\n\n' + ('Lorem ipsum dolor sit amet. ' * (pad // 28)))
-        total = sum(path.stat().st_size for path in (self.root / 'docs').rglob('*.md'))
+        total = sum(path.stat().st_size for path in (self.root / 'docs').rglob('*.md') if path.parent.name != 'plans')
         self.assertGreater(total, ms.STATUS_TOTAL_BYTES - 64 * 1024)
         self.assertLessEqual(total, ms.STATUS_TOTAL_BYTES)
 
@@ -459,6 +482,8 @@ class Timing(Tree):
         part = time.monotonic() - started
         self.assertEqual(len(fields['milestones']), 199)
         self.assertFalse([item for item in fields['milestoneFindings'] if item['code'] == 'file-skipped'])
+        blocked = self.package(next(row for row in fields['milestones'] if row['id'] == 'M1'), 'P2')['blockedBy']
+        self.assertIn('has-plan', [item['code'] for item in blocked])
         started = time.monotonic()
         code, out, err = self.cli('status', str(self.root))
         whole = time.monotonic() - started

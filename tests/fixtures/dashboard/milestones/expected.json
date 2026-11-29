@@ -223,6 +223,10 @@
       "severity": "warning"
     }
   ],
+  "milestoneSource": {
+    "branch": null,
+    "path": "<root>"
+  },
   "milestones": [
     {
       "blockedBy": [

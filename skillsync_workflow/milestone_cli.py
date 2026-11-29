@@ -1,10 +1,12 @@
 """`skillsync milestone list|graph|show|check` and the milestone fields of `skillsync status` and `dashboard show`.
 
-Everything here only reads. The commands parse the whole project (`milestones.parse_project` without a total limit: the limits of the number
-and the size of a file stay), judge it (`milestone_check.check_project`, with the sha of the FRD) and print text or JSON. Each command asks git
-(`git ls-files`, local) which milestone files it does not track (`untracked-files`), so `list`, `show` and `graph` carry the same findings as
-`check`. `status`, `dashboard show` and the page use the total limit of 4 MiB, read no FRD, run no git and never fail because of the
-milestones (the caller guards the call).
+Everything here only reads. The milestone files, the release plan, the FRD and the list of untracked files come from the source checkout
+(`milestone_source`: detected from `.git` files, or `--source`), the plans from the directories it names. The commands parse the whole
+project (`milestones.parse_project` without a total limit: the limits of the number and the size of a file stay), judge it
+(`milestone_check.check_project`, with the sha of the FRD) and print text or JSON. Each command asks git (`git ls-files`, local) which
+milestone files it does not track (`untracked-files`), so `list`, `show` and `graph` carry the same findings as `check`. `status`,
+`dashboard show` and the page use the total limits of 4 MiB and of 2000 reasons, name nothing of a worktree excluded from the page, read no
+FRD, run no git and never fail because of the milestones (the caller guards the call).
 
 Every output (text, `--json`, messages of errors, the fields of `status` and `dashboard show`) is masked by `mask`: the masking of
 `common.redact`, per distinct string once (the output repeats the same codes and paths thousands of times; the result is equal to `redact`).
@@ -13,6 +15,7 @@ findings (names of files).
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -22,16 +25,15 @@ from pathlib import Path
 import yaml
 
 from . import milestone_check as mc
+from . import milestone_source as msrc
 from . import milestones as ms
-from .common import _environment_secrets, _redact, _redact_html, decode_text, is_html_field, read_project, redact
+from .common import _environment_secrets, _redact, _redact_html, is_html_field, read_project, redact
 
 SCHEMA = 1
-STATUS_KEYS = ('milestones', 'releases', 'milestoneFindings')   # additive keys of `status` and `dashboard show`, in this order
-PLANS_DIR = 'docs/plans'
-MAX_PLANS = 200            # as `status.MAX_PLANS`: the newest names
-MAX_PLAN_BYTES = 512 * 1024
-HEAD_MARGIN = 4096         # characters masked beyond the header of a plan, so that a secret on its end is whole when it is masked
-PLAN_STATUSES = ('draft', 'approved', 'in_progress', 'done', 'archived')
+STATUS_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # additive keys of `status` and `dashboard show`, in this order
+PAGE_MAX_REASONS = 2000    # reasons in all `packages[].blockedBy` of `status`, `dashboard show` and the page; the commands have no such limit
+HEAD_MARGIN = msrc.HEAD_MARGIN
+EXCLUDED_MESSAGE = 'the details are of a worktree excluded from the status page; `skillsync milestone check` shows them'
 _MILESTONE_ID = re.compile(r'M[1-9][0-9]{0,8}')
 _LINK_NAME = 'Milestone:'
 _GIT_REDIRECTS = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')
@@ -89,34 +91,7 @@ def link_target(value: str) -> str | None:
     return f'{target[0]}/{target[1]}' if target else None
 
 
-def _plan_status(text: str) -> str:
-    from .status import _status_fields   # lazy: the commands only
-    return _status_fields(text, PLAN_STATUSES)[0]
-
-
-def checkout_links(root: Path) -> list:
-    """`PlanLink` of the plans of the checkout (`docs/plans/*.md`, no link, no README, the newest MAX_PLANS names, each up to MAX_PLAN_BYTES):
-    the same plans `skillsync status` reads."""
-    directory = root / PLANS_DIR
-    if ms._link_in_path(root, PLANS_DIR.split('/')) or not directory.is_dir():
-        return []
-    links = []
-    for path in sorted(directory.glob('*.md'), reverse=True)[:MAX_PLANS]:
-        if path.is_symlink() or path.name.lower() == 'readme.md':
-            continue
-        try:
-            if path.stat().st_size > MAX_PLAN_BYTES:
-                continue
-            text = decode_text(path.read_bytes(), strict=True)
-        except (OSError, UnicodeDecodeError):
-            continue
-        found = plan_link(text)
-        if found:
-            links.append(mc.PlanLink(f'{PLANS_DIR}/{path.name}', found[0], _plan_status(text), found[1]))
-    return links
-
-
-# --------------------------------------------------------------------------- collection
+# --------------------------------------------------------------------------- evaluation
 
 def untracked_paths(root: Path, project: ms.MilestoneProject) -> list | None:
     """Milestone files and the release plan that git does not track; None when it cannot be told (no git, no repository, an error)."""
@@ -138,38 +113,109 @@ def untracked_paths(root: Path, project: ms.MilestoneProject) -> list | None:
     return [path for path in paths if path not in tracked]
 
 
-def collect(root: Path, *, total_limit: int | None = None, plans=(), own_plan: str | None = None, sources: bool = True,
-            git: bool = False) -> mc.Report:
-    project = ms.parse_project(root, total_limit=total_limit)
-    untracked = untracked_paths(root, project) if git else None
-    return mc.check_project(project, root if sources else None, plans=plans, own_plan=own_plan, untracked=untracked, sources=sources)
+def collect(source: Path, session: Path, *, total_limit: int | None = None, session_links=None, plan: str | None = None,
+            sources: bool = True, git: bool = False) -> mc.Report:
+    """The report over the files of the source checkout `source` for the directory `session`. With the function on, the plans of the source,
+    the session and the worktrees of both repositories are collected (`milestone_source.collect_plans`); without it no other directory is
+    read and `session_links` (None: read the plans of the session here) are all there is. `plan`: the `--plan` of the session."""
+    project = ms.parse_project(source, total_limit=total_limit)
+    untracked = untracked_paths(source, project) if git else None
+    problems: list = []
+    if project.enabled:
+        links, problems = msrc.collect_plans(source, session)
+        problems += msrc.source_branch_problem(source)
+    elif session_links is None:
+        links = msrc.read_plans(session)
+    else:
+        links = session_links
+    own = msrc.own_plan(session, plan) if plan is not None else None
+    return mc.check_project(project, source if sources else None, plans=links, own_plan=own, untracked=untracked, sources=sources,
+                            problems=problems)
 
 
 def finding_text(finding) -> str:
-    """The line of a finding in the `findings` of `status`: `milestone[<code>] <path>[:<line>]: <message>`."""
-    place = finding.path + (f':{finding.line}' if finding.line else '')
-    return f'milestone[{finding.code}] {place}: {finding.message}'
+    """The line of a finding in the `findings` of `status`: `milestone[<code>] <path>[:<line>]: <message>`, then ` (worktree <name>)` for
+    a finding of another directory; a finding of an excluded worktree has `(excluded worktree)` for a path it must not name."""
+    if finding.path is None:
+        place = '(excluded worktree)'
+    else:
+        place = finding.path + (f':{finding.line}' if finding.line else '')
+    worktree = getattr(finding, 'worktree', None)
+    return f'milestone[{finding.code}] {place}: {finding.message}' + (f' (worktree {worktree})' if worktree else '')
 
 
 def _shown_findings(report: mc.Report) -> list:
-    """The findings a checkout without the function enabled still shows: only those about the links of its plans (K9)."""
+    """The findings a project without the function still shows: only those about the links of its plans (K9)."""
     if report.enabled:
         return list(report.findings)
     return [finding for finding in report.findings if finding.code == 'milestone-unverified']
 
 
+# --------------------------------------------------------------------------- `status` and the page
+
+def _source_file(path: str) -> bool:
+    return path == ms.RELEASES_PATH or path.startswith(ms.MILESTONE_DIR + '/')
+
+
+def _hidden_finding(finding):
+    """A finding that names something of a worktree excluded from the page: no worktree, no path (a file of the source stays: it is not of
+    that worktree) and another message."""
+    if not getattr(finding, 'excluded', False):
+        return finding
+    path = finding.path if _source_file(finding.path) else None
+    return mc.PlanFinding(finding.code, path, finding.line if path else None, EXCLUDED_MESSAGE, finding.severity, None, True)
+
+
+def _hidden_blockers(blockers: list) -> list:
+    return [dataclasses.replace(blocker, path=None, worktree=None) if blocker.excluded else blocker for blocker in blockers]
+
+
+def _for_the_page(report: mc.Report) -> None:
+    """The report as `status` and the page show it: excluded worktrees are not named and `packages[].blockedBy` holds at most
+    PAGE_MAX_REASONS reasons in all, in the order of the output; `ready` does not change."""
+    room = PAGE_MAX_REASONS
+    for state in report.milestones:
+        state.blocked_by = _hidden_blockers(state.blocked_by)
+        for view in state.packages:
+            if len(view.blocked_by) > room:
+                view.blocked_by, view.truncated = view.blocked_by[:room], True
+            room -= len(view.blocked_by)
+            view.blocked_by = _hidden_blockers(view.blocked_by)
+
+
+def _unverified(session: Path, links: list, reason) -> tuple[dict, list]:
+    """The source checkout cannot be detected: one `milestone-unverified` when the session has milestone files, a release plan or a plan
+    with the `Milestone:` line, else nothing."""
+    if links:
+        first = min(links, key=lambda link: (link.path, link.line or 0))
+        path, line = first.path, first.line
+    else:
+        path, line = msrc.milestone_files(session), None
+        if path is None:
+            return {}, []
+    finding = mc.PlanFinding('milestone-unverified', path, line,
+                             f'the source checkout cannot be detected ({reason}): readiness is not verified', 'warning')
+    return {'milestoneFindings': mc.findings_dicts([finding])}, [finding]
+
+
 def page_fields(root: Path, links) -> tuple[dict, list]:
-    """(fields, findings) of `status` and `dashboard show`: `{}` when the function is off and no plan has a `Milestone:` line (K9);
-    `milestoneFindings` alone for a plan with the line in a checkout without the files. Not masked (the caller masks)."""
+    """(fields, findings) of `status` and `dashboard show` for the session directory `root` with the plan links of its own plans: `{}` when
+    the function is off and no plan has a `Milestone:` line (K9); `milestoneSource` and `milestoneFindings` for a plan with the line when
+    the source has no files; one `milestone-unverified` when the source cannot be detected. Not masked (the caller masks)."""
     links = list(links)
-    root = Path(root)
-    if not links and not _may_be_enabled(root):
+    session = Path(os.path.realpath(root))
+    try:
+        source = msrc.detect_source(session)
+    except msrc.Undetectable as reason:
+        return _unverified(session, links, reason)
+    if not links and not _may_be_enabled(source):
         return {}, []
-    report = collect(root, total_limit=ms.STATUS_TOTAL_BYTES, plans=links, sources=False)
+    report = collect(source, session, total_limit=ms.STATUS_TOTAL_BYTES, session_links=links, sources=False)
     if not report.enabled and not links:
         return {}, []
-    findings = _shown_findings(report)
-    fields: dict = {}
+    _for_the_page(report)
+    findings = [_hidden_finding(finding) for finding in _shown_findings(report)]
+    fields: dict = {'milestoneSource': msrc.source_info(source)}
     if report.enabled:
         fields['milestones'] = [mc.milestone_dict(state) for state in report.milestones]
         fields['releases'] = [mc.release_dict(view) for view in report.releases]
@@ -177,9 +223,17 @@ def page_fields(root: Path, links) -> tuple[dict, list]:
     return fields, findings
 
 
-def _may_be_enabled(root: Path) -> bool:
-    """A cheap look (two `lstat`) whether the project may have the function on; False skips the parser."""
-    return os.path.lexists(root / ms.RELEASES_PATH) or os.path.lexists(root / ms.MILESTONE_DIR)
+def _may_be_enabled(source: Path) -> bool:
+    """A cheap look (two `lstat`) whether the source may have the function on; False skips the parser. An error other than absence is True."""
+    for relative in (ms.RELEASES_PATH, ms.MILESTONE_DIR):
+        try:
+            os.lstat(source / relative)
+            return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            return True
+    return False
 
 
 def status_fields(root: Path, links) -> tuple[dict, list]:
@@ -257,6 +311,10 @@ def check_report(report: mc.Report) -> dict:
     return {'schema': SCHEMA, 'status': report.status, 'findings': mc.findings_dicts(report.findings)}
 
 
+def _with_source(data: dict, source: Path) -> dict:
+    return {**data, 'milestoneSource': msrc.source_info(source)}
+
+
 # --------------------------------------------------------------------------- text of the commands
 
 def _dash(values) -> str:
@@ -319,6 +377,9 @@ def render_text(action: str, data: dict) -> str:
     if data['status'] == 'BLOCKED':
         return f"status: BLOCKED ({data['reason']})"
     lines: list = []
+    source = data.get('milestoneSource')
+    if source:
+        lines.append(f"source: {source['path']} (branch {source['branch'] or '-'})")
     if action in ('list', 'show'):
         for row in data['milestones']:
             lines += _milestone_lines(row, detail=action == 'show')
@@ -348,22 +409,40 @@ def _own_plan(value: str | None) -> str | None:
     return value
 
 
-def run(action: str, path, *, identity: str | None = None, plan: str | None = None, release: str | None = None) -> dict:
+def _source_of(session: Path, given: str | None) -> Path:
+    """The source checkout of a command: `--source` taken as given (it must have `docs/milestones/` or the release plan), else detected."""
+    if given is None:
+        try:
+            return msrc.detect_source(session)
+        except msrc.Undetectable as reason:
+            raise InputError(f'the source checkout cannot be detected: {reason}; name it with --source <directory>') from None
+    source = Path(given).expanduser()
+    if not given or not source.is_dir():
+        raise InputError(f'--source: not a directory: {given}')
+    source = source.resolve()
+    if not (source / ms.MILESTONE_DIR).is_dir() and not os.path.lexists(source / ms.RELEASES_PATH):
+        raise InputError(f'--source: the directory has neither {ms.MILESTONE_DIR}/ nor {ms.RELEASES_PATH}: {given}')
+    return source
+
+
+def run(action: str, path, *, identity: str | None = None, plan: str | None = None, release: str | None = None,
+        source: str | None = None) -> dict:
     """The report of one command (not masked); `BLOCKED` for a bad input."""
     try:
         if identity is not None and not _MILESTONE_ID.fullmatch(identity):
             raise InputError(f'the milestone id must be M<n> (n from 1, no leading zero): {identity}')
         own = _own_plan(plan)
         root, _manifest = read_project(path)
-        root = Path(root).resolve()
-        report = collect(root, plans=checkout_links(root), own_plan=own, sources=True, git=True)
+        session = Path(root).resolve()
+        origin = _source_of(session, source)
+        report = collect(origin, session, plan=own, sources=True, git=True)
         if action == 'list':
-            return list_report(report, release)
+            return _with_source(list_report(report, release), origin)
         if action == 'show':
-            return show_report(report, identity)
+            return _with_source(show_report(report, identity), origin)
         if action == 'graph':
-            return graph_report(report)
-        return check_report(report)
+            return _with_source(graph_report(report), origin)
+        return _with_source(check_report(report), origin)
     except (InputError, OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         return _blocked(redact(str(error)))
 
@@ -374,7 +453,7 @@ def exit_code(data: dict) -> int:
 
 def _cmd(args):
     data = mask(run(args.milestone_action, args.path, identity=getattr(args, 'milestone', None), plan=getattr(args, 'plan', None),
-                    release=getattr(args, 'release', None)))
+                    release=getattr(args, 'release', None), source=args.source))
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -394,6 +473,9 @@ def register(subparsers):
             sub.add_argument('path', help='Project directory')
         else:
             sub.add_argument('path', nargs='?', default='.', help='Project directory (default: .)')
+        sub.add_argument('--source', metavar='SOURCE_DIR',
+                         help='source checkout with docs/milestones/ and docs/releases.md, taken as given (default: detected from the project '
+                              'directory; a linked worktree reads its main checkout)')
         sub.add_argument('--json', action='store_true', help='Print JSON (schema 1) instead of text')
 
     listing = actions.add_parser('list', help='List milestones: status, dependencies, releases, progress of the whole and of each release, readiness',
