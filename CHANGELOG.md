@@ -12,6 +12,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Changed
+
+- **Repository and CI, no product change:** the step "Unit tests" of the `test` jobs sets `PYTHONFAULTHANDLER=1`, so a crashing Python prints a traceback; a failed macOS `test` job uploads `~/Library/Logs/DiagnosticReports` as an artifact (kept 7 days).
+
 ### Fixed
 
 - **`status` and `doctor` report an `approved` plan whose work is finished.** A plan with every `## Progress` item checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) gets `needsHuman: closure` (or `pull_request` with a `Ticket:` without `PR:`) and the `doctor` warning, as an `in_progress` plan does. A plan waiting for "GO implement" (only act steps checked) is not reported. The Stop hook is unchanged and still blocks only `in_progress` plans. Plans already in this state start to be reported; see [docs/upgrading.md](docs/upgrading.md).

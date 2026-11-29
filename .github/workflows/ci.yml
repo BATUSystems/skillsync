@@ -115,6 +115,8 @@ jobs:
           echo "UI_VERIFY_TEST_CACHE=$RUNNER_TEMP/ui-verify-cache" >> "$GITHUB_ENV"
           UI_VERIFY_CACHE_DIR="$RUNNER_TEMP/ui-verify-cache" node library/skills/ui-verify/scripts/install.mjs
       - name: Unit tests
+        env:
+          PYTHONFAULTHANDLER: '1'
         run: |
           set -o pipefail
           # The 30 slowest tests go to the end of every log (`--durations` exists from Python 3.12); the skips check ignores those lines.
@@ -138,6 +140,15 @@ jobs:
           if [ -f "$RUNNER_TEMP/unittest.log" ]; then
             $PY scripts/check_skips.py "$RUNNER_TEMP/unittest.log" --system "${{ matrix.os }}" --mode "${{ matrix.mode }}" --emit || true
           fi
+      - name: Crash reports (macOS)
+        # Pinned by sha (v7.0.2). A Python segfault leaves its report here; no report does not change the result.
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.mode }}-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: warn
+          retention-days: 7
 
   install-smoke:
     name: install-smoke (${{ matrix.os }})

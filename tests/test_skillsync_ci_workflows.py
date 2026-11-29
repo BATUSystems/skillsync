@@ -476,5 +476,64 @@ class PrTextWorkflowTests(unittest.TestCase):
             self.assertIn(flag, help_text)
 
 
+class CrashDiagnosticsTests(unittest.TestCase):
+    """A Python crash in the `test` jobs leaves evidence: a faulthandler traceback in the log and, on macOS, the system crash reports."""
+
+    def test_crash_diagnostics_and_their_mutations(self):
+        def problems(ci):
+            job = ci["jobs"]["test"]
+            steps = steps_of(job)
+            unit = next(s for s in steps if s.get("name") == "Unit tests")
+            errs = [] if (unit.get("env") or {}).get("PYTHONFAULTHANDLER") == "1" else ["PYTHONFAULTHANDLER"]
+            uploads = [s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+            if len(uploads) != 1:
+                return errs + ["upload step count"]
+            step, args = uploads[0], uploads[0].get("with") or {}
+            if step["uses"] != "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9":   # v7.0.2
+                errs.append("pin")
+            if step.get("if") != "failure() && runner.os == 'macOS'":
+                errs.append("condition")
+            if any("run" in s for s in steps[steps.index(step):]):
+                errs.append("order: the upload follows every `run` step")
+            if args.get("path") != "~/Library/Logs/DiagnosticReports":
+                errs.append("path")
+            # Unique within a run: one name per matrix combination and per attempt (a re-run keeps the earlier artifacts).
+            for part in ("matrix.os", "matrix.python", "matrix.mode", "github.run_attempt"):
+                if "${{ " + part + " }}" not in str(args.get("name")):
+                    errs.append("name: " + part)
+            if args.get("if-no-files-found") not in ("warn", "ignore"):
+                errs.append("if-no-files-found")
+            if not 1 <= args.get("retention-days", 0) <= 14:
+                errs.append("retention-days")
+            if ci.get("permissions") != {"contents": "read"} or "permissions" in job:
+                errs.append("permissions")
+            return errs
+
+        ci = load("ci.yml")
+        self.assertEqual(problems(ci), [])
+        mutations = {
+            "no variable": lambda steps, unit, upload: unit.pop("env"),
+            "variable off": lambda steps, unit, upload: unit["env"].update(PYTHONFAULTHANDLER=""),
+            "no upload": lambda steps, unit, upload: steps.remove(upload),
+            "no condition": lambda steps, unit, upload: upload.pop("if"),
+            "any system": lambda steps, unit, upload: upload.update({"if": "failure()"}),
+            "success too": lambda steps, unit, upload: upload.update({"if": "always() && runner.os == 'macOS'"}),
+            "either": lambda steps, unit, upload: upload.update({"if": "failure() || runner.os == 'macOS'"}),
+            "tag pin": lambda steps, unit, upload: upload.update(uses="actions/upload-artifact@v7"),
+            "other path": lambda steps, unit, upload: upload["with"].update(path="~/Library/Logs"),
+            "shared name": lambda steps, unit, upload: upload["with"].update(name="crash-reports"),
+            "no reports fail": lambda steps, unit, upload: upload["with"].update({"if-no-files-found": "error"}),
+            "default retention": lambda steps, unit, upload: upload["with"].pop("retention-days"),
+            "before the tests": lambda steps, unit, upload: steps.insert(0, steps.pop(steps.index(upload))),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(mutation=label):
+                changed = copy.deepcopy(ci)
+                steps = changed["jobs"]["test"]["steps"]
+                mutate(steps, next(s for s in steps if s.get("name") == "Unit tests"),
+                       next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact@")))
+                self.assertTrue(problems(changed))
+
+
 if __name__ == "__main__":
     unittest.main()
