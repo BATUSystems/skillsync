@@ -32,6 +32,13 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.0.0 → 2.0.1
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: skille `agent-runtime-pitfalls` i `pr-run` każą uruchamiać `skillsync` bezpośrednio, a nie przez `/usr/bin/python3` (przy instalacji uv kończyło się to `ModuleNotFoundError`); blok Azure DevOps w `pr-run` używa zainstalowanego `skillsync` i nie potrzebuje `SKILLSYNC_DIR`.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.0.1` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.0.1`.
+2. `skillsync link <projekt>` w projektach (albo `skillsync link` bez ścieżki), żeby skille były aktualne.
+
 ## Przejście 1.21.0 → 2.0.0
 
 Wydanie MAJOR, z wersji 1.21.0 (z 1.20.x i starszych najpierw przeczytaj wcześniejsze sekcje). Niżej każda zmiana niezgodna wstecz z krokiem migracji,
