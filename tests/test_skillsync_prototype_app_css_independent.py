@@ -873,7 +873,7 @@ class LanguageTests(Fixture):
             self.assert_pair(self.both(reason), polish, english)
         source.write_bytes(APP)
         self.drop_link(name='theme.css')
-        self.assert_pair(self.both(reason), 'nie ma w <head> arkusza theme.css', 'has no theme.css stylesheet')
+        self.assert_pair(self.both(reason), 'nie ma w sekcji head arkusza theme.css', 'has no theme.css stylesheet')
 
 
 if __name__ == '__main__':

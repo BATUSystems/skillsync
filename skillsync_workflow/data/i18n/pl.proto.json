@@ -48,7 +48,7 @@
  "proto.gen.theme.mapCycle": "prototype.theme.map tworzy pętlę var(): {path}; nic nie zapisano",
  "proto.gen.theme.mapNoTarget": "prototype.theme.map: {target} nie ma wartości w motywie jasnym (tokens.css, theme.css, app_css), więc aliasu {token} nie utworzono",
  "proto.gen.theme.mapUnknownKey": "prototype.theme.map: {token} nie jest tokenem motywu prototypów (sprawdź, czy to nie literówka)",
- "proto.gen.theme.noThemeLink": "index.html nie ma w <head> arkusza theme.css, więc nie ma gdzie dopiąć app-theme.css; nic nie zapisano",
+ "proto.gen.theme.noThemeLink": "index.html nie ma w sekcji head arkusza theme.css, więc nie ma gdzie dopiąć app-theme.css; nic nie zapisano",
  "proto.gen.theme.unlinked": "{slug}: index.html nie linkuje app-theme.css, więc plików motywu nie zapisano: uruchom `skillsync prototype migrate`",
  "proto.page.experts.addr.all": "Do wszystkich ekspertów",
  "proto.page.experts.addr.list": "Do: {list}",

@@ -46,7 +46,7 @@
  "proto.gen.theme.mapCycle": "prototype.theme.map makes a var() cycle: {path}; nothing was written",
  "proto.gen.theme.mapNoTarget": "prototype.theme.map: {target} has no light value (tokens.css, theme.css, app_css), so the alias {token} was not created",
  "proto.gen.theme.mapUnknownKey": "prototype.theme.map: {token} is not a token of the prototype theme (check for a typo)",
- "proto.gen.theme.noThemeLink": "index.html has no theme.css stylesheet in <head>, so there is no place for app-theme.css; nothing was written",
+ "proto.gen.theme.noThemeLink": "index.html has no theme.css stylesheet in its head section, so there is no place for app-theme.css; nothing was written",
  "proto.gen.theme.unlinked": "{slug}: index.html does not link app-theme.css, so no theme file was written: run `skillsync prototype migrate`",
  "proto.page.experts.addr.all": "To all experts",
  "proto.page.experts.addr.list": "To: {list}",
