@@ -175,6 +175,27 @@ class CycleTests(MapFixture):
         self.assertEqual(self.aliased(), 4)
 
 
+class UnclosedThemeCssTests(MapFixture):
+    def test_an_unclosed_block_is_read_as_a_browser_reads_it(self):
+        self.theme({'--color-bg': '--app-x'}, own='.dark { --app-x: 1; }\n.open { color: red;\n')
+        report = self.init('demo')
+        self.assertEqual(self.aliased(target='--app-x'), 0)
+        self.assertTrue(any('--app-x' in item for item in report['warnings']), report)
+        self.theme({'--color-bg': '--app-x'}, own=':root { --app-x: 1;\n')
+        self.proto('sync')
+        self.assertEqual(self.aliased(target='--app-x'), 3)
+
+    def test_a_cycle_in_an_unclosed_block_stops_the_command(self):
+        self.theme(own=':root { --app-surface: var(--color-bg);\n')
+        self.assertIn('pętlę var()', self.init('demo', code=2)['reason'])
+
+
+class NonAsciiCycleTests(MapFixture):
+    def test_a_cycle_through_a_name_outside_ascii(self):
+        self.theme(app=':root { --app-surface: var(--tło); --tło: var(--color-bg); }\n')
+        self.assertIn('--tło', self.init('demo', code=2)['reason'])
+
+
 class ValidationTests(MapFixture):
     def errors(self, value):
         return prototype.validate_prototype({'theme': {'map': value}}, self.root)[0]

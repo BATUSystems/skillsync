@@ -164,7 +164,7 @@ Błąd wartości to błąd walidacji z nazwą klucza: `doctor` go zgłasza, a ko
   zła nazwa tokenu, klucz równy wartości i cykl wewnątrz samej mapy (np. `--a: --b` oraz `--b: --a`). Pusty cel, literówka
   w kluczu i cykl przez arkusze są ostrzeżeniem albo odmową komendy, nie błędem manifestu (zob. [prototypes](prototypes.md#motyw)).
 - `app_css` (ścieżka do pliku w repo, jak `css`): plik musi istnieć i być zwykłym plikiem; brak pliku albo ścieżka poza repo
-  to błąd. Plik nie może być dowiązaniem ani nie-plikiem; zawartość (UTF-8, da się sparsować) sprawdzają `init`, `sync` i `migrate`
+  to błąd (dowiązanie wewnątrz repo jest przyjmowane). Zawartość (UTF-8, da się sparsować) sprawdzają `init`, `sync` i `migrate`
   przed zapisem.
 
 Nieznany klucz w `prototype.theme` daje ostrzeżenie `doctor` z listą znanych kluczy.

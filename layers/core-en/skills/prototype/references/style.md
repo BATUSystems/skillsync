@@ -83,7 +83,7 @@ The project's visual guidelines are a Markdown file pointed to in the manifest (
 read it before drawing and stick to the patterns and vocabulary described there. The list of tokens the theme must define
 is in `assets/theme/required-tokens.txt` (background, text, card, popover, primary and accent colors, border, field, focus ring,
 scrims, `destructive`, `highlight`, `muted`, the statuses `info|success|warning|error|neutral` in the variants `bg`, `border` and `text`
-(`success|warning|error` also `icon`), radii, shadows, fonts, the `--z-index-*` layers). `prototype sync` and `init` warn `Missing required tokens` when `tokens.css` and `theme.css` together
+(`success|warning|error` also `icon`), radii, shadows, fonts, the `--z-index-*` layers). `prototype sync` and `init` warn `Missing required tokens` when `tokens.css`, `theme.css` and (with `app_css`) `app-theme.css` together
 do not define any of them (in `tokens.css` a definition counts in a light block: a token that only a dark block defines is missing; in the project's `theme.css` any block except a dark one is enough; in `app-theme.css` only a rule of `:root` or `html` outside `@media`, `@supports` and a dark block, also inside `@layer`). A project that has its own `tokens_from` supplies the missing tokens in the file it points to or in `theme.css`.
 With `app_css`, the `theme_check` control (`references/theme-check.md`) needs `app-theme.css` in `knownTokensFrom`, otherwise it reports the application's tokens as unknown.
 

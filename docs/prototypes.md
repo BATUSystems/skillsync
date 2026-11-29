@@ -177,8 +177,9 @@ Dzięki temu w ciemnym motywie alias ma wartość aplikacji także wtedy, gdy ap
 
 - **Cel jest zdefiniowany**, gdy ma jasną definicję w `tokens.css` (motyw domyślny albo `tokens_from`), w `theme.css` albo w `app_css` (reguły jak wyżej), albo jest
   kluczem mapy, którego alias powstaje (łańcuch aliasów).
-- **Cel niezdefiniowany:** alias nie powstaje i jest ostrzeżenie (`prototype.theme.map: … has no light value`). Token zostaje wtedy z motywu domyślnego, a `sync --check`
-  nie uznaje wymaganego tokenu za zdefiniowany przez pusty alias.
+- **Cel niezdefiniowany:** alias nie powstaje i jest ostrzeżenie (`prototype.theme.map: … has no light value`). Token ma wtedy taką wartość jak bez wpisu w mapie
+  (z motywu domyślnego, `tokens_from`, `theme.css` albo `app_css`; token spoza motywu może nie mieć żadnej), a `sync --check` nie uznaje wymaganego tokenu za
+  zdefiniowany przez pusty alias.
 - **Literówka:** klucz spoza motywu domyślnego i listy wymaganych tokenów daje ostrzeżenie (`… is not a token of the prototype theme`).
 - **Cykl** sprawdzają `init`, `sync` i `migrate`, osobno dla jasnego i ciemnego motywu: krawędzie `var()` (także w wartościach zapasowych) z `tokens.css`
   (dla tokenu z aliasem tylko alias) oraz z reguł liczonych w `theme.css` i `app-theme.css`; dla ciemnego motywu dodatkowo rozpoznane bloki ciemne
@@ -186,7 +187,7 @@ Dzięki temu w ciemnym motywie alias ma wartość aplikacji także wtedy, gdy ap
   Sprawdzenie nie rozstrzyga swoistości, `!important` ani warstw, a `project.css` i arkusze silnika są poza kontrolą.
 - Cykl wewnątrz samej mapy (np. `--a: --b` i `--b: --a`) i klucz równy wartości to błąd manifestu (`doctor`).
 - Mapa bez `tokens_from` i bez `app_css` jest dozwolona.
-- `theme.css`, którego nie da się sparsować, nie jest błędem: jego definicje liczą się jako tekst dla celów mapy i nie dodają krawędzi cyklu.
+- `theme.css` z niedomkniętym blokiem nie jest błędem: dla celów i cykli mapy jest czytany jak w przeglądarce (bloki domykają się na końcu pliku).
 
 #### Arkusz aplikacji: `app_css`
 
@@ -198,7 +199,9 @@ Dzięki temu w ciemnym motywie alias ma wartość aplikacji także wtedy, gdy ap
   Link to dokładnie `<link rel="stylesheet" href="app-theme.css">`, zaraz po linku `theme.css` w `<head>`.
 - **Odmowy przed jakimkolwiek zapisem** (`init` i `migrate`): brak linku `theme.css` w `<head>`, także gdy link do `app-theme.css` już jest;
   `app-theme.css` bez nagłówka generatora (plik projektu, nie jest nadpisywany); dowiązanie albo nie-plik; `app_css` niebędący UTF-8 albo nie dający się sparsować.
-  `sync` w takich przypadkach nie zapisuje nic dla tego prototypu i zgłasza go jak każdy błąd pojedynczego prototypu (BLOCKED z listą `failed`).
+- **Te same przypadki w `sync`:** `app_css` nie w UTF-8 albo nieparsowalny zatrzymuje całą komendę (BLOCKED z `reason`), żaden prototyp nie jest zapisany.
+  Cudzy `app-theme.css`, dowiązanie i nie-plik dotyczą jednego prototypu: nie dostaje on zapisu i trafia na listę `failed` (BLOCKED), pozostałe są synchronizowane.
+  Brak linku `app-theme.css` to `unlinked` (niżej). Gdy link `app-theme.css` jest, a `theme.css` brak, `sync` zapisuje pliki.
 - **Link w innym miejscu `<head>`.** Istniejący link do `app-theme.css` jest przyjmowany tak jak stoi i nie jest przenoszony. Musi jednak stać zaraz po linku `theme.css`,
   inaczej tabela pierwszeństwa nie obowiązuje; przenieś go ręcznie.
 - **`sync` bez linku.** Przy ustawionym `app_css` i braku linku do `app-theme.css` `sync` nie zapisuje żadnego pliku motywu tego prototypu i wypisuje ostrzeżenie
@@ -242,7 +245,7 @@ Dopowiedzenia do tabeli:
 |---|---|
 | Globalne reguły arkusza aplikacji (np. `button`) zmieniają otoczkę silnika (paski, panel komentarzy) | arkusze silnika ładują się później i wygrywają przy równej swoistości; sprawdź prototyp po włączeniu |
 | `:root` w `theme.css` albo `app-theme.css` przesłania jasną wartość z `tokens.css` | tabela pierwszeństwa powyżej |
-| Ciemny motyw aplikacji oparty o klasę `.dark` nie działa w samym `app_css` | `tokens_from` czyta `.dark` i przepisuje go pod atrybut; w `app_css` użyj `[data-theme="dark"]` albo `dark_media` |
+| Ciemny motyw aplikacji oparty o klasę `.dark` nie działa w samym `app_css` | wskaż arkusz w `tokens_from` (czyta `.dark` i przepisuje pod atrybut) albo użyj w `app_css` selektora `:root[data-theme="dark"]`; `dark_media` i `dark_selectors` nie zmieniają kopiowanego arkusza |
 | Kontrola `theme_check` skilla `prototype` z `knownTokensFrom` bez `app-theme.css` zgłosi nieznany token w `project.css` | dopisz `app-theme.css` do `knownTokensFrom` (skill `prototype`, `references/theme-check.md`) |
 | `theme_check` zgłasza selektor `html[data-theme="dark"]` jako WARN (nie PASS i nie FAIL), mimo `dark_selectors` | `theme_check` zna tylko wbudowane ciemne selektory; WARN nie jest błędem motywu |
 | Cykl w mapie sprawdzany bez swoistości i warstw może zablokować układ, który w przeglądarce by zadziałał | obejście: zmienić mapę |
@@ -550,8 +553,8 @@ Co robi `migrate` (wynik JSON wymienia kroki, `--dry-run` zwraca te same pola be
 - **`project.css`:** tworzy go, gdy go brak, i podpina jako ostatni arkusz; istniejącego nie zmienia. Klasy ze starego
   `screens.css`, których nie ma w żadnym arkuszu biblioteki ani w `project.css`, wypisuje w
   `project_styles_warning` (reguł nie kopiuje: przenieś je ręcznie do `project.css`);
-- **tokeny** (`tokens_synced`, `tokens_files`): odświeża `tokens.css` i `theme.css` jak `sync`, więc po jednym
-  `migrate` `sync --check` daje PASS;
+- **tokeny** (`tokens_synced`, `tokens_files`): odświeża `tokens.css`, `theme.css` i (przy `app_css`) `app-theme.css`
+  jak `sync`, a przy `app_css` dopisuje też brakujący link, więc po jednym `migrate` `sync --check` daje PASS;
 - **akceptacje** (`acceptance`): podaje ekrany, których akceptacja przestanie być aktualna.
 
 Prototyp w starym formacie wymaga dwóch biegów: pierwszy przenosi komentarze i silnik (`sprite` ma wtedy status

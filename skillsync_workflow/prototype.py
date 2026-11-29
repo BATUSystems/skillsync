@@ -87,7 +87,7 @@ _CSS_TOKEN = re.compile(r'(?P<url>(?<![\w-])[uU][rR][lL]\(\s*(?![\s"\'])(?:\\.|[
                         r'|\\(?P<escaped>\r\n|.)', re.DOTALL)
 _CSS_STRING_ESCAPE = re.compile(r'\\(?:\r\n|.)', re.DOTALL)
 _TOKEN_NAME = re.compile(r'--[A-Za-z0-9_-]+')   # both sides of `prototype.theme.map`
-_VAR_REFERENCE = re.compile(r'(?<![\w-])var\(\s*(--[A-Za-z0-9_-]+)', re.IGNORECASE)
+_VAR_REFERENCE = re.compile(r'(?<![\w-])var\(\s*(--[\w-]+)', re.IGNORECASE)   # the same names as `_CUSTOM_PROPERTY`
 _CSS_URL = re.compile(r'(?<![\w-])url\(\s*(["\']?)(.*?)\1\s*\)', re.IGNORECASE)
 _DARK_MEDIA_SELECTOR = re.compile(r'(?::root|html)(?::not\(\s*\[data-theme(?:=(?:"light"|\'light\'|light))?\]\s*\))?')
 _TEMPLATE_FIELD = re.compile(r'\{\{(TITLE|SLUG|REQUIREMENTS)\}\}')
@@ -1294,17 +1294,24 @@ def _every_declaration(items, found):
     return found
 
 
+def _parse_as_a_browser(css, name):
+    """Parsed blocks of a copied sheet; blocks left open are closed at the end of the file, as a browser does (`theme.css` with an
+    unclosed block has never been an error). A sheet that still cannot be parsed gives no blocks."""
+    text = readable_css(css)
+    for missing in range(min(text.count('{'), 64) + 1):
+        try:
+            return parse_css_blocks(text + '}' * missing, name)
+        except ValueError:
+            continue
+    return []
+
+
 def _theme_aliases(settings, default_css, required, tokens_css, sheets, warnings):
     """The aliases of `prototype.theme.map` that can be created: `{engine token: application token}`. A target is defined when it has a
     light value in `tokens.css`, in a root rule of a copied sheet (`sheets`: texts of `theme.css` and `app-theme.css`) or is itself a
     created alias. A cycle through an alias, light or dark, stops the command (before any write)."""
     language, mapping = settings['language'], settings['map']
-    parsed = []
-    for sheet in sheets:
-        try:
-            parsed.append(parse_css_blocks(readable_css(sheet), 'theme.css'))
-        except ValueError:   # an unparsable theme.css has never been an error: its definitions are read as text, it adds no edges
-            parsed.append([('block', ':root', [('decl', f'{name}: x') for name in _DEFINED_TOKEN.findall(strip_css_comments(sheet))])])
+    parsed = [_parse_as_a_browser(sheet, 'theme.css') for sheet in sheets]
     root = {':root', 'html'}
     light_sheets = [pair for blocks in parsed for pair in _declared(blocks, lambda selectors: bool(selectors & root), [])]
     defined = defined_tokens(tokens_css) | {name for name, _ in light_sheets}
