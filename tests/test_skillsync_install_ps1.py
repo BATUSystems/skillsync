@@ -83,6 +83,14 @@ class TestStatic(unittest.TestCase):
         self.assertNotIn("Write-Error", self.text)
         self.assertNotIn("Set-ExecutionPolicy", "\n".join(code_lines(self.text)), "the script must not change the execution policy")
 
+    def test_policy_variable_is_removed_around_completion_and_setup_and_restored(self):
+        # M1: the Bypass of `powershell -ExecutionPolicy Bypass` must not reach the child that asks for the real policy
+        self.assertEqual(self.text.count("Remove-Item Env:\\PSExecutionPolicyPreference"), 2)
+        self.assertEqual(self.text.count("$env:PSExecutionPolicyPreference = $savedPolicy"), 2)
+
+    def test_documented_one_liner_passes_the_exit_code(self):
+        self.assertIn("| iex; exit $LASTEXITCODE", self.text)
+
     def test_check_release_reads_the_ps1_tag(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         try:
@@ -117,10 +125,10 @@ class TestParse(unittest.TestCase):
 FAKE_UV = """#!/bin/sh
 echo "uv $*" >> "$FAKE_LOG"
 case "$1 $2" in
-  "tool list") [ -f "$FAKE_STATE/tool" ] && echo "skillsync v9.9.9"; exit 0;;
-  "tool dir") echo "$FAKE_BIN"; exit 0;;
+  "tool list") [ -n "$UV_LIST_FAIL" ] && exit 5; [ -f "$FAKE_STATE/tool" ] && echo "skillsync v9.9.9"; exit 0;;
+  "tool dir") [ -n "$UV_DIR_FAIL" ] && exit 6; echo "$FAKE_BIN"; exit 0;;
   "tool install") [ -n "$UVTOOL_FAIL" ] && exit 1; cp "$FAKE_STATE/skillsync.tpl" "$FAKE_BIN/skillsync"; chmod +x "$FAKE_BIN/skillsync"; : > "$FAKE_STATE/tool"; exit 0;;
-  "tool update-shell") exit 0;;
+  "tool update-shell") exit ${UV_UPDATE_SHELL_RC:-0};;
 esac
 exit 0
 """
@@ -128,9 +136,10 @@ FAKE_SKILLSYNC = """#!/bin/sh
 echo "skillsync $*" >> "$FAKE_LOG"
 case "$1" in
   --version) echo "skillsync ${SS_VERSION:-9.9.9}"; exit 0;;
-  servers) if [ "$2" = list ]; then echo "{\\"servers\\":[{\\"alive\\":${SS_SERVER_ALIVE:-false}}]}"; exit 0; fi; exit ${SS_STOP_RC:-0};;
-  completion) exit ${SS_COMPLETION_RC:-0};;
-  setup) exit ${SS_SETUP_RC:-0};;
+  completion) echo "policy-at-completion=<${PSExecutionPolicyPreference}>" >> "$FAKE_LOG"; exit ${SS_COMPLETION_RC:-0};;
+  servers) [ "$2" = list ] && [ -n "$SS_SERVERS_FAIL" ] && exit 2; [ "$2" = list ] && [ -n "$SS_SERVERS_GARBAGE" ] && { echo "not json"; exit 0; }
+    if [ "$2" = list ]; then echo "{\\"servers\\":[{\\"alive\\":${SS_SERVER_ALIVE:-false}}]}"; exit 0; fi; exit ${SS_STOP_RC:-0};;
+  setup) echo "policy-at-setup=<${PSExecutionPolicyPreference}>" >> "$FAKE_LOG"; exit ${SS_SETUP_RC:-0};;
 esac
 exit 0
 """
@@ -151,7 +160,7 @@ class PosixFlow(unittest.TestCase):
         self.fakes, self.bin, self.state, self.home, self.realbin = (self.root / n for n in ("fakes", "bin", "state", "home", "realbin"))
         for d in (self.fakes, self.bin, self.state, self.home, self.realbin):
             d.mkdir()
-        for tool in ("sh", "cp", "chmod", "cat", "touch", "env", "uname", "dirname", "mkdir", "rm", "echo"):  # no real git or uv on PATH
+        for tool in ("sh", "cp", "chmod", "cat", "touch", "env", "uname", "dirname", "mkdir", "rm", "echo", "pwsh"):  # no real git or uv on PATH
             real = shutil.which(tool)
             if real:
                 os.symlink(real, self.realbin / tool)
@@ -171,10 +180,13 @@ class PosixFlow(unittest.TestCase):
         Path(path).write_text(text)
         os.chmod(path, 0o755)
 
+    def env(self):
+        return {"PATH": f"{self.fakes}:{self.realbin}", "HOME": str(self.home), "USERPROFILE": str(self.home),
+                "FAKE_LOG": str(self.log), "FAKE_STATE": str(self.state), "FAKE_BIN": str(self.bin), "SKILLSYNC_TAG": "v9.9.9",
+                "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "TMPDIR": str(self.root)}
+
     def run_script(self, args=(), script=None, patched=True, extra=None):
-        env = {"PATH": f"{self.fakes}:{self.realbin}", "HOME": str(self.home), "USERPROFILE": str(self.home),
-               "FAKE_LOG": str(self.log), "FAKE_STATE": str(self.state), "FAKE_BIN": str(self.bin), "SKILLSYNC_TAG": "v9.9.9",
-               "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "TMPDIR": str(self.root)}
+        env = self.env()
         env.update(extra or {})
         target = script or (self.patched if patched else INSTALL)
         return subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(target), *args], env=env, capture_output=True, text=True,
@@ -272,6 +284,125 @@ class PosixFlow(unittest.TestCase):
         self.assertEqual(self.calls("skillsync servers stop"), ["skillsync servers stop --all"])
         r = self.run_script(extra={"SS_SERVER_ALIVE": "true", "SKILLSYNC_INSTALL_STOP_SERVERS": "1", "SS_STOP_RC": "1"})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_the_policy_variable_never_reaches_completion_or_setup_and_is_restored(self):
+        r = self.run_script(["--yes"], extra={"PSExecutionPolicyPreference": "Bypass"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("policy-at-completion=<>", self.calls())
+        self.assertIn("policy-at-setup=<>", self.calls())
+        # restored for the rest of the process: a later `uv tool update-shell` sees nothing to check here, so prove it with the script block form
+        r = subprocess.run(
+            [PWSH, "-NoProfile", "-NonInteractive", "-Command",
+             "$s = Get-Content -Raw -LiteralPath $env:PATCHED_SCRIPT; & ([scriptblock]::Create($s)) --yes; 'policy:' + $env:PSExecutionPolicyPreference"],
+            env={**self.env(), "PSExecutionPolicyPreference": "Bypass", "PATCHED_SCRIPT": str(self.patched)},
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        self.assertIn("policy:Bypass", r.stdout, r.stdout + r.stderr)
+
+    def test_tag_is_validated(self):
+        for bad in ("9.9.9", "latest", "v1.2", "v1.2.3 --force", ""):
+            if not bad:
+                continue
+            with self.subTest(tag=bad):
+                r = self.run_script(extra={"SKILLSYNC_TAG": bad})
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("not a release tag", r.stderr)
+                self.assertEqual(self.calls(), [])
+        r = self.run_script(extra={"SKILLSYNC_TAG": "v9.9.9-rc1", "SKILLSYNC_INSTALL_SPEC": "/x.whl"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_servers_check_problems_are_warnings(self):
+        self.write(self.fakes / "skillsync", FAKE_SKILLSYNC)
+        (self.state / "tool").write_text("")
+        for var in ("SS_SERVERS_FAIL", "SS_SERVERS_GARBAGE"):
+            with self.subTest(var=var):
+                r = self.run_script(extra={var: "1"})
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("warning:", r.stderr)
+                self.assertIn("were not checked", r.stderr)
+
+    def test_uv_failures_have_clear_messages(self):
+        self.write(self.fakes / "skillsync", FAKE_SKILLSYNC)
+        r = self.run_script(extra={"UV_DIR_FAIL": "1"})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("'uv tool dir --bin' failed (exit code 6)", r.stderr)
+        r = self.run_script(extra={"UV_LIST_FAIL": "1"})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("'uv tool list' failed (exit code 5)", r.stderr)
+
+    def test_update_shell_is_opt_in(self):
+        # on a POSIX host there is no persisted user PATH, so Test-UserPath reports the directory as missing
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("not in your user PATH", r.stdout)
+        self.assertEqual(self.calls("uv tool update-shell"), [])
+        r = self.run_script(extra={"SKILLSYNC_INSTALL_UPDATE_SHELL": "1"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.calls("uv tool update-shell"), ["uv tool update-shell"])
+        self.assertNotIn("not in your user PATH", r.stdout)
+        r = self.run_script(extra={"SKILLSYNC_INSTALL_UPDATE_SHELL": "1", "UV_UPDATE_SHELL_RC": "1"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("'uv tool update-shell' failed", r.stderr)
+
+    # M2: the branch "uv is missing" with a fake installer served from a file (SKILLSYNC_UV_INSTALLER_URL, tests only)
+    def uv_missing(self, installer=None):
+        (self.fakes / "uv").unlink(missing_ok=True)
+        shutil.rmtree(self.home / ".local", ignore_errors=True)
+        self.write(self.state / "uv.tpl", FAKE_UV)
+        script = self.root / "uv-install.ps1"
+        script.write_text(installer if installer is not None else (
+            "$d = Join-Path $env:HOME '.local/bin'\n"
+            "New-Item -ItemType Directory -Force $d | Out-Null\n"
+            "Copy-Item $env:UV_TEMPLATE (Join-Path $d 'uv')\n"
+            "& chmod +x (Join-Path $d 'uv')\n"
+            "Add-Content -Path $env:FAKE_LOG -Value 'uv-installer-ran'\n"
+            "exit ([int]$env:UVINSTALL_RC)\n"), encoding="utf-8")
+        return {"SKILLSYNC_UV_INSTALLER_URL": script.as_uri(), "SKILLSYNC_INSTALL_TESTING": "1", "UV_TEMPLATE": str(self.state / "uv.tpl")}
+
+    def leftovers(self):
+        return [p for p in self.root.iterdir() if p.name.startswith("skillsync-install-")]
+
+    def test_uv_missing_is_installed_from_a_downloaded_file_in_a_child_process(self):
+        extra = self.uv_missing()
+        r = self.run_script(["--yes"], extra=extra)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("uv not found", r.stdout)
+        self.assertEqual(self.calls("uv-installer-ran"), ["uv-installer-ran"])
+        self.assertTrue((self.home / ".local/bin/uv").exists())
+        self.assertEqual(len(self.calls("uv tool install")), 1)
+        self.assertEqual(self.leftovers(), [], "the temporary directory must be removed")
+        r = self.run_script(extra=extra)  # second run: uv is on PATH now only through ~/.local/bin; it is found again, not installed again
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.calls("uv-installer-ran"), ["uv-installer-ran"], "uv must not be installed twice")
+
+    def test_uv_installer_failures_exit_3_and_clean_up(self):
+        extra = self.uv_missing()
+        r = self.run_script(extra={**extra, "UVINSTALL_RC": "1"})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("the uv installer failed", r.stderr)
+        self.assertEqual(self.leftovers(), [])
+        shutil.rmtree(self.home / ".local", ignore_errors=True)
+        r = self.run_script(extra={**extra, "SKILLSYNC_UV_INSTALLER_URL": (self.root / "missing.ps1").as_uri()})
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("could not download the uv installer", r.stderr)
+        self.assertEqual(self.leftovers(), [])
+        extra = self.uv_missing("exit 0\n")  # the installer succeeds but leaves no uv
+        r = self.run_script(extra=extra)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("not on PATH", r.stderr)
+        self.assertEqual(self.calls("uv tool install"), [])
+
+    def test_uv_installer_url_override_is_restricted(self):
+        (self.fakes / "uv").unlink()
+        for url, extra in (("http://example.invalid/install.ps1", {}), ("file:///tmp/x.ps1", {}), ("ftp://example.invalid/x", {"SKILLSYNC_INSTALL_TESTING": "1"})):
+            with self.subTest(url=url):
+                r = self.run_script(extra={"SKILLSYNC_UV_INSTALLER_URL": url, **extra})
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("must be an https://", r.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_uv_dirs_are_appended_to_path_not_prepended(self):
+        text = INSTALL.read_text(encoding="utf-8")
+        self.assertIn("Add-ToPath $d -Append", text)
 
     def test_scriptblock_form_leaves_the_code_in_lastexitcode_without_exit(self):
         r = subprocess.run(

@@ -124,7 +124,7 @@ administratora, można go uruchamiać ponownie. Poza `git` (Git for Windows: `wi
 `curl` nie jest potrzebny.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex; exit $LASTEXITCODE"
 ```
 
 Z opcjami `skillsync setup` (pobierz, przeczytaj, uruchom z argumentami; `<org-id>` i `<org-repo-url>` zastąp wartościami swojej organizacji):
@@ -159,7 +159,9 @@ Decyzje, które warto znać:
 
 - **`ExecutionPolicy`.** Polityki nie zmieniamy. `irm | iex` i `-ExecutionPolicy Bypass` na jeden proces omijają ją dla instalacji. Skrypt `uv`
   działa w osobnym procesie z `Bypass` tylko dla tego pliku. Późniejsze uzupełnianie w profilu PowerShella wymaga polityki innej niż
-  `Restricted` i `AllSigned` (zob. [Uzupełnianie poleceń](#uzupełnianie-poleceń-w-powłoce)).
+  `Restricted` i `AllSigned` (zob. [Uzupełnianie poleceń](#uzupełnianie-poleceń-w-powłoce)). `-ExecutionPolicy Bypass` ustawia w procesie zmienną
+  `PSExecutionPolicyPreference`, którą dziedziczą procesy potomne; instalator usuwa ją na czas `skillsync completion install` i `skillsync setup` (potem ją przywraca),
+  żeby `skillsync` zobaczył prawdziwą politykę i przy `Restricted` nie zapisał profilu, którego PowerShell nie wczyta.
 - **`PATH`.** Oficjalny instalator `uv` sam dopisuje swój katalog do `PATH` użytkownika. Katalog narzędzi (`uv tool dir --bin`) instalator dodaje
   do `PATH` bieżącej sesji, żeby dokończyć instalację. Trwałej zmiany `PATH` użytkownika nie robimy domyślnie (ta sama zasada co w `install.sh`):
   gdy katalogu brak w `PATH` użytkownika, instalator mówi to wprost i prosi o `uv tool update-shell` oraz nową konsolę. `SKILLSYNC_INSTALL_UPDATE_SHELL=1`
@@ -169,11 +171,16 @@ Decyzje, które warto znać:
   kończy się kodem 2 bez żadnej zmiany. Zatrzymaj serwery (`skillsync servers stop --all`) albo uruchom instalator z `SKILLSYNC_INSTALL_STOP_SERVERS=1`
   (wykona `servers stop --all`; oczekująca zgoda GO, CP, READY przepada). Sprawdzenie nie widzi innych procesów (np. `skillsync watch`) ani pokazowego serwera prototypów: zamknij je sam.
 
+Ograniczenia: `SKILLSYNC_TAG` musi wyglądać jak `v1.2.3` (albo `v1.2.3-rc1`); Windows PowerShell 5.1 nie zabezpiecza cudzysłowów w argumentach
+natywnych programów, więc nie umieszczaj `"` w opcjach `setup`. Pobranie instalatora `uv` jest odrzucane (kod 3), gdy przekierowanie kończy się poza `https`.
+`SKILLSYNC_UV_INSTALLER_URL` (tylko testy; `https://`, a `file://` tylko z `SKILLSYNC_INSTALL_TESTING=1`) podmienia adres instalatora `uv`.
+Błąd odczytu `skillsync servers list --json` to ostrzeżenie (serwerów wtedy nie sprawdzono), błąd `uv tool list` albo `uv tool dir --bin` kończy się kodem 3.
+
 Zmienne środowiskowe jak w `install.sh` (`SKILLSYNC_TAG`, `SKILLSYNC_INSTALL_SPEC`, `SKILLSYNC_NO_SETUP`, `SKILLSYNC_INSTALL_FORCE`,
 `SKILLSYNC_NO_COMPLETION`) oraz dwie tylko dla Windows: `SKILLSYNC_INSTALL_STOP_SERVERS=1` i `SKILLSYNC_INSTALL_UPDATE_SHELL=1`.
 Bezpieczeństwo: tag jest wbity w skrypt (niezmienny tag wydania), przeczytaj skrypt przed uruchomieniem, instalator pobiera tylko oficjalny instalator `uv`.
 
-Instalator uruchamia się w prawdziwym Windows w CI (`install-smoke`, PowerShell 7 i Windows PowerShell 5.1, dwa uruchomienia i porównanie configu).
+Instalator uruchamia się w prawdziwym Windows w CI (`install-smoke`, PowerShell 7 i Windows PowerShell 5.1, trzy uruchomienia i porównanie configu, osobno bieg bez `uv` w `PATH` z prawdziwym pobraniem instalatora `uv` oraz bieg z polityką `Restricted`).
 Interaktywne pytania `skillsync setup` bez `--yes` nie mają testu automatycznego.
 
 ## Instalacja

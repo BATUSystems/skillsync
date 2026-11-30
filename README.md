@@ -155,7 +155,7 @@ Native Windows (Windows PowerShell 5.1 or PowerShell 7, no administrator rights;
 [docs/installation.md](docs/installation.md#szybka-instalacja-windows-natywny), Polish):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex; exit $LASTEXITCODE"
 ```
 
 With `skillsync setup` options: `$s = irm <the same URL>` then `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
