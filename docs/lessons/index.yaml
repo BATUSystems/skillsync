@@ -400,3 +400,7 @@ lessons:
     title: "Linux: dwa gniazda z SO_REUSEADDR przechodzą bind(), a równoczesne listen() potrafi odmówić obu"
     tags: [skillsync, python, sockets, linux, concurrency, dashboard, prototype, tests, flaky]
     paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
+  - path: wyjatki-http-client-poza-oserror.md
+    title: "Wyjątki `http.client` nie są `OSError` i niosą treść odpowiedzi: zamknij je w sterowniku jednym wyjątkiem ze stałym komunikatem"
+    tags: [skillsync, python, http, security, secrets, tracker, errors]
+    paths: ['skillsync_workflow/tracker_http.py', 'skillsync_workflow/delivery.py', 'tests/test_skillsync_tracker_errors.py']
