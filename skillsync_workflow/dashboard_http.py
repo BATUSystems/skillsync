@@ -1327,7 +1327,8 @@ class Board:
         text = engine.read_masked(path)   # the whole document is masked BEFORE it is parsed or rendered: this route is served on the read socket without a login
         title, _fields = engine.parse_header(text)
         # second layer, like `/api/status`: the whole answer is masked once more (the file name in `path` and in the fallback title is not part of the text)
-        return redact({"path": rel, "title": title or path.stem, "status": engine.doc_status(text)[0],
+        status = None if rel == engine.RELEASES_DOC else engine.doc_status(text)[0]   # a `Status:` there belongs to one release, not to the plan
+        return redact({"path": rel, "title": title or path.stem, "status": status,
                        "mtime": engine._iso(engine._mtime(path)), "size": size, "truncated": size > MAX_DOC_BYTES,
                        "html": render_markdown(text, rel or "")})
 
@@ -3785,14 +3786,15 @@ class PinWatcher:
             return False
         if entry.kind != "main":
             try:
-                exclude = dashboard_token.worktree_settings(self.project, self.root, self.manifest)["exclude"]
+                settings = dashboard_token.worktree_settings(self.project, self.root, self.manifest)
             except ValueError as exc:   # fail closed: the exclusion list cannot be read, so nothing is added
                 log(f"UWAGA: dashboard.worktrees nieczytelne, przypięcie {tab} odrzucone: {exc}")
                 self._refuse(pin, "nie można odczytać dashboard.worktrees.exclude")
                 return False
-            if dashboard_worktrees.is_excluded(entry.path, manifest_exclude=exclude, main_path=self.project.main_path):
+            if dashboard_worktrees.is_excluded(entry.path, manifest_exclude=settings["exclude"], main_path=self.project.main_path):
                 self._refuse(pin, "worktree jest wykluczony")
                 return False
+            entry = dashboard_worktrees.with_attach_activity(entry, settings["mode"])   # the activity `discover` gives at the next refresh
         board = registry.board(tab)
         if board is not None and dashboard_worktrees.normalize_key(board.root) == key:
             registry.pin(tab, pin["file"])   # already a tab: the pin keeps it and may bring a plan

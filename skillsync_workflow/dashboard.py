@@ -2406,7 +2406,7 @@ def milestone_group(root, fields, lang='pl'):
     """The group `milestones` of the document browser (CORE-2100): the release plan, then the milestone files of `fields['milestones']`, only when
     the function is on and this directory IS the source checkout (a copy in a worktree is never offered); None otherwise. The paths are of
     `is_milestone_doc_rel` (never links, `resolve_milestone_doc`), with the header limits of every other document; `/api/doc` serves exactly the
-    paths of this group (`Board.doc`)."""
+    paths of this group (`Board.doc`). The release plan has `status: null`: its `Status:` lines belong to single releases, not to the file."""
     rows = fields.get('milestones') if isinstance(fields, dict) else None
     source = (fields.get('milestoneSource') or {}).get('path') if isinstance(fields, dict) else None
     if not isinstance(rows, list) or not isinstance(source, str):
@@ -2418,6 +2418,7 @@ def milestone_group(root, fields, lang='pl'):
         return None
     rels = [RELEASES_DOC] + [row.get('path') for row in rows if isinstance(row, dict) and isinstance(row.get('path'), str)]
     items = [item for item in (_milestone_doc_item(Path(root), rel) for rel in dict.fromkeys(rels)) if item]
+    items = [{**item, 'status': None} if item['path'] == RELEASES_DOC else item for item in items]
     return {'key': 'milestones', 'label': i18n.t(lang, 'srv.docs.milestones'), 'items': items} if items else None
 
 

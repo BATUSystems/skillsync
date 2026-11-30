@@ -190,7 +190,7 @@
         {
           "mtime": "2026-01-11T10:00:00+00:00",
           "path": "docs/releases.md",
-          "status": "released",
+          "status": null,
           "title": "Plan wydań"
         },
         {

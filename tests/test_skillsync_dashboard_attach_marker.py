@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -25,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from skillsync_workflow import dashboard_attach as attach_cmd  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from skillsync_workflow import dashboard_token as dt  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from tests import test_skillsync_dashboard_observer as obs  # noqa: E402
 from tests import test_skillsync_dashboard_worktrees as wtt  # noqa: E402
@@ -47,6 +49,18 @@ def snapshot(root: Path) -> dict:
             else:
                 seen[key] = ("file", path.read_bytes(), path.stat().st_mtime_ns)
     return seen
+
+
+DAY = 86400
+
+
+def age_marker(root, seconds, *, access=None) -> int:
+    """Move the modification time of the marker `seconds` into the past (negative: into the future); `access`: the same for the access time. Returns
+    the modification time in nanoseconds as the file system keeps it."""
+    path = Path(root) / MARKER
+    now = time.time()
+    os.utime(path, (now - (seconds if access is None else access), now - seconds))
+    return path.stat().st_mtime_ns
 
 
 def run(action: str, path, *, as_json=True):
@@ -87,12 +101,68 @@ class Command(wtt.Layout):
         self.assertEqual((self.wt / MARKER).read_bytes(), b"")
         self.assertTrue(dw.is_attached(str(self.wt)))
 
-    def test_attach_again_changes_nothing(self) -> None:
+    def test_attach_again_refreshes_the_time_of_the_marker_and_nothing_else(self) -> None:
+        wtt.write(self.wt / ".skillsync" / "runs" / "r1" / "checkpoints.md", "x\n", mtime=1_000_000)
         self.passes("attach", self.wt, changed=True)
-        os.utime(self.wt / MARKER, (1_000_000, 1_000_000))
-        before = snapshot(self.tmp)
+        marker = self.wt / MARKER
+        marker.write_bytes(b"kept")   # whatever is in it stays: nothing is written
+        os.utime(marker, (2_000_000, 1_000_000))
+        key = f"side/{MARKER}"
+        before = snapshot(self.tmp)   # reads the files: the access times are taken after it, and before the next read
+        info, directory = marker.stat(), (self.wt / ".skillsync").stat().st_mtime_ns
+        started = time.time()
         self.passes("attach", self.wt, changed=False)
+        seen = marker.stat()
+        after = snapshot(self.tmp)
+        self.assertGreaterEqual(seen.st_mtime, started - 2)
+        self.assertLessEqual(seen.st_mtime, time.time() + 2)
+        self.assertEqual((seen.st_atime_ns, seen.st_ino, seen.st_mode), (info.st_atime_ns, info.st_ino, info.st_mode))
+        self.assertEqual((self.wt / ".skillsync").stat().st_mtime_ns, directory, "no entry was added or replaced")
+        self.assertEqual(after.pop(key)[:2], before.pop(key)[:2], "the content stays")
+        self.assertEqual(after, before, "no other file is touched")
+
+    def test_attach_again_brings_a_time_in_the_future_back_to_now(self) -> None:
+        self.passes("attach", self.wt, changed=True)
+        age_marker(self.wt, -30 * DAY)
+        self.passes("attach", self.wt, changed=False)
+        self.assertLessEqual((self.wt / MARKER).stat().st_mtime, time.time() + 2)
+
+    def test_detach_and_the_main_checkout_touch_no_time(self) -> None:
+        wtt.write(self.main / MARKER, "", mtime=1_000_000)
+        before = snapshot(self.tmp)
+        self.passes("attach", self.main, changed=False, main=True)
         self.assertEqual(snapshot(self.tmp), before)
+
+    def test_a_marker_removed_while_it_is_refreshed_is_made_again(self) -> None:
+        self.passes("attach", self.wt, changed=True)
+        real = os.utime
+
+        def gone(path, *args, **kwargs):
+            (self.wt / MARKER).unlink()
+            return real(path, *args, **kwargs)
+
+        by_descriptor = attach_cmd._by_descriptor()   # asked before `os.utime` is replaced (it is looked up in `os.supports_dir_fd`)
+        with mock.patch.object(attach_cmd, "_by_descriptor", return_value=by_descriptor), \
+                mock.patch.object(attach_cmd, "_utime_takes_no_follow", return_value=os.utime in os.supports_follow_symlinks), \
+                mock.patch.object(attach_cmd.os, "utime", side_effect=gone):
+            self.passes("attach", self.wt, changed=True)
+        self.assertTrue((self.wt / MARKER).is_file())
+
+    def test_a_time_that_cannot_be_set_is_blocked(self) -> None:
+        self.passes("attach", self.wt, changed=True)
+        age_marker(self.wt, 30 * DAY)
+        by_descriptor = attach_cmd._by_descriptor()
+        with mock.patch.object(attach_cmd, "_by_descriptor", return_value=by_descriptor), \
+                mock.patch.object(attach_cmd, "_utime_takes_no_follow", return_value=False), \
+                mock.patch.object(attach_cmd.os, "utime", side_effect=PermissionError(1, "Operation not permitted")):
+            self.blocked("attach", self.wt, "marker_failed")
+
+    def test_without_follow_symlinks_support_the_time_is_still_refreshed(self) -> None:
+        self.passes("attach", self.wt, changed=True)
+        age_marker(self.wt, 30 * DAY)
+        with mock.patch.object(attach_cmd, "_utime_takes_no_follow", return_value=False):
+            self.passes("attach", self.wt, changed=False)
+        self.assertGreater((self.wt / MARKER).stat().st_mtime, time.time() - 60)
 
     def test_detach_removes_only_the_marker_and_can_be_repeated(self) -> None:
         wtt.write(self.wt / ".skillsync" / "runs" / "r1" / "checkpoints.md", "x\n")
@@ -161,6 +231,7 @@ class Command(wtt.Layout):
 
     def test_a_marker_excluded_worktree_is_not_attached_but_can_be_detached(self) -> None:
         self.passes("attach", self.wt, changed=True)
+        age_marker(self.wt, 30 * DAY)   # `blocked` compares the times too: an excluded worktree keeps the old one
         wtt.write(self.wt / ".skillsync" / "no-dashboard", "")
         self.blocked("attach", self.wt, "worktree_excluded")
         self.passes("detach", self.wt, changed=True)
@@ -212,7 +283,8 @@ class Command(wtt.Layout):
         elsewhere.mkdir()
         self.symlink(elsewhere, self.wt / ".skillsync")
         self.blocked("attach", self.wt, "marker_unsafe")
-        wtt.write(elsewhere / "dashboard-attach", "keep")
+        wtt.write(elsewhere / "dashboard-attach", "keep", mtime=1_000_000)
+        self.blocked("attach", self.wt, "marker_unsafe")
         self.blocked("detach", self.wt, "marker_unsafe")
 
     def test_a_dangling_skillsync_link_is_refused(self) -> None:
@@ -225,7 +297,7 @@ class Command(wtt.Layout):
         self.blocked("attach", self.wt, "marker_unsafe")
 
     def test_a_linked_marker_is_never_followed_nor_removed(self) -> None:
-        target = wtt.write(self.tmp / "target", "keep")
+        target = wtt.write(self.tmp / "target", "keep", mtime=1_000_000)   # `blocked` compares its time too
         (self.wt / ".skillsync").mkdir()
         self.symlink(target, self.wt / MARKER)
         self.blocked("attach", self.wt, "marker_unsafe")
@@ -292,6 +364,39 @@ class DirectorySwappedAfterTheCheck(wtt.Layout):
                 code, answer, _out, _err = run(action, wt)
                 self.assertEqual((code, answer["code"]), (2, "marker_failed"), action)
         self.assertEqual(snapshot(self.tmp), before)
+
+
+class WordsAboutAVanishedTab(unittest.TestCase):
+    """Q20: a tab that is gone was removed OR detached."""
+
+    KEYS = ("srv.http.tabGone", "ui.history.err.tabGone", "ui.wt.goneSub", "ui.wt.goneTitle")
+
+    def test_both_languages_name_both_causes(self) -> None:
+        for lang, words in (("pl", ("usunięty albo odłączony",)), ("en", ("removed or detached",))):
+            catalog = json.loads((ROOT / "skillsync_workflow" / "data" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            for key in self.KEYS:
+                with self.subTest(lang=lang, key=key):
+                    self.assertIn(words[0], catalog[key])
+
+
+class MarkerSwappedAfterTheCheck(wtt.Layout):
+    """A marker that became a link after the check: where the system can, the time is set on the link itself, never on its target."""
+
+    def test_the_time_of_the_target_is_never_changed(self) -> None:
+        if os.utime not in os.supports_follow_symlinks:
+            self.skipTest("this system cannot set the time of a link itself (check-then-act, as for the writes)")
+        wt = self.add_worktree("side")
+        target = wtt.write(self.tmp / "target", "keep", mtime=1_000_000)
+        (wt / ".skillsync").mkdir()
+        self.symlink(target, wt / MARKER)
+        os.utime(wt / MARKER, (2_000_000, 2_000_000), follow_symlinks=False)
+        before = target.stat()
+        checked = os.stat(target)   # what the check would have seen: a regular file
+        with mock.patch.object(attach_cmd, "_present", return_value=checked):
+            code, answer, _out, err = run("attach", wt)
+        self.assertEqual(code, 0, (answer, err))
+        after = target.stat()
+        self.assertEqual((after.st_mtime_ns, after.st_atime_ns, target.read_bytes()), (before.st_mtime_ns, before.st_atime_ns, b"keep"))
 
 
 # ------------------------------------------------------------------------------------------------------------------------- the server
@@ -403,18 +508,75 @@ class Server(obs.Stack):
         for number, wt in enumerate(made):
             self.run_dir(wt, mtime=time.time() - number * 60)
             run("attach", wt)
+            age_marker(wt, number * 60)   # the marker counts as activity: the same order as the runs
         self.boot()
         self.refresh()
         self.assertEqual(len(self.tabs()), dw.MAX_VISIBLE)
         self.assertEqual(self.reasons(), {"w15": "limit"})
 
+    def activity(self, items, name) -> float:
+        return datetime.fromisoformat(next(item for item in items if item["name"] == name)["lastActivity"]).timestamp()
+
     def test_an_attached_worktree_inactive_for_too_long_is_listed_as_inactive(self) -> None:
         wt = self.plain("old")
-        self.run_dir(wt, mtime=time.time() - 30 * 86400)
+        self.run_dir(wt, mtime=time.time() - 30 * DAY)
         run("attach", wt)
+        age_marker(wt, 10 * DAY)   # attached long ago too: the newest of the times counts
         self.boot()
         self.refresh()
         self.assertEqual((self.tabs(), self.reasons()), (["main"], {"old": "inactive"}))
+        self.assertAlmostEqual(self.activity(self.registry.hidden_summary(), "old"), time.time() - 10 * DAY, delta=60)
+
+    def test_an_old_worktree_that_is_attached_now_has_a_tab_and_the_time_of_the_attach_as_activity(self) -> None:
+        wt = self.plain("old")
+        self.run_dir(wt, mtime=time.time() - 30 * DAY)
+        self.boot()
+        self.assertEqual(run("attach", wt)[0], 0)
+        self.refresh()
+        self.assertEqual((self.tabs(), self.reasons()), (self.expect(wt), {}))
+        self.assertAlmostEqual(self.activity(self.registry.worktrees(), "old"), time.time(), delta=60)
+
+    def test_a_repeated_attach_brings_an_inactive_tab_back_and_the_period_starts_again(self) -> None:
+        wt = self.plain("old")
+        run("attach", wt)
+        age_marker(wt, 10 * DAY)
+        self.boot()
+        self.refresh()
+        self.assertEqual((self.tabs(), self.reasons()), (["main"], {"old": "inactive"}))
+        self.assertEqual(run("attach", wt)[1]["changed"], False)
+        self.refresh()
+        self.assertEqual((self.tabs(), self.reasons()), (self.expect(wt), {}))
+        age_marker(wt, (dw.DEFAULT_INACTIVE_DAYS + 1) * DAY)
+        self.refresh(2)
+        self.assertEqual((self.tabs(), self.reasons()), (["main"], {"old": "inactive"}))
+
+    def test_in_the_mode_auto_the_time_of_the_marker_means_nothing(self) -> None:
+        wt = self.plain("old")
+        stamp = time.time() - 30 * DAY
+        self.run_dir(wt, mtime=stamp)
+        self.mode("auto")
+        self.boot()
+        self.assertEqual(run("attach", wt)[0], 0)
+        self.assertEqual(run("attach", wt)[0], 0)
+        self.refresh()
+        self.assertEqual((self.tabs(), self.reasons()), (["main"], {"old": "inactive"}))
+        self.assertAlmostEqual(self.activity(self.registry.hidden_summary(), "old"), stamp, delta=60)
+        self.mode("attached")
+        self.refresh()
+        self.assertEqual(self.tabs(), self.expect(wt), "in `attached` the same marker counts")
+
+    def pinned_by_the_command(self, wt) -> None:
+        pins = srv.PinWatcher(self.registry, self.project, self.board.root, None, self.board.stop)
+        dt.write_pin(self.registry.server_id, self.tab_of(wt), wt)
+        self.assertTrue(pins.run_once())
+
+    def test_a_tab_added_by_a_pin_shows_the_time_of_the_marker_at_once(self) -> None:
+        wt = self.plain("side")
+        self.run_dir(wt, mtime=time.time() - 30 * DAY)
+        self.boot()
+        run("attach", wt)
+        self.pinned_by_the_command(wt)
+        self.assertAlmostEqual(self.activity(self.registry.worktrees(), "side"), time.time(), delta=60)
 
     def test_a_consent_works_in_an_attached_tab_and_gets_410_after_the_detach(self) -> None:
         wt = self.live_worktree("side", trace=False)

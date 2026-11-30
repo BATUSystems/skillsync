@@ -198,8 +198,8 @@ class Stack(wtt.Layout):
         wt = self.add_worktree(name)
         wtt.write(wt / ".github" / ".skillsync.yaml", "skills: [dashboard]\n")
         if trace:
-            wtt.attach(wt)
             stamp = time.time() - age
+            wtt.attach(wt, mtime=stamp)
             for rel in (f".skillsync/runs/run-{name}/checkpoints.md", f".skillsync/runs/run-{name}/S1-implementer.md",
                         f".skillsync/runs/run-{name}/agents.jsonl", f"docs/plans/{name}.md", f"docs/specs/{name}.md"):
                 wtt.write(wt / rel, f"# {name}\n\nStatus: in_progress\n", mtime=stamp)

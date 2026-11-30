@@ -1,10 +1,12 @@
 """`skillsync dashboard attach <dir>` and `detach <dir>` (CORE-2100-MILESTONE, K23): the marker `<dir>/.skillsync/dashboard-attach` that gives a
 worktree a tab of the project status page (mode `attached` of `dashboard.worktrees.mode`).
 
-Both commands can be repeated, need no server and write nothing but the marker (and the `.skillsync` directory it lives in). `attach` first checks
+Both commands can be repeated, need no server and write nothing but the marker (and the `.skillsync` directory it lives in). A repeated `attach` sets
+the modification time of the marker to now and changes nothing else: that time counts as activity of the worktree. `attach` first checks
 the back link of the worktree (R2) and the exclusion (R3); for the main checkout both are a PASS without a write. The marker is a regular file
 (`lstat`) in a `.skillsync` that is no link; where the system has `dir_fd` the directory is opened with `O_NOFOLLOW` and the file is handled
-relative to it. It is a convenience, not access control (as `.skillsync/no-dashboard`). Exit codes: 0 PASS, 2 BLOCKED with `code`:
+relative to it (the time of a marker that became a link meanwhile is set on the link, never on its target; where the system cannot do that, it is a
+check before the call). It is a convenience, not access control (as `.skillsync/no-dashboard`). Exit codes: 0 PASS, 2 BLOCKED with `code`:
 `invalid_project`, `worktree_rejected`, `worktree_excluded`, `marker_unsafe`, `marker_failed`.
 """
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import os
 import stat
+import time
 
 from . import dashboard_token, dashboard_worktrees, i18n
 
@@ -31,7 +34,12 @@ def _unsafe() -> Refused:
 
 
 def _by_descriptor() -> bool:
-    return hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW") and all(call in os.supports_dir_fd for call in (os.open, os.stat, os.unlink))
+    return (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+            and all(call in os.supports_dir_fd for call in (os.open, os.stat, os.unlink, os.utime)))
+
+
+def _utime_takes_no_follow() -> bool:
+    return os.utime in os.supports_follow_symlinks
 
 
 @contextlib.contextmanager
@@ -50,19 +58,26 @@ def _marker_place(directory: str):
         os.close(handle)
 
 
-def _present(path: str, keywords: dict) -> bool:
-    """True when the marker is there as a regular file, False when nothing is there; anything else is refused."""
+def _present(path: str, keywords: dict) -> os.stat_result | None:
+    """The `lstat` of the marker when it is there as a regular file, None when nothing is there; anything else is refused."""
     try:
         info = os.stat(path, follow_symlinks=False, **keywords)
     except FileNotFoundError:
-        return False
+        return None
     if not stat.S_ISREG(info.st_mode):
         raise _unsafe()
-    return True
+    return info
+
+
+def _refresh(path: str, keywords: dict, info: os.stat_result) -> None:
+    """Set the modification time of the marker to now; the access time and the content stay."""
+    if _utime_takes_no_follow():
+        keywords = {**keywords, "follow_symlinks": False}
+    os.utime(path, ns=(info.st_atime_ns, time.time_ns()), **keywords)
 
 
 def write_marker(root: str) -> bool:
-    """Create the marker of the worktree `root`; False when it is there already."""
+    """Create the marker of the worktree `root`; False when it is there already (then only its modification time is set to now)."""
     directory = os.path.join(root, DIRECTORY)
     made = False
     with contextlib.suppress(FileExistsError):
@@ -79,8 +94,13 @@ def write_marker(root: str) -> bool:
 
 def _create_marker(directory: str) -> bool:
     with _marker_place(directory) as (path, keywords):
-        if _present(path, keywords):
-            return False
+        info = _present(path, keywords)
+        if info is not None:
+            try:
+                _refresh(path, keywords, info)
+                return False
+            except FileNotFoundError:
+                pass   # removed meanwhile: made again
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:
             handle = os.open(path, flags, 0o644, **keywords)
@@ -201,8 +221,8 @@ def register(actions) -> None:
     for name, func, summary, description in (
             ("attach", attach_command, "Attach a worktree to the status page: its project server shows a tab for it",
              "Attach a worktree to the project status page by writing the marker .skillsync/dashboard-attach in it, after the check of its git back "
-             "link and of the exclusion. Nothing else is written and no server is needed; repeating it changes nothing. The main checkout always "
-             "has a tab (nothing is written)."),
+             "link and of the exclusion. Nothing else is written and no server is needed; repeating it only sets the modification time of the "
+             "marker to now, which counts as activity of the worktree. The main checkout always has a tab (nothing is written)."),
             ("detach", detach_command, "Detach a worktree from the status page: remove its marker",
              "Remove the marker .skillsync/dashboard-attach of a worktree (give its root directory). Nothing else is changed and no server is needed; "
              "repeating it changes nothing. A tab pinned by `dashboard serve` in that directory stays for the life of the server.")):

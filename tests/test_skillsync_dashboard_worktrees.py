@@ -803,9 +803,9 @@ class IsExcluded(Layout):
         self.assertFalse(self.excluded(manifest_exclude=(str(self.tmp / "other"), str(self.main))))
 
 
-def attach(wt) -> Path:
-    """The marker of `dashboard attach`, written as a plain file."""
-    return write(Path(wt) / ".skillsync" / "dashboard-attach", "")
+def attach(wt, *, mtime=None) -> Path:
+    """The marker of `dashboard attach`, written as a plain file; its time counts as activity of the worktree in the mode `attached`."""
+    return write(Path(wt) / ".skillsync" / "dashboard-attach", "", mtime=mtime)
 
 
 class Discover(Layout):
@@ -821,11 +821,11 @@ class Discover(Layout):
         if self.MODE == "attached":
             self.run_dir(wt, mtime=NOW - age * DAY)
             if qualifies:
-                attach(wt)
+                attach(wt, mtime=NOW - age * DAY)
         elif qualifies:
             self.run_dir(wt, mtime=NOW - age * DAY)
         else:
-            attach(wt)
+            attach(wt, mtime=NOW)
         return wt
 
     def discover(self, **kwargs):
@@ -1107,22 +1107,77 @@ class DiscoverAttached(Layout):
 
     def test_an_attached_worktree_needs_no_trace_of_work(self) -> None:
         wt = self.add_worktree("empty")
-        attach(wt)
+        attach(wt, mtime=NOW)
         registry = self.discover()
         self.assertEqual(bases(registry.tabs), ["main", "empty"])
         self.assertEqual(list(registry.hidden), [])
 
     def test_an_attached_worktree_inactive_beyond_the_threshold_is_hidden_as_inactive(self) -> None:
         wt = self.add_worktree("old")
-        attach(wt)
+        attach(wt, mtime=NOW - 9 * DAY)
         self.run_dir(wt, mtime=NOW - 8 * DAY)
         registry = self.discover()
         self.assertEqual(self.reasons(registry), {"old": "inactive"})
         self.assertEqual(bases(self.discover(inactive_days=30).tabs), ["main", "old"])
 
+    def test_the_time_of_the_marker_counts_as_activity(self) -> None:
+        wt = self.add_worktree("old")
+        self.run_dir(wt, mtime=NOW - 30 * DAY)
+        attach(wt, mtime=NOW - 6 * DAY)
+        tab = self.discover().tabs[1]
+        self.assertAlmostEqual(tab.last_activity, NOW - 6 * DAY, delta=2)
+        later = self.discover(now=NOW + 2 * DAY)   # 8 days without other activity
+        self.assertEqual(self.reasons(later), {"old": "inactive"})
+        self.assertAlmostEqual(later.hidden[0].last_activity, NOW - 6 * DAY, delta=2)
+
+    def test_a_worktree_with_the_marker_only_has_its_time_as_activity(self) -> None:
+        wt = self.add_worktree("bare")
+        attach(wt, mtime=NOW - 8 * DAY)
+        self.assertEqual(self.reasons(self.discover()), {"bare": "inactive"})
+        self.assertAlmostEqual(self.discover(inactive_days=30).tabs[1].last_activity, NOW - 8 * DAY, delta=2)
+
+    def test_newer_work_beats_an_old_marker(self) -> None:
+        wt = self.add_worktree("busy")
+        attach(wt, mtime=NOW - 30 * DAY)
+        self.run_dir(wt, mtime=NOW - DAY)
+        self.assertAlmostEqual(self.discover().tabs[1].last_activity, NOW - DAY, delta=2)
+
+    def test_the_time_of_the_marker_orders_the_tabs(self) -> None:
+        first, second = self.add_worktree("first"), self.add_worktree("second")
+        self.run_dir(first, mtime=NOW - DAY)
+        self.run_dir(second, mtime=NOW - 5 * DAY)
+        attach(first, mtime=NOW - 6 * DAY)
+        attach(second, mtime=NOW)
+        self.assertEqual(bases(self.discover().tabs), ["main", "second", "first"])
+
+    def test_a_time_in_the_future_counts_like_that_of_any_other_file(self) -> None:
+        marked, ran = self.add_worktree("marked"), self.add_worktree("ran")
+        attach(marked, mtime=NOW + 30 * DAY)
+        attach(ran, mtime=NOW - 60 * DAY)
+        self.run_dir(ran, mtime=NOW + 30 * DAY)
+        for days, expected in ((36, {}), (38, {"marked": "inactive", "ran": "inactive"})):
+            with self.subTest(days=days):
+                self.assertEqual(self.reasons(self.discover(now=NOW + days * DAY)), expected)
+
+    def test_in_the_mode_auto_the_time_of_the_marker_means_nothing(self) -> None:
+        wt = self.add_worktree("old")
+        self.run_dir(wt, mtime=NOW - 8 * DAY)
+        attach(wt, mtime=NOW)
+        registry = self.discover(mode="auto")
+        self.assertEqual(self.reasons(registry), {"old": "inactive"})
+        self.assertAlmostEqual(registry.hidden[0].last_activity, NOW - 8 * DAY, delta=2)
+
+    def test_a_linked_marker_gives_no_activity(self) -> None:
+        wt = self.add_worktree("wt1")
+        real_file = write(self.tmp / "elsewhere", "", mtime=NOW)
+        (wt / ".skillsync").mkdir()
+        self.symlink(real_file, wt / ".skillsync" / "dashboard-attach")
+        self.assertIsNone(dw.attach_time(str(wt)))
+        self.assertIsNone(self.discover().hidden[0].last_activity)
+
     def test_the_marker_decides_on_every_call(self) -> None:
         wt = self.add_worktree("wt1")
-        marker = attach(wt)
+        marker = attach(wt, mtime=NOW)
         self.assertEqual(bases(self.discover().tabs), ["main", "wt1"])
         marker.unlink()
         self.assertEqual(ids(self.discover().tabs), ["main"])

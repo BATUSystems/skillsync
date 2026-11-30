@@ -271,7 +271,7 @@ class TabBarRenderer(unittest.TestCase):
     def test_a_removed_tab_is_marked(self):
         tab = next(t for t in self.pl["full"]["tabs"] if t["id"] == TAB_C)
         self.assertIn("is-gone", tab["cls"])
-        self.assertIn("usunięty", tab["text"])
+        self.assertIn("usunięty albo odłączony", tab["text"])
 
     def test_show_all_lists_the_worktrees_without_a_tab(self):
         full, shown = self.pl["full"], self.pl["shown"]
@@ -302,7 +302,7 @@ class TabBarRenderer(unittest.TestCase):
         self.assertEqual([a["role"] for a in alerts], ["alert", "status", "status", "alert", "status", "status", "status"])
         self.assertTrue(all(f"wt-alert-{kind}" in a["cls"] for a, kind in zip(alerts, ("error", "warn", "info", "error", "info", "warn", "info"))))
         self.assertEqual([a["close"] for a in alerts], [0, 0, 1, 0, 1, 1, 0])
-        self.assertIn("Worktree ENROLL-6409 został usunięty", alerts[0]["text"])
+        self.assertIn("Worktree ENROLL-6409 został usunięty albo odłączony", alerts[0]["text"])
         self.assertEqual(alerts[1]["code"], ["skillsync dashboard attach KATALOG", "skillsync dashboard serve"], "the commands are code fragments, the backticks are not drawn")
         self.assertNotIn("`", alerts[1]["text"])
         self.assertEqual(self.pl["dismissed"], ["note", "outcome", "outcome"])
@@ -367,7 +367,7 @@ class TabBarRenderer(unittest.TestCase):
         self.assertIn("</script><script>alert(1)</script>", got["dump"])
         self.assertIn("<b>x</b>", got["dump"])
         self.assertEqual(got["ids"], ["main", "ok-id"], "an id outside the pattern never reaches the DOM")
-        self.assertEqual(got["alert"][0]["text"], "Worktree <script> został usunięty", "an unknown kind is an info alert; the backticks of a parameter make a code span only")
+        self.assertEqual(got["alert"][0]["text"], "Worktree <script> został usunięty albo odłączony", "an unknown kind is an info alert; the backticks of a parameter make a code span only")
         self.assertIn("wt-alert-info", got["alert"][0]["cls"])
         self.assertEqual(self.pl["noRoot"], "TypeError")
 

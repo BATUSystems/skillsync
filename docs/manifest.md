@@ -153,7 +153,8 @@ dashboard:
     te mogą się powtarzać); wymieniony worktree nie ma zakładki (GET 404, zapis 403), a `dashboard serve` w nim kończy się
     BLOCKED `worktree_excluded`.
   - `inactive_days`: liczba całkowita >= 1, domyślnie 7; zakładki nieaktywne dłużej są ukryte pod „pokaż wszystkie”
-    (katalog uruchomienia komendy jest zawsze widoczny).
+    (katalog uruchomienia komendy jest zawsze widoczny). Aktywność to czas modyfikacji plików przebiegów i `docs/plans|specs`,
+    a w trybie `attached` także znacznika `dashboard-attach` (powtórzone `dashboard attach` go odświeża).
   - `mode`: `attached` (domyślnie) albo `auto`. `attached`: worktree ma zakładkę tylko po `skillsync dashboard attach`
     (znacznik `.skillsync/dashboard-attach`, [cli](cli.md#dashboard-attach-i-dashboard-detach)) albo gdy uruchomiono w nim
     `dashboard serve`; niedołączone są pod „pokaż wszystkie” (`unattached`). `auto`: wybór zakładek jak w 2.1.x, zakładkę dostaje

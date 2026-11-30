@@ -32,6 +32,7 @@ from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import milestone_cli  # noqa: E402
 from tests.test_skillsync_dashboard_renderer import NODE_MAJOR, fixture_files, ms  # noqa: E402
 from tests.test_skillsync_dashboard_renderer_i18n import HEAD, PAGE_MS_KEYS, POLISH, run_node, ui_catalog  # noqa: E402
+from tests.test_skillsync_milestone_check import SPEC_ERRORS, SPEC_WARNINGS  # noqa: E402
 
 EXAMPLE = ROOT / "tests" / "fixtures" / "milestone" / "example"
 SKIP = unittest.skipUnless(NODE_MAJOR >= 18, "set SKILLSYNC_TEST_NODE (or have node on PATH), node >= 18")
@@ -68,6 +69,21 @@ class Documents(ServerCase):
         for refused in ("docs/other.md", "docs/milestones/deeper/M9-x.md", "docs/releases.md/x.md", "docs/RELEASES.md", "docs/../docs/other.md", "/docs/releases.md"):
             with self.subTest(refused=refused):
                 self.assertIsNone(self.board.doc(refused))
+
+    def test_the_release_plan_has_no_status_in_the_group_and_a_milestone_keeps_its_own(self) -> None:
+        """The `Status:` lines of `docs/releases.md` belong to single releases: the list draws no chip for the whole release plan."""
+        text = (self.root / "docs" / "releases.md").read_text(encoding="utf-8")
+        self.assertIsNotNone(engine.doc_status(text)[0], "control: the file has a `Status:` line a header reader finds")
+        for attempt in ("first", "cached"):
+            with self.subTest(attempt=attempt):
+                group = next(group for group in self.board.status()["docs"] if group["key"] == "milestones")
+                items = {item["path"]: item["status"] for item in group["items"]}
+                self.assertIsNone(items["docs/releases.md"])
+                self.assertEqual(items["docs/milestones/M1-fundament.md"], "done")
+                fields = milestone_cli.dashboard_fields(self.root, [])
+                self.assertIsNone(engine.milestone_group(self.root, fields)["items"][0]["status"])
+        self.assertIsNone(self.board.doc("docs/releases.md")["status"], "the preview draws no chip either")
+        self.assertEqual(self.board.doc("docs/milestones/M1-fundament.md")["status"], "done", "control: a milestone keeps its own")
 
     @unittest.skipUnless(hasattr(os, "symlink"), "no symbolic links")
     def test_a_release_plan_that_is_a_link_to_another_file_of_docs_is_refused(self) -> None:
@@ -504,6 +520,71 @@ STEPS = {
 }
 
 
+SPEC_CODES = sorted(set(SPEC_ERRORS) | set(SPEC_WARNINGS))
+STATUS_KEYS = {"draft": "draft", "planned": "planned", "in_progress": "inProgress", "done": "done", "abandoned": "abandoned"}
+
+
+def code_key(code: str) -> str:
+    """The catalog key of a finding code, written here independently of the renderer: `unknown-dependency` -> `ui.ms.code.unknownDependency`."""
+    first, *rest = code.split("-")
+    return "ui.ms.code." + first + "".join(word.capitalize() for word in rest)
+
+
+WORDS_TAIL = r"""
+(async () => {
+  const used = new Set();
+  const t = (key) => { used.add(key); return typeof input.catalog[key] === 'string' ? input.catalog[key] : key; };
+  const doc = makeDoc();
+  const root = doc.createElement('div'); doc.root = root;
+  R.createMilestoneView(root, { t }).update(input.model);
+  const graph = text(root);
+  root.querySelectorAll('[data-ms-focus]').__asArray().find((b) => b.getAttribute('data-ms-focus') === 'view:findings').click();
+  const rows = root.querySelectorAll('.ms-table tbody tr').__asArray().map((tr) => tr.querySelectorAll('td').__asArray().map(text));
+  process.stdout.write(JSON.stringify({ graph, rows, findings: text(root), used: [...used].sort() }));
+})().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
+"""
+
+
+def words_run(lang: str) -> dict:
+    """The graph with one milestone of every status, then the findings view with one finding of every code of the spec."""
+    findings = [{"code": code, "severity": "error", "path": f"docs/milestones/{code}.md", "line": 1, "message": ""} for code in SPEC_CODES]
+    findings.append({"code": "not-a-code", "severity": "warning", "path": None, "line": None, "message": ""})
+    milestones = [{"id": f"M{number}", "path": f"docs/milestones/M{number}-x.md", "title": "x", "status": status, "dependsOn": [], "ready": False, "blockedBy": [],
+                   "progress": {}, "packages": [], "releases": [], "gates": [], "decisions": [], "opinions": [], "tracker": None, "issues": []}
+                  for number, status in enumerate(STATUS_KEYS, 1)]
+    model = {"lang": lang, "source": {"path": "/srv/x", "branch": "main"}, "milestones": milestones, "releases": [], "findings": findings, "tabs": [], "docs": False,
+             "focus": None}
+    return run_node(HEAD + WORDS_TAIL, {"model": model, "catalog": ui_catalog(lang)})
+
+
+@SKIP
+class Words(unittest.TestCase):
+    """The words of the files that are written with `-` or `_` reach their camelCase catalog keys: no raw key and no missing text on the page."""
+
+    def test_every_finding_code_of_the_spec_shows_its_text_in_both_languages(self) -> None:
+        renderer = (ROOT / "library/skills/dashboard/assets/dashboard-render.js").read_text(encoding="utf-8")
+        known = re.findall(r'"([a-z-]+)"', re.search(r"const MS_KNOWN = \[(.*?)\];", renderer, re.S).group(1))
+        self.assertEqual(sorted(known), SPEC_CODES, "control: the renderer knows exactly the codes of the spec (`SPEC_ERRORS`, `SPEC_WARNINGS`)")
+        for lang in ("pl", "en"):
+            run = words_run(lang)
+            cells = {row[1]: row[4] for row in run["rows"] if len(row) == 5}
+            catalog = ui_catalog(lang)
+            for code in SPEC_CODES:
+                with self.subTest(lang=lang, code=code):
+                    self.assertEqual(cells[code], catalog[code_key(code)])
+            self.assertEqual(cells["not-a-code"], "", "an unknown code: only the code, no description and no key")
+            self.assertNotIn("ui.ms.code.", run["findings"])
+
+    def test_every_status_shows_its_word_in_both_languages(self) -> None:
+        for lang in ("pl", "en"):
+            out = words_run(lang)
+            for status, key in STATUS_KEYS.items():
+                with self.subTest(lang=lang, status=status):
+                    self.assertIn(f"ui.ms.status.{key}", out["used"])
+                    self.assertIn(ui_catalog(lang)[f"ui.ms.status.{key}"], out["graph"])
+            self.assertNotIn("ui.ms.status.", out["graph"])
+
+
 def view_run(lang: str) -> dict:
     model = view_model()
     model["lang"] = lang
@@ -651,7 +732,7 @@ class View(unittest.TestCase):
             self.assertEqual(params(pl), params(value), key)
         dynamic = {key for key in self.en["used"] if key.endswith(".")}
         reached = set(self.en["used"]) - dynamic
-        codes = {f"ui.ms.code.{code}" for code in re.findall(r'"([a-z-]+)"', re.search(r"const MS_KNOWN = \[(.*?)\];", (ROOT / "library/skills/dashboard/assets/dashboard-render.js").read_text(encoding="utf-8"), re.S).group(1))}
+        codes = {code_key(code) for code in re.findall(r'"([a-z-]+)"', re.search(r"const MS_KNOWN = \[(.*?)\];", (ROOT / "library/skills/dashboard/assets/dashboard-render.js").read_text(encoding="utf-8"), re.S).group(1))}
         # the code descriptions are reached through one dynamic key each: every code of the list has one, and the list is the closed list of the spec
         self.assertEqual(sorted(codes - keys), [])
         missing = sorted(keys - reached - CREATE_KEYS - codes - {k for k in keys if k.startswith(("ui.ms.status.", "ui.ms.slice.", "ui.ms.relStatus."))})
