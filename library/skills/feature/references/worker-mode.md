@@ -22,6 +22,11 @@ Skill `dispatch` należy do profilu `workflow-extended` (jeśli zainstalowany). 
 - dowiązania skilli: świeży worktree projektu ma dowiązania z commita (cel może nie istnieć), więc po `git worktree add` wykonaj
   `skillsync link <worktree>`; bez tego `doctor` kończy się FAIL („Missing installed skill” albo „Installed skill symlink points to a target that does not exist”, z komendą `skillsync link …` w komunikacie). `checkpoint`, `readiness` i stronę statusu
   uruchamiaj w TYM SAMYM drzewie, w którym powstaje kod (przebieg i odcisk `HEAD` powstają w drzewie wywołania; plan podany ścieżką z innego drzewa jest odrzucany);
+- zakładka strony statusu: po założeniu worktree (i po `skillsync link`) wykonaj `skillsync dashboard attach <worktree>`; nieudane dołączenie zgłoś
+  w `STATUS` jako ostrzeżenie i pracuj dalej. Odłączenie według [workdir](workdir.md#zakładka-na-stronie-statusu) (w `pr` po `READY` albo zamknięciu PR-a, nie przy `CP`);
+- paczka milestone'a (`ASSIGN` niesie `M<n>/P<k>`): plan dostaje linię `Milestone: M<n>/P<k>`, a przed kodem obowiązuje bramka gotowości paczki
+  z [milestone-link](milestone-link.md). Ścieżka checkoutu źródłowego w `ASSIGN` (tylko przy osobnym klonie, innej maszynie albo repozytorium bare)
+  idzie do komend jako `--source <ścieżka>`; bez niej w tych układach STOP i `REPORT BLOCKED`. Plików milestone'ów nie edytujesz: odbiór i dowody podajesz w `REPORT DONE`;
 - checkpointy zapisuj wg [pomiaru](measurement.md). Luka dowodu, czyli brak logu albo log starszy niż kod, wykryta przez Ciebie lub dyspozytora:
   `checkpoint --step <krok dowodu> --status FAIL --cause-key evidence-gap` bez `--evidence` (starego logu nie podpinaj), potem `PASS` z nowym logiem i zamknięcie. Rekordu nie usuwaj;
 - **raport postępu i szacunek:** prowadź `<twój worktree>/.skillsync/runs/<run-id>/checkpoints.md` (`run-id` ten sam co w `skillsync checkpoint`) w formacie z

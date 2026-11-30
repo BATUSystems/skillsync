@@ -25,6 +25,9 @@ not the base; handing over to the base requires `CP <branch>` or a `Handoff:` li
    before `done`. Do not change the version number without an answer; after the answer set it in all
    sources consistently, replace “Unreleased” with `## <version> — <date>` and check consistency (grep the old number).
    One question per release: further changes of the same release keep the version already decided.
+   The **release plan** (`docs/releases.md`, the `milestone` skill) does not replace the question: a release written in the plan is a proposal, and the plan records
+   the answer of the user (the coordinating session corrects the version in the file when the answer differs). The status `released` is written only after
+   the actual release and means neither a tag nor a publication.
 4. **Boundaries:** tag, release, package publication and deploy — only on a separate command; commit and push according to the delivery mode.
    In projects with Claude Code the hook `guard-commands.py` refuses `gh release create`, pushes of tags and merges unless the command has
    the prefix `SKILLSYNC_GUARD_EXCEPT='<reason>'` (main session only, only after an explicit command of the user; for a merge with a quote of the command).

@@ -26,6 +26,7 @@ goal: "Closing packages F05–F08"
 repo: /home/user/Repos/Org/App          # one repo per dispatch
 base_branch: main
 base_commit: 1a2b3c4                    # master at the time of the start
+coordinator_path: /home/user/Repos/Org/App   # source checkout of the milestones (only when working with milestones)
 mode: messages                          # messages | manual (Codex manual mode)
 status: running                         # planning | running | draining | done | aborted
 model_gate: { required: "opus-5.5|fable-5.1", confirmed: "claude-opus-5-5", at: "2026-10-02T10:05:00Z" }
@@ -49,6 +50,7 @@ packages:
   - id: F05
     title: "Notifications"
     depends_on: []
+    milestone: M2/P3                    # milestone package (only when working with milestones)
     risk: medium                        # low | medium | high
     areas: ["src/Notifications/**"]
     forbidden_for_others: true
@@ -86,6 +88,11 @@ events:                                 # short journal (last ~50) for diagnosti
 ```
 
 The fields are minimal; add only what is needed for resume. Keep an unknown field.
+
+Working with milestones (the `milestone` skill): `packages[].milestone` is the `M<n>/P<k>` of the milestone package, and `coordinator_path` is the path
+of the source checkout you read the readiness from (it stays in the state file also when `ASSIGN` does not carry it). The `skillsync dispatch` view
+shows `milestone` (only a value of the shape `M<n>/P<k>`, another one is `null` with a finding) and never shows the path; an older view ignores
+both fields. Before assigning a milestone package check that no package in the state already has the same `milestone` with a status other than `done`.
 
 Times read by the pulse (`cards[].last_message`, `cards[].last_probe`, `decisions[].asked`, `leases[].granted_at`): ISO with an offset (e.g. the output of
 `date -Iseconds`); a time without a zone and text are skipped by the pulse (for cards and leases the `age-unknown` finding). Write a question to the user with `asked` and

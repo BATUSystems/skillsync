@@ -137,6 +137,29 @@ class DispatchState(WorkflowFixture):
         self.assertIsNone(entry['baseBranch'])
         self.assertTrue(json.loads(result.stdout)['findings'])
 
+    # --- milestone of a package (CORE-2100-MILESTONE) --------------------------------------------------------------
+    def test_package_milestone_is_shown_and_the_coordinator_path_never_leaves(self):
+        self.put(f'{RUN}.yaml', state(coordinator_path=f'/home/user/{SENT}/main',
+                                      packages=[{'id': 'P1', 'milestone': 'M2/P3'}, {'id': 'P2', 'milestone': 'M12/P40'}, {'id': 'P3'}]))
+        result = self.cli('dispatch')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(SENT, result.stdout)
+        self.assertNotIn('/home/user', result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual([p['milestone'] for p in self.only(report)['packages']], ['M2/P3', 'M12/P40', None])
+        self.assertNotIn('coordinator', json.dumps(report))
+        self.assertFalse([finding for finding in report['findings'] if 'milestone' in finding or 'coordinator' in finding], report['findings'])
+
+    def test_package_milestone_of_another_shape_is_null_with_a_finding_without_the_value(self):
+        values = ['M02/P1', 'M2', 'M2/P0', 'P3', f'M2/P3 {SENT}', ['M2/P3'], {'id': SENT}, 7, 'M' + '1' * 10 + '/P1']
+        self.put(f'{RUN}.yaml', state(packages=[{'id': f'P{index}', 'milestone': value} for index, value in enumerate(values, 1)]))
+        result = self.cli('dispatch')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(SENT, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual([p['milestone'] for p in self.only(report)['packages']], [None] * len(values))
+        self.assertEqual(report['findings'].count(f'{RUN}.yaml: invalid package.milestone'), len(values), report['findings'])
+
     # --- unreadable, limits, absent ---------------------------------------------------------------------------
     def test_unreadable_files_are_entries_not_errors(self):
         self.put('bad.yaml', None, raw='a: [unclosed\n')

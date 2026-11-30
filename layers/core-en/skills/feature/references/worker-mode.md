@@ -22,6 +22,11 @@ The `dispatch` skill belongs to the `workflow-extended` profile (if installed). 
 - skill symlinks: a fresh project worktree has symlinks from the commit (the target may not exist), so after `git worktree add` run
   `skillsync link <worktree>`; without it `doctor` ends in FAIL ("Missing installed skill" or "Installed skill symlink points to a target that does not exist", with the `skillsync link …` command in the message). Run `checkpoint`, `readiness` and the status page
   in the SAME tree where the code is produced (the run and the `HEAD` fingerprint are created in the calling tree; a plan given by a path from another tree is rejected);
+- the tab on the status page: after creating the worktree (and after `skillsync link`) run `skillsync dashboard attach <worktree>`; report a failed attach
+  in a `STATUS` as a warning and go on working. Detach according to [workdir](workdir.md#the-tab-on-the-status-page) (in `pr` after `READY` or after the PR is closed, not at `CP`);
+- a milestone package (`ASSIGN` carries `M<n>/P<k>`): the plan gets the line `Milestone: M<n>/P<k>`, and before code the readiness gate of the package
+  from [milestone-link](milestone-link.md) applies. The path of the source checkout in `ASSIGN` (only for a separate clone, another machine or a bare repository)
+  goes to the commands as `--source <path>`; without it, in those setups, STOP and `REPORT BLOCKED`. You do not edit the milestone files: you give the receipt and the evidence in `REPORT DONE`;
 - **progress report and estimate:** keep `<your worktree>/.skillsync/runs/<run-id>/checkpoints.md` (the same `run-id` as in `skillsync checkpoint`) in the format of
   [measurement](measurement.md). **The first line of the file is `RUN=<output of date -Iseconds>`**, written before the first report line
   (`echo "RUN=$(date -Iseconds)" > checkpoints.md`); without it the status page and `dashboard metrics` count no estimate at all. Right before every operation longer than a few minutes (act I, the plan, a plan step with implementation, an e2e run or a full test run)

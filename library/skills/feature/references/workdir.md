@@ -25,6 +25,19 @@ Pytanie nie pada: (1) gdy plan ma już linię `Katalog:` (wznowienie, ponowne �
 
 Jak dotąd: osobne drzewo robocze i gałąź robocza (zakłada ją „GO plan”, jeśli jej nie ma), kopia nieśledzonego szkicu speca, manifest i `skillsync link` według [trybu roboczego](worker-mode.md).
 
+## Zakładka na stronie statusu
+
+Strona statusu pokazuje zakładkę głównego katalogu zawsze, a worktree tylko dołączony (domyślny tryb `dashboard.worktrees.mode: attached`).
+- **Dołączenie:** `skillsync dashboard attach <katalog główny worktree>` przy założeniu worktree, przy starcie planu w nim i przy wznowieniu;
+  karta po `ASSIGN` ([tryb roboczy](worker-mode.md)). Komenda jest powtarzalna, nie potrzebuje serwera i zapisuje tylko znacznik
+  `.skillsync/dashboard-attach`; dla głównego katalogu to `PASS` bez zapisu. `BLOCKED` (kod 2: worktree wykluczony, zerwane powiązanie,
+  dowiązanie `.skillsync`) to ostrzeżenie w raporcie, nie zatrzymanie pracy; zgody na tej zakładce będą wtedy niedostępne, dopóki
+  ktoś jej nie dołączy albo nie uruchomi w worktree `skillsync dashboard serve` (przypina zakładkę do końca życia serwera).
+- **Odłączenie:** `skillsync dashboard detach <katalog>` w trybie `direct` po oddaniu na bazę, w trybie `pr` po `READY` albo zamknięciu PR-a,
+  i przy porzuceniu planu. Nie przy samym `done` ani przy `CP` w trybie `pr`: zakładka jest potrzebna do zgód. Sprzątnięcie worktree usuwa
+  znacznik razem z nim.
+- Przy `dashboard.worktrees.mode: auto` w manifeście głównego katalogu komendy działają, ale znacznik nie zmienia zakładek.
+
 ## `główny`: warunki wejścia
 
 Gałąź robocza to bieżąca gałąź głównego checkoutu, jakakolwiek, także `delivery.base`, bez `git switch`. Commit „GO plan” powstaje na niej w głównym checkoucie, `git add` wyłącznie z jawnymi ścieżkami, nigdy plików generowanych.

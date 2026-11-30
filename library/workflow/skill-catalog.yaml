@@ -52,6 +52,7 @@ skills:
     tech: [dotnet]
   feature: {scope: workflow}
   feature-explainer: {scope: workflow}
+  milestone: {scope: workflow}
   nhibernate:
     scope: tech
     tech: [dotnet]

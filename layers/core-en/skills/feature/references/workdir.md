@@ -25,6 +25,19 @@ The question is not asked: (1) when the plan already has a `Directory:` line (re
 
 As before: a separate working tree and working branch ("GO plan" creates it if it does not exist), a copy of the untracked spec draft, the manifest and `skillsync link` according to [worker mode](worker-mode.md).
 
+## The tab on the status page
+
+The status page always shows the tab of the main directory, and a worktree only when it is attached (the default mode `dashboard.worktrees.mode: attached`).
+- **Attach:** `skillsync dashboard attach <root directory of the worktree>` when the worktree is created, when a plan starts in it and when it resumes;
+  a card after `ASSIGN` ([worker mode](worker-mode.md)). The command can be repeated, needs no server and writes only the marker
+  `.skillsync/dashboard-attach`; for the main directory it is a `PASS` without a write. `BLOCKED` (exit 2: the worktree is excluded, a broken back link,
+  `.skillsync` is a link) is a warning in the report, not a stop of the work; the consents of that tab are then unavailable until
+  someone attaches it or runs `skillsync dashboard serve` in the worktree (it pins the tab for the life of the server).
+- **Detach:** `skillsync dashboard detach <directory>` in the `direct` mode after handing over to the base, in the `pr` mode after `READY` or after the PR is closed,
+  and when the plan is abandoned. Not at `done` alone nor at `CP` in the `pr` mode: the tab is needed for the consents. Cleaning up the worktree removes
+  the marker with it.
+- With `dashboard.worktrees.mode: auto` in the manifest of the main directory the commands work, but the marker does not change the tabs.
+
 ## `main`: entry conditions
 
 The working branch is the current branch of the main checkout, any one, also `delivery.base`, without `git switch`. The "GO plan" commit is created on it in the main checkout, `git add` only with explicit paths, never generated files.
