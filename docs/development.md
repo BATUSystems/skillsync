@@ -100,13 +100,13 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
 - Przejścia, które test mógłby wykonać niezauważenie, gdy taki serwer działa: przepisanie albo zatrzymanie jego rekordu; log lub plik
   tymczasowy o skrócie jego rekordu albo którejś zakładki (np. test, który na prawdziwym katalogu stanu serwuje katalog albo worktree
   obsługiwane przez ten serwer, także worktree testowanego repozytorium przy jego serwerze projektu); dopisanie, podmiana lub usunięcie
-  przypięcia katalogu spoza katalogu tymczasowego, usunięcie całego `<serverId>-pins/` i dowolny `.tmp-*` w nim; własny przejściowy plik
+  przypięcia katalogu spoza katalogu tymczasowego, usunięcie `<serverId>-pins/` z takimi przypięciami i dowolny `.tmp-*` w nim; własny przejściowy plik
   w `dashboard/` widoczny tylko w czasie katalogu.
-- Alarm zostaje dla: serwera spoza biegu, który serwuje katalog tymczasowy; migawki trafionej w środek startu (log powstaje przed
-  rekordem) albo zatrzymania (rekord znika przed przypięciami); serwera, który wystartował i zakończył się między migawkami; sprzątania
-  martwych rekordów i przypięć przez start innego serwera, `dashboard url` albo `stop`; serwera, który dopiero zakłada katalog
-  `dashboard/`; zawsze na macOS i Windows (tam uruchamiaj strzeżone testy, gdy żaden inny `dashboard serve` tego użytkownika nie zmienia
-  stanu).
+- Alarm zostaje dla: serwera spoza biegu, który serwuje katalog tymczasowy; serwera, który wystartował i zakończył się między migawkami;
+  sprzątania martwych rekordów (start innego serwera, `dashboard url`, `stop`) i przypięć (start serwera projektu); serwera, który dopiero
+  zakłada katalog `dashboard/`; zawsze na macOS i Windows (tam uruchamiaj strzeżone testy, gdy żaden inny `dashboard serve` tego
+  użytkownika nie zmienia stanu). Alarm może też dać migawka trafiona w środek startu (log przed rekordem) albo zatrzymania (rekord znika
+  przed przypięciami).
 - Przy porażce nadal obowiązuje procedura z lekcji `pelny-bieg-testow-a-git-na-prawdziwych-warstwach.md`: ustal sprawcę z różnicy, powtórz moduł.
 
 ### Tłumaczenie biblioteki (`layers/core-en`)
