@@ -98,12 +98,15 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
   lub przypięcie, nieczytelne środowisko) alarmuje. Porównuj przez `real_state_difference` albo `assert_real_state_unchanged`; równość
   migawek (`==`) niczego nie pomija.
 - Przejścia, które test mógłby wykonać niezauważenie, gdy taki serwer działa: przepisanie albo zatrzymanie jego rekordu; log lub plik
-  tymczasowy o jego skrócie (np. test, który serwuje na prawdziwym katalogu stanu ten sam katalog co ten serwer); dopisanie do niego
-  przypięcia katalogu spoza katalogu tymczasowego; własny przejściowy plik w `dashboard/` widoczny tylko w czasie katalogu.
-- Alarm zostaje dla: serwera spoza biegu, który serwuje katalog tymczasowy; migawki trafionej w start (log powstaje przed rekordem) albo
-  serwera, który wystartował i zakończył się między migawkami; sprzątania martwych rekordów i przypięć, które robi start innego serwera;
-  serwera, który dopiero zakłada katalog `dashboard/`; zawsze na macOS i Windows (tam uruchamiaj strzeżone testy, gdy żaden inny
-  `dashboard serve` tego użytkownika nie zmienia stanu).
+  tymczasowy o skrócie jego rekordu albo którejś zakładki (np. test, który na prawdziwym katalogu stanu serwuje katalog albo worktree
+  obsługiwane przez ten serwer, także worktree testowanego repozytorium przy jego serwerze projektu); dopisanie, podmiana lub usunięcie
+  przypięcia katalogu spoza katalogu tymczasowego, usunięcie całego `<serverId>-pins/` i dowolny `.tmp-*` w nim; własny przejściowy plik
+  w `dashboard/` widoczny tylko w czasie katalogu.
+- Alarm zostaje dla: serwera spoza biegu, który serwuje katalog tymczasowy; migawki trafionej w środek startu (log powstaje przed
+  rekordem) albo zatrzymania (rekord znika przed przypięciami); serwera, który wystartował i zakończył się między migawkami; sprzątania
+  martwych rekordów i przypięć przez start innego serwera, `dashboard url` albo `stop`; serwera, który dopiero zakłada katalog
+  `dashboard/`; zawsze na macOS i Windows (tam uruchamiaj strzeżone testy, gdy żaden inny `dashboard serve` tego użytkownika nie zmienia
+  stanu).
 - Przy porażce nadal obowiązuje procedura z lekcji `pelny-bieg-testow-a-git-na-prawdziwych-warstwach.md`: ustal sprawcę z różnicy, powtórz moduł.
 
 ### Tłumaczenie biblioteki (`layers/core-en`)

@@ -81,11 +81,14 @@ _PROC = Path('/proc')
 
 
 def _is_this_process_or_descendant(pid):
-    """True for the test process and its descendants (the PPID chain of `/proc`), and when the chain cannot be read."""
+    """True for the test process and its descendants (the PPID chain of `/proc`), and when the chain cannot be read. The chain ends at
+    pid 1, which is not read: `hidepid` hides it from an ordinary user."""
     seen = set()
     while pid > 0 and pid not in seen:
         if pid == os.getpid():
             return True
+        if pid == 1:
+            return False
         seen.add(pid)
         try:
             # `<pid> (<name, may hold spaces and parentheses>) <state> <ppid> …`
@@ -132,7 +135,8 @@ def _foreign_server(path):
 
 def _root_digest(root):
     """The name `dashboard serve` gives the state files of a served directory."""
-    sys.path.insert(0, str(ROOT))
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     from skillsync_workflow import dashboard_token
     return dashboard_token._digest(root)
 

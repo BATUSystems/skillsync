@@ -531,13 +531,19 @@ class StateOfAServerOutsideTheRun(unittest.TestCase):
                 path.unlink()
 
     def test_a_process_whose_environment_cannot_be_read_is_not_foreign(self) -> None:
-        """A live foreign process without a readable `environ` (as one of another user): `/proc` is replaced by an empty tree."""
+        """A live foreign process with a readable `stat` and no readable `environ` (as one of another user): `/proc` is replaced by
+        a tree that holds only its `stat`; with an `environ` without the marker the same process is foreign."""
         pid = self.detached()
         proc = Path(tempfile.mkdtemp(prefix="state-guard-proc-"))
         self.addCleanup(shutil.rmtree, proc, ignore_errors=True)
+        process = child(proc, str(pid))
+        process.mkdir()
+        child(process, "stat").write_text(f"{pid} (sleep) S 1 0", encoding="utf-8")
         with mock.patch.object(helpers, "_PROC", proc):
             lines = self.difference(lambda: self.record(pid))
-        self.assertTrue(any(self.NAME in line for line in lines), lines)
+            self.assertTrue(any(self.NAME in line for line in lines), lines)
+            child(process, "environ").write_bytes(b"HOME=/srv/work\0")
+            self.assertEqual(self.difference(lambda: self.record(pid, stamp=3)), [])
 
     def test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test(self) -> None:
         self.assertTrue(os.environ.get(helpers.TEST_RUN_MARKER))
