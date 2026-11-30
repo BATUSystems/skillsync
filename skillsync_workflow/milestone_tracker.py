@@ -62,7 +62,8 @@ _TIME = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|[
 def _credentials() -> list:
     """The credentials of the drivers and the forms they take in a request, the longest first."""
     values = {name: os.environ.get(name) or '' for name in CREDENTIAL_NAMES}
-    found = {value for name, value in values.items() if len(value) >= (USER_MIN if name == 'JIRA_USER' else CREDENTIAL_MIN)}
+    found = {form for name, value in values.items() for form in (value, value.strip())   # a server may echo a value without its spaces
+             if len(form) >= (USER_MIN if name == 'JIRA_USER' else CREDENTIAL_MIN)}
     pairs = [':' + values['AZURE_DEVOPS_EXT_PAT']] if values['AZURE_DEVOPS_EXT_PAT'] else []
     if values['JIRA_USER'] and values['JIRA_API_TOKEN']:
         pairs.append(values['JIRA_USER'] + ':' + values['JIRA_API_TOKEN'])
@@ -271,8 +272,9 @@ def _updated(old: dict | None, key: str, state: str | None, error: str | None, n
                  previousState=old.get('lastState'), previousReadAt=old.get('lastReadAt'))
     if final is None:
         return entry
-    states = {_comparable(item) for item in final}
-    is_final = _comparable(state) in states
+    # both sides in the stored form: `lastState` of an earlier read was cleaned, so the names of the list and this state are cleaned too
+    states = {_comparable(_clean(item) or '') for item in final}
+    is_final = _comparable(shown) in states
     was_final = old.get('lastState') is not None and _comparable(old['lastState']) in states
     entry['leftFinal'] = not is_final and (entry['leftFinal'] or was_final)
     reasons = []
