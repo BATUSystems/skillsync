@@ -43,7 +43,11 @@ Commit boundary of a sub-agent (K6, `--subagent-commit`, default off = the behav
 session, a falsy or non-string `agent_id` and a lone `agent_type` are not touched; a whitespace-only string is a sub-agent). `deny` refuses (exit 2, "podumysły nie commitują ... zgłoś zmiany orkiestratorowi") git commit|push|tag|merge|rebase|reset|
 stash (not `stash list|show`)|restore|clean|cherry-pick|revert|`checkout --`|`checkout .`|`add -A|--all|.`, `gh pr create|merge|edit|close|ready` and every `glab mr` subcommand except `view|show|list|ls|diff`; `warn` only adds `additionalContext`. It does not
 depend on `--mode`, `--tests`, `--attribution`, and `SKILLSYNC_GUARD_EXCEPT` does not lift it for a sub-agent.
-Known limits of the boundary: scripts (`sh run.sh`), a pipe into a shell, aliases and variables (`$CMD`) hide the command: it is a guardrail against a slip, not a security boundary.
+Acceptance by word of a sub-agent (CORE-2101-ACCEPTWORD p. 8): a sub-agent (the same test of `agent_id`) is refused (exit 2, "podumysł nie zapisuje akceptacji ...")
+`skillsync prototype accept ... --chat` (also `--chat=`, a unique prefix such as `--cha`; the program as `skillsync`, a path to the wrapper, `python -m skillsync_workflow`,
+`python <path>/skillsync`, inside `skillsync test-run ... --`), through the same wrappers and shell forms as the commit boundary. Its own path: it does not depend on any
+switch (also every one off, when the rest of the hook does nothing), `SKILLSYNC_GUARD_EXCEPT` does not lift it, `--offer` is not refused; its own failure is fail-open with a note on stderr.
+Known limits of the boundary: scripts (`sh run.sh`), a pipe into a shell, aliases and variables (`$CMD`), `uv run`/`uvx`/`pipx run`, a heredoc into a shell (`bash <<EOF`) and `python -c` that imports the package hide the command: it is a guardrail against a slip, not a security boundary.
 Known limit: `cd` is applied to the commands that follow it even inside `( ... )` groups and after `|`/`&`/`||` (a refusal-safe error only in one direction: such a `cd` may make a later relative path look temporary).
 `find ... -delete` whose every -name is a regenerable artifact (*.pyc, *.pyo, __pycache__, .pytest_cache, .mypy_cache, .ruff_cache, .DS_Store, Thumbs.db) and has no -o/!/-not/groups passes.
 Always refused when seen (no target check; use the exception): rmtree in `python -c`, xargs rm -r, PowerShell and rd forms.
@@ -1274,6 +1278,117 @@ def subagent_message(found, executed=False):
             'Zgłoś zmiany orkiestratorowi (sesji głównej), a on je zacommituje; wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podagenta.' % found)
 
 
+# --- acceptance by word of a sub-agent (CORE-2101-ACCEPTWORD p. 8, AK6) ---------------------------------------------------------------------------
+# Only the executing session that made the offer records the line of its user (`skillsync prototype accept ... --chat`). Refused to a sub-agent whatever
+# `--mode`, `--subagent-commit` and every other switch (also all of them off); a guardrail against a slip, not a security boundary.
+CHAT_PYTHON = re.compile(r'^(?:python[0-9.]*|pypy[0-9.]*|py)$')
+CHAT_MODULES = {'skillsync_workflow', 'skillsync_workflow.cli', 'skillsync_workflow.__main__'}
+CHAT_SCRIPTS = ('skillsync_workflow', 'skillsync_workflow/cli.py', 'skillsync_workflow/__main__.py')
+
+
+def _program_name(word):
+    name = os.path.basename(word.replace('\\', '/').rstrip('/')).lower()
+    for ext in ('.exe', '.cmd', '.bat', '.py'):
+        if name.endswith(ext):
+            return name[:-len(ext)]
+    return name
+
+
+def _skillsync_args(argv):
+    """The arguments of `skillsync` when `argv` (wrappers stripped) runs it (`skillsync`, a path to the wrapper, `python -m skillsync_workflow`,
+    `python <path>/skillsync`), else `None`."""
+    name = _program_name(argv[0])
+    if name == 'skillsync':
+        return argv[1:]
+    if not CHAT_PYTHON.match(name):
+        return None
+    k = 1
+    while k < len(argv):
+        arg = argv[k]
+        if arg == '--' or not arg.startswith('-') or arg == '-':
+            break
+        if arg.startswith('--'):   # `--version`, `--help` ...: the interpreter runs nothing of ours
+            k += 1
+            continue
+        for j, flag in enumerate(arg[1:], 1):
+            if flag == 'c':
+                return None   # `python -c '<code>'`: text, not our CLI
+            if flag == 'm':
+                module = arg[j + 1:] or (argv[k + 1] if k + 1 < len(argv) else '')
+                tail = k + 1 if arg[j + 1:] else k + 2
+                return argv[tail:] if module in CHAT_MODULES else None
+            if flag in 'XWQ':   # an option that takes a value: the rest of the word or the next one
+                k += 0 if arg[j + 1:] else 1
+                break
+        k += 1
+    if k < len(argv) and argv[k] == '--':
+        k += 1
+    if k >= len(argv):
+        return None
+    script = argv[k].replace('\\', '/').rstrip('/')
+    if _program_name(script) == 'skillsync' or script in CHAT_SCRIPTS or script.endswith(tuple('/' + item for item in CHAT_SCRIPTS)):
+        return argv[k + 1:]
+    return None
+
+
+def _is_chat_flag(arg):
+    name = arg.split('=', 1)[0]
+    return name.startswith('--') and len(name) > 2 and '--chat'.startswith(name)   # argparse takes a unique prefix (`--cha`): `--c...` of `accept` is only `--chat`
+
+
+def _chat_accept_words(words, depth=0):
+    """`'skillsync prototype accept --chat'` when the words of ONE command run it, else `None`. Wrappers are stripped and one level of a shell is read,
+    the same way as for the commit boundary of a sub-agent."""
+    argv, _, _ = strip_wrappers(list(words), [])
+    if not argv:
+        return None
+    name = _program_name(argv[0])
+    rest = argv[1:]
+    if name == 'eval' and depth < MAX_DEPTH:
+        for sub, _ in command_words(' '.join(rest), depth + 1):
+            found = _chat_accept_words(sub, depth + 1)
+            if found:
+                return found
+        return None
+    if name in SHELLS and depth < MAX_DEPTH:
+        inner = [k for k, arg in enumerate(rest) if arg.startswith('-') and not arg.startswith('--') and 'c' in arg[1:] and k + 1 < len(rest)]
+        if inner:
+            for sub, _ in command_words(rest[inner[0] + 1], depth + 1):
+                found = _chat_accept_words(sub, depth + 1)
+                if found:
+                    return found
+        return None
+    args = _skillsync_args(argv)
+    if args is None:
+        return None
+    positional = [arg for arg in args if not arg.startswith('-')]
+    if positional[:1] == ['test-run'] and '--' in args and depth < MAX_DEPTH:   # `skillsync test-run ... -- <command>` runs the command
+        return _chat_accept_words(args[args.index('--') + 1:], depth + 1)
+    if positional[:2] != ['prototype', 'accept']:
+        return None
+    after = args[args.index('accept') + 1:]
+    return 'skillsync prototype accept --chat' if any(_is_chat_flag(arg) for arg in after) else None
+
+
+def chat_accept_violation(command):
+    """`(found, error)`: `found` names the `prototype accept --chat` that the text runs (else `None`); `error` is the text of an own failure
+    of this path (then `found` is `None` and the command passes: fail-open, never silent)."""
+    try:
+        for words, _ in command_words(command):   # the exception prefix (`reason`) is deliberately ignored: it never lifts this path
+            found = _chat_accept_words(words)
+            if found:
+                return found, None
+    except Exception as error:  # noqa: BLE001
+        return None, 'guard-commands: blad sprawdzenia akceptacji slowem (--chat) podumysla, komenda przepuszczona (%s: %s)' % (type(error).__name__, error)
+    return None, None
+
+
+def chat_accept_message(found):
+    return ('Zablokowano (guard-commands, akceptacja słowem): podumysł nie zapisuje akceptacji prototypu (%s). Słowo użytkownika przyjmuje tylko '
+            'sesja wykonawcy, która złożyła ofertę, w swoim czacie; zgłoś orkiestratorowi, że akceptacja czeka, i nie przekazuj jej dalej. '
+            'Wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podagenta.' % found)
+
+
 _FEEDBACK_PROVIDER = re.compile(r'azure-feedback')
 
 
@@ -2397,8 +2512,8 @@ def main(argv=None):
             i += 2
         else:
             i += 1
-    if mode != 'deny' and tests_mode != 'warn' and attribution_mode != 'on' and sub_mode == 'off' and publish != 'deny':
-        return 0
+    # every other part off: only the refusal of the acceptance by word of a sub-agent (D6) still reads the call, then the hook returns
+    rest_off = mode != 'deny' and tests_mode != 'warn' and attribution_mode != 'on' and sub_mode == 'off' and publish != 'deny'
     boundary = None
     published = []          # the exception reasons that let the publish boundary through (logged only when the command is not refused later)
     publish_error = None
@@ -2411,6 +2526,15 @@ def main(argv=None):
         if not isinstance(command, str) or not command.strip():
             return 0
         agent = payload.get('agent_id')
+        if isinstance(agent, str) and agent:   # acceptance by word (CORE-2101-ACCEPTWORD p. 8): its own path, whatever every switch; a non-string `agent_id` is not a sub-agent
+            chat, chat_error = chat_accept_violation(command)
+            if chat:
+                print(chat_accept_message(chat), file=sys.stderr)
+                return 2
+            if chat_error:   # fail-open like the rest of the hook, but never silent
+                print(chat_error, file=sys.stderr)
+        if rest_off:
+            return 0
         boundary = subagent_violation(command) if sub_mode != 'off' and isinstance(agent, str) and agent else None   # a non-string `agent_id` is not a sub-agent
         if attribution_mode == 'on':   # the ban on AI attribution does not depend on `--mode`, takes no exception and never takes the rest down
             try:
