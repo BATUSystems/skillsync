@@ -337,16 +337,18 @@ def problems_pwsh_expected_failures(workflows):
     errs = []
     for wname, wf in workflows.items():
         for jname, job in wf["jobs"].items():
-            for step in pwsh_steps(job):
-                run = step["run"]
-                if not EXPECTS_NONZERO_RE.search(run):
+            for step in steps_of(job):
+                if "run" not in step or effective_shell(job, step) not in ("pwsh", "powershell"):   # the runner appends the exit to both
+                    continue
+                lines = code_lines(step["run"])
+                code = "\n".join(lines)   # without comments: neither the expectation nor the switch counts there
+                found = EXPECTS_NONZERO_RE.search(code)
+                if not found:
                     continue
                 where = f"{wname}/{jname}/{step.get('name')}"
-                lines = code_lines(run)
-                if not lines or lines[-1] != "exit 0":
+                if lines[-1] != "exit 0":
                     errs.append(f"{where}: expects a non-zero exit code but does not end with `exit 0`")
-                first = EXPECTS_NONZERO_RE.search(run).start()
-                if PSNATIVE_OFF not in run[:first]:
+                if PSNATIVE_OFF not in code[:found.start()]:
                     errs.append(f"{where}: expects a non-zero exit code but does not set {PSNATIVE_OFF} before the check")
     return errs
 
@@ -708,6 +710,10 @@ class MutationTests(unittest.TestCase):
             "server: native errors throw": ("install-smoke", "dashboard serve", lambda s: s.update(run=s["run"].replace(PSNATIVE_OFF, ""))),
             "exit 0 inside the try": ("install-smoke", "dashboard serve",
                                       lambda s: s.update(run=s["run"].replace("} finally {", "exit 0\n} finally {").rstrip("\n").rsplit("\n", 1)[0])),
+            "the switch only in a comment": ("install-smoke", "dashboard serve",
+                                             lambda s: s.update(run=s["run"].replace(PSNATIVE_OFF, "# " + PSNATIVE_OFF))),
+            "Windows PowerShell without exit 0": ("install-smoke", "refuses a foreign",
+                                                  lambda s: (drop_exit(s), s.update(shell="powershell"))),
             "a new expectation without exit 0": ("install-smoke", "without uv on PATH",
                                                  lambda s: s.update(run=s["run"] + "if ($LASTEXITCODE -ne 3) { throw 'x' }\n")),
         }

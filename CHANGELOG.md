@@ -12,6 +12,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Changed
+
+- CI covers the native Windows installer further: after a tag, `release-smoke` installs with `install.ps1` from that tag (the documented one-liner and the form with arguments); in pull requests `install-smoke` checks that a running status page server makes the installer stop with exit code 2 and that `SKILLSYNC_INSTALL_STOP_SERVERS=1` stops it and updates.
+
 ## [2.1.0] - 2026-11-30
 
 ### Breaking

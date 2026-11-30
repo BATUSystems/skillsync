@@ -180,7 +180,7 @@ Zmienne środowiskowe jak w `install.sh` (`SKILLSYNC_TAG`, `SKILLSYNC_INSTALL_SP
 `SKILLSYNC_NO_COMPLETION`) oraz dwie tylko dla Windows: `SKILLSYNC_INSTALL_STOP_SERVERS=1` i `SKILLSYNC_INSTALL_UPDATE_SHELL=1`.
 Bezpieczeństwo: tag jest wbity w skrypt (niezmienny tag wydania), przeczytaj skrypt przed uruchomieniem, instalator pobiera tylko oficjalny instalator `uv`.
 
-Instalator uruchamia się w prawdziwym Windows w CI (`install-smoke`, PowerShell 7 i Windows PowerShell 5.1, trzy uruchomienia i porównanie configu, osobno bieg bez `uv` w `PATH` z prawdziwym pobraniem instalatora `uv` oraz bieg z polityką `Restricted`).
+Instalator uruchamia się w prawdziwym Windows w CI (`install-smoke`, PowerShell 7 i Windows PowerShell 5.1, trzy uruchomienia i porównanie configu, osobno bieg bez `uv` w `PATH` z prawdziwym pobraniem instalatora `uv` oraz bieg z polityką `Restricted`). Ten sam job sprawdza też blokadę przy działającym serwerze: z żywym `dashboard serve --detach` instalator kończy się kodem 2 i `skillsync` dalej działa, a z `SKILLSYNC_INSTALL_STOP_SERVERS=1` zatrzymuje serwer i przechodzi. Po tagu `v*` workflow `release-smoke` instaluje na Windows z tagu opisaną wyżej jedną linią i formą z argumentami.
 Interaktywne pytania `skillsync setup` bez `--yes` nie mają testu automatycznego.
 
 ## Instalacja
