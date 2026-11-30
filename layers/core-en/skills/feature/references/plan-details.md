@@ -79,6 +79,9 @@ with at least 8 capabilities is two plans ([plan-large](plan-large.md)).
 
 Step risk is `low`, `medium` or `high`. Risk `high` goes to a step touching a contract, data, permissions or migration and has right after it its own [review loop](review-loop.md) in the `code` profile. The highest step risk is the plan risk: pass it to `readiness --risk` and it sets the scope of the diff of the final loop. Without a risk column the plan takes the risk from the `Risks` (risks) section, and when it is missing, ask a question.
 
+A step added after "GO implement" (a decision during the run, a scope extension from [feature](../SKILL.md)) gets a row in the step table with its step risk before any code is written.
+With risk `high` (also a change of concurrency or of the order of writes) it passes the `pre-implement` gate of that step (`pre-implement-<step>.md`) before the code, and its own `code` loop after the code.
+
 Set `Exec` once, at planning: `inline` (the main session), `dispatch[:tier]` (a separate subagent for each step), `group:<id>[:tier]` (one subagent for a series of steps). No value means `inline`. `tier` is the model class: `cheap` for a fully specified step, `standard`, `capable` for a hard step; the host adapter translates the class into a model, and do not declare a model whose availability is not confirmed.
 
 The section `## Progress` is mandatory, parsed by tools and stands at the end of the plan; its template:
@@ -99,11 +102,12 @@ PR: #123 (link: https://example.com/pr/123)
   phase and a checkpoint), ticked with a sha or a result; a progress report after each substep or every 30 minutes, whichever comes
   first (one line per substep: substep, result or sha, time). Older plans with steps without a dot (`S1`, `S2a`, `K1`) are valid.
 - Steps are items `- [ ]` / `- [x]` with an id and a title; tick a step only after checking the evidence (checkpoint, a command result), never on a subagent's declaration alone.
+- **Act steps.** Write an item describing act I or act II of the pipeline (spec, plan) with an id carrying a digit, as in the status page grammar: `- [x] F0.1 act I: spec`, `- [x] F0.1 act II: plan`. Only `act I`, `act II` (also `A-I`, `A-II`) are act steps; `act III` and the rest are the work of the realization. An `approved` plan whose `Progress` has all `[x]` only on such steps waits for “GO implement” and is not reported for closure; with at least one step other than an act step it is reported (`needsHuman: closure`).
 - A `Progress` item is one thing: a review and the checks after a build do not share an item with a commit or with each other (a test tier with the commit of its code, as in the pattern, is one item); otherwise its state does not say what is done.
 - Plan the documentation after the last code step and collect its evidence (agreement with the code, examples, numbers) on the final state: documentation written before the rollout drifts from the code.
 - Ticking and the progress line keep up with the commits: a step that has evidence and a commit is ticked at once (`[x]` with the sha), also when other subagents of the same phase are still working; do not postpone ticking to the end of the phase. The status page and `skillsync status` read `Progress`, so an understated progress misleads the human.
 - The last `Progress` step is the closing of the run (role: orchestrator): “Result”, `retro-quality`, the `--final` checkpoint,
-  `Status: done` of the plan and `implemented` of the spec. Without it a plan after the last `[x]` stays `in_progress` and `skillsync status`
+  `Status: done` of the plan and `implemented` of the spec. Without it a plan after the last `[x]` stays `in_progress` (or `approved`) and `skillsync status`
   reports `needsHuman: closure`. The closure line written by `--final` goes into the same commit as `Status: done`. With `ceremony: demo` `retro-quality` is deferred to the subsection “Debt (ceremony: demo)” in the “Result” ([demo ceremony](ceremony-demo.md)).
 - **The “Acceptance” step** (role: orchestrator; a plan with it is optional, plans without it work as before) stands before the steps closing the run
   and ends when the human has received the acceptance material: a **checklist** (one line per spec criterion: what to check manually or where the
@@ -112,7 +116,7 @@ PR: #123 (link: https://example.com/pr/123)
   the run today: `READY` in `pr` mode, `CP` in `direct` mode (no new word, button or kind of consent). After the run is closed (`done`) a plan with the
   “Acceptance” step and an active run (`.skillsync/runs/<run-id>/` exists) has `needsHuman: acceptance` until this word is entered in `.skillsync/runs/<run-id>/approvals.jsonl` (with the sha of the commit in which the plan is already `done`)
   (a status page button or `skillsync approvals record` after a word typed by the user in the session); further commits do not light up a closed plan again, and
-  ticking the step or a line in the plan extinguishes nothing. `closure` and `acceptance` do not occur at once: first the closing (`in_progress`, all `[x]`),
+  ticking the step or a line in the plan extinguishes nothing. `closure` and `acceptance` do not occur at once: first the closing (`in_progress` or `approved` with finished work, all `[x]`),
   then `acceptance` (`done`). Findings from the acceptance return as new plan steps, not as consent.
 - Phases are headings of level 3 or lower; a level-2 heading closes the `Progress` section.
 - The line `PR: #<n> (link: <url>)` starts a row (it is not a list item or a quote) and stands under `## Progress`; the optional `Ticket: <KEY> (link: <url>)` carries a Jira key, e.g. `ABC-123`.

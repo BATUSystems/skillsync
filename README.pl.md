@@ -109,7 +109,7 @@ metryki przebiegu. `skillsync approvals record` zapisuje zgodę użytkownika (`G
 
 Rozwijane i sprawdzane z uv 0.13; minimalna wersja nie została zmierzona. CI używa bieżącego uv.
 
-Obsługiwane systemy: Linux, WSL2 i macOS (CI na Ubuntu i macOS blokuje wydanie). Instalator (`install.sh`) obejmuje te same systemy; natywny Windows jest poza drogą instalatora (użyj WSL2), CI go uruchamia, ale jego wynik nie blokuje wydania.
+Obsługiwane systemy: Linux, WSL2 i macOS (CI na Ubuntu i macOS blokuje wydanie). Instalator `install.sh` obejmuje Linux, WSL2 i macOS; natywny Windows ma własny instalator `install.ps1` (CI go uruchamia, ale jego wynik nie blokuje wydania).
 
 | System | Wsparcie | Znane ograniczenia |
 |---|---|---|
@@ -117,12 +117,12 @@ Obsługiwane systemy: Linux, WSL2 i macOS (CI na Ubuntu i macOS blokuje wydanie)
 | macOS | Wszystko oprócz usługi watch jako usługi systemowej | brak usługi watch jako usługi systemowej |
 | Windows | Tryb kopii domyślnie (dowiązania tylko z Developer Mode); CLI, `link`, `doctor` i polecenia workflow | brak usługi watch, `flock` i TTY |
 
-Tabela opiera się na wynikach CI (testy, install smoke); każde wydanie jest też uruchamiane ręcznie na macOS i Windows. Natywny Windows jest poza drogą instalatora (użyj WSL2).
+Tabela opiera się na wynikach CI (testy, install smoke); każde wydanie jest też uruchamiane ręcznie na macOS i Windows. Natywny Windows używa `install.ps1`; WSL2 to alternatywa.
 
 ## Instalacja
 
 ```bash
-uv tool install git+https://github.com/BATUSystems/skillsync@v2.0.2
+uv tool install git+https://github.com/BATUSystems/skillsync@v2.1.0
 ```
 
 Sprawdź instalację:
@@ -136,7 +136,7 @@ skillsync --version
 `skillsync-ctl` (wrapper `systemctl --user` dla usługi watch) nie jest częścią zainstalowanego pakietu: pakiet zawiera tylko
 `skillsync_workflow` z punktem wejścia `skillsync`. Skrypt działa tylko na Linuksie, z checkoutu repo.
 
-Uzupełnianie poleceń (Tab) w bash, zsh i PowerShellu instalują `install.sh` i `skillsync setup` (`SKILLSYNC_NO_COMPLETION=1`
+Uzupełnianie poleceń (Tab) w bash, zsh i PowerShellu instalują `install.sh`, `install.ps1` i `skillsync setup` (`SKILLSYNC_NO_COMPLETION=1`
 je pomija); ręcznie: `skillsync completion install`, usunięcie: `skillsync completion uninstall`.
 
 Aktualizacja, odinstalowanie i rozwiązywanie problemów: [docs/installation.md](docs/installation.md).
@@ -151,7 +151,15 @@ opcje i rozwiązywanie problemów: [docs/installation.md](docs/installation.md#s
 curl --proto '=https' --tlsv1.2 -LsSf https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.sh | sh
 ```
 
-Zamiast `<tag>` podaj tag wydania (np. `v2.0.2`). Natywny Windows nie jest obsługiwany przez instalator: użyj WSL2.
+Natywny Windows (Windows PowerShell 5.1 lub PowerShell 7, bez uprawnień administratora; opcje i decyzje:
+[docs/installation.md](docs/installation.md#szybka-instalacja-windows-natywny)):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
+```
+
+Z opcjami `skillsync setup`: `$s = irm <ten sam adres>`, potem `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
+Zamiast `<tag>` podaj tag wydania (np. `v2.1.0`). WSL2 z `install.sh` też działa na Windows.
 Poniższe kroki robią to samo ręcznie.
 
 Ta ścieżka nie wymaga warstwy organizacji: wystarczy warstwa osobista i warstwa core.
@@ -170,7 +178,7 @@ sync: {method: symlink}
 
 ```bash
 # 1. Dodaj warstwę core (skille, workflow i role); należy do każdej reguły
-skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.0.2
+skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.1.0
 
 # 2. Utwórz szkielet własnej warstwy osobistej (repo git) i zacommituj go:
 #    `layers add` klonuje repo, więc szkielet musi być najpierw w commicie

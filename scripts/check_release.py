@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that __version__ (or the given version/tag) has a section in CHANGELOG.md, that install.sh bakes that tag and that
+"""Check that __version__ (or the given version/tag) has a section in CHANGELOG.md, that install.sh and install.ps1 bake that tag and that
 the `Stan opisu: Skillsync `vX.Y.Z`` lines of docs/workflow.md and docs/workflow-details.md name that version.
 
 Usage: check_release.py [--version X.Y.Z | --tag vX.Y.Z] [--root DIR]
@@ -67,12 +67,15 @@ def main(argv):
     if not heading.search(changelog):
         print(f'check_release: CHANGELOG.md has no section "## [{wanted}]"')
         return 1
-    installer = root / 'install.sh'
-    if installer.is_file():
-        match = re.search(r'^SKILLSYNC_DEFAULT_TAG="v([^"]*)"', installer.read_text(encoding='utf-8'), re.MULTILINE)
+    for name in ('install.sh', 'install.ps1'):
+        installer = root / name
+        if not installer.is_file():
+            continue
+        pattern = r'^SKILLSYNC_DEFAULT_TAG="v([^"]*)"' if name == 'install.sh' else r"^\$SkillsyncDefaultTag = 'v([^']*)'"
+        match = re.search(pattern, installer.read_text(encoding='utf-8'), re.MULTILINE)
         baked = match.group(1) if match else None
         if baked != wanted:
-            print(f'check_release: install.sh bakes the tag v{baked}, expected v{wanted}')
+            print(f'check_release: {name} bakes the tag v{baked}, expected v{wanted}')
             return 1
     for rel in DESCRIPTION_STATE_FILES:          # DEBT-142 A4 (D17): the docs name the version they describe
         path = root / rel

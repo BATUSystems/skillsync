@@ -37,6 +37,7 @@ import ipaddress
 import json
 import math
 import os
+import random
 import re
 import secrets
 import shutil
@@ -116,6 +117,21 @@ _PROTO_TEXTS_JSON = r'''{
   },
   "proto.gen.gallery.writing": "Being written: the agent is still writing screens",
   "proto.gen.spec.confirmed": "confirms the assumed value: {value}",
+  "proto.gen.theme.appForeign": "app-theme.css is a project file (it has no header of a generated file), so it is not overwritten and nothing was written; rename it or remove prototype.theme.app_css",
+  "proto.gen.theme.appImport": "{name}: only this file is copied, the sheets of @import do not reach the prototype",
+  "proto.gen.theme.appMedia": "{name}: {selector} in @media (prefers-color-scheme: dark) without :not([data-theme]) overrides the values despite a manual theme choice and with dark_theme: false",
+  "proto.gen.theme.appNotFile": "app-theme.css: a symbolic link, not a regular file or unreadable; nothing was written",
+  "proto.gen.theme.appNotUtf8": "{name}: the app_css stylesheet is not UTF-8; nothing was written",
+  "proto.gen.theme.appUnparsable": "{name}: the app_css stylesheet cannot be parsed ({error}); nothing was written",
+  "proto.gen.theme.appUrl": "{name}: files of relative url() are not copied to the prototype",
+  "proto.gen.theme.darkMediaCondition": "{name}: @media {condition} skipped: dark_media reads only the condition (prefers-color-scheme: dark) with nothing added",
+  "proto.gen.theme.darkMediaNested": "{name}: tokens of {rule} inside @media (prefers-color-scheme: dark) skipped",
+  "proto.gen.theme.darkMediaSelector": "{name}: tokens of the selector {selector} in @media (prefers-color-scheme: dark) skipped; only :root and html are read, also with :not([data-theme]) or :not([data-theme=\"light\"])",
+  "proto.gen.theme.mapCycle": "prototype.theme.map makes a var() cycle: {path}; nothing was written",
+  "proto.gen.theme.mapNoTarget": "prototype.theme.map: {target} has no light value (tokens.css, theme.css, app_css), so the alias {token} was not created",
+  "proto.gen.theme.mapUnknownKey": "prototype.theme.map: {token} is not a token of the prototype theme (check for a typo)",
+  "proto.gen.theme.noThemeLink": "index.html has no theme.css stylesheet in its head section, so there is no place for app-theme.css; nothing was written",
+  "proto.gen.theme.unlinked": "{slug}: index.html does not link app-theme.css, so no theme file was written: run `skillsync prototype migrate`",
   "proto.page.experts.addr.all": "To all experts",
   "proto.page.experts.addr.list": "To: {list}",
   "proto.page.experts.addr.named": "To the named experts",
@@ -329,6 +345,21 @@ _PROTO_TEXTS_JSON = r'''{
   },
   "proto.gen.gallery.writing": "W trakcie zapisu: agent jeszcze pisze ekrany",
   "proto.gen.spec.confirmed": "potwierdzam przyjętą wartość: {value}",
+  "proto.gen.theme.appForeign": "app-theme.css to plik projektu (nie ma nagłówka pliku generowanego), więc go nie nadpisuję i nic nie zapisano; zmień jego nazwę albo usuń prototype.theme.app_css",
+  "proto.gen.theme.appImport": "{name}: kopiowany jest tylko ten plik, arkusze z @import nie trafią do prototypu",
+  "proto.gen.theme.appMedia": "{name}: {selector} w @media (prefers-color-scheme: dark) bez :not([data-theme]) nadpisze wartości mimo ręcznego wyboru motywu i przy dark_theme: false",
+  "proto.gen.theme.appNotFile": "app-theme.css: to dowiązanie, nie zwykły plik albo nie da się go odczytać; nic nie zapisano",
+  "proto.gen.theme.appNotUtf8": "{name}: arkusz app_css nie jest w UTF-8; nic nie zapisano",
+  "proto.gen.theme.appUnparsable": "{name}: nie da się odczytać arkusza app_css ({error}); nic nie zapisano",
+  "proto.gen.theme.appUrl": "{name}: pliki wskazane przez względne url() nie są kopiowane do prototypu",
+  "proto.gen.theme.darkMediaCondition": "{name}: pominięto @media {condition}: dark_media czyta tylko warunek (prefers-color-scheme: dark), bez dodatków",
+  "proto.gen.theme.darkMediaNested": "{name}: pominięto tokeny z {rule} wewnątrz @media (prefers-color-scheme: dark)",
+  "proto.gen.theme.darkMediaSelector": "{name}: pominięto tokeny selektora {selector} w @media (prefers-color-scheme: dark); czytane są tylko :root i html, także z :not([data-theme]) lub :not([data-theme=\"light\"])",
+  "proto.gen.theme.mapCycle": "prototype.theme.map tworzy pętlę var(): {path}; nic nie zapisano",
+  "proto.gen.theme.mapNoTarget": "prototype.theme.map: {target} nie ma wartości w motywie jasnym (tokens.css, theme.css, app_css), więc aliasu {token} nie utworzono",
+  "proto.gen.theme.mapUnknownKey": "prototype.theme.map: {token} nie jest tokenem motywu prototypów (sprawdź, czy to nie literówka)",
+  "proto.gen.theme.noThemeLink": "index.html nie ma w sekcji head arkusza theme.css, więc nie ma gdzie dopiąć app-theme.css; nic nie zapisano",
+  "proto.gen.theme.unlinked": "{slug}: index.html nie linkuje app-theme.css, więc plików motywu nie zapisano: uruchom `skillsync prototype migrate`",
   "proto.page.experts.addr.all": "Do wszystkich ekspertów",
   "proto.page.experts.addr.list": "Do: {list}",
   "proto.page.experts.addr.named": "Do wskazanych ekspertów",
@@ -8089,7 +8120,7 @@ _API_PREFIX = '/_api/v1'
 # The show (`serve --demo`): what a guest may be given below a prototype (see `PrototypeRequestHandler._demo_static`).
 _DEMO_DENIED_NAMES = frozenset(('comments.json', 'comments.js', 'comments.v1.js', 'readme.md', 'questions.json', 'users.json'))
 _DEMO_PROTOTYPE_FILES = frozenset(('index.html', 'prototype.json', 'prototype.js', 'prototype.css', 'components.css', 'screens.css',
-                                   'tokens.css', 'theme.css', 'project.css'))
+                                   'tokens.css', 'theme.css', 'app-theme.css', 'project.css'))
 _DEMO_MEDIA = frozenset(('.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.ico', '.woff', '.woff2', '.ttf', '.otf'))
 _DEMO_TEXT = frozenset(('.css', '.js', '.html', '.json', '.txt'))
 _OPERATIONS_PATH = re.compile(r'/_api/v1/prototypes/([^/]+)/operations')
@@ -9626,6 +9657,38 @@ def listen_on_both_protocols(sock, address):
             pass
 
 
+# ── Two starts of one port at the same moment ──────────────────────────────
+
+LISTEN_ATTEMPTS = 5
+LISTEN_PAUSE = (0.01, 0.04)   # seconds between two attempts, random so that two starts part: about 100 ms in all
+
+
+class ListenRefused(OSError):
+    """`listen()` answered "address in use" although `bind()` succeeded: on Linux two sockets with `SO_REUSEADDR` both bind, and when
+    both listen at once both are refused. A port that somebody holds refuses `bind()` already."""
+
+
+def activate_listening(activate):
+    """`server_activate` of a server: run `activate()` and name the refusal that `retry_listen` repeats."""
+    try:
+        activate()
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        raise ListenRefused(error.errno, error.strerror) from error
+
+
+def retry_listen(start):
+    """Run `start()` (a socket made, bound and listening; it closes the socket when it fails) again after a `ListenRefused`, up to
+    `LISTEN_ATTEMPTS` times. The last refusal is raised, as every other error is at once."""
+    for _attempt in range(LISTEN_ATTEMPTS - 1):
+        try:
+            return start()
+        except ListenRefused:
+            time.sleep(random.uniform(*LISTEN_PAUSE))
+    return start()
+
+
 class PrototypeHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != 'nt'
@@ -9641,7 +9704,10 @@ class PrototypeHTTPServer(ThreadingHTTPServer):
         self.origin_kind = origin_kind   # None = the one of the configuration; a second server over the same app names its own
         if ':' in address[0]:
             self.address_family = socket.AF_INET6
-        ThreadingHTTPServer.__init__(self, address, handler)
+        retry_listen(lambda: ThreadingHTTPServer.__init__(self, address, handler))
+
+    def server_activate(self):
+        activate_listening(super().server_activate)
 
     def server_bind(self):
         listen_on_both_protocols(self.socket, self.server_address)

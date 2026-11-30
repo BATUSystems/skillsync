@@ -147,6 +147,15 @@ class JsonFilesTests(TempProjectMixin, unittest.TestCase):
         skillsync.build_claude_mcp(self.project_dir, {}, self.config)
         self.assertNotIn(b"\r", target.read_bytes())
 
+    def test_replaced_former_default_keeps_crlf(self):
+        """CORE-2100-SEC D4: the pinned default replaces the former one in the line ending of the user's file."""
+        target = self.project_dir / ".mcp.json"
+        former = skillsync.FORMER_DEFAULT_MCP_SERVERS["chrome-devtools"][0]
+        target.write_bytes(skillsync.json_file_text({"mcpServers": {"chrome-devtools": former}}, "{}\r\n").encode("utf-8"))
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assert_crlf_only(target.read_bytes())
+        self.assertEqual(json.loads(target.read_text())["mcpServers"]["chrome-devtools"], skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"])
+
     def test_claude_settings_keep_crlf_and_the_backup_is_a_byte_copy(self):
         path = self.project_dir / ".claude" / "settings.json"
         path.parent.mkdir()

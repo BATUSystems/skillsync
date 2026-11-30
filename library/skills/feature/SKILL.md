@@ -159,7 +159,7 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    Zapisz bazowy commit i stan początkowy (także staged/untracked); nie przypisuj całego diffu
    zadaniu. Plan i duże logi trzymaj w plikach.
    Bramka otwartych planów: przed nowym zadaniem przejrzyj `skillsync status <projekt> --json` (`plans[]`, `runs[]`, `claims[]`).
-   `needsHuman: closure` (`in_progress`, wszystkie kroki `[x]`) → najpierw zaproponuj zamknięcie tego planu (niżej); inny
+   `needsHuman: closure` (`in_progress` ze wszystkimi krokami `[x]`, albo `approved` z kompletem `[x]` i krokiem spoza aktów `akt I`/`akt II`) → najpierw zaproponuj zamknięcie tego planu (niżej); inny
    `in_progress` (także `(blocked — …)`) bez żywego właściciela → pytanie, czy zaczynamy mimo to; prowadzony przez żywą sesję
    (aktywna dzierżawa `claims[]` albo świeży checkpoint przebiegu z linii `Przebieg:`) → tylko informacja; `draft`/`approved` →
    informacja; `done`/`archived` → nic. Wyjątek: plan z wejścia z klucza czekający na PR-y (`Ticket:` bez `PR:`, `needsHuman: pull_request`, [pr-after-approval](references/pr-after-approval.md)) → informacja.
@@ -309,9 +309,9 @@ Przy `ceremony: demo` `done` zachowuje wszystkie warunki poza dokumentacją pona
 `retro-quality` → `skillsync checkpoint --final` → `Status: done` planu i `implemented` speca → commit. `--final` dopisuje do planu linię `Zamknięcie: final <data> <sha>`
 (dowód zamknięcia dla innych checkoutów, [plan](references/plan-details.md)); commit obejmuje plan z tą linią, a ostrzeżenie `plan-closure:` w wyniku napraw przed `done`. Robisz je przed
 stanem „czeka na READY/CP”, nie po merge'u, w każdym trybie, także gdy commity powstają ręcznie na polecenie użytkownika.
-Plan ze wszystkimi `[x]` i `in_progress` to niezamknięty przebieg (`skillsync status`: `needsHuman: closure`, `doctor`: ostrzeżenie, hook Stop: jedna blokada tury, gdy plan jest zmieniony względem HEAD i nie ma linii `Zamknięcie:`);
+Plan ze wszystkimi `[x]` i `in_progress` (także `approved` z kompletem `[x]` i krokiem spoza aktów) to niezamknięty przebieg (`skillsync status`: `needsHuman: closure`, `doctor`: ostrzeżenie; hook Stop: jedna blokada tury, gdy plan `in_progress` jest zmieniony względem HEAD i nie ma linii `Zamknięcie:`, `approved` tej blokady nie daje);
 sesja, która go zastanie, proponuje zamknięcie przed nowym zadaniem.
-Commity, push i deploy według trybu dostarczania i słów zgody z rdzenia AGENTS (`CP`, `CPD`, `READY`); merge i complete PR nigdy.
+Commity, push i deploy według trybu dostarczania i słów zgody z rdzenia AGENTS (`CP`, `CPD`, `READY`); merge i complete PR: agent nigdy bez polecenia właściciela. Na takie polecenie hak przepuszcza merge tylko z prefiksem `SKILLSYNC_GUARD_EXCEPT='<powód>'`, którego powód zawiera cytat polecenia w cudzysłowie („…” albo "…"); prefiks dopisujesz wyłącznie po jawnym poleceniu.
 „CP” wypycha gałąź roboczą na jej zdalny odpowiednik; na bazę tylko `CP <gałąź>` albo zapisana w planie linia `Oddanie: <gałąź>`
 (sama nazwa gałęzi; inny tekst jest ignorowany; pytanie przy pierwszym `CP`, gdy `delivery.base` różni się od roboczej; przy „CP” z wpisu strony odpowiada jego `target`, a linię zapisujesz po pushu); główny checkout aktualizowany `--ff-only` tylko gdy czysty i na `base`; szczegóły w [workdir](references/workdir.md). Wyjątek: „TAK P<n>” po retrospektywie jest poleceniem commita tej jednej zmiany tekstowej, bez pusha; działa tylko w głównym checkoucie (w worktree propozycje są `deferred`, a słowa nie działają; z `Katalog: główny` w `direct` „TAK” działa, [workdir](references/workdir.md)), a propozycję z innego przebiegu wskaż jako „TAK <run-id>/P<n>” / „NIE <run-id>/P<n>” ([retro-quality](references/retro-quality.md)).
 Przy wejściu z klucza polecenia i ich zakres opisuje [pr-after-approval](references/pr-after-approval.md).

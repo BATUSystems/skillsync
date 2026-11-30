@@ -73,7 +73,7 @@
  },
  "gate_ready": {
   "title": "Przycisk READY",
-  "text": "Przycisk człowieka w trybie pr zapisuje wpis w approvals.jsonl z sha równym HEAD gałęzi; sesja wpisu nie tworzy.\nZnaczenie wg AGENTS: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, komentarz końcowy i przełączenie draft PR na ready.\nW trybie direct READY jest odmową; merge i complete PR nigdy."
+  "text": "Przycisk człowieka w trybie pr zapisuje wpis w approvals.jsonl z sha równym HEAD gałęzi; sesja wpisu nie tworzy.\nZnaczenie wg AGENTS: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, komentarz końcowy i przełączenie draft PR na ready.\nW trybie direct READY jest odmową; merge i complete PR: agent nigdy bez polecenia właściciela."
  },
  "phase": {
   "title": "Faza",
@@ -89,7 +89,7 @@
  },
  "closure": {
   "title": "Zamknięcie przebiegu",
-  "text": "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress oznacza needsHuman: closure."
+  "text": "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress albo approved (z krokiem spoza aktów) oznacza needsHuman: closure."
  },
  "banner_wait": {
   "title": "Baner: sesja czeka na Ciebie",

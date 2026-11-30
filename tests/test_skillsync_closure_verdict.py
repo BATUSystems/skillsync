@@ -329,6 +329,171 @@ class DoctorClosureWarnings(WorkflowFixture):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# CORE-CLOSURE-APPROVED K2 i K3: tabela D3 dla planu `approved` i jedna ocena D1 w `status` i `doctor`
+# ---------------------------------------------------------------------------------------------------------------
+ACT_STEPS = '\n## Progress\n\n- [x] A-I spec\n- [x] A-II plan\n'
+TICKET_LINE = 'Ticket: ABC-1 (link: https://example.test/ABC-1)\n'
+PR_LINE = 'PR: #5 (link: https://example.test/pr/5)\n'
+
+
+class ApprovedCase(WorkflowFixture):
+    def observe(self):
+        """{ścieżka planu: (needsHuman, przypomnienia `status`, ostrzeżenia `doctor`)} z jednego stanu katalogu."""
+        report = self.report('status')
+        warnings = quality.plan_closure_findings(self.root)
+        result = {}
+        for row in report['plans']:
+            path, name = row['path'], Path(row['path']).name
+            result[path] = (row['needsHuman'], [item for item in report['findings'] if f'Plan {name} ' in item],
+                            [reason for found, reason in warnings if found == path])
+        return result
+
+    def kinds(self, reasons):
+        """Rodzaj ostrzeżenia o planie `approved`; nieznana treść wychodzi dosłownie."""
+        def kind(reason):
+            if reason.startswith('Invalid `Zamknięcie:` line'):
+                return 'bad-line'
+            if 'waiting for the pull request' in reason:
+                return 'waiting-pr'
+            if 'Status: done' in reason and '`Zamknięcie:` line is present' in reason and 'still approved' in reason:
+                return 'set-done'
+            if reason.startswith('All Progress steps are checked but the plan is still approved'):
+                return 'unclosed'
+            return reason
+        return sorted(kind(reason) for reason in reasons)
+
+
+class ApprovedDoctorAndStatus(ApprovedCase):
+    NAME = 'docs/plans/2026-11-26-subject.md'
+    CONTROL = 'docs/plans/2026-11-26-control.md'
+
+    def table(self):
+        """(wiersz, linia zamknięcia, kroki, nagłówek, needsHuman, liczba przypomnień `status`, rodzaje ostrzeżeń `doctor`)"""
+        rows = [
+            ('d1-no-line', '', ALL_STEPS, '', ['closure'], 0, ['unclosed']),
+            ('d1-no-line-ticket', '', ALL_STEPS, TICKET_LINE, ['pull_request'], 0, []),
+            ('d1-valid', VALID, ALL_STEPS, '', ['closure'], 1, ['set-done']),
+            ('d1-valid-ticket', VALID, ALL_STEPS, TICKET_LINE, ['pull_request'], 0, ['waiting-pr']),
+            ('d1-valid-ticket-with-pr', VALID, ALL_STEPS, TICKET_LINE + PR_LINE, ['closure'], 1, ['set-done']),
+            ('d1-bad', BAD, ALL_STEPS, '', ['closure'], 0, ['bad-line', 'unclosed']),
+            ('d1-bad-ticket', BAD, ALL_STEPS, TICKET_LINE, ['pull_request'], 0, ['bad-line']),
+        ]
+        for steps_label, steps in (('open-steps', OPEN_STEPS), ('acts-only', ACT_STEPS), ('no-progress', '')):
+            for line_label, line in (('no-line', ''), ('valid', VALID), ('bad', BAD)):
+                for head_label, head in (('plain', ''), ('ticket', TICKET_LINE)):
+                    rows.append((f'{steps_label}-{line_label}-{head_label}', line, steps, head, [], 0, []))
+        return rows
+
+    def test_every_row_of_the_d3_table(self):
+        self.write(self.CONTROL, plan('approved', line=VALID, tail=ALL_STEPS))
+        for label, line, steps, head, needs, reminders, kinds in self.table():
+            self.write(self.NAME, plan('approved', line=head + line, tail=steps))
+            observed = self.observe()
+            got_needs, got_reminders, got_warnings = observed[self.NAME]
+            with self.subTest(label, field='needsHuman'):
+                self.assertEqual(got_needs, needs)
+            with self.subTest(label, field='status.findings'):
+                self.assertEqual(len(got_reminders), reminders, got_reminders)
+                for item in got_reminders:
+                    self.assertIn('Status: done', item)
+                    self.assertIn('still approved', item)
+            with self.subTest(label, field='doctor'):
+                self.assertEqual(self.kinds(got_warnings), kinds)
+            with self.subTest(label, control='a plan with work steps in the same fixture warns'):
+                _needs, control_reminders, control_warnings = observed[self.CONTROL]
+                self.assertEqual((len(control_reminders), self.kinds(control_warnings)), (1, ['set-done']))
+
+    def test_the_messages_differ_from_in_progress_only_by_the_status_name(self):
+        for line_label, line in (('no-line', ''), ('valid', VALID), ('bad', BAD)):
+            for head_label, head in (('plain', ''), ('ticket', TICKET_LINE)):
+                seen = {}
+                for word in ('in_progress', 'approved'):
+                    self.write(self.NAME, plan(word, line=head + line, tail=ALL_STEPS))
+                    seen[word] = self.observe()[self.NAME][1:]
+                with self.subTest(line=line_label, head=head_label):
+                    expected = tuple([item.replace('in_progress', 'approved') for item in items] for items in seen['in_progress'])
+                    self.assertEqual(seen['approved'], expected)
+
+    def test_a_note_after_the_status_word_gets_the_warning_with_the_status_name(self):
+        self.write(self.NAME, plan('approved (GO plan 29.11)', tail=ALL_STEPS))
+        self.assertEqual(self.kinds(self.observe()[self.NAME][2]), ['unclosed'])
+
+    def test_draft_and_archived_get_no_warning_from_complete_steps(self):
+        self.write(self.CONTROL, plan('approved', tail=ALL_STEPS))
+        for word in ('draft', 'archived'):
+            for label, line in (('no-line', ''), ('valid', VALID), ('bad', BAD)):
+                self.write(self.NAME, plan(word, line=line, tail=ALL_STEPS))
+                observed = self.observe()
+                with self.subTest(word=word, line=label):
+                    self.assertEqual(observed[self.NAME][1:], ([], []))
+                with self.subTest(word=word, line=label, control='approved warns in the same fixture'):
+                    self.assertEqual(self.kinds(observed[self.CONTROL][2]), ['unclosed'])
+
+    def test_a_long_windows_plan_gets_both_reminders(self):
+        text = '# P\n\nStatus: approved\nPrzebieg: abc\n' + 'a\n' * 1900 + VALID + ALL_STEPS
+        self.write(self.NAME, text.replace('\n', '\r\n'))
+        _needs, reminders, warnings = self.observe()[self.NAME]
+        with self.subTest('status'):
+            self.assertEqual(len(reminders), 1, reminders)
+        with self.subTest('doctor'):
+            self.assertEqual(self.kinds(warnings), ['set-done'])
+
+
+class ApprovedOneJudgement(ApprovedCase):
+    """K3: `status` i `doctor` uznają za spełniające D1 ten sam zbiór planów `approved`."""
+
+    @staticmethod
+    def steps(*lines, heading='## Progress', before=''):
+        return f'\n{before}{heading}\n\n' + ''.join(f'{line}\n' for line in lines)
+
+    def corpus(self):
+        """(plany spełniające D1, plany niespełniające D1): {nazwa: treść za nagłówkiem}"""
+        steps, work = self.steps, '- [x] C-1 praca'
+        table = '## Kroki\n\n| Id | Krok |\n|---|---|\n| C-1 | praca |\n\n'
+        met = {
+            'dash': steps(work), 'star': steps('* [x] C-1 praca'), 'plus': steps('+ [X] C-1 praca'), 'numbered': steps('1. [x] C-1 praca'),
+            'quoted': steps('> - [x] C-1 praca'), 'indented': steps('   - [x] C-1 praca'), 'empty-content': steps('- [x]'),
+            'kroki-table-first': steps(work, before=table), 'kroki-open-first': steps(work, before='## Kroki\n\n- [ ] C-9\n\n'),
+            'example-open-in-block': steps(work, '```', '- [ ] przykład', '```'),
+            'example-section-first': steps(work, before='```\n## Progress\n\n- [ ] C-9\n```\n\n'),
+            'act-and-work': steps('- [x] A-I', work), 'act-three': steps('- [x] akt III'),
+        }
+        unmet = {
+            'open': steps(work, '- [ ] C-2'), 'star-open': steps(work, '* [ ] C-2'), 'tilde-mark': steps(work, '- [~] C-2'),
+            'empty-box': steps(work, '1. [] C-2'), 'acts': steps('- [x] A-I', '- [x] **A-II**'),
+            'act-words': steps('* [x] F0.1 akt I:', '- [x] ACT II (plan)'), 'suffix': steps(work, heading='## Progress (stan)'),
+            'kroki-only': steps(work, heading='## Kroki'), 'no-items': steps('tekst'), 'no-progress': '',
+            'items-only-in-block': steps('```', work, '```'), 'unclosed': steps(work, '```', 'x'),
+            'kroki-done-progress-open': steps('- [ ] C-1', before='## Kroki\n\n- [x] C-9\n\n'),
+        }
+        return met, unmet
+
+    def test_status_and_doctor_agree_on_the_same_table(self):
+        met, unmet = self.corpus()
+        for head_label, head in (('plain', ''), ('ticket', TICKET_LINE)):
+            for line_label, line in (('no-line', ''), ('valid', VALID), ('bad', BAD)):
+                for ending, eol in (('lf', '\n'), ('crlf', '\r\n')):
+                    expected = set()
+                    for group, cases in (('met', met), ('unmet', unmet)):
+                        for name, tail in cases.items():
+                            path = f'docs/plans/2026-11-26-{group}-{name}.md'
+                            self.write(path, plan('approved', line=head + line, tail=tail).replace('\n', eol))
+                            if group == 'met':
+                                expected.add(path)
+                    observed = self.observe()
+                    by_status = {path for path, (needs, _r, _w) in observed.items() if set(needs) & {'closure', 'pull_request'}}
+                    by_doctor = {path for path, (_n, _r, warnings) in observed.items() if warnings}
+                    # wiersz D3 „D1, bez linii, `Ticket:` bez `PR:`” milczy w `doctor`
+                    silent = line_label == 'no-line' and head_label == 'ticket'
+                    with self.subTest(head=head_label, line=line_label, ending=ending, side='status'):
+                        self.assertEqual(by_status, expected)
+                    with self.subTest(head=head_label, line=line_label, ending=ending, side='doctor'):
+                        self.assertEqual(by_doctor, set() if silent else expected)
+                    with self.subTest(head=head_label, line=line_label, ending=ending, side='agreement'):
+                        self.assertEqual(by_doctor, set() if silent else by_status)
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Linia przebiegu w bloku kodu to przykład autora: `status`, hak i `quality` czytają własną linię planu
 # ---------------------------------------------------------------------------------------------------------------
 @needs_hook

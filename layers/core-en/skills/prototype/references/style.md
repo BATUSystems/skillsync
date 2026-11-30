@@ -1,7 +1,7 @@
 # Prototype style
 
-The look of a prototype is made of six stylesheet layers. Each next one can override the previous, so the loading order
-in `index.html` is part of the contract.
+The look of a prototype is made of six stylesheet layers, or seven with `prototype.theme.app_css` (`app-theme.css` is added).
+Each next one can override the previous, so the loading order in `index.html` is part of the contract.
 
 ## Layers and loading order
 
@@ -9,14 +9,16 @@ in `index.html` is part of the contract.
 |---|---|---|---|
 | 1 | `tokens.css` | generated: the library's default theme (`assets/theme/default.css`) plus the tokens from the project's `prototype.theme.tokens_from` | do not edit; `skillsync prototype sync` and `migrate` regenerate it |
 | 2 | `theme.css` | generated: a copy of `prototype.theme.css` from the manifest | do not edit; change the file the manifest points to (`sync` and `migrate` regenerate it) |
-| 3 | `prototype.css` | library (engine): the bar, the screen switcher, commenting, the thread panel, windows, the account | do not edit; `skillsync prototype migrate` updates it |
-| 4 | `components.css` | library: the vocabulary components (buttons, fields, tables, cards, kanban, week grid…) | do not edit; `migrate` overwrites it entirely |
-| 5 | `screens.css` | library: the document layout (page, screen header, frame) | do not edit; `migrate` overwrites it entirely |
-| 6 | `project.css` | prototype: the styles of the project's screens (`init` creates it without rules; `migrate` creates it and links it when missing), loaded last | write your own style here; `sync` and `migrate` do not change an existing file |
+| 3 | `app-theme.css` | generated only with `prototype.theme.app_css`: a copy of the application stylesheet with the generator's header, right after `theme.css` | do not edit; change the file the manifest points to (`sync` and `migrate` regenerate it) |
+| 4 | `prototype.css` | library (engine): the bar, the screen switcher, commenting, the thread panel, windows, the account | do not edit; `skillsync prototype migrate` updates it |
+| 5 | `components.css` | library: the vocabulary components (buttons, fields, tables, cards, kanban, week grid…) | do not edit; `migrate` overwrites it entirely |
+| 6 | `screens.css` | library: the document layout (page, screen header, frame) | do not edit; `migrate` overwrites it entirely |
+| 7 | `project.css` | prototype: the styles of the project's screens (`init` creates it without rules; `migrate` creates it and links it when missing), loaded last | write your own style here; `sync` and `migrate` do not change an existing file |
 
 ```html
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="app-theme.css">  <!-- only with prototype.theme.app_css -->
 <link rel="stylesheet" href="prototype.css">
 <link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="screens.css">
@@ -24,11 +26,10 @@ in `index.html` is part of the contract.
 ```
 
 What follows for the project theme: change the look with **tokens** (`components.css` uses only `var(--…)`); write overriding rules in `project.css`, because with equal specificity the file loaded later wins, so a rule in `theme.css`
-loses to `components.css` and `prototype.css`. From `tokens_from` the engine reads the light `:root`, `@theme`, `@theme inline` and the dark `.dark`, `[data-theme="dark"]` and `:root[data-theme="dark"]`; an `@media (prefers-color-scheme: dark)` block is skipped with a warning
-(the engine always sets `data-theme`): rewrite it as `[data-theme="dark"] { … }`. `sync --check` ends with FAIL when tokens from `required-tokens.txt` are missing. A prototype without a dark theme: `prototype.dark_theme: false` in the manifest (the `<html>` attributes are written by `init`/`migrate`).
+or `app-theme.css` loses to `components.css` and `prototype.css`. From `tokens_from` the engine reads the light `:root`, `@theme`, `@theme inline` and the dark `.dark`, `[data-theme="dark"]`, `:root[data-theme="dark"]` and the selectors of `prototype.theme.dark_selectors`.
+An `@media (prefers-color-scheme: dark)` block is skipped with a warning (the engine always sets `data-theme`): rewrite it as `[data-theme="dark"] { … }`, or set `prototype.theme.dark_media: true`, which reads the `:root` and `html` rules in it (also with `:not([data-theme])` and `:not([data-theme="light"])`); an explicit dark block takes precedence. `sync --check` ends with FAIL when tokens from `required-tokens.txt` are missing. A prototype without a dark theme: `prototype.dark_theme: false` in the manifest (the `<html>` attributes are written by `init`/`migrate`).
 
-`init` warns when the library's `index.html` template does not link `tokens.css` or `theme.css`; `sync` and `migrate` do not check the links
-in the prototype's `index.html`. Always take colors, spacing, fonts and radii
+`init` warns when the library's `index.html` template does not link `tokens.css` or `theme.css`. `init` and `migrate` with `app_css` refuse when the `<head>` has no `theme.css` link; `migrate` adds the `app-theme.css` link when it is missing, and `sync` does not change `index.html`. `sync --check` reports a prototype without the `app-theme.css` link as `unlinked`. Always take colors, spacing, fonts and radii
 from tokens (`var(--primary)`, `var(--radius-md)`), do not hard-code values: then the prototype changes together with the project's theme,
 also in dark mode. The vocabulary's own classes already have rules in `components.css`; in `project.css` add only what
 the vocabulary does not cover (the layout of a specific screen), with a selector narrowed to the screen (`#s3 .my-class`).
@@ -63,7 +64,7 @@ In `project.css` do not set your own `z-index` on elements that can go under the
 
 The dark theme is chosen by the `data-theme="dark"` attribute on `<html>` (the „Motyw” (Theme) switch in the bar); the attribute is set by the engine after the user's choice and takes precedence. Without a saved choice the page follows `prefers-color-scheme` already in CSS, also without JS and before the engine loads (without a flash of the light theme).
 The dark tokens are defined by two blocks with the same values (compared by `check_tokens.py`): `:root[data-theme="dark"]` (from the project also `.dark` and `[data-theme=dark]`) and `@media (prefers-color-scheme: dark) { :root:not([data-theme]) }`; the light ones are defined by the `:root` block. A token
-must have a value in the light block; a definition in the dark one alone is not enough.
+must have a value in the light block; a definition in the dark one alone is not enough. Values from `prototype.theme.map` (aliases `--engine: var(--application)`) are written in all three blocks, so in the dark theme they take the application's value.
 
 Extensions that darken pages (e.g. Dark Reader) run before scripts and spoil the mock-up's colors. So the lock must be in the HTML,
 in `<head>`:
@@ -82,8 +83,9 @@ The project's visual guidelines are a Markdown file pointed to in the manifest (
 read it before drawing and stick to the patterns and vocabulary described there. The list of tokens the theme must define
 is in `assets/theme/required-tokens.txt` (background, text, card, popover, primary and accent colors, border, field, focus ring,
 scrims, `destructive`, `highlight`, `muted`, the statuses `info|success|warning|error|neutral` in the variants `bg`, `border` and `text`
-(`success|warning|error` also `icon`), radii, shadows, fonts, the `--z-index-*` layers). `prototype sync` and `init` warn `Missing required tokens` when `tokens.css` and `theme.css` together
-do not define any of them (in `tokens.css` a definition counts in a light block: a token that only a dark block defines is missing; in the project's `theme.css` any block except a dark one is enough). A project that has its own `tokens_from` supplies the missing tokens in the file it points to or in `theme.css`.
+(`success|warning|error` also `icon`), radii, shadows, fonts, the `--z-index-*` layers). `prototype sync` and `init` warn `Missing required tokens` when `tokens.css`, `theme.css` and (with `app_css`) `app-theme.css` together
+do not define any of them (in `tokens.css` a definition counts in a light block: a token that only a dark block defines is missing; in the project's `theme.css` any block except a dark one is enough; in `app-theme.css` only a rule of `:root` or `html` outside `@media`, `@supports` and a dark block, also inside `@layer`). A project that has its own `tokens_from` supplies the missing tokens in the file it points to or in `theme.css`.
+With `app_css`, the `theme_check` control (`references/theme-check.md`) needs `app-theme.css` in `knownTokensFrom`, otherwise it reports the application's tokens as unknown.
 
 ## Token and template check: check_tokens.py
 

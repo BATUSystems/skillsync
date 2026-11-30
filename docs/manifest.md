@@ -47,6 +47,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `hooks.guard_generated` | `warn` \| `deny` \| `off` | hook PreToolUse na `Write`, `Edit`, `NotebookEdit` ostrzega przy ręcznej edycji pliku generowanego przez skillsync; `deny` (exit 2) działa tylko po jawnym ustawieniu, nigdy domyślnie; domyślnie `warn` w projektach z `feature` lub `dispatch`, `off` w pozostałych; błędna wartość = `off` i ostrzeżenie |
 | `hooks.subagent_report` | `warn` \| `off` | hook SubagentStop zapisuje w `.skillsync/hook-events.jsonl` wpis, gdy podumysł piszący (`implementer`, `test-writer`, `scribe`, `mechanic`, `test-runner`) nie wskazał pliku w `.skillsync/runs/` i nie dał raportu inline; nigdy nie blokuje; domyślnie `warn` w projektach z `feature` lub `dispatch` (także w `dispatch`, bez skilla `feature`), `off` w pozostałych; błędna wartość = `off` i ostrzeżenie |
 | `hooks.subagent_commit` | `warn` \| `deny` \| `off` | argument `--subagent-commit` strażnika `guard-commands.py`: granica commitu podumysłu (`git commit`, `push`, `tag`, `merge`, `rebase`, `reset`, `stash`, `checkout --`, `restore`, `clean`, `add -A`/`add .`, `cherry-pick`, `revert`, `gh pr create\|merge\|edit\|close\|ready`, każde `glab mr` poza `view\|show\|list\|ls\|diff`). `deny` blokuje (exit 2) **tylko wywołania podumysłów**, rozpoznanych po niepustym `agent_id` w payloadzie; sesja główna nie jest dotykana, a `SKILLSYNC_GUARD_EXCEPT` tej granicy nie omija. `warn` działa po wykonaniu polecenia i nie jest granicą. Domyślnie `deny` w projektach z `feature` lub `dispatch`, `off` w pozostałych; błędna wartość = `off` i ostrzeżenie. `deny` to guardrail przeciw pomyłce, nie granica bezpieczeństwa ([security](security.md)) |
+| `hooks.publish_boundary` | `deny` \| `off` | argumenty `--publish-boundary`, `--delivery`, `--base` strażnika `guard-commands.py`: granica publikacji (push wymuszony, usunięcie gałęzi chronionej, tagi, merge, release, zapis na refy chronione; w dostawie `pr` też zwykły push na gałąź chronioną; reguły i wyjątek: [security](security.md#granica-publikacji)) w sesji głównej i u podumysłów. Domyślnie `deny` w każdym projekcie z `claude`, niezależnie od `hooks.guard_delete`; `false` z YAML = `off`; inna wartość = `deny` z ostrzeżeniem w `link` i `doctor`. Dostawa hakowi: `direct` tylko przy `delivery.mode: direct`, inaczej `pr`; baza z `delivery.base`, a bez niej z `origin/HEAD` |
 | `tests.command` | string | komenda dla hooka Stop i fallback `legacy-tests` dla `validate` i `smart-test` |
 | `claude` | `false` \| `{enabled: false}` \| mapa `{enabled?, statusline?, output_styles?}` | wyłącza `CLAUDE.md` i wszystko w `.claude/`, w tym `.mcp.json`. Klucz `claude` wyłącza Claude tylko wartością `false` (`claude: false` albo `claude: {enabled: false}`); każda inna wartość `enabled`, także nie-bool jak `0` czy `null`, zostawia Claude włączonego, a `skillsync doctor` zgłasza ją jako błąd; wszystkie odczyty (link, hook, doctor) są jednakowe. `statusline` i `output_styles` są opt-in: tylko boolowskie `true`, nigdy przy wyłączonym Claude. Wartość inna niż mapa lub `false`/`true` (np. liczba) zostawia Claude włączonego z ostrzeżeniem `doctor`. |
 | `claude.statusline` | `true` \| `false` (domyślnie `false`) | opt-in: pasek statusu sesji (`statusLine`) z kopią `.claude/hooks/statusline.py`, wpis w `.claude/settings.local.json`. Wymaga Claude Code ≥ 1.0.71; odświeżanie co 15 s (`refreshInterval`) wymaga ≥ 2.1.97. Cudzy `statusLine` w trzech plikach ustawień albo `disableAllHooks: true` = `link` nie zapisuje, a `doctor` ostrzega. Pasek może chować podpowiedzi stopki i na wąskim terminalu bywa skracany. Wyświetlanie w VS Code i w `-p` niepotwierdzone. Przy wyłączeniu klucza i przy `claude: false` znika nasz wpis i nasza kopia skryptu (sygnatura `skillsync-managed` w pierwszej linii albo bajty biblioteki); edytowana kopia bez sygnatury, cudzy wpis i cudzy plik zostają. Jeśli edytujesz skrypt na stałe, usuń linię `skillsync-managed`, inaczej `link` go nadpisze. Cudzy plik `.claude/hooks/statusline.py` (bez naszej sygnatury) blokuje instalację z `[warn]`. Usługa `watch` nie widzi `CLAUDE_CONFIG_DIR`, więc cudzy pasek w tym katalogu wykrywa tylko `link` uruchomiony z tą zmienną (zob. [cli](cli.md)). Szczegóły: [domain](domain/statusline-i-output-styles.md) |
@@ -92,7 +93,7 @@ Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`) i `workflow.specs` c
 
 Pliki, które zapisuje `skillsync link`, są generowane i nie edytuje się ich ręcznie. Ich listę per host agenta
 (Copilot, Claude Code, Codex, Cursor, VS Code) prowadzi [architecture](architecture.md), sekcja „Artefakty per host”.
-Manifest sam jest wpisany do `.github/.gitignore` (nie jest wersjonowany, chyba że był już śledzony).
+Manifest nieśledzony przez git `link` i `import` wpisują do `.github/.gitignore`; śledzonego (tak samo `.mcp.json`) nie dopisują, a istniejącego wpisu nie usuwają. Brak gita albo błąd zapytania: wpis jak dla pliku nieśledzonego.
 
 ## Sekcja `dashboard`
 
@@ -138,6 +139,11 @@ prototype:
   theme:
     tokens_from: src/styles.css         # opcjonalnie
     css: docs/design/prototype.css      # opcjonalnie
+    dark_selectors: ['html[data-theme="dark"]']  # opcjonalnie; dodatkowe ciemne selektory
+    dark_media: false                   # opcjonalnie; true = czytaj @media (prefers-color-scheme: dark)
+    map:                                # opcjonalnie; --token-silnika: --token-aplikacji
+      --color-bg: --app-surface
+    app_css: src/theme.css              # opcjonalnie; drugi arkusz motywu, kopiowany jako app-theme.css
   guidelines: docs/design/prototype.md  # opcjonalnie
   commit_before_iteration: false        # opcjonalnie
   dark_theme: true                      # opcjonalnie; false = prototypy bez ciemnego motywu
@@ -146,6 +152,23 @@ prototype:
 ```
 
 Ścieżki są względne do katalogu projektu. Ścieżka bezwzględna, `..` wychodzące z repo i dowiązanie na zewnątrz są błędem.
+
+Klucze `prototype.theme` są niezależne i wszystkie opcjonalne.
+Błąd wartości to błąd walidacji z nazwą klucza: `doctor` go zgłasza, a komendy `prototype` odmawiają (BLOCKED) z listą błędów.
+
+- `dark_selectors` (lista, niepusta): każdy wpis to `<tag>[data-theme="dark"]`, gdzie tag to `[a-z][a-z0-9-]*`
+  (np. `html[data-theme="dark"]`). Inna wartość, pusta lista albo pusty wpis to błąd. Wpis działa jak wbudowany ciemny
+  selektor w `tokens_from` i w sprawdzaniu wymaganych tokenów.
+- `dark_media` (`true`/`false`, domyślnie `false`): `true` czyta reguły `:root` i `html` w `@media (prefers-color-scheme: dark)`.
+  Inna wartość to błąd. Zasady: [prototypes](prototypes.md#motyw).
+- `map` (słownik `--token-silnika: --token-aplikacji`): obie strony to `--[A-Za-z0-9_-]+`. Błędem są: wartość nie-słownikowa,
+  zła nazwa tokenu, klucz równy wartości i cykl wewnątrz samej mapy (np. `--a: --b` oraz `--b: --a`). Pusty cel, literówka
+  w kluczu i cykl przez arkusze są ostrzeżeniem albo odmową komendy, nie błędem manifestu (zob. [prototypes](prototypes.md#motyw)).
+- `app_css` (ścieżka do pliku w repo, jak `css`): plik musi istnieć i być zwykłym plikiem; brak pliku albo ścieżka poza repo
+  to błąd (dowiązanie wewnątrz repo jest przyjmowane). Zawartość (UTF-8, da się sparsować) sprawdzają `init`, `sync` i `migrate`
+  przed zapisem.
+
+Nieznany klucz w `prototype.theme` daje ostrzeżenie `doctor` z listą znanych kluczy.
 
 `dark_theme` (bool, domyślnie `true`): `false` wyłącza ciemny motyw prototypów i ukrywa przycisk „Motyw” w pasku silnika (strona zawsze jasna, także przy ciemnym systemie i zapamiętanym wyborze). `init` i `migrate` zapisują na znaczniku `<html>` atrybuty `data-theme="light" data-proto-dark="off"` (poza `<head>` i ekranami, więc hashe ekranów i akceptacje zostają ważne); istniejące prototypy dostają to przez `skillsync prototype migrate`, a `sync --check` ostrzega, dopóki go nie wykonasz. Wartość inna niż `true`/`false` to błąd walidacji (`doctor`).
 

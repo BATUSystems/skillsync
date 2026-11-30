@@ -794,9 +794,12 @@ class UnusableFiles(LinkBase):
             os.symlink(target, child(folder, 'statusline.py'))
         except (OSError, NotImplementedError):
             self.skipTest('symlinks unavailable')
-        result = self.link(project)
+        result = subprocess.run([sys.executable, str(cases.CLI), 'link', str(project)], capture_output=True, text=True, timeout=180,
+                                cwd=str(project), env=dict(os.environ))
+        # CORE-2100-SEC D1.2: a link out of the project is a refused write (exit 1), named in an `[error]` line
+        self.assertEqual((result.returncode, 'Traceback' in result.stderr), (1, False), result.stdout + result.stderr)
         self.assertEqual(target.read_bytes(), b'# moj\n')
-        self.assertTrue([line for line in self.warns(result) if 'statusline.py' in line], result.stdout)
+        self.assertTrue([line for line in result.stdout.splitlines() if line.startswith('[error]') and 'statusline.py' in line], result.stdout)
         data = self.settings(project) if descend(project, LOCAL).is_file() else {}
         self.assertNotIn('statusLine', data, 'no entry without our script in place')
 

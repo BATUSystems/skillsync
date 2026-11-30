@@ -373,7 +373,7 @@ Kody `hook-missing` (error) i `orphans` (warning) są zgłaszane tylko przez `la
   `push` go dokończy; `OSError` daje exit 2.
 - `push`, `import` i `skills add` także w trybie kopii tworzą `composed/.lock` i czekają na obcą blokadę `link`
   do `SKILLSYNC_LOCK_TIMEOUT`; potem BLOCKED.
-- Katalog `.github/skills` zarządzany przez generator usuwa ręczne skille użytkownika (zachowanie dry-run: `Would remove obsolete:`).
+- W `.github/skills` generator usuwa tylko swoje wpisy; ręczny skill użytkownika zostaje z `[warn] Keeping …`, a pod nazwą skilla z listy, różny od źródła, daje `[error]` i kod 1 ([artifact-ownership](artifact-ownership.md)).
 - Placeholdery chmury (pliki „na żądanie”) i pliki deduplikacji mają atrybut reparse point i są odrzucane (zakaz symlinków);
   checkoutu warstwy nie trzyma się w folderze synchronizowanym „na żądanie”.
 - Na Windows i macOS wynik `layers` i strażnika nie zależy od wielkości liter w ścieżce; na Linuksie zależy. Testy dla macOS i

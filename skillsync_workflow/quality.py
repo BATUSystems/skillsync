@@ -36,7 +36,6 @@ from . import linkage
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
-from .prototype import validate_prototype
 from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
 
@@ -1024,8 +1023,8 @@ WAITING_FOR_PR = (f'All Progress steps are checked and the `{_CLOSURE_TOKEN}` li
 
 def plan_closure_findings(root, agentflow=False):
     """Ostrzeżenia o niezamkniętych planach: `done` bez zamknięcia przebiegu (ocena: `plan_closure.closure_verdict`),
-    `in_progress` ze wszystkimi krokami `Progress` odhaczonymi albo z linią zamknięcia i linia zamknięcia o złym
-    kształcie: [(ścieżka, powód)]. Tylko odczyt."""
+    `in_progress` ze wszystkimi krokami `Progress` odhaczonymi albo z linią zamknięcia, `approved` ze skończoną pracą
+    (`status.finished_work`) i linia zamknięcia o złym kształcie: [(ścieżka, powód)]. Tylko odczyt."""
     directory = Path(root) / 'docs' / 'plans'
     if directory.is_symlink() or not directory.is_dir():
         return []
@@ -1044,14 +1043,17 @@ def plan_closure_findings(root, agentflow=False):
         word = status_word(status) if status else ''
         label = f'docs/plans/{path.name}'
         closing = protocol_tokens.closure_line(text)
-        if word in ('done', 'in_progress') and not closing and protocol_tokens.closure_line_present(text):
-            found.append((label, BAD_CLOSURE_LINE))
-        if word == 'in_progress' and closing:
-            waiting = plan_text_needs_human(word, text)   # empty: open steps, the only case of a stale line
-            found.append((label, {('closure',): CLOSED_NOT_DONE, ('pull_request',): WAITING_FOR_PR}.get(tuple(waiting), STALE_CLOSURE_LINE)))
+        waiting = plan_text_needs_human(word, text) if word in ('in_progress', 'approved') else []
+        if word == 'approved' and not waiting:   # open or act-only steps: an `approved` plan gets no remark, with a closure line or not
             continue
-        if plan_text_needs_human(word, text) == ['closure']:
-            found.append((label, 'All Progress steps are checked but the plan is still in_progress'
+        if word in ('done', 'in_progress', 'approved') and not closing and protocol_tokens.closure_line_present(text):
+            found.append((label, BAD_CLOSURE_LINE))
+        if word in ('in_progress', 'approved') and closing:   # empty `waiting`: open steps, the only case of a stale line
+            reason = {('closure',): CLOSED_NOT_DONE, ('pull_request',): WAITING_FOR_PR}.get(tuple(waiting), STALE_CLOSURE_LINE)
+            found.append((label, reason.replace('still in_progress', f'still {word}')))
+            continue
+        if waiting == ['closure']:
+            found.append((label, f'All Progress steps are checked but the plan is still {word}'
                                  f' ({_closure_run_state(root, head)}); close it: Result section, '
                                  '`retro-quality`, `skillsync checkpoint --final`, Status done (spec implemented), '
                                  'or uncheck the unfinished step'))
@@ -1253,7 +1255,10 @@ def doctor(root, manifest, library):
         finding(level, path, reason)
     for severity, message in claude_manifest.findings(manifest):
         finding(severity, '.github/.skillsync.yaml', message)
-    prototype_errors, prototype_warnings = validate_prototype(manifest.get('prototype'), root)
+    prototype_errors, prototype_warnings = [], []
+    if manifest.get('prototype') is not None:   # `validate_prototype(None, ...)` is ([], []); the prototype engine is a heavy import
+        from .prototype import validate_prototype
+        prototype_errors, prototype_warnings = validate_prototype(manifest.get('prototype'), root)
     for message in prototype_errors:
         finding('error', '.github/.skillsync.yaml', message)
     for message in prototype_warnings:

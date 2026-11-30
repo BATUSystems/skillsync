@@ -76,7 +76,7 @@ class DecideTests(unittest.TestCase):
         # package data, library, layers, launchers, shell scripts and non-Markdown files under docs/: merge_modules reads only Python files and tests/
         for path in ('skillsync_workflow/data/i18n/pl.json', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/attribution-patterns.json',
                      'skillsync_workflow/data/test_tools.json', 'library/skills/feature/SKILL.md', 'library/instructions/x.md', 'layers/core/layer.yaml',
-                     'skillsync', 'skillsync-ctl', 'install.sh', 'skillsync-windows.ps1', 'scripts/smoke.sh', 'scripts/smoke.ps1', 'docs/domain/index.yaml',
+                     'skillsync', 'skillsync-ctl', 'install.sh', 'install.ps1', 'skillsync-windows.ps1', 'scripts/smoke.sh', 'scripts/smoke.ps1', 'docs/domain/index.yaml',
                      'docs/site/logo.svg', 'LICENSE', '.gitleaks.toml', 'tools/x.py'):
             for companion in (['skillsync_workflow/status.py'], ['README.md']):
                 self.assertEqual(self.tier(companion + [path]), 'release', path)

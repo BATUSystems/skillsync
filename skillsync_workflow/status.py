@@ -1,6 +1,7 @@
 """Project status for IDE integrations (read-only: plans with progress, specs, FRD files, run checkpoints, claims) and the only write
 operations, `plan approve|archive|unarchive|abandon` and `spec approve`, which rewrite a single Status line, and `approvals record`,
 which appends one consent entry to `.skillsync/runs/<run-id>/approvals.jsonl`."""
+import functools
 import hashlib
 from datetime import datetime, timezone
 import json
@@ -42,6 +43,8 @@ def status_word(match):
 _STATUS_WINDOW_READ = 8192   # characters masked before the 4000-character window of `_status_fields` is cut (a secret on the cut is whole in this span)
 _TITLE = re.compile(r'^#\s+(\S(?:.*\S)?|[^\n])', re.MULTILINE)   # linear; a title of spaces only stays one space
 _STEP = re.compile(r'^\s*-\s\[([ xX])\]\s+\S', re.MULTILINE)
+# A checkbox line of the `## Progress` section of an `approved` plan (`finished_work`): every list marker, also in a quote; matched per line.
+_ITEM_BOX = re.compile(r'^\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[([^\]\n]?)\](?=\s|$)')
 _ACCEPTANCE_STEP = re.compile(r'^\s*-\s\[[ xX]\]\s+' + tokens.ACCEPTANCE_PATTERN, re.MULTILINE | re.IGNORECASE)
 ACCEPTANCE_WORDS = {'pr': 'READY', 'direct': 'CP'}   # the closing consent word of a delivery mode: it is also the acceptance
 PLAN_SUMMARY = tokens.names('summary')[0]
@@ -75,6 +78,32 @@ def _progress(text):
     marks = (_section_marks(text, r'^##\s+Progress\s*$')
              or _section_marks(text, r'^##\s+(?:Kroki|Steps)\b[^\n]*$'))
     return {'total': len(marks), 'done': sum(1 for mark in marks if mark in 'xX')} if marks else None
+
+
+@functools.lru_cache(maxsize=None)
+def _act_step():
+    """A Progress item (without `**`, trimmed) that describes act I or II of the pipeline, not the work of the plan. The step id is the
+    grammar of the status page (imported late: `dashboard` imports this module)."""
+    from .dashboard import STEP_ID
+    return re.compile(rf'^(?:(?:{STEP_ID})(?:[ \t]*[:.—–-])?[ \t]+)?(?i:akt|act)[ \t]+I{{1,2}}(?=$|[ \t]*[:(])|^A-I{{1,2}}(?=$|[ \t:(])')
+
+
+def finished_work(text):
+    """True when the work of a plan is checked off whatever its status says: outside code blocks `## Progress` (no `## Kroki`/`## Steps`
+    fallback) has items, every box is `[x]`/`[X]` and at least one item is not an act step. An unclosed code block is never finished."""
+    if tokens.unclosed_fence(text):
+        return False
+    outside = tokens.mask_fenced(text)
+    heading = re.search(r'^##\s+Progress\s*$', outside, re.MULTILINE)
+    if not heading:
+        return False
+    rest = outside[heading.end():]
+    end = re.search(r'^##\s+\S', rest, re.MULTILINE)
+    lines = file_lines(rest[:end.start()] if end else rest)
+    items = [(match.group(1), line[match.end():]) for line in lines for match in (_ITEM_BOX.match(line),) if match]
+    if not items or any(mark not in ('x', 'X') for mark, _title in items):
+        return False
+    return any(not _act_step().match(title.replace('**', '').strip()) for _mark, title in items)
 
 
 def _message(error, limit):
@@ -348,20 +377,21 @@ def _plans_tracked(context):
     return value is not False
 
 
-def plan_needs_human(status, steps, ticket=False, pr=False):
-    """`approval` for a draft; for an `in_progress` plan whose Progress steps are all checked: `closure` (Result,
-    `--final` and `done` are still missing), or `pull_request` when it came from a ticket and has no `PR:` line yet
-    (it stays `in_progress` until the human code review and the PRs; information, not a closure gap)."""
+def plan_needs_human(status, steps, ticket=False, pr=False, finished=False):
+    """`approval` for a draft; for an `in_progress` plan whose Progress steps are all checked, and for an `approved` plan with
+    `finished_work`: `closure` (Result, `--final` and `done` are still missing), or `pull_request` when it came from a ticket and has
+    no `PR:` line yet (it waits for the human code review and the PRs; information, not a closure gap)."""
     if status == 'draft':
         return ['approval']
-    if status == 'in_progress' and steps and steps['total'] and steps['done'] == steps['total']:
+    if status == 'in_progress' and steps and steps['total'] and steps['done'] == steps['total'] or status == 'approved' and finished:
         return ['pull_request'] if ticket and not pr else ['closure']
     return []
 
 
 def plan_text_needs_human(status, text):
     """`plan_needs_human` read from the whole plan text (Progress, `Ticket:` and `PR:` lines)."""
-    return plan_needs_human(status, _progress(text), bool(_TICKET.search(text)), bool(_PR.search(text)))
+    return plan_needs_human(status, _progress(text), bool(_TICKET.search(text)), bool(_PR.search(text)),
+                            status == 'approved' and finished_work(text))
 
 
 def _tests_waived(root, text, status=None):
@@ -480,14 +510,14 @@ class PlanChangeTimes:
 
 
 def abandon_candidate(text):
-    """The part of the "abandoned" definition read from the plan text: None unless the plan is `approved` and no Progress step is checked;
-    otherwise the run id of its `Przebieg:` line ('' without a usable one). Code blocks are examples here: a `Status:` line only inside
-    one makes no candidate and a `[x]` inside one is not progress. A plan with an unclosed code block is never a candidate: what follows
+    """The part of the "abandoned" definition read from the plan text: None unless the plan is `approved`, no Progress step is checked
+    and its work is not finished (`finished_work`, which also reads `*`, `+`, numbered and quoted items); otherwise the run id of its
+    `Przebieg:` line ('' without a usable one). Code blocks are examples here: a `Status:` line only inside one makes no candidate and a `[x]` inside one is not progress. A plan with an unclosed code block is never a candidate: what follows
     the opening mark cannot be judged."""
     if tokens.unclosed_fence(text):
         return None
     outside = tokens.mask_fenced(text)
-    if any(_status_fields(body, PLAN_STATUSES)[0] != 'approved' for body in (text, outside)) or _checked_steps(text):
+    if any(_status_fields(body, PLAN_STATUSES)[0] != 'approved' for body in (text, outside)) or _checked_steps(text) or finished_work(text):
         return None
     return _run_of(text)
 
@@ -554,6 +584,7 @@ def plan_record(root, path, context=None):
     steps = _progress(text)
     pr = _PR.search(text)
     ticket = _TICKET.search(text)
+    needs = plan_text_needs_human(status, text)
     spec = _plan_spec(text)
     pre = pre_implement_state(root, spec, text, status, (context or {}).get('lang', 'pl')) if spec else None
     gap = _review_gap(root, text, status, spec, context) if context is not None else {}
@@ -562,7 +593,7 @@ def plan_record(root, path, context=None):
     return {'path': rel, 'title': title.group(1) if title else path.stem, 'status': status,
             'statusText': status_text, 'steps': steps, 'pr': {'number': int(pr.group(1)), 'link': pr.group(2)} if pr else None,
             'ticket': {'key': ticket.group(1), 'link': ticket.group(2)} if ticket else None, 'spec': spec,
-            'needsHuman': plan_needs_human(status, steps, bool(ticket), bool(pr)) + (['acceptance'] if acceptance_pending(status, text, context, path.relative_to(root).as_posix()) else []) + _tests_waived(root, text, status),
+            'needsHuman': needs + (['acceptance'] if acceptance_pending(status, text, context, path.relative_to(root).as_posix()) else []) + _tests_waived(root, text, status),
             'updated': _iso(path.stat().st_mtime),
             'preImplement': pre, 'summary': plan_summary(text), **gap,
             **({'closure': plan_closure.closure_verdict(root, text)} if status == 'done' else {}),
@@ -570,14 +601,14 @@ def plan_record(root, path, context=None):
 
 
 def _closed_not_done(root, path, row):
-    """A finding for a plan with every step checked and a valid closure line that is still `in_progress` (only the status is
-    missing; the Stop hook does not block it), otherwise None."""
-    if 'closure' not in row['needsHuman']:   # in_progress, every step checked, not waiting for pull requests
+    """A finding for a plan with every step checked and a valid closure line that is still `in_progress` or `approved` (only the status
+    is missing; the Stop hook does not block it), otherwise None."""
+    if 'closure' not in row['needsHuman']:   # the work is checked off and the plan does not wait for pull requests
         return None
     text = _read_text_safe(path)
     if text is None or not tokens.closure_line(text.replace('\r\n', '\n')):   # as `plan_closure.closure_verdict`: CRLF does not move the header limit
         return None
-    return (f"Plan {path.name} has the `{tokens.names('closure')[0]}` line and every step checked but is still in_progress: "
+    return (f"Plan {path.name} has the `{tokens.names('closure')[0]}` line and every step checked but is still {row['status']}: "
             'set `Status: done` (spec implemented)')
 
 

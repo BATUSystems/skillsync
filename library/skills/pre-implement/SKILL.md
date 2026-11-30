@@ -27,4 +27,4 @@ Tryb tylko do odczytu: nie zmieniaj planu, speca ani kodu; zmiany zaproponuj w r
 
 Przy dużej zmianie zastosuj [plan-large](../feature/references/plan-large.md). Gdy zwykły plan odsłoni kontrakt albo dane, zadaj pytanie o spec zamiast samodzielnie rozszerzać zakres. Mała, lokalna zmiana wystarcza krótkim zapisem w planie; speca nie tworzysz, gdy bramka `plan-large` tego nie wymaga.
 
-Nowej zgody wymaga tylko wyjście poza autoryzowany zakres.
+Nowej zgody wymaga tylko wyjście poza autoryzowany zakres. Wyjątek: zgoda na implementację uzależniona od wyniku bramki (np. ponowna bramka przed startem fazy). Wtedy werdykt `NEEDS_CHANGES` albo `BLOCKED` zgłoś właścicielowi ze zmianami naniesionymi w planie i czekaj na odpowiedź; faza nie startuje przed nią, także bez uwag `Critical`.

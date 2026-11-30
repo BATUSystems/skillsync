@@ -11,8 +11,9 @@ Po instalacji dodajesz warstwy (`skillsync layers add`) i reguły ich użycia (`
 | Python 3.11+ | systemowy albo z `uv` | systemowy albo z `uv` | systemowy albo z `uv` |
 | usługa watch | systemd (user), `skillsync-ctl` z checkoutu | brak (`skillsync watch` ręcznie) | brak (`skillsync watch` ręcznie) |
 
-Obsługiwane są Linux, WSL2 i macOS. Instalator (`install.sh`) i `skillsync setup` działają na tych systemach; natywny Windows
-jest poza drogą instalatora, zalecany jest WSL2 (Ubuntu), gdzie działa ta sama ścieżka co na Linuksie.
+Obsługiwane są Linux, WSL2, macOS i natywny Windows. Instalator `install.sh` działa na Linuksie, w WSL2 i na macOS;
+na natywnym Windows jest `install.ps1` (Windows PowerShell 5.1 i PowerShell 7). Oba kończą `skillsync setup`. WSL2 (Ubuntu) zostaje
+alternatywą: działa tam ta sama ścieżka co na Linuksie.
 
 Pakiet jest czystym Pythonem, więc na macOS działa tak samo na Apple Silicon i Intel. Zakres wsparcia systemów: tabela
 w [README](../README.pl.md#wymagania).
@@ -52,7 +53,7 @@ Co robi instalator, w tej kolejności:
 
 | Krok | Działanie | Błąd |
 |---|---|---|
-| 1 | sprawdza system: Linux, WSL2, macOS | natywny Windows: komunikat o WSL2, kod 2 |
+| 1 | sprawdza system: Linux, WSL2, macOS | natywny Windows (powłoka POSIX, np. Git Bash): wskazuje `install.ps1` i WSL2, kod 2 |
 | 2 | sprawdza `git` i `curl` (ich nie instaluje) | brak narzędzia: komunikat z poleceniem instalacji, kod 2 |
 | 3 | instaluje [uv](https://docs.astral.sh/uv/) oficjalnym instalatorem, jeśli `uv` nie ma w `PATH` | kod 3 |
 | 4 | `uv tool install --force git+https://github.com/BATUSystems/skillsync@<tag>` | kod 3 |
@@ -116,6 +117,72 @@ bez pytań: `git ls-remote <org-repo-url>` kończy się sukcesem bez hasła i be
 
 Aktualizacja i odinstalowanie: [poniżej](#aktualizacja).
 
+## Szybka instalacja (Windows natywny)
+
+Instalator `install.ps1` jest odpowiednikiem `install.sh` dla Windows PowerShell 5.1 i PowerShella 7. Nie wymaga uprawnień
+administratora, można go uruchamiać ponownie. Poza `git` (Git for Windows: `winget install --id Git.Git -e`) niczego nie trzeba mieć wcześniej;
+`curl` nie jest potrzebny.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
+```
+
+Z opcjami `skillsync setup` (pobierz, przeczytaj, uruchom z argumentami; `<org-id>` i `<org-repo-url>` zastąp wartościami swojej organizacji):
+
+```powershell
+$s = irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1
+$s    # przeczytaj skrypt
+& ([scriptblock]::Create($s)) --org <org-id> --org-source <org-repo-url>
+```
+
+Albo z pliku: `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --org <org-id> --org-source <org-repo-url>`.
+Skrypt przekazuje wszystkie argumenty (`--yes`, `--org` …) do `skillsync setup` bez zmian.
+
+Co robi instalator, w tej kolejności:
+
+| Krok | Działanie | Błąd |
+|---|---|---|
+| 1 | sprawdza system: Windows (Linux, WSL2 i macOS: komunikat wskazujący `install.sh`) | inny system: kod 2 |
+| 2 | sprawdza `git` (go nie instaluje) | brak: komunikat z `winget install --id Git.Git -e`, kod 2 |
+| 3 | instaluje `uv` oficjalnym instalatorem (`https://astral.sh/uv/install.ps1`), jeśli go brak: pobiera do pliku tymczasowego i uruchamia w osobnym PowerShellu (`-ExecutionPolicy Bypass -File`), nie przez `iex` | kod 3 |
+| 4 | odmawia nadpisania `skillsync` z `PATH`, który nie jest narzędziem `uv` (bez `SKILLSYNC_INSTALL_FORCE=1`) | kod 2 |
+| 5 | odmawia aktualizacji przy działających serwerach skillsync (`skillsync servers list`), chyba że `SKILLSYNC_INSTALL_STOP_SERVERS=1` | kod 2 |
+| 6 | `uv tool install --force git+https://github.com/BATUSystems/skillsync@<tag>` i sprawdzenie, że `skillsync --version` zwraca tag | kod 3 |
+| 7 | `skillsync completion install --auto` (porażka tylko ostrzega) | ostrzeżenie |
+| 8 | uruchamia `skillsync setup` z podanymi argumentami (pomija je `SKILLSYNC_NO_SETUP=1`) | wynik `setup`, patrz [cli](cli.md) |
+
+Kody wyjścia i komunikaty (`install.ps1: …`, błędy na stderr) jak w `install.sh`: `0` ok, `2` błąd środowiska, `3` błąd instalacji,
+po udanej instalacji kod `skillsync setup`. Uruchomiony przez `irm | iex` skrypt nie wywołuje `exit` (zamknąłby okno): kod zostaje w `$LASTEXITCODE`;
+uruchomiony przez `-File` jest kodem procesu.
+
+Decyzje, które warto znać:
+
+- **`ExecutionPolicy`.** Polityki nie zmieniamy. `irm | iex` i `-ExecutionPolicy Bypass` na jeden proces omijają ją dla instalacji. Skrypt `uv`
+  działa w osobnym procesie z `Bypass` tylko dla tego pliku. Późniejsze uzupełnianie w profilu PowerShella wymaga polityki innej niż
+  `Restricted` i `AllSigned` (zob. [Uzupełnianie poleceń](#uzupełnianie-poleceń-w-powłoce)). `-ExecutionPolicy Bypass` ustawia w procesie zmienną
+  `PSExecutionPolicyPreference`, którą dziedziczą procesy potomne; instalator usuwa ją na czas `skillsync completion install` i `skillsync setup` (potem ją przywraca),
+  żeby `skillsync` zobaczył prawdziwą politykę i przy `Restricted` nie zapisał profilu, którego PowerShell nie wczyta.
+- **`PATH`.** Oficjalny instalator `uv` sam dopisuje swój katalog do `PATH` użytkownika. Katalog narzędzi (`uv tool dir --bin`) instalator dodaje
+  do `PATH` bieżącej sesji, żeby dokończyć instalację. Trwałej zmiany `PATH` użytkownika nie robimy domyślnie (ta sama zasada co w `install.sh`):
+  gdy katalogu brak w `PATH` użytkownika, instalator mówi to wprost i prosi o `uv tool update-shell` oraz nową konsolę. `SKILLSYNC_INSTALL_UPDATE_SHELL=1`
+  wykonuje `uv tool update-shell` za Ciebie (zapisuje `PATH` użytkownika, bez administratora).
+- **Serwery na Windows.** Działający serwer (`skillsync dashboard serve`, `skillsync prototype serve`) blokuje pliki, które podmienia `uv tool install --force`;
+  przerwana podmiana zostawia `skillsync` bez modułu. Dlatego instalator przed zmianą sprawdza `skillsync servers list --json` i przy żywym serwerze
+  kończy się kodem 2 bez żadnej zmiany. Zatrzymaj serwery (`skillsync servers stop --all`) albo uruchom instalator z `SKILLSYNC_INSTALL_STOP_SERVERS=1`
+  (wykona `servers stop --all`; oczekująca zgoda GO, CP, READY przepada). Sprawdzenie nie widzi innych procesów (np. `skillsync watch`) ani pokazowego serwera prototypów: zamknij je sam.
+
+Ograniczenia: `SKILLSYNC_TAG` musi wyglądać jak `v1.2.3` (albo `v1.2.3-rc1`); Windows PowerShell 5.1 nie zabezpiecza cudzysłowów w argumentach
+natywnych programów, więc nie umieszczaj `"` w opcjach `setup`. Pobranie instalatora `uv` jest odrzucane (kod 3), gdy przekierowanie kończy się poza `https`.
+`SKILLSYNC_UV_INSTALLER_URL` (tylko testy; `https://`, a `file://` tylko z `SKILLSYNC_INSTALL_TESTING=1`) podmienia adres instalatora `uv`.
+Błąd odczytu `skillsync servers list --json` to ostrzeżenie (serwerów wtedy nie sprawdzono), błąd `uv tool list` albo `uv tool dir --bin` kończy się kodem 3.
+
+Zmienne środowiskowe jak w `install.sh` (`SKILLSYNC_TAG`, `SKILLSYNC_INSTALL_SPEC`, `SKILLSYNC_NO_SETUP`, `SKILLSYNC_INSTALL_FORCE`,
+`SKILLSYNC_NO_COMPLETION`) oraz dwie tylko dla Windows: `SKILLSYNC_INSTALL_STOP_SERVERS=1` i `SKILLSYNC_INSTALL_UPDATE_SHELL=1`.
+Bezpieczeństwo: tag jest wbity w skrypt (niezmienny tag wydania), przeczytaj skrypt przed uruchomieniem, instalator pobiera tylko oficjalny instalator `uv`.
+
+Instalator uruchamia się w prawdziwym Windows w CI (`install-smoke`, PowerShell 7 i Windows PowerShell 5.1, trzy uruchomienia i porównanie configu, osobno bieg bez `uv` w `PATH` z prawdziwym pobraniem instalatora `uv` oraz bieg z polityką `Restricted`).
+Interaktywne pytania `skillsync setup` bez `--yes` nie mają testu automatycznego.
+
 ## Instalacja
 
 ```bash
@@ -146,7 +213,7 @@ tryb kopii). Repo warstw nie zawierają symlinków, więc `git config core.symli
 
 ## Uzupełnianie poleceń w powłoce
 
-`install.sh` i `skillsync setup` instalują uzupełnianie poleceń `skillsync` (Tab) dla bash, zsh i PowerShella, o ile dana
+`install.sh`, `install.ps1` i `skillsync setup` instalują uzupełnianie poleceń `skillsync` (Tab) dla bash, zsh i PowerShella, o ile dana
 powłoka jest na PATH. Nie potrzeba uprawnień administratora ani nowej zależności. Ręcznie: `skillsync completion install`
 (opcje w [cli](cli.md), sekcja „Uzupełnianie powłoki (`completion`)”). Wyłączenie przed instalacją: `SKILLSYNC_NO_COMPLETION=1`.
 Usunięcie: `skillsync completion uninstall`.
@@ -181,9 +248,8 @@ symlink (cel nie istnieje) kończy się błędem bez tworzenia czegokolwiek. Szc
 
 ### Windows natywny
 
-Natywny Windows jest poza drogą `install.sh` (zalecany WSL2). Uzupełnianie instalują `skillsync setup` albo ręczne
-`skillsync completion install` po `uv tool install`. Skrypt `skillsync-windows.ps1` to skrypt synchronizacji biblioteki,
-nie instalator, i nie instaluje uzupełniania.
+Na natywnym Windows uzupełnianie instalują `install.ps1` i `skillsync setup` albo ręczne `skillsync completion install` po
+`uv tool install`. Skrypt `skillsync-windows.ps1` to skrypt synchronizacji biblioteki, nie instalator, i nie instaluje uzupełniania.
 
 ## Warstwy
 

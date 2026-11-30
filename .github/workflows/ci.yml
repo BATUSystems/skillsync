@@ -7,7 +7,7 @@
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
 # Testy E2E Chrome działają tylko w zadaniu `e2e` (K11); w macierzy nie ustawiamy SKILLSYNC_E2E_CHROME,
 # więc ich skipy muszą mieścić się w bazie (kategoria e2e-chrome).
-# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow.
+# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow. Wyjątek: upload-artifact raportów awarii macOS przypięty po SHA.
 name: ci
 
 on:
@@ -157,6 +157,7 @@ jobs:
           PLAN_MODULES: ${{ needs.plan.outputs.modules }}
           SHARDS: ${{ matrix.shards }}
           SHARD_INDEX: ${{ matrix.index }}
+          PYTHONFAULTHANDLER: '1'
         run: |
           set -o pipefail
           # The 30 slowest tests go to the end of every log (`--durations` exists from Python 3.12); the skips check ignores those lines.
@@ -196,6 +197,15 @@ jobs:
           if [ -f "$RUNNER_TEMP/unittest.log" ]; then
             $PY scripts/check_skips.py "$RUNNER_TEMP/unittest.log" --system "${{ matrix.os }}" --mode "${{ matrix.mode }}" --emit || true
           fi
+      - name: Crash reports (macOS)
+        # Pinned by sha (v7.0.2). A Python segfault leaves its report here; no report does not change the result.
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.mode }}-${{ matrix.index }}-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: warn
+          retention-days: 7
 
   tests:
     # The single required check of the ruleset (the names of the `test` jobs depend on the tier and the shard). Blocking = every cell that has no
@@ -290,6 +300,138 @@ jobs:
           echo "$out"
           [ "$rc" = 2 ]
           echo "$out" | grep -q 'WSL2'
+          echo "$out" | grep -q 'install.ps1'
+      - name: install.ps1 (native Windows), three runs; own home, uv dirs, layers and config (the registry and the PowerShell profile are the runner's)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Run 1: PowerShell 7 -File; run 2: PowerShell 7, the `irm | iex` form (script block, arguments, code in $LASTEXITCODE);
+          # run 3: Windows PowerShell 5.1 -File. The configuration must not change between run 1 and run 3.
+          $ErrorActionPreference = 'Stop'
+          $wheel = (Get-ChildItem dist | Where-Object { $_.Name.StartsWith('skillsync-') -and $_.Extension -eq '.whl' } | Select-Object -First 1).FullName
+          $oldBin = (& uv tool dir --bin | Select-Object -First 1).Trim().TrimEnd('\')
+          $work = Join-Path $env:RUNNER_TEMP ('install-ps1-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming" | Out-Null
+          # A clean machine: no skillsync from the steps above on PATH, own home, uv tool dir and config.
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $oldBin }) -join ';'
+          $env:HOME = "$work\home"
+          $env:USERPROFILE = "$work\home"
+          $env:HOMEDRIVE = (Split-Path -Qualifier $work)
+          $env:HOMEPATH = (Split-Path -NoQualifier "$work\home")
+          $env:LOCALAPPDATA = "$work\local"
+          $env:APPDATA = "$work\roaming"
+          $env:UV_TOOL_DIR = "$work\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+          $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+          $env:SKILLSYNC_INSTALL_SPEC = $wheel
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          $setup = @('--yes', '--core-source', $env:GITHUB_WORKSPACE, '--core-ref', $env:GITHUB_SHA)
+          function Check-Run([string]$Name) {
+            if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE" }
+            & "$env:UV_TOOL_BIN_DIR\skillsync.exe" layers check
+            if ($LASTEXITCODE -ne 0) { throw "layers check after $Name failed with exit code $LASTEXITCODE" }
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 @setup
+          Check-Run 'run 1 (pwsh -File)'
+          Copy-Item $env:SKILLSYNC_CONFIG "$work\config.after-first.yaml"
+          $script = [scriptblock]::Create((Get-Content -Raw -LiteralPath .\install.ps1))
+          & $script @setup
+          Check-Run 'run 2 (script block)'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 @setup
+          Check-Run 'run 3 (Windows PowerShell 5.1)'
+          if ((Get-FileHash $env:SKILLSYNC_CONFIG).Hash -ne (Get-FileHash "$work\config.after-first.yaml").Hash) { throw 'config changed between run 1 and run 3' }
+      - name: install.ps1 with the execution policy Restricted, no PowerShell profile is written (the Bypass of the installer must not leak)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wheel = (Get-ChildItem dist | Where-Object { $_.Name.StartsWith('skillsync-') -and $_.Extension -eq '.whl' } | Select-Object -First 1).FullName
+          $oldBin = (& uv tool dir --bin | Select-Object -First 1).Trim().TrimEnd('\')
+          $profilePath = (& powershell -NoProfile -Command '$PROFILE.CurrentUserAllHosts' | Select-Object -First 1).Trim()
+          Write-Host "Windows PowerShell 5.1 profile: $profilePath"
+          $savedPolicy = (& powershell -NoProfile -Command 'Get-ExecutionPolicy -Scope CurrentUser' | Select-Object -First 1).Trim()
+          try {
+            powershell -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy Restricted -Scope CurrentUser -Force"
+            $effective = (& powershell -NoProfile -Command 'Get-ExecutionPolicy' | Select-Object -First 1).Trim()
+            if ($effective -ne 'Restricted') { throw "the effective policy of Windows PowerShell 5.1 is $effective (a machine policy?), the check would prove nothing" }
+            if (Test-Path -LiteralPath $profilePath) { Remove-Item -LiteralPath $profilePath -Force }
+            $work = Join-Path $env:RUNNER_TEMP ('install-ps1-restricted-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming" | Out-Null
+            $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $oldBin }) -join ';'
+            $env:HOME = "$work\home"
+            $env:USERPROFILE = "$work\home"
+            $env:LOCALAPPDATA = "$work\local"
+            $env:APPDATA = "$work\roaming"
+            $env:UV_TOOL_DIR = "$work\uv-tools"
+            $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+            $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+            $env:SKILLSYNC_INSTALL_SPEC = $wheel
+            git config --global user.email ci@example.invalid
+            git config --global user.name ci
+            # the documented one-liner form: -ExecutionPolicy Bypass on the installer process
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
+            if (Test-Path -LiteralPath $profilePath) { throw "install.ps1 wrote $profilePath although the execution policy is Restricted" }
+          } finally {
+            powershell -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy $savedPolicy -Scope CurrentUser -Force"
+          }
+      - name: install.ps1 without uv on PATH, with the real uv installer from astral.sh
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wheel = (Get-ChildItem dist | Where-Object { $_.Name.StartsWith('skillsync-') -and $_.Extension -eq '.whl' } | Select-Object -First 1).FullName
+          $work = Join-Path $env:RUNNER_TEMP ('install-ps1-nouv-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming", "$work\uv-install" | Out-Null
+          # remove every directory that has a uv or a skillsync from PATH (setup-uv, the tool installed by the earlier steps)
+          foreach ($name in 'uv', 'skillsync') {
+            for ($i = 0; $i -lt 10; $i++) {
+              $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+              if (-not $found) { break }
+              $dir = Split-Path -Parent $found.Source
+              $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir.TrimEnd('\') }) -join ';'
+            }
+          }
+          $env:HOME = "$work\home"
+          $env:USERPROFILE = "$work\home"
+          $env:LOCALAPPDATA = "$work\local"
+          $env:APPDATA = "$work\roaming"
+          $env:UV_INSTALL_DIR = "$work\uv-install"
+          $env:UV_NO_MODIFY_PATH = '1'
+          $env:UV_TOOL_DIR = "$work\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+          $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+          $env:SKILLSYNC_INSTALL_SPEC = $wheel
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          if (Get-Command uv -ErrorAction SilentlyContinue) { throw 'uv is still on PATH; the check would prove nothing' }
+          if (Get-Command skillsync -ErrorAction SilentlyContinue) { throw 'skillsync is still on PATH; the check would prove nothing' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath "$env:UV_INSTALL_DIR\uv.exe")) { throw 'the uv installer did not put uv.exe into UV_INSTALL_DIR' }
+          & "$env:UV_TOOL_BIN_DIR\skillsync.exe" layers check
+          if ($LASTEXITCODE -ne 0) { throw "layers check failed with exit code $LASTEXITCODE" }
+          $leftovers = @(Get-ChildItem ([IO.Path]::GetTempPath()) -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith('skillsync-install-') })
+          if ($leftovers.Count -gt 0) { throw 'the temporary directory of the installer was not removed' }
+      - name: install.ps1 refuses a foreign skillsync
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:SKILLSYNC_NO_SETUP = '1'
+          $fake = Join-Path $env:RUNNER_TEMP ('foreign-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fake | Out-Null
+          Set-Content -Path "$fake\skillsync.cmd" -Value '@echo off'
+          $env:PATH = "$fake;$env:PATH"
+          $env:UV_TOOL_DIR = "$fake\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$fake\uv-bin"
+          # PowerShell 7.4+: with ErrorActionPreference Stop a non-zero exit of a native command throws before the check below.
+          $PSNativeCommandUseErrorActionPreference = $false
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+          if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 for a foreign skillsync, got $LASTEXITCODE" }
+          # The runner appends `exit $LASTEXITCODE` to a pwsh step: the expected 2 would fail the step after a passed check.
+          exit 0
       - name: Uninstall the tool
         if: always()
         run: uv tool uninstall skillsync

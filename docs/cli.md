@@ -68,6 +68,14 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
 
 - Synchronizacje (`link`, `instructions`, `push`, `watch` i pozostałe) kończą się kodem 0 także przy ostrzeżeniach
   (`[warn]`, `[conflict]`); `[info]` to komunikat, nie ostrzeżenie. Czytaj stdout.
+- Granica zapisu ([architecture](architecture.md#granica-zapisu-w-projekcie)): `link`, `instructions`, `pull`, `watch`, `add`,
+  `import` i `skills remove` (także `--dry-run`) dają **kod 2** z linią `[blocked] <projekt>: …`, gdy katalog zarządzany
+  (np. `.github`, `.github/skills`, `.claude`, `.agents/skills`) jest dowiązaniem poza projekt albo `.github/skills` nie wskazuje
+  własnego katalogu; w tym projekcie nic nie jest zapisane, pozostałe projekty biegu idą dalej. **Kod 1** z linią `[error]` daje
+  odmowa pojedynczego zapisu lub usunięcia (cel poza projektem albo w `.git`, ścieżka stanu z `..` lub bezwzględna) oraz wpis
+  w `.github/skills` pod nazwą skilla z listy, który nie jest nasz i różni się od źródła (zostaje: przenieś albo usuń); reszta
+  projektu się linkuje. Łączny kod biegu: 2 przed 1 przed 0. `skills remove --json` przy BLOCKED zwraca `status: BLOCKED`,
+  a komunikaty granicy idą na stderr.
 - `pull` działa jak `layers update` i `link`: przy brudnym drzewie warstwy albo braku fast-forward ta warstwa dostaje BLOCKED
   (np. `my: BLOCKED (dirty)`), pozostałe są aktualizowane, a `pull` kończy się kodem 2.
 - Szczegółowe reguły kodów komend workflow: [workflow](workflow.md).
@@ -592,7 +600,7 @@ Akcje (każda: `skillsync prototype <akcja> <projekt> …`; wszystkie przyjmują
 | Akcja i składnia | Skutek |
 |---|---|
 | `init <projekt> <slug> --requirements PLIK [--title T]` | tworzy `<root>/<slug>` z zasobów prototypu (nigdy nie nadpisuje) |
-| `sync <projekt> [slug] [--check]` | odświeża `tokens.css` i `theme.css` jednego lub wszystkich prototypów; `--check` zwraca FAIL (1) przy rozjeździe |
+| `sync <projekt> [slug] [--check]` | odświeża `tokens.css`, `theme.css` i (przy `prototype.theme.app_css`) `app-theme.css` jednego lub wszystkich prototypów. `--check` zwraca FAIL (1) przy nieaktualnym pliku (`stale`), brakującym tokenie motywu (`missing`) albo prototypie bez linku `app-theme.css` (`unlinked`); bez `--check` taki prototyp nie dostaje zapisu, a wynik zostaje PASS z ostrzeżeniem `run skillsync prototype migrate`. Plik `app-theme.css` projektu (bez nagłówka generatora), dowiązanie albo nie-plik blokuje ten prototyp (BLOCKED z listą `failed`) bez zapisu |
 | `index <projekt>` | generuje galerię `<root>/index.html` |
 | `list <projekt>` | prototypy jako JSON (ekrany, otwarte wątki komentarzy, `acceptance`, `writing`) |
 | `ids <projekt> <slug> [--check \| --fix]` | sprawdza (domyślnie, FAIL 1) albo dopisuje uchwyty `data-proto-id` w `index.html` |
@@ -651,7 +659,7 @@ Model, limity i strona: [prototypes](prototypes.md#pytania-do-eksperta), poufno�
 
 ```bash
 skillsync prototype serve . --demo                                                       # pokaz tylko do odczytu bez kont, każdy interfejs (--host 127.0.0.1 zawęża)
-skillsync prototype sync . --check                                                       # FAIL (kod 1): nieaktualne pliki albo brak wymaganych tokenów motywu (pole `missing`)
+skillsync prototype sync . --check                                                       # FAIL (kod 1): nieaktualne pliki (`stale`), brak wymaganych tokenów motywu (`missing`) albo prototyp bez linku app-theme.css (`unlinked`)
 skillsync prototype user add . ewa.ekspert@example.com --role expert --password-prompt   # konto eksperta
 skillsync prototype user roles . ewa.ekspert@example.com --role expert --role commenter  # zastępuje zbiór ról
 skillsync prototype question url .                                                       # adres strony i liczba kont expert

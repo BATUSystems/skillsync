@@ -79,6 +79,9 @@ z co najmniej 8 zdolnościami to dwa plany ([plan-large](plan-large.md)).
 
 Ryzyko kroku to `low`, `medium` albo `high`. Ryzyko `high` dostaje krok dotykający kontraktu, danych, uprawnień lub migracji i ma zaraz po sobie własną [pętlę przeglądu](review-loop.md) w profilu `kod`. Najwyższe ryzyko kroków to ryzyko planu: przekaż je do `readiness --risk` i ono wyznacza zakres diffu końcowej pętli. Bez kolumny ryzyka plan bierze ryzyko z sekcji `Ryzyka`, a gdy jej brak, zadaj pytanie.
 
+Krok dopisany po „GO implement” (decyzja w trakcie przebiegu, rozszerzenie zakresu z [feature](../SKILL.md)) dostaje wiersz w tabeli kroków z ryzykiem kroku, zanim powstanie kod.
+Przy ryzyku `high` (także zmiana współbieżności lub kolejności zapisów) przed kodem przechodzi bramkę `pre-implement` tego kroku (`pre-implement-<krok>.md`), a po kodzie własną pętlę `kod`.
+
 `Exec` ustalaj raz, przy planowaniu: `inline` (sesja główna), `dispatch[:tier]` (osobny podumysł na każdy krok), `group:<id>[:tier]` (jeden podumysł na serię kroków). Brak wartości znaczy `inline`. `tier` to klasa modelu: `cheap` dla kroku w pełni wyspecyfikowanego, `standard`, `capable` dla kroku trudnego; klasę na model tłumaczy adapter hosta, a modelu, którego dostępności nie potwierdzono, nie deklaruj.
 
 Sekcja `## Progress` jest obowiązkowa, parsowana przez narzędzia i stoi na końcu planu; jej wzór:
@@ -99,11 +102,12 @@ PR: #123 (link: https://example.com/pr/123)
   fazy i checkpoint), odhaczane z sha albo wynikiem; raport postępu po każdym podkroku albo co 30 minut, co nastąpi
   pierwsze (jedna linia na podkrok: podkrok, wynik albo sha, czas). Starsze plany z krokami bez kropki (`S1`, `S2a`, `K1`) są poprawne.
 - Kroki to pozycje `- [ ]` / `- [x]` z id i tytułem; krok odhacz dopiero po sprawdzeniu dowodów (checkpoint, wynik polecenia), nigdy na samej deklaracji podumysłu.
+- **Kroki aktów.** Pozycję opisującą akt I albo II potoku (spec, plan) zapisuj z id z cyfrą, jak w gramatyce strony statusu: `- [x] F0.1 akt I: spec`, `- [x] F0.1 akt II: plan`. Tylko `akt I`, `akt II` (także `A-I`, `A-II`) są krokami aktów; `akt III` i reszta to praca realizacji. Plan `approved`, którego `Progress` ma komplet `[x]` wyłącznie z takich kroków, czeka na „GO implement” i nie jest zgłaszany do zamknięcia; z co najmniej jednym krokiem spoza aktów jest zgłaszany (`needsHuman: closure`).
 - Pozycja `Progress` to jedna rzecz: review i kontrole po buildzie nie idą w jednej pozycji z commitem ani ze sobą (szczebel testów z commitem kodu jak we wzorze to jedna pozycja); inaczej jej stan nie mówi, co jest zrobione.
 - Dokumentację planuj po ostatnim kroku kodu, a jej dowody (zgodność z kodem, przykłady, liczby) zbieraj na stanie końcowym: dokumentacja napisana przed wdrożeniem rozjeżdża się z kodem.
 - Odhaczenie i linia postępu nadążają za commitami: krok, który ma dowody i commit, odhaczasz od razu (`[x]` z sha), także gdy inne podumysły tej samej fazy dalej pracują; nie odkładaj odhaczania do końca fazy. Strona statusu i `skillsync status` czytają `Progress`, więc zaniżony postęp wprowadza człowieka w błąd.
 - Ostatni krok `Progress` to zamknięcie przebiegu (rola: orkiestrator): „Wynik”, `retro-quality`, checkpoint `--final`,
-  `Status: done` planu i `implemented` speca. Bez niego plan po ostatnim `[x]` zostaje `in_progress` i `skillsync status`
+  `Status: done` planu i `implemented` speca. Bez niego plan po ostatnim `[x]` zostaje `in_progress` (albo `approved`) i `skillsync status`
   zgłasza `needsHuman: closure`. Linia `Zamknięcie:` z `--final` trafia do tego samego commita co `Status: done`. Przy `ceremony: demo` `retro-quality` jest odroczone do podsekcji „Dług (ceremony: demo)” w „Wyniku” ([ceremonia demo](ceremony-demo.md)).
 - **Krok „Odbiór”** (rola: orkiestrator; plan z nim jest opcjonalny, plany bez niego działają jak dotąd) stoi przed krokami zamknięcia przebiegu
   i kończy się, gdy człowiek dostał materiał do odbioru: **listę kontrolną** (jedna linia na kryterium speca: co sprawdzić ręcznie albo gdzie jest
@@ -112,7 +116,7 @@ PR: #123 (link: https://example.com/pr/123)
   przebieg: `READY` w trybie `pr`, `CP` w trybie `direct` (żadnego nowego słowa, przycisku ani rodzaju zgody). Po zamknięciu przebiegu (`done`) plan z
   krokiem „Odbiór” i aktywnym przebiegiem (istnieje `.skillsync/runs/<run-id>/`) ma `needsHuman: acceptance` do czasu wpisu tego słowa w `.skillsync/runs/<run-id>/approvals.jsonl` (z sha commitu, w którym plan jest już `done`)
   (przycisk strony statusu albo `skillsync approvals record` po słowie wpisanym przez użytkownika w sesji); kolejne commity nie zapalają zamkniętego planu od nowa, a
-  zaznaczenie kroku ani linia w planie niczego nie gaszą. `closure` i `acceptance` nie występują naraz: najpierw zamknięcie (`in_progress`, wszystkie `[x]`),
+  zaznaczenie kroku ani linia w planie niczego nie gaszą. `closure` i `acceptance` nie występują naraz: najpierw zamknięcie (`in_progress` albo `approved` z ukończoną pracą, wszystkie `[x]`),
   potem `acceptance` (`done`). Uwagi z odbioru wracają jako nowe kroki planu, nie jako zgoda.
 - Fazy to nagłówki poziomu 3 lub niższego; nagłówek poziomu 2 zamyka sekcję `Progress`.
 - Linia `PR: #<n> (link: <url>)` zaczyna wiersz (nie jest punktem listy ani cytatem) i stoi pod `## Progress`; opcjonalna `Ticket: <KEY> (link: <url>)` ma klucz Jira, np. `ABC-123`.

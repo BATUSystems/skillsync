@@ -1,4 +1,6 @@
 """`link` appends to a user's .gitignore without touching the existing bytes or line endings (Windows, CRLF/mixed)."""
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -119,6 +121,41 @@ class EnsureFunctionsKeepLineEndingsTests(unittest.TestCase):
             self.assertTrue(after.startswith(before), folder)
             self.assertNotIn(b"\n", after.replace(b"\r\n", b""), folder)  # only CRLF line endings
             self.assertGreater(len(after), len(before), folder)
+
+
+@unittest.skipUnless(shutil.which("git"), "git is required")
+class TrackedManifestGitignoreTests(unittest.TestCase):
+    """CORE-2100-SEC D5 (B1): `link` and `import` do not add a manifest tracked by git to `.github/.gitignore`."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.github = self.root / ".github"
+        self.github.mkdir()
+        (self.github / ".skillsync.yaml").write_text("version: 1\n", encoding="utf-8")
+        self.git("init", "-q")
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, timeout=30)
+
+    def lines(self):
+        return (self.github / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+    def test_tracked_manifest_is_not_added(self):
+        self.git("add", ".github/.skillsync.yaml")
+        skillsync.ensure_gitignore(self.github)
+        self.assertEqual(self.lines(), ["copilot-instructions.md", "skills/"])
+
+    def test_untracked_manifest_is_added_as_before(self):
+        skillsync.ensure_gitignore(self.github)
+        self.assertEqual(self.lines(), ["copilot-instructions.md", "skills/", ".skillsync.yaml"])
+
+    def test_existing_entry_of_a_tracked_manifest_stays(self):
+        (self.github / ".gitignore").write_bytes(b".skillsync.yaml\n")
+        self.git("add", "-f", ".github/.skillsync.yaml")
+        skillsync.ensure_gitignore(self.github)
+        self.assertEqual(self.lines(), [".skillsync.yaml", "copilot-instructions.md", "skills/"])
 
 
 class SaveStateGitignoreTests(unittest.TestCase):

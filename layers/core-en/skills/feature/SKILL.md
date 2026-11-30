@@ -159,7 +159,7 @@ defines the format; `pre-implement` checks contract changes and high risk.
    Record the base commit and the initial state (also staged/untracked); do not attribute the whole diff
    to the task. Keep the plan and large logs in files.
    Open-plans gate: before a new task review `skillsync status <project> --json` (`plans[]`, `runs[]`, `claims[]`).
-   `needsHuman: closure` (`in_progress`, all steps `[x]`) → first propose closing that plan (below); another
+   `needsHuman: closure` (`in_progress` with all steps `[x]`, or `approved` with all `[x]` and a step other than an act step) → first propose closing that plan (below); another
    `in_progress` (also `(blocked — …)`) without a live owner → a question whether we start anyway; run by a live session
    (an active lease in `claims[]` or a fresh run checkpoint from the `Run:` line) → information only; `draft`/`approved` →
    information; `done`/`archived` → nothing. Exception: a plan from ticket-key entry waiting for PRs (`Ticket:` without `PR:`, `needsHuman: pull_request`, [pr-after-approval](references/pr-after-approval.md)) → information.
@@ -309,9 +309,9 @@ With `ceremony: demo` `done` keeps all conditions except documentation beyond th
 `retro-quality` → `skillsync checkpoint --final` → `Status: done` of the plan and `implemented` of the spec → commit. `--final` writes the line `Closure: final <date> <sha>`
 into the plan (the closure evidence for other checkouts, [plan](references/plan-details.md)); the commit includes the plan with that line, and you fix a `plan-closure:` warning in the result before `done`. You do it
 before the state “waiting for READY/CP”, not after the merge, in every mode, also when commits are made manually at the user's command.
-A plan with all `[x]` and `in_progress` is an unclosed run (`skillsync status`: `needsHuman: closure`, `doctor`: a warning, the Stop hook: one turn block when the plan is changed against HEAD and has no closure line);
+A plan with all `[x]` and `in_progress` (also `approved` with all `[x]` and a step other than an act step) is an unclosed run (`skillsync status`: `needsHuman: closure`, `doctor`: a warning; the Stop hook: one turn block when the `in_progress` plan is changed against HEAD and has no closure line, `approved` gets no such block);
 a session that finds it proposes closing it before a new task.
-Commits, push and deploy according to the delivery mode and the consent words from the AGENTS core (`CP`, `CPD`, `READY`); merge and complete PR never.
+Commits, push and deploy according to the delivery mode and the consent words from the AGENTS core (`CP`, `CPD`, `READY`); merge and complete PR: never the agent without the owner's command. On such a command the hook lets a merge through only with the prefix `SKILLSYNC_GUARD_EXCEPT='<reason>'` whose reason quotes the command („…” or "…"); add the prefix only after an explicit command.
 “CP” pushes the working branch to its remote counterpart; to the base only `CP <branch>` or a line `Handoff: <branch>` recorded in the plan
 (the branch name alone; other text is ignored; a question at the first `CP` when `delivery.base` differs from the working one); the main checkout is updated `--ff-only` only when clean and on `base`; details in [workdir](references/workdir.md). Exception: “YES P<n>” after the retrospective is a command to commit that one text change, without a push; it works only in the main checkout (in a worktree proposals are `deferred` and the words do not work; with `Directory: main` in `direct` “YES” works, [workdir](references/workdir.md)), and a proposal from another run is referred to as “YES <run-id>/P<n>” / “NO <run-id>/P<n>” ([retro-quality](references/retro-quality.md)).
 With ticket-key entry the commands and their scope are described by [pr-after-approval](references/pr-after-approval.md).
