@@ -51,6 +51,10 @@ The wrapper list is open (timeout, nice, env, sudo, xargs, flock, systemd-run, s
 An exception prefix on `bash -c '...'`/`eval` covers the whole inner text.
 Parsing: quotes, heredoc bodies, comments, redirections, `$(...)`/backticks, one level of `bash -c '...'` and `eval`,
 wrappers (timeout, nice, env, sudo, xargs, flock, systemd-run ...). Text in arguments (`grep "rm -rf"`, `git commit -m ...`) is not a command.
+`env -S` strings are expanded within a work budget (a multiple of the length of the command): a command whose strings are nested in each other beyond it
+is NOT read and passes (fail-open), with a warning in the context of the model.
+A wrapper that changes the directory (`env -C`, `sudo -D`/`--chd...`, `systemd-run --working-directory`) makes the directory of its command unknown, also
+inside `bash -c`: relative targets of a deletion and push targets that need the directory are refused.
 """
 import datetime
 import json
@@ -63,6 +67,7 @@ import tempfile
 EXCEPT_VAR = 'SKILLSYNC_GUARD_EXCEPT'
 DEFAULT_NAMES = ('node_modules', '.venv', '__pycache__', 'dist', 'build')
 MAX_DEPTH = 4
+UNKNOWN_DIRECTORY = os.path.join(os.sep, '?unknown-directory')   # behind `env -C` and its kin: no relative target resolves there
 KEYWORDS = {'{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'fi', 'done'}
 SHELLS = {'bash', 'sh', 'zsh', 'dash', 'ksh'}
 RECOVERABLE = {'*.pyc', '*.pyo', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.DS_Store', 'Thumbs.db'}
@@ -404,19 +409,132 @@ CHDIR_OPTION = re.compile(r'-[ABbEHikKnNPSsv0]*[CD]')
 SUDO_VALUE_OPTIONS = 'aCcDgpRrTtUuh'
 
 
-def _takes_next_word(token, with_value):
+# the long options of sudo that take a value; sudo accepts every unambiguous abbreviation of them (an ambiguous one makes it run nothing)
+SUDO_VALUE_LONG = ('--user', '--group', '--host', '--prompt', '--chdir', '--chroot', '--command-timeout', '--role', '--type', '--close-from', '--other-user')
+
+# The work of reading `env -S` strings of one command, in multiples of the length of its words. Separate strings never add up to more than that length;
+# strings nested in each other are read again on every level (quadratic time), so over the budget the command stays unread (fail-open, with a warning).
+SPLIT_BUDGET_FACTOR = 8
+UNREAD = []   # not empty: a command of this hook call was over the budget
+# the pieces of a `-S` string: an escape, a `${NAME}`, a separator, `#`, a quote, a run of other characters, a backslash at the end
+ENV_PIECE = re.compile(r'\\.|\$\{[A-Za-z_][A-Za-z0-9_]*\}|[ \t\n\v\f\r#\'"]|[^\\ \t\n\v\f\r#\'"]+|\\', re.DOTALL)
+ENV_SEPARATORS = {' ', '\t', '\n', '\v', '\f', '\r', '\\_'}
+# every other escaped character stands for itself (`\f`, `\r`, `\v` do not separate the words of a shell, so their letters change no verdict)
+ENV_ESCAPES = {'_': ' ', 'n': '\n', 't': '\t'}
+# a word made of `${NAME}` only: where the command would start it is skipped (unset, it disappears; set, its value is unknown to the hook anyway)
+VARIABLE_WORD = re.compile(r'(?:\$\{[A-Za-z_][A-Za-z0-9_]*\})+')
+
+# The options of the other wrappers by arity, `name: (value, attached, long)`:
+#   value    - short letters whose value is the rest of the word, or the next word when the letter ends the word
+#   attached - short letters whose value can only be the rest of the word; also the value letters outside the supported list (a documented limit: their
+#              separate value is not skipped), so that the text attached to them is never read as further letters
+#   long     - long options that take the next word (`--name=value` is one word)
+# Every other option is one word without a value.
+OPTION_ARITY = {
+    'exec': ('a', '', ()),
+    'time': ('o', 'f', ('--output',)),
+    'env': ('uC', 'aP', ('--unset', '--chdir')),
+    'nice': ('n', '', ('--adjustment',)),
+    'ionice': ('cnp', 'Pu', ('--class',)),
+    'xargs': ('IndPLsEa', 'ileJRS', ('--max-args', '--max-procs', '--delimiter', '--arg-file', '--max-chars')),
+    'systemd-run': ('puE', 'MHC', ('--property', '--unit', '--slice', '--setenv', '--description', '--working-directory', '--uid', '--gid')),
+}
+
+
+def _takes_next_word(token, with_value, attached=''):
     """True when the group of short options `token` (`-nu`) takes the next word: the first option that takes a value ends the group, and
-    what follows it in the same word is that value (`-uroot`, `-D/srv`)."""
+    what follows it in the same word is that value (`-uroot`, `-D/srv`). A letter of `attached` ends the group without taking a word."""
     for k, flag in enumerate(token[1:], 1):
         if flag in with_value:
             return k == len(token) - 1
+        if flag in attached:
+            break
     return False
 
 
-def strip_wrappers(words, assigns):
-    """`(argv, assigns, from_stdin)` after the transparent wrappers; argv[0] is the command that really runs."""
+def _option_words(token, name):
+    """How many words (1 or 2) the option `token` of the wrapper `name` takes."""
+    value, attached, long = OPTION_ARITY.get(name, ('', '', ()))
+    if token.startswith('--'):
+        return 2 if token in long else 1
+    return 2 if _takes_next_word(token, value, attached) else 1
+
+
+def _skip_options(words, name):
+    """`words` after the leading options of the wrapper `name` (`--` ends them)."""
+    while words and words[0].startswith('-'):
+        if words[0] == '--':
+            return words[1:]
+        words = words[_option_words(words[0], name):]
+    return words
+
+
+def _changes_directory(wrapper):
+    """True when the words taken off in front of a command change its directory: `env -C dir`, `sudo -D dir` (also `--chd`, sudo's shortest `--chdir`),
+    `systemd-run --working-directory=dir`."""
+    return any(CHDIR_OPTION.match(word) or word.startswith(('--chd', '--working-directory')) for word in wrapper)
+
+
+def _split_string(token, following):
+    """`(text, words used)` when the option `token` of `env` is `-S`/`--split-string` and its text is there (attached or in `following`), else None."""
+    if token.startswith('--'):
+        key, equals, text = token.partition('=')
+        if key != '--split-string':
+            return None
+        if equals:
+            return text, 1
+    else:
+        value, attached, _ = OPTION_ARITY['env']
+        for k, flag in enumerate(token[1:], 1):
+            if flag == 'S':
+                break
+            if flag in value or flag in attached:   # `-uS`: the S is the value of -u
+                return None
+        else:
+            return None
+        if k < len(token) - 1:
+            return token[k + 1:], 1
+    return (following[0], 2) if following else None
+
+
+def _env_words(text):
+    """The words of a `-S` string as `env` reads it: `#` starting a word (also after unset variables only, which add nothing) and `\\c` end the string,
+    `\\_` separates words (in double quotes: a space), single quotes keep every escape but `\\'` and `\\\\`. `${NAME}` stays as it is (see
+    `VARIABLE_WORD`)."""
+    words, word, quote = [], None, ''
+    bare = True   # the current word holds nothing but unset variables: `env` has not started it yet
+    for piece in ENV_PIECE.findall(text):
+        if not quote:
+            if piece == '\\c' or (piece == '#' and bare):
+                break
+            if piece in ENV_SEPARATORS:
+                if word is not None:
+                    words.append(''.join(word))
+                word, bare = None, True
+                continue
+            word = [] if word is None else word
+            bare = bare and piece.startswith('${') and piece[2:-1] not in os.environ
+            if piece in ('\'', '"'):
+                quote = piece
+                continue
+        elif piece == quote:
+            quote = ''
+            continue
+        if len(piece) == 2 and piece[0] == '\\' and (quote != "'" or piece[1] in "\\'"):
+            piece = ENV_ESCAPES.get(piece[1], piece[1])
+        word.append(piece)
+    if word is not None:
+        words.append(''.join(word))
+    return words
+
+
+def strip_wrappers(words, assigns, stripped=None):
+    """`(argv, assigns, from_stdin)` after the transparent wrappers; argv[0] is the command that really runs. `stripped` (a list, optional) gets the
+    words taken off in front of it, also those that came out of an `env -S` string."""
     assigns = list(assigns)
+    stripped = [] if stripped is None else stripped
     from_stdin = False
+    budget = SPLIT_BUDGET_FACTOR * sum(map(len, words))   # characters of `env -S` strings still to be read
     for _ in range(12):
         while words and ASSIGN.match(words[0]):
             name, _, value = words.pop(0).partition('=')
@@ -425,17 +543,15 @@ def strip_wrappers(words, assigns):
             break
         name = os.path.basename(words[0])
         rest = words[1:]
+        before = words   # what a branch takes off is the front of this list
         if name in ('command', 'builtin', 'exec', 'nohup', 'setsid', 'time', 'noglob'):
-            words = rest
-            while words and words[0].startswith('-') and name in ('command', 'exec', 'setsid', 'time'):
-                words = words[1:]
+            words = _skip_options(rest, name) if name in ('command', 'exec', 'setsid', 'time') else rest
         elif name in ('sudo', 'doas'):
             words = rest
             while words and words[0].startswith('-') and words[0] != '--':
                 token = words[0]
                 if token.startswith('--'):
-                    takes = '=' not in token and token in ('--user', '--group', '--host', '--prompt', '--chdir', '--chroot', '--command-timeout', '--role',
-                                                           '--type', '--close-from', '--other-user')
+                    takes = any(option.startswith(token) for option in SUDO_VALUE_LONG)   # never true for `--name=value`
                 else:
                     takes = _takes_next_word(token, SUDO_VALUE_OPTIONS)
                 words = words[2:] if takes else words[1:]
@@ -443,28 +559,31 @@ def strip_wrappers(words, assigns):
                 words = words[1:]
         elif name == 'env':
             words = rest
-            while words and (words[0].startswith('-') or ASSIGN.match(words[0])):
+            while words and (words[0].startswith('-') or ASSIGN.match(words[0]) or VARIABLE_WORD.fullmatch(words[0])):
                 token = words[0]
                 if ASSIGN.match(token):
                     key, _, value = token.partition('=')
                     assigns.append((key, value))
                     words = words[1:]
-                elif token in ('-S', '--split-string') and len(words) > 1:
-                    try:
-                        words = shlex.split(words[1]) + words[2:]
-                    except ValueError:
-                        words = words[2:]
-                elif token in ('-u', '--unset', '-C', '--chdir'):
-                    words = words[2:]
+                elif VARIABLE_WORD.fullmatch(token):
+                    words = words[1:]
                 elif token == '--':
                     words = words[1:]
                     break
                 else:
-                    words = words[1:]
+                    split = _split_string(token, words[1:2])
+                    if split is None:
+                        words = words[_option_words(token, name):]
+                        continue
+                    text, used = split
+                    budget -= len(text)
+                    if budget < 0:
+                        UNREAD.append(True)
+                        return [], assigns, from_stdin
+                    stripped += before[:len(before) - len(words)]
+                    words = before = _env_words(text) + words[used:]   # `env` reads options and assignments in the split string as well
         elif name in ('nice', 'ionice'):
-            words = rest
-            while words and words[0].startswith('-'):
-                words = words[2:] if words[0] in ('-n', '-c', '-p') and len(words[0]) == 2 else words[1:]
+            words = _skip_options(rest, name)
         elif name == 'timeout':
             words = rest
             while words and words[0].startswith('-'):
@@ -476,11 +595,7 @@ def strip_wrappers(words, assigns):
                 words = words[2:] if words[0] in ('-i', '-o', '-e', '--input', '--output', '--error') else words[1:]
         elif name == 'xargs':
             from_stdin = True
-            words = rest
-            while words and words[0].startswith('-'):
-                takes = words[0] in ('-I', '-n', '-P', '-d', '-L', '-s', '-E', '-a', '--max-args', '--max-procs', '--max-lines', '--delimiter',
-                                     '--arg-file', '--eof', '--max-chars')
-                words = words[2:] if takes else words[1:]
+            words = _skip_options(rest, name)
         elif name == 'flock':
             words, command = rest, None
             while words and words[0].startswith('-'):
@@ -494,16 +609,10 @@ def strip_wrappers(words, assigns):
             if command is not None:
                 return ['sh', '-c', command], assigns, from_stdin
         elif name == 'systemd-run':
-            words = rest
-            while words and words[0].startswith('-'):
-                if words[0] == '--':
-                    words = words[1:]
-                    break
-                takes = words[0] in ('-p', '--property', '-u', '--unit', '--slice', '-E', '--setenv', '-G', '--description', '--working-directory', '-d') or (
-                    len(words[0]) == 2 and words[0][1] in 'puEGd')
-                words = words[2:] if takes else words[1:]
+            words = _skip_options(rest, name)
         else:
             break
+        stripped += before[:len(before) - len(words)]
     return words, assigns, from_stdin
 
 
@@ -554,6 +663,7 @@ class Guard:
         self.env = dict(environ)
         self.vars = {}
         self.safe = set()  # variables assigned from mktemp
+        self.moved = set()  # ids of the words of findings with a target that an unknown directory leaves unresolved
         self.root = self.project_root(self.cwd)
         if self.env.get('SKILLSYNC_GUARD_TMP_ROOTS'):  # override of the default temporary roots (tests, unusual machines)
             roots = self.env['SKILLSYNC_GUARD_TMP_ROOTS'].split(os.pathsep)
@@ -630,6 +740,8 @@ class Guard:
             path = path if path.endswith('/') or not path else os.path.dirname(path) or '.'
         path = path or '.'
         if not isabs(path):
+            if (base or self.cwd) == UNKNOWN_DIRECTORY:
+                return None
             path = os.path.join(base or self.cwd, path)
         return os.path.realpath(path)
 
@@ -696,7 +808,10 @@ class Guard:
     def classify(self, cmd, depth=0):
         """Findings of one parsed command: `[(kind, words, targets, hint)]` plus the exception reason (or None)."""
         found = []
-        words, assigns, from_stdin = strip_wrappers(list(cmd.words), cmd.assigns)
+        wrapper = []
+        words, assigns, from_stdin = strip_wrappers(list(cmd.words), cmd.assigns, wrapper)
+        if _changes_directory(wrapper):
+            self.cwd = UNKNOWN_DIRECTORY   # for this command only: `walk` puts the directory back
         if not words:
             self.note_assignments(cmd, assigns)
             return found, None
@@ -757,6 +872,8 @@ class Guard:
                 bad.append((kind, fwords, targets, stdin))
             elif targets and any(not self.target_ok(t) for t in self.expand_targets(targets)):
                 bad.append((kind, fwords, targets, stdin))
+        if self.cwd == UNKNOWN_DIRECTORY:   # text only, no resolving: nothing here may fail and so open the hook
+            self.moved.update(id(fwords) for _, fwords, targets, stdin in bad if stdin or any(t == UNKNOWN_DIRECTORY or not isabs(t) for t in targets))
         return bad, reason
 
     def git(self, words, args):
@@ -835,7 +952,10 @@ class Guard:
                     saved = self.cwd  # a `cd` inside a substitution does not change the directory of the rest
                     findings += self.walk(sub, depth + 1, inherited)
                     self.cwd = saved
+            here = self.cwd
             found, own = self.classify(cmd, depth)
+            if self.cwd == UNKNOWN_DIRECTORY:
+                self.cwd = here
             findings += [item if len(item) == 5 else item + (own or inherited,) for item in found]
         return findings
 
@@ -851,12 +971,15 @@ HINTS = {
 }
 
 
-def message(findings, agent):
+def message(findings, agent, moved=False):
     kind, words, targets, from_stdin = findings[0][:4]
     shown = (shlex.join(words) if all(isinstance(w, str) for w in words) else ' '.join(map(str, words))).replace(SUBST, '`')
     # a glob stays unquoted (quotes would switch the expansion off); the other targets are quoted for the shell
     quoted = ' '.join(t if (GLOB.search(t) and re.fullmatch(r'[\w@%+=:,./*?\[\]-]+', t)) else shlex.quote(t) for t in targets) if targets else '<sciezki>'
     hint = HINTS.get(kind, 'trash -- <sciezki>').format(targets=quoted)
+    if moved:   # a ready replacement with a relative path would act in another directory
+        hint = ('katalog za opakowaniem (env -C, sudo -D, --working-directory) jest dla haka nieznany: podaj sciezke bezwzgledna albo uzyj '
+                '`cd <katalog> && <komenda>` bez tej opcji opakowania.')
     lines = [
         'Zablokowano trwale usuniecie (skillsync guard-commands): ' + shown[:300],
         'Zamiast tego: ' + hint,
@@ -1359,7 +1482,8 @@ PUBLISH_RULES = {
     'P': 'push na gałąź chronioną',
     'U': 'cel nierozstrzygalny',
 }
-PUBLISH_WORD = re.compile(r'(?i)(?:^|[^A-Za-z0-9_])(?:git|gh|glab|az)(?![A-Za-z0-9_])')
+# the program name may be glued to the `-S` of `env` (`env -iSgit push`)
+PUBLISH_WORD = re.compile(r'(?i)(?:^|[^A-Za-z0-9_]|-[A-Za-z0-9]*S)(?:git|gh|glab|az)(?![A-Za-z0-9_])')
 PUSH_LONG = ('all', 'branches', 'mirror', 'delete', 'tags', 'follow-tags', 'force', 'force-with-lease', 'force-if-includes', 'prune', 'push-option',
              'repo', 'receive-pack', 'exec', 'set-upstream', 'dry-run', 'porcelain', 'atomic', 'signed', 'thin', 'quiet', 'verbose', 'progress',
              'recurse-submodules', 'verify', 'ipv4', 'ipv6', 'no-verify', 'no-thin', 'no-signed', 'no-atomic', 'no-force-with-lease',
@@ -1682,8 +1806,8 @@ class Publish:
             self.dirs, self.paren = saved
 
     def command(self, cmd, depth, inherited):
-        raw = list(cmd.words)
-        words, assigns, from_stdin = strip_wrappers(list(cmd.words), cmd.assigns)
+        wrapper = []
+        words, assigns, from_stdin = strip_wrappers(list(cmd.words), cmd.assigns, wrapper)
         reason = inherited
         for key, value in assigns:
             if key == EXCEPT_VAR and value.strip():
@@ -1693,10 +1817,9 @@ class Publish:
             if git_env:
                 self.env_tainted = True   # `GIT_DIR=x; git push`: the variable may be exported already
             return
-        wrapper = raw[:len(raw) - len(words)] if len(words) <= len(raw) else []
         dirs = list(self.dirs)
-        if any(CHDIR_OPTION.match(w) or w.startswith(('--chdir', '--working-directory')) for w in wrapper):
-            dirs = [None]   # `env -C dir`, `sudo -D dir`, `systemd-run --working-directory=dir`
+        if _changes_directory(wrapper):
+            dirs = [None]
         root_user = any(_command_name(w) in ('sudo', 'doas') for w in wrapper)
         name = _command_name(words[0])
         args = words[1:]
@@ -1704,6 +1827,7 @@ class Publish:
             for k, arg in enumerate(args):
                 if arg.startswith('-') and not arg.startswith('--') and 'c' in arg[1:] and k + 1 < len(args):
                     saved = list(self.dirs), self.paren
+                    self.dirs = dirs   # the text of `-c` runs where the shell runs
                     self.walk(args[k + 1], depth + 1, reason)
                     self.dirs, self.paren = saved
                     return
@@ -1716,6 +1840,7 @@ class Publish:
             for k, arg in enumerate(args):
                 if arg.lower() in flags and k + 1 < len(args):
                     saved = list(self.dirs), self.paren
+                    self.dirs = dirs
                     self.walk(' '.join(args[k + 1:]), depth + 1, reason)
                     self.dirs, self.paren = saved
                     return
@@ -2311,7 +2436,9 @@ class Publish:
 
 def publish_findings(command, cwd, delivery, base, environ=None):
     """`[(rule code, shown command, exception reason or None, detail)]` of the publish boundary; `[]` fast (no process) for a text without git/gh/glab/az."""
-    if not PUBLISH_WORD.search(re.sub(r'[\\\'"]', '', command)):   # quotes and backslashes go first: `g\\it`, `gi""t` are `git` for the shell
+    # two readings: the one of the shell (`g\it` is `git`) and the one of an `env -S` string, where `\_`, `\c`, `\n` and `\t` end the word before them
+    readings = (command, re.sub(r'\\[_cnt]', ' ', command))
+    if not any(PUBLISH_WORD.search(re.sub(r'[\\\'"]', '', text)) for text in readings):   # quotes and backslashes go first: `gi""t` is `git`
         return []
     checker = Publish(cwd, delivery, base, os.environ if environ is None else environ)
     checker.walk(command)
@@ -2463,7 +2590,7 @@ def main(argv=None):
     if findings:
         refused = [item for item in findings if not item[4]]
         if refused:
-            print(message(refused, payload.get('agent_id')), file=sys.stderr)
+            print(message(refused, payload.get('agent_id'), id(refused[0][1]) in guard.moved), file=sys.stderr)
             return 2   # the refusal of deletion comes first and does not depend on the test part
         if boundary and sub_mode == 'deny':   # the boundary comes before the exception log: a refused command must not leave an entry
             print(subagent_message(boundary), file=sys.stderr)
@@ -2486,6 +2613,9 @@ def main(argv=None):
             pass
         if tests_text:
             text = text + ' ' + tests_text if text else tests_text   # ONE output: two JSON documents on stdout would not parse
+    if UNREAD:
+        unread = ('Uwaga (guard-commands): napisy `env -S` zagnieżdżone ponad budżet rozbioru; tej komendy hak nie przeczytał i przepuścił ją bez sprawdzenia.')
+        text = text + ' ' + unread if text else unread
     try:
         if text:
             emit_warning(text)
