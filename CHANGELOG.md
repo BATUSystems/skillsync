@@ -14,7 +14,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
-- `skillsync tracker --run` with a built-in driver no longer prints a traceback that can carry the token when a server answers with a broken status line or another unreadable response: the report is `BLOCKED` with a constant message, and the driver error names only its class.
+- `skillsync tracker --run` with a built-in driver no longer prints a traceback that can carry the token when a server answers with a broken status line or another unreadable response: the report is `BLOCKED` with a constant message.
 
 ## [2.1.0] - 2026-11-30
 

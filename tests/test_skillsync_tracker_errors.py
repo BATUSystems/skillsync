@@ -11,6 +11,7 @@ import threading
 import traceback
 import unittest
 from unittest import mock
+from urllib.error import HTTPError, URLError
 
 import yaml
 
@@ -58,6 +59,8 @@ CASES = {
     'line too long': {'error': http.client.LineTooLong(LINE)},
     'remote disconnected': {'error': http.client.RemoteDisconnected(LINE)},
     'os error': {'error': OSError(LINE)},
+    'http error': {'error': HTTPError('https://api.github.com/' + MARKER, 401, LINE, {}, None)},
+    'url error': {'error': URLError(LINE)},
     'value error': {'error': ValueError('Invalid header value ' + LINE)},
     'incomplete read': {'body': http.client.IncompleteRead(LINE.encode())},
     'not json': {'body': LINE.encode()},
@@ -121,6 +124,7 @@ class TrackerErrors(WorkflowFixture):
                 self.assert_clean(json.dumps(report), output)
 
     def test_feedback_reports_blocked(self):
+        # defence in depth: the shipped `azure-feedback` descriptor has command adapters only, this one is a built-in descriptor of the fixture
         context = feedback.Context(self.root, self.manifest, self.layerset())
         for name, case in CASES.items():
             with self.subTest(name), self.transport(case):
@@ -136,6 +140,16 @@ class TrackerErrors(WorkflowFixture):
                 code, report, output = self.command()
                 self.assertEqual((code, report['status']), (2, 'BLOCKED'))
                 self.assert_clean(json.dumps(report), output)
+
+    def test_a_deeply_nested_value_of_a_readable_answer_is_blocked(self):
+        nested = 'leaf'
+        for _ in range(100_000):
+            nested = [nested]
+        answer = {'id': '1', 'title': nested}
+        with mock.patch.object(tracker_http, 'invoke', return_value=answer):
+            code, report, output = self.command()
+        self.assertEqual((code, report['status']), (2, 'BLOCKED'))
+        self.assert_clean(json.dumps(report), output)
 
     def test_the_size_budget_keeps_its_own_message(self):
         with self.transport({'body': b' ' * (2 * 1024 * 1024 + 1)}), self.assertRaisesRegex(tracker_http.TrackerError, 'size budget'):

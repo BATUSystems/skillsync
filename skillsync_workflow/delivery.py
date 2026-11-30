@@ -344,7 +344,7 @@ def _cmd(args):
             report = ci(root, manifest, library, args.report, args.run)
     except LayerError as error:  # K3: keep the layer message (e.g. no rule -> `skillsync layers use`)
         report = {'status': 'BLOCKED', 'reason': str(error)}
-    except (ValueError, OSError, TypeError, KeyError, yaml.YAMLError, KeyboardInterrupt) as error:
+    except (ValueError, OSError, TypeError, KeyError, RecursionError, yaml.YAMLError, KeyboardInterrupt) as error:
         report = {'status': 'BLOCKED', 'reason': 'Invalid delivery configuration or local evidence'}
     return emit(_scrub(report), args.json)
 
