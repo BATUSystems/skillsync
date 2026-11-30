@@ -432,6 +432,69 @@ jobs:
           if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 for a foreign skillsync, got $LASTEXITCODE" }
           # The runner appends `exit $LASTEXITCODE` to a pwsh step: the expected 2 would fail the step after a passed check.
           exit 0
+      - name: install.ps1 refuses the update while a status page server runs; SKILLSYNC_INSTALL_STOP_SERVERS=1 stops it and updates
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # PowerShell 7.4+: with ErrorActionPreference Stop a non-zero exit of a native command throws before the check of the expected code 2.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $wheel = (Get-ChildItem dist | Where-Object { $_.Name.StartsWith('skillsync-') -and $_.Extension -eq '.whl' } | Select-Object -First 1).FullName
+          $work = Join-Path $env:RUNNER_TEMP ('install-ps1-servers-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming", "$work\project\.github" | Out-Null
+          # The status page needs a project (its manifest) and a machine config with a core layer (the first run of the installer runs setup).
+          Set-Content -LiteralPath "$work\project\.github\.skillsync.yaml" -Value 'version: 1'
+          # A clean machine: no skillsync from the steps above on PATH, own home, uv tool dir, config and server state (LOCALAPPDATA).
+          for ($i = 0; $i -lt 10; $i++) {
+            $found = Get-Command skillsync -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $found) { break }
+            $dir = Split-Path -Parent $found.Source
+            $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir.TrimEnd('\') }) -join ';'
+          }
+          $env:HOME = "$work\home"
+          $env:USERPROFILE = "$work\home"
+          $env:LOCALAPPDATA = "$work\local"
+          $env:APPDATA = "$work\roaming"
+          $env:UV_TOOL_DIR = "$work\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+          $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+          $env:SKILLSYNC_INSTALL_SPEC = $wheel
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          if (Get-Command skillsync -ErrorAction SilentlyContinue) { throw 'skillsync is still on PATH; the check would prove nothing' }
+          $sk = "$env:UV_TOOL_BIN_DIR\skillsync.exe"
+          function Get-LiveServers {
+            $raw = @(& $sk servers list --json)
+            if ($LASTEXITCODE -ne 0) { throw "servers list --json failed with exit code $LASTEXITCODE" }
+            return @(@((($raw -join "`n") | ConvertFrom-Json).servers) | Where-Object { $_.alive }).Count
+          }
+          try {
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 (fresh install) failed with exit code $LASTEXITCODE" }
+            $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $listener.Start()
+            $port = $listener.LocalEndpoint.Port
+            $listener.Stop()
+            & $sk dashboard serve "$work\project" --detach --port $port
+            if ($LASTEXITCODE -ne 0) { throw "dashboard serve --detach failed with exit code $LASTEXITCODE" }
+            if ((Get-LiveServers) -ne 1) { throw "expected one live server in 'servers list' after the start" }
+            $env:SKILLSYNC_NO_SETUP = '1'
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+            if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 while a server runs, got $LASTEXITCODE" }
+            & $sk --version
+            if ($LASTEXITCODE -ne 0) { throw "skillsync --version after the refused update failed with exit code $LASTEXITCODE" }
+            if ((Get-LiveServers) -ne 1) { throw 'the refused update did not leave the server running' }
+            $env:SKILLSYNC_INSTALL_STOP_SERVERS = '1'
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 with SKILLSYNC_INSTALL_STOP_SERVERS=1 failed with exit code $LASTEXITCODE" }
+            if ((Get-LiveServers) -ne 0) { throw 'a server still runs after the update with SKILLSYNC_INSTALL_STOP_SERVERS=1' }
+          } finally {
+            Remove-Item Env:SKILLSYNC_INSTALL_STOP_SERVERS -ErrorAction SilentlyContinue
+            # also after a failure: no server of this step outlives it (the isolated state: only the servers started here)
+            if (Test-Path -LiteralPath $sk) { & $sk servers stop --all }
+          }
+          # The runner appends `exit $LASTEXITCODE` to a pwsh step: the expected 2 would fail the step after a passed check.
+          exit 0
       - name: Uninstall the tool
         if: always()
         run: uv tool uninstall skillsync

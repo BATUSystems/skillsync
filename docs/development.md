@@ -237,7 +237,7 @@ Workflow `ci` (`.github/workflows/ci.yml`) ma zadania:
   niespotkane wpisy są tylko liczone, a nowy skip nadal jest błędem) i smoke (`scripts/smoke.sh`, na Windows `scripts/smoke.ps1`; tylko w pierwszym shardzie komórki);
 - `tests`: zadanie zbiorcze (`needs: [plan, test]`, `if: always()`); pada, gdy `plan` albo któraś blokująca komórka `test` nie zakończyła się sukcesem (komórki z `continue-on-error` raportują sukces zadania). **To jedyny wymagany check testów w rulesecie**
   (nazwy `test (...)` zależą od poziomu i shardu, więc nie nadają się do wiązania);
-- `install-smoke (<system>)`: budowa koła (`uv build`), `scripts/check_wheel.py`, instalacja jako narzędzie i `skillsync --version`, `--help`, `leakcheck`, `self_argv` poza checkoutem, `install.sh`;
+- `install-smoke (<system>)`: budowa koła (`uv build`), `scripts/check_wheel.py`, instalacja jako narzędzie i `skillsync --version`, `--help`, `leakcheck`, `self_argv` poza checkoutem, `install.sh`, na Windows `install.ps1` (trzy uruchomienia, brak `uv`, polityka `Restricted`, obcy `skillsync`, blokada przy działającym serwerze); krok `pwsh` albo `powershell`, który oczekuje niezerowego kodu, przed sprawdzeniem ustawia `$PSNativeCommandUseErrorActionPreference = $false` i kończy się jawnym `exit 0` (runner dopisuje `exit $LASTEXITCODE`), czego pilnuje `tests/test_skillsync_ci_workflows.py`;
 - `e2e (ubuntu-latest)`: E2E prototypu i `ui-verify` w Chrome (pominięty test jest błędem zadania);
 - `release-check`: `scripts/check_release.py` (sekcja CHANGELOG dla `__version__`; w PR tylko gdy zmienia `__version__`);
 - `leakcheck`: strażnik na drzewie roboczym i commitach PR-a; działa tylko w pull requestach repo `BATUSystems/skillsync`.
@@ -261,7 +261,7 @@ Wymuszenie przeglądu całego zestawu w PR (poziom `release`): etykieta `ci:full
 (zob. „Zestaw modułów przy scalaniu”): nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy; to, co przepuści, łapie bieg `full` po scaleniu do `main` i nocny.
 Lokalna próba decyzji: `python3 scripts/ci_plan.py --event pull_request --head-ref x --changed docs/cli.md` (bez gita), z gitem: `--base <sha> --head HEAD`. Podział na shardy: `python3 scripts/ci_shards.py --shards 4 --check`.
 
-Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sprawdza CHANGELOG względem tagu i instalację z tagu na trzech systemach.
+Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sprawdza CHANGELOG względem tagu i instalację z tagu na trzech systemach (`uv tool install` z gita, `install.sh` przez `curl | sh`, na Windows `install.ps1` udokumentowaną jedną linią i formą z argumentami). Jego kroków nie da się sprawdzić przed tagiem.
 
 ## Teksty interfejsu (i18n)
 
