@@ -1,0 +1,135 @@
+"""CORE-2100-SEC: texts that carry the security rules of the package (spec D2, AK7; later steps add D3 and `docs/security.md`).
+
+AK7: the rule of the core about merge has the same wording in every place that repeats it (`library/instructions/_base.md`,
+`library/skills/feature/SKILL.md`, their mirrors in `layers/core-en`, `library/skills/dashboard/descriptions{,.en}.json`): merge and
+complete PR only on the explicit command of the owner. The old unconditional sentence is gone from these six places, while the
+deliberately stricter bans of `pr-run`, `pr-after-approval` and `docs/workflow-details.md` do not take the softened wording.
+The wording is the one of the plan (budget of `_base.md`): PL "Merge i complete PR: agent nigdy bez polecenia właściciela.",
+EN "Merge and complete PR: never the agent without the owner's command." A sentence inside a longer one starts with a small letter
+(`...; merge i complete PR: ...`), so the comparison ignores the case of the first letter only.
+"""
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+RULE = {
+    'pl': 'Merge i complete PR: agent nigdy bez polecenia właściciela.',
+    'en': "Merge and complete PR: never the agent without the owner's command.",
+}
+OLD = {   # the unconditional forms of today (both spellings: the sentence of `_base.md` and the short form of the skill and the dashboard)
+    'pl': (r'merge i complete PR nigdy nie należą do agenta', r'merge i complete PR nigdy\b'),
+    'en': (r'merge and complete PR never belong to the agent', r'merge and complete PR never\b'),
+}
+PLACES = (   # (path, language, kind)
+    ('library/instructions/_base.md', 'pl', 'text'),
+    ('library/skills/feature/SKILL.md', 'pl', 'text'),
+    ('layers/core-en/instructions/_base.md', 'en', 'text'),
+    ('layers/core-en/skills/feature/SKILL.md', 'en', 'text'),
+    ('library/skills/dashboard/descriptions.json', 'pl', 'json'),
+    ('library/skills/dashboard/descriptions.en.json', 'en', 'json'),
+)
+STRICTER = (   # unconditional bans that stay stricter on purpose (spec D2): the softened wording must not appear there
+    'library/skills/pr-run', 'library/skills/feature/references/pr-after-approval.md',
+    'layers/core-en/skills/feature/references/pr-after-approval.md', 'docs/workflow-details.md',
+)
+QUOTE_WORD = {'pl': 'cytat', 'en': 'quot'}   # the skill describes the quote of the consent in the reason of the exception (plan: "Wymóg cytatu ... opisują skill feature")
+
+
+def strings(data):
+    """Every string of a JSON document (values and nested lists), in order."""
+    if isinstance(data, str):
+        yield data
+    elif isinstance(data, dict):
+        for value in data.values():
+            yield from strings(value)
+    elif isinstance(data, list):
+        for value in data:
+            yield from strings(value)
+
+
+def text_of(rel, kind):
+    raw = (ROOT / rel).read_text(encoding='utf-8')
+    return '\n'.join(strings(json.loads(raw))) if kind == 'json' else raw
+
+
+def rule_pattern(language):
+    """The rule with the first letter in either case; everything else literal."""
+    rule = RULE[language]
+    return re.compile('[' + rule[0].upper() + rule[0].lower() + ']' + re.escape(rule[1:]))
+
+
+def has_rule(text, language):
+    return bool(rule_pattern(language).search(text))
+
+
+def old_forms(text, language):
+    return [pattern for pattern in OLD[language] if re.search(pattern, text, re.IGNORECASE)]
+
+
+def files_under(rel):
+    path = ROOT / rel
+    return sorted(p for p in path.rglob('*') if p.is_file()) if path.is_dir() else [path]
+
+
+class MergeRuleWording(unittest.TestCase):
+    def test_every_place_has_the_new_wording(self):
+        for rel, language, kind in PLACES:
+            with self.subTest(place=rel):
+                self.assertTrue(has_rule(text_of(rel, kind), language), f'{rel}: expected {RULE[language]!r}')
+
+    def test_no_place_keeps_the_unconditional_sentence(self):
+        for rel, language, kind in PLACES:
+            with self.subTest(place=rel):
+                self.assertEqual(old_forms(text_of(rel, kind), language), [], rel)
+
+    def test_the_feature_skill_describes_the_quote_next_to_the_rule(self):
+        """The paragraph of the skill with the rule names the exception prefix and the quote of the consent (interpretation of the plan)."""
+        for rel, language in (('library/skills/feature/SKILL.md', 'pl'), ('layers/core-en/skills/feature/SKILL.md', 'en')):
+            with self.subTest(place=rel):
+                paragraphs = [p for p in re.split(r'\n\s*\n', text_of(rel, 'text')) if has_rule(p, language)]
+                self.assertTrue(paragraphs, rel)
+                self.assertTrue(any('SKILLSYNC_GUARD_EXCEPT' in p and QUOTE_WORD[language] in p.lower() for p in paragraphs),
+                                f'{rel}: the paragraph of the merge rule names neither SKILLSYNC_GUARD_EXCEPT nor the quote of the consent')
+
+    def test_the_stricter_bans_do_not_take_the_softened_wording(self):
+        checked = 0
+        for rel in STRICTER:
+            for path in files_under(rel):
+                if path.suffix not in ('.md', '.json', '.yaml'):
+                    continue
+                text = path.read_text(encoding='utf-8')
+                checked += 1
+                for language in RULE:
+                    with self.subTest(path=str(path.relative_to(ROOT)), language=language):
+                        self.assertFalse(has_rule(text, language))
+        self.assertGreaterEqual(checked, 4, 'the stricter places were not found: the negative check would prove nothing')
+
+
+class CheckerCanFail(unittest.TestCase):
+    """The negative checks above can fail: planted texts flip each helper."""
+
+    def test_the_rule_is_found_in_both_cases_of_the_first_letter_and_nowhere_else(self):
+        self.assertTrue(has_rule('Done ... ' + RULE['pl'], 'pl'))
+        self.assertTrue(has_rule('READY jest odmową; merge i complete PR: agent nigdy bez polecenia właściciela.', 'pl'))
+        self.assertTrue(has_rule("refused; merge and complete PR: never the agent without the owner's command.", 'en'))
+        self.assertFalse(has_rule('Merge i complete PR: agent nigdy.', 'pl'))
+        self.assertFalse(has_rule("Merge and complete PR: never the agent without the owners command.", 'en'))
+
+    def test_old_forms_are_found(self):
+        self.assertTrue(old_forms('Merge i complete PR nigdy nie należą do agenta.', 'pl'))
+        self.assertTrue(old_forms('W trybie direct READY jest odmową; merge i complete PR nigdy.', 'pl'))
+        self.assertTrue(old_forms('Merge and complete PR never belong to the agent.', 'en'))
+        self.assertTrue(old_forms('(`CP`, `CPD`, `READY`); merge and complete PR never.', 'en'))
+        self.assertEqual(old_forms(RULE['pl'], 'pl'), [])
+        self.assertEqual(old_forms(RULE['en'], 'en'), [])
+
+    def test_json_strings_are_searched(self):
+        document = json.dumps({'a': [{'text': 'x\n' + RULE['en']}]})
+        self.assertTrue(has_rule('\n'.join(strings(json.loads(document))), 'en'))
+
+
+if __name__ == '__main__':
+    unittest.main()

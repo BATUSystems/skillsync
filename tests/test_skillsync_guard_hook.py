@@ -151,6 +151,10 @@ TABLE = [
     ('cat <<\\EOF\nrm -rf /\nEOF\nrm -rf src', True),
     ("git commit -m \"$(cat <<'EOF'\nfix rm -rf thing\nEOF\n)\"", False),
     ("git commit -m \"$(cat <<'EOF'\nfix\nEOF\n)\" && rm -rf src", True),
+    # review S-2/3 M1: bash ends a heredoc also at the line `EOF)`; the commands after the substitution stay visible
+    ("git commit -m \"$(cat <<'EOF'\nfix: don't\nEOF)\" && rm -rf src", True),
+    ("git commit -m \"$(cat <<-EOF\n\tfix: x\n\tEOF)\" && rm -rf src", True),
+    ("git commit -m \"$(cat <<'EOF'\nfix: don't\nEOF)\" && rm -rf node_modules", False),
     ('cat <<< "rm -rf /"', False),
     # temporary paths: variables, cd, the temp root itself, escapes
     ('export T=$(mktemp -d); rm -rf "$T"', False),

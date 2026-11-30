@@ -54,7 +54,8 @@ HOOK_SOURCES = {
 }
 
 # Keys of the new hook families (spec K7), set off in every golden case: with them off `link` has to give the bytes of the old code (K2).
-NEW_HOOK_KEYS_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off'}
+# `publish_boundary: off` (CORE-2100-SEC D2) keeps the guard of commands without the publish arguments, so the patterns of F1 stay valid (not regenerated)
+NEW_HOOK_KEYS_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off'}
 
 
 def json_bytes(data, eol='\n'):

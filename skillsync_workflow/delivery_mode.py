@@ -1,7 +1,9 @@
 """Validation of the optional `delivery:` manifest section (delivery mode `pr` | `direct`).
 
 Not to be confused with `delivery.py`, which handles `workflow.delivery` (provider and CI). The
-section only tells agents how to deliver work; it never changes generated artifacts.
+section tells agents how to deliver work, and `link` passes it to the guard hook of commands
+(`hook_delivery`: arguments `--delivery` and `--base` of the publish boundary), so a change of the
+section changes that generated entry.
 """
 MODES = ('pr', 'direct')
 KNOWN_KEYS = ('mode', 'base')
@@ -77,3 +79,18 @@ def delivery_info(manifest):
     section = section if isinstance(section, dict) else {}
     return {'mode': section.get('mode', 'pr'), 'base': section.get('base'),
             'source': 'manifest' if 'mode' in section else 'default'}
+
+
+def hook_delivery(manifest):
+    """`(delivery, base or None)` that `link` passes to the guard hook (publish boundary, CORE-2100-SEC D2).
+
+    `direct` only for a valid block with `mode: direct`; everything else (`pr`, no key, a block without
+    `mode`, an invalid block) is `pr`. A well-formed `delivery.base` is passed also when the block is
+    invalid for another reason; a malformed one is not.
+    """
+    errors, _ = validate_delivery_mode(manifest)
+    section = manifest.get('delivery') if isinstance(manifest, dict) else None
+    section = section if isinstance(section, dict) else {}
+    delivery = 'direct' if not errors and section.get('mode') == 'direct' else 'pr'
+    base = section.get('base') if 'base' in section and _base_problem(section.get('base')) is None else None
+    return delivery, base

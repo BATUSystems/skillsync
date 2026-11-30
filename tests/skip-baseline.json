@@ -2530,6 +2530,18 @@
    {
     "id": "test_skillsync_dashboard_detach.ParallelAndInterruptTests.test_ctrl_c_while_waiting_leaves_no_server_behind",
     "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_guard_publish.PublishGitBudget.test_a_failing_git_is_an_unresolvable_target",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_guard_publish.PublishGitBudget.test_a_slow_git_is_an_unresolvable_target_within_the_entry_timeout",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_guard_publish.PublishReviewFixes.test_a_graphql_body_from_a_fifo_does_not_stall_the_hook",
+    "category": "posix-only"
    }
   ],
   "macos-latest/symlink": [

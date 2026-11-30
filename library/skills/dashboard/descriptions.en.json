@@ -73,7 +73,7 @@
  },
  "gate_ready": {
   "title": "READY button",
-  "text": "A human's button in pr mode writes an entry in approvals.jsonl with the sha equal to the HEAD of the branch; the session does not create the entry.\nMeaning per AGENTS: after checking that every step has [x] and the checks are PASS, a final comment and switching the draft PR to ready.\nIn direct mode READY is refused; merge and complete PR never."
+  "text": "A human's button in pr mode writes an entry in approvals.jsonl with the sha equal to the HEAD of the branch; the session does not create the entry.\nMeaning per AGENTS: after checking that every step has [x] and the checks are PASS, a final comment and switching the draft PR to ready.\nIn direct mode READY is refused; merge and complete PR: never the agent without the owner's command."
  },
  "phase": {
   "title": "Phase",

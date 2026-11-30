@@ -52,7 +52,7 @@ plan without a live owner = ask whether we start; `needsHuman: closure` = first 
 - Parallelism needs disjoint files and isolated databases, ports, build/coverage, lockfiles and migrations. One runner per shared resource. The Stop hook does not duplicate the runner.
 - Review is independent and read-only. After fixes, tests and closed findings
   are checked on the current state. A new write invalidates the evidence it touches.
-- Done requires criteria, the required checks, documentation, a changelog, a version agreed with the user (propose and ask, `workflow/references/release.md`), knowledge, closed blockers and the run closed. Merge and complete PR never belong to the agent.
+- Done requires criteria, the required checks, documentation, a changelog, a version agreed with the user (propose and ask, `workflow/references/release.md`), knowledge, closed blockers and the run closed. Merge and complete PR: never the agent without the owner's command.
   `ceremony: demo`: see `feature/references/ceremony-demo.md`.
 - Delivery mode: `skillsync route <project>` returns `delivery {mode, base, source}`; without the CLI read `delivery.mode` from `.github/.skillsync.yaml`
   (none = `pr`). With `source: invalid` do not assume `pr`, ask. Without `delivery.base`: take `origin/HEAD`, else STOP and ask.

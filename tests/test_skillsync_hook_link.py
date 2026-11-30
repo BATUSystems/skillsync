@@ -50,8 +50,12 @@ GENERATED_MATCHER = 'Write|Edit|NotebookEdit'
 SESSION_MATCHER = 'startup|resume|clear|compact'
 EVENT_ORDER = ['Stop', 'PostToolUse', 'PreToolUse', 'SessionStart', 'SubagentStop']
 FEATURE_DEFAULTS = {'session_context': True, 'guard_generated': 'warn', 'subagent_report': 'warn', 'subagent_commit': 'deny'}
-ALL_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off'}
+ALL_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off'}
 ALL_ON = {'session_context': True, 'guard_generated': 'warn', 'subagent_report': 'warn', 'subagent_commit': 'deny'}
+# CORE-2100-SEC D2: the publish boundary adds `--publish-boundary`, `--delivery` and `--base` to the guard of commands (on by default in every
+# project with Claude; `hooks.publish_boundary: off` leaves them out, so the old bytes stay). The tests below that compare with the arguments of
+# the old code drop these three (the contract changed there); `PublishLink` in `test_skillsync_guard_publish.py` pins their values.
+PUBLISH_FLAGS = ('--publish-boundary', '--delivery', '--base')
 COMMAND_FORM = re.compile(r'^f="\$\(git -C "\$\{CLAUDE_PROJECT_DIR:-\.\}" rev-parse --show-toplevel 2>/dev/null\)/(\.claude/hooks/[A-Za-z0-9_.-]+)"; '
                           r'if \[ -f "\$f" \]; then (.*); fi$', re.DOTALL)
 
@@ -63,6 +67,18 @@ def parse_command(command):
     words = shlex.split(match.group(2))
     assert words[1] == '$f', words
     return match.group(1), words[2:]
+
+
+def without_publish(args):
+    """`args` without the arguments of the publish boundary (each flag with its value)."""
+    kept, index = [], 0
+    while index < len(args):
+        if args[index] in PUBLISH_FLAGS:
+            index += 2
+            continue
+        kept.append(args[index])
+        index += 1
+    return kept
 
 
 def our_hooks(data, script):
@@ -215,6 +231,9 @@ class DefaultsFeature(HookLinkBase):
         old_command = json.loads(golden('feature_only')['settings_local'])['hooks']['PreToolUse'][0]['hooks'][0]['command']
         _, old_args = parse_command(old_command)
         _, args = parse_command(self.guard_command(project))
+        self.assertIn('--publish-boundary', args, 'the publish boundary is on by default (spec D2)')
+        self.assertEqual(args[args.index('--publish-boundary') + 1], 'deny')
+        args = without_publish(args)
         at = args.index('--subagent-commit')
         self.assertEqual(args[:at] + args[at + 2:], old_args)
 
@@ -280,15 +299,31 @@ class DefaultsFeature(HookLinkBase):
 
 
 class DefaultsPlain(HookLinkBase):
-    def test_plain_project_without_keys_is_byte_equal_to_the_golden_tree(self):
+    def test_plain_project_without_keys_is_the_golden_tree_plus_the_publish_boundary(self):
+        """Spec D2: the publish boundary is on in every project with Claude, a plain one too; everything else stays as in the golden tree."""
         project = self.project(skills=())
         self.link(project)
-        self.assertEqual(descend(project, LOCAL).read_bytes().decode('utf-8'), golden('plain_guard_only')['settings_local'])
+        data = self.settings(project)
+        _, args = parse_command(self.guard_command(project))
+        self.assertIn('--publish-boundary', args, 'the publish boundary is on in every project with Claude (spec D2)')
+        self.assertEqual(args[args.index('--publish-boundary') + 1], 'deny')
+        expected = json.loads(golden('plain_guard_only')['settings_local'])
+        _, old_args = parse_command(expected['hooks']['PreToolUse'][0]['hooks'][0]['command'])
+        self.assertEqual(without_publish(args), old_args)
+        data['hooks']['PreToolUse'][0]['hooks'][0]['command'] = expected['hooks']['PreToolUse'][0]['hooks'][0]['command']
+        self.assertEqual(data, expected)
         self.assertEqual(self.hook_names(project), golden('plain_guard_only')['hook_files'])
         self.assert_nothing_new(project)
         self.assertNotIn('--subagent-commit', self.guard_command(project), 'with the key off the argument is left out, the bytes stay those of the old code')
         self.assertEqual(self.events(project), ['PreToolUse'])
         self.assertEqual(len(self.settings(project)['hooks']['PreToolUse']), 1)
+
+    def test_plain_project_with_the_publish_boundary_off_is_byte_equal_to_the_golden_tree(self):
+        project = self.project(skills=(), hooks={'publish_boundary': 'off'})
+        self.link(project)
+        self.assertEqual(descend(project, LOCAL).read_bytes().decode('utf-8'), golden('plain_guard_only')['settings_local'])
+        for flag in PUBLISH_FLAGS:
+            self.assertNotIn(flag, self.guard_command(project), 'off leaves the arguments out, the bytes stay those of the old code')
 
     def test_explicit_off_everywhere_gives_the_bytes_of_the_old_code_in_a_feature_project(self):
         project = self.project(hooks=ALL_OFF)
@@ -325,7 +360,7 @@ class DefaultsPlain(HookLinkBase):
         _, args = parse_command(self.guard_command(project))
         self.assertNotIn('--subagent-commit', args)
         _, old_args = parse_command(json.loads(golden('feature_only')['settings_local'])['hooks']['PreToolUse'][0]['hooks'][0]['command'])
-        self.assertEqual(args, old_args)
+        self.assertEqual(without_publish(args), old_args)
         self.assertEqual(self.events(project), EVENT_ORDER)
 
 

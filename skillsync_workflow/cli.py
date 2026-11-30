@@ -2753,7 +2753,8 @@ def merge_guard_settings(project_dir: Path, manifest: dict, config: dict, want: 
             print(f"[warn] {settings_path}: `attribution` switched on, set to the empty form (the ban on AI attribution cannot be turned off)")
     _, allow, _ = guardhook.hook_settings(manifest)
     entry = guardhook.hook_entry(config.get("python_command", "python3"), guard_mode(manifest, config), allow, guard_tests_config(manifest, config),
-                                 hooksync.commit_mode(manifest, project_skills(manifest, config))) if want else None
+                                 hooksync.commit_mode(manifest, project_skills(manifest, config)),
+                                 guardhook.publish_config(manifest, project_dir)) if want else None
     return hooksync.merge_entry(settings_path, "PreToolUse", entry, guardhook.is_guard_hook, want, dry_run, backup="earliest",
                                 extra={"attribution": dict(guardhook.ATTRIBUTION_SETTING)} if want else None,
                                 same=hooksync.guard_same(entry) if want else None)
@@ -2763,7 +2764,7 @@ def sync_guard_hook(project_dir: Path, manifest: dict, config: dict, dry_run: bo
     """Script and entry stay consistent: the entry only with the script, the script goes after the entry is removed."""
     if not claude_enabled(manifest):
         return
-    for reason in guardhook.hook_settings(manifest)[2] + guardhook.test_settings(manifest)[3]:
+    for reason in guardhook.hook_settings(manifest)[2] + guardhook.test_settings(manifest)[3] + guardhook.publish_settings(manifest)[1]:
         print(f"[warn] {reason}")
     if guard_wanted(manifest, config):
         copied = copy_guard_script(project_dir, config, dry_run)

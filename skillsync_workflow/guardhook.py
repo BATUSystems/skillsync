@@ -30,6 +30,8 @@ SHARED_SETTINGS = '.claude/settings.json'
 ATTRIBUTION_SETTING = {'commit': '', 'pr': ''}
 FLOW_SKILLS = ('feature', 'agentflow', 'dispatch')
 MODES = ('deny', 'off')
+PUBLISH_MODES = ('deny', 'off')
+PUBLISH_FLAGS = ('--publish-boundary', '--delivery', '--base')
 
 
 def hook_settings(manifest):
@@ -111,7 +113,53 @@ def effective_mode(manifest, skills):
     return 'deny' if agent_flow(skills) else 'off'
 
 
-def hook_command(python_command, mode, allow, tests=None, subagent_commit=None):
+def publish_settings(manifest):
+    """`(mode, problems)` of `hooks.publish_boundary` (CORE-2100-SEC D2): `deny` (default, also for an unusable value, with a problem) or `off`
+    (also YAML `false`). Independent of the delete guard (`guard_delete`) and of the agent flow: on in every project with Claude."""
+    hooks = manifest.get('hooks') if isinstance(manifest.get('hooks'), dict) else {}
+    raw = hooks.get('publish_boundary')
+    if raw is None:
+        return 'deny', []
+    if raw is False:
+        return 'off', []
+    if isinstance(raw, str) and raw in PUBLISH_MODES:
+        return raw, []
+    return 'deny', [f'hooks.publish_boundary must be one of {", ".join(PUBLISH_MODES)} (false = off): {raw!r}; the boundary stays deny']
+
+
+def origin_head(root):
+    """The branch of `origin/HEAD` of the repository that holds `root`, also when the project is a subdirectory of it (git looks upward; `None`:
+    no repository, no `origin/HEAD`, git missing or slow). Read-only."""
+    import os
+    import subprocess
+    from .delivery_mode import _base_problem
+    root = Path(root)
+    if not root.is_dir():
+        return None
+    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0'}
+    try:
+        done = subprocess.run(['git', '-C', str(root), 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'], capture_output=True, text=True,
+                              timeout=5, stdin=subprocess.DEVNULL, env=env)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    name = done.stdout.strip() if done.returncode == 0 else ''
+    if not name.startswith('origin/'):
+        return None
+    name = name[len('origin/'):]
+    return name if _base_problem(name) is None else None
+
+
+def publish_config(manifest, root):
+    """The `publish` argument of `hook_entry`: `None` when `hooks.publish_boundary: off`, else `{'delivery': 'pr'|'direct', 'base': str or None}`
+    (the base from `delivery.base`, else from `origin/HEAD`, else none: the hook then protects only main, master and develop)."""
+    from .delivery_mode import hook_delivery
+    if publish_settings(manifest)[0] == 'off':
+        return None
+    delivery, base = hook_delivery(manifest)
+    return {'delivery': delivery, 'base': base or origin_head(root)}
+
+
+def hook_command(python_command, mode, allow, tests=None, subagent_commit=None, publish=None):
     # root from git: $CLAUDE_PROJECT_DIR is the start directory of the session, often a subdirectory; a missing script is exit 0
     args = ['--mode', mode, '--attribution', 'on']   # the ban on AI attribution is always on (no manifest switch)
     for item in allow:
@@ -122,13 +170,15 @@ def hook_command(python_command, mode, allow, tests=None, subagent_commit=None):
             args += ['--wrapper', item]
     if subagent_commit and subagent_commit != 'off':   # commit boundary of a sub-agent (CLAUDE-3 K6); left out when off, so old entries keep their bytes
         args += ['--subagent-commit', subagent_commit]
+    if publish:   # publish boundary (CORE-2100-SEC D2); left out when off, so the entry keeps the bytes of the old code
+        args += ['--publish-boundary', 'deny', '--delivery', publish['delivery']] + (['--base', publish['base']] if publish.get('base') else [])
     python = shlex.quote(python_command)
     return (f'f="$(git -C "${{CLAUDE_PROJECT_DIR:-.}}" rev-parse --show-toplevel 2>/dev/null)/{GUARD_HOOK}"; '
             f'if [ -f "$f" ]; then {python} "$f" {shlex.join(args)}; fi')
 
 
-def hook_entry(python_command, mode, allow, tests=None, subagent_commit=None):
-    return {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': hook_command(python_command, mode, allow, tests, subagent_commit), 'timeout': 10}]}
+def hook_entry(python_command, mode, allow, tests=None, subagent_commit=None, publish=None):
+    return {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': hook_command(python_command, mode, allow, tests, subagent_commit, publish), 'timeout': 10}]}
 
 
 def is_guard_hook(hook):
@@ -185,6 +235,22 @@ def command_tests(command):
         elif item == '--wrapper' and index + 1 < len(args):
             wrappers.append(args[index + 1])
     return {'wide': wide, 'wrappers': wrappers}
+
+
+def command_publish(command):
+    """`{'delivery': ..., 'base': ...}` of the publish boundary read back from an installed command, `None` when the command has none (or `off`)."""
+    match = re.search(r'"\$f" (.*); fi\s*$', command)
+    try:
+        args = shlex.split(match.group(1)) if match else []
+    except ValueError:
+        args = []
+    values = {}
+    for index, item in enumerate(args):
+        if item in PUBLISH_FLAGS and index + 1 < len(args):
+            values[item] = args[index + 1]
+    if values.get('--publish-boundary', 'off') == 'off':
+        return None
+    return {'delivery': values.get('--delivery', 'pr'), 'base': values.get('--base')}
 
 
 def tests_config(manifest, skills):
@@ -275,7 +341,7 @@ def doctor_findings(root, manifest, skills):
     """`[(level, path, reason)]`: the state of the hook against what `link` would write. A missing hook or attribution data is an `error` (the ban on AI
     attribution is not optional); drift of the delete or test settings stays a warning."""
     _, allow, problems = hook_settings(manifest)
-    problems = problems + test_settings(manifest)[3]
+    problems = problems + test_settings(manifest)[3] + publish_settings(manifest)[1]
     found = [('warning', '.github/.skillsync.yaml', reason) for reason in problems]
     found.extend(instruction_text_findings(root))
     if not claude_manifest.enabled(manifest):
@@ -312,6 +378,10 @@ def doctor_findings(root, manifest, skills):
     if '--attribution' not in command:
         found.append(('error', SETTINGS, 'The installed guard hook entry predates the ban on AI attribution; run `skillsync link`'))
         return found
+    publish = publish_config(manifest, root)
+    if command_publish(command) != publish:
+        found.append(('warning', SETTINGS, 'The publish boundary of the guard hook (hooks.publish_boundary, arguments --publish-boundary, --delivery, --base) differs '
+                                           'from the manifest (delivery.mode, delivery.base, origin/HEAD); run `skillsync link`'))
     installed_mode, installed_allow = command_args(command)
     if installed_mode != mode or installed_allow != allow or command_tests(command) != tests:
         found.append(('warning', SETTINGS, 'Guard hook differs from the manifest (mode, hooks.delete_allow or the hooks.guard_tests settings); run `skillsync link`'))
@@ -319,6 +389,7 @@ def doctor_findings(root, manifest, skills):
     if tests is not None and not ((root / TESTS_HOOK).is_file() and (root / TOOLS_HOOK).is_file()):
         found.append(('warning', TOOLS_HOOK, 'The test commands part of the guard hook is on but its files (guard-tests.py, test-tools.json) are missing: the part stays silent; run `skillsync link`'))
         return found
-    parts = f'attribution ban on, delete guard mode {mode}, {len(allow)} extra allowed path(s)' + (f'; test commands: warn (wide run from {tests["wide"]} modules, {len(tests["wrappers"])} extra wrapper(s))' if tests else '')
+    parts = f'attribution ban on, delete guard mode {mode}, {len(allow)} extra allowed path(s)' + (
+        f', publish boundary deny (delivery {publish["delivery"]}' + (f', base {publish["base"]}' if publish['base'] else '') + ')' if publish else ', publish boundary off') + (f'; test commands: warn (wide run from {tests["wide"]} modules, {len(tests["wrappers"])} extra wrapper(s))' if tests else '')
     found.append(('info', SETTINGS, f'Guard hook active: {parts}'))
     return found
