@@ -471,10 +471,13 @@ jobs:
           try {
             powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
             if ($LASTEXITCODE -ne 0) { throw "install.ps1 (fresh install) failed with exit code $LASTEXITCODE" }
-            $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-            $listener.Start()
-            $port = $listener.LocalEndpoint.Port
-            $listener.Stop()
+            # skillsync accepts only ports 5100-5199: take the first free one of a block away from the defaults.
+            $port = $null
+            foreach ($candidate in 5180..5199) {
+              $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $candidate)
+              try { $listener.Start(); $listener.Stop(); $port = $candidate; break } catch { }
+            }
+            if (-not $port) { throw 'no free port in 5180-5199' }
             & $sk dashboard serve "$work\project" --detach --port $port
             if ($LASTEXITCODE -ne 0) { throw "dashboard serve --detach failed with exit code $LASTEXITCODE" }
             if ((Get-LiveServers) -ne 1) { throw "expected one live server in 'servers list' after the start" }
