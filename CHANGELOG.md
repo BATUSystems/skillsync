@@ -12,26 +12,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
-### Changed
-
-- **Repository and CI (no change to the product code):** the `test` job now runs in tiers chosen by the new `plan` job (`scripts/ci_plan.py`). The full tier (push to `main`, a nightly schedule, `workflow_dispatch`) runs every module on the full matrix of 17 cells, each cell split into shards per system (Ubuntu 4, Windows 3, macOS 2; `scripts/ci_shards.py`), which fits the runner pool of a free organization. The release tier (pull requests from `release/*` or labelled `ci:full`, and pull requests that touch the generator core, the workflows, the skip baseline or the selection scripts) runs every module on 10 cells (Python 3.11 and the highest Python of each system). A pull request whose every path is a Python file of the package or `scripts/`, a file under `tests/` or a Markdown file runs only the modules `scripts/merge_modules.py` selects (plus the tests that name a changed Markdown file) on 4 cells (Ubuntu 3.11 symlink and 3.12 copy, macOS 3.13, Windows 3.12); any other path (package data, `library/`, `layers/`, launchers, shell scripts, non-Markdown files under `docs/`) forces the release tier, because the selection cannot see it. A pull request that changes only Markdown files at the root and under `docs/` (not `docs/examples/`) runs the guard set, both front matter tests and the tests that name a changed document or its directory on one Ubuntu cell. A new push cancels the runs of a pull request only; runs of `main` do not cancel each other. `scripts/merge_modules.py` no longer selects every importer of the package when only `__version__` changes in `skillsync_workflow/__init__.py` (it selects the tests that mention `__version__`), and a changed fixture is no longer matched by a generic directory name such as `docs` (the file name or the last two path components match). `scripts/check_skips.py` gained `--partial` (a shard does not meet every baseline entry; a new skip still fails). The aggregate job `tests` replaces the per-cell `test (...)` jobs as the required check: the repository ruleset must require `tests` instead of them.
-
-### Fixed
-
-- **Two starts of a dashboard or prototype server on one port at the same moment** could leave no server at all on Linux: both passed `bind()` and both were refused by `listen()` with "Address already in use". The refusal of `listen()` is now retried a few times with a random pause (about 100 ms in all); a port that somebody holds is reported as before.
-
-- **Repository and CI, no product change:** the step "Unit tests" of the `test` jobs sets `PYTHONFAULTHANDLER=1`, so a crashing Python prints a traceback; a failed macOS `test` job uploads `~/Library/Logs/DiagnosticReports` as an artifact (kept 7 days).
-
-### Fixed
-
-- **`status` and `doctor` report an `approved` plan whose work is finished.** A plan with every `## Progress` item checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) gets `needsHuman: closure` (or `pull_request` with a `Ticket:` without `PR:`) and the `doctor` warning, as an `in_progress` plan does. A plan waiting for "GO implement" (only act steps checked) is not reported. The Stop hook is unchanged and still blocks only `in_progress` plans. Plans already in this state start to be reported; see [docs/upgrading.md](docs/upgrading.md).
-- **A plan with finished work is not "abandoned".** `status`, the History tab and `plan abandon` share one definition, so such an `approved` plan is no longer offered for abandonment.
-
-- **Faster start of the CLI (lazy imports).** `skillsync --version` and the commands of `cli.py` (`link`, `list`, `skills`, ...) do not import modules they do not need; a workflow command imports only its own module (the full command tree is still built for `--help`, `completion` and unknown commands, and the usage text of an argument error still lists every command). Heavy chains were cut: `quality` loads the prototype engine only when the manifest has a `prototype` section, `prototype` loads `prototype_server` and `http.client` on first use, `test-run` loads the status page module only when it resolves a step, `env` imports `urllib.request` only for a URL health check. Output, exit codes and `--help` texts are unchanged. A new test (`tests/test_skillsync_import_budget.py`) keeps the module set small.
-
-Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.1 → 2.1.0".
-
-Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.1 → 2.1.0".
+## [2.1.0] - 2026-11-30
 
 ### Breaking
 
@@ -43,16 +24,27 @@ Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejści
 ### Added
 
 - Manifest key `hooks.publish_boundary` (`false` = `off`; another value keeps `deny` with a warning in `link` and `doctor`); hook arguments `--publish-boundary`, `--delivery`, `--base` (an entry without them works as before); `doctor` reports drift of these arguments.
+- **Prototype theme, opt-in keys under `prototype.theme`:** `dark_selectors` (extra dark selectors `<tag>[data-theme="dark"]`), `dark_media` (reads the root rules of `@media (prefers-color-scheme: dark)`), `map` (aliases of engine tokens for application tokens, checked for missing targets and cycles) and `app_css` (a second stylesheet, copied as the generated `app-theme.css` and linked right after `theme.css`). Without these keys the generated files and exit codes are unchanged.
+- **`prototype sync --check`:** the new report field `unlinked` lists prototypes without the `app-theme.css` link (FAIL); `sync` writes nothing for them.
+- **Demo view (`prototype serve --demo`):** serves `app-theme.css` also to a project without the `app_css` key, when a prototype has a file of that name. This is the one exception to "no change without the key".
 
 ### Changed
 
+- **Repository and CI (no change to the product code):** the `test` job now runs in tiers chosen by the new `plan` job (`scripts/ci_plan.py`). The full tier (push to `main`, a nightly schedule, `workflow_dispatch`) runs every module on the full matrix of 17 cells, each cell split into shards per system (Ubuntu 4, Windows 3, macOS 2; `scripts/ci_shards.py`), which fits the runner pool of a free organization. The release tier (pull requests from `release/*` or labelled `ci:full`, and pull requests that touch the generator core, the workflows, the skip baseline or the selection scripts) runs every module on 10 cells (Python 3.11 and the highest Python of each system). A pull request whose every path is a Python file of the package or `scripts/`, a file under `tests/` or a Markdown file runs only the modules `scripts/merge_modules.py` selects (plus the tests that name a changed Markdown file) on 4 cells (Ubuntu 3.11 symlink and 3.12 copy, macOS 3.13, Windows 3.12); any other path (package data, `library/`, `layers/`, launchers, shell scripts, non-Markdown files under `docs/`) forces the release tier, because the selection cannot see it. A pull request that changes only Markdown files at the root and under `docs/` (not `docs/examples/`) runs the guard set, both front matter tests and the tests that name a changed document or its directory on one Ubuntu cell. A new push cancels the runs of a pull request only; runs of `main` do not cancel each other. `scripts/merge_modules.py` no longer selects every importer of the package when only `__version__` changes in `skillsync_workflow/__init__.py` (it selects the tests that mention `__version__`), and a changed fixture is no longer matched by a generic directory name such as `docs` (the file name or the last two path components match). `scripts/check_skips.py` gained `--partial` (a shard does not meet every baseline entry; a new skip still fails). The aggregate job `tests` replaces the per-cell `test (...)` jobs as the required check: the repository ruleset must require `tests` instead of them.
 - **Default MCP server pinned:** `.mcp.json` gets `chrome-devtools-mcp@1.14.0` instead of `@latest`. An entry under the default name equal to the former default is replaced; any other entry stays; the same configuration under another name is not duplicated. A revert does not restore the replaced entry.
 - **`link` and `import` no longer add git-tracked `.github/.skillsync.yaml` and `.mcp.json` to `.gitignore`**; existing entries are not removed.
+- **Faster start of the CLI (lazy imports).** `skillsync --version` and the commands of `cli.py` (`link`, `list`, `skills`, ...) do not import modules they do not need; a workflow command imports only its own module (the full command tree is still built for `--help`, `completion` and unknown commands, and the usage text of an argument error still lists every command). Heavy chains were cut: `quality` loads the prototype engine only when the manifest has a `prototype` section, `prototype` loads `prototype_server` and `http.client` on first use, `test-run` loads the status page module only when it resolves a step, `env` imports `urllib.request` only for a URL health check. Output, exit codes and `--help` texts are unchanged. A new test (`tests/test_skillsync_import_budget.py`) keeps the module set small.
+- **Repository and CI, no product change:** the step "Unit tests" of the `test` jobs sets `PYTHONFAULTHANDLER=1`, so a crashing Python prints a traceback; a failed macOS `test` job uploads `~/Library/Logs/DiagnosticReports` as an artifact (kept 7 days).
 
 ### Fixed
 
+- **Two starts of a dashboard or prototype server on one port at the same moment** could leave no server at all on Linux: both passed `bind()` and both were refused by `listen()` with "Address already in use". The refusal of `listen()` is now retried a few times with a random pause (about 100 ms in all); a port that somebody holds is reported as before.
+- **`status` and `doctor` report an `approved` plan whose work is finished.** A plan with every `## Progress` item checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) gets `needsHuman: closure` (or `pull_request` with a `Ticket:` without `PR:`) and the `doctor` warning, as an `in_progress` plan does. A plan waiting for "GO implement" (only act steps checked) is not reported. The Stop hook is unchanged and still blocks only `in_progress` plans. Plans already in this state start to be reported; see [docs/upgrading.md](docs/upgrading.md).
+- **A plan with finished work is not "abandoned".** `status`, the History tab and `plan abandon` share one definition, so such an `approved` plan is no longer offered for abandonment.
 - Docstring of `delivery_mode.py`: the delivery mode does change generated artifacts (the hook arguments).
 - Guard hook: options of `sudo` and `doas` that take a value are parsed like `getopt`: the value of `-D`, `-R`, `-T`, `-a` (also after other flags, `-nD`), `--chroot` and `--command-timeout` is no longer read as the command, and an attached value (`sudo -uroot`, `sudo -D/srv`) no longer swallows the command that follows, so `sudo -D dir rm -rf …`, `sudo -uroot rm -rf …` and `sudo -T 5 git push --force …` are checked; an attached directory (`env -C../x`, `sudo -D/x`) counts as an unknown directory.
+
+Upgrading from 2.0.2: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.2 → 2.1.0".
 
 ## [2.0.2] - 2026-11-29
 
@@ -64,13 +56,6 @@ None.
 
 - **Windows: a prototype file refused for the instant of an atomic replace** was reported as unreadable (lists, comments and acceptances on the status page, `prototype` commands), served as 404, or dropped the questions link of a run in the gallery. The three readers now retry the refusal briefly, as the stores already do; a refusal that lasts behaves as before. Not reproduced on a Windows machine: the tests inject the refusal.
 - **A plan with a `## Kroki`/`## Steps` section (a table of steps) before `## Progress`**: `plan-fresh` and the step id warnings read the first of them and skipped the `Progress` lines. A `## Progress` with check boxes now wins; older plans without it are read as before.
-
-### Added
-
-- **Prototype theme, opt-in keys under `prototype.theme`:** `dark_selectors` (extra dark selectors `<tag>[data-theme="dark"]`), `dark_media` (reads the root rules of `@media (prefers-color-scheme: dark)`), `map` (aliases of engine tokens for application tokens, checked for missing targets and cycles) and `app_css` (a second stylesheet, copied as the generated `app-theme.css` and linked right after `theme.css`). Without these keys the generated files and exit codes are unchanged.
-- **`prototype sync --check`:** the new report field `unlinked` lists prototypes without the `app-theme.css` link (FAIL); `sync` writes nothing for them.
-- **Demo view (`prototype serve --demo`):** serves `app-theme.css` also to a project without the `app_css` key, when a prototype has a file of that name. This is the one exception to "no change without the key".
-
 
 ## [2.0.1] - 2026-11-29
 
