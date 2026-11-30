@@ -30,7 +30,8 @@ As before: a separate working tree and working branch ("GO plan" creates it if i
 The status page always shows the tab of the main directory, and a worktree only when it is attached (the default mode `dashboard.worktrees.mode: attached`).
 - **Attach:** `skillsync dashboard attach <root directory of the worktree>` when the worktree is created, when a plan starts in it and when it resumes;
   a card after `ASSIGN` ([worker mode](worker-mode.md)). The command can be repeated, needs no server and writes only the marker
-  `.skillsync/dashboard-attach`; for the main directory it is a `PASS` without a write. `BLOCKED` (exit 2: the worktree is excluded, a broken back link,
+  `.skillsync/dashboard-attach`; for the main directory it is a `PASS` without a write. The marker does not refresh the activity: the page still
+  hides an attached worktree without recent activity (`inactive_days`) as inactive. `BLOCKED` (exit 2: the worktree is excluded, a broken back link,
   `.skillsync` is a link) is a warning in the report, not a stop of the work; the consents of that tab are then unavailable until
   someone attaches it or runs `skillsync dashboard serve` in the worktree (it pins the tab for the life of the server).
 - **Detach:** `skillsync dashboard detach <directory>` in the `direct` mode after handing over to the base, in the `pr` mode after `READY` or after the PR is closed,

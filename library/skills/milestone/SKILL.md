@@ -1,7 +1,7 @@
 ---
 name: milestone
 description: "Plan a large change as milestones: docs/milestones/M<n>-slug.md with packages run by /feature, dependency graph, owner gates, decision log and the release plan docs/releases.md."
-argument-hint: '<cel | ścieżka FRD | opis> | status | zamknij M<n>'
+argument-hint: '<cel | ścieżka FRD | opis> | zamknij M<n>'
 ---
 
 # /milestone — meta-plany dużych zmian i plan wydań
@@ -34,11 +34,14 @@ bez liczenia gotowości z pliku na oko.
   i nie wraca, także po porzuceniu. Powtórzony numer wykrywa `skillsync milestone check` (`duplicate-id`).
 - **Checkout źródłowy** to jedyne miejsce, z którego narzędzie czyta milestone'y i plan wydań. Komendy uruchomione w powiązanym
   worktree czytają główny checkout i podają źródło (`source: <ścieżka> (branch …)`, w JSON `milestoneSource`); kopie w worktree są ignorowane.
-  Gdy źródła nie da się wykryć (worktree repozytorium bare, `--separate-git-dir`, zerwane powiązanie), komendy kończą się `BLOCKED` (kod 2):
-  wtedy, a także przy osobnym klonie i na innej maszynie, wskaż je jawnie `--source <katalog>`.
+  Gdy źródła nie da się wykryć (worktree repozytorium bare albo repozytorium z `--separate-git-dir`, zerwane powiązanie), komendy kończą się `BLOCKED` (kod 2):
+  wtedy, a także przy osobnym klonie i na innej maszynie z dostępem do katalogu źródłowego, wskaż je jawnie `--source <katalog>`
+  (bez dostępu: STOP i pytanie).
 - Narzędzie nie rozpozna, że osobny klon albo kopia bez `.git` nie jest miejscem, w którym prowadzisz pliki. Bez pewności, gdzie jest
   checkout źródłowy: STOP i pytanie. Ostrzeżenie `source-branch` (gałąź źródła inna niż `delivery.base` jego manifestu) zgłoś przed decyzją.
-- Pliki zmieniasz i commitujesz w checkoucie źródłowym. `docs/milestones/` i `docs/releases.md` są śledzone w gicie także przy
+- Pliki zmieniasz i commitujesz w checkoucie źródłowym. Commit i push tych plików idą według trybu dostarczania i słów zgody tego checkoutu;
+  gdy tryb nie pozwala commitować na jego bieżącej gałęzi (np. `pr` na bazie) albo nie wiadomo, jak oddać commit, STOP i pytanie
+  do właściciela przed zapisem. `docs/milestones/` i `docs/releases.md` są śledzone w gicie także przy
   `specs.tracked: false` (`check` ostrzega `untracked-files`). Projekt może je świadomie ignorować (np. repozytorium publiczne): wtedy
   sesja koordynująca kopiuje je do archiwum z instrukcji projektu po zamknięciu milestone'a i przed usunięciem albo ponownym sklonowaniem checkoutu.
 - Pliki zawierają dosłowne wypowiedzi i klucze zgłoszeń, widoczne też na stronie statusu bez logowania (jak plany). W repozytorium

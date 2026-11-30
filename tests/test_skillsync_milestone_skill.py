@@ -148,8 +148,8 @@ RULES = [
         'A package that is not ready or a result other than `PASS` (also a `skillsync` without the `milestone` command) = no assignment and a question to the user',
         'It adds `milestone: M<n>/P<k>` to the package in the state file, and `coordinator_path`']),
     ('K13', DISPATCH, 'Przydział', [
-        'przy paczce milestone\'a: `M<n>/P<k>`', 'a ścieżkę checkoutu źródłowego tylko dla osobnego klonu, innej maszyny albo repozytorium bare'],
-     'Assignment', ['for a milestone package: `M<n>/P<k>`', 'the path of the source checkout only for a separate clone, another machine or a bare repository']),
+        'przy paczce milestone\'a: `M<n>/P<k>`', 'a ścieżkę checkoutu źródłowego tylko dla osobnego klonu, innej maszyny z dostępem do tego katalogu albo repozytorium bare'],
+     'Assignment', ['for a milestone package: `M<n>/P<k>`', 'the path of the source checkout only for a separate clone, another machine with access to that directory or a bare repository']),
     ('K13', STATE, 'Schemat', ['`packages[].milestone` to `M<n>/P<k>`', '`coordinator_path` to ścieżka checkoutu źródłowego',
                                'czy żadna paczka w stanie nie ma już tego samego `milestone` w statusie innym niż `done`'],
      'Schema', ['`packages[].milestone` is the `M<n>/P<k>`', '`coordinator_path` is the path of the source checkout',
@@ -163,8 +163,8 @@ RULES = [
     ('K17', SKILL, '', ['Skill trafia do projektu tylko przez `skills` manifestu', 'nie dołącza się z `feature` ani z `dispatch`'],
      '', ['The skill enters a project only through `skills` of the manifest', 'it is not added by `feature` nor by `dispatch`']),
     ('K17', SKILLSYNC_SKILL, 'Workflow v1', [
-        'Skill `milestone` nie jest towarzyszem `feature` ani częścią profilu: trafia do projektu tylko przez wpis `milestone` w `skills:`'],
-     'Workflow v1', ['The `milestone` skill is neither a companion of `feature` nor part of a profile: it enters a project only through an entry `milestone` in `skills:`']),
+        'Skill `milestone` nie jest towarzyszem `feature` ani częścią profilu: trafia do projektu tylko przez `skills:` (wpis `milestone`, `@tag` albo wildcard)'],
+     'Workflow v1', ['The `milestone` skill is neither a companion of `feature` nor part of a profile: it enters a project only through `skills:` (the entry `milestone`, an `@tag` or a wildcard)']),
     ('K18', SKILL, 'Numery', ['`M<n>` nadaje tylko sesja koordynująca', 'Numer jest stały i nie wraca, także po porzuceniu', '(`duplicate-id`)'],
      'Numbers', ['`M<n>` is assigned only by the coordinating session', 'The number is fixed and never reused, also after abandoning', '(`duplicate-id`)']),
     ('K18', SKILL, 'Granice', ['**Pliki prowadzi wyłącznie sesja koordynująca**', 'Karty tylko raportują',
@@ -182,17 +182,25 @@ RULES = [
           'without judging the readiness from the file by eye']),
     ('K20', SKILL, 'Numery', [
         'Komendy uruchomione w powiązanym worktree czytają główny checkout i podają źródło', 'kopie w worktree są ignorowane',
-        'komendy kończą się `BLOCKED` (kod 2)', 'przy osobnym klonie i na innej maszynie, wskaż je jawnie `--source <katalog>`',
+        'komendy kończą się `BLOCKED` (kod 2)', 'przy osobnym klonie i na innej maszynie z dostępem do katalogu źródłowego, wskaż je jawnie `--source <katalog>`',
+        'bez dostępu: STOP i pytanie',
         'Bez pewności, gdzie jest checkout źródłowy: STOP i pytanie'],
      'Numbers', [
         'The commands run in a linked worktree read the main checkout and name the source', 'copies in worktrees are ignored',
-        'the commands end `BLOCKED` (exit 2)', 'for a separate clone and on another machine, name it explicitly with `--source <directory>`',
+        'the commands end `BLOCKED` (exit 2)', 'for a separate clone and on another machine with access to the source directory, name it explicitly with `--source <directory>`',
+        'without access: STOP and ask',
         'Without certainty where the source checkout is: STOP and ask']),
+    ('K20', SKILL, 'Numery', [
+        'Commit i push tych plików idą według trybu dostarczania i słów zgody tego checkoutu',
+        'gdy tryb nie pozwala commitować na jego bieżącej gałęzi (np. `pr` na bazie) albo nie wiadomo, jak oddać commit, STOP i pytanie do właściciela przed zapisem'],
+     'Numbers', [
+        'The commit and push of these files follow the delivery mode and the consent words of that checkout',
+        'when the mode does not allow a commit on its current branch (e.g. `pr` on the base) or it is not clear how to deliver the commit, STOP and ask the owner before writing']),
     ('K20', LINK, 'Linia i źródło', [
-        'wyłącznie z **checkoutu źródłowego**, nie z kopii w swoim worktree', 'Osobny klon, inna maszyna albo repozytorium bare',
+        'wyłącznie z **checkoutu źródłowego**, nie z kopii w swoim worktree', 'Osobny klon, inna maszyna z dostępem do katalogu źródłowego albo repozytorium bare (bez dostępu: STOP)',
         '`--source <katalog>`', 'Bez niej', 'STOP i pytanie; nie licz gotowości z własnej kopii plików'],
      'The line and the source', [
-        'only from the **source checkout**, never from the copy in your worktree', 'A separate clone, another machine or a bare repository',
+        'only from the **source checkout**, never from the copy in your worktree', 'A separate clone, another machine with access to the source directory or a bare repository (without access: STOP)',
         '`--source <directory>`', 'Without it', 'STOP and ask; do not compute the readiness from your own copy of the files']),
     ('K20', WORKER, '', ['idzie do komend jako `--source <ścieżka>`; bez niej w tych układach STOP i `REPORT BLOCKED`',
                          'Plików milestone\'ów nie edytujesz'],

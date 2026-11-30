@@ -9,7 +9,7 @@ ta reguła obowiązuje także bez niego.
 - Plan paczki ma w nagłówku linię `Milestone: M<n>/P<k>` (spec może mieć tę samą). Jeden spec należy do jednego planu, paczka ma jeden plan.
 - Stan milestone'ów czytasz wyłącznie z **checkoutu źródłowego**, nie z kopii w swoim worktree: komendy `skillsync milestone` uruchomione
   w powiązanym worktree same czytają główny checkout i podają źródło (`source: …`, `milestoneSource`).
-- Osobny klon, inna maszyna albo repozytorium bare: ścieżkę checkoutu źródłowego podaje `ASSIGN` albo użytkownik, a Ty przekazujesz ją
+- Osobny klon, inna maszyna z dostępem do katalogu źródłowego albo repozytorium bare (bez dostępu: STOP): ścieżkę checkoutu źródłowego podaje `ASSIGN` albo użytkownik, a Ty przekazujesz ją
   jawnie: `--source <katalog>`. Bez niej (albo przy `BLOCKED` z powodem „source checkout cannot be detected”) STOP i pytanie; nie licz
   gotowości z własnej kopii plików.
 

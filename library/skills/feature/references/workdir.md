@@ -30,7 +30,8 @@ Jak dotąd: osobne drzewo robocze i gałąź robocza (zakłada ją „GO plan”
 Strona statusu pokazuje zakładkę głównego katalogu zawsze, a worktree tylko dołączony (domyślny tryb `dashboard.worktrees.mode: attached`).
 - **Dołączenie:** `skillsync dashboard attach <katalog główny worktree>` przy założeniu worktree, przy starcie planu w nim i przy wznowieniu;
   karta po `ASSIGN` ([tryb roboczy](worker-mode.md)). Komenda jest powtarzalna, nie potrzebuje serwera i zapisuje tylko znacznik
-  `.skillsync/dashboard-attach`; dla głównego katalogu to `PASS` bez zapisu. `BLOCKED` (kod 2: worktree wykluczony, zerwane powiązanie,
+  `.skillsync/dashboard-attach`; dla głównego katalogu to `PASS` bez zapisu. Znacznik nie odświeża aktywności: dołączony worktree bez świeżej
+  aktywności (`inactive_days`) strona nadal ukrywa jako nieaktywny. `BLOCKED` (kod 2: worktree wykluczony, zerwane powiązanie,
   dowiązanie `.skillsync`) to ostrzeżenie w raporcie, nie zatrzymanie pracy; zgody na tej zakładce będą wtedy niedostępne, dopóki
   ktoś jej nie dołączy albo nie uruchomi w worktree `skillsync dashboard serve` (przypina zakładkę do końca życia serwera).
 - **Odłączenie:** `skillsync dashboard detach <katalog>` w trybie `direct` po oddaniu na bazę, w trybie `pr` po `READY` albo zamknięciu PR-a,

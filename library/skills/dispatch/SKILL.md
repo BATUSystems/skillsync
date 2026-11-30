@@ -104,7 +104,7 @@ Przed przydziałem sonda świeża (nie starsza niż ostatnie zdarzenie karty) i 
   worktree do strony statusu (`skillsync dashboard attach <worktree>`) i odłącza go po oddaniu na bazę (`direct`), po `READY` albo
   zamknięciu PR-a (`pr`) i przy porzuceniu planu;
 - przy paczce milestone'a: `M<n>/P<k>` (karta wpisuje linię `Milestone:` w planie i sprawdza gotowość przed kodem), a ścieżkę checkoutu
-  źródłowego tylko dla osobnego klonu, innej maszyny albo repozytorium bare (karta podaje ją jako `--source`);
+  źródłowego tylko dla osobnego klonu, innej maszyny z dostępem do tego katalogu albo repozytorium bare (karta podaje ją jako `--source`);
 - pliki/obszary zakazane (zajęte przez inne karty), „tylko addytywne”, pliki dyspozytora;
 - macierz przed pushem (Linux 3.11 i interpreter stacji, Windows 3.11/3.12/3.13, macOS dla HTTP/plików/sygnałów, `check_skips` na logach
   wszystkich systemów): [prepush-matrix](../feature/references/prepush-matrix.md); brak kombinacji = `NOT_RUN` z powodem;

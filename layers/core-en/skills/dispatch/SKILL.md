@@ -105,7 +105,7 @@ Before an assignment the probe is fresh (not older than the card's last event) a
   worktree to the status page (`skillsync dashboard attach <worktree>`) and detaches it after the delivery to the base (`direct`), after
   `READY` or the closing of the PR (`pr`) and when the plan is abandoned;
 - for a milestone package: `M<n>/P<k>` (the card writes the `Milestone:` line in the plan and checks the readiness before code), and the path of the source
-  checkout only for a separate clone, another machine or a bare repository (the card passes it as `--source`);
+  checkout only for a separate clone, another machine with access to that directory or a bare repository (the card passes it as `--source`);
 - forbidden files/areas (taken by other cards), "additive only", dispatcher files;
 - the pre-push matrix (Linux 3.11 and the station interpreter, Windows 3.11/3.12/3.13, macOS for HTTP/files/signals, `check_skips` on the logs
   of all systems): [prepush-matrix](../feature/references/prepush-matrix.md); a missing combination = `NOT_RUN` with a reason;

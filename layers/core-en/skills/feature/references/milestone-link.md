@@ -9,7 +9,7 @@ skill (if installed); this rule applies also without it.
 - The plan of the package has the header line `Milestone: M<n>/P<k>` (the spec may have the same one). One spec belongs to one plan, a package has one plan.
 - You read the state of the milestones only from the **source checkout**, never from the copy in your worktree: the `skillsync milestone`
   commands run in a linked worktree read the main checkout themselves and name the source (`source: …`, `milestoneSource`).
-- A separate clone, another machine or a bare repository: the path of the source checkout is given by `ASSIGN` or by the user, and you pass it
+- A separate clone, another machine with access to the source directory or a bare repository (without access: STOP): the path of the source checkout is given by `ASSIGN` or by the user, and you pass it
   explicitly: `--source <directory>`. Without it (or at `BLOCKED` with the reason “source checkout cannot be detected”) STOP and ask; do not
   compute the readiness from your own copy of the files.
 

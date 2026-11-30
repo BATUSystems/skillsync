@@ -25,7 +25,7 @@ Skill `dispatch` należy do profilu `workflow-extended` (jeśli zainstalowany). 
 - zakładka strony statusu: po założeniu worktree (i po `skillsync link`) wykonaj `skillsync dashboard attach <worktree>`; nieudane dołączenie zgłoś
   w `STATUS` jako ostrzeżenie i pracuj dalej. Odłączenie według [workdir](workdir.md#zakładka-na-stronie-statusu) (w `pr` po `READY` albo zamknięciu PR-a, nie przy `CP`);
 - paczka milestone'a (`ASSIGN` niesie `M<n>/P<k>`): plan dostaje linię `Milestone: M<n>/P<k>`, a przed kodem obowiązuje bramka gotowości paczki
-  z [milestone-link](milestone-link.md). Ścieżka checkoutu źródłowego w `ASSIGN` (tylko przy osobnym klonie, innej maszynie albo repozytorium bare)
+  z [milestone-link](milestone-link.md). Ścieżka checkoutu źródłowego w `ASSIGN` (tylko przy osobnym klonie, innej maszynie z dostępem do tego katalogu albo repozytorium bare)
   idzie do komend jako `--source <ścieżka>`; bez niej w tych układach STOP i `REPORT BLOCKED`. Plików milestone'ów nie edytujesz: odbiór i dowody podajesz w `REPORT DONE`;
 - checkpointy zapisuj wg [pomiaru](measurement.md). Luka dowodu, czyli brak logu albo log starszy niż kod, wykryta przez Ciebie lub dyspozytora:
   `checkpoint --step <krok dowodu> --status FAIL --cause-key evidence-gap` bez `--evidence` (starego logu nie podpinaj), potem `PASS` z nowym logiem i zamknięcie. Rekordu nie usuwaj;

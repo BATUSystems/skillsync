@@ -1,7 +1,7 @@
 ---
 name: milestone
 description: "Plan a large change as milestones: docs/milestones/M<n>-slug.md with packages run by /feature, dependency graph, owner gates, decision log and the release plan docs/releases.md."
-argument-hint: '<goal | FRD path | brief> | status | close M<n>'
+argument-hint: '<goal | FRD path | brief> | close M<n>'
 ---
 
 # /milestone — meta-plans of large changes and the release plan
@@ -34,11 +34,14 @@ without judging the readiness from the file by eye.
   and never reused, also after abandoning. A repeated number is detected by `skillsync milestone check` (`duplicate-id`).
 - The **source checkout** is the only place the tool reads the milestones and the release plan from. The commands run in a linked
   worktree read the main checkout and name the source (`source: <path> (branch …)`, in JSON `milestoneSource`); copies in worktrees are ignored.
-  When the source cannot be detected (a worktree of a bare repository, `--separate-git-dir`, a broken link), the commands end `BLOCKED` (exit 2):
-  then, and also for a separate clone and on another machine, name it explicitly with `--source <directory>`.
+  When the source cannot be detected (a worktree of a bare repository or of a repository with `--separate-git-dir`, a broken link), the commands end `BLOCKED` (exit 2):
+  then, and also for a separate clone and on another machine with access to the source directory, name it explicitly with `--source <directory>`
+  (without access: STOP and ask).
 - The tool cannot tell that a separate clone or a copy without `.git` is not the place where you keep the files. Without certainty where the
   source checkout is: STOP and ask. Report the warning `source-branch` (the branch of the source differs from `delivery.base` of its manifest) before a decision.
-- You change and commit the files in the source checkout. `docs/milestones/` and `docs/releases.md` are tracked in git also with
+- You change and commit the files in the source checkout. The commit and push of these files follow the delivery mode and the consent words of that
+  checkout; when the mode does not allow a commit on its current branch (e.g. `pr` on the base) or it is not clear how to deliver the commit,
+  STOP and ask the owner before writing. `docs/milestones/` and `docs/releases.md` are tracked in git also with
   `specs.tracked: false` (`check` warns `untracked-files`). A project may ignore them on purpose (e.g. a public repository): then the
   coordinating session copies them to the archive named in the project instructions after closing the milestone and before removing or cloning the checkout again.
 - The files hold verbatim statements and ticket keys, visible on the status page also without login (like plans). In a public
