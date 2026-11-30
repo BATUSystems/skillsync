@@ -8,6 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - **Skill `ui-verify`, fixture `a11y/app.html`:** while it waits for the stored login, the view writes what it sees (number of `localStorage` keys, checks, milliseconds) into `#who` and into the storage key `ui-verify-a11y-waiting`, which the login test prints into its report; diagnostics of a test only, the audit works as before.
 
+### Fixed
+
+- **Skill `feature`, closure of an `approved` plan:** a plan with all items of `## Progress` checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) is reported for closure (`needsHuman: closure`), as `in_progress` is; a plan with only act steps checked still waits for "GO implement". The open-plan gate, the recording of act steps (`F0.1 akt I: …`) and the closure text are updated in both languages. The Stop hook is unchanged.
+- **Skill `dashboard`, closure stage description:** names `approved` with finished work next to `in_progress`.
+- **Skill `skillsync`:** the `doctor` row covers plan closure, including `approved` with finished work; `doctor` also reports such a plan with a correct closure line (a reminder to set `Status: done`).
+- **Skill `feature`, retro candidate `ref` after a merge that changes the sha:** when a commit reaches the target branch through a squash or rebase, the sha from the working branch is not `ref` and is not in the target history (scan: `ref-not-in-history:`). Record `applied` in the main checkout with the full sha of the target-branch commit that brought the change (check with `git merge-base --is-ancestor`), without the commit-message requirement of detailed rule 3, and correct an earlier `ref` with `retro-decide --replace`.
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking

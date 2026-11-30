@@ -109,6 +109,17 @@ class DoctorClosure(WorkflowFixture):
         self.assertEqual(len(warnings), 1)
         self.assertIn('still in_progress', warnings[0]['reason'])
 
+    def test_an_approved_plan_with_all_work_steps_checked_warns_about_closure(self):
+        """CORE-CLOSURE-APPROVED: `doctor` zgłasza plan `approved` z kompletem kroków; same kroki aktów czekają na „GO implement”."""
+        for label, steps, expected in (('acts', '- [x] A-I spec\n- [x] A-II plan\n', 0), ('work', '- [x] A1 a\n- [x] A2 b\n', 1)):
+            with self.subTest(label):
+                summary = '\n## Streszczenie dla człowieka\nx\n'   # bez tej sekcji `doctor` dodaje własne ostrzeżenie o planie `approved`
+                self.write('docs/plans/2026-11-05-x.md', plan_text(status='approved') + summary + '\n## Progress\n' + steps)
+                warnings = self.plan_warnings('2026-11-05-x.md')
+                self.assertEqual(len(warnings), expected, warnings)
+                for warning in warnings:
+                    self.assertIn('still approved', warning['reason'])
+
     def test_ticket_plan_without_pr_is_information_not_warning(self):
         self.write('docs/plans/2026-11-05-x.md', plan_text(status='in_progress')
                    + '\n## Progress\nTicket: ABC-1 (link: https://example/ABC-1)\n- [x] A1 a\n')
@@ -298,6 +309,23 @@ class ClosureHook(WorkflowFixture):
         self.init_git()
         self.write(PLAN, plan_text(status='in_progress') + '\n## Progress\n- [x] A1 a\n- [x] A2 b\n')
         self.assertIn('in_progress ze wszystkimi krokami', self.blocked())
+
+    def test_an_approved_plan_with_all_steps_checked_does_not_block_but_in_progress_does(self):
+        """CORE-CLOSURE-APPROVED K4 (decyzja Q1): hak zostaje przy `in_progress`; ten sam plan jako `in_progress` blokuje (kontrola)."""
+        self.init_git()
+        steps = '\n## Progress\n- [x] A1 a\n- [x] A2 b\n'
+        for index, word in enumerate(('approved', 'approved (GO implement)', 'approved (blocked)')):
+            for ending, eol in (('lf', '\n'), ('crlf', '\r\n')):
+                with self.subTest(word=word, ending=ending):
+                    name = f'docs/plans/2026-11-05-k4-{index}-{ending}.md'
+                    session = {'session_id': f'{self.root}-{name}'}
+                    self.write(name, (plan_text(status=word) + steps).replace('\n', eol))
+                    self.assertEqual(self.allowed(payload=session).stderr, '')
+                    self.write(name, (plan_text(status='in_progress') + steps).replace('\n', eol))
+                    message = self.blocked(payload=session)
+                    self.assertIn('in_progress ze wszystkimi krokami', message)
+                    self.assertIn(name, message)
+                    self.write(name, (plan_text(status=word) + steps).replace('\n', eol))   # nie zostaje blokujący dla następnego przypadku
 
     def test_in_progress_plan_with_open_step_allows(self):
         self.init_git()

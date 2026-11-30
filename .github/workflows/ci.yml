@@ -7,7 +7,7 @@
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
 # Testy E2E Chrome działają tylko w zadaniu `e2e` (K11); w macierzy nie ustawiamy SKILLSYNC_E2E_CHROME,
 # więc ich skipy muszą mieścić się w bazie (kategoria e2e-chrome).
-# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow.
+# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow. Wyjątek: upload-artifact raportów awarii macOS przypięty po SHA.
 name: ci
 
 on:
@@ -157,6 +157,7 @@ jobs:
           PLAN_MODULES: ${{ needs.plan.outputs.modules }}
           SHARDS: ${{ matrix.shards }}
           SHARD_INDEX: ${{ matrix.index }}
+          PYTHONFAULTHANDLER: '1'
         run: |
           set -o pipefail
           # The 30 slowest tests go to the end of every log (`--durations` exists from Python 3.12); the skips check ignores those lines.
@@ -196,6 +197,15 @@ jobs:
           if [ -f "$RUNNER_TEMP/unittest.log" ]; then
             $PY scripts/check_skips.py "$RUNNER_TEMP/unittest.log" --system "${{ matrix.os }}" --mode "${{ matrix.mode }}" --emit || true
           fi
+      - name: Crash reports (macOS)
+        # Pinned by sha (v7.0.2). A Python segfault leaves its report here; no report does not change the result.
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.mode }}-${{ matrix.index }}-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: warn
+          retention-days: 7
 
   tests:
     # The single required check of the ruleset (the names of the `test` jobs depend on the tier and the shard). Blocking = every cell that has no

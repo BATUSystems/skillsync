@@ -20,6 +20,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **Two starts of a dashboard or prototype server on one port at the same moment** could leave no server at all on Linux: both passed `bind()` and both were refused by `listen()` with "Address already in use". The refusal of `listen()` is now retried a few times with a random pause (about 100 ms in all); a port that somebody holds is reported as before.
 
+- **Repository and CI, no product change:** the step "Unit tests" of the `test` jobs sets `PYTHONFAULTHANDLER=1`, so a crashing Python prints a traceback; a failed macOS `test` job uploads `~/Library/Logs/DiagnosticReports` as an artifact (kept 7 days).
+
+### Fixed
+
+- **`status` and `doctor` report an `approved` plan whose work is finished.** A plan with every `## Progress` item checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) gets `needsHuman: closure` (or `pull_request` with a `Ticket:` without `PR:`) and the `doctor` warning, as an `in_progress` plan does. A plan waiting for "GO implement" (only act steps checked) is not reported. The Stop hook is unchanged and still blocks only `in_progress` plans. Plans already in this state start to be reported; see [docs/upgrading.md](docs/upgrading.md).
+- **A plan with finished work is not "abandoned".** `status`, the History tab and `plan abandon` share one definition, so such an `approved` plan is no longer offered for abandonment.
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking
