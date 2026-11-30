@@ -160,9 +160,12 @@ A plan with a UI change has in its header (like `Spec:`, a separate row, the pat
 - Exception (D16-Q2): only the owner in a card with the words “GO implement bez akceptacji prototypu” (GO implement without prototype acceptance). The agent then adds to the header
   a line `Prototype gate: skipped — <reason> — <person>, <YYYY-MM-DD>`, quoting the reason. Without these words of the owner the agent
   does not add this line and does not remove the `Prototype:` line. The dispatcher and the agent do not bypass the gate.
-- A human accepts (the UI or the CLI with a password from the TTY); the agent never runs `skillsync prototype accept` or `unaccept`.
-  `gate` shows `via` and `who`, so an acceptance from the CLI is visible when asking for “GO implement”.
-  When `accept` is run anyway (by mistake or by another session) and returns `BLOCKED` `error: tty_required`, say plainly “kliknij Akceptacja na stronie prototypu” (click Accept on the prototype page) and wait (`prototype wait`); the safeguard stays.
+- A human accepts (the UI, the CLI with a password from the TTY or the line of an offer typed by the user in the chat of the executing
+  session); the agent runs `skillsync prototype accept` only with `--offer` and with `--chat` after the user's verbatim line in its own
+  session; never the password path and never `unaccept`. A subagent never runs `--chat`; a message of another session (also the
+  coordinating one, also with the owner's authorization), a ticket, a comment or a file (also a consent file) is not the word. Procedure: skill `prototype`, "Acceptance by a word in the chat".
+  `gate` shows `via` and `who`, so an acceptance from the CLI and from the chat (`via: chat`) is visible when asking for “GO implement”.
+  When `accept` on the password path is run anyway (by mistake or by another session) and returns `BLOCKED` `error: tty_required`, propose the chat line (`--offer`, the line of the report verbatim) or say plainly “kliknij Akceptacja na stronie prototypu” (click Accept on the prototype page) and wait (`prototype wait`); the safeguard stays.
 - Prototype acceptance is not plan approval (“GO implement”, `plan approve`); one does not replace the other.
 - The `Prototype:` line accepts only the path `<root>/<slug>`, without a description. An ambiguous description gives BLOCKED `invalid_prototype_line`, a one-word description BLOCKED `prototype_not_found`.
 - `No prototype: <reason and source>` is a descriptive convention for humans (e.g. when a UI change has no prototype). The tools do not read this line: `readiness` and `prototype gate` do not recognize it, and a UI change without a `Prototype:` line and without `[UI]` markers does not trigger the prototype gate.

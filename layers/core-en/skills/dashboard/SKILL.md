@@ -58,7 +58,7 @@ skillsync dashboard show <project> [--json] [--plan docs/plans/<file>.md]   # on
 - The Act I tile has an "Open specification" button, Act II "Open plan" (when the file exists): a jump to the
   **Documents** tab with the file open.
 - The **Prototypes** tab (when there are prototypes; without login): title, iteration, accepted and stale screens, the write marker, threads, comments after acceptance, the plan gate and "Open" (a new browser tab). With `prototype.frame` also "Show in tab" (a sandboxed frame; while it is on screen there are no consent buttons).
-  A logged-in user has "Log in to prototypes" (session handoff without the roles `approver`, `acceptor`, `developer`) and the "Acceptances and threads" view without a frame (actions with a confirmation window, permission by roles).
+  A logged-in user has "Log in to prototypes" (session handoff without the roles `approver`, `acceptor`, `developer`) and the "Acceptances and threads" view without a frame (actions with a confirmation window, permission by roles; an acceptance by a word in the chat has "(chat)" next to the author, without the quote of the line).
 - The project wrapper (e.g. `scripts/status.sh`) and the port in the tunnel are added by the project, not by this skill.
 
 ## Worktree tabs and History

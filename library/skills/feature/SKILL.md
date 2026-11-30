@@ -198,7 +198,8 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    Plan z UI dostaje w nagłówku linię `Prototyp: <root>/<slug>` dla każdego prototypu, który powstał do tej zmiany.
    Plan z UI z linią `Prototyp: <root>/<slug>` ma bramkę prototypu: uruchom `skillsync prototype gate` przed prośbą
    o „GO implement” i ponownie po jej otrzymaniu. FAIL = odmowa startu aktu III z listą braków, BLOCKED = zgłoszenie.
-   Akceptacja prototypu to nie zatwierdzenie planu; agent nigdy nie uruchamia `skillsync prototype accept` ani `unaccept`.
+   Akceptacja prototypu to nie zatwierdzenie planu; agent uruchamia `skillsync prototype accept` tylko z `--offer` oraz z `--chat`
+   po dosłownej linii użytkownika w swojej sesji; nigdy drogą hasłową i nigdy `unaccept` (podumysł nigdy `--chat`).
    Wyjątek i szczegóły: [plan](references/plan-details.md#bramka-prototypu).
    Plan z fazami `[UI]` ma bramkę per faza (znacznik `[UI]` w tabeli kroków): faza `[UI]` startuje dopiero po `skillsync prototype gate
    <projekt> --plan <plan> --phase <Fn>` (FAIL albo BLOCKED = faza nie startuje; brak JSON-a przy kodzie wyjścia 2 = BLOCKED), a prośba
