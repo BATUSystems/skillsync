@@ -882,10 +882,10 @@ button.tab-att.is-on { border-color: var(--accent); color: var(--accent); }
 .ms-view, .ms-btn { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.25rem; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: .3rem .8rem; cursor: pointer; font: inherit; font-size: .9rem; }
 .ms-view:hover, .ms-btn:hover { background: var(--panel-2); }
 .ms-view[aria-current="page"] { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 600; }
-.ms-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; overflow-wrap: anywhere; }
-.ms-link:hover { color: var(--text); }
+.ms-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; overflow-wrap: anywhere; }
+.ms-link:hover { text-decoration-thickness: 2px; }
 .ms-view:focus-visible, .ms-btn:focus-visible, .ms-link:focus-visible, .ms-layers:focus-visible, .ms-plan-link:focus-visible, .ms-page-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ms-badge { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1.4; padding: .05rem .5rem; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+.ms-badge { display: inline-block; font-size: .75rem; font-weight: 600; line-height: 1.4; padding: .05rem .5rem; border-radius: 999px; border: 1px solid transparent; max-width: 100%; overflow-wrap: break-word; }
 .ms-ok { background: var(--done-soft); color: var(--text); border-color: var(--done); }
 .ms-warn { background: var(--warn-soft); color: var(--text); border-color: var(--warn); }
 .ms-bad { background: var(--bad-soft); color: var(--text); border-color: var(--bad); }
@@ -903,7 +903,6 @@ button.tab-att.is-on { border-color: var(--accent); color: var(--accent); }
 .ms-layer { display: flex; flex-direction: column; gap: .5rem; min-width: 0; border-left: 2px solid var(--line); padding-left: 10px; }
 .ms-layer > .ms-overline { margin: 0; min-height: 2.6em; overflow-wrap: anywhere; }
 .ms-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
-.ms-layer .ms-badge { white-space: normal; }
 .ms-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: .7rem .9rem; min-width: 0; box-shadow: var(--shadow); }
 .ms-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .6rem; margin: .4rem 0; font-size: .88rem; }
 .ms-dl dt { color: var(--muted); }

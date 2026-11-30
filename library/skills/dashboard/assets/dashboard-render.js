@@ -4447,13 +4447,13 @@
     }
 
     // ---- navigation inside the view (no address of its own: the host keeps `?tab=milestones`)
-    let want = null;
+    let want = null, reveal = false;   // `reveal`: the way back scrolls the page to the control that takes the focus (a redraw does not move the page)
     function openMilestone(id) { if (!MS_ID.test(id)) return; ui.sel = id; ui.part = "packages"; want = "title"; render(); }
-    function back() { const from = ui.sel; ui.sel = null; want = from ? "open:" + from : "view:" + ui.view; render(); }
-    function focusKey(key) {
+    function back() { const from = ui.sel; ui.sel = null; want = from ? "open:" + from : "view:" + ui.view; reveal = true; render(); }
+    function focusKey(key, scroll) {
       if (!key) return false;
       const el = key === "title" ? root.querySelector("#ms-detail-title") : Array.from(root.querySelectorAll("[data-ms-focus]")).find((x) => x.getAttribute("data-ms-focus") === key);
-      if (el && typeof el.focus === "function") { el.focus({ preventScroll: key !== "title" }); return true; }
+      if (el && typeof el.focus === "function") { el.focus({ preventScroll: !scroll && key !== "title" }); return true; }
       return false;
     }
     function viewButton(key, label, count, kind) {
@@ -4484,9 +4484,9 @@
       fill(root, h("h2", { class: "ms-heading" }, t("ui.ms.heading")), sourceLine(), branch, body);
       const columns = root.querySelector(".ms-layers");
       if (columns && ui.scrollX) columns.scrollLeft = ui.scrollX;
-      const target = want || had;
-      want = null;
-      if (target && !focusKey(target) && had) focusKey("view:" + ui.view);
+      const target = want || had, scroll = reveal;
+      want = null; reveal = false;
+      if (target && !focusKey(target, scroll) && had) focusKey("view:" + ui.view);
     }
     root.classList.add("ms-root");
     root.addEventListener("focusin", (e) => { const key = e.target && typeof e.target.getAttribute === "function" ? e.target.getAttribute("data-ms-focus") : null; if (key) focused = key; });

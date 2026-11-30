@@ -490,11 +490,10 @@ class Timing(Tree):
         self.assertEqual(code, 0, err)
         self.assertIn('milestones', json.loads(out))
         sys.stderr.write(f'\n[milestone timing] part {part:.3f} s, whole status {whole:.3f} s ({platform.system()}, CI={bool(os.environ.get("CI"))})\n')
-        if platform.system() != 'Linux':
-            return
-        self.assertLess(whole, self.WHOLE, 'the whole `skillsync status`')
-        if not os.environ.get('CI'):
-            self.assertLess(part, self.PART, 'the milestone part of `status`')
+        if platform.system() == 'Linux':   # the time limits only; the content of the status is checked above on every system
+            self.assertLess(whole, self.WHOLE, 'the whole `skillsync status`')
+            if not os.environ.get('CI'):
+                self.assertLess(part, self.PART, 'the milestone part of `status`')
 
 
 if __name__ == '__main__':

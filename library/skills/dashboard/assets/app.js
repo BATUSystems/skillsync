@@ -372,7 +372,7 @@
   const tabEntry = (tab, active, waiting) => ({ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active, waiting, readOnly: false, gone: false });
   // The tab that is gone and still on the page: a marked entry after the listed ones, and the alert that says why nothing can be approved there.
   const isGhost = () => held() && !st.tabs.some((tab) => tab.id === st.tab);
-  const ghostTab = () => ({ id: st.tab, name: st.gone[st.tab].name, sub: "", active: !inArchive(), waiting: false, readOnly: true, gone: true });
+  const ghostTab = () => ({ id: st.tab, name: st.gone[st.tab].name, sub: "", active: !inArchive() && !inProject(), waiting: false, readOnly: true, gone: true });
   const goneAlert = () => ({ kind: "error", title: ["ui.wt.goneTitle", { name: st.gone[st.tab].name }], body: ["ui.wt.goneBody", {}], dismiss: null });
   const outcomeAlert = () => (st.outcome.ok ? { kind: "info", title: ["ui.wt.otherDone", { word: st.outcome.word, name: st.outcome.name }], body: null, dismiss: "outcome" }
     : { kind: "warn", title: ["ui.wt.otherRefused", { word: st.outcome.word, name: st.outcome.name }], body: ["ui.wt.otherReason", { reason: st.outcome.reason }], dismiss: "outcome" });
@@ -394,7 +394,7 @@
   }
   // A server with ONE tab has no bar, unless there is something to say: a hidden worktree (that tab and "show all"), the milestones of the project (that tab and the
   // project item), an unknown tab in the address, or a tab that is gone from under the page (the marked tab next to the one that is left, for the user to choose).
-  // No History there.
+  // No History there. Next to a gone tab the project item is drawn only while its view is on the page (the view stays, and it is the selected item).
   const loneBar = () => !st.multi && (isGhost() || (st.tabs.length === 1 && Boolean(st.unknownId || st.outcome || hasMilestones() || (Array.isArray(st.hidden) && st.hidden.length > 0))));
   function loneModel() {
     const ghost = isGhost();
@@ -404,7 +404,7 @@
     if (ghost) alerts.push(goneAlert());
     if (st.outcome) alerts.push(outcomeAlert());
     if (st.unknownId) alerts.push(unknownAlert());
-    return { tabs, project: hasMilestones() && !ghost ? { active: inProject() } : null, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
+    return { tabs, project: hasMilestones() && (!ghost || inProject()) ? { active: inProject() } : null, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
   function renderBar() {
     if (!bar) return;
@@ -543,7 +543,7 @@
     const main = st.tabs.find((tab) => tab.kind === "main");
     if (!main || typeof path !== "string" || !path) return;
     const view = "docs:" + path;
-    if (main.id === st.tab || !st.multi) {
+    if (main.id === st.tab || (!st.multi && !held())) {   // a gone tab has no documents: the choice goes to the tab of the main directory
       selectTab(st.tab || main.id);
       board.setDoc(path); board.setView("docs", false);
       try { history.replaceState(null, "", location.pathname + location.search + "#" + encodeURIComponent(view)); } catch { /* the address stays */ }
@@ -883,7 +883,11 @@
   window.addEventListener("popstate", () => {
     const id = readTab();
     if (!st.multi) {   // one tab: Back and Forward never change the content by themselves; they can only choose the tab that is left instead of a gone one
-      if (held()) { const to = id || st.current; if (st.tabs.some((tab) => tab.id === to)) selectTab(to, { push: false }); }
+      if (held()) {   // also back to the milestones, and from them to the page of the gone tab that lies under them
+        const to = id || st.current;
+        if (id === MS) selectProject({ push: false });
+        else if ((st.ms && to === st.tab) || st.tabs.some((tab) => tab.id === to)) selectTab(to, { push: false });
+      }
       else if (id === MS) selectProject({ push: false });
       else if (st.ms) selectTab(st.tab, { push: false });
       else if (st.tab && id && id !== st.tab) { try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ } }

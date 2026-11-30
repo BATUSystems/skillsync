@@ -451,6 +451,10 @@ ctx.DashboardRenderer = {
 };
 if (!sc.noArchive) ctx.DashboardRenderer.createArchiveView = (el, deps) => { ctx.archDeps = deps; return { update: (m) => { log.archive.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 if (!sc.noBar) ctx.DashboardRenderer.createTabBar = (el, deps) => { ctx.barDeps = deps; return { update: (m) => { log.models.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
+if (sc.milestones) {   // the project item: its own root and a fake view of the milestones
+  roots.wmilestones = { ownerDocument: {}, id: 'wmilestones', hidden: true, setAttribute() {}, removeAttribute() {} };
+  ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update() {}, relabel() {} }; };
+}
 vm.createContext(ctx);
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
 (async () => {
@@ -484,6 +488,8 @@ const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) 
     }
     else if (step.op === 'bar') ctx.barDeps[step.name](...(step.args || []));
     else if (step.op === 'arch') ctx.archDeps[step.name](...(step.args || []));
+    else if (step.op === 'ms') ctx.msDeps[step.name](...(step.args || []));
+    else if (step.op === 'openMilestone') ctx.deps.actions.openMilestone(step.ref);
     else if (step.op === 'key') { const target = step.inInput ? { closest: () => ({}) } : { closest: () => null }; listeners_doc.keydown && listeners_doc.keydown({ key: step.key, ctrlKey: Boolean(step.ctrlKey), target }); log.themes = doc.documentElement.dataset.theme ? [doc.documentElement.dataset.theme] : []; }
     else if (step.op === 'tick') { for (const timer of timers) if (timer.ms === step.ms) timer.fn(); }
     else if (step.op === 'visibility') doc.visibilityState = step.value;
@@ -497,6 +503,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) 
   }
   log.hashes.push(location.hash);
   log.panels = { app: roots.app.hidden, history: roots.whistory.hidden };
+  if (sc.milestones) log.panels.milestones = roots.wmilestones.hidden;
   console.log(JSON.stringify({ storage, log, results, session: ctx.deps.session(), title: doc.title, location: { search: location.search, hash: location.hash } }));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -1165,6 +1172,65 @@ class TabsPageAdapter(unittest.TestCase):
         out = run_page(routes=routes, steps=[{"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_B, TAB_C)}, {"op": "poll"}, {"op": "approve"}])
         self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_B, False, False), (TAB_C, False, False), (TAB_A, True, True)])
         self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [])
+
+    # ---------------------------------------------------------------------------------------------------------------- a tab goes under the milestone view
+    def _under_milestones(self, *steps, left=(TAB_A,)):
+        """The page watches the worktree B, the user opens the project item, then B is detached; `left` = the tabs of the next lists."""
+        routes = {"/api/tabs": tabs_body(TAB_A, TAB_B, TAB_C) if len(left) > 1 else tabs_body(TAB_A, TAB_B), "/api/status": status_body(milestones=[], releases=[]),
+                  "/_api/v1/session": session_route(), "/api/approve": {"status": 200, "body": {"word": "CP"}}}
+        return run_page(routes=routes, search="?tab=" + TAB_B, storage={"dashboard:terminalNote": "1"}, milestones=True,
+                        steps=[{"op": "select", "id": "milestones"}, {"op": "route", "path": "/api/tabs", "value": tabs_body(*left)}, {"op": "poll"}, {"op": "poll"}, *steps])
+
+    def assert_bar(self, out, project, *tabs):
+        model = last_model(out)
+        self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in model["tabs"]], list(tabs))
+        self.assertEqual(model["project"], project)
+
+    def assert_nothing_switched(self, out):
+        self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [])
+        self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B], "no stream of another tab")
+        self.assertEqual(out["log"]["creates"], 1, "what was on the page stays")
+        self.assertTrue(all("tab=" + TAB_B in url for url in urls(out, "/api/status")))
+
+    def test_a_tab_that_goes_under_the_milestone_view_leaves_the_project_item_selected(self):
+        for left in ((TAB_A,), (TAB_A, TAB_C)):
+            with self.subTest(left=left):
+                out = self._under_milestones({"op": "approve"}, left=left)
+                self.assert_bar(out, {"active": True}, *[(tab, False, False) for tab in left], (TAB_B, True, False))
+                self.assertIn(["ui.wt.goneTitle", {"name": "ENROLL-6431"}], [alert["title"] for alert in last_model(out)["alerts"]])
+                self.assertEqual(out["log"]["panels"], {"app": True, "history": True, "milestones": False})
+                self.assertEqual(out["location"]["search"], "?tab=milestones")
+                self.assertEqual(out["results"][0]["code"], "tabGone")
+                self.assert_nothing_switched(out)
+
+    def test_leaving_the_view_for_the_gone_tab_keeps_its_rules(self):
+        for leave in ({"op": "select", "id": TAB_B}, {"op": "popstate", "url": "/?tab=" + TAB_B}):
+            with self.subTest(leave=leave["op"]):
+                out = self._under_milestones(leave, {"op": "poll"}, {"op": "approve"})
+                self.assert_bar(out, None, (TAB_A, False, False), (TAB_B, True, True))
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], "?tab=" + TAB_B)
+                self.assertEqual(out["results"][0]["code"], "tabGone")
+                self.assert_nothing_switched(out)
+        # Forward, or the link of a plan on that page: the view again, with its item selected
+        for back in ({"op": "popstate", "url": "/?tab=milestones"}, {"op": "openMilestone", "ref": "M1/P1"}):
+            with self.subTest(back=back["op"]):
+                out = self._under_milestones({"op": "select", "id": TAB_B}, back)
+                self.assert_bar(out, {"active": True}, (TAB_A, False, False), (TAB_B, True, False))
+                self.assertEqual(out["log"]["panels"], {"app": True, "history": True, "milestones": False})
+                self.assert_nothing_switched(out)
+
+    def test_the_choice_of_the_remaining_tab_or_of_a_document_leaves_the_gone_one_from_the_view(self):
+        for choice in ({"op": "select", "id": TAB_A}, {"op": "ms", "name": "onOpenDoc", "args": ["docs/releases.md"]}):
+            with self.subTest(choice=choice["op"]):
+                out = self._under_milestones(choice, {"op": "poll"})
+                self.assert_bar(out, {"active": False}, (TAB_A, False, True))
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], "?tab=" + TAB_A)
+                self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B, "/events"])
+                self.assertEqual(out["log"]["creates"], 2, "its own renderer")
+                if choice["op"] == "ms":
+                    self.assertEqual(out["location"]["hash"], "#docs%3Adocs%2Freleases.md")
 
     def test_an_unknown_tab_on_a_server_with_one_tab_is_said(self):
         routes = {"/api/tabs": tabs_body(TAB_A), "/api/status": status_body()}
