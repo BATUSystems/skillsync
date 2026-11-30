@@ -290,6 +290,160 @@ def problems_contracts(ci, smoke):
     return errs
 
 
+# ---- install.ps1: expected failures, the release tag, a running server (CORE-2101-PS1SMOKE) ----------------------------
+
+DOCS_INSTALLATION = ROOT / "docs" / "installation.md"
+# `$LASTEXITCODE -ne 2` / `-eq 3`: the step expects a non-zero exit code of a native command
+EXPECTS_NONZERO_RE = re.compile(r"\$LASTEXITCODE\s+-(?:ne|eq)\s+[1-9]\d*\b")
+PSNATIVE_OFF = "$PSNativeCommandUseErrorActionPreference = $false"
+ISOLATION = ("$env:HOME =", "$env:USERPROFILE =", "$env:LOCALAPPDATA =", "$env:APPDATA =", "$env:UV_TOOL_DIR =", "$env:UV_TOOL_BIN_DIR =",
+             "$env:SKILLSYNC_CONFIG =")
+
+
+def pwsh_steps(job):
+    for step in steps_of(job):
+        if "run" in step and effective_shell(job, step) == "pwsh":
+            yield step
+
+
+def code_lines(run):
+    """The lines of a PowerShell script without blank lines and comments."""
+    return [line.strip() for line in run.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def in_order(text, needles):
+    """The first needle that is missing or comes before the one in front of it (None: all in this order)."""
+    at = 0
+    for needle in needles:
+        found = text.find(needle, at)
+        if found < 0:
+            return needle
+        at = found + len(needle)
+    return None
+
+
+def documented_one_liner(docs_text):
+    """The one-liner of docs/installation.md with the repository and the tag as the step has them (`$env:REPOSITORY`, `$env:TAG`)."""
+    lines = [line.strip() for line in docs_text.splitlines() if line.strip().startswith("powershell ") and "| iex" in line]
+    if len(lines) != 1:
+        return None
+    return lines[0].replace("BATUSystems/skillsync/<tag>", "$env:REPOSITORY/$env:TAG")
+
+
+def problems_pwsh_expected_failures(workflows):
+    """K6: a pwsh step that expects a non-zero exit code ends with an explicit `exit 0` after its checks (the runner appends `exit $LASTEXITCODE`,
+    so the expected code would fail the step after a passed check) and turns PSNativeCommandUseErrorActionPreference off (PowerShell 7.4+ throws
+    on a non-zero native exit code under ErrorActionPreference Stop, before the check)."""
+    errs = []
+    for wname, wf in workflows.items():
+        for jname, job in wf["jobs"].items():
+            for step in pwsh_steps(job):
+                run = step["run"]
+                if not EXPECTS_NONZERO_RE.search(run):
+                    continue
+                where = f"{wname}/{jname}/{step.get('name')}"
+                lines = code_lines(run)
+                if not lines or lines[-1] != "exit 0":
+                    errs.append(f"{where}: expects a non-zero exit code but does not end with `exit 0`")
+                first = EXPECTS_NONZERO_RE.search(run).start()
+                if PSNATIVE_OFF not in run[:first]:
+                    errs.append(f"{where}: expects a non-zero exit code but does not set {PSNATIVE_OFF} before the check")
+    return errs
+
+
+def problems_release_ps1(smoke, docs_text):
+    """K1, K2, K5: release-smoke installs from the tag on Windows with the documented one-liner, then with the script block form and `--yes`."""
+    job = smoke["jobs"]["release-smoke"]
+    steps = steps_of(job)
+    found = [s for s in steps if "install.ps1" in str(s.get("run", ""))]
+    if len(found) != 1:
+        return [f"release-smoke: {len(found)} steps run install.ps1 (one expected)"]
+    step = found[0]
+    errs = []
+    run = step["run"]
+    if step.get("if") != "runner.os == 'Windows'":
+        errs.append(f"release-smoke install.ps1: if {step.get('if')!r}")
+    if effective_shell(job, step) != "pwsh":
+        errs.append("release-smoke install.ps1: shell is not pwsh")
+    names = [s.get("name") for s in steps]
+    if "Version equals the tag" not in names or steps.index(step) < names.index("Version equals the tag"):
+        errs.append("release-smoke install.ps1: must follow `Install from the tag` and `Version equals the tag`")
+    env = step.get("env") or {}
+    if "github.repository" not in str(env.get("REPOSITORY", "")) or "github.ref_name" not in str(env.get("TAG", "")):
+        errs.append("release-smoke install.ps1: REPOSITORY and TAG must come from the GitHub context through env")
+    if "${{" in run:
+        errs.append("release-smoke install.ps1: a GitHub expression interpolated in the script (use env)")
+    if "SKILLSYNC_INSTALL_SPEC" in run:
+        errs.append("release-smoke install.ps1: SKILLSYNC_INSTALL_SPEC would skip the install from the tag and its version check")
+    one_liner = documented_one_liner(docs_text)
+    if one_liner is None:
+        return errs + ["docs/installation.md: not exactly one documented `powershell ... | iex` line"]
+    lines = [line.strip() for line in run.splitlines()]
+    if one_liner not in lines:
+        errs.append(f"release-smoke install.ps1: the documented one-liner is missing (expected the line {one_liner!r})")
+        return errs
+    at = run.find(one_liner)
+    before = run[:at]
+    for needle in ISOLATION:
+        if needle not in before:
+            errs.append(f"release-smoke install.ps1: no {needle} before the one-liner (isolation)")
+    missing = in_order(before, ("uv tool dir --bin", "uv tool uninstall skillsync", "$env:PATH =", "Get-Command skillsync", "$env:SKILLSYNC_NO_SETUP = '1'"))
+    if missing:
+        errs.append(f"release-smoke install.ps1: before the one-liner {missing!r} is missing or out of order "
+                    "(the tool of the earlier step leaves PATH, install only)")
+    missing = in_order(run[at:], (one_liner, "$LASTEXITCODE -ne 0", "--version", "-ne $expected", "Remove-Item Env:SKILLSYNC_NO_SETUP",
+                                  "[scriptblock]::Create(", "--yes", "$LASTEXITCODE -ne 0", "layers check", "$LASTEXITCODE -ne 0"))
+    if missing:
+        errs.append(f"release-smoke install.ps1: after the one-liner {missing!r} is missing or out of order")
+    code = code_lines(run)
+    for call in (one_liner, "& ([scriptblock]::Create($s)) --yes"):
+        nxt = code[code.index(call) + 1] if call in code and code.index(call) + 1 < len(code) else ""
+        if not nxt.startswith("if ($LASTEXITCODE -ne 0)"):
+            errs.append(f"release-smoke install.ps1: the exit code of {call!r} is not checked on the next line")
+    if "$expected = 'skillsync ' + ($env:TAG -replace '^v', '')" not in before:
+        errs.append("release-smoke install.ps1: the expected version is not taken from the tag")
+    return errs
+
+
+def problems_server_block(ci):
+    """K3, K4: install-smoke on Windows starts a status page server, install.ps1 refuses the update (code 2), SKILLSYNC_INSTALL_STOP_SERVERS=1
+    stops it; the server is stopped in `finally` also after a failure."""
+    job = ci["jobs"]["install-smoke"]
+    found = [s for s in steps_of(job) if "dashboard serve" in str(s.get("run", ""))]
+    if len(found) != 1:
+        return [f"install-smoke: {len(found)} steps start a status page server (one expected)"]
+    step = found[0]
+    errs = []
+    run = step["run"]
+    where = "install-smoke server block"
+    if step.get("if") != "runner.os == 'Windows'" or effective_shell(job, step) != "pwsh":
+        errs.append(f"{where}: must run only on Windows in pwsh")
+    names = [s.get("name") for s in steps_of(job)]
+    if "Uninstall the tool" not in names or steps_of(job).index(step) > names.index("Uninstall the tool"):
+        errs.append(f"{where}: must come before `Uninstall the tool`")
+    first_install = run.find("install.ps1")
+    for needle in ISOLATION + ("$env:SKILLSYNC_INSTALL_SPEC = $wheel",):
+        if needle not in run[:first_install]:
+            errs.append(f"{where}: no {needle} before the first install.ps1 (isolation)")
+    if "Get-Command skillsync" not in run[:first_install]:
+        errs.append(f"{where}: no check that no skillsync of the earlier steps is on PATH")
+    serve = next((line for line in code_lines(run) if "dashboard serve" in line), "")
+    if not ("--detach" in serve and "--port" in serve and "$work" in serve):
+        errs.append(f"{where}: `dashboard serve <temporary directory> --detach --port` expected, got {serve!r}")
+    if "servers list --json" not in run or ".alive" not in run:
+        errs.append(f"{where}: the live servers are not read from `servers list --json`")
+    missing = in_order(run, ("try {", "install.ps1", "$LASTEXITCODE -ne 0", "dashboard serve", "(Get-LiveServers) -ne 1",
+                             "$env:SKILLSYNC_NO_SETUP = '1'", "install.ps1", "$LASTEXITCODE -ne 2", "--version", "$LASTEXITCODE -ne 0",
+                             "$env:SKILLSYNC_INSTALL_STOP_SERVERS = '1'", "install.ps1", "$LASTEXITCODE -ne 0", "(Get-LiveServers) -ne 0",
+                             "} finally {", "servers stop --all"))
+    if missing:
+        errs.append(f"{where}: {missing!r} is missing or out of order")
+    tail = run[run.rfind("} finally {"):] if "} finally {" in run else ""
+    if "dashboard serve" in tail:
+        errs.append(f"{where}: the server is started outside the try block")
+    return errs
+
+
 def problems_uses(workflows):
     errs = []
     for wname, wf in workflows.items():
@@ -378,6 +532,19 @@ class CiWorkflowTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("bash"), "brak bash w PATH: nie można uruchomić bash -n")
     def test_embedded_bash_syntax(self):
         self.assertEqual(problems_bash_syntax(self.wfs, shutil.which("bash")), [])
+
+    def test_pwsh_steps_that_expect_a_failure_end_with_exit_0(self):
+        self.assertEqual(problems_pwsh_expected_failures(self.wfs), [])
+        # the rule is not empty: at least the foreign skillsync and the running server steps expect a non-zero code
+        expecting = [s.get("name") for wf in self.wfs.values() for job in wf["jobs"].values() for s in pwsh_steps(job)
+                     if EXPECTS_NONZERO_RE.search(s["run"])]
+        self.assertGreaterEqual(len(expecting), 2, expecting)
+
+    def test_release_smoke_installs_with_install_ps1_from_the_tag(self):
+        self.assertEqual(problems_release_ps1(self.smoke, DOCS_INSTALLATION.read_text(encoding="utf-8")), [])
+
+    def test_install_smoke_refuses_the_update_while_a_server_runs(self):
+        self.assertEqual(problems_server_block(self.ci), [])
 
     def test_ui_verify_e2e_step_runs_chrome_without_the_sandbox_and_names_failed_tests(self):
         # Ubuntu 24.04 runners restrict unprivileged user namespaces, so Chrome with its sandbox does not start: the test step sets the test-only
@@ -526,6 +693,107 @@ class MutationTests(unittest.TestCase):
         ci, smoke = self.mut()
         ci["jobs"]["test"]["steps"][0]["uses"] = "actions/checkout@main"
         self.assertTrue(problems_uses({"ci.yml": ci}))
+
+    def _step(self, wf, job, needle):
+        return next(s for s in wf["jobs"][job]["steps"] if needle in str(s.get("run", "")))
+
+    def test_pwsh_expected_failure_mutations(self):
+        def drop_exit(step):
+            step["run"] = step["run"].rstrip("\n").rsplit("\n", 1)[0] + "\n"
+        mutations = {
+            "foreign: no exit 0": ("install-smoke", "refuses a foreign", drop_exit),
+            "server: no exit 0": ("install-smoke", "dashboard serve", drop_exit),
+            "foreign: native errors throw": ("install-smoke", "refuses a foreign",
+                                             lambda s: s.update(run=s["run"].replace(PSNATIVE_OFF, ""))),
+            "server: native errors throw": ("install-smoke", "dashboard serve", lambda s: s.update(run=s["run"].replace(PSNATIVE_OFF, ""))),
+            "exit 0 inside the try": ("install-smoke", "dashboard serve",
+                                      lambda s: s.update(run=s["run"].replace("} finally {", "exit 0\n} finally {").rstrip("\n").rsplit("\n", 1)[0])),
+            "a new expectation without exit 0": ("install-smoke", "without uv on PATH",
+                                                 lambda s: s.update(run=s["run"] + "if ($LASTEXITCODE -ne 3) { throw 'x' }\n")),
+        }
+        for label, (job, needle, mutate) in mutations.items():
+            with self.subTest(mutation=label):
+                ci, smoke = self.mut()
+                mutate(next(s for s in ci["jobs"][job]["steps"] if needle in str(s.get("name", "")) + str(s.get("run", ""))))
+                self.assertTrue(problems_pwsh_expected_failures({"ci.yml": ci, "release-smoke.yml": smoke}))
+
+    def test_release_ps1_mutations(self):
+        docs = DOCS_INSTALLATION.read_text(encoding="utf-8")
+        line = documented_one_liner(docs)
+        self.assertIsNotNone(line)
+
+        def sub(old, new):
+            return lambda s: s.update(run=s["run"].replace(old, new))
+        mutations = {
+            "every system": lambda s: s.pop("if"),
+            "bash": lambda s: s.update(shell="bash"),
+            "interpolated tag": sub("$env:TAG/install.ps1 | iex", "${{ github.ref_name }}/install.ps1 | iex"),
+            "no env": lambda s: s.pop("env"),
+            "other one-liner": sub("exit (Get-Variable LASTEXITCODE -ValueOnly)", "exit $LASTEXITCODE"),
+            "no NoProfile": sub("powershell -NoProfile -ExecutionPolicy", "powershell -ExecutionPolicy"),
+            "local wheel": sub("$env:SKILLSYNC_NO_SETUP = '1'", "$env:SKILLSYNC_NO_SETUP = '1'\n$env:SKILLSYNC_INSTALL_SPEC = 'x.whl'"),
+            "no uninstall": sub("uv tool uninstall skillsync", "uv --version"),
+            "own HOME missing": sub("$env:USERPROFILE =", "$env:USERPROFILE_X ="),
+            "setup in the one-liner": sub("$env:SKILLSYNC_NO_SETUP = '1'", "$env:SKILLSYNC_NO_SETUP = ''"),
+            "no exit code check": sub("if ($LASTEXITCODE -ne 0) { throw \"the one-liner", "if ($false) { throw \"the one-liner"),
+            "no version check": sub("-ne $expected", "-ne $actual"),
+            "no script block form": sub("[scriptblock]::Create(", "[string]::Concat("),
+            "no --yes": sub("--yes", "--org x"),
+            "no layers check": sub("layers check", "layers list"),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(mutation=label):
+                _, smoke = self.mut()
+                mutate(self._step(smoke, "release-smoke", "install.ps1"))
+                self.assertTrue(problems_release_ps1(smoke, docs))
+        with self.subTest(mutation="moved before the version check"):
+            _, smoke = self.mut()
+            steps = smoke["jobs"]["release-smoke"]["steps"]
+            step = self._step(smoke, "release-smoke", "install.ps1")
+            steps.insert(3, steps.pop(steps.index(step)))
+            self.assertTrue(problems_release_ps1(smoke, docs))
+        with self.subTest(mutation="the documented line changed"):
+            _, smoke = self.mut()
+            self.assertTrue(problems_release_ps1(smoke, docs.replace("| iex; exit (Get-Variable", "| iex; exit (Get-Variable -Name")))
+        with self.subTest(mutation="no step"):
+            _, smoke = self.mut()
+            steps = smoke["jobs"]["release-smoke"]["steps"]
+            steps.remove(self._step(smoke, "release-smoke", "install.ps1"))
+            self.assertTrue(problems_release_ps1(smoke, docs))
+
+    def test_server_block_mutations(self):
+        def sub(old, new, count=-1):
+            return lambda s: s.update(run=s["run"].replace(old, new, count))
+        mutations = {
+            "every system": lambda s: s.pop("if"),
+            "no detach": sub("--detach", ""),
+            "no port": sub("--port $port", ""),
+            "no live server check": sub("(Get-LiveServers) -ne 1", "$false"),
+            "expects 0 while a server runs": sub("$LASTEXITCODE -ne 2", "$LASTEXITCODE -ne 0"),
+            "no --version after the refusal": sub("--version", "--help"),
+            "no stop variable": sub("$env:SKILLSYNC_INSTALL_STOP_SERVERS = '1'", "$env:SKILLSYNC_INSTALL_STOP_SERVERS = ''"),
+            "server left running": sub("(Get-LiveServers) -ne 0", "$false"),
+            "no finally": sub("} finally {", "}\n& {"),
+            "no stop in finally": sub("servers stop --all", "servers list"),
+            "shared home": sub("$env:LOCALAPPDATA =", "$LOCALAPPDATA ="),
+            "no wheel": sub("$env:SKILLSYNC_INSTALL_SPEC = $wheel", "$env:SKILLSYNC_INSTALL_SPEC = ''"),
+            "no PATH check": sub("Get-Command skillsync", "Get-Command uv"),
+            "no servers list": sub("servers list --json", "servers list"),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(mutation=label):
+                ci, _ = self.mut()
+                mutate(self._step(ci, "install-smoke", "dashboard serve"))
+                self.assertTrue(problems_server_block(ci))
+        with self.subTest(mutation="after the uninstall"):
+            ci, _ = self.mut()
+            steps = ci["jobs"]["install-smoke"]["steps"]
+            steps.append(steps.pop(steps.index(self._step(ci, "install-smoke", "dashboard serve"))))
+            self.assertTrue(problems_server_block(ci))
+        with self.subTest(mutation="no step"):
+            ci, _ = self.mut()
+            ci["jobs"]["install-smoke"]["steps"].remove(self._step(ci, "install-smoke", "dashboard serve"))
+            self.assertTrue(problems_server_block(ci))
 
     @unittest.skipUnless(shutil.which("bash"), "brak bash w PATH")
     def test_bash_syntax_error_detected(self):
