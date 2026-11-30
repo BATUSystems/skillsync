@@ -2731,7 +2731,8 @@ def _cmd_url(args):
 
 def register(subparsers):
     parser = subparsers.add_parser('dashboard', help='Project status page (JSON contract schema 1, docs/dashboard-contract.md)',
-                                   description='Project status page: print its JSON (show, metrics), serve it live (serve) or print the address of a running server (url).')
+                                   description='Project status page: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
+                                               'or choose the worktrees that have a tab (attach, detach).')
     actions = parser.add_subparsers(dest='dashboard_action', required=True)
     show = actions.add_parser('show', help='Print the dashboard JSON of a project (read-only)',
                               description='Print the dashboard JSON of a project (contract schema 1). Read-only.')
@@ -2816,6 +2817,8 @@ def register(subparsers):
     serve.set_defaults(func=_cmd_serve)
     from .dashboard_detach import register as register_detach
     register_detach(actions, serve)
+    from .dashboard_attach import register as register_attach
+    register_attach(actions)
     url = actions.add_parser('url', help='Print the address of a running `dashboard serve` of the project (read from the machine state)',
                          description='Print the address of a running `dashboard serve` of the project, read from the machine state. Read-only.')
     url.add_argument('path', nargs='?', default='.', help='Project path (default: .)')

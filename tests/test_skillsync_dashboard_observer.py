@@ -192,11 +192,13 @@ class Stack(wtt.Layout):
 
     # --- layout
     def live_worktree(self, name, *, age=0.0, branch=True, trace=True) -> Path:
-        """A worktree with a trace of work (a run and its own plan and spec), the manifest of a skillsync project and a branch of its own; `age`
+        """An attached worktree with a trace of work (a run and its own plan and spec), the manifest of a skillsync project and a branch of its own;
+        `trace=False`: neither the marker nor the trace; `age`
         seconds old (its files carry that time: the order of the tabs is by activity)."""
         wt = self.add_worktree(name)
         wtt.write(wt / ".github" / ".skillsync.yaml", "skills: [dashboard]\n")
         if trace:
+            wtt.attach(wt)
             stamp = time.time() - age
             for rel in (f".skillsync/runs/run-{name}/checkpoints.md", f".skillsync/runs/run-{name}/S1-implementer.md",
                         f".skillsync/runs/run-{name}/agents.jsonl", f"docs/plans/{name}.md", f"docs/specs/{name}.md"):
@@ -1509,6 +1511,7 @@ class WaitingOfEveryTab(Stack):
         template = make_project(self.tmp / "template")
         for rel in (".skillsync", "docs"):
             shutil.copytree(template / rel, self.other / rel, dirs_exist_ok=True)
+        wtt.attach(self.other)
         wtt.write(child(self.common / "refs" / "heads", "other"), sha_of("other") + "\n")
         wait_for_cp(self.other)
         self.tab = self.tab_of(self.other)
@@ -1645,6 +1648,7 @@ class WriteGuardIsFresh(Stack):
             for rel in (".skillsync", "docs"):
                 shutil.copytree(template / rel, root / rel, dirs_exist_ok=True)
             wait_for_cp(root)
+        wtt.attach(self.other)   # the start directory is pinned and needs no marker
         self.tab = self.tab_of(self.other)
         self.default = self.tab_of(self.starter)
         self.start(default=self.starter)

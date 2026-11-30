@@ -803,14 +803,33 @@ class IsExcluded(Layout):
         self.assertFalse(self.excluded(manifest_exclude=(str(self.tmp / "other"), str(self.main))))
 
 
+def attach(wt) -> Path:
+    """The marker of `dashboard attach`, written as a plain file."""
+    return write(Path(wt) / ".skillsync" / "dashboard-attach", "")
+
+
 class Discover(Layout):
-    def make(self, name, *, age=0.0, run=True, **kwargs) -> Path:
+    """The rules of the registry in the default mode `attached`; `DiscoverAuto` runs the same tests in the mode `auto`. `make(qualifies=True)` is a
+    worktree that gets a tab by the rule of the mode; `qualifies=False` has what only the OTHER mode would accept (a run without a marker, or a
+    marker without a run), so each test also proves that the other criterion does not count."""
+
+    MODE = "attached"
+    QUIET = "unattached"
+
+    def make(self, name, *, age=0.0, qualifies=True, **kwargs) -> Path:
         wt = self.add_worktree(name, **kwargs)
-        if run:
+        if self.MODE == "attached":
             self.run_dir(wt, mtime=NOW - age * DAY)
+            if qualifies:
+                attach(wt)
+        elif qualifies:
+            self.run_dir(wt, mtime=NOW - age * DAY)
+        else:
+            attach(wt)
         return wt
 
     def discover(self, **kwargs):
+        kwargs.setdefault("mode", self.MODE)
         kwargs.setdefault("now", NOW)
         kwargs.setdefault("warn", self.warnings.append)
         return dw.discover(self.project(), **kwargs)
@@ -830,20 +849,20 @@ class Discover(Layout):
         self.make("busy")
         self.assertEqual(ids(self.discover().tabs)[0], "main")
 
-    def test_worktree_with_a_trace_is_a_tab(self) -> None:
+    def test_worktree_that_qualifies_is_a_tab(self) -> None:
         wt = self.make("wt1")
         registry = self.discover()
         self.assertEqual(len(registry.tabs), 2)
         self.assertTrue(same(registry.tabs[1].path, wt))
 
-    def test_worktree_without_a_trace_is_hidden(self) -> None:
-        self.make("quiet", run=False)
+    def test_worktree_that_does_not_qualify_is_hidden(self) -> None:
+        self.make("quiet", qualifies=False)
         registry = self.discover()
         self.assertEqual(ids(registry.tabs), ["main"])
         self.assertEqual(bases(registry.hidden), ["quiet"])
 
-    def test_pinned_worktree_without_a_trace_is_a_tab(self) -> None:
-        wt = self.make("quiet", run=False)
+    def test_pinned_worktree_that_does_not_qualify_is_a_tab(self) -> None:
+        wt = self.make("quiet", qualifies=False)
         registry = self.discover(pinned=(str(wt),))
         self.assertEqual(bases(registry.tabs), ["main", "quiet"])
         self.assertEqual(list(registry.hidden), [])
@@ -864,22 +883,22 @@ class Discover(Layout):
 
     def test_hidden_holds_everything_that_show_all_must_reveal(self) -> None:
         self.make("old", age=20)
-        self.make("quiet", run=False)
+        self.make("quiet", qualifies=False)
         self.make("fresh", age=0.5)
         registry = self.discover()
         self.assertEqual(sorted(bases(registry.hidden)), ["old", "quiet"])
         self.assertEqual(sorted(bases(registry.tabs) + bases(registry.hidden)), ["fresh", "main", "old", "quiet"])
 
-    def test_hidden_reasons_name_trace_inactive_and_limit(self) -> None:
-        self.make("quiet", run=False)
+    def test_hidden_reasons_name_the_missing_criterion_inactive_and_limit(self) -> None:
+        self.make("quiet", qualifies=False)
         self.make("old", age=20)
         for index in range(dw.MAX_VISIBLE + 1):
             self.make(f"w{index:02d}", age=0.1 + index / 100)
         registry = self.discover()
         by_name = {Path(entry.path).name: registry.hidden_reasons[entry.id] for entry in registry.hidden}
-        self.assertEqual(by_name["quiet"], "trace")
+        self.assertEqual(by_name["quiet"], self.QUIET)
         self.assertEqual(by_name["old"], "inactive")
-        self.assertEqual(sorted(set(by_name.values())), ["inactive", "limit", "trace"])
+        self.assertEqual(sorted(set(by_name.values())), sorted(["inactive", "limit", self.QUIET]))
         self.assertEqual({name: reason for name, reason in by_name.items() if reason == "limit"}, {f"w{dw.MAX_VISIBLE:02d}": "limit", f"w{dw.MAX_VISIBLE - 1:02d}": "limit"})
         self.assertEqual(set(registry.hidden_reasons), {entry.id for entry in registry.hidden})
 
@@ -1000,12 +1019,12 @@ class Discover(Layout):
         registry = dw.discover(self.project())
         self.assertEqual(ids(registry.tabs)[0], "main")
 
-    def test_main_directory_removed_leaves_only_worktree_tabs_and_runs_are_the_trace(self) -> None:
+    def test_main_directory_removed_leaves_only_the_worktree_tabs_that_qualify(self) -> None:
         with_run = self.make("with-run")
-        only_plan = self.make("only-plan", run=False)
+        only_plan = self.make("only-plan", qualifies=False)
         write(only_plan / "docs" / "plans" / "new.md", "# new\n")
         project = dw.Project(root=str(with_run), common_dir=str(self.common), main_path=str(self.tmp / "gone"))
-        registry = dw.discover(project, now=NOW, warn=self.warnings.append)
+        registry = dw.discover(project, mode=self.MODE, now=NOW, warn=self.warnings.append)
         self.assertNotIn("main", ids(registry.tabs))
         self.assertEqual(bases(registry.tabs), ["with-run"])
         self.assertEqual(bases(registry.hidden), ["only-plan"])
@@ -1021,7 +1040,7 @@ class Discover(Layout):
 
     def test_fresh_worktree_in_a_repository_with_tracked_plans_stays_hidden(self) -> None:
         write(self.main / "docs" / "plans" / "p.md", "# p\n")
-        wt = self.make("fresh", run=False)
+        wt = self.make("fresh", qualifies=False)
         write(wt / "docs" / "plans" / "p.md", "# p\n")
         registry = self.discover()
         self.assertEqual(ids(registry.tabs), ["main"])
@@ -1058,6 +1077,89 @@ class Discover(Layout):
         self.symlink(decoy, wt)
         registry = self.discover(pinned=(str(wt),))
         self.assertEqual(ids(registry.tabs), ["main"])
+
+
+class DiscoverAuto(Discover):
+    """`dashboard.worktrees.mode: auto`, the behaviour of 2.1.x: the trace of work decides, the attach marker means nothing."""
+
+    MODE = "auto"
+    QUIET = "trace"
+
+
+class DiscoverAttached(Layout):
+    """The default mode (K23): a worktree has a tab when it is attached or pinned; `inactive_days`, the limit and the exclusion stay."""
+
+    def discover(self, **kwargs):
+        kwargs.setdefault("now", NOW)
+        return dw.discover(self.project(), **kwargs)
+
+    def reasons(self, registry) -> dict:
+        return {Path(entry.path).name: registry.hidden_reasons[entry.id] for entry in registry.hidden}
+
+    def test_the_default_mode_is_attached(self) -> None:
+        self.assertEqual(dw.DEFAULT_MODE, "attached")
+        wt = self.add_worktree("busy")
+        self.run_dir(wt, mtime=NOW)
+        write(wt / "docs" / "plans" / "new.md", "# new\n")
+        registry = self.discover()
+        self.assertEqual(ids(registry.tabs), ["main"])
+        self.assertEqual(self.reasons(registry), {"busy": "unattached"})
+
+    def test_an_attached_worktree_needs_no_trace_of_work(self) -> None:
+        wt = self.add_worktree("empty")
+        attach(wt)
+        registry = self.discover()
+        self.assertEqual(bases(registry.tabs), ["main", "empty"])
+        self.assertEqual(list(registry.hidden), [])
+
+    def test_an_attached_worktree_inactive_beyond_the_threshold_is_hidden_as_inactive(self) -> None:
+        wt = self.add_worktree("old")
+        attach(wt)
+        self.run_dir(wt, mtime=NOW - 8 * DAY)
+        registry = self.discover()
+        self.assertEqual(self.reasons(registry), {"old": "inactive"})
+        self.assertEqual(bases(self.discover(inactive_days=30).tabs), ["main", "old"])
+
+    def test_the_marker_decides_on_every_call(self) -> None:
+        wt = self.add_worktree("wt1")
+        marker = attach(wt)
+        self.assertEqual(bases(self.discover().tabs), ["main", "wt1"])
+        marker.unlink()
+        self.assertEqual(ids(self.discover().tabs), ["main"])
+
+    def test_exclusion_wins_over_the_marker(self) -> None:
+        marked, listed = self.add_worktree("marked"), self.add_worktree("listed")
+        for wt in (marked, listed):
+            attach(wt)
+        write(marked / ".skillsync" / "no-dashboard", "")
+        registry = self.discover(manifest_exclude=(str(listed),))
+        self.assertEqual(ids(registry.tabs), ["main"])
+        self.assertEqual(sorted(excluded_bases(registry)), ["listed", "marked"])
+        self.assertEqual(list(registry.hidden), [])
+
+    def test_a_marker_that_is_a_directory_does_not_attach(self) -> None:
+        wt = self.add_worktree("wt1")
+        (wt / ".skillsync" / "dashboard-attach").mkdir(parents=True)
+        self.assertEqual(ids(self.discover().tabs), ["main"])
+
+    def test_a_marker_that_is_a_symlink_does_not_attach(self) -> None:
+        wt = self.add_worktree("wt1")
+        real_file = write(self.tmp / "elsewhere", "")
+        (wt / ".skillsync").mkdir()
+        self.symlink(real_file, wt / ".skillsync" / "dashboard-attach")
+        self.assertEqual(ids(self.discover().tabs), ["main"])
+
+    def test_a_marker_behind_a_linked_skillsync_directory_does_not_attach(self) -> None:
+        wt = self.add_worktree("wt1")
+        elsewhere = self.tmp / "elsewhere"
+        write(elsewhere / "dashboard-attach", "")
+        self.symlink(elsewhere, wt / ".skillsync")
+        self.assertFalse(dw.is_attached(str(wt)))
+        self.assertEqual(ids(self.discover().tabs), ["main"])
+
+    def test_the_main_directory_needs_no_marker(self) -> None:
+        self.assertFalse(dw.is_attached(str(self.main)))
+        self.assertEqual(ids(self.discover().tabs), ["main"])
 
 
 class FeedbackStoreRoot(Layout):

@@ -81,7 +81,7 @@
     const first = sess.sig === "";
     sess.sig = sig;
     if (board.sessionChanged) board.sessionChanged();
-    if (st.multi) renderBar();   // before the list of the tabs came there is no bar to draw
+    if (st.multi || loneBar()) renderBar();   // before the list of the tabs came there is no bar to draw
     return !first;
   }
   // `lost` = the server just refused a write for want of a session: the page says that it has expired. A late answer is dropped.
@@ -364,10 +364,17 @@
     if (!store.get("terminalNote")) alerts.push({ kind: "info", title: ["ui.wt.noteTitle", {}], body: ["ui.wt.noteBody", {}], dismiss: "note" });
     return { tabs, archive: { count: historyCount(), active: inArchive() }, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
+  // A server with ONE tab has no bar, unless a worktree is not attached: then the bar holds that tab and "show all" (no History, no alerts).
+  const loneBar = () => !st.multi && st.tabs.length === 1 && Array.isArray(st.hidden) && st.hidden.some((item) => item.reason === "unattached");
+  function loneModel() {
+    const tab = st.tabs[0];
+    return { tabs: [{ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active: true, waiting: false, readOnly: false, gone: false }],
+      hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts: [], note: null };
+  }
   function renderBar() {
     if (!bar) return;
-    if (!st.multi) { bar.update({ tabs: [] }); } else {
-      bar.update(barModel());
+    if (!st.multi && !loneBar()) { bar.update({ tabs: [] }); } else {
+      bar.update(st.multi ? barModel() : loneModel());
       if (st.barLang !== board.lang()) { st.barLang = board.lang(); bar.relabel(); }
     }
     syncTitle();
@@ -379,7 +386,7 @@
   function syncBarHeight() {
     const root = document.documentElement;
     if (!root.style || typeof root.style.setProperty !== "function") return;
-    const top = st.multi && barRoot && !barRoot.hidden ? barRoot.firstElementChild : null;   // the host of the row and the list of hidden worktrees
+    const top = (st.multi || loneBar()) && barRoot && !barRoot.hidden ? barRoot.firstElementChild : null;   // the host of the row and the list of hidden worktrees
     const row = top ? top.firstElementChild : null;
     root.style.setProperty("--wt-h", (row ? Math.ceil(row.offsetHeight || 0) : 0) + "px");
     if (typeof ResizeObserver === "function") {
@@ -425,7 +432,7 @@
       st.tabs = list;
       for (const tab of list) { st.names[tab.id] = { name: tab.name }; delete st.gone[tab.id]; }
       st.current = TAB_RE.test(data.current) ? data.current : list.length ? list[0].id : null;
-      // worktrees that have no tab (inactive, over the limit): optional, only what the server lists; they have no token until `dashboard serve` runs in them
+      // worktrees that have no tab (not attached, without a trace, inactive, over the limit): optional, only what the server lists
       st.hidden = Array.isArray(data.hidden) ? data.hidden.filter((item) => item && typeof item.name === "string").map((item) => ({ name: item.name,
         lastActivity: typeof item.lastActivity === "string" ? item.lastActivity : null, reason: typeof item.reason === "string" ? item.reason : "" })).slice(0, 64) : null;
       const wasMulti = st.multi;

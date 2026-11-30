@@ -1239,6 +1239,7 @@ class PagePrivacyTests(PrototypeCase):
         self.tree = self.tmp / "drzewo-robocze"
         git("worktree", "add", "-q", "-b", "druga", str(self.tree))
         write(self.tree / ".skillsync" / "runs" / "2026-01-10-demo-etap-1" / "checkpoints.md", run.read_text(encoding="utf-8"))
+        write(self.tree / ".skillsync" / "dashboard-attach", "")   # a worktree has a tab only when it is attached (CORE-2100-MILESTONE)
         source = json.dumps(str(CLI.parent))
         write(Path(self.env["SKILLSYNC_CONFIG"]), f"layers:\n  - id: core\n    kind: core\n    source: {source}\n    subdir: library\n"
                                                   f"    path: {source}\nlayer_rules:\n  - match: ['**']\n    use: [core]\n")

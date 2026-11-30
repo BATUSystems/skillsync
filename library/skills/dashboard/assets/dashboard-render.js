@@ -679,12 +679,12 @@
     "ui.wt.goneBody": "Zgody są niedostępne (410), nic nie zostało zapisane. Przełącz się na inną zakładkę.",
     "ui.wt.goneSub": "usunięty",
     "ui.wt.goneTitle": "Worktree {name} został usunięty",
-    "ui.wt.hiddenHint": "Te worktree nie mają zakładki: są nieaktywne albo poza limitem widocznych. Aby dodać zakładkę, uruchom `skillsync dashboard serve` w jego katalogu.",
+    "ui.wt.hiddenHint": "Niedołączone, bez śladu pracy, nieaktywne albo poza limitem. Niedołączony worktree dołącza `skillsync dashboard attach KATALOG`; `skillsync dashboard serve` w jego katalogu pokazuje go do końca życia serwera.",
     "ui.wt.hiddenName": "worktree",
-    "ui.wt.hiddenTitle": "Nieaktywne i bez śladu pracy",
+    "ui.wt.hiddenTitle": "Worktree bez zakładki",
     "ui.wt.hiddenWhen": "ostatnia aktywność",
     "ui.wt.hiddenWhy": "powód ukrycia",
-    "ui.wt.hideAll": "ukryj nieaktywne",
+    "ui.wt.hideAll": "ukryj listę",
     "ui.wt.history": "Historia",
     "ui.wt.historyCount": "Zakończone plany: {n}",
     "ui.wt.lostBody": "Dotyczy wszystkich zakładek. Uruchom ponownie `skillsync dashboard serve` w dowolnym katalogu projektu, a strona połączy się sama.",
@@ -706,6 +706,7 @@
     "ui.wt.why.limit": "poza limitem widocznych zakładek",
     "ui.wt.why.other": "ukryty",
     "ui.wt.why.trace": "bez śladu skillsync",
+    "ui.wt.why.unattached": "niedołączony",
   };
   // </i18n-defaults>
   const PARAM_RE = /\{(\w+)\}/g;
@@ -3505,7 +3506,7 @@
       const rows = m.hidden.map((item) => h("tr", null,
         h("td", { class: "wt-mono" }, item.name),
         h("td", null, item.lastActivity ? when(item.lastActivity, m.lang) : t("ui.wt.never")),
-        h("td", null, Object.prototype.hasOwnProperty.call({ inactive: 1, limit: 1, trace: 1 }, item.reason) ? t("ui.wt.why." + item.reason) : t("ui.wt.why.other"))));
+        h("td", null, Object.prototype.hasOwnProperty.call({ unattached: 1, inactive: 1, limit: 1, trace: 1 }, item.reason) ? t("ui.wt.why." + item.reason) : t("ui.wt.why.other"))));
       return h("section", { class: "wt-hidden", id: "wt-hidden", "aria-label": t("ui.wt.hiddenTitle") },
         h("div", { class: "wt-hidden-title" }, t("ui.wt.hiddenTitle")),
         h("p", { class: "wt-hint" }, rich(t("ui.wt.hiddenHint"))),

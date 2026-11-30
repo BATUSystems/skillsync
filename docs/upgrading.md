@@ -32,6 +32,15 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.2.0 → 2.3.0
+
+Wydanie jeszcze niewydane. **Zmiana zachowania w MINOR:** zakładki worktree na stronie statusu są dołączane jawnie.
+
+- Po aktualizacji i restarcie `skillsync dashboard serve` niedołączone worktree znikają z paska zakładek (są pod „pokaż wszystkie” z powodem „niedołączony”), a ich plany także z „Historii”. Zgody w takim worktree wymagają zakładki.
+- Dołączenie: `skillsync dashboard attach <katalog>` albo wznowienie planu przez `feature`; `dashboard serve` uruchomione w katalogu pokazuje go do końca życia serwera. Odłączenie: `skillsync dashboard detach <katalog>`.
+- Powrót do zachowania 2.1.x: `dashboard.worktrees.mode: auto` w manifeście **głównego** katalogu; znaczniki `.skillsync/dashboard-attach` można usunąć bez skutków.
+- Rdzeń 2.1.x nie zna klucza `mode`: `serve` kończy się `BLOCKED`, a działający serwer odmawia zapisów zgód. Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
+
 ## Przejście 2.1.0 → 2.2.0
 
 Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): blokada odczytu plików z sekretami (także kopii i archiwów katalogów domowych, w tym całego `~`), ostrzejsza granica publikacji w `delivery.mode: direct` z limitem 32 katalogów po `cd`, bramka skanu sekretów widząca `git push` w podstawieniach i warunek gita dla zapisu ustawień. Reguły i granice: [security](security.md#pliki-z-sekretami).

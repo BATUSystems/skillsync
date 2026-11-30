@@ -1,4 +1,4 @@
-"""CORE-1180 M-1: the nested `dashboard.worktrees` section (`exclude`, `inactive_days`) in the validator of the `dashboard:` section
+"""CORE-1180 M-1: the nested `dashboard.worktrees` section (`exclude`, `inactive_days`; `mode` since CORE-2100-MILESTONE) in the validator of the `dashboard:` section
 (`skillsync_workflow/dashboard_listen.py`): types, the refusal in the machine config, the defaults of `settings()`.
 
 Nothing here listens on a port or touches the real state of Skillsync (`guard_real_state`, `SKILLSYNC_CONFIG` in a temporary tree)."""
@@ -20,7 +20,7 @@ from skillsync_workflow import dashboard_listen as listen  # noqa: E402
 from layers_helpers import guard_real_state, home_env  # noqa: E402
 
 SECRET_LOOKING = "10.99.99.99-not-a-day-count"
-DEFAULTS = {"exclude": [], "inactive_days": 7}
+DEFAULTS = {"exclude": [], "inactive_days": 7, "mode": "attached"}
 
 
 def wt(**values) -> dict:
@@ -75,8 +75,22 @@ class Validator(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(listen.validate_dashboard(wt(inactive_days=value), "dashboard", narrow_only=True)[0], [])
 
+    def test_mode_is_attached_or_auto(self) -> None:
+        for value in ("attached", "auto"):
+            with self.subTest(value=value):
+                self.assertEqual(listen.validate_dashboard(wt(mode=value), "dashboard", narrow_only=True), ([], []))
+                self.assertEqual(listen.worktree_settings({"dashboard": wt(mode=value)})["mode"], value)
+
+    def test_any_other_mode_is_an_error_naming_the_key(self) -> None:
+        for value in ("manual", "Auto", " auto", "", None, True, 1, ["auto"], {"auto": 1}):
+            with self.subTest(value=value):
+                errors, _ = listen.validate_dashboard(wt(mode=value), "dashboard", narrow_only=True)
+                self.assertTrue(any("worktrees.mode" in message for message in errors), errors)
+                with self.assertRaises(ValueError):
+                    listen.worktree_settings({"dashboard": wt(mode=value)})
+
     def test_messages_name_the_key_and_never_the_value(self) -> None:
-        for section in (wt(inactive_days=SECRET_LOOKING), wt(exclude=SECRET_LOOKING), wt(exclude=[5, SECRET_LOOKING, ""]), {"worktrees": SECRET_LOOKING}):
+        for section in (wt(mode=SECRET_LOOKING), wt(inactive_days=SECRET_LOOKING), wt(exclude=SECRET_LOOKING), wt(exclude=[5, SECRET_LOOKING, ""]), {"worktrees": SECRET_LOOKING}):
             with self.subTest(section=section):
                 errors, warnings = listen.validate_dashboard(section, "dashboard", narrow_only=True)
                 self.assertTrue(errors)
@@ -118,11 +132,11 @@ class SettingsOfTheManifest(unittest.TestCase):
 
     def test_values_come_from_the_manifest(self) -> None:
         manifest = {"dashboard": wt(exclude=["../wt-a", "/abs/wt-b"], inactive_days=14)}
-        self.assertEqual(listen.worktree_settings(manifest), {"exclude": ["../wt-a", "/abs/wt-b"], "inactive_days": 14})
+        self.assertEqual(listen.worktree_settings(manifest), {"exclude": ["../wt-a", "/abs/wt-b"], "inactive_days": 14, "mode": "attached"})
 
     def test_a_missing_half_gets_its_default(self) -> None:
-        self.assertEqual(listen.worktree_settings({"dashboard": wt(inactive_days=2)}), {"exclude": [], "inactive_days": 2})
-        self.assertEqual(listen.worktree_settings({"dashboard": wt(exclude=["x"])}), {"exclude": ["x"], "inactive_days": 7})
+        self.assertEqual(listen.worktree_settings({"dashboard": wt(inactive_days=2)}), {"exclude": [], "inactive_days": 2, "mode": "attached"})
+        self.assertEqual(listen.worktree_settings({"dashboard": wt(exclude=["x"])}), {"exclude": ["x"], "inactive_days": 7, "mode": "attached"})
 
     def test_the_listen_keys_are_unchanged_next_to_worktrees(self) -> None:
         result = listen.settings({"dashboard": {"local_only": True, **wt(exclude=["x"])}}, machine={})
@@ -137,7 +151,7 @@ class SettingsOfTheManifest(unittest.TestCase):
     def test_the_manifest_of_the_project_is_not_widened_by_the_machine_default(self) -> None:
         # `worktrees` is read from the manifest only; an empty machine section must not change it.
         self.assertEqual(listen.settings({"dashboard": wt(inactive_days=3)}, machine={"local_only": True})["worktrees"],
-                         {"exclude": [], "inactive_days": 3})
+                         {"exclude": [], "inactive_days": 3, "mode": "attached"})
 
 
 class MachineConfigRefusesWorktrees(unittest.TestCase):

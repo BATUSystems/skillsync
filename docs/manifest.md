@@ -133,6 +133,12 @@ dashboard:
     BLOCKED `worktree_excluded`.
   - `inactive_days`: liczba całkowita >= 1, domyślnie 7; zakładki nieaktywne dłużej są ukryte pod „pokaż wszystkie”
     (katalog uruchomienia komendy jest zawsze widoczny).
+  - `mode`: `attached` (domyślnie) albo `auto`. `attached`: worktree ma zakładkę tylko po `skillsync dashboard attach`
+    (znacznik `.skillsync/dashboard-attach`, [cli](cli.md#dashboard-attach-i-dashboard-detach)) albo gdy uruchomiono w nim
+    `dashboard serve`; niedołączone są pod „pokaż wszystkie” (`unattached`). `auto`: zachowanie 2.1.x, zakładkę dostaje
+    worktree ze śladem pracy skillsync, a znacznik nie ma znaczenia. Inna wartość to błąd jak przy każdej złej wartości w
+    `dashboard:`. Rdzeń 2.1.x nie zna tego klucza i odmawia `serve` (oraz zapisów zgód działającego serwera), więc dodaj go
+    dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
   - Czytane wyłącznie z manifestu GŁÓWNEGO katalogu serwera (nie z manifestu worktree); w configu maszyny
     `dashboard.worktrees` jest odrzucane jawnym komunikatem ([configuration](configuration.md#pozostałe-klucze)). Gdy głównego
     katalogu brak, działa tylko znacznik. Nieczytelny manifest głównego katalogu to błąd (lista wykluczeń nie znika po cichu).

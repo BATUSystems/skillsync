@@ -583,8 +583,18 @@ class Excluded(Repos):
         text = json.dumps(self.status_report(self.shown_tree))
         self.assertNotIn(self.SECRET_NAME, text)
 
+    def test_the_mode_of_the_tabs_excludes_nothing(self):
+        # `dashboard.worktrees.mode` is a known key: it chooses tabs of the status page, it is no exclusion
+        for mode in ('attached', 'auto'):
+            with self.subTest(mode):
+                self.put(self.root, '.github/.skillsync.yaml', MANIFEST + f'dashboard:\n  worktrees:\n    mode: {mode}\n')
+                report = self.status_report(self.root)
+                self.assertIn(self.SECRET_NAME, json.dumps(report))
+                self.assertFalse([item for item in report['milestoneFindings'] if item['message'] == milestone_cli.EXCLUDED_MESSAGE])
+
     def test_a_bad_dashboard_section_excludes_every_worktree(self):
         for label, section in (('bad value', 'dashboard:\n  worktrees:\n    exclude: 5\n'), ('unknown key', 'dashboard:\n  worktres: {}\n'),
+                               ('bad mode', 'dashboard:\n  worktrees:\n    mode: manual\n'),
                                ('not yaml', 'dashboard: [\n')):
             with self.subTest(label):
                 self.put(self.root, '.github/.skillsync.yaml', MANIFEST + section)

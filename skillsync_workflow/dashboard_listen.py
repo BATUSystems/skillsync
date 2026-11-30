@@ -1,8 +1,8 @@
 """The `dashboard:` setting (machine config and project manifest) that narrows or sets where `dashboard serve` listens.
 
 Keys: `local_only` (true: both sockets on 127.0.0.1), `read_bind`, `approve_bind` (a literal address, `localhost`, `0.0.0.0`
-or `::`) and the nested `worktrees` (`exclude`: list of worktree paths, `inactive_days`: integer >= 1; manifest only, refused in the
-machine config). Precedence of the sources is flag > manifest > machine config > default (`dashboard_ports.resolve`); within one
+or `::`) and the nested `worktrees` (`exclude`: list of worktree paths, `inactive_days`: integer >= 1, `mode`: `attached` (default) or `auto`;
+manifest only, refused in the machine config). Precedence of the sources is flag > manifest > machine config > default (`dashboard_ports.resolve`); within one
 source an explicit `read_bind`/`approve_bind` wins over the `local_only` shortcut. The manifest (a repository one may have cloned) can only
 NARROW: a non-loopback bind there is refused (BLOCKED, `doctor` error); widening is for a flag or the machine config. `local_only: false` means "no preference"
 (it neither widens nor overrides a narrower lower source). Messages name the key, never the offending value.
@@ -11,10 +11,10 @@ import ipaddress
 
 import yaml
 
-from . import layers
+from . import dashboard_worktrees, layers
 
 KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees')
-WORKTREE_KEYS = ('exclude', 'inactive_days')
+WORKTREE_KEYS = ('exclude', 'inactive_days', 'mode')
 DEFAULT_INACTIVE_DAYS = 7
 LOOPBACK_BIND = '127.0.0.1'
 
@@ -45,6 +45,8 @@ def _worktrees_errors(value, where):
         days = value['inactive_days']
         if isinstance(days, bool) or not isinstance(days, int) or days < 1:
             errors.append(f'{where}.inactive_days: must be an integer >= 1')
+    if 'mode' in value and value['mode'] not in dashboard_worktrees.MODES:
+        errors.append(f'{where}.mode: must be {" or ".join(dashboard_worktrees.MODES)}')
     return errors
 
 
@@ -132,14 +134,16 @@ def machine_section():
 
 
 def worktree_settings(manifest):
-    """`{exclude, inactive_days}` of `dashboard.worktrees` in the manifest (defaults `[]` and 7). Raises ValueError for a bad key or value."""
+    """`{exclude, inactive_days, mode}` of `dashboard.worktrees` in the manifest (defaults `[]`, 7 and `attached`). Raises ValueError for a bad key or
+    value."""
     section = manifest.get('dashboard') if isinstance(manifest, dict) else None
     errors, _warnings = validate_dashboard(section, 'dashboard (manifest)', narrow_only=True)
     if errors:
         raise ValueError('; '.join(errors))
     given = section.get('worktrees') if isinstance(section, dict) else None
     given = given if isinstance(given, dict) else {}
-    return {'exclude': [item.strip() for item in given.get('exclude', [])], 'inactive_days': given.get('inactive_days', DEFAULT_INACTIVE_DAYS)}
+    return {'exclude': [item.strip() for item in given.get('exclude', [])], 'inactive_days': given.get('inactive_days', DEFAULT_INACTIVE_DAYS),
+            'mode': given.get('mode', dashboard_worktrees.DEFAULT_MODE)}
 
 
 def settings(manifest, machine=None):

@@ -740,7 +740,7 @@ def _main_manifest(project, root, manifest):
 
 
 def worktree_settings(project, root, manifest) -> dict:
-    """`{exclude, inactive_days}` from `dashboard.worktrees` of the main manifest (ValueError for a bad value)."""
+    """`{exclude, inactive_days, mode}` from `dashboard.worktrees` of the main manifest (ValueError for a bad value)."""
     from . import dashboard_listen
     main = _main_manifest(project, root, manifest)
     unknown = dashboard_listen.blocking_unknown_keys(main)   # the validation that `--port` skips at the start must not be skipped for an exclusion decision

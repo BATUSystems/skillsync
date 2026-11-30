@@ -209,7 +209,8 @@ MODEL = {
     ],
     "archive": {"count": 3, "active": False},
     "hidden": [{"name": "ENROLL-6402", "lastActivity": "2026-11-13T10:00:00+00:00", "reason": "inactive"},
-               {"name": "scratch", "lastActivity": None, "reason": "trace"}, {"name": "far", "lastActivity": "2026-11-01T10:00:00+00:00", "reason": "limit"}],
+               {"name": "scratch", "lastActivity": None, "reason": "trace"}, {"name": "far", "lastActivity": "2026-11-01T10:00:00+00:00", "reason": "limit"},
+               {"name": "loose", "lastActivity": None, "reason": "unattached"}],
     "showAll": False,
     "lang": "pl",
     "note": ["ui.wt.readOnlyNote", {"name": "ENROLL-6431"}],
@@ -274,12 +275,12 @@ class TabBarRenderer(unittest.TestCase):
 
     def test_show_all_lists_the_worktrees_without_a_tab(self):
         full, shown = self.pl["full"], self.pl["shown"]
-        self.assertEqual(full["all"], {"text": "pokaż wszystkie (+3)", "expanded": "false"})
+        self.assertEqual(full["all"], {"text": "pokaż wszystkie (+4)", "expanded": "false"})
         self.assertEqual(full["rows"], [])
-        self.assertEqual(shown["all"], {"text": "ukryj nieaktywne", "expanded": "true"})
+        self.assertEqual(shown["all"], {"text": "ukryj listę", "expanded": "true"})
         self.assertEqual(shown["heads"], ["worktree", "ostatnia aktywność", "powód ukrycia"])
-        self.assertEqual([row[0] for row in shown["rows"]], ["ENROLL-6402", "scratch", "far"])
-        self.assertEqual([row[2] for row in shown["rows"]], ["nieaktywny", "bez śladu skillsync", "poza limitem widocznych zakładek"])
+        self.assertEqual([row[0] for row in shown["rows"]], ["ENROLL-6402", "scratch", "far", "loose"])
+        self.assertEqual([row[2] for row in shown["rows"]], ["nieaktywny", "bez śladu skillsync", "poza limitem widocznych zakładek", "niedołączony"])
         self.assertEqual(shown["rows"][1][1], "brak", "no activity at all")
         self.assertEqual(self.pl["allCalls"], 1)
 
@@ -302,7 +303,7 @@ class TabBarRenderer(unittest.TestCase):
         self.assertTrue(all(f"wt-alert-{kind}" in a["cls"] for a, kind in zip(alerts, ("error", "warn", "info", "error", "info", "warn", "info"))))
         self.assertEqual([a["close"] for a in alerts], [0, 0, 1, 0, 1, 1, 0])
         self.assertIn("Worktree ENROLL-6409 został usunięty", alerts[0]["text"])
-        self.assertEqual(alerts[1]["code"], ["skillsync dashboard serve"], "the command is a code fragment, the backticks are not drawn")
+        self.assertEqual(alerts[1]["code"], ["skillsync dashboard attach KATALOG", "skillsync dashboard serve"], "the commands are code fragments, the backticks are not drawn")
         self.assertNotIn("`", alerts[1]["text"])
         self.assertEqual(self.pl["dismissed"], ["note", "outcome", "outcome"])
 
@@ -374,7 +375,7 @@ class TabBarRenderer(unittest.TestCase):
         text = self.en["fullText"]
         self.assertIsNone(POLISH.search(text), text)
         self.assertIn("Project tabs", text)
-        self.assertIn("show all (+3)", self.en["full"]["all"]["text"])
+        self.assertIn("show all (+4)", self.en["full"]["all"]["text"])
         self.assertEqual(self.en["shown"]["heads"], ["worktree", "last activity", "why hidden"])
         keys = {key for key in ui_catalog("en") if key.startswith("ui.wt.")}
         self.assertGreater(len(keys), 20)
@@ -1044,6 +1045,30 @@ class TabsPageAdapter(unittest.TestCase):
         self.assertEqual(last_model(out)["hidden"], [{"name": "ENROLL-6402", "lastActivity": "2026-11-13T10:00:00+00:00", "reason": "inactive"}])
         out = run_page(routes={"/api/tabs": tabs_body(TAB_A, TAB_B, hidden=hidden), "/api/status": status_body()}, steps=[{"op": "bar", "name": "onToggleAll"}])
         self.assertTrue(last_model(out)["showAll"])
+
+    def test_one_tab_with_a_worktree_that_is_not_attached_has_a_bar_with_that_tab_and_show_all_only(self):
+        hidden = [{"name": "ENROLL-6402", "lastActivity": None, "reason": "unattached"}, {"name": "old", "lastActivity": "2026-11-13T10:00:00+00:00", "reason": "inactive"}]
+        routes = {"/api/tabs": tabs_body(TAB_A, hidden=hidden), "/api/status": status_body()}
+        out = run_page(routes=routes, steps=[{"op": "bar", "name": "onToggleAll"}])
+        model = last_model(out)
+        self.assertEqual([(tab["id"], tab["active"]) for tab in model["tabs"]], [(TAB_A, True)])
+        self.assertEqual([item["name"] for item in model["hidden"]], ["ENROLL-6402", "old"])
+        self.assertTrue(model["showAll"])
+        self.assertNotIn("archive", model, "no History with one tab, as before")
+        self.assertEqual(model["alerts"], [])
+        self.assertEqual(urls(out, "/api/status"), ["/api/status"], "the page of the one tab is asked for without a tab, as before")
+        self.assertIn(["--wt-h", "40px"], out["log"]["vars"], "the header sticks below the bar")
+
+    def test_one_tab_without_a_worktree_that_is_not_attached_has_no_bar(self):
+        for hidden in ([], [{"name": "old", "lastActivity": None, "reason": "inactive"}, {"name": "quiet", "lastActivity": None, "reason": "trace"}]):
+            with self.subTest(hidden=hidden):
+                out = run_page(routes={"/api/tabs": tabs_body(TAB_A, hidden=hidden), "/api/status": status_body()})
+                self.assertEqual(last_model(out), {"tabs": []})
+
+    def test_the_lone_bar_goes_when_the_last_worktree_without_a_tab_goes(self):
+        routes = {"/api/tabs": tabs_body(TAB_A, hidden=[{"name": "loose", "lastActivity": None, "reason": "unattached"}]), "/api/status": status_body()}
+        out = run_page(routes=routes, steps=[{"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A, hidden=[])}, {"op": "poll"}])
+        self.assertEqual(last_model(out), {"tabs": []})
 
     def test_the_note_about_the_server_terminal_is_shown_until_it_is_dismissed(self):
         routes = {"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body()}

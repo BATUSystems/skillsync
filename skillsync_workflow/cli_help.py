@@ -160,6 +160,8 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("dashboard", "serve"): "serve",
     ("dashboard", "url"): "no-fail",
     ("dashboard", "stop"): "custom",
+    ("dashboard", "attach"): "no-fail",
+    ("dashboard", "detach"): "no-fail",
     ("completion", "bash"): "generate",
     ("completion", "zsh"): "generate",
     ("completion", "powershell"): "generate",

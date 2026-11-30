@@ -3680,8 +3680,8 @@ class Observer:
     """The ONE background thread of a server (CORE-1180 M-4): it replaces `Board.watch_loop` per tab and the thread of the pins. Each `tick`:
 
     - pins: one `scandir` of the pin directory (`PinWatcher.poll`); a changed directory is read and the new tabs appear at once;
-    - the list of the project (every `REGISTRY_INTERVAL` seconds, project servers only): `discover` with the exclusion and `inactive_days` of the MAIN
-      manifest, then `TabRegistry.reconcile` (new worktrees become tabs, a vanished one goes after two refreshes); the pins are read in full then too;
+    - the list of the project (every `REGISTRY_INTERVAL` seconds, project servers only): `discover` with the exclusion, `inactive_days` and `mode`
+      of the MAIN manifest, then `TabRegistry.reconcile` (new worktrees become tabs, a vanished one goes after two refreshes); the pins are read in full then too;
     - the signature of the boards: only of a WATCHED board (a client of its SSE, a request for it in the last `WATCH_GRACE_S` seconds, or the only tab of
       the server: then nothing is saved), each at the `poll` of the board; a changed signature is a `change` event of that tab. The other tabs have
       the light summary the refresh keeps (`worktrees[]`: HEAD, last activity).
@@ -3788,7 +3788,7 @@ class Observer:
     run_once = tick
 
     def refresh(self) -> bool:
-        """The list of the project now: `discover` (exclusion and `inactive_days` of the main manifest, the pinned tabs kept) and `reconcile`. An unreadable
+        """The list of the project now: `discover` (exclusion, `inactive_days` and `mode` of the main manifest, the pinned tabs kept) and `reconcile`. An unreadable
         `dashboard.worktrees` changes nothing (fail closed for the additions, nothing is dropped for a typo)."""
         if self.project is None:
             return False
@@ -3800,7 +3800,7 @@ class Observer:
             self.registry.refresh_waiting()   # the flags come from the files of the tabs, not from the settings
             return False
         found = dashboard_worktrees.discover(self.project, pinned=self.registry.pinned_paths(), manifest_exclude=settings["exclude"],
-                                             inactive_days=settings["inactive_days"])
+                                             inactive_days=settings["inactive_days"], mode=settings["mode"])
         changed = self.registry.reconcile(found)
         self.registry.resync()   # a state file write that failed earlier is repeated now
         self.registry.refresh_waiting()
@@ -3809,7 +3809,8 @@ class Observer:
 
 def _prepare_registry(board: "Board", serve_plan, manifest: dict | None) -> tuple["TabRegistry", Path]:
     """The registry of the server over the `board` of the directory it was started in, and the root the state files are named after. A project server
-    (`serve_plan.kind == "project"`) gets a tab for the main checkout and each worktree that passes R1-R3 (the start directory is pinned); a standalone
+    (`serve_plan.kind == "project"`) gets a tab for the main checkout and each worktree that passes R2 and R3 and is attached (R1 in the `auto` mode;
+    the start directory is pinned); a standalone
     server has the one tab of its directory, as before."""
     project = serve_plan.project if serve_plan.kind == "project" else None
     registry = TabRegistry(board, project=project)
@@ -3827,7 +3828,8 @@ def _prepare_registry(board: "Board", serve_plan, manifest: dict | None) -> tupl
         return registry, state_root
     try:
         found = dashboard_worktrees.discover(project, pinned=[str(board.root)], manifest_exclude=settings["exclude"],
-                                             inactive_days=settings["inactive_days"], warn=lambda message: log(f"UWAGA: {message}"))
+                                             inactive_days=settings["inactive_days"], mode=settings["mode"],
+                                             warn=lambda message: log(f"UWAGA: {message}"))
         for entry in found.tabs:
             registry.register(entry)
     except Exception as exc:  # noqa: BLE001 - a broken neighbour must not stop the server: it starts with the tabs it has

@@ -120,10 +120,12 @@ class Base(wtt.Layout):
 
     # --- layout
     def worktree(self, name, *, runs=False, marker=False) -> Path:
+        """`runs`: a worktree with a run that is attached to the status page, so the server gives it a tab without a pin; `marker`: excluded."""
         wt = self.add_worktree(name)
         wtt.write(wt / ".github" / ".skillsync.yaml", "skills: [dashboard]\n")
         if runs:
             self.run_dir(wt)
+            wtt.attach(wt)
         if marker:
             wtt.write(wt / ".skillsync" / "no-dashboard", "")
         return wt
@@ -337,8 +339,9 @@ class FreshWorktree(Base):
         wt = self.worktree("fresh")
         wtt.write(wt / "docs" / "plans" / "2026-11-01-demo.md", "# Plan\n\nStatus: approved\n")
         self.assertFalse(dw.has_trace(str(wt), str(self.main)), "precondition: R1 would skip this worktree")
+        self.assertFalse(dw.is_attached(str(wt)), "precondition: it is not attached either")
         _proc, _read, approve = self.start_project()
-        self.assertNotIn(self.tab_of(wt), tab_ids(self.record_at(approve)), "precondition: a worktree without a trace is not registered by itself")
+        self.assertNotIn(self.tab_of(wt), tab_ids(self.record_at(approve)), "precondition: a worktree that is not attached is not registered by itself")
         result = self.cli("serve", str(wt))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(ADDRESS.match(result.stdout.strip().splitlines()[-1])["tab"], self.tab_of(wt))
@@ -645,7 +648,7 @@ class PinnedWinsOverUnpinnedAtTheLimit(Base):
             self.worktree(f"busy{index:02d}", runs=True)
         latecomer = self.worktree("latecomer")
         _proc, _read, approve = self.start_project()
-        self.assertLessEqual(len(tab_ids(self.record_at(approve))), 16)
+        self.assertEqual(len(tab_ids(self.record_at(approve))), 16, "control: the visible tabs are full")
         self.assertIn("main", tab_ids(self.record_at(approve)))
         result = self.cli("serve", str(latecomer))
         self.assertEqual(result.returncode, 0, result.stderr)
