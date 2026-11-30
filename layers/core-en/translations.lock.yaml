@@ -1,10 +1,10 @@
 files:
   agents/explore.md: 7fb601bed3a78e609eb88754581ce21fa9741d6925d828fa71ba27bdcb28b5e2
   agents/implementer.md: 0b6afdfcd2921e1111be43bbb3b0f74da49a0587a30bb3bd1db61cda083e42ef
-  agents/mechanic.md: ff651cf1a99f400069fc25f35f0b9c9882d937104b537e6268228956be8756ac
+  agents/mechanic.md: 5579b4ce9ad6e4b9fc814bce1847814554ef355d02e996f81afe03616e90cb52
   agents/reviewer.md: df998fb8d668bb0d21b4d066a2d11a84b6d72033e1ff6e4b2e8dcef780add6f1
   agents/scribe.md: d08271aff65b286c5c2f06315c18e69bb45e3fad5a60a64b571e9e40184f43b2
-  agents/test-runner.md: 3e2dc9a844f296e4fbc58cae2a08508fdc86dcc2f811c6cf73ecc8f7ecda5909
+  agents/test-runner.md: 736cb927fa58629f9727f78726ec11b67a367edb66e90523aede6ba9e3d64748
   agents/test-writer.md: 9bdaea57576741fbc6149a736b00da66d31021f563bbb76f2a06e2599e8f742a
   agents/verifier.md: 3510b3a438f358bf810ac8cc9deec201a2d909e7f2ba28b152c2387aa4be4c54
   instructions/BATUSystems-Skillsync.md: 316d1513ae7fab3f733113183a40c5f75ffbc46fd6a9ed36fcf1c127137218b7
