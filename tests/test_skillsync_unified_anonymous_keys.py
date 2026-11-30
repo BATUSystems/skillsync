@@ -187,6 +187,9 @@ class KeysCase(Tabs, unittest.TestCase):
             "key": "jira:DEMO-2", "state": "In Progress", "readAt": "2026-03-02T09:15:00+01:00", "drift": False, "driftReasons": []}}}) + "\n")
         write(descend(worktree, "docs/plans/2026-03-01-widok.md"), "# Plan: Widok\n\nStatus: in_progress\nMilestone: M2/P3\n\n## Progress\n\n- [ ] S1 krok\n")
         write(descend(source, "docs/plans/2026-03-02-obcy.md"), "# Plan: Obcy\n\nStatus: draft\nMilestone: M2/P9\n\n## Progress\n\n- [ ] S1 krok\n")
+        # a finding of the worktree (`milestoneFindings[].worktree`) and a milestone with more than 20 reasons on it and on a package (`blockedByTruncated`)
+        write(descend(worktree, "docs/plans/2026-03-03-obcy.md"), "# Plan: Obcy w worktree\n\nStatus: draft\nMilestone: M2/P8\n\n## Progress\n\n- [ ] S1 krok\n")
+        write(descend(source, "docs/milestones/M5-duzy.md"), big_milestone())
         for board in (self.board_a, self.board_b):
             board.version += 1   # the files changed after the boards were made: no cached milestone fields
 
@@ -236,6 +239,17 @@ class KeysCase(Tabs, unittest.TestCase):
         return found
 
 
+def big_milestone() -> str:
+    """M5: 22 unknown dependencies (more than 20 reasons on the milestone) and a package waiting for 21 others (more than 20 on the package)."""
+    rows = "".join(f"| P{i} | Krok {i} | | {', '.join(f'P{j}' for j in range(2, 23)) if i == 1 else '-'} | `m/**` | low | | |\n" for i in range(1, 23))
+    depends = ", ".join(f"M{i}" for i in (1, 2, 3, 4, *range(6, 28)))
+    return (f"# Milestone M5: Duży\n\nStatus: planned\nDepends on: {depends}\nSource: brief\n\n## Packages\n\n"
+            "| Id | Package | Release | Depends on | File area | Risk | Spec / plan | Received |\n|---|---|---|---|---|---|---|---|\n" + rows +
+            "\n## Requirements trace\n\n| Requirement | Package | Criterion | Test / evidence | Notes |\n|---|---|---|---|---|\n| W1 | P1 | K1 | | |\n\n"
+            "## Owner gates\n\n| Id | Gate | Before | Result |\n|---|---|---|---|\n\n## Opinion\n\n- 2026-01-26: \"Big.\" Effect: none.\n\n"
+            "## Decision log\n\n| Id | When | Question | Choice (verbatim) | Source |\n|---|---|---|---|---|\n")
+
+
 class PinnedTreeTests(KeysCase):
     def test_the_whole_tree_of_keys_of_the_anonymous_answers_is_pinned(self) -> None:
         answers = self.anonymous_answers()
@@ -251,6 +265,23 @@ class PinnedTreeTests(KeysCase):
                     seen |= more_seen
                     filled |= more_filled
                 self.assertEqual(sorted(seen - filled), [], "the fixture must fill every list, else the keys of its rows are not pinned")
+
+    def test_the_worktree_of_a_finding_and_the_truncation_mark_carry_nothing_more(self) -> None:
+        """`milestoneFindings[].worktree` is the name of the directory (as `tabs[].name`, never a path) and `blockedByTruncated` only `true`."""
+        statuses = [answer for answer in self.anonymous_answers()["/api/status"] if "milestones" in answer]
+        self.assertTrue(statuses, "control: the milestone fields are in the anonymous answers")
+        names, marks = set(), []
+        for answer in statuses:
+            names |= {finding["worktree"] for finding in answer.get("milestoneFindings", []) if "worktree" in finding}
+            for row in answer["milestones"]:
+                marks += [row[key] for key in ("blockedByTruncated",) if key in row]
+                marks += [package["blockedByTruncated"] for package in row["packages"] if "blockedByTruncated" in package]
+        self.assertEqual(names, {self.root_b.name})
+        self.assertEqual(set(marks), {True})
+        for answer in statuses:
+            text = json.dumps(answer.get("milestoneFindings"), ensure_ascii=False)
+            self.assertNotIn(str(self.tmp), text)
+            self.assertNotIn(str(self.root_b), text)
 
     def test_every_main_key_of_the_signed_in_answers_is_on_the_allowed_list(self) -> None:
         """A new main key is left out for an anonymous reader without a word; here the one who adds it is told to decide."""

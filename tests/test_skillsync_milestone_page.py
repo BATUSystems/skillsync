@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -30,12 +31,12 @@ from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import milestone_cli  # noqa: E402
 from tests.test_skillsync_dashboard_renderer import NODE_MAJOR, fixture_files, ms  # noqa: E402
-from tests.test_skillsync_dashboard_renderer_i18n import HEAD, POLISH, run_node, ui_catalog  # noqa: E402
+from tests.test_skillsync_dashboard_renderer_i18n import HEAD, PAGE_MS_KEYS, POLISH, run_node, ui_catalog  # noqa: E402
 
 EXAMPLE = ROOT / "tests" / "fixtures" / "milestone" / "example"
 SKIP = unittest.skipUnless(NODE_MAJOR >= 18, "set SKILLSYNC_TEST_NODE (or have node on PATH), node >= 18")
 TAB_MAIN, TAB_WT = "main", "3fa9c1d20b7e"
-CREATE_KEYS = {"ui.ms.planLink", "ui.ms.planChip", "ui.ms.unverifiedTitle", "ui.ms.findingTitle", "ui.ms.docsOther"}   # drawn by the page of a tab (`create`), checked by their text
+CREATE_KEYS = PAGE_MS_KEYS   # drawn by the page of a tab (`create`), not by the view: `PageOfATab` and `DocumentList` here, the English run of the renderer i18n test
 
 
 def project(base: Path, with_milestones: bool = True) -> Path:
@@ -78,6 +79,71 @@ class Documents(ServerCase):
             self.skipTest(f"no symbolic link here: {error}")
         self.assertIsNone(self.board.doc("docs/releases.md"))
 
+    def test_without_the_function_no_document_of_the_milestones_opens(self) -> None:
+        """A hand-written `docs/releases.md` (no release heading) and `docs/milestones/README.md` switch nothing on: 404 as before CORE-2100."""
+        bare = project(self.tmp / "other", with_milestones=False)
+        (bare / "docs" / "releases.md").write_text("# Wydania\n\nNotatki zespołu.\n", encoding="utf-8")
+        (bare / "docs" / "milestones").mkdir()
+        (bare / "docs" / "milestones" / "README.md").write_text("# Milestone'y\n", encoding="utf-8")
+        board = srv.Board(bare, prototype_port=1)
+        board.prototype_acceptance = lambda slug: None
+        self.assertNotIn("milestones", board.status(), "control: the function is off")
+        for rel in ("docs/releases.md", "docs/milestones/README.md"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(board.doc(rel))
+
+    def test_only_the_documents_of_the_group_open(self) -> None:
+        (self.root / "docs" / "milestones" / "README.md").write_text("# Opis katalogu\n", encoding="utf-8")
+        (self.root / "docs" / "milestones" / "notatki.md").write_text("# Notatki\n", encoding="utf-8")
+        listed = {item["path"] for group in self.board.status()["docs"] if group["key"] == "milestones" for item in group["items"]}
+        self.assertNotIn("docs/milestones/README.md", listed, "control")
+        for rel in ("docs/milestones/README.md", "docs/milestones/notatki.md"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(self.board.doc(rel))
+
+    def test_the_paths_of_the_milestones_are_no_plan_spec_or_link(self) -> None:
+        """The allowlist of the other documents is the one of 2.2.x: `docs/releases.md` is not a spec, a link of a document or a target of a plan link."""
+        for rel in ("docs/releases.md", "docs/milestones/M2-katalog.md"):
+            with self.subTest(rel=rel):
+                self.assertFalse(engine.is_allowed_rel(rel))
+                self.assertIsNone(engine.resolve_doc(self.root, rel))
+        html = srv.render_markdown("[wydania](../releases.md) [M2](../milestones/M2-katalog.md) [plan](2026-01-01-plan.md)", "docs/plans/2026-01-01-plan.md")
+        self.assertNotIn('data-doc="docs/releases.md"', html)
+        self.assertNotIn('data-doc="docs/milestones/M2-katalog.md"', html)
+        self.assertIn('data-doc="docs/plans/2026-01-01-plan.md"', html, "control: a link to a plan stays")
+        plan = self.root / "docs" / "plans" / "2026-01-01-plan.md"
+        plan.write_text(plan.read_text(encoding="utf-8").replace("Status: in_progress\n", "Status: in_progress\nSpec: docs/releases.md\n", 1), encoding="utf-8")
+        data = self.board.status("docs/plans/2026-01-01-plan.md")
+        self.assertFalse((data.get("spec") or {}).get("exists"), "a spec line naming the release plan resolves to nothing")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "no symbolic links")
+    def test_a_plan_that_is_a_link_to_the_release_plan_is_no_plan_and_no_document(self) -> None:
+        link = self.root / "docs" / "plans" / "2026-02-01-wydania.md"
+        try:
+            os.symlink(self.root / "docs" / "releases.md", link)
+            os.symlink(self.root / "docs" / "milestones" / "M2-katalog.md", self.root / "docs" / "plans" / "2026-02-02-m2.md")
+        except OSError as error:
+            self.skipTest(f"no symbolic link here: {error}")
+        self.board.version += 1
+        data = self.board.status()
+        self.assertEqual([row["path"] for row in data["plans"]], ["docs/plans/2026-01-01-plan.md"])
+        for rel in ("docs/plans/2026-02-01-wydania.md", "docs/plans/2026-02-02-m2.md"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(self.board.doc(rel))
+        self.assertEqual(self.board.doc("docs/releases.md")["title"], "Plan wydań", "control: the file itself opens")
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "no symbolic links")
+    def test_a_milestone_document_that_is_a_link_is_refused(self) -> None:
+        target = self.root / "docs" / "milestones" / "M4-pomoc.md"
+        moved = self.root / "docs" / "plans" / "2026-01-02-pomoc.md"
+        target.rename(moved)
+        try:
+            os.symlink(moved, target)
+        except OSError as error:
+            self.skipTest(f"no symbolic link here: {error}")
+        self.board.version += 1
+        self.assertIsNone(self.board.doc("docs/milestones/M4-pomoc.md"))
+
     def test_the_group_lists_the_release_plan_then_the_milestones_and_only_in_the_source(self) -> None:
         groups = {group["key"]: group for group in self.board.status()["docs"]}
         self.assertEqual([item["path"] for item in groups["milestones"]["items"]],
@@ -100,6 +166,112 @@ class Documents(ServerCase):
         with mock.patch.object(srv.Board, "_milestone_paths", lambda self: []):
             plain = board.signature()
         self.assertEqual(board.signature(), plain, "the signature of the watcher is the one of 2.1.x: the paths of the source do not exist")
+
+
+GIT_ENV = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | {
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "demo", "GIT_AUTHOR_EMAIL": "demo@example.invalid",
+    "GIT_COMMITTER_NAME": "demo", "GIT_COMMITTER_EMAIL": "demo@example.invalid"}
+
+
+@unittest.skipUnless(shutil.which("git"), "no git")
+class WorktreeTab(unittest.TestCase):
+    """The copy of the files in a linked worktree is never a document: only the tab of the source checkout serves them."""
+
+    def git(self, cwd: Path, *args: str) -> None:
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, env=GIT_ENV, timeout=60)
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="ms-wt-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.source = project(self.tmp)
+        self.git(self.source, "init", "-q", "-b", "main")
+        self.git(self.source, "add", "-A")
+        self.git(self.source, "commit", "-q", "-m", "demo")   # the milestone files are committed: the worktree has its own copies
+        self.worktree = self.tmp / "side"
+        self.git(self.source, "worktree", "add", "-q", "-b", "side", str(self.worktree))
+
+    def test_the_worktree_tab_serves_no_copy_and_the_source_tab_serves_the_files(self) -> None:
+        self.assertTrue((self.worktree / "docs" / "releases.md").is_file(), "control: the worktree has a copy")
+        side, main = srv.Board(self.worktree, prototype_port=1), srv.Board(self.source, prototype_port=1)
+        for board in (side, main):
+            board.prototype_acceptance = lambda slug: None
+        self.assertIn("milestones", side.status(), "control: the worktree tab shows the data of the source")
+        self.assertNotIn("milestones", [group["key"] for group in side.status()["docs"]])
+        for rel in ("docs/releases.md", "docs/milestones/M2-katalog.md"):
+            with self.subTest(rel=rel):
+                self.assertIsNone(side.doc(rel))
+                self.assertIsNotNone(main.doc(rel))
+
+    def plan_in_worktree(self) -> Path:
+        plan = self.worktree / "docs" / "plans" / "2026-03-01-widok.md"
+        plan.write_text("# Plan: Widok\n\nStatus: in_progress\nMilestone: M2/P4\n\n## Progress\n\n- [ ] S1 krok\n", encoding="utf-8")
+        return plan
+
+    @staticmethod
+    def later(path: Path) -> None:
+        os.utime(path, ns=(time.time_ns() + 2_000_000_000,) * 2)
+
+    def test_a_new_exclusion_marker_of_a_worktree_gives_new_fields(self) -> None:
+        """The fields name the worktree of a plan; `.skillsync/no-dashboard` there is watched, so the cached fields are made again without its name."""
+        self.plan_in_worktree()
+        board = srv.Board(self.source, prototype_port=1)
+        board.prototype_acceptance = lambda slug: None
+        board._sig = board.signature()
+        named = json.dumps(board.status().get("milestones"), ensure_ascii=False)
+        self.assertIn('"worktree": "side"', named, "control: the plan of the worktree is named")
+        self.assertFalse(board.check_once(), "control: nothing changed")
+        marker = self.worktree / ".skillsync" / "no-dashboard"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("", encoding="utf-8")
+        self.assertTrue(board.check_once(), "the marker of the worktree is watched")
+        self.assertNotIn('"side"', json.dumps(board.status().get("milestones"), ensure_ascii=False))
+
+    def test_a_change_of_any_plan_the_parser_reads_is_seen(self) -> None:
+        """More than 200 plans in a worktree: a change of the oldest name (the parser reads up to 1000) changes the signature."""
+        folder = self.worktree / "docs" / "plans"
+        for number in range(250):
+            (folder / f"2025-01-01-{number:03d}.md").write_text("# Plan: stary\n\nStatus: done\n", encoding="utf-8")
+        board = srv.Board(self.source, prototype_port=1)
+        board._sig = board.signature()
+        oldest = folder / "2025-01-01-000.md"
+        oldest.write_text("# Plan: stary\n\nStatus: done\nMilestone: M2/P4\n", encoding="utf-8")
+        self.later(oldest)
+        self.assertTrue(board.check_once())
+
+    def test_the_tabs_of_one_source_share_one_stat_pass(self) -> None:
+        side, main = srv.Board(self.worktree, prototype_port=1), srv.Board(self.source, prototype_port=1)
+        calls = []
+        real = srv.Board._milestone_files
+
+        def counted(board):
+            calls.append(board)
+            return real(board)
+
+        srv._MS_SIGS.clear()   # the boards were just made (each makes its first signature): start from no shared pass
+        with mock.patch.object(srv.Board, "_milestone_files", counted):
+            first, second = main.signature(), side.signature()
+            self.assertEqual(calls, [main], "the second tab takes the pass of the first")
+            main.signature()
+            self.assertEqual(calls, [main, main], "a tab makes its own signature again")
+        self.assertEqual([part for part in first if part[0] == "\x00milestones"], [part for part in second if part[0] == "\x00milestones"])
+
+    def test_a_repository_that_cannot_be_read_does_not_stop_the_watcher(self) -> None:
+        from skillsync_workflow import milestone_source as msrc
+
+        board = srv.Board(self.source, prototype_port=1)
+        board._ms_watch = None   # the list the board made when it was created
+        real, calls = msrc.locate, []
+
+        def damaged_later(directory):   # `detect_source` reads `.git` first; the list of worktrees is read after it (a race with a damaged `.git`)
+            calls.append(directory)
+            if len(calls) > 1:
+                raise msrc.Undetectable("damaged")
+            return real(directory)
+
+        with mock.patch.object(msrc, "locate", damaged_later):
+            source, checkouts = board._milestone_watch()
+            self.assertEqual((source, checkouts), (self.source, [(self.source, "")]), "the source alone, no worktree")
+            board.signature()   # does not raise
 
 
 class WatcherAndCache(ServerCase):
@@ -131,15 +303,19 @@ class WatcherAndCache(ServerCase):
             self.board.status()
             self.assertEqual(len(calls), 2)
 
-    def test_a_status_with_the_cache_is_not_slower_than_without_it(self) -> None:
-        started = time.perf_counter()
-        self.board.status()
-        cold = time.perf_counter() - started
-        started = time.perf_counter()
-        self.board.status()
-        warm = time.perf_counter() - started
-        print(f"\nstatus with milestones: cold {cold * 1000:.1f} ms, cached {warm * 1000:.1f} ms", file=sys.stderr)
-        self.assertLess(warm, max(cold, 0.05) * 3)
+    def test_the_document_route_takes_the_fields_from_the_same_cache(self) -> None:
+        calls = []
+        real = engine._milestone_fields
+
+        def counted(root, plans):
+            calls.append(root)
+            return real(root, plans)
+
+        with mock.patch.object(engine, "_milestone_fields", counted):
+            self.board.status()
+            self.assertEqual(self.board.doc("docs/releases.md")["title"], "Plan wydań")
+            self.assertIsNone(self.board.doc("docs/milestones/README.md"))
+            self.assertEqual(len(calls), 1, "the documents of the milestones are checked against the cached fields")
 
 
 class AnonymousHeader(ServerCase):
@@ -272,6 +448,8 @@ def view_model() -> dict:
     findings = [{"code": "source-branch", "severity": "warning", "path": ".github/.skillsync.yaml", "line": None, "message": "the source checkout is on `x`"},
                 {"code": "file-skipped", "severity": "error", "path": "docs/plans/demo-export.md", "line": None, "message": "file skipped: a link", "worktree": "katalog-widok"},
                 {"code": "file-skipped", "severity": "error", "path": None, "line": None, "message": milestone_cli.EXCLUDED_MESSAGE},
+                # the same code and line in a milestone without a slice of 2.0.0: not the alert of that release (the issues of `releases[]` have no path)
+                {"code": "released-incomplete", "severity": "error", "path": "docs/milestones/M4-pomoc.md", "line": 5, "message": "release 2.2.0 decoy"},
                 {"code": "released-incomplete", "severity": "error", "path": "docs/milestones/M1-fundament.md", "line": 5, "message": "release 2.0.0 is released"}]
     fields["releases"][0]["issues"] = [{"code": "released-incomplete", "severity": "error", "line": 5}]
     m1["issues"] = [{"code": "released-incomplete", "severity": "error", "line": 5}]
@@ -375,6 +553,9 @@ class View(unittest.TestCase):
         self.assertIn("Wydanie oznaczone jako wydane, a wycinek nie jest kompletny.", r["text"])
         self.assertIn("data wydania 2026-01-10", r["text"])
         self.assertIn("planowane na 2026-03-10", r["text"])
+        self.assertIn("docs/milestones/M1-fundament.md:5", r["text"], "the alert of 2.0.0 is the finding of its milestone")
+        self.assertIn("release 2.0.0 is released", r["text"])
+        self.assertNotIn("decoy", r["text"], "a finding of a file outside the release is not its alert")
 
     def test_the_findings_with_the_worktree_column_and_the_effect_on_readiness(self):
         rows = self.pl["runs"]["findings"]["rows"]
@@ -539,6 +720,114 @@ class DocumentList(unittest.TestCase):
                 self.assertEqual(runs[lang]["hints"], 1)
                 self.assertEqual({g["key"]: g["hints"] for g in runs[lang]["groups"] if g["hints"]}, {"milestones": [sentence]})
                 self.assertEqual(runs[lang]["groups"][-1]["summary"], "Milestones (1)", "the sentence is not counted as a document")
+                self.assertEqual(sentence, ui_catalog(lang)["ui.ms.docsOther"], "the key `ui.ms.docsOther` of `CREATE_KEYS`")
+
+
+PLAN_TAIL = r"""
+(async () => {
+  const out = { runs: {}, violations, used: [] };
+  for (const [name, json] of Object.entries(input.states)) {
+    const used = new Set();
+    if (json.texts) json.texts = new Proxy(json.texts, { get(target, key) { if (typeof key === 'string') used.add(key); return target[key]; } });
+    const opened = [];
+    const m = mount(json, { now: input.now, actions: name.endsWith('/link') ? { openMilestone: (ref) => opened.push(ref) } : {} });
+    const warn = m.root.querySelector('#msWarn');
+    const link = m.root.querySelector('#meta .ms-plan-link');
+    const chip = m.root.querySelector('#meta .ms-plan-chip');
+    out.runs[name] = { hidden: warn.hidden, alerts: warn.querySelectorAll('.ms-alert').__asArray().map((a) => ({ cls: a.getAttribute('class'),
+        title: text(a.querySelector('.ms-alert-title')), text: text(a) })),
+      link: link ? { text: text(link), ref: link.getAttribute('data-ms-ref'), tag: link.localName } : null,
+      chip: chip ? { text: text(chip), tag: chip.localName, buttons: chip.querySelectorAll('button').length } : null,
+      meta: text(m.root.querySelector('#meta')) };
+    if (link) link.click();
+    out.runs[name].opened = opened;
+    out.runs[name].used = [...used].sort();
+    m.board.destroy();
+  }
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
+"""
+
+UNVERIFIED = {"code": "milestone-unverified", "severity": "warning", "path": "docs/plans/2026-01-10-demo-feature.md", "line": 4,
+              "message": "the plan names `M2/P3`, the source checkout cannot be detected"}
+UNKNOWN = {"code": "unknown-plan-link", "severity": "error", "path": "docs/plans/2026-01-10-demo-feature.md", "line": 4, "message": "no package `M2/P3`"}
+
+
+def plan_states(lang: str) -> dict:
+    """The page of a tab (`create`) with a plan that names a package: without the milestone view (unverified findings, a chip only), with it (a link)."""
+    base = fixture_files()["plan-in-progress"]
+    states = {}
+
+    def state(name, **extra):
+        data = json.loads(json.dumps(base))
+        data.update(lang=lang)
+        if lang != "pl":
+            data["texts"] = ui_catalog(lang)
+        data["plans"][0]["milestone"] = "M2/P3"
+        data.update(extra)
+        states[name] = data
+
+    state("unverified", milestoneFindings=[UNVERIFIED, UNKNOWN])
+    state("unverified/link", milestoneFindings=[UNVERIFIED])   # an action to open the view, but no `milestones`: still a chip
+    state("view/link", milestones=[], releases=[], milestoneFindings=[UNVERIFIED])   # the view is on: the link, and the findings are in the view
+    state("view", milestones=[], releases=[])   # no action to open the view (an older host): a chip
+    return states
+
+
+@SKIP
+class PageOfATab(unittest.TestCase):
+    """`plans[].milestone` and `milestoneFindings` on the page of a tab (the main renderer `create`), PL and EN."""
+
+    TEXTS = {"pl": {"unverified": "Plan wskazuje paczkę, a gotowości nie sprawdzono.", "finding": "Uwaga o milestone’ach", "chip": "Milestone: M2/P3",
+                    "link": "paczka M2/P3: pokaż w „Milestone’ach”"},
+             "en": {}}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runs = {lang: run_node(HEAD + PLAN_TAIL, {"states": plan_states(lang), "now": ms(fixture_files()["plan-in-progress"]["generatedAt"])})
+                    for lang in ("pl", "en")}
+        en = ui_catalog("en")
+        cls.TEXTS["en"] = {"unverified": en["ui.ms.unverifiedTitle"], "finding": en["ui.ms.findingTitle"], "chip": en["ui.ms.planChip"].replace("{ref}", "M2/P3"),
+                           "link": en["ui.ms.planLink"].replace("{ref}", "M2/P3")}
+
+    def test_the_findings_without_the_view_are_said_with_their_place(self):
+        for lang, out in self.runs.items():
+            with self.subTest(lang=lang):
+                self.assertEqual(out["violations"], [])
+                run = out["runs"]["unverified"]
+                self.assertFalse(run["hidden"])
+                self.assertEqual([alert["title"] for alert in run["alerts"]], [self.TEXTS[lang]["unverified"], self.TEXTS[lang]["finding"]])
+                self.assertEqual([alert["cls"] for alert in run["alerts"]], ["ms-alert ms-alert-warn", "ms-alert ms-alert-bad"])
+                for alert, finding in zip(run["alerts"], (UNVERIFIED, UNKNOWN)):
+                    self.assertIn(f"{finding['code']} · docs/plans/2026-01-10-demo-feature.md:4", alert["text"])
+                    self.assertIn(finding["message"], alert["text"])
+                if lang == "en":
+                    self.assertIsNone(POLISH.search(" ".join(alert["title"] for alert in run["alerts"])))
+
+    def test_without_the_view_the_package_is_a_chip_without_a_link(self):
+        for lang, out in self.runs.items():
+            for name in ("unverified", "unverified/link", "view"):
+                with self.subTest(lang=lang, state=name):
+                    run = out["runs"][name]
+                    self.assertEqual(run["chip"], {"text": self.TEXTS[lang]["chip"], "tag": "span", "buttons": 0})
+                    self.assertIsNone(run["link"])
+                    self.assertEqual(run["opened"], [])
+
+    def test_with_the_view_the_package_is_a_link_into_it_and_the_findings_stay_there(self):
+        for lang, out in self.runs.items():
+            with self.subTest(lang=lang):
+                run = out["runs"]["view/link"]
+                self.assertEqual(run["link"], {"text": self.TEXTS[lang]["link"], "ref": "M2/P3", "tag": "button"})
+                self.assertIsNone(run["chip"])
+                self.assertEqual(run["opened"], ["M2/P3"])
+                self.assertTrue(run["hidden"], "with `milestones` the findings are in the view, not over the page")
+                self.assertEqual(run["alerts"], [])
+
+    def test_the_keys_of_the_page_of_a_tab_are_drawn(self):
+        """`CREATE_KEYS` are the keys of `ui.ms.*` that the page of a tab draws (not the view): every one is drawn here or by `DocumentList`."""
+        used = set().union(*(run["used"] for run in self.runs["en"]["runs"].values()))
+        self.assertEqual(sorted(CREATE_KEYS - used), ["ui.ms.docsOther"], "the sentence under the group is drawn by `DocumentList`")
+        self.assertEqual(sorted(key for key in used if key.startswith("ui.ms.")), sorted(CREATE_KEYS - {"ui.ms.docsOther"}))
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ the tab bar

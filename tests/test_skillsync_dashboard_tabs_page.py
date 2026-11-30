@@ -451,8 +451,8 @@ ctx.DashboardRenderer = {
 };
 if (!sc.noArchive) ctx.DashboardRenderer.createArchiveView = (el, deps) => { ctx.archDeps = deps; return { update: (m) => { log.archive.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 if (!sc.noBar) ctx.DashboardRenderer.createTabBar = (el, deps) => { ctx.barDeps = deps; return { update: (m) => { log.models.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
-if (sc.milestones) {   // the project item: its own root and a fake view of the milestones
-  roots.wmilestones = { ownerDocument: {}, id: 'wmilestones', hidden: true, setAttribute() {}, removeAttribute() {} };
+if (sc.milestones || sc.oldMilestones) roots.wmilestones = { ownerDocument: {}, id: 'wmilestones', hidden: true, setAttribute() {}, removeAttribute() {} };
+if (sc.milestones) {   // the project item: its own root and a fake view of the milestones (`oldMilestones`: the root of a new page, a renderer without the view)
   ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update() {}, relabel() {} }; };
 }
 vm.createContext(ctx);
@@ -503,7 +503,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) 
   }
   log.hashes.push(location.hash);
   log.panels = { app: roots.app.hidden, history: roots.whistory.hidden };
-  if (sc.milestones) log.panels.milestones = roots.wmilestones.hidden;
+  if (sc.milestones || sc.oldMilestones) log.panels.milestones = roots.wmilestones.hidden;
   console.log(JSON.stringify({ storage, log, results, session: ctx.deps.session(), title: doc.title, location: { search: location.search, hash: location.hash } }));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -1231,6 +1231,28 @@ class TabsPageAdapter(unittest.TestCase):
                 self.assertEqual(out["log"]["creates"], 2, "its own renderer")
                 if choice["op"] == "ms":
                     self.assertEqual(out["location"]["hash"], "#docs%3Adocs%2Freleases.md")
+
+    # ---------------------------------------------------------------------------------------------------------------- `?tab=milestones` without the view
+    def test_an_older_renderer_with_the_address_of_the_milestones_shows_the_page_of_the_tab(self):
+        """A `dashboard-render.js` without `createMilestoneView` (an older layer) and a status with `milestones`: no item, no blank page."""
+        for tabs, search in (((TAB_A, TAB_B), "?tab=" + TAB_A), ((TAB_A,), "")):
+            with self.subTest(tabs=len(tabs)):
+                routes = {"/api/tabs": tabs_body(*tabs), "/api/status": status_body(milestones=[], releases=[])}
+                out = run_page(routes=routes, search="?tab=milestones", storage={"dashboard:terminalNote": "1"}, oldMilestones=True, steps=[{"op": "poll"}])
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], search, "the address names the page that is shown")
+                self.assertTrue(all(model.get("project") is None for model in out["log"]["models"]), "no item of a view that cannot be drawn")
+
+    def test_back_to_the_milestones_without_them_keeps_the_address_and_the_page_together(self):
+        """Back or Forward to `?tab=milestones` while the status has no `milestones`: the page of the tab, and the address says so."""
+        cases = (((TAB_A, TAB_B), [], "?tab=" + TAB_A), ((TAB_A, TAB_B), [{"op": "select", "id": "history"}], "?tab=" + TAB_A), ((TAB_A,), [], ""))
+        for tabs, before, search in cases:
+            with self.subTest(tabs=len(tabs), before=[step["id"] for step in before]):
+                routes = {"/api/tabs": tabs_body(*tabs), "/api/status": status_body(), "/api/history": {"status": 200, "body": {"plans": [], "count": 0}}}
+                out = run_page(routes=routes, search="?tab=" + TAB_A if len(tabs) > 1 else "", storage={"dashboard:terminalNote": "1"}, milestones=True,
+                               steps=[*before, {"op": "popstate", "url": "/?tab=milestones"}, {"op": "poll"}])
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], search)
 
     def test_an_unknown_tab_on_a_server_with_one_tab_is_said(self):
         routes = {"/api/tabs": tabs_body(TAB_A), "/api/status": status_body()}

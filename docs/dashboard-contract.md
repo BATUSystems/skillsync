@@ -852,17 +852,23 @@ przy `path: null` „ma plan (bez nazwy worktree i ścieżki)”. W zakładce wo
 katalogu głównego; serwer bez tej zakładki (`serve` w worktree) pokazuje dane bez podglądu dokumentów. Wszystko z plików trafia do DOM
 jako tekst; widok nie ma odnośnika `href` z danych. Starszy renderer i starszy host nowe pola ignorują.
 
-**Dokumenty.** `GET /api/doc` przyjmuje też pliki wprost w `docs/milestones/` i dokładnie `docs/releases.md` (inne pliki wprost w `docs/`
-i podkatalogi `docs/milestones/` nadal dają 404; dowiązanie wskazujące poza listę też), z tymi samymi limitami i maskowaniem co plany.
-`docs[]` ma grupę `milestones` (plan wydań, potem pliki milestone'ów w kolejności `milestones[]`) tylko w zakładce, która jest
-checkoutem źródłowym i ma funkcję włączoną; kopia w worktree nie jest pokazywana. Pod listą tej grupy strona pisze, że inne pliki
-wprost w `docs/` nie są dostępne.
+**Dokumenty.** `docs[]` ma grupę `milestones` (plan wydań, potem pliki milestone'ów w kolejności `milestones[]`) tylko w zakładce, która jest
+checkoutem źródłowym i ma funkcję włączoną; kopia w worktree nie jest pokazywana. `GET /api/doc` otwiera `docs/releases.md` i pliki wprost
+w `docs/milestones/` tylko wtedy, gdy są w tej grupie zakładki (ten sam warunek, pola z pamięci statusu), z tymi samymi limitami i maskowaniem
+co plany. Poza nią (zakładka worktree, projekt bez funkcji, ręczny `docs/releases.md` bez nagłówka wydania, `docs/milestones/README.md`) jest
+404, także dla zalogowanego. Dowiązanie w tych ścieżkach daje 404. Lista dopuszczonych ścieżek pozostałych dokumentów się nie
+zmienia: `docs/releases.md` nie jest planem (także jako cel dowiązania z `docs/plans/`), celem linii `Spec:` ani odnośnikiem `data-doc` w podglądzie.
+Pod listą grupy strona pisze, że inne pliki wprost w `docs/` nie są dostępne. Uwaga wydania (`releases[].issues[]` nie ma ścieżki) to
+znalezisko `milestoneFindings` o tym samym kodzie i wierszu w planie wydań albo w pliku milestone'a z wycinkiem w tym wydaniu, każde raz.
 
 **Odświeżanie.** Serwer liczy pola milestone'ów raz na zmianę obserwowanych plików zakładki (pamięć `Board.milestone_fields`, klucz:
 licznik zmian obserwatora i linie `Milestone:` planów zakładki, najwyżej 30 s), nie przy każdym żądaniu. Obserwator zakładki obejmuje
-`docs/milestones/` (katalog i do 200 najnowszych `*.md`), `docs/releases.md`, `.skillsync/milestone-tracker.json` i manifest checkoutu
-źródłowego oraz, gdy źródło ma pliki, `docs/plans` powiązanych worktree jego repozytorium (z plików `gitdir`, bez gita; listę katalogów
-odświeża co 30 s).
+`docs/milestones/` (katalog i do 200 plików `*.md` o najwyższych nazwach, tyle ile czyta parser), `docs/releases.md`,
+`.skillsync/milestone-tracker.json` i manifest checkoutu źródłowego oraz, gdy źródło ma pliki, `docs/plans` źródła i powiązanych worktree
+jego repozytorium (katalog i do 1000 plików o najwyższych nazwach, jak parser; do 64 wpisów `worktrees/`, w kolejności parsera) z ich
+znacznikami `.skillsync/no-dashboard` i `.skillsync/dashboard-attach` (w checkoucie i w katalogu projektu): nowy znacznik wykluczenia daje nowe
+pola. Listę katalogów obserwator czyta z plików `gitdir` (bez gita) i odświeża co 30 s. Zakładki jednego źródła dzielą jedno przejście `stat`
+w tym samym przebiegu obserwatora (wynik młodszy niż 0,5 s, zrobiony przez inną zakładkę).
 
 ## Metryki przebiegu (`dashboard metrics`)
 
@@ -1260,7 +1266,7 @@ Endpointy:
 | `GET /`, `/index.html` | strona (`assets/index.html` skilla `dashboard`) |
 | `GET /assets/<plik>` | tylko nazwy `[\w-]+.(html\|css\|js\|svg)` z `skills/dashboard/assets/` aktywnych warstw (`LayerSet.skill_files`: późniejsza warstwa wygrywa per plik, dowiązania pomijane); inne = 404 |
 | `GET /api/status[?plan=<rel>][&tab=<id>]` | kontrakt `schema: 1` (to samo co `show`, z tym samym maskowaniem sekretów, z żywym `version`, `session.url` tylko dla zalogowanej sesji, `prototype.up`) plus `approvals.here` i `approvals.viewer` (zob. sekcję `approvals`) oraz pole `session` (tylko przy zalogowanym żądaniu: konto tej sesji, zob. „Zgody i sesje”); w trybie dwóch gniazd także `approvals.role` (`read`/`approve`), a `here` i `viewer` są z gniazda, nie z `Host` |
-| `GET /api/doc?path=<rel>[&tab=<id>]` | `{path, title, status, mtime, size, truncated, html}`: podgląd `*.md` z `docs/specs`, `docs/plans`, `docs/design`, `docs/domain`, plików wprost w `docs/milestones/`, dokładnie `docs/releases.md` i `.skillsync/runs/<run>/`; bez `..`, ścieżek absolutnych, ukrytych katalogów i dowiązań poza listę; limit 2 MB (`truncated`); inne = 404; dokument i cała odpowiedź (także `path` i `title`) są maskowane (`redact`), tak jak `/api/status`; zasady odczytu tekstu niżej |
+| `GET /api/doc?path=<rel>[&tab=<id>]` | `{path, title, status, mtime, size, truncated, html}`: podgląd `*.md` z `docs/specs`, `docs/plans`, `docs/design`, `docs/domain` i `.skillsync/runs/<run>/`, a także dokumenty grupy `milestones` zakładki (`docs/releases.md` i pliki wprost w `docs/milestones/`, tylko w checkoucie źródłowym z włączoną funkcją; zob. „Dokumenty” w sekcji milestone'ów); bez `..`, ścieżek absolutnych, ukrytych katalogów i dowiązań poza listę; limit 2 MB (`truncated`); inne = 404; dokument i cała odpowiedź (także `path` i `title`) są maskowane (`redact`), tak jak `/api/status`; zasady odczytu tekstu niżej |
 | `GET /events[?tab=<id>]` | SSE zakładki (domyślnej bez `tab`): `hello {version, heartbeat}` (z `retry: 3000`), `change {version}` po zmianie obserwowanych plików, `ping {version, t}` co 15 s; najwyżej 64 połączenia na gnieździe strony (dalej 503; w trybie dwóch gniazd osobne udziały: 48 na gnieździe odczytu i 16 na gnieździe zgód, więc urządzenie zapełniające odczyt nie odbierze odświeżania stronie zatwierdzającego); `HEAD /events` = same nagłówki (200, `text/event-stream`), bez strumienia i bez zajmowania miejsca |
 | `GET /api/descriptions` | `descriptions.json` skilla (`{klucz: {title, text}}`) |
 | `GET /healthz` | `{ok: true, version, serverId}`; `serverId` to losowy identyfikator procesu serwera (nie sekret), po którym `dashboard url` i dopisanie odróżniają ten serwer od obcego procesu na porcie; pola `tokenId` nie ma (serwer nie ma tokenu zgód) |

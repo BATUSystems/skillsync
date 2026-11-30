@@ -52,7 +52,9 @@
   const inArchive = () => st.multi && st.archive;                  // the page shows the finished plans of all tabs, not the page of a tab
   // The milestones of the project: only while the status of the tab on the page carries them (an older server, a project without the files: no item, no view).
   // (`st.msKnown` keeps the last answer while a new tab loads, so the item does not blink out of the bar.)
-  const hasMilestones = () => Boolean(st.msKnown);
+  // An older `dashboard-render.js` (no `createMilestoneView`) or `index.html` (no `#wmilestones`) has no view: then no item and no view at all, also for `?tab=milestones`.
+  const msCapable = typeof (window.DashboardRenderer || {}).createMilestoneView === "function" && Boolean(document.getElementById("wmilestones"));
+  const hasMilestones = () => msCapable && Boolean(st.msKnown);
   const inProject = () => st.ms && hasMilestones() && !inArchive();
   // `st.tab` is the tab the page shows. The page holds a tab that is gone until the user chooses another one, also when one tab is left on the server:
   // nothing is then drawn or written for the remaining tab.
@@ -531,6 +533,19 @@
     showPanels();
     renderBar();
   }
+  // `?tab=milestones` without the view (no milestones in the status, an older renderer): the address names the tab the page shows instead.
+  function leaveMilestoneAddress() {
+    if (readTab() !== MS) return;
+    const search = st.multi || held() ? searchWith(location.search, st.tab || st.current) : searchWithout(location.search);
+    try { history.replaceState(null, "", location.pathname + search + location.hash); } catch { /* the address stays */ }
+  }
+  // Back or Forward to `?tab=milestones`: the view when there is one; otherwise the page of the tab (out of the History too) and its address.
+  function popToProject() {
+    if (hasMilestones() && msView) { selectProject({ push: false }); return; }
+    st.ms = false;
+    if (inArchive()) { st.archive = false; showPanels(); renderBar(); }
+    leaveMilestoneAddress();
+  }
   function renderProject() {
     if (!msView || !inProject() || !st.data) return;
     const d = st.data;
@@ -801,9 +816,9 @@
         st.pack = { lang: data.lang, texts: data.texts };
         board.update(st.multi ? withoutFinishedPlans(data) : data);
         st.msKnown = Array.isArray(data.milestones);
-        if (st.ms && !st.msKnown) {   // the project has no milestones (any more): the page of the tab, and the address says so
+        if (st.ms && !hasMilestones()) {   // the project has no milestones (any more), or the renderer has no view of them: the page of the tab, and the address says so
           st.ms = false;
-          if (readTab() === MS) { try { history.replaceState(null, "", location.pathname + (st.multi || held() ? searchWith(location.search, st.tab) : searchWithout(location.search)) + location.hash); } catch { /* the address stays */ } }
+          leaveMilestoneAddress();
         }
         showPanels();
         if (st.pendingView !== null) { const view = st.pendingView; st.pendingView = null; applyView(view, true); }   // the remembered view of the tab, after ITS status
@@ -885,16 +900,16 @@
     if (!st.multi) {   // one tab: Back and Forward never change the content by themselves; they can only choose the tab that is left instead of a gone one
       if (held()) {   // also back to the milestones, and from them to the page of the gone tab that lies under them
         const to = id || st.current;
-        if (id === MS) selectProject({ push: false });
+        if (id === MS) popToProject();
         else if ((st.ms && to === st.tab) || st.tabs.some((tab) => tab.id === to)) selectTab(to, { push: false });
       }
-      else if (id === MS) selectProject({ push: false });
+      else if (id === MS) popToProject();
       else if (st.ms) selectTab(st.tab, { push: false });
       else if (st.tab && id && id !== st.tab) { try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ } }
       return;
     }
     if (id === HIST) { selectArchive({ push: false }); return; }
-    if (id === MS) { selectProject({ push: false }); return; }
+    if (id === MS) { popToProject(); return; }
     selectTab(id && st.tabs.some((tab) => tab.id === id) ? id : st.current, { push: false });
   });
 

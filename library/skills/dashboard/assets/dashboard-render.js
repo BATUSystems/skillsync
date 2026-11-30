@@ -1494,9 +1494,11 @@
       const meta = [];
       ui.elapsed = null; ui.ago = null;
       if (run.id) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.runIdTip", { id: run.id }) }, icon("i-flag"), mono(run.id)));
-      if (plan) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.planStatusTip") }, statusChip(plan.status)));
-      const msLink = plan ? planMilestoneLink(d, plan) : null;
-      if (msLink) meta.push(h("span", { class: "m" }, msLink));
+      if (plan) {
+        meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.planStatusTip") }, statusChip(plan.status)));
+        const msLink = planMilestoneLink(d, plan);   // CORE-2100: the package of the plan, next to its status
+        if (msLink) meta.push(h("span", { class: "m" }, msLink));
+      }
       else if (specAct) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.specNoPlanTip") }, statusChip(d.spec.status)));
       if (run.startIso) {
         ui.elapsed = h("span", { class: "mono", id: "elapsed" }, fmtDur(now() - Date.parse(run.startIso)));
@@ -4160,6 +4162,7 @@
     }
     const table = (heads, rows, cls) => h("div", { class: "ms-table-wrap" }, h("table", { class: "ms-table" + (cls ? " " + cls : "") },
       h("thead", null, h("tr", null, heads.map((x) => h("th", { scope: "col" }, x)))), h("tbody", null, rows)));
+    const RELEASES_DOC = "docs/releases.md";   // the release plan (the issues of `releases[]` are its lines)
     function alertFor(f) {
       const kind = f.severity === "error" ? "bad" : "warn";
       const code = str(f.code, 80);
@@ -4327,7 +4330,16 @@
         const date = typeof r.date === "string" && r.date ? (r.status === "released" ? t("ui.ms.releasedOn", { date: r.date }) : t("ui.ms.plannedFor", { date: r.date })) : "";
         const kind = r.status === "released" ? "ok" : r.status === "cancelled" ? "neutral" : "info";
         const rows = list(r.milestones).filter((x) => typeof x.id === "string").map((x) => ({ id: x.id, slice: x }));
-        const alerts = issues.map((x) => alertFor(findings.find((f) => f.code === x.code && (f.line || null) === (x.line || null)) || { code: x.code, severity: x.severity, path: null, line: x.line }));
+        // An issue of a release has no path: it is a line of the release plan or of the file of a milestone with a slice in this release. The finding
+        // shown is the one with the same code and line in one of those files, each finding once (two milestones with the same line are two alerts).
+        const places = new Set([RELEASES_DOC].concat(list(model.milestones).filter((m) => rows.some((x) => x.id === m.id) && typeof m.path === "string").map((m) => m.path)));
+        const taken = new Set();
+        const alerts = issues.map((x) => {
+          const same = (f) => !taken.has(f) && f.code === x.code && places.has(f.path) && (f.line || null) === (x.line || null);
+          const found = findings.find((f) => same(f) && f.path === RELEASES_DOC) || findings.find(same);
+          if (found) taken.add(found);
+          return alertFor(found || { code: x.code, severity: x.severity, path: null, line: x.line });
+        });
         return h("section", { class: "ms-panel ms-release", "aria-labelledby": "ms-rel-" + i },
           h("div", { class: "ms-title" }, h("h4", { class: "ms-card-title", id: "ms-rel-" + i }, t("ui.ms.release", { version: str(r.version, 80) })),
             badge(kind, r.status === "released" || r.status === "planned" || r.status === "cancelled" ? t("ui.ms.relStatus." + r.status) : str(r.status, 40)),

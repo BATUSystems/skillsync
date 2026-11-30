@@ -184,6 +184,42 @@
       ],
       "key": "plans",
       "label": "Plany"
+    },
+    {
+      "items": [
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/releases.md",
+          "status": "released",
+          "title": "Plan wydań"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M1-fundament.md",
+          "status": "done",
+          "title": "Milestone M1: Fundament"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M2-katalog.md",
+          "status": "in_progress",
+          "title": "Milestone M2: Katalog"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M3-raporty.md",
+          "status": "planned",
+          "title": "Milestone M3: Raporty"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M4-pomoc.md",
+          "status": "planned",
+          "title": "Milestone M4: Help"
+        }
+      ],
+      "key": "milestones",
+      "label": "Milestone’y"
     }
   ],
   "eta": null,

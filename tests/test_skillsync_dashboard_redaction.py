@@ -198,6 +198,30 @@ class MilestoneSecrets(SecretFiles, base.HttpCase):
                 self.assertNotIn(PATTERN_SECRET, caught.exception.read().decode("utf-8"))
 
 
+class MilestoneDocumentsWithoutTheFunction(base.HttpCase):
+    """CORE-2100: a project without milestones, with a hand-written `docs/releases.md` (no release heading) and `docs/milestones/README.md`:
+    both stay a 404 on `/api/doc`, for a signed-in reader and without a session, as before CORE-2100."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        descend(self.root, "docs/milestones").mkdir(parents=True, exist_ok=True)
+        descend(self.root, "docs/milestones/README.md").write_text("# Milestone'y\n\nopis\n", encoding="utf-8", newline="\n")
+        descend(self.root, "docs/releases.md").write_text("# Wydania\n\nNotatki zespołu.\n", encoding="utf-8", newline="\n")
+        self.board.version += 1
+
+    def test_the_hand_written_files_are_no_documents(self) -> None:
+        for name, headers in (("signed in", {"Cookie": self.session.pair}), ("anonymous", {})):
+            with urllib.request.urlopen(urllib.request.Request(self.base + "/api/status", headers=headers), timeout=5) as response:
+                self.assertNotIn("milestones", json.loads(response.read().decode("utf-8")), "control: the function is off")
+            for rel in ("docs/releases.md", "docs/milestones/README.md"):
+                with self.subTest(name, rel=rel):
+                    request = urllib.request.Request(self.base + "/api/doc?path=" + urllib.parse.quote(rel), headers=headers)
+                    with self.assertRaises(urllib.error.HTTPError) as caught:
+                        urllib.request.urlopen(request, timeout=5).close()
+                    self.assertEqual(caught.exception.code, 404)
+                    caught.exception.close()
+
+
 class ReaderDecodingAndMasking(base.ProjectCase):
     """`decode_text` and `read_masked`: UTF-16 with a byte order mark, NUL characters, Windows line ends, invalid bytes (161-F, I5, D8, D9)."""
 

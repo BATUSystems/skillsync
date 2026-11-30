@@ -689,9 +689,34 @@ def is_allowed_rel(rel):
         return True
     if any(part.startswith('.') for part in parts):
         return False
-    if rel == RELEASES_DOC or (len(parts) == 3 and rel.startswith(MILESTONE_DOCS_DIR + '/')):
-        return True
     return any(rel.startswith(directory + '/') for directory in DOC_DIRS)
+
+
+def is_milestone_doc_rel(rel):
+    """A path of the documents of the milestones (CORE-2100, no disk access): exactly `docs/releases.md` or a `*.md` file right in
+    `docs/milestones/`. Not part of `is_allowed_rel`: such a path is a document only where `milestone_group` gives the group (the source checkout
+    with the function on), so it is never a plan, a spec, a link of a document or a document of another tab."""
+    if not isinstance(rel, str) or '\x00' in rel or '\\' in rel or not rel.endswith('.md'):
+        return False
+    if rel == RELEASES_DOC:
+        return True
+    parts = rel.split('/')
+    return len(parts) == 3 and rel.startswith(MILESTONE_DOCS_DIR + '/') and parts[2] not in ('', '.md') and not parts[2].startswith('.')
+
+
+def resolve_milestone_doc(root, rel):
+    """`resolve_doc` for a path of `is_milestone_doc_rel`: the file itself, never a link (a link anywhere on the way gives a real path other than
+    `rel`, so it is refused)."""
+    if not is_milestone_doc_rel(rel):
+        return None
+    root_real = Path(root).resolve()
+    try:
+        target = (root_real / rel).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if _posix_rel(root_real, target) != rel or not target.is_file():
+        return None
+    return target
 
 
 def resolve_doc(root, rel):
@@ -2320,8 +2345,8 @@ def waiting_items(run, spec, plan, slug, writing=None, expert=None, lang='pl'):
     return items
 
 
-def doc_item(root, rel):
-    path = resolve_doc(root, rel)
+def doc_item(root, rel, resolve=None):
+    path = (resolve or resolve_doc)(root, rel)
     if not path:
         return None
     try:
@@ -2359,7 +2384,7 @@ _MILESTONE_DOC_CACHE: dict = {}
 
 def _milestone_doc_item(root, rel):
     """`doc_item`, kept per (real path, mtime_ns, size): a page with 200 milestone files does not read 200 headers at every request."""
-    path = resolve_doc(root, rel)
+    path = resolve_milestone_doc(root, rel)
     if not path:
         return None
     try:
@@ -2371,7 +2396,7 @@ def _milestone_doc_item(root, rel):
         hit = _MILESTONE_DOC_CACHE.get(key)
     if hit is not None and hit[0] == (info.st_mtime_ns, info.st_size):
         return dict(hit[1])
-    item = doc_item(root, rel)
+    item = doc_item(root, rel, resolve_milestone_doc)
     if item is not None:
         _cache_put(_MILESTONE_DOC_CACHE, key, ((info.st_mtime_ns, info.st_size), dict(item)))
     return item
@@ -2379,8 +2404,9 @@ def _milestone_doc_item(root, rel):
 
 def milestone_group(root, fields, lang='pl'):
     """The group `milestones` of the document browser (CORE-2100): the release plan, then the milestone files of `fields['milestones']`, only when
-    the function is on and this directory IS the source checkout (a copy in a worktree is never offered); None otherwise. The same allowlist,
-    links and limits as every other document (`doc_item`, `resolve_doc`)."""
+    the function is on and this directory IS the source checkout (a copy in a worktree is never offered); None otherwise. The paths are of
+    `is_milestone_doc_rel` (never links, `resolve_milestone_doc`), with the header limits of every other document; `/api/doc` serves exactly the
+    paths of this group (`Board.doc`)."""
     rows = fields.get('milestones') if isinstance(fields, dict) else None
     source = (fields.get('milestoneSource') or {}).get('path') if isinstance(fields, dict) else None
     if not isinstance(rows, list) or not isinstance(source, str):

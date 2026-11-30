@@ -788,6 +788,10 @@ def _who_fields(who: dict | None) -> dict:
     return {key: who[key] for key in ("by", "role", "session") if who.get(key)}
 
 
+_MS_SIG_LOCK = threading.Lock()
+_MS_SIGS: dict = {}   # (source, worktree checkouts) -> (time, token of the board that made it, signature): `Board._milestone_signature`
+
+
 class Board:
     """Server state: project, file watcher and the version counter for SSE. The status itself is `build_status`."""
 
@@ -838,7 +842,8 @@ class Board:
         self._accept: tuple[tuple, float, dict] = ((), 0.0, {})
         self._ms_lock = threading.Lock()
         self._ms_fields: tuple | None = None   # (key, time, fields) of `milestone_fields`: computed once per change of the watched files, not per request
-        self._ms_watch: tuple | None = None    # (time, source, plan folders) of `_milestone_watch`
+        self._ms_watch: tuple | None = None    # (time, source, worktree checkouts) of `_milestone_watch`
+        self._ms_token = object()   # who made a shared signature of the milestones (`_milestone_signature`)
         self._sig = self.signature()
 
     def manifest(self) -> dict:
@@ -858,6 +863,10 @@ class Board:
         self.last_request = self.clock() if now is None else now
 
     def watched_paths(self) -> list[Path]:
+        """Every file the watcher looks at: those of this tab and those of the milestones (`_milestone_paths`, statted by `_milestone_signature`)."""
+        return self._own_paths() + self._milestone_paths()
+
+    def _own_paths(self) -> list[Path]:
         paths: list[Path] = [self.root / MANIFEST]
         for d in engine.DOC_DIRS:
             base = self.root / d
@@ -886,7 +895,6 @@ class Board:
             paths.extend(protos.glob("*/questions.json"))
             paths.extend(protos.glob("*/.writing.json"))
         paths.extend(self._feedback_paths())
-        paths.extend(self._milestone_paths())
         git, common = self._git_dirs()
         paths.extend([git / "HEAD", common / "packed-refs"])
         branch = self._branch(git)
@@ -946,19 +954,21 @@ class Board:
             pass
         return paths
 
-    MILESTONE_WATCH_FILES = 200   # newest `*.md` names per watched folder of the milestones (a source folder, the plans of a worktree)
-    MILESTONE_WATCH_WORKTREES = 64
+    MILESTONE_WATCH_FILES = 200   # newest `M*.md` names of the milestone folder of the source (the parser reads at most `milestones.MAX_FILES` = 200)
+    MILESTONE_WATCH_WORKTREES = 64   # entries of `<common>/worktrees/`, in the order and to the limit of the parser (`milestone_source.MAX_WORKTREES`)
+    MILESTONE_SIG_SHARE_S = 0.5   # the stat pass of one source is shared by the other tabs of the same pass of the observer (see `_milestone_signature`)
 
     def _milestone_watch(self) -> tuple:
-        """`(source, plan folders)` the milestone fields of this tab are read from (CORE-2100), from `.git` files only (no `git`), kept `STORE_TTL_S`
-        seconds: the source checkout (`milestone_source.detect_source`; None when it cannot be detected) and, only when the source has the files,
-        `docs/plans` of every linked worktree of its repository (unverified: watching is a `stat`, never a read). A project without milestone files
-        watches nothing more."""
+        """`(source, worktree checkouts)` the milestone fields of this tab are read from (CORE-2100), from `.git` files only (no `git`), kept
+        `STORE_TTL_S` seconds: the source checkout (`milestone_source.detect_source`; None when it cannot be detected) and, only when the source has
+        the files, the checkouts named by the `gitdir` files of the linked worktrees of its repository (unverified: watching is a `stat`, never a
+        read), in the order of the parser (newest names first, at most `MILESTONE_WATCH_WORKTREES`). A project without milestone files watches nothing
+        more. A source whose repository cannot be read (`Undetectable`, a race with a removed worktree) watches its own files only."""
         now = time.monotonic()
         cached = self._ms_watch
         if cached is not None and now - cached[0] < self.STORE_TTL_S:
             return cached[1], cached[2]
-        source, folders = None, []
+        source, checkouts = None, []
         try:
             from . import milestone_source as msrc
             from . import milestones as ms
@@ -967,40 +977,91 @@ class Board:
             except msrc.Undetectable:
                 source = None
             if source is not None and any(os.path.lexists(source / rel) for rel in (ms.MILESTONE_DIR, ms.RELEASES_PATH)):
-                folders.append(source / "docs" / "plans")   # the plans of the source checkout itself (a worktree tab does not watch them otherwise)
-                location = msrc.locate(str(source))
+                checkouts.append((source, ""))   # the source itself (a worktree tab does not watch its plans otherwise)
+                try:
+                    location = msrc.locate(str(source))
+                except msrc.Undetectable:
+                    location = None
                 if location is not None:
                     base = os.path.join(location.common_dir, "worktrees")
-                    for name in sorted(os.listdir(base))[:self.MILESTONE_WATCH_WORKTREES] if os.path.isdir(base) else []:
+                    names = sorted(os.listdir(base), reverse=True) if os.path.isdir(base) else []
+                    for name in names[:self.MILESTONE_WATCH_WORKTREES]:
                         try:
                             value = engine.read_text(Path(base, name, "gitdir"), 4096).strip()
                         except (OSError, ValueError):
                             continue
                         checkout = os.path.dirname(os.path.normpath(os.path.join(base, name, value)))
-                        folders.append(Path(checkout, location.relative, "docs", "plans") if location.relative else Path(checkout, "docs", "plans"))
+                        checkouts.append((Path(checkout), location.relative or ""))
         except (OSError, ValueError, ImportError):
             pass
-        self._ms_watch = (now, source, folders)
-        return source, folders
+        self._ms_watch = (now, source, checkouts)
+        return source, checkouts
 
     def _milestone_paths(self) -> list[Path]:
+        """The files the milestone view depends on (`_milestone_files`, as paths)."""
+        return [Path(path) for path in self._milestone_files()]
+
+    def _milestone_files(self) -> list[str]:
         """The files the milestone view depends on: the milestone files, the release plan, the cache of the tracker reads and the manifest of the
-        source checkout, and the plans of the worktrees (a new or changed plan with a `Milestone:` line changes the readiness)."""
-        source, folders = self._milestone_watch()
+        source checkout; for the source and every worktree its `docs/plans` (the folder and as many newest names as the parser reads,
+        `milestone_source.MAX_PLANS`: a changed plan with a `Milestone:` line changes the readiness) and the markers that exclude a worktree from
+        the page or attach it (`.skillsync/no-dashboard`, `.skillsync/dashboard-attach`, in the checkout and in the project directory: the fields
+        name nothing of an excluded worktree, so a new marker must give new fields). Strings, not `Path`: at the limits (64 worktrees with 1000
+        plans) the observer stats 64 000 names per pass."""
+        source, checkouts = self._milestone_watch()
         if source is None:
             return []
+        from . import milestone_source as msrc
         from . import milestone_tracker as mt
         from . import milestones as ms
-        paths = [source / ms.RELEASES_PATH, source / mt.CACHE_PATH, source / MANIFEST]
-        for folder in [source / ms.MILESTONE_DIR] + [folder for folder in folders if folder != self.root / "docs" / "plans"]:
+        join = os.path.join
+        top = os.fspath(source)
+        paths = [join(top, *ms.RELEASES_PATH.split("/")), join(top, *mt.CACHE_PATH.split("/")), join(top, *MANIFEST.split("/"))]
+        folders = [(join(top, *ms.MILESTONE_DIR.split("/")), self.MILESTONE_WATCH_FILES)]
+        for checkout, relative in checkouts:
+            checkout = os.fspath(checkout)
+            project = join(checkout, relative) if relative else checkout
+            for base in dict.fromkeys((checkout, project)):
+                paths.extend((join(base, ".skillsync", "no-dashboard"), join(base, ".skillsync", "dashboard-attach")))
+            folders.append((join(project, "docs", "plans"), msrc.MAX_PLANS))
+        for folder, limit in folders:
             paths.append(folder)
             try:
-                if folder.is_dir() and not folder.is_symlink():
-                    names = sorted((name for name in os.listdir(folder) if name.endswith(".md")), reverse=True)[:self.MILESTONE_WATCH_FILES]
-                    paths.extend(folder / name for name in names)
+                if os.path.isdir(folder) and not os.path.islink(folder):
+                    names = sorted((name for name in os.listdir(folder) if name.endswith(".md")), reverse=True)[:limit]
+                    prefix = folder + os.sep
+                    paths.extend(prefix + name for name in names)
             except OSError:
                 continue
         return paths
+
+    def _milestone_signature(self) -> tuple:
+        """`(path, mtime_ns, size)` of `_milestone_paths` that exist. Every tab of one project watches the same source, so one pass of the observer
+        stats it once: a tab takes the signature another tab made less than `MILESTONE_SIG_SHARE_S` seconds ago; its own signature it always makes
+        again (a tab checked twice sees its own change at once). A change between the two is seen at the next pass."""
+        source, checkouts = self._milestone_watch()
+        if source is None:
+            return ()
+        key = (str(source), tuple(str(checkout) for checkout, _relative in checkouts))
+        now = time.monotonic()
+        with _MS_SIG_LOCK:
+            hit = _MS_SIGS.get(key)
+        if hit is not None and hit[1] is not self._ms_token and now - hit[0] < self.MILESTONE_SIG_SHARE_S:
+            return hit[2]
+        sig = []
+        stat_of = os.stat
+        for path in self._milestone_files():
+            try:
+                info = stat_of(path)
+            except OSError:
+                continue
+            sig.append((path, info.st_mtime_ns, info.st_size))
+        found = tuple(sig)
+        with _MS_SIG_LOCK:
+            _MS_SIGS[key] = (now, self._ms_token, found)
+            while len(_MS_SIGS) > 64:   # one entry per source of the server; a bound for a long-lived process
+                _MS_SIGS.pop(next(iter(_MS_SIGS)))
+        return found
 
     MILESTONE_CACHE_S = 30.0   # a safety net: the fields are computed again after this many seconds even when nothing watched has changed
 
@@ -1019,7 +1080,7 @@ class Board:
 
     def signature(self) -> tuple:
         sig = []
-        for p in self.watched_paths():
+        for p in self._own_paths():
             try:
                 st = p.stat()
                 sig.append((str(p), st.st_mtime_ns, st.st_size))
@@ -1031,6 +1092,9 @@ class Board:
             for marker in protos.glob("*/.writing.json"):
                 valid = engine.prototype_writing(self.root, marker.parent.name) is not None
                 sig.append((f"writing:{marker.parent.name}", int(valid), 0))
+        milestones = self._milestone_signature()
+        if milestones:   # one entry: the files of the source and of the worktrees (a project without them: the signature of 2.1.x)
+            sig.append(("\x00milestones", 0, milestones))
         return tuple(sorted(sig))
 
     def check_once(self) -> bool:
@@ -1243,8 +1307,20 @@ class Board:
             milestones=self.milestone_fields)
 
     # --- documents
+    def _milestone_doc_paths(self) -> frozenset:
+        """The paths of the group `milestones` of this tab (`dashboard.milestone_group`: only in the source checkout with the function on): the only
+        documents of the milestones that `/api/doc` serves. A tab of a worktree, a project without the function or a hand-written `docs/releases.md`
+        without a release heading has none, so such a path is a 404 there as before CORE-2100. The fields come from the cache of the status."""
+        try:
+            group = engine.milestone_group(self.root, self.milestone_fields(self.root, engine.list_plans(self.root)))
+        except Exception:  # noqa: BLE001 - no group: no document of the milestones (the page never breaks on them)
+            return frozenset()
+        return frozenset(item["path"] for item in group["items"]) if group else frozenset()
+
     def doc(self, rel: str | None) -> dict | None:
         path = engine.resolve_doc(self.root, rel)
+        if not path and engine.is_milestone_doc_rel(rel) and rel in self._milestone_doc_paths():
+            path = engine.resolve_milestone_doc(self.root, rel)
         if not path:
             return None
         size = path.stat().st_size

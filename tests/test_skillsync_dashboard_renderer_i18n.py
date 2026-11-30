@@ -78,6 +78,30 @@ def run_node(source, payload, timeout=180):
 
 
 # ---------------------------------------------------------------------------------------------------------- scenarios
+# CORE-2100: the keys of `ui.ms.*` that the page of a tab (`create`) draws: the package of a plan, the findings without the milestone view and the sentence under
+# the group of the milestone documents. Every other `ui.ms.*` key is of the view `createMilestoneView` (`test_skillsync_milestone_page` reaches each in English).
+PAGE_MS_KEYS = frozenset({"ui.ms.planLink", "ui.ms.planChip", "ui.ms.unverifiedTitle", "ui.ms.findingTitle", "ui.ms.docsOther"})
+
+
+def milestone_scenarios():
+    """The page of a tab with a plan that names a package (CORE-2100), only for the English run: without the view (findings, a chip, the group of
+    the milestone documents) and with it (the link into the view)."""
+    fx = fixture_files()
+    out = []
+    finding = {"code": "milestone-unverified", "severity": "warning", "path": "docs/plans/2026-01-10-demo-feature.md", "line": 4, "message": "not verified"}
+    other = {"code": "unknown-plan-link", "severity": "error", "path": "docs/plans/2026-01-10-demo-feature.md", "line": 4, "message": "no such package"}
+    group = {"key": "milestones", "label": "Milestones", "items": [{"path": "docs/releases.md", "title": "Releases", "status": None, "mtime": "2026-01-11T10:00:00+00:00"}]}
+    for name, extra, act, opts in (("milestone-unverified", {"milestoneFindings": [finding, other]}, ["docs"], {}),
+                                   ("milestone-view", {"milestones": [], "releases": [], "milestoneFindings": [finding]}, [], {"openMilestone": True})):
+        data = clone(fx["plan-in-progress"])
+        data["plans"][0]["milestone"] = "M2/P3"
+        data.update(extra)
+        if act:
+            data["docs"] = data["docs"] + [group]
+        out.append({"name": name, "json": data, "now": ms(data["generatedAt"]), "deps": {}, "act": act, "preview": False, "opts": opts})
+    return out
+
+
 def scenarios():
     """(name, status JSON, extra) tuples: the contract fixtures and states that show the rest of the texts. `now` is in ms."""
     fx = fixture_files()
@@ -412,6 +436,7 @@ JS_TAIL = r"""
       changePassword: () => Promise.resolve({ ok: true }) });
     if (sc.opts.loadTests === 'ok') actions.loadTests = () => Promise.resolve({ tests: [{ name: 'more', state: 'passed' }] });
     if (sc.opts.loadTests === 'fail') actions.loadTests = () => Promise.reject(new Error('x'));
+    if (sc.opts.openMilestone) actions.openMilestone = () => {};
     if (sc.opts.feedback) actions.feedbackApprove = () => Promise.resolve({ ok: true, already: false, sha12: 'abcdefabcdef' });
     let docMtime = '2026-01-12T10:00:00Z';
     if (sc.act.includes('docs')) actions.loadDoc = (p) => Promise.resolve({ path: p, status: 'draft', mtime: docMtime, html: '<p>x</p>', truncated: true });
@@ -572,7 +597,7 @@ class EnglishRenderer(unittest.TestCase):
     def setUpClass(cls):
         cls.en = ui_catalog("en")
         cls.pl = ui_catalog("pl")
-        cls.base = scenarios()
+        cls.base = scenarios() + milestone_scenarios()
         cls.runs = {}
         cls.exceptions = {}
         payload_scenarios = []
@@ -647,8 +672,10 @@ class EnglishRenderer(unittest.TestCase):
         # `ui.page.title` is the `<title>` of the page: the server writes it into `index.html` (`page_with_language`), the renderer never draws it
         # `ui.wt.*` are the texts of the bar of the tabs (`createTabBar`), not of the page of a tab: `test_skillsync_dashboard_tabs_page` draws every one of them in English
         # and checks both catalogs; `ui.history.*` are the texts of the History tab (`createArchiveView`), drawn in English by `test_skillsync_dashboard_history_page`; the scenarios here draw the page of one tab, which has no bar
-        # `ui.ms.*` are the texts of the milestone view (`createMilestoneView`, CORE-2100) and of its link from a plan: `test_skillsync_milestone_page` reaches every one in English
-        unused = sorted(key for key in set(self.en) - used - {"ui.title.loading", "ui.page.title"} if not key.startswith(("ui.wt.", "ui.history.", "ui.ms.")))
+        # `ui.ms.*` other than `PAGE_MS_KEYS` are the texts of the milestone view (`createMilestoneView`, CORE-2100): `test_skillsync_milestone_page` reaches every one in
+        # English; the keys of `PAGE_MS_KEYS` are drawn by the page of a tab, so the scenarios here must reach them (`milestone_scenarios`)
+        view = {key for key in self.en if key.startswith("ui.ms.")} - PAGE_MS_KEYS
+        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} if not key.startswith(("ui.wt.", "ui.history.")))
         self.assertEqual(unused, [], "keys not reached by any scenario (add a scenario that shows them)")
         self.assertEqual(sorted(used - set(self.en)), [], "the renderer asked for a key that the catalog does not have")
 
@@ -659,6 +686,15 @@ class EnglishRenderer(unittest.TestCase):
         self.assertIn("accepted by: ola (chat)", lines)
         self.assertIn("accepted by: ola", lines, "control: an acceptance without a source")
         self.assertEqual(self.pl["ui.proto.acceptedByChat"], "akceptacja: {who} (czat)")
+
+    def test_the_page_of_a_tab_draws_no_other_key_of_the_milestone_view(self):
+        """The exemption above holds only for the view: a `ui.ms.*` key named in the renderer before `createMilestoneView` (outside the built-in catalog)
+        is a key of the page of a tab and must be in `PAGE_MS_KEYS`."""
+        source = RENDERER.read_text(encoding="utf-8")
+        page = source[:source.index("function createMilestoneView(")]
+        named = set(re.findall(r'"(ui\.ms\.[\w.]+)"(?!\s*:)', page))
+        self.assertEqual(sorted(named - PAGE_MS_KEYS), [])
+        self.assertEqual(sorted(PAGE_MS_KEYS - set(self.out["used"])), [], "every key of the page of a tab is drawn in English here")
 
     def test_questions_tab_texts_in_english(self):
         """CORE-QTAB: the new `ui.q.*` texts with their parameters in the English run of the overflow scenario and of the empty realize group."""
