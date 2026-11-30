@@ -11,7 +11,7 @@ Run (cwd anywhere; takes ~1 min; changes only a temporary directory):
 
 Isolation like the tests (`tests/layers_helpers.py`): a temporary HOME, XDG, LOCALAPPDATA and SKILLSYNC_CONFIG (a config with the repository
 `library/` as the only core layer); the real `~/.cache/skillsync`, `~/.local/share/skillsync` and `~/.config/skillsync` are never touched
-(`real_state_snapshot()` is compared before and after).
+(`real_state_difference` of snapshots taken before and after).
 """
 import json
 import sys
@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cases  # noqa: E402
-from layers_helpers import isolated_environment, real_state_snapshot  # noqa: E402
+from layers_helpers import isolated_environment, real_state_difference, real_state_snapshot  # noqa: E402
 from tmp_paths import child  # noqa: E402
 
 
@@ -46,8 +46,9 @@ def generate(names):
             for name in names:
                 print(f'case {name}', flush=True)
                 patterns[name] = cases.run_case(name, cases.CASES[name], workdir)
-    if real_state_snapshot() != before:
-        raise SystemExit('the run touched the real Skillsync state directories')
+    changed = real_state_difference(before, real_state_snapshot())
+    if changed:
+        raise SystemExit('the run touched the real Skillsync state directories:\n' + '\n'.join(changed))
     return patterns
 
 

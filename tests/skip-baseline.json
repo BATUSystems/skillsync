@@ -2567,6 +2567,62 @@
    {
     "id": "test_skillsync_prototype_app_css_independent.BytesAndHeadTests.test_the_file_gets_the_mode_of_the_other_theme_files_and_keeps_a_changed_one",
     "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_record_that_the_test_takes_over_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_appears_rewrites_and_stops_is_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_does_not_change_anything_hides_nothing",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_outside_the_dashboard_directory_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_that_is_not_provably_foreign_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_removed_record_of_a_dead_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_another_file_beside_a_foreign_change_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_on_another_system_nothing_is_left_out",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_pin_that_is_not_provably_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_process_whose_environment_cannot_be_read_is_not_foreign",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_log_of_a_temporary_worktree_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_logs_of_every_worktree_a_foreign_server_serves_are_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_pins_of_a_foreign_server_that_appear_and_go_with_it_are_not_a_difference",
+    "category": "linux-only-env"
    }
   ],
   "macos-latest/symlink": [
@@ -2877,6 +2933,62 @@
    {
     "id": "test_skillsync_dashboard_detach.WindowsJobTests.test_the_server_leaves_a_job_that_allows_it_and_outlives_its_end",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_record_that_the_test_takes_over_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_appears_rewrites_and_stops_is_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_does_not_change_anything_hides_nothing",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_outside_the_dashboard_directory_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_that_is_not_provably_foreign_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_removed_record_of_a_dead_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_another_file_beside_a_foreign_change_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_on_another_system_nothing_is_left_out",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_pin_that_is_not_provably_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_process_whose_environment_cannot_be_read_is_not_foreign",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_log_of_a_temporary_worktree_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_logs_of_every_worktree_a_foreign_server_serves_are_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_pins_of_a_foreign_server_that_appear_and_go_with_it_are_not_a_difference",
+    "category": "linux-only-env"
    }
   ],
   "macos-latest/copy": [
@@ -3187,6 +3299,62 @@
    {
     "id": "test_skillsync_dashboard_detach.WindowsJobTests.test_the_server_leaves_a_job_that_allows_it_and_outlives_its_end",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_record_that_the_test_takes_over_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_appears_rewrites_and_stops_is_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_does_not_change_anything_hides_nothing",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_outside_the_dashboard_directory_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_that_is_not_provably_foreign_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_removed_record_of_a_dead_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_another_file_beside_a_foreign_change_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_on_another_system_nothing_is_left_out",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_pin_that_is_not_provably_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_process_whose_environment_cannot_be_read_is_not_foreign",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_log_of_a_temporary_worktree_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_logs_of_every_worktree_a_foreign_server_serves_are_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_pins_of_a_foreign_server_that_appear_and_go_with_it_are_not_a_difference",
+    "category": "linux-only-env"
    }
   ],
   "macos-uv/symlink": [
@@ -3537,6 +3705,62 @@
    {
     "id": "test_skillsync_dashboard_detach.WindowsJobTests.test_the_server_leaves_a_job_that_allows_it_and_outlives_its_end",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_record_that_the_test_takes_over_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_appears_rewrites_and_stops_is_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_does_not_change_anything_hides_nothing",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_outside_the_dashboard_directory_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_that_is_not_provably_foreign_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_removed_record_of_a_dead_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_another_file_beside_a_foreign_change_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_on_another_system_nothing_is_left_out",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_pin_that_is_not_provably_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_process_whose_environment_cannot_be_read_is_not_foreign",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_log_of_a_temporary_worktree_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_logs_of_every_worktree_a_foreign_server_serves_are_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_pins_of_a_foreign_server_that_appear_and_go_with_it_are_not_a_difference",
+    "category": "linux-only-env"
    }
   ],
   "macos-uv/copy": [
@@ -3887,6 +4111,62 @@
    {
     "id": "test_skillsync_dashboard_detach.WindowsJobTests.test_the_server_leaves_a_job_that_allows_it_and_outlives_its_end",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_record_that_the_test_takes_over_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_appears_rewrites_and_stops_is_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_foreign_server_that_does_not_change_anything_hides_nothing",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_outside_the_dashboard_directory_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_record_that_is_not_provably_foreign_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_removed_record_of_a_dead_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_another_file_beside_a_foreign_change_is_still_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_on_another_system_nothing_is_left_out",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_pin_that_is_not_provably_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_a_process_whose_environment_cannot_be_read_is_not_foreign",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_log_of_a_temporary_worktree_of_a_foreign_server_is_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_logs_of_every_worktree_a_foreign_server_serves_are_not_a_difference",
+    "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_state_guard.StateOfAServerOutsideTheRun.test_the_pins_of_a_foreign_server_that_appear_and_go_with_it_are_not_a_difference",
+    "category": "linux-only-env"
    }
   ]
  }

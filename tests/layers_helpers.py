@@ -18,6 +18,7 @@ import contextlib
 import functools
 import json
 import os
+import re
 import stat as stat_module
 import subprocess
 import sys
@@ -61,11 +62,138 @@ def home_env(base):
             "HOME": str(base / "home"), "USERPROFILE": str(base / "home")}
 
 
+# Inherited by every process the test run starts (also by a server detached from its process tree): `_foreign_server`.
+TEST_RUN_MARKER = 'SKILLSYNC_TEST_RUN'
+os.environ.setdefault(TEST_RUN_MARKER, str(os.getpid()))
+
+
+def _reads_process_owners():
+    """True where the owner of a state file can be judged from `/proc` (Linux); elsewhere the guard leaves nothing out."""
+    return sys.platform.startswith('linux')
+
+
+# A state file of `dashboard serve`: `<16 hex of the served root>-<port>.json` in `dashboard/` of the data directory; the pins of a
+# server are `dashboard/<server id>-pins/<tab id>.json`.
+_SERVER_RECORD = re.compile(r'(?P<digest>[0-9a-f]{16})-[0-9]+\.json')
+_SERVER_ID = re.compile(r'[0-9a-f]{16}')
+_PIN = re.compile(r'(main|[0-9a-f]{12})\.json')
+_PROC = Path('/proc')
+
+
+def _is_this_process_or_descendant(pid):
+    """True for the test process and its descendants (the PPID chain of `/proc`), and when the chain cannot be read. The chain ends at
+    pid 1, which is not read: `hidepid` hides it from an ordinary user."""
+    seen = set()
+    while pid > 0 and pid not in seen:
+        if pid == os.getpid():
+            return True
+        if pid == 1:
+            return False
+        seen.add(pid)
+        try:
+            # `<pid> (<name, may hold spaces and parentheses>) <state> <ppid> …`
+            pid = int((_PROC / str(pid) / 'stat').read_bytes().rsplit(b')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return True
+    return False
+
+
+def _outside_temporary(path):
+    """True for an absolute path that provably lies outside the temporary directory."""
+    try:
+        return os.path.isabs(path) and not Path(path).resolve().is_relative_to(_TMP_ROOT)
+    except (OSError, ValueError, TypeError, RuntimeError):   # RuntimeError: a loop of links before Python 3.13
+        return False
+
+
+def _foreign_server(path):
+    """`(digests, server id or None)` when the server record `path` provably belongs to no part of a test run, else None. All three
+    hold: its process lives and is neither the test nor a descendant, its environment is readable and carries no `TEST_RUN_MARKER`
+    (a server detached from the tree of a test inherits it), and the served `root` lies outside the temporary directory. Anything
+    undecidable is None. The digests name the logs and temporary files of the server: the one of the record and those of the
+    worktrees of its tabs (a detached start names its log after the directory it was started in)."""
+    try:
+        record = json.loads(path.read_text(encoding='utf-8'))
+        pid, root = record['pid'], record['root']
+        if type(pid) is not int or pid <= 1 or not _outside_temporary(root):
+            return None
+        environment = (_PROC / str(pid) / 'environ').read_bytes()   # empty for a zombie
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    marker = TEST_RUN_MARKER.encode('ascii') + b'='
+    if not environment or any(item.startswith(marker) for item in environment.split(b'\0')) or _is_this_process_or_descendant(pid):
+        return None
+    digests = {path.name[:16]}
+    tabs = record.get('tabs')
+    for tab in tabs if isinstance(tabs, list) else ():
+        served = tab.get('path') if isinstance(tab, dict) else None
+        if _outside_temporary(served):
+            digests.add(_root_digest(served))
+    server = record.get('serverId')
+    return frozenset(digests), server if isinstance(server, str) and _SERVER_ID.fullmatch(server) else None
+
+
+def _root_digest(root):
+    """The name `dashboard serve` gives the state files of a served directory."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from skillsync_workflow import dashboard_token
+    return dashboard_token._digest(root)
+
+
+def _is_foreign_pin(path):
+    """True for a pin file that names a directory outside the temporary directory (a damaged or unreadable one is not)."""
+    try:
+        return _PIN.fullmatch(path.name) is not None and _outside_temporary(json.loads(path.read_text(encoding='utf-8'))['path'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+class _StateSnapshot(dict):
+    """A snapshot plus what belonged to a server outside the test run when it was taken: `foreign` maps the `(directory, relative
+    path)` of its record to `(digests, server id)`, `pins` holds the `(directory, relative path)` of pin files that name a directory
+    outside the temporary directory. Equality is the equality of the dictionaries."""
+
+    def __init__(self):
+        super().__init__()
+        self.foreign = {}
+        self.pins = set()
+
+
+def _without_foreign_state(directory, old, new, before, after):
+    """The relative paths of one watched directory whose change is the work of a server outside the test run: its record (it appears
+    or is rewritten and is foreign now, or it disappears and was foreign before), the logs and temporary files named after what it
+    serves, its pin directory, temporary pin files and pins of directories outside the temporary one, and then the metadata of the
+    `dashboard` directory itself. `before` and `after` are the two snapshots (a plain dictionary leaves nothing out)."""
+    records = [owned for snapshot in (before, after) for (scope, _), owned in getattr(snapshot, 'foreign', {}).items() if scope == directory]
+    digests = {digest for owned, _ in records for digest in owned}
+    pin_directories = {f'{server}-pins' for _, server in records if server}
+    skipped = set()
+    for relative in set(old) | set(new):
+        if old.get(relative) == new.get(relative):
+            continue
+        parts = relative.split('/')
+        if parts[0] != 'dashboard' or len(parts) not in (2, 3):
+            continue
+        name = parts[-1]
+        taken = after if relative in new else before   # a file that is gone is judged by what it was
+        if len(parts) == 3:
+            if parts[1] in pin_directories and (name.startswith('.tmp-') or (directory, relative) in getattr(taken, 'pins', ())):
+                skipped.add(relative)
+        elif ((directory, relative) in getattr(taken, 'foreign', {}) or name in pin_directories
+              or any(name.startswith((f'{digest}-detach-', f'.tmp-{digest}-')) for digest in digests)):
+            skipped.add(relative)
+    old_directory, new_directory = old.get('dashboard'), new.get('dashboard')
+    if skipped and old_directory and new_directory and old_directory[0] == new_directory[0] == 'dir':
+        skipped.add('dashboard')
+    return skipped
+
+
 def guard_real_state(case):
     """Proves at the end of `case` that nothing was written to the real state directories (`REAL_STATE_DIRS`): the control of
-    `IsolatedTestCase`, for the test classes that build their own environment. The comparison covers the whole directory, so a REAL
-    server of another session that starts or stops while the tests run (its state file under `dashboard/`) fails the guard too: run the
-    guarded tests when no other `dashboard serve` of this user changes state (on the station: under the `heavy-run` lock)."""
+    `IsolatedTestCase`, for the test classes that build their own environment. On Linux the state of a `dashboard serve` that is no
+    part of the test run is left out (`_foreign_server`); on macOS and Windows a real server of another session that starts or
+    stops while the tests run still fails the guard: run the guarded tests there when no other server of this user changes state."""
     before = real_state_snapshot()
     case.addCleanup(lambda: assert_real_state_unchanged(case, before))
 
@@ -197,7 +325,7 @@ def real_state_snapshot():
     """Description of the real per-user state dirs: `{str(directory): None (absent) | {path relative to it: value}}`, without the
     files that read-only git commands of other processes refresh (`_refreshed_by_read_only_git`). A value is `(kind, size, mtime_ns)`, `('dir', None, None)` for a directory of the composite cache (metadata left out) or `('entry', json)` for a registry entry of a project below the temporary directory (the registry file itself is not listed);
     `real_state_difference` turns two snapshots into readable lines."""
-    snapshot = {}
+    snapshot = _StateSnapshot()
     for directory in REAL_STATE_DIRS:
         if not directory.exists():
             snapshot[str(directory)] = None
@@ -230,6 +358,14 @@ def real_state_snapshot():
                 entries[relative.as_posix()] = ('dir', None, None)   # metadata of the composite cache directories: see above
                 continue
             kind = 'dir' if is_dir else 'file' if link is None else f'link -> {link}'
+            if kind == 'file' and relative.parts[:1] == ('dashboard',) and _reads_process_owners():
+                key = (str(directory), relative.as_posix())
+                if len(relative.parts) == 2 and _SERVER_RECORD.fullmatch(path.name):
+                    owned = _foreign_server(path)
+                    if owned:
+                        snapshot.foreign[key] = owned
+                elif len(relative.parts) == 3 and relative.parts[1].endswith('-pins') and _is_foreign_pin(path):
+                    snapshot.pins.add(key)
             entries[relative.as_posix()] = (kind, stat.st_size, stat.st_mtime_ns)
         snapshot[str(directory)] = entries
     return snapshot
@@ -251,7 +387,8 @@ def _describe_state_value(value):
 
 def real_state_difference(before, after, limit=STATE_DIFFERENCE_LIMIT):
     """Lines `<path>: <before> -> <after>` for what differs between two `real_state_snapshot()` results (at most `limit`, then
-    `i N innych`); an empty list means the snapshots are equal. A directory that appeared or disappeared is one line."""
+    `i N innych`); an empty list means nothing the test could have written differs. A directory that appeared or disappeared is
+    one line. The state of a server outside the test run is left out (`_without_foreign_state`, Linux only)."""
     lines = []
     for directory in sorted(set(before) | set(after)):
         old, new = before.get(directory), after.get(directory)
@@ -260,7 +397,8 @@ def real_state_difference(before, after, limit=STATE_DIFFERENCE_LIMIT):
         if old is None or new is None:
             lines.append(f'{directory}: {"brak" if old is None else "katalog"} -> {"brak" if new is None else "katalog"}')
             continue
-        for relative in sorted(set(old) | set(new)):
+        skipped = _without_foreign_state(directory, old, new, before, after)
+        for relative in sorted((set(old) | set(new)) - skipped):
             if old.get(relative) != new.get(relative):
                 lines.append(f'{directory}/{relative}: {_describe_state_value(old.get(relative))} -> '
                              f'{_describe_state_value(new.get(relative))}')

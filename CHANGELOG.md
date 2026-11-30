@@ -48,6 +48,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 Upgrading from 2.0.2: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.2 → 2.1.0".
 
+- **Repository and CI (no change to the product code):** the test guard "test touched real Skillsync state dirs" no longer fails on Linux when a `dashboard serve` outside the test run (another project of the same user) starts, rewrites its state file or stops during the tests. Its record, logs, temporary files and pins are left out only when the process is alive, is no descendant of the test, carries no `SKILLSYNC_TEST_RUN` marker and serves a directory outside the temporary directory; A look taken in the middle of a start or a stop may still fail the test, as do a server that starts and ends between the two looks of the guard and the cleanup of dead servers done by another command; macOS and Windows stay as strict as before.
+
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking

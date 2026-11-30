@@ -89,6 +89,24 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
 - Powód: `skillsync link` dowolnej innej sesji przepisuje rejestr i zmienia czas katalogu `composed`, co nie jest wyciekiem testu.
 - Cena: kontrola nie wykryje przejściowego zapisu pliku w katalogu pod `composed` (utworzony i usunięty, zmienia tylko czas katalogu) ani testu,
   który linkuje PRAWDZIWY projekt spoza katalogu tymczasowego (zmiana jego wpisu w rejestrze). Nie wykryje też usunięcia i odtworzenia pustego katalogu pod `composed`. Zapisy poza `composed` i każdy plik (z wyjątkiem pliku rejestru i `.projects.json.tmp-*`) są wykrywane.
+- **Serwer spoza biegu testów (tylko Linux).** Rekord `dashboard/<skrót>-<port>.json` wypada z porównania, gdy jednocześnie: proces z `pid`
+  żyje i nie jest testem ani jego potomkiem (łańcuch PPID w `/proc`), ma czytelne, niepuste środowisko bez znacznika `SKILLSYNC_TEST_RUN`
+  (ustawia go import `layers_helpers`, a dziedziczy go też serwer odłączony od testu) i serwuje `root` spoza katalogu tymczasowego.
+  Razem z nim wypadają: `<skrót>-detach-*.log` i `.tmp-<skrót>-*` dla skrótu rekordu i skrótów worktree z jego zakładek (`tabs[].path`
+  spoza katalogu tymczasowego), katalog `<serverId>-pins/`, jego pliki tymczasowe i przypięcia katalogów spoza katalogu tymczasowego, oraz
+  sam czas i rozmiar katalogu `dashboard/`, gdy coś w tym porównaniu pominięto. Przypadek nierozstrzygalny (martwy `pid`, uszkodzony rekord
+  lub przypięcie, nieczytelne środowisko) alarmuje. Porównuj przez `real_state_difference` albo `assert_real_state_unchanged`; równość
+  migawek (`==`) niczego nie pomija.
+- Przejścia, które test mógłby wykonać niezauważenie, gdy taki serwer działa: przepisanie albo zatrzymanie jego rekordu; log lub plik
+  tymczasowy o skrócie jego rekordu albo którejś zakładki (np. test, który na prawdziwym katalogu stanu serwuje katalog albo worktree
+  obsługiwane przez ten serwer, także worktree testowanego repozytorium przy jego serwerze projektu); dopisanie, podmiana lub usunięcie
+  przypięcia katalogu spoza katalogu tymczasowego, usunięcie `<serverId>-pins/` z takimi przypięciami i dowolny `.tmp-*` w nim; własny przejściowy plik
+  w `dashboard/` widoczny tylko w czasie katalogu.
+- Alarm zostaje dla: serwera spoza biegu, który serwuje katalog tymczasowy; serwera, który wystartował i zakończył się między migawkami;
+  sprzątania martwych rekordów (start innego serwera, `dashboard url`, `stop`) i przypięć (start serwera projektu); serwera, który dopiero
+  zakłada katalog `dashboard/`; zawsze na macOS i Windows (tam uruchamiaj strzeżone testy, gdy żaden inny `dashboard serve` tego
+  użytkownika nie zmienia stanu). Alarm może też dać migawka trafiona w środek startu (log przed rekordem) albo zatrzymania (rekord znika
+  przed przypięciami).
 - Przy porażce nadal obowiązuje procedura z lekcji `pelny-bieg-testow-a-git-na-prawdziwych-warstwach.md`: ustal sprawcę z różnicy, powtórz moduł.
 
 ### Tłumaczenie biblioteki (`layers/core-en`)
