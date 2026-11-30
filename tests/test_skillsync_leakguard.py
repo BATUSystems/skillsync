@@ -19,7 +19,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from layers_helpers import (IsolatedTestCase, LINK_MODES, REAL_HOME, commit, commit_file, git,  # noqa: E402
+from layers_helpers import (IsolatedTestCase, LINK_MODES, REAL_HOME, assert_real_state_unchanged, commit, commit_file, git,  # noqa: E402
                             link_mode, real_state_snapshot, write)
 from skillsync_workflow import leakguard  # noqa: E402
 from layers_helpers import needs_os_symlinks, needs_sh  # noqa: E402
@@ -2377,7 +2377,7 @@ class IsolationTest(LeakTestCase):
         leakguard.install_hook(repo, identity_files=[ident])
         self.cli('leakcheck', str(repo), '--identity', str(ident), '--history', '--json')
         self.cli('leakguard', 'patterns', '--json')
-        self.assertEqual(real_state_snapshot(), before)
+        assert_real_state_unchanged(self, before)
 
     def test_the_snapshot_detects_changes_in_the_watched_directories(self):
         watched = self.root / 'fake-real-state'

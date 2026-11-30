@@ -1,10 +1,15 @@
 """180-M: the guard of the real per-user state directories covers EVERY system, and `home_env` moves the state of every system under a base."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import layers_helpers as helpers  # noqa: E402
+from tmp_paths import child  # noqa: E402
 from skillsync_workflow import layers  # noqa: E402
 
 
@@ -331,6 +337,185 @@ class CompositeCacheNoise(unittest.TestCase):
         with mock.patch.dict(os.environ, substituted):
             lines = self.difference(watched, lambda: self.registry(composed, {temporary: {"feature": "a"}}))
         self.assertEqual(len(lines), 1, lines)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "process ownership backend on Linux only: the guard reads the owner of a state file from /proc")
+class StateOfAServerOutsideTheRun(unittest.TestCase):
+    """STATEGUARD: the state of a `dashboard serve` that is no part of this test run (alive, no descendant of the test, without the
+    marker of a test run, serving a directory outside the temporary directory) is not a write of the test; everything else still is."""
+
+    DIGEST = "0123456789abcdef"
+    NAME = f"{DIGEST}-5160.json"
+    OUTSIDE = "/srv/work/foreign-project"
+
+    def setUp(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="state-guard-owner-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.watched = tmp / "skillsync"
+        self.dashboard = self.watched / "dashboard"
+        self.dashboard.mkdir(parents=True)
+        os.utime(self.dashboard, ns=(1 * SECOND, 1 * SECOND))
+        patcher = mock.patch.object(helpers, "REAL_STATE_DIRS", (self.watched,))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def environment(self, marked: bool) -> dict:
+        env = {key: value for key, value in os.environ.items() if key != helpers.TEST_RUN_MARKER}
+        if marked:
+            env[helpers.TEST_RUN_MARKER] = "1"
+        return env
+
+    def detached(self, marked: bool = False) -> int:
+        """A real process outside the process tree of the test: its parent shell has already exited."""
+        shell = subprocess.run(["/bin/sh", "-c", "sleep 120 </dev/null >/dev/null 2>&1 & echo $!"], capture_output=True, text=True,
+                               check=True, env=self.environment(marked))
+        pid = int(shell.stdout)
+        self.addCleanup(self.kill, pid)
+        self.wait_for_sleep(pid, empty=False)
+        return pid
+
+    def wait_for_sleep(self, pid: int, empty: bool) -> None:
+        """Wait until `pid` runs `sleep` and its environment reads as expected: during `exec` it reads as empty or as the old one."""
+        deadline = time.monotonic() + 10
+        while Path(f"/proc/{pid}/comm").read_bytes() != b"sleep\n" or bool(Path(f"/proc/{pid}/environ").read_bytes()) is empty:
+            self.assertLess(time.monotonic(), deadline, "the detached process never got ready")
+            time.sleep(0.01)
+
+    @staticmethod
+    def kill(pid: int) -> None:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+    def detached_without_environment(self) -> int:
+        """A detached process whose environment reads as empty (as a zombie's does): its owner cannot be judged."""
+        pid = int(subprocess.run(["/bin/sh", "-c", "env -i sleep 120 </dev/null >/dev/null 2>&1 & echo $!"], capture_output=True,
+                                 text=True, check=True, env=self.environment(False)).stdout)
+        self.addCleanup(self.kill, pid)
+        self.wait_for_sleep(pid, empty=True)
+        return pid
+
+    def descendant(self) -> int:
+        process = subprocess.Popen(["sleep", "120"], env=self.environment(False))
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process.pid
+
+    def dead(self) -> int:
+        process = subprocess.Popen(["true"])
+        process.wait()
+        return process.pid
+
+    def record(self, pid, root: str = OUTSIDE, name: str = NAME, stamp: int = 2) -> Path:
+        path = child(self.dashboard, name)
+        path.write_text(json.dumps({"pid": pid, "root": root, "stamp": "x" * stamp}), encoding="utf-8")
+        os.utime(path, ns=(stamp * SECOND, stamp * SECOND))
+        os.utime(self.dashboard, ns=(stamp * SECOND, stamp * SECOND))
+        return path
+
+    def difference(self, change) -> list:
+        before = helpers.real_state_snapshot()
+        change()
+        return helpers.real_state_difference(before, helpers.real_state_snapshot())
+
+    def test_a_foreign_server_that_appears_rewrites_and_stops_is_not_a_difference(self) -> None:
+        pid = self.detached()
+
+        def appears() -> None:
+            self.record(pid)
+            (self.dashboard / f"{self.DIGEST}-detach-1-2.log").write_text("log", encoding="utf-8")
+            (self.dashboard / f".tmp-{self.DIGEST}-5160-abc.tmp").write_text("{}", encoding="utf-8")
+
+        self.assertEqual(self.difference(appears), [])
+        self.assertEqual(self.difference(lambda: self.record(pid, stamp=3)), [])
+
+        def stops() -> None:
+            (self.dashboard / self.NAME).unlink()
+            self.kill(pid)
+            os.utime(self.dashboard, ns=(4 * SECOND, 4 * SECOND))
+
+        self.assertEqual(self.difference(stops), [])
+
+    def test_a_record_that_is_not_provably_foreign_is_still_a_difference(self) -> None:
+        broken = self.dashboard / self.NAME
+        for name, change in (
+            ("the test process itself", lambda: self.record(os.getpid())),
+            ("a child of the test", lambda: self.record(self.descendant())),
+            ("a detached process with the marker of a test run", lambda: self.record(self.detached(marked=True))),
+            ("a detached process that serves a temporary directory", lambda: self.record(self.detached(), root=tempfile.gettempdir() + "/p")),
+            ("a dead process", lambda: self.record(self.dead())),
+            ("a process whose environment cannot be read", lambda: self.record(1)),
+            ("a process with an empty environment", lambda: self.record(self.detached_without_environment())),
+            ("a pid that is no number", lambda: self.record(str(self.detached()))),
+            ("a root that is not absolute", lambda: self.record(self.detached(), root="relative/project")),
+            ("a damaged record", lambda: broken.write_text("{not json", encoding="utf-8")),
+            ("a record that is no object", lambda: broken.write_text("[1]", encoding="utf-8")),
+            ("a file with another name", lambda: self.record(self.detached(), name="consents.json")),
+        ):
+            if name == "a process whose environment cannot be read" and os.access("/proc/1/environ", os.R_OK):
+                continue   # root may read the environment of every process: then pid 1 is judged by the other conditions
+            with self.subTest(case=name):
+                lines = self.difference(change)
+                self.assertTrue(lines, name)
+                self.assertTrue(any(".json: " in line for line in lines), lines)
+            for path in self.dashboard.iterdir():
+                path.unlink()
+
+    def test_the_marker_of_the_run_is_inherited_by_the_processes_of_the_test(self) -> None:
+        self.assertTrue(os.environ.get(helpers.TEST_RUN_MARKER))
+        shell = subprocess.run([sys.executable, "-c", f"import os; print(os.environ.get({helpers.TEST_RUN_MARKER!r}, ''))"],
+                               capture_output=True, text=True, check=True)
+        self.assertEqual(shell.stdout.strip(), os.environ[helpers.TEST_RUN_MARKER])
+
+    def test_another_file_beside_a_foreign_change_is_still_a_difference(self) -> None:
+        pid = self.detached()
+
+        def change() -> None:
+            self.record(pid)
+            (self.dashboard / "leak.json").write_text("{}", encoding="utf-8")
+            (self.dashboard / "fedcba9876543210-detach-1-2.log").write_text("log", encoding="utf-8")
+            (self.dashboard / ".tmp-fedcba9876543210-5160-abc.tmp").write_text("{}", encoding="utf-8")
+
+        text = "\n".join(self.difference(change))
+        self.assertIn("leak.json: brak ->", text)
+        self.assertIn("fedcba9876543210-detach-1-2.log: brak ->", text)
+        self.assertIn(".tmp-fedcba9876543210-5160-abc.tmp: brak ->", text)
+        self.assertNotIn(self.NAME, text)
+
+    def test_a_foreign_record_that_the_test_takes_over_is_a_difference(self) -> None:
+        pid = self.detached()
+        self.record(pid)
+        lines = self.difference(lambda: self.record(os.getpid(), stamp=3))
+        self.assertTrue(any(self.NAME in line for line in lines), lines)
+
+    def test_a_removed_record_of_a_dead_server_is_a_difference(self) -> None:
+        self.record(self.dead())
+        lines = self.difference(lambda: (self.dashboard / self.NAME).unlink())
+        self.assertTrue(any(self.NAME in line for line in lines), lines)
+
+    def test_a_foreign_server_that_does_not_change_anything_hides_nothing(self) -> None:
+        self.record(self.detached())
+
+        def change() -> None:
+            (self.dashboard / "state.json.tmp").write_text("{}", encoding="utf-8")
+            (self.dashboard / "state.json.tmp").unlink()
+            os.utime(self.dashboard, ns=(7 * SECOND, 7 * SECOND))
+
+        lines = self.difference(change)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("dashboard: dir", lines[0])
+
+    def test_a_record_outside_the_dashboard_directory_is_a_difference(self) -> None:
+        pid = self.detached()
+        other = self.watched / "layers"
+        other.mkdir()
+        lines = self.difference(lambda: (other / self.NAME).write_text(json.dumps({"pid": pid, "root": self.OUTSIDE}), encoding="utf-8"))
+        self.assertTrue(any(f"layers/{self.NAME}" in line for line in lines), lines)
+
+    def test_on_another_system_nothing_is_left_out(self) -> None:
+        pid = self.detached()
+        with mock.patch.object(helpers, "_reads_process_owners", return_value=False):
+            lines = self.difference(lambda: self.record(pid))
+        self.assertTrue(any(self.NAME in line for line in lines), lines)
 
 
 class EveryEnvironmentMovesTheStateOfEverySystem(unittest.TestCase):

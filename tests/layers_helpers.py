@@ -18,6 +18,7 @@ import contextlib
 import functools
 import json
 import os
+import re
 import stat as stat_module
 import subprocess
 import sys
@@ -61,11 +62,91 @@ def home_env(base):
             "HOME": str(base / "home"), "USERPROFILE": str(base / "home")}
 
 
+# Inherited by every process the test run starts (also by a server detached from its process tree): `_foreign_state_owner`.
+TEST_RUN_MARKER = 'SKILLSYNC_TEST_RUN'
+os.environ.setdefault(TEST_RUN_MARKER, str(os.getpid()))
+
+
+def _reads_process_owners():
+    """True where the owner of a state file can be judged from `/proc` (Linux); elsewhere the guard leaves nothing out."""
+    return sys.platform.startswith('linux')
+
+
+# A state file of `dashboard serve`: `<16 hex of the served root>-<port>.json` in `dashboard/` of the data directory.
+_SERVER_RECORD = re.compile(r'(?P<digest>[0-9a-f]{16})-[0-9]+\.json')
+_PROC = Path('/proc')
+
+
+def _is_this_process_or_descendant(pid):
+    """True for the test process and its descendants (the PPID chain of `/proc`), and when the chain cannot be read."""
+    seen = set()
+    while pid > 1 and pid not in seen:
+        if pid == os.getpid():
+            return True
+        seen.add(pid)
+        try:
+            # `<pid> (<name, may hold spaces and parentheses>) <state> <ppid> …`
+            pid = int((_PROC / str(pid) / 'stat').read_bytes().rsplit(b')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return True
+    return False
+
+
+def _foreign_state_owner(path):
+    """True only when the server record `path` provably belongs to no part of a test run; all three hold: its process lives and is
+    neither the test nor a descendant, its environment is readable and carries no `TEST_RUN_MARKER` (a server detached from the tree
+    of a test inherits it), and the served `root` lies outside the temporary directory. Anything undecidable is False."""
+    try:
+        record = json.loads(path.read_text(encoding='utf-8'))
+        pid, root = record['pid'], record['root']
+        if type(pid) is not int or pid <= 1 or not os.path.isabs(root) or Path(root).resolve().is_relative_to(_TMP_ROOT):
+            return False
+        environment = (_PROC / str(pid) / 'environ').read_bytes()   # empty for a zombie
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    marker = TEST_RUN_MARKER.encode('ascii') + b'='
+    if not environment or any(item.startswith(marker) for item in environment.split(b'\0')):
+        return False
+    return not _is_this_process_or_descendant(pid)
+
+
+class _StateSnapshot(dict):
+    """A snapshot plus `foreign`: the `(directory, relative path)` of the server records that belonged to a server outside the
+    test run when it was taken. Equality is the equality of the dictionaries."""
+
+    def __init__(self):
+        super().__init__()
+        self.foreign = set()
+
+
+def _without_foreign_state(directory, old, new, foreign_before, foreign_after):
+    """The relative paths of one watched directory whose change is the work of a server outside the test run: its record (it appears
+    or is rewritten and is foreign now, or it disappears and was foreign before), the logs and temporary files of the same served
+    root, and then the metadata of the `dashboard` directory itself."""
+    records = {relative for scope, relative in foreign_before | foreign_after if scope == directory}
+    digests = {relative.rsplit('/', 1)[1][:16] for relative in records}
+    skipped = set()
+    for relative in set(old) | set(new):
+        if old.get(relative) == new.get(relative):
+            continue
+        parent, _, name = relative.rpartition('/')
+        if parent != 'dashboard':
+            continue
+        if (directory, relative) in (foreign_after if relative in new else foreign_before):
+            skipped.add(relative)
+        elif any(name.startswith((f'{digest}-detach-', f'.tmp-{digest}-')) for digest in digests):
+            skipped.add(relative)
+    before, after = old.get('dashboard'), new.get('dashboard')
+    if skipped and before and after and before[0] == after[0] == 'dir':
+        skipped.add('dashboard')
+    return skipped
+
+
 def guard_real_state(case):
     """Proves at the end of `case` that nothing was written to the real state directories (`REAL_STATE_DIRS`): the control of
-    `IsolatedTestCase`, for the test classes that build their own environment. The comparison covers the whole directory, so a REAL
-    server of another session that starts or stops while the tests run (its state file under `dashboard/`) fails the guard too: run the
-    guarded tests when no other `dashboard serve` of this user changes state (on the station: under the `heavy-run` lock)."""
+    `IsolatedTestCase`, for the test classes that build their own environment. On Linux the state of a `dashboard serve` that is no
+    part of the test run is left out (`_foreign_state_owner`); on macOS and Windows a real server of another session that starts or
+    stops while the tests run still fails the guard: run the guarded tests there when no other server of this user changes state."""
     before = real_state_snapshot()
     case.addCleanup(lambda: assert_real_state_unchanged(case, before))
 
@@ -197,7 +278,7 @@ def real_state_snapshot():
     """Description of the real per-user state dirs: `{str(directory): None (absent) | {path relative to it: value}}`, without the
     files that read-only git commands of other processes refresh (`_refreshed_by_read_only_git`). A value is `(kind, size, mtime_ns)`, `('dir', None, None)` for a directory of the composite cache (metadata left out) or `('entry', json)` for a registry entry of a project below the temporary directory (the registry file itself is not listed);
     `real_state_difference` turns two snapshots into readable lines."""
-    snapshot = {}
+    snapshot = _StateSnapshot()
     for directory in REAL_STATE_DIRS:
         if not directory.exists():
             snapshot[str(directory)] = None
@@ -230,6 +311,9 @@ def real_state_snapshot():
                 entries[relative.as_posix()] = ('dir', None, None)   # metadata of the composite cache directories: see above
                 continue
             kind = 'dir' if is_dir else 'file' if link is None else f'link -> {link}'
+            if (kind == 'file' and relative.parts[:-1] == ('dashboard',) and _SERVER_RECORD.fullmatch(path.name)
+                    and _reads_process_owners() and _foreign_state_owner(path)):
+                snapshot.foreign.add((str(directory), relative.as_posix()))
             entries[relative.as_posix()] = (kind, stat.st_size, stat.st_mtime_ns)
         snapshot[str(directory)] = entries
     return snapshot
@@ -251,7 +335,8 @@ def _describe_state_value(value):
 
 def real_state_difference(before, after, limit=STATE_DIFFERENCE_LIMIT):
     """Lines `<path>: <before> -> <after>` for what differs between two `real_state_snapshot()` results (at most `limit`, then
-    `i N innych`); an empty list means the snapshots are equal. A directory that appeared or disappeared is one line."""
+    `i N innych`); an empty list means nothing the test could have written differs. A directory that appeared or disappeared is
+    one line. The state of a server outside the test run is left out (`_without_foreign_state`, Linux only)."""
     lines = []
     for directory in sorted(set(before) | set(after)):
         old, new = before.get(directory), after.get(directory)
@@ -260,7 +345,8 @@ def real_state_difference(before, after, limit=STATE_DIFFERENCE_LIMIT):
         if old is None or new is None:
             lines.append(f'{directory}: {"brak" if old is None else "katalog"} -> {"brak" if new is None else "katalog"}')
             continue
-        for relative in sorted(set(old) | set(new)):
+        skipped = _without_foreign_state(directory, old, new, getattr(before, 'foreign', set()), getattr(after, 'foreign', set()))
+        for relative in sorted((set(old) | set(new)) - skipped):
             if old.get(relative) != new.get(relative):
                 lines.append(f'{directory}/{relative}: {_describe_state_value(old.get(relative))} -> '
                              f'{_describe_state_value(new.get(relative))}')
