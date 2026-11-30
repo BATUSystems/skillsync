@@ -3,8 +3,8 @@ packages, the slices of releases, the conditions of `done`, the sha of the FRD a
 
 Nothing here writes, runs git or uses the network. The only file read is the FRD named in `Source:` and only through
 `milestones.read_project_file` (relative path inside the project, no link; its bytes never reach the output). The copies of the plans, the
-problems met while collecting them and the files that git does not track come from the caller (`plans`, `problems`, `untracked`): `status`
-and the CLI collect them, this module only judges them.
+problems met while collecting them, the files that git does not track and the cached reads of the tracker come from the caller (`plans`,
+`problems`, `untracked`, `tracker`): `status` and the CLI collect them, this module only judges them.
 
 One plan, many copies (spec, "Plany z worktree"): the copies with the same relative path and the same run line are one plan. A package has
 `has-plan` while any copy that names it is not `archived`; the link warnings count plans, never copies.
@@ -40,7 +40,7 @@ WARNING_CODES = (
     'source-unverified', 'untracked-files', 'unassigned-release', 'release-cancelled', 'empty-slice', 'release-dependency-order',
     'bad-config', 'progress-mismatch', 'tracker-drift', 'tracker-unverified', 'worktree-skipped', 'source-branch', 'too-many-findings')
 # the codes the caller of `check_project` may report in `problems`; `file-skipped` there blocks the readiness of every milestone
-COLLECTION_CODES = ('file-skipped', 'worktree-skipped', 'source-branch')
+COLLECTION_CODES = ('file-skipped', 'worktree-skipped', 'source-branch', 'bad-config')
 # `too-many-findings` is on both lists: an error when an error is among the findings it stands for, else a warning (its own severity).
 TOO_MANY_FINDINGS = 'too-many-findings'
 MAX_FINDINGS_PER_FILE = 50     # findings shown per file, in the order of the lines; then one `too-many-findings`
@@ -64,6 +64,14 @@ _PLAN_LINK_NAME = 'Milestone:'
 def severity(code: str) -> str:
     """The severity of a code; `too-many-findings` carries its own (this gives `warning` for it)."""
     return 'warning' if code in WARNING_CODES else 'error'
+
+
+_DRIFT_TEXT = {'received-not-final': 'every package is received and the state is not final', 'left-final': 'the ticket left a final state'}
+
+
+def drift_text(reasons) -> str:
+    """The reasons of a drift of a ticket in words (the JSON of a milestone carries only `drift`)."""
+    return '; '.join(_DRIFT_TEXT[reason] for reason in reasons if reason in _DRIFT_TEXT) or 'the stored read says drift'
 
 
 def blob_sha(data: bytes) -> str:
@@ -218,6 +226,7 @@ class MilestoneState:
     slices: list = field(default_factory=list)      # listed releases in the order of the plan, other versions, then unassigned
     issues: list = field(default_factory=list)      # shown findings of the file of the milestone (at most 50 and `too-many-findings`)
     layer: int | None = None   # layer of the graph (0: no dependency); None: in or behind a cycle
+    tracker: dict | None = None   # `{key, state, readAt, drift}` of the cached read; None without a ticket or without the reads
     _index: tuple = field(default=(None, None), repr=False, compare=False)   # (the slices list it was built from, version -> Slice)
 
     @property
@@ -447,7 +456,7 @@ def _slices(milestone: ms.Milestone, order: dict) -> tuple[list, list]:
 # --------------------------------------------------------------------------- the check
 
 def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan: str | tuple | None = None, untracked=None,
-                  sources: bool = True, frd_limit: int = FRD_MAX_BYTES, problems=()) -> Report:
+                  sources: bool = True, frd_limit: int = FRD_MAX_BYTES, problems=(), tracker=None) -> Report:
     """All checks and computations over a parsed project.
 
     `root`: the project directory, needed only for the sha of the FRD (`sources`); None skips that check. `plans`: `PlanLink` of every copy
@@ -455,7 +464,8 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
     `(relative path, run)` of the plan given by `--plan`, with the run line of the copy in the argument directory (the caller reads it; None
     when that directory has no such file); that plan gives no `has-plan`. A string is the identity of a plan without a run line. `untracked`:
     relative paths of milestone files and of the release plan that git does not track (only `check` collects them; None: not checked).
-    `problems`: `CollectionProblem` of the caller; a `file-skipped` there blocks the readiness of every milestone and package."""
+    `problems`: `CollectionProblem` of the caller; a `file-skipped` there blocks the readiness of every milestone and package. `tracker`:
+    `milestone_tracker.Tracker`, the cached reads of the tickets (None: no tracker fields and no tracker warnings)."""
     found: list = []
     release_notes: dict = {}   # version -> findings about it
 
@@ -521,6 +531,18 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
             add('no-opinion', item.path, item.sections['opinion'].line if 'opinion' in item.sections else None,
                 f'{item.id}: no owner opinion is recorded (work may start; the opinion is not a gate)')
         state.slices, state.requirements = _slices(item, order)
+
+    # the cached reads of the tickets: warnings only, readiness does not depend on the tracker
+    for position, item in enumerate(items):
+        view = tracker.views.get(item.path) if tracker is not None else None
+        if view is None or item.ticket is None:
+            continue
+        states[position].tracker = view.row
+        if view.unverified is not None:
+            add('tracker-unverified', item.path, item.ticket.line, f'{item.id}: the ticket {item.ticket.key} is unverified: {view.unverified}')
+        elif view.row['drift']:
+            add('tracker-drift', item.path, item.ticket.line,
+                f'{item.id}: the ticket {item.ticket.key} is `{view.row["state"]}`: {drift_text(view.reasons)}')
 
     # releases: walked from the slices of each milestone (linear); a repeated version counts once, as its first section
     for position, item in enumerate(items):
@@ -1051,7 +1073,7 @@ def milestone_dict(state: MilestoneState, detail: bool = False) -> dict:
         'decisions': [{'id': entry.id, 'when': entry.when, 'question': entry.question, 'choice': entry.choice, 'source': entry.source}
                       for entry in item.decisions],
         'opinions': [{'date': entry.date, 'text': entry.text} for entry in item.opinions],
-        'tracker': None,
+        'tracker': None if state.tracker is None else dict(state.tracker),
         'issues': [_issue(finding) for finding in state.issues],
     }
     if detail:

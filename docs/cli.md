@@ -21,7 +21,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
 | `plan`, `spec` (`approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
-| `milestone` (`list`, `graph`, `show`, `check`) | [Milestone'y](#milestoney-milestone) |
+| `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
@@ -39,9 +39,9 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   m.in. w `link`, `push`, `doctor`, `layers list`, `layers check`. Pierwszeństwo: `--layer` > warstwy przekazane przez
   nadrzędny proces `skillsync` > config maszyny. Warstw nie przekazuje się zmienną środowiskową.
 - Komendy kontrolne (`validate`, `smart-test`, `benchmark`, `env`, `e2e`, `ci`, `claim`, `tracker`, `upgrade`, `guard`)
-  bez `--run` tylko planują albo raportują. `--run` wykonuje zaufane polecenia z manifestu albo warstwy, nigdy polecenia
+  i `milestone tracker` bez `--run` tylko planują albo raportują. `--run` wykonuje zaufane polecenia z manifestu albo warstwy, nigdy polecenia
   z treści ticketów, planów czy logów.
-- Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone`, `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
+- Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone` (poza `tracker --run`), `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
   `retro-scan`, `map --check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
@@ -421,15 +421,15 @@ Tylko odczyt: porównuje sha speca i planu przebiegu z kopiami w `.skillsync/run
 
 ## Milestone'y (`milestone`)
 
-Komendy tylko czytają pliki `docs/milestones/M<n>-<slug>.md` i `docs/releases.md` checkoutu źródłowego (format: skill `milestone`)
-i nagłówki planów; nic nie zapisują i nie korzystają z sieci. Liczą z kompletu danych: obowiązują limity 200 plików i 512 KiB na plik, bez łącznego limitu 4 MiB strony
+Komendy czytają pliki `docs/milestones/M<n>-<slug>.md` i `docs/releases.md` checkoutu źródłowego (format: skill `milestone`)
+i nagłówki planów; poza `tracker --run` ([niżej](#odczyt-trackera-milestone-tracker)) nic nie zapisują i nie korzystają z sieci. Liczą z kompletu danych: obowiązują limity 200 plików i 512 KiB na plik, bez łącznego limitu 4 MiB strony
 i `status`. `<projekt>` to katalog projektu z manifestem. Bez `--json` wynik to tekst dla człowieka, z `--json` JSON (`schema: 1`).
 Każde wyjście (tekst, JSON, komunikat błędu, ścieżki znalezisk) jest maskowane tą samą funkcją co `status`.
 
 **Checkout źródłowy.** Dla katalogu bez `.git` i w głównym checkoucie (także osobnym klonie, submodule, `--separate-git-dir`
 i podkatalogu) to katalog `<projekt>`; w powiązanym worktree to ta sama ścieżka względna w głównym checkoucie. Przy repozytorium bare,
 worktree repozytorium z `--separate-git-dir` albo submodułu, uszkodzonym wpisie, braku powiązania zwrotnego i błędzie odczytu źródła nie
-da się wykryć: wynik to `BLOCKED` (kod 2) z powodem, bez odczytu kopii z worktree. `--source <katalog>` (wszystkie cztery komendy) wskazuje
+da się wykryć: wynik to `BLOCKED` (kod 2) z powodem, bez odczytu kopii z worktree. `--source <katalog>` (wszystkie komendy `milestone`) wskazuje
 źródło jawnie: katalog jest brany bez wykrywania i musi mieć `docs/milestones/` albo `docs/releases.md`. `<projekt>` nadal jest katalogiem
 sesji: z niego pochodzą plan `--plan` i druga lista worktree. Ze źródła pochodzą też sha pliku FRD, `untracked-files` i `delivery.base`
 (ostrzeżenie `source-branch`: inna gałąź, odłączony albo nieczytelny `HEAD`, także z niedrukowalną nazwą; gałąź, której nie da się
@@ -458,7 +458,7 @@ katalogu). W tekście `list` i `show` powód `has-plan` podaje ścieżkę planu 
 | `milestone check [<projekt>] [--json]` | błędy i ostrzeżenia, w tym pliki milestone'ów i plan wydań nieśledzone przez git (`untracked-files`; poza repozytorium albo bez gita nie jest sprawdzane) |
 
 Wszystkie komendy liczą sha FRD z linii `Źródło:`. `list`, `show` i `graph` niosą te same `findings[]` co `check`, także `untracked-files`: każda z czterech
-komend woła lokalnie `git ls-files` (jedyne wywołanie gita; `status` i strona go nie wołają).
+komend (`list`, `graph`, `show`, `check`) woła lokalnie `git ls-files` (jedyne wywołanie gita; `status` i strona go nie wołają).
 
 JSON: `list` i `show` dają `{schema: 1, status: "PASS", findings[], milestones[], releases[]}` (wiersze jak w `status`, zob.
 [dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings); `list` dodaje `layer`, `show` dodaje `requirements`,
@@ -472,6 +472,38 @@ po którym grafu nie da się narysować poprawnie (`cycle`, `duplicate-id`, `fil
 przy błędach danych (są w `findings`), 2 przy błędzie wejścia. Błąd wejścia: brak projektu albo manifestu, zły identyfikator (`M<n>`,
 `n` od 1 bez zer wiodących), nieznany milestone w `show`, ścieżka `--plan` bezwzględna albo wychodząca poza projekt, nieznane wydanie
 w `--release`, niewykryte źródło, `--source` bez katalogu albo bez plików milestone'ów. Kody błędów i ostrzeżeń: [statuses-and-exit-codes](domain/statuses-and-exit-codes.md).
+
+### Odczyt trackera (`milestone tracker`)
+
+`milestone tracker <projekt> [M<n>] [--run] [--source KATALOG] [--json]` dotyczy milestone'ów z linią `Zgłoszenie:` (`Ticket:`);
+`M<n>` zawęża do jednego. Praca bez tej linii niczego z trackera nie wymaga.
+
+- **Bez `--run`** (`NOT_RUN`, kod 0): plan odczytu, czyli zgłoszenia (`tickets[]`: `{milestone, path, line, key, provider, params,
+  configuration: {required, optional, missing}}`; same nazwy zmiennych, nigdy wartości) i stany końcowe (`doneStates`). Bez sieci i bez
+  zapisu. Przed `--run` przejrzyj cele: token użytkownika sięga każdego repozytorium, projektu i organizacji w swoim zasięgu, a odczytany
+  stan pokazuje też strona (także bez logowania).
+- **Z `--run`**: po jednym żądaniu GET na różne zgłoszenie, tylko operacja `read` wbudowanych sterowników GitHub, Jira i Azure (HTTPS
+  bez przekierowań). Poświadczenia ze środowiska: `GH_TOKEN` albo `GITHUB_TOKEN` (opcjonalne dla repozytorium publicznego);
+  `JIRA_URL` oraz `JIRA_TOKEN` albo `JIRA_USER` i `JIRA_API_TOKEN`; `AZURE_DEVOPS_EXT_PAT`. Deskryptory dostawców
+  (`.skillsync/providers/`, `workflow/trackers/*.yaml` warstw, także `argv`) nie są czytane, a `workflow.delivery` nie ma znaczenia.
+  Wiersze dostają `state`, `readAt`, `drift`, `driftReasons`, `previousState`, `error`. Wynik trafia do
+  `.skillsync/milestone-tracker.json` checkoutu źródłowego.
+- **`BLOCKED`** (kod 2): któregoś zgłoszenia nie dało się odczytać (błąd albo brak konfiguracji, błędna linia `Zgłoszenie:`, pominięty
+  plik, powtórzony numer, sekret w linii; pozostałe odczyty są zapisane, nieudany jako „niezweryfikowane”), nieznany `M<n>`, albo pamięć
+  odczytu jest nieczytelna lub nie da się jej zapisać. Przy nieczytelnej pamięci nic nie jest czytane ani nadpisywane: plik można usunąć
+  (traci się historię rozjazdu). Powód błędu to stały tekst (np. `HTTP 404`, `timed out`, odmowa sterownika); treści odpowiedzi serwera
+  nie są powtarzane. Nazwę Azure spoza ASCII przyjmuje parser, ale sterownik ją odrzuca: zgłoszenie jest niezweryfikowane.
+
+**Stany końcowe** to `workflow.milestones.tracker.done_states` manifestu checkoutu źródłowego ([manifest](manifest.md#klucz-workflowmilestonestrackerdone_states)).
+**Rozjazd** (`drift: true`) liczy i zapisuje tylko `--run`: wszystkie nieporzucone paczki (co najmniej jedna) są odebrane, a stan nie jest
+końcowy (`received-not-final`), albo zgłoszenie wróciło ze stanu końcowego do innego (`left-final`; trwa, także przez nieudane odczyty,
+aż stan znów będzie końcowy). Bez listy `drift` to `null`. Zmiana klucza w linii `Zgłoszenie:` zaczyna historię od nowa.
+
+`list`, `show`, `graph`, `check`, `status`, `dashboard show` i strona tylko czytają zapis. Pole `tracker` milestone'a to `null` (brak
+linii) albo `{key, state, readAt, drift}`; bez udanego ostatniego odczytu tego klucza `state`, `readAt` i `drift` to `null`
+(„niezweryfikowane”). Ostrzeżenie `tracker-unverified` powstaje po nieudanym odczycie, przy zapisie innego klucza, powtórzonym numerze
+z zapisem i nieczytelnej pamięci; zgłoszenie nigdy nieodczytane nie daje ostrzeżenia. `drift: true` daje ostrzeżenie `tracker-drift`
+z powodem. Ostrzeżenia nie zmieniają gotowości ani kodu wyjścia.
 
 ## Testy (`test-run`)
 
@@ -895,7 +927,7 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |
-| `milestone list\|show\|graph\|check --json` | zob. [Milestone'y](#milestoney-milestone) |
+| `milestone list\|show\|graph\|check\|tracker --json` | zob. [Milestone'y](#milestoney-milestone) |
 
 ## Najczęstsze przepływy
 

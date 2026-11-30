@@ -1,12 +1,13 @@
-"""`skillsync milestone list|graph|show|check` and the milestone fields of `skillsync status` and `dashboard show`.
+"""`skillsync milestone list|graph|show|check|tracker` and the milestone fields of `skillsync status` and `dashboard show`.
 
-Everything here only reads. The milestone files, the release plan, the FRD and the list of untracked files come from the source checkout
+Everything here only reads, except `tracker --run` (`milestone_tracker`: the one command with the network and with a write, the cache of the
+reads in `.skillsync/` of the source checkout). The milestone files, the release plan, the FRD and the list of untracked files come from the source checkout
 (`milestone_source`: detected from `.git` files, or `--source`), the plans from the directories it names. The commands parse the whole
 project (`milestones.parse_project` without a total limit: the limits of the number and the size of a file stay), judge it
 (`milestone_check.check_project`, with the sha of the FRD) and print text or JSON. Each command asks git (`git ls-files`, local) which
 milestone files it does not track (`untracked-files`), so `list`, `show` and `graph` carry the same findings as `check`. `status`,
 `dashboard show` and the page use the total limits of 4 MiB and of 2000 reasons, name nothing of a worktree excluded from the page, read no
-FRD, run no git and never fail because of the milestones (the caller guards the call).
+FRD, run no git, never ask the tracker (they only read the cache) and never fail because of the milestones (the caller guards the call).
 
 Every output (text, `--json`, messages of errors, the fields of `status` and `dashboard show`) is masked by `mask`: the masking of
 `common.redact`, per distinct string once (the output repeats the same codes and paths thousands of times; the result is equal to `redact`).
@@ -26,6 +27,7 @@ import yaml
 
 from . import milestone_check as mc
 from . import milestone_source as msrc
+from . import milestone_tracker as mt
 from . import milestones as ms
 from .common import _environment_secrets, _redact, _redact_html, file_lines, is_html_field, read_project, redact
 
@@ -128,8 +130,12 @@ def collect(source: Path, session: Path, *, total_limit: int | None = None, sess
     else:
         links = session_links
     own = msrc.own_plan(session, plan) if plan is not None else None
+    tracker = None
+    if project.enabled:   # only local files: the manifest of the source and the cache of the reads
+        tracker = mt.read_views(source, project)
+        problems += mt.config_problems(source)
     return mc.check_project(project, source if sources else None, plans=links, own_plan=own, untracked=untracked, sources=sources,
-                            problems=problems)
+                            problems=problems, tracker=tracker)
 
 
 def finding_text(finding) -> str:
@@ -389,12 +395,18 @@ def _tail(data: dict) -> list:
 
 
 def render_text(action: str, data: dict) -> str:
-    if data['status'] == 'BLOCKED':
+    if data['status'] == 'BLOCKED' and 'tickets' not in data:
         return f"status: BLOCKED ({data['reason']})"
     lines: list = []
     source = data.get('milestoneSource')
     if source:
         lines.append(f"source: {source['path']} (branch {source['branch'] or '-'})")
+    if action == 'tracker':
+        lines += mt.render_lines(data)
+        if data['findings']:
+            lines += ['findings:'] + _finding_lines(data['findings'])
+        note = data.get('reason') or ('nothing was read or stored; --run reads and stores' if data['status'] == 'NOT_RUN' else 'stored')
+        return '\n'.join(lines + [f"status: {data['status']} ({note})"])
     if action in ('list', 'show'):
         for row in data['milestones']:
             lines += _milestone_lines(row, detail=action == 'show')
@@ -441,7 +453,7 @@ def _source_of(session: Path, given: str | None) -> Path:
 
 
 def run(action: str, path, *, identity: str | None = None, plan: str | None = None, release: str | None = None,
-        source: str | None = None) -> dict:
+        source: str | None = None, execute: bool = False) -> dict:
     """The report of one command (not masked); `BLOCKED` for a bad input."""
     try:
         if identity is not None and not _MILESTONE_ID.fullmatch(identity):
@@ -450,6 +462,8 @@ def run(action: str, path, *, identity: str | None = None, plan: str | None = No
         root, _manifest = read_project(path)
         session = Path(root).resolve()
         origin = _source_of(session, source)
+        if action == 'tracker':   # no git and no plans: the files of the source, and with `--run` the tracker
+            return _with_source(mt.command(origin, identity, run=execute), origin)
         report = collect(origin, session, plan=own, sources=True, git=True)
         if action == 'list':
             return _with_source(list_report(report, release), origin)
@@ -463,12 +477,12 @@ def run(action: str, path, *, identity: str | None = None, plan: str | None = No
 
 
 def exit_code(data: dict) -> int:
-    return {'PASS': 0, 'FAIL': 1}.get(data.get('status'), 2)
+    return {'PASS': 0, 'NOT_RUN': 0, 'FAIL': 1}.get(data.get('status'), 2)
 
 
 def _cmd(args):
     data = mask(run(args.milestone_action, args.path, identity=getattr(args, 'milestone', None), plan=getattr(args, 'plan', None),
-                    release=getattr(args, 'release', None), source=args.source))
+                    release=getattr(args, 'release', None), source=args.source, execute=getattr(args, 'run', False)))
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -478,9 +492,11 @@ def _cmd(args):
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        'milestone', help='Read milestones (docs/milestones/M<n>-slug.md) and the release plan (docs/releases.md): list, graph, show, check',
+        'milestone', help='Read milestones (docs/milestones/M<n>-slug.md) and the release plan (docs/releases.md): list, graph, show, check, tracker',
         description='Read the milestone files and the release plan of a project: list them with progress and readiness, draw the graph, '
-                    'show one milestone or check the files. Read-only; nothing is written and no network is used.')
+                    'show one milestone, check the files or read the state of the tracker tickets. Read-only, nothing is written and no '
+                    'network is used, except `tracker --run`: it reads the tickets (never writes to a tracker) and stores the result in '
+                    '.skillsync/ of the source checkout.')
     actions = parser.add_subparsers(dest='milestone_action', required=True)
 
     def common(sub, path_required=False):
@@ -520,3 +536,15 @@ def register(subparsers):
                                            'Also reports milestone files that git does not track.')
     common(check)
     check.set_defaults(func=_cmd)
+
+    tracker = actions.add_parser('tracker', help='Plan (default) or run (--run) a read of the tickets named in the `Ticket:` lines of the milestones',
+                                 description='Without --run: the tickets that would be read and the environment variables their built-in drivers '
+                                             '(GitHub, Jira, Azure) need; no network, nothing written (status NOT_RUN). With --run: read the state '
+                                             'of each ticket with your credentials (read only) and store it in .skillsync/milestone-tracker.json of '
+                                             'the source checkout, with the drift against workflow.milestones.tracker.done_states of its manifest. '
+                                             'A ticket that cannot be read is stored as unverified and the command is BLOCKED (exit 2). Check the '
+                                             'targets of the plan before --run.')
+    common(tracker, path_required=True)
+    tracker.add_argument('milestone', nargs='?', metavar='M<n>', help='only this milestone (default: every milestone with a ticket)')
+    tracker.add_argument('--run', action='store_true', help='read the tickets and store the result (default: only the plan)')
+    tracker.set_defaults(func=_cmd)

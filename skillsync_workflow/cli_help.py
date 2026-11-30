@@ -104,6 +104,7 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("milestone", "show"): "no-fail",
     ("milestone", "graph"): "standard",
     ("milestone", "check"): "standard",
+    ("milestone", "tracker"): "no-fail",
     # prototype
     ("prototype", "init"): "no-fail",
     ("prototype", "sync"): "prototype",

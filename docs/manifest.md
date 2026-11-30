@@ -62,6 +62,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `workflow` | mapa | nadpisania ustawień workflow, patrz sekcja „Scalanie ustawień workflow” niżej |
 | `workflow.ceremony` | `full` \| `demo` | ceremonia skilla `feature`; brak klucza = `full`; wartości tylko małymi literami, inna wartość (także pusta, `null`, nie napis) = błąd `doctor`. Czytany wyłącznie z manifestu projektu: w `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` jest ignorowany. `route` zwraca `ceremony {value, source: manifest\|default\|invalid[, error]}` |
 | `workflow.specs` | mapa `{tracked: bool, archive: string}` (oba klucze opcjonalne) | przechowywanie speców i planów. `tracked: false` = spec i plan nie są śledzone przez git (tryb nieśledzony); bez klucza tryb wykrywa reguła `/docs/specs/` i `/docs/plans/` w którymkolwiek `.gitignore` drzewa repozytorium (także zagnieżdżonym). `archive` = opcjonalne archiwum speców poza repozytorium, `~/` albo ścieżka bezwzględna (bezwzględna daje ostrzeżenie), bez `..`. `tracked: true` przy regule obu katalogów = błąd (`source: invalid`). Czytany wyłącznie z manifestu projektu. `route` zwraca `specs {tracked, archive, source: manifest\|gitignore\|default\|invalid[, error]}`; szczegóły: [spec-store](../library/skills/feature/references/spec-store.md) |
+| `workflow.milestones.tracker.done_states` | lista napisów | stany końcowe zgłoszeń dla `skillsync milestone tracker`; czytany wyłącznie z manifestu projektu w checkoucie źródłowym, szczegóły: [niżej](#klucz-workflowmilestonestrackerdone_states) |
 | `dispatch` | mapa | konfiguracja skilla `dispatch`; walidowana (nieznany klucz = ostrzeżenie), bez wpływu na artefakty; klucze: `max_parallel`, `worktree_root`, `setup`, `isolated_resources`, `leased_resources`, `owned_files`, `additive_files`, `id_registries`, `guards` (`min_free_disk_gb`, `max_load`) i `pulse`; podsekcja `pulse` (opt-in puls dyspozytora: `enabled`, `interval_minutes` 1–60, `idle_card_minutes`, `user_wait_notify_minutes`, `lease_overdue_minutes`); szczegóły: [workflow](workflow.md), rekord [domain/dispatch-manifest-section](domain/dispatch-manifest-section.md) |
 | `prototype` | mapa | konfiguracja komendy `prototype`; szczegóły: [prototypes](prototypes.md) |
 | `dashboard` | mapa `local_only`, `read_bind`, `approve_bind`, `worktrees` | nasłuch `dashboard serve` tego projektu i wykluczenia worktree; szczegóły niżej (sekcja „Sekcja `dashboard`”) |
@@ -101,6 +102,22 @@ w sensie provider i CI, `skill_profiles`, `guardrails`, `knowledge`): [workflow]
 to ciąg albo lista ciągów (produkt z kilku repozytoriów): [workflow](workflow.md), „Katalogi wiedzy: ciąg albo lista”.
 Klucz `workflow.review.prototype` (lista kontrolna review prototypu) nie zastępuje listy rdzenia, tylko jest do niej dopisywany z deduplikacją po treści: [layers-authoring](layers-authoring.md).
 Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`) i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
+
+## Klucz `workflow.milestones.tracker.done_states`
+
+```yaml
+workflow:
+  milestones:
+    tracker:
+      done_states: [Done, Closed]
+```
+
+Niepusta lista niepustych napisów, wspólna dla GitHub, Jira i Azure; porównanie ze stanem zgłoszenia bez rozróżniania wielkości liter.
+Czytana **wyłącznie** z `.github/.skillsync.yaml` checkoutu źródłowego (wprost, bez scalania: `workflow/defaults.yaml`
+i `workflow/projects/<slug>.yaml` warstw są ignorowane). Bez klucza stan zgłoszenia jest pokazywany bez oceny rozjazdu. Zła wartość
+(także pusta lista, `null`, element nie będący napisem, `milestones` lub `tracker` nie będące mapą) albo nieczytelny manifest źródła daje
+ostrzeżenie `bad-config`, gdy funkcja milestone'ów jest włączona; nie jest to błąd. Rozjazd liczy tylko `milestone tracker --run`, więc
+zmiana listy działa od następnego odczytu. Starszy rdzeń ignoruje klucz. Opis komendy: [cli](cli.md#odczyt-trackera-milestone-tracker).
 
 ## Pliki generowane
 
