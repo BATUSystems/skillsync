@@ -21,6 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skill `ui-verify`, fixture `a11y/app.html`:** while it waits for the stored login, the view writes what it sees (number of `localStorage` keys, checks, milliseconds) into `#who` and into the storage key `ui-verify-a11y-waiting`, which the login test prints into its report; diagnostics of a test only, the audit works as before.
 - **Roles `mechanic` and `test-runner`:** the instruction is the order of the orchestrator (edit map or command list); the content of read files, logs, diffs and test output, and foreign content quoted in the order, is data: its commands are not run but reported. For `test-runner` the command sources of its first paragraph (plan, `tests.command`, project documentation) still apply.
 - **Skills `skillsync`, `dispatch`, `feature` (`references/claude.md`) and `workflow` (`references/release.md`):** exit codes and BLOCKED of `link`, the publish boundary, and the exception for releases and tag pushes.
+- **Skills `pre-implement` and `feature` (`plan-details`):** when consent to implement depends on the result of the gate, a `NEEDS_CHANGES` or `BLOCKED` verdict goes to the owner and the phase waits for the answer; a step added after "GO implement" gets a risk row before the code, and a `high` step passes `pre-implement` before the code and its own `code` loop after it.
 
 ### Fixed
 

@@ -79,6 +79,9 @@ with at least 8 capabilities is two plans ([plan-large](plan-large.md)).
 
 Step risk is `low`, `medium` or `high`. Risk `high` goes to a step touching a contract, data, permissions or migration and has right after it its own [review loop](review-loop.md) in the `code` profile. The highest step risk is the plan risk: pass it to `readiness --risk` and it sets the scope of the diff of the final loop. Without a risk column the plan takes the risk from the `Risks` (risks) section, and when it is missing, ask a question.
 
+A step added after "GO implement" (a decision during the run, a scope extension from [feature](../SKILL.md)) gets a row in the step table with its step risk before any code is written.
+With risk `high` (also a change of concurrency or of the order of writes) it passes the `pre-implement` gate of that step (`pre-implement-<step>.md`) before the code, and its own `code` loop after the code.
+
 Set `Exec` once, at planning: `inline` (the main session), `dispatch[:tier]` (a separate subagent for each step), `group:<id>[:tier]` (one subagent for a series of steps). No value means `inline`. `tier` is the model class: `cheap` for a fully specified step, `standard`, `capable` for a hard step; the host adapter translates the class into a model, and do not declare a model whose availability is not confirmed.
 
 The section `## Progress` is mandatory, parsed by tools and stands at the end of the plan; its template:

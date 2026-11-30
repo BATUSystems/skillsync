@@ -43,7 +43,7 @@ files:
   skills/feature/references/frd-intake.md: 0a666f9d6612ef75a419d7359770e6489402666dfb3fac7295c0adf09afdc45d
   skills/feature/references/measurement.md: b70408c6a2731331cb5aa87e86fd154f13acca9440ca65e29646cc7af0ea7e27
   skills/feature/references/multi-session.md: 8f21699cf22c981c703d55701d97a4b1c47a3d6633c2f4f185e3db47f0458811
-  skills/feature/references/plan-details.md: a06bc7a7138092c4b34bbd656ca7f7c95f653e7f62ca37eb1af20f0c355b9166
+  skills/feature/references/plan-details.md: 374db3586e20be467d5345413e5de7a8595596bc928061f928f88c998651da16
   skills/feature/references/plan-large.md: 63d41dd61970f78c3eb703ed3a0a54ec04597dc72c2811f77a59d9795c698fc9
   skills/feature/references/pr-after-approval.md: e3a481cd84bab67341d78e5a9f6095643088f2af29a976039ba6757c439f863e
   skills/feature/references/prepush-matrix.md: 9b93488b70f6553d6c570c6aced30ec2e914ccab0e3467be929a0fd32b0735c3
@@ -58,7 +58,7 @@ files:
   skills/feature/references/ticket-intake.md: 5bd08fa024c3961dd0a531bd97cff2058a072412b5c59730a0a577e63cc56515
   skills/feature/references/workdir.md: aeae651686f89ffd761c38be19e3ce85e018c8e0131f5362e30868f6bc9b4869
   skills/feature/references/worker-mode.md: 79fab82fe9c4f86c4ff366fc9fde35c66a07c0f51c9c4cc3874ee784a6c6cc0e
-  skills/pre-implement/SKILL.md: 6ce99ca8fe8ae120d357e93e86e69745d4c639a400acd44dae322599457f07eb
+  skills/pre-implement/SKILL.md: fb638dd5e578ede778e0067631be55594464160f2e89bc09b611c51e670b2ffe
   skills/prototype/SKILL.md: 69aa800c3ca7d3b9f4b09cb3a37879b8e7f05974e1a2b4bc9d89c4b6f0408f6c
   skills/prototype/assets/icons/ICONS.md: f2915fdb119ef8bad2359155d1a9204865ea52933da5ec69dd8c29c03b76ee10
   skills/prototype/assets/repo/README.md: 6dd5e421678aa0cdc1f2e767058d5e0d6ceebb47b0c1f9e798149c851315ed5d

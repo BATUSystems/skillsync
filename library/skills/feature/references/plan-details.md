@@ -79,6 +79,9 @@ z co najmniej 8 zdolnościami to dwa plany ([plan-large](plan-large.md)).
 
 Ryzyko kroku to `low`, `medium` albo `high`. Ryzyko `high` dostaje krok dotykający kontraktu, danych, uprawnień lub migracji i ma zaraz po sobie własną [pętlę przeglądu](review-loop.md) w profilu `kod`. Najwyższe ryzyko kroków to ryzyko planu: przekaż je do `readiness --risk` i ono wyznacza zakres diffu końcowej pętli. Bez kolumny ryzyka plan bierze ryzyko z sekcji `Ryzyka`, a gdy jej brak, zadaj pytanie.
 
+Krok dopisany po „GO implement” (decyzja w trakcie przebiegu, rozszerzenie zakresu z [feature](../SKILL.md)) dostaje wiersz w tabeli kroków z ryzykiem kroku, zanim powstanie kod.
+Przy ryzyku `high` (także zmiana współbieżności lub kolejności zapisów) przed kodem przechodzi bramkę `pre-implement` tego kroku (`pre-implement-<krok>.md`), a po kodzie własną pętlę `kod`.
+
 `Exec` ustalaj raz, przy planowaniu: `inline` (sesja główna), `dispatch[:tier]` (osobny podumysł na każdy krok), `group:<id>[:tier]` (jeden podumysł na serię kroków). Brak wartości znaczy `inline`. `tier` to klasa modelu: `cheap` dla kroku w pełni wyspecyfikowanego, `standard`, `capable` dla kroku trudnego; klasę na model tłumaczy adapter hosta, a modelu, którego dostępności nie potwierdzono, nie deklaruj.
 
 Sekcja `## Progress` jest obowiązkowa, parsowana przez narzędzia i stoi na końcu planu; jej wzór:
