@@ -89,7 +89,7 @@ class TestStatic(unittest.TestCase):
         self.assertEqual(self.text.count("$env:PSExecutionPolicyPreference = $savedPolicy"), 2)
 
     def test_documented_one_liner_passes_the_exit_code(self):
-        self.assertIn("| iex; exit $LASTEXITCODE", self.text)
+        self.assertIn("| iex; exit (Get-Variable LASTEXITCODE -ValueOnly)", self.text)
 
     def test_check_release_reads_the_ps1_tag(self):
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -299,7 +299,7 @@ class PosixFlow(unittest.TestCase):
         self.assertIn("policy:Bypass", r.stdout, r.stdout + r.stderr)
 
     def test_tag_is_validated(self):
-        for bad in ("9.9.9", "latest", "v1.2", "v1.2.3 --force", ""):
+        for bad in ("9.9.9", "latest", "v1.2", "v1.2.3 --force", "v1.2.3-a b", "v1.2.3;x", "v1.2.3-$(x)", ""):
             if not bad:
                 continue
             with self.subTest(tag=bad):
@@ -399,6 +399,39 @@ class PosixFlow(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertIn("must be an https://", r.stderr)
                 self.assertEqual(self.calls(), [])
+
+    def test_download_is_refused_unless_the_final_scheme_is_https(self):
+        # fail-closed: an http final address and an unknown one both end with exit 3 and run nothing
+        fake = ("function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, [switch]$PassThru, $ErrorAction)\n"
+                "  Set-Content -LiteralPath $OutFile -Value 'Add-Content -Path $env:FAKE_LOG -Value uv-installer-ran'\n"
+                "  [pscustomobject]@{ BaseResponse = $env:FAKE_BASE_RESPONSE_KIND } }\n")
+        text = self.patched.read_text(encoding="utf-8")
+        marker = "Invoke-SkillsyncInstall -SetupArgs $args\n"
+        self.assertIn(marker, text)
+        self.patched.write_text(text.replace(marker, fake.replace("BaseResponse = $env:FAKE_BASE_RESPONSE_KIND",
+                                "BaseResponse = $(switch ($env:FAKE_KIND) { 'http' { [pscustomobject]@{ ResponseUri = [uri]'http://example.invalid/x' } } "
+                                "'https' { [pscustomobject]@{ ResponseUri = [uri]'https://example.invalid/x' } } default { [pscustomobject]@{} } })") + marker, 1),
+                                encoding="utf-8")
+        (self.fakes / "uv").unlink()
+        url = {"SKILLSYNC_UV_INSTALLER_URL": "https://example.invalid/install.ps1"}
+        for kind in ("http", "unknown"):
+            with self.subTest(kind=kind):
+                r = self.run_script(extra={**url, "FAKE_KIND": kind})
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertIn("did not come from https", r.stderr)
+                self.assertEqual(self.calls("uv-installer-ran"), [])
+                self.assertEqual(self.leftovers(), [])
+
+    def test_the_documented_one_liner_returns_the_exit_code(self):
+        # the exact form of the header (with the local file instead of irm), run through `pwsh -Command`: the outer PowerShell must not expand it
+        line = [l for l in INSTALL.read_text(encoding="utf-8").splitlines() if "| iex; exit" in l][0]
+        command = re.search(r'-c "(.*)"', line).group(1)
+        command = re.sub(r"irm \S+install\.ps1", "Get-Content -Raw -LiteralPath $env:PATCHED_SCRIPT", command)
+        self.assertIn("exit (Get-Variable LASTEXITCODE -ValueOnly)", command)
+        r = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", command],
+                           env={**self.env(), "PATCHED_SCRIPT": str(self.patched), "SKILLSYNC_TAG": "v9.9.9", "SS_SETUP_RC": "2"},
+                           capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_uv_dirs_are_appended_to_path_not_prepended(self):
         text = INSTALL.read_text(encoding="utf-8")

@@ -350,28 +350,32 @@ jobs:
           $oldBin = (& uv tool dir --bin | Select-Object -First 1).Trim().TrimEnd('\')
           $profilePath = (& powershell -NoProfile -Command '$PROFILE.CurrentUserAllHosts' | Select-Object -First 1).Trim()
           Write-Host "Windows PowerShell 5.1 profile: $profilePath"
-          powershell -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy Restricted -Scope CurrentUser -Force"
-          $effective = (& powershell -NoProfile -Command 'Get-ExecutionPolicy' | Select-Object -First 1).Trim()
-          if ($effective -ne 'Restricted') { throw "the effective policy of Windows PowerShell 5.1 is $effective (a machine policy?), the check would prove nothing" }
-          if (Test-Path -LiteralPath $profilePath) { Remove-Item -LiteralPath $profilePath -Force }
-          $work = Join-Path $env:RUNNER_TEMP ('install-ps1-restricted-' + [guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming" | Out-Null
-          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $oldBin }) -join ';'
-          $env:HOME = "$work\home"
-          $env:USERPROFILE = "$work\home"
-          $env:LOCALAPPDATA = "$work\local"
-          $env:APPDATA = "$work\roaming"
-          $env:UV_TOOL_DIR = "$work\uv-tools"
-          $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
-          $env:SKILLSYNC_CONFIG = "$work\config.yaml"
-          $env:SKILLSYNC_INSTALL_SPEC = $wheel
-          git config --global user.email ci@example.invalid
-          git config --global user.name ci
-          # the documented one-liner form: -ExecutionPolicy Bypass on the installer process
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
-          if (Test-Path -LiteralPath $profilePath) { throw "install.ps1 wrote $profilePath although the execution policy is Restricted" }
-          powershell -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy Undefined -Scope CurrentUser -Force"
+          $savedPolicy = (& powershell -NoProfile -Command 'Get-ExecutionPolicy -Scope CurrentUser' | Select-Object -First 1).Trim()
+          try {
+            powershell -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy Restricted -Scope CurrentUser -Force"
+            $effective = (& powershell -NoProfile -Command 'Get-ExecutionPolicy' | Select-Object -First 1).Trim()
+            if ($effective -ne 'Restricted') { throw "the effective policy of Windows PowerShell 5.1 is $effective (a machine policy?), the check would prove nothing" }
+            if (Test-Path -LiteralPath $profilePath) { Remove-Item -LiteralPath $profilePath -Force }
+            $work = Join-Path $env:RUNNER_TEMP ('install-ps1-restricted-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming" | Out-Null
+            $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $oldBin }) -join ';'
+            $env:HOME = "$work\home"
+            $env:USERPROFILE = "$work\home"
+            $env:LOCALAPPDATA = "$work\local"
+            $env:APPDATA = "$work\roaming"
+            $env:UV_TOOL_DIR = "$work\uv-tools"
+            $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+            $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+            $env:SKILLSYNC_INSTALL_SPEC = $wheel
+            git config --global user.email ci@example.invalid
+            git config --global user.name ci
+            # the documented one-liner form: -ExecutionPolicy Bypass on the installer process
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
+            if (Test-Path -LiteralPath $profilePath) { throw "install.ps1 wrote $profilePath although the execution policy is Restricted" }
+          } finally {
+            powershell -NoProfile -Command "Set-ExecutionPolicy -ExecutionPolicy $savedPolicy -Scope CurrentUser -Force"
+          }
       - name: install.ps1 without uv on PATH, with the real uv installer from astral.sh
         if: runner.os == 'Windows'
         shell: pwsh
@@ -407,7 +411,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "layers check failed with exit code $LASTEXITCODE" }
           $leftovers = @(Get-ChildItem ([IO.Path]::GetTempPath()) -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith('skillsync-install-') })
           if ($leftovers.Count -gt 0) { throw 'the temporary directory of the installer was not removed' }
-      - name: install.ps1 refuses a foreign skillsync and running servers need an explicit switch
+      - name: install.ps1 refuses a foreign skillsync
         if: runner.os == 'Windows'
         shell: pwsh
         run: |

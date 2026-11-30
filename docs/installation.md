@@ -124,7 +124,7 @@ administratora, można go uruchamiać ponownie. Poza `git` (Git for Windows: `wi
 `curl` nie jest potrzebny.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
 ```
 
 Z opcjami `skillsync setup` (pobierz, przeczytaj, uruchom z argumentami; `<org-id>` i `<org-repo-url>` zastąp wartościami swojej organizacji):

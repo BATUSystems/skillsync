@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # skillsync installer for native Windows (Windows PowerShell 5.1 and PowerShell 7); the counterpart of install.sh.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/v2.1.0/install.ps1 | iex; exit $LASTEXITCODE"
+#   powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/v2.1.0/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
 #
 # With `skillsync setup` options (download first, read it, then run it with arguments):
 #
@@ -92,7 +92,7 @@ function Test-System {
 }
 
 function Test-Tag {
-    if ($script:Tag -notmatch '^v\d+\.\d+\.\d+([-.].+)?$') {
+    if ($script:Tag -notmatch '^v\d+\.\d+\.\d+([-.][0-9A-Za-z.+-]+)?$') {
         Stop-Install 2 "SKILLSYNC_TAG '$($script:Tag)' is not a release tag like v1.2.3 (or v1.2.3-rc1)."
     }
 }
@@ -143,10 +143,11 @@ function Install-Uv {
         $file = Join-Path $tmp 'uv-install.ps1'
         $oldProgress = $ProgressPreference
         $ProgressPreference = 'SilentlyContinue'
-        $scheme = 'https'
+        $scheme = $null
         try {
             if ($script:UvInstallerUrl -match '^file://') {
                 Copy-Item -LiteralPath ([Uri]$script:UvInstallerUrl).LocalPath -Destination $file -ErrorAction Stop
+                $scheme = 'file'
             } else {
                 $resp = Invoke-WebRequest -UseBasicParsing -Uri $script:UvInstallerUrl -OutFile $file -PassThru -ErrorAction Stop
                 $scheme = Get-FinalScheme $resp
@@ -156,8 +157,8 @@ function Install-Uv {
         } finally {
             $ProgressPreference = $oldProgress
         }
-        if ($scheme -and $scheme -ne 'https' -and $scheme -ne 'file') {
-            Stop-Install 3 "the uv installer download was redirected to $scheme (not https); refusing to run it. Install uv yourself (https://docs.astral.sh/uv/) and run this installer again."
+        if ($scheme -ne 'https' -and $scheme -ne 'file') {
+            Stop-Install 3 "the uv installer download did not come from https (final scheme: '$scheme'); refusing to run it. Install uv yourself (https://docs.astral.sh/uv/) and run this installer again."
         }
         $ps = Get-Command powershell.exe -ErrorAction SilentlyContinue
         if (-not $ps) { $ps = Get-Command pwsh -ErrorAction SilentlyContinue }
