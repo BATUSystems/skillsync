@@ -9,6 +9,6 @@ verified: 2026-11-30
 
 **Przyczyna:** `BadStatusLine`, `UnknownProtocol`, `LineTooLong` i `IncompleteRead` dziedziczą po `HTTPException`, nie po `OSError`, więc `except (OSError, ValueError, …)` ich nie łapie, a komunikat `BadStatusLine` i `UnknownProtocol` zawiera surową treść z serwera (`IncompleteRead` trzyma ją w `.partial`). `json.loads` na głęboko zagnieżdżonej odpowiedzi rzuca `RecursionError`.
 
-**Reguła:** granicę sieciową zamyka funkcja, która ją przekracza: łapie `HTTPException`, `OSError`, `ValueError` i `RecursionError` i rzuca własny wyjątek ze stałym komunikatem i nazwą klasy, z `from None`. Komunikatu przyczyny nie przekazuj dalej.
+**Reguła:** granicę sieciową zamyka funkcja, która ją przekracza: łapie `HTTPException`, `OSError`, `ValueError` i `RecursionError` i rzuca własny wyjątek ze stałym komunikatem, nazwą klasy i bezpiecznym skrótem przyczyny (kod HTTP, przekroczenie czasu) dla wołających, którzy go pokazują, z `from None`. Komunikatu przyczyny nie przekazuj dalej.
 
 **Jak wykryć:** test, który wstawia token w treść każdego rodzaju błędu i sprawdza raport, stdout, stderr i sformatowany traceback, oraz wariant na gnieździe lokalnym z podmienionym `HTTPSConnection.connect` (bez certyfikatu; pomijany, gdy interpreter nie ma `ssl`).

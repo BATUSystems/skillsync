@@ -115,6 +115,22 @@ class TrackerErrors(WorkflowFixture):
                 else:
                     self.fail('no error')
 
+    def test_the_error_keeps_a_summary_without_data_of_the_server(self):
+        url = 'https://api.github.com/' + MARKER
+        for expected, case in (
+                ('HTTP 401', {'error': HTTPError(url, 401, LINE, {}, None)}),
+                ('timed out', {'error': TimeoutError(LINE)}),
+                ('timed out', {'error': URLError(TimeoutError(LINE))}),
+                ('network error (ConnectionRefusedError)', {'error': URLError(ConnectionRefusedError(LINE))}),
+                ('network error (str)', {'error': URLError(LINE)}),
+                ('the read failed (BadStatusLine)', {'error': http.client.BadStatusLine(LINE)}),
+                ('the driver refused: Tracker response exceeds size budget', {'body': b' ' * (2 * 1024 * 1024 + 1)})):
+            with self.subTest(expected), self.transport(case):
+                with self.assertRaises(tracker_http.TrackerError) as caught:
+                    tracker_http.invoke('github', 'read', PARAMS)
+                self.assertEqual(caught.exception.summary, expected)
+                self.assert_clean(caught.exception.summary)
+
     def test_the_command_reports_blocked(self):
         for name, case in CASES.items():
             with self.subTest(name), self.transport(case):

@@ -249,7 +249,7 @@ Maska sekretów (`common.redact`) obejmuje raporty JSON CLI, stronę statusu, `d
 
 ## Błędy trackera (`skillsync tracker`)
 
-Błąd połączenia albo odpowiedzi wbudowanego sterownika (`github`, `jira`, `azure`) daje `BLOCKED` ze stałym komunikatem, bez tracebacku. Sterownik zamienia taki błąd na wyjątek niosący tylko nazwę klasy błędu, bez treści odpowiedzi, nagłówków i adresu, bo serwer albo pośrednik może odesłać w niej nagłówek `Authorization`. Granice: udana odpowiedź nie jest maskowana pod kątem tokenu ponad zwykłe czyszczenie raportu, a wyjście adapterów uruchamianych jako komendy należy do tych komend.
+Błąd połączenia albo odpowiedzi wbudowanego sterownika (`github`, `jira`, `azure`) daje `BLOCKED` ze stałym komunikatem, bez tracebacku. Sterownik zamienia taki błąd na wyjątek niosący tylko nazwę klasy błędu, kod HTTP albo informację o przekroczeniu czasu (`summary`), bez treści odpowiedzi, nagłówków i adresu, bo serwer albo pośrednik może odesłać w niej nagłówek `Authorization`. Granice: udana odpowiedź nie jest maskowana pod kątem tokenu ponad zwykłe czyszczenie raportu, a wyjście adapterów uruchamianych jako komendy należy do tych komend.
 
 ## Zgłoszenia do trackera (`skillsync feedback`)
 
