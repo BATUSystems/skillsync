@@ -27,6 +27,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`status` and `doctor` report an `approved` plan whose work is finished.** A plan with every `## Progress` item checked and at least one item that is not an act step (`akt I`, `akt II`, `A-I`, `A-II`) gets `needsHuman: closure` (or `pull_request` with a `Ticket:` without `PR:`) and the `doctor` warning, as an `in_progress` plan does. A plan waiting for "GO implement" (only act steps checked) is not reported. The Stop hook is unchanged and still blocks only `in_progress` plans. Plans already in this state start to be reported; see [docs/upgrading.md](docs/upgrading.md).
 - **A plan with finished work is not "abandoned".** `status`, the History tab and `plan abandon` share one definition, so such an `approved` plan is no longer offered for abandonment.
 
+- **Faster start of the CLI (lazy imports).** `skillsync --version` and the commands of `cli.py` (`link`, `list`, `skills`, ...) do not import modules they do not need; a workflow command imports only its own module (the full command tree is still built for `--help`, `completion` and unknown commands, and the usage text of an argument error still lists every command). Heavy chains were cut: `quality` loads the prototype engine only when the manifest has a `prototype` section, `prototype` loads `prototype_server` and `http.client` on first use, `test-run` loads the status page module only when it resolves a step, `env` imports `urllib.request` only for a URL health check. Output, exit codes and `--help` texts are unchanged. A new test (`tests/test_skillsync_import_budget.py`) keeps the module set small.
+
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking

@@ -4,33 +4,50 @@
 __version__ = "2.0.2"
 
 
-def register_subcommands(subparsers):
-    from . import test_run, quality, selection, runs, environment, e2e, delivery, claims, maintenance, catalog, repomap, knowledge, status, retro, dispatch_state, prototype, leakguard, layers, retro_scan, setup_wizard, dashboard, completion, feedback, agent_runs, review_rounds, resources, plan_fresh, servers
-    quality.register(subparsers)
-    test_run.register(subparsers)
-    selection.register(subparsers)
-    runs.register(subparsers)
-    agent_runs.register(subparsers)
-    review_rounds.register(subparsers)
-    resources.register(subparsers)
-    servers.register(subparsers)
-    plan_fresh.register(subparsers)
-    environment.register(subparsers)
-    e2e.register(subparsers)
-    delivery.register(subparsers)
-    claims.register(subparsers)
-    maintenance.register(subparsers)
-    catalog.register(subparsers)
-    repomap.register(subparsers)
-    knowledge.register(subparsers)
-    status.register(subparsers)
-    retro.register(subparsers)
-    retro_scan.register(subparsers)
-    dispatch_state.register(subparsers)
-    prototype.register(subparsers)
-    leakguard.register(subparsers)
-    layers.register(subparsers)
-    setup_wizard.register(subparsers)
-    dashboard.register(subparsers)
-    completion.register(subparsers)
-    feedback.register(subparsers)
+# Module -> the top-level commands its `register` adds, in registration order (it fixes the order of `skillsync --help`).
+# `tests/test_skillsync_import_budget.py` compares this table with what the modules really register.
+COMMAND_MODULES = (
+    ("quality", ("route", "doctor", "readiness", "validate", "review")),
+    ("test_run", ("test-run",)),
+    ("selection", ("smart-test",)),
+    ("runs", ("checkpoint", "resume", "metrics", "benchmark")),
+    ("agent_runs", ("agent-run",)),
+    ("review_rounds", ("review-round",)),
+    ("resources", ("resources",)),
+    ("servers", ("servers",)),
+    ("plan_fresh", ("plan-fresh",)),
+    ("environment", ("env",)),
+    ("e2e", ("e2e",)),
+    ("delivery", ("tracker", "ci")),
+    ("claims", ("claim",)),
+    ("maintenance", ("profiles", "upgrade", "guard")),
+    ("catalog", ("suggest",)),
+    ("repomap", ("map",)),
+    ("knowledge", ("knowledge",)),
+    ("status", ("status", "approvals", "plan", "spec")),
+    ("retro", ("retro", "retro-decide")),
+    ("retro_scan", ("retro-scan",)),
+    ("dispatch_state", ("dispatch",)),
+    ("prototype", ("prototype",)),
+    ("leakguard", ("leakcheck", "leakguard")),
+    ("layers", ("layers",)),
+    ("setup_wizard", ("setup",)),
+    ("dashboard", ("dashboard",)),
+    ("completion", ("completion",)),
+    ("feedback", ("feedback",)),
+)
+# Commands that read the whole parser tree while they run: `completion` renders it, `setup` installs the completion in-process.
+FULL_TREE_COMMANDS = ("completion", "setup")
+COMMAND_MODULE = {command: module for module, commands in COMMAND_MODULES for command in commands}
+
+
+def register_subcommands(subparsers, only=None, skip=None):
+    """Register the workflow commands. `only` is a command name: just the module that provides it is imported (the rest of the
+    tree is not needed to run one command); None registers everything (`--help`, `completion`, an unknown command). `skip` is a command
+    whose module is already registered (completing the tree after an error)."""
+    from importlib import import_module
+    for name, _commands in COMMAND_MODULES:
+        if skip is not None and COMMAND_MODULE.get(skip) == name:
+            continue
+        if only is None or COMMAND_MODULE.get(only) == name:
+            import_module(f"{__name__}.{name}").register(subparsers)

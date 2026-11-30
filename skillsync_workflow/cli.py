@@ -3878,9 +3878,33 @@ def cmd_skills_index(args) -> int:
     return cmd_index(args)
 
 
+class _TopParser(argparse.ArgumentParser):
+    """The root parser. When only one command was registered (parse first, import later), an error of the root parser
+    (`unrecognized arguments`, an invalid command) first completes the tree, so its usage line lists every command as before."""
+    complete_tree = None
+
+    def error(self, message):
+        if self.complete_tree is not None:
+            complete, self.complete_tree = self.complete_tree, None
+            complete()
+        super().error(message)
+
+
+def _complete_tree(subparsers, own_order, registered) -> None:
+    """Register the workflow modules that were left out and restore the order of the full tree (own commands first)."""
+    from skillsync_workflow import COMMAND_MODULES, register_subcommands
+    register_subcommands(subparsers, skip=registered)
+    choices = subparsers.choices
+    ordered = list(own_order) + [command for _module, commands in COMMAND_MODULES for command in commands]
+    items = {name: choices[name] for name in ordered if name in choices}
+    items.update({name: choices[name] for name in choices if name not in items})
+    choices.clear()
+    choices.update(items)
+
+
 def main() -> None:
     from skillsync_workflow import __version__
-    parser = argparse.ArgumentParser(prog="skillsync")
+    parser = _TopParser(prog="skillsync")
     parser.add_argument("--version", action="version", version=f"skillsync {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -4031,9 +4055,21 @@ def main() -> None:
     skills_index_parser.add_argument("--stdout", action="store_true", help="Print the index instead of writing the cache")
     skills_index_parser.set_defaults(func=cmd_skills_index)
 
+    # One command needs only its own module: parse first, import later (the full tree is built for `--help`, `completion`
+    # and unknown commands, where the help and the error text list every command).
+    first = sys.argv[1] if len(sys.argv) > 1 else None
+    own_order = list(subparsers.choices)
+    own_commands = set(own_order)
+    lean = first is not None and (first in own_commands or first == "--version")
     try:
-        from skillsync_workflow import register_subcommands
-        register_subcommands(subparsers)
+        from skillsync_workflow import COMMAND_MODULE, FULL_TREE_COMMANDS, register_subcommands
+        if lean:
+            parser.complete_tree = lambda: _complete_tree(subparsers, own_order, None)   # no workflow module is needed to run it
+        elif first in COMMAND_MODULE and first not in FULL_TREE_COMMANDS:
+            register_subcommands(subparsers, only=first)
+            parser.complete_tree = lambda: _complete_tree(subparsers, own_order, first)
+        else:
+            register_subcommands(subparsers)
     except ModuleNotFoundError as exc:
         if exc.name != "skillsync_workflow":
             raise
@@ -4054,12 +4090,13 @@ def main() -> None:
         finish(parser)   # `Exit codes:` epilogs and node keys from the tree (see cli_help)
     argv = sys.argv[1:]
     head, tail = argv, None
-    try:
-        from skillsync_workflow.test_run import split_command
-    except ModuleNotFoundError:
-        pass
-    else:
-        head, tail = split_command(argv)
+    if argv and argv[0] == "test-run":
+        try:
+            from skillsync_workflow.test_run import split_command
+        except ModuleNotFoundError:
+            pass
+        else:
+            head, tail = split_command(argv)
     args = parser.parse_args(head)
     if tail is not None:
         args.command = tail   # `test-run ... -- <command>`: the same on every Python (see `split_command`)

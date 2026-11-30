@@ -16,7 +16,6 @@ from html.parser import HTMLParser
 import getpass
 import hashlib
 import hmac
-import http.client
 import json
 import math
 import os
@@ -39,7 +38,8 @@ from .pathfmt import posix
 from . import layers as _layers
 from . import i18n
 from . import protocol_tokens
-from . import prototype_server as server
+from .lazymod import lazy_module
+server = lazy_module(f'{__package__}.prototype_server')   # imported on first use: the server is not needed to validate or list prototypes
 from . import protocol_tokens
 from . import stopsignal
 from .plan_phases import parse_plan_phases
@@ -1272,7 +1272,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
     return report
 
 
-MAX_COMMENTS_READ = 4 * server.MAX_FILE_BYTES
+MAX_COMMENTS_READ = 4 * 20 * 1024 * 1024   # 4 * prototype_server.MAX_FILE_BYTES (tests/test_skillsync_import_budget.py keeps them equal)
 
 
 def prototype_comments_info(directory, slug, html=None):
@@ -1561,7 +1561,7 @@ def index_prototypes(root, manifest):
 # ── Shared comments: ids, migrate, users, serve ──────────────────────────────
 
 USERS_DEFAULT = '.skillsync/prototype/users.json'
-GITIGNORE_LINES = ('comments.json.lock', '*.tmp', server.WRITING_MARKER)
+GITIGNORE_LINES = ('comments.json.lock', '*.tmp', '.writing.json')   # the last is prototype_server.WRITING_MARKER (kept equal by a test)
 GITATTRIBUTES_LINE = 'comments.json merge=skillsync-comments'
 _COMMENTS_SCRIPT = re.compile(
     r'[ \t]*<script\b[^>]*?\bsrc\s*=\s*(["\']?)(?:\./)?comments\.js(?:\?[^"\'\s>]*)?\1(?=[\s>/])[^>]*>\s*</script\s*>[ \t]*(?:\r\n|\n)?',
@@ -2713,6 +2713,7 @@ def _link_blocked(code, reason):
 
 def _link_instance_matches(state):
     """Does the server answering on 127.0.0.1:<port> report the `instance` of the state file?"""
+    import http.client   # local: the HTTP client is needed only here
     connection = http.client.HTTPConnection('127.0.0.1', state['port'], timeout=3)
     try:
         connection.request('GET', '/_api/v1/session')
@@ -4410,7 +4411,7 @@ def record_question(root, manifest, question_id, spec, line, slug=None):
     return report
 
 
-WITHDRAW_REASON_MAX = server.MAX_QUESTION_WITHDRAW_REASON
+WITHDRAW_REASON_MAX = 500   # prototype_server.MAX_QUESTION_WITHDRAW_REASON (kept equal by a test)
 
 
 def withdraw_question(root, manifest, question_id, slug=None, reason=None, force=False):
