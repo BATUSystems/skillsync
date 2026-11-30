@@ -99,7 +99,7 @@ def finished_work(text):
         return False
     rest = outside[heading.end():]
     end = re.search(r'^##\s+\S', rest, re.MULTILINE)
-    lines = (rest[:end.start()] if end else rest).split('\n')
+    lines = file_lines(rest[:end.start()] if end else rest)
     items = [(match.group(1), line[match.end():]) for line in lines for match in (_ITEM_BOX.match(line),) if match]
     if not items or any(mark not in ('x', 'X') for mark, _title in items):
         return False

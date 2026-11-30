@@ -161,7 +161,11 @@ class BoundaryCase(LayersCase):
         """Everything observable about `path` without following links; `None` when nothing is there."""
         path = Path(path)
         if path.is_symlink():
-            return ('link', os.readlink(path))
+            target = os.readlink(path)
+            # Windows: os.readlink returns the substitute name with the `\\?\` prefix for a link planted with a plain path.
+            if os.name == 'nt' and target.startswith('\\\\?\\'):
+                target = target[4:]
+            return ('link', target)
         if path.is_dir():
             return ('dir', tree_snapshot(path))
         if path.is_file():
