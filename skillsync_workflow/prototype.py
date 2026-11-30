@@ -3047,7 +3047,8 @@ def serve_prototypes(root, manifest, args, err=None):
                                  trusted_proxies=server.split_roles(getattr(args, 'proxy_address', None)),
                                  login_to_view=args.login_to_view, source_writes=source_writes, log=err,
                                  gallery=lambda: gallery_html(settings['root'], repo, clock=config.clock, demo=demo, **language_kw),
-                                 runtime_dir=None if demo else server.link_run_dir_of(repo), demo=demo, language=language)
+                                 runtime_dir=None if demo else server.link_run_dir_of(repo), demo=demo, language=language,
+                                 chat_offers=repo / CHAT_OFFERS_DIR)
     try:
         instance = server.make_server(config)
     except server.StartupError as error:
@@ -3550,14 +3551,17 @@ def _accept_writing_preflight(targets, project):
 # transaction under the lock of `comments.json`, uses the offer up and records `accept` with `via: chat`, `who` (the `prototype.chat_acceptor`
 # of the machine config), `quote` (the line) and `offerId`. The trust rests on the session recording the line of a person (as GO and CP do).
 
-CHAT_OFFERS_DIR = '.skillsync/prototype/chat-offers'
-CHAT_OFFER_TTL_MS = 24 * 3600 * 1000
-CHAT_OFFER_SKEW_MS = 5 * 60 * 1000   # an offer made later than this in the future of the clock is not trusted
-CHAT_OFFER_MAX_BYTES = 64 * 1024
-CHAT_OFFER_VERSION = 1
+# The shape of the offer file and its limits are shared with the server, which shows the current offer on the page (`chatOffer`).
+CHAT_OFFERS_DIR = server.CHAT_OFFERS_DIR
+CHAT_OFFER_TTL_MS = server.CHAT_OFFER_TTL_MS
+CHAT_OFFER_SKEW_MS = server.CHAT_OFFER_SKEW_MS   # an offer made later than this in the future of the clock is not trusted
+CHAT_OFFER_MAX_BYTES = server.CHAT_OFFER_MAX_BYTES
+CHAT_OFFER_VERSION = server.CHAT_OFFER_VERSION
 CHAT_OFFER_DRAWS = 32   # draws of a fresh tag before `--offer` gives up (a repeat of 6 hex digits is rare)
 CHAT_IGNORE_ENTRY = '.skillsync/'   # the entry `link` adds to the `.gitignore` of a project
-_CHAT_CODE_RE = re.compile(r'[0-9a-f]{8}')
+# The marker of an engine copy that knows the acceptance by a word (2.2.0: the offer on the page, `(czat)`); `doctor` warns about a copy
+# without it, as `_light_only_notes` does with `LIGHT_ONLY_MARKER`.
+CHAT_ENGINE_MARKER = 'data-proto-chat-offer'
 _CHAT_WORD_HELP = ('one line: AKCEPTUJĘ <slug> v<N> <code>-<tag> wszystkie|<screens> or ACCEPT <slug> v<N> <code>-<tag> all|<screens> '
                    '(the tag: 6 hex digits of the offer), nothing else (no dot, no second line, at most 500 characters)')
 
@@ -3602,17 +3606,22 @@ def _draw_chat_offer_id(taken):
 
 def _ensure_chat_offers_ignored(repo, path):
     """Keep `chat-offers/` out of git: when no rule ignores the offer file (`git check-ignore`; outside git or without git: always),
-    add `CHAT_IGNORE_ENTRY` to the `.gitignore` of the project with the appending rule of `link` (existing bytes stay). Returns the
-    relative path of the changed file or None; raises `PrototypeError`/`OSError`/`ValueError` when it cannot be written."""
-    probe = _git(repo, ['check-ignore', '-q', '--', _relative(path, repo)], timeout=10)
+    add `CHAT_IGNORE_ENTRY` to the `.gitignore` of the project with the appending rule of `link` (existing bytes stay). Returns
+    `(relative path of the changed file or None, warning or None)`: the warning names an entry that is there while git still does not ignore
+    the offer (a later `!` rule, a tracked file). Raises `PrototypeError`/`OSError`/`ValueError` when it cannot be written."""
+    relative = _relative(path, repo)
+    probe = _git(repo, ['check-ignore', '-q', '--', relative], timeout=10)
     if probe is not None and probe.returncode == 0:
-        return None
+        return None, None
     ignore = Path(repo) / '.gitignore'
     text = _ensure_lines(ignore, (CHAT_IGNORE_ENTRY,), CHAT_IGNORE_ENTRY + '\n')
     if text is None:
-        return None
+        if probe is not None and probe.returncode == 1:   # in git, the entry is there, and git does not ignore the offer
+            return None, (f'.gitignore has {CHAT_IGNORE_ENTRY}, but `git check-ignore` says {relative} is not ignored (a later `!` rule or a '
+                          f'tracked file?): keep {CHAT_OFFERS_DIR}/ out of commits')
+        return None, None
     atomic_write(ignore, text)
-    return _relative(ignore, repo)
+    return _relative(ignore, repo), None
 
 
 def _chat_offer_path(repo, slug):
@@ -3707,6 +3716,9 @@ def _offer_chat_acceptance(repo, settings, slug, screens):
                   'iteration': snapshot.fold['currentIteration'], 'mode': 'screens' if chosen else 'all',
                   'screens': offered, 'code': server.chat_code(offered), 'createdAt': server.format_at(now),
                   'expiresAt': server.format_at(now + CHAT_OFFER_TTL_MS)}
+        # the line to type, in the language of the manifest, also for the page (the server shows it and computes nothing)
+        record['line'] = protocol_tokens.accept_word_line(settings['language'], slug, record['iteration'], record['code'],
+                                                          chat_offer_tag(record['offerId']), wanted if chosen else None)
         _write_chat_offer(repo, path, record)
         return record
 
@@ -3719,20 +3731,21 @@ def _offer_chat_acceptance(repo, settings, slug, screens):
         return _offer_os_blocked(error)
     screens_list = sorted(record['screens'], key=server._utf16_key)
     tag = chat_offer_tag(record['offerId'])
-    line = protocol_tokens.accept_word_line(settings['language'], slug, record['iteration'], record['code'], tag,
-                                            None if record['mode'] == 'all' else screens_list)
+    line = record['line']
     report = {'status': 'PASS', 'slug': slug, 'iteration': record['iteration'], 'screens': screens_list, 'code': record['code'],
               'tag': tag, 'offerId': record['offerId'], 'expiresAt': record['expiresAt'], 'offer': _relative_or_absolute(path, repo),
               'line': line, 'message': _text(settings['language'], 'proto.cli.chatOfferLine', line=line)}
     if skipped:
         report['skippedScreens'] = skipped
     try:
-        changed = _ensure_chat_offers_ignored(repo, path)
+        changed, warning = _ensure_chat_offers_ignored(repo, path)
     except (PrototypeError, OSError, ValueError) as error:
         report['warnings'] = [f'.gitignore: could not add {CHAT_IGNORE_ENTRY} ({error}); keep {CHAT_OFFERS_DIR}/ out of commits']
     else:
         if changed is not None:
             report['gitignore'] = changed
+        if warning is not None:
+            report['warnings'] = [warning]
     return report
 
 
@@ -3760,6 +3773,40 @@ def _chat_acceptor(language, environ=None):
     if not isinstance(value, str) or not value.strip():
         return None, path, warnings, _blocked('chat_acceptor_unset', _text(language, 'proto.cli.chatAcceptorUnset', path=str(path)))
     return server.normalize_login(value), path, warnings, None
+
+
+def chat_doctor_findings(root, manifest):
+    """`[(level, message)]` of `skillsync doctor` for a project with prototypes: the state of the acceptance by a word in the chat (`info`: off in
+    the manifest, on without `prototype.chat_acceptor` with the refusal code, or ready with the path of the machine config; the login is not
+    shown) and a `warning` for every engine copy (`prototype.js`) without `CHAT_ENGINE_MARKER`, i.e. older than 2.2.0. Empty without prototypes
+    or with an invalid section (`validate_prototype` reports that)."""
+    repo = Path(root).resolve()
+    try:
+        settings = _settings(repo, manifest if isinstance(manifest, dict) else {})
+        targets = enumerate_prototypes(settings['root']) if settings['root'] is not None else []
+    except (PrototypeError, OSError, ValueError, TypeError, RuntimeError):
+        return []
+    if not targets:
+        return []
+    found = []
+    if not settings['chat_accept']:
+        found.append(('info', 'prototype.chat_accept: off (false in .github/.skillsync.yaml): `accept --offer` and `accept --chat` refuse'))
+    else:
+        _login, path, notes, refusal = _chat_acceptor(settings['language'])
+        if refusal is not None:
+            found.append(('info', f'prototype.chat_accept: on, but the acceptance by a word in the chat does not work yet ({refusal["error"]}, '
+                                  f'machine config {path}): a person sets prototype.chat_acceptor there; `accept --chat` refuses until then'
+                          + ''.join('; ' + note for note in notes)))   # the warning about `SKILLSYNC_CONFIG` in every branch (m4)
+        else:
+            found.append(('info', f'prototype.chat_accept: ready (prototype.chat_acceptor in the machine config {path})'
+                          + ''.join('; ' + note for note in notes)))
+    marker = CHAT_ENGINE_MARKER.encode()
+    for name, directory in targets:
+        engine, _reason = read_regular_bytes(directory / 'prototype.js', MAX_COMMENTS_READ)
+        if engine is not None and marker not in engine:
+            found.append(('warning', f'prototype {name}: the engine copy (prototype.js) is older than 2.2.0, so the page shows neither the chat '
+                                     'acceptance offer nor "(czat)": run `skillsync prototype migrate`'))
+    return found
 
 
 def _chat_users_path(repo):
@@ -3831,15 +3878,7 @@ def _read_chat_offer(path, slug):
         data = json.loads(Path(path).read_bytes().decode('utf-8'))
     except (OSError, ValueError):
         raise _offer_missing(slug, 'unreadable') from None
-    screens = data.get('screens') if isinstance(data, dict) else None
-    valid = (isinstance(data, dict) and data.get('version') == CHAT_OFFER_VERSION and data.get('slug') == slug
-             and isinstance(data.get('offerId'), str) and server.CHAT_OFFER_ID_RE.fullmatch(data['offerId'])
-             and isinstance(data.get('iteration'), int) and not isinstance(data['iteration'], bool) and data['iteration'] >= 1
-             and data.get('mode') in ('all', 'screens') and isinstance(data.get('code'), str) and _CHAT_CODE_RE.fullmatch(data['code'])
-             and server.parse_at(data.get('createdAt')) is not None and isinstance(screens, dict) and screens
-             and all(isinstance(key, str) and server.SCREEN_ID_RE.fullmatch(key) and isinstance(value, str)
-                     and server.HASH_RE.fullmatch(value) for key, value in screens.items()))
-    if not valid:
+    if not server.chat_offer_valid(data, slug):   # the same rule as the page (`chatOffer`)
         raise _offer_missing(slug, 'not a valid offer')
     return data
 
@@ -4360,9 +4399,18 @@ def comments_prototype(root, manifest, slug, status=None):
     people = server.compute_labels(server.collect_logins(snapshot.operations), _people_names(repo))
     threads = [server.thread_facts(thread, people, screen_ids, proto_ids)
                for thread in fold['threads'] if thread['status'] in statuses]
+    # the source of every acceptance of a current screen (`via`: `ui`, `cli` or `chat`, `who`), as `gate` names it; no quote of a chat line
+    try:
+        info = server.screen_hashes(str(directory))
+        state = server.acceptance_state(fold, info['screens'], info.get('aliases'))
+        acceptances = [{'screen': screen, 'who': state[screen]['who'], 'at': state[screen]['at'], 'via': state[screen]['via'],
+                        'iteration': state[screen]['iteration'], 'valid': state[screen]['valid']}
+                       for screen in sorted(state, key=server._utf16_key)]
+    except OSError:
+        acceptances = None
     # `untrusted` and `notice` come first: a reader that sees the output in pieces (or cut) meets the warning before any comment text
     report = mark_untrusted({'status': 'PASS', 'slug': slug, 'iteration': fold['currentIteration'], 'statuses': statuses,
-                             'counts': server.thread_counts(fold, screen_ids, proto_ids), 'threads': threads},
+                             'counts': server.thread_counts(fold, screen_ids, proto_ids), 'acceptances': acceptances, 'threads': threads},
                             'comments', after=('status', 'slug'), language=_language_of(manifest))
     warnings = list(settings['warnings'])
     if fold['iterationDuplicates']:

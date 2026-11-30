@@ -2292,10 +2292,13 @@ def _prototype_detail_view(app, root: str, writable: bool, slug: str, login: str
         entry = accepted.get(screen)
         stored = fold["acceptance"].get(screen) or {}
         by = stored.get("by")
+        # the author of an acceptance the agent wrote down (`via: cli` / `chat`, `by: agent`) is its `who`, as in the fold (CORE-2101-ACCEPTWORD)
+        author = stored.get("who") if stored.get("via") in proto_engine.ACCEPT_WHO_VIA and stored.get("who") else by
         view["screens"].append({
             "id": screen, "title": headings.get(screen, ""), "hash": digest,
             "state": "pending" if entry is None else "accepted" if entry["valid"] else "stale",
-            "acceptedBy": pseudonyms.of(by) if entry is not None and by else None,
+            "acceptedBy": pseudonyms.of(author) if entry is not None and author else None,
+            "acceptedVia": stored.get("via") if entry is not None and stored.get("via") in proto_engine.ACCEPT_VIA else None,
             "acceptedAt": entry["at"] if entry is not None else None,
             "canUnaccept": entry is not None and (role == "developer" or (role == "acceptor" and stored.get("who") == login))})
     view.update(version=hashes["version"], iteration=fold["currentIteration"],
@@ -3355,6 +3358,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
         page_url=None if single else getattr(args, "public_url", None), prototype_url=None if single else getattr(args, "prototype_url", None),
         login_to_view=False, source_writes=False, recover=False, language=board.lang(), log=sys.stderr, runtime_dir=proto_engine.link_run_dir_of(repo),
         redact_anonymous=True,   # the reading is open to the network: a request without a session gets pseudonyms and a white list of fields
+        chat_offers=repo / proto_cli.CHAT_OFFERS_DIR,   # the page of a prototype shows its chat acceptance offer to a session (never to an anonymous reader)
         gallery=lambda: proto_cli.gallery_html(settings["root"], repo, clock=config.clock, public=True, **language_kw))
     public = proto_engine._clean_origin(getattr(args, "public_url", None))
     for flag, given, cleaned in (("--public-url", getattr(args, "public_url", None), public),

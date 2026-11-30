@@ -1263,6 +1263,11 @@ def doctor(root, manifest, library):
         finding('error', '.github/.skillsync.yaml', message)
     for message in prototype_warnings:
         finding('warning', '.github/.skillsync.yaml', message)
+    # without a section only the default root counts (the prototype engine is a heavy import); `chat_doctor_findings` resolves the real root
+    if not prototype_errors and (manifest.get('prototype') is not None or (Path(root) / 'docs' / 'prototypes').is_dir()):
+        from .prototype import chat_doctor_findings   # the state of the acceptance by a word in the chat, old engine copies (CORE-2101-ACCEPTWORD)
+        for level, message in chat_doctor_findings(root, manifest):
+            finding(level, '.github/.skillsync.yaml', message)
     codex_defaults = layerset.merged_file('codex.yaml').data
     codex_local = manifest.get('codex') if isinstance(manifest.get('codex'), dict) else {}
     def enabled(engine, default):
