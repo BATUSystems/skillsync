@@ -101,7 +101,8 @@ Przed przydziałem sonda świeża (nie starsza niż ostatnie zdarzenie karty) i 
 - izolację, którą **tworzy karta**: worktree `{worktree_root}/{package}`, gałąź, baza testowa
   z `isolated_resources`, komendy `dispatch.setup`, przydzielone porty stałe; ścieżkę głównego repo, a przy ponowieniu
   numer próby i poprzedni worktree (manifest i checkpointy: [tryb roboczy](../feature/references/worker-mode.md)); karta dołącza swój
-  worktree do strony statusu (`skillsync dashboard attach <worktree>`) i odłącza go po oddaniu pracy;
+  worktree do strony statusu (`skillsync dashboard attach <worktree>`) i odłącza go po oddaniu na bazę (`direct`), po `READY` albo
+  zamknięciu PR-a (`pr`) i przy porzuceniu planu;
 - przy paczce milestone'a: `M<n>/P<k>` (karta wpisuje linię `Milestone:` w planie i sprawdza gotowość przed kodem), a ścieżkę checkoutu
   źródłowego tylko dla osobnego klonu, innej maszyny albo repozytorium bare (karta podaje ją jako `--source`);
 - pliki/obszary zakazane (zajęte przez inne karty), „tylko addytywne”, pliki dyspozytora;

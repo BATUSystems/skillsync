@@ -86,12 +86,13 @@ without judging the readiness from the file by eye.
 
 Only the coordinating session, in this order:
 
-1. `check` without `done-incomplete` for this milestone after the change of the status: every requirement has a package that is not dropped and a non-empty `Test / evidence`
+1. You check the conditions yourself before asking (`show` and the tables of the file; `check` reports `done-incomplete` only at `Status: done`): every requirement has a package that is not dropped and a non-empty `Test / evidence`
    or the decision “out of scope (D<k>)”; every package has a receipt or a decision to drop it; every gate has a result; `## Result` is not empty;
    the line `Closure: D<k> <date>` names an entry of the log. Whether `## Result` describes the closing criteria truthfully is judged by you and the owner, not by the tool.
 2. With an FRD, `check` gives neither `source-changed` nor `source-unverified` for this milestone. A change of the FRD is accepted by the owner: a new sha in `Source:` and an entry in the log.
 3. Ask the owner to confirm the closing **in this session**; record the answer in the log (`D<k>`), add `Closure: D<k> <date>`
-   and set `Status: done`; then `check` with exit 0. Publishing the releases is not a condition of closing.
+   and set `Status: done`; then `check` with exit 0, without `done-incomplete` for this milestone (otherwise restore the previous status
+   and fill the gaps). Publishing the releases is not a condition of closing.
 
 After `done` you may only change `Status:`, append log entries and (with an entry in the log) change the `Release` field of a package and the `Releases:` list.
 Reopening only by an owner decision recorded in the log. `abandoned` is a final state with the reason in `## Result`.

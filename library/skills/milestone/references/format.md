@@ -128,7 +128,7 @@ Wymagania W1 i W2 mają dowód; paczki odebrane; bramka B1 rozstrzygnięta.
 
 | Id | Kiedy | Pytanie | Wybór (dosłownie) | Źródło |
 |---|---|---|---|---|
-| D1 | 2026-01-05 10:12 +01:00 | Czy PDF wchodzi do M1? | „Najpierw sam CSV, PDF później.” | opinia 2026-01-05 |
+| D1 | 2026-01-05 10:12 +01:00 | Czy PDF wchodzi do M1? | nie (treść w opinii) | opinia 2026-01-05 |
 
 ## Ryzyka
 

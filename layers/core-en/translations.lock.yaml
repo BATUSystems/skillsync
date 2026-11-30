@@ -18,7 +18,7 @@ files:
   skills/codereview/references/summary-template.md: 633304616a287aa7f3d9079c92982c165621ca262f717c2c1d16e27648a5d76e
   skills/codereview/references/worktree.md: f53aeb1e4ed97f079508c8742c30f9dd08db1e0d49bf278d90001a54682608ef
   skills/dashboard/SKILL.md: 6003e3f4b8634a6366da2e6be0c648e9c132d13f95f3b907ae263abfd9263a47
-  skills/dispatch/SKILL.md: c9f8bcfd72770e775e836f8a59ea6bc4210a033dd02cd863cd6c9dd9fcf40aac
+  skills/dispatch/SKILL.md: 82aa3731a026340d153e0a6bd063691f9d6fcc742a3fdc301607e6c2bc5b60ef
   skills/dispatch/references/claude.md: 7b7a1ee504de634d5986cb004d415cd66eee256dc2c40dc1dc0d26cba61aa188
   skills/dispatch/references/codex.md: ace8e6ddde9021c8e398ba068e7d2b8cb64ecc1798144eacd6e71a5847931d46
   skills/dispatch/references/config.md: f8188386bcf8a77525d1917ece2012d962280eca89cf99fed4a7b2cbcf6ccb84
@@ -59,8 +59,8 @@ files:
   skills/feature/references/ticket-intake.md: 5bd08fa024c3961dd0a531bd97cff2058a072412b5c59730a0a577e63cc56515
   skills/feature/references/workdir.md: 905b761c40c9cae49db9d1d2bb3f202a9106cfd68464aeaa942087280b759804
   skills/feature/references/worker-mode.md: 42c64e3e173ffb06d0068edd9648ac2657cdd849adf1b6f5bee0e496d3a9bff5
-  skills/milestone/SKILL.md: 855a36434f0bbadbe0d2e90e831f1c87fefc14243a918eb8d55b2a9371614eb4
-  skills/milestone/references/format.md: 9d13b2f629294d0f58d29e3323b86b5a7297d39288e2531e9b4e77b1cb3bf827
+  skills/milestone/SKILL.md: 5567aac89fd2adb3c48002f72ace27483bfb5b3b2a63e0fbb9bd4c8874003ddd
+  skills/milestone/references/format.md: 97f0be23cd82caecb326fa029553ce018f5c86652da97feaccb69f7786be38a9
   skills/milestone/references/releases.md: 4cfe6068f087bc7569eb7a6b73949a28c612cd82a73fed48e3508319fb989aad
   skills/milestone/references/tracker.md: 620f0780f8bef155b0d64d1d858b2be91e17b022fd3afa9db7879137c5414d51
   skills/pre-implement/SKILL.md: 2320f666160aa7612d87dd4ea92ae2fbb85f6a6a89344aa667ba824e9e543734

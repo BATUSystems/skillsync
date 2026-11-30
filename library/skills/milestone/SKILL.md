@@ -86,12 +86,13 @@ bez liczenia gotowości z pliku na oko.
 
 Tylko sesja koordynująca, w tej kolejności:
 
-1. `check` bez `done-incomplete` dla tego milestone'a po zmianie statusu: każde wymaganie ma nieporzuconą paczkę i niepuste `Test / dowód`
+1. Warunki sprawdzasz sam przed pytaniem (`show` i tabele pliku; `check` zgłasza `done-incomplete` dopiero przy `Status: done`): każde wymaganie ma nieporzuconą paczkę i niepuste `Test / dowód`
    albo decyzję „poza zakresem (D<k>)”; każda paczka ma odbiór albo decyzję o porzuceniu; każda bramka ma wynik; `## Wynik` nie jest pusty;
    linia `Zamknięcie: D<k> <data>` wskazuje wpis dziennika. Czy `## Wynik` rzetelnie opisuje kryteria zamknięcia, oceniasz Ty i właściciel, nie narzędzie.
 2. Przy FRD `check` nie daje dla tego milestone'a `source-changed` ani `source-unverified`. Zmianę FRD przyjmuje właściciel: nowy sha w `Źródło:` i wpis w dzienniku.
 3. Pytanie do właściciela o potwierdzenie zamknięcia **w tej sesji**; odpowiedź zapisujesz w dzienniku (`D<k>`), dopisujesz `Zamknięcie: D<k> <data>`
-   i ustawiasz `Status: done`; potem `check` z kodem 0. Publikacja wydań nie jest warunkiem zamknięcia.
+   i ustawiasz `Status: done`; potem `check` z kodem 0, bez `done-incomplete` dla tego milestone'a (inaczej przywróć poprzedni status
+   i uzupełnij braki). Publikacja wydań nie jest warunkiem zamknięcia.
 
 Po `done` wolno tylko zmienić `Status:`, dopisać wpisy dziennika i (z wpisem w dzienniku) zmienić pole `Wydanie` paczki oraz listę `Wydania:`.
 Ponowne otwarcie tylko decyzją właściciela zapisaną w dzienniku. `abandoned` (porzucony) to stan końcowy z powodem w `## Wynik`.

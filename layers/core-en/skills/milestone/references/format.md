@@ -130,7 +130,7 @@ Requirements W1 and W2 have evidence; packages received; gate B1 decided.
 
 | Id | When | Question | Choice (verbatim) | Source |
 |---|---|---|---|---|
-| D1 | 2026-01-05 10:12 +01:00 | Does PDF belong to M1? | "CSV first, PDF later." | opinion 2026-01-05 |
+| D1 | 2026-01-05 10:12 +01:00 | Does PDF belong to M1? | no (content in the opinion) | opinion 2026-01-05 |
 
 ## Risks
 
