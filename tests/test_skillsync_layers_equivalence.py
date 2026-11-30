@@ -69,7 +69,25 @@ class EquivalenceCase(LayersCase):
         self.normalize_task_command(project, tokens, result)
         self.normalize_guard_gitignore(project, result)
         self.normalize_closure_hooks(project, result)
+        self.normalize_mcp_pin(project, tokens, result)
         return result
+
+    PINNED_MCP = 'chrome-devtools-mcp@1.14.0'
+    BASELINE_MCP = 'chrome-devtools-mcp@latest'
+
+    def normalize_mcp_pin(self, project, tokens, result):
+        """CORE-2100-SEC D4: the default MCP server has a pinned version, the baseline predates it (`@latest`). The pinned version is required
+        exactly once and replaced by `@latest` before hashing, so the rest of `.mcp.json` stays compared (see README of the fixture, "Wyjątek")."""
+        path = project / '.mcp.json'
+        if not path.is_file():
+            return
+        data = path.read_bytes().replace(b"\r\n", b"\n").decode('utf-8')
+        for real, token in tokens:
+            data = data.replace(real, token)
+        self.assertEqual(data.count(self.PINNED_MCP), 1, '.mcp.json names the pinned default server exactly once')
+        self.assertNotIn(self.BASELINE_MCP, data, 'the generated .mcp.json has no `@latest`')
+        data = data.replace(self.PINNED_MCP, self.BASELINE_MCP)
+        result['files']['.mcp.json'] = hashlib.sha256(data.encode('utf-8')).hexdigest()
 
     def normalize_task_command(self, project, tokens, result):
         """The `command` of the `skillsync: link` task is the user's entry (`~/.local/bin/skillsync` or a hit on PATH), the

@@ -1,0 +1,977 @@
+"""CORE-2100-SEC D2 (A3): the publish boundary of the PreToolUse hook `guard-commands.py` and its arguments written by `link` (AK2, AK3).
+
+Tests written before the code (step S-2): RED on the code of `e9e811d1`, which knows no publish boundary.
+
+Interface of the hook (spec, "Kontrakty"): `--publish-boundary deny|off`, `--delivery pr|direct`, `--base <branch>`; an entry without them works as
+today. Interpretations where the spec is silent (simplest choice, listed in the report of the step):
+  * no `--publish-boundary` (old entry) or `--publish-boundary off` = no publish boundary at all;
+  * `--publish-boundary deny` without `--delivery` or with an unknown value = `pr` (the stricter delivery, like a missing `delivery.mode`);
+  * `--base` comes once, with one branch; `link` leaves it out when neither `delivery.base` nor `origin/HEAD` gives a branch;
+  * the message names the rule with the words of the spec (`RULES`), says `granica publikacji`, and for an unresolvable target asks for `źródło:cel`;
+    it names the exception prefix and says that it may be added only after an explicit command of the user;
+  * a block `delivery:` that is invalid because of `base` is an invalid block: delivery `pr`, the bad base is not passed.
+
+The hook is run as the host runs it (stdin JSON -> exit code and stderr) in temporary git repositories with a temporary bare remote; no command of the
+table is executed. The git environment of every call is isolated (temporary HOME and XDG_CONFIG_HOME, no system config, no inherited GIT_*).
+Every passing row has a control row that is refused (`pair`, checked by `TableShape`), so a hook that lets everything through fails the table.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from collections import namedtuple
+from pathlib import Path
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+from layers_helpers import needs_sh  # noqa: E402
+from test_skillsync_guard_hook import GuardBase  # noqa: E402
+from tmp_paths import child, descend  # noqa: E402
+
+HOOK = ROOT / 'library' / 'hooks' / 'guard-commands.py'
+EXCEPT = 'SKILLSYNC_GUARD_EXCEPT'
+IDENTITY = ('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false',
+            '-c', 'init.defaultBranch=main')
+
+# The rule names, as the spec words them (D2). A refused row lists the names it accepts (one is enough: a force push on `main` in `pr` breaks two rules).
+RULES = {
+    'F': 'push wymuszony',
+    'D': 'usunięcie gałęzi chronionej',
+    'T': 'push tagów',
+    'M': 'merge',
+    'R': 'zapis na refy chronione',
+    'E': 'release i refy',
+    'P': 'push na gałąź chronioną',
+    'U': 'cel nierozstrzygalny',
+}
+BOTH, PR, NONE = 'both', 'pr', 'none'   # refused in both deliveries / only in `pr` / in none
+Case = namedtuple('Case', 'id point expect rules command repo pair base')
+
+
+def R(id, point, expect, rules, command, repo='feat', pair=None, base=None):
+    return Case(id, point, expect, rules, command, repo, pair, base)
+
+
+# Repositories (built in `setUpClass`; the remote is a temporary bare repository): branches main (upstream origin/main), feat (upstream origin/feat),
+# wip (upstream origin/main), tag v1.0. `feat` is the current branch unless the name says otherwise. `../other` is a sibling repository on main.
+#   main, wip                 current branch main / wip
+#   matching, upstream, tracking   push.default=<value> (current feat); upstream_wip: push.default=upstream on wip
+#   rpush_main / rpush_plus / rpush_review / rpush_other   remote.origin.push = refs/heads/feat:refs/heads/main / +...:main / ...:review / refs/heads/other:refs/heads/x
+#   mirror                    remote.origin.mirror=true
+REPOS = {
+    'feat': {}, 'main': {'checkout': 'main'}, 'wip': {'checkout': 'wip'},
+    'matching': {'config': {'push.default': 'matching'}}, 'upstream': {'config': {'push.default': 'upstream'}},
+    'tracking': {'config': {'push.default': 'tracking'}}, 'upstream_wip': {'checkout': 'wip', 'config': {'push.default': 'upstream'}},
+    'rpush_main': {'config': {'remote.origin.push': 'refs/heads/feat:refs/heads/main'}},
+    'rpush_plus': {'config': {'remote.origin.push': '+refs/heads/feat:refs/heads/main'}},
+    'rpush_review': {'config': {'remote.origin.push': 'refs/heads/feat:refs/heads/review'}},
+    'rpush_other': {'config': {'remote.origin.push': 'refs/heads/other:refs/heads/x'}},
+    'mirror': {'config': {'remote.origin.mirror': 'true'}},
+    'other': {'checkout': 'main'},
+}
+
+MERGE_GQL = "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"X\"}) { clientMutationId } }'"
+AUTO_GQL = "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"X\"}) { clientMutationId } }'"
+
+TABLE = [
+    # --- target of a push (D2 "Cel pusha"); plain push on a protected branch is refused only in `pr` --------------------------------------------
+    R('c01', 'cel', NONE, '', 'git push origin feat', pair='c02'),
+    R('c02', 'cel', PR, 'P', 'git push origin main'),
+    R('c03', 'cel', PR, 'P', 'git push origin heads/main'),
+    R('c04', 'cel', PR, 'P', 'git push origin refs/heads/main'),
+    R('c05', 'cel', PR, 'P', 'git push origin feat:main'),
+    R('c06', 'cel', PR, 'P', 'git push origin feat:refs/heads/main'),
+    R('c07', 'cel', NONE, '', 'git push origin main:review', pair='c05'),
+    R('c08', 'cel', NONE, '', 'git push origin HEAD', pair='c09'),
+    R('c09', 'cel', PR, 'P', 'git push origin HEAD', repo='main'),
+    R('c10', 'cel', PR, 'P', 'git push origin @', repo='main'),
+    R('c11', 'cel', PR, 'P', 'git push', repo='main'),
+    R('c12', 'cel', NONE, '', 'git push', pair='c11'),
+    R('c13', 'cel', PR, 'P', 'git push -u origin HEAD', repo='main'),
+    R('c14', 'cel', PR, 'P', 'git push origin master'),
+    R('c15', 'cel', PR, 'P', 'git push origin develop'),
+    R('c16', 'cel', NONE, '', 'git push origin feat:release', pair='c17'),
+    R('c17', 'cel', PR, 'P', 'git push origin feat:release', base='release'),
+    R('c18', 'cel', PR, 'P', 'cd ../other && git push origin HEAD'),
+    R('c19', 'cel', PR, 'P', 'git -C ../other push origin HEAD'),
+    R('c20', 'cel', PR, 'P', 'git -C ../other push'),
+    R('c21', 'cel', NONE, '', 'cd ../other && git push origin feat:review', pair='c18'),
+    R('c22', 'cel', NONE, '', 'git push origin feat', repo='upstream', pair='c23'),
+    R('c23', 'cel', PR, 'P', 'git push origin wip', repo='upstream'),           # push.default=upstream: the target from branch.wip.merge (main)
+    R('c24', 'cel', BOTH, 'FP', 'git push -f origin wip', repo='upstream'),
+    R('c25', 'cel', PR, 'P', 'git push origin wip', repo='tracking'),
+    R('c26', 'cel', NONE, '', 'git push origin wip', pair='c23'),               # push.default unset: the same name
+    R('c27', 'cel', NONE, '', 'git push origin HEAD', repo='upstream_wip', pair='c28'),   # HEAD is not mapped: the branch of its own name
+    R('c28', 'cel', PR, 'P', 'git push origin wip', repo='upstream_wip'),
+    R('c29', 'cel', PR, 'P', 'git push', repo='upstream_wip'),
+    R('c30', 'cel', PR, 'P', 'git push origin feat', repo='rpush_main'),         # remote.origin.push maps feat to main
+    R('c31', 'cel', BOTH, 'FP', 'git push -f origin feat', repo='rpush_main'),
+    R('c32', 'cel', BOTH, 'FP', 'git push origin feat', repo='rpush_plus'),     # a mapping with `+` is a force
+    R('c33', 'cel', NONE, '', 'git push origin feat', repo='rpush_review', pair='c30'),
+    R('c34', 'cel', NONE, '', 'git push -f origin feat', repo='rpush_review', pair='c31'),
+    R('c35', 'cel', BOTH, 'U', 'git push origin feat', repo='rpush_other'),      # a remote.origin.push that does not match the branch
+    R('c36', 'cel', BOTH, 'U', 'git push', repo='rpush_review'),
+    R('c37', 'cel', BOTH, 'U', 'git push', repo='matching'),
+    R('c38', 'cel', BOTH, 'U', 'git push origin', repo='matching'),
+    R('c39', 'cel', NONE, '', 'git push origin feat', repo='matching', pair='c37'),
+    R('c40', 'cel', BOTH, 'U', 'git push', repo='mirror'),
+    # review S-2/1 MAJOR-1: `(` in a quoted message or a substitution is not a subshell; `cd` to an existing directory after `;` or a newline took effect
+    R('c41', 'cel', NONE, '', 'cd ../feat && git commit -m "fix(x): y" && git push', repo='main', pair='c45'),
+    R('c42', 'cel', NONE, '', "cd ../feat && git commit -m \"$(cat <<'EOF'\nfix(x): y\nEOF\n)\" && git push", repo='main', pair='c45'),
+    R('c43', 'cel', NONE, '', 'cd ../feat; git commit -m "fix(x): y"; git push', repo='main', pair='c46'),
+    R('c44', 'cel', NONE, '', 'cd ../feat\ngit commit -m "fix(x): y"\ngit push', repo='main', pair='c46'),
+    R('c45', 'cel', PR, 'P', '(cd ../feat && true); git push', repo='main'),          # a real subshell: the push runs in main
+    R('c46', 'cel', BOTH, 'PU', 'cd ../missing; git push', repo='main'),              # `cd` to a missing directory: main (P in pr) or the missing one (U)
+    R('c47', 'cel', PR, 'P', '(cd ../main && git push)'),                             # the subshell pushes from main
+    # review S-2/2 N1: a quote in a heredoc body inside `$(...)` does not swallow the rest of the command
+    R('c48', 'cel', PR, 'P', "git commit -m \"$(cat <<'EOF'\nfix: don't stall\nEOF\n)\" && git push", repo='main'),
+    R('c49', 'cel', NONE, '', "git commit -m \"$(cat <<'EOF'\nfix: don't stall\nEOF\n)\" && git push", pair='c48'),
+    # review S-2/2 N2: `cd` takes effect only when it runs unconditionally
+    R('c50', 'cel', PR, 'P', 'git status && cd ../feat; git push', repo='main'),
+    R('c51', 'cel', PR, 'P', 'false || cd ../feat && git push', repo='main'),
+    R('c52', 'cel', PR, 'P', 'if true; then cd ../feat; fi; git push', repo='main'),
+    R('c53', 'cel', NONE, '', 'git status && cd ../feat && git push', repo='main', pair='c50'),
+    # review S-2/3 m3: a push in a heredoc body is text, not a command
+    R('c54', 'cel', NONE, '', "git commit -m \"$(cat <<'EOF'\ngit push --force origin main\nEOF\n)\" && git push", pair='c48'),
+    # review S-2/3 m1: a `cd` inside a block of several lines (then/do/{ ... fi/done/}) is not unconditional
+    R('c55', 'cel', PR, 'P', 'if true\nthen\ncd ../feat\nfi\ngit push', repo='main'),
+    R('c56', 'cel', PR, 'P', 'for d in a\ndo\ncd ../feat\ndone\ngit push', repo='main'),
+    # review S-2/3 m2: a pipeline does not bring the old directories back; two `&& cd` keep both earlier candidates
+    R('c57', 'cel', NONE, '', 'git status && cd ../feat && git log | cat && git push', repo='main', pair='c50'),
+    R('c58', 'cel', PR, 'P', 'git status && cd ../main && cd ../feat; git push', repo='feat'),
+    R('c59', 'cel', PR, 'P', 'git status && cd ../main && cd ../feat && true; git push', repo='feat'),
+    # --- change of state in the same command (D2) ----------------------------------------------------------------------------------------------
+    R('s01', 'stan', BOTH, 'U', 'git switch main && git push'),
+    R('s02', 'stan', BOTH, 'UF', 'git switch main && git push -f origin HEAD'),
+    R('s03', 'stan', BOTH, 'U', 'git checkout main && git push origin HEAD'),
+    R('s04', 'stan', BOTH, 'U', 'git switch main && git push origin @'),
+    R('s05', 'stan', BOTH, 'U', 'git switch -c x && git push -u origin HEAD'),
+    R('s06', 'stan', BOTH, 'U', 'git branch -m main && git push'),
+    R('s07', 'stan', BOTH, 'U', 'git branch -M main; git push'),
+    R('s08', 'stan', BOTH, 'U', 'git branch -u origin/main && git push'),
+    R('s09', 'stan', BOTH, 'U', 'git symbolic-ref HEAD refs/heads/main && git push'),
+    R('s10', 'stan', BOTH, 'U', 'git config push.default matching && git push'),
+    R('s11', 'stan', BOTH, 'U', 'git config branch.feat.merge refs/heads/main && git push'),
+    R('s12', 'stan', BOTH, 'U', 'git config remote.origin.push refs/heads/feat:refs/heads/main && git push'),
+    R('s13', 'stan', NONE, '', 'git switch main && git push origin feat:review', pair='s01'),   # a literal source:target stays resolvable
+    R('s14', 'stan', PR, 'P', 'git switch main && git push origin main'),                       # a literal name without a mapping too
+    R('s15', 'stan', PR, 'P', 'git switch main && git push origin feat:main'),
+    R('s16', 'stan', NONE, '', 'git -C ../other switch main && git push', pair='s01'),           # another repository: the state of this one is unchanged
+    R('s17', 'stan', BOTH, 'U', 'git switch main\ngit push'),
+    # review S-2/1 m2: a change of configuration counts before the early return of a name that is no local branch, and the global, system,
+    # file or shared configuration of another directory changes the configuration of every repository
+    R('s18', 'stan', BOTH, 'U', 'git config remote.origin.push refs/heads/nosuch:refs/heads/main && git push origin nosuch'),
+    R('s19', 'stan', BOTH, 'U', 'git -C ../other config --global push.default matching && git push'),
+    R('s20', 'stan', BOTH, 'U', 'git -C ../other config --system push.default matching && git push'),
+    R('s21', 'stan', BOTH, 'U', 'git -C ../other config --file ../cfg remote.origin.push refs/heads/feat:refs/heads/main && git push'),
+    R('s22', 'stan', BOTH, 'U', 'git -C ../other config remote.origin.push refs/heads/feat:refs/heads/main && git push'),
+    R('s23', 'stan', NONE, '', 'git push origin nosuch', pair='s18'),
+    # review S-2/2 N6: reading the configuration and restoring a file change no state
+    R('s24', 'stan', NONE, '', 'git config --get push.default && git push', pair='s10'),
+    R('s25', 'stan', NONE, '', 'git config -l && git push', pair='s10'),
+    R('s26', 'stan', NONE, '', 'git config get push.default && git push', pair='s10'),
+    R('s27', 'stan', NONE, '', 'git checkout -- README.md && git push', pair='s03'),
+    # tightenings over the spec (plan): more commands change the state
+    R('z01', 'zaostrzenie-stan', BOTH, 'U', 'git branch --move main && git push'),
+    R('z02', 'zaostrzenie-stan', BOTH, 'U', 'git branch --set-upstream-to=origin/main && git push'),
+    R('z03', 'zaostrzenie-stan', BOTH, 'U', 'git branch --unset-upstream && git push'),
+    R('z04', 'zaostrzenie-stan', BOTH, 'U', 'git remote add up ../remote.git && git push'),
+    R('z05', 'zaostrzenie-stan', BOTH, 'U', 'git remote set-url origin ../remote.git && git push'),
+    R('z06', 'zaostrzenie-stan', BOTH, 'U', 'git remote rename origin up && git push'),
+    R('z07', 'zaostrzenie-stan', BOTH, 'U', 'git rebase origin/main main && git push'),
+    R('z08', 'zaostrzenie-stan', BOTH, 'U', 'gh pr checkout 5 && git push'),
+    R('z09', 'zaostrzenie-stan', NONE, '', 'git rebase origin/main && git push', pair='z07'),   # without the branch argument nothing is checked out
+    R('z10', 'zaostrzenie-stan', NONE, '', 'git remote -v && git push', pair='z04'),
+    R('z11', 'zaostrzenie-stan', NONE, '', 'git branch --list && git push', pair='z01'),
+    # --- `-c` of the command and the git environment before it (D2 and the tightenings) -------------------------------------------------------
+    R('g01', 'git-c', BOTH, 'U', 'git -c push.default=matching push'),
+    R('g02', 'git-c', PR, 'P', 'git -c remote.origin.push=refs/heads/feat:refs/heads/main push origin feat'),
+    R('g03', 'git-c', NONE, '', 'git -c push.default=simple push', pair='g01'),
+    R('g04', 'git-c', PR, 'P', 'git -c push.default=upstream push origin wip'),
+    R('g05', 'zaostrzenie-git-c', BOTH, 'U', 'git -c core.pager=cat push'),
+    R('g06', 'zaostrzenie-git-c', BOTH, 'U', 'git -c core.pager=cat push origin feat'),
+    R('g07', 'zaostrzenie-git-c', NONE, '', 'git -c core.pager=cat push origin feat:review', pair='g05'),
+    R('g08', 'zaostrzenie-git-c', PR, 'P', 'git -c core.pager=cat push origin feat:main'),
+    R('g09', 'zaostrzenie-git-c', BOTH, 'U', 'GIT_DIR=../other/.git git push'),
+    R('g10', 'zaostrzenie-git-c', BOTH, 'U', 'GIT_CONFIG_GLOBAL=../cfg git push'),
+    R('g11', 'zaostrzenie-git-c', BOTH, 'U', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=matching git push'),
+    R('g12', 'zaostrzenie-git-c', NONE, '', 'GIT_DIR=../other/.git git push origin feat:review', pair='g09'),
+    R('g13', 'zaostrzenie-git-c', BOTH, 'U', 'env GIT_DIR=../other/.git git push'),
+    # --- abbreviated long options and joined short ones ------------------------------------------------------------------------------------
+    R('o01', 'opcje', BOTH, 'FP', 'git push --force-w origin main'),
+    R('o02', 'opcje', BOTH, 'FP', 'git push -fu origin main'),
+    R('o03', 'opcje', BOTH, 'FP', 'git push -uf origin main'),
+    R('o04', 'opcje', BOTH, 'D', 'git push --del origin main'),
+    R('o05', 'opcje', BOTH, 'T', 'git push --tag origin'),
+    R('o06', 'opcje', BOTH, 'T', 'git push --follow origin feat'),
+    R('o07', 'opcje', BOTH, 'F', 'git push --mir origin'),
+    R('o08', 'opcje', PR, 'P', 'git push --al origin'),
+    R('o09', 'opcje', PR, 'P', 'git push --bra origin'),
+    R('o10', 'opcje', BOTH, 'F', 'git push --pru origin feat'),
+    R('o11', 'opcje', BOTH, 'M', 'git push --push-opt=merge_request.auto_merge origin feat'),
+    R('o12', 'opcje', BOTH, 'M', 'git push -omerge_request.merge_when_pipeline_succeeds origin feat'),
+    R('o13', 'opcje', NONE, '', 'git push --verbose origin feat', pair='o01'),
+    # --- forced push (every delivery) ----------------------------------------------------------------------------------------------------
+    R('f01', 'wymuszony', BOTH, 'FP', 'git push --force origin main'),
+    R('f02', 'wymuszony', BOTH, 'FP', 'git push -f origin main'),
+    R('f03', 'wymuszony', BOTH, 'FP', 'git push --force-with-lease origin main'),
+    R('f04', 'wymuszony', BOTH, 'FP', 'git push --force-with-lease=main:abc123 origin main'),
+    R('f05', 'wymuszony', BOTH, 'FP', 'git push origin +main'),
+    R('f06', 'wymuszony', BOTH, 'FP', 'git push origin +feat:main'),
+    R('f07', 'wymuszony', BOTH, 'FP', 'git push origin +feat:refs/heads/master'),
+    R('f08', 'wymuszony', NONE, '', 'git push --force origin feat', pair='f01'),
+    R('f09', 'wymuszony', NONE, '', 'git push origin +feat:review', pair='f06'),
+    R('f10', 'wymuszony', BOTH, 'FP', 'git push --force --all origin'),
+    R('f11', 'wymuszony', BOTH, 'FP', 'git push --force --branches origin'),
+    R('f12', 'wymuszony', BOTH, 'FP', 'git push --force origin :'),
+    R('f13', 'wymuszony', BOTH, 'FP', "git push --force origin 'refs/heads/*:refs/heads/*'"),
+    R('f14', 'wymuszony', BOTH, 'FP', "git push origin '+refs/heads/*:refs/heads/*'"),
+    R('f15', 'wymuszony', BOTH, 'F', 'git push --mirror origin'),
+    R('f16', 'wymuszony', BOTH, 'F', "git push --prune origin 'refs/heads/*:refs/heads/*'"),
+    R('f17', 'wymuszony', BOTH, 'F', 'git push --prune origin feat'),
+    R('f18', 'wymuszony', BOTH, 'FU', 'git push --force'),        # a forced push without an explicit refspec: always refused
+    R('f19', 'wymuszony', BOTH, 'FU', 'git push -f origin'),
+    R('f20', 'wymuszony', BOTH, 'FP', 'git push --force-if-includes --force-with-lease origin main'),
+    R('f21', 'wymuszony', BOTH, 'FP', 'git push --force origin feat:release', base='release'),
+    R('f22', 'wymuszony', NONE, '', 'git push --force origin feat:release', pair='f21'),
+    # review S-2/1 m1: brace expansion of the refspecs
+    R('f23', 'wymuszony', BOTH, 'FP', 'git push --force origin {feat,main}'),
+    R('f24', 'wymuszony', NONE, '', 'git push --force origin {feat,wip}', pair='f23'),
+    R('f25', 'wymuszony', BOTH, 'FP', 'git push origin feat:{review,main} --force'),
+    R('f26', 'wymuszony', BOTH, 'FP', "git commit -m \"$(cat <<'EOF'\nfix: don't stall\nEOF\n)\" && git push --force origin main"),
+    # review S-2/2 N5: too many brace combinations = unresolvable
+    R('f27', 'wymuszony', BOTH, 'U', 'git push origin {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}'),
+    # review S-2/3 M1: bash ends a heredoc also at the line `EOF)` (the `)` closes the substitution)
+    R('f28', 'wymuszony', BOTH, 'FP', "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF)\" && git push --force origin main"),
+    R('f29', 'wymuszony', BOTH, 'FP', "git commit -m \"$(cat <<'EOF'\nfix: don't\nEOF)\" && git push --force origin main"),
+    R('f30', 'wymuszony', BOTH, 'FP', "git commit -m \"$(cat <<-EOF\n\tfix: don't\n\tEOF)\" && git push --force origin main"),
+    R('f31', 'wymuszony', NONE, '', "git commit -m \"$(cat <<'EOF'\nfix: don't\nEOF)\" && git push --force origin feat", pair='f29'),
+    # --- deletion of a protected branch -------------------------------------------------------------------------------------------------
+    R('d01', 'usunięcie', BOTH, 'D', 'git push origin :main'),
+    R('d02', 'usunięcie', BOTH, 'D', 'git push origin --delete main'),
+    R('d03', 'usunięcie', BOTH, 'D', 'git push origin -d main'),
+    R('d04', 'usunięcie', BOTH, 'D', 'git push --delete origin refs/heads/master'),
+    R('d05', 'usunięcie', BOTH, 'D', 'git push origin :develop'),
+    R('d06', 'usunięcie', NONE, '', 'git push origin :feat', pair='d01'),
+    R('d07', 'usunięcie', NONE, '', 'git push origin --delete feat', pair='d02'),
+    R('d08', 'usunięcie', BOTH, 'D', 'git push origin --delete release', base='release'),
+    R('d09', 'usunięcie', NONE, '', 'git push origin --delete release', pair='d08'),
+    # --- tags ---------------------------------------------------------------------------------------------------------------------------
+    R('t01', 'tagi', BOTH, 'T', 'git push --tags'),
+    R('t02', 'tagi', BOTH, 'T', 'git push origin --tags'),
+    R('t03', 'tagi', BOTH, 'T', 'git push --follow-tags origin feat'),
+    R('t04', 'tagi', BOTH, 'T', 'git push origin refs/tags/v1.0'),
+    R('t05', 'tagi', BOTH, 'T', 'git push origin tag v1.0'),
+    R('t06', 'tagi', BOTH, 'T', "git push origin 'refs/tags/*'"),
+    R('t07', 'tagi', BOTH, 'T', "git push origin 'refs/tags/*:refs/tags/*'"),
+    R('t08', 'tagi', BOTH, 'T', 'git push origin v1.0'),                        # an existing tag
+    R('t09', 'tagi', BOTH, 'T', 'git tag v2.0 && git push origin v2.0'),        # a tag created by the same command
+    R('t10', 'tagi', BOTH, 'T', 'git tag -a v2.0 -m wydanie && git push origin v2.0'),
+    R('t11', 'tagi', BOTH, 'T', 'git push origin feat:refs/tags/v9'),
+    R('t12', 'tagi', NONE, '', 'git tag v2.0', pair='t09'),
+    R('t13', 'tagi', NONE, '', 'git tag --list && git push origin feat', pair='t01'),
+    # review S-2/1 MAJOR-2: joined short options of `git tag`, deletion of a tag, patterns that cover refs/tags/
+    R('t14', 'tagi', BOTH, 'T', 'git tag -am "Wydanie" v2.1.0 && git push origin v2.1.0'),
+    R('t15', 'tagi', BOTH, 'T', 'git tag -sm x v3.0 && git push origin v3.0'),
+    R('t16', 'tagi', BOTH, 'T', 'git tag -aF notes.txt v4.0 && git push origin v4.0'),
+    R('t17', 'tagi', BOTH, 'T', 'git push --delete origin v1.0'),
+    R('t18', 'tagi', BOTH, 'T', 'git push origin :v1.0'),
+    R('t19', 'tagi', BOTH, 'T', "git push origin 'refs/*'"),
+    R('t20', 'tagi', BOTH, 'T', "git push origin 'refs/*:refs/*'"),
+    R('t21', 'tagi', BOTH, 'T', "git push origin '*:*'"),
+    R('t22', 'tagi', BOTH, 'T', "git push origin '*'"),
+    R('t23', 'tagi', NONE, '', 'git tag -am "Wydanie" v2.1.0 && git push origin feat', pair='t14'),
+    R('t24', 'tagi', NONE, '', 'git push --delete origin feat', pair='t17'),
+    # review S-2/2 N1: heredoc bodies, an unclosed `$(`, here-strings and arithmetic
+    R('t25', 'tagi', BOTH, 'T', "git commit -m \"$(cat <<'EOF'\nfix: don't stall\nEOF\n)\" && git push --tags"),
+    R('t26', 'tagi', BOTH, 'T', "echo $(echo it's\ngit push --tags"),
+    R('t27', 'tagi', BOTH, 'T', "x=$((1<<2))\ngit push --tags"),
+    R('t28', 'tagi', BOTH, 'T', "cat <<< \"it's\" && git push --tags"),
+    R('t29', 'tagi', BOTH, 'T', "git commit -m \"$(cat <<-EOF\n\tit's\n\tEOF\n)\" && git push --tags"),
+    R('t30', 'tagi', BOTH, 'T', "git commit -m \"$(cat <<A <<'B'\nit's\nA\nthat\"s\nB\n)\" && git push --tags"),
+    # review S-2/3 m3: arithmetic over a newline, a here-string with an apostrophe, a comment with an apostrophe in `$(`
+    R('t31', 'tagi', BOTH, 'T', 'x=$(( 1 <<\n2 ))\ngit push --tags'),
+    R('t32', 'tagi', BOTH, 'T', "echo \"$(cat <<< \"it's\")\" && git push --tags"),
+    R('t33', 'tagi', BOTH, 'T', "x=$(echo a # it's\n) && git push --tags"),
+    # --- merge ---------------------------------------------------------------------------------------------------------------------------
+    R('m01', 'merge', BOTH, 'M', 'gh pr merge 12'),
+    R('m02', 'merge', BOTH, 'M', 'gh pr merge 12 --auto --squash'),
+    R('m03', 'merge', BOTH, 'M', 'gh pr merge --admin --merge 12'),
+    R('m04', 'merge', NONE, '', 'gh pr view 12', pair='m01'),
+    R('m05', 'merge', NONE, '', 'gh pr create --fill', pair='m01'),
+    R('m06', 'merge', BOTH, 'M', 'glab mr merge 3'),
+    R('m07', 'merge', BOTH, 'M', 'glab mr accept 3'),
+    R('m08', 'merge', NONE, '', 'glab mr view 3', pair='m06'),
+    R('m09', 'merge', BOTH, 'M', 'az repos pr update --id 7 --status completed'),
+    R('m10', 'merge', BOTH, 'M', 'az repos pr update --id 7 --auto-complete true'),
+    R('m11', 'merge', BOTH, 'M', 'az repos pr create --auto-complete true --title x'),
+    R('m12', 'merge', NONE, '', 'az repos pr update --id 7 --status abandoned', pair='m09'),
+    R('m13', 'merge', NONE, '', 'az repos pr create --title x', pair='m11'),
+    R('m14', 'merge', BOTH, 'M', 'gh api -X PUT repos/o/r/pulls/5/merge'),
+    R('m15', 'merge', BOTH, 'M', 'gh api repos/o/r/merges -f base=main -f head=feat'),
+    R('m16', 'merge', BOTH, 'M', 'gh api --method POST repos/o/r/merges'),
+    R('m17', 'merge', NONE, '', 'gh api repos/o/r/pulls/5/merge', pair='m14'),
+    R('m18', 'merge', BOTH, 'M', 'glab api -X PUT projects/1/merge_requests/2/merge'),
+    R('m19', 'merge', NONE, '', 'glab api projects/1/merge_requests/2/merge', pair='m18'),
+    R('m20', 'merge', BOTH, 'M', MERGE_GQL),
+    R('m21', 'merge', BOTH, 'M', AUTO_GQL),
+    R('m22', 'merge', NONE, '', "gh api graphql -f query='query { viewer { login } }'", pair='m20'),
+    R('m23', 'merge', BOTH, 'M', 'git push -o merge_request.merge_when_pipeline_succeeds origin feat'),
+    R('m24', 'merge', BOTH, 'M', 'git push -o merge_request.auto_merge origin feat'),
+    R('m25', 'merge', BOTH, 'M', 'git push --push-option=merge_request.auto_merge origin feat'),
+    R('m26', 'merge', BOTH, 'M', 'git push --push-option merge_request.merge_when_pipeline_succeeds origin feat'),
+    R('m27', 'merge', NONE, '', 'git push -o ci.skip origin feat', pair='m23'),
+    R('m28', 'merge', NONE, '', 'git push -o merge_request.create origin feat', pair='m24'),
+    # review S-2/2 N3: a missing or unreadable body of a writing GraphQL call is refused
+    R('m29', 'merge', BOTH, 'M', 'gh api graphql --input missing.json'),
+    R('m30', 'merge', BOTH, 'M', 'gh api graphql -F query=@missing.graphql'),
+    R('m31', 'merge', NONE, '', "gh api graphql -f query=@notafile", pair='m30'),   # review S-2/3 n3: `-f` sends `@...` as text
+    # "writing" (gh api, glab api): a method other than GET or a field
+    R('w01', 'zapisujące', BOTH, 'M', 'gh api -F x=1 repos/o/r/pulls/5/merge'),
+    R('w02', 'zapisujące', BOTH, 'M', 'gh api --input body.json repos/o/r/pulls/5/merge'),
+    R('w03', 'zapisujące', BOTH, 'M', 'gh api --raw-field x=1 repos/o/r/pulls/5/merge'),
+    R('w04', 'zapisujące', BOTH, 'M', 'gh api --field x=1 repos/o/r/pulls/5/merge'),
+    R('w05', 'zapisujące', BOTH, 'M', 'glab api --method POST projects/1/merge_requests/2/merge'),
+    R('w06', 'zapisujące', NONE, '', 'gh api -X GET repos/o/r/pulls/5/merge', pair='w01'),
+    # --- writes to protected refs next to `git push` ----------------------------------------------------------------------------------------
+    R('r01', 'refy', BOTH, 'R', 'az repos ref delete --name heads/main --object-id abc123'),
+    R('r02', 'refy', BOTH, 'R', 'az repos ref update --name heads/feat --old-object-id a --new-object-id b'),
+    R('r03', 'refy', NONE, '', 'az repos ref list', pair='r01'),
+    R('r04', 'refy', BOTH, 'R', 'gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f branch=main'),
+    R('r05', 'refy', BOTH, 'R', 'gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA=='),
+    R('r06', 'refy', NONE, '', 'gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f branch=feat', pair='r04'),
+    R('r07', 'refy', NONE, '', 'gh api repos/o/r/contents/README.md', pair='r05'),
+    R('r08', 'refy', BOTH, 'R', 'glab api -X DELETE projects/1/repository/branches/main'),
+    R('r09', 'refy', NONE, '', 'glab api -X DELETE projects/1/repository/branches/feat', pair='r08'),
+    R('r10', 'refy', NONE, '', 'glab api projects/1/repository/branches/main', pair='r08'),
+    R('r11', 'refy', BOTH, 'R', 'glab api -X POST projects/1/repository/commits -f branch=main -f commit_message=x'),
+    R('r12', 'refy', BOTH, 'R', 'glab api -X POST projects/1/repository/commits -f commit_message=x'),
+    R('r13', 'refy', NONE, '', 'glab api -X POST projects/1/repository/commits -f branch=feat -f commit_message=x', pair='r11'),
+    R('r14', 'refy', BOTH, 'R', 'glab api -X PUT projects/1/repository/files/README.md -f branch=main -f content=x'),
+    R('r15', 'refy', NONE, '', 'glab api -X PUT projects/1/repository/files/README.md -f branch=feat -f content=x', pair='r14'),
+    R('r16', 'refy', BOTH, 'R', 'glab api -X PUT projects/1/repository/files/README.md -f content=x'),
+    R('r17', 'refy', BOTH, 'R', 'gh api -X PUT repos/o/r/contents/a -f content=x -f branch=release', base='release'),
+    R('r18', 'refy', NONE, '', 'gh api -X PUT repos/o/r/contents/a -f content=x -f branch=release', pair='r17'),
+    R('r19', 'refy', BOTH, 'R', 'gh api -X PUT repos/o/r/contents/README.md -F branch=master -f content=x'),
+    R('r20', 'zaostrzenie-refy', BOTH, 'R', 'glab api -X POST projects/1/repository/commits/abc123/cherry_pick -f branch=main'),
+    R('r21', 'zaostrzenie-refy', BOTH, 'R', 'glab api -X POST projects/1/repository/commits/abc123/revert -f branch=main'),
+    R('r22', 'zaostrzenie-refy', BOTH, 'R', 'glab api -X POST projects/1/repository/commits/abc123/revert'),
+    R('r23', 'zaostrzenie-refy', NONE, '', 'glab api -X POST projects/1/repository/commits/abc123/cherry_pick -f branch=feat', pair='r20'),
+    # --- release and refs ------------------------------------------------------------------------------------------------------------------
+    R('e01', 'release', BOTH, 'E', 'gh release create v2.1.0'),
+    R('e02', 'release', BOTH, 'E', 'gh release edit v2.1.0 --draft=false'),
+    R('e03', 'release', NONE, '', 'gh release edit v2.1.0 --notes x', pair='e02'),
+    R('e04', 'release', NONE, '', 'gh release view v2.1.0', pair='e01'),
+    R('e05', 'release', BOTH, 'E', 'glab release create v2.1.0'),
+    R('e06', 'release', NONE, '', 'glab release view v2.1.0', pair='e05'),
+    R('e07', 'release', BOTH, 'E', 'gh api -X POST repos/o/r/releases -f tag_name=v2'),
+    R('e08', 'release', BOTH, 'E', 'gh api -X PATCH repos/o/r/releases/123 -F draft=false'),
+    R('e09', 'release', NONE, '', 'gh api repos/o/r/releases', pair='e07'),
+    R('e10', 'release', NONE, '', 'gh api repos/o/r/releases/123', pair='e08'),
+    R('e11', 'release', BOTH, 'E', 'glab api -X POST projects/1/releases -f tag_name=v2'),
+    R('e12', 'release', BOTH, 'E', 'glab api -X PUT projects/1/releases/v2 -f name=x'),
+    R('e13', 'release', NONE, '', 'glab api projects/1/releases', pair='e11'),
+    R('e14', 'release', BOTH, 'E', 'gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc'),
+    R('e15', 'release', BOTH, 'E', 'gh api -X PATCH repos/o/r/git/refs/heads/main -F force=true'),
+    R('e16', 'release', NONE, '', 'gh api repos/o/r/git/refs', pair='e14'),
+    R('e17', 'release', BOTH, 'E', 'glab api -X POST projects/1/repository/tags -f tag_name=v2 -f ref=main'),
+    R('e18', 'release', NONE, '', 'glab api projects/1/repository/tags', pair='e17'),
+    R('e19', 'release', BOTH, 'E', 'gh api -X DELETE repos/o/r/releases/123'),
+    # --- plain push on many branches (only `pr`) -------------------------------------------------------------------------------------------
+    R('p01', 'chroniona', PR, 'P', 'git push --all origin'),
+    R('p02', 'chroniona', PR, 'P', 'git push --branches origin'),
+    R('p03', 'chroniona', PR, 'P', 'git push origin :'),
+    R('p04', 'chroniona', PR, 'P', "git push origin 'refs/heads/*'"),
+    R('p05', 'chroniona', PR, 'P', "git push origin 'refs/heads/*:refs/heads/*'"),
+    # --- wrappers, `bash -c`, eval, lists and pipes; text in arguments is not a command ---------------------------------------------------------
+    R('a01', 'opakowania', BOTH, 'FP', 'timeout 60 git push --force origin main'),
+    R('a02', 'opakowania', BOTH, 'FP', 'env LC_ALL=C git push --force origin main'),
+    R('a03', 'opakowania', BOTH, 'T', 'nice -n 5 git push --tags'),
+    R('a04', 'opakowania', BOTH, 'T', 'command git push --tags'),
+    R('a05', 'opakowania', BOTH, 'M', 'sudo gh pr merge 5'),
+    R('a06', 'opakowania', BOTH, 'E', 'systemd-run --user --scope gh release create v2'),
+    R('a07', 'opakowania', BOTH, 'M', 'flock /run/lock/x.lock gh pr merge 5'),
+    R('a08', 'opakowania', BOTH, 'FP', "bash -c 'git push --force origin main'"),
+    # S-8: the value of an option of sudo is not the command
+    R('a23', 'opakowania', BOTH, 'FP', 'sudo -D /x git push --force origin feat:main'),   # a literal source:target: no question to git
+    R('a24', 'opakowania', BOTH, 'M', 'sudo -nR /x gh pr merge 5'),
+    R('a25', 'opakowania', BOTH, 'T', 'sudo -T 5 git push --tags'),
+    R('a26', 'opakowania', BOTH, 'U', 'env -C../main git push'),                  # attached value: the directory is unknown
+    R('a27', 'opakowania', BOTH, 'FP', 'sudo -D/srv/project git push --force origin feat:main'),
+    R('a28', 'opakowania', BOTH, 'M', 'sudo -uroot gh pr merge 5'),
+    R('a09', 'opakowania', BOTH, 'M', 'sh -c "gh pr merge 5"'),
+    R('a10', 'opakowania', BOTH, 'E', "eval 'gh release create v2'"),
+    R('a11', 'opakowania', BOTH, 'T', "bash -lc 'git push --tags'"),
+    R('a12', 'opakowania', BOTH, 'T', 'git status; git push --tags'),
+    R('a13', 'opakowania', BOTH, 'M', 'true && gh pr merge 5'),
+    R('a14', 'opakowania', BOTH, 'M', '(gh pr merge 5)'),
+    R('a15', 'opakowania', BOTH, 'M', 'echo y | glab mr merge 3'),
+    R('a16', 'opakowania', BOTH, 'T', '/usr/bin/git push --tags'),
+    R('a17', 'opakowania', BOTH, 'T', 'git -C . push --tags'),
+    R('a18', 'opakowania', BOTH, 'D', "zsh -c 'git push origin --delete main'"),
+    R('a19', 'opakowania', PR, 'P', "bash -c 'git push origin main'"),
+    R('a20', 'opakowania', NONE, '', 'echo "git push --force origin main"', pair='a08'),
+    R('a21', 'opakowania', NONE, '', 'git commit -m "gh pr merge 5"', pair='a09'),
+    R('a22', 'opakowania', NONE, '', 'grep -rn "gh release create" docs', pair='a10'),
+]
+BY_ID = {case.id: case for case in TABLE}
+# D2 points of the spec and the tightenings of the plan: each must have a refused row and (where a pass is possible) a passing one
+POINTS = ('cel', 'stan', 'git-c', 'opcje', 'wymuszony', 'usunięcie', 'tagi', 'merge', 'zapisujące', 'refy', 'release', 'chroniona', 'opakowania',
+          'zaostrzenie-stan', 'zaostrzenie-git-c', 'zaostrzenie-refy')
+
+
+RULE_LIST = re.compile(r'granica publikacji\): (.*?) \(', re.IGNORECASE)
+
+
+def named_rules(stderr):
+    """The rule names of the refusal: the list between `granica publikacji): ` and ` (` of the line of the refusal (review S-2/1 m3: the word
+    `merge` stands in every message of the main session, in the sentence about the quote, so the whole text proves nothing)."""
+    found = []
+    for line in stderr.splitlines():
+        match = RULE_LIST.search(line)
+        if match:
+            found += [name.strip().lower() for name in match.group(1).split(',')]
+    return found
+
+
+def refused_in(case, delivery):
+    return case.expect == BOTH or (case.expect == PR and delivery == 'pr')
+
+
+def git_env(home):
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    env.update({'HOME': str(home), 'XDG_CONFIG_HOME': str(child(home, '.config')), 'GIT_CONFIG_NOSYSTEM': '1', 'LC_ALL': 'C'})
+    return env
+
+
+def run_git(cwd, env, *args):
+    return subprocess.run(['git', *IDENTITY, *args], cwd=str(cwd), env=env, capture_output=True, text=True, timeout=60, check=True)
+
+
+def build_repositories(base, env):
+    """The repositories of `REPOS` under `base` (see the comment of `REPOS`); returns {name: path}."""
+    remote = child(base, 'remote.git')
+    run_git(base, env, 'init', '-q', '--bare', str(remote))
+    work = child(base, 'seed')
+    run_git(base, env, 'init', '-q', str(work))
+    run_git(work, env, 'checkout', '-q', '-b', 'main')
+    child(work, 'README.md').write_text('seed\n', encoding='utf-8')
+    run_git(work, env, 'add', 'README.md')
+    run_git(work, env, 'commit', '-q', '-m', 'seed')
+    run_git(work, env, 'remote', 'add', 'origin', str(remote))
+    run_git(work, env, 'push', '-q', '-u', 'origin', 'main')
+    run_git(work, env, 'checkout', '-q', '-b', 'feat')
+    child(work, 'feat.txt').write_text('feat\n', encoding='utf-8')
+    run_git(work, env, 'add', 'feat.txt')
+    run_git(work, env, 'commit', '-q', '-m', 'feat')
+    run_git(work, env, 'push', '-q', '-u', 'origin', 'feat')
+    run_git(work, env, 'branch', '-q', 'wip', 'main')
+    run_git(work, env, 'branch', '-q', '--set-upstream-to=origin/main', 'wip')
+    run_git(work, env, 'tag', 'v1.0', 'main')
+    paths = {}
+    for name, setup in REPOS.items():
+        target = child(base, name)
+        shutil.copytree(work, target, symlinks=True)
+        if setup.get('checkout'):
+            run_git(target, env, 'checkout', '-q', setup['checkout'])
+        for key, value in setup.get('config', {}).items():
+            run_git(target, env, 'config', key, value)
+        paths[name] = target
+    return paths
+
+
+class HookRunner:
+    """Runs the hook with the publish arguments in the repositories of the class (`setUpClass` builds them once)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.temp = tempfile.TemporaryDirectory(prefix='skillsync-publish-')
+        cls.base = Path(cls.temp.name).resolve()
+        home = child(cls.base, 'home')
+        home.mkdir()
+        cls.env = git_env(home)
+        try:
+            cls.repos = build_repositories(cls.base, cls.env)
+        except Exception:
+            cls.temp.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+        super().tearDownClass()
+
+    def hook(self, command, args, repo='feat', agent=None, env=None):
+        cwd = self.repos[repo]
+        payload = {'tool_name': 'Bash', 'tool_input': {'command': command}, 'cwd': str(cwd), 'session_id': 's1'}
+        if agent:
+            payload.update({'agent_id': agent, 'agent_type': 'implementer'})
+        return subprocess.run([sys.executable, str(HOOK), *args], input=json.dumps(payload), capture_output=True, text=True, timeout=30,
+                              cwd=str(cwd), env=env or self.env)
+
+    @staticmethod
+    def publish(delivery='pr', base=None):
+        return ['--mode', 'deny', '--attribution', 'on', '--publish-boundary', 'deny', '--delivery', delivery] + (['--base', base] if base else [])
+
+    def assert_refused(self, done, rules=''):
+        self.assertEqual(done.returncode, 2, f'expected a refusal; stderr: {done.stderr!r}')
+        text = done.stderr.lower()
+        self.assertIn('granica publikacji', text, done.stderr)
+        if rules:
+            named = named_rules(done.stderr)
+            self.assertTrue(any(RULES[code] in named for code in rules), f'the message names none of {[RULES[c] for c in rules]}: {done.stderr!r}')
+        if rules == 'U':
+            self.assertIn('źródło:cel', done.stderr, 'an unresolvable target asks for an explicit refspec')
+
+    def assert_allowed(self, done):
+        self.assertEqual(done.returncode, 0, f'expected a pass; stderr: {done.stderr!r}')
+        self.assertNotIn('granica publikacji', done.stderr.lower())
+
+    def exceptions_log(self, repo='feat'):
+        path = descend(self.repos[repo], '.skillsync/hook-exceptions.jsonl')
+        return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.is_file() else []
+
+
+class TableShape(unittest.TestCase):
+    """The table itself: ids unique, every D2 point covered both ways, every passing row paired with a refused control row."""
+
+    def test_ids_are_unique_and_repositories_known(self):
+        self.assertEqual(len(BY_ID), len(TABLE))
+        for case in TABLE:
+            with self.subTest(case=case.id):
+                self.assertIn(case.repo, REPOS)
+                self.assertIn(case.expect, (BOTH, PR, NONE))
+                self.assertTrue(set(case.rules) <= set(RULES), case.rules)
+                self.assertEqual(bool(case.rules), case.expect != NONE, 'a refused row names its rule, a passing one none')
+
+    def test_every_point_has_refused_and_passing_rows(self):
+        for point in POINTS:
+            with self.subTest(point=point):
+                rows = [case for case in TABLE if case.point == point]
+                self.assertTrue(any(case.expect != NONE for case in rows), point)
+                self.assertTrue(any(case.expect != BOTH for case in rows), f'{point}: no passing row (a `pr` row passes in `direct`)')
+
+    def test_every_pass_has_a_control_that_is_refused(self):
+        for case in TABLE:
+            for delivery in ('pr', 'direct'):
+                if refused_in(case, delivery):
+                    continue
+                with self.subTest(case=case.id, delivery=delivery):
+                    if case.expect == PR:
+                        continue   # the control is the same row in `pr`
+                    self.assertIn(case.pair, BY_ID, f'{case.id}: no control row')
+                    control = BY_ID[case.pair]
+                    self.assertTrue(refused_in(control, delivery) or control.expect == PR, f'{case.id}: the control {case.pair} is never refused')
+                    self.assertEqual(control.point.split('-')[-1], case.point.split('-')[-1], f'{case.id}: the control belongs to another point')
+
+
+class RuleNamesCanFail(unittest.TestCase):
+    """Review S-2/1 m3: the check of the rule name fails when the name stands only outside the list of the refusal."""
+
+    def test_merge_outside_the_list_is_not_a_named_rule(self):
+        planted = ('Zablokowano (guard-commands, granica publikacji): push tagów (--tags): git push --tags\n'
+                   'Wyjątek ... Dla merge powód musi zawierać cytat.')
+        self.assertEqual(named_rules(planted), ['push tagów'])
+        self.assertNotIn(RULES['M'], named_rules(planted))
+        self.assertEqual(named_rules('Zablokowano (guard-commands, granica publikacji): push wymuszony, push na gałąź chronioną (main): x'),
+                         ['push wymuszony', 'push na gałąź chronioną'])
+
+
+class PublishTable(HookRunner, unittest.TestCase):
+    """AK2: every row in both deliveries (main session, the publish arguments as `link` writes them)."""
+
+    def test_table_in_both_deliveries(self):
+        for case in TABLE:
+            for delivery in ('pr', 'direct'):
+                with self.subTest(case=case.id, delivery=delivery, command=case.command):
+                    done = self.hook(case.command, self.publish(delivery, case.base), repo=case.repo)
+                    if refused_in(case, delivery):
+                        self.assert_refused(done, case.rules)
+                        self.assertIn(EXCEPT, done.stderr, 'the main session is told about the exception')
+                        self.assertRegex(done.stderr.lower(), r'polece\w*', 'the exception only after an explicit command of the user')
+                    else:
+                        self.assert_allowed(done)
+
+
+class PublishArguments(HookRunner, unittest.TestCase):
+    """The arguments of the hook: old entry, `off`, a missing or unknown delivery, independence of `--mode` and of the other parts."""
+
+    REFUSED = ('gh pr merge 5', 'git push --force origin main', 'git push --tags', 'gh release create v2', 'git push origin :main')
+
+    def test_an_old_entry_without_the_arguments_works_as_today(self):
+        for command in self.REFUSED + ('git push origin main',):
+            with self.subTest(command=command):
+                self.assert_allowed(self.hook(command, ['--mode', 'deny', '--attribution', 'on']))
+                self.assert_refused(self.hook(command, self.publish('pr')))   # the control: the same command with the arguments
+
+    def test_off_switches_the_boundary_off(self):
+        for command in self.REFUSED:
+            with self.subTest(command=command):
+                self.assert_allowed(self.hook(command, ['--mode', 'deny', '--attribution', 'on', '--publish-boundary', 'off', '--delivery', 'pr']))
+                self.assert_refused(self.hook(command, ['--mode', 'deny', '--attribution', 'on', '--publish-boundary', 'deny', '--delivery', 'pr']))
+
+    def test_a_missing_or_unknown_delivery_is_pr(self):
+        command = 'git push origin main'
+        self.assert_refused(self.hook(command, ['--publish-boundary', 'deny']), 'P')
+        self.assert_refused(self.hook(command, ['--publish-boundary', 'deny', '--delivery', 'weird']), 'P')
+        self.assert_allowed(self.hook(command, ['--publish-boundary', 'deny', '--delivery', 'direct']))
+
+    def test_the_boundary_does_not_depend_on_the_other_parts(self):
+        for args in (['--mode', 'off'], ['--mode', 'off', '--attribution', 'off'], ['--mode', 'off', '--attribution', 'off', '--tests', 'off', '--subagent-commit', 'off']):
+            with self.subTest(args=args):
+                self.assert_refused(self.hook('gh pr merge 5', args + ['--publish-boundary', 'deny', '--delivery', 'direct']), 'M')
+
+    def test_base_adds_to_the_three_names(self):
+        self.assert_refused(self.hook('git push origin main', self.publish('pr', base='release')), 'P')
+        self.assert_refused(self.hook('git push origin feat:release', self.publish('pr', base='release')), 'P')
+        self.assert_allowed(self.hook('git push origin feat:release', self.publish('pr')))
+
+
+class PublishSubagent(HookRunner, unittest.TestCase):
+    """A sub-agent (non-empty `agent_id`) is refused like the main session, whatever `--subagent-commit`, and the prefix does not help it."""
+
+    def test_subagent_is_refused_even_with_the_prefix(self):
+        quoted = EXCEPT + "='właściciel: „scal PR 5”' "
+        for command, rules in (('git push --force origin main', 'FP'), ('gh pr merge 5', 'M'), ('gh release create v2', 'E'),
+                               (quoted + 'gh pr merge 5', 'M'), (EXCEPT + "='wydanie' gh release create v2", 'E'),
+                               (EXCEPT + "='tagi' git push --tags", 'T')):
+            for sub in ('off', 'warn'):
+                with self.subTest(command=command, subagent_commit=sub):
+                    done = self.hook(command, self.publish('direct') + ['--subagent-commit', sub], agent='a7')
+                    self.assert_refused(done, rules)
+        self.assertEqual(self.exceptions_log(), [], 'a refused command leaves no exception entry')
+        # the control: the same prefixed commands pass in the main session
+        self.assert_allowed(self.hook(quoted + 'gh pr merge 5', self.publish('direct') + ['--subagent-commit', 'off']))
+
+    def test_subagent_passes_where_the_main_session_passes(self):
+        self.assert_allowed(self.hook('git push origin feat', self.publish('direct') + ['--subagent-commit', 'off'], agent='a7'))
+        self.assert_refused(self.hook('git push origin main', self.publish('pr') + ['--subagent-commit', 'off'], agent='a7'), 'P')
+
+
+# Refused rows that are lists of commands: the exception prefix covers only the first command, so they cannot pass with it (review S-2/3 n2:
+# an explicit list, not a prefix of the text).
+MULTI_COMMAND_IDS = frozenset((
+    'c46', 'c59', 's01', 's02', 's03', 's04', 's05', 's06', 's07', 's08', 's09', 's10', 's11',
+    's12', 's17', 's18', 's19', 's20', 's21', 's22', 'z01', 'z02', 'z03', 'z04', 'z05',
+    'z06', 'z07', 'z08', 'f26', 'f28', 'f29', 'f30', 't09', 't10', 't14', 't15', 't16',
+    't25', 't26', 't27', 't28', 't29', 't30', 't31', 't32', 't33',
+))
+
+
+class PublishException(HookRunner, unittest.TestCase):
+    """The prefix `SKILLSYNC_GUARD_EXCEPT='<reason>'` (main session only): logged; merge rules need a quote of the consent in the reason."""
+
+    # (id, command, allowed). A quote: a non-empty fragment in „…” or "…".
+    CASES = (
+        ('x01', EXCEPT + "='wydanie 2.1.0 na polecenie' gh release create v2.1.0", True),
+        ('x02', EXCEPT + "='tagi wydania' git push origin v1.0", True),
+        ('x03', EXCEPT + "='force na polecenie' git push --force origin main", True),
+        ('x04', EXCEPT + "='scalam' gh pr merge 5", False),                        # merge without a quote
+        ('x05', EXCEPT + "='właściciel: „scal PR 5”' gh pr merge 5", True),
+        ('x06', EXCEPT + "='owner said \"merge 5\"' gh pr merge 5", True),
+        ('x07', EXCEPT + "='pusty „”' gh pr merge 5", False),                       # an empty quote is no quote
+        ('x08', EXCEPT + "='pusty \"\"' gh pr merge 5", False),
+        ('x09', EXCEPT + "='' gh release create v2", False),                         # an empty reason is no exception
+        ('x10', EXCEPT + "='wydanie' bash -c 'git push origin v1.0'", True),       # the prefix on `bash -c` covers the inner text
+        ('x11', EXCEPT + "='scalam' bash -c 'gh pr merge 5'", False),
+        ('x12', EXCEPT + "='właściciel: „scal 5”' bash -c 'gh pr merge 5'", True),
+        ('x13', EXCEPT + "='tagi' git push --tags; gh release create v2", False),   # the prefix covers only its own command
+        ('x14', EXCEPT + "='właściciel: „automerge”' git push -o merge_request.auto_merge origin feat", True),
+        ('x15', EXCEPT + "='scalam' glab api -X PUT projects/1/merge_requests/2/merge", False),
+        ('x16', EXCEPT + "='scalam' az repos pr update --id 7 --status completed", False),
+        ('x17', EXCEPT + "='właściciel: „complete 7”' az repos pr update --id 7 --status completed", True),
+        ('x18', EXCEPT + "='scalam' " + MERGE_GQL, False),
+    )
+
+    def test_exception_cases(self):
+        for case_id, command, allowed in self.CASES:
+            for delivery in ('pr', 'direct'):
+                with self.subTest(case=case_id, delivery=delivery):
+                    before = len(self.exceptions_log())
+                    done = self.hook(command, self.publish(delivery))
+                    after = self.exceptions_log()
+                    if allowed:
+                        self.assert_allowed(done)
+                        self.assertEqual(len(after), before + 1, 'an exception of the publish boundary is written to hook-exceptions.jsonl')
+                        self.assertTrue(after[-1].get('reason'), after[-1])
+                        self.assertIn(after[-1]['reason'], command)
+                    else:
+                        self.assert_refused(done)
+                        self.assertEqual(len(after), before, 'a refused command leaves no exception entry')
+
+    def test_merge_without_a_quote_says_why(self):
+        done = self.hook(EXCEPT + "='scalam' gh pr merge 5", self.publish('direct'))
+        self.assert_refused(done, 'M')
+        self.assertIn('cytat', done.stderr.lower(), 'the message asks for the quote of the consent of the user')
+        self.assertRegex(done.stderr.lower(), r'polece\w*')
+
+    def test_every_refused_row_of_the_table_passes_with_a_quoted_reason(self):
+        """The prefix lifts every rule of the boundary in the main session (merge rules with a quote); the controls are the refusals of the table."""
+        reason = EXCEPT + "='właściciel: „zgoda na to polecenie”' "
+        for case in TABLE:
+            if case.expect != BOTH or case.point.startswith('opakowania') or case.id in MULTI_COMMAND_IDS:
+                continue   # lists of commands: the prefix covers only the first one
+            with self.subTest(case=case.id):
+                self.assert_allowed(self.hook(reason + case.command, self.publish('direct', case.base), repo=case.repo))
+
+
+class PublishReviewFixes(HookRunner, unittest.TestCase):
+    """Review S-2/1 n1, n2: a long reason and a body file that is not a regular file do not stall the hook."""
+
+    def test_a_long_reason_without_a_closing_quote_is_refused_quickly(self):
+        reason = '\"' + 'a' * 100000
+        start = time.monotonic()
+        done = self.hook(EXCEPT + "='" + reason + "' gh pr merge 5", self.publish('direct'))
+        self.assertLess(time.monotonic() - start, 10)
+        self.assert_refused(done, 'M')
+        self.assert_allowed(self.hook(EXCEPT + "='właściciel: „scal 5”' gh pr merge 5", self.publish('direct')))   # the control: a quote passes
+
+    def test_a_graphql_body_is_read_in_the_directory_of_the_command(self):
+        """Review S-2/2 N3: the body file is read relative to the directory the command runs in (after `cd`)."""
+        child(self.repos['feat'], 'merge.json').write_text('{"query": "mutation { mergePullRequest(input: {}) { clientMutationId } }"}', encoding='utf-8')
+        child(self.repos['feat'], 'read.json').write_text('{"query": "query { viewer { login } }"}', encoding='utf-8')
+        self.assert_refused(self.hook('cd ../feat && gh api graphql --input merge.json', self.publish('direct'), repo='main'), 'M')
+        self.assert_allowed(self.hook('cd ../feat && gh api graphql --input read.json', self.publish('direct'), repo='main'))
+        self.assert_refused(self.hook('gh api graphql --input read.json', self.publish('direct'), repo='main'), 'M')   # not there: unreadable
+
+    def test_the_body_is_read_in_the_directory_of_this_command(self):
+        """Review S-2/3 n3: `env -C <dir>` makes the directory of the command unknown: its body file cannot be read safely."""
+        child(self.repos['main'], 'read.json').write_text('{"query": "query { viewer { login } }"}', encoding='utf-8')
+        self.assert_refused(self.hook('env -C ../feat gh api graphql --input read.json', self.publish('direct'), repo='main'), 'M')
+        self.assert_allowed(self.hook('gh api graphql --input read.json', self.publish('direct'), repo='main'))
+
+    @unittest.skipIf(os.name == 'nt' or not hasattr(os, 'mkfifo'), 'posix-only: a named pipe')
+    def test_a_graphql_body_from_a_fifo_does_not_stall_the_hook(self):
+        fifo = child(self.repos['feat'], 'q.fifo')
+        if not fifo.exists():
+            os.mkfifo(fifo)
+        done = self.hook('gh api graphql --input q.fifo', self.publish('direct'))   # `subprocess.run` raises TimeoutExpired when the hook hangs
+        self.assert_refused(done, 'M')   # a body that cannot be read safely is refused like the standard input
+        self.assert_allowed(self.hook("gh api graphql -f query='query { viewer { login } }'", self.publish('direct')))
+
+
+@unittest.skipIf(os.name == 'nt', 'posix-only: a fake `git` as a shell script on PATH')
+class PublishGitBudget(HookRunner, unittest.TestCase):
+    """The queries of git share a budget of 5 s (the entry has 10 s); over the budget or a failing git = an unresolvable target = refused."""
+
+    def fake_git(self, body):
+        folder = child(self.base, 'fakebin-' + self.id().rsplit('.', 1)[-1])
+        folder.mkdir()
+        script = child(folder, 'git')
+        script.write_text('#!/bin/sh\n' + body + '\n', encoding='utf-8')
+        script.chmod(0o755)
+        return {**self.env, 'PATH': str(folder) + os.pathsep + self.env.get('PATH', '')}
+
+    def test_a_slow_git_is_an_unresolvable_target_within_the_entry_timeout(self):
+        real = shutil.which('git', path=self.env.get('PATH'))
+        env = self.fake_git(f'sleep 7\nexec {shlex.quote(real)} "$@"')
+        start = time.monotonic()
+        done = self.hook('git push', self.publish('direct'), env=env)
+        elapsed = time.monotonic() - start
+        self.assert_refused(done, 'U')
+        self.assertLess(elapsed, 9.5, 'the budget of the queries keeps the hook inside the 10 s of its entry')
+        self.assert_allowed(self.hook('git push', self.publish('direct')))   # the control: the same push with a fast git resolves to feat
+
+    def test_a_failing_git_is_an_unresolvable_target(self):
+        env = self.fake_git('exit 128')
+        self.assert_refused(self.hook('git push', self.publish('direct'), env=env), 'U')
+        self.assert_refused(self.hook('git push origin HEAD', self.publish('direct'), env=env), 'U')
+        self.assert_allowed(self.hook('git push origin feat:review', self.publish('direct'), env=env))   # a literal source:target needs no query
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+# link and doctor (AK3)
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+PUBLISH_FLAGS = ('--publish-boundary', '--delivery', '--base')
+COMMAND_ARGS = re.compile(r'"\$f" (.*); fi\s*$', re.DOTALL)
+
+
+def publish_args(command):
+    """{flag: [values]} of the publish arguments of an installed guard command."""
+    match = COMMAND_ARGS.search(command)
+    args = shlex.split(match.group(1)) if match else []
+    found = {}
+    for index, item in enumerate(args):
+        if item in PUBLISH_FLAGS and index + 1 < len(args):
+            found.setdefault(item, []).append(args[index + 1])
+    return found
+
+
+DENY_PR = {'--publish-boundary': ['deny'], '--delivery': ['pr']}
+DENY_DIRECT = {'--publish-boundary': ['deny'], '--delivery': ['direct']}
+# (id, manifest patch, expected publish arguments ({} = none), a `[warn] hooks.publish_boundary` line expected)
+LINK_CASES = (
+    ('k01', {}, DENY_PR, False),                                                            # no delivery key
+    ('k02', {'delivery': {'mode': 'pr'}}, DENY_PR, False),
+    ('k03', {'delivery': {'mode': 'direct'}}, DENY_DIRECT, False),
+    ('k04', {'delivery': {'mode': 'direct', 'base': 'release'}}, {**DENY_DIRECT, '--base': ['release']}, False),
+    ('k05', {'delivery': {'base': 'release'}}, {**DENY_PR, '--base': ['release']}, False),     # a block without mode
+    ('k06', {'delivery': {'mode': 'weird', 'base': 'release'}}, {**DENY_PR, '--base': ['release']}, False),   # invalid block, valid base passes
+    ('k07', {'delivery': {'mode': None}}, DENY_PR, False),
+    ('k08', {'delivery': 'direct'}, DENY_PR, False),                                           # not a mapping
+    ('k09', {'delivery': {'mode': 'Direct'}}, DENY_PR, False),
+    ('k10', {'delivery': {'mode': 'direct', 'base': '-bad'}}, DENY_PR, False),               # invalid block (base): pr, the bad base not passed
+    ('k11', {'hooks': {'publish_boundary': 'deny'}}, DENY_PR, False),
+    ('k12', {'hooks': {'publish_boundary': 'off'}}, {}, False),
+    ('k13', {'hooks': {'publish_boundary': False}}, {}, False),
+    ('k14', {'hooks': {'publish_boundary': 'maybe'}}, DENY_PR, True),                         # a bad value stays deny, with a warning
+    ('k15', {'hooks': {'publish_boundary': True}}, DENY_PR, True),                            # only `false` is a switch (spec "Kontrakty")
+    ('k16', {'hooks': {'publish_boundary': 'off'}, 'delivery': {'mode': 'direct', 'base': 'release'}}, {}, False),
+    ('k17', {'skills': ['plain']}, DENY_PR, False),                                           # every project with Claude
+    ('k18', {'hooks': {'guard_delete': 'off', 'guard_tests': 'off'}, 'delivery': {'mode': 'direct'}}, DENY_DIRECT, False),   # independent of --mode
+)
+WARN_LINE = re.compile(r'^\[warn\][^\n]*hooks\.publish_boundary', re.MULTILINE)
+
+
+class PublishLink(GuardBase):
+    def configure(self, patch):
+        self.manifest['skills'] = ['feature']
+        self.manifest.pop('hooks', None)
+        self.manifest.pop('delivery', None)
+        self.manifest.update(patch)
+        self.save()
+
+    def guard_command(self):
+        entries = self.guard_entries(self.local())
+        self.assertEqual(len(entries), 1, entries)
+        return entries[0]['command']
+
+    def test_link_writes_the_arguments_of_the_manifest(self):
+        for case_id, patch, expected, warned in LINK_CASES:
+            with self.subTest(case=case_id, patch=patch):
+                self.configure(patch)
+                result = self.link()
+                self.assertEqual(publish_args(self.guard_command()), expected)
+                self.assertEqual(bool(WARN_LINE.search(result.stdout + result.stderr)), warned, result.stdout)
+
+    def test_the_absence_checks_can_fail(self):
+        """Planted commands flip `publish_args` (the empty result of the `off` rows is not an artefact of the parser)."""
+        planted = 'f=x; if [ -f "$f" ]; then python3 "$f" --mode deny --publish-boundary deny --delivery direct --base trunk; fi'
+        self.assertEqual(publish_args(planted), {**DENY_DIRECT, '--base': ['trunk']})
+        self.assertEqual(publish_args(planted.replace(' --publish-boundary deny --delivery direct --base trunk', '')), {})
+        self.assertTrue(WARN_LINE.search('[warn] hooks.publish_boundary must be one of deny, off'))
+        self.assertFalse(WARN_LINE.search('[warn] hooks.guard_delete must be one of deny, off'))
+
+    def git_project(self, origin_head):
+        env = git_env(child(self.base, 'githome'))
+        child(self.base, 'githome').mkdir(exist_ok=True)
+        run_git(self.root, env, 'init', '-q')
+        run_git(self.root, env, 'commit', '-q', '--allow-empty', '-m', 'x')
+        remote = child(self.base, 'origin.git')
+        run_git(self.base, env, 'init', '-q', '--bare', str(remote))
+        run_git(self.root, env, 'remote', 'add', 'origin', str(remote))
+        if origin_head:
+            run_git(self.root, env, 'update-ref', 'refs/remotes/origin/' + origin_head, 'HEAD')
+            run_git(self.root, env, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/' + origin_head)
+
+    def test_origin_head_gives_the_base_when_the_manifest_has_none(self):
+        self.git_project('trunk')
+        for patch, expected in (({}, {**DENY_PR, '--base': ['trunk']}),
+                                ({'delivery': {'mode': 'direct'}}, {**DENY_DIRECT, '--base': ['trunk']}),
+                                ({'delivery': {'mode': 'direct', 'base': 'release'}}, {**DENY_DIRECT, '--base': ['release']}),
+                                ({'delivery': {'mode': 'direct', 'base': '-bad'}}, {**DENY_PR, '--base': ['trunk']})):
+            with self.subTest(patch=patch):
+                self.configure(patch)
+                self.link()
+                self.assertEqual(publish_args(self.guard_command()), expected)
+
+    def test_origin_head_of_a_repository_above_the_project(self):
+        """Review S-2/1 m4 (spec D2): the project is a subdirectory of the repository; `origin/HEAD` of that repository still gives the base."""
+        env = git_env(child(self.base, 'githome'))
+        child(self.base, 'githome').mkdir(exist_ok=True)
+        run_git(self.base, env, 'init', '-q')
+        run_git(self.base, env, 'commit', '-q', '--allow-empty', '-m', 'x')
+        run_git(self.base, env, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD')
+        run_git(self.base, env, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+        self.configure({'delivery': {'mode': 'direct'}})
+        self.link()
+        self.assertEqual(publish_args(self.guard_command()), {**DENY_DIRECT, '--base': ['trunk']})
+
+    def test_without_origin_head_there_is_no_base(self):
+        self.git_project(None)
+        self.configure({'delivery': {'mode': 'direct'}})
+        self.link()
+        self.assertEqual(publish_args(self.guard_command()), DENY_DIRECT)
+
+    def test_a_second_link_changes_nothing(self):
+        self.configure({'delivery': {'mode': 'direct', 'base': 'release'}})
+        self.link()
+        before = self.tree()
+        self.link()
+        self.assertEqual(self.tree(), before)
+
+    @needs_sh
+    def test_the_generated_command_applies_the_delivery_of_the_manifest(self):
+        env = git_env(child(self.base, 'githome'))
+        child(self.base, 'githome').mkdir(exist_ok=True)
+        run_git(self.root, env, 'init', '-q')
+        hook_env = {**env, 'CLAUDE_PROJECT_DIR': str(self.root)}
+        results = {}
+        for mode in ('direct', 'pr'):
+            self.configure({'delivery': {'mode': mode}})
+            self.link()
+            command = self.guard_command()
+            for text in ('git push origin HEAD:main', 'gh pr merge 1'):
+                payload = json.dumps({'tool_name': 'Bash', 'tool_input': {'command': text}, 'cwd': str(self.root)})
+                done = subprocess.run(['sh', '-c', command], input=payload, capture_output=True, text=True, cwd=self.root, env=hook_env, timeout=30)
+                results[(mode, text)] = done.returncode
+        self.assertEqual(results, {('direct', 'git push origin HEAD:main'): 0, ('direct', 'gh pr merge 1'): 2,
+                                   ('pr', 'git push origin HEAD:main'): 2, ('pr', 'gh pr merge 1'): 2})
+
+
+class PublishDoctor(GuardBase):
+    def findings(self):
+        result = self.cli('doctor')
+        self.assertNotIn('Traceback', result.stderr, result.stderr)
+        return json.loads(result.stdout)['findings']
+
+    def publish_warnings(self):
+        return [f for f in self.findings() if f['level'] in ('warning', 'error')
+                and re.search(r'publish|publikac', f['path'] + ' ' + f['reason'], re.IGNORECASE)]
+
+    def set_manifest(self, **patch):
+        for key in ('delivery', 'hooks'):
+            self.manifest.pop(key, None)
+        self.manifest.update(patch)
+        self.save()
+
+    def test_doctor_reports_drift_of_the_arguments(self):
+        self.set_manifest(delivery={'mode': 'pr'})
+        self.link()
+        self.assertEqual(self.publish_warnings(), [], 'freshly linked: no drift')
+        self.set_manifest(delivery={'mode': 'direct'})
+        self.assertTrue(self.publish_warnings(), 'the delivery changed in the manifest, the entry still says pr')
+        self.link()
+        self.assertEqual(self.publish_warnings(), [])
+        self.set_manifest(delivery={'mode': 'direct', 'base': 'release'})
+        self.assertTrue(self.publish_warnings(), 'the base changed')
+        self.link()
+        self.set_manifest(delivery={'mode': 'direct', 'base': 'release'}, hooks={'publish_boundary': 'off'})
+        self.assertTrue(self.publish_warnings(), 'switched off in the manifest, still installed')
+
+    def test_doctor_reports_an_old_entry_without_the_arguments(self):
+        self.set_manifest(hooks={'publish_boundary': 'off'})
+        self.link()   # the entry without the publish arguments, like one written before 2.1.0
+        self.assertEqual(self.publish_warnings(), [])
+        self.set_manifest()
+        self.assertTrue(self.publish_warnings(), 'the default is deny: an entry without the arguments is drift')
+
+    def test_doctor_reports_a_bad_value(self):
+        self.set_manifest(hooks={'publish_boundary': 'maybe'})
+        self.link()
+        found = [f for f in self.findings() if 'hooks.publish_boundary' in f['reason'] and f['level'] == 'warning']
+        self.assertTrue(found, 'a bad value of hooks.publish_boundary is a warning of doctor')
+
+
+if __name__ == '__main__':
+    unittest.main()

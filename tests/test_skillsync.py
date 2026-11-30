@@ -568,6 +568,81 @@ class BuildClaudeMcpTests(TempProjectMixin, unittest.TestCase):
         skillsync.build_claude_mcp(self.project_dir, {}, self.config)
         self.assertEqual(self.mcp_path().read_text(encoding="utf-8"), "{not valid json")
 
+    # CORE-2100-SEC D4 (B3): the default server has a pinned version; a former default under the default name is ours.
+    FORMER_DEFAULT = {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest", "--browserUrl", "http://127.0.0.1:9222"]}
+
+    def test_defaults_in_code_are_pinned_without_latest(self):
+        for name, server in skillsync.DEFAULT_MCP_SERVERS.items():
+            for arg in server.get("args", []):
+                self.assertNotIn("@latest", arg, name)
+        self.assertIn("chrome-devtools-mcp@1.14.0", skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"]["args"])
+
+    def test_former_default_is_listed_in_code(self):
+        self.assertIn(self.FORMER_DEFAULT, skillsync.FORMER_DEFAULT_MCP_SERVERS["chrome-devtools"])
+
+    def test_new_file_has_the_pinned_version(self):
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        args = self.read_mcp()["mcpServers"]["chrome-devtools"]["args"]
+        self.assertIn("chrome-devtools-mcp@1.14.0", args)
+        self.assertNotIn("chrome-devtools-mcp@latest", args)
+
+    def test_former_default_under_the_default_name_is_replaced(self):
+        self.mcp_path().write_text(json.dumps({"someKey": 1, "mcpServers": {
+            "chrome-devtools": self.FORMER_DEFAULT, "mine": {"command": "mine"}}}), encoding="utf-8")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        data = self.read_mcp()
+        self.assertEqual(data["mcpServers"]["chrome-devtools"], skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"])
+        self.assertEqual(data["mcpServers"]["mine"], {"command": "mine"})
+        self.assertEqual(data["someKey"], 1)
+
+    def test_former_default_changed_by_the_user_stays(self):
+        changed = {"command": "npx", "args": self.FORMER_DEFAULT["args"] + ["--headless"]}
+        existing = {"mcpServers": {"chrome-devtools": changed}}
+        self.mcp_path().write_text(json.dumps(existing), encoding="utf-8")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertEqual(self.read_mcp(), existing)
+
+    def test_former_default_under_another_name_is_not_duplicated(self):
+        existing = {"mcpServers": {"browser": self.FORMER_DEFAULT}}
+        self.mcp_path().write_text(json.dumps(existing), encoding="utf-8")
+        before = self.mcp_path().stat().st_mtime_ns
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertEqual(self.read_mcp(), existing)
+        self.assertEqual(before, self.mcp_path().stat().st_mtime_ns)
+
+    def test_former_default_stays_when_the_current_one_is_under_another_name(self):
+        existing = {"mcpServers": {"chrome-devtools": self.FORMER_DEFAULT,
+                                   "browser": skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"]}}
+        self.mcp_path().write_text(json.dumps(existing), encoding="utf-8")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertEqual(self.read_mcp(), existing)
+
+    def test_pinned_default_under_another_name_is_not_duplicated(self):
+        existing = {"mcpServers": {"browser": skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"]}}
+        self.mcp_path().write_text(json.dumps(existing), encoding="utf-8")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertEqual(self.read_mcp(), existing)
+
+    # CORE-2100-SEC D5 (B2): a `.mcp.json` tracked by git is not added to `.gitignore`.
+    def git(self, *args):
+        import subprocess
+        subprocess.run(["git", "-C", str(self.project_dir), *args], check=True, capture_output=True, timeout=30)
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_tracked_mcp_json_is_not_gitignored(self):
+        self.git("init", "-q")
+        self.mcp_path().write_text(json.dumps({"mcpServers": {"chrome-devtools": self.FORMER_DEFAULT}}), encoding="utf-8")
+        self.git("add", ".mcp.json")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertEqual(self.read_mcp()["mcpServers"]["chrome-devtools"], skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"])
+        self.assertFalse((self.project_dir / ".gitignore").exists())
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_untracked_mcp_json_in_a_repository_is_gitignored_as_before(self):
+        self.git("init", "-q")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertIn(".mcp.json", self.gitignore_lines())
+
 
 class CopyModeAndSymlinkFallbackTests(TempProjectMixin, unittest.TestCase):
     """Windows without Developer Mode: symlinks fail, skillsync must copy and not lose edits."""

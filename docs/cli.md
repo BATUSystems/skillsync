@@ -68,6 +68,14 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
 
 - Synchronizacje (`link`, `instructions`, `push`, `watch` i pozostałe) kończą się kodem 0 także przy ostrzeżeniach
   (`[warn]`, `[conflict]`); `[info]` to komunikat, nie ostrzeżenie. Czytaj stdout.
+- Granica zapisu ([architecture](architecture.md#granica-zapisu-w-projekcie)): `link`, `instructions`, `pull`, `watch`, `add`,
+  `import` i `skills remove` (także `--dry-run`) dają **kod 2** z linią `[blocked] <projekt>: …`, gdy katalog zarządzany
+  (np. `.github`, `.github/skills`, `.claude`, `.agents/skills`) jest dowiązaniem poza projekt albo `.github/skills` nie wskazuje
+  własnego katalogu; w tym projekcie nic nie jest zapisane, pozostałe projekty biegu idą dalej. **Kod 1** z linią `[error]` daje
+  odmowa pojedynczego zapisu lub usunięcia (cel poza projektem albo w `.git`, ścieżka stanu z `..` lub bezwzględna) oraz wpis
+  w `.github/skills` pod nazwą skilla z listy, który nie jest nasz i różni się od źródła (zostaje: przenieś albo usuń); reszta
+  projektu się linkuje. Łączny kod biegu: 2 przed 1 przed 0. `skills remove --json` przy BLOCKED zwraca `status: BLOCKED`,
+  a komunikaty granicy idą na stderr.
 - `pull` działa jak `layers update` i `link`: przy brudnym drzewie warstwy albo braku fast-forward ta warstwa dostaje BLOCKED
   (np. `my: BLOCKED (dirty)`), pozostałe są aktualizowane, a `pull` kończy się kodem 2.
 - Szczegółowe reguły kodów komend workflow: [workflow](workflow.md).

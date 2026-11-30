@@ -1,24 +1,28 @@
 ---
 title: Własność artefaktów generowanych w projektach
-tags: [skillsync, artifacts, ownership, link]
-paths: ['skillsync', 'tests/test_skillsync*.py']
-source: odczyt skillsync (place, prune_managed, write_managed_text, build_*) 2026-10-02
-verified: 2026-10-02
+tags: [skillsync, artifacts, ownership, link, boundary]
+paths: ['skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync*.py']
+source: odczyt skillsync (place, prune_managed, write_managed_text, build_*) 2026-10-02; boundary.py, cli.py (place, prune_managed, build_claude_mcp, ensure_gitignore), tests/test_skillsync_link_boundary.py 2026-11-30
+verified: 2026-11-30
 ---
-Reguła: generator zmienia w projekcie wyłącznie to, co sam wytworzył albo co jest jednoznacznie linkiem do biblioteki. Zakres zależy od miejsca:
+Reguła: generator zmienia w projekcie wyłącznie to, co sam wytworzył albo co jest jednoznacznie linkiem do biblioteki, i tylko pod korzeniem projektu. Zakres zależy od miejsca:
 
 | Miejsce | Zasada |
 |---|---|
-| `.github/skills/` | **cały katalog należy do skillsync** — każdy niepotrzebny symlink lub katalog jest usuwany (`prune_managed(owned=True)`) |
+| `.github/skills/` | usuwane są tylko **nasze wpisy**: dowiązanie i junction (sam wpis, nigdy cel), plik zapisany przez gita w miejscu dowiązania (`checked_out_link`), nietknięta kopia ze stanu; kopia zmieniona lokalnie i wpis spoza stanu zostają (`[warn] Keeping …`); wpis spoza stanu pod nazwą skilla z listy jest przejmowany tylko, gdy równa się źródłu (`same_as_source`: te same pliki i treść, końce linii bez znaczenia, dowiązanie albo `.git` w środku = różny), inaczej `[error]` i kod 1 (`prune_managed(owned=True)`, `place`) |
 | `.claude/skills/`, `.claude/agents/`, `.agents/skills/` | usuwane/zastępowane są tylko symlinki do biblioteki i nietknięte kopie z pliku stanu; własne pliki zostają (`[warn] Skipping ...`) |
 | Pliki pochodne kopiowane (`.codex/agents/*.toml`, `.codex/skillsync-instructions.md`) | zapis tylko, gdy plik nie istnieje lub jest nietknięty względem stanu; lokalna edycja → `[conflict] Preserving local file` (`write_managed_text`) |
 | `.claude/settings.json`, `.codex/config.toml`, `AGENTS.md`, `.vscode/tasks.json`, `.mcp.json` | scalane punktowo (hook Stop / blok `SKILLSYNC:*` / task `skillsync: link` / serwery pochodne); reszta pliku nietykalna; backup `*.skillsync-backup`: `AGENTS.md` i `config.toml` — tylko gdy backup jeszcze nie istnieje (pierwsza zmiana); `settings.json` i `tasks.json` — przy każdym zapisie, nadpisuje poprzedni (`merge_claude_settings`, `ensure_link_on_open`) |
+| `.mcp.json`, serwer domyślny | wersja przypięta (`DEFAULT_MCP_SERVERS`); wpis pod nazwą domyślną równy dawnemu domyślnemu (`FORMER_DEFAULT_MCP_SERVERS`) jest podmieniany, każdy inny zostaje; ta sama konfiguracja pod inną nazwą nie jest dublowana (`build_claude_mcp`) |
+| `.gitignore` | wpisy są tylko dopisywane; śledzone `.github/.skillsync.yaml` i `.mcp.json` nie są dopisywane (`ensure_gitignore`, `is_tracked`) |
 | `CLAUDE.md` | generowany; ręczny plik bez nagłówka generatora jest pomijany tylko, gdy projekt nie ma szablonu; w trybie `agents` tylko import `@AGENTS.md` |
 | `.cursor/rules/*.mdc` | każdy `*.mdc` spoza `base`/`project`/skilli jest uznawany za przestarzały i **usuwany** (gdy skille Cursora włączone) |
 
-Dlaczego: projekty trzymają własne role, skille i ustawienia obok generowanych; jedyne bezpieczne kryterium to „link do biblioteki albo hash zgodny ze stanem”.
+Granica zapisu (`boundary.py`): katalog zarządzany dowiązany poza projekt (także wiszący) albo `.github/skills` wskazujące inny katalog = BLOCKED projektu, kod 2, nic nie jest zapisane. Cel zapisu lub usunięcia (także wiszące dowiązanie i jego rodzic) poza projektem albo w `.git` = `[error]`, kod 1, operacja odmówiona; ścieżka ze stanu z `..` albo bezwzględna jest odrzucana. Kopia skilla z podkatalogiem dowiązanym poza projekt nie jest usuwana (kod 1).
+
+Dlaczego: projekty trzymają własne role, skille i ustawienia obok generowanych; jedyne bezpieczne kryterium to „link do biblioteki albo hash zgodny ze stanem”, a zapis przez dowiązanie mógłby zmienić albo usunąć pliki poza projektem.
 
 Wyjątki i przykłady: zmiana nazwy skilla → stary link znika przy `link` (`[clean] Removed obsolete`), ale wpis `skills/<stara>` w `.claude/.gitignore` i `.agents/.gitignore` zostaje (martwy, nieszkodliwy).
-Symlinkowany `AGENTS.md` albo `.codex/config.toml` są pomijane z ostrzeżeniem. Nieprawidłowy JSON w `.claude/settings.json` lub `.mcp.json` → `[error]` i pominięcie, nigdy nadpisanie.
+Symlinkowany `AGENTS.md` jest pomijany z ostrzeżeniem (tryb bez zapisu); `.codex/config.toml` dowiązany wewnątrz projektu też, poza projekt daje odmowę. Nieprawidłowy JSON w `.claude/settings.json` lub `.mcp.json` → `[error]` i pominięcie, nigdy nadpisanie.
 
-Gdzie w kodzie: `skillsync:place`, `skillsync:prune_managed`, `skillsync:write_managed_text`, `skillsync:build_cursor_rules`, `skillsync:merge_claude_settings`.
+Gdzie w kodzie: `boundary`, `skillsync:place`, `skillsync:prune_managed`, `skillsync:write_managed_text`, `skillsync:build_cursor_rules`, `skillsync:merge_claude_settings`, `skillsync:build_claude_mcp`.

@@ -42,3 +42,9 @@ dopisuje do `.claude/.gitignore` jedną linię `hooks/guard-commands.py` (obok `
 Syntetyczna biblioteka fixtury nie ma skryptu, więc sam skrypt i wpis w `settings.local.json` nie powstają i jest to jedyna różnica w artefaktach.
 Część testowa tego samego haka (`hooks.guard_tests`, 180-J2; domyślnie włączona dla tych samych projektów) dopisuje jeszcze dwie linie, `hooks/guard-tests.py` i `hooks/test-tools.json`. Test równoważności wymaga każdej z tych linii dokładnie raz i usuwa je przed liczeniem SHA-256; reszta pliku jest nadal porównywana ze skrótem bazy. Skróty
 w `*.json` NIE były regenerowane (regeneracja na nowym generatorze zniweczyłaby sens testu).
+
+## Wyjątek: `.mcp.json` (przypięta wersja serwera MCP, CORE-2100-SEC D4)
+
+Domyślny serwer `chrome-devtools` ma przypiętą wersję (`chrome-devtools-mcp@1.14.0`), a baza sprzed warstw zna `chrome-devtools-mcp@latest`.
+Test równoważności wymaga przypiętej wersji w `.mcp.json` dokładnie raz, sprawdza brak `@latest` i przed liczeniem SHA-256 zamienia ją
+na `@latest`; reszta pliku jest nadal porównywana ze skrótem bazy. Skróty w `*.json` NIE były regenerowane.

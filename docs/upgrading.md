@@ -34,13 +34,53 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.0.2 → 2.1.0
 
-Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe klucze `prototype.theme` są opcjonalne i domyślnie wyłączone:
+Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): granica publikacji w haku `guard-commands.py`, granica zapisu `link` i węższe sprzątanie `.github/skills`. Reguły: [security](security.md#granica-publikacji), [architecture](architecture.md#granica-zapisu-w-projekcie).
+
+### Zmiany niezgodne wstecz i co zrobić
+
+| Nr | Zmiana | Kogo dotyczy | Co zrobić |
+|---|---|---|---|
+| 1 | Hak odmawia (sesja główna i podumysły): pusha wymuszonego na gałąź chronioną (`delivery.base`, `main`, `master`, `develop`), usunięcia gałęzi chronionej, pusha tagów, merge, release i zapisu na refy chronione | każdy projekt z Claude Code | wydanie, tag i merge tylko po jawnym poleceniu użytkownika, przez wyjątek `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>` (prefiks stoi bezpośrednio przed odmawianą komendą; w liście komend obejmuje tylko pierwszą); dla merge powód z cytatem polecenia w „…” albo "…" (bez cytatu: odmowa); podumysł nie ma wyjątku |
+| 2 | Projekt bez `delivery.mode` (albo z niepoprawnym blokiem) ma dostawę `pr`: zwykły push na gałąź chronioną jest odmawiany | projekty pushujące wprost na `main` | dopisz `delivery.mode: direct` i uruchom `skillsync link`; w `pr` zmiany trafiają na gałąź chronioną przez PR |
+| 3 | Cel pusha nierozstrzygalny jest odmową w każdej dostawie | komendy łączące zmianę gałęzi lub konfiguracji z pushem, pushe bez refspec przy nietypowej konfiguracji | jawny refspec `źródło:cel` albo osobna komenda (przykłady niżej) |
+| 4 | `link` (także `instructions`, `watch`, `pull`, `add`, `import`, `skills remove`) daje BLOCKED projektu (kod 2), gdy katalog zarządzany (`.github`, `.github/skills`, `.claude`, `.claude/hooks`, `.agents/skills`…) jest dowiązaniem poza projekt (także wiszącym) albo `.github/skills` wskazuje inny katalog | projekty z celowo dowiązanymi katalogami | zastąp dowiązanie zwykłym katalogiem (albo przenieś projekt), potem `skillsync link` |
+| 5 | Zapis lub usunięcie przez dowiązanie wychodzące z projektu (plik haka, ustawienia, `.gitignore`, `.mcp.json`, plik w kopii skilla) jest odmawiany z `[error]`, kod 1 | projekty z dowiązanymi plikami generowanymi | zastąp dowiązanie zwykłym plikiem albo usuń je i uruchom `link` |
+| 6 | `.github/skills` nie jest zarządzane w całości: usuwane są tylko nasze wpisy (dowiązanie, junction, plik gita w miejscu dowiązania, kopia ze stanu); obcy katalog lub plik zostaje z `[warn] Keeping …` | projekty z własnymi katalogami w `.github/skills` | usuń albo przenieś wpis ręcznie, jeśli ma zniknąć; wpis pod nazwą skilla z listy, różny od źródła, daje `[error]` i kod 1 („przenieś albo usuń”); identyczny ze źródłem jest przejmowany |
+| 7 | Kopia skilla (tryb kopii) z podkatalogiem dowiązanym poza projekt: zapis i usunięcie odmówione, kod 1, kopia zostaje | projekty w trybie kopii z takim dowiązaniem | usuń dowiązanie z kopii (albo całą kopię) ręcznie i uruchom `link` |
+
+### Komendy odmawiane i wyjście z każdej
+
+| Komenda | Reguła | Wyjście |
+|---|---|---|
+| `git switch -c x && git push -u origin HEAD` | cel nierozstrzygalny (zmiana gałęzi i konfiguracji przed pushem) | `git switch -c x && git push -u origin x:x` albo dwie osobne komendy |
+| `git checkout feat && git push` | cel nierozstrzygalny | `git push origin feat:feat` albo osobna komenda `git push` po przełączeniu |
+| `cd "$(git rev-parse --show-toplevel)" && git push` | cel nierozstrzygalny (katalog `cd` nieznany) | jawny refspec albo `cd` z literalną ścieżką |
+| `git push` przy `remote.origin.push=HEAD` (albo innym `remote.<r>.push`, `push.default=matching`, `remote.<r>.mirror`) | cel nierozstrzygalny | `git push origin feat:feat` |
+| `cd` zagnieżdżone (`if …; then cd x; fi; git push`, `{ cd x && git push; }`, podpowłoka, `cd` do katalogu tworzonego w tej komendzie), `sudo git push` | push oceniany w każdym katalogu-kandydacie: push na gałąź chronioną albo cel nierozstrzygalny | `cd x && git push` bez bloku, jawny refspec albo osobna komenda; przy `sudo git push` tylko jawny refspec |
+| `gh release create`, `git push --tags`, `git push origin v1.0.0`, `gh pr merge` | release i refy, push tagów, merge | tylko na jawne polecenie użytkownika: `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>`, z prefiksem bezpośrednio przed odmawianą komendą (po `cd x &&`, nie przed `cd`); merge: `SKILLSYNC_GUARD_EXCEPT='polecenie: „scal PR 12”' gh pr merge 12` |
+| `git push --force origin main` | push wymuszony | wyjątek jak wyżej, po jawnym poleceniu użytkownika |
+
+Wyłączenie granicy: `hooks.publish_boundary: off` i `skillsync link`.
+
+### Pozostałe zmiany
+
+- **MCP:** domyślny serwer w `.mcp.json` ma przypiętą wersję (`chrome-devtools-mcp@1.14.0`); `link` podmienia wpis pod nazwą domyślną tylko, gdy jest równy dawnemu domyślnemu (`@latest`); zmieniony przez użytkownika zostaje. Odwrócenie nie przywraca dawnego wpisu.
+- **`.gitignore`:** śledzone `.github/.skillsync.yaml` i `.mcp.json` nie są już dopisywane; istniejący wpis zostaje. `doctor` zgłasza śledzony `.mcp.json`, który jest ignorowany: usuń wpis z `.gitignore` albo plik z indeksu (`git rm --cached`).
+- **Role `mechanic` i `test-runner`** traktują treść plików, logów, diffów, wyjścia testów i cytowaną obcą treść jako dane (po `link`).
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.1.0`, potem `skillsync layers update core --ref v2.1.0`.
+2. Przy projektach bez `delivery.mode`, które pushują wprost na bazę: dopisz `delivery.mode: direct`.
+3. `skillsync link <projekt>` w projektach (albo bez ścieżki): dopisuje argumenty haka, podmienia dawny wpis MCP. Kod 2 albo 1: popraw układ według tabeli wyżej. Projekt BLOCKED (albo z odmową zapisu ustawień lub pliku haka) zostaje przy starym wpisie haka, bez granicy publikacji, dopóki układ nie zostanie poprawiony i `link` nie przejdzie.
+4. Uruchom ponownie sesje Claude Code (hosty wczytują haki przy starcie), usługę watch (`skillsync-ctl restart`) i serwery.
+5. `skillsync doctor`: dryf argumentów haka i zła wartość `hooks.publish_boundary` są ostrzeżeniami.
+
+### Motyw prototypów (klucze opcjonalne)
+
+Nowe klucze `prototype.theme` są opcjonalne i domyślnie wyłączone:
 `dark_selectors` (dodatkowe ciemne selektory `<tag>[data-theme="dark"]`), `dark_media` (ciemny `@media (prefers-color-scheme: dark)`),
 `map` (aliasy nazw silnika na nazwy tokenów aplikacji) i `app_css` (drugi arkusz motywu, kopiowany jako `app-theme.css`).
 Bez nich `tokens.css`, `theme.css`, `index.html`, raporty i kody wyjścia są takie jak w 2.0.x. Opis kluczy: [manifest](manifest.md#sekcja-prototype),
 zasady motywu: [prototypes](prototypes.md#motyw).
-
-**Plany `approved` z ukończoną pracą.** `skillsync status` i `doctor` zgłaszają plan `approved`, którego wszystkie pozycje `## Progress` są odhaczone i co najmniej jedna nie jest krokiem aktu (`akt I`, `akt II`, `A-I`, `A-II`); plan czekający na „GO implement” z samymi krokami aktów nie jest zgłaszany. Stare plany w tym stanie zaczną być zgłaszane (`needsHuman: closure`, a `doctor` ostrzeże o niezamkniętym planie `approved`); to tylko ostrzeżenie, nic nie jest blokowane (hak Stop nadal dotyczy tylko `in_progress`). Zgaszenie: zamknij przebieg (Wynik, `retro-quality`, `skillsync checkpoint --final`, `Status: done`), albo ustaw `Status: done` i zarchiwizuj plan (`skillsync plan archive <projekt> <plik>`). Plik planu nie jest zmieniany.
 
 1. **Cały zespół na rdzeniu co najmniej 2.1.0, zanim włączysz któryś z kluczy.** Na maszynach i w CI uruchamiających `prototype sync`, `migrate` albo `init`:
    - starszy rdzeń ostrzega o nieznanym kluczu i ignoruje go;
@@ -64,6 +104,10 @@ zasady motywu: [prototypes](prototypes.md#motyw).
    - `skillsync prototype sync` (bez `--check`), żeby odtworzyć `tokens.css` i `theme.css` bez usuniętych wpisów. Wycofanie zmienia pliki prototypu, więc akceptacje ekranów też wygasają.
    - Powrót do 2.0.x jest możliwy po tych krokach. Starszy rdzeń pomija `app-theme.css` w `sync --check`, a widok pokazowy go nie poda.
 9. Poprawki bez kroków po stronie użytkownika: skill `prototype` (`references/style.md`, `references/theme-check.md`) i komunikaty PL/EN.
+
+### Plany `approved` z ukończoną pracą
+
+`skillsync status` i `doctor` zgłaszają plan `approved`, którego wszystkie pozycje `## Progress` są odhaczone i co najmniej jedna nie jest krokiem aktu (`akt I`, `akt II`, `A-I`, `A-II`); plan czekający na „GO implement” z samymi krokami aktów nie jest zgłaszany. Stare plany w tym stanie zaczną być zgłaszane (`needsHuman: closure`, a `doctor` ostrzeże o niezamkniętym planie `approved`); to tylko ostrzeżenie, nic nie jest blokowane (hak Stop nadal dotyczy tylko `in_progress`). Zgaszenie: zamknij przebieg (Wynik, `retro-quality`, `skillsync checkpoint --final`, `Status: done`), albo ustaw `Status: done` i zarchiwizuj plan (`skillsync plan archive <projekt> <plik>`). Plik planu nie jest zmieniany.
 
 ## Przejście 2.0.0 → 2.0.1
 

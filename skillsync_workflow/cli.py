@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import claude_manifest, guardhook, hooksync
+from . import boundary, claude_manifest, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
 from .common import (CONDITIONAL_SKILL_ALIASES, append_missing_lines, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
                      file_lines, is_excluded)
@@ -38,11 +38,19 @@ CODEX_NOTE = ("## Skillsync: Codex\n\n"
               "and its Codex adapter. Delegate the planned roles to native subagents from\n"
               "`.codex/agents/`; do not start this pipeline for questions or audits.\n"
               "Shared sources are in the skillsync library; do not edit generated TOML files.")
+# A pinned version, never `@latest` (CORE-2100-SEC D4): `npx` would otherwise run whatever the registry serves that day.
 DEFAULT_MCP_SERVERS = {
     "chrome-devtools": {
         "command": "npx",
-        "args": ["-y", "chrome-devtools-mcp@latest", "--browserUrl", "http://127.0.0.1:9222"],
+        "args": ["-y", "chrome-devtools-mcp@1.14.0", "--browserUrl", "http://127.0.0.1:9222"],
     }
+}
+# Former defaults per name: an entry under that name equal to one of them is ours and gets the current default;
+# any other entry stays. Append the previous value here whenever DEFAULT_MCP_SERVERS changes.
+FORMER_DEFAULT_MCP_SERVERS = {
+    "chrome-devtools": [
+        {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest", "--browserUrl", "http://127.0.0.1:9222"]},
+    ]
 }
 # Keys shared by VS Code's mcp.json and Claude Code's .mcp.json server entries.
 MCP_SERVER_KEYS = ("type", "command", "args", "env", "url", "headers")
@@ -75,7 +83,9 @@ def load_yaml(path: Path) -> dict:
 
 
 def save_yaml(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Inside an active `boundary.project` (the manifest of `add`, `import`, `skills remove`) the target is checked first (D1 K1)."""
+    boundary.check(path)
+    boundary.make_dirs(path.parent)
     with path.open("w", encoding="utf-8") as handle:
         yaml.safe_dump(data, handle, sort_keys=False, allow_unicode=False)
 
@@ -224,10 +234,21 @@ def gated_projects(args: argparse.Namespace):
     gate = LayerGate()
     status, selected = 0, []
     for manifest in project_manifests(config, getattr(args, "path", None)):
+        project_dir = manifest.parent.parent
+        if not manifest.exists() and boundary.is_link(manifest.parent) and report_blocked(project_dir):
+            status = 2   # D1 K1: `.github` (dangling or out of the project) without a manifest behind it: BLOCKED, not "missing manifest"
+            continue
         if not manifest.exists():
+            reason = boundary.refusal(project_dir, manifest) if os.path.lexists(manifest) else None
+            if reason:   # D1 K1: a dangling manifest link out of the project (or into `.git`) is never read nor created
+                print(f"[error] {manifest}: the manifest {reason}; not linked - replace the link with the file of the project")
+                status = status_code(status, 1)
+                continue
             print(f"[warn] Missing manifest: {manifest}")
             continue
-        project_dir = manifest.parent.parent
+        if report_blocked(project_dir):
+            status = 2
+            continue
         try:
             layerset = resolve_project_layers(project_dir, config, overrides, machine)
         except ValueError as exc:
@@ -245,6 +266,14 @@ def gated_projects(args: argparse.Namespace):
             continue
         selected.append((manifest, layerset))
     return config, selected, status
+
+
+def report_blocked(project_dir: Path, out=None) -> bool:
+    """D1 K1: True (the `[blocked]` lines printed) when a managed directory of the project leads out of it; checked before any write."""
+    lines = boundary.blocked_messages(project_dir)
+    for line in lines:
+        print(line, file=out or sys.stdout)
+    return bool(lines)
 
 
 def with_layers(config: dict, layerset) -> dict:
@@ -359,16 +388,20 @@ def add_gitignore_entries(gitignore_path: Path, entries: list[str], dry_run: boo
     updated = append_missing_lines(raw.decode("utf-8", errors="surrogateescape"), entries)
     if updated is None:
         return False
+    boundary.check(gitignore_path)
     if dry_run:
         print(f"[dry-run] Would update: {gitignore_path}")
         return True
-    gitignore_path.parent.mkdir(parents=True, exist_ok=True)
-    gitignore_path.write_bytes(updated.encode("utf-8", errors="surrogateescape"))
+    boundary.make_dirs(gitignore_path.parent)
+    boundary.write_bytes(gitignore_path, updated.encode("utf-8", errors="surrogateescape"))
     return True
 
 
 def ensure_gitignore(github_dir: Path, dry_run: bool = False) -> None:
-    add_gitignore_entries(github_dir / ".gitignore", ["copilot-instructions.md", "skills/", ".skillsync.yaml"], dry_run)
+    entries = ["copilot-instructions.md", "skills/"]
+    if not is_tracked(github_dir / ".skillsync.yaml"):   # a manifest tracked by git is not ignored (D5 B1); an existing entry stays
+        entries.append(".skillsync.yaml")
+    add_gitignore_entries(github_dir / ".gitignore", entries, dry_run)
 
 
 def apply_variables(content: str, manifest: dict, config: dict) -> str:
@@ -441,10 +474,11 @@ def build_instructions(project_dir: Path, manifest: dict, config: dict, dry_run:
     content = apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
 
     target = project_dir / ".github" / "copilot-instructions.md"
+    boundary.check(target)
     if dry_run:
         print(f"[dry-run] Would write: {target}")
         return
-    write_text_lf(target, content)
+    boundary.write_text(target, content)
 
 
 def claude_enabled(manifest: dict) -> bool:
@@ -515,11 +549,12 @@ def build_claude_md(project_dir: Path, manifest: dict, config: dict, dry_run: bo
     target = project_dir / "CLAUDE.md"
     if mode == "agents":
         content = CLAUDE_IMPORT
+    boundary.check(target)
     if dry_run:
         print(f"[dry-run] Would write: {target}")
         ensure_root_gitignore(project_dir, dry_run=dry_run)
         return
-    write_text_lf(target, CLAUDE_MD_HEADER + content)
+    boundary.write_text(target, CLAUDE_MD_HEADER + content)
     ensure_root_gitignore(project_dir, dry_run=dry_run)
 
 
@@ -562,6 +597,7 @@ def codex_enabled(manifest: dict, config: dict) -> bool:
 
 def write_managed_text(path: Path, content: str, state: dict, key: str, dry_run: bool = False) -> bool:
     """Derived files only: local edits are never pushed back as source or overwritten."""
+    boundary.check(path)   # a link out of the project is refused (exit 1); a link inside it is preserved as before
     if path.is_symlink() or path.exists() and (key not in state or tree_hash(path) != state[key]):
         print(f"[conflict] Preserving local file: {path}; edit library sources to regenerate")
         return False
@@ -570,8 +606,8 @@ def write_managed_text(path: Path, content: str, state: dict, key: str, dry_run:
     if dry_run:
         print(f"[dry-run] Would generate: {path}")
         return True
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_lf(path, content)
+    boundary.make_dirs(path.parent)
+    boundary.write_text(path, content)
     state[key] = tree_hash(path)
     return True
 
@@ -612,15 +648,18 @@ def update_codex_entrypoint(project_dir: Path, enabled: bool, dry_run: bool = Fa
         return
     if content == original:
         return
+    backup = target.with_name("AGENTS.md.skillsync-backup")
+    boundary.check(target)
+    if original and not backup.exists():
+        boundary.check(backup)
     if dry_run:
         print(f"[dry-run] Would update Codex entrypoint: {target}")
         return
     if original:
-        backup = target.with_name("AGENTS.md.skillsync-backup")
         if not backup.exists():
-            write_text_lf(backup, original)
+            boundary.write_text(backup, original)
         ensure_root_gitignore(project_dir, entry=backup.name)
-    write_text_lf(target, content)
+    boundary.write_text(target, content)
     if not original:
         ensure_root_gitignore(project_dir, entry="AGENTS.md")
 
@@ -693,15 +732,19 @@ def write_agents_block(project_dir: Path, manifest: dict, config: dict, dry_run:
         return "inline"
     if updated == original:
         return "agents"
+    backup = target.with_name("AGENTS.md.skillsync-backup")
+    keep_backup = bool(original) and not only_generator_block(original)
+    boundary.check(target)
+    if keep_backup and not backup.exists():
+        boundary.check(backup)
     if dry_run:
         print(f"[dry-run] Would write instructions block: {target}")
         return "agents"
-    if original and not only_generator_block(original):
-        backup = target.with_name("AGENTS.md.skillsync-backup")
+    if keep_backup:
         if not backup.exists():
-            write_text_lf(backup, original)
+            boundary.write_text(backup, original)
         ensure_root_gitignore(project_dir, entry=backup.name)
-    write_text_lf(target, updated)
+    boundary.write_text(target, updated)
     if not original:
         ensure_root_gitignore(project_dir, entry="AGENTS.md")
     return "agents"
@@ -710,6 +753,7 @@ def write_agents_block(project_dir: Path, manifest: dict, config: dict, dry_run:
 def update_codex_config(project_dir: Path, limit: int, enabled: bool, dry_run: bool = False) -> None:
     target = project_dir / ".codex" / "config.toml"
     if target.is_symlink():
+        boundary.check(target)   # a link out of the project: refused (exit 1); a link inside it stays as before
         print(f"[warn] Not modifying symlinked Codex config: {target}")
         return
     original = read_user_text(target) if target.exists() else ""
@@ -751,15 +795,17 @@ def update_codex_config(project_dir: Path, limit: int, enabled: bool, dry_run: b
         return
     if content == original:
         return
+    backup = target.with_name("config.toml.skillsync-backup")
+    boundary.check(target)
+    if original and not backup.exists():
+        boundary.check(backup)
     if dry_run:
         print(f"[dry-run] Would update native Codex settings: {target}")
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if original:
-        backup = target.with_name("config.toml.skillsync-backup")
-        if not backup.exists():
-            write_text_lf(backup, original)
-    write_text_lf(target, content)
+    boundary.make_dirs(target.parent)
+    if original and not backup.exists():
+        boundary.write_text(backup, original)
+    boundary.write_text(target, content)
 
 
 def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False, mode: str = "inline") -> None:
@@ -780,17 +826,19 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
     excluded = (defaults.get("exclude_skills") or []) + (local.get("exclude_skills") or [])
     skills = [name for name in skills if name not in excluded]
     skill_target = project_dir / ".agents" / "skills"
-    prune_managed(skill_target, "codex-skill", set(skills), roots, state, dry_run)
+    with boundary.step():
+        prune_managed(skill_target, "codex-skill", set(skills), roots, state, dry_run)
     for name in skills:
         dest = skill_target / name
         src = skill_source(config, name, method, dry_run)
         if src is None:
             print(f"[warn] Missing skill: skills/{name} (layers: {', '.join(layerset.ids) or 'none'})")
             continue
-        if dest.is_symlink() and not is_library_symlink(dest, roots):
+        if boundary.is_link(dest) and not is_library_symlink(dest, roots):   # also a junction (Windows), never replaced here
             print(f"[conflict] Preserving external skill symlink: {dest}")
             continue
-        place(src, dest, method, state, f"codex-skill:{name}", False, dry_run)
+        with boundary.step():
+            place(src, dest, method, state, f"codex-skill:{name}", False, dry_run)
     wanted = set()
     for source_name in (resolve_roles(manifest, config) if enabled else []):
         overrides = local.get("agent_overrides", {})
@@ -825,16 +873,19 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         content = "# Generated by skillsync from shared agents/*.md and codex.yaml.\n"
         content += "\n".join(f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in settings.items()) + "\n"
         tomllib.loads(content)
-        write_managed_text(project_dir / ".codex" / "agents" / filename, content, state, f"codex-agent:{filename}", dry_run)
-    prune_managed(project_dir / ".codex" / "agents", "codex-agent", wanted, roots, state, dry_run)
+        with boundary.step():
+            write_managed_text(project_dir / ".codex" / "agents" / filename, content, state, f"codex-agent:{filename}", dry_run)
+    with boundary.step():
+        prune_managed(project_dir / ".codex" / "agents", "codex-agent", wanted, roots, state, dry_run)
     instruction_path = project_dir / ".codex" / "skillsync-instructions.md"
     instruction_key = "codex-instructions:skillsync-instructions.md"
     if enabled and mode == "agents":
         # The body lives in the AGENTS.md block; drop the managed copy, keep a locally edited one.
         if instruction_path.is_file() and not instruction_path.is_symlink():
             if instruction_key in state and tree_hash(instruction_path) == state[instruction_key]:
+                boundary.check(instruction_path, "removal")
                 if not dry_run:
-                    instruction_path.unlink()
+                    boundary.remove(instruction_path)
                     state.pop(instruction_key)
             else:
                 print(f"[warn] Keeping locally edited {instruction_path}; instructions now live in AGENTS.md")
@@ -853,20 +904,25 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         if not instructions.get("template") and (project_dir / ".github" / "copilot-instructions.md").exists():
             parts.append("Read `.github/copilot-instructions.md` for project-specific instructions.\n")
         content = apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
-        write_managed_text(instruction_path, content, state, instruction_key, dry_run)
+        with boundary.step():
+            write_managed_text(instruction_path, content, state, instruction_key, dry_run)
     elif instruction_key in state and instruction_path.is_file() and not instruction_path.is_symlink() and tree_hash(instruction_path) == state[instruction_key]:
+        boundary.check(instruction_path, "removal")
         if not dry_run:
-            instruction_path.unlink()
+            boundary.remove(instruction_path)
             state.pop(instruction_key)
-    update_codex_config(project_dir, limit, enabled, dry_run)
+    with boundary.step():
+        update_codex_config(project_dir, limit, enabled, dry_run)
     if mode != "agents":
-        update_codex_entrypoint(project_dir, enabled, dry_run)
+        with boundary.step():
+            update_codex_entrypoint(project_dir, enabled, dry_run)
     if enabled and not dry_run:
         for directory, entries in ((project_dir / ".codex", ["config.toml", "config.toml.skillsync-backup", "skillsync-instructions.md"] + ["agents/" + name for name in sorted(wanted)]),
                                    (project_dir / ".agents", ["skills/" + name for name in skills])):
-            directory.mkdir(parents=True, exist_ok=True)
-            for entry in entries:
-                ensure_root_gitignore(directory, entry=entry)
+            with boundary.step():
+                boundary.make_dirs(directory)
+                for entry in entries:
+                    ensure_root_gitignore(directory, entry=entry)
     save_state(project_dir, state, dry_run)
 
 
@@ -953,13 +1009,17 @@ def ensure_link_on_open(project_dir: Path, manifest: dict, config: dict, dry_run
         message = f"[update] Added folder-open sync: {target}"
         dry_message = f"[dry-run] Would add folder-open sync: {target}"
     data["tasks"] = tasks
+    backup = target.with_name("tasks.json.skillsync-backup")
+    boundary.check(target)
+    if original:
+        boundary.check(backup)
     if dry_run:
         print(dry_message)
         return
-    target.parent.mkdir(parents=True, exist_ok=True)
+    boundary.make_dirs(target.parent)
     if original:
-        write_text_lf(target.with_name("tasks.json.skillsync-backup"), original)
-    write_text_lf(target, json_file_text(data, original))
+        boundary.write_text(backup, original)
+    boundary.write_text(target, json_file_text(data, original))
     print(message)
 
 
@@ -974,8 +1034,9 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
 
     layerset = config_layers(config)
     cursor_rules_dir = project_dir / ".cursor" / "rules"
+    boundary.check(cursor_rules_dir)
     if not dry_run:
-        cursor_rules_dir.mkdir(parents=True, exist_ok=True)
+        boundary.make_dirs(cursor_rules_dir)
 
     rules_config = cursor_config.get("rules") or {}
 
@@ -985,11 +1046,13 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
         text = read_instruction(layerset, base_template)
         if text is not None:
             dest = cursor_rules_dir / "base.mdc"
-            if dry_run:
-                print(f"[dry-run] Would write: {dest}")
-            else:
-                content = apply_variables(text, manifest, config)
-                write_text_lf(dest, content)
+            with boundary.step():
+                boundary.check(dest)
+                if dry_run:
+                    print(f"[dry-run] Would write: {dest}")
+                else:
+                    content = apply_variables(text, manifest, config)
+                    boundary.write_text(dest, content)
         else:
             print(f"[warn] Missing cursor base template: {missing_instruction(layerset, base_template)}")
 
@@ -999,11 +1062,13 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
         text = read_instruction(layerset, project_template)
         if text is not None:
             dest = cursor_rules_dir / "project.mdc"
-            if dry_run:
-                print(f"[dry-run] Would write: {dest}")
-            else:
-                content = apply_variables(text, manifest, config)
-                write_text_lf(dest, content)
+            with boundary.step():
+                boundary.check(dest)
+                if dry_run:
+                    print(f"[dry-run] Would write: {dest}")
+                else:
+                    content = apply_variables(text, manifest, config)
+                    boundary.write_text(dest, content)
         else:
             print(f"[warn] Missing cursor project template: {missing_instruction(layerset, project_template)}")
 
@@ -1021,11 +1086,16 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
                 if existing.name in reserved_names:
                     continue
                 if existing.suffix == ".mdc" and existing.name not in managed_names:
-                    if dry_run:
-                        print(f"[dry-run] Would remove obsolete cursor rule: {existing.name}")
-                        continue
-                    existing.unlink()
-                    print(f"[clean] Removed obsolete cursor rule: {existing.name}")
+                    with boundary.step():
+                        if boundary.is_link(existing):
+                            boundary.check_entry(existing)
+                        else:
+                            boundary.check(existing, "removal")
+                        if dry_run:
+                            print(f"[dry-run] Would remove obsolete cursor rule: {existing.name}")
+                            continue
+                        boundary.remove(existing)
+                        print(f"[clean] Removed obsolete cursor rule: {existing.name}")
 
         for skill in skills:
             found = layerset.resolve(f"skills/{skill}/SKILL.md")
@@ -1034,18 +1104,24 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
                 continue
             src = found[1]
             dest = cursor_rules_dir / f"{skill}.mdc"
-            if dest.exists() or dest.is_symlink():
-                if dest.is_symlink() and dest.resolve() == src.resolve():
-                    continue
+            with boundary.step():
+                if dest.exists() or dest.is_symlink():
+                    if dest.is_symlink() and dest.resolve() == src.resolve():
+                        continue
+                    if boundary.is_link(dest):
+                        boundary.check_entry(dest)
+                    else:
+                        boundary.check(dest, "removal")
+                    if dry_run:
+                        print(f"[dry-run] Would replace: {dest}")
+                        continue
+                    boundary.remove(dest)
+                boundary.check_entry(dest, "write")
                 if dry_run:
-                    print(f"[dry-run] Would replace: {dest}")
+                    print(f"[dry-run] Would create: {dest}")
                     continue
-                dest.unlink()
-            if dry_run:
-                print(f"[dry-run] Would create: {dest}")
-                continue
-            if method == "copy" or not try_symlink(src, dest):
-                shutil.copy2(src, dest)
+                if method == "copy" or not try_symlink(src, dest):
+                    boundary.copy_file(src, dest)
 
     ensure_cursor_gitignore(cursor_rules_dir, dry_run=dry_run)
 
@@ -1120,17 +1196,18 @@ class Source:
         return tree_hash(self.link) if self.files is None else files_hash(self.files)
 
     def copy_to(self, dest: Path) -> None:
-        if dest.exists() or dest.is_symlink():
+        if dest.exists() or boundary.is_link(dest):
             remove_item(dest)
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        boundary.make_dirs(dest.parent)
         if self.files is None:
-            shutil.copy2(self.link, dest)
+            boundary.copy_file(self.link, dest)
             return
+        boundary.check(dest)
         dest.mkdir()
         for rel, path in sorted(self.files.items()):
             target = dest / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target)
+            boundary.make_dirs(target.parent)
+            boundary.copy_file(path, target)
 
 
 # Copy-mode state (K4): `files: {"<kind>:<name>[/<rel>]": {"owner": <layer id>, "base": <hash>}}`, one
@@ -1251,8 +1328,8 @@ def copy_untouched(path: Path, state: dict, key: str) -> bool:
     if isinstance(legacy, str):
         return tree_hash(path) == legacy
     entries = copy_entries(state, key)
-    if not entries:
-        return False
+    if not entries or any(boundary.unsafe_relative(rel) for rel in entries):
+        return False   # a path of the state that could point anywhere: never "untouched", the copy stays
     for rel, entry in entries.items():
         target = _copy_path(path, rel)
         if target.exists() and (entry.get("base") is None or tree_hash(target) != entry["base"]):
@@ -1283,9 +1360,7 @@ def _project_of(dest: Path) -> Path:
 def _remove_empty_parents(path: Path, stop: Path) -> None:
     current = path.parent
     while current != stop and stop in current.parents:
-        try:
-            current.rmdir()
-        except OSError:
+        if not boundary.remove_empty_dir(current):
             return
         current = current.parent
 
@@ -1300,6 +1375,10 @@ def merge_copy(src: "Source", dest: Path, state: dict, key: str, dry_run: bool =
         print(f"[conflict] {dest} and the library both changed; not overwriting - resolve manually")
         return
     entries = copy_entries(state, key)
+    unsafe = sorted(rel for rel in entries if boundary.unsafe_relative(rel))
+    if unsafe:   # D1 K1: `..` or an absolute path in the state could point anywhere; nothing of this copy is written or removed
+        boundary.reject(f"{dest}: the copy state ({STATE_FILE.as_posix()}) holds an unsafe path {_entry_key(key, unsafe[0])} "
+                        "(`..` or absolute); refused, nothing of this copy written or removed - fix or delete the entry")
     refreshed, local, conflict = False, False, False
     for rel in sorted(set(sources) | set(entries)):
         target = _copy_path(dest, rel)
@@ -1312,10 +1391,11 @@ def merge_copy(src: "Source", dest: Path, state: dict, key: str, dry_run: bool =
             if not target.exists():
                 drop_copy_entry(state, key, rel)
             elif base is not None and tree_hash(target) == base:
+                boundary.check(target, "removal")
                 if dry_run:
                     print(f"[dry-run] Would update copy: {dest}")
                     return
-                target.unlink()
+                boundary.remove(target)
                 _remove_empty_parents(target, dest)
                 drop_copy_entry(state, key, rel)
                 refreshed = True
@@ -1330,11 +1410,12 @@ def merge_copy(src: "Source", dest: Path, state: dict, key: str, dry_run: bool =
             if entry is not None:
                 conflict = True
                 continue
+            boundary.check(target)
             if dry_run:
                 print(f"[dry-run] Would update copy: {dest}")
                 return
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+            boundary.make_dirs(target.parent)
+            boundary.copy_file(source, target)
             set_copy_entry(state, key, rel, src.owner(rel), source_hash)
             refreshed = True
             continue
@@ -1342,10 +1423,11 @@ def merge_copy(src: "Source", dest: Path, state: dict, key: str, dry_run: bool =
         if current == source_hash:
             set_copy_entry(state, key, rel, src.owner(rel), source_hash)
         elif base is not None and current == base:
+            boundary.check(target)
             if dry_run:
                 print(f"[dry-run] Would update copy: {dest}")
                 return
-            shutil.copy2(source, target)
+            boundary.copy_file(source, target)
             set_copy_entry(state, key, rel, src.owner(rel), source_hash)
             refreshed = True
         elif entry is None:
@@ -1385,26 +1467,26 @@ def save_state(project_dir: Path, state: dict, dry_run: bool = False) -> None:
     state_path = project_dir / STATE_FILE
     if not state and not state_path.exists():
         return
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    write_text_lf(state_path, json.dumps(state, indent=2, sort_keys=True) + "\n")
+    boundary.check(state_path)   # D1 K1: only inside the project (`link` and `push` run with an active `boundary.project`)
+    boundary.make_dirs(state_path.parent)
+    boundary.write_text(state_path, json.dumps(state, indent=2, sort_keys=True) + "\n")
     add_gitignore_entries(state_path.parent / ".gitignore", [STATE_FILE.name])
 
 
 def remove_item(path: Path) -> None:
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        rmtree_force(path)
+    """A link or junction goes as an entry (never its target); a file or a tree after the check of the boundary (D1 K1)."""
+    boundary.remove(path)
 
 
 def copy_item(src: Path, dest: Path) -> None:
-    if dest.exists() or dest.is_symlink():
+    if dest.exists() or boundary.is_link(dest):
         remove_item(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    boundary.make_dirs(dest.parent)
+    boundary.check(dest)
     if src.is_dir():
         shutil.copytree(src, dest)
     else:
-        shutil.copy2(src, dest)
+        boundary.copy_file(src, dest)
 
 
 _TRUE_VALUES = ("1", "true", "yes", "on")
@@ -1432,6 +1514,7 @@ def symlinks_disabled() -> bool:
 
 def try_symlink(src: Path, dest: Path) -> bool:
     global _symlink_warned
+    boundary.check_entry(dest, "write")
     if symlinks_disabled():
         return False
     try:
@@ -1444,39 +1527,73 @@ def try_symlink(src: Path, dest: Path) -> bool:
         return False
 
 
+def same_as_source(dest: Path, src: "Source") -> bool:
+    """A directory (or file) that skillsync did not record equals the source (D1 K1): the same regular files with the same content (line endings
+    do not count, empty directories do not count). A link anywhere inside, or `.git` anywhere inside, makes it different."""
+    if src.files is None:
+        return dest.is_file() and not boundary.is_link(dest) and src.link is not None and tree_hash(dest) == src.hash()
+    if not dest.is_dir() or boundary.is_link(dest):
+        return False
+    files = {}
+    for current, dirs, names in os.walk(dest, followlinks=False):
+        base = Path(current)
+        for name in list(dirs) + list(names):
+            if name == ".git" or boundary.is_link(base / name):
+                return False
+        for name in names:
+            path = base / name
+            if not path.is_file():
+                return False
+            files[path.relative_to(dest).as_posix()] = path
+    return files_hash(files) == src.hash()
+
+
+def take_away_message(dest: Path, name: str) -> str:
+    return (f"[error] {dest}: not created by skillsync (no link, no copy in the state) and different from the skill {name} of the layers; "
+            "kept, not overwritten - przenieś albo usuń (move it out or delete it), then run `skillsync link` again")
+
+
 def place(src, dest: Path, method: str, state: dict, key: str, owned: bool, dry_run: bool = False) -> None:
     """Link (or copy) a layer item to dest.
 
     `src` is a `Source` (a `Path` is wrapped). Copies are tracked in `state` (hash of the source
     content at copy time) so a local edit is never silently overwritten and `push` can send it back.
-    `owned` means the whole target directory belongs to skillsync (.github/skills); otherwise (.claude/*)
-    real files that skillsync did not create are left alone.
+    `owned` means the target directory is managed by skillsync (.github/skills); its entries of ours are a link or junction, a link that git wrote
+    as a file, and a copy of the state. A directory or file there that skillsync did not create is taken over only when it equals the source;
+    otherwise it stays and the project fails (exit 1). Elsewhere (.claude/*) real files that skillsync did not create are left alone.
     """
     if not isinstance(src, Source):
         src = Source.from_path(src)
-    if dest.is_symlink():
+    if boundary.is_link(dest):
         if method != "copy" and src.link is not None and dest.resolve() == src.link.resolve():
             return
+        boundary.check_entry(dest)
         if dry_run:
             print(f"[dry-run] Would replace: {dest}")
             return
-        dest.unlink()
+        boundary.remove_entry_link(dest)
     elif dest.exists():
         if copy_tracked(state, key):
             merge_copy(src, dest, state, key, dry_run)  # per file `{owner, base}` (K4)
             return
-        if not owned and not checked_out_link(dest):   # a link that git checked out as a file (core.symlinks off) is replaced, the user's file is not
-            print(f"[warn] Skipping {dest}: exists and is not managed by skillsync; to let skillsync manage it, delete it (keep your own changes elsewhere) and run `skillsync link` again")
-            return
+        if not checked_out_link(dest):   # a link that git checked out as a file (core.symlinks off) is replaced, the user's file is not
+            if not owned:
+                print(f"[warn] Skipping {dest}: exists and is not managed by skillsync; to let skillsync manage it, delete it (keep your own changes elsewhere) and run `skillsync link` again")
+                return
+            if not same_as_source(dest, src):
+                boundary.fail(take_away_message(dest, dest.name))
+                return
+        boundary.check(dest, "removal")
         if dry_run:
             print(f"[dry-run] Would replace: {dest}")
             return
         remove_item(dest)
 
+    boundary.check_entry(dest, "write")
     if dry_run:
         print(f"[dry-run] Would create: {dest}")
         return
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    boundary.make_dirs(dest.parent)
     if method != "copy" and src.link is not None and try_symlink(src.link, dest):
         drop_copy(state, key)
         return
@@ -1488,31 +1605,46 @@ def prune_managed(target_dir: Path, prefix: str, wanted: set, library_root, stat
                   dry_run: bool = False, owned: bool = False) -> None:
     """Remove entries in target_dir that are no longer wanted.
 
-    owned=True (.github/skills): anything unwanted goes. Otherwise only symlinks into a layer, the
-    composite cache or `legacy_library` (`library_root`: a root or a list of roots, see
+    owned=True (.github/skills): only entries of ours go - a link or junction (the entry, never its target), a link that git wrote as a file and an
+    untouched copy of the state; anything else (a directory or file skillsync did not create, a copy with local changes) stays with a warning.
+    Otherwise only symlinks into a layer, the composite cache or `legacy_library` (`library_root`: a root or a list of roots, see
     `managed_roots`) and untouched managed copies are removed - hand-written files are never touched.
     """
     if not target_dir.exists():
         return
-    for existing in target_dir.iterdir():
+    for existing in sorted(target_dir.iterdir()):
         if existing.name in wanted or existing.name == ".gitignore":
             continue
         key = f"{prefix}:{existing.name}"
         removable = False
         if owned:
-            removable = existing.is_symlink() or existing.is_dir()
+            if boundary.is_link(existing) or checked_out_link(existing):
+                removable = True
+            elif copy_tracked(state, key) and existing.exists():
+                removable = copy_untouched(existing, state, key)
+                if not removable:
+                    print(f"[warn] Keeping {existing}: an obsolete copy with local changes; push them (`skillsync push`) or delete it")
+            else:
+                print(f"[warn] Keeping {existing}: not created by skillsync (no link, no copy in the state); move it out of {target_dir} or delete it")
         elif is_library_symlink(existing, library_root):
             removable = True
         elif copy_tracked(state, key) and existing.exists() and not existing.is_symlink():
             removable = copy_untouched(existing, state, key)
         if not removable:
             continue
-        if dry_run:
-            print(f"[dry-run] Would remove obsolete: {existing.name}")
-            continue
-        remove_item(existing)
-        drop_copy(state, key)
-        print(f"[clean] Removed obsolete: {existing.name}")
+        with boundary.step():
+            if boundary.is_link(existing):
+                boundary.check_entry(existing)
+            else:
+                boundary.check(existing, "removal")
+                for rel in sorted(copy_entries(state, key)):   # D1 K1: a file of the copy reached through a link out of the project: refused
+                    boundary.check(_copy_path(existing, rel), "removal")
+            if dry_run:
+                print(f"[dry-run] Would remove obsolete: {existing.name}")
+                continue
+            remove_item(existing)
+            drop_copy(state, key)
+            print(f"[clean] Removed obsolete: {existing.name}")
 
 
 def is_library_symlink(path: Path, library_root) -> bool:
@@ -2225,15 +2357,17 @@ def build_claude_agents(project_dir: Path, manifest: dict, config: dict, dry_run
 
     method = (manifest.get("sync") or {}).get("method", "symlink")
     state = load_state(project_dir)
-    prune_managed(agents_target, "claude-agent", {f"{a}.md" for a in agent_names}, managed_roots(layerset), state, dry_run)
+    with boundary.step():
+        prune_managed(agents_target, "claude-agent", {f"{a}.md" for a in agent_names}, managed_roots(layerset), state, dry_run)
 
     for agent in agent_names:
         found = layerset.resolve(f"agents/{agent}.md")
         if found is None:
             print(f"[warn] Missing agent in library: {agent}")
             continue
-        place(Source(found[1], owners={"": found[0].id}), agents_target / f"{agent}.md", method, state,
-              f"claude-agent:{agent}.md", False, dry_run)
+        with boundary.step():
+            place(Source(found[1], owners={"": found[0].id}), agents_target / f"{agent}.md", method, state,
+                  f"claude-agent:{agent}.md", False, dry_run)
     save_state(project_dir, state, dry_run)
 
 
@@ -2249,14 +2383,16 @@ def build_claude_skills(project_dir: Path, manifest: dict, config: dict, dry_run
 
     method = (manifest.get("sync") or {}).get("method", "symlink")
     state = load_state(project_dir)
-    prune_managed(skills_target, "claude-skill", set(skills), managed_roots(config_layers(config)), state, dry_run)
+    with boundary.step():
+        prune_managed(skills_target, "claude-skill", set(skills), managed_roots(config_layers(config)), state, dry_run)
 
     for skill in skills:
         src = skill_source(config, skill, method, dry_run)
         if src is None:
             print(f"[warn] Missing skill in library: {skill}")
             continue
-        place(src, skills_target / skill, method, state, f"claude-skill:{skill}", False, dry_run)
+        with boundary.step():
+            place(src, skills_target / skill, method, state, f"claude-skill:{skill}", False, dry_run)
     save_state(project_dir, state, dry_run)
 
 
@@ -2290,9 +2426,12 @@ def build_claude_output_styles(project_dir: Path, manifest: dict, config: dict, 
                 print(f"[warn] Missing output style in library: {name} (core layer)")
                 continue
             if dest.is_symlink():
-                print(f"[warn] Skipping {dest}: a link is not managed by skillsync; to let skillsync manage it, delete it and run `skillsync link` again")
+                with boundary.step():
+                    boundary.check(dest)   # D1 K1: a link out of the project is refused (exit 1); a link inside it is skipped as before
+                    print(f"[warn] Skipping {dest}: a link is not managed by skillsync; to let skillsync manage it, delete it and run `skillsync link` again")
                 continue
-            place(Source(found[1], owners={"": found[0].id}), dest, "copy", state, key, False, dry_run)
+            with boundary.step():
+                place(Source(found[1], owners={"": found[0].id}), dest, "copy", state, key, False, dry_run)
             if copy_tracked(state, key) and dest.is_file() and not dest.is_symlink():
                 entries.append(f"output-styles/{name}")
             continue
@@ -2307,20 +2446,19 @@ def build_claude_output_styles(project_dir: Path, manifest: dict, config: dict, 
                 ours = False
         if not ours:
             continue
-        if dry_run:
-            print(f"[dry-run] Would remove obsolete: {name}")
-            continue
-        remove_item(dest)
-        drop_copy(state, key)
-        print(f"[clean] Removed obsolete: {name}")
+        with boundary.step():
+            boundary.check(dest, "removal")
+            if dry_run:
+                print(f"[dry-run] Would remove obsolete: {name}")
+                continue
+            remove_item(dest)
+            drop_copy(state, key)
+            print(f"[clean] Removed obsolete: {name}")
     save_state(project_dir, state, dry_run)
     if wanted:
         ensure_claude_gitignore(project_dir / ".claude", entries, dry_run=dry_run)
-    elif not dry_run:
-        try:
-            target.rmdir()   # only when empty: a user's files keep the directory
-        except OSError:
-            pass
+    elif not dry_run and target.is_dir():
+        boundary.remove_empty_dir(target)   # only when empty: a user's files keep the directory
 
 
 def build_claude_hooks(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False) -> None:
@@ -2337,14 +2475,13 @@ def build_claude_hooks(project_dir: Path, manifest: dict, config: dict, dry_run:
     hook_src = found[1]
 
     dest = project_dir / ".claude" / "hooks" / "check-tests.py"
+    boundary.check(dest)
 
     if dry_run:
         print(f"[dry-run] Would write: {dest}")
         return
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(hook_src, dest)
-    dest.chmod(dest.stat().st_mode | 0o111)
+    boundary.install_file(hook_src, dest, executable=True)
 
 
 def build_stop_hook_entry(config: dict, test_command: str) -> dict:
@@ -2396,13 +2533,12 @@ def copy_closure_script(project_dir: Path, config: dict, dry_run: bool = False) 
         return False
     hook_src = found[1]
     dest = project_dir / CLOSURE_HOOK
+    boundary.check(dest)
     if dry_run:
         print(f"[dry-run] Would write: {dest}")
         return True
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(hook_src, dest)
-        dest.chmod(dest.stat().st_mode | 0o111)
+        boundary.install_file(hook_src, dest, executable=True)
     except OSError as error:
         print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
         return False
@@ -2413,11 +2549,12 @@ def remove_closure_script(project_dir: Path, dry_run: bool = False) -> None:
     # Kopia hooka jest nasza (osobna nazwa pliku w .claude/hooks); dowiazan nie ruszamy.
     dest = project_dir / CLOSURE_HOOK
     if dest.is_file() and not dest.is_symlink():
+        boundary.check(dest, "removal")
         if dry_run:
             print(f"[dry-run] Would remove: {dest}")
             return
         try:
-            dest.unlink()
+            boundary.remove(dest)
         except OSError as error:
             print(f"[warn] Nie udalo sie usunac {dest}: {error}")
 
@@ -2530,13 +2667,12 @@ def copy_guard_script(project_dir: Path, config: dict, dry_run: bool = False) ->
         print("[warn] Missing hook script in library: hooks/guard-commands.py (core layer)")
         return False
     dest = project_dir / guardhook.GUARD_HOOK
+    boundary.check(dest)
     if dry_run:
         print(f"[dry-run] Would write: {dest}")
         return True
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(found[1], dest)
-        dest.chmod(dest.stat().st_mode | 0o111)
+        boundary.install_file(found[1], dest, executable=True)
     except OSError as error:
         print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
         return False
@@ -2551,12 +2687,12 @@ def copy_attribution_data(project_dir: Path, dry_run: bool = False) -> bool:
     if not source.is_file():
         print("[warn] Missing attribution patterns in the package: data/attribution-patterns.json")
         return False
+    boundary.check(dest)
     if dry_run:
         print(f"[dry-run] Would write: {dest}")
         return True
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, dest)
+        boundary.install_file(source, dest)
     except OSError as error:
         print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
         return False
@@ -2567,11 +2703,12 @@ def remove_guard_script(project_dir: Path, dry_run: bool = False) -> None:
     for name in (guardhook.GUARD_HOOK, guardhook.TESTS_HOOK, guardhook.TOOLS_HOOK, guardhook.ATTRIBUTION_HOOK):
         dest = project_dir / name
         if dest.is_file() and not dest.is_symlink():
+            boundary.check(dest, "removal")
             if dry_run:
                 print(f"[dry-run] Would remove: {dest}")
                 continue
             try:
-                dest.unlink()
+                boundary.remove(dest)
             except OSError as error:
                 print(f"[warn] Nie udalo sie usunac {dest}: {error}")
 
@@ -2587,12 +2724,12 @@ def copy_test_files(project_dir: Path, config: dict, dry_run: bool = False) -> b
     ok = True
     for source, name in ((found[1], guardhook.TESTS_HOOK), (table, guardhook.TOOLS_HOOK)):
         dest = project_dir / name
+        boundary.check(dest)
         if dry_run:
             print(f"[dry-run] Would write: {dest}")
             continue
         try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, dest)
+            boundary.install_file(source, dest)
         except OSError as error:
             print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
             ok = False
@@ -2603,11 +2740,12 @@ def remove_test_files(project_dir: Path, dry_run: bool = False) -> None:
     for name in (guardhook.TESTS_HOOK, guardhook.TOOLS_HOOK):
         dest = project_dir / name
         if dest.is_file() and not dest.is_symlink():
+            boundary.check(dest, "removal")
             if dry_run:
                 print(f"[dry-run] Would remove: {dest}")
                 continue
             try:
-                dest.unlink()
+                boundary.remove(dest)
             except OSError as error:
                 print(f"[warn] Nie udalo sie usunac {dest}: {error}")
 
@@ -2626,7 +2764,8 @@ def merge_guard_settings(project_dir: Path, manifest: dict, config: dict, want: 
             print(f"[warn] {settings_path}: `attribution` switched on, set to the empty form (the ban on AI attribution cannot be turned off)")
     _, allow, _ = guardhook.hook_settings(manifest)
     entry = guardhook.hook_entry(config.get("python_command", "python3"), guard_mode(manifest, config), allow, guard_tests_config(manifest, config),
-                                 hooksync.commit_mode(manifest, project_skills(manifest, config))) if want else None
+                                 hooksync.commit_mode(manifest, project_skills(manifest, config)),
+                                 guardhook.publish_config(manifest, project_dir)) if want else None
     return hooksync.merge_entry(settings_path, "PreToolUse", entry, guardhook.is_guard_hook, want, dry_run, backup="earliest",
                                 extra={"attribution": dict(guardhook.ATTRIBUTION_SETTING)} if want else None,
                                 same=hooksync.guard_same(entry) if want else None)
@@ -2636,16 +2775,19 @@ def sync_guard_hook(project_dir: Path, manifest: dict, config: dict, dry_run: bo
     """Script and entry stay consistent: the entry only with the script, the script goes after the entry is removed."""
     if not claude_enabled(manifest):
         return
-    for reason in guardhook.hook_settings(manifest)[2] + guardhook.test_settings(manifest)[3]:
+    for reason in guardhook.hook_settings(manifest)[2] + guardhook.test_settings(manifest)[3] + guardhook.publish_settings(manifest)[1]:
         print(f"[warn] {reason}")
     if guard_wanted(manifest, config):
         copied = copy_guard_script(project_dir, config, dry_run)
-        if copied:
-            copy_attribution_data(project_dir, dry_run)   # a missing copy leaves the ban silent; doctor reports it
-        if guard_tests_config(manifest, config) is not None:
-            copy_test_files(project_dir, config, dry_run)   # missing files: the test part stays silent, the delete guard is unaffected
-        else:
-            remove_test_files(project_dir, dry_run)
+        # D1 K1: a refused data file (reported, exit 1) must not skip the entry of the guard below
+        with boundary.step():
+            if copied:
+                copy_attribution_data(project_dir, dry_run)   # a missing copy leaves the ban silent; doctor reports it
+        with boundary.step():
+            if guard_tests_config(manifest, config) is not None:
+                copy_test_files(project_dir, config, dry_run)   # missing files: the test part stays silent, the delete guard is unaffected
+            else:
+                remove_test_files(project_dir, dry_run)
         merge_guard_settings(project_dir, manifest, config, copied, dry_run)
     elif merge_guard_settings(project_dir, manifest, config, False, dry_run):
         remove_guard_script(project_dir, dry_run)
@@ -2699,16 +2841,19 @@ def merge_claude_settings(project_dir: Path, manifest: dict, config: dict, dry_r
     if updated == existing:
         return
 
+    backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
+    boundary.check(settings_path)
+    if settings_path.exists():
+        boundary.check(backup_path)
     if dry_run:
         print(f"[dry-run] Would update: {settings_path}")
         return
 
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    boundary.make_dirs(settings_path.parent)
     if settings_path.exists():
-        backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
-        write_text_lf(backup_path, read_user_text(settings_path))
+        boundary.write_text(backup_path, read_user_text(settings_path))
 
-    write_text_lf(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
+    boundary.write_text(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
     print(f"Updated: {settings_path}")
 
 
@@ -2832,10 +2977,14 @@ def build_claude_mcp(project_dir: Path, manifest: dict, config: dict, dry_run: b
 
     servers = dict(existing.get("mcpServers") or {})
     for name, server in wanted.items():
+        former = [] if authoritative else FORMER_DEFAULT_MCP_SERVERS.get(name, [])
         if name in servers and not authoritative:
-            continue
-        if name not in servers and server in servers.values():
-            continue  # identical config already present under another name - do not duplicate it
+            if servers[name] not in former:
+                continue  # the user's entry stays
+            if server in (value for key, value in servers.items() if key != name):
+                continue  # a former default of ours, but the current one is already under another name - do not duplicate it
+        elif name not in servers and (server in servers.values() or any(value in former for value in servers.values())):
+            continue  # identical config (also a former default) already present under another name - do not duplicate it
         servers[name] = server
     if not servers:
         return
@@ -2843,12 +2992,14 @@ def build_claude_mcp(project_dir: Path, manifest: dict, config: dict, dry_run: b
     updated = dict(existing)
     updated["mcpServers"] = servers
     if updated != existing:
+        boundary.check(target)
         if dry_run:
             print(f"[dry-run] Would write: {target}")
         else:
-            write_text_lf(target, json_file_text(updated, read_user_text(target) if target.exists() else ""))
+            boundary.write_text(target, json_file_text(updated, read_user_text(target) if target.exists() else ""))
             print(f"Updated: {target}")
-    ensure_root_gitignore(project_dir, dry_run=dry_run, entry=".mcp.json")
+    if not is_tracked(target):   # a `.mcp.json` tracked by git is not ignored (D5 B2); an existing entry stays
+        ensure_root_gitignore(project_dir, dry_run=dry_run, entry=".mcp.json")
 
 
 def claude_gitignore_entries(manifest: dict, config: dict) -> list[str]:
@@ -2869,19 +3020,22 @@ def ensure_claude_gitignore(claude_dir: Path, entries: list[str], dry_run: bool 
     add_gitignore_entries(claude_dir / ".gitignore", entries, dry_run)
 
 
-def link_project(manifest_path: Path, config: dict, dry_run: bool = False, layerset=None) -> None:
+def link_project(manifest_path: Path, config: dict, dry_run: bool = False, layerset=None) -> int:
     """Generate the artefacts of one project from its LayerSet (`layerset`, else resolved from the
-    machine config by the project path; `cmd_link` resolves and gates it first)."""
+    machine config by the project path; `cmd_link` resolves and gates it first). Returns 1 when a write or removal was refused by the boundary
+    of the project or an entry of `.github/skills` is in the way (D1 K1; the other artefacts are still generated), else 0."""
     manifest = load_yaml(manifest_path)
     project_dir = manifest_path.parent.parent
     if layerset is None:
         layerset = config.get(LAYERSET_KEY) or resolve_project_layers(project_dir, config)
     config = with_layers(config, layerset)
     _layer_links_cache.clear()
-    try:
-        _link_project(manifest, project_dir, config, dry_run)
-    finally:
-        release_composed_lock()
+    with boundary.project(project_dir) as ctx:
+        try:
+            _link_project(manifest, project_dir, config, dry_run)
+        finally:
+            release_composed_lock()
+    return 1 if ctx.failed else 0
 
 
 def uses_composed_cache(project_dir: Path, manifest: dict, config: dict, skills: list) -> bool:
@@ -2902,6 +3056,8 @@ def uses_composed_cache(project_dir: Path, manifest: dict, config: dict, skills:
 
 
 def _link_project(manifest: dict, project_dir: Path, config: dict, dry_run: bool) -> None:
+    """Runs inside `boundary.project(project_dir)`: every step is one `boundary.step()`, so a refused write (already reported) does not stop
+    the other artefacts of the project."""
     layerset = config_layers(config)
     skills = project_skills(manifest, config)
     if not dry_run and uses_composed_cache(project_dir, manifest, config, skills):
@@ -2909,49 +3065,59 @@ def _link_project(manifest: dict, project_dir: Path, config: dict, dry_run: bool
 
     github_dir = project_dir / ".github"
     skills_target = github_dir / "skills"
-    if not dry_run:
-        skills_target.mkdir(parents=True, exist_ok=True)
+    with boundary.step():
+        boundary.check(skills_target)
+        if not dry_run:
+            boundary.make_dirs(skills_target)
 
     method = (manifest.get("sync") or {}).get("method", "symlink")
 
     state = load_state(project_dir)
-    prune_managed(skills_target, "github-skill", set(skills), managed_roots(layerset), state, dry_run, owned=True)
+    with boundary.step():
+        prune_managed(skills_target, "github-skill", set(skills), managed_roots(layerset), state, dry_run, owned=True)
 
     for skill in skills:
         src = skill_source(config, skill, method, dry_run)
         if src is None:
             print(f"[warn] Missing skill in library: {skill}")
             continue
-        place(src, skills_target / skill, method, state, f"github-skill:{skill}", True, dry_run)
-    save_state(project_dir, state, dry_run)
+        with boundary.step():
+            place(src, skills_target / skill, method, state, f"github-skill:{skill}", True, dry_run)
+    with boundary.step():
+        save_state(project_dir, state, dry_run)
 
-    build_instructions(project_dir, manifest, config, dry_run=dry_run)
-    build_cursor_rules(project_dir, manifest, config, dry_run=dry_run)
-    mode = write_agents_block(project_dir, manifest, config, dry_run=dry_run)
-    build_claude_md(project_dir, manifest, config, dry_run=dry_run, mode=mode)
+    def run(function, *args, **kwargs):
+        with boundary.step():
+            return function(*args, **kwargs)
+        return None
+
+    run(build_instructions, project_dir, manifest, config, dry_run=dry_run)
+    run(build_cursor_rules, project_dir, manifest, config, dry_run=dry_run)
+    mode = run(write_agents_block, project_dir, manifest, config, dry_run=dry_run) or "inline"
+    run(build_claude_md, project_dir, manifest, config, dry_run=dry_run, mode=mode)
     if claude_enabled(manifest):
-        build_claude_agents(project_dir, manifest, config, dry_run=dry_run)
-        build_claude_skills(project_dir, manifest, config, dry_run=dry_run)
-        build_claude_hooks(project_dir, manifest, config, dry_run=dry_run)
-        build_claude_output_styles(project_dir, manifest, config, dry_run=dry_run)
-        merge_claude_settings(project_dir, manifest, config, dry_run=dry_run)
-        sync_closure_hook(project_dir, manifest, config, dry_run=dry_run)
-        sync_guard_hook(project_dir, manifest, config, dry_run=dry_run)
-        hooksync.sync_hooks(project_dir, manifest, config, dry_run=dry_run)
-        build_claude_mcp(project_dir, manifest, config, dry_run=dry_run)
-        ensure_claude_gitignore(project_dir / ".claude", claude_gitignore_entries(manifest, config), dry_run=dry_run)
-        ensure_claude_gitignore(project_dir / ".claude", closure_gitignore_entries(manifest, config), dry_run=dry_run)
-        ensure_claude_gitignore(project_dir / ".claude", guard_gitignore_entries(manifest, config), dry_run=dry_run)
-        ensure_claude_gitignore(project_dir / ".claude", hooksync.gitignore_entries(manifest, config), dry_run=dry_run)
+        run(build_claude_agents, project_dir, manifest, config, dry_run=dry_run)
+        run(build_claude_skills, project_dir, manifest, config, dry_run=dry_run)
+        run(build_claude_hooks, project_dir, manifest, config, dry_run=dry_run)
+        run(build_claude_output_styles, project_dir, manifest, config, dry_run=dry_run)
+        run(merge_claude_settings, project_dir, manifest, config, dry_run=dry_run)
+        run(sync_closure_hook, project_dir, manifest, config, dry_run=dry_run)
+        run(sync_guard_hook, project_dir, manifest, config, dry_run=dry_run)
+        run(hooksync.sync_hooks, project_dir, manifest, config, dry_run=dry_run)
+        run(build_claude_mcp, project_dir, manifest, config, dry_run=dry_run)
+        run(ensure_claude_gitignore, project_dir / ".claude", claude_gitignore_entries(manifest, config), dry_run=dry_run)
+        run(ensure_claude_gitignore, project_dir / ".claude", closure_gitignore_entries(manifest, config), dry_run=dry_run)
+        run(ensure_claude_gitignore, project_dir / ".claude", guard_gitignore_entries(manifest, config), dry_run=dry_run)
+        run(ensure_claude_gitignore, project_dir / ".claude", hooksync.gitignore_entries(manifest, config), dry_run=dry_run)
     else:
-        build_claude_output_styles(project_dir, manifest, config, dry_run=dry_run)   # `claude: false` removes our copy of a style
-        hooksync.remove_ours(project_dir, dry_run=dry_run, config=config)   # `claude: false` removes every entry and script of ours (K10)
-    ensure_gitignore(github_dir, dry_run=dry_run)
-    build_codex(project_dir, manifest, config, dry_run=dry_run, mode=mode)
-    ensure_link_on_open(project_dir, manifest, config, dry_run=dry_run)
+        run(build_claude_output_styles, project_dir, manifest, config, dry_run=dry_run)   # `claude: false` removes our copy of a style
+        run(hooksync.remove_ours, project_dir, dry_run=dry_run, config=config)   # `claude: false` removes every entry and script of ours (K10)
+    run(ensure_gitignore, github_dir, dry_run=dry_run)
+    run(build_codex, project_dir, manifest, config, dry_run=dry_run, mode=mode)
+    run(ensure_link_on_open, project_dir, manifest, config, dry_run=dry_run)
     if has_feature(manifest, config) or guard_mode(manifest, config) != "off" or guard_tests_config(manifest, config) is not None \
             or hooksync.wanted(manifest, config):
-        ensure_root_gitignore(project_dir, entry=".skillsync/", dry_run=dry_run)  # also the trail of delete-guard exceptions (the attribution ban takes none)
+        run(ensure_root_gitignore, project_dir, entry=".skillsync/", dry_run=dry_run)  # also the trail of delete-guard exceptions (the attribution ban takes none)
     update_composites(project_dir, config[COMPOSITES_KEY], dry_run)
 
 
@@ -3005,11 +3171,25 @@ def cmd_import(args: argparse.Namespace) -> int:
     github_dir = project_dir / ".github"
     skills_dir = github_dir / "skills"
     instructions_file = github_dir / "copilot-instructions.md"
+    manifest_path = github_dir / ".skillsync.yaml"
 
+    if report_blocked(project_dir):   # D1 K1: before anything is read into a layer or written into the project
+        return 2
     if not github_dir.exists():
         print(f"[error] Missing .github in {project_dir}")
         return 1
+    reason = boundary.refusal(project_dir, manifest_path) if not manifest_path.exists() else None
+    if reason:   # the manifest that `import` would create: a (dangling) link out of the project is refused, also with --dry-run
+        print(f"[error] {manifest_path}: the manifest {reason}; nothing imported - replace the link with the file of the project")
+        return 1
+    status = 1
+    with boundary.project(project_dir) as ctx:
+        status = _import_project(args, project_dir, github_dir, skills_dir, instructions_file, manifest_path)
+    return status_code(status, 1 if ctx.failed else 0)
 
+
+def _import_project(args, project_dir: Path, github_dir: Path, skills_dir: Path, instructions_file: Path, manifest_path: Path) -> int:
+    """The body of `import` inside `boundary.project(project_dir)` (the layer writes are not under it)."""
     _config, layerset = command_layers(args)  # commands without a project context: rule for the cwd
     writer = LayerWriter(layerset, getattr(args, "to_layer", None), getattr(args, "dry_run", False))
     if not target_layer_arg(writer, args):
@@ -3041,7 +3221,6 @@ def cmd_import(args: argparse.Namespace) -> int:
     if status:
         return status
 
-    manifest_path = github_dir / ".skillsync.yaml"
     if not manifest_path.exists() and not writer.dry_run:
         manifest = {
             "version": 1,
@@ -3068,7 +3247,7 @@ def cmd_link(args: argparse.Namespace) -> int:
     config, selected, status = gated_projects(args)
     for manifest, layerset in selected:
         try:
-            link_project(manifest, config, dry_run=dry_run, layerset=layerset)
+            status = status_code(status, link_project(manifest, config, dry_run=dry_run, layerset=layerset))
         except ValueError as exc:
             if getattr(exc, "code", None) != "lock-timeout":
                 raise
@@ -3298,6 +3477,8 @@ def cmd_add(args: argparse.Namespace) -> int:
     if not manifest_path.exists():
         print(f"[error] No manifest found at {manifest_path}")
         return 1
+    if report_blocked(project_path):   # D1 K1: before the manifest is written
+        return 2
 
     manifest = load_yaml(manifest_path)
     skills_list = manifest.get("skills", [])
@@ -3316,7 +3497,10 @@ def cmd_add(args: argparse.Namespace) -> int:
 
     skills_list.append(skill_name)
     manifest["skills"] = sorted(skills_list)
-    save_yaml(manifest_path, manifest)
+    with boundary.project(project_path) as ctx:
+        save_yaml(manifest_path, manifest)
+    if ctx.failed:
+        return 1
 
     print(f"Added '{skill_name}' to {project_path.name}")
 
@@ -3400,21 +3584,24 @@ def cmd_instructions(args: argparse.Namespace) -> int:
         project_config = with_layers(config, layerset)
         project_dir = manifest.parent.parent
         _layer_links_cache.clear()
-        try:
-            loaded = load_yaml(manifest)
-            if not dry_run and uses_composed_cache(project_dir, loaded, project_config,
-                                                   project_skills(loaded, project_config)):
-                acquire_composed_lock()  # before the first write, as in `link`
-            build_instruction_files(project_dir, loaded, project_config, dry_run=dry_run,
-                                    codex_first=not getattr(args, "path", None))
-            update_composites(project_dir, project_config[COMPOSITES_KEY], dry_run, collect=False)
-        except ValueError as exc:
-            if getattr(exc, "code", None) != "lock-timeout":
-                raise
-            print(f"[blocked] {project_dir}: {exc}")
-            status = 2
-        finally:
-            release_composed_lock()
+        with boundary.project(project_dir) as ctx:
+            try:
+                loaded = load_yaml(manifest)
+                if not dry_run and uses_composed_cache(project_dir, loaded, project_config,
+                                                       project_skills(loaded, project_config)):
+                    acquire_composed_lock()  # before the first write, as in `link`
+                build_instruction_files(project_dir, loaded, project_config, dry_run=dry_run,
+                                        codex_first=not getattr(args, "path", None))
+                update_composites(project_dir, project_config[COMPOSITES_KEY], dry_run, collect=False)
+            except ValueError as exc:
+                if getattr(exc, "code", None) != "lock-timeout":
+                    raise
+                print(f"[blocked] {project_dir}: {exc}")
+                status = 2
+            finally:
+                release_composed_lock()
+        if ctx.failed:
+            status = status_code(status, 1)
     return status
 
 
@@ -3422,14 +3609,21 @@ def build_instruction_files(project_dir: Path, manifest: dict, config: dict, dry
                             codex_first: bool = False) -> str:
     """Instruction files: the AGENTS.md block decides the mode before CLAUDE.md and Codex. `codex_first` keeps the
     historical order of `instructions` without a path in `inline` (it decides the order of .gitignore entries)."""
-    build_instructions(project_dir, manifest, config, dry_run=dry_run)
-    mode = write_agents_block(project_dir, manifest, config, dry_run=dry_run)
+    with boundary.step():
+        build_instructions(project_dir, manifest, config, dry_run=dry_run)
+    mode = "inline"
+    with boundary.step():
+        mode = write_agents_block(project_dir, manifest, config, dry_run=dry_run)
     if codex_first and mode == "inline":
-        build_codex(project_dir, manifest, config, dry_run=dry_run, mode=mode)
-        build_claude_md(project_dir, manifest, config, dry_run=dry_run, mode=mode)
+        with boundary.step():
+            build_codex(project_dir, manifest, config, dry_run=dry_run, mode=mode)
+        with boundary.step():
+            build_claude_md(project_dir, manifest, config, dry_run=dry_run, mode=mode)
         return mode
-    build_claude_md(project_dir, manifest, config, dry_run=dry_run, mode=mode)
-    build_codex(project_dir, manifest, config, dry_run=dry_run, mode=mode)
+    with boundary.step():
+        build_claude_md(project_dir, manifest, config, dry_run=dry_run, mode=mode)
+    with boundary.step():
+        build_codex(project_dir, manifest, config, dry_run=dry_run, mode=mode)
     return mode
 
 
@@ -3799,22 +3993,25 @@ def cmd_push(args: argparse.Namespace) -> int:
             status = 2
             continue
         registered = bool(_registered_hashes(project_dir))
-        try:
-            if registered and not dry_run:
-                acquire_composed_lock()
-            sync_project_instructions_to_library(manifest, project_config, dry_run, writer)
-            sync_claude_md_to_library(manifest, project_config, dry_run, writer)
-            sync_copies_to_library(manifest, project_config, dry_run, writer)
-            if registered:  # `--dry-run`: planned adoptions are shown, nothing is written
-                adopt_project_composites(project_dir, writer)
-            status = status_code(status, writer.commit())
-        except ValueError as exc:
-            if getattr(exc, "code", None) not in ("lock-timeout", "symlink-in-layer"):
-                raise
-            print(f"[blocked] {project_dir}: {exc}")
-            status = 2
-        finally:
-            release_composed_lock()
+        with boundary.project(project_dir) as ctx:   # D1 K1: the state file of the project is written only inside it
+            try:
+                if registered and not dry_run:
+                    acquire_composed_lock()
+                sync_project_instructions_to_library(manifest, project_config, dry_run, writer)
+                sync_claude_md_to_library(manifest, project_config, dry_run, writer)
+                sync_copies_to_library(manifest, project_config, dry_run, writer)
+                if registered:  # `--dry-run`: planned adoptions are shown, nothing is written
+                    adopt_project_composites(project_dir, writer)
+                status = status_code(status, writer.commit())
+            except ValueError as exc:
+                if getattr(exc, "code", None) not in ("lock-timeout", "symlink-in-layer"):
+                    raise
+                print(f"[blocked] {project_dir}: {exc}")
+                status = 2
+            finally:
+                release_composed_lock()
+        if ctx.failed:
+            status = status_code(status, 1)
     return status
 
 
@@ -3838,6 +4035,11 @@ def cmd_skills_remove(args) -> int:
 
     if not manifest_path.exists():
         return finish({"schema": 1, "status": "BLOCKED", "reason": f"No manifest found at {manifest_path}"}, 2)
+    blocked = boundary.blocked_messages(project_path)
+    if blocked:   # D1 K1: before the manifest is written
+        if args.json:
+            print("\n".join(blocked), file=sys.stderr)
+        return finish({"schema": 1, "status": "BLOCKED", "reason": "\n".join(blocked)}, 2)
     manifest = load_yaml(manifest_path)
     skills_list = list(manifest.get("skills") or [])
     if args.skill not in skills_list:
@@ -3854,11 +4056,16 @@ def cmd_skills_remove(args) -> int:
             reason = f"Skill '{args.skill}' is not in the manifest skills list"
         return finish({"schema": 1, "status": "BLOCKED", "reason": reason}, 2)
     manifest["skills"] = sorted(item for item in skills_list if item != args.skill)
-    save_yaml(manifest_path, manifest)
+    import contextlib
+    with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
+        with boundary.project(project_path) as ctx:
+            save_yaml(manifest_path, manifest)
+    if ctx.failed:
+        return finish({"schema": 1, "status": "FAIL", "reason": f"{manifest_path}: the manifest was not written (see the refusal above); "
+                       "replace the link with the file of the project"}, 1)
     link_status = "NOT_RUN"
     if not args.no_link:
         # With --json the link output goes to stderr, so stdout stays one JSON report.
-        import contextlib
         with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
             code = cmd_link(argparse.Namespace(path=str(project_path), dry_run=False, layers=layer_overrides(args)))
         link_status = {0: "PASS", 1: "FAIL"}.get(code or 0, "BLOCKED")

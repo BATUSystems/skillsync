@@ -29,8 +29,16 @@ silences ONLY this part: it can never switch the refusal of deletion off (that p
 with the result of the command, i.e. AFTER it ran (documented behaviour of `additionalContext`; whether it arrives is NOT_VERIFIED until measured on a live session).
 On Windows the command is read as Git Bash reads it, like for the deletion part. One-time exception: the same `SKILLSYNC_GUARD_EXCEPT='<reason>'` prefix.
 
-Usage (set by `skillsync link`): guard-commands.py [--mode deny|off] [--allow <name-or-path> ...] [--tests warn|off] [--wide-modules N] [--wrapper <prefix> ...] [--subagent-commit warn|deny|off];
-stdin = the hook JSON.
+Usage (set by `skillsync link`): guard-commands.py [--mode deny|off] [--allow <name-or-path> ...] [--tests warn|off] [--wide-modules N] [--wrapper <prefix> ...] [--subagent-commit warn|deny|off]
+[--publish-boundary deny|off] [--delivery pr|direct] [--base <branch>]; stdin = the hook JSON.
+Publish boundary (CORE-2100-SEC D2, `--publish-boundary deny`; an entry without it works as before): refused for the main session and for sub-agents, whatever `--mode`,
+a forced push on a protected branch (main, master, develop, `--base`) or with --all/--branches/`:`/`*`, --mirror, --prune, deleting a protected branch, pushing tags,
+merge (`gh pr merge`, `glab mr merge|accept`, `az repos pr update --status completed|--auto-complete`, merge endpoints of `gh api`/`glab api`, GraphQL mergePullRequest,
+`-o merge_request.*`), writes to protected refs (`az repos ref`, contents/commits/files endpoints), release and refs; with `--delivery pr` (also a missing or unknown value)
+also a plain push on a protected branch. A target that cannot be resolved (state changed earlier in the command, `push.default=matching`, `remote.<r>.push` or `mirror`,
+`-c`/GIT_* that the queries cannot follow, a slow or failing git) is refused in every delivery: an explicit `source:target` resolves it. git is asked only read-only
+questions (`config --list`, `for-each-ref`), with one budget of 5 s. The main session may pass with `SKILLSYNC_GUARD_EXCEPT='<reason>'` (logged); the reason of a merge must
+quote the command of the user („…” or "…"). The prefix does not help a sub-agent. Its own failure is fail-open, with a message on stderr and in the context of the model.
 Commit boundary of a sub-agent (K6, `--subagent-commit`, default off = the behaviour of old entries): a call whose payload has a non-empty string `agent_id` is a sub-agent (the main
 session, a falsy or non-string `agent_id` and a lone `agent_type` are not touched; a whitespace-only string is a sub-agent). `deny` refuses (exit 2, "podumysły nie commitują ... zgłoś zmiany orkiestratorowi") git commit|push|tag|merge|rebase|reset|
 stash (not `stash list|show`)|restore|clean|cherry-pick|revert|`checkout --`|`checkout .`|`add -A|--all|.`, `gh pr create|merge|edit|close|ready` and every `glab mr` subcommand except `view|show|list|ls|diff`; `warn` only adds `additionalContext`. It does not
@@ -92,15 +100,89 @@ class Cmd:
         self.assigns = assigns  # [(name, raw value)]
         self.subs = subs  # texts of `$(...)` / backticks found in the words
         self.sep = ''  # the operator that ends the command (`;`, `|`, `&&`, `||`, `&`, newline); '' for the last command and for groups
+        self.keyword = False  # a keyword (`then`, `do`, `{` ...) stood before the command: it runs only under a condition or in a group
 
 
-def _match_paren(text, i):
-    """Index of the `)` closing the `(` before position i (text[i-1] == '(')."""
+def _read_word(text, j):
+    """A shell word starting at j (after blanks), quotes removed, for redirection targets and heredoc delimiters: `(word, new index)`."""
+    n = len(text)
+    while j < n and text[j] in ' \t':
+        j += 1
+    k, out, quote = j, [], None
+    while k < n:
+        ch = text[k]
+        if quote:
+            if ch == quote:
+                quote = None
+            else:
+                out.append(ch)
+        elif ch == '\\' and k + 1 < n:
+            out.append(text[k + 1])
+            k += 2
+            continue
+        elif ch in '\'"':
+            quote = ch
+        elif ch in ' \t\n;&|()<>':
+            break
+        else:
+            out.append(ch)
+        k += 1
+    return ''.join(out), k
+
+
+def _skip_heredocs(text, i, pending):
+    """Index after the heredoc bodies that start at line start i (`pending`: `[(delimiter, strip tabs)]`, emptied). Like bash, a line
+    `<delimiter>)` also ends the body inside `$(...)`: the index is then that `)`, which closes the substitution."""
+    n = len(text)
+    while pending:
+        delimiter, strip = pending.pop(0)
+        while i < n:
+            j = text.find('\n', i)
+            line = text[i:j if j >= 0 else n]
+            body = line.lstrip('\t') if strip else line
+            if body == delimiter:
+                i = (j + 1) if j >= 0 else n
+                break
+            if body.startswith(delimiter + ')'):
+                pending.clear()
+                return i + (len(line) - len(body)) + len(delimiter)
+            i = (j + 1) if j >= 0 else n
+    return i
+
+
+def _match_paren(text, i, arith=False):
+    """Index of the `)` closing the `(` before position i (text[i-1] == '('); `len(text)` when it is not closed. Quotes, comments, nested
+    `$((...))` and heredoc bodies (`<<`, `<<-`, quoted or bare delimiter, several in one line; not `<<<`, not inside arithmetic) are skipped, so a
+    quote in a heredoc body does not swallow the rest of the text."""
     depth, n = 1, len(text)
+    pending = []
     while i < n:
         c = text[i]
         if c == '\\':
             i += 2
+            continue
+        if c == '\n':
+            i = _skip_heredocs(text, i + 1, pending)
+            continue
+        if not arith and c == '#' and (i == 0 or text[i - 1] in ' \t\n;&|('):
+            j = text.find('\n', i)
+            i = j if j >= 0 else n
+            continue
+        if not arith and text.startswith('<<', i):
+            if text.startswith('<<<', i):
+                i += 3
+                continue
+            j = i + 2
+            strip = text[j:j + 1] == '-'
+            j += 1 if strip else 0
+            delimiter, j = _read_word(text, j)
+            if delimiter:
+                pending.append((delimiter, strip))
+            i = j
+            continue
+        if text.startswith('$((', i) or text.startswith('((', i):
+            first = i + 1 if c == '$' else i   # the outer `(` of the arithmetic; its `)` ends it
+            i = _match_paren(text, first + 1, True) + 1
             continue
         if c == "'":
             j = text.find("'", i + 1)
@@ -122,8 +204,9 @@ def _match_paren(text, i):
     return n
 
 
-def parse(text):
-    """Commands of a shell text: `[Cmd]` (words after quote removal; redirections and heredoc bodies dropped)."""
+def parse(text, info=None):
+    """Commands of a shell text: `[Cmd]` (words after quote removal; redirections and heredoc bodies dropped). `info` (a dict, optional) gets
+    `group: True` when the text has a subshell `( ... )` of its own (not a `(` in quotes, in a heredoc body or in `$(...)`)."""
     commands, words, subs = [], [], []
     cur = None
     pending = []  # heredoc delimiters waiting for their body
@@ -143,11 +226,15 @@ def parse(text):
             while words and ASSIGN.match(words[0]) and not words[0].startswith('='):
                 name, _, value = words.pop(0).partition('=')
                 assigns.append((name, value))
+            popped = []
             while words and words[0] in KEYWORDS:
-                words.pop(0)
+                popped.append(words.pop(0))
             if words and words[0] == 'function' and '{' in words:
                 words = words[words.index('{') + 1:]
+                popped.append('{')
             commands.append(Cmd(words, assigns, subs))
+            commands[-1].keyword = bool(popped)
+            commands[-1].keywords = popped
         words, subs = [], []
 
     def add(chunk):
@@ -228,6 +315,8 @@ def parse(text):
                     i += 2
                 elif ch == '$' and text[i + 1:i + 2] == '(' and text[i + 1:i + 3] != '((':
                     end = _match_paren(text, i + 2)
+                    if end >= n and info is not None:
+                        info['unclosed'] = True
                     subs.append(text[i + 2:end])
                     add(SUBST + text[i + 2:end].strip() + SUBST)
                     i = end + 1
@@ -243,12 +332,14 @@ def parse(text):
             i += 1
             continue
         elif c == '$' and text[i + 1:i + 3] == '((':
-            end = _match_paren(text, i + 2)
+            end = _match_paren(text, i + 2, True)
             add(text[i:end + 1])
             i = end + 1
             continue
         elif c == '$' and text[i + 1:i + 2] == '(' and text[i + 1:i + 3] != '((':
             end = _match_paren(text, i + 2)
+            if end >= n and info is not None:
+                info['unclosed'] = True
             subs.append(text[i + 2:end])
             add(SUBST + text[i + 2:end].strip() + SUBST)
             i = end + 1
@@ -292,15 +383,34 @@ def parse(text):
                 commands[-1].sep = text[start:i]
             continue
         elif c == '(' and text[i + 1:i + 2] == '(' and cur is None and not words:
-            i = _match_paren(text, i + 1) + 1  # an arithmetic command ((...)): its `<<` is not a heredoc
+            i = _match_paren(text, i + 1, True) + 1  # an arithmetic command ((...)): its `<<` is not a heredoc
             continue
         elif c in '()':
             end_cmd()
+            if info is not None:
+                info['group'] = True
         else:
             add(c)
         i += 1
     end_cmd()
     return commands
+
+
+# `-C dir` / `-D dir` of env and sudo, also attached (`-C../x`) and after flags without a value (`-nD`)
+CHDIR_OPTION = re.compile(r'-[ABbEHikKnNPSsv0]*[CD]')
+
+
+# short options of sudo and doas that take a value
+SUDO_VALUE_OPTIONS = 'aCcDgpRrTtUuh'
+
+
+def _takes_next_word(token, with_value):
+    """True when the group of short options `token` (`-nu`) takes the next word: the first option that takes a value ends the group, and
+    what follows it in the same word is that value (`-uroot`, `-D/srv`)."""
+    for k, flag in enumerate(token[1:], 1):
+        if flag in with_value:
+            return k == len(token) - 1
+    return False
 
 
 def strip_wrappers(words, assigns):
@@ -324,9 +434,10 @@ def strip_wrappers(words, assigns):
             while words and words[0].startswith('-') and words[0] != '--':
                 token = words[0]
                 if token.startswith('--'):
-                    takes = '=' not in token and token in ('--user', '--group', '--host', '--prompt', '--chdir', '--role', '--type', '--close-from', '--other-user')
+                    takes = '=' not in token and token in ('--user', '--group', '--host', '--prompt', '--chdir', '--chroot', '--command-timeout', '--role',
+                                                           '--type', '--close-from', '--other-user')
                 else:
-                    takes = len(token) >= 2 and token[-1] in 'ugCUhprt'
+                    takes = _takes_next_word(token, SUDO_VALUE_OPTIONS)
                 words = words[2:] if takes else words[1:]
             if words[:1] == ['--']:
                 words = words[1:]
@@ -1231,15 +1342,1036 @@ def push_gate_message():
             'wyjątek: SKILLSYNC_GUARD_EXCEPT=\'<powód>\' przed `git push`.')
 
 
+# --- publish boundary (CORE-2100-SEC D2) ---------------------------------------------------------------------------------------------------------
+# Refused in the main session and for sub-agents, whatever `--mode`: forced push on a protected branch, deletion of a protected branch, push of tags,
+# merge, writes to protected refs next to `git push`, release and refs; in the delivery `pr` also a plain push on a protected branch. A target that
+# cannot be resolved is a refusal in every delivery. The text of the command is only read (never run); git is asked only read-only questions
+# (`config --list`, `for-each-ref`) with one shared budget of `PUBLISH_BUDGET` seconds.
+PUBLISH_BUDGET = 5.0
+PROTECTED = ('main', 'master', 'develop')
+PUBLISH_RULES = {
+    'F': 'push wymuszony',
+    'D': 'usunięcie gałęzi chronionej',
+    'T': 'push tagów',
+    'M': 'merge',
+    'R': 'zapis na refy chronione',
+    'E': 'release i refy',
+    'P': 'push na gałąź chronioną',
+    'U': 'cel nierozstrzygalny',
+}
+PUBLISH_WORD = re.compile(r'(?i)(?:^|[^A-Za-z0-9_])(?:git|gh|glab|az)(?![A-Za-z0-9_])')
+PUSH_LONG = ('all', 'branches', 'mirror', 'delete', 'tags', 'follow-tags', 'force', 'force-with-lease', 'force-if-includes', 'prune', 'push-option',
+             'repo', 'receive-pack', 'exec', 'set-upstream', 'dry-run', 'porcelain', 'atomic', 'signed', 'thin', 'quiet', 'verbose', 'progress',
+             'recurse-submodules', 'verify', 'ipv4', 'ipv6', 'no-verify', 'no-thin', 'no-signed', 'no-atomic', 'no-force-with-lease',
+             'no-force-if-includes', 'no-follow-tags', 'no-recurse-submodules', 'no-progress')
+PUSH_LONG_VALUE = {'push-option', 'repo', 'receive-pack', 'exec', 'recurse-submodules'}   # a required value (`--opt v` or `--opt=v`)
+PUSH_MERGE_OPTIONS = ('merge_request.merge_when_pipeline_succeeds', 'merge_request.auto_merge')
+GIT_GLOBAL_VALUE = {'-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix'}
+GIT_QUERY_SECTIONS = ('push.', 'remote.', 'branch.')   # the `-c` of a command that the queries pass on; any other one makes a queried target unresolvable
+GIT_ENV_HARMLESS = {'GIT_TERMINAL_PROMPT', 'GIT_PAGER', 'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'GIT_ASKPASS', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT',
+                    'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_DATE', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE',
+                    'GIT_TRACE', 'GIT_TRACE2', 'GIT_TRACE_PACKET', 'GIT_TRACE_PERFORMANCE', 'GIT_TRACE_SETUP', 'GIT_MERGE_AUTOEDIT', 'GIT_FLUSH',
+                    'GIT_PROGRESS_DELAY', 'GIT_HTTP_USER_AGENT', 'GIT_OPTIONAL_LOCKS', 'GIT_LFS_SKIP_SMUDGE'}
+API_VALUE_FLAGS = {'-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '--input', '-q', '--jq', '-t', '--template', '-p', '--preview',
+                   '--hostname', '--cache'}
+API_FIELDS = {'-f', '--raw-field', '-F', '--field'}
+GH_GQL_MERGE = re.compile(r'\b(?:mergePullRequest|enablePullRequestAutoMerge)\b')
+QUOTE = re.compile('[\u201e\u201c\u201d"]([^\u201e\u201c\u201d"]*)(?=[\u201d\u201c"])')   # one unambiguous run per opening mark: linear time
+REASON_LIMIT = 1000
+
+
+def _command_name(word):
+    """The name of a program word: the last path part (`/` and `\\`), lower case, without `.exe`."""
+    name = re.split(r'[\\/]', word)[-1].lower()
+    return name[:-4] if name.endswith('.exe') else name
+
+
+def _unknown(word):
+    """True when a word holds a value the hook cannot know (a variable, a substitution)."""
+    return SUBST in word or '$' in word or '`' in word
+
+
+def _first_brace(word):
+    """`(start, end, pieces)` of the first top-level `{a,b}` of a word, or None."""
+    depth, start, commas = 0, -1, []
+    for index, ch in enumerate(word):
+        if ch == '{':
+            if depth == 0:
+                start, commas = index, []
+            depth += 1
+        elif ch == ',' and depth == 1:
+            commas.append(index)
+        elif ch == '}' and depth > 0:
+            depth -= 1
+            if depth == 0 and commas:
+                pieces, last = [], start + 1
+                for comma in commas + [index]:
+                    pieces.append(word[last:comma])
+                    last = comma + 1
+                return start, index, pieces
+    return None
+
+
+def _expand_braces(word, limit=64):
+    """The brace expansion of a word, or None when it gives more than `limit` words (the work stays bounded by the limit)."""
+    todo, done = [word], []
+    while todo:
+        current = todo.pop()
+        found = _first_brace(current)
+        if found is None:
+            done.append(current)
+        else:
+            start, end, pieces = found
+            todo.extend(current[:start] + piece + current[end + 1:] for piece in pieces)
+        if len(todo) + len(done) > limit:
+            return None
+    return done
+
+
+def _covers_tags(side):
+    """True when one side of a wildcard refspec can match a ref under refs/tags/ (`*`, `refs/*`, `refs/t*`, `refs/tags/*`, `tags/*`)."""
+    head = side.lstrip('+').split('*', 1)[0]
+    return '*' in side and ('refs/tags/'.startswith(head) or head.startswith(('refs/tags/', 'tags/')) or 'tags/'.startswith(head))
+
+
+def _branch_name(ref):
+    """`(kind, name)` of a destination: `('tag', name)`, `('branch', name)`, `('head', 'HEAD')` or `('other', ref)`."""
+    if ref in ('HEAD', '@'):
+        return 'head', 'HEAD'
+    if ref.startswith('refs/tags/'):
+        return 'tag', ref[len('refs/tags/'):]
+    if ref.startswith('tags/'):
+        return 'tag', ref[len('tags/'):]
+    if ref.startswith('refs/heads/'):
+        return 'branch', ref[len('refs/heads/'):]
+    if ref.startswith('heads/'):
+        return 'branch', ref[len('heads/'):]
+    if ref.startswith('refs/'):
+        return 'other', ref
+    return 'branch', ref
+
+
+def has_quote(reason):
+    """True when the reason of an exception holds a non-empty quote of the consent of the user („…” or "…")."""
+    return any(match.group(1).strip() for match in QUOTE.finditer((reason or '')[:REASON_LIMIT]))
+
+
+class GitState:
+    """Read-only answers of git for one directory (and the `-c` of a command), within one budget shared by every query of the hook call."""
+
+    def __init__(self, deadline, environ):
+        self.deadline = deadline
+        env = {key: value for key, value in environ.items() if not key.startswith('GIT_TRACE')}
+        env.update({'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0', 'GIT_PAGER': 'cat', 'GCM_INTERACTIVE': 'never', 'LC_ALL': 'C'})
+        self.env = env
+        self.cache = {}
+
+    def _run(self, directory, configs, args):
+        """stdout of `git -C <directory> [-c ...] <args>` or None (error, timeout, budget spent). Never raises."""
+        import subprocess
+        import time
+        left = self.deadline - time.monotonic()
+        if left <= 0.05:
+            return None
+        argv = ['git', '--no-pager', '-c', 'core.fsmonitor=false', '-C', directory]
+        for item in configs:
+            argv += ['-c', item]
+        argv += args
+        try:
+            kwargs = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.PIPE, 'stderr': subprocess.DEVNULL, 'env': self.env, 'cwd': directory}
+            if os.name == 'nt':
+                kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            else:
+                kwargs['start_new_session'] = True   # the whole group is killed on timeout (a wrapper of git may leave a child holding the pipe)
+            proc = subprocess.Popen(argv, **kwargs)
+        except (OSError, ValueError):
+            return None
+        try:
+            out, _ = proc.communicate(timeout=left)
+        except subprocess.TimeoutExpired:
+            self._kill(proc)
+            return None
+        except Exception:  # noqa: BLE001
+            self._kill(proc)
+            return None
+        if proc.returncode != 0:
+            return None
+        return out.decode('utf-8', 'replace')
+
+    @staticmethod
+    def _kill(proc):
+        try:
+            if os.name != 'nt':
+                import signal
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            proc.communicate(timeout=0.5)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def info(self, directory, configs):
+        """`{'config': {key: [values]}, 'head': branch or None, 'branches': set, 'tags': set}` or None when git did not answer."""
+        key = (directory, tuple(configs))
+        if key in self.cache:
+            return self.cache[key]
+        result = None
+        listing = self._run(directory, configs, ['config', '-z', '--list'])
+        refs = self._run(directory, configs, ['for-each-ref', '--format=%(HEAD) %(refname)', 'refs/heads', 'refs/tags']) if listing is not None else None
+        if listing is not None and refs is not None:
+            config = {}
+            for item in listing.split('\0'):
+                if not item:
+                    continue
+                name, _, value = item.partition('\n')
+                section, dot, rest = name.partition('.')
+                if dot and '.' in rest:   # section.subsection.key: the subsection keeps its case
+                    sub, _, var = rest.rpartition('.')
+                    name = section.lower() + '.' + sub + '.' + var.lower()
+                else:
+                    name = name.lower()
+                config.setdefault(name, []).append(value)
+            head, branches, tags = None, set(), set()
+            for line in refs.splitlines():
+                mark, ref = line[:1], line[2:]
+                if ref.startswith('refs/heads/'):
+                    branches.add(ref[len('refs/heads/'):])
+                    if mark == '*':
+                        head = ref[len('refs/heads/'):]
+                elif ref.startswith('refs/tags/'):
+                    tags.add(ref[len('refs/tags/'):])
+            result = {'config': config, 'head': head, 'branches': branches, 'tags': tags}
+        self.cache[key] = result
+        return result
+
+
+def _match_refspec(pattern, ref):
+    """The destination of a configured push refspec (`[+]src[:dst]`, one `*`) for the source ref `ref`, `(dst, forced)`; `None` when it does not match;
+    `False` when the refspec cannot be read."""
+    forced = pattern.startswith('+')
+    pattern = pattern[1:] if forced else pattern
+    src, colon, dst = pattern.partition(':')
+    if not colon:
+        dst = src
+    if not src:
+        return False
+    if src.count('*') > 1 or dst.count('*') != src.count('*'):
+        return False
+    if '*' in src:
+        head, _, tail = src.partition('*')
+        if not (ref.startswith(head) and ref.endswith(tail) and len(ref) >= len(head) + len(tail)):
+            return None
+        middle = ref[len(head):len(ref) - len(tail)]
+        return dst.replace('*', middle), forced
+    full = src if src.startswith('refs/') else 'refs/heads/' + src
+    if full != ref:
+        return None
+    return (dst or src), forced
+
+
+class Publish:
+    """The findings of the publish boundary in a command text: `[(rule code, words shown, exception reason or None)]`."""
+
+    def __init__(self, cwd, delivery, base, environ, deadline=None):
+        import time
+        self.delivery = 'direct' if delivery == 'direct' else 'pr'
+        self.protected = {name.casefold() for name in PROTECTED + ((base,) if base else ())}
+        self.git = GitState(deadline if deadline is not None else time.monotonic() + PUBLISH_BUDGET, environ)
+        self.home = environ.get('HOME') or os.path.expanduser('~')
+        start = os.path.realpath(cwd or os.getcwd())
+        self.dirs = [start]           # the directories the next command may run in (None = unknown)
+        self.fallback = None          # the directories before `a && cd x` (back when the chain breaks)
+        self.block = 0                # depth of the blocks (`then ... fi`, `do ... done`, `{ ... }`) around the command being judged
+        self.prev = ''                # the separator before the command being judged
+        self.tainted = {}             # directory (None = any) -> {'head', 'config'}: the state changed earlier in this command
+        self.env_tainted = False      # a GIT_* variable was set earlier in this command
+        self.created_tags = set()
+        self.findings = []
+        self.paren = False
+
+    # -- helpers ------------------------------------------------------------------------------------------------------------------------------
+    def is_protected(self, name):
+        return name.casefold() in self.protected
+
+    def add(self, code, words, reason, detail=''):
+        shown = ' '.join(str(w) for w in words).replace(SUBST, '`')
+        self.findings.append((code, shown[:300], reason, detail))
+
+    def join(self, base, target):
+        if base is None or _unknown(target) or target.startswith('~') and not (target == '~' or target.startswith('~/')):
+            return None
+        if target.startswith('~'):
+            target = self.home + target[1:]
+        target = msys_to_native(target)
+        return os.path.realpath(target if isabs(target) else os.path.join(base, target))
+
+    @staticmethod
+    def _related(a, b):
+        if a is None or b is None:
+            return True
+        try:
+            common = os.path.commonpath([os.path.normcase(a), os.path.normcase(b)])
+        except ValueError:
+            return False
+        return common in (os.path.normcase(a), os.path.normcase(b))
+
+    def taint(self, dirs, kinds):
+        """A change of the current branch counts for its directories; a change of configuration for every repository (`--global`, `--system`,
+        `--file`, and the configuration shared by the worktrees of one repository are not tied to a directory)."""
+        kinds = set(kinds)
+        if 'config' in kinds:
+            self.tainted.setdefault(None, set()).add('config')
+            kinds.discard('config')
+        for directory in dirs if kinds else ():
+            self.tainted.setdefault(directory, set()).update(kinds)
+
+    def taint_of(self, directory):
+        found = set()
+        for other, kinds in self.tainted.items():
+            if self._related(directory, other):
+                found |= kinds
+        return found
+
+    # -- walking ------------------------------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def opens(cmd):
+        first = cmd.words[0] if cmd.words else ''
+        return sum(1 for word in getattr(cmd, 'keywords', ()) if word in ('then', 'do', '{', 'else', 'elif')) + (first in ('case', 'select'))
+
+    @staticmethod
+    def closes(cmd):
+        first = cmd.words[0] if cmd.words else ''
+        return sum(1 for word in getattr(cmd, 'keywords', ()) if word in ('fi', 'done', '}', 'else', 'elif')) + (first == 'esac')
+
+    def walk(self, text, depth=0, inherited=None, split=True):
+        info = {}
+        commands = parse(text, info)
+        if info.get('group'):
+            self.paren = True   # a subshell `( ... )`: a `cd` may not reach the commands after it, every directory seen stays a candidate
+        prev, saved_fallback, saved_block = '', self.fallback, self.block
+        self.fallback = None
+        for cmd in commands:
+            for sub in cmd.subs:
+                if depth < MAX_DEPTH:
+                    saved = list(self.dirs), self.paren, self.fallback
+                    self.walk(sub, depth + 1, inherited)   # `$(...)` runs in a subshell: its `cd` and its groups stay inside
+                    self.dirs, self.paren, self.fallback = saved
+            self.prev = prev
+            self.block += self.opens(cmd)   # `then`, `do`, `{` ... open a block; `fi`, `done`, `}` close it
+            self.command(cmd, depth, inherited)
+            self.block -= self.closes(cmd)
+            if self.block < 0:
+                self.block = 99   # unbalanced: in doubt every later `cd` keeps the old directories
+            if cmd.sep in (';', ';;', '\n', '||', '&') and self.fallback is not None:
+                self.dirs = list(dict.fromkeys(self.dirs + self.fallback))   # `a && cd x; b`: when `a` failed, `b` runs in the old directory
+                self.fallback = None
+            prev = cmd.sep
+        self.fallback = saved_fallback
+        self.block = saved_block
+        if info.get('unclosed') and split and depth < MAX_DEPTH:
+            # an unclosed `$(`: the parser may have swallowed the rest of the text; every line is judged on its own as well (conservative)
+            saved = list(self.dirs), self.paren
+            for line in text.split('\n'):
+                self.walk(line, depth + 1, inherited, split=False)
+            self.dirs, self.paren = saved
+
+    def command(self, cmd, depth, inherited):
+        raw = list(cmd.words)
+        words, assigns, from_stdin = strip_wrappers(list(cmd.words), cmd.assigns)
+        reason = inherited
+        for key, value in assigns:
+            if key == EXCEPT_VAR and value.strip():
+                reason = value.strip()
+        git_env = any(key.startswith('GIT_') and key not in GIT_ENV_HARMLESS for key, _ in assigns)
+        if not words:
+            if git_env:
+                self.env_tainted = True   # `GIT_DIR=x; git push`: the variable may be exported already
+            return
+        wrapper = raw[:len(raw) - len(words)] if len(words) <= len(raw) else []
+        dirs = list(self.dirs)
+        if any(CHDIR_OPTION.match(w) or w.startswith(('--chdir', '--working-directory')) for w in wrapper):
+            dirs = [None]   # `env -C dir`, `sudo -D dir`, `systemd-run --working-directory=dir`
+        root_user = any(_command_name(w) in ('sudo', 'doas') for w in wrapper)
+        name = _command_name(words[0])
+        args = words[1:]
+        if name in SHELLS and depth < MAX_DEPTH:
+            for k, arg in enumerate(args):
+                if arg.startswith('-') and not arg.startswith('--') and 'c' in arg[1:] and k + 1 < len(args):
+                    saved = list(self.dirs), self.paren
+                    self.walk(args[k + 1], depth + 1, reason)
+                    self.dirs, self.paren = saved
+                    return
+            return
+        if name == 'eval' and depth < MAX_DEPTH:
+            self.walk(' '.join(args), depth + 1, reason)
+            return
+        if name in ('powershell', 'pwsh', 'cmd') and depth < MAX_DEPTH:
+            flags = ('-c', '-command') if name != 'cmd' else ('/c', '/k')
+            for k, arg in enumerate(args):
+                if arg.lower() in flags and k + 1 < len(args):
+                    saved = list(self.dirs), self.paren
+                    self.walk(' '.join(args[k + 1:]), depth + 1, reason)
+                    self.dirs, self.paren = saved
+                    return
+            return
+        if name in ('cd', 'pushd', 'popd'):
+            if name == 'popd' or not args or args[0] == '-':
+                new = [None] if (name == 'popd' or (args and args[0] == '-')) else [self.join(d, self.home) for d in dirs]
+            else:
+                new = [self.join(d, args[0]) for d in dirs]
+            # `cd` to an existing directory takes effect only when it runs unconditionally: first in the text or after `;`/a newline (or in a chain
+            # `&& cd x &&`, whose failure stops the commands after it; a later `;` brings the old directories back), outside a pipeline, a subshell
+            # and a keyword (`then`, `do`, `{`); otherwise (also a missing or unknown target, `pushd`, `popd`) the old directories stay candidates
+            prev = getattr(self, 'prev', '')
+            plain = prev in ('', ';', '\n') or (prev == '&&' and cmd.sep == '&&')
+            if name == 'cd' and plain and not self.paren and not cmd.keyword and not self.block and cmd.sep not in ('|', '|&', '&') \
+                    and all(d is not None and os.path.isdir(d) for d in new):
+                if prev == '&&':   # every directory of the chain stays a fallback: any `cd` of it may have failed
+                    self.fallback = list(dict.fromkeys((self.fallback or []) + self.dirs))
+                self.dirs = list(dict.fromkeys(new))
+            else:
+                self.dirs = list(dict.fromkeys(self.dirs + new))
+            return
+        if name in ('export', 'declare', 'typeset', 'local', 'readonly'):
+            if any(a.split('=', 1)[0].startswith('GIT_') and a.split('=', 1)[0] not in GIT_ENV_HARMLESS for a in args if ASSIGN.match(a)):
+                self.env_tainted = True
+            return
+        if name == 'git':
+            self.git_command(words, args, dirs, reason, from_stdin, git_env or root_user)
+        elif name == 'gh':
+            self.gh(words, args, reason, dirs)
+        elif name == 'glab':
+            self.glab(words, args, reason, dirs)
+        elif name == 'az':
+            self.az(words, args, reason)
+
+    # -- git ----------------------------------------------------------------------------------------------------------------------------------
+    def git_command(self, words, args, dirs, reason, from_stdin, foreign):
+        configs, i = [], 0
+        while i < len(args):
+            a = args[i]
+            if a == '-C' and i + 1 < len(args):
+                dirs = [self.join(d, args[i + 1]) for d in dirs]
+                i += 2
+            elif a.startswith('-C') and len(a) > 2:
+                dirs = [self.join(d, a[2:]) for d in dirs]
+                i += 1
+            elif a == '-c' and i + 1 < len(args) or (a.startswith('-c') and len(a) > 2):
+                item = args[i + 1] if a == '-c' else a[2:]
+                if _unknown(item) or not item.split('=', 1)[0].lower().startswith(GIT_QUERY_SECTIONS):
+                    foreign = True
+                else:
+                    configs.append(item)
+                i += 2 if a == '-c' else 1
+            elif a.split('=', 1)[0] in GIT_GLOBAL_VALUE:
+                if a.split('=', 1)[0] in ('--git-dir', '--work-tree', '--config-env', '--namespace'):
+                    foreign = True
+                i += 1 if '=' in a else 2
+            elif a.startswith('-'):
+                i += 1
+            else:
+                break
+        if i >= len(args):
+            return
+        sub, rest = args[i], args[i + 1:]
+        if sub == 'push':
+            self.push(words, rest, dirs, configs, foreign or self.env_tainted, reason, from_stdin)
+        elif sub == 'tag':
+            self.tag(rest)
+        else:
+            kinds = self.state_change(sub, rest)
+            if kinds:
+                self.taint(dirs, kinds)
+
+    def tag(self, rest):
+        if any(a in ('-l', '--list', '-d', '--delete', '-v', '--verify') or a.startswith(('--list', '--contains', '--points-at', '--merged', '--no-merged'))
+               or (a.startswith('-') and not a.startswith('--') and set(a[1:]) & set('ldvn')) for a in rest):
+            return
+        skip, over = False, False
+        for a in rest:
+            if skip:
+                skip = False
+            elif over or not a.startswith('-') or a == '-':
+                self.created_tags.add(a)
+                return
+            elif a == '--':
+                over = True
+            elif a.startswith('--'):
+                skip = '=' not in a and a in ('--message', '--file', '--local-user', '--cleanup', '--sort', '--format', '--trailer', '--color')
+            else:
+                letters = a[1:]   # joined short options (`-am msg`, `-sm msg`, `-aF file`): a value letter takes the rest or the next word
+                for k, letter in enumerate(letters):
+                    if letter in 'mFu':
+                        skip = k == len(letters) - 1
+                        break
+
+    @staticmethod
+    def state_change(sub, rest):
+        """`{'head', 'config'}` (or a part of it) when a git command changes the current branch or the configuration of push."""
+        shorts = set(''.join(a[1:] for a in rest if a.startswith('-') and not a.startswith('--')))
+        longs = [a.split('=', 1)[0] for a in rest if a.startswith('--')]
+        if sub == 'checkout' and '--' in rest:
+            return set()   # `git checkout [<tree>] -- <path>` restores files, the branch stays
+        if sub in ('checkout', 'switch'):
+            kinds = {'head'}
+            if shorts & set('bBcCt') or any(flag.startswith(('--track', '--orphan', '--create', '--force-create')) for flag in longs):
+                kinds.add('config')
+            return kinds
+        if sub in ('symbolic-ref', 'bisect'):
+            return {'head'}
+        if sub == 'update-ref':
+            return {'head'} if 'HEAD' in rest else set()
+        if sub == 'branch':
+            branch_long = ('--move', '--set-upstream-to', '--unset-upstream', '--set-upstream', '--track', '--copy')
+            if shorts & set('mMutcC') or any(len(flag) > 3 and any(name.startswith(flag) for name in branch_long) for flag in longs):
+                return {'head', 'config'}
+            return set()
+        if sub == 'config':
+            if rest[:1] in (['get'], ['list']) or 'l' in shorts or any(flag in ('--list', '--get', '--get-all', '--get-regexp', '--get-urlmatch', '--get-color',
+                                                                                  '--get-colorbool') for flag in longs):
+                return set()   # reading the configuration
+            keys = re.compile(r'^(?:push|remote|branch|include|includeif)\.', re.IGNORECASE)
+            if any(keys.match(a) for a in rest) or 'e' in shorts or '--edit' in longs or 'edit' in rest[:1] or any(_unknown(a) for a in rest):
+                return {'config'}
+            return set()
+        if sub == 'remote':
+            operands = [a for a in rest if not a.startswith('-')]
+            if not operands or operands[0] in ('show', 'get-url'):
+                return set()
+            return {'config'}
+        if sub == 'rebase':
+            if any(flag in ('--abort', '--quit', '--continue', '--skip') for flag in longs):
+                return {'head'}
+            operands, skip = [], False
+            for a in rest:
+                if skip:
+                    skip = False
+                elif a in ('--onto', '-s', '--strategy', '-X', '--strategy-option', '-x', '--exec', '--empty', '-C', '--whitespace'):
+                    skip = True
+                elif not a.startswith('-'):
+                    operands.append(a)
+            if len(operands) >= 2 or ('--root' in longs and operands):
+                return {'head'}
+            return set()
+        return set()
+
+    def _push_options(self, rest):
+        """`(flags, push options, operands)` of `git push` arguments: long options by unique (or ambiguous: all of them) prefix, joined short ones."""
+        flags, options, operands, i, over = set(), [], [], 0, False
+        while i < len(rest):
+            a = rest[i]
+            i += 1
+            if over or not a.startswith('-') or a == '-':
+                operands.append(a)
+                continue
+            if a == '--':
+                over = True
+                continue
+            if a.startswith('--'):
+                name, eq, value = a[2:].partition('=')
+                if name.startswith('no-'):
+                    continue   # a negation (`--no-tags`, `--no-verify`) widens nothing
+                if name in PUSH_LONG:
+                    matches = [name]
+                else:
+                    matches = [option for option in PUSH_LONG if option.startswith(name)] if name else []
+                    if not matches:
+                        flags.add('?' + name)
+                        continue
+                needs = [m for m in matches if m in PUSH_LONG_VALUE]
+                if needs and not eq and len(matches) == 1 and i < len(rest):
+                    value = rest[i]
+                    i += 1
+                for match in matches:
+                    if match.startswith('no-'):
+                        continue
+                    flags.add(match)
+                    if match == 'push-option':
+                        options.append(value)
+                    elif match == 'repo' and value:
+                        flags.add('repo=' + value)
+                continue
+            letters = a[1:]
+            for k, letter in enumerate(letters):
+                if letter == 'o':
+                    value = letters[k + 1:]
+                    if not value and i < len(rest):
+                        value = rest[i]
+                        i += 1
+                    options.append(value)
+                    flags.add('push-option')
+                    break
+                flags.add({'f': 'force', 'd': 'delete', 'u': 'set-upstream', 'n': 'dry-run', 'v': 'verbose', 'q': 'quiet'}.get(letter, '-' + letter))
+        return flags, options, operands
+
+    def push(self, words, rest, dirs, configs, foreign, reason, from_stdin):
+        flags, options, operands = self._push_options(rest)
+        forced = bool(flags & {'force', 'force-with-lease', 'force-if-includes'})
+        for option in options:
+            if _unknown(option) or option.lower().startswith(PUSH_MERGE_OPTIONS):
+                self.add('M', words, reason, 'opcja -o ' + option)
+        if 'mirror' in flags:
+            self.add('F', words, reason, '--mirror')
+        if 'prune' in flags:
+            self.add('F', words, reason, '--prune')
+        if flags & {'tags', 'follow-tags'}:
+            self.add('T', words, reason, '--tags/--follow-tags')
+        if any(flag.startswith('?') for flag in flags):
+            self.add('U', words, reason, 'nieznana opcja ' + ', '.join(sorted(f[1:] for f in flags if f.startswith('?'))))
+        repo_flag = next((f[5:] for f in flags if f.startswith('repo=')), None)
+        remote = operands[0] if operands else repo_flag
+        refspecs = operands[1:] if operands else []
+        if from_stdin:
+            self.add('U', words, reason, 'argumenty z xargs')
+            return
+        if flags & {'all', 'branches'}:
+            self.add('F' if forced else 'P', words, reason, '--all/--branches')
+            return
+        if 'mirror' in flags:
+            return
+        if not refspecs:
+            if forced:
+                self.add('F', words, reason, 'wymuszony bez jawnego refspec')
+                self.add('U', words, reason, 'wymuszony bez jawnego refspec')
+                return
+            for directory in dirs:
+                self.default_push(words, directory, remote, configs, foreign, reason)
+            return
+        k = 0
+        while k < len(refspecs):
+            spec = refspecs[k]
+            k += 1
+            if spec == 'tag' and k < len(refspecs):
+                self.add('T', words, reason, 'tag ' + refspecs[k])
+                k += 1
+                continue
+            expanded = _expand_braces(spec)
+            if expanded is None:
+                self.add('U', words, reason, 'za dużo kombinacji nawiasów klamrowych: ' + spec[:80])
+                continue
+            for item in expanded:   # `{feat,main}`: the shell expands it before git sees it (quoted braces are expanded too: the parser drops quotes)
+                for directory in dirs:
+                    self.refspec(words, item, directory, remote, configs, foreign, forced, 'delete' in flags, reason)
+
+    def _is_tag(self, ref, directory, configs, foreign):
+        """Best effort: an unqualified name that is a local tag (and no local branch), or a tag created by this command."""
+        if ref in self.created_tags:
+            return True
+        if '/' in ref or ref in ('HEAD', '@'):
+            return False
+        info = self._query(directory, configs, foreign)
+        return bool(info) and ref in info['tags'] and ref not in info['branches']
+
+    def _query(self, directory, configs, foreign):
+        if foreign or directory is None:
+            return None
+        return self.git.info(directory, configs)
+
+    def _target(self, words, name, forced, reason, detail):
+        """A resolved branch target `name` of a push."""
+        if name in ('HEAD', '@') or self.is_protected(name):
+            if forced:
+                self.add('F', words, reason, detail)
+            self.add('P', words, reason, detail)
+
+    def refspec(self, words, spec, directory, remote, configs, foreign, forced, delete, reason):
+        if _unknown(spec) or (remote is not None and _unknown(remote) and ':' not in spec):
+            self.add('U', words, reason, spec)
+            return
+        plus = spec.startswith('+')
+        body = spec[1:] if plus else spec
+        force = forced or plus
+        if delete:
+            kind, name = _branch_name(body)
+            if kind == 'tag' or (kind == 'branch' and self._is_tag(body, directory, configs, foreign)):
+                self.add('T', words, reason, '--delete ' + body)
+            elif kind in ('branch', 'head') and (kind == 'head' or self.is_protected(name)):
+                self.add('D', words, reason, '--delete ' + body)
+            return
+        if body == ':':
+            self.add('F' if force else 'P', words, reason, 'refspec :')
+            return
+        if '*' in body:
+            if any(_covers_tags(side) for side in body.split(':')):
+                self.add('T', words, reason, body)   # `refs/*`, `*:*`, `*` reach refs/tags/ too
+            if not all(side.startswith(('refs/tags/', 'tags/')) for side in body.split(':') if side):
+                self.add('F' if force else 'P', words, reason, body)
+            return
+        src, colon, dst = body.partition(':')
+        if colon:
+            if not src:
+                kind, name = _branch_name(dst)
+                if kind == 'tag' or (kind == 'branch' and self._is_tag(dst, directory, configs, foreign)):
+                    self.add('T', words, reason, spec)
+                elif kind == 'head' or (kind == 'branch' and self.is_protected(name)):
+                    self.add('D', words, reason, spec)
+                return
+            kind, name = _branch_name(dst)
+            if kind == 'tag' or src.startswith('refs/tags/') or src in self.created_tags:
+                self.add('T', words, reason, spec)
+                return
+            if kind == 'branch' and '/' not in dst and src not in ('HEAD', '@') and not src.startswith('refs/'):
+                info = self._query(directory, configs, foreign)   # best effort: `v1.0:v1.0` pushes a tag; a literal target needs no answer
+                if info and src in info['tags'] and src not in info['branches']:
+                    self.add('T', words, reason, spec)
+                    return
+            if kind in ('branch', 'head'):
+                self._target(words, name, force, reason, spec)
+            return
+        # no colon: the source names the target
+        if body.startswith('refs/tags/') or body in self.created_tags:
+            self.add('T', words, reason, spec)
+            return
+        taint = self.taint_of(directory)
+        if body in ('HEAD', '@'):
+            info = None if taint & {'head'} else self._query(directory, configs, foreign)
+            if not info or not info['head']:
+                self.add('U', words, reason, spec)
+                return
+            self._target(words, info['head'], force, reason, spec)
+            return
+        kind, name = _branch_name(body)
+        if kind == 'other':
+            return
+        if 'config' in taint:   # the mapping of the name may have changed earlier in this command
+            self.add('U', words, reason, spec)
+            return
+        info = self._query(directory, configs, foreign)
+        if not info:
+            self.add('U', words, reason, spec)
+            return
+        if kind == 'branch' and not body.startswith(('refs/heads/', 'heads/')) and name in info['tags']:
+            self.add('T', words, reason, spec)
+            if name not in info['branches']:
+                return
+        if name not in info['branches']:
+            self._target(words, name, force, reason, spec)   # not a local branch: git takes the name as it stands
+            return
+        targets = self.mapped(info, name, remote)
+        if targets is False:
+            self.add('U', words, reason, spec)
+            return
+        names, mapped, mapping_forced = targets
+        if (taint and mapped) or 'config' in taint:   # a mapped name after a change of state, or a name whose mapping may have changed
+            self.add('U', words, reason, spec)
+            return
+        for target in names:
+            self._target(words, target, force or mapping_forced, reason, spec)
+
+    def mapped(self, info, branch, remote):
+        """`(target names, mapped, forced)` of a pushed local branch; `False` = unresolvable."""
+        config = info['config']
+        remotes = [remote] if remote else self.default_remotes(config, branch)
+        pushes = []
+        for name in remotes:
+            pushes += config.get('remote.%s.push' % name, [])
+        if pushes:
+            names, forced = [], False
+            for pattern in pushes:
+                found = _match_refspec(pattern, 'refs/heads/' + branch)
+                if found is False:
+                    return False
+                if found:
+                    kind, target = _branch_name(found[0])
+                    if kind not in ('branch', 'head'):
+                        return False
+                    names.append(target)
+                    forced = forced or found[1]
+            if not names:
+                return False   # a remote.<r>.push that does not match the branch
+            return names, True, forced
+        mode = (config.get('push.default') or ['simple'])[-1].lower()
+        if mode in ('upstream', 'tracking'):
+            merge = (config.get('branch.%s.merge' % branch) or [None])[-1]
+            if merge:
+                kind, target = _branch_name(merge)
+                return list(dict.fromkeys([target, branch])), True, False
+        return [branch], False, False
+
+    @staticmethod
+    def default_remotes(config, branch):
+        names = []
+        for key in ('branch.%s.pushremote' % branch, 'remote.pushdefault', 'branch.%s.remote' % branch):
+            values = config.get(key)
+            if values:
+                names.append(values[-1])
+        return list(dict.fromkeys(names + ['origin']))
+
+    def default_push(self, words, directory, remote, configs, foreign, reason):
+        """`git push [<remote>]` without a refspec: the target from `@{push}` (computed from the configuration)."""
+        if (remote is not None and _unknown(remote)) or self.taint_of(directory):
+            self.add('U', words, reason, 'bez refspec')
+            return
+        info = self._query(directory, configs, foreign)
+        if not info or not info['head']:
+            self.add('U', words, reason, 'bez refspec')
+            return
+        branch, config = info['head'], info['config']
+        remotes = [remote] if remote else self.default_remotes(config, branch)
+        for name in remotes:
+            mirror = (config.get('remote.%s.mirror' % name) or ['false'])[-1].lower()
+            if config.get('remote.%s.push' % name) or mirror in ('true', 'yes', 'on', '1'):
+                self.add('U', words, reason, 'bez refspec, remote.%s.push/mirror' % name)
+                return
+        mode = (config.get('push.default') or ['simple'])[-1].lower()
+        if mode == 'nothing':
+            return
+        if mode not in ('simple', 'current', 'upstream', 'tracking'):
+            self.add('U', words, reason, 'bez refspec, push.default=' + mode)
+            return
+        targets = [branch]
+        merge = (config.get('branch.%s.merge' % branch) or [None])[-1]
+        if merge and mode != 'current':
+            kind, target = _branch_name(merge)
+            targets = [target] if mode in ('upstream', 'tracking') else [branch, target]
+        for target in dict.fromkeys(targets):
+            self._target(words, target, False, reason, 'bez refspec')
+
+    # -- gh, glab, az ------------------------------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _groups(args, value_flags, count):
+        out, i = [], 0
+        while i < len(args) and len(out) < count:
+            a = args[i]
+            if a.startswith('-'):
+                i += 2 if a in value_flags else 1
+                continue
+            out.append(a)
+            i += 1
+        return out, args[i:]
+
+    def api(self, args):
+        """`(writing, endpoint segments, fields {name: value}, has_input, field texts, files)` of `gh api` / `glab api` arguments."""
+        method, fields, texts, files, has_input, endpoint, i = None, {}, [], [], False, None, 0
+        while i < len(args):
+            a = args[i]
+            i += 1
+            if not a.startswith('-') or a == '-':
+                if endpoint is None:
+                    endpoint = a
+                continue
+            name, eq, value = a.partition('=')
+            if a.startswith('-') and not a.startswith('--') and len(a) > 2:
+                name, value, eq = a[:2], a[2:], '='
+            if name in API_VALUE_FLAGS and not eq:
+                value = args[i] if i < len(args) else ''
+                i += 1
+            if name in ('-X', '--method'):
+                method = value
+            elif name in API_FIELDS:
+                key, _, val = value.partition('=')
+                fields[key] = val
+                texts.append(value)
+                if val.startswith('@') and name in ('-F', '--field'):   # only a typed field reads `@file`; `-f`/`--raw-field` send the text as it is
+                    files.append(val[1:])
+            elif name == '--input':
+                has_input = True
+                files.append(value)
+        writing = bool(fields) or has_input or (method is not None and method.upper() != 'GET')
+        path = endpoint or ''
+        if '://' in path:
+            path = path.split('://', 1)[1].partition('/')[2]
+        path, _, query = path.partition('?')
+        for part in query.split('&'):
+            key, eq, val = part.partition('=')
+            if eq and key not in fields:
+                fields[key] = val
+        segments = [s for s in path.split('/') if s]
+        return writing, segments, fields, has_input, texts, files, (method or '').upper()
+
+    def _branch_field(self, fields, has_input):
+        """True when the `branch` field is protected or missing (an `--input` body cannot be read: missing)."""
+        if 'branch' not in fields or has_input:
+            return True
+        value = fields['branch']
+        return _unknown(value) or self.is_protected(value)
+
+    def _api_common(self, words, writing, segments, reason):
+        if not writing:
+            return False
+        if 'releases' in segments or any(segments[k:k + 2] == ['git', 'refs'] for k in range(len(segments))) or \
+                any(segments[k:k + 2] == ['repository', 'tags'] for k in range(len(segments))):
+            self.add('E', words, reason, '/'.join(segments))
+            return True
+        return False
+
+    def gh(self, words, args, reason, dirs):
+        first, after = self._groups(args, {'-R', '--repo', '--hostname'}, 1)
+        if first == ['api']:
+            self.gh_api(words, after, reason, dirs)
+            return
+        groups, rest = self._groups(args, {'-R', '--repo', '--hostname'}, 2)
+        if groups[:2] == ['pr', 'checkout']:
+            self.taint(dirs, {'head', 'config'})
+        elif groups[:2] == ['pr', 'merge']:
+            self.add('M', words, reason, 'gh pr merge')
+        elif groups[:2] == ['release', 'create']:
+            self.add('E', words, reason, 'gh release create')
+        elif groups[:2] == ['release', 'edit']:
+            if any(re.fullmatch(r'--draft=(?:false|f|0)', a, re.IGNORECASE) for a in rest):
+                self.add('E', words, reason, 'gh release edit --draft=false')
+
+    def gh_api(self, words, args, reason, dirs):
+        writing, segments, fields, has_input, texts, files, _ = self.api(args)
+        if segments[:1] == ['graphql']:
+            read = [self._read(name, directory) for name in files for directory in dirs]
+            bodies = list(texts) + [body for body in read if body]
+            if any(GH_GQL_MERGE.search(body) for body in bodies) or any(body is None for body in read):
+                self.add('M', words, reason, 'gh api graphql')   # a body from the standard input cannot be read: refused
+            return
+        if writing and segments and segments[-1] in ('merge', 'merges'):
+            self.add('M', words, reason, '/'.join(segments))
+            return
+        if self._api_common(words, writing, segments, reason):
+            return
+        if writing and 'contents' in segments and self._branch_field(fields, has_input):
+            self.add('R', words, reason, '/'.join(segments))
+
+    def _read(self, name, directory):
+        """The text of a body file (up to 64 KiB) relative to `directory`, or `None` when it cannot be read safely: the standard input, a variable,
+        a missing or unreadable file, a FIFO, a device or a directory (never opened: opening a FIFO without a writer hangs)."""
+        if not name or name == '-' or _unknown(name):
+            return None
+        path = self.join(directory, name)
+        if path is None:
+            return None
+        try:
+            import stat
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                return None
+            with open(path, encoding='utf-8', errors='replace') as handle:
+                return handle.read(FILE_LIMIT)
+        except (OSError, TypeError, ValueError):
+            return None
+
+    def glab(self, words, args, reason, dirs):
+        first, after = self._groups(args, {'-R', '--repo', '--hostname'}, 1)
+        if first == ['api']:
+            self.glab_api(words, after, reason)
+            return
+        groups, rest = self._groups(args, {'-R', '--repo', '--hostname'}, 2)
+        if groups[:2] == ['mr', 'checkout']:
+            self.taint(dirs, {'head', 'config'})
+        elif groups[:1] == ['mr'] and groups[1:2] and groups[1] in ('merge', 'accept'):
+            self.add('M', words, reason, 'glab mr ' + groups[1])
+        elif groups[:2] == ['release', 'create']:
+            self.add('E', words, reason, 'glab release create')
+
+    def glab_api(self, words, args, reason):
+        writing, segments, fields, has_input, _, _, method = self.api(args)
+        if writing and segments and segments[-1] == 'merge':
+            self.add('M', words, reason, '/'.join(segments))
+            return
+        if self._api_common(words, writing, segments, reason):
+            return
+        for k in range(len(segments)):
+            if segments[k:k + 2] == ['repository', 'branches'] and method == 'DELETE':
+                from urllib.parse import unquote
+                branch = unquote('/'.join(segments[k + 2:]))
+                if not branch or _unknown(branch) or self.is_protected(branch):
+                    self.add('R', words, reason, '/'.join(segments))
+                return
+            if segments[k:k + 2] == ['repository', 'commits'] and writing:
+                tail = segments[k + 2:]
+                if (not tail or (len(tail) == 2 and tail[1] in ('cherry_pick', 'revert'))) and self._branch_field(fields, has_input):
+                    self.add('R', words, reason, '/'.join(segments))
+                return
+            if segments[k:k + 2] == ['repository', 'files'] and writing:
+                if self._branch_field(fields, has_input):
+                    self.add('R', words, reason, '/'.join(segments))
+                return
+
+    def az(self, words, args, reason):
+        groups, rest = self._groups(args, {'-o', '--output', '--query', '--subscription'}, 3)
+        if groups[:1] != ['repos'] or len(groups) < 3:
+            return
+        if groups[1] == 'ref' and groups[2] in ('delete', 'update'):
+            self.add('R', words, reason, 'az repos ref ' + groups[2])
+            return
+        if groups[1] != 'pr' or groups[2] not in ('update', 'create'):
+            return
+        tail = rest
+        for k, a in enumerate(tail):
+            name, eq, value = a.partition('=')
+            if len(name) >= 4 and '--auto-complete'.startswith(name):
+                self.add('M', words, reason, 'az repos pr %s --auto-complete' % groups[2])
+                return
+            if groups[2] == 'update' and len(name) >= 4 and '--status'.startswith(name):
+                value = value if eq else (tail[k + 1] if k + 1 < len(tail) else '')
+                if value.lower() == 'completed' or _unknown(value):
+                    self.add('M', words, reason, 'az repos pr update --status completed')
+                    return
+
+
+def publish_findings(command, cwd, delivery, base, environ=None):
+    """`[(rule code, shown command, exception reason or None, detail)]` of the publish boundary; `[]` fast (no process) for a text without git/gh/glab/az."""
+    if not PUBLISH_WORD.search(re.sub(r'[\\\'"]', '', command)):   # quotes and backslashes go first: `g\\it`, `gi""t` are `git` for the shell
+        return []
+    checker = Publish(cwd, delivery, base, os.environ if environ is None else environ)
+    checker.walk(command)
+    return checker.findings
+
+
+def publish_message(found, agent, missing_quote=False):
+    rules = list(dict.fromkeys(PUBLISH_RULES[code] for code, _, _, _ in found))
+    code, shown, _, detail = found[0]
+    lines = ['Zablokowano (guard-commands, granica publikacji): ' + ', '.join(rules) + ' (' + detail + '): ' + shown]
+    if any(item[0] == 'U' for item in found):
+        lines.append('Cel pusha nierozstrzygalny: podaj jawny refspec źródło:cel (np. `git push origin feat:feat`), bez zmiany gałęzi lub konfiguracji pusha w tej samej komendzie.')
+    if any(item[0] == 'P' for item in found):
+        lines.append('W dostawie pr zmiany trafiają na gałąź chronioną przez PR, nie pushem.')
+    if agent:
+        lines.append('Jesteś podumysłem: wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podumysłów; zgłoś to sesji głównej.')
+    else:
+        lines.append('Wyjątek wolno dodać tylko po jawnym poleceniu użytkownika: ' + EXCEPT_VAR + "='<powód>' <komenda>; ślad trafia do .skillsync/hook-exceptions.jsonl. "
+                     'Dla merge powód musi zawierać cytat polecenia użytkownika w cudzysłowie („…” albo "…").')
+        if missing_quote:
+            lines.append('Powód wyjątku nie zawiera cytatu polecenia użytkownika (niepusty fragment w „…” albo "…"): merge odmówiony.')
+    return '\n'.join(lines)
+
+
+def publish_verdict(command, payload, delivery, base):
+    """`(message or None, [exception reasons used])`: the refusal of the publish boundary for a hook call, or the exceptions that let it through."""
+    agent = payload.get('agent_id')
+    agent = isinstance(agent, str) and bool(agent)
+    found = publish_findings(command, payload.get('cwd'), delivery, base)
+    found = [item for item in found if item[0] != 'P' or delivery != 'direct']
+    if not found:
+        return None, []
+    if agent:
+        return publish_message(found, True), []
+    refused = [item for item in found if not item[2] or (item[0] == 'M' and not has_quote(item[2]))]
+    if refused:
+        missing = any(item[0] == 'M' and item[2] and not has_quote(item[2]) for item in refused)
+        return publish_message(refused, False, missing), []
+    return None, list(dict.fromkeys(item[2] for item in found))
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     mode, allow = 'deny', []
     tests_mode, wide_modules, wrappers = 'off', 25, []
     attribution_mode = 'on'
     sub_mode = 'off'
+    publish, delivery, base = 'off', 'pr', None   # an entry without `--publish-boundary` (written before 2.1.0) works as before
     i = 0
     while i < len(argv):
-        if argv[i] == '--mode' and i + 1 < len(argv):
+        if argv[i] == '--publish-boundary' and i + 1 < len(argv) and not argv[i + 1].startswith('--'):
+            publish = 'off' if argv[i + 1] == 'off' else 'deny'   # an unknown value is the stricter one
+            i += 2
+        elif argv[i] == '--delivery' and i + 1 < len(argv) and not argv[i + 1].startswith('--'):
+            delivery = 'direct' if argv[i + 1] == 'direct' else 'pr'
+            i += 2
+        elif argv[i] == '--base' and i + 1 < len(argv) and not argv[i + 1].startswith('-'):
+            base = argv[i + 1].strip() or None
+            i += 2
+        elif argv[i] == '--mode' and i + 1 < len(argv):
             mode = argv[i + 1]
             i += 2
         elif argv[i] == '--allow' and i + 1 < len(argv):
@@ -1265,9 +2397,11 @@ def main(argv=None):
             i += 2
         else:
             i += 1
-    if mode != 'deny' and tests_mode != 'warn' and attribution_mode != 'on' and sub_mode == 'off':
+    if mode != 'deny' and tests_mode != 'warn' and attribution_mode != 'on' and sub_mode == 'off' and publish != 'deny':
         return 0
     boundary = None
+    published = []          # the exception reasons that let the publish boundary through (logged only when the command is not refused later)
+    publish_error = None
     try:
         payload = json.loads(sys.stdin.buffer.read().decode('utf-8', 'replace'))
         if not isinstance(payload, dict) or payload.get('tool_name') != 'Bash':
@@ -1304,6 +2438,18 @@ def main(argv=None):
         if feedback_provider_violation(command):   # does not depend on `--mode`: a request to a foreign tracker needs the consent of the user
             print(feedback_provider_message(), file=sys.stderr)
             return 2
+        if publish == 'deny':   # the publish boundary (D2): main session and sub-agents, whatever `--mode`; its own failure is fail-open, but never silent
+            try:
+                refusal, published = publish_verdict(command, payload, delivery, base)
+            except Exception as error:  # noqa: BLE001
+                refusal, published = None, []
+                publish_error = 'guard-commands: blad granicy publikacji, komenda przepuszczona bez jej sprawdzenia (%s: %s)' % (type(error).__name__, error)
+                print(publish_error, file=sys.stderr)
+            if refusal:
+                print(refusal, file=sys.stderr)
+                if boundary and sub_mode == 'deny':
+                    print(subagent_message(boundary), file=sys.stderr)
+                return 2
         findings = []
         if mode == 'deny':
             guard = Guard(payload.get('cwd'), payload.get('scratchpad_dir'), allow, os.environ)
@@ -1326,7 +2472,11 @@ def main(argv=None):
     if boundary and sub_mode == 'deny':
         print(subagent_message(boundary), file=sys.stderr)
         return 2
+    if published:
+        log_exception(Guard.project_root(os.path.realpath(payload.get('cwd') or os.getcwd())), payload, command, '; '.join(published), [('publish',)])
     text = subagent_message(boundary, executed=True) if boundary else None   # sub_mode == 'warn'
+    if publish_error:   # the model sees that the boundary did not check this command
+        text = text + ' ' + publish_error if text else publish_error
     if tests_mode == 'warn':
         tests_text, excused = test_warning(command, payload, wide_modules, wrappers)
         try:

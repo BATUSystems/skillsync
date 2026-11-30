@@ -175,6 +175,18 @@
     "category": "needs-dash"
    },
    {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
     "category": "windows-only"
    },
@@ -375,6 +387,18 @@
    {
     "id": "test_skillsync_install_sh.TestStatic.test_dash_syntax",
     "category": "needs-dash"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
@@ -583,6 +607,18 @@
     "category": "needs-shell"
    },
    {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
     "category": "windows-only"
    },
@@ -783,6 +819,18 @@
    {
     "id": "test_skillsync_completion_install.ZshRuntimeTest.test_variant_a_registers_only_and_the_compinit_below_the_block_runs_once",
     "category": "needs-shell"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
@@ -2482,6 +2530,18 @@
    {
     "id": "test_skillsync_dashboard_detach.ParallelAndInterruptTests.test_ctrl_c_while_waiting_leaves_no_server_behind",
     "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_guard_publish.PublishGitBudget.test_a_failing_git_is_an_unresolvable_target",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_guard_publish.PublishGitBudget.test_a_slow_git_is_an_unresolvable_target_within_the_entry_timeout",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_guard_publish.PublishReviewFixes.test_a_graphql_body_from_a_fifo_does_not_stall_the_hook",
+    "category": "posix-only"
    }
   ],
   "macos-latest/symlink": [
@@ -2604,6 +2664,18 @@
    {
     "id": "test_skillsync_layers_consumers.OrgDataPositiveControls.test_e2e_and_env_plans_use_the_org_configuration",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
@@ -2902,6 +2974,18 @@
    {
     "id": "test_skillsync_layers_consumers.OrgDataPositiveControls.test_e2e_and_env_plans_use_the_org_configuration",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
@@ -3220,6 +3304,18 @@
    {
     "id": "test_skillsync_layers_consumers.OrgDataPositiveControls.test_e2e_and_env_plans_use_the_org_configuration",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",
@@ -3558,6 +3654,18 @@
    {
     "id": "test_skillsync_layers_consumers.OrgDataPositiveControls.test_e2e_and_env_plans_use_the_org_configuration",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_managed_directory_that_is_a_junction_out_of_the_project_blocks_it",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_an_obsolete_junction_entry_goes_without_its_target",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_layers_merge.TrustModelTest.test_a_real_junction_is_skipped_and_reported",

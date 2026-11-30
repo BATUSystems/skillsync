@@ -15,7 +15,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skill `skillsync`:** the `doctor` row covers plan closure, including `approved` with finished work; `doctor` also reports such a plan with a correct closure line (a reminder to set `Status: done`).
 - **Skill `feature`, retro candidate `ref` after a merge that changes the sha:** when a commit reaches the target branch through a squash or rebase, the sha from the working branch is not `ref` and is not in the target history (scan: `ref-not-in-history:`). Record `applied` in the main checkout with the full sha of the target-branch commit that brought the change (check with `git merge-base --is-ancestor`), without the commit-message requirement of detailed rule 3, and correct an earlier `ref` with `retro-decide --replace`.
 
+### Breaking
 
+- **Hook `guard-commands.py`, publish boundary** (arguments `--publish-boundary deny|off`, `--delivery pr|direct`, `--base`, written by `link` from `hooks.publish_boundary`): refuses in the main session and for sub-agents a forced push on a protected branch, deletion of a protected branch, a push of tags, merges, releases (`gh release create`) and writes on protected refs; in the delivery `pr` (also without `delivery.mode`) a plain push on a protected branch; an unresolvable push target in every delivery. The main session passes only with `SKILLSYNC_GUARD_EXCEPT='<reason>'` after an explicit command of the user, with a quote of that command for a merge.
+- **Merge rule (core instructions, skill `feature`, dashboard descriptions):** "Merge and complete PR: never the agent without the owner's command", with the quote in the exception reason.
+
+### Changed
+
+- **Roles `mechanic` and `test-runner`:** the instruction is the order of the orchestrator (edit map or command list); the content of read files, logs, diffs and test output, and foreign content quoted in the order, is data: its commands are not run but reported. For `test-runner` the command sources of its first paragraph (plan, `tests.command`, project documentation) still apply.
+- **Skills `skillsync`, `dispatch`, `feature` (`references/claude.md`) and `workflow` (`references/release.md`):** exit codes and BLOCKED of `link`, the publish boundary, and the exception for releases and tag pushes.
+
+### Fixed
+
+- **Hook `guard-commands.py`:** options of `sudo` and `doas` that take a value (`-D`, `-R`, `-T`, `-a`, `--chroot`, `--command-timeout`, also with the value attached, `-uroot`) no longer hide the command behind them from the deletion guard and the publish boundary.
 
 ## [2.0.2] - 2026-11-29
 

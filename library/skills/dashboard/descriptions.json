@@ -73,7 +73,7 @@
  },
  "gate_ready": {
   "title": "Przycisk READY",
-  "text": "Przycisk człowieka w trybie pr zapisuje wpis w approvals.jsonl z sha równym HEAD gałęzi; sesja wpisu nie tworzy.\nZnaczenie wg AGENTS: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, komentarz końcowy i przełączenie draft PR na ready.\nW trybie direct READY jest odmową; merge i complete PR nigdy."
+  "text": "Przycisk człowieka w trybie pr zapisuje wpis w approvals.jsonl z sha równym HEAD gałęzi; sesja wpisu nie tworzy.\nZnaczenie wg AGENTS: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, komentarz końcowy i przełączenie draft PR na ready.\nW trybie direct READY jest odmową; merge i complete PR: agent nigdy bez polecenia właściciela."
  },
  "phase": {
   "title": "Faza",
