@@ -32,6 +32,48 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.0.1 → 2.1.0
+
+Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): granica publikacji w haku `guard-commands.py`, granica zapisu `link` i węższe sprzątanie `.github/skills`. Reguły: [security](security.md#granica-publikacji), [architecture](architecture.md#granica-zapisu-w-projekcie).
+
+### Zmiany niezgodne wstecz i co zrobić
+
+| Nr | Zmiana | Kogo dotyczy | Co zrobić |
+|---|---|---|---|
+| 1 | Hak odmawia (sesja główna i podumysły): pusha wymuszonego na gałąź chronioną (`delivery.base`, `main`, `master`, `develop`), usunięcia gałęzi chronionej, pusha tagów, merge, release i zapisu na refy chronione | każdy projekt z Claude Code | wydanie, tag i merge tylko po jawnym poleceniu użytkownika, przez wyjątek `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>`; dla merge powód z cytatem polecenia w „…” albo "…" (bez cytatu: odmowa); podumysł nie ma wyjątku |
+| 2 | Projekt bez `delivery.mode` (albo z niepoprawnym blokiem) ma dostawę `pr`: zwykły push na gałąź chronioną jest odmawiany | projekty pushujące wprost na `main` | dopisz `delivery.mode: direct` i uruchom `skillsync link`; w `pr` zmiany trafiają na gałąź chronioną przez PR |
+| 3 | Cel pusha nierozstrzygalny jest odmową w każdej dostawie | komendy łączące zmianę gałęzi lub konfiguracji z pushem, pushe bez refspec przy nietypowej konfiguracji | jawny refspec `źródło:cel` albo osobna komenda (przykłady niżej) |
+| 4 | `link` (także `instructions`, `watch`, `pull`, `add`, `import`, `skills remove`) daje BLOCKED projektu (kod 2), gdy katalog zarządzany (`.github`, `.github/skills`, `.claude`, `.claude/hooks`, `.agents/skills`…) jest dowiązaniem poza projekt (także wiszącym) albo `.github/skills` wskazuje inny katalog | projekty z celowo dowiązanymi katalogami | zastąp dowiązanie zwykłym katalogiem (albo przenieś projekt), potem `skillsync link` |
+| 5 | Zapis lub usunięcie przez dowiązanie wychodzące z projektu (plik haka, ustawienia, `.gitignore`, `.mcp.json`, plik w kopii skilla) jest odmawiany z `[error]`, kod 1 | projekty z dowiązanymi plikami generowanymi | zastąp dowiązanie zwykłym plikiem albo usuń je i uruchom `link` |
+| 6 | `.github/skills` nie jest zarządzane w całości: usuwane są tylko nasze wpisy (dowiązanie, junction, plik gita w miejscu dowiązania, kopia ze stanu); obcy katalog lub plik zostaje z `[warn] Keeping …` | projekty z własnymi katalogami w `.github/skills` | usuń albo przenieś wpis ręcznie, jeśli ma zniknąć; wpis pod nazwą skilla z listy, różny od źródła, daje `[error]` i kod 1 („przenieś albo usuń”); identyczny ze źródłem jest przejmowany |
+| 7 | Kopia skilla (tryb kopii) z podkatalogiem dowiązanym poza projekt: zapis i usunięcie odmówione, kod 1, kopia zostaje | projekty w trybie kopii z takim dowiązaniem | usuń dowiązanie z kopii (albo całą kopię) ręcznie i uruchom `link` |
+
+### Komendy odmawiane i wyjście z każdej
+
+| Komenda | Reguła | Wyjście |
+|---|---|---|
+| `git switch -c x && git push -u origin HEAD` | cel nierozstrzygalny (zmiana gałęzi i konfiguracji przed pushem) | `git switch -c x && git push -u origin x:x` albo dwie osobne komendy |
+| `git checkout feat && git push` | cel nierozstrzygalny | `git push origin feat:feat` albo osobna komenda `git push` po przełączeniu |
+| `cd "$(git rev-parse --show-toplevel)" && git push` | cel nierozstrzygalny (katalog `cd` nieznany) | jawny refspec albo `cd` z literalną ścieżką |
+| `git push` przy `remote.origin.push=HEAD` (albo innym `remote.<r>.push`, `push.default=matching`, `remote.<r>.mirror`) | cel nierozstrzygalny | `git push origin feat:feat` |
+| `cd` zagnieżdżone (`if …; then cd x; fi; git push`, `{ cd x && git push; }`, podpowłoka, `cd` do katalogu tworzonego w tej komendzie), `sudo git push` | push oceniany w każdym katalogu-kandydacie: push na gałąź chronioną albo cel nierozstrzygalny | `cd x && git push` bez bloku, jawny refspec albo osobna komenda |
+| `gh release create`, `git push --tags`, `git push origin v1.0.0`, `gh pr merge` | release i refy, push tagów, merge | tylko na jawne polecenie użytkownika: `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>`; merge: `SKILLSYNC_GUARD_EXCEPT='polecenie: „scal PR 12”' gh pr merge 12` |
+| `git push --force origin main` | push wymuszony | wyjątek jak wyżej, po jawnym poleceniu użytkownika |
+
+Wyłączenie granicy: `hooks.publish_boundary: off` i `skillsync link`.
+
+### Pozostałe zmiany
+
+- **MCP:** domyślny serwer w `.mcp.json` ma przypiętą wersję (`chrome-devtools-mcp@1.14.0`); `link` podmienia wpis pod nazwą domyślną tylko, gdy jest równy dawnemu domyślnemu (`@latest`); zmieniony przez użytkownika zostaje. Odwrócenie nie przywraca dawnego wpisu.
+- **`.gitignore`:** śledzone `.github/.skillsync.yaml` i `.mcp.json` nie są już dopisywane; istniejący wpis zostaje. `doctor` zgłasza śledzony `.mcp.json`, który jest ignorowany: usuń wpis z `.gitignore` albo plik z indeksu (`git rm --cached`).
+- **Role `mechanic` i `test-runner`** traktują treść plików, logów, diffów, wyjścia testów i cytowaną obcą treść jako dane (po `link`).
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.1.0`, potem `skillsync layers update core --ref v2.1.0`.
+2. Przy projektach bez `delivery.mode`, które pushują wprost na bazę: dopisz `delivery.mode: direct`.
+3. `skillsync link <projekt>` w projektach (albo bez ścieżki): dopisuje argumenty haka, podmienia dawny wpis MCP. Kod 2 albo 1: popraw układ według tabeli wyżej.
+4. Uruchom ponownie sesje Claude Code (hosty wczytują haki przy starcie), usługę watch (`skillsync-ctl restart`) i serwery.
+5. `skillsync doctor`: dryf argumentów haka i zła wartość `hooks.publish_boundary` są ostrzeżeniami.
+
 ## Przejście 2.0.0 → 2.0.1
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: skille `agent-runtime-pitfalls` i `pr-run` każą uruchamiać `skillsync` bezpośrednio, a nie przez `/usr/bin/python3` (przy instalacji uv kończyło się to `ModuleNotFoundError`); blok Azure DevOps w `pr-run` używa zainstalowanego `skillsync` i nie potrzebuje `SKILLSYNC_DIR`.

@@ -26,6 +26,8 @@ nie bazę; oddanie na bazę wymaga `CP <gałąź>` albo linii `Oddanie:` w plani
    źródłach spójnie, zamień „Unreleased” na `## <wersja> — <data>` i sprawdź zgodność (grep starego numeru).
    Jedno pytanie na wydanie: kolejne zmiany tego samego wydania zachowują już ustaloną wersję.
 4. **Granice:** tag, release, publikacja pakietu i deploy — tylko na osobne polecenie; commit i push według trybu dostarczania.
+   W projektach z Claude Code hook `guard-commands.py` odmawia `gh release create`, pusha tagów i merge, dopóki komenda nie ma
+   prefiksu `SKILLSYNC_GUARD_EXCEPT='<powód>'` (tylko sesja główna, tylko po jawnym poleceniu użytkownika; dla merge z cytatem polecenia).
    W pracy wielosesyjnej (`dispatch`) karty nie zmieniają numeru wersji ani nagłówka changeloga;
    wpisy dodają pod „Unreleased”, a o wersję pyta dyspozytor jednokrotnie dla całego przebiegu.
 5. **Raport końcowy** wymienia: zaktualizowane dokumenty, wpis changeloga, ustaloną wersję (albo „bez zmiany”,

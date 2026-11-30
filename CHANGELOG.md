@@ -12,6 +12,28 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.1 → 2.1.0".
+
+### Breaking
+
+- **Publish boundary in the guard hook, on by default** (`hooks.publish_boundary: deny|off`, default `deny` in every project with Claude Code, independent of `hooks.guard_delete`). In the main session and for sub-agents `guard-commands.py` refuses (exit 2, the message names the rule): a forced push on a protected branch (`delivery.base`, `main`, `master`, `develop`; without `delivery.base` the branch of `origin/HEAD`), deletion of a protected branch, a push of tags, merges (`gh pr merge`, `glab mr merge|accept`, `az repos pr update --status completed`/`--auto-complete`, merge endpoints of `gh api`/`glab api`, GraphQL `mergePullRequest`/`enablePullRequestAutoMerge`, `git push -o merge_request.*`), releases (`gh release create`, `gh release edit --draft=false`, `glab release create`, API writes on `releases`, `git/refs`, `repository/tags`) and writes on protected refs next to `git push`. A push target the hook cannot resolve is refused in every delivery, with a request for an explicit `source:target` refspec (for example a branch switch or a push configuration change before the push in the same command). Only the main session may pass with `SKILLSYNC_GUARD_EXCEPT='<reason>'`, and only after an explicit command of the user; for a merge the reason must quote that command in „…” or "…". Reason: these rules were only instructions before.
+- **A project without `delivery.mode` counts as delivery `pr` for the hook:** a plain push on a protected branch is refused. Add `delivery.mode: direct` and run `skillsync link` where pushing to the base is intended.
+- **Write boundary of `link`, `instructions`, `watch`, `pull`, `add`, `import` and `skills remove`** (also `--dry-run`): a managed directory (`.github`, `.github/skills`, `.claude` and its `skills`, `agents`, `hooks`, `output-styles`, `.codex`, `.agents`, `.cursor`, `.vscode`…) that is a link out of the project (also dangling), or a `.github/skills` that resolves to another directory, makes the project BLOCKED (exit 2): nothing is written or removed there, other projects of the run go on. A write or removal whose target (also a dangling link) leaves the project or lands in its `.git` is refused with `[error]` and exit 1; a state path with `..` or an absolute one is rejected. Reason: a linked `.github/skills` let `link` delete directories outside the project.
+- **`.github/skills` is no longer owned as a whole:** only our entries are removed (a link or junction, never its target; a file git wrote in place of a link; an untouched copy recorded in the state). Other entries stay with `[warn] Keeping …`; an entry outside the state named like a listed skill is taken over only when it equals the source, otherwise it stays and the project ends with exit 1 ("move it out or delete it"). A dropped copy with a subdirectory linked out of the project is kept (exit 1).
+
+### Added
+
+- Manifest key `hooks.publish_boundary` (`false` = `off`; another value keeps `deny` with a warning in `link` and `doctor`); hook arguments `--publish-boundary`, `--delivery`, `--base` (an entry without them works as before); `doctor` reports drift of these arguments.
+
+### Changed
+
+- **Default MCP server pinned:** `.mcp.json` gets `chrome-devtools-mcp@1.14.0` instead of `@latest`. An entry under the default name equal to the former default is replaced; any other entry stays; the same configuration under another name is not duplicated. A revert does not restore the replaced entry.
+- **`link` and `import` no longer add git-tracked `.github/.skillsync.yaml` and `.mcp.json` to `.gitignore`**; existing entries are not removed.
+
+### Fixed
+
+- Docstring of `delivery_mode.py`: the delivery mode does change generated artifacts (the hook arguments).
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

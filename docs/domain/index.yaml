@@ -10,8 +10,8 @@ entries:
     paths: ['skillsync_workflow/feedback.py', 'skillsync_workflow/delivery.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'library/workflow/trackers/azure-feedback.yaml', 'library/hooks/guard-commands.py', 'library/skills/workflow/references/feedback.md', 'library/skills/dashboard/assets/*', 'tests/test_skillsync_feedback*.py', 'tests/test_skillsync_dashboard*.py']
   - path: artifact-ownership.md
     title: Własność artefaktów generowanych w projektach
-    tags: [skillsync, artifacts, ownership, link]
-    paths: ['skillsync', 'tests/test_skillsync*.py']
+    tags: [skillsync, artifacts, ownership, link, boundary]
+    paths: ['skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync*.py']
   - path: dispatch-pulse.md
     title: "Puls dyspozytora: żywy scenariusz 21.11 (pętla /loop, flaga na dispatch, powiadomienia), czego nie sprawdzono"
     tags: [skillsync, dispatch, pulse, loop, claude-code, disable-model-invocation]

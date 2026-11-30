@@ -168,6 +168,51 @@ Część `hooks/guard-commands.py` (PreToolUse na `Bash`, tylko Claude Code, pro
 
 **Windows.** Hak czyta polecenie tak, jak czyta je powłoka narzędzia Bash (Git Bash): niecytowana ścieżka natywna (`rm -rf C:\work\x`) traci tam backslashe (naprawdę usuwa `C:workx` względem katalogu roboczego), więc hak widzi tę samą ścieżkę względną i odmawia. Rozpoznawane formy ścieżki do katalogu tymczasowego, scratchpada i katalogów odtwarzalnych: natywna w cudzysłowie (`'C:\work\x'`, `"C:\\work\\x"`), z ukośnikami (`C:/work/x`), forma Git Bash (`/c/work/x`, `/cygdrive/c/work/x`; mapowana na dysk; założenie: Git Bash, gdzie `/c` to dysk C:, nie WSL ani własny fstab), bez rozróżniania wielkości liter dysku i ścieżki, także nazwy 8.3 (po rozwinięciu `realpath`; przetestowane na Windows). Wątpliwość = odmowa: prefiks `\\?\`, UNC i wszystko, czego nie da się rozwiązać, zostaje odrzucone. Granica: hak jest podpięty tylko do narzędzia `Bash`; usunięcie wykonane narzędziem PowerShell (`Remove-Item -Recurse`, `rd /s`) poza `Bash` hak NIE widzi (w poleceniu `Bash` je rozpoznaje i odrzuca); parsera PowerShella nie ma.
 
+## Granica publikacji
+
+Część `hooks/guard-commands.py` (PreToolUse na `Bash`, każdy projekt z `claude`; klucz `hooks.publish_boundary: deny|off`, domyślnie `deny`, [manifest](manifest.md)) odmawia (exit 2, komunikat z nazwą reguły) w sesji głównej i u podumysłów, niezależnie od `hooks.guard_delete`. Gałąź chroniona: `delivery.base`, `main`, `master`, `develop` (bez `delivery.base`: gałąź z `origin/HEAD`, gdy da się ją ustalić). Dostawa: `direct` tylko przy `delivery.mode: direct`, w każdym innym przypadku `pr`.
+
+| Reguła (nazwa w komunikacie) | Dostawa | Przykłady |
+|---|---|---|
+| push wymuszony | każda | `--force`, `-f` (także sklejone, `-fu`), `--force-with-lease`, skrócone opcje długie, refspec `+` na gałąź chronioną albo z `--all`, `--branches`, `:`, wzorcem `*`; `--mirror`; `--prune`; push wymuszony bez jawnego refspec |
+| usunięcie gałęzi chronionej | każda | `:main`, `--delete`, `-d` |
+| push tagów | każda | `--tags`, `--follow-tags`, `refs/tags/…`, `push origin tag v1`, wzorzec tagów, istniejący tag lokalny, tag tworzony przez `git tag` w tej samej komendzie |
+| merge | każda | `gh pr merge`, `glab mr merge\|accept`, `az repos pr update --status completed` albo `--auto-complete`, `az repos pr create --auto-complete`, `gh api`/`glab api` zapisujące na `…/merge` (`gh`: też `…/merges`), `gh api graphql` z `mergePullRequest` lub `enablePullRequestAutoMerge`, `git push -o merge_request.merge_when_pipeline_succeeds` i `-o merge_request.auto_merge` (także `--push-option`) |
+| zapis na refy chronione | każda | `az repos ref delete\|update`, `gh api` na `…/contents/…` z `branch` chronioną albo bez `branch`, `glab api` DELETE na `…/repository/branches/<chroniona>` oraz zapis na `…/repository/commits` (także `…/<sha>/cherry_pick\|revert`) i `…/repository/files/…` z `branch` chronioną albo bez niej |
+| release i refy | każda | `gh release create`, `gh release edit --draft=false`, `glab release create`, `gh api`/`glab api` zapisujące na ścieżkę z segmentem `releases`, `git/refs` albo `repository/tags` |
+| push na gałąź chronioną | tylko `pr` | zwykły push na gałąź chronioną, także `--all`, `--branches`, `:`, `refs/heads/*` |
+| cel nierozstrzygalny | każda | cel pusha, którego hak nie umie ustalić (niżej) |
+
+„Zapisujące” `gh api`/`glab api`: metoda inna niż GET albo pola `-f`, `-F`, `--field`, `--raw-field`, `--input`. Ciało GraphQL hak czyta też z `@plik` i `--input` (pliki regularne, do 64 KiB, względem katalogu komendy); stdin, zmienna albo plik nieczytelny dają odmowę `merge`.
+
+**Cel pusha.** `main`, `heads/main` i `refs/heads/main` to ta sama gałąź; `HEAD` i `@` to bieżąca gałąź katalogu komendy, bez mapowań. `źródło:cel` liczy się dosłownie. Refspec bez `:` przechodzi przez `remote.<r>.push` (`+` = wymuszenie), a przy `push.default=upstream|tracking` przez `branch.<b>.merge`. Bez refspec: `@{push}`; przy `push.default=matching`, ustawionym `remote.<r>.push` albo `remote.<r>.mirror` cel jest nierozstrzygalny. Hak pyta gita tylko do odczytu (`config --list`, `for-each-ref`), ze wspólnym budżetem 5 s; błąd albo przekroczenie = cel nierozstrzygalny. Z `-c` komendy przekazuje tylko `push.*`, `remote.*`, `branch.*`; inne `-c`, `--git-dir`, `--work-tree`, przypisania `GIT_*` (poza listą nieszkodliwych) i `sudo` czynią nierozstrzygalnym cel wymagający zapytania. Nieznana opcja `git push` i `xargs git push` też.
+
+**Zmiana stanu w tej samej komendzie.** Gdy przed pushem stoi zmiana bieżącej gałęzi (`checkout`, `switch`, `symbolic-ref`, `bisect`, `update-ref … HEAD`, `rebase` z gałęzią albo `--abort|--continue`, `gh pr checkout`, `glab mr checkout`) albo konfiguracji (`branch -m|-M|-u|--move|--set-upstream-to|--unset-upstream|…`, `checkout|switch -b|-c|-t|--orphan`, `config` z kluczem `push|remote|branch|include*` lub `--edit`, `remote add|set-url|rename`), push bez refspec, `HEAD`, `@` i refspec z mapowaniem są nierozstrzygalne; zmiana konfiguracji w dowolnym repozytorium dotyczy każdego refspec bez `:` w całej komendzie. Literalne `źródło:cel` zostaje rozstrzygalne. Odczyty (`config --get`, `config -l`, `checkout -- <ścieżka>`) nie zmieniają stanu.
+
+**Katalog komendy.** `cd` zmienia katalog tylko bezwarunkowo (początek, po `;` albo nowej linii, w łańcuchu samych `&&`, poza potokiem, podpowłoką i blokiem `if`/`for`/`{ }`); w innych przypadkach hak ocenia push w każdym katalogu-kandydacie i odmawia, gdy którykolwiek daje odmowę. `git -C`, `env -C`, `cd` do katalogu nieistniejącego albo podanego zmienną lub podstawieniem: katalog nieznany, cel z zapytania nierozstrzygalny. Rozbiór schodzi w `$(…)` (z pominięciem ciał heredoców), `bash|sh|zsh -c`, `eval`, opakowania (`timeout`, `env`, `nice`, `sudo`, `flock`…) i listy poleceń; filtr wstępny czyta tekst po zdjęciu `\` i cudzysłowów (`g\it`, `gi""t`).
+
+**Wyjątek.** Tylko sesja główna: prefiks `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>` przepuszcza odmowę tej komendy (także wnętrze `bash -c`), ślad w `.skillsync/hook-exceptions.jsonl` (`kind: publish`). Wyjątek wolno dodać tylko po jawnym poleceniu użytkownika. Dla reguły `merge` powód musi zawierać cytat polecenia użytkownika (niepusty fragment w „…”, “…” albo "…"), inaczej odmowa; hak nie umie sprawdzić, czy cytat jest prawdziwy. Podumysłom prefiks nie pomaga. Ten sam prefiks zdejmuje też bramkę skanu sekretów przed pushem.
+
+**Błąd własny** granicy: fail-open z komunikatem na stderr i w kontekście modelu; porażka zapytań gita daje cel nierozstrzygalny, czyli odmowę.
+
+**Znane granice.** To siatka przeciw pomyłce, nie granica bezpieczeństwa; pełną ochronę daje ochrona gałęzi na hoście. Hak nie widzi:
+- poleceń poza tekstem komendy: `python -c`, `perl`, skryptów, potoków i heredoców do powłoki (`… | sh`, `bash <<EOF`), zmiennych jako komendy (`$CMD`), aliasów gita i `gh`, quotingu `$'…'`;
+- ustawień w konfiguracji: `push.followTags` (także `-c push.followTags`), `push.pushOption` (np. `merge_request.merge_when_pipeline_succeeds` bez `-o`), zapisów do `.git` innym narzędziem niż `git config`;
+- innych dróg zapisu: inne mutacje GraphQL, `curl` i inne klienty HTTP, `az rest`, `az devops invoke`, `gh release delete`, `gh repo sync --force`, zdjęcie ochrony gałęzi przez API, `git subtree push`, `git send-pack`, `--recurse-submodules` (push podmodułów), tag istniejący tylko na zdalnym przy `feat:v1.0`;
+- PowerShella ani innych narzędzi niż `Bash`; hostów bez haków (Codex, Copilot, Cursor);
+- worktree bez zlinkowanych ustawień (`.claude/settings.local.json`) nie ma haka;
+- hak stosuje dostawę i bazę projektu sesji także po `cd` albo `git -C` do innego repozytorium;
+- wyłącznik `hooks.publish_boundary: off` i edycja ustawień haków przez agenta (agent może zmienić manifest albo `settings.local.json`);
+- semantyka bash: ogranicznik heredoca zamykany `EOF)` przyjmuje hak, a zsh go nie akceptuje; bardzo głęboko zagnieżdżone nawiasy (`((((…`) kończą się błędem własnym, czyli fail-open.
+
+Fałszywe odmowy, które zostają: pole `branch` z pliku (`-F branch=@plik`, `--input`) poza GraphQL liczy się jak brak pola, klamry w cudzysłowie są rozwijane (`git push origin '{feat,main}'`), przy niezamkniętym `$(` każda linia jest oceniana osobno (także linie ciał heredoców), `{ cd x && git push; }` i `cd` do katalogu tworzonego w tej samej komendzie dają unię katalogów, `sudo git push` i `cd "$(git rev-parse --show-toplevel)" && git push` dają cel nierozstrzygalny. Wyjście: jawny refspec `źródło:cel` albo osobna komenda ([upgrading](upgrading.md)).
+
+## Granica zapisu `link`
+
+`link`, `instructions`, `watch`, `pull`, `add`, `import` i `skills remove` piszą i usuwają w projekcie tylko pod jego korzeniem: dowiązany katalog zarządzany wychodzący poza projekt daje BLOCKED projektu (kod 2), a cel zapisu poza projektem albo w `.git` odmowę tej operacji (kod 1). W `.github/skills` usuwane są tylko nasze wpisy, a z dowiązania usuwany jest sam wpis, nigdy cel. Reguły: [architecture](architecture.md#granica-zapisu-w-projekcie).
+
+Granice: kontrola stoi tuż przed każdą operacją, więc okno podmiany katalogu na dowiązanie w trakcie biegu jest zawężone, ale nie zamknięte (brak `openat`/`O_NOFOLLOW` per komponent). Czyszczenie `.cursor/rules` usuwa przy włączonych skillach każdy inny `*.mdc` w tym katalogu, także ręczny. Junction na Windows jest rozpoznawany tylko z kodu; dowód z Windows daje CI.
+
 ## Wyniki testów na stronie statusu
 
 Wyniki testów kroków planu (nazwy testów, grupy, komunikaty porażek) są **niemaskowane**: zapisują się surowo w `.skillsync/runs/<run>/tests/<krok>/<n>.jsonl` i pokazują się bez maski w polu `tests` strony statusu oraz w `GET /api/tests`, **na obu gniazdach, także gdy port odczytu jest widoczny w sieci lokalnej**. Komunikat porażki może nieść treść plików, które czyta test (porównania snapshotów, wydruk zmiennych), więc to w praktyce treść plików projektu.

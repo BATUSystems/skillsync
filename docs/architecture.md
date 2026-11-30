@@ -107,12 +107,12 @@ Kolumna „właściciel” określa, co generator może nadpisać lub usunąć.
 
 | Host | Artefakt | Źródło | Właściciel |
 |---|---|---|---|
-| Copilot | `.github/skills/<skill>` | `skills/<skill>` | cały katalog: niepotrzebne symlinki i katalogi są usuwane |
+| Copilot | `.github/skills/<skill>` | `skills/<skill>` | tylko nasze wpisy (dowiązanie, junction, plik zapisany przez gita w miejscu dowiązania, kopia zapisana w stanie); nieaktualne są usuwane, kopia zmieniona lokalnie zostaje z ostrzeżeniem; wpis spoza stanu zostaje (`[warn] Keeping …`), a pod nazwą skilla z listy jest przejmowany tylko, gdy równa się źródłu (inaczej `[error]`, kod 1) |
 | Copilot | `.github/copilot-instructions.md` | `_base` i szablon | wygenerowany, nie edytować |
 | Claude Code | `CLAUDE.md` | nagłówek generatora, te same `_base` i szablon | ręczny plik bez nagłówka jest pomijany z ostrzeżeniem |
 | Claude Code | `.claude/agents/<rola>.md`, `.claude/skills/<skill>` | role i skille | tylko zarządzane pliki; własne pliki zostają |
-| Claude Code | `.claude/hooks/*.py`, `.claude/settings*.json` | kopie hooków; scalane wpisy Stop (zamknięcie planu), SessionStart, SubagentStop, PostToolUse (zob. „Hooki Claude Code”) i PreToolUse (zawsze: zakaz stopek i trailerów narzędzi AI w commitach, PR i zadaniach, kopia `attribution-patterns.json`; blokada trwałego usunięcia, `hooks.guard_delete`; ostrzeżenie o gołych testach, `hooks.guard_tests`) oraz klucz `attribution` w `settings.local.json` (puste `commit` i `pr`) | scalane tylko własne wpisy i klucz, reszta pliku zostaje; kopia zapasowa przed zapisem; plik śledzony przez git nie jest zapisywany |
-| Claude Code | `.mcp.json` | `.vscode/mcp.json` albo domyślny serwer | wyłączany `mcp: false` |
+| Claude Code | `.claude/hooks/*.py`, `.claude/settings*.json` | kopie hooków; scalane wpisy Stop (zamknięcie planu), SessionStart, SubagentStop, PostToolUse (zob. „Hooki Claude Code”) i PreToolUse (zawsze: zakaz stopek i trailerów narzędzi AI w commitach, PR i zadaniach, kopia `attribution-patterns.json`; blokada trwałego usunięcia, `hooks.guard_delete`; granica publikacji, `hooks.publish_boundary`; ostrzeżenie o gołych testach, `hooks.guard_tests`) oraz klucz `attribution` w `settings.local.json` (puste `commit` i `pr`) | scalane tylko własne wpisy i klucz, reszta pliku zostaje; kopia zapasowa przed zapisem; plik śledzony przez git nie jest zapisywany |
+| Claude Code | `.mcp.json` | `.vscode/mcp.json` albo domyślny serwer (`chrome-devtools-mcp` w przypiętej wersji) | wyłączany `mcp: false`; wpis pod nazwą domyślną równy dawnemu domyślnemu jest podmieniany, każdy inny zostaje, ta sama konfiguracja pod inną nazwą nie jest dublowana; plik śledzony przez git nie trafia do `.gitignore` |
 | Claude Code | `.claude/hooks/statusline.py`, wpis `statusLine` w `.claude/settings.local.json` | `library/hooks/statusline.py`; wpis wskazuje tę kopię | tylko przy `claude.statusline: true`; cudzy `statusLine` nie jest nadpisywany (`[warn]`); usuwany przy wyłączeniu, razem z kopią naszą (sygnatura `skillsync-managed` albo bajty biblioteki); edytowana kopia bez sygnatury zostaje; plik ustawień śledzony przez git nie jest zapisywany |
 | Claude Code | `.claude/output-styles/karta.md` | `library/output-styles/karta.md` (tylko warstwa `core`) | kopia zarządzana, tylko przy `claude.output_styles: true`; usuwana tylko nietknięta albo zgodna z biblioteką i nieśledzona przez git; cudze pliki i dowiązania w katalogu nie są ruszane; `outputStyle` ustawia użytkownik |
 | Codex | `.agents/skills/<skill>`, `.codex/agents/<nazwa>.toml` | skille i role | generowane |
@@ -193,18 +193,28 @@ Wykrywanie trybu i migawka: [domain/spec-store](domain/spec-store.md).
   śledzony w repo, generator odmawia i wypisuje instrukcję ręcznego wywołania.
 - Strażnik wycieków działa przed zapisem do warstwy i przed publikacją: [security](security.md).
 
+### Granica zapisu w projekcie
+
+Jedno miejsce reguły: `skillsync_workflow/boundary.py`. Dotyczy `link`, `instructions`, `watch`, `pull`, `add`, `import` i `skills remove`, także z `--dry-run`; zapis stanu obejmuje też `push`.
+
+- **BLOCKED projektu (kod 2).** Katalog zarządzany (`.github`, `.github/skills`, `.github/instructions`, `.claude` i jego `skills`, `agents`, `hooks`, `output-styles`, `.codex`, `.codex/agents`, `.agents`, `.agents/skills`, `.cursor`, `.cursor/rules`, `.vscode`), który istnieje (także jako wiszące dowiązanie) i rozwiązuje się poza projekt, blokuje cały projekt przed pierwszym zapisem; dotyczy także katalogów hostów wyłączonych w manifeście. `.github/skills` rozwiązujące się do innego katalogu niż własny (korzeń projektu, przodek, `.git`, inny katalog projektu) też. Pozostałe projekty biegu idą dalej. `add`, `skills remove` (także `--json`: `status: BLOCKED`) i `import` sprawdzają to przed zapisem manifestu; `link <ścieżka>` z dowiązanym `.github` bez manifestu też daje BLOCKED.
+- **Odmowa zapisu (kod 1).** Cel każdego zapisu i usunięcia pod projektem (pliki generowane, każdy plik kopii skilla, manifest, stan, skrypty haków, ustawienia i ich kopie `*.skillsync-backup`, `.codex/config.toml`, `.gitignore`, `.mcp.json`, `tasks.json`) jest sprawdzany tuż przed operacją: sam cel (także wiszące dowiązanie) i rodzic po `realpath`. Cel poza projektem albo w `.git` projektu = `[error]` i odmowa tej operacji; reszta projektu się linkuje, a `link` kończy się kodem 1. Ścieżka ze stanu z `..`, bezwzględna albo z dyskiem jest odrzucana. Usunięcie samego wpisu-dowiązania (nie celu) jest dozwolone; dowiązany `AGENTS.md` zostaje w trybie bez zapisu.
+- Dowiązania w katalogach nie-owned (np. `.agents/skills/<skill>` wskazujące poza projekt) zostają. Zapisy do warstw i cache kompozytów nie podlegają regule.
+- Windows: dowiązaniem jest symlink i punkt reparse z tagiem name-surrogate (symlink, junction); inne punkty reparse (np. pliki chmurowe) to zwykłe pliki. Junction jest usuwany bez wchodzenia do celu.
+- Granica: kontrola stoi tuż przed operacją, co zawęża, ale nie zamyka okna podmiany katalogu na dowiązanie w trakcie biegu ([security](security.md)).
+
 ### Hooki Claude Code
 
 `link` zapisuje wpisy hooków do `.claude/settings.local.json` (ignorowany) i kopiuje skrypty do `.claude/hooks/`.
 Scalanie wpisu jednego zdarzenia robi wspólna funkcja `hooksync.merge_entry` (używana przez closure, strażnika poleceń i trzy
-nowe hooki). Zapis pomija śledzony przez git plik, błąd pliku daje `[warn]`, a cudze wpisy i uprawnienia zostają.
+nowe hooki). Zapis pomija śledzony przez git plik, błąd pliku daje `[warn]`, plik albo skrypt dowiązany poza projekt daje `[error]` i kod 1 (granica zapisu), a cudze wpisy i uprawnienia zostają.
 Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
 
 | Zdarzenie | Skrypt | Tryb | Bramka manifestu | Domyślnie (feature/dispatch; plain) |
 |---|---|---|---|---|
 | `Stop` | `check-closure.py` | `--cli <argv JSON>` | `hooks.stop_closure` | `feature`: włączony; `dispatch` i pozostałe: wyłączony |
 | `PostToolUse` `Agent\|Task` (timeout 5 s) | `check-closure.py` | `--cli <argv JSON>` | `hooks.plan_nudge` | `feature`: włączony; pozostałe: wyłączony |
-| `PreToolUse` `Bash` | `guard-commands.py` | `--mode deny\|off`, `--tests warn\|off`, `--subagent-commit warn\|deny\|off` | `hooks.guard_delete`, `hooks.guard_tests`, `hooks.subagent_commit` | `deny`, `warn`, `deny`; `off`, `off`, `off` |
+| `PreToolUse` `Bash` | `guard-commands.py` | `--mode deny\|off`, `--tests warn\|off`, `--subagent-commit warn\|deny\|off`, `--publish-boundary deny\|off` z `--delivery pr\|direct` i `--base` | `hooks.guard_delete`, `hooks.guard_tests`, `hooks.subagent_commit`, `hooks.publish_boundary` | `deny`, `warn`, `deny`, `deny`; `off`, `off`, `off`, `deny` |
 | `PreToolUse` `Write\|Edit\|NotebookEdit` | `guard-generated.py` | `--mode warn\|deny\|off` | `hooks.guard_generated` | `warn`; `off` |
 | `SessionStart` (`startup\|resume\|clear\|compact`, timeout 3 s) | `session-context.py` | `--cli <argv JSON>` | `hooks.session_context` | włączony; wyłączony |
 | `SubagentStop` | `check-subagent-report.py` | `--mode warn\|off` | `hooks.subagent_report` | `warn`; `off` |
@@ -212,6 +222,10 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
 - `hooks.subagent_commit` to argument `--subagent-commit` strażnika `guard-commands.py`. `deny` działa tylko dla podumysłów
   (wywołanie z niepustym `agent_id` w payloadzie); sesja główna nie jest dotykana. `warn` działa po wykonaniu polecenia
   (ostrzeżenie trafia do modelu razem z wynikiem), więc nie jest granicą.
+- `hooks.publish_boundary` to argumenty `--publish-boundary`, `--delivery` i `--base` strażnika (reguły: [security](security.md#granica-publikacji)).
+  `--delivery` to `direct` tylko przy `delivery.mode: direct`, inaczej `pr`; `--base` z `delivery.base`, a bez niej z `origin/HEAD`
+  repozytorium projektu (git szuka w górę). Przy `off` wpis nie ma tych argumentów; wpis bez nich działa bez granicy publikacji.
+  `doctor` zgłasza dryf argumentów i złą wartość klucza.
 - `session-context.py` wstrzykuje do kontekstu do 2000 znaków (projekt, `delivery.mode`, plan z `skillsync status`,
   liczba ostrzeżeń `subagent-report`, jedna linia, gdy `status` zgłasza niezlinkowane skille claude: `linkage_status` w `skillsync_workflow/linkage.py`,
   ta sama funkcja zasila zbiorczy błąd `doctor`, pola `route` i `status` oraz wiersz na stderr; hak instaluje `link`, więc świeży klon go nie ma). Limit czasu CLI: 2 s; brak wyniku = pominięta sekcja.

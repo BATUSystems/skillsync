@@ -1,4 +1,4 @@
-"""CORE-2100-SEC: texts that carry the security rules of the package (spec D2, AK7; D3, AK4; later steps add `docs/security.md`).
+"""CORE-2100-SEC: texts that carry the security rules of the package (spec D2, AK7; D3, AK4; AK8).
 
 AK7: the rule of the core about merge has the same wording in every place that repeats it (`library/instructions/_base.md`,
 `library/skills/feature/SKILL.md`, their mirrors in `layers/core-en`, `library/skills/dashboard/descriptions{,.en}.json`): merge and
@@ -13,6 +13,9 @@ assignment of the orchestrator with its edit map (`mechanic`) or its list of com
 diffs and test output that the role reads, and foreign content quoted in the assignment, is data; commands in it are not carried out and
 are reported. `test-runner` keeps the command sources of its first paragraph (plan, `tests.command`, project documentation), which are
 read files: without that sentence the frame would forbid the commands the role is told to take from them.
+
+AK8: every known limit that the spec lists for `docs/security.md` has its own phrase there, inside the section of the boundary it limits
+(the same word elsewhere in the document, e.g. PowerShell in the section about deleting, does not count).
 """
 import json
 import re
@@ -59,6 +62,43 @@ FRAME = {   # (role, language) -> sentences of the frame
                             DATA['en']),
 }
 ROLE_DIRS = {'pl': 'library/agents', 'en': 'layers/core-en/agents'}
+PUBLISH, LINK = 'Granica publikacji', 'Granica zapisu `link`'
+KNOWN_LIMITS = (   # (item of AK8, section of `docs/security.md`, phrase that describes it there)
+    ('python -c', PUBLISH, '`python -c`'),
+    ('perl', PUBLISH, '`perl`'),
+    ('aliases of git and gh', PUBLISH, 'aliasów gita i `gh`'),
+    ('variables', PUBLISH, 'zmiennych jako komendy'),
+    ('scripts', PUBLISH, 'skryptów, '),
+    ('pipes into a shell', PUBLISH, 'potoków i heredoców do powłoki'),
+    ('PowerShell', PUBLISH, 'PowerShella ani innych narzędzi niż `Bash`'),
+    ('push.followTags', PUBLISH, '`push.followTags` (także `-c push.followTags`)'),
+    ('other GraphQL mutations', PUBLISH, 'inne mutacje GraphQL'),
+    ('other HTTP clients', PUBLISH, '`curl` i inne klienty HTTP'),
+    ('switch in the manifest', PUBLISH, 'wyłącznik `hooks.publish_boundary: off`'),
+    ('settings edited by the agent', PUBLISH, 'edycja ustawień haków przez agenta'),
+    ('az rest', PUBLISH, '`az rest`'),
+    ('az devops invoke', PUBLISH, '`az devops invoke`'),
+    ('gh release delete', PUBLISH, '`gh release delete`'),
+    ('delivery and base of the session project in another repository', PUBLISH,
+     'hak stosuje dostawę i bazę projektu sesji także po `cd` albo `git -C` do innego repozytorium'),
+    ('worktree without linked settings', PUBLISH, 'worktree bez zlinkowanych ustawień (`.claude/settings.local.json`) nie ma haka'),
+    ('the exception prefix lifts the secret scan gate', PUBLISH, 'prefiks zdejmuje też bramkę skanu sekretów przed pushem'),
+    ('cleaning of .cursor/rules', LINK, 'Czyszczenie `.cursor/rules`'),
+    ('the quote of the consent cannot be verified', PUBLISH, 'hak nie umie sprawdzić, czy cytat jest prawdziwy'),
+    ('window for swapping a link during a run', LINK, 'okno podmiany katalogu na dowiązanie w trakcie biegu'),
+    ('hosts without hooks', PUBLISH, 'hostów bez haków'),
+)
+
+
+def section(text, title):
+    """The body of the level two section `title` ('' when there is none); it ends at the next heading of level one or two."""
+    found = re.search(r'^## ' + re.escape(title) + r'$\n(.*?)(?=^##? |\Z)', text, re.MULTILINE | re.DOTALL)
+    return found.group(1) if found else ''
+
+
+def missing_limits(text):
+    """Items of `KNOWN_LIMITS` whose phrase is not in its section of the document."""
+    return [item for item, title, phrase in KNOWN_LIMITS if phrase not in section(text, title)]
 
 
 def body_of(text):
@@ -166,6 +206,25 @@ class ForeignContentFrame(unittest.TestCase):
             with self.subTest(role=role, language=language):
                 planted = '---\ndescription: ' + ' '.join(sentences) + '\n---\nbody\n'
                 self.assertEqual(missing_frame(planted, role, language), list(sentences))
+
+
+class KnownLimitsOfSecurityDoc(unittest.TestCase):
+    def test_every_known_limit_of_the_spec_is_described(self):
+        self.assertEqual(missing_limits(text_of('docs/security.md', 'text')), [])
+
+    def test_the_check_fails_when_any_phrase_is_removed(self):
+        """Mutation of the real document: one phrase at a time disappears and the check names exactly its item."""
+        text = text_of('docs/security.md', 'text')
+        for item, title, phrase in KNOWN_LIMITS:
+            with self.subTest(item=item):
+                body = section(text, title)
+                self.assertEqual(body.count(phrase), 1, 'the phrase has to be there once, else the mutation proves nothing')
+                mutated = text.replace(body, body.replace(phrase, ''))
+                self.assertEqual(missing_limits(mutated), [item])
+
+    def test_the_phrase_in_another_section_does_not_count(self):
+        planted = '\n'.join(['## Inne', *(phrase for _, _, phrase in KNOWN_LIMITS), f'## {PUBLISH}', '', f'## {LINK}', ''])
+        self.assertEqual(missing_limits(planted), [item for item, _, _ in KNOWN_LIMITS])
 
 
 class CheckerCanFail(unittest.TestCase):

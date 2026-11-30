@@ -39,6 +39,11 @@ it blocks `git commit|push|tag|merge|rebase|reset|stash|checkout --|restore|clea
 when the call comes from a subagent (a non-empty `agent_id` in the payload). The main session is not covered, and `SKILLSYNC_GUARD_EXCEPT` does not bypass this boundary.
 It is a guardrail against a mistake, not a security boundary: scripts, pipes to a shell, aliases and variables bypass it (`docs/security.md`, section "Session and subagent hooks").
 A subagent that received a denial reports the changes to the orchestrator (the main session makes the commit on its side).
+The same hook has the publish boundary (`hooks.publish_boundary`, default `deny`), which also covers the main session: it refuses a forced push
+on a protected branch, deletion of a protected branch, a push of tags (`git push --tags`, `git push origin <tag>`), a merge (`gh pr merge`),
+a release (`gh release create`) and writes on protected refs; in the delivery `pr` also a plain push on a protected branch, and an unresolvable
+target always (give a `source:target` refspec). The main session creates a tag, a release or a merge only after an explicit command of the user,
+with the prefix `SKILLSYNC_GUARD_EXCEPT='<reason>'` (for a merge the reason quotes the command in „…” or "…"); the prefix does not help subagents (`docs/security.md`, "Granica publikacji").
 The session hooks (`session-context`: context after start, compaction and `clear`; `guard-generated`: a warning when editing generated files; `check-subagent-report`: a warning when a writing subagent returned no report) are described in `docs/architecture.md`, section "Claude Code hooks".
 
 F0-disallowedTools: nieskuteczne
