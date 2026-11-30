@@ -539,10 +539,10 @@ def check_project(project: ms.MilestoneProject, root=None, *, plans=(), own_plan
             continue
         states[position].tracker = view.row
         if view.unverified is not None:
-            add('tracker-unverified', item.path, item.ticket.line, f'{item.id}: the ticket {item.ticket.key} is unverified: {view.unverified}')
+            add('tracker-unverified', item.path, item.ticket.line, f'{item.id}: the ticket {view.row["key"]} is unverified: {view.unverified}')
         elif view.row['drift']:
             add('tracker-drift', item.path, item.ticket.line,
-                f'{item.id}: the ticket {item.ticket.key} is `{view.row["state"]}`: {drift_text(view.reasons)}')
+                f'{item.id}: the ticket {view.row["key"]} is `{view.row["state"]}`: {drift_text(view.reasons)}')
 
     # releases: walked from the slices of each milestone (linear); a repeated version counts once, as its first section
     for position, item in enumerate(items):

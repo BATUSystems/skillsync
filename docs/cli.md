@@ -39,8 +39,9 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   m.in. w `link`, `push`, `doctor`, `layers list`, `layers check`. Pierwszeństwo: `--layer` > warstwy przekazane przez
   nadrzędny proces `skillsync` > config maszyny. Warstw nie przekazuje się zmienną środowiskową.
 - Komendy kontrolne (`validate`, `smart-test`, `benchmark`, `env`, `e2e`, `ci`, `claim`, `tracker`, `upgrade`, `guard`)
-  i `milestone tracker` bez `--run` tylko planują albo raportują. `--run` wykonuje zaufane polecenia z manifestu albo warstwy, nigdy polecenia
-  z treści ticketów, planów czy logów.
+  i `milestone tracker` bez `--run` tylko planują albo raportują. `--run` komend kontrolnych wykonuje zaufane polecenia z manifestu albo
+  warstwy, nigdy polecenia z treści ticketów, planów czy logów. `milestone tracker --run` nie wykonuje poleceń z konfiguracji: czyta
+  zgłoszenia wbudowanymi sterownikami i zapisuje wynik w pamięci odczytu ([niżej](#odczyt-trackera-milestone-tracker)).
 - Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone` (poza `tracker --run`), `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
   `retro-scan`, `map --check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
@@ -457,14 +458,14 @@ katalogu). W tekście `list` i `show` powód `has-plan` podaje ścieżkę planu 
 | `milestone show <projekt> M<n> [--plan PLIK] [--json]` | jeden milestone z paczkami (gotowość, `blockedBy`), śledzeniem wymagań (`requirements`), bramkami, dziennikiem i opiniami; powtórzony numer daje oba pliki; `--plan` (plan sesji, ścieżka względem projektu) wyłącza powód `has-plan` dokładnie tego planu: o tej ścieżce i o linii `Przebieg:` kopii w katalogu `<projekt>` (gdy tam takiego pliku nie ma, nie wyłącza niczego) |
 | `milestone check [<projekt>] [--json]` | błędy i ostrzeżenia, w tym pliki milestone'ów i plan wydań nieśledzone przez git (`untracked-files`; poza repozytorium albo bez gita nie jest sprawdzane) |
 
-Wszystkie komendy liczą sha FRD z linii `Źródło:`. `list`, `show` i `graph` niosą te same `findings[]` co `check`, także `untracked-files`: każda z czterech
+`list`, `show`, `graph` i `check` liczą sha FRD z linii `Źródło:`. `list`, `show` i `graph` niosą te same `findings[]` co `check`, także `untracked-files`: każda z czterech
 komend (`list`, `graph`, `show`, `check`) woła lokalnie `git ls-files` (jedyne wywołanie gita; `status` i strona go nie wołają).
 
 JSON: `list` i `show` dają `{schema: 1, status: "PASS", findings[], milestones[], releases[]}` (wiersze jak w `status`, zob.
 [dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings); `list` dodaje `layer`, `show` dodaje `requirements`,
 `listedReleases`, `layer` oraz w paczkach `line`, `dependsOn`, `fileArea`, `risk`, `specPlan`, `dropped`; `releases` w `show` to wydania
 z wycinkiem tego milestone'a, z nim jednym w `milestones`). `graph` daje `{schema: 1, status, findings[], layers[][], edges[]}`, `check`
-daje `{schema: 1, status, findings[]}`; każdy z tych raportów ma też `milestoneSource`. Znalezisko: `{code, severity: error|warning, path, line, message}` (`line` albo `null`).
+daje `{schema: 1, status, findings[]}`; każdy z tych raportów ma też `milestoneSource` (raport `tracker`: [niżej](#odczyt-trackera-milestone-tracker)). Znalezisko: `{code, severity: error|warning, path, line, message}` (`line` albo `null`).
 Błąd wejścia i niewykryte źródło: `{schema: 1, status: "BLOCKED", reason}`.
 
 Kody wyjścia: `check` 0 (`PASS`, ostrzeżenia dozwolone), 1 (`FAIL`, każdy błąd danych), 2 (`BLOCKED`); `graph` 0, 1 tylko przy błędzie,
@@ -478,6 +479,11 @@ w `--release`, niewykryte źródło, `--source` bez katalogu albo bez plików mi
 `milestone tracker <projekt> [M<n>] [--run] [--source KATALOG] [--json]` dotyczy milestone'ów z linią `Zgłoszenie:` (`Ticket:`);
 `M<n>` zawęża do jednego. Praca bez tej linii niczego z trackera nie wymaga.
 
+JSON: `{schema: 1, status: "NOT_RUN"|"PASS"|"BLOCKED", run, doneStates, tickets[], findings[], milestoneSource}`; `reason` tylko przy
+`BLOCKED`. `run` mówi, czy podano `--run`; `doneStates` to lista stanów końcowych albo `null` (brak klucza lub zła wartość); `findings[]`
+to `bad-ticket` i `file-skipped` plików, których zgłoszenia nie da się ustalić, oraz `bad-config`. Błąd wejścia (np. nieznany `M<n>`,
+niewykryte źródło): `{schema: 1, status: "BLOCKED", reason}` bez pozostałych pól.
+
 - **Bez `--run`** (`NOT_RUN`, kod 0): plan odczytu, czyli zgłoszenia (`tickets[]`: `{milestone, path, line, key, provider, params,
   configuration: {required, optional, missing}}`; same nazwy zmiennych, nigdy wartości) i stany końcowe (`doneStates`). Bez sieci i bez
   zapisu. Przed `--run` przejrzyj cele: token użytkownika sięga każdego repozytorium, projektu i organizacji w swoim zasięgu, a odczytany
@@ -486,8 +492,12 @@ w `--release`, niewykryte źródło, `--source` bez katalogu albo bez plików mi
   bez przekierowań). Poświadczenia ze środowiska: `GH_TOKEN` albo `GITHUB_TOKEN` (opcjonalne dla repozytorium publicznego);
   `JIRA_URL` oraz `JIRA_TOKEN` albo `JIRA_USER` i `JIRA_API_TOKEN`; `AZURE_DEVOPS_EXT_PAT`. Deskryptory dostawców
   (`.skillsync/providers/`, `workflow/trackers/*.yaml` warstw, także `argv`) nie są czytane, a `workflow.delivery` nie ma znaczenia.
-  Wiersze dostają `state`, `readAt`, `drift`, `driftReasons`, `previousState`, `error`. Wynik trafia do
-  `.skillsync/milestone-tracker.json` checkoutu źródłowego.
+  Wiersze dostają `state`, `readAt`, `drift`, `driftReasons`, `previousState`, `error` (nie dostają ich, gdy `BLOCKED` wynika
+  z nieczytelnej pamięci odczytu albo nieudanego zapisu). Wynik trafia do `.skillsync/milestone-tracker.json` checkoutu źródłowego;
+  zapis zachowuje wpisy odczytanych milestone'ów i do 2000 wpisów pozostałych (w kolejności pliku).
+- **Czas** (przyjęte ograniczenie): odczyty idą po kolei, limit 30 s dotyczy każdej operacji na gnieździe, a łącznego limitu czasu
+  żądania ani komendy nie ma, więc serwer odpowiadający po kawałku może przeciągać bieg. Zapis następuje po wszystkich odczytach:
+  przerwany bieg niczego nie zapisuje.
 - **`BLOCKED`** (kod 2): któregoś zgłoszenia nie dało się odczytać (błąd albo brak konfiguracji, błędna linia `Zgłoszenie:`, pominięty
   plik, powtórzony numer, sekret w linii; pozostałe odczyty są zapisane, nieudany jako „niezweryfikowane”), nieznany `M<n>`, albo pamięć
   odczytu jest nieczytelna lub nie da się jej zapisać. Przy nieczytelnej pamięci nic nie jest czytane ani nadpisywane: plik można usunąć

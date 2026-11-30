@@ -15,6 +15,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -241,15 +242,87 @@ class Drift(Tree):
 
     def test_bad_values_give_a_warning(self):
         self.milestone(1, packages=RECEIVED)
-        for value in ('Done', '[]', '[1]', "['']", 'null', '{a: b}'):
+        for value in ('Done', '[]', '[1]', "['']", 'null', '{a: b}', '["\\u200B"]', '[Done, "\\x01\\x02"]'):
             with self.subTest(value=value):
                 self.put('.github/.skillsync.yaml', MANIFEST + f'workflow:\n  milestones:\n    tracker:\n      done_states: {value}\n')
                 self.assertIsNone(self.read('open'))
                 report = self.status()
                 found = [item for item in report['milestoneFindings'] if item['code'] == 'bad-config']
                 self.assertEqual([(item['severity'], item['path']) for item in found], [('warning', '.github/.skillsync.yaml')])
+                code, data = self.command()
+                self.assertEqual((code, data['doneStates'], [item['code'] for item in data['findings']]), (0, None, ['bad-config']))
+                self.assertIn('not configured', '\n'.join(mt.render_lines(data)))
         self.put('.github/.skillsync.yaml', MANIFEST + 'workflow:\n  milestones: nope\n')
         self.assertEqual([item.code for item in mt.config_problems(self.root)], ['bad-config'])
+
+
+class Masking(Tree):
+    def test_a_short_user_name_does_not_mask_or_refuse_an_ordinary_key(self):
+        os.environ.update({'JIRA_USER': 'demo', 'JIRA_API_TOKEN': 'api-' + 'made-up-3316'})
+        self.milestone(1)
+        self.stub.states = {'7': 'demo review'}
+        code, data = self.command('--run')
+        self.assertEqual((code, data['status']), (0, 'PASS'), data)
+        self.assertEqual((data['tickets'][0]['key'], data['tickets'][0]['state']), (GITHUB, 'demo review'))
+        self.assertEqual(len(self.stub.requests), 1)
+        tracker, codes = self.tracker()
+        self.assertEqual((tracker['key'], tracker['state'], codes), (GITHUB, 'demo review', []))
+
+    def test_a_credential_shorter_than_the_minimum_masks_nothing(self):
+        short = 'e' * (mt.CREDENTIAL_MIN - 1)
+        os.environ.update({'GH_TOKEN': short, 'JIRA_TOKEN': short})
+        self.milestone(1, 'github:demo-org/tree-repo#7')
+        self.stub.states = {'7': f'{short} open'}
+        code, data = self.command('--run')
+        self.assertEqual((code, data['status']), (0, 'PASS'), data)
+        self.assertEqual((data['tickets'][0]['key'], data['tickets'][0]['state']),
+                         ('github:demo-org/tree-repo#7', f'{short} open'))
+        self.assertNotIn('[REDACTED]', self.cache.read_text(encoding='utf-8') + json.dumps(self.status()['milestones']))
+
+
+class CacheRead(Tree):
+    ENTRY = {'key': GITHUB, 'state': 'open', 'readAt': '2026-01-02T10:00:00+00:00'}
+
+    def plant(self, identities):
+        self.put('.skillsync/milestone-tracker.json', json.dumps({'schema': 1, 'milestones': {name: self.ENTRY for name in identities}}))
+
+    def test_only_the_needed_entries_are_cleaned_and_a_rewrite_keeps_a_bounded_number(self):
+        self.plant([f'x{n}' for n in range(5)] + [f'M{n}' for n in range(2, 12)] + ['M1'])
+        with unittest.mock.patch.object(mt, '_entry', wraps=mt._entry) as entry, \
+                unittest.mock.patch.object(mt, '_credentials', wraps=mt._credentials) as credentials:
+            entries, problem = mt.read_cache(self.root, {'M1'}, others=False)
+        self.assertEqual((sorted(entries), problem, entry.call_count, credentials.call_count), (['M1'], None, 1, 1))
+        with unittest.mock.patch.object(mt, 'ENTRY_LIMIT', 3):
+            self.assertEqual(sorted(mt.read_cache(self.root, {'M1'})[0]), ['M1', 'M2', 'M3', 'M4'])
+            self.milestone(1)
+            self.stub.states = {'7': 'open'}
+            self.assertEqual(self.command('--run')[0], 0)
+        stored = json.loads(self.cache.read_text(encoding='utf-8'))['milestones']
+        self.assertEqual(sorted(stored), ['M1', 'M2', 'M3', 'M4'])
+        self.assertEqual(stored['M1']['previousState'], None)
+        self.assertEqual(stored['M1']['lastState'], 'open')
+
+    def test_a_refusal_of_windows_during_a_replace_is_retried_and_a_lasting_one_is_reported(self):
+        from skillsync_workflow import prototype_server
+        self.plant(['M1'])
+        real, calls = mt.read_json, []
+
+        def once(path):
+            calls.append(path)
+            if len(calls) < 3:
+                raise PermissionError('replaced right now')
+            return real(path)
+
+        with unittest.mock.patch.object(prototype_server, '_WINDOWS', True):
+            with unittest.mock.patch.object(mt, 'read_json', once):
+                entries, problem = mt.read_cache(self.root, {'M1'})
+            self.assertEqual((sorted(entries), problem, len(calls)), (['M1'], None, 3))
+            started = time.monotonic()
+            with unittest.mock.patch.object(mt, 'read_json', side_effect=PermissionError('denied')):
+                entries, problem = mt.read_cache(self.root, {'M1'})
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(entries, {})
+        self.assertIn('PermissionError', problem)
 
 
 class Boundaries(Tree):
@@ -284,12 +357,13 @@ class Boundaries(Tree):
 
     def test_status_and_the_other_commands_never_reach_the_driver(self):
         self.milestone(1)
-        with unittest.mock.patch.object(tracker_http, 'invoke', side_effect=AssertionError('driver')):
+        with unittest.mock.patch.object(tracker_http, 'invoke', return_value={'state': 'open'}) as driver:
             self.status()
             for action in ('list', 'show', 'graph', 'check'):
                 data = milestone_cli.run(action, str(self.root), identity='M1' if action == 'show' else None)
                 self.assertEqual(data['status'], 'PASS')
             self.command()
+        self.assertEqual(driver.call_count, 0)   # a failure raised by the driver would be caught by the read: the calls are counted
         self.assertFalse((self.root / '.skillsync').exists())
 
     def test_a_broken_cache_is_not_overwritten_and_nothing_is_read(self):

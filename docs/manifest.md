@@ -112,11 +112,14 @@ workflow:
       done_states: [Done, Closed]
 ```
 
-Niepusta lista niepustych napisów, wspólna dla GitHub, Jira i Azure; porównanie ze stanem zgłoszenia bez rozróżniania wielkości liter.
+Niepusta lista niepustych napisów, wspólna dla GitHub, Jira i Azure. Porównywane są formy oczyszczone nazwy i stanu zgłoszenia: bez
+znaków sterujących i formatujących (np. spacji zerowej szerokości), z ciągami białych znaków zamienionymi na jedną spację i bez nich na
+brzegach, z zamaskowanymi sekretami, przycięte do 200 znaków; po normalizacji NFC, bez rozróżniania wielkości liter.
 Czytana **wyłącznie** z `.github/.skillsync.yaml` checkoutu źródłowego (wprost, bez scalania: `workflow/defaults.yaml`
 i `workflow/projects/<slug>.yaml` warstw są ignorowane). Bez klucza stan zgłoszenia jest pokazywany bez oceny rozjazdu. Zła wartość
-(także pusta lista, `null`, element nie będący napisem, `milestones` lub `tracker` nie będące mapą) albo nieczytelny manifest źródła daje
-ostrzeżenie `bad-config`, gdy funkcja milestone'ów jest włączona; nie jest to błąd. Rozjazd liczy tylko `milestone tracker --run`, więc
+(także pusta lista, `null`, element nie będący napisem albo pusty po oczyszczeniu, `milestones` lub `tracker` nie będące mapą) albo
+nieczytelny manifest źródła daje ostrzeżenie `bad-config`; nie jest to błąd. `status`, strona i `milestone list|graph|show|check`
+pokazują je, gdy funkcja milestone'ów jest włączona, a `milestone tracker` także bez niej. Rozjazd liczy tylko `milestone tracker --run`, więc
 zmiana listy działa od następnego odczytu. Starszy rdzeń ignoruje klucz. Opis komendy: [cli](cli.md#odczyt-trackera-milestone-tracker).
 
 ## Pliki generowane

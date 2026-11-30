@@ -183,14 +183,36 @@ class Tracker(Surfaces):
                         self.assert_clean(self.run_cli(*args, str(self.root))[1], f'{args} after {name}')
 
     def test_a_secret_put_into_the_cache_by_hand_is_masked_by_the_readers(self):
-        hostile = f'{CELL_SECRET} {self.USER} {self.API}'
-        entry = {'key': 'github:demo-org/demo-repo#7', 'state': hostile, 'readAt': '2026-01-02T10:00:00+00:00', 'error': hostile}
+        hostile = f'planted-state {CELL_SECRET} {self.USER} {self.API} end'
+        entry = {'key': 'github:demo-org/demo-repo#7', 'state': hostile, 'readAt': '2026-01-02T10:00:00+00:00', 'error': hostile,
+                 'drift': True, 'driftReasons': ['left-final']}   # drift: `check` shows the state in its finding
         self.put('.skillsync/milestone-tracker.json', json.dumps({'schema': 1, 'milestones': {'M1': entry}}))
         for args in (('status',), ('dashboard', 'show'), ('milestone', 'check'), ('milestone', 'show')):
             extra = ('M1', '--json') if args[-1] == 'show' and args[0] == 'milestone' else ()
             code, out = self.run_cli(*args, str(self.root), *extra)
-            self.assertIn('[REDACTED]', out, out[-500:])
+            self.assertIn('planted-state [REDACTED] [REDACTED] [REDACTED] end', out, out[-500:])   # the cached state, masked
             self.assert_clean(out, ' '.join(args))
+
+    def test_the_findings_name_the_cleaned_key_of_the_ticket(self):
+        """A ticket line with the base64 form of the PAT and a short credential: neither is masked by the parser or by `redact`."""
+        pat = 'az-' + 'made-up-7724'
+        encoded = base64.b64encode(f':{pat}'.encode()).decode()
+        short = 'q7' + 'zk'   # 4 characters: below the floor of the general masking
+        self.env.update({'AZURE_DEVOPS_EXT_PAT': pat, 'GH_TOKEN': short})
+        os.environ.update({'AZURE_DEVOPS_EXT_PAT': pat, 'GH_TOKEN': short})
+        self.assertNotIn('/', encoded)
+        text = base.doc(1, packages=[('P1', '', '', '')]).replace('Source: brief', f'Source: brief\nTicket: azure:{encoded}/{short}/5')
+        self.put('docs/milestones/M1-demo.md', text)
+        other = {'key': 'github:demo-org/demo-repo#7', 'state': 'open', 'readAt': '2026-01-02T10:00:00+00:00'}
+        for cache in ('{', json.dumps({'schema': 1, 'milestones': {'M1': other}})):   # unreadable, and the read of another ticket
+            self.put('.skillsync/milestone-tracker.json', cache)
+            for args in (('status',), ('dashboard', 'show'), ('milestone', 'check')):
+                with self.subTest(cache=cache[:1] + str(len(cache)), args=args):
+                    code, out = self.run_cli(*args, str(self.root))
+                    self.assertIn(code, (0, 1), out[-2000:])
+                    self.assertIn('the ticket azure:[REDACTED]/[REDACTED]/5 is unverified', out)
+                    for piece in (pat, encoded, f'/{short}/'):
+                        self.assertNotIn(piece, out, f'{args}: {piece!r} is shown')
 
 
 if __name__ == '__main__':

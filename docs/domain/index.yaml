@@ -59,7 +59,7 @@ entries:
   - path: state-and-runtime-dirs.md
     title: Stan lokalny (.github/.skillsync-state.json, .skillsync/)
     tags: [skillsync, state, runs, dispatch]
-    paths: ['skillsync', 'skillsync_workflow/storage.py', 'skillsync_workflow/runs.py']
+    paths: ['skillsync', 'skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/milestone_tracker.py']
   - path: dispatch-manifest-section.md
     title: Sekcja dispatch manifestu
     tags: [skillsync, dispatch, manifest]

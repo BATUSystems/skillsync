@@ -39,6 +39,7 @@ PROVIDERS = ('github', 'jira', 'azure')
 DONE_STATES_KEY = 'workflow.milestones.tracker.done_states'
 DRIFT_REASONS = ('received-not-final', 'left-final')
 TEXT_LIMIT = 200          # characters of a state or an error stored and shown
+ENTRY_LIMIT = 2000        # entries of other milestones a rewrite of the cache keeps: ten times `milestones.MAX_FILES`
 KEY_LIMIT = 600           # of a `Ticket:` value: an Azure one may hold two names of 200 characters
 MASKED = '[REDACTED]'
 CREDENTIAL_MIN = 4        # a shorter value is not a credential and would mask ordinary words
@@ -71,13 +72,14 @@ def _credentials() -> list:
     return sorted(found, key=len, reverse=True)
 
 
-def _clean(value, limit: int = TEXT_LIMIT) -> str | None:
+def _clean(value, limit: int = TEXT_LIMIT, credentials: list | None = None) -> str | None:
     """One line of at most `limit` characters with no secret, or None for a value that is no text or is empty. The WHOLE text is masked
-    before it is cut; characters that could split a secret (NUL, other controls, format characters) are dropped before the masking."""
+    before it is cut; characters that could split a secret (NUL, other controls, format characters) are dropped before the masking.
+    `credentials`: the result of `_credentials()` of a caller that cleans many texts."""
     if not isinstance(value, str):
         return None
     text = ''.join(char for char in value if char in '\n\r\t' or unicodedata.category(char) not in ('Cc', 'Cf', 'Cs'))
-    for secret in _credentials():
+    for secret in _credentials() if credentials is None else credentials:
         text = text.replace(secret, MASKED)
     text = ''.join(' ' if unicodedata.category(char) in ('Cc', 'Zl', 'Zp') else char for char in redact(text))
     return cut_whole(' '.join(text.split()), limit) or None
@@ -109,7 +111,7 @@ def done_states(source) -> tuple[list | None, str | None]:
         node, name = node[part], f'{name}.{part}' if name else part
         if node is None and name != DONE_STATES_KEY:
             return None, None
-    if not isinstance(node, list) or not node or not all(isinstance(item, str) and item.strip() for item in node):
+    if not isinstance(node, list) or not node or not all(_clean(item) for item in node):   # text that stays after the cleaning
         return None, f'{DONE_STATES_KEY} must be a nonempty list of nonempty strings: no drift is judged'
     return [item.strip() for item in node], None
 
@@ -120,39 +122,60 @@ def _time(value) -> str | None:
     return value if isinstance(value, str) and _TIME.fullmatch(value) else None
 
 
-def _entry(raw) -> dict | None:
+def _entry(raw, credentials: list) -> dict | None:
     """One entry of the cache with every field checked and every text cleaned; None for another shape."""
     if not isinstance(raw, dict):
         return None
-    key = _clean(raw.get('key'), KEY_LIMIT)
+
+    def clean(name, limit=TEXT_LIMIT):
+        return _clean(raw.get(name), limit, credentials)
+
+    key = clean('key', KEY_LIMIT)
     if key is None:
         return None
-    state, read_at = _clean(raw.get('state')), _time(raw.get('readAt'))
+    state, read_at = clean('state'), _time(raw.get('readAt'))
     if state is None or read_at is None:
         state = read_at = None
     drift = raw.get('drift') if state is not None and isinstance(raw.get('drift'), bool) else None
     reasons = raw.get('driftReasons')
     reasons = [reason for reason in DRIFT_REASONS if drift and isinstance(reasons, list) and reason in reasons]
     return {'key': key, 'state': state, 'readAt': read_at, 'drift': drift, 'driftReasons': reasons,
-            'error': _clean(raw.get('error')), 'attemptedAt': _time(raw.get('attemptedAt')),
-            'lastState': _clean(raw.get('lastState')), 'lastReadAt': _time(raw.get('lastReadAt')),
-            'previousState': _clean(raw.get('previousState')), 'previousReadAt': _time(raw.get('previousReadAt')),
+            'error': clean('error'), 'attemptedAt': _time(raw.get('attemptedAt')),
+            'lastState': clean('lastState'), 'lastReadAt': _time(raw.get('lastReadAt')),
+            'previousState': clean('previousState'), 'previousReadAt': _time(raw.get('previousReadAt')),
             'leftFinal': raw.get('leftFinal') is True}
 
 
-def read_cache(source) -> tuple[dict, str | None]:
-    """`(entries by milestone id, problem)`: `({}, None)` without the file, `({}, message)` for a link, another kind of file, a file that
-    cannot be read or has another shape."""
+def _load(source):
+    """The JSON of the cache file, or None without it. Windows refuses an open while a writer replaces the file: that is retried briefly."""
+    def load():
+        return read_json(state_path(source, CACHE_NAME))
+
     try:
-        data = read_json(state_path(source, CACHE_NAME))
+        return load()
+    except PermissionError:
+        from .prototype_server import retry_transient   # lazy: the module is large and `status` rarely needs it
+        return retry_transient(load)   # a refusal that lasts is raised again
+
+
+def read_cache(source, wanted=frozenset(), *, others: bool = True) -> tuple[dict, str | None]:
+    """`(entries by milestone id, problem)`: `({}, None)` without the file, `({}, message)` for a link, another kind of file, a file that
+    cannot be read or has another shape. The entries of the `wanted` ids are checked and returned and, with `others` (a rewrite keeps the
+    history of the other milestones), up to ENTRY_LIMIT further ones in the order of the file; the rest is not looked at."""
+    try:
+        data = _load(source)
         if data is None:
             return {}, None
         if not isinstance(data, dict) or data.get('schema') != SCHEMA or not isinstance(data.get('milestones'), dict):
             raise ValueError('unknown shape')
-        entries = {}
+        entries, credentials, spare = {}, _credentials(), ENTRY_LIMIT if others else 0
         for identity, raw in data['milestones'].items():
-            entry = _entry(raw)
-            if entry is not None and re.fullmatch(r'M[1-9][0-9]{0,8}', identity):
+            other = identity not in wanted
+            if (other and spare <= 0) or not re.fullmatch(r'M[1-9][0-9]{0,8}', identity):
+                continue
+            spare -= other
+            entry = _entry(raw, credentials)
+            if entry is not None:
                 entries[identity] = entry
         return entries, None
     except (OSError, ValueError, RecursionError) as error:
@@ -208,14 +231,17 @@ def read_views(source, project: ms.MilestoneProject) -> Tracker:
     items = [item for item in project.milestones if item.parsed and item.ticket is not None]
     if not items:
         return Tracker()
-    entries, problem = read_cache(source)
+    entries, problem = read_cache(source, {item.id for item in items}, others=False)
     repeated = _repeated_ids(project)
     return Tracker({item.path: _view(item, entries, problem, repeated) for item in items})
 
 
 def config_problems(source) -> list:
     """`[CollectionProblem('bad-config')]` for a bad `done_states` of the source, else []."""
-    problem = done_states(source)[1]
+    return _bad_config(done_states(source)[1])
+
+
+def _bad_config(problem: str | None) -> list:
     return [mc.CollectionProblem('bad-config', msrc.MANIFEST_PATH, problem)] if problem else []
 
 
@@ -306,7 +332,7 @@ def _store(source, updates: list, final: list | None) -> dict:
     path = state_path(source, CACHE_NAME, create=True)
     try:
         with FileLock(str(state_path(source, LOCK_NAME, create=True)), LOCK_TIMEOUT, 0o600, unlink=True):
-            entries, problem = read_cache(source)
+            entries, problem = read_cache(source, {item.id for item, _state, _error in updates})
             if problem:
                 raise ValueError(problem)
             now, stored = _now(), {}
@@ -336,7 +362,7 @@ def command(source, identity: str | None = None, run: bool = False) -> dict:
     final, problem = done_states(source)
     findings = [finding.as_dict() for finding in unreadable] + [
         {'code': item.code, 'severity': mc.severity(item.code), 'path': item.path, 'line': item.line, 'message': item.message}
-        for item in config_problems(source)]
+        for item in _bad_config(problem)]
     items = [item for item in chosen if item.parsed and item.ticket is not None]
     rows = [{'milestone': item.id, 'path': item.path, 'line': item.ticket.line, 'key': _clean(item.ticket.key, KEY_LIMIT),
              'provider': item.ticket.provider, 'params': {name: _clean(value) for name, value in item.ticket.params.items()},
@@ -350,7 +376,7 @@ def command(source, identity: str | None = None, run: bool = False) -> dict:
         report.update(status='BLOCKED', reason=reason)
         return report
 
-    cache_problem = read_cache(source)[1]
+    cache_problem = read_cache(source, others=False)[1]
     if items and cache_problem:   # the history of the drift is in the file: it is not overwritten, and nothing is read
         return blocked(cache_problem)
     repeated = _repeated_ids(project)
