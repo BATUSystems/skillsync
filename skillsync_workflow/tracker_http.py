@@ -12,7 +12,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 class TrackerError(ValueError):
     """A failed request with a constant message: the answer, the headers and the address of a server may carry the token.
 
-    `summary` is the reason a caller may show: a status code, a time-out or the class of the error, never a text of the server."""
+    `summary` is the reason a caller may show: a status code, a time-out, the class of the error or a fixed text of the driver, never a
+    text of the server."""
 
     def __init__(self, message, summary):
         super().__init__(message)
