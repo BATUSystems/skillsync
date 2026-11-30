@@ -58,7 +58,7 @@ Plik JSON z `"version": 1`. Nieznany klucz na dowolnym poziomie to kod 2 z komun
       },
       "prototype": {
         "dirs": ["docs/prototypes/*"], "dirMarker": "index.html", "files": ["project.css", "index.html"],
-        "knownTokensFrom": ["tokens.css", "theme.css"], "onMissingFile": "fail",
+        "knownTokensFrom": ["tokens.css", "theme.css", "app-theme.css"], "onMissingFile": "fail",
         "rules": {"color": true, "font": true, "radius": {"allow": ["0", "50%", "999px", "inherit"]}, "weight": true, "lineHeight": true, "size": false, "zIndex": "tokens"}
       }
     }
@@ -83,7 +83,7 @@ Przykład pokazuje wszystkie klucze. Prawdziwa konfiguracja ma tylko potrzebne k
 | `prototype.dirs` | niepusta lista wzorców katalogów | wymagany | `fnmatch` na każdym segmencie ścieżki, bez `**` |
 | `prototype.dirMarker` | ścieżka względna w katalogu | `index.html` | katalog bez znacznika nie jest prototypem |
 | `prototype.files` | niepusta lista ścieżek względnych | `project.css`, `index.html` | pliki stylu do sprawdzenia |
-| `prototype.knownTokensFrom` | lista ścieżek względnych w katalogu prototypu | `[]` | tokeny z nich i z `tokens.files` tworzą zbiór znanych tokenów |
+| `prototype.knownTokensFrom` | lista ścieżek względnych w katalogu prototypu | `[]` | tokeny z nich i z `tokens.files` tworzą zbiór znanych tokenów; projekt z `prototype.theme.app_css` dopisuje `app-theme.css` |
 | `prototype.onMissingFile` | `fail` albo `skip` | `fail` | `skip` zgłasza INFO zamiast FAIL |
 | `prototype.rules` | obiekt reguł | `{}` (wszystkie wyłączone) | zob. kontrola `prototype` |
 
@@ -113,7 +113,7 @@ Porównanie bloków ciemnych według trybu (definicje bloków: zob. „Definicje
 - `mirror`: blok ciemny ma być identyczny z jasnym: te same tokeny z tymi samymi wartościami. Brak bloku ciemnego to FAIL `brak bloku ciemnego`. Tryb odpowiada projektowi z wyłączonym ciemnym motywem (uwaga: klucz manifestu `prototype.dark_theme: false` i lustrzany blok ciemny w pliku tokenów to dwa różne znaczenia „ciemny wyłączony”; plik tokenów BEZ bloku ciemnego w takim projekcie wymaga trybu `none`, a nie `mirror`).
 - `none`: blok ciemny nie może istnieć, więc każdy taki blok to FAIL. Deklaracje spoza tokenów w bloku ciemnym to WARN.
 
-Selektor ze słowem `dark`, którego silnik nie rozpoznaje (np. `html[data-theme=dark]` albo `body.dark`), daje WARN.
+Selektor ze słowem `dark`, którego silnik nie rozpoznaje (np. `html[data-theme=dark]` albo `body.dark`), daje WARN. Dotyczy to także `html[data-theme="dark"]`, nawet gdy projekt dodał go w `prototype.theme.dark_selectors`: kontrola zna tylko wbudowane selektory ciemne, więc WARN nie oznacza błędu silnika.
 
 ### forbid
 
@@ -163,7 +163,7 @@ Zgodnie z silnikiem prototypów (`extract_tokens` w generatorze; zgodność piln
 
 - Jasny blok: selektor dokładnie `:root` (także na liście po przecinku), `@theme` albo `@theme inline`. Może leżeć w `@layer` na dowolnej głębokości, ale nie w `@media`, `@supports` ani w innym bloku.
 - Ciemny blok: selektor dokładnie `.dark`, `[data-theme="dark"]` albo `:root[data-theme="dark"]` (cudzysłowy normalizowane). Selektor ze słowem `dark` w innym znaczeniu (`.card-dark`, `.dark .card`) nie jest ciemnym blokiem.
-- `@media (prefers-color-scheme: dark)` jest rozpoznawany osobno. Uczestniczy w trybie `dark` i w `forbid`. Silnik pomija go z ostrzeżeniem.
+- `@media (prefers-color-scheme: dark)` jest rozpoznawany osobno. Uczestniczy w trybie `dark` i w `forbid`. Silnik pomija go z ostrzeżeniem, chyba że projekt ustawił `prototype.theme.dark_media: true` (wtedy silnik czyta w nim reguły `:root` i `html`; ta kontrola opisuje blok niezależnie od klucza).
 - Wartość tokenu to ostatnia definicja w kolejności źródła (w pliku większy numer linii, między plikami późniejszy plik).
 
 ## Wyjście i kody

@@ -15,6 +15,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skill `skillsync`:** the `doctor` row covers plan closure, including `approved` with finished work; `doctor` also reports such a plan with a correct closure line (a reminder to set `Status: done`).
 - **Skill `feature`, retro candidate `ref` after a merge that changes the sha:** when a commit reaches the target branch through a squash or rebase, the sha from the working branch is not `ref` and is not in the target history (scan: `ref-not-in-history:`). Record `applied` in the main checkout with the full sha of the target-branch commit that brought the change (check with `git merge-base --is-ancestor`), without the commit-message requirement of detailed rule 3, and correct an earlier `ref` with `retro-decide --replace`.
 
+
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking
@@ -24,6 +26,12 @@ None.
 ### Changed
 
 - Layer version only: the library has no changes in this release (the fixes are in the generator, see the root `CHANGELOG.md`).
+
+### Added
+
+- **Skill `prototype`:** `references/style.md` i `references/theme-check.md`: `app-theme.css` w `knownTokensFrom` projektu z `app_css`, siedem warstw arkuszy, `dark_selectors` i `dark_media`, ostrzeżenie `theme_check` o selektorze `html[data-theme="dark"]` (WARN także przy `dark_selectors`).
+- **Skills `prototype` i `skillsync`:** opis kluczy `prototype.theme` (`dark_selectors`, `dark_media`, `map`, `app_css`), linku `app-theme.css` w `init` i `migrate` oraz pola `unlinked` w `sync --check`; w skillu `prototype` także `SKILL.md`; wersje EN w `layers/core-en`.
+
 
 ## [2.0.1] - 2026-11-29
 

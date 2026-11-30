@@ -32,7 +32,38 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.0.2 → 2.1.0
+
+Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe klucze `prototype.theme` są opcjonalne i domyślnie wyłączone:
+`dark_selectors` (dodatkowe ciemne selektory `<tag>[data-theme="dark"]`), `dark_media` (ciemny `@media (prefers-color-scheme: dark)`),
+`map` (aliasy nazw silnika na nazwy tokenów aplikacji) i `app_css` (drugi arkusz motywu, kopiowany jako `app-theme.css`).
+Bez nich `tokens.css`, `theme.css`, `index.html`, raporty i kody wyjścia są takie jak w 2.0.x. Opis kluczy: [manifest](manifest.md#sekcja-prototype),
+zasady motywu: [prototypes](prototypes.md#motyw).
+
 **Plany `approved` z ukończoną pracą.** `skillsync status` i `doctor` zgłaszają plan `approved`, którego wszystkie pozycje `## Progress` są odhaczone i co najmniej jedna nie jest krokiem aktu (`akt I`, `akt II`, `A-I`, `A-II`); plan czekający na „GO implement” z samymi krokami aktów nie jest zgłaszany. Stare plany w tym stanie zaczną być zgłaszane (`needsHuman: closure`, a `doctor` ostrzeże o niezamkniętym planie `approved`); to tylko ostrzeżenie, nic nie jest blokowane (hak Stop nadal dotyczy tylko `in_progress`). Zgaszenie: zamknij przebieg (Wynik, `retro-quality`, `skillsync checkpoint --final`, `Status: done`), albo ustaw `Status: done` i zarchiwizuj plan (`skillsync plan archive <projekt> <plik>`). Plik planu nie jest zmieniany.
+
+1. **Cały zespół na rdzeniu co najmniej 2.1.0, zanim włączysz któryś z kluczy.** Na maszynach i w CI uruchamiających `prototype sync`, `migrate` albo `init`:
+   - starszy rdzeń ostrzega o nieznanym kluczu i ignoruje go;
+   - generuje `tokens.css` bez aliasów `map` i bez ciemnych bloków z `dark_selectors` i `dark_media`, więc `prototype sync` na starej wersji cofa motyw;
+   - nie zna `app-theme.css`: `sync --check` go nie sprawdza, a widok pokazowy go nie poda.
+2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.1.0` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.1.0`.
+3. `skillsync link <projekt>` w projektach, żeby skille `prototype` i pozostałe generowane pliki były aktualne.
+4. **Włączanie `app_css` w istniejącym prototypie.**
+   - Dodaj `app_css` do sekcji `prototype.theme` w manifeście, ścieżka do pliku w repo.
+   - `skillsync prototype migrate <projekt> <slug> --dry-run`: w polu `acceptance` widać `lost` (liczbę ekranów z utraconą akceptacją) i listę `screens`.
+   - Jeśli `<head>` nie ma linku `theme.css` (wzorzec: `<link rel="stylesheet" href="theme.css">` po `tokens.css`), dopisz go ręcznie. Bez niego `migrate` odmawia przed zapisem.
+   - `skillsync prototype migrate <projekt> <slug>`: tworzy `app-theme.css` z nagłówkiem generatora i dopisuje `<link rel="stylesheet" href="app-theme.css">` zaraz po linku `theme.css`. Drugie uruchomienie niczego nie zmienia.
+   - `skillsync prototype sync <projekt> --check`: PASS, jeśli nie ma innych rozbieżności.
+   - Akceptacje ekranów z pola `lost` są unieważnione. Ponowną akceptację daje człowiek (strona statusu albo `skillsync prototype accept` w terminalu).
+5. **Zmiany `dark_selectors`, `dark_media` i `map` też unieważniają akceptacje**, bo zmieniają `tokens.css`. Liczbę pokazuje `migrate --dry-run`. Sam `sync` jej nie liczy.
+6. **Restart procesów na starym kodzie:** `skillsync prototype serve` każdego projektu, strona statusu (`skillsync dashboard serve`), także na maszynie z pokazem (`skillsync prototype serve --demo`). Serwer trzyma kod z chwili startu.
+7. **Widok pokazowy** (`serve --demo`) poda plik `app-theme.css` także projektowi bez klucza `app_css`, jeśli w prototypie leży plik o tej nazwie. To jedyny wyjątek od zasady „bez nowych kluczy nic się nie zmienia”: sprawdź, czy taki plik nie jest twoim plikiem, zanim włączysz pokaz.
+8. **Wycofanie (rollback) ręcznie.**
+   - Usuń z manifestu klucze `dark_selectors`, `dark_media`, `map` i `app_css`, które chcesz wycofać.
+   - W `index.html` każdego prototypu usuń link `<link rel="stylesheet" href="app-theme.css">` i usuń plik `app-theme.css`. Silnik nie robi tego sam i nie zgłasza, że klucza już nie ma.
+   - `skillsync prototype sync` (bez `--check`), żeby odtworzyć `tokens.css` i `theme.css` bez usuniętych wpisów. Wycofanie zmienia pliki prototypu, więc akceptacje ekranów też wygasają.
+   - Powrót do 2.0.x jest możliwy po tych krokach. Starszy rdzeń pomija `app-theme.css` w `sync --check`, a widok pokazowy go nie poda.
+9. Poprawki bez kroków po stronie użytkownika: skill `prototype` (`references/style.md`, `references/theme-check.md`) i komunikaty PL/EN.
 
 ## Przejście 2.0.0 → 2.0.1
 

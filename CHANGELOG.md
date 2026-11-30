@@ -29,6 +29,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **Faster start of the CLI (lazy imports).** `skillsync --version` and the commands of `cli.py` (`link`, `list`, `skills`, ...) do not import modules they do not need; a workflow command imports only its own module (the full command tree is still built for `--help`, `completion` and unknown commands, and the usage text of an argument error still lists every command). Heavy chains were cut: `quality` loads the prototype engine only when the manifest has a `prototype` section, `prototype` loads `prototype_server` and `http.client` on first use, `test-run` loads the status page module only when it resolves a step, `env` imports `urllib.request` only for a URL health check. Output, exit codes and `--help` texts are unchanged. A new test (`tests/test_skillsync_import_budget.py`) keeps the module set small.
 
+Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.0.1 → 2.1.0".
 
 ## [2.0.2] - 2026-11-29
 
@@ -40,6 +41,13 @@ None.
 
 - **Windows: a prototype file refused for the instant of an atomic replace** was reported as unreadable (lists, comments and acceptances on the status page, `prototype` commands), served as 404, or dropped the questions link of a run in the gallery. The three readers now retry the refusal briefly, as the stores already do; a refusal that lasts behaves as before. Not reproduced on a Windows machine: the tests inject the refusal.
 - **A plan with a `## Kroki`/`## Steps` section (a table of steps) before `## Progress`**: `plan-fresh` and the step id warnings read the first of them and skipped the `Progress` lines. A `## Progress` with check boxes now wins; older plans without it are read as before.
+
+### Added
+
+- **Prototype theme, opt-in keys under `prototype.theme`:** `dark_selectors` (extra dark selectors `<tag>[data-theme="dark"]`), `dark_media` (reads the root rules of `@media (prefers-color-scheme: dark)`), `map` (aliases of engine tokens for application tokens, checked for missing targets and cycles) and `app_css` (a second stylesheet, copied as the generated `app-theme.css` and linked right after `theme.css`). Without these keys the generated files and exit codes are unchanged.
+- **`prototype sync --check`:** the new report field `unlinked` lists prototypes without the `app-theme.css` link (FAIL); `sync` writes nothing for them.
+- **Demo view (`prototype serve --demo`):** serves `app-theme.css` also to a project without the `app_css` key, when a prototype has a file of that name. This is the one exception to "no change without the key".
+
 
 ## [2.0.1] - 2026-11-29
 

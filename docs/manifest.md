@@ -138,6 +138,11 @@ prototype:
   theme:
     tokens_from: src/styles.css         # opcjonalnie
     css: docs/design/prototype.css      # opcjonalnie
+    dark_selectors: ['html[data-theme="dark"]']  # opcjonalnie; dodatkowe ciemne selektory
+    dark_media: false                   # opcjonalnie; true = czytaj @media (prefers-color-scheme: dark)
+    map:                                # opcjonalnie; --token-silnika: --token-aplikacji
+      --color-bg: --app-surface
+    app_css: src/theme.css              # opcjonalnie; drugi arkusz motywu, kopiowany jako app-theme.css
   guidelines: docs/design/prototype.md  # opcjonalnie
   commit_before_iteration: false        # opcjonalnie
   dark_theme: true                      # opcjonalnie; false = prototypy bez ciemnego motywu
@@ -146,6 +151,23 @@ prototype:
 ```
 
 Ścieżki są względne do katalogu projektu. Ścieżka bezwzględna, `..` wychodzące z repo i dowiązanie na zewnątrz są błędem.
+
+Klucze `prototype.theme` są niezależne i wszystkie opcjonalne.
+Błąd wartości to błąd walidacji z nazwą klucza: `doctor` go zgłasza, a komendy `prototype` odmawiają (BLOCKED) z listą błędów.
+
+- `dark_selectors` (lista, niepusta): każdy wpis to `<tag>[data-theme="dark"]`, gdzie tag to `[a-z][a-z0-9-]*`
+  (np. `html[data-theme="dark"]`). Inna wartość, pusta lista albo pusty wpis to błąd. Wpis działa jak wbudowany ciemny
+  selektor w `tokens_from` i w sprawdzaniu wymaganych tokenów.
+- `dark_media` (`true`/`false`, domyślnie `false`): `true` czyta reguły `:root` i `html` w `@media (prefers-color-scheme: dark)`.
+  Inna wartość to błąd. Zasady: [prototypes](prototypes.md#motyw).
+- `map` (słownik `--token-silnika: --token-aplikacji`): obie strony to `--[A-Za-z0-9_-]+`. Błędem są: wartość nie-słownikowa,
+  zła nazwa tokenu, klucz równy wartości i cykl wewnątrz samej mapy (np. `--a: --b` oraz `--b: --a`). Pusty cel, literówka
+  w kluczu i cykl przez arkusze są ostrzeżeniem albo odmową komendy, nie błędem manifestu (zob. [prototypes](prototypes.md#motyw)).
+- `app_css` (ścieżka do pliku w repo, jak `css`): plik musi istnieć i być zwykłym plikiem; brak pliku albo ścieżka poza repo
+  to błąd (dowiązanie wewnątrz repo jest przyjmowane). Zawartość (UTF-8, da się sparsować) sprawdzają `init`, `sync` i `migrate`
+  przed zapisem.
+
+Nieznany klucz w `prototype.theme` daje ostrzeżenie `doctor` z listą znanych kluczy.
 
 `dark_theme` (bool, domyślnie `true`): `false` wyłącza ciemny motyw prototypów i ukrywa przycisk „Motyw” w pasku silnika (strona zawsze jasna, także przy ciemnym systemie i zapamiętanym wyborze). `init` i `migrate` zapisują na znaczniku `<html>` atrybuty `data-theme="light" data-proto-dark="off"` (poza `<head>` i ekranami, więc hashe ekranów i akceptacje zostają ważne); istniejące prototypy dostają to przez `skillsync prototype migrate`, a `sync --check` ostrzega, dopóki go nie wykonasz. Wartość inna niż `true`/`false` to błąd walidacji (`doctor`).
 
