@@ -300,6 +300,58 @@ jobs:
           echo "$out"
           [ "$rc" = 2 ]
           echo "$out" | grep -q 'WSL2'
+          echo "$out" | grep -q 'install.ps1'
+      - name: install.ps1 (native Windows), three runs, in an isolated environment
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Run 1: PowerShell 7 -File; run 2: PowerShell 7, the `irm | iex` form (script block, arguments, code in $LASTEXITCODE);
+          # run 3: Windows PowerShell 5.1 -File. The configuration must not change between run 1 and run 3.
+          $ErrorActionPreference = 'Stop'
+          $wheel = (Get-ChildItem dist | Where-Object { $_.Name.StartsWith('skillsync-') -and $_.Extension -eq '.whl' } | Select-Object -First 1).FullName
+          $oldBin = (& uv tool dir --bin | Select-Object -First 1).Trim().TrimEnd('\')
+          $work = Join-Path $env:RUNNER_TEMP ('install-ps1-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming" | Out-Null
+          # A clean machine: no skillsync from the steps above on PATH, own home, uv tool dir and config.
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $oldBin }) -join ';'
+          $env:HOME = "$work\home"
+          $env:LOCALAPPDATA = "$work\local"
+          $env:APPDATA = "$work\roaming"
+          $env:UV_TOOL_DIR = "$work\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+          $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+          $env:SKILLSYNC_INSTALL_SPEC = $wheel
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          $setup = @('--yes', '--core-source', $env:GITHUB_WORKSPACE, '--core-ref', $env:GITHUB_SHA)
+          function Check-Run([string]$Name) {
+            if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE" }
+            & "$env:UV_TOOL_BIN_DIR\skillsync.exe" layers check
+            if ($LASTEXITCODE -ne 0) { throw "layers check after $Name failed with exit code $LASTEXITCODE" }
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 @setup
+          Check-Run 'run 1 (pwsh -File)'
+          Copy-Item $env:SKILLSYNC_CONFIG "$work\config.after-first.yaml"
+          $script = [scriptblock]::Create((Get-Content -Raw -LiteralPath .\install.ps1))
+          & $script @setup
+          Check-Run 'run 2 (script block)'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 @setup
+          Check-Run 'run 3 (Windows PowerShell 5.1)'
+          if ((Get-FileHash $env:SKILLSYNC_CONFIG).Hash -ne (Get-FileHash "$work\config.after-first.yaml").Hash) { throw 'config changed between run 1 and run 3' }
+      - name: install.ps1 refuses a foreign skillsync and running servers need an explicit switch
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:SKILLSYNC_NO_SETUP = '1'
+          $fake = Join-Path $env:RUNNER_TEMP ('foreign-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fake | Out-Null
+          Set-Content -Path "$fake\skillsync.cmd" -Value '@echo off'
+          $env:PATH = "$fake;$env:PATH"
+          $env:UV_TOOL_DIR = "$fake\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$fake\uv-bin"
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+          if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 for a foreign skillsync, got $LASTEXITCODE" }
       - name: Uninstall the tool
         if: always()
         run: uv tool uninstall skillsync

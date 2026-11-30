@@ -1328,6 +1328,10 @@
     "category": "posix-only"
    },
    {
+    "id": "setUpClass:test_skillsync_install_ps1.PosixFlow",
+    "category": "posix-only"
+   },
+   {
     "id": "test_skillsync_db_snapshot_encoding.OutputEncodingTests.test_utf8_under_cp1250",
     "category": "posix-only"
    },

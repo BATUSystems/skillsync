@@ -109,7 +109,7 @@ acceptance. `skillsync prototype login-link` issues a one-time login link for th
 
 Developed and tested with uv 0.13; the minimum version has not been measured. CI uses the current uv.
 
-Supported systems: Linux, WSL2 and macOS (CI on Ubuntu and macOS blocks the release). The installer (`install.sh`) covers the same systems; native Windows is outside the installer path (use WSL2), CI runs it, but its result does not block the release.
+Supported systems: Linux, WSL2 and macOS (CI on Ubuntu and macOS blocks the release). The installer `install.sh` covers Linux, WSL2 and macOS; native Windows has its own installer, `install.ps1` (CI runs it, but its result does not block the release).
 
 | System | Support | Known limits |
 |---|---|---|
@@ -117,7 +117,7 @@ Supported systems: Linux, WSL2 and macOS (CI on Ubuntu and macOS blocks the rele
 | macOS | Everything except the watch service as a system service | no watch service as a system service |
 | Windows | Copy mode by default (symlinks only with Developer Mode); CLI, `link`, `doctor` and workflow commands | no watch service, no `flock`, no TTY |
 
-The table rests on CI results (tests, install smoke); each release is also run by hand on macOS and Windows. Native Windows is outside the installer path (use WSL2).
+The table rests on CI results (tests, install smoke); each release is also run by hand on macOS and Windows. Native Windows uses `install.ps1`; WSL2 is an alternative.
 
 ## Install
 
@@ -136,7 +136,7 @@ skillsync --version
 `skillsync-ctl` (the `systemctl --user` wrapper for the watch service) is not part of the installed package: the package holds only
 `skillsync_workflow` with the `skillsync` entry point. The script works only on Linux, from a repository checkout.
 
-Tab completion for bash, zsh and PowerShell is installed by `install.sh` and `skillsync setup` (set
+Tab completion for bash, zsh and PowerShell is installed by `install.sh`, `install.ps1` and `skillsync setup` (set
 `SKILLSYNC_NO_COMPLETION=1` to skip it); manual: `skillsync completion install`, removal: `skillsync completion uninstall`.
 
 Update, uninstall and troubleshooting: [docs/installation.md](docs/installation.md).
@@ -151,7 +151,15 @@ troubleshooting are in [docs/installation.md](docs/installation.md#szybka-instal
 curl --proto '=https' --tlsv1.2 -LsSf https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.sh | sh
 ```
 
-Replace `<tag>` with a release tag (for example `v2.1.0`). Native Windows is not supported by the installer: use WSL2.
+Native Windows (Windows PowerShell 5.1 or PowerShell 7, no administrator rights; options and decisions in
+[docs/installation.md](docs/installation.md#szybka-instalacja-windows-natywny), Polish):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.ps1 | iex"
+```
+
+With `skillsync setup` options: `$s = irm <the same URL>` then `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
+Replace `<tag>` with a release tag (for example `v2.1.0`). WSL2 with `install.sh` also works on Windows.
 The steps below do the same by hand.
 
 This path needs no organization layer: a personal layer and the core layer are enough.

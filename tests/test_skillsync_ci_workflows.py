@@ -274,7 +274,7 @@ def problems_contracts(ci, smoke):
         if not any(u.startswith(a) for u in uses):
             errs.append(f"test: brak {a}")
     inst = dump(ci["jobs"]["install-smoke"])
-    for need in ("check_wheel.py", "uv tool install", "uv tool uninstall"):
+    for need in ("check_wheel.py", "uv tool install", "uv tool uninstall", "install.ps1", "-ExecutionPolicy Bypass"):
         if need not in inst:
             errs.append(f"install-smoke: brak {need}")
     rel = dump(smoke["jobs"])

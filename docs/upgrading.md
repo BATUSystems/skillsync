@@ -34,7 +34,7 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.0.2 → 2.1.0
 
-Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): granica publikacji w haku `guard-commands.py`, granica zapisu `link` i węższe sprzątanie `.github/skills`. Reguły: [security](security.md#granica-publikacji), [architecture](architecture.md#granica-zapisu-w-projekcie).
+Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): granica publikacji w haku `guard-commands.py`, granica zapisu `link` i węższe sprzątanie `.github/skills`. Reguły: [security](security.md#granica-publikacji), [architecture](architecture.md#granica-zapisu-w-projekcie). Nowość bez wpływu na istniejące instalacje: instalator `install.ps1` dla natywnego Windows ([installation](installation.md#szybka-instalacja-windows-natywny)); aktualizację na Windows zacznij od zatrzymania serwerów (`skillsync servers stop --all`).
 
 ### Zmiany niezgodne wstecz i co zrobić
 

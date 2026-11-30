@@ -1,5 +1,5 @@
 #!/bin/sh
-# skillsync installer for Linux, WSL2 and macOS (INST-1).
+# skillsync installer for Linux, WSL2 and macOS (INST-1). Native Windows: install.ps1.
 #
 #   curl --proto '=https' --tlsv1.2 -LsSf \
 #     https://raw.githubusercontent.com/BATUSystems/skillsync/<tag>/install.sh | sh -s -- [skillsync setup options]
@@ -41,7 +41,7 @@ check_system() {
   case "$(uname -s 2>/dev/null || echo unknown)" in
     Linux|Darwin) ;;
     MINGW*|MSYS*|CYGWIN*)
-      fail 2 "native Windows is not supported by this installer. Use WSL2 (Ubuntu): run 'wsl --install -d Ubuntu', open the Ubuntu shell and run this command there."
+      fail 2 "this is a POSIX shell on Windows: use install.ps1 in PowerShell (powershell -ExecutionPolicy Bypass -c \"irm https://raw.githubusercontent.com/BATUSystems/skillsync/$SKILLSYNC_DEFAULT_TAG/install.ps1 | iex\"), or WSL2 (Ubuntu): run 'wsl --install -d Ubuntu', open the Ubuntu shell and run this command there."
       ;;
     *)
       fail 2 "unsupported system '$(uname -s 2>/dev/null)': this installer supports Linux, WSL2 and macOS."
