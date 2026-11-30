@@ -49,7 +49,8 @@
    "no /bin/sh",
    "no /bin/zsh",
    "shebang",
-   "shell script on PATH"
+   "shell script on PATH",
+   "named pipe"
   ],
   "filesystem": [
    "non-UTF-8",
@@ -2553,11 +2554,11 @@
    },
    {
     "id": "test_skillsync_prototype_app_css_independent.RefusalTests.test_an_unreadable_source_writes_nothing",
-    "category": "posix-only"
+    "category": "no-mode-enforcement"
    },
    {
     "id": "test_skillsync_prototype_app_css_independent.RefusalTests.test_an_unreadable_file_of_the_prototype_is_not_overwritten",
-    "category": "posix-only"
+    "category": "no-mode-enforcement"
    },
    {
     "id": "test_skillsync_prototype_app_css_independent.RefusalTests.test_a_fifo_is_refused_without_waiting_for_a_writer",
@@ -2565,7 +2566,7 @@
    },
    {
     "id": "test_skillsync_prototype_app_css_independent.BytesAndHeadTests.test_the_file_gets_the_mode_of_the_other_theme_files_and_keeps_a_changed_one",
-    "category": "posix-only"
+    "category": "no-mode-enforcement"
    }
   ],
   "macos-latest/symlink": [

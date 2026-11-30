@@ -384,12 +384,14 @@ jobs:
           $wheel = (Get-ChildItem dist | Where-Object { $_.Name.StartsWith('skillsync-') -and $_.Extension -eq '.whl' } | Select-Object -First 1).FullName
           $work = Join-Path $env:RUNNER_TEMP ('install-ps1-nouv-' + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming", "$work\uv-install" | Out-Null
-          # remove every directory that has a uv from PATH (setup-uv, the earlier tool install)
-          for ($i = 0; $i -lt 10; $i++) {
-            $found = Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $found) { break }
-            $dir = Split-Path -Parent $found.Source
-            $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir.TrimEnd('\') }) -join ';'
+          # remove every directory that has a uv or a skillsync from PATH (setup-uv, the tool installed by the earlier steps)
+          foreach ($name in 'uv', 'skillsync') {
+            for ($i = 0; $i -lt 10; $i++) {
+              $found = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+              if (-not $found) { break }
+              $dir = Split-Path -Parent $found.Source
+              $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir.TrimEnd('\') }) -join ';'
+            }
           }
           $env:HOME = "$work\home"
           $env:USERPROFILE = "$work\home"
@@ -404,6 +406,7 @@ jobs:
           git config --global user.email ci@example.invalid
           git config --global user.name ci
           if (Get-Command uv -ErrorAction SilentlyContinue) { throw 'uv is still on PATH; the check would prove nothing' }
+          if (Get-Command skillsync -ErrorAction SilentlyContinue) { throw 'skillsync is still on PATH; the check would prove nothing' }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --yes --core-source $env:GITHUB_WORKSPACE --core-ref $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath "$env:UV_INSTALL_DIR\uv.exe")) { throw 'the uv installer did not put uv.exe into UV_INSTALL_DIR' }
