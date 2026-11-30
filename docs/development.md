@@ -89,6 +89,16 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
 - Powód: `skillsync link` dowolnej innej sesji przepisuje rejestr i zmienia czas katalogu `composed`, co nie jest wyciekiem testu.
 - Cena: kontrola nie wykryje przejściowego zapisu pliku w katalogu pod `composed` (utworzony i usunięty, zmienia tylko czas katalogu) ani testu,
   który linkuje PRAWDZIWY projekt spoza katalogu tymczasowego (zmiana jego wpisu w rejestrze). Nie wykryje też usunięcia i odtworzenia pustego katalogu pod `composed`. Zapisy poza `composed` i każdy plik (z wyjątkiem pliku rejestru i `.projects.json.tmp-*`) są wykrywane.
+- **Serwer spoza biegu testów (tylko Linux).** Rekord `dashboard/<skrót>-<port>.json` wypada z porównania, gdy jednocześnie: proces z `pid`
+  żyje i nie jest testem ani jego potomkiem (łańcuch PPID w `/proc`), ma czytelne, niepuste środowisko bez znacznika `SKILLSYNC_TEST_RUN`
+  (ustawia go import `layers_helpers`, a dziedziczy go też serwer odłączony od testu) i serwuje `root` spoza katalogu tymczasowego.
+  Z takim rekordem wypadają `<skrót>-detach-*.log` i `.tmp-<skrót>-*` oraz sam czas i rozmiar katalogu `dashboard/`, gdy coś w tym porównaniu
+  pominięto. Przypadek nierozstrzygalny (martwy `pid`, uszkodzony rekord, nieczytelne środowisko) alarmuje. Porównuj przez
+  `real_state_difference` albo `assert_real_state_unchanged`; równość migawek (`==`) niczego nie pomija.
+- Cena i granice: test, który przepisuje albo zatrzymuje cudzy rekord spełniający warunki, nie zostanie zauważony; własny przejściowy plik
+  testu w `dashboard/` zginie w tle obcej zmiany, jeśli widać go tylko w czasie katalogu. Alarm zostaje dla serwera spoza biegu, który serwuje
+  katalog tymczasowy, który w całości wystartował i zakończył się między migawkami, który dopiero zakłada katalog `dashboard/`, oraz zawsze na
+  macOS i Windows (tam uruchamiaj strzeżone testy, gdy żaden inny `dashboard serve` tego użytkownika nie zmienia stanu).
 - Przy porażce nadal obowiązuje procedura z lekcji `pelny-bieg-testow-a-git-na-prawdziwych-warstwach.md`: ustal sprawcę z różnicy, powtórz moduł.
 
 ### Tłumaczenie biblioteki (`layers/core-en`)
