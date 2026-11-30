@@ -4,7 +4,9 @@
    Serwer projektu z wieloma zakładkami (worktree): /api/tabs, `?tab=<id>` w adresie i w trasach, pasek zakładek `createTabBar`, stan per zakładka
    (plan, widok) i zakładka „Historia” (`?tab=history`, widok `createArchiveView`: /api/history, /api/plan-status). Serwer z jedną zakładką
    (albo starszy bez /api/tabs) działa jak dotąd: bez paska i bez parametru `tab`. Wyjątki na serwerze z jedną zakładką: pasek przy ukrytym worktree,
-   przy nieznanym `?tab=` i przy zakładce, która zniknęła spod strony (zostaje oznaczona, aż użytkownik sam wybierze inną). */
+   przy nieznanym `?tab=` i przy zakładce, która zniknęła spod strony (zostaje oznaczona, aż użytkownik sam wybierze inną).
+   Pozycja projektu „Milestone’y” (`?tab=milestones`, widok `createMilestoneView`, CORE-2100): dane z pól milestone’ów statusu zakładki na stronie (te same w każdej
+   zakładce), widoczna tylko wtedy, gdy status je ma; pasek jest wtedy rysowany także przy jednej zakładce. Tylko pokazuje: żadnej zgody ani zapisu. */
 (() => {
   "use strict";
   const store = {
@@ -16,6 +18,7 @@
   // fragment jest usuwany z paska adresu (strona mówi, dlaczego), a zapamiętane stare tokeny znikają z localStorage przy starcie.
   const TAB_RE = /^(?:main|[0-9a-f]{12})$/;
   const HIST = "history";   // the id of the tab of finished plans in the address (`?tab=history`); it is no worktree, so it never matches TAB_RE
+  const MS = "milestones";  // the project item of the milestones (`?tab=milestones`); no worktree either
   const ARCHIVE_PAGE = 100, ARCHIVE_POLL_MS = 15000, SESSION_POLL_MS = 30000;
   const OLD_TOKEN_KEY = /^(?:dashboard|status-board):approveToken(?::|$)/;
   const clearAddressBar = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch { location.hash = ""; } };
@@ -34,18 +37,23 @@
   const readTab = () => {
     const m = /(?:^|[?&])tab=([^&#]*)/.exec(location.search || "");
     if (!m) return null;
-    try { const v = decodeURIComponent(m[1]); return TAB_RE.test(v) || v === HIST ? v : null; } catch { return null; }
+    try { const v = decodeURIComponent(m[1]); return TAB_RE.test(v) || v === HIST || v === MS ? v : null; } catch { return null; }
   };
+  const searchWithout = (search) => { const rest = String(search || "").replace(/^\?/, "").split("&").filter((part) => part && !/^tab=/.test(part)); return rest.length ? "?" + rest.join("&") : ""; };
   const searchWith = (search, id) => "?" + ["tab=" + id].concat(String(search || "").replace(/^\?/, "").split("&").filter((part) => part && !/^tab=/.test(part))).join("&");
   // Zakładki: `tab` to zakładka, którą pokazuje strona (żądania niosą `tab` na serwerze z więcej niż jedną zakładką albo gdy ta zakładka zniknęła), `current` to domyślna zakładka
   // serwera (katalog uruchomienia). Bez /api/tabs (starszy serwer) strona jest jednozakładkowa, jak dotąd.
   const firstTab = readTab();
-  const st = { plan: store.get("plan"), tab: firstTab === HIST ? null : firstTab, archive: firstTab === HIST, current: null, multi: false, tabs: [], names: {}, hidden: null, showAll: false, gone: {}, light: {}, tabsApi: true, started: false,
+  const st = { plan: store.get("plan"), tab: firstTab === HIST || firstTab === MS ? null : firstTab, archive: firstTab === HIST, ms: firstTab === MS, msFocus: null, msKnown: false, current: null, multi: false, tabs: [], names: {}, hidden: null, showAll: false, gone: {}, light: {}, tabsApi: true, started: false,
     unknownId: null, listed: false, desc: null, pack: null, pendingView: null, outcome: null, baseTitle: "", barLang: "", beat: 0, data: null,
     hcount: { value: null, at: 0, seq: 0, inflight: false },
     hist: { state: "idle", data: null, error: "", stale: "", limit: ARCHIVE_PAGE, sel: null, preview: null, confirm: null, notice: null, seq: 0, pseq: 0, refreshing: false, inflight: false, again: false, flight: new Set() },
     live: "connecting", es: null, pollTimer: null, lastEvent: 0, fetching: null, again: false, lastFetchOk: 0 };
   const inArchive = () => st.multi && st.archive;                  // the page shows the finished plans of all tabs, not the page of a tab
+  // The milestones of the project: only while the status of the tab on the page carries them (an older server, a project without the files: no item, no view).
+  // (`st.msKnown` keeps the last answer while a new tab loads, so the item does not blink out of the bar.)
+  const hasMilestones = () => Boolean(st.msKnown);
+  const inProject = () => st.ms && hasMilestones() && !inArchive();
   // `st.tab` is the tab the page shows. The page holds a tab that is gone until the user chooses another one, also when one tab is left on the server:
   // nothing is then drawn or written for the remaining tab.
   const held = () => Boolean(st.tab && st.gone[st.tab]);
@@ -267,6 +275,7 @@
       prototypeAction,
       refresh: () => refresh(),
       selectPlan: (path) => { st.plan = path || null; refresh(); },
+      openMilestone: (ref) => { const m = /^(M[1-9][0-9]{0,8})\/(P[1-9][0-9]{0,8})$/.exec(String(ref || "")); if (m) selectProject({ focus: { milestone: m[1], package: m[2] } }); },
       login: goToLogin,
       logout,
       changePassword,
@@ -298,6 +307,7 @@
   const barRoot = document.getElementById("wtabs");
   const appRoot = document.getElementById("app");
   const histRoot = document.getElementById("whistory");
+  const msRoot = document.getElementById("wmilestones");
   const arch = typeof window.DashboardRenderer.createArchiveView === "function" && histRoot && histRoot.ownerDocument
     ? window.DashboardRenderer.createArchiveView(histRoot, { t: (key, params) => board.t(key, params), ...markdown, panelId: "whistory",
       onSelect: (key) => archiveSelect(key), onAction: (key) => archiveAsk(key), onConfirm: () => archiveConfirm(),
@@ -307,8 +317,14 @@
     : null;
   const bar = typeof window.DashboardRenderer.createTabBar === "function" && barRoot && barRoot.ownerDocument
     ? window.DashboardRenderer.createTabBar(barRoot, { t: (key, params) => board.t(key, params), panelId: "app", panel: appRoot, archivePanelId: "whistory", archivePanel: histRoot,
-      onSelect: (id) => (id === HIST ? selectArchive() : selectTab(id)),
+      projectPanelId: "wmilestones", projectPanel: msRoot,
+      onSelect: (id) => (id === HIST ? selectArchive() : id === MS ? selectProject() : selectTab(id)),
       onToggleAll: () => { st.showAll = !st.showAll; renderBar(); }, onDismiss: dismiss })
+    : null;
+  // The view of the milestones: a pure view of the fields of the status (no transport of its own); a document opens in the tab of the main directory.
+  const msView = typeof window.DashboardRenderer.createMilestoneView === "function" && msRoot && msRoot.ownerDocument
+    ? window.DashboardRenderer.createMilestoneView(msRoot, { t: (key, params, n) => board.t(key, params, n), panelId: "wmilestones",
+      onOpenTab: (id) => { if (st.tabs.some((tab) => tab.id === id)) selectTab(id); }, onOpenDoc: (path) => openProjectDoc(path), onOpened: () => { st.msFocus = null; } })
     : null;
   const openWaiting = (data) => Array.isArray(data && data.waiting) && data.waiting.some((w) => {   // as the page does: an item whose consent is already given is not waiting
     const act = w && w.approve && ((data.approvals && data.approvals.actions) || []).find((x) => x.kind === w.approve);
@@ -317,7 +333,7 @@
   // The consent that waits in the tab on the page (its worktree and the short sha it will be written for): the bar says the consent is not meant for any other tab.
   function consentScope() {
     const data = st.data;
-    if (!st.multi || !st.tab || inArchive() || !openWaiting(data)) return null;
+    if (!st.multi || !st.tab || inArchive() || inProject() || !openWaiting(data)) return null;
     const ap = data.approvals || {};
     if (ap.enabled === false || ap.here === false || !(canConsent() || sess.state === "none")) return null;   // the sentence belongs to a consent the page can give
     const shas = [];
@@ -328,7 +344,7 @@
     return shas.length ? { name: st.names[st.tab] ? st.names[st.tab].name : st.tab, sha: shas.join(", ") } : null;
   }
   function syncTitle() {
-    const name = inArchive() ? board.t("ui.wt.history") : tabId() && st.names[st.tab] ? st.names[st.tab].name : "";
+    const name = inArchive() ? board.t("ui.wt.history") : inProject() ? board.t("ui.wt.milestones") : tabId() && st.names[st.tab] ? st.names[st.tab].name : "";
     document.title = name && st.baseTitle ? st.baseTitle + " \u00b7 " + name : st.baseTitle;
   }
   // The counter of the History tab is the number of rows of /api/history (`count`), read in the background (no token, no `tab` in the address) only while the page is
@@ -362,7 +378,7 @@
     : { kind: "warn", title: ["ui.wt.otherRefused", { word: st.outcome.word, name: st.outcome.name }], body: ["ui.wt.otherReason", { reason: st.outcome.reason }], dismiss: "outcome" });
   const unknownAlert = () => ({ kind: "warn", title: ["ui.wt.unknownTab", { id: st.unknownId }], body: null, dismiss: "unknown" });
   function barModel() {
-    const tabs = st.tabs.map((tab) => tabEntry(tab, tab.id === st.tab && !inArchive(), tab.id === st.tab ? openWaiting(st.data) : Boolean(st.light[tab.id])));
+    const tabs = st.tabs.map((tab) => tabEntry(tab, tab.id === st.tab && !inArchive() && !inProject(), tab.id === st.tab ? openWaiting(st.data) : Boolean(st.light[tab.id])));
     const ghost = isGhost();
     if (ghost) tabs.push(ghostTab());
     const alerts = [];
@@ -373,20 +389,22 @@
     if (st.live === "down") alerts.push({ kind: "error", title: ["ui.wt.lostTitle", {}], body: ["ui.wt.lostBody", {}], dismiss: null });
     if (st.unknownId) alerts.push(unknownAlert());
     if (!store.get("terminalNote")) alerts.push({ kind: "info", title: ["ui.wt.noteTitle", {}], body: ["ui.wt.noteBody", {}], dismiss: "note" });
-    return { tabs, archive: { count: historyCount(), active: inArchive() }, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
+    return { tabs, project: hasMilestones() ? { active: inProject() } : null, archive: { count: historyCount(), active: inArchive() }, hidden: st.hidden, showAll: st.showAll,
+      lang: board.lang(), alerts, note: null };
   }
-  // A server with ONE tab has no bar, unless there is something to say: a hidden worktree (that tab and "show all"), an unknown tab in the address, or a tab that
-  // is gone from under the page (the marked tab next to the one that is left, for the user to choose). No History there.
-  const loneBar = () => !st.multi && (isGhost() || (st.tabs.length === 1 && Boolean(st.unknownId || st.outcome || (Array.isArray(st.hidden) && st.hidden.length > 0))));
+  // A server with ONE tab has no bar, unless there is something to say: a hidden worktree (that tab and "show all"), the milestones of the project (that tab and the
+  // project item), an unknown tab in the address, or a tab that is gone from under the page (the marked tab next to the one that is left, for the user to choose).
+  // No History there.
+  const loneBar = () => !st.multi && (isGhost() || (st.tabs.length === 1 && Boolean(st.unknownId || st.outcome || hasMilestones() || (Array.isArray(st.hidden) && st.hidden.length > 0))));
   function loneModel() {
     const ghost = isGhost();
-    const tabs = st.tabs.map((tab) => tabEntry(tab, !ghost, false));
+    const tabs = st.tabs.map((tab) => tabEntry(tab, !ghost && !inProject(), false));
     if (ghost) tabs.push(ghostTab());
     const alerts = [];
     if (ghost) alerts.push(goneAlert());
     if (st.outcome) alerts.push(outcomeAlert());
     if (st.unknownId) alerts.push(unknownAlert());
-    return { tabs, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
+    return { tabs, project: hasMilestones() && !ghost ? { active: inProject() } : null, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
   function renderBar() {
     if (!bar) return;
@@ -397,6 +415,7 @@
     syncTitle();
     syncBarHeight();
     renderArchive();
+    renderProject();
   }
   // The row of the tabs is sticky: the header of the page sticks below it (`--wt-h` is its height, 0 when the bar is hidden). The height changes with the fonts
   // and the width of the window, so it is read again after a resize of the row itself.
@@ -484,33 +503,71 @@
   }
   // The page of the tab or the history: one of the two roots is shown (the renderer of the tab stays alive behind the history, so nothing of the tab is lost).
   function showPanels() {
-    const archive = inArchive();
-    appRoot.hidden = archive;
+    const archive = inArchive(), project = inProject();
+    appRoot.hidden = archive || project;
     if (histRoot) histRoot.hidden = !archive;
+    if (msRoot) msRoot.hidden = !project;
     // A question of the History never stays behind a hidden panel: it is a window in the top layer, which would block the page of the tab.
     if (!archive && st.hist.confirm && arch) { if (!st.hist.confirm.busy) st.hist.confirm = null; arch.update(archiveModel()); }
   }
   function selectArchive({ push = true } = {}) {
     if (!st.multi || st.archive || !arch) return;
     st.archive = true;
+    st.ms = false;
     if (board.closeDialogs) board.closeDialogs();
     if (push) { try { history.pushState(null, "", location.pathname + searchWith(location.search, HIST)); } catch { /* the address stays */ } }
     showPanels();
     renderBar();
     loadArchive();
   }
+  // The milestones of the project, over the page of the tab (its renderer stays alive behind them, like behind the History). `focus` = the package a plan links to.
+  function selectProject({ push = true, focus = null } = {}) {
+    if (!hasMilestones() || !msView) return;
+    if (focus) st.msFocus = focus;
+    const was = inProject();
+    st.ms = true; st.archive = false;
+    if (board.closeDialogs) board.closeDialogs();
+    if (push && !was) { try { history.pushState(null, "", location.pathname + searchWith(location.search, MS)); } catch { /* the address stays */ } }
+    showPanels();
+    renderBar();
+  }
+  function renderProject() {
+    if (!msView || !inProject() || !st.data) return;
+    const d = st.data;
+    msView.update({ lang: board.lang(), source: d.milestoneSource && typeof d.milestoneSource === "object" ? d.milestoneSource : null, milestones: d.milestones,
+      releases: Array.isArray(d.releases) ? d.releases : [], findings: Array.isArray(d.milestoneFindings) ? d.milestoneFindings : [],
+      tabs: st.tabs.map((tab) => ({ id: tab.id, name: tab.name })), docs: st.tabs.some((tab) => tab.kind === "main"), focus: st.msFocus });
+  }
+  // A document of the milestones lives in the tab of the main directory (the source checkout): the page goes there, to the document view.
+  function openProjectDoc(path) {
+    const main = st.tabs.find((tab) => tab.kind === "main");
+    if (!main || typeof path !== "string" || !path) return;
+    const view = "docs:" + path;
+    if (main.id === st.tab || !st.multi) {
+      selectTab(st.tab || main.id);
+      board.setDoc(path); board.setView("docs", false);
+      try { history.replaceState(null, "", location.pathname + location.search + "#" + encodeURIComponent(view)); } catch { /* the address stays */ }
+      return;
+    }
+    selectTab(main.id);
+    st.pendingView = view;   // applied when the status of the main tab has been drawn
+    try { history.replaceState(null, "", location.pathname + location.search + "#" + encodeURIComponent(view)); } catch { /* the address stays */ }
+  }
   function selectTab(id, { push = true } = {}) {
-    if (!TAB_RE.test(id) || !(st.multi || (held() && st.tabs.some((tab) => tab.id === id)))) return;   // one tab left: only the choice that leaves a gone tab
-    if (id === st.tab && st.archive) {   // back from the history to the tab the page was on: its renderer is still there
+    if (!TAB_RE.test(id) || !(st.multi || (st.ms && id === st.tab) || (held() && st.tabs.some((tab) => tab.id === id)))) return;   // one tab left: only the choice that leaves a gone tab or the milestones
+    if (id === st.tab && (st.archive || st.ms)) {   // back from the history (the milestones) to the tab the page was on: its renderer is still there
       st.archive = false;
+      st.ms = false;
       const view = store.get("view:" + id) || "";
-      if (push) { try { history.pushState(null, "", location.pathname + searchWith(location.search, id) + (view ? "#" + view : "")); } catch { /* the address stays */ } }
+      const search = st.multi || held() ? searchWith(location.search, id) : searchWithout(location.search);
+      if (push) { try { history.pushState(null, "", location.pathname + search + (view ? "#" + view : "")); } catch { /* the address stays */ } }
       showPanels();
       renderBar();
       return;
     }
     if (id === st.tab) return;
     st.archive = false;
+    st.ms = false;
     showPanels();
     delete st.gone[st.tab];
     st.tab = id;
@@ -743,6 +800,12 @@
         if (Array.isArray(data.worktrees)) for (const w of data.worktrees) if (w && typeof w.id === "string") st.light[w.id] = Boolean(w.waiting);   // the light flag of the other tabs
         st.pack = { lang: data.lang, texts: data.texts };
         board.update(st.multi ? withoutFinishedPlans(data) : data);
+        st.msKnown = Array.isArray(data.milestones);
+        if (st.ms && !st.msKnown) {   // the project has no milestones (any more): the page of the tab, and the address says so
+          st.ms = false;
+          if (readTab() === MS) { try { history.replaceState(null, "", location.pathname + (st.multi || held() ? searchWith(location.search, st.tab) : searchWithout(location.search)) + location.hash); } catch { /* the address stays */ } }
+        }
+        showPanels();
         if (st.pendingView !== null) { const view = st.pendingView; st.pendingView = null; applyView(view, true); }   // the remembered view of the tab, after ITS status
         renderBar();
         if (st.live === "down") setLive(st.es && st.es.readyState === 1 ? "live" : "polling");
@@ -798,8 +861,8 @@
   // ------------------------------------------------------------------ opisy (dymki), zdarzenia dokumentu, zegar
   fetch("/api/descriptions", { cache: "no-store" }).then((r) => r.json()).then((x) => { st.desc = x; board.setDescriptions(x); }).catch(() => { board.setDescriptions({}); });
   document.addEventListener("keydown", (e) => {
-    if (!inArchive()) { board.handleKey(e); return; }
-    // The page of the tab is hidden behind the History: its keys (views, Escape) do nothing there; the theme key stays.
+    if (!inArchive() && !inProject()) { board.handleKey(e); return; }
+    // The page of the tab is hidden behind the History (the milestones): its keys (views, Escape) do nothing there; the theme key stays.
     const t = e.target;
     if ((t && typeof t.closest === "function" && t.closest("input, textarea, select, [contenteditable]")) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "t" || e.key === "T") theme.toggle();
@@ -821,10 +884,13 @@
     const id = readTab();
     if (!st.multi) {   // one tab: Back and Forward never change the content by themselves; they can only choose the tab that is left instead of a gone one
       if (held()) { const to = id || st.current; if (st.tabs.some((tab) => tab.id === to)) selectTab(to, { push: false }); }
+      else if (id === MS) selectProject({ push: false });
+      else if (st.ms) selectTab(st.tab, { push: false });
       else if (st.tab && id && id !== st.tab) { try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ } }
       return;
     }
     if (id === HIST) { selectArchive({ push: false }); return; }
+    if (id === MS) { selectProject({ push: false }); return; }
     selectTab(id && st.tabs.some((tab) => tab.id === id) ? id : st.current, { push: false });
   });
 

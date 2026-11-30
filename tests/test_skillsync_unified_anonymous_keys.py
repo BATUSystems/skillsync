@@ -36,6 +36,7 @@ from tmp_paths import descend  # noqa: E402
 
 PINNED = ROOT / "tests" / "fixtures" / "unified-anonymous-keys.json"
 FIXTURES = ROOT / "tests" / "fixtures" / "dashboard" / "questions" / "input" / "docs" / "prototypes"
+MILESTONES = ROOT / "tests" / "fixtures" / "milestone" / "example" / "docs"   # CORE-2100: the milestone fields of the status (every list of them filled below)
 SESSION_URL = "https://agent.example.com/session/kanarek-sesji-4471"
 SHA = "89abcdef0123456789abcdef0123456789abcdef"
 MUSTCHANGE = "must@example.com"
@@ -99,6 +100,7 @@ class KeysCase(Tabs, unittest.TestCase):
         self.addCleanup(feedback.stop)
         self.build_tabs(self.tmp)
         self.enrich(self.root_a)
+        self.enrich_milestones(self.root_a, self.root_b)
         for board in (self.board_a, self.board_b):
             board.session_url = SESSION_URL
             board.__dict__.pop("prototype_acceptance", None)   # the stub of `new_board`: the real reading, in-process
@@ -171,6 +173,22 @@ class KeysCase(Tabs, unittest.TestCase):
         writer.end("FAIL", 1, source="command", reason="porażka", ms=5)
         write(descend(root, ".skillsync/runs") / RUN_ID / "tests" / "zly krok" / "1.jsonl", "x\n")   # `tests.skipped[]`
         write(descend(root, "docs/plans/2025-10-01-porzucony.md"), "# Plan: porzucony\n\nStatus: archived (porzucony, wcześniej: approved)\n")
+
+    def enrich_milestones(self, source: Path, worktree: Path) -> None:
+        """The milestones of the project in the main checkout (the source), a plan of a package in the worktree (`has-plan` with `worktree`,
+        `plans[].milestone`), a released release with an open slice (`releases[].issues`, `issues`), a plan naming no package
+        (`milestoneFindings`) and a cached read of the tracker (`tracker`)."""
+        shutil.copytree(MILESTONES, descend(source, "docs"), dirs_exist_ok=True)
+        m2 = descend(source, "docs/milestones/M2-katalog.md")
+        m2.write_text(m2.read_text(encoding="utf-8").replace("Status: in_progress\n", "Status: in_progress\nZgłoszenie: jira:DEMO-2\n", 1), encoding="utf-8")
+        releases = descend(source, "docs/releases.md")
+        releases.write_text(releases.read_text(encoding="utf-8").replace("## Wydanie 2.2.0\n\nStatus: planned", "## Wydanie 2.2.0\n\nStatus: released"), encoding="utf-8")
+        write(descend(source, ".skillsync/milestone-tracker.json"), json.dumps({"schema": 1, "milestones": {"M2": {
+            "key": "jira:DEMO-2", "state": "In Progress", "readAt": "2026-03-02T09:15:00+01:00", "drift": False, "driftReasons": []}}}) + "\n")
+        write(descend(worktree, "docs/plans/2026-03-01-widok.md"), "# Plan: Widok\n\nStatus: in_progress\nMilestone: M2/P3\n\n## Progress\n\n- [ ] S1 krok\n")
+        write(descend(source, "docs/plans/2026-03-02-obcy.md"), "# Plan: Obcy\n\nStatus: draft\nMilestone: M2/P9\n\n## Progress\n\n- [ ] S1 krok\n")
+        for board in (self.board_a, self.board_b):
+            board.version += 1   # the files changed after the boards were made: no cached milestone fields
 
     # --- requests
 

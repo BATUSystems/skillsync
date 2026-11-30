@@ -382,7 +382,8 @@ class TabBarRenderer(unittest.TestCase):
         for key in sorted(keys):   # also the keys that the runs below do not draw
             self.assertIsNone(POLISH.search(ui_catalog("en")[key]), key)
         # `ui.wt.why.other` and `ui.wt.never` are drawn by a model with an odd reason / no date (the hostile model), the rest by the full model
-        missing = sorted(keys - set(self.en["usedKeys"]) - {"ui.wt.why.other", "ui.wt.unknownTab"})
+        # `ui.wt.milestones` (the project item of CORE-2100) is drawn by `tests.test_skillsync_milestone_page` (`ProjectItem`), with its own model
+        missing = sorted(keys - set(self.en["usedKeys"]) - {"ui.wt.why.other", "ui.wt.unknownTab", "ui.wt.milestones"})
         self.assertEqual(missing, [], "keys of the bar that no run draws (add them to the model of the test)")
 
     def test_both_catalogs_have_the_same_wt_keys_with_the_same_parameters(self):

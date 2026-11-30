@@ -42,6 +42,10 @@ PORT_MIN, PORT_MAX = 5100, 5199
 FORBIDDEN_PORTS = frozenset({4444, 4445, 4446, 4447, 4448, 9222, 9333})
 DOC_DIRS = ('docs/specs', 'docs/plans', 'docs/design', 'docs/domain')
 DOC_LABELS = {'docs/specs': 'srv.docs.specs', 'docs/plans': 'srv.docs.plans', 'docs/design': 'srv.docs.design', 'docs/domain': 'srv.docs.domain'}   # catalog keys
+# The documents of the milestones (CORE-2100): the files right in `docs/milestones/` and exactly `docs/releases.md` (no other file right in `docs/`).
+# Not a `DOC_DIRS` entry: their group is drawn only with the function on, from the source checkout (`milestone_group`), never from a copy in a worktree.
+MILESTONE_DOCS_DIR = 'docs/milestones'
+RELEASES_DOC = 'docs/releases.md'
 PROTOTYPES_DIR = 'docs/prototypes'
 RUNS_DIR = '.skillsync/runs'
 READINESS_FILE = 'readiness.md'
@@ -685,6 +689,8 @@ def is_allowed_rel(rel):
         return True
     if any(part.startswith('.') for part in parts):
         return False
+    if rel == RELEASES_DOC or (len(parts) == 3 and rel.startswith(MILESTONE_DOCS_DIR + '/')):
+        return True
     return any(rel.startswith(directory + '/') for directory in DOC_DIRS)
 
 
@@ -2348,6 +2354,47 @@ def doc_groups(root, current, run_files, run_id, lang='pl'):
     return groups
 
 
+_MILESTONE_DOC_CACHE: dict = {}
+
+
+def _milestone_doc_item(root, rel):
+    """`doc_item`, kept per (real path, mtime_ns, size): a page with 200 milestone files does not read 200 headers at every request."""
+    path = resolve_doc(root, rel)
+    if not path:
+        return None
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    key = (str(path), rel)
+    with _PLAN_CACHE_LOCK:
+        hit = _MILESTONE_DOC_CACHE.get(key)
+    if hit is not None and hit[0] == (info.st_mtime_ns, info.st_size):
+        return dict(hit[1])
+    item = doc_item(root, rel)
+    if item is not None:
+        _cache_put(_MILESTONE_DOC_CACHE, key, ((info.st_mtime_ns, info.st_size), dict(item)))
+    return item
+
+
+def milestone_group(root, fields, lang='pl'):
+    """The group `milestones` of the document browser (CORE-2100): the release plan, then the milestone files of `fields['milestones']`, only when
+    the function is on and this directory IS the source checkout (a copy in a worktree is never offered); None otherwise. The same allowlist,
+    links and limits as every other document (`doc_item`, `resolve_doc`)."""
+    rows = fields.get('milestones') if isinstance(fields, dict) else None
+    source = (fields.get('milestoneSource') or {}).get('path') if isinstance(fields, dict) else None
+    if not isinstance(rows, list) or not isinstance(source, str):
+        return None
+    try:
+        if os.path.normcase(os.path.realpath(source)) != os.path.normcase(os.path.realpath(root)):
+            return None
+    except (OSError, ValueError):
+        return None
+    rels = [RELEASES_DOC] + [row.get('path') for row in rows if isinstance(row, dict) and isinstance(row.get('path'), str)]
+    items = [item for item in (_milestone_doc_item(Path(root), rel) for rel in dict.fromkeys(rels)) if item]
+    return {'key': 'milestones', 'label': i18n.t(lang, 'srv.docs.milestones'), 'items': items} if items else None
+
+
 def _normal_plan_rel(plan):
     return plan.replace(os.sep, '/').removeprefix('./') if plan else None
 
@@ -2362,13 +2409,14 @@ def feedback_state(root):
 
 
 def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=None, prototype_port=PROTOTYPE_PORT,
-                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None):
+                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None, milestones=None):
     """The dashboard contract (`schema: 1`) for the project at `root`. Read-only: nothing in the project is written.
 
     `plan` = plan path relative to the project (unknown = automatic choice, `planAuto: true`). `version`, `session_url`,
     and the probes `ahead(root, branch, head)`, `prototype_up()`, `acceptance(slug)` let a server add its live state and
     caches; `show` uses the defaults (`version` 0, no session, prototype `up` false).  `writing(slug)` is the probe of the
-    writing marker (default: the file, read with `now_ms` or the host clock)."""
+    writing marker (default: the file, read with `now_ms` or the host clock). `milestones(root, plans)` gives the milestone fields (default:
+    `_milestone_fields`, computed now; the server passes its cache, so the project data is computed once per change, not per request)."""
     root = Path(root).resolve()
     if manifest is None:
         _, manifest = read_project(root)
@@ -2525,7 +2573,11 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         status['estimates'] = estimates   # additive, only when the checkpoints hold `eta:` lines
     if lang != i18n.DEFAULT_LANGUAGE:   # the renderer has its Polish built in; another language brings its catalog
         status['texts'] = i18n.catalog_for_client(lang)
-    status.update(_milestone_fields(root, plans))   # additive: only with milestone files or `Milestone:` lines (K9)
+    found = (milestones or _milestone_fields)(root, plans)   # additive: only with milestone files or `Milestone:` lines (K9); the server passes its cache
+    status.update(found)
+    group = milestone_group(root, found, lang) if 'milestones' in found else None
+    if group:
+        status['docs'] = status['docs'] + [group]
     return dashboard_tests.add_to_status(status, root, run_id, progress['phases'])
 
 

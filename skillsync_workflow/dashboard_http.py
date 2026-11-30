@@ -836,6 +836,9 @@ class Board:
         self._store: tuple[float, Path] | None = None
         self._proto = (0.0, False)
         self._accept: tuple[tuple, float, dict] = ((), 0.0, {})
+        self._ms_lock = threading.Lock()
+        self._ms_fields: tuple | None = None   # (key, time, fields) of `milestone_fields`: computed once per change of the watched files, not per request
+        self._ms_watch: tuple | None = None    # (time, source, plan folders) of `_milestone_watch`
         self._sig = self.signature()
 
     def manifest(self) -> dict:
@@ -883,6 +886,7 @@ class Board:
             paths.extend(protos.glob("*/questions.json"))
             paths.extend(protos.glob("*/.writing.json"))
         paths.extend(self._feedback_paths())
+        paths.extend(self._milestone_paths())
         git, common = self._git_dirs()
         paths.extend([git / "HEAD", common / "packed-refs"])
         branch = self._branch(git)
@@ -941,6 +945,77 @@ class Board:
         except OSError:
             pass
         return paths
+
+    MILESTONE_WATCH_FILES = 200   # newest `*.md` names per watched folder of the milestones (a source folder, the plans of a worktree)
+    MILESTONE_WATCH_WORKTREES = 64
+
+    def _milestone_watch(self) -> tuple:
+        """`(source, plan folders)` the milestone fields of this tab are read from (CORE-2100), from `.git` files only (no `git`), kept `STORE_TTL_S`
+        seconds: the source checkout (`milestone_source.detect_source`; None when it cannot be detected) and, only when the source has the files,
+        `docs/plans` of every linked worktree of its repository (unverified: watching is a `stat`, never a read). A project without milestone files
+        watches nothing more."""
+        now = time.monotonic()
+        cached = self._ms_watch
+        if cached is not None and now - cached[0] < self.STORE_TTL_S:
+            return cached[1], cached[2]
+        source, folders = None, []
+        try:
+            from . import milestone_source as msrc
+            from . import milestones as ms
+            try:
+                source = Path(msrc.detect_source(self.root))
+            except msrc.Undetectable:
+                source = None
+            if source is not None and any(os.path.lexists(source / rel) for rel in (ms.MILESTONE_DIR, ms.RELEASES_PATH)):
+                folders.append(source / "docs" / "plans")   # the plans of the source checkout itself (a worktree tab does not watch them otherwise)
+                location = msrc.locate(str(source))
+                if location is not None:
+                    base = os.path.join(location.common_dir, "worktrees")
+                    for name in sorted(os.listdir(base))[:self.MILESTONE_WATCH_WORKTREES] if os.path.isdir(base) else []:
+                        try:
+                            value = engine.read_text(Path(base, name, "gitdir"), 4096).strip()
+                        except (OSError, ValueError):
+                            continue
+                        checkout = os.path.dirname(os.path.normpath(os.path.join(base, name, value)))
+                        folders.append(Path(checkout, location.relative, "docs", "plans") if location.relative else Path(checkout, "docs", "plans"))
+        except (OSError, ValueError, ImportError):
+            pass
+        self._ms_watch = (now, source, folders)
+        return source, folders
+
+    def _milestone_paths(self) -> list[Path]:
+        """The files the milestone view depends on: the milestone files, the release plan, the cache of the tracker reads and the manifest of the
+        source checkout, and the plans of the worktrees (a new or changed plan with a `Milestone:` line changes the readiness)."""
+        source, folders = self._milestone_watch()
+        if source is None:
+            return []
+        from . import milestone_tracker as mt
+        from . import milestones as ms
+        paths = [source / ms.RELEASES_PATH, source / mt.CACHE_PATH, source / MANIFEST]
+        for folder in [source / ms.MILESTONE_DIR] + [folder for folder in folders if folder != self.root / "docs" / "plans"]:
+            paths.append(folder)
+            try:
+                if folder.is_dir() and not folder.is_symlink():
+                    names = sorted((name for name in os.listdir(folder) if name.endswith(".md")), reverse=True)[:self.MILESTONE_WATCH_FILES]
+                    paths.extend(folder / name for name in names)
+            except OSError:
+                continue
+        return paths
+
+    MILESTONE_CACHE_S = 30.0   # a safety net: the fields are computed again after this many seconds even when nothing watched has changed
+
+    def milestone_fields(self, root, plans) -> dict:
+        """`dashboard._milestone_fields`, kept while the watched files are the same (`version`) and the plan links of this tab are the same: the
+        project data is computed once per change, not for every request (spec, "Serwer liczy dane projektu raz na odświeżenie")."""
+        key = (self.version, tuple((row.get("path"), row.get("status"), tuple(row["milestoneLine"])) for row in plans if row.get("milestoneLine")))
+        with self._ms_lock:
+            hit = self._ms_fields
+            if hit is not None and hit[0] == key and time.monotonic() - hit[1] < self.MILESTONE_CACHE_S:
+                return json.loads(hit[2])
+            fields = engine._milestone_fields(root, plans)
+            frozen = json.dumps(fields, ensure_ascii=False)
+            self._ms_fields = (key, time.monotonic(), frozen)
+        return json.loads(frozen)
 
     def signature(self) -> tuple:
         sig = []
@@ -1164,7 +1239,8 @@ class Board:
             self.root, plan_rel or self.default_plan, manifest=self.manifest(), approvals=self.approvals,
             session_url=self.session_url, prototype_port=self.prototype_port, version=self.version,
             ahead=lambda _root, branch, head: self.ahead(branch, head), prototype_up=self.prototype_up,
-            acceptance=lambda slug: self.prototype_acceptance(slug), overview=lambda slug: self.prototype_overview(slug))
+            acceptance=lambda slug: self.prototype_acceptance(slug), overview=lambda slug: self.prototype_overview(slug),
+            milestones=self.milestone_fields)
 
     # --- documents
     def doc(self, rel: str | None) -> dict | None:
@@ -1993,7 +2069,7 @@ PUBLIC_STATUS_KEYS = frozenset((
     "schema", "lang", "texts", "app", "project", "generatedAt", "version", "lastUpdate", "git", "plans", "planAuto", "mode", "plan", "spec", "run",
     "progress", "acts", "result", "waiting", "eta", "silence", "approvals", "delivery", "feedback", "session", "prototype", "prototypes", "docs",
     "readiness", "assumptions", "blockingQuestions", "expertQuestions", "substeps", "timing", "forecast", "estimates", "agents", "tests",
-    "worktrees", "singleOrigin"))
+    "worktrees", "singleOrigin", "milestoneSource", "milestones", "releases", "milestoneFindings"))
 PUBLIC_TABS_KEYS = frozenset(("tabs", "current", "hidden"))
 PUBLIC_TAB_KEYS = frozenset(("id", "name", "path", "kind", "branch", "head", "current", "history", "lastActivity", "waiting"))
 PUBLIC_HIDDEN_KEYS = frozenset(("name", "lastActivity", "reason"))
@@ -2045,6 +2121,8 @@ def public_status(data: dict, pseudonyms, roots) -> dict:
         shown["project"] = project
     if isinstance(shown.get("worktrees"), list):
         shown["worktrees"] = [public_tab(row) for row in shown["worktrees"]]
+    if isinstance(shown.get("milestoneSource"), dict):   # the header of the source: the name of the directory, as for the tabs; the branch stays
+        shown["milestoneSource"] = {**shown["milestoneSource"], "path": _last_part(shown["milestoneSource"].get("path"))}
     waiting = []
     for item in shown.get("waiting") or []:
         who = item.get("who")
@@ -2649,7 +2727,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 if session is not None:   # only for a signed-in request: the account of THIS session, never another one (added to the `session.url` object of the contract)
                     data["session"] = {**(data.get("session") if isinstance(data.get("session"), dict) else {}), **session}
                 masked = test_events.mask_setting(tab_board.manifest())
-                data = dashboard_tests.finalize_status(data, masked)   # secrets masked except the raw `tests` (decision 6)
+                data = engine.finalize_show(data, masked)   # secrets masked except the raw `tests` (decision 6); the milestone fields by `milestone_cli.mask`
                 if not self._signed_in():   # a signed-in account sees what `dashboard show` shows its operator
                     own = {**data["session"], "url": None} if session is not None else None   # not the link to the session of the agent
                     data = public_status(data, self._pseudonyms(), self._public_roots())

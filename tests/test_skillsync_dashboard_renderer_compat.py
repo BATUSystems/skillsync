@@ -148,6 +148,8 @@ def page_text(snap: str, delivery=None, new: bool = False) -> str:
     if new:
         assert OLD_HERE_TIP not in snap, "the new renderer still draws the tip of 1.12.0"
         snap = strip_mode_chip(snap, delivery).replace(NEW_HERE_TIP, OLD_HERE_TIP)   # assertions changed on purpose (U-6): this one wording
+        # CORE-2100 F5: the chip of the package of the plan (`plans[].milestone`, `Milestone: M<n>/P<k>` or the link into the milestone view) is new
+        snap = "\n".join(line for line in snap.split("\n") if not re.fullmatch(r"Milestone: M\d+/P\d+|paczka M\d+/P\d+: pokaż w „Milestone’ach”", line))
     else:
         assert not any(line.startswith(("Tryb dostarczania:", "tryb: ")) for line in snap.split("\n")), "the frozen renderer knows no chip of the mode"
     snap = re.sub(r"\nHTTP:.*$", "", snap)

@@ -392,6 +392,221 @@
     "ui.meta.runIdTip": "Identyfikator przebiegu (.skillsync/runs/{id})",
     "ui.meta.runStartTip": "Czas od startu przebiegu (RUN= w checkpoints.md, start {time})",
     "ui.meta.specNoPlanTip": "Akt I: spec bez planu (plan powstaje przy „GO plan”); status speca",
+    "ui.ms.allDepsDone": "wszystkie zależności zakończone",
+    "ui.ms.back": "Milestone’y",
+    "ui.ms.beforeClosure": "przed zamknięciem",
+    "ui.ms.beforePackage": "przed paczką {id}",
+    "ui.ms.blocks": "Blokuje",
+    "ui.ms.branch": "gałąź",
+    "ui.ms.closure": "zamknięciem",
+    "ui.ms.code.bad-config": "Błędne ustawienie w manifeście.",
+    "ui.ms.code.bad-header": "Błędny nagłówek pliku.",
+    "ui.ms.code.bad-release-entry": "Błędny wpis wydania w planie wydań.",
+    "ui.ms.code.bad-source": "Błędna ścieżka źródła (FRD).",
+    "ui.ms.code.bad-table": "Błędny wiersz tabeli.",
+    "ui.ms.code.bad-ticket": "Błędna linia zgłoszenia.",
+    "ui.ms.code.cycle": "Zależności tworzą cykl.",
+    "ui.ms.code.dependency-abandoned": "Zależność od porzuconego milestone’a: potrzebna decyzja właściciela.",
+    "ui.ms.code.done-incomplete": "Zakończony milestone nie spełnia warunków zamknięcia.",
+    "ui.ms.code.duplicate-entry": "Powtórzony wpis (paczka, wymaganie, bramka albo decyzja).",
+    "ui.ms.code.duplicate-id": "Ten sam identyfikator ma kilka plików.",
+    "ui.ms.code.duplicate-plan-link": "Dwa plany wskazują tę samą paczkę.",
+    "ui.ms.code.duplicate-release": "Powtórzone wydanie w planie wydań.",
+    "ui.ms.code.empty-slice": "Pusty wycinek wydania.",
+    "ui.ms.code.file-skipped": "Pliku nie dało się odczytać: zależna gotowość jest „nie”.",
+    "ui.ms.code.id-mismatch": "Identyfikator w pliku nie zgadza się z nazwą pliku.",
+    "ui.ms.code.milestone-unverified": "Gotowość nie jest sprawdzona.",
+    "ui.ms.code.missing-release-plan": "Milestone ma wydania, a nie ma planu wydań.",
+    "ui.ms.code.no-opinion": "Brak opinii właściciela.",
+    "ui.ms.code.package-cycle": "Zależności paczek tworzą cykl.",
+    "ui.ms.code.package-dependency-dropped": "Paczka zależy od porzuconej paczki.",
+    "ui.ms.code.package-release-not-listed": "Wydania paczki nie ma na liście wydań milestone’a.",
+    "ui.ms.code.progress-mismatch": "Status planu nie zgadza się z plikiem milestone’a.",
+    "ui.ms.code.release-cancelled": "Anulowane wydanie ma nieporzucone paczki.",
+    "ui.ms.code.release-dependency-order": "Zależność ma wycinek w późniejszym wydaniu.",
+    "ui.ms.code.release-order": "Paczka zależy od paczki z późniejszego wydania albo nieprzypisanej.",
+    "ui.ms.code.released-incomplete": "Wydanie oznaczone jako wydane, a wycinek nie jest kompletny.",
+    "ui.ms.code.source-branch": "Źródło nie jest na gałęzi delivery.base.",
+    "ui.ms.code.source-changed": "Plik źródła (FRD) zmienił się od oceny.",
+    "ui.ms.code.source-unverified": "Pliku źródła (FRD) nie ma w checkoucie źródłowym.",
+    "ui.ms.code.started-before-dependency": "Paczka odebrana przed tą, od której zależy.",
+    "ui.ms.code.too-many-findings": "Za dużo uwag w jednym pliku: reszta jest w terminalu.",
+    "ui.ms.code.tracker-drift": "Stan zgłoszenia rozjechał się ze stanem prac.",
+    "ui.ms.code.tracker-unverified": "Stan zgłoszenia niezweryfikowany.",
+    "ui.ms.code.unassigned-release": "Paczka bez wydania.",
+    "ui.ms.code.unknown-decision": "Wskazana decyzja nie istnieje.",
+    "ui.ms.code.unknown-dependency": "Zależność wskazuje nieistniejący milestone.",
+    "ui.ms.code.unknown-package": "Wskazana paczka nie istnieje.",
+    "ui.ms.code.unknown-plan-link": "Plan wskazuje nieistniejącą paczkę.",
+    "ui.ms.code.unknown-release": "Nieznane wydanie.",
+    "ui.ms.code.unknown-status": "Nieznany status.",
+    "ui.ms.code.untracked-files": "Pliki milestone’ów nie są śledzone w gicie.",
+    "ui.ms.code.worktree-skipped": "Katalogu worktree nie ma: jego planów nie przeczytano. Nie blokuje gotowości.",
+    "ui.ms.col.before": "Przed",
+    "ui.ms.col.choice": "Wybór (dosłownie)",
+    "ui.ms.col.code": "Kod",
+    "ui.ms.col.codes": "Kody błędów („z M…” = odziedziczony)",
+    "ui.ms.col.from": "Źródło",
+    "ui.ms.col.gate": "Bramka",
+    "ui.ms.col.id": "Id",
+    "ui.ms.col.milestone": "Milestone",
+    "ui.ms.col.package": "Paczka",
+    "ui.ms.col.packages": "Paczki",
+    "ui.ms.col.packagesIn": "Paczki w wydaniu",
+    "ui.ms.col.place": "Plik i wiersz",
+    "ui.ms.col.question": "Pytanie",
+    "ui.ms.col.readiness": "Gotowość",
+    "ui.ms.col.release": "Wydanie",
+    "ui.ms.col.requirements": "Wymagania",
+    "ui.ms.col.requirementsIn": "Wymagania w wydaniu",
+    "ui.ms.col.result": "Wynik",
+    "ui.ms.col.severity": "Waga",
+    "ui.ms.col.slice": "Wycinek",
+    "ui.ms.col.state": "Stan",
+    "ui.ms.col.status": "Status całości",
+    "ui.ms.col.what": "Opis",
+    "ui.ms.col.when": "Kiedy",
+    "ui.ms.col.why": "Dlaczego",
+    "ui.ms.col.worktree": "Worktree",
+    "ui.ms.consistent": "zgodny",
+    "ui.ms.countAria": { "few": "{n} pozycje", "many": "{n} pozycji", "one": "{n} pozycja" },
+    "ui.ms.depWith": "{id} ({status})",
+    "ui.ms.dependsOn": "Zależy od",
+    "ui.ms.docsOther": "Inne pliki wprost w docs/ nie są dostępne.",
+    "ui.ms.document": "Dokument",
+    "ui.ms.drift": "rozjazd",
+    "ui.ms.droppedHint": "Porzucona paczka nie wchodzi do liczników.",
+    "ui.ms.emptyHint": { "few": "Plan wydań ma {n} wydania, ale w `docs/milestones/` nie ma plików `M1-nazwa.md` (numer i nazwa). Pliki tworzy skill milestone; strona ich nie zakłada.", "many": "Plan wydań ma {n} wydań, ale w `docs/milestones/` nie ma plików `M1-nazwa.md` (numer i nazwa). Pliki tworzy skill milestone; strona ich nie zakłada.", "one": "Plan wydań ma {n} wydanie, ale w `docs/milestones/` nie ma plików `M1-nazwa.md` (numer i nazwa). Pliki tworzy skill milestone; strona ich nie zakłada." },
+    "ui.ms.emptyTitle": "Nie ma jeszcze milestone’ów",
+    "ui.ms.error": "błąd",
+    "ui.ms.errorsN": { "few": "{n} błędy", "many": "{n} błędów", "one": "{n} błąd" },
+    "ui.ms.findingTitle": "Uwaga o milestone’ach",
+    "ui.ms.findingsErrors": "Dane milestone’ów mają błędy: {errors} · ostrzeżenia: {warnings}",
+    "ui.ms.findingsHint": "Pełny wynik w terminalu: `skillsync milestone check .`",
+    "ui.ms.findingsPlans": "Nie wszystkie plany dało się odczytać, więc żaden milestone ani paczka nie jest gotowa.",
+    "ui.ms.findingsRest": "Reszta strony działa. Milestone z błędem i wszystkie zależne od niego nie są gotowe do startu.",
+    "ui.ms.from": "z {id}",
+    "ui.ms.gateDone": "rozstrzygnięta",
+    "ui.ms.gateNotConsent": "Bramka to pytanie zadane zawczasu. Nie jest zgodą: słowa zgody padają tylko w sesji wykonującej.",
+    "ui.ms.gateOpen": "otwarta",
+    "ui.ms.gatesNone": "Brak otwartych bramek.",
+    "ui.ms.gatesOwner": "Bramki właściciela",
+    "ui.ms.gatesTitle": "Otwarte bramki właściciela",
+    "ui.ms.heading": "Milestone’y projektu",
+    "ui.ms.impactTitle": "Wpływ na gotowość",
+    "ui.ms.inRelease": "wydanie {version}",
+    "ui.ms.journalNone": "Dziennik jest pusty.",
+    "ui.ms.journalTitle": "Dziennik decyzji",
+    "ui.ms.kindMilestone": "milestone",
+    "ui.ms.kindPackage": "paczka",
+    "ui.ms.layerFirst": "Warstwa 1 · bez zależności",
+    "ui.ms.layerNext": "Warstwa {n} · po warstwie {prev}",
+    "ui.ms.layerNone": "Bez warstwy · cykl zależności albo zależność od cyklu lub nieznanego milestone’a",
+    "ui.ms.layersAria": "Warstwy grafu milestone’ów",
+    "ui.ms.layersHint": "Zależności są opisane tekstem na każdej karcie; kolumny to warstwy grafu.",
+    "ui.ms.meterAria": "{label}: {done} z {total}",
+    "ui.ms.never": "nigdy",
+    "ui.ms.newestFirst": "od najnowszej",
+    "ui.ms.noBranch": "gałąź: brak (odłączony HEAD albo bez repozytorium)",
+    "ui.ms.noDocs": "Bez podglądu dokumentów: ten serwer nie ma zakładki katalogu głównego.",
+    "ui.ms.noDoneStates": "bez oceny (manifest nie ma `done_states`)",
+    "ui.ms.noFindings": "Brak uwag.",
+    "ui.ms.noPath": "bez ścieżki",
+    "ui.ms.noTab": "(bez zakładki)",
+    "ui.ms.none": "brak",
+    "ui.ms.notGiven": "nie podano",
+    "ui.ms.notRead": "Treść nie została przeczytana, więc nie ma tytułu ani postępu.",
+    "ui.ms.notReadyData": "niegotowy: błąd danych",
+    "ui.ms.notReadyWhy": "niegotowy: {why}",
+    "ui.ms.nothing": "nic",
+    "ui.ms.openGatesShort": "otwarte bramki: {list}",
+    "ui.ms.openTab": "{name}: otwórz zakładkę",
+    "ui.ms.opinionsNone": "Brak opinii.",
+    "ui.ms.opinionsTitle": "Opinie właściciela",
+    "ui.ms.packages": "Paczki",
+    "ui.ms.packagesNone": "Milestone nie ma paczek.",
+    "ui.ms.packagesTitle": "Paczki",
+    "ui.ms.parallel": "{list} mogą iść równolegle",
+    "ui.ms.partJournal": "Dziennik, opinie, tracker",
+    "ui.ms.partPackages": "Paczki i bramki",
+    "ui.ms.partsAria": "Części milestone’a",
+    "ui.ms.pkg.dropped": "porzucona",
+    "ui.ms.pkg.notReady": "niegotowa",
+    "ui.ms.pkg.plan": "ma plan",
+    "ui.ms.pkg.ready": "gotowa do startu",
+    "ui.ms.pkg.received": "odebrana",
+    "ui.ms.pkg.waiting": "czeka",
+    "ui.ms.planChip": "Milestone: {ref}",
+    "ui.ms.planLink": "paczka {ref}: pokaż w „Milestone’ach”",
+    "ui.ms.plannedFor": "planowane na {date}",
+    "ui.ms.position": "{id} z {n}",
+    "ui.ms.readyNone": "Nic nie jest teraz gotowe do startu.",
+    "ui.ms.readyPackages": "gotowe paczki: {list}",
+    "ui.ms.readyTitle": "Gotowe do startu",
+    "ui.ms.readyToStart": "gotowy do startu",
+    "ui.ms.relStatus.cancelled": "anulowane",
+    "ui.ms.relStatus.planned": "planowane",
+    "ui.ms.relStatus.released": "wydane",
+    "ui.ms.release": "Wydanie {version}",
+    "ui.ms.releaseEmpty": "Żaden milestone nie ma wycinka w tym wydaniu.",
+    "ui.ms.releasedOn": "data wydania {date}",
+    "ui.ms.releasesHint": "Kolejność jak w `docs/releases.md`, od najwcześniejszego. Strona nie porównuje numerów wersji.",
+    "ui.ms.releasesNone": "Plan wydań nie ma wydań.",
+    "ui.ms.releasesOf": "Wydania",
+    "ui.ms.reqsCovered": "Wymagania: pokryte {covered} z {total}",
+    "ui.ms.reqsInDoc": "Lista wymagań i dowodów jest w dokumencie milestone’a.",
+    "ui.ms.requirements": "Wymagania",
+    "ui.ms.skippedFiles": { "few": "Błąd `file-skipped`: pominięte {n} pliki", "many": "Błąd `file-skipped`: pominiętych {n} plików", "one": "Błąd `file-skipped`: pominięty {n} plik" },
+    "ui.ms.skippedHint": "Pominięty plik milestone’a i wszystko, co od niego zależy, nie jest gotowe. Rozstrzyga `skillsync milestone show`.",
+    "ui.ms.skippedTitle": "(plik pominięty)",
+    "ui.ms.slice.complete": "komplet",
+    "ui.ms.slice.empty": "pusty",
+    "ui.ms.slice.open": "otwarty",
+    "ui.ms.sliceState": "wycinek: {state}",
+    "ui.ms.slices": "Wycinki wydań",
+    "ui.ms.source": "źródło",
+    "ui.ms.source.label": "Źródło:",
+    "ui.ms.status.abandoned": "porzucony",
+    "ui.ms.status.done": "zakończony",
+    "ui.ms.status.draft": "szkic",
+    "ui.ms.status.in_progress": "w toku",
+    "ui.ms.status.planned": "zaplanowany",
+    "ui.ms.status.unreadable": "nieczytelny",
+    "ui.ms.trackerDrift": "{key}: rozjazd · {state} · odczyt {at}",
+    "ui.ms.trackerJudge": "Ocena",
+    "ui.ms.trackerKey": "Klucz",
+    "ui.ms.trackerNone": "Milestone nie ma linii „Zgłoszenie:”. Praca bez klucza niczego z trackera nie wymaga.",
+    "ui.ms.trackerRead": "Odczytano",
+    "ui.ms.trackerRefresh": "Odświeżenie tylko poleceniem w terminalu: `skillsync milestone tracker . {id} --run`",
+    "ui.ms.trackerState": "{key}: {state} · odczyt {at}",
+    "ui.ms.trackerStateLabel": "Stan z odczytu",
+    "ui.ms.trackerTitle": "Zgłoszenie w trackerze",
+    "ui.ms.trackerUnverified": "{key}: niezweryfikowane",
+    "ui.ms.truncated": "Lista przycięta.",
+    "ui.ms.truncatedNone": "Powody nie zmieściły się w odpowiedzi. Pełniejsza lista: `skillsync milestone show . {id}`",
+    "ui.ms.truncatedPage": "Lista częściowa: odpowiedź osiągnęła łączny limit powodów.",
+    "ui.ms.unassigned": "nieprzypisane",
+    "ui.ms.unassignedTitle": "Nieprzypisane do wydania",
+    "ui.ms.unverified": "niezweryfikowane",
+    "ui.ms.unverifiedTitle": "Plan wskazuje paczkę, a gotowości nie sprawdzono.",
+    "ui.ms.viewFindings": "Błędy i ostrzeżenia",
+    "ui.ms.viewGraph": "Graf milestone’ów",
+    "ui.ms.viewReleases": "Wydania",
+    "ui.ms.viewsAria": "Widoki milestone’ów",
+    "ui.ms.warning": "ostrzeżenie",
+    "ui.ms.whole": "Całość {id}",
+    "ui.ms.why.dataError": "błąd danych",
+    "ui.ms.why.dropped": "porzucona",
+    "ui.ms.why.gate": "otwarta bramka {id}: {title}",
+    "ui.ms.why.inSource": "w checkoucie źródłowym",
+    "ui.ms.why.milestone": "czeka na {id}",
+    "ui.ms.why.nothing": "nic nie blokuje",
+    "ui.ms.why.package": "czeka na paczkę {id}",
+    "ui.ms.why.plan": "ma plan",
+    "ui.ms.why.planHidden": "ma plan (bez nazwy worktree i ścieżki)",
+    "ui.ms.why.received": "odbiór",
+    "ui.ms.why.status": "milestone: {status}",
+    "ui.ms.why.worktree": "worktree",
     "ui.noConnection": "Brak połączenia z serwerem statusu.",
     "ui.noData": "brak danych",
     "ui.page.title": "Status przebiegu",
@@ -689,6 +904,7 @@
     "ui.wt.historyCount": "Zakończone plany: {n}",
     "ui.wt.lostBody": "Dotyczy wszystkich zakładek. Uruchom ponownie `skillsync dashboard serve` w dowolnym katalogu projektu, a strona połączy się sama.",
     "ui.wt.lostTitle": "Utracono połączenie z serwerem projektu",
+    "ui.wt.milestones": "Milestone’y",
     "ui.wt.never": "brak",
     "ui.wt.noteBody": "Zamknięcie tego terminala zamknie stronę wszystkim zakładkom.",
     "ui.wt.noteClose": "Rozumiem",
@@ -1133,6 +1349,7 @@
     ui.phases = h("div", { class: "phases", id: "phases", on: { click: mdClick } });
     ui.feed = h("ol", { class: "feed", id: "feed", on: { click: mdClick } });
     ui.parseWarn = h("div", { class: "parse-warn", id: "parseWarn", hidden: true });
+    ui.msWarn = h("div", { class: "ms-unverified", id: "msWarn", hidden: true });   // CORE-2100: a plan with `Milestone:` whose readiness is not verified
     ui.docList = h("nav", { class: "doc-list", id: "docList", "aria-label": tr("ui.docs.group") });
     labelAttr(ui.docList, "aria-label", "ui.docs.group");
     const docEmptyText = () => tr(previewMode() ? "ui.docs.emptyPreview" : "ui.docs.empty");
@@ -1140,7 +1357,7 @@
     relabelers.push(() => { if (ui.docEmpty.parentNode === ui.docView) ui.docEmpty.textContent = docEmptyText(); });
     ui.docView = h("article", { class: "doc-view", id: "docView", "aria-live": "polite", on: { click: mdClick } }, ui.docEmpty);
     ui["view-progress"] = h("section", { id: "view-progress", role: "tabpanel", "aria-labelledby": "tab-progress" },
-      ui.acts, ui.agentsBox, ui.result, ui.fbHost, ui.glossary,
+      ui.msWarn, ui.acts, ui.agentsBox, ui.result, ui.fbHost, ui.glossary,
       h("div", { class: "work" }, ui.phases,
         h("aside", { class: "feed-box", "aria-labelledby": "feedTitle" },
           h("h2", { id: "feedTitle", "data-desc": "checkpoints", tabindex: "0" }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flag" })), labelNode("ui.feed.title")),
@@ -1278,6 +1495,8 @@
       ui.elapsed = null; ui.ago = null;
       if (run.id) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.runIdTip", { id: run.id }) }, icon("i-flag"), mono(run.id)));
       if (plan) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.planStatusTip") }, statusChip(plan.status)));
+      const msLink = plan ? planMilestoneLink(d, plan) : null;
+      if (msLink) meta.push(h("span", { class: "m" }, msLink));
       else if (specAct) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.specNoPlanTip") }, statusChip(d.spec.status)));
       if (run.startIso) {
         ui.elapsed = h("span", { class: "mono", id: "elapsed" }, fmtDur(now() - Date.parse(run.startIso)));
@@ -1380,6 +1599,7 @@
       renderPhases(d);
       renderFeed(d);
       renderParseWarn(d);
+      renderMilestoneWarn(d);
       renderDocList(d);
       renderResult(d);
       renderFeedback(d);
@@ -1802,6 +2022,28 @@
         : h("li", null, h("span"), h("span", { class: "empty" }, trRich("ui.checkpoints.empty"))));
     }
 
+    // CORE-2100: the package of the plan on the page (`plans[].milestone`). With the milestone view on (the status has `milestones`) a link into it, else a
+    // chip only. A value of another shape is not shown.
+    function planMilestoneLink(d, plan) {
+      const row = Array.isArray(d.plans) ? d.plans.find((p) => p && p.path === plan.path) : null;
+      const ref = row && typeof row.milestone === "string" && /^M[1-9][0-9]{0,8}\/P[1-9][0-9]{0,8}$/.test(row.milestone) ? row.milestone : null;
+      if (!ref) return null;
+      if (Array.isArray(d.milestones) && typeof actions.openMilestone === "function") {
+        return h("button", { type: "button", class: "chip s-active ms-plan-link", "data-ms-ref": ref, on: { click: (e) => { e.stopPropagation(); actions.openMilestone(ref); } } }, tr("ui.ms.planLink", { ref }));
+      }
+      return h("span", { class: "chip s-planned ms-plan-chip" }, tr("ui.ms.planChip", { ref }));
+    }
+    // CORE-2100: without the milestone view (the source has no files or cannot be detected) the findings of the plans with `Milestone:` are said here.
+    function renderMilestoneWarn(d) {
+      const el = ui.msWarn;
+      const list = !Array.isArray(d.milestones) && Array.isArray(d.milestoneFindings) ? d.milestoneFindings.filter((f) => f && typeof f === "object" && typeof f.code === "string") : [];
+      if (!list.length) { el.hidden = true; fill(el); return; }
+      el.hidden = false;
+      fill(el, list.slice(0, 50).map((f) => h("div", { class: "ms-alert ms-alert-" + (f.severity === "error" ? "bad" : "warn"), role: "status" },
+        h("div", { class: "ms-alert-title" }, tr(f.code === "milestone-unverified" ? "ui.ms.unverifiedTitle" : "ui.ms.findingTitle")),
+        h("div", null, mono(f.code), typeof f.path === "string" ? [" \u00b7 ", mono(f.path + (Number.isInteger(f.line) && f.line > 0 ? ":" + f.line : ""))] : null),
+        typeof f.message === "string" && f.message ? h("div", { class: "ms-hint ms-wrap" }, f.message.slice(0, 600)) : null)));
+    }
     // Fragmenty checkpointów pominięte przez parser (run.parseWarnings): jedna linia, szczegóły w dymku (tylko tekst).
     const PARSE_REASON_KEY = { "no-step-id": "ui.parseReason.noStepId", "later-id": "ui.parseReason.laterId", "unbalanced-bracket": "ui.parseReason.unbalancedBracket" };
     const parseReason = (reason) => word(PARSE_REASON_KEY, reason) || String(reason ?? "");
@@ -3230,7 +3472,7 @@
         });
         const box = h("details", { class: "doc-group", "data-doc-group": g.key, open: docGroupOpen(g.key) },
           h("summary", { on: { focus: () => { st.docFocus = g.key; }, blur: () => { if (!st.docRebuilding) st.docFocus = null; } } }, `${g.label} (${items.length})`),
-          items);
+          items, g.key === "milestones" ? h("p", { class: "doc-hint" }, tr("ui.ms.docsOther")) : null);
         box.addEventListener("toggle", () => { if (box.isConnected !== false) st.docGroupsOpen[g.key] = box.hasAttribute("open"); });
         return box;
       }));
@@ -3422,6 +3664,7 @@
   // Osobny od `create`: wnętrze zakładki to dzisiejsza strona (ten sam `create`), a pasek stoi nad nią w osobnym korzeniu. Czysty widok: model dostarcza host
   // (app.js), teksty bierze z `deps.t(key, params)` (katalog `ui.wt.*`), nic nie czyta z sieci ani z pamięci. Model `update(model)`:
   //   tabs: [{ id, name, sub, active, waiting, readOnly, gone }], archive: null | { count, active } (the tab of the finished plans, id `history`),
+  //   project: null | { active } (the project item „Milestone’y”, id `milestones`, between the worktree tabs and the History; CORE-2100),
   //   hidden: null | [{ id, name, lastActivity, reason }] (worktree bez zakładki), showAll: bool, lang,
   //   alerts: [{ kind: "info" | "warn" | "error", title: [key, params], body: [key, params], dismiss: string | null }].
   // Wszystko, co w modelu jest daną (nazwa, gałąź), trafia do DOM wyłącznie jako tekst. `deps`: onSelect(id), onToggleAll(), onDismiss(key), `panel` (element strony
@@ -3441,6 +3684,7 @@
     let model = null, sig = null, pendingFocus = null, focused = null, hosts = null, shownAlerts = [], shownNote = null;
     const panel = deps.panel && typeof deps.panel.setAttribute === "function" ? deps.panel : null;
     const archivePanel = deps.archivePanel && typeof deps.archivePanel.setAttribute === "function" ? deps.archivePanel : null;
+    const projectPanel = deps.projectPanel && typeof deps.projectPanel.setAttribute === "function" ? deps.projectPanel : null;
     const labelPanel = (el, labelledBy) => {
       if (labelledBy) { el.setAttribute("role", "tabpanel"); el.setAttribute("aria-labelledby", labelledBy); }
       else { el.removeAttribute("role"); el.removeAttribute("aria-labelledby"); }
@@ -3448,9 +3692,10 @@
     function syncPanel() {
       const id = activeId();
       const shown = Boolean(model && model.tabs && model.tabs.length && id !== null);
-      if (archivePanel) {   // with its own panel the archive tab labels that one, and the page of a tab only when a tab is selected
-        labelPanel(archivePanel, shown && id === "history" ? "wt-tab-history" : null);
-        if (panel) labelPanel(panel, shown && id !== "history" ? "wt-tab-" + id : null);
+      if (archivePanel || projectPanel) {   // with its own panel the archive (project) tab labels that one, and the page of a tab only when a tab is selected
+        if (archivePanel) labelPanel(archivePanel, shown && id === "history" ? "wt-tab-history" : null);
+        if (projectPanel) labelPanel(projectPanel, shown && id === "milestones" ? "wt-tab-milestones" : null);
+        if (panel) labelPanel(panel, shown && id !== "history" && id !== "milestones" ? "wt-tab-" + id : null);
         return;
       }
       if (panel) labelPanel(panel, shown ? "wt-tab-" + id : null);
@@ -3458,6 +3703,7 @@
 
     const ids = () => {
       const list = ((model && model.tabs) || []).map((tab) => String(tab.id));
+      if (model && model.project) list.push("milestones");
       if (model && model.archive) list.push("history");
       return list;
     };
@@ -3477,6 +3723,7 @@
     }
     function activeId() {
       if (model && model.archive && model.archive.active) return "history";
+      if (model && model.project && model.project.active) return "milestones";
       const tab = ((model && model.tabs) || []).find((x) => x.active);
       return tab ? tab.id : null;
     }
@@ -3501,6 +3748,13 @@
       h("span", { class: "wt-name" }, t("ui.wt.history")),
       Number.isFinite(entry.count) && entry.count > 0
         ? h("span", { class: "wt-count", title: t("ui.wt.historyCount", { n: entry.count }), "aria-label": t("ui.wt.historyCount", { n: entry.count }) }, String(entry.count)) : null);
+    }
+    function projectButton(entry) {
+      const active = Boolean(entry.active);
+      return h("button", { type: "button", role: "tab", id: "wt-tab-milestones", "data-wt-tab": "milestones", "data-wt-focus": "tab:milestones", "aria-selected": String(active),
+        "aria-controls": deps.projectPanelId || deps.panelId || null, tabindex: active ? "0" : "-1", class: "wt-tab wt-tab-proj" + (active ? " is-active" : ""),
+        on: { click: () => pick("milestones") } },
+      h("span", { class: "wt-name" }, t("ui.wt.milestones")));
     }
     function hiddenTable(m) {
       const rows = m.hidden.map((item) => h("tr", null,
@@ -3544,8 +3798,10 @@
       let inside = false;
       try { inside = Boolean(root.matches(":focus-within")); } catch (e) { inside = false; }   // the page is redrawn by the polling: a tab that has the focus keeps it
       const had = inside ? focused : null;
-      const buttons = (m.tabs || []).map((tab) => tabButton(tab, Boolean(tab.active) && !(m.archive && m.archive.active)));
-      if (m.archive) buttons.push(h("span", { class: "wt-sep", "aria-hidden": "true" }), archiveButton(m.archive));
+      const buttons = (m.tabs || []).map((tab) => tabButton(tab, Boolean(tab.active) && !(m.archive && m.archive.active) && !(m.project && m.project.active)));
+      if (m.project || m.archive) buttons.push(h("span", { class: "wt-sep", "aria-hidden": "true" }));
+      if (m.project) buttons.push(projectButton(m.project));
+      if (m.archive) buttons.push(archiveButton(m.archive));
       const hiddenCount = Array.isArray(m.hidden) ? m.hidden.length : 0;
       if (!hosts) {
         hosts = { top: h("div", { class: "wt-top" }), alerts: h("div", { class: "wt-alerts", hidden: true }), note: h("div", { class: "wt-notehost" }) };
@@ -3791,5 +4047,463 @@
     };
   }
 
-  return { create, createDashboard: create, createTabBar, createArchiveView, buildSprite, SPRITE, version: 1, defaultTexts: DEFAULT_TEXTS };
+  // ------------------------------------------------------------------ pozycja projektu „Milestone’y” (CORE-2100)
+  // Czysty widok pól `milestones`, `releases`, `milestoneFindings` i `milestoneSource` statusu (te same dane w każdej zakładce: liczy je checkout źródłowy). Tylko
+  // pokazuje: nie ma przycisku, który zmienia plik albo daje zgodę. Model `update(model)` (host: app.js):
+  //   lang, source: null | { path, branch }, milestones: [...], releases: [...], findings: [...] (wiersze statusu, `docs/dashboard-contract.md`),
+  //   tabs: [{ id, name }] (zakładki serwera: odnośnik „otwórz zakładkę” tylko do zarejestrowanego worktree), docs: bool (podgląd dokumentów z zakładki katalogu
+  //   głównego), focus: null | { milestone, package } (odnośnik z planu: ten milestone jest otwierany raz).
+  // `deps`: t(key, params, n), onOpenTab(id), onOpenDoc(path), onOpened() (host zapomina `focus`), panelId. Dane z plików (tytuły, opinie, dziennik, ścieżki,
+  // komunikaty) trafiają do DOM wyłącznie jako tekst; widok nie ma żadnego odnośnika `href` z danych.
+  const MS_STATUS = { draft: "neutral", planned: "info", in_progress: "warn", done: "ok", abandoned: "neutral" };
+  const MS_SEVERITY = { error: "bad", warning: "warn" };
+  const MS_ID = /^M[1-9][0-9]{0,8}$/;
+  const MS_KNOWN = ["cycle", "unknown-dependency", "duplicate-id", "id-mismatch", "bad-header", "unknown-status", "bad-table", "package-cycle", "unknown-package",
+    "duplicate-entry", "unknown-decision", "package-dependency-dropped", "done-incomplete", "dependency-abandoned", "missing-release-plan", "bad-release-entry",
+    "unknown-release", "duplicate-release", "package-release-not-listed", "release-order", "released-incomplete", "bad-ticket", "bad-source", "file-skipped",
+    "too-many-findings", "no-opinion", "started-before-dependency", "milestone-unverified", "unknown-plan-link", "duplicate-plan-link", "source-changed",
+    "source-unverified", "untracked-files", "unassigned-release", "release-cancelled", "empty-slice", "release-dependency-order", "bad-config", "progress-mismatch",
+    "tracker-drift", "tracker-unverified", "worktree-skipped", "source-branch"];
+  const MS_ALERT_CODES = ["cycle", "dependency-abandoned", "duplicate-id"];   // errors the graph cannot be read without: said above the layers too
+  function createMilestoneView(root, deps) {
+    if (!root || !root.ownerDocument) throw new TypeError("dashboard-render: createMilestoneView(root, deps) wymaga elementu DOM");
+    deps = deps || {};
+    const doc = root.ownerDocument;
+    const { h, fill } = builder(doc);
+    const t = typeof deps.t === "function" ? deps.t : (key) => key;
+    const call = (name, ...args) => { if (typeof deps[name] === "function") deps[name](...args); };
+    const str = (v, max) => (typeof v === "string" ? v.slice(0, max || 2000) : "");
+    const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+    const mono = (text) => h("span", { class: "ms-mono" }, text);
+    // A text of the catalog with `code` fragments as mono nodes; the parameters are data (names, paths): a backtick in them is dropped first.
+    const clean = (params) => { const out = {}; for (const k of Object.keys(params || {})) out[k] = typeof params[k] === "string" ? params[k].replace(/`/g, "'") : params[k]; return out; };
+    const say = (key, params, n) => splitBy(String(t(key, clean(params), n)), /`([^`]*)`/g, (code) => mono(code));
+    const badge = (kind, text, extra) => h("span", Object.assign({ class: "ms-badge ms-" + kind }, extra || {}), text);
+    const statusWord = (status) => (Object.prototype.hasOwnProperty.call(MS_STATUS, status) ? t("ui.ms.status." + status) : status ? String(status) : t("ui.ms.status.unreadable"));
+    const statusBadge = (status) => badge(Object.prototype.hasOwnProperty.call(MS_STATUS, status) ? MS_STATUS[status] : "bad", statusWord(status));
+    const codeText = (code) => (MS_KNOWN.includes(code) ? t("ui.ms.code." + code) : "");
+    const when = (iso, lang) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms).toLocaleString(localeOf(lang), { dateStyle: "short", timeStyle: "short" }) : str(iso, 40); };
+    let model = null, focused = null, sig = null;
+    const ui = { view: "graph", sel: null, part: "packages", opened: null, scrollX: 0 };
+
+    // ---- the data of the model: what the status gives, nothing derived from elsewhere
+    const milestones = () => list(model.milestones).filter((m) => typeof m.id === "string");
+    const byId = () => { const map = {}; for (const m of milestones()) if (!map[m.id]) map[m.id] = m; return map; };
+    const byPath = () => { const map = {}; for (const m of milestones()) if (typeof m.path === "string" && !map[m.path]) map[m.path] = m.id; return map; };
+    const nameOf = (m) => (m.title ? m.id + " · " + str(m.title, 300) : m.id + " · " + t("ui.ms.skippedTitle"));
+    const unreadable = (m) => !Object.prototype.hasOwnProperty.call(MS_STATUS, m.status);
+    const dataErrors = (m) => list(m.blockedBy).filter((b) => b.code === "data-error");
+    const tabOf = (name) => { const hits = list(model.tabs).filter((tab) => tab.name === name && typeof tab.id === "string"); return hits.length === 1 ? hits[0].id : null; };
+    // The layers of the graph from `dependsOn` (the status carries no layer): a milestone whose dependencies are all in earlier layers; one in a cycle, depending
+    // on a cycle or on an unknown milestone has no layer.
+    function layers() {
+      const placed = {}, rows = [];
+      let left = milestones().filter((m, i, arr) => arr.findIndex((x) => x.id === m.id) === i);
+      while (left.length) {
+        const row = left.filter((m) => (Array.isArray(m.dependsOn) ? m.dependsOn : []).every((dep) => placed[dep] !== undefined));
+        if (!row.length) break;
+        for (const m of row) placed[m.id] = rows.length;
+        rows.push(row);
+        left = left.filter((m) => placed[m.id] === undefined);
+      }
+      return { rows, rest: left };
+    }
+    const blocks = (id) => milestones().filter((m) => Array.isArray(m.dependsOn) && m.dependsOn.includes(id)).map((m) => m.id);
+    const versions = (m) => { const named = list(m.releases).filter((r) => typeof r.version === "string").map((r) => r.version); return named.length ? named.join(", ") : t("ui.ms.unassigned"); };
+    const dependsText = (m) => {
+      const all = byId();
+      const deps2 = Array.isArray(m.dependsOn) ? m.dependsOn.filter((x) => typeof x === "string") : [];
+      return deps2.length ? deps2.map((id) => all[id] ? t("ui.ms.depWith", { id, status: statusWord(all[id].status) }) : id).join(", ") : t("ui.ms.none");
+    };
+    const openGates = (m) => list(m.gates).filter((g) => g.result == null);
+    const readyPackages = (m) => list(m.packages).filter((p) => p.ready === true);
+
+    // ---- small parts
+    function meter(label, done, total, slim) {
+      const pct = total > 0 ? Math.round((100 * Math.min(done, total)) / total) : 0;
+      const bar = h("div", { class: "ms-fill" + (total > 0 && done >= total ? " is-full" : "") });
+      if (bar.style) bar.style.width = pct + "%";   // CSSOM: allowed by the CSP of the page, unlike a `style` attribute
+      return h("div", { class: "ms-meter" + (slim ? " ms-meter-slim" : "") },
+        h("span", { class: "ms-meter-label" }, label),
+        h("div", { class: "ms-track", role: "progressbar", "aria-label": t("ui.ms.meterAria", { label, done, total }), "aria-valuemin": "0", "aria-valuemax": String(total), "aria-valuenow": String(Math.min(done, total)) },
+          bar),
+        h("span", { class: "ms-meter-num" }, done + "/" + total));
+    }
+    const meters = (counts, slim) => {
+      const c = counts && typeof counts === "object" ? counts : {};
+      const p = c.packages || {}, r = c.requirements || {};
+      return [meter(t("ui.ms.packages"), num(p.done), num(p.total), slim), meter(t("ui.ms.requirements"), num(r.covered), num(r.total), slim)];
+    };
+    const sliceWord = (state) => (state === "complete" || state === "open" || state === "empty" ? t("ui.ms.slice." + state) : String(state || ""));
+    const sliceKind = (state) => (state === "complete" ? "ok" : state === "open" ? "warn" : "neutral");
+    function trackerChip(tr) {
+      if (!tr || typeof tr !== "object" || typeof tr.key !== "string") return null;
+      const key = str(tr.key, 200), lang = model.lang;
+      if (tr.state == null) return badge("neutral", t("ui.ms.trackerUnverified", { key }));
+      const read = tr.readAt ? when(tr.readAt, lang) : "";
+      return tr.drift === true ? badge("warn", t("ui.ms.trackerDrift", { key, state: str(tr.state, 200), at: read }))
+        : badge("neutral", t("ui.ms.trackerState", { key, state: str(tr.state, 200), at: read }));
+    }
+    const openButton = (m, label, focusKey) => h("button", { type: "button", class: "ms-link ms-strong", "data-ms-focus": focusKey || "open:" + m.id, on: { click: () => openMilestone(m.id) } }, label || nameOf(m));
+    const docButton = (path) => (model.docs && typeof path === "string" && path
+      ? h("button", { type: "button", class: "ms-btn", "data-ms-focus": "doc:" + path, on: { click: () => call("onOpenDoc", path) } }, t("ui.ms.document")) : null);
+    function findingRow(f) {
+      const code = str(f.code, 80), desc = codeText(code);
+      const place = typeof f.path === "string" ? f.path + (Number.isInteger(f.line) && f.line > 0 ? ":" + f.line : "") : null;
+      return h("tr", null,
+        h("td", { "data-label": t("ui.ms.col.severity") }, badge(MS_SEVERITY[f.severity] || "neutral", f.severity === "error" ? t("ui.ms.error") : t("ui.ms.warning"))),
+        h("td", { "data-label": t("ui.ms.col.code") }, mono(code)),
+        h("td", { "data-label": t("ui.ms.col.place") }, place ? h("span", { class: "ms-mono ms-wrap" }, place) : t("ui.ms.noPath")),
+        h("td", { "data-label": t("ui.ms.col.worktree") }, typeof f.worktree === "string" ? mono(f.worktree) : place ? t("ui.ms.source") : t("ui.ms.notGiven")),
+        h("td", { "data-label": t("ui.ms.col.what") }, desc ? h("div", null, desc) : null, str(f.message, 600) ? h("div", { class: "ms-hint ms-wrap" }, str(f.message, 600)) : null));
+    }
+    const table = (heads, rows, cls) => h("div", { class: "ms-table-wrap" }, h("table", { class: "ms-table" + (cls ? " " + cls : "") },
+      h("thead", null, h("tr", null, heads.map((x) => h("th", { scope: "col" }, x)))), h("tbody", null, rows)));
+    function alertFor(f) {
+      const kind = f.severity === "error" ? "bad" : "warn";
+      const code = str(f.code, 80);
+      return h("div", { class: "ms-alert ms-alert-" + kind, role: "status" },
+        h("div", { class: "ms-alert-title" }, codeText(code) || code),
+        h("div", null, mono(code), typeof f.path === "string" ? [" · ", h("span", { class: "ms-mono ms-wrap" }, f.path + (Number.isInteger(f.line) && f.line > 0 ? ":" + f.line : ""))] : null),
+        str(f.message, 600) ? h("div", { class: "ms-hint ms-wrap" }, str(f.message, 600)) : null);
+    }
+    function sourceLine() {
+      const s = model.source && typeof model.source === "object" ? model.source : null;
+      if (!s) return null;
+      const branch = typeof s.branch === "string" && s.branch ? [" ", t("ui.ms.branch"), " ", h("span", { class: "ms-mono ms-wrap" }, s.branch)] : [" ", t("ui.ms.noBranch")];
+      return h("div", { class: "ms-source" }, h("span", { class: "ms-strong" }, t("ui.ms.source.label")), " ", h("span", { class: "ms-mono ms-wrap" }, str(s.path, 1000)), branch);
+    }
+    function blockerItems(m, p) {
+      const gates = {};
+      for (const g of list(m.gates)) gates[g.id] = g.title;
+      const paths = byPath(), items = [];
+      for (const b of list(p.blockedBy)) {
+        const ref = str(b.ref, 200);
+        if (b.code === "milestone-status") items.push(h("li", null, t("ui.ms.why.status", { status: statusWord(ref) })));
+        else if (b.code === "milestone-dependency") items.push(h("li", null, t("ui.ms.why.milestone", { id: ref })));
+        else if (b.code === "package-dependency") items.push(h("li", null, t("ui.ms.why.package", { id: ref })));
+        else if (b.code === "open-gate") items.push(h("li", null, t("ui.ms.why.gate", { id: ref, title: str(gates[ref], 300) })));
+        else if (b.code === "received") items.push(h("li", null, t("ui.ms.why.received"), " ", mono(str(p.received && p.received.sha, 64).slice(0, 8)), p.received && p.received.date ? " · " + str(p.received.date, 40) : ""));
+        else if (b.code === "dropped") items.push(h("li", null, t("ui.ms.why.dropped")));
+        else if (b.code === "data-error") {
+          const from = typeof b.path === "string" && paths[b.path] && paths[b.path] !== m.id ? paths[b.path] : null;
+          items.push(h("li", null, t("ui.ms.why.dataError"), " ", mono(ref), from ? " " + t("ui.ms.from", { id: from }) : ""));
+        } else if (b.code === "has-plan") {
+          if (typeof b.path !== "string") { items.push(h("li", null, t("ui.ms.why.planHidden"))); continue; }
+          items.push(h("li", null, t("ui.ms.why.plan"), " ", h("span", { class: "ms-mono ms-wrap" }, b.path)));
+          if (typeof b.worktree === "string") {
+            const tab = tabOf(b.worktree);
+            items.push(h("li", null, t("ui.ms.why.worktree"), " ", tab
+              ? h("button", { type: "button", class: "ms-link", "data-ms-focus": "tab:" + tab + ":" + p.id, on: { click: () => call("onOpenTab", tab) } }, t("ui.ms.openTab", { name: b.worktree }))
+              : [mono(b.worktree), " ", t("ui.ms.noTab")]));
+          } else items.push(h("li", null, t("ui.ms.why.inSource")));
+        } else items.push(h("li", null, mono(str(b.code, 80))));
+      }
+      const shown = list(p.blockedBy).length;
+      if (p.blockedByTruncated === true) {
+        if (!shown) items.push(h("li", { class: "ms-strong" }, say("ui.ms.truncatedNone", { id: m.id })));
+        else if (shown >= 20) items.push(h("li", { class: "ms-strong" }, t("ui.ms.truncated")));
+        else items.push(h("li", { class: "ms-strong" }, t("ui.ms.truncatedPage")));
+      }
+      if (!items.length && p.ready === true) items.push(h("li", null, t("ui.ms.why.nothing")));
+      return items;
+    }
+    function packageState(p) {
+      const codes = list(p.blockedBy).map((b) => b.code);
+      if (p.received) return ["ok", t("ui.ms.pkg.received")];
+      if (codes.includes("dropped")) return ["neutral", t("ui.ms.pkg.dropped")];
+      if (p.ready === true) return ["ok", t("ui.ms.pkg.ready")];
+      if (codes.includes("has-plan")) return ["info", t("ui.ms.pkg.plan")];
+      if (codes.includes("data-error")) return ["bad", t("ui.ms.notReadyData")];
+      if (codes.length) return ["warn", t("ui.ms.pkg.waiting")];
+      return ["warn", t("ui.ms.pkg.notReady")];
+    }
+
+    // ---- the overview: summary, layers, releases, findings
+    function readyItems() {
+      const items = [];
+      for (const m of milestones()) {
+        if (m.ready === true) items.push(h("li", null, badge("ok", t("ui.ms.kindMilestone")), " ", openButton(m), h("span", { class: "ms-muted" }, " · " + t("ui.ms.allDepsDone"))));
+        for (const p of readyPackages(m)) {
+          items.push(h("li", null, badge("info", t("ui.ms.kindPackage")), " ", openButton(m, m.id + "/" + str(p.id, 20) + " · " + str(p.title, 300), "open:" + m.id + "/" + p.id),
+            h("span", { class: "ms-muted" }, " · " + (typeof p.release === "string" ? t("ui.ms.inRelease", { version: p.release }) : t("ui.ms.unassigned")))));
+        }
+      }
+      return items;
+    }
+    function gateItems() {
+      const items = [];
+      for (const m of milestones()) {
+        if (m.status === "done" || m.status === "abandoned") continue;
+        for (const g of openGates(m)) {
+          items.push(h("li", null, badge("warn", str(g.id, 20)), " ", openButton(m, m.id + ": " + str(g.title, 300), "gate:" + m.id + "/" + g.id),
+            h("span", { class: "ms-muted" }, " · " + (g.before === "closure" || g.before == null ? t("ui.ms.beforeClosure") : t("ui.ms.beforePackage", { id: str(g.before, 20) })))));
+        }
+      }
+      return items;
+    }
+    function card(m) {
+      const errs = dataErrors(m);
+      const chips = [statusBadge(m.status)];
+      if (m.ready === true) chips.push(badge("ok", t("ui.ms.readyToStart")));
+      else if (errs.length) chips.push(badge("bad", t("ui.ms.notReadyData")));
+      const tracker = trackerChip(m.tracker);
+      if (tracker) chips.push(tracker);
+      const slices = list(m.releases);
+      const foot = [];
+      if (!unreadable(m) && m.status !== "done" && m.status !== "abandoned") {
+        const ready = readyPackages(m).map((p) => p.id), gates = openGates(m).map((g) => g.id);
+        if (ready.length) foot.push(h("span", null, t("ui.ms.readyPackages", { list: ready.join(", ") })));
+        if (gates.length) foot.push(h("span", null, t("ui.ms.openGatesShort", { list: gates.join(", ") })));
+        if ((m.status === "planned" || m.status === "draft") && m.ready !== true) {
+          const why = [];
+          for (const b of list(m.blockedBy)) {
+            if (b.code === "milestone-status") why.push(t("ui.ms.why.status", { status: statusWord(str(b.ref, 40)) }));
+            else if (b.code === "milestone-dependency") why.push(t("ui.ms.why.milestone", { id: str(b.ref, 20) }));
+            else if (b.code === "data-error") why.push(t("ui.ms.why.dataError") + " " + str(b.ref, 80));
+          }
+          if (why.length) foot.push(h("span", null, t("ui.ms.notReadyWhy", { why: [...new Set(why)].join("; ") })));
+        }
+      }
+      if (unreadable(m)) foot.push(h("span", null, t("ui.ms.notRead")));
+      return h("li", { class: "ms-card" },
+        h("h4", { class: "ms-card-title" }, openButton(m)),
+        h("div", { class: "ms-chips" }, chips),
+        h("dl", { class: "ms-dl" },
+          h("dt", null, t("ui.ms.dependsOn")), h("dd", null, dependsText(m)),
+          h("dt", null, t("ui.ms.blocks")), h("dd", null, blocks(m.id).join(", ") || t("ui.ms.nothing")),
+          h("dt", null, t("ui.ms.releasesOf")), h("dd", null, versions(m))),
+        unreadable(m) ? null : meters(m.progress),
+        slices.filter((r) => typeof r.version === "string").length > 1 ? h("div", null, h("div", { class: "ms-overline" }, t("ui.ms.slices")),
+          h("ul", { class: "ms-slices" }, slices.map((r) => h("li", null, h("span", { class: "ms-slice-name" }, (typeof r.version === "string" ? r.version : t("ui.ms.unassigned")) + " · " + sliceWord(r.state)), meters(r, true))))) : null,
+        foot.length ? h("div", { class: "ms-foot" }, foot) : null);
+    }
+    function graphView() {
+      const all = milestones();
+      if (!all.length) {
+        return h("div", { class: "ms-empty" }, h("h3", { class: "ms-card-title" }, t("ui.ms.emptyTitle")), h("p", { class: "ms-hint" }, say("ui.ms.emptyHint", { n: list(model.releases).length }, list(model.releases).length)));
+      }
+      const { rows, rest } = layers();
+      const ready = readyItems(), gates = gateItems();
+      const alerts = list(model.findings).filter((f) => MS_ALERT_CODES.includes(f.code)).map(alertFor);
+      const skipped = list(model.findings).filter((f) => f.code === "file-skipped" && typeof f.path === "string" && /^docs\/(?:milestones\/|releases\.md$)/.test(f.path));
+      if (skipped.length) {   // a milestone file that was not read never disappears quietly: it is named above the graph
+        alerts.push(h("div", { class: "ms-alert ms-alert-bad", role: "status" }, h("div", { class: "ms-alert-title" }, say("ui.ms.skippedFiles", { n: skipped.length }, skipped.length)),
+          h("ul", { class: "ms-why" }, skipped.map((f) => h("li", null, h("span", { class: "ms-mono ms-wrap" }, f.path), str(f.message, 300) ? ": " + str(f.message, 300) : ""))),
+          h("div", { class: "ms-hint" }, t("ui.ms.skippedHint"))));
+      }
+      const sections = rows.map((row, i) => h("section", { class: "ms-layer", "aria-labelledby": "ms-layer-" + i },
+        h("h3", { class: "ms-overline", id: "ms-layer-" + i }, i === 0 ? t("ui.ms.layerFirst") : t("ui.ms.layerNext", { n: i + 1, prev: i }),
+          row.length > 1 ? " · " + t("ui.ms.parallel", { list: row.map((m) => m.id).join(", ") }) : ""),
+        h("ul", { class: "ms-cards" }, row.map(card))));
+      if (rest.length) sections.push(h("section", { class: "ms-layer", "aria-labelledby": "ms-layer-rest" }, h("h3", { class: "ms-overline", id: "ms-layer-rest" }, t("ui.ms.layerNone")), h("ul", { class: "ms-cards" }, rest.map(card))));
+      return [alerts,
+        h("div", { class: "ms-summary" },
+          h("div", { class: "ms-panel" }, h("h3", { class: "ms-card-title" }, t("ui.ms.readyTitle")), ready.length ? h("ul", { class: "ms-list" }, ready) : h("p", { class: "ms-hint" }, t("ui.ms.readyNone"))),
+          h("div", { class: "ms-panel" }, h("h3", { class: "ms-card-title" }, t("ui.ms.gatesTitle")), gates.length ? h("ul", { class: "ms-list" }, gates) : h("p", { class: "ms-hint" }, t("ui.ms.gatesNone")))),
+        h("p", { class: "ms-hint" }, t("ui.ms.layersHint")),
+        // the layers are columns (CSS); a graph wider than the view scrolls inside this region, also from the keyboard
+        h("div", { class: "ms-layers", role: "region", "aria-label": t("ui.ms.layersAria"), tabindex: "0", "data-ms-focus": "layers" }, sections)];
+    }
+    function releaseRows(parts) {
+      const all = byId();
+      return parts.map(({ id, slice }) => {
+        const m = all[id];
+        return h("tr", null,
+          h("td", { "data-label": t("ui.ms.col.milestone") }, m ? openButton(m, null, "rel:" + id + ":" + (slice.version || "")) : mono(id)),
+          h("td", { "data-label": t("ui.ms.col.status") }, m ? statusBadge(m.status) : null),
+          h("td", { "data-label": t("ui.ms.col.packages") }, meters(slice, true)[0]),
+          h("td", { "data-label": t("ui.ms.col.requirements") }, meters(slice, true)[1]),
+          h("td", { "data-label": t("ui.ms.col.slice") }, badge(sliceKind(slice.state), sliceWord(slice.state))));
+      });
+    }
+    function releasesView() {
+      const findings = list(model.findings);
+      const heads = [t("ui.ms.col.milestone"), t("ui.ms.col.status"), t("ui.ms.col.packagesIn"), t("ui.ms.col.requirementsIn"), t("ui.ms.col.slice")];
+      const cards = list(model.releases).map((r, i) => {
+        const issues = list(r.issues);
+        const errors = issues.filter((x) => x.severity === "error").length;
+        const date = typeof r.date === "string" && r.date ? (r.status === "released" ? t("ui.ms.releasedOn", { date: r.date }) : t("ui.ms.plannedFor", { date: r.date })) : "";
+        const kind = r.status === "released" ? "ok" : r.status === "cancelled" ? "neutral" : "info";
+        const rows = list(r.milestones).filter((x) => typeof x.id === "string").map((x) => ({ id: x.id, slice: x }));
+        const alerts = issues.map((x) => alertFor(findings.find((f) => f.code === x.code && (f.line || null) === (x.line || null)) || { code: x.code, severity: x.severity, path: null, line: x.line }));
+        return h("section", { class: "ms-panel ms-release", "aria-labelledby": "ms-rel-" + i },
+          h("div", { class: "ms-title" }, h("h4", { class: "ms-card-title", id: "ms-rel-" + i }, t("ui.ms.release", { version: str(r.version, 80) })),
+            badge(kind, r.status === "released" || r.status === "planned" || r.status === "cancelled" ? t("ui.ms.relStatus." + r.status) : str(r.status, 40)),
+            errors ? badge("bad", t("ui.ms.errorsN", { n: errors }, errors)) : null,
+            date ? h("span", { class: "ms-hint" }, date) : null),
+          alerts,
+          rows.length ? table(heads, releaseRows(rows)) : h("p", { class: "ms-hint" }, t("ui.ms.releaseEmpty")));
+      });
+      const unassigned = [];
+      for (const m of milestones()) for (const s of list(m.releases)) if (s.version === null && s.state !== "empty") unassigned.push({ id: m.id, slice: s });
+      if (unassigned.length) {
+        cards.push(h("section", { class: "ms-panel ms-release ms-dashed", "aria-labelledby": "ms-rel-none" }, h("h4", { class: "ms-card-title", id: "ms-rel-none" }, t("ui.ms.unassignedTitle")),
+          table([t("ui.ms.col.milestone"), t("ui.ms.col.status"), t("ui.ms.col.packages"), t("ui.ms.col.requirements"), t("ui.ms.col.slice")], releaseRows(unassigned))));
+      }
+      return [h("p", { class: "ms-hint" }, say("ui.ms.releasesHint")), cards.length ? cards : h("p", { class: "ms-hint" }, t("ui.ms.releasesNone"))];
+    }
+    function findingsView() {
+      const findings = list(model.findings);
+      if (!findings.length) return h("p", { class: "ms-hint" }, t("ui.ms.noFindings"));
+      const errors = findings.filter((f) => f.severity === "error").length, warnings = findings.length - errors;
+      const plans = findings.some((f) => f.code === "file-skipped" && !(typeof f.path === "string" && /^docs\/(milestones\/|releases\.md$)/.test(f.path)));
+      const impact = milestones().filter((m) => dataErrors(m).length).map((m) => {
+        const paths = byPath();
+        return h("tr", null,
+          h("td", { "data-label": t("ui.ms.col.milestone") }, openButton(m, null, "impact:" + m.id)),
+          h("td", { "data-label": t("ui.ms.col.status") }, statusBadge(m.status)),
+          h("td", { "data-label": t("ui.ms.col.readiness") }, badge("bad", t("ui.ms.notReadyData"))),
+          h("td", { "data-label": t("ui.ms.col.codes") }, h("div", { class: "ms-chips" }, dataErrors(m).map((b) => {
+            const from = typeof b.path === "string" && paths[b.path] && paths[b.path] !== m.id ? paths[b.path] : null;
+            return h("span", { class: "ms-code" }, str(b.ref, 80) + (from ? " · " + t("ui.ms.from", { id: from }) : ""));
+          }))));
+      });
+      return [
+        errors ? h("div", { class: "ms-alert ms-alert-bad", role: "status" }, h("div", { class: "ms-alert-title" }, t("ui.ms.findingsErrors", { errors, warnings })),
+          h("div", null, plans ? t("ui.ms.findingsPlans") : t("ui.ms.findingsRest"))) : null,
+        h("p", { class: "ms-hint" }, say("ui.ms.findingsHint")),
+        table([t("ui.ms.col.severity"), t("ui.ms.col.code"), t("ui.ms.col.place"), t("ui.ms.col.worktree"), t("ui.ms.col.what")], findings.map(findingRow)),
+        impact.length ? [h("h4", { class: "ms-section" }, t("ui.ms.impactTitle")),
+          table([t("ui.ms.col.milestone"), t("ui.ms.col.status"), t("ui.ms.col.readiness"), t("ui.ms.col.codes")], impact)] : null];
+    }
+
+    // ---- one milestone
+    function detailPackages(m) {
+      const tiles = [h("div", { class: "ms-panel" }, h("div", { class: "ms-strong" }, t("ui.ms.whole", { id: m.id })), h("div", null, statusBadge(m.status)), meters(m.progress))];
+      for (const s of list(m.releases)) {
+        tiles.push(h("div", { class: "ms-panel" }, h("div", { class: "ms-strong" }, typeof s.version === "string" ? t("ui.ms.release", { version: s.version }) : t("ui.ms.unassignedTitle")),
+          h("div", null, badge(sliceKind(s.state), t("ui.ms.sliceState", { state: sliceWord(s.state) }))), meters(s)));
+      }
+      const req = (m.progress && m.progress.requirements) || {};
+      const rows = list(m.packages).map((p) => {
+        const [kind, word] = packageState(p);
+        const dropped = list(p.blockedBy).some((b) => b.code === "dropped");
+        return h("tr", { class: dropped ? "ms-dim" : null },
+          h("td", { "data-label": t("ui.ms.col.id") }, h("span", { class: "ms-strong" }, str(p.id, 20))),
+          h("td", { "data-label": t("ui.ms.col.package") }, str(p.title, 300)),
+          h("td", { "data-label": t("ui.ms.col.release") }, typeof p.release === "string" ? p.release : t("ui.ms.unassigned")),
+          h("td", { "data-label": t("ui.ms.col.state") }, badge(kind, word)),
+          h("td", { "data-label": t("ui.ms.col.why") }, h("ul", { class: "ms-why" }, blockerItems(m, p))));
+      });
+      const gates = list(m.gates).map((g) => h("tr", null,
+        h("td", { "data-label": t("ui.ms.col.id") }, h("span", { class: "ms-strong" }, str(g.id, 20))),
+        h("td", { "data-label": t("ui.ms.col.gate") }, str(g.title, 300)),
+        h("td", { "data-label": t("ui.ms.col.before") }, g.before === "closure" || g.before == null ? t("ui.ms.closure") : str(g.before, 20)),
+        h("td", { "data-label": t("ui.ms.col.result") }, g.result == null ? badge("warn", t("ui.ms.gateOpen")) : [badge("ok", t("ui.ms.gateDone")), " ", mono(str(g.result, 40))])));
+      return [h("div", { class: "ms-tiles" }, tiles),
+        h("div", { class: "ms-panel ms-reqs" }, h("span", { class: "ms-strong" }, t("ui.ms.reqsCovered", { covered: num(req.covered), total: num(req.total) })), " ",
+          h("span", { class: "ms-hint" }, model.docs ? t("ui.ms.reqsInDoc") : t("ui.ms.noDocs")), docButton(m.path)),
+        h("p", { class: "ms-hint" }, t("ui.ms.droppedHint")),
+        h("h4", { class: "ms-section" }, t("ui.ms.packagesTitle")),
+        rows.length ? table([t("ui.ms.col.id"), t("ui.ms.col.package"), t("ui.ms.col.release"), t("ui.ms.col.state"), t("ui.ms.col.why")], rows) : h("p", { class: "ms-hint" }, t("ui.ms.packagesNone")),
+        h("h4", { class: "ms-section" }, t("ui.ms.gatesOwner")),
+        gates.length ? table([t("ui.ms.col.id"), t("ui.ms.col.gate"), t("ui.ms.col.before"), t("ui.ms.col.result")], gates) : h("p", { class: "ms-hint" }, t("ui.ms.gatesNone")),
+        h("p", { class: "ms-hint" }, t("ui.ms.gateNotConsent"))];
+    }
+    function detailJournal(m) {
+      const decisions = list(m.decisions).slice().reverse().map((x) => h("tr", null,
+        h("td", { "data-label": t("ui.ms.col.id") }, h("span", { class: "ms-strong" }, str(x.id, 20))),
+        h("td", { "data-label": t("ui.ms.col.when") }, str(x.when, 80)),
+        h("td", { "data-label": t("ui.ms.col.question") }, str(x.question, 600)),
+        h("td", { "data-label": t("ui.ms.col.choice") }, str(x.choice, 600)),
+        h("td", { "data-label": t("ui.ms.col.from") }, str(x.source, 300))));
+      const opinions = list(m.opinions).slice().reverse().map((x) => h("li", { class: "ms-panel" }, h("div", { class: "ms-overline" }, str(x.date, 40)), h("p", { class: "ms-body" }, str(x.text, 2000))));
+      const tr = m.tracker && typeof m.tracker === "object" && typeof m.tracker.key === "string" ? m.tracker : null;
+      const lang = model.lang;
+      return [h("h4", { class: "ms-section" }, t("ui.ms.journalTitle"), " ", h("span", { class: "ms-hint" }, t("ui.ms.newestFirst"))),
+        decisions.length ? table([t("ui.ms.col.id"), t("ui.ms.col.when"), t("ui.ms.col.question"), t("ui.ms.col.choice"), t("ui.ms.col.from")], decisions) : h("p", { class: "ms-hint" }, t("ui.ms.journalNone")),
+        h("h4", { class: "ms-section" }, t("ui.ms.opinionsTitle")),
+        opinions.length ? h("ul", { class: "ms-opinions" }, opinions) : h("p", { class: "ms-hint" }, t("ui.ms.opinionsNone")),
+        h("h4", { class: "ms-section" }, t("ui.ms.trackerTitle")),
+        tr ? h("div", { class: "ms-panel" },
+          h("dl", { class: "ms-dl" },
+            h("dt", null, t("ui.ms.trackerKey")), h("dd", null, mono(str(tr.key, 200))),
+            h("dt", null, t("ui.ms.trackerStateLabel")), h("dd", null, tr.state == null ? t("ui.ms.unverified") : str(tr.state, 200)),
+            h("dt", null, t("ui.ms.trackerRead")), h("dd", null, tr.readAt ? when(tr.readAt, lang) : t("ui.ms.never")),
+            h("dt", null, t("ui.ms.trackerJudge")), h("dd", null, tr.state == null ? badge("neutral", t("ui.ms.unverified")) : tr.drift === true ? badge("warn", t("ui.ms.drift"))
+              : tr.drift === false ? badge("ok", t("ui.ms.consistent")) : badge("neutral", say("ui.ms.noDoneStates")))),
+          h("p", { class: "ms-hint" }, say("ui.ms.trackerRefresh", { id: m.id })))
+          : h("p", { class: "ms-hint" }, t("ui.ms.trackerNone"))];
+    }
+    function detailView(m) {
+      const all = milestones();
+      const at = all.findIndex((x) => x.id === m.id);
+      const issues = list(m.issues).map((x) => alertFor(list(model.findings).find((f) => f.code === x.code && f.path === m.path && (f.line || null) === (x.line || null)) || { code: x.code, severity: x.severity, path: m.path, line: x.line }));
+      const tracker = trackerChip(m.tracker);
+      const part = (key, label) => h("button", { type: "button", class: "ms-view", "data-ms-focus": "part:" + key, "aria-current": ui.part === key ? "page" : null, on: { click: () => { ui.part = key; render(); } } }, label);
+      return [h("div", { class: "ms-crumbs" }, h("button", { type: "button", class: "ms-btn", "data-ms-focus": "back", on: { click: () => back() } }, t("ui.ms.back")),
+        h("span", { class: "ms-hint" }, t("ui.ms.position", { id: m.id, n: all.length }))),
+      h("div", { class: "ms-title" }, h("h3", { class: "ms-page-title", id: "ms-detail-title", tabindex: "-1" }, nameOf(m)), statusBadge(m.status),
+        m.ready === true ? badge("ok", t("ui.ms.readyToStart")) : dataErrors(m).length ? badge("bad", t("ui.ms.notReadyData")) : null, tracker, docButton(m.path)),
+      h("p", { class: "ms-hint" }, t("ui.ms.dependsOn") + ": " + dependsText(m) + " · " + t("ui.ms.blocks") + ": " + (blocks(m.id).join(", ") || t("ui.ms.nothing"))
+        + " · " + t("ui.ms.releasesOf") + ": " + versions(m) + " · ", h("span", { class: "ms-mono ms-wrap" }, str(m.path, 400))),
+      model.docs ? null : h("p", { class: "ms-hint" }, t("ui.ms.noDocs")),
+      issues,
+      unreadable(m) ? h("p", { class: "ms-hint" }, t("ui.ms.notRead")) : [
+        h("nav", { class: "ms-views", "aria-label": t("ui.ms.partsAria") }, part("packages", t("ui.ms.partPackages")), part("journal", t("ui.ms.partJournal"))),
+        ui.part === "journal" ? detailJournal(m) : detailPackages(m)]];
+    }
+
+    // ---- navigation inside the view (no address of its own: the host keeps `?tab=milestones`)
+    let want = null;
+    function openMilestone(id) { if (!MS_ID.test(id)) return; ui.sel = id; ui.part = "packages"; want = "title"; render(); }
+    function back() { const from = ui.sel; ui.sel = null; want = from ? "open:" + from : "view:" + ui.view; render(); }
+    function focusKey(key) {
+      if (!key) return false;
+      const el = key === "title" ? root.querySelector("#ms-detail-title") : Array.from(root.querySelectorAll("[data-ms-focus]")).find((x) => x.getAttribute("data-ms-focus") === key);
+      if (el && typeof el.focus === "function") { el.focus({ preventScroll: key !== "title" }); return true; }
+      return false;
+    }
+    function viewButton(key, label, count, kind) {
+      return h("button", { type: "button", class: "ms-view", "data-ms-focus": "view:" + key, "aria-current": ui.view === key ? "page" : null, on: { click: () => { ui.view = key; ui.sel = null; render(); } } },
+        label, " ", badge(kind, String(count), { "aria-label": t("ui.ms.countAria", { n: count }, count) }));
+    }
+    function render() {
+      if (!model) return;
+      let inside = false;
+      try { inside = Boolean(root.matches(":focus-within")); } catch (e) { inside = false; }
+      const had = inside ? focused : null;
+      const focus = model.focus && typeof model.focus === "object" && MS_ID.test(String(model.focus.milestone)) ? model.focus : null;
+      if (!focus) ui.opened = null;
+      if (focus && ui.opened !== JSON.stringify(focus)) { ui.opened = JSON.stringify(focus); ui.sel = focus.milestone; ui.part = "packages"; want = "title"; call("onOpened"); }
+      const sel = ui.sel ? byId()[ui.sel] || null : null;
+      if (ui.sel && !sel) ui.sel = null;   // the milestone is gone from the files: back to the overview
+      const findings = list(model.findings);
+      const errors = findings.filter((f) => f.severity === "error").length;
+      const branch = findings.filter((f) => f.code === "source-branch").map(alertFor);
+      const body = sel ? detailView(sel) : [
+        h("nav", { class: "ms-views", "aria-label": t("ui.ms.viewsAria") },
+          viewButton("graph", t("ui.ms.viewGraph"), milestones().length, "neutral"),
+          viewButton("releases", t("ui.ms.viewReleases"), list(model.releases).length, "neutral"),
+          viewButton("findings", t("ui.ms.viewFindings"), findings.length, errors ? "bad" : findings.length ? "warn" : "neutral")),
+        ui.view === "releases" ? releasesView() : ui.view === "findings" ? findingsView() : graphView()];
+      const drawn = root.querySelector(".ms-layers");   // the columns of the graph keep their horizontal position when drawn again
+      if (drawn) ui.scrollX = drawn.scrollLeft || 0;
+      fill(root, h("h2", { class: "ms-heading" }, t("ui.ms.heading")), sourceLine(), branch, body);
+      const columns = root.querySelector(".ms-layers");
+      if (columns && ui.scrollX) columns.scrollLeft = ui.scrollX;
+      const target = want || had;
+      want = null;
+      if (target && !focusKey(target) && had) focusKey("view:" + ui.view);
+    }
+    root.classList.add("ms-root");
+    root.addEventListener("focusin", (e) => { const key = e.target && typeof e.target.getAttribute === "function" ? e.target.getAttribute("data-ms-focus") : null; if (key) focused = key; });
+    root.addEventListener("focusout", () => { focused = null; });
+    return {
+      update(next) {   // the host calls it at every refresh: the same model draws nothing again (the focus and the scroll stay)
+        const text = JSON.stringify(next || {});
+        if (text === sig) return;
+        sig = text;
+        model = JSON.parse(text);
+        render();
+      },
+      relabel() { render(); },
+      reset() { ui.view = "graph"; ui.sel = null; ui.part = "packages"; render(); },
+      destroy() { model = null; sig = null; fill(root); root.classList.remove("ms-root"); },
+    };
+  }
+
+  return { create, createDashboard: create, createTabBar, createArchiveView, createMilestoneView, buildSprite, SPRITE, version: 1, defaultTexts: DEFAULT_TEXTS };
 });

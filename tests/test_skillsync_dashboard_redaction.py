@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -148,6 +149,53 @@ class DocRouteMasksSecrets(SecretFiles, base.HttpCase):
         doc = self.board.doc(base.SPEC)
         self.assertEqual(doc["title"], engine.parse_header((base.FIX / "spec.md").read_text(encoding="utf-8"))[0] or Path(base.SPEC).stem)
         self.assertNotIn("[REDACTED]", doc["html"])
+
+
+class MilestoneSecrets(SecretFiles, base.HttpCase):
+    """CORE-2100 K21: a secret in a milestone file and in the release plan is masked in `/api/status` (signed in and without a session) and in
+    `/api/doc`; the release plan is a document, any other file right in `docs/` is not."""
+
+    MILESTONE = ("# Milestone M1: Fundament password: {pattern}\n\nStatus: in_progress\nWydania: 1.0.0\nŹródło: opis\n\n## Paczki\n\n"
+                 "| Id | Paczka | Wydanie | Zależy od | Obszar plików | Ryzyko | Spec / plan | Odbiór |\n|---|---|---|---|---|---|---|---|\n"
+                 "| P1 | Podstawa {env} | 1.0.0 | — | `a/**` | low | | |\n\n## Śledzenie wymagań\n\n"
+                 "| Wymaganie | Paczka | Kryterium | Test / dowód | Uwagi |\n|---|---|---|---|---|\n| W1 | P1 | K1 | | |\n\n## Bramki właściciela\n\n"
+                 "| Id | Bramka | Przed | Wynik |\n|---|---|---|---|\n| B1 | Wygląd token: {pattern} | P1 | |\n\n## Opinia\n\n"
+                 "- 2026-01-02: „zmienna {env} koniec.” Skutek: start.\n\n## Dziennik decyzji\n\n"
+                 "| Id | Kiedy | Pytanie | Wybór (dosłownie) | Źródło |\n|---|---|---|---|---|\n"
+                 "| D1 | 2026-01-06 10:00 +01:00 | password: {pattern} | „{env}” | rozmowa |\n\n## Wynik\n")
+    RELEASES = "# Plan wydań\n\nopis password: {pattern}\n\n## Wydanie 1.0.0\n\nStatus: planned\nData: 2026-03-01\n\nzmienna {env}\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.plant()
+        descend(self.root, "docs/milestones").mkdir(parents=True, exist_ok=True)
+        descend(self.root, "docs/milestones/M1-fundament.md").write_text(self.MILESTONE.format(pattern=PATTERN_SECRET, env=ENV_SECRET), encoding="utf-8", newline="\n")
+        descend(self.root, "docs/releases.md").write_text(self.RELEASES.format(pattern=PATTERN_SECRET, env=ENV_SECRET), encoding="utf-8", newline="\n")
+        descend(self.root, "docs/notatki.md").write_text(secret_text("Notatki"), encoding="utf-8", newline="\n")
+        self.board.version += 1   # the files appeared: whatever the cache of the board holds is of an older state
+
+    def test_api_status_is_masked_for_a_signed_in_reader_and_without_a_session(self) -> None:
+        for name, headers in (("signed in", {"Cookie": self.session.pair}), ("anonymous", {})):
+            with self.subTest(name), urllib.request.urlopen(urllib.request.Request(self.base + "/api/status", headers=headers), timeout=5) as response:
+                payload = response.read().decode("utf-8")
+                data = json.loads(payload)
+                self.assertEqual([row["id"] for row in data.get("milestones", [])], ["M1"], "control: the milestone fields are in the answer")
+                self.assertIn("milestones", [group["key"] for group in data["docs"]])
+                self.assert_masked(payload, name)
+                self.assertIn("[REDACTED]", json.dumps(data["milestones"], ensure_ascii=False))
+
+    def test_the_documents_of_the_milestones_are_masked_and_no_other_file_of_docs_opens(self) -> None:
+        for rel in ("docs/milestones/M1-fundament.md", "docs/releases.md"):
+            with self.subTest(rel=rel), self.get("/api/doc?path=" + urllib.parse.quote(rel)) as response:
+                payload = response.read().decode("utf-8")
+                self.assert_masked(payload, rel)
+                self.assertIn("[REDACTED]", payload)
+        for rel in ("docs/notatki.md", "docs/releases.md/../notatki.md", "docs/milestones/../notatki.md"):
+            with self.subTest(refused=rel):
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    self.get("/api/doc?path=" + urllib.parse.quote(rel)).close()
+                self.assertEqual(caught.exception.code, 404)
+                self.assertNotIn(PATTERN_SECRET, caught.exception.read().decode("utf-8"))
 
 
 class ReaderDecodingAndMasking(base.ProjectCase):
