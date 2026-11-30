@@ -195,6 +195,8 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    brak = pytanie.
    Błąd lub `direct`, które odsłonią zmianę kontraktu albo danych nieopisaną w planie: zapytaj o spec,
    bez samodzielnego rozszerzania zakresu.
+   Pytanie o naprawę zastanego błędu (warianty, rekomendacja, warunek testu) zadaj po sprawdzeniu na kodzie albo uruchomieniem,
+   co odbiorcy danych (parser, serializer, serwer) odczytają po proponowanej poprawce; czego nie sprawdzono, oznacz w pytaniu jako niezweryfikowane.
    Plan z UI dostaje w nagłówku linię `Prototyp: <root>/<slug>` dla każdego prototypu, który powstał do tej zmiany.
    Plan z UI z linią `Prototyp: <root>/<slug>` ma bramkę prototypu: uruchom `skillsync prototype gate` przed prośbą
    o „GO implement” i ponownie po jej otrzymaniu. FAIL = odmowa startu aktu III z listą braków, BLOCKED = zgłoszenie.

@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Skill `feature`:** before you ask about fixing an existing bug (variants, recommendation, test condition), check in the code or by running it what the data consumers (parser, serializer, server) will read after the proposed fix; mark what you did not check as unverified.
+- **Skill `feature`, `plan-details`:** a UI step with a layout criterion gets a real-browser measurement on edge data before its review, covering the page and the parent containers; tests without a layout engine (jsdom) do not prove it.
+- **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and `skillsync doctor` format warnings are cleared before "GO implement".
+- **Skill `agent-runtime-pitfalls`:** two pitfalls: a PowerShell double-quoted here-string treats the backtick as an escape; a `node_modules` junction to another checkout does not isolate the install.
+
 ## [2.1.0] - 2026-11-30
 
 ### Breaking

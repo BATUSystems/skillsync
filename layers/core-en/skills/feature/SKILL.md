@@ -195,6 +195,8 @@ defines the format; `pre-implement` checks contract changes and high risk.
    missing = a question.
    A bug or `direct` that reveals a change of contract or data not described in the plan: ask about a spec,
    without extending the scope on your own.
+   Ask the question about fixing an existing bug (variants, recommendation, test condition) after checking, in the code or by running it,
+   what the data consumers (parser, serializer, server) will read after the proposed fix; mark what was not checked in the question as unverified.
    A plan with UI gets in its header a line `Prototype: <root>/<slug>` for every prototype created for this change.
    A plan with UI with a line `Prototype: <root>/<slug>` has a prototype gate: run `skillsync prototype gate` before asking
    for “GO implement” and again after receiving it. FAIL = refusal to start act III with a list of gaps, BLOCKED = a report.
