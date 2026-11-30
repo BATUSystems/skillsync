@@ -38,11 +38,19 @@ CODEX_NOTE = ("## Skillsync: Codex\n\n"
               "and its Codex adapter. Delegate the planned roles to native subagents from\n"
               "`.codex/agents/`; do not start this pipeline for questions or audits.\n"
               "Shared sources are in the skillsync library; do not edit generated TOML files.")
+# A pinned version, never `@latest` (CORE-2100-SEC D4): `npx` would otherwise run whatever the registry serves that day.
 DEFAULT_MCP_SERVERS = {
     "chrome-devtools": {
         "command": "npx",
-        "args": ["-y", "chrome-devtools-mcp@latest", "--browserUrl", "http://127.0.0.1:9222"],
+        "args": ["-y", "chrome-devtools-mcp@1.14.0", "--browserUrl", "http://127.0.0.1:9222"],
     }
+}
+# Former defaults per name: an entry under that name equal to one of them is ours and gets the current default;
+# any other entry stays. Append the previous value here whenever DEFAULT_MCP_SERVERS changes.
+FORMER_DEFAULT_MCP_SERVERS = {
+    "chrome-devtools": [
+        {"command": "npx", "args": ["-y", "chrome-devtools-mcp@latest", "--browserUrl", "http://127.0.0.1:9222"]},
+    ]
 }
 # Keys shared by VS Code's mcp.json and Claude Code's .mcp.json server entries.
 MCP_SERVER_KEYS = ("type", "command", "args", "env", "url", "headers")
@@ -390,7 +398,10 @@ def add_gitignore_entries(gitignore_path: Path, entries: list[str], dry_run: boo
 
 
 def ensure_gitignore(github_dir: Path, dry_run: bool = False) -> None:
-    add_gitignore_entries(github_dir / ".gitignore", ["copilot-instructions.md", "skills/", ".skillsync.yaml"], dry_run)
+    entries = ["copilot-instructions.md", "skills/"]
+    if not is_tracked(github_dir / ".skillsync.yaml"):   # a manifest tracked by git is not ignored (D5 B1); an existing entry stays
+        entries.append(".skillsync.yaml")
+    add_gitignore_entries(github_dir / ".gitignore", entries, dry_run)
 
 
 def apply_variables(content: str, manifest: dict, config: dict) -> str:
@@ -2966,10 +2977,14 @@ def build_claude_mcp(project_dir: Path, manifest: dict, config: dict, dry_run: b
 
     servers = dict(existing.get("mcpServers") or {})
     for name, server in wanted.items():
+        former = [] if authoritative else FORMER_DEFAULT_MCP_SERVERS.get(name, [])
         if name in servers and not authoritative:
-            continue
-        if name not in servers and server in servers.values():
-            continue  # identical config already present under another name - do not duplicate it
+            if servers[name] not in former:
+                continue  # the user's entry stays
+            if server in (value for key, value in servers.items() if key != name):
+                continue  # a former default of ours, but the current one is already under another name - do not duplicate it
+        elif name not in servers and (server in servers.values() or any(value in former for value in servers.values())):
+            continue  # identical config (also a former default) already present under another name - do not duplicate it
         servers[name] = server
     if not servers:
         return
@@ -2983,7 +2998,8 @@ def build_claude_mcp(project_dir: Path, manifest: dict, config: dict, dry_run: b
         else:
             boundary.write_text(target, json_file_text(updated, read_user_text(target) if target.exists() else ""))
             print(f"Updated: {target}")
-    ensure_root_gitignore(project_dir, dry_run=dry_run, entry=".mcp.json")
+    if not is_tracked(target):   # a `.mcp.json` tracked by git is not ignored (D5 B2); an existing entry stays
+        ensure_root_gitignore(project_dir, dry_run=dry_run, entry=".mcp.json")
 
 
 def claude_gitignore_entries(manifest: dict, config: dict) -> list[str]:
