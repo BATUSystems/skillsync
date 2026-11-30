@@ -1175,6 +1175,10 @@ class TabsPageAdapter(unittest.TestCase):
         self.assertEqual(urls(out, "/api/status"), ["/api/status"])
         out = run_page(routes=routes, search="?tab=" + TAB_C, steps=[{"op": "bar", "name": "onDismiss", "args": ["unknown"]}])
         self.assertEqual(last_model(out), {"tabs": []})
+        out = run_page(routes={**routes, "/api/approve": {"status": 200, "body": {"word": "CP", "next": "ok"}}, "/_api/v1/session": session_route()},
+                       search="?tab=" + TAB_C, steps=[{"op": "approve"}])
+        approve = next(call for call in out["log"]["fetch"] if call["url"] == "/api/approve")
+        self.assertNotIn("tab", approve["body"], "the consent of the default tab names no tab")
 
     def test_a_server_without_the_tabs_route_ignores_a_tab_in_the_address(self):
         out = run_page(search="?tab=" + TAB_C)
