@@ -1,4 +1,5 @@
 """Trusted tracker adapters and evidence-based local CI diagnosis."""
+from http.client import HTTPException
 import json
 import math
 import os
@@ -206,7 +207,7 @@ def _invoke(root, spec, params, operation=None):
                     value = spec['on_empty']   # a CLI that prints nothing for no result (`az boards query`): the descriptor says what that means
                 else:
                     value = json.loads(raw)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, HTTPException, RecursionError):
         return {'status': 'BLOCKED', 'reason': 'Adapter unavailable, request failed or invalid JSON result'}
     contract = spec['result']
     rows = [value] if contract['type'] == 'object' else value
@@ -343,7 +344,7 @@ def _cmd(args):
             report = ci(root, manifest, library, args.report, args.run)
     except LayerError as error:  # K3: keep the layer message (e.g. no rule -> `skillsync layers use`)
         report = {'status': 'BLOCKED', 'reason': str(error)}
-    except (ValueError, OSError, TypeError, KeyError, yaml.YAMLError, KeyboardInterrupt) as error:
+    except (ValueError, OSError, TypeError, KeyError, RecursionError, yaml.YAMLError, KeyboardInterrupt) as error:
         report = {'status': 'BLOCKED', 'reason': 'Invalid delivery configuration or local evidence'}
     return emit(_scrub(report), args.json)
 
