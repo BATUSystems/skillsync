@@ -1059,13 +1059,19 @@ class TabsPageAdapter(unittest.TestCase):
         self.assertEqual(urls(out, "/api/status"), ["/api/status"], "the page of the one tab is asked for without a tab, as before")
         self.assertIn(["--wt-h", "40px"], out["log"]["vars"], "the header sticks below the bar")
 
-    def test_one_tab_without_a_worktree_that_is_not_attached_has_no_bar(self):
-        for hidden in ([], [{"name": "old", "lastActivity": None, "reason": "inactive"}, {"name": "quiet", "lastActivity": None, "reason": "trace"}]):
-            with self.subTest(hidden=hidden):
-                out = run_page(routes={"/api/tabs": tabs_body(TAB_A, hidden=hidden), "/api/status": status_body()})
-                self.assertEqual(last_model(out), {"tabs": []})
+    def test_one_tab_has_a_bar_for_a_hidden_worktree_of_any_reason(self):
+        for reason in ("inactive", "trace", "limit"):
+            with self.subTest(reason=reason):
+                hidden = [{"name": "old", "lastActivity": None, "reason": reason}]
+                model = last_model(run_page(routes={"/api/tabs": tabs_body(TAB_A, hidden=hidden), "/api/status": status_body()}))
+                self.assertEqual([tab["id"] for tab in model["tabs"]], [TAB_A])
+                self.assertEqual([item["reason"] for item in model["hidden"]], [reason])
 
-    def test_the_lone_bar_goes_when_the_last_worktree_without_a_tab_goes(self):
+    def test_one_tab_without_a_hidden_worktree_has_no_bar(self):
+        out = run_page(routes={"/api/tabs": tabs_body(TAB_A, hidden=[]), "/api/status": status_body()})
+        self.assertEqual(last_model(out), {"tabs": []})
+
+    def test_the_lone_bar_goes_when_the_last_hidden_worktree_goes(self):
         routes = {"/api/tabs": tabs_body(TAB_A, hidden=[{"name": "loose", "lastActivity": None, "reason": "unattached"}]), "/api/status": status_body()}
         out = run_page(routes=routes, steps=[{"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A, hidden=[])}, {"op": "poll"}])
         self.assertEqual(last_model(out), {"tabs": []})

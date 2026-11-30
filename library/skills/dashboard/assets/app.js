@@ -364,8 +364,8 @@
     if (!store.get("terminalNote")) alerts.push({ kind: "info", title: ["ui.wt.noteTitle", {}], body: ["ui.wt.noteBody", {}], dismiss: "note" });
     return { tabs, archive: { count: historyCount(), active: inArchive() }, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
-  // A server with ONE tab has no bar, unless a worktree is not attached: then the bar holds that tab and "show all" (no History, no alerts).
-  const loneBar = () => !st.multi && st.tabs.length === 1 && Array.isArray(st.hidden) && st.hidden.some((item) => item.reason === "unattached");
+  // A server with ONE tab has no bar, unless a worktree is hidden: then the bar holds that tab and "show all" (no History, no alerts).
+  const loneBar = () => !st.multi && st.tabs.length === 1 && Array.isArray(st.hidden) && st.hidden.length > 0;
   function loneModel() {
     const tab = st.tabs[0];
     return { tabs: [{ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active: true, waiting: false, readOnly: false, gone: false }],
