@@ -3205,7 +3205,10 @@ class Server(ThreadingHTTPServer):
         self.exclusive = exclusive
         self.proto_app = proto_app   # the `PrototypeApp` shared by the sockets of this project (accounts, sessions, limits); None = no session routes
         self.app = proto_app   # the name the prototype engine looks for (`--single-origin` hands it requests of this server)
-        ThreadingHTTPServer.__init__(self, address, handler)
+        proto_engine.retry_listen(lambda: ThreadingHTTPServer.__init__(self, address, handler))
+
+    def server_activate(self):
+        proto_engine.activate_listening(super().server_activate)
 
     def server_bind(self):
         # Windows lets a second process bind 127.0.0.1:<port> although 0.0.0.0:<port> is taken (the narrower address wins) and then receive

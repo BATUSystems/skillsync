@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Skill `ui-verify`, fixture `a11y/app.html`:** while it waits for the stored login, the view writes what it sees (number of `localStorage` keys, checks, milliseconds) into `#who` and into the storage key `ui-verify-a11y-waiting`, which the login test prints into its report; diagnostics of a test only, the audit works as before.
+
 ## [2.0.2] - 2026-11-29
 
 ### Breaking
