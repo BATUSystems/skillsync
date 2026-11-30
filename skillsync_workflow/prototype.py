@@ -47,7 +47,7 @@ from .plan_phases import parse_plan_phases
 from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_private_key, has_short_pair, has_url_password, named_values
 
 DEFAULT_ROOT = 'docs/prototypes'
-KNOWN_KEYS = ('root', 'theme', 'guidelines', 'commit_before_iteration', 'public_url', 'port', 'dark_theme')
+KNOWN_KEYS = ('root', 'theme', 'guidelines', 'commit_before_iteration', 'public_url', 'port', 'dark_theme', 'chat_accept')
 PUBLIC_URL_ENV = 'SKILLSYNC_PROTOTYPE_PUBLIC_URL'
 PORT_RANGE = (1024, 65535)
 THEME_PATH_KEYS = ('tokens_from', 'css', 'app_css')
@@ -865,10 +865,12 @@ def resolve_prototype_settings(section, root):
     """Validate the section and resolve its paths: dict with `errors`, `warnings`, `root`,
     `root_value`, `tokens_from`, `css`, `app_css`, `guidelines` (resolved `Path` or None) and
     `commit_before_iteration` (bool, default False; K40) and `dark_theme` (bool, default True; false = a light-only prototype),
+    `chat_accept` (bool, default True; false = no acceptance by a word in the chat of the session: `accept --offer`/`--chat` refuse),
     `dark_selectors` (frozenset of normalized extra dark selectors), `dark_media` (bool) and `map` (engine token: application token)."""
     settings = {'errors': [], 'warnings': [], 'root': None, 'root_value': DEFAULT_ROOT,
                 'tokens_from': None, 'css': None, 'app_css': None, 'guidelines': None, 'commit_before_iteration': False,
-                'public_url': None, 'port': None, 'dark_theme': True, 'dark_selectors': frozenset(), 'dark_media': False, 'map': {}}
+                'public_url': None, 'port': None, 'dark_theme': True, 'dark_selectors': frozenset(), 'dark_media': False, 'map': {},
+                'chat_accept': True}
     errors, warnings = settings['errors'], settings['warnings']
     if section is None:
         section = {}
@@ -890,6 +892,12 @@ def resolve_prototype_settings(section, root):
             errors.append('prototype.dark_theme: must be true or false (false = the prototypes have no dark theme and no theme button)')
         else:
             settings['dark_theme'] = flag
+    if 'chat_accept' in section:
+        flag = section['chat_accept']
+        if not isinstance(flag, bool):
+            errors.append('prototype.chat_accept: must be true or false (false = no acceptance by a word in the chat of the session)')
+        else:
+            settings['chat_accept'] = flag
     if 'port' in section:
         port = section['port']
         if isinstance(port, bool) or not isinstance(port, int) or not PORT_RANGE[0] <= port <= PORT_RANGE[1]:
@@ -3533,7 +3541,440 @@ def _accept_writing_preflight(targets, project):
                     pending=[name for name, _directory in targets])
 
 
-def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False, project=False, by=None, users=None):
+# ── Acceptance by a word in the chat of the session (CORE-2101-ACCEPTWORD) ───
+#
+# The agent makes an offer (`accept <slug> --offer`): the current iteration, the hashes of the offered screens, the code of their content and
+# a random `offerId` in `<project>/.skillsync/prototype/chat-offers/<slug>.json`, valid 24 h; the first 6 hex digits of `offerId` are the
+# tag of the offer in the line (`<code>-<tag>`), so a line names one offer. The user types the printed line in the chat of
+# the executing session; the agent passes it verbatim to `accept --chat`, which checks it against the offer and the current files in one
+# transaction under the lock of `comments.json`, uses the offer up and records `accept` with `via: chat`, `who` (the `prototype.chat_acceptor`
+# of the machine config), `quote` (the line) and `offerId`. The trust rests on the session recording the line of a person (as GO and CP do).
+
+CHAT_OFFERS_DIR = '.skillsync/prototype/chat-offers'
+CHAT_OFFER_TTL_MS = 24 * 3600 * 1000
+CHAT_OFFER_SKEW_MS = 5 * 60 * 1000   # an offer made later than this in the future of the clock is not trusted
+CHAT_OFFER_MAX_BYTES = 64 * 1024
+CHAT_OFFER_VERSION = 1
+CHAT_OFFER_DRAWS = 32   # draws of a fresh tag before `--offer` gives up (a repeat of 6 hex digits is rare)
+CHAT_IGNORE_ENTRY = '.skillsync/'   # the entry `link` adds to the `.gitignore` of a project
+_CHAT_CODE_RE = re.compile(r'[0-9a-f]{8}')
+_CHAT_WORD_HELP = ('one line: AKCEPTUJĘ <slug> v<N> <code>-<tag> wszystkie|<screens> or ACCEPT <slug> v<N> <code>-<tag> all|<screens> '
+                   '(the tag: 6 hex digits of the offer), nothing else (no dot, no second line, at most 500 characters)')
+
+
+def _new_chat_offer_id():
+    """A random `offerId` (32 hex digits) from the cryptographic generator."""
+    return secrets.token_hex(16)
+
+
+def chat_offer_tag(offer_id):
+    """The tag of an offer in the line: the first 6 hex digits of its `offerId`."""
+    return offer_id[:protocol_tokens.ACCEPT_TAG_LENGTH]
+
+
+def _taken_chat_tags(path, snapshot):
+    """The tags a new offer must not repeat: of the previous offer file (any readable `offerId`) and of every `offerId` in the journal."""
+    taken = set()
+    try:
+        data, _reason = read_regular_bytes(path, CHAT_OFFER_MAX_BYTES)
+        previous = json.loads(data.decode('utf-8')).get('offerId') if data is not None else None
+    except (OSError, ValueError, AttributeError):
+        previous = None
+    if isinstance(previous, str) and server.CHAT_OFFER_ID_RE.fullmatch(previous):
+        taken.add(chat_offer_tag(previous))
+    for operation in snapshot.operations:
+        payload = operation.get('payload') if isinstance(operation, dict) else None
+        offer_id = payload.get('offerId') if isinstance(payload, dict) else None
+        if isinstance(offer_id, str):
+            taken.add(chat_offer_tag(offer_id.lower()))
+    return taken
+
+
+def _draw_chat_offer_id(taken):
+    """An `offerId` whose tag is not in `taken`, drawn again on a repeat (or a value that is not 32 lower-case hex digits); 500
+    `write_failed` after `CHAT_OFFER_DRAWS` draws."""
+    for _ in range(CHAT_OFFER_DRAWS):
+        offer_id = _new_chat_offer_id()
+        if isinstance(offer_id, str) and server.CHAT_OFFER_ID_RE.fullmatch(offer_id) and chat_offer_tag(offer_id) not in taken:
+            return offer_id
+    raise server.OperationError(500, 'write_failed', f'no fresh offer tag after {CHAT_OFFER_DRAWS} draws; the previous offer is kept')
+
+
+def _ensure_chat_offers_ignored(repo, path):
+    """Keep `chat-offers/` out of git: when no rule ignores the offer file (`git check-ignore`; outside git or without git: always),
+    add `CHAT_IGNORE_ENTRY` to the `.gitignore` of the project with the appending rule of `link` (existing bytes stay). Returns the
+    relative path of the changed file or None; raises `PrototypeError`/`OSError`/`ValueError` when it cannot be written."""
+    probe = _git(repo, ['check-ignore', '-q', '--', _relative(path, repo)], timeout=10)
+    if probe is not None and probe.returncode == 0:
+        return None
+    ignore = Path(repo) / '.gitignore'
+    text = _ensure_lines(ignore, (CHAT_IGNORE_ENTRY,), CHAT_IGNORE_ENTRY + '\n')
+    if text is None:
+        return None
+    atomic_write(ignore, text)
+    return _relative(ignore, repo)
+
+
+def _chat_offer_path(repo, slug):
+    return Path(repo).joinpath(*CHAT_OFFERS_DIR.split('/'), f'{slug}.json')
+
+
+def _chat_prototype(repo, settings, slug):
+    """`(directory, None)` of an existing prototype `slug`, else `(None, BLOCKED unknown_prototype)`."""
+    if not valid_slug(slug) or settings['root'] is None or not is_prototype_dir(settings['root'], slug):
+        where = _relative_or_absolute(settings['root'], repo) if settings['root'] is not None else 'prototype.root'
+        return None, _blocked('unknown_prototype', f'no prototype {safe_text(str(slug))} under {where}')
+    directory = settings['root'] / slug
+    _, error = read_prototype_json(directory, slug)
+    if error:
+        return None, _blocked('unknown_prototype', error)
+    return directory, None
+
+
+def _write_chat_offer(repo, path, record):
+    """Write the offer atomically; every failure (a symbolic link or a file in the way, a read-only directory) is 500 `write_failed`."""
+    try:
+        current = Path(repo)
+        for part in CHAT_OFFERS_DIR.split('/'):
+            current = current / part
+            if current.is_symlink():
+                raise ValueError(f'{_relative(current, repo)} is a symbolic link')
+            if not current.exists():
+                current.mkdir()
+            elif not current.is_dir():
+                raise ValueError(f'{_relative(current, repo)} exists and is not a directory')
+        atomic_write(path, json.dumps(record, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
+    except (OSError, ValueError) as error:
+        raise server.OperationError(500, 'write_failed', f'the chat offer {_relative(path, repo)} cannot be written: '
+                                    f'{error or type(error).__name__}') from None
+
+
+def _offer_os_blocked(error):
+    """BLOCKED `write_failed` of an `OSError` of `--offer` (the screens, the lock or the state of the prototype cannot be read or written)."""
+    return _blocked('write_failed', f'the chat offer cannot be made: {error or type(error).__name__} (no offer written)')
+
+
+def _offer_chat_acceptance(repo, settings, slug, screens):
+    """`accept <slug> --offer [--screen sN ...]` after the flag and manifest checks: PASS with the line to type, else BLOCKED."""
+    if not settings['chat_accept']:
+        return _blocked('chat_accept_disabled', 'prototype.chat_accept is false in .github/.skillsync.yaml')
+    directory, refusal = _chat_prototype(repo, settings, slug)
+    if refusal is not None:
+        return refusal
+    store = _store(directory, slug)
+    try:
+        state = store.state()
+    except OSError as error:
+        return _offer_os_blocked(error)
+    if state == 'v1':
+        return _server_blocked(server.NeedsMigration())
+    chosen = []
+    for screen in screens:
+        if not isinstance(screen, str) or not server.SCREEN_ID_RE.fullmatch(screen):
+            return _blocked('unknown_screen', f'invalid screen id {safe_text(str(screen))!r}', screens=[screen])
+        if screen not in chosen:
+            chosen.append(screen)
+    path = _chat_offer_path(repo, slug)
+    skipped = []
+
+    def make():
+        info = server.screen_hashes(str(directory))
+        hashes = info['screens']
+        if chosen:
+            ambiguous = {item['screen'] for item in info['ambiguous'] if item['screen'] is not None}
+            unknown = [screen for screen in chosen if screen not in hashes and screen not in ambiguous]
+            if unknown:
+                raise server.OperationError(400, 'unknown_screen', server.unknown_screen_message(unknown, info['ambiguous']),
+                                            {'screens': unknown})
+            unclear = [screen for screen in chosen if screen not in hashes]
+            if unclear:
+                raise server.OperationError(400, 'ambiguous_screen', server.unknown_screen_message(unclear, info['ambiguous']),
+                                            {'screens': unclear})
+            wanted = sorted(chosen, key=server._utf16_key)
+        else:
+            skipped.extend({'slug': slug, 'screen': item['screen'], 'reason': item['problem']}
+                           for item in server.unique_problems(info['ambiguous']))
+            wanted = sorted(hashes, key=server._utf16_key)
+            if not wanted:
+                raise server.OperationError(400, 'unknown_screen', 'the prototype has no screen to accept', {'screens': []})
+        now = server.clock_ms(store.clock)
+        marker = server.read_writing(str(directory), now)
+        if marker is not None:
+            raise server.writing_conflict(slug, marker)
+        offered = {screen: hashes[screen] for screen in wanted}
+        snapshot = store.snapshot()
+        record = {'version': CHAT_OFFER_VERSION, 'offerId': _draw_chat_offer_id(_taken_chat_tags(path, snapshot)), 'slug': slug,
+                  'iteration': snapshot.fold['currentIteration'], 'mode': 'screens' if chosen else 'all',
+                  'screens': offered, 'code': server.chat_code(offered), 'createdAt': server.format_at(now),
+                  'expiresAt': server.format_at(now + CHAT_OFFER_TTL_MS)}
+        _write_chat_offer(repo, path, record)
+        return record
+
+    try:
+        with store.lock():
+            record = make()
+    except server.PrototypeServerError as error:
+        return _server_blocked(error)
+    except OSError as error:
+        return _offer_os_blocked(error)
+    screens_list = sorted(record['screens'], key=server._utf16_key)
+    tag = chat_offer_tag(record['offerId'])
+    line = protocol_tokens.accept_word_line(settings['language'], slug, record['iteration'], record['code'], tag,
+                                            None if record['mode'] == 'all' else screens_list)
+    report = {'status': 'PASS', 'slug': slug, 'iteration': record['iteration'], 'screens': screens_list, 'code': record['code'],
+              'tag': tag, 'offerId': record['offerId'], 'expiresAt': record['expiresAt'], 'offer': _relative_or_absolute(path, repo),
+              'line': line, 'message': _text(settings['language'], 'proto.cli.chatOfferLine', line=line)}
+    if skipped:
+        report['skippedScreens'] = skipped
+    try:
+        changed = _ensure_chat_offers_ignored(repo, path)
+    except (PrototypeError, OSError, ValueError) as error:
+        report['warnings'] = [f'.gitignore: could not add {CHAT_IGNORE_ENTRY} ({error}); keep {CHAT_OFFERS_DIR}/ out of commits']
+    else:
+        if changed is not None:
+            report['gitignore'] = changed
+    return report
+
+
+def _chat_acceptor(language, environ=None):
+    """`(login, config path, warnings, None)` of `prototype.chat_acceptor` from the machine config, or `(None, path, warnings, BLOCKED)` with
+    `machine_config_unreadable` (missing, not YAML, not a mapping), `machine_config_not_private` (wider than 0600; Windows: the ACL) or
+    `chat_acceptor_unset`. `warnings` names a config taken from `SKILLSYNC_CONFIG` (an agent could point it at a file of its own)."""
+    environ = os.environ if environ is None else environ
+    path = machine_config_path(environ)
+    warnings = []
+    if environ.get('SKILLSYNC_CONFIG'):
+        warnings.append(_text(language, 'proto.cli.chatConfigFromEnv', path=str(path)))
+    if not path.is_file():
+        return None, path, warnings, _blocked('machine_config_unreadable', f'the machine config {path} does not exist')
+    try:
+        data = read_yaml(path)
+    except (yaml.YAMLError, ValueError, OSError):
+        return None, path, warnings, _blocked('machine_config_unreadable', f'the machine config {path} cannot be read as a YAML mapping')
+    problem = server.private_file_problem(str(path))
+    if problem:
+        return None, path, warnings, _blocked('machine_config_not_private', problem)
+    warnings.extend(server.private_file_notes(str(path)))
+    section = data.get('prototype')
+    value = section.get('chat_acceptor') if isinstance(section, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        return None, path, warnings, _blocked('chat_acceptor_unset', _text(language, 'proto.cli.chatAcceptorUnset', path=str(path)))
+    return server.normalize_login(value), path, warnings, None
+
+
+def _chat_users_path(repo):
+    """`(users file path, None)` from the default place of the MAIN checkout (worktrees have no accounts), else `(None, BLOCKED
+    users_unreadable)`. The repository root is the nearest directory with `.git` above the project (the project keeps its path relative to
+    it); a linked worktree reads `mainPath` of `dashboard.read_worktree`; a damaged link or a worktree of a bare repository (no main
+    checkout) is refused; outside git the project's own file is used."""
+    top = next((candidate for candidate in (repo, *repo.parents) if os.path.lexists(candidate / '.git')), None)
+    if top is None:
+        return repo / USERS_DEFAULT, None
+    from .dashboard import read_worktree   # imported here: the modules must not import each other at load
+    info = read_worktree(top)
+    if info is None:
+        return None, _blocked('users_unreadable', f'the git link of {top} is damaged: the main checkout with the accounts cannot be found '
+                              '(git worktree repair)')
+    if info['kind'] == 'main':
+        base = top
+    elif info['mainPath'] is None:
+        return None, _blocked('users_unreadable', f'{top} is a worktree without a main checkout (a bare repository?): '
+                              f'the accounts ({USERS_DEFAULT}) are read only from the main checkout')
+    else:
+        base = Path(info['mainPath'])
+    return base / repo.relative_to(top) / USERS_DEFAULT, None
+
+
+def _chat_account(repo, login):
+    """`(record, None)` of the acceptor in the users file of the main checkout, else `(None, BLOCKED)`: `users_unreadable` (no file, wider
+    than 0600, not valid), `forbidden` (no account or no role acceptor/developer), `password_change_required`."""
+    path, refusal = _chat_users_path(repo)
+    if refusal is not None:
+        return None, refusal
+    users = server.UsersFile(str(path))
+    if not users.exists():
+        return None, _blocked('users_unreadable', f'no users file {path} (the accounts are read from the main checkout: '
+                              'skillsync prototype user add there)')
+    problem = users.permissions_problem()
+    if problem:
+        return None, _blocked('users_unreadable', problem)
+    try:
+        users.load(strict=True)
+        record = users.get(login)
+    except (server.UserError, OSError) as error:
+        return None, _blocked('users_unreadable', f'{path}: {getattr(error, "message", None) or error}')
+    if record is None or not server.has_privileged_role(record):
+        return None, _blocked('forbidden', f'prototype.chat_acceptor must be an account with the role acceptor or developer (checked in {path})')
+    if record['mustChange']:
+        return None, _blocked('password_change_required', f'{login} must change the password first (sign in to the server)')
+    return record, None
+
+
+def _offer_missing(slug, why):
+    return server.OperationError(409, 'chat_offer_missing', f'no usable chat offer for {slug} ({why}): make a new one with '
+                                 f'`skillsync prototype accept <project> {slug} --offer` and show its line')
+
+
+def _read_chat_offer(path, slug):
+    """The offer of `slug` (validated), else 409 `chat_offer_missing` (none, not a regular file, too large, not valid)."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        raise _offer_missing(slug, 'none') from None
+    except OSError as error:
+        raise _offer_missing(slug, str(error) or type(error).__name__) from None
+    if not stat.S_ISREG(info.st_mode):
+        raise _offer_missing(slug, 'not a regular file')
+    if info.st_size > CHAT_OFFER_MAX_BYTES:
+        raise _offer_missing(slug, 'too large')
+    try:
+        data = json.loads(Path(path).read_bytes().decode('utf-8'))
+    except (OSError, ValueError):
+        raise _offer_missing(slug, 'unreadable') from None
+    screens = data.get('screens') if isinstance(data, dict) else None
+    valid = (isinstance(data, dict) and data.get('version') == CHAT_OFFER_VERSION and data.get('slug') == slug
+             and isinstance(data.get('offerId'), str) and server.CHAT_OFFER_ID_RE.fullmatch(data['offerId'])
+             and isinstance(data.get('iteration'), int) and not isinstance(data['iteration'], bool) and data['iteration'] >= 1
+             and data.get('mode') in ('all', 'screens') and isinstance(data.get('code'), str) and _CHAT_CODE_RE.fullmatch(data['code'])
+             and server.parse_at(data.get('createdAt')) is not None and isinstance(screens, dict) and screens
+             and all(isinstance(key, str) and server.SCREEN_ID_RE.fullmatch(key) and isinstance(value, str)
+                     and server.HASH_RE.fullmatch(value) for key, value in screens.items()))
+    if not valid:
+        raise _offer_missing(slug, 'not a valid offer')
+    return data
+
+
+def _chat_record_build(store, directory, path, slug, word, line, login):
+    """`build(snapshot)` of the chat transaction: writing marker, offer, its age, screens, iteration, code; uses the offer up; the `accept`."""
+    def build(snapshot):
+        now = server.clock_ms(store.clock)
+        marker = server.read_writing(str(directory), now)
+        if marker is not None:
+            raise server.writing_conflict(slug, marker)
+        offer = _read_chat_offer(path, slug)
+        if word['tag'] != chat_offer_tag(offer['offerId']):
+            raise _offer_missing(slug, 'the tag of the line is not the tag of the current offer (a replaced, expired or used offer)')
+        for operation in snapshot.operations:
+            payload = operation.get('payload') if isinstance(operation, dict) else None
+            if operation.get('type') == 'accept' and isinstance(payload, dict) and payload.get('offerId') == offer['offerId']:
+                raise _offer_missing(slug, f'the offer {offer["offerId"]} is already used')
+        created = server.parse_at(offer['createdAt'])
+        if created > now + CHAT_OFFER_SKEW_MS:
+            raise _offer_missing(slug, 'made in the future')
+        if now - created >= CHAT_OFFER_TTL_MS:
+            raise server.OperationError(409, 'chat_offer_expired', f'the chat offer for {slug} is older than 24 h: make a new one with '
+                                        f'`skillsync prototype accept <project> {slug} --offer`')
+        hashes = server.screen_hashes(str(directory))['screens']
+        offered = list(offer['screens'])
+        folded = {screen.lower() for screen in offered}
+        if (word['all'] != (offer['mode'] == 'all') or len(folded) != len(offered)
+                or (not word['all'] and {screen.lower() for screen in word['screens']} != folded)):
+            raise server.OperationError(409, 'screens_changed', 'the screens of the line are not the screens of the offer: '
+                                        + ', '.join(sorted(offered, key=server._utf16_key)) + (' (all)' if offer['mode'] == 'all' else ''))
+        vanished = [screen for screen in offered if screen not in hashes]
+        if vanished:
+            raise server.OperationError(409, 'screens_changed', 'a screen of the offer is gone or ambiguous: ' + ', '.join(vanished))
+        if word['iteration'] != offer['iteration'] or offer['iteration'] != snapshot.fold['currentIteration']:
+            raise server.OperationError(409, 'iteration_changed', f'the line names v{word["iteration"]}, the offer v{offer["iteration"]}, '
+                                        f'the prototype is at v{snapshot.fold["currentIteration"]}')
+        current = {screen: hashes[screen] for screen in offered}
+        if word['code'] != offer['code'] or offer['code'] != server.chat_code(current) or current != offer['screens']:
+            raise server.OperationError(409, 'code_mismatch', 'the code of the line, of the offer and of the current screens differ: '
+                                        'the content changed since the offer (make a new one)')
+        partial = {'type': 'accept', 'by': 'agent',
+                   'payload': {'scope': 'all' if word['all'] else 'screen', 'screens': dict(offer['screens']),
+                               'iteration': offer['iteration'], 'via': 'chat', 'who': login, 'quote': line, 'offerId': offer['offerId']}}
+        _chat_record_preflight(store, snapshot, partial, now)
+        try:
+            os.unlink(path)
+        except OSError as error:
+            raise server.OperationError(500, 'write_failed', f'the chat offer cannot be removed ({error}); nothing is accepted') from None
+        return partial
+    return build
+
+
+def _chat_record_preflight(store, snapshot, partial, now):
+    """The refusals of `transaction_locked` that come after `build` (the size limit of `comments.json`, the schema of the operation),
+    checked before the offer is used up: each is 500 `write_failed` with the offer kept and nothing accepted (D1)."""
+    if snapshot.size >= store.max_bytes:
+        raise server.OperationError(500, 'write_failed', f'comments.json reached the size limit ({snapshot.size} bytes); the offer is kept, '
+                                    'nothing is accepted')
+    trial = {'id': server.new_operation_id(now, snapshot.index['maxNewId']), 'type': partial['type'], 'at': server.format_at(now),
+             'by': partial['by'], 'payload': partial['payload']}
+    try:
+        server.validate_operation(trial, origin='file')
+    except server.OperationError as error:
+        raise server.OperationError(500, 'write_failed', f'the acceptance cannot be recorded ({error.message or error.code}); '
+                                    'the offer is kept, nothing is accepted') from None
+
+
+def _chat_accept(repo, settings, line):
+    """`accept --chat "<line>"` after the flag and manifest checks: the list of the spec in its order (every refusal BLOCKED, nothing written)."""
+    if not settings['chat_accept']:
+        return _blocked('chat_accept_disabled', 'prototype.chat_accept is false in .github/.skillsync.yaml')
+    word = protocol_tokens.parse_accept_word(line)
+    if word is None:
+        return _blocked('chat_word_invalid', 'the line is not an acceptance word; expected ' + _CHAT_WORD_HELP)
+    slug = word['slug']
+    directory, refusal = _chat_prototype(repo, settings, slug)
+    if refusal is not None:
+        return refusal
+    store = _store(directory, slug)
+    try:
+        state = store.state()
+    except OSError as error:
+        return _blocked('write_failed', f'the prototype {slug} cannot be read: {error or type(error).__name__} (nothing is accepted)')
+    if state == 'v1':
+        return _server_blocked(server.NeedsMigration())
+    login, config, warnings, refusal = _chat_acceptor(settings['language'])
+    extra = {'machineConfig': str(config)}
+    if warnings:
+        extra['warnings'] = warnings
+    if refusal is not None:
+        return dict(refusal, **extra)
+    _record, refusal = _chat_account(repo, login)
+    if refusal is not None:
+        return dict(refusal, **extra)
+    path = _chat_offer_path(repo, slug)
+    try:
+        result = store.transaction(_chat_record_build(store, directory, path, slug, word, line, login))
+    except server.PrototypeServerError as error:
+        return _server_blocked(error, **extra)
+    except OSError as error:
+        return _blocked('write_failed', str(error) or type(error).__name__, **extra)
+    operation = result.operations[0]
+    report = {'status': 'PASS', 'accepted': [{'slug': slug, 'screens': sorted(operation['payload']['screens'], key=server._utf16_key)}],
+              'skipped': [], 'who': login, 'via': 'chat', 'quote': line, 'offerId': operation['payload']['offerId']}
+    report.update(extra)
+    return report
+
+
+def _given(flags):
+    """The names of the flags of `[(flag, present)]` that were given."""
+    return [flag for flag, present in flags if present]
+
+
+def chat_acceptance(root, manifest, slug=None, screens=None, all_screens=False, project=False, by=None, users=None, offer=False, chat=None):
+    """`accept --offer` and `accept --chat` (CORE-2101-ACCEPTWORD): no terminal, no password. A bad `prototype.chat_accept` is a manifest
+    error first; then `chat_flags_conflict` and the list of the spec (p. 1 for the offer, p. 4 for the line)."""
+    repo = Path(root).resolve()
+    settings = _settings(repo, manifest)
+    if chat is not None:
+        conflict = _given([('<slug>', slug is not None), ('--by', by is not None), ('--users', users is not None),
+                           ('--screen', bool(screens)), ('--all', bool(all_screens)), ('--project', bool(project)), ('--offer', bool(offer))])
+        if conflict:
+            return _blocked('chat_flags_conflict', '--chat takes the slug, iteration, code and screens only from the line; not with '
+                            + ', '.join(conflict))
+        return _chat_accept(repo, settings, chat)
+    conflict = _given([('--by', by is not None), ('--users', users is not None), ('--all', bool(all_screens)), ('--project', bool(project))])
+    if conflict:
+        return _blocked('chat_flags_conflict', '--offer takes <slug> and --screen only; not with ' + ', '.join(conflict))
+    if slug is None:
+        return _blocked('unknown_prototype', '--offer needs <slug>')
+    return _offer_chat_acceptance(repo, settings, slug, list(screens or []))
+
+
+def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False, project=False, by=None, users=None, offer=False, chat=None):
     """`accept` (K24, K43): acceptance of screens of the current files by a human at a terminal.
 
     Scope `screen` (`slug` + `--screen` …), `all` (`slug` + `--all`) or `project` (every v2 prototype, in
@@ -3545,7 +3986,10 @@ def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False,
     again under the prototype lock; `--project` checks every prototype with screens first (`writing` list).
     BLOCKED (exit 2) carries `error`; a failure in `project` lists `accepted` and `pending`.  Screens whose
     section is ambiguous (duplicate id, unclosed) are left out of `all`/`project` and listed in `skippedScreens`.
+    `offer`/`chat` take the path of the acceptance by a word in the chat of the session (`chat_acceptance`), without a terminal.
     """
+    if offer or chat is not None:
+        return chat_acceptance(root, manifest, slug, screens, all_screens, project, by, users, offer=offer, chat=chat)
     if not _stdin_is_tty():
         return _blocked('tty_required', 'accept needs a terminal: the password of --by is read from the TTY')
     screens = list(screens or [])
@@ -5309,7 +5753,7 @@ def _cmd_restore(args, root, manifest, layerset):
 
 def _cmd_accept(args, root, manifest, layerset):
     return accept_prototype(root, manifest, args.slug, args.screens, args.all_screens, args.project, args.by,
-                            users=args.users)
+                            users=args.users, offer=args.offer, chat=args.chat)
 
 
 def _cmd_gate(args, root, manifest, layerset):
@@ -5565,16 +6009,23 @@ def register(subparsers):
     restore_mode.add_argument('--dry-run', action='store_true', help='Report the effects, write nothing')
     restore_mode.add_argument('--resume', action='store_true', help='Finish an interrupted restore')
     restore.set_defaults(func=_run(_cmd_restore))
-    accept = actions.add_parser('accept', description='Record the acceptance of screens of the current files by an acceptor. A human at a terminal types the password of --by; blocked while the agent is still writing screens.',
-        help='Accept screens of the current files (human at a terminal: password of --by from the TTY; '
-                                          'BLOCKED writing_in_progress while the agent is still writing screens)')
+    accept = actions.add_parser('accept', description='Record the acceptance of screens of the current files by an acceptor. A human at a terminal types the password of --by; '
+        'or, without a terminal, the agent makes an offer (--offer) and records the line the user typed in the chat of this session (--chat). '
+        'Blocked while the agent is still writing screens.',
+        help='Accept screens of the current files (human at a terminal: password of --by from the TTY; or --offer, then --chat with the line '
+             'the user typed; BLOCKED writing_in_progress while the agent is still writing screens)')
     _common(accept)
     accept.add_argument('slug', nargs='?', help='Prototype slug (not with --project)')
     accept.add_argument('--screen', dest='screens', action='append', metavar='sN', help='Screen to accept (repeatable)')
     accept.add_argument('--all', dest='all_screens', action='store_true', help='Accept every screen of the prototype')
     accept.add_argument('--project', action='store_true', help='Accept every v2 prototype of the project (v1 skipped)')
-    accept.add_argument('--by', required=True, help='Login of the acceptor (role acceptor or developer)')
+    accept.add_argument('--by', help='Login of the acceptor (role acceptor or developer); required without --offer and --chat')
     accept.add_argument('--users', help=f'Users file, relative to the project (default {USERS_DEFAULT})')
+    accept.add_argument('--offer', action='store_true', help='Make an offer of acceptance by a word in the chat (the slug, '
+                        '--screen or every screen) and print the line the user types; valid 24 h, a new offer replaces it')
+    accept.add_argument('--chat', metavar='LINE', help='Record the acceptance from the line the user typed in the chat of this session, '
+                        'verbatim (slug, iteration, code and screens come only from the line; the acceptor is prototype.chat_acceptor '
+                        'of the machine config)')
     accept.set_defaults(func=_run(_cmd_accept))
     gate = actions.add_parser('gate', description='Check that the prototypes named by a plan (Prototyp: lines) or by slugs are accepted. Read only; exits 1 when something is missing.',
         help='Check that the prototypes of a plan (Prototyp: lines) or the named slugs are accepted (exit 1 = missing)')

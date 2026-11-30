@@ -301,7 +301,8 @@ class RunLineEnglish(unittest.TestCase):
 
 
 class LeafModule(unittest.TestCase):
-    ALLOWED = {'re', 'typing', 'dataclasses', 'collections', 'collections.abc', '__future__'}
+    # `unicodedata`: NFC of the line of the acceptance by a word (`parse_accept_word`, CORE-2101-ACCEPTWORD); a stdlib module without side effects
+    ALLOWED = {'re', 'typing', 'dataclasses', 'collections', 'collections.abc', '__future__', 'unicodedata'}
 
     def test_imports_only_stdlib_leaf(self) -> None:
         self.assertTrue(MODULE_PATH.is_file(), f'brak {MODULE_PATH}')

@@ -1,4 +1,7 @@
 {
+ "proto.cli.chatAcceptorUnset": "brak prototype.chat_acceptor w {path}: człowiek wpisuje tam login konta z rolą acceptor lub developer (chmod 600); do tego czasu akceptacja słowem nic nie zapisuje",
+ "proto.cli.chatConfigFromEnv": "config maszyny wskazuje SKILLSYNC_CONFIG ({path}): akceptujący pochodzi z tego pliku; sprawdź, że to plik właściciela, a nie wskazany przez agenta",
+ "proto.cli.chatOfferLine": "Poproś użytkownika, żeby w czacie tej sesji wpisał dokładnie tę linię (ważna 24 h): {line}",
  "proto.cli.dashboardHint": "Te same prototypy serwuje strona statusu, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (konta z rolą approver logują się tylko tam).",
  "proto.cli.notInGit": "{path} nie leży w kopii roboczej gita: przywracanie z UI wyłączone (source writes off)",
  "proto.cli.promptPassword": "Hasło: ",

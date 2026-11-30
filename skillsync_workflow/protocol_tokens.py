@@ -12,6 +12,7 @@ Rodzaje (`kind`):
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 
@@ -75,6 +76,9 @@ TOKENS: dict[str, Token] = {
     'waiting_acceptance': _t('akceptacja prototypu', 'acceptance of prototype', 'skills'),
     'waiting_answer': _t('odpowiedź', 'answer', 'skills'),
     'fix_word': _t('POPRAW', 'FIX', 'skills'),
+    # Słowo akceptacji prototypu w czacie sesji (`prototype accept --chat`): pierwszy wyraz linii i wyraz „wszystkie ekrany oferty”.
+    'accept_word': _t('AKCEPTUJĘ', 'ACCEPT', 'parsed'),
+    'accept_all': _t('wszystkie', 'all', 'parsed'),
 }
 
 # Pary sekcji kontroli gotowości (`readiness`): nagłówek pasuje do któregokolwiek członka pary.
@@ -282,3 +286,68 @@ _ACCEPTANCE_TITLE = re.compile('^[ \\t]*' + ci(ACCEPTANCE_PATTERN))
 def acceptance_title(title: str) -> bool:
     """Czy tytuł kroku planu to krok akceptacyjny (`Odbiór` albo `Acceptance`)."""
     return _ACCEPTANCE_TITLE.match(title) is not None
+
+
+# Linia akceptacji prototypu w czacie sesji: `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> wszystkie|<ekrany>` albo
+# `ACCEPT <slug> v<N> <kod>-<znacznik> all|<ekrany>`; kod = 8 znaków hex treści, znacznik = 6 znaków hex oferty (początek `offerId`).
+# Przed porównaniem: NFC, obcięcie spacji z brzegów, kilka spacji jak jedna, bez rozróżniania wielkości liter; `AKCEPTUJE` bez ogonka też.
+# Każda inna treść (kropka, drugi wiersz, tab lub inny biały znak, inne słowo, mieszanie języków, brak lub zły znacznik, ponad 500 znaków)
+# nie jest zgodą: None.
+ACCEPT_WORD_MAX = 500
+_ACCEPT_BREAKS = frozenset('\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029')
+_ACCEPT_SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+_ACCEPT_ITERATION = re.compile(r'v([1-9][0-9]{0,8})')
+_ACCEPT_CODE = re.compile(r'([0-9a-f]{8})-([0-9a-f]{6})')
+ACCEPT_TAG_LENGTH = 6
+_ACCEPT_SCREEN = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,63}')
+
+
+def _accept_words() -> dict[str, str]:
+    """`{wyraz małymi literami: język}` pierwszego wyrazu linii (polski także bez ogonka)."""
+    pl, en = names('accept_word')
+    words = {pl.lower(): 'pl', en.lower(): 'en'}
+    words[unicodedata.normalize('NFC', pl.lower()).replace('ę', 'e')] = 'pl'
+    return words
+
+
+def parse_accept_word(text: object) -> dict | None:
+    """`{language, slug, iteration, code, tag, all, screens}` linii akceptacji albo None, gdy to nie jest zgoda.
+
+    `slug`, `code` i `tag` (znacznik oferty) małymi literami, `screens` w kolejności z linii (pisownia z linii), `all` dla `wszystkie`/`all` jako jedynego
+    wyrazu po kodzie (w języku pierwszego wyrazu). Powtórzony ekran (bez rozróżniania wielkości liter) i pusta lista ekranów to None."""
+    if not isinstance(text, str) or len(text) > ACCEPT_WORD_MAX:
+        return None
+    text = unicodedata.normalize('NFC', text)
+    # wyrazy rozdziela tylko spacja (obcinana z brzegów); tab, inny biały znak i znak nowej linii = nie zgoda
+    if len(text) > ACCEPT_WORD_MAX or any(char in _ACCEPT_BREAKS or (char != ' ' and char.isspace()) for char in text):
+        return None
+    parts = [part for part in text.strip(' ').split(' ') if part]
+    if len(parts) < 5:
+        return None
+    language = _accept_words().get(parts[0].lower())
+    slug, iteration, marked = parts[1].lower(), _ACCEPT_ITERATION.fullmatch(parts[2].lower()), _ACCEPT_CODE.fullmatch(parts[3].lower())
+    if language is None or not _ACCEPT_SLUG.fullmatch(slug) or iteration is None or marked is None:
+        return None
+    rest = parts[4:]
+    every = {word.lower() for word in names('accept_all')}
+    own = names('accept_all')[0 if language == 'pl' else 1].lower()
+    result = {'language': language, 'slug': slug, 'iteration': int(iteration.group(1)), 'code': marked.group(1), 'tag': marked.group(2),
+              'all': False, 'screens': []}
+    if len(rest) == 1 and rest[0].lower() == own:
+        result['all'] = True
+        return result
+    seen = set()
+    for screen in rest:
+        key = screen.lower()
+        if key in every or key in seen or not _ACCEPT_SCREEN.fullmatch(screen):
+            return None
+        seen.add(key)
+    result['screens'] = rest
+    return result
+
+
+def accept_word_line(language: str, slug: str, iteration: int, code: str, tag: str, screens: list[str] | None) -> str:
+    """Linia do wpisania w czacie w języku `language` (`pl`/`en`): `<kod>-<znacznik>`, `screens` None = wszystkie ekrany oferty."""
+    index = 1 if language == 'en' else 0
+    tail = names('accept_all')[index] if screens is None else ' '.join(screens)
+    return f'{names("accept_word")[index]} {slug} v{iteration} {code}-{tag} {tail}'
