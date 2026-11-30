@@ -1136,6 +1136,11 @@ class DiscoverAttached(Layout):
         self.assertEqual(self.reasons(self.discover()), {"bare": "inactive"})
         self.assertAlmostEqual(self.discover(inactive_days=30).tabs[1].last_activity, NOW - 8 * DAY, delta=2)
 
+    def test_a_marker_in_the_main_checkout_is_no_activity(self) -> None:
+        before = self.discover().tabs[0].last_activity
+        attach(self.main, mtime=NOW + 40 * DAY)
+        self.assertEqual(self.discover().tabs[0].last_activity, before)
+
     def test_newer_work_beats_an_old_marker(self) -> None:
         wt = self.add_worktree("busy")
         attach(wt, mtime=NOW - 30 * DAY)

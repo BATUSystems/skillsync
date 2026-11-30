@@ -681,7 +681,7 @@ Blokada zapisu statusu: `plan archive`, `plan unarchive`, `plan abandon` i `plan
 | `worktree_rejected` | `attach`, `detach` | `attach`: katalog nie jest głównym katalogiem ani worktree z poprawnym powiązaniem zwrotnym (także katalog spoza gita, podkatalog, `bare`); `detach`: katalog nie ma znacznika i nie jest katalogiem głównym checkoutu (bez wpisu worktree i bez `.git`): podaj katalog główny worktree |
 | `worktree_excluded` | `attach` | worktree jest wykluczony |
 | `marker_unsafe` | `attach`, `detach` | `.skillsync` albo znacznik jest dowiązaniem albo nie jest zwykłym katalogiem lub plikiem; nic nie zostało zmienione |
-| `marker_failed` | `attach`, `detach` | błąd systemu plików przy zapisie, ustawianiu czasu albo usuwaniu |
+| `marker_failed` | `attach`, `detach` | błąd systemu plików przy zapisie, ustawianiu czasu albo usuwaniu (cudzy znacznik z prawem zapisu odświeża się: oba czasy na teraz) |
 
 #### `dashboard serve --detach` i `dashboard stop`
 

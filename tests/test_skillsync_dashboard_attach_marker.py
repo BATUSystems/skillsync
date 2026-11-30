@@ -157,6 +157,24 @@ class Command(wtt.Layout):
                 mock.patch.object(attach_cmd.os, "utime", side_effect=PermissionError(1, "Operation not permitted")):
             self.blocked("attach", self.wt, "marker_failed")
 
+    def test_a_marker_of_another_owner_that_may_be_written_is_still_refreshed(self) -> None:
+        self.passes("attach", self.wt, changed=True)
+        age_marker(self.wt, 30 * DAY)
+        real = os.utime
+
+        def owner_only(path, *args, **kwargs):
+            if "ns" in kwargs:
+                raise PermissionError(1, "Operation not permitted")
+            return real(path, *args, **kwargs)
+
+        by_descriptor = attach_cmd._by_descriptor()   # asked before `os.utime` is replaced (it is looked up in `os.supports_dir_fd`)
+        no_follow = os.utime in os.supports_follow_symlinks
+        with mock.patch.object(attach_cmd, "_by_descriptor", return_value=by_descriptor), \
+                mock.patch.object(attach_cmd, "_utime_takes_no_follow", return_value=no_follow), \
+                mock.patch.object(attach_cmd.os, "utime", side_effect=owner_only):
+            self.passes("attach", self.wt, changed=False)
+        self.assertGreater((self.wt / MARKER).stat().st_mtime, time.time() - 60)
+
     def test_without_follow_symlinks_support_the_time_is_still_refreshed(self) -> None:
         self.passes("attach", self.wt, changed=True)
         age_marker(self.wt, 30 * DAY)
@@ -395,6 +413,11 @@ class MarkerSwappedAfterTheCheck(wtt.Layout):
         with mock.patch.object(attach_cmd, "_present", return_value=checked):
             code, answer, _out, err = run("attach", wt)
         self.assertEqual(code, 0, (answer, err))
+        real = attach_cmd._present
+        answers = iter([checked])
+        with mock.patch.object(attach_cmd, "_present", side_effect=lambda *args: next(answers, None) or real(*args)):
+            code, answer, _out, err = run("attach", wt)   # the check after the write sees the link
+        self.assertEqual((code, answer["code"]), (2, "marker_unsafe"), err)
         after = target.stat()
         self.assertEqual((after.st_mtime_ns, after.st_atime_ns, target.read_bytes()), (before.st_mtime_ns, before.st_atime_ns, b"keep"))
 

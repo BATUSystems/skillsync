@@ -35,7 +35,7 @@ def _unsafe() -> Refused:
 
 def _by_descriptor() -> bool:
     return (hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
-            and all(call in os.supports_dir_fd for call in (os.open, os.stat, os.unlink, os.utime)))
+            and all(call in os.supports_dir_fd for call in (os.open, os.stat, os.unlink)))
 
 
 def _utime_takes_no_follow() -> bool:
@@ -69,11 +69,21 @@ def _present(path: str, keywords: dict) -> os.stat_result | None:
     return info
 
 
-def _refresh(path: str, keywords: dict, info: os.stat_result) -> None:
-    """Set the modification time of the marker to now; the access time and the content stay."""
+def _refresh(directory: str, path: str, keywords: dict, info: os.stat_result) -> None:
+    """Set the modification time of the marker to now; the access time and the content stay. A caller who may write the marker but does not own it may
+    not set a time of their choice: then both times are set to now. The marker is checked again afterwards: one swapped for a link is refused."""
+    if keywords and os.utime not in os.supports_dir_fd:   # `utime` alone cannot go by the descriptor: by the full path, as without `dir_fd`
+        target, extra = os.path.join(directory, MARKER), {}
+    else:
+        target, extra = path, dict(keywords)
     if _utime_takes_no_follow():
-        keywords = {**keywords, "follow_symlinks": False}
-    os.utime(path, ns=(info.st_atime_ns, time.time_ns()), **keywords)
+        extra["follow_symlinks"] = False
+    try:
+        os.utime(target, ns=(info.st_atime_ns, time.time_ns()), **extra)
+    except PermissionError:
+        os.utime(target, None, **extra)
+    if _present(path, keywords) is None:
+        raise FileNotFoundError(target)
 
 
 def write_marker(root: str) -> bool:
@@ -97,7 +107,7 @@ def _create_marker(directory: str) -> bool:
         info = _present(path, keywords)
         if info is not None:
             try:
-                _refresh(path, keywords, info)
+                _refresh(directory, path, keywords, info)
                 return False
             except FileNotFoundError:
                 pass   # removed meanwhile: made again
