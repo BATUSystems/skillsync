@@ -146,8 +146,9 @@ class TrackerErrors(WorkflowFixture):
         for _ in range(100_000):
             nested = [nested]
         answer = {'id': '1', 'title': nested}
-        with mock.patch.object(tracker_http, 'invoke', return_value=answer):
+        with mock.patch.object(tracker_http, 'invoke', return_value=answer) as invoke:
             code, report, output = self.command()
+        invoke.assert_called_once()
         self.assertEqual((code, report['status']), (2, 'BLOCKED'))
         self.assert_clean(json.dumps(report), output)
 
