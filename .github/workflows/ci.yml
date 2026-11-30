@@ -426,6 +426,8 @@ jobs:
           $env:PATH = "$fake;$env:PATH"
           $env:UV_TOOL_DIR = "$fake\uv-tools"
           $env:UV_TOOL_BIN_DIR = "$fake\uv-bin"
+          # PowerShell 7.4+: with ErrorActionPreference Stop a non-zero exit of a native command throws before the check below.
+          $PSNativeCommandUseErrorActionPreference = $false
           powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
           if ($LASTEXITCODE -ne 2) { throw "expected exit code 2 for a foreign skillsync, got $LASTEXITCODE" }
       - name: Uninstall the tool
