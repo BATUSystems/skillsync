@@ -610,6 +610,13 @@ class BuildClaudeMcpTests(TempProjectMixin, unittest.TestCase):
         self.assertEqual(self.read_mcp(), existing)
         self.assertEqual(before, self.mcp_path().stat().st_mtime_ns)
 
+    def test_former_default_stays_when_the_current_one_is_under_another_name(self):
+        existing = {"mcpServers": {"chrome-devtools": self.FORMER_DEFAULT,
+                                   "browser": skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"]}}
+        self.mcp_path().write_text(json.dumps(existing), encoding="utf-8")
+        skillsync.build_claude_mcp(self.project_dir, {}, self.config)
+        self.assertEqual(self.read_mcp(), existing)
+
     def test_pinned_default_under_another_name_is_not_duplicated(self):
         existing = {"mcpServers": {"browser": skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"]}}
         self.mcp_path().write_text(json.dumps(existing), encoding="utf-8")

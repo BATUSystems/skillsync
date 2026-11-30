@@ -343,6 +343,16 @@ class ManagedDirectoryBlocked(BoundaryCase):
                     self.assert_unchanged(project, before_project)
                     self.assert_blocked(process, '.github', target)
 
+    def test_control_github_linked_inside_the_project_without_a_manifest_is_only_a_warning(self):
+        project = child(self.work / 'p', self.fresh('proj'))
+        target = child(project, 'real-github')   # inside the project, no manifest behind it
+        target.mkdir(parents=True)
+        self.plant(project / '.github', target)
+        before = self.state_of(project)
+        process = self.link_ok(project)
+        self.assert_unchanged(project, before)
+        self.assertRegex(process.output, r'\[warn\] Missing manifest')
+
     def github_skills_to(self, where):
         """A project (nested, so that its ancestor holds only test data) whose `.github/skills` resolves to `where`."""
         nest = self.fresh('nest')

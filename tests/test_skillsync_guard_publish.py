@@ -147,8 +147,8 @@ TABLE = [
     R('c56', 'cel', PR, 'P', 'for d in a\ndo\ncd ../feat\ndone\ngit push', repo='main'),
     # review S-2/3 m2: a pipeline does not bring the old directories back; two `&& cd` keep both earlier candidates
     R('c57', 'cel', NONE, '', 'git status && cd ../feat && git log | cat && git push', repo='main', pair='c50'),
-    R('c58', 'cel', PR, 'P', 'git status && cd ../main && cd ../feat; git push', repo='wip'),
-    R('c59', 'cel', PR, 'P', 'git status && cd ../main && cd ../feat && true; git push', repo='wip'),
+    R('c58', 'cel', PR, 'P', 'git status && cd ../main && cd ../feat; git push', repo='feat'),
+    R('c59', 'cel', PR, 'P', 'git status && cd ../main && cd ../feat && true; git push', repo='feat'),
     # --- change of state in the same command (D2) ----------------------------------------------------------------------------------------------
     R('s01', 'stan', BOTH, 'U', 'git switch main && git push'),
     R('s02', 'stan', BOTH, 'UF', 'git switch main && git push -f origin HEAD'),
@@ -401,6 +401,13 @@ TABLE = [
     R('a06', 'opakowania', BOTH, 'E', 'systemd-run --user --scope gh release create v2'),
     R('a07', 'opakowania', BOTH, 'M', 'flock /run/lock/x.lock gh pr merge 5'),
     R('a08', 'opakowania', BOTH, 'FP', "bash -c 'git push --force origin main'"),
+    # S-8: the value of an option of sudo is not the command
+    R('a23', 'opakowania', BOTH, 'FP', 'sudo -D /x git push --force origin feat:main'),   # a literal source:target: no question to git
+    R('a24', 'opakowania', BOTH, 'M', 'sudo -nR /x gh pr merge 5'),
+    R('a25', 'opakowania', BOTH, 'T', 'sudo -T 5 git push --tags'),
+    R('a26', 'opakowania', BOTH, 'U', 'env -C../main git push'),                  # attached value: the directory is unknown
+    R('a27', 'opakowania', BOTH, 'FP', 'sudo -D/srv/project git push --force origin feat:main'),
+    R('a28', 'opakowania', BOTH, 'M', 'sudo -uroot gh pr merge 5'),
     R('a09', 'opakowania', BOTH, 'M', 'sh -c "gh pr merge 5"'),
     R('a10', 'opakowania', BOTH, 'E', "eval 'gh release create v2'"),
     R('a11', 'opakowania', BOTH, 'T', "bash -lc 'git push --tags'"),

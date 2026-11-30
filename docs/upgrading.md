@@ -40,7 +40,7 @@ Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md
 
 | Nr | Zmiana | Kogo dotyczy | Co zrobić |
 |---|---|---|---|
-| 1 | Hak odmawia (sesja główna i podumysły): pusha wymuszonego na gałąź chronioną (`delivery.base`, `main`, `master`, `develop`), usunięcia gałęzi chronionej, pusha tagów, merge, release i zapisu na refy chronione | każdy projekt z Claude Code | wydanie, tag i merge tylko po jawnym poleceniu użytkownika, przez wyjątek `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>`; dla merge powód z cytatem polecenia w „…” albo "…" (bez cytatu: odmowa); podumysł nie ma wyjątku |
+| 1 | Hak odmawia (sesja główna i podumysły): pusha wymuszonego na gałąź chronioną (`delivery.base`, `main`, `master`, `develop`), usunięcia gałęzi chronionej, pusha tagów, merge, release i zapisu na refy chronione | każdy projekt z Claude Code | wydanie, tag i merge tylko po jawnym poleceniu użytkownika, przez wyjątek `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>` (prefiks stoi bezpośrednio przed odmawianą komendą; w liście komend obejmuje tylko pierwszą); dla merge powód z cytatem polecenia w „…” albo "…" (bez cytatu: odmowa); podumysł nie ma wyjątku |
 | 2 | Projekt bez `delivery.mode` (albo z niepoprawnym blokiem) ma dostawę `pr`: zwykły push na gałąź chronioną jest odmawiany | projekty pushujące wprost na `main` | dopisz `delivery.mode: direct` i uruchom `skillsync link`; w `pr` zmiany trafiają na gałąź chronioną przez PR |
 | 3 | Cel pusha nierozstrzygalny jest odmową w każdej dostawie | komendy łączące zmianę gałęzi lub konfiguracji z pushem, pushe bez refspec przy nietypowej konfiguracji | jawny refspec `źródło:cel` albo osobna komenda (przykłady niżej) |
 | 4 | `link` (także `instructions`, `watch`, `pull`, `add`, `import`, `skills remove`) daje BLOCKED projektu (kod 2), gdy katalog zarządzany (`.github`, `.github/skills`, `.claude`, `.claude/hooks`, `.agents/skills`…) jest dowiązaniem poza projekt (także wiszącym) albo `.github/skills` wskazuje inny katalog | projekty z celowo dowiązanymi katalogami | zastąp dowiązanie zwykłym katalogiem (albo przenieś projekt), potem `skillsync link` |
@@ -56,8 +56,8 @@ Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md
 | `git checkout feat && git push` | cel nierozstrzygalny | `git push origin feat:feat` albo osobna komenda `git push` po przełączeniu |
 | `cd "$(git rev-parse --show-toplevel)" && git push` | cel nierozstrzygalny (katalog `cd` nieznany) | jawny refspec albo `cd` z literalną ścieżką |
 | `git push` przy `remote.origin.push=HEAD` (albo innym `remote.<r>.push`, `push.default=matching`, `remote.<r>.mirror`) | cel nierozstrzygalny | `git push origin feat:feat` |
-| `cd` zagnieżdżone (`if …; then cd x; fi; git push`, `{ cd x && git push; }`, podpowłoka, `cd` do katalogu tworzonego w tej komendzie), `sudo git push` | push oceniany w każdym katalogu-kandydacie: push na gałąź chronioną albo cel nierozstrzygalny | `cd x && git push` bez bloku, jawny refspec albo osobna komenda |
-| `gh release create`, `git push --tags`, `git push origin v1.0.0`, `gh pr merge` | release i refy, push tagów, merge | tylko na jawne polecenie użytkownika: `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>`; merge: `SKILLSYNC_GUARD_EXCEPT='polecenie: „scal PR 12”' gh pr merge 12` |
+| `cd` zagnieżdżone (`if …; then cd x; fi; git push`, `{ cd x && git push; }`, podpowłoka, `cd` do katalogu tworzonego w tej komendzie), `sudo git push` | push oceniany w każdym katalogu-kandydacie: push na gałąź chronioną albo cel nierozstrzygalny | `cd x && git push` bez bloku, jawny refspec albo osobna komenda; przy `sudo git push` tylko jawny refspec |
+| `gh release create`, `git push --tags`, `git push origin v1.0.0`, `gh pr merge` | release i refy, push tagów, merge | tylko na jawne polecenie użytkownika: `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>`, z prefiksem bezpośrednio przed odmawianą komendą (po `cd x &&`, nie przed `cd`); merge: `SKILLSYNC_GUARD_EXCEPT='polecenie: „scal PR 12”' gh pr merge 12` |
 | `git push --force origin main` | push wymuszony | wyjątek jak wyżej, po jawnym poleceniu użytkownika |
 
 Wyłączenie granicy: `hooks.publish_boundary: off` i `skillsync link`.
@@ -70,7 +70,7 @@ Wyłączenie granicy: `hooks.publish_boundary: off` i `skillsync link`.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.1.0`, potem `skillsync layers update core --ref v2.1.0`.
 2. Przy projektach bez `delivery.mode`, które pushują wprost na bazę: dopisz `delivery.mode: direct`.
-3. `skillsync link <projekt>` w projektach (albo bez ścieżki): dopisuje argumenty haka, podmienia dawny wpis MCP. Kod 2 albo 1: popraw układ według tabeli wyżej.
+3. `skillsync link <projekt>` w projektach (albo bez ścieżki): dopisuje argumenty haka, podmienia dawny wpis MCP. Kod 2 albo 1: popraw układ według tabeli wyżej. Projekt BLOCKED (albo z odmową zapisu ustawień lub pliku haka) zostaje przy starym wpisie haka, bez granicy publikacji, dopóki układ nie zostanie poprawiony i `link` nie przejdzie.
 4. Uruchom ponownie sesje Claude Code (hosty wczytują haki przy starcie), usługę watch (`skillsync-ctl restart`) i serwery.
 5. `skillsync doctor`: dryf argumentów haka i zła wartość `hooks.publish_boundary` są ostrzeżeniami.
 

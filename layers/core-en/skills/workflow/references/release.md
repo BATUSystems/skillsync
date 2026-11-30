@@ -28,6 +28,7 @@ not the base; handing over to the base requires `CP <branch>` or a `Handoff:` li
 4. **Boundaries:** tag, release, package publication and deploy — only on a separate command; commit and push according to the delivery mode.
    In projects with Claude Code the hook `guard-commands.py` refuses `gh release create`, pushes of tags and merges unless the command has
    the prefix `SKILLSYNC_GUARD_EXCEPT='<reason>'` (main session only, only after an explicit command of the user; for a merge with a quote of the command).
+   The prefix stands right before the refused command: in a list of commands it covers only the first one.
    In multi-session work (`dispatch`) cards do not change the version number or the changelog heading;
    they add entries under “Unreleased”, and the dispatcher asks about the version once for the whole run.
 5. **The final report** lists: updated documents, the changelog entry, the decided version (or “no change”,

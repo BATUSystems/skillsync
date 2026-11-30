@@ -119,6 +119,20 @@ TABLE = [
     ('sudo -u bob rm -rf src', True),
     ('sudo -nu bob rm -rf src', True),
     ('sudo --user bob rm -rf src', True),
+    # CORE-2100-SEC S-8: every option of sudo that takes a value; its value is not the command
+    ('sudo -D /x rm -rf src', True),
+    ('sudo -nD /x rm -rf src', True),
+    ('sudo -R /x rm -rf src', True),
+    ('sudo -T 5 rm -rf src', True),
+    ('sudo --chroot /x rm -rf src', True),
+    ('sudo --command-timeout 5 rm -rf src', True),
+    # an attached value ends the group of short options: the next word is the command
+    ('sudo -uroot rm -rf src', True),
+    ('sudo -nuroot rm -rf src', True),
+    ('sudo -D/srv/project rm -rf src', True),
+    ('sudo -unat rm -rf src', True),
+    ('doas -ubob rm -rf src', True),
+    ('sudo -uroot rm -rf node_modules', False),
     ('xargs --max-args 1 rm -rf', True),
     ('stdbuf -o L rm -rf src', True),
     ("flock -c 'rm -rf src' /var/lock/job.lock", True),
@@ -156,6 +170,10 @@ TABLE = [
     ("git commit -m \"$(cat <<-EOF\n\tfix: x\n\tEOF)\" && rm -rf src", True),
     ("git commit -m \"$(cat <<'EOF'\nfix: don't\nEOF)\" && rm -rf node_modules", False),
     ('cat <<< "rm -rf /"', False),
+    ('x=$(( 1 << 2\n))\nrm -rf src', True),
+    ("x=$(echo a # it's\n) && rm -rf src", True),   # the apostrophe of a comment hides nothing (the `)` row below pins the comment skip)
+    ('cd /tmp/x && v=$(echo # )\ncd /home/user/other) && rm -rf y', False),   # the `)` of a comment does not close the substitution
+    ('echo "$(cat <<< "it\'s")" && rm -rf src', True),
     # temporary paths: variables, cd, the temp root itself, escapes
     ('export T=$(mktemp -d); rm -rf "$T"', False),
     ('local d=$(mktemp -d); rm -rf $d', False),

@@ -9,8 +9,8 @@
   which `step()` and `project()` stop. Removing a link ENTRY (never its target) only needs the directory of the entry inside the project.
 * Paths that are not under the project (layers, the composite cache, the state directories of the machine) are not checked at all.
 
-Windows: a junction is a link here (`is_link`: the reparse attribute, `os.path.isjunction` on 3.12+, and the comparison of `realpath` with
-`normcase` on both sides, which also works on 3.11); a junction entry is removed with `os.rmdir`/`os.unlink`, never by entering its target.
+Windows: a junction is a link here (`is_link`: a reparse point with a name-surrogate tag; when the tag is not known, the comparison of
+`realpath` with `normcase` on both sides; both work on 3.11); a junction entry is removed with `os.rmdir`/`os.unlink`, never by entering its target.
 The check narrows, but does not close, the window in which another process swaps a directory for a link between the check and the write (TOCTOU)."""
 from __future__ import annotations
 

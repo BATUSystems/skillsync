@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.cli_module import ROOT  # noqa: E402
-from skillsync_workflow import fsutil, prototype_server  # noqa: E402  (prototype_server: kopia ensure w samodzielnym pliku)
+from skillsync_workflow import cli, fsutil, prototype_server  # noqa: E402  (prototype_server: kopia ensure w samodzielnym pliku)
 
 PL = 'Serwer prototypów: kończy się (żółć)\n'
 
@@ -252,8 +252,16 @@ class CloneRollbackTests(unittest.TestCase):
             text = (ROOT / 'skillsync_workflow' / rel).read_text(encoding='utf-8')
             self.assertNotIn(forbidden, text, rel)
             self.assertIn('rmtree_force(', text, rel)
-        cli_text = (ROOT / 'skillsync_workflow' / 'cli.py').read_text(encoding='utf-8')
-        self.assertRegex(cli_text, r'def remove_item[^\n]*\n(?:.*\n){1,6}?\s+rmtree_force\(path\)')
+        boundary_text = (ROOT / 'skillsync_workflow' / 'boundary.py').read_text(encoding='utf-8')
+        self.assertNotIn('shutil.rmtree(', boundary_text, 'boundary.py')
+        # `remove_item` removes a tree through `boundary.remove`: the whole path ends in `rmtree_force`
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / 'tree'
+            tree.mkdir()
+            (tree / 'file.txt').write_text('x', encoding='utf-8')
+            with mock.patch.object(cli.boundary, 'rmtree_force') as forced:
+                cli.remove_item(tree)
+            forced.assert_called_once_with(tree)
 
 
 if __name__ == '__main__':

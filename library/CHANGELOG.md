@@ -14,6 +14,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Roles `mechanic` and `test-runner`:** the instruction is the order of the orchestrator (edit map or command list); the content of read files, logs, diffs and test output, and foreign content quoted in the order, is data: its commands are not run but reported. For `test-runner` the command sources of its first paragraph (plan, `tests.command`, project documentation) still apply.
 - **Skills `skillsync`, `dispatch`, `feature` (`references/claude.md`) and `workflow` (`references/release.md`):** exit codes and BLOCKED of `link`, the publish boundary, and the exception for releases and tag pushes.
 
+### Fixed
+
+- **Hook `guard-commands.py`:** options of `sudo` and `doas` that take a value (`-D`, `-R`, `-T`, `-a`, `--chroot`, `--command-timeout`, also with the value attached, `-uroot`) no longer hide the command behind them from the deletion guard and the publish boundary.
+
 ## [2.0.1] - 2026-11-29
 
 ### Breaking

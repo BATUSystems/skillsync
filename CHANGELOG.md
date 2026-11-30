@@ -33,6 +33,7 @@ Upgrading from 2.0.1: [docs/upgrading.md](docs/upgrading.md), section "Przejści
 ### Fixed
 
 - Docstring of `delivery_mode.py`: the delivery mode does change generated artifacts (the hook arguments).
+- Guard hook: options of `sudo` and `doas` that take a value are parsed like `getopt`: the value of `-D`, `-R`, `-T`, `-a` (also after other flags, `-nD`), `--chroot` and `--command-timeout` is no longer read as the command, and an attached value (`sudo -uroot`, `sudo -D/srv`) no longer swallows the command that follows, so `sudo -D dir rm -rf …`, `sudo -uroot rm -rf …` and `sudo -T 5 git push --force …` are checked; an attached directory (`env -C../x`, `sudo -D/x`) counts as an unknown directory.
 
 ## [2.0.1] - 2026-11-29
 

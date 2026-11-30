@@ -396,6 +396,23 @@ def parse(text, info=None):
     return commands
 
 
+# `-C dir` / `-D dir` of env and sudo, also attached (`-C../x`) and after flags without a value (`-nD`)
+CHDIR_OPTION = re.compile(r'-[ABbEHikKnNPSsv0]*[CD]')
+
+
+# short options of sudo and doas that take a value
+SUDO_VALUE_OPTIONS = 'aCcDgpRrTtUuh'
+
+
+def _takes_next_word(token, with_value):
+    """True when the group of short options `token` (`-nu`) takes the next word: the first option that takes a value ends the group, and
+    what follows it in the same word is that value (`-uroot`, `-D/srv`)."""
+    for k, flag in enumerate(token[1:], 1):
+        if flag in with_value:
+            return k == len(token) - 1
+    return False
+
+
 def strip_wrappers(words, assigns):
     """`(argv, assigns, from_stdin)` after the transparent wrappers; argv[0] is the command that really runs."""
     assigns = list(assigns)
@@ -417,9 +434,10 @@ def strip_wrappers(words, assigns):
             while words and words[0].startswith('-') and words[0] != '--':
                 token = words[0]
                 if token.startswith('--'):
-                    takes = '=' not in token and token in ('--user', '--group', '--host', '--prompt', '--chdir', '--role', '--type', '--close-from', '--other-user')
+                    takes = '=' not in token and token in ('--user', '--group', '--host', '--prompt', '--chdir', '--chroot', '--command-timeout', '--role',
+                                                           '--type', '--close-from', '--other-user')
                 else:
-                    takes = len(token) >= 2 and token[-1] in 'ugCUhprt'
+                    takes = _takes_next_word(token, SUDO_VALUE_OPTIONS)
                 words = words[2:] if takes else words[1:]
             if words[:1] == ['--']:
                 words = words[1:]
@@ -1677,7 +1695,7 @@ class Publish:
             return
         wrapper = raw[:len(raw) - len(words)] if len(words) <= len(raw) else []
         dirs = list(self.dirs)
-        if any(w in ('-C', '-D') or w.startswith(('--chdir', '--working-directory')) for w in wrapper):
+        if any(CHDIR_OPTION.match(w) or w.startswith(('--chdir', '--working-directory')) for w in wrapper):
             dirs = [None]   # `env -C dir`, `sudo -D dir`, `systemd-run --working-directory=dir`
         root_user = any(_command_name(w) in ('sudo', 'doas') for w in wrapper)
         name = _command_name(words[0])

@@ -28,6 +28,7 @@ nie bazę; oddanie na bazę wymaga `CP <gałąź>` albo linii `Oddanie:` w plani
 4. **Granice:** tag, release, publikacja pakietu i deploy — tylko na osobne polecenie; commit i push według trybu dostarczania.
    W projektach z Claude Code hook `guard-commands.py` odmawia `gh release create`, pusha tagów i merge, dopóki komenda nie ma
    prefiksu `SKILLSYNC_GUARD_EXCEPT='<powód>'` (tylko sesja główna, tylko po jawnym poleceniu użytkownika; dla merge z cytatem polecenia).
+   Prefiks stoi bezpośrednio przed odmawianą komendą: przy liście komend obejmuje tylko pierwszą.
    W pracy wielosesyjnej (`dispatch`) karty nie zmieniają numeru wersji ani nagłówka changeloga;
    wpisy dodają pod „Unreleased”, a o wersję pyta dyspozytor jednokrotnie dla całego przebiegu.
 5. **Raport końcowy** wymienia: zaktualizowane dokumenty, wpis changeloga, ustaloną wersję (albo „bez zmiany”,
