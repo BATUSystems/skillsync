@@ -23,7 +23,8 @@
     "one": "{n} step",
     "other": "{n} steps"
   },
-  "srv.attach.attached": "Worktree attached: the project server of the status page shows its tab.",
+  "srv.attach.attached": "Worktree attached.",
+  "srv.attach.notRoot": "This directory has no marker and is not the root of a worktree; give the worktree root. Nothing was changed.",
   "srv.attach.already": "The worktree was attached already; nothing was written.",
   "srv.attach.detached": "Worktree detached.",
   "srv.attach.notAttached": "The worktree was not attached; nothing was changed.",
@@ -187,7 +188,7 @@
   "srv.tip.specReviews": "spec review rounds in the run directory",
   "srv.tip.specStatus": "Spec status: {status}",
   "srv.url.serverNote": "Project server: port {port}, PID {pid}{terminal}; closing the terminal of the server closes the page for every tab.",
-  "srv.url.unknownTab": "This directory has no tab on this server (tabs: {tabs}); run `skillsync dashboard serve` in it (it adds a tab to the project server).",
+  "srv.url.unknownTab": "This directory has no tab on this server (tabs: {tabs}); run `skillsync dashboard attach DIRECTORY` for its worktree, or `skillsync dashboard serve` in it (it adds a tab to the project server).",
   "srv.wait.cp": "Check the result and approve \"CP\" with the button in Act III or type it in the session.",
   "srv.wait.generic": "The session is waiting: {what}. Reply in the session.",
   "srv.wait.goImplement": "Read the plan and approve \"GO implement\" with the button or type it in the session (for a direct plan \"GO\" is enough).",

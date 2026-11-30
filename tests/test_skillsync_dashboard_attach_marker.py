@@ -108,6 +108,51 @@ class Command(wtt.Layout):
         self.passes("detach", self.wt, changed=False)
         self.assertEqual(snapshot(self.tmp), before)
 
+    def test_detach_in_a_subdirectory_never_says_that_the_worktree_was_not_attached(self) -> None:
+        self.passes("attach", self.wt, changed=True)
+        (self.wt / "sub" / "deeper").mkdir(parents=True)
+        (self.main / "sub").mkdir()
+        plain = self.tmp / "plain"
+        (plain / ".skillsync").mkdir(parents=True)
+        for path in (self.wt / "sub", self.wt / "sub" / "deeper", self.wt / ".skillsync", self.main / "sub", plain):
+            with self.subTest(path=path.relative_to(self.tmp).as_posix()):
+                self.blocked("detach", path, "worktree_rejected")
+        self.assertTrue(dw.is_attached(str(self.wt)))
+        _code, answer, _out, _err = run("detach", self.wt / "sub")
+        self.assertIn("worktree", answer["reason"])
+
+    def test_detach_of_a_worktree_root_with_a_broken_back_link_works_and_can_be_repeated(self) -> None:
+        for name, pointer in (("stray", f"gitdir: {self.entry_dir('side')}\n"), ("dead", f"gitdir: {self.tmp / 'pruned'}\n")):
+            with self.subTest(name=name):
+                root = wtt.child(self.tmp, name)
+                wtt.write(root / ".git", pointer)   # the entry names another directory, or is gone
+                wtt.write(root / MARKER, "")
+                self.passes("detach", root, changed=True)
+                self.passes("detach", root, changed=False)
+
+    def test_a_marker_is_removed_from_any_directory_that_really_has_one(self) -> None:
+        for path in (self.wt / "sub", self.tmp / "plain"):
+            with self.subTest(path=path.name):
+                wtt.write(path / MARKER, "")
+                self.passes("detach", path, changed=True)
+                self.assertFalse((path / MARKER).exists())
+
+    def test_a_failed_attach_removes_only_the_directory_it_created(self) -> None:
+        real_open = os.open
+
+        def refuse(path, flags, *args, **kwargs):
+            if flags & os.O_CREAT and str(path).endswith("dashboard-attach"):
+                raise PermissionError(13, "Permission denied")
+            return real_open(path, flags, *args, **kwargs)
+
+        by_descriptor = attach_cmd._by_descriptor()   # asked before `os.open` is replaced (it is looked up in `os.supports_dir_fd`)
+        with mock.patch.object(attach_cmd, "_by_descriptor", return_value=by_descriptor), mock.patch.object(attach_cmd.os, "open", side_effect=refuse):
+            self.blocked("attach", self.wt, "marker_failed")   # `blocked` compares the whole tree: no empty `.skillsync` is left
+            self.assertFalse((self.wt / ".skillsync").exists())
+            (self.wt / ".skillsync").mkdir()   # empty, but there before the call: it stays
+            self.blocked("attach", self.wt, "marker_failed")
+            self.assertTrue((self.wt / ".skillsync").is_dir())
+
     def test_the_main_checkout_passes_without_a_write(self) -> None:
         before = snapshot(self.tmp)
         self.passes("attach", self.main, changed=False, main=True)

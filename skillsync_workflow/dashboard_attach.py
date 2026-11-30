@@ -64,8 +64,20 @@ def _present(path: str, keywords: dict) -> bool:
 def write_marker(root: str) -> bool:
     """Create the marker of the worktree `root`; False when it is there already."""
     directory = os.path.join(root, DIRECTORY)
+    made = False
     with contextlib.suppress(FileExistsError):
         os.mkdir(directory)
+        made = True
+    try:
+        return _create_marker(directory)
+    except BaseException:
+        if made:   # no empty directory of ours is left behind; `rmdir` takes away nothing that has content
+            with contextlib.suppress(OSError):
+                os.rmdir(directory)
+        raise
+
+
+def _create_marker(directory: str) -> bool:
     with _marker_place(directory) as (path, keywords):
         if _present(path, keywords):
             return False
@@ -130,11 +142,16 @@ def attach(root: str) -> tuple[str, bool, bool]:
 
 
 def detach(root: str) -> tuple[str, bool, bool]:
-    """`(message key, changed, main)` of `detach`: neither the back link nor the exclusion matters for taking a marker away."""
+    """`(message key, changed, main)` of `detach`: neither the back link nor the exclusion matters for taking a marker away. Without a marker, a
+    directory that is no root of a checkout (no entry and no `.git` in it, e.g. a subdirectory of a worktree) is refused: "not attached" would
+    read as a statement about the worktree around it."""
     _project, entry = _entry(root)
     if entry is not None and entry.kind == "main":
         return "srv.attach.main", False, True
-    changed = remove_marker(os.path.realpath(root))
+    real = os.path.realpath(root)
+    changed = remove_marker(real)
+    if not changed and entry is None and not os.path.lexists(os.path.join(real, ".git")):
+        raise Refused("worktree_rejected", "srv.attach.notRoot")
     return ("srv.attach.detached" if changed else "srv.attach.notAttached"), changed, False
 
 
@@ -187,8 +204,8 @@ def register(actions) -> None:
              "link and of the exclusion. Nothing else is written and no server is needed; repeating it changes nothing. The main checkout always "
              "has a tab (nothing is written)."),
             ("detach", detach_command, "Detach a worktree from the status page: remove its marker",
-             "Remove the marker .skillsync/dashboard-attach of a worktree. Nothing else is changed and no server is needed; repeating it changes "
-             "nothing. A tab pinned by `dashboard serve` in that directory stays for the life of the server.")):
+             "Remove the marker .skillsync/dashboard-attach of a worktree (give its root directory). Nothing else is changed and no server is needed; "
+             "repeating it changes nothing. A tab pinned by `dashboard serve` in that directory stays for the life of the server.")):
         parser = actions.add_parser(name, help=summary, description=description)
         parser.add_argument("path", metavar="dir", help="directory of the worktree")
         parser.add_argument("--json", action="store_true", help="JSON {schema, status, action, changed, main} or BLOCKED {code, reason} (exit 2)")

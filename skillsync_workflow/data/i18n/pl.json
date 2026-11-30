@@ -26,7 +26,8 @@
     "many": "{n} kroków",
     "one": "{n} kroków"
   },
-  "srv.attach.attached": "Worktree dołączony: projektowy serwer strony statusu pokaże jego zakładkę.",
+  "srv.attach.attached": "Worktree dołączony.",
+  "srv.attach.notRoot": "Ten katalog nie ma znacznika i nie jest katalogiem głównym worktree; podaj katalog główny worktree. Niczego nie zmieniono.",
   "srv.attach.already": "Worktree był już dołączony; nic nie zapisano.",
   "srv.attach.detached": "Worktree odłączony.",
   "srv.attach.notAttached": "Worktree nie był dołączony; nic nie zmieniono.",
@@ -192,7 +193,7 @@
   "srv.tip.specReviews": "rundy review speca w katalogu przebiegu",
   "srv.tip.specStatus": "Status speca: {status}",
   "srv.url.serverNote": "Serwer projektu: port {port}, PID {pid}{terminal}; zamknięcie terminala serwera zamknie stronę wszystkim zakładkom.",
-  "srv.url.unknownTab": "Ten katalog nie ma zakładki na tym serwerze (zakładki: {tabs}); uruchom w nim `skillsync dashboard serve` (dopisze zakładkę do serwera projektu).",
+  "srv.url.unknownTab": "Ten katalog nie ma zakładki na tym serwerze (zakładki: {tabs}); uruchom `skillsync dashboard attach KATALOG` dla jego worktree albo `skillsync dashboard serve` w nim (dopisze zakładkę do serwera projektu).",
   "srv.wait.cp": "Sprawdź wynik i zatwierdź „CP” przyciskiem w Akcie III albo wpisz to w sesji.",
   "srv.wait.generic": "Sesja czeka: {what}. Odpowiedz w sesji.",
   "srv.wait.goImplement": "Przeczytaj plan i zatwierdź „GO implement” przyciskiem albo wpisz to w sesji (przy planie direct wystarcza „GO”).",

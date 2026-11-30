@@ -38,8 +38,8 @@ Wydanie jeszcze niewydane. **Zmiana zachowania w MINOR:** zakładki worktree na 
 
 - Po aktualizacji i restarcie `skillsync dashboard serve` niedołączone worktree znikają z paska zakładek (są pod „pokaż wszystkie” z powodem „niedołączony”), a ich plany także z „Historii”. Zgody w takim worktree wymagają zakładki.
 - Dołączenie: `skillsync dashboard attach <katalog>` albo wznowienie planu przez `feature`; `dashboard serve` uruchomione w katalogu pokazuje go do końca życia serwera. Odłączenie: `skillsync dashboard detach <katalog>`.
-- Powrót do zachowania 2.1.x: `dashboard.worktrees.mode: auto` w manifeście **głównego** katalogu; znaczniki `.skillsync/dashboard-attach` można usunąć bez skutków.
-- Rdzeń 2.1.x nie zna klucza `mode`: `serve` kończy się `BLOCKED`, a działający serwer odmawia zapisów zgód. Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
+- Powrót do wyboru zakładek jak w 2.1.x: `dashboard.worktrees.mode: auto` w manifeście **głównego** katalogu (pasek przy jednej zakładce, np. z ukrytymi worktree, jest nowy w obu trybach); znaczniki `.skillsync/dashboard-attach` można usunąć bez skutków.
+- Rdzeń 2.1.x nie zna klucza `mode`: `serve` kończy się `BLOCKED`, a działający serwer odmawia zapisów zgód w zakładkach worktree (główny katalog zapisuje dalej). Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
 
 ## Przejście 2.1.0 → 2.2.0
 

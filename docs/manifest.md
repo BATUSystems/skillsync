@@ -122,6 +122,7 @@ dashboard:
     exclude:              # lista worktree bez zakładki
       - ../Projekt-wt/eksperyment
     inactive_days: 7      # liczba całkowita >= 1, domyślnie 7
+    mode: attached        # attached (domyślnie) albo auto (wybór zakładek jak w 2.1.x)
 ```
 
 - `read_bind`, `approve_bind`: literał IP, `localhost`, `0.0.0.0` albo `::`. Jawny bind wygrywa ze skrótem `local_only`
@@ -135,13 +136,14 @@ dashboard:
     (katalog uruchomienia komendy jest zawsze widoczny).
   - `mode`: `attached` (domyślnie) albo `auto`. `attached`: worktree ma zakładkę tylko po `skillsync dashboard attach`
     (znacznik `.skillsync/dashboard-attach`, [cli](cli.md#dashboard-attach-i-dashboard-detach)) albo gdy uruchomiono w nim
-    `dashboard serve`; niedołączone są pod „pokaż wszystkie” (`unattached`). `auto`: zachowanie 2.1.x, zakładkę dostaje
-    worktree ze śladem pracy skillsync, a znacznik nie ma znaczenia. Inna wartość to błąd jak przy każdej złej wartości w
-    `dashboard:`. Rdzeń 2.1.x nie zna tego klucza i odmawia `serve` (oraz zapisów zgód działającego serwera), więc dodaj go
-    dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
+    `dashboard serve`; niedołączone są pod „pokaż wszystkie” (`unattached`). `auto`: wybór zakładek jak w 2.1.x, zakładkę dostaje
+    worktree ze śladem pracy skillsync, a znacznik `dashboard-attach` nie ma znaczenia (pasek przy jednej zakładce z ukrytymi
+    worktree jest nowy w obu trybach). Inna wartość to błąd jak przy każdej złej wartości w
+    `dashboard:`. Rdzeń 2.1.x nie zna tego klucza i odmawia `serve` (działający serwer odmawia zapisów zgód w zakładkach
+    worktree; główny katalog zapisuje dalej), więc dodaj go dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
   - Czytane wyłącznie z manifestu GŁÓWNEGO katalogu serwera (nie z manifestu worktree); w configu maszyny
     `dashboard.worktrees` jest odrzucane jawnym komunikatem ([configuration](configuration.md#pozostałe-klucze)). Gdy głównego
-    katalogu brak, działa tylko znacznik. Nieczytelny manifest głównego katalogu to błąd (lista wykluczeń nie znika po cichu).
+    katalogu brak, z wykluczeń działa tylko znacznik `no-dashboard`. Nieczytelny manifest głównego katalogu to błąd (lista wykluczeń nie znika po cichu).
   - Znacznik `.skillsync/no-dashboard` (zwykły plik w worktree) wyklucza ten worktree bez wpisu w manifeście. To wygoda, nie
     kontrola dostępu: każdy z zapisem w worktree może go usunąć. Nie wyklucza głównego katalogu.
   - Limit: najwyżej 16 widocznych zakładek; nadmiar pod „pokaż wszystkie”, a dopisanie worktree ponad limit kończy się BLOCKED `tab_limit`.

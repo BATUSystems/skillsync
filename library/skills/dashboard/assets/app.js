@@ -3,7 +3,8 @@
    renderer `dashboard-render.js` (window.DashboardRenderer, ten sam w webview Skippstera). Bez zależności.
    Serwer projektu z wieloma zakładkami (worktree): /api/tabs, `?tab=<id>` w adresie i w trasach, pasek zakładek `createTabBar`, stan per zakładka
    (plan, widok) i zakładka „Historia” (`?tab=history`, widok `createArchiveView`: /api/history, /api/plan-status). Serwer z jedną zakładką
-   (albo starszy bez /api/tabs) działa jak dotąd: bez paska i bez parametru `tab`. */
+   (albo starszy bez /api/tabs) działa jak dotąd: bez paska i bez parametru `tab`. Wyjątki na serwerze z jedną zakładką: pasek przy ukrytym worktree,
+   przy nieznanym `?tab=` i przy zakładce, która zniknęła spod strony (zostaje oznaczona, aż użytkownik sam wybierze inną). */
 (() => {
   "use strict";
   const store = {
@@ -36,16 +37,19 @@
     try { const v = decodeURIComponent(m[1]); return TAB_RE.test(v) || v === HIST ? v : null; } catch { return null; }
   };
   const searchWith = (search, id) => "?" + ["tab=" + id].concat(String(search || "").replace(/^\?/, "").split("&").filter((part) => part && !/^tab=/.test(part))).join("&");
-  // Zakładki: `tab` to zakładka, którą pokazuje strona (tylko serwer z więcej niż jedną zakładką; wtedy każde żądanie niesie `tab`), `current` to domyślna zakładka
+  // Zakładki: `tab` to zakładka, którą pokazuje strona (żądania niosą `tab` na serwerze z więcej niż jedną zakładką albo gdy ta zakładka zniknęła), `current` to domyślna zakładka
   // serwera (katalog uruchomienia). Bez /api/tabs (starszy serwer) strona jest jednozakładkowa, jak dotąd.
   const firstTab = readTab();
   const st = { plan: store.get("plan"), tab: firstTab === HIST ? null : firstTab, archive: firstTab === HIST, current: null, multi: false, tabs: [], names: {}, hidden: null, showAll: false, gone: {}, light: {}, tabsApi: true, started: false,
-    unknownId: null, desc: null, pack: null, pendingView: null, outcome: null, baseTitle: "", barLang: "", beat: 0, data: null,
+    unknownId: null, listed: false, desc: null, pack: null, pendingView: null, outcome: null, baseTitle: "", barLang: "", beat: 0, data: null,
     hcount: { value: null, at: 0, seq: 0, inflight: false },
     hist: { state: "idle", data: null, error: "", stale: "", limit: ARCHIVE_PAGE, sel: null, preview: null, confirm: null, notice: null, seq: 0, pseq: 0, refreshing: false, inflight: false, again: false, flight: new Set() },
     live: "connecting", es: null, pollTimer: null, lastEvent: 0, fetching: null, again: false, lastFetchOk: 0 };
   const inArchive = () => st.multi && st.archive;                  // the page shows the finished plans of all tabs, not the page of a tab
-  const tabId = () => (st.multi ? st.tab : null);                 // the tab sent to the server (none = the default tab, as before)
+  // `st.tab` is the tab the page shows. The page holds a tab that is gone until the user chooses another one, also when one tab is left on the server:
+  // nothing is then drawn or written for the remaining tab.
+  const held = () => Boolean(st.tab && st.gone[st.tab]);
+  const tabId = () => (st.multi || held() ? st.tab : null);       // the tab sent to the server (none = the default tab, as before)
   const planKey = () => (tabId() ? "plan:" + tabId() : "plan");
   const tabQuery = (first) => (tabId() ? (first ? "?" : "&") + "tab=" + tabId() : "");
   dropOldTokens();
@@ -70,7 +74,7 @@
   // ---- the session: read from the server, never from the browser's storage
   function sessionModel() {
     if (sess.state === "none") return null;
-    const user = sess.user, tab = st.multi ? st.tab : null;
+    const user = sess.user, tab = tabId();
     return { state: sess.state, login: user ? user.login || "" : "", name: user ? user.name || user.firstName || user.login || "" : "", roles: rolesOf(user), approver: rolesOf(user).includes("approver"),
       mustChange: Boolean(user && user.mustChange), loginAllowed: sess.loginAllowed, passwordMin: sess.passwordMin, passwordSignIn: sess.passwordSignIn, expired: sess.expired, legacy: sess.legacy,
       alerts: sess.alerts || [], tab: tab && st.names[tab] ? st.names[tab].name : "" };
@@ -124,6 +128,7 @@
   }
   async function postConsent(route, payload, word) {
     const tab = tabId();   // the tab of THIS request: the user may switch while it is in flight
+    if (tab && st.gone[tab]) return { r: { ok: false, status: 410 }, body: { code: "tabGone", error: board.t("ui.wt.goneBody") } };   // a tab that is gone takes no consent: nothing is sent
     const r = await fetch(route, { method: "POST", cache: "no-store", credentials: "same-origin", headers: writeHeaders(),
       body: JSON.stringify({ ...payload, ...(tab ? { tab } : {}) }) });
     const body = (await r.json().catch(() => ({}))) || {};
@@ -323,7 +328,7 @@
     return shas.length ? { name: st.names[st.tab] ? st.names[st.tab].name : st.tab, sha: shas.join(", ") } : null;
   }
   function syncTitle() {
-    const name = inArchive() ? board.t("ui.wt.history") : st.multi && st.tab && st.names[st.tab] ? st.names[st.tab].name : "";
+    const name = inArchive() ? board.t("ui.wt.history") : tabId() && st.names[st.tab] ? st.names[st.tab].name : "";
     document.title = name && st.baseTitle ? st.baseTitle + " \u00b7 " + name : st.baseTitle;
   }
   // The counter of the History tab is the number of rows of /api/history (`count`), read in the background (no token, no `tab` in the address) only while the page is
@@ -348,28 +353,40 @@
       if (body && Number.isFinite(body.count) && body.count >= 0) { hc.value = body.count; renderBar(); }
     } catch { /* the hint stays */ } finally { if (mine === hc.seq) hc.inflight = false; }
   }
+  const tabEntry = (tab, active, waiting) => ({ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active, waiting, readOnly: false, gone: false });
+  // The tab that is gone and still on the page: a marked entry after the listed ones, and the alert that says why nothing can be approved there.
+  const isGhost = () => held() && !st.tabs.some((tab) => tab.id === st.tab);
+  const ghostTab = () => ({ id: st.tab, name: st.gone[st.tab].name, sub: "", active: !inArchive(), waiting: false, readOnly: true, gone: true });
+  const goneAlert = () => ({ kind: "error", title: ["ui.wt.goneTitle", { name: st.gone[st.tab].name }], body: ["ui.wt.goneBody", {}], dismiss: null });
+  const outcomeAlert = () => (st.outcome.ok ? { kind: "info", title: ["ui.wt.otherDone", { word: st.outcome.word, name: st.outcome.name }], body: null, dismiss: "outcome" }
+    : { kind: "warn", title: ["ui.wt.otherRefused", { word: st.outcome.word, name: st.outcome.name }], body: ["ui.wt.otherReason", { reason: st.outcome.reason }], dismiss: "outcome" });
+  const unknownAlert = () => ({ kind: "warn", title: ["ui.wt.unknownTab", { id: st.unknownId }], body: null, dismiss: "unknown" });
   function barModel() {
-    const tabs = st.tabs.map((tab) => ({ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active: tab.id === st.tab && !inArchive(),
-      waiting: tab.id === st.tab ? openWaiting(st.data) : Boolean(st.light[tab.id]), readOnly: false, gone: false }));
-    const ghost = st.tab && st.gone[st.tab] && !tabs.some((tab) => tab.id === st.tab);
-    if (ghost) tabs.push({ id: st.tab, name: st.gone[st.tab].name, sub: "", active: !inArchive(), waiting: false, readOnly: true, gone: true });
+    const tabs = st.tabs.map((tab) => tabEntry(tab, tab.id === st.tab && !inArchive(), tab.id === st.tab ? openWaiting(st.data) : Boolean(st.light[tab.id])));
+    const ghost = isGhost();
+    if (ghost) tabs.push(ghostTab());
     const alerts = [];
-    if (ghost) alerts.push({ kind: "error", title: ["ui.wt.goneTitle", { name: st.gone[st.tab].name }], body: ["ui.wt.goneBody", {}], dismiss: null });
-    if (st.outcome) alerts.push(st.outcome.ok ? { kind: "info", title: ["ui.wt.otherDone", { word: st.outcome.word, name: st.outcome.name }], body: null, dismiss: "outcome" }
-      : { kind: "warn", title: ["ui.wt.otherRefused", { word: st.outcome.word, name: st.outcome.name }], body: ["ui.wt.otherReason", { reason: st.outcome.reason }], dismiss: "outcome" });
+    if (ghost) alerts.push(goneAlert());
+    if (st.outcome) alerts.push(outcomeAlert());
     const scope = consentScope();
     if (scope) alerts.push({ kind: "info", title: ["ui.wt.consentScope", scope], body: null, dismiss: null });
     if (st.live === "down") alerts.push({ kind: "error", title: ["ui.wt.lostTitle", {}], body: ["ui.wt.lostBody", {}], dismiss: null });
-    if (st.unknownId) alerts.push({ kind: "warn", title: ["ui.wt.unknownTab", { id: st.unknownId }], body: null, dismiss: "unknown" });
+    if (st.unknownId) alerts.push(unknownAlert());
     if (!store.get("terminalNote")) alerts.push({ kind: "info", title: ["ui.wt.noteTitle", {}], body: ["ui.wt.noteBody", {}], dismiss: "note" });
     return { tabs, archive: { count: historyCount(), active: inArchive() }, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
-  // A server with ONE tab has no bar, unless a worktree is hidden: then the bar holds that tab and "show all" (no History, no alerts).
-  const loneBar = () => !st.multi && st.tabs.length === 1 && Array.isArray(st.hidden) && st.hidden.length > 0;
+  // A server with ONE tab has no bar, unless there is something to say: a hidden worktree (that tab and "show all"), an unknown tab in the address, or a tab that
+  // is gone from under the page (the marked tab next to the one that is left, for the user to choose). No History there.
+  const loneBar = () => !st.multi && (isGhost() || (st.tabs.length === 1 && Boolean(st.unknownId || st.outcome || (Array.isArray(st.hidden) && st.hidden.length > 0))));
   function loneModel() {
-    const tab = st.tabs[0];
-    return { tabs: [{ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active: true, waiting: false, readOnly: false, gone: false }],
-      hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts: [], note: null };
+    const ghost = isGhost();
+    const tabs = st.tabs.map((tab) => tabEntry(tab, !ghost, false));
+    if (ghost) tabs.push(ghostTab());
+    const alerts = [];
+    if (ghost) alerts.push(goneAlert());
+    if (st.outcome) alerts.push(outcomeAlert());
+    if (st.unknownId) alerts.push(unknownAlert());
+    return { tabs, hidden: st.hidden, showAll: st.showAll, lang: board.lang(), alerts, note: null };
   }
   function renderBar() {
     if (!bar) return;
@@ -398,7 +415,7 @@
   if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") document.fonts.ready.then(() => syncBarHeight());
   // A consent that finished after the user had gone to another tab: the page of that tab is not touched, the bar says how it ended and the flags are fetched again.
   function reportOther(tab, word, ok, reason) {
-    if (!tab || tab === tabId()) return;
+    if (!tab || tab === st.tab) return;
     st.outcome = { ok, word: String(word || ""), name: st.names[tab] ? st.names[tab].name : tab, reason: String(reason || "").slice(0, 200) };
     refresh();
     renderBar();
@@ -435,25 +452,30 @@
       // worktrees that have no tab (not attached, without a trace, inactive, over the limit): optional, only what the server lists
       st.hidden = Array.isArray(data.hidden) ? data.hidden.filter((item) => item && typeof item.name === "string").map((item) => ({ name: item.name,
         lastActivity: typeof item.lastActivity === "string" ? item.lastActivity : null, reason: typeof item.reason === "string" ? item.reason : "" })).slice(0, 64) : null;
-      const wasMulti = st.multi;
+      const wasMulti = st.multi, wasHeld = held();
+      const drawn = !wasMulti && st.listed ? st.tab : null;   // the tab on the page of a one-tab server; before the first list the page shows the default one
+      st.listed = true;
       st.multi = list.length > 1;
-      if (!st.multi) { st.tab = null; st.gone = {}; }
-      else if (!st.tab) st.tab = st.current;
+      if (!st.tab) st.tab = st.current;
       else if (!list.some((tab) => tab.id === st.tab) && !st.gone[st.tab]) {
         if (!st.names[st.tab]) {   // the address names a tab the server never had: the default tab, and the address says so
           st.unknownId = st.tab; st.tab = st.current;
           try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ }
         } else markGone(st.tab);   // a tab the page knew has gone
       }
+      if (!st.multi && wasMulti) st.archive = false;   // one tab: no History
       if (st.multi && !wasMulti) {   // a second tab appeared: the plan is remembered per tab from now on
         st.plan = store.get("plan:" + st.tab) ?? (st.tab === st.current ? store.get("plan") : null);
         if (st.started) {   // the list came late: what is on the page is the default tab; if the address names another one, start over with its own renderer and view
-          if (st.tab !== st.current) { resetBoard(); st.pendingView = store.get("view:" + st.tab) || ""; }
+          if (st.tab !== (drawn || st.current)) { resetBoard(); st.pendingView = store.get("view:" + st.tab) || ""; }
           refresh(); connect();
         }
       }
-      if (!st.multi && wasMulti) { st.archive = false; st.plan = store.get("plan"); if (st.started) { resetBoard(); refresh(); connect(); } }
-      if (resume && st.started && st.multi && st.tab && !st.es && !st.gone[st.tab] && "EventSource" in window) { refresh(); connect(); }   // the stream was dropped for a tab that was gone and the tab is listed again
+      if (!st.multi && wasMulti && !held()) { st.plan = store.get("plan"); if (st.started) { resetBoard(); refresh(); connect(); } }
+      if (!st.multi && wasMulti && held() && readTab() === HIST) {   // the History went with the second tab: the page is back on its (gone) tab, and the address says so
+        try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ }
+      }
+      if (resume && st.started && (st.multi || wasHeld) && st.tab && !st.es && !st.gone[st.tab] && "EventSource" in window) { refresh(); connect(); }   // the stream was dropped for a tab that was gone and the tab is listed again
       showPanels();
       renderBar();
       refreshHistoryCount();
@@ -478,7 +500,7 @@
     loadArchive();
   }
   function selectTab(id, { push = true } = {}) {
-    if (!st.multi || !TAB_RE.test(id)) return;
+    if (!TAB_RE.test(id) || !(st.multi || (held() && st.tabs.some((tab) => tab.id === id)))) return;   // one tab left: only the choice that leaves a gone tab
     if (id === st.tab && st.archive) {   // back from the history to the tab the page was on: its renderer is still there
       st.archive = false;
       const view = store.get("view:" + id) || "";
@@ -493,7 +515,7 @@
     delete st.gone[st.tab];
     st.tab = id;
     st.unknownId = null;
-    st.plan = store.get("plan:" + id) ?? (id === st.current ? store.get("plan") : null);
+    st.plan = st.multi ? store.get("plan:" + id) ?? (id === st.current ? store.get("plan") : null) : store.get("plan");
     const saved = push ? store.get("view:" + id) || "" : decodeHash();
     st.pendingView = saved;   // applied when the status of THIS tab has been drawn
     if (push) { try { history.pushState(null, "", location.pathname + searchWith(location.search, id) + (saved ? "#" + saved : "")); } catch { /* the address stays */ } }
@@ -796,8 +818,12 @@
   window.addEventListener("pageshow", (e) => { if (e && e.persisted) loadSession(); });
   // Back and forward move between the tabs the page has shown (the address `?tab=<id>` is the state).
   window.addEventListener("popstate", () => {
-    if (!st.multi) return;
     const id = readTab();
+    if (!st.multi) {   // one tab: Back and Forward never change the content by themselves; they can only choose the tab that is left instead of a gone one
+      if (held()) { const to = id || st.current; if (st.tabs.some((tab) => tab.id === to)) selectTab(to, { push: false }); }
+      else if (st.tab && id && id !== st.tab) { try { history.replaceState(null, "", location.pathname + searchWith(location.search, st.tab) + location.hash); } catch { /* the address stays */ } }
+      return;
+    }
     if (id === HIST) { selectArchive({ push: false }); return; }
     selectTab(id && st.tabs.some((tab) => tab.id === id) ? id : st.current, { push: false });
   });
