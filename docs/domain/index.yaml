@@ -92,6 +92,10 @@ entries:
     title: "Wspólne komentarze prototypów: serwer, dziennik v2, użytkownicy, iteracje, przywracanie, akceptacja i bramka"
     tags: [skillsync, prototype, comments, server, journal, users, security, glossary, iterations, restore, merge, acceptance, gate, writing]
     paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_writing*.py']
+  - path: prototype-acceptance-word.md
+    title: "Akceptacja prototypu słowem w czacie sesji: oferta, kod treści, znacznik, kto przyjmuje słowo i czym różni się od słów zgody GO/CP"
+    tags: [skillsync, prototype, acceptance, consent, chat, security, terminology, gate]
+    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/dashboard_http.py', 'library/hooks/guard-commands.py', 'library/skills/prototype/**', 'library/instructions/_base.md', 'tests/test_skillsync_prototype_chat_accept.py', 'tests/test_skillsync_prototype_chat_view.py']
   - path: prototype-theme-check.md
     title: "Kontrola motywu prototypów (theme_check.py): jedno źródło, konfiguracja danymi, UNVERIFIED zamiast pominięć"
     tags: [prototype, theme, tokens, dark-mode, contrast, check, config, exit-codes]

@@ -12,6 +12,26 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- **Prototype acceptance by a word in the chat writes a new kind of `accept` operation** (`via: chat` with `quote` and `offerId` in `comments.json`). Version 2.1.0 reads such a file and its `prototype gate` counts the acceptance (PASS, `via: chat`, but "agent" as the author); the acceptor cannot withdraw it (only a `developer` can); the git merge driver refuses (conflict, file A unchanged) when the `via: chat` record comes from the other side, and merges when it is already on side A. Order of the upgrade before anyone uses the word: the generator on 2.2.0 for the whole team and CI, `skillsync prototype migrate` in every prototype (engine copies), `prototype.chat_acceptor` set by a person in the machine config, then the first use. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
+- **The rule "the agent never runs `prototype accept`" changes:** the agent runs `accept` only with `--offer` and with `--chat` after the user's line in its own session, never the password path and never `unaccept`. A coordinating session neither gives nor passes on a prototype acceptance, also on behalf of the owner: delegating prototype acceptance ends.
+
+### Added
+
+- **`skillsync prototype accept <project> <slug> --offer [--screen sN ...]`** (no terminal, no password): writes an offer to `<project>/.skillsync/prototype/chat-offers/<slug>.json` (iteration, mode, screen hashes, an 8-hex content code, a random `offerId`, 24 h validity, the line to type in the language of the manifest) and prints the line. A new offer replaces the previous one; its 6-hex tag never repeats the tag of the previous offer or of any `offerId` in the journal (up to 32 draws, then `write_failed`). The command adds `.skillsync/` to the project `.gitignore` when nothing ignores the offer (also outside git); a failed or ineffective entry is a warning. A prototype without a screen to accept is `unknown_screen`.
+- **`skillsync prototype accept <project> --chat "<line>"`**: records the line the user typed (`AKCEPTUJĘ <slug> v<N> <code>-<tag> wszystkie|s1 s3` or `ACCEPT … all|s1 s3`, in either language) as `accept` with `via: chat`, `who` = `prototype.chat_acceptor` of the machine config, `quote` and `offerId`. Slug, iteration, code and screens come only from the line. Under the lock of `comments.json`, on one reading of the hashes, it checks the writing marker, the offer, its tag and age, the screens, the iteration and the code, uses the offer up and then writes the operation. New BLOCKED codes: `chat_flags_conflict`, `chat_accept_disabled`, `chat_word_invalid`, `unknown_prototype`, `ambiguous_screen`, `machine_config_unreadable`, `machine_config_not_private`, `chat_acceptor_unset`, `chat_offer_missing`, `chat_offer_expired`, `screens_changed`, `iteration_changed`, `code_mismatch`; `write_failed` also when the journal cannot be written after the offer was used up (nothing accepted, a new offer is needed). The accounts are read from the users file of the main checkout of the repository (a worktree has none). The report names the machine config and warns when it comes from `SKILLSYNC_CONFIG`.
+- Manifest key `prototype.chat_accept` (bool, default `true`; another value is a validation error); machine config key `prototype.chat_acceptor` (private config, as `prototype.default_password`).
+- **Page and API:** `GET /_api/v1/prototypes/<slug>/operations` has `chatCode` (every reader) and `chatOffer` (not for an anonymous reader of the redacted view); the prototype page shows the current offer with its line, and "(czat)" next to an acceptance by a word; the status page view has `acceptedVia` and the text "accepted by: {who} (chat)"; `prototype comments --json` has `acceptances` (without the quote).
+- **`doctor`:** an `info` line with the state of the chat path (off, on without `chat_acceptor`, ready) and a warning for every engine copy older than 2.2.0 (`skillsync prototype migrate`).
+- **Guard hook:** `guard-commands.py` refuses `prototype accept … --chat` (also `--chat=` and its prefixes) to a sub-agent, whatever every switch and `SKILLSYNC_GUARD_EXCEPT`; `--offer` passes. A guardrail against a mistake, not a security boundary; its known limits are in [docs/security.md](docs/security.md).
+
+### Changed
+
+- `prototype accept` no longer needs `--by` in argparse: without a terminal it ends `tty_required` before checking `--by`; with a terminal and without `--by` it is a JSON BLOCKED instead of a usage error.
+- The status page shows the person in `who` as the author of a terminal acceptance (`via: cli`), not "agent".
+- Guard hook with every switch `off` now reads its input: invalid input gives a `blad hooka` note on stderr (exit 0) instead of silence.
+
 ## [2.1.0] - 2026-11-30
 
 ### Breaking

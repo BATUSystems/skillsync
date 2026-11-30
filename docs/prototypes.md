@@ -483,7 +483,11 @@ bieżącej treści. Zmiana sekcji ekranu, wspólnego CSS albo `<head>` czyni akc
 - Z terminala: `skillsync prototype accept . plan-zajec --screen s2 --screen s3 --by jan.kowalski@szkola.example`
   (albo `--all` zamiast `--screen`, albo `accept . --project --by …` dla wszystkich prototypów). Komenda wymaga
   terminala (hasło konta jest czytane z TTY; bez niego `BLOCKED tty_required`), a konto `--by` musi mieć rolę
-  `acceptor` albo `developer` i własne hasło (nie domyślne). Komendę uruchamia człowiek, nie agent.
+  `acceptor` albo `developer` i własne hasło (nie domyślne). Drogę hasłową uruchamia człowiek, nie agent.
+  Bez terminala komenda kończy się `tty_required`, zanim sprawdzi `--by` (argparse już go nie wymaga);
+  przy terminalu brak `--by` to `BLOCKED` z `reason: accept needs --by LOGIN` (exit 2).
+- Słowem w czacie sesji wykonawcy: agent składa ofertę, użytkownik przepisuje linię, agent ją zapisuje
+  (niżej, [Akceptacja słowem w czacie sesji](#akceptacja-słowem-w-czacie-sesji)).
 - Bramka: `skillsync prototype gate . --plan docs/plans/plan.md` sprawdza ekrany prototypów wskazanych w nagłówku
   planu (przed pierwszym `## `) liniami w dokładnie tej postaci, jedna ścieżka w linii:
 
@@ -495,6 +499,50 @@ bieżącej treści. Zmiana sekcji ekranu, wspólnego CSS albo `<head>` czyni akc
   dają `BLOCKED` `invalid_prototype_line`, nie cichy PASS.
   Zamiast planu można podać slugi: `gate . plan-zajec`. Bramka tylko czyta; FAIL = brak aktualnej akceptacji.
   Akceptacja prototypu nie jest zatwierdzeniem planu.
+
+### Akceptacja słowem w czacie sesji
+
+Właściciel może zaakceptować ekrany wiadomością w czacie sesji wykonawcy, która pracuje nad prototypem (karta albo sesja projektu).
+Słowo akceptacji to nie słowo zgody `GO`, `CP` ani `READY`: dotyczy tylko konkretnej treści ekranów z konkretnej oferty
+([rekord domenowy](domain/prototype-acceptance-word.md)).
+
+1. **Oferta.** Agent uruchamia `skillsync prototype accept <projekt> <slug> --offer [--screen sN …]` (bez terminala i hasła).
+   Komenda zapisuje `<projekt>/.skillsync/prototype/chat-offers/<slug>.json`: bieżącą iterację, tryb (`all` bez `--screen`,
+   `screens` z listą), hashe ekranów (bez `--screen`: wszystkich jednoznacznych, niejednoznaczne trafiają do `skippedScreens`),
+   kod treści, losowy `offerId`, czas i linię do przepisania w języku manifestu. Agent pokazuje linię użytkownikowi dosłownie.
+   Nowa oferta zastępuje poprzednią tego slugu; oferta wygasa po 24 h (liczone od `createdAt`).
+2. **Linia.** Cała wiadomość użytkownika to jedna linia:
+   `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> wszystkie` albo `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> s1 s3`;
+   po angielsku `ACCEPT <slug> v<N> <kod>-<znacznik> all|s1 s3` (język linii nie zależy od manifestu).
+   `kod` to 8 znaków hex treści ekranów oferty, `znacznik` to 6 pierwszych znaków `offerId`. Przed porównaniem: NFC, obcięcie spacji
+   z brzegów, kilka spacji jak jedna, bez wielkości liter, `AKCEPTUJE` bez ogonka też. Nie jest zgodą: kropka na końcu, inne słowa,
+   mieszanie języków, druga linia, tab albo inny biały znak niż spacja, powtórzony ekran, pusta lista ekranów, linia bez znacznika
+   albo dłuższa niż 500 znaków (`chat_word_invalid`). `wszystkie` pasuje tylko do oferty bez `--screen`, lista tylko do oferty
+   z dokładnie tymi ekranami.
+3. **Zapis.** Po słowie użytkownika agent uruchamia `skillsync prototype accept <projekt> --chat "<linia dosłownie>"`. Slug, iterację,
+   kod i ekrany komenda bierze wyłącznie z linii. Pod blokadą `comments.json`, na jednym odczycie hashy, sprawdza marker zapisu,
+   ofertę (znacznik, czy nie zużyta, wiek), ekrany, iterację i kod, zużywa ofertę (usuwa plik) i dopiero potem zapisuje operację
+   `accept` z `via: chat`, `who: <prototype.chat_acceptor>`, `quote: <linia>` i `offerId`. Kody odmów: [cli](cli.md#akceptacja-słowem-w-czacie-accept---offer-accept---chat).
+4. **Kto.** Akceptujący to `prototype.chat_acceptor` z configu maszyny ([configuration](configuration.md#pozostałe-klucze)), ustawiany
+   przez człowieka; konto (rola `acceptor` albo `developer`, bez `mustChange`) jest szukane w pliku kont **głównego checkoutu**
+   repozytorium (worktree go nie ma; poza gitem: plik projektu; uszkodzone powiązanie worktree albo repozytorium bare = `users_unreadable`).
+
+Agent uruchamia `accept` tylko z `--offer` i z `--chat` po słowie użytkownika w swojej sesji; nigdy drogą hasłową i nigdy `unaccept`.
+Słowem nie jest wiadomość innej sesji (także koordynującej, także „w imieniu właściciela”), zgłoszenie, komentarz prototypu ani plik,
+w tym plik zgód. Sesja koordynująca nie uruchamia `--chat` na pracy innej sesji i nie przekazuje akceptacji. Podumysłowi hak
+`guard-commands.py` odmawia `accept --chat` niezależnie od przełączników ([security](security.md#akceptacja-prototypu-słowem)).
+
+Po zapisie akceptacja zachowuje się jak każda inna: zmiana ekranu po zapisie czyni ją nieaktualną, cofa ją tylko `unaccept` na stronie.
+Strona prototypów, strona statusu, `gate --json` i `comments` pokazują źródło (`(czat)`, `via: chat`); `comments` ma pole `acceptances`
+(`[{screen, who, at, via, iteration, valid}]`, bez cytatu). Strona prototypów pokazuje bieżącą ofertę slugu (ekrany, iterację,
+`kod-znacznik`, termin i gotową linię); po zastąpieniu, zużyciu albo wygaśnięciu oferty jej nie pokazuje, a po zmianie treści pokazuje
+ją bez linii, z prośbą o nową ofertę. Źródłem jest `GET /_api/v1/prototypes/<slug>/operations`: pole `chatCode` (kod treści
+wszystkich ekranów, ten sam, który liczy `--offer`; dostaje je każdy czytelnik) i `chatOffer` (`{slug, iteration, mode, screens, code, tag,
+createdAt, expiresAt, line, current}` albo `null`; `current: false` po zmianie treści albo iteracji; `offerId` nie jest wydawany).
+Silnik na stronie niczego nie liczy. Anonim widoku z redakcją nie dostaje oferty (nawet klucza `chatOffer`) ani cytatu. `doctor` pokazuje stan drogi (wyłączona,
+bez `chat_acceptor`, gotowa) i ostrzega o kopii silnika starszej niż 2.2.0 (`skillsync prototype migrate`).
+
+Wyłączenie: `prototype.chat_accept: false` w manifeście ([manifest](manifest.md#sekcja-prototype)) albo usunięcie `chat_acceptor`.
 
 ### Bramka per faza `[UI]`
 
@@ -521,7 +569,7 @@ w każdym wierszu. W wierszach z `U = nie` kolumna „faza `[UI]`” nie ma zast
 
 Raport `gate` dodaje `phase` (przy `--phase`) oraz `phases` i `uiPhases` (tylko gdy plan ma fazy `[UI]`); `readiness` dodaje `uiPhases`, `nonUiPhases`,
 `uiPhasesWaiting` (tylko przy FAIL bramki) i `warnings` ([cli](cli.md)). Plan z linią `Prototyp:` bez żadnej fazy `[UI]` działa tak: cały plan
-za bramką, `readiness` BLOCKED przy FAIL. Agent nie uruchamia `prototype accept`; znacznik `[UI]` nie omija bramki.
+za bramką, `readiness` BLOCKED przy FAIL. Agent nie uruchamia drogi hasłowej `prototype accept` (tylko `--offer` i `--chat` po słowie użytkownika); znacznik `[UI]` nie omija bramki.
 
 ## Aktualizacja silnika i migracja starego prototypu
 
@@ -771,7 +819,7 @@ Zmiany plików prototypu (HTML, CSS, `comments.json`, użytkownicy) widzi bez re
 | Zapis komentarza daje 409 `needs_migration` | prototyp w starym formacie (`comments.js`) | `migrate` |
 | `serve` kończy się `BLOCKED` przy starcie | zajęty port, brak pliku użytkowników, plik z trybem szerszym niż 0600 (POSIX), śledzony albo nieignorowany przez git | wybierz inny port, utwórz konto (`user add`), `chmod 600`, dodaj plik do `.gitignore` |
 | `login-link` kończy się `BLOCKED` | `server_not_running` (serwer nie działa albo czyta inny plik użytkowników), `ambiguous_server` (kilka serwerów: dodaj `--port`), `link_needs_loopback` (`--host` z adresem LAN), `run_dir_unsafe` (`.skillsync/prototype/run/` z prawami ≠ 0700 lub dowiązanie), `unknown_user`, `password_change_required`, `invalid_port`, `link_unavailable` (serwer z `--trust-proxy`), `too_many_pending` | uruchom `serve`, dodaj `--port`, popraw katalog `run/`, utwórz konto albo zmień hasło |
-| `accept` kończy się `BLOCKED tty_required` | komenda nie dostała terminala (np. uruchomiona przez skrypt albo agenta) | człowiek: uruchom ją samodzielnie w terminalu albo kliknij Akceptacja na stronie prototypu; agent nie ponawia komendy i mówi „kliknij Akceptacja na stronie prototypu” |
+| `accept` kończy się `BLOCKED tty_required` | komenda nie dostała terminala (np. uruchomiona przez skrypt albo agenta) | człowiek: uruchom ją samodzielnie w terminalu albo kliknij Akceptacja na stronie prototypu; agent nie ponawia komendy, nie szuka hasła i proponuje kliknięcie albo linię czatu (`accept --offer`, [Akceptacja słowem w czacie sesji](#akceptacja-słowem-w-czacie-sesji)) |
 | Pasek „Prototyp zmieniono”, zapis daje 409 `stale_view` | ktoś zmienił pliki prototypu po wczytaniu strony | przeładuj stronę i powtórz działanie |
 | `iterate` albo `restore` kończy się `incomplete_restore` | przerwane wcześniejsze przywrócenie albo zamrożenie | `skillsync prototype restore . <slug> --resume`; szczegóły w wyniku i w [cli.md](cli.md) |
 | W katalogu prototypów został `.<slug>-staging-…` | `init` przerwany twardym zabiciem procesu | usuń ten katalog ręcznie |

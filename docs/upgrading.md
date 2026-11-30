@@ -32,6 +32,49 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.1.0 → 2.2.0
+
+### Akceptacja prototypu słowem w czacie sesji
+
+Nowa droga akceptacji prototypu: oferta `skillsync prototype accept <projekt> <slug> --offer` i zapis linii użytkownika
+`accept <projekt> --chat "<linia>"` ([prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji), granice: [security](security.md#akceptacja-prototypu-słowem)).
+Klucz manifestu `prototype.chat_accept` jest domyślnie `true`, ale droga działa dopiero z `prototype.chat_acceptor` w configu maszyny.
+
+**Zmiana niezgodna wstecz (Breaking).** Operacja `accept` z `via: chat` (pola `quote` i `offerId`) w `comments.json` jest nowa. Wersja 2.1.0
+wobec takiego pliku (zachowanie sprawdzone testem; starszych wersji nie sprawdzano):
+
+| Działanie w starszej wersji | Wynik |
+|---|---|
+| odczyt dziennika | plik jest czytany; autorem akceptacji jest „agent”, akceptujący nie trafia do listy osób |
+| `prototype gate` | akceptacja jest uznana (PASS) z `via: chat`, ale z `who: agent` zamiast akceptującego |
+| `unaccept` | akceptujący nie cofnie jej sam (403); cofa tylko konto `developer` |
+| sterownik scalania gita (`merge-comments --driver`) | konflikt (kod 2, plik A bez zmian), gdy rekord `via: chat` przychodzi z drugiej strony; gdy jest już po stronie A, samo scalanie (`merge_operations`) przechodzi (przez sterownik tego przypadku nie testowano) |
+| `merge-comments <projekt> <slug> <plik>` | to samo scalanie co w sterowniku (`merge_operations`); całej komendy nie testowano |
+| strona prototypów 2.1.0 i zapis nowej operacji przez 2.1.0 do takiego pliku | niepotwierdzone |
+
+Kolejność aktualizacji, zanim ktokolwiek użyje słowa:
+
+1. **Generator u całego zespołu i w CI na 2.2.0:** `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.2.0`
+   (na Windows najpierw `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.2.0` i `skillsync link <projekt>`.
+2. **Kopie silnika w repozytoriach:** `skillsync prototype migrate <projekt> <slug>` w każdym prototypie. `doctor` ostrzega
+   o każdej kopii `prototype.js` starszej niż 2.2.0 (bez znacznika `data-proto-chat-offer`): taka strona nie pokaże oferty ani „(czat)”.
+3. **Człowiek ustawia `prototype.chat_acceptor`** w configu maszyny ([configuration](configuration.md#pozostałe-klucze)); konto musi być
+   w pliku kont głównego checkoutu, z rolą `acceptor` albo `developer`. `doctor` pokazuje stan drogi („ready” oznacza gotową).
+4. Uruchom ponownie serwery prototypów i strony statusu (kod z chwili startu) i sesje Claude Code (świeży hak po `link`).
+5. Dopiero wtedy pierwsze użycie słowa.
+
+Zespół, który nie chce tej drogi: `prototype.chat_accept: false` w manifeście. Odwrócenie: `chat_accept: false` i usunięcie
+`chat_acceptor`; zapisane już akceptacje cofa tylko `unaccept` na stronie.
+
+Pozostałe zmiany zachowania:
+
+- Argparse już nie wymaga `--by`: `accept` bez terminala kończy się `tty_required`, a przy terminalu bez `--by` JSON-em `BLOCKED` (exit 2) zamiast usage.
+- Strona statusu pokazuje jako autora akceptacji z terminala osobę z `who` (dotąd „agent”); nowe pola `acceptedVia` ([dashboard-contract](dashboard-contract.md#akcje-na-prototypach)) i `comments.acceptances` ([cli](cli.md#akceptacja-słowem-w-czacie-accept---offer-accept---chat)).
+- `--offer` dopisuje `.skillsync/` do `.gitignore` projektu, gdy oferty nie ignoruje żaden wpis.
+- Hak `guard-commands.py` przy wszystkich przełącznikach `off` czyta wejście: niepoprawne daje notę `blad hooka` na stderr (exit 0) zamiast ciszy.
+- Reguła rdzenia i skille: agent uruchamia `prototype accept` tylko z `--offer` i z `--chat` po słowie użytkownika; sesja koordynująca nie daje
+  i nie przekazuje akceptacji prototypu (dotychczasowe delegowanie akceptacji się kończy).
+
 ## Przejście 2.0.2 → 2.1.0
 
 Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): granica publikacji w haku `guard-commands.py`, granica zapisu `link` i węższe sprzątanie `.github/skills`. Reguły: [security](security.md#granica-publikacji), [architecture](architecture.md#granica-zapisu-w-projekcie). Nowość bez wpływu na istniejące instalacje: instalator `install.ps1` dla natywnego Windows ([installation](installation.md#szybka-instalacja-windows-natywny)); aktualizację na Windows zacznij od zatrzymania serwerów (`skillsync servers stop --all`).

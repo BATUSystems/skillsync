@@ -609,6 +609,7 @@ Akcje (każda: `skillsync prototype <akcja> <projekt> …`; wszystkie przyjmują
 | `iterate <projekt> <slug>` | zamraża bieżącą wersję do `iterations/N/` (wymaga `ids --check` PASS) |
 | `restore <projekt> <slug> [--screen sN] [--from ITERACJA] [--reason T] [--who LOGIN] [--users PLIK] [--dry-run \| --resume]` | przywraca ekran z zamrożonej iteracji (najpierw zamraża bieżącą wersję) |
 | `accept <projekt> [slug] --by LOGIN [--screen sN \| --all \| --project] [--users PLIK]` | akceptacja ekranów bieżących plików; człowiek przy terminalu (hasło z TTY); BLOCKED `writing_in_progress`, gdy agent jeszcze pisze |
+| `accept <projekt> <slug> --offer [--screen sN …]`, `accept <projekt> --chat "LINIA"` | oferta i zapis akceptacji słowem w czacie sesji, bez terminala i hasła (niżej) |
 | `gate <projekt> [slugi…] [--plan PLIK [--phase Fn]]` | sprawdza akceptację prototypów planu (linie `Prototyp:`) albo wskazanych slugów (FAIL 1 = braki) |
 | `comments <projekt> <slug> [--status S]` | fakty wątków komentarzy (tylko odczyt) |
 | `triage <projekt> <slug> <wątek> --class clear\|disputed\|out_of_scope [--note T]` | klasyfikacja wątku przez agenta |
@@ -628,6 +629,50 @@ i dopasowuje id fazy dosłownie (wielkość liter). Wynik wg tabeli stanów ([pr
 (PASS/FAIL), faza bez `[UI]` w planie z fazami `[UI]` PASS z notą i pustymi `prototypes`, `missing`, `acceptances`, nieznana faza BLOCKED `unknown_phase`,
 plan z fazą `[UI]` bez linii `Prototyp:` i bez obejścia właściciela BLOCKED `ui_phase_without_prototype`. Raport dostaje opcjonalne pola `phase`
 (przy `--phase`) oraz `phases` i `uiPhases` (listy id, tylko gdy plan ma fazy `[UI]`). Kody wyjścia bez zmian: PASS 0, FAIL 1, BLOCKED 2.
+
+`prototype comments --json` ma pole `acceptances`: `[{screen, who, at, via, iteration, valid}]` dla każdego ekranu z akceptacją (`via`: `ui`, `cli`, `chat`; bez cytatu linii), `null`, gdy ekranów nie da się odczytać.
+
+### Akceptacja słowem w czacie (`accept --offer`, `accept --chat`)
+
+Opis drogi: [prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji). Obie formy działają bez terminala i bez hasła; nigdy nie dają `FAIL`.
+Zła wartość `prototype.chat_accept` w manifeście to błąd walidacji zgłaszany przed listą niżej.
+
+`accept <projekt> <slug> --offer [--screen sN …]`: PASS (0) z `slug`, `iteration`, `screens`, `code`, `tag`, `offerId`, `expiresAt`,
+`offer` (ścieżka pliku), `line`, `message`, opcjonalnie `skippedScreens`, `gitignore` (dopisany plik) i `warnings`. Plik oferty
+(`version`, `offerId`, `slug`, `iteration`, `mode` `all|screens`, `screens {sN: hash}`, `code`, `createdAt`, `expiresAt`, `line`) leży
+w `<projekt>/.skillsync/prototype/chat-offers/`; komenda dopilnowuje wpisu `.skillsync/` w `.gitignore` projektu (także poza gitem).
+Nieudany dopisek albo wpis, którego git nie respektuje (`git check-ignore` mówi „nie ignorowany”), to ostrzeżenie w `warnings`, nie odmowa.
+Powtórzone `--screen sN` jest scalane. Znacznik nowej oferty nie powtarza znacznika poprzedniej oferty ani żadnego `offerId` z dziennika
+(losowany ponownie, najwyżej 32 razy). BLOCKED (2), nic nie zapisane, w kolejności: `chat_flags_conflict` (`--by`, `--users`, `--all`,
+`--project`), `unknown_prototype` (brak `<slug>`), `chat_accept_disabled`, `unknown_prototype` (slug nie jest prototypem),
+`needs_migration`, `unknown_screen` (zły identyfikator w `--screen`); pod blokadą prototypu
+`unknown_screen` (także prototyp bez żadnego ekranu do akceptacji), `ambiguous_screen`, `writing_in_progress`; `lock_timeout`
+(zajęta blokada, ponów); `write_failed` (błąd odczytu ekranów albo stanu prototypu, zapisu pliku oferty, 32 nieudane losowania
+znacznika; poprzednia oferta zostaje).
+
+`accept <projekt> --chat "LINIA"`: PASS (0) z `accepted [{slug, screens}]`, `skipped`, `who`, `via: chat`, `quote`, `offerId`,
+`machineConfig` i ewentualnie `warnings` (config z `SKILLSYNC_CONFIG`). BLOCKED (2), `comments.json` bez zmian, w tej kolejności:
+
+| Kod | Kiedy |
+|---|---|
+| `chat_flags_conflict` | `--chat` z pozycyjnym slugiem, `--by`, `--users`, `--screen`, `--all`, `--project` albo `--offer` |
+| `chat_accept_disabled` | `prototype.chat_accept: false` |
+| `chat_word_invalid` | linia nie jest słowem akceptacji (gramatyka w [prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji)) |
+| `unknown_prototype`, `write_failed`, `needs_migration` | slug z linii nie jest prototypem; nie da się odczytać stanu prototypu; prototyp v1 |
+| `machine_config_unreadable`, `machine_config_not_private` | config maszyny nie istnieje albo nie jest mapą YAML; prawa szersze niż 0600 (Windows: ACL) |
+| `chat_acceptor_unset` | brak `prototype.chat_acceptor` w configu maszyny (raport podaje ścieżkę) |
+| `users_unreadable`, `forbidden`, `password_change_required` | plik kont głównego checkoutu brak, zbyt szerokie prawa, niepoprawny, uszkodzone powiązanie worktree albo repozytorium bare; konto bez roli `acceptor`/`developer`; konto z `mustChange` |
+| `lock_timeout` | zajęta blokada `comments.json` (ponów) |
+| `writing_in_progress` | ważny marker zapisu (pod blokadą) |
+| `chat_offer_missing` | brak oferty, plik nie regularny, za duży, nieczytelny albo niepoprawny, znacznik z linii inny niż znacznik bieżącej oferty, `offerId` oferty już w dzienniku, oferta z przyszłości (ponad 5 min) |
+| `chat_offer_expired` | oferta ma 24 h albo więcej |
+| `screens_changed` | lista ekranów linii inna niż lista oferty (także `wszystkie` wobec oferty z `--screen` i odwrotnie) albo ekran oferty zniknął lub jest niejednoznaczny |
+| `iteration_changed` | iteracja linii, oferty i prototypu nie są równe |
+| `code_mismatch` | kod linii, kod oferty i kod bieżących hashy ekranów oferty nie są równe (także po `migrate` między ofertą a słowem) |
+| `write_failed` | po kontrolach: limit rozmiaru `comments.json` albo operacja odrzucona przez schemat (oferta zostaje); błąd usunięcia oferty (nic nie zaakceptowane); błąd zapisu dziennika po usunięciu oferty: nic nie zaakceptowane, a oferta jest już zużyta (potrzebna nowa) |
+
+`machineConfig` jest w raporcie od kroku configu maszyny; wcześniejsze odmowy go nie mają. Treść `reason` jest po angielsku; po polsku
+albo angielsku (język manifestu) są tylko linia oferty, ostrzeżenie o `SKILLSYNC_CONFIG` i wskazówka przy `chat_acceptor_unset`.
 
 ### Marker zapisu (`prototype writing`)
 
