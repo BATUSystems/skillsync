@@ -1877,6 +1877,22 @@
     "category": "windows-no-mechanism"
    },
    {
+    "id": "test_skillsync_prototype_chat_accept.ChatAcceptTests.test_the_password_path_on_a_tty_without_by_is_refused_before_the_prompt",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_prototype_chat_accept.ChatRefusalTests.test_ak2_machine_config_not_private",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_prototype_chat_accept.ChatTransactionTests.test_d1_removal_failure_of_the_offer_is_write_failed_without_an_acceptance",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_prototype_chat_accept.OfferTests.test_offer_without_the_right_to_write_the_lock_is_blocked",
+    "category": "posix-only"
+   },
+   {
     "id": "test_skillsync_prototype_cli.ListAndIndexTests.test_symlinked_comments_json_is_not_read",
     "category": "symlinks-reason"
    },
