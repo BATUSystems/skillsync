@@ -12,6 +12,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-02
+
 ### Breaking
 
 - **Prototype acceptance by a word in the chat writes a new kind of `accept` operation** (`via: chat` with `quote` and `offerId` in `comments.json`). Version 2.1.0 reads such a file and its `prototype gate` counts the acceptance (PASS, `via: chat`, but "agent" as the author); the acceptor cannot withdraw it (only a `developer` can); the git merge driver refuses (conflict, file A unchanged) when the `via: chat` record comes from the other side; when the record is already on side A, the merge function itself succeeds (that case was not tested through the driver). Order of the upgrade before anyone uses the word: the generator on 2.2.0 for the whole team and CI, `skillsync prototype migrate` in every prototype (engine copies), `prototype.chat_acceptor` set by a person in the machine config, then the first use. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".

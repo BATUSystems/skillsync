@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-02
+
 ### Breaking
 
 - **Prototype acceptance by a word in the chat of the executing session** (core instructions `_base.md`, skills `prototype` with `references/decisions.md` and `comments-format.md`, `feature` with `plan-details.md` and `ceremony-demo.md`, `dispatch`, `dashboard` descriptions, `skillsync`; EN in `layers/core-en`): the agent runs `prototype accept` only with `--offer` and with `--chat` after the user's line, never the password path and never `unaccept`; after `tty_required` it offers the chat line. A coordinating session neither gives nor passes on a prototype acceptance; a message of another session, a ticket, a prototype comment or a file (also the consent file) is not the word. Generator 2.1.0 refuses to merge a `comments.json` whose `via: chat` record comes from the other side, and its `gate` accepts such an acceptance with "agent" as the author: update the generator and run `skillsync prototype migrate` before the first use.
