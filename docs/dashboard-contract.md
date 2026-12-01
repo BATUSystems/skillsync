@@ -766,7 +766,9 @@ głównych checkoutów, pod tą samą ścieżką względną projektu. Główny c
 `.git` (submoduł, `--separate-git-dir`) wskazuje `core.worktree` z jego `config` (czytanego bez podążania za dowiązaniem, do 1 MiB, bez
 plików dołączanych), gdy `.git` tego katalogu to plik wskazujący ten wspólny katalog; inaczej jest nim źródło albo katalog sesji, który
 nie jest powiązanym worktree tego repozytorium. Zakładki strony nie mają tu znaczenia. Czytany jest tylko nagłówek planu
-(pierwsze 8 KiB; wiersze przed pierwszym `## ` poza blokami kodu, tak samo dla `plans[].milestone`). Kopie o tej samej ścieżce i linii `Przebieg:` to jeden plan; blokuje go każda niezarchiwizowana kopia. Limity: 64
+(pierwsze 8 KiB; wiersze przed pierwszym `## ` poza blokami kodu, tak samo dla `plans[].milestone`). Kopie o tej samej ścieżce i linii `Przebieg:` to jeden plan; blokuje go każda niezarchiwizowana kopia. Status planu dla
+`progress-mismatch` daje jedna kopia: spośród katalogów z `.skillsync/runs/<run-id>/`, bez takich ze źródła, bez niego dowolna; wśród
+nich ta o najdalszym statusie. Nieaktualna kopia w katalogu z przebiegiem może więc dać mylące ostrzeżenie. Limity: 64
 worktree na repozytorium i 1000 planów na katalog (najnowsze według nazwy). Błąd `file-skipped` (blokuje gotowość wszystkiego) dają:
 nieczytelny plan albo `docs/plans` (dowiązanie, ponad 512 KiB, zły UTF-8, nagłówek poza 8 KiB, brak uprawnień), przekroczony limit,
 nieczytelna lista albo wpis `worktrees/`, istniejący katalog worktree, którego nie da się zweryfikować (także źródło albo katalog sesji

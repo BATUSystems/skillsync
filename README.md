@@ -86,6 +86,12 @@ acceptance. `skillsync prototype login-link` issues a one-time login link for th
 **Dashboard.** `skillsync dashboard show` prints the project status (plans, steps, checkpoints, approvals) as JSON,
 `skillsync dashboard serve` shows the same state as a live page and `skillsync dashboard metrics` computes run metrics.
 `skillsync approvals record` writes the user's consent (`GO plan`, `GO implement`, `CP`, `READY`). A `status-board` entry in the manifest `skills:` list expands to `dashboard` when no layer provides its own `status-board`. The manifest key `workflow.ceremony` (`full` | `demo`) sets how much process ceremony the agent applies ([docs/manifest.md](docs/manifest.md)). The JSON contract: [docs/dashboard-contract.md](docs/dashboard-contract.md).
+A git worktree gets its own tab after `skillsync dashboard attach <worktree>` (`detach` removes it; `dashboard.worktrees.mode: auto` picks the tabs automatically).
+
+**Milestones.** The `milestone` skill (opt-in through `skills:` in the manifest) splits a large change into milestone files
+(`docs/milestones/M<n>-<slug>.md`: packages delivered by `feature`, dependencies, owner gates, a decision log) and keeps the
+release plan in `docs/releases.md`. `skillsync milestone list|graph|show|check` read them, `skillsync milestone tracker --run`
+reads the linked tickets, and the status page shows the project view “Milestones”. See [docs/cli.md](docs/cli.md) (Polish).
 
 **What else it does.**
 

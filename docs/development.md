@@ -404,7 +404,7 @@ Dla zmiany linkowania dodatkowo: `link --dry-run` na projekcie testowym (receptu
 
 Rdzeń ignoruje `/docs/specs/`, `/docs/plans/`, `/docs/milestones/` i `/docs/releases.md` w korzeniowym `.gitignore` (wpisy zakotwiczone, więc fikstury `tests/fixtures/**/input/docs/{specs,plans}/` pozostają śledzone i nieignorowane). Strażnik higieny (`test_skillsync_repo_hygiene.py`) sprawdza to przez `git check-ignore --no-index -v` i wywołuje `specs_info(REPO, {})`, które musi dać `tracked: false`, `source: gitignore`. Testy `check-ignore` używają środowiska z `skillsync_workflow/specs.py` (`_git_env`: bez zmiennych `GIT_*`, `HOME` i `XDG_CONFIG_HOME` wskazują na nieistniejący katalog, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`), żeby wynik nie zależał od konfiguracji maszyny. Zmiana wpisu w `.gitignore` wymaga aktualizacji tego testu i tej sekcji.
 
-To wyjątek rdzenia: w innych projektach `docs/milestones/` i `docs/releases.md` są śledzone w gicie także wtedy, gdy `docs/specs/` i `docs/plans/` są ignorowane. W rdzeniu te pliki istnieją tylko w checkoucie prowadzącym; sesja koordynująca archiwizuje je w repozytorium operacyjnym (po zamknięciu milestone'a i przed usunięciem albo ponownym sklonowaniem checkoutu).
+To wyjątek rdzenia: w innych projektach `docs/milestones/` i `docs/releases.md` są śledzone w gicie także wtedy, gdy `docs/specs/` i `docs/plans/` są ignorowane. W rdzeniu te pliki istnieją tylko w checkoucie źródłowym; sesja koordynująca archiwizuje je w repozytorium operacyjnym (po zamknięciu milestone'a i przed usunięciem albo ponownym sklonowaniem checkoutu).
 
 ## Strażnik wycieków na maszynie dewelopera
 
