@@ -62,6 +62,12 @@ ACCOUNTS = [(ACCEPTOR, 'acceptor', SECRET_PW), ('dorota@example.com', 'developer
             ('ala@example.com', 'commenter', SECRET_PW), ('nowy@example.com', 'acceptor', None)]
 
 
+def rewrite(path, text):
+    """Replace a file git may have marked hidden (a worktree `.git` link on Windows): mode `w` on a hidden file is refused."""
+    path.unlink()
+    path.write_text(text, encoding='utf-8')
+
+
 class ChatProject(PrototypeFixture):
     """Projekt z prototypami alpha i beta (v2, ekrany s2 i s3 oraz przykład s1), empty (bez ekranów) i old (v1); konta w projekcie;
     `prototype.chat_acceptor` w configu maszyny fiksury (0600)."""
@@ -124,6 +130,8 @@ class ChatProject(PrototypeFixture):
     def env(self, **extra):
         environ = {key: value for key, value in os.environ.items() if key != engine.NOW_ENV}
         environ['HOME'] = str(self.home)
+        if os.name == 'nt':
+            environ['USERPROFILE'] = str(self.home)   # `Path.home()` on Windows reads USERPROFILE, not HOME
         environ.update(extra)
         return {key: value for key, value in environ.items() if value is not None}
 
@@ -1270,11 +1278,11 @@ class MainCheckoutAccountsTests(ChatProject):
         make_users(worktree, ACCOUNTS)
         offer = self.offer('alpha', root=worktree)
         link = (worktree / '.git').read_text(encoding='utf-8')
-        (worktree / '.git').write_text('gitdir: ' + str(self.base / 'gone' / 'worktrees' / 'wt') + '\n', encoding='utf-8')
+        rewrite(worktree / '.git', 'gitdir: ' + str(self.base / 'gone' / 'worktrees' / 'wt') + '\n')
         self.refused(self.chat(offer['line'], root=worktree), 'users_unreadable')
-        (worktree / '.git').write_text('not a link\n', encoding='utf-8')
+        rewrite(worktree / '.git', 'not a link\n')
         self.refused(self.chat(offer['line'], root=worktree), 'users_unreadable')
-        (worktree / '.git').write_text(link, encoding='utf-8')
+        rewrite(worktree / '.git', link)
         self.assertEqual(self.chat(offer['line'], root=worktree)['status'], 'PASS')   # control
         bare = self.base / 'bare.git'
         git(self.base, 'clone', '-q', '--bare', str(self.root), str(bare))
