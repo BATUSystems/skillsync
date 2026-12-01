@@ -21,6 +21,7 @@ from layers_helpers import transitional_config  # noqa: E402
 from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from layers_helpers import needs_os_symlinks, needs_sh  # noqa: E402
 from cli_module import skillsync as skillsync_cli  # noqa: E402
+from skillsync_workflow import guardhook  # noqa: E402
 
 # The hook belongs to the shared library. The test reads it only from `SKILLSYNC_TEST_LIBRARY`: no fallback to the
 # machine library in `~`, so a run does not depend on whatever happens to be installed there (K13: explicit skip).
@@ -547,6 +548,7 @@ class ClosureLink(WorkflowFixture):
         self.write(self.LOCAL, json.dumps(existing))
         self.link()
         data = self.local()
+        self.assertEqual(data['permissions'].pop('deny'), guardhook.secret_block(self.manifest))
         self.assertEqual(data['permissions'], existing['permissions'])
         self.assertEqual(data['hooks']['PreToolUse'], existing['hooks']['PreToolUse'])
         self.assertIn('echo foreign', json.dumps(data['hooks']['Stop']))
@@ -564,6 +566,7 @@ class ClosureLink(WorkflowFixture):
         data = self.local()
         self.assertEqual(self.closure_commands(data), [])
         self.assertIn('echo foreign', json.dumps(data['hooks']['Stop']))
+        self.assertEqual(data['permissions'].pop('deny'), guardhook.secret_block(self.manifest))
         self.assertEqual(data['permissions'], foreign['permissions'])
 
     def test_project_without_feature_gets_no_hook(self):

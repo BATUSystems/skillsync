@@ -16,6 +16,8 @@ REQUIRED = [
     'skillsync_workflow/selfcmd.py',
 ]
 DATA_PREFIX = 'skillsync_workflow/data/'
+# module -> data files it cannot work without (a wheel with the module must carry them)
+REQUIRED_DATA = {'skillsync_workflow/guardhook.py': ['skillsync_workflow/data/secret-files.json']}
 # UI text catalogs: `data/i18n/<lang>.json` and the fragments `data/i18n/<lang>.<namespace>.json` (e.g. `pl.proto.json`).
 I18N_CATALOG = re.compile(r'^[a-z]{2,3}(?:\.[a-z0-9]+)?\.json$')
 DIST_INFO = re.compile(r'^[^/]+\.dist-info/(?:licenses/)?[^/]+$')
@@ -48,6 +50,7 @@ def main(argv):
         return 2
     extra = sorted(n for n in names if not allowed(n))
     missing = [r for r in REQUIRED if r not in names]
+    missing += [data for module, files in REQUIRED_DATA.items() if module in names for data in files if data not in names]
     if not any(n.startswith(DATA_PREFIX) and not n.endswith('/') for n in names):
         missing.append(DATA_PREFIX + '*')
     for name in extra:

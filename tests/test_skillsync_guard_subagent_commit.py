@@ -24,6 +24,7 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
+from test_skillsync_guard_hook import review_rows, wrapper_rows  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / 'library' / 'hooks'
@@ -228,6 +229,27 @@ class Deny(HookCase):
     def test_deletion_refusal_of_the_old_guard_still_wins_in_a_subagent(self):
         rc, out, err = self.sub('rm -rf /', 'deny')
         self.assertEqual(rc, 2, err)
+
+
+class WrapperOptions(HookCase):
+    """CORE-2101-A9 K6: an option of a wrapper does not hide the command of a sub-agent."""
+
+    def test_wrapper_options_do_not_hide_a_commit(self):
+        for command, refused in wrapper_rows('git commit -m x'):
+            with self.subTest(command=command):
+                if refused:
+                    self.assert_denied(command)
+                else:
+                    self.assert_silent_ok(self.sub(command, 'deny'), command)
+
+
+    def test_split_string_semantics_and_end_of_options(self):
+        for command, refused in review_rows('git commit -m x'):
+            with self.subTest(command=command):
+                if refused:
+                    self.assert_denied(command)
+                else:
+                    self.assert_silent_ok(self.sub(command, 'deny'), command)
 
 
 class ReviewF5(HookCase):

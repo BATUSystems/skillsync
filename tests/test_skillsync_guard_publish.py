@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 from layers_helpers import needs_sh  # noqa: E402
-from test_skillsync_guard_hook import GuardBase  # noqa: E402
+from test_skillsync_guard_hook import GuardBase, WRAPPER_OPTIONS, WRAPPER_VALUE_NOT_TAKEN, review_rows  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
 HOOK = ROOT / 'library' / 'hooks' / 'guard-commands.py'
@@ -422,7 +422,39 @@ TABLE = [
     R('a20', 'opakowania', NONE, '', 'echo "git push --force origin main"', pair='a08'),
     R('a21', 'opakowania', NONE, '', 'git commit -m "gh pr merge 5"', pair='a09'),
     R('a22', 'opakowania', NONE, '', 'grep -rn "gh release create" docs', pair='a10'),
+    # CORE-2101-A9 K6: `env -C` hidden in a group of options or in the split string moves the push to another directory
+    R('a29', 'opakowania', BOTH, 'U', 'env -iC ../main git push'),
+    R('a30', 'opakowania', BOTH, 'U', "env -S '-C ../main git push'"),
+    R('a31', 'opakowania', BOTH, 'U', "env -C ../main -S 'git push'"),           # `-C` before the split string counts too
+    # A-1 review: abbreviated `--chdir` of sudo with a plain push (the directory decides what it pushes)
+    R('a32', 'opakowania', BOTH, 'U', 'sudo --chd ../main git push'),
+    R('a33', 'opakowania', BOTH, 'U', 'sudo --chdi ../main git push'),
+    R('a34', 'opakowania', BOTH, 'U', 'sudo --chd=../main git push'),
+    R('a35', 'opakowania', BOTH, 'FP', r'gi\t push --force origin feat:main'),     # for the shell `gi\t` is `git`
 ]
+# CORE-2101-A9 K6: the shared wrapper table (`test_skillsync_guard_hook`): the forced push behind every wrapper (a literal source:target) is refused;
+# `echo` in its place, or a word that the option does not take, passes. `k<n>` refused, `k<n>e` and `v<n>` pass. Behind `xargs` the arguments come
+# from the standard input, so the target of the push is unresolvable.
+FORCED = 'git push --force origin feat:main'
+for _index, _template in enumerate(WRAPPER_OPTIONS, 1):
+    TABLE.append(R(f'k{_index:02}', 'opakowania', BOTH, 'U' if _template.startswith('xargs ') else 'FP', _template.format(FORCED)))
+    TABLE.append(R(f'k{_index:02}e', 'opakowania', NONE, '', _template.format('echo ' + FORCED), pair=f'k{_index:02}'))
+TABLE += [R(f'v{_index:02}', 'opakowania', NONE, '', _template.format(FORCED), pair='a08') for _index, _template in enumerate(WRAPPER_VALUE_NOT_TAKEN, 1)]
+# CORE-2101-A9 review: the forced push above is refused in every directory, so a plain push repeats the wrappers where the directory decides. Behind a
+# wrapper that keeps the directory it is a push of the current branch (`k<n>m` on main: refused in `pr`; `k<n>f` on feat: passes); behind `env -C` the
+# directory is another one (`k<n>g`). Behind sudo and xargs a plain push is unresolvable anyway, so they have no such row.
+for _index, _template in enumerate(WRAPPER_OPTIONS, 1):
+    if _template.startswith(('sudo ', 'xargs ')):
+        continue
+    if _template.startswith('env -iC'):
+        TABLE.append(R(f'k{_index:02}g', 'opakowania', BOTH, 'U', _template.format('git push')))
+    else:
+        TABLE.append(R(f'k{_index:02}m', 'opakowania', PR, 'P', _template.format('git push'), repo='main'))
+        TABLE.append(R(f'k{_index:02}f', 'opakowania', NONE, '', _template.format('git push'), pair=f'k{_index:02}m'))
+# A-1 review: the split string of `env` and the end of options (`review_rows`); behind xargs the target is unresolvable
+for _index, (_command, _refused) in enumerate(review_rows(FORCED), 1):
+    TABLE.append(R(f'n{_index:03}', 'opakowania', BOTH if _refused else NONE, ('U' if _command.startswith('xargs ') else 'FP') if _refused else '',
+                   _command, pair=None if _refused else 'a08'))
 BY_ID = {case.id: case for case in TABLE}
 # D2 points of the spec and the tightenings of the plan: each must have a refused row and (where a pass is possible) a passing one
 POINTS = ('cel', 'stan', 'git-c', 'opcje', 'wymuszony', 'usunięcie', 'tagi', 'merge', 'zapisujące', 'refy', 'release', 'chroniona', 'opakowania',
@@ -749,6 +781,46 @@ class PublishReviewFixes(HookRunner, unittest.TestCase):
         child(self.repos['main'], 'read.json').write_text('{"query": "query { viewer { login } }"}', encoding='utf-8')
         self.assert_refused(self.hook('env -C ../feat gh api graphql --input read.json', self.publish('direct'), repo='main'), 'M')
         self.assert_allowed(self.hook('gh api graphql --input read.json', self.publish('direct'), repo='main'))
+
+    def test_the_directory_of_sudo_decides_which_body_is_read(self):
+        """CORE-2101-A9 review: behind sudo a plain push is unresolvable in any directory, a body file shows which directory the hook reads. The body in
+        `feat` only reads, the one in `../main` merges: every spelling of `--chdir` has to be refused."""
+        child(self.repos['feat'], 'a9-body.json').write_text('{"query": "query { viewer { login } }"}', encoding='utf-8')
+        child(self.repos['main'], 'a9-body.json').write_text('{"query": "mutation { mergePullRequest(input: {}) { clientMutationId } }"}', encoding='utf-8')
+        call = 'gh api graphql --input a9-body.json'
+        self.assert_allowed(self.hook('sudo ' + call, self.publish('direct')))   # the control: without a change of directory the body of `feat` is read
+        for option in ('-D ../main', '-D../main', '--chdir ../main', '--chdir=../main', '--chd ../main', '--chdi ../main', '--chd=../main',
+                       '--chdi=../main'):
+            with self.subTest(option=option):
+                self.assert_refused(self.hook(f'sudo {option} {call}', self.publish('direct')), 'M')
+
+    def test_a_directory_changed_by_a_wrapper_holds_inside_a_shell(self):
+        """CORE-2101-A9 review m-c: behind a wrapper that changes the directory, the command (also the text of `bash -c`) is not read in the directory
+        of the session. This covers both parts that derive a directory: the publish boundary and the deletion part (a relative target)."""
+        moved = ('env -C ../main ', 'env -C../main ', 'sudo -D ../main ', 'sudo --chd ../main ', 'systemd-run --working-directory=../main ',
+                 "env -S '-C ../main' ")
+        pushes = [prefix + "bash -c 'git push'" for prefix in moved]
+        pushes += ["env -S '-C ../main bash -c \"git push\"'", "env -C ../main pwsh -c 'git push'", "env -C ../main flock l -c 'git push'"]
+        for command in pushes:
+            with self.subTest(command=command):
+                self.assert_refused(self.hook(command, self.publish('direct')), 'U')
+        for command in ("env A9=1 bash -c 'git push'", "sudo bash -c 'git push'", 'env -C ../main bash -c true && git push'):
+            with self.subTest(command=command):   # the controls: the same directory, and the directory of the session again afterwards
+                self.assert_allowed(self.hook(command, self.publish('direct')))
+        delete = ['--mode', 'deny', '--attribution', 'off']
+        target = (self.repos['feat'] / 'build').as_posix()   # `build` of the session is a temporary directory: it may be deleted
+        refused = [prefix + "bash -c 'rm -rf build'" for prefix in moved]
+        refused += [prefix + 'rm -rf build' for prefix in moved]
+        refused += ['env -C ../main rm -rf ../feat/build', "env -C ../main bash -c 'git clean -f'",
+                    'env -C ../main rm -rf ../tmp/a9']   # `..` from the unknown directory never leads to a known one
+        for command in refused:
+            with self.subTest(command=command):
+                done = self.hook(command, delete)
+                self.assertEqual(done.returncode, 2, done.stderr)
+        for command in ('rm -rf build', "env A9=1 bash -c 'rm -rf build'", 'env -C ../main true; rm -rf build', f"env -C ../main rm -rf '{target}'"):
+            with self.subTest(command=command):
+                done = self.hook(command, delete)
+                self.assertEqual(done.returncode, 0, done.stderr)
 
     @unittest.skipIf(os.name == 'nt' or not hasattr(os, 'mkfifo'), 'posix-only: a named pipe')
     def test_a_graphql_body_from_a_fifo_does_not_stall_the_hook(self):

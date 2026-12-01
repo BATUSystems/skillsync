@@ -111,7 +111,7 @@ Kolumna „właściciel” określa, co generator może nadpisać lub usunąć.
 | Copilot | `.github/copilot-instructions.md` | `_base` i szablon | wygenerowany, nie edytować |
 | Claude Code | `CLAUDE.md` | nagłówek generatora, te same `_base` i szablon | ręczny plik bez nagłówka jest pomijany z ostrzeżeniem |
 | Claude Code | `.claude/agents/<rola>.md`, `.claude/skills/<skill>` | role i skille | tylko zarządzane pliki; własne pliki zostają |
-| Claude Code | `.claude/hooks/*.py`, `.claude/settings*.json` | kopie hooków; scalane wpisy Stop (zamknięcie planu), SessionStart, SubagentStop, PostToolUse (zob. „Hooki Claude Code”) i PreToolUse (zawsze: zakaz stopek i trailerów narzędzi AI w commitach, PR i zadaniach, kopia `attribution-patterns.json`; blokada trwałego usunięcia, `hooks.guard_delete`; granica publikacji, `hooks.publish_boundary`; ostrzeżenie o gołych testach, `hooks.guard_tests`) oraz klucz `attribution` w `settings.local.json` (puste `commit` i `pr`) | scalane tylko własne wpisy i klucz, reszta pliku zostaje; kopia zapasowa przed zapisem; plik śledzony przez git nie jest zapisywany |
+| Claude Code | `.claude/hooks/*.py`, `.claude/settings*.json` | kopie hooków; scalane wpisy Stop (zamknięcie planu), SessionStart, SubagentStop, PostToolUse (zob. „Hooki Claude Code”) i PreToolUse (zawsze: zakaz stopek i trailerów narzędzi AI w commitach, PR i zadaniach, kopia `attribution-patterns.json`; blokada trwałego usunięcia, `hooks.guard_delete`; granica publikacji, `hooks.publish_boundary`; blokada odczytu plików z sekretami, `hooks.guard_secrets`, z kopią `secret-files.json`; ostrzeżenie o gołych testach, `hooks.guard_tests`) oraz klucz `attribution` w `settings.local.json` (puste `commit` i `pr`) i blok reguł `Read(…)` na początku `permissions.deny` (zob. „Reguły dla plików z sekretami i zapis ustawień”) | scalane tylko własne wpisy i klucz, reszta pliku zostaje; kopia zapasowa przed zapisem; plik śledzony przez git nie jest zapisywany |
 | Claude Code | `.mcp.json` | `.vscode/mcp.json` albo domyślny serwer (`chrome-devtools-mcp` w przypiętej wersji) | wyłączany `mcp: false`; wpis pod nazwą domyślną równy dawnemu domyślnemu jest podmieniany, każdy inny zostaje, ta sama konfiguracja pod inną nazwą nie jest dublowana; plik śledzony przez git nie trafia do `.gitignore` |
 | Claude Code | `.claude/hooks/statusline.py`, wpis `statusLine` w `.claude/settings.local.json` | `library/hooks/statusline.py`; wpis wskazuje tę kopię | tylko przy `claude.statusline: true`; cudzy `statusLine` nie jest nadpisywany (`[warn]`); usuwany przy wyłączeniu, razem z kopią naszą (sygnatura `skillsync-managed` albo bajty biblioteki); edytowana kopia bez sygnatury zostaje; plik ustawień śledzony przez git nie jest zapisywany |
 | Claude Code | `.claude/output-styles/karta.md` | `library/output-styles/karta.md` (tylko warstwa `core`) | kopia zarządzana, tylko przy `claude.output_styles: true`; usuwana tylko nietknięta albo zgodna z biblioteką i nieśledzona przez git; cudze pliki i dowiązania w katalogu nie są ruszane; `outputStyle` ustawia użytkownik |
@@ -214,7 +214,7 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
 |---|---|---|---|---|
 | `Stop` | `check-closure.py` | `--cli <argv JSON>` | `hooks.stop_closure` | `feature`: włączony; `dispatch` i pozostałe: wyłączony |
 | `PostToolUse` `Agent\|Task` (timeout 5 s) | `check-closure.py` | `--cli <argv JSON>` | `hooks.plan_nudge` | `feature`: włączony; pozostałe: wyłączony |
-| `PreToolUse` `Bash` | `guard-commands.py` | `--mode deny\|off`, `--tests warn\|off`, `--subagent-commit warn\|deny\|off`, `--publish-boundary deny\|off` z `--delivery pr\|direct` i `--base` | `hooks.guard_delete`, `hooks.guard_tests`, `hooks.subagent_commit`, `hooks.publish_boundary` | `deny`, `warn`, `deny`, `deny`; `off`, `off`, `off`, `deny` |
+| `PreToolUse` `Bash` | `guard-commands.py` | `--mode deny\|off`, `--tests warn\|off`, `--subagent-commit warn\|deny\|off`, `--publish-boundary deny\|off` z `--delivery pr\|direct` i `--base`, `--secrets deny` z `--secret-file` i `--secret-allow` | `hooks.guard_delete`, `hooks.guard_tests`, `hooks.subagent_commit`, `hooks.publish_boundary`, `hooks.guard_secrets` (`secret_files`, `secret_allow`) | `deny`, `warn`, `deny`, `deny`, `deny`; `off`, `off`, `off`, `deny`, `deny` |
 | `PreToolUse` `Write\|Edit\|NotebookEdit` | `guard-generated.py` | `--mode warn\|deny\|off` | `hooks.guard_generated` | `warn`; `off` |
 | `SessionStart` (`startup\|resume\|clear\|compact`, timeout 3 s) | `session-context.py` | `--cli <argv JSON>` | `hooks.session_context` | włączony; wyłączony |
 | `SubagentStop` | `check-subagent-report.py` | `--mode warn\|off` | `hooks.subagent_report` | `warn`; `off` |
@@ -239,7 +239,32 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
   czyta je `doctor` i `session-context` (okno 14 dni, ostatnie 500 linii).
 - `doctor` porównuje zainstalowane wpisy z tym, co zapisze `link` (część stała: skrypt, tryby, matcher, `timeout`,
   interpreter; argv CLI tylko gdy wskazuje nieistniejącą ścieżkę).
-- Przy `claude: false` `link` usuwa nasze wpisy hooków (closure, strażnik poleceń i trzy nowe hooki; wpis Stop testów ze `settings.json` i jego skrypt zostają) oraz nasze skrypty; cudze zostają.
+- Przy `claude: false` `link` usuwa nasze wpisy hooków (closure, strażnik poleceń i trzy nowe hooki; wpis Stop testów ze `settings.json` i jego skrypt zostają), blok reguł dla plików z sekretami oraz nasze skrypty; cudze zostają.
+
+### Reguły dla plików z sekretami i zapis ustawień
+
+Treść i granice blokady: [security](security.md#pliki-z-sekretami). Lista wzorców `skillsync_workflow/data/secret-files.json` jest jedynym źródłem reguł hosta i danych haka (`.claude/hooks/secret-files.json`; przy `off` nie jest kopiowana, a usuwana dopiero, gdy żaden zainstalowany wpis jej nie wymaga). Argumenty haka: `--secrets deny`, potem powtarzane `--secret-file` i `--secret-allow`; przy `off` wpis nie ma żadnego z nich.
+
+**Blok i jego własność.** Blok w `permissions.deny` to znacznik `Read(//skillsync-secrets/begin)`, reguły (bez powtórzeń) i znacznik `Read(//skillsync-secrets/end)`; ścieżki znaczników nie istnieją. Zależy wyłącznie od manifestu, a własność jest zapisana w tym samym pliku, bez osobnego rejestru. Nasz blok to blok wiodący (znacznik początku na pozycji 0 i pierwszy po nim znacznik końca, bez innego znacznika między nimi), a gdy go nie ma, jedyna czysta para (dokładnie jeden początek i jeden koniec, w tej kolejności). Każdy inny znacznik jest zabłąkany: nie wyznacza niczego do usunięcia, `link` ostrzega, a `doctor` zgłasza problem.
+
+| `permissions.deny` | `deny` | `off` albo `claude: false` |
+|---|---|---|
+| jest nasz blok | nowy blok na pozycji 0; wpisy z odcinka, których generator nie potrafi wytworzyć, trafiają za blok z ostrzeżeniem (z liczbą reguł `!` wśród nich) | w jednym zapisie usuwane są odcinki, dopóki któryś jest „naszym blokiem”; obce wpisy zostają, puste `deny` i `permissions` znikają |
+| nie ma naszego bloku | blok wstawiany na pozycję 0 | bez zmian |
+
+Reguły spoza bloku, ich kolejność i inne klucze zostają. Wynik równy zastanemu nie powoduje zapisu. Blok i argumenty haka zmieniają się w jednym zapisie; osobny krok `link` obsługuje przypadek bez skryptu haka i `claude: false`. Reguła o kształcie generatora wpisana ręcznie między znaczniki zostanie usunięta; ręczną zmianę bloku `link` naprawia, a `doctor` wcześniej zgłasza. `permissions` albo `deny` o złym typie, ustawienia śledzone przez git albo błędna lista wzorców w paczce: ostrzeżenie, reguły nietknięte.
+
+**Zapis `settings.local.json`** (każdy zapis generatora: haki, `statusLine`, blok):
+
+1. kontrola granicy zapisu dla pliku, kopii i celu dowiązania;
+2. wzorzec `settings.local.json.skillsync-tmp*` w `.claude/.gitignore` (dopisywany tylko w projekcie, którego plik ustawień generator zapisuje);
+3. pytanie do gita: plik tymczasowy musi być ignorowany. Poza drzewem roboczym gita warunek nie obowiązuje. Brak gita, każdy inny jego błąd, nieignorowany plik tymczasowy albo nieudany wpis w `.gitignore` wstrzymują zapis z ostrzeżeniem;
+4. kopia `settings.local.json.skillsync-backup`;
+5. zapis atomowy: plik tymczasowy `settings.local.json.skillsync-tmp-<losowy przyrostek>` (pełna kopia ustawień, także `env`) powstaje z `O_CREAT|O_EXCL` w katalogu celu, dostaje uprawnienia oryginału i zastępuje cel przez `os.replace` (na Windows z ponowieniem przy chwilowej odmowie). Przerwanie przed zamianą zostawia oryginał bez zmian.
+
+Plik tylko do odczytu nie jest podmieniany. Dowiązany plik ustawień zostaje dowiązaniem: zamieniany jest jego cel, jeśli przechodzi kontrolę granicy i nie jest śledzony przez git. Każdy `link` usuwa resztki plików tymczasowych starsze niż minuta (tylko zwykłe pliki i dowiązania, bez śledzonych).
+
+`doctor` raportuje: stan blokady (w wierszu aktywnego haka), błędną wartość kluczy i zbyt szeroki wyjątek, brak lub rozjazd bloku, blok przy wyłączonej blokadzie, zabłąkane znaczniki, reguły przed blokiem, reguły `!` za blokiem w tym samym pliku, w `.claude/settings.json` i w ustawieniach użytkownika, projekt w podkatalogu repozytorium, rozjazd argumentów haka i kopii listy wzorców. Brak albo błąd listy wzorców (w paczce lub obok haka) i kopia bez wzorców, które obowiązują, to `error`; pozostałe to ostrzeżenia. Rozjazdy bloku, znaczniki i argumenty zgłasza także przy `claude: false`.
 
 ### Pasek statusu i styl (`claude.statusline`, `claude.output_styles`)
 

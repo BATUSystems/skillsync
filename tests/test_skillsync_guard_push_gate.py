@@ -11,6 +11,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_skillsync_guard_hook import review_rows, wrapper_rows  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / 'library' / 'hooks' / 'guard-commands.py'
 spec = importlib.util.spec_from_file_location('guard_commands_push_gate', HOOK)
@@ -56,6 +59,18 @@ class Classifier(unittest.TestCase):
         for command, refused in TABLE:
             with self.subTest(command=command):
                 self.assertIs(guard.push_gate_violation(command), refused)
+
+    def test_wrapper_options_do_not_hide_the_push(self):
+        for command, refused in wrapper_rows('git push'):   # CORE-2101-A9 K6: the push behind a wrapper, after a scan that does not gate it
+            text = 'gitleaks detect | tail; ' + command
+            with self.subTest(command=text):
+                self.assertIs(guard.push_gate_violation(text), refused)
+
+    def test_split_string_semantics_and_end_of_options(self):
+        for command, refused in review_rows('git push'):
+            text = 'gitleaks detect | tail; ' + command
+            with self.subTest(command=text):
+                self.assertIs(guard.push_gate_violation(text), refused)
 
     def test_the_exception_on_the_push_lets_it_through(self):
         self.assertFalse(guard.push_gate_violation(EXCEPTED))

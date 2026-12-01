@@ -16,6 +16,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **Prototype acceptance by a word in the chat writes a new kind of `accept` operation** (`via: chat` with `quote` and `offerId` in `comments.json`). Version 2.1.0 reads such a file and its `prototype gate` counts the acceptance (PASS, `via: chat`, but "agent" as the author); the acceptor cannot withdraw it (only a `developer` can); the git merge driver refuses (conflict, file A unchanged) when the `via: chat` record comes from the other side; when the record is already on side A, the merge function itself succeeds (that case was not tested through the driver). Order of the upgrade before anyone uses the word: the generator on 2.2.0 for the whole team and CI, `skillsync prototype migrate` in every prototype (engine copies), `prototype.chat_acceptor` set by a person in the machine config, then the first use. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
 - **The rule "the agent never runs `prototype accept`" changes:** the agent runs `accept` only with `--offer` and with `--chat` after the user's line in its own session, never the password path and never `unaccept`. A coordinating session neither gives nor passes on a prototype acceptance, also on behalf of the owner: delegating prototype acceptance ends.
+- **Reads of files with secrets are blocked, on by default** (`hooks.guard_secrets: deny|off`, default `deny` in every project with Claude Code). `link` writes a block of `Read(…)` deny rules between two marker rules at the start of `permissions.deny` in `.claude/settings.local.json`, and the guard hook refuses (exit 2) known reading, copying, sending and history commands on `.envrc`, `.env`, `*.env`, `.env.*`, `.npmrc`, `*.credentials.json`, `ConnectionString.config` and on home paths such as `~/.ssh` and `~/.aws`, also in the main session; `SKILLSYNC_GUARD_EXCEPT` does not lift it. Sample files (`*.example`, `*.sample`, `*.template`) stay open. The agent also cannot create or edit such a file with an editing tool. With the sandbox of the host, subprocesses may lose access to these files, including `set -a; . ./.env`. Ways out: `hooks.secret_allow` or `hooks.guard_secrets: off`.
+- **Copies and archives of the home directories on the list, and a protected file sent by `git commit -F`, `gh … --body-file` or `gh gist create`, are refused.**
+- **Publish boundary, delivery `direct`:** a plain push to `main`, `master`, `develop` or `delivery.base` whose target is neither the base nor the current working branch is refused; the only exception is `SKILLSYNC_GUARD_EXCEPT` with a quote of the user's consent. Pushes to the base pass.
+- **Wrapper options no longer hide a command from the guard** (`systemd-run`, `env`, `nice`, `ionice`, `xargs`, `exec`, `time`, abbreviated long options of `sudo`), and a relative deletion target behind `env -C`, `sudo -D` or `--working-directory` is refused.
+- **Every write of `.claude/settings.local.json` by the generator now needs git to ignore the temporary file** (outside a git work tree no condition): without git, on a git error or when the line cannot be added to `.claude/.gitignore`, nothing is written and `link` warns.
 
 ### Added
 
@@ -25,6 +30,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Page and API:** `GET /_api/v1/prototypes/<slug>/operations` has `chatCode` (every reader) and `chatOffer` (not for an anonymous reader of the redacted view); the prototype page shows the current offer with its line, and "(czat)" next to an acceptance by a word; the status page view has `acceptedVia` and the text "accepted by: {who} (chat)"; `prototype comments --json` has `acceptances` (without the quote).
 - **`doctor`:** an `info` line with the state of the chat path (off, on without `chat_acceptor`, ready) and a warning for every engine copy older than 2.2.0 (`skillsync prototype migrate`).
 - **Guard hook:** `guard-commands.py` refuses `prototype accept … --chat` (also `--chat=` and its prefixes) to a sub-agent, whatever every switch and `SKILLSYNC_GUARD_EXCEPT`; `--offer` passes. A guardrail against a mistake, not a security boundary; its known limits are in [docs/security.md](docs/security.md).
+- Manifest keys `hooks.guard_secrets`, `hooks.secret_files` and `hooks.secret_allow`; hook arguments `--secrets`, `--secret-file`, `--secret-allow` (an entry without them works as before); the list of patterns `skillsync_workflow/data/secret-files.json`, copied to `.claude/hooks/secret-files.json`.
+- `doctor`: state of the blocking, missing or drifted rule block, stray markers, rules that can lift the block, drift of the hook arguments and of the copied list, a project in a subdirectory of its repository.
 
 ### Changed
 
@@ -33,10 +40,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - `prototype accept` no longer needs `--by` in argparse: without a terminal it ends `tty_required` before checking `--by`; with a terminal and without `--by` it is a JSON BLOCKED instead of a usage error.
 - The status page shows the person in `who` as the author of a terminal acceptance (`via: cli`), not "agent".
 - Guard hook with every switch `off` now reads its input: invalid input gives a `blad hooka` note on stderr (exit 0) instead of silence.
+- `settings.local.json` is written atomically (temporary file `settings.local.json.skillsync-tmp-*` with the permissions of the original, then `os.replace`); `link` removes leftovers older than a minute and adds the pattern to `.claude/.gitignore`. A read-only settings file is not replaced.
+
+Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
 
 ### Fixed
 
 - `skillsync tracker --run` with a built-in driver no longer prints a traceback that can carry the token when a server answers with a broken status line or another unreadable response: the report is `BLOCKED` with a constant message.
+
 
 ## [2.1.0] - 2026-11-30
 

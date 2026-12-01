@@ -244,6 +244,10 @@ class LinkSettingsTests(GuardBase):
         result = self.link()
         data = self.local()
         self.assertEqual(data['attribution'], guardhook.ATTRIBUTION_SETTING)
+        # CORE-2101-A9: `link` adds only its block of secret rules (between two markers) to `permissions.deny`; the rules of the user stay as they were
+        deny = data['permissions'].pop('deny')
+        self.assertEqual((deny[0], deny[-1]), (guardhook.SECRET_BEGIN, guardhook.SECRET_END))
+        self.assertEqual(deny, guardhook.secret_block(self.manifest))
         self.assertEqual(data['permissions'], {'allow': ['Bash(ls)']})
         self.assertEqual(data['env'], {'A': '1'})
         self.assertIn('cannot be turned off', result.stdout)

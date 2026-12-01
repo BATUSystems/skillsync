@@ -2165,6 +2165,50 @@
     "category": "no-mode-enforcement"
    },
    {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_leftover_link_goes_as_an_entry_and_its_target_stays",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_link_out_of_the_project_or_into_git_is_refused",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_linked_settings_file_replaces_the_target_and_keeps_the_link",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_linked_target_that_git_does_not_ignore_is_not_written",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_linked_target_that_is_tracked_is_not_written",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_read_only_file_is_not_replaced",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_a_read_only_file_is_not_waited_for",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_an_ignore_file_linked_outside_stops_the_write",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_the_permissions_of_the_original_are_kept",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_secret_rules.AtomicWrite.test_the_replacement_itself_checks_the_link_before_following_it",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_secret_rules.LinkEndToEnd.test_the_generated_command_runs_the_hook_on_a_payload",
+    "category": "no-mode-enforcement"
+   },
+   {
     "id": "test_skillsync_selfcmd.UserEntry.test_a_file_without_the_execute_bit_a_directory_and_a_broken_link_are_not_entries",
     "category": "posix-only"
    },

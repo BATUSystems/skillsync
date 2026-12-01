@@ -34,6 +34,34 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.1.0 → 2.2.0
 
+Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): blokada odczytu plików z sekretami, ostrzejsza granica publikacji w `delivery.mode: direct` i warunek gita dla zapisu ustawień. Reguły i granice: [security](security.md#pliki-z-sekretami).
+
+### Zmiany niezgodne wstecz i co zrobić
+
+| Nr | Zmiana | Kogo dotyczy | Co zrobić |
+|---|---|---|---|
+| 1 | Agent nie odczyta plików z sekretami (`.env`, `.envrc`, `.npmrc`, `*.credentials.json`, `ConnectionString.config`, katalogi domowe jak `~/.ssh`) narzędziami Claude Code ani komendami z tabeli haka; `SKILLSYNC_GUARD_EXCEPT` tej odmowy nie zdejmuje | każdy projekt z Claude Code | używaj pliku wzorcowego (`*.example`); gdy agent musi czytać dany plik projektu, właściciel dopisuje `hooks.secret_allow` albo `hooks.guard_secrets: off` i uruchamia `link` |
+| 2 | Agent nie utworzy ani nie zmieni takiego pliku narzędziem edycji | jak wyżej | `cp .env.example .env` przechodzi; treść uzupełnia człowiek |
+| 3 | Przy włączonym sandboxie hosta podprocesy mogą stracić dostęp do `.env`, `~/.ssh`, `~/.npmrc`; `set -a; . ./.env` nie działa | sesje z sandboxem | ładuj token przez `direnv` przed startem sesji albo wyłącz blokadę |
+| 4 | W `delivery.mode: direct` zwykły push na `main`, `master`, `develop` albo `delivery.base`, gdy cel nie jest bazą ani bieżącą gałęzią roboczą, jest odmową | projekty `direct` | push na bazę przechodzi; na inną gałąź chronioną tylko po poleceniu użytkownika: `SKILLSYNC_GUARD_EXCEPT='polecenie: „…”' <komenda>` |
+| 5 | Kopie i archiwa katalogów z listy domowej oraz wysyłka chronionego pliku przez `git commit -F`, `gh … --body-file` i `gh gist create` są odmawiane | każdy projekt z Claude Code | kopię wykonuje człowiek |
+| 6 | Cel względny usunięcia za `env -C`, `sudo -D` i `systemd-run --working-directory` jest odmawiany, a opcje opakowań (`env`, `nice`, `ionice`, `xargs`, `exec`, `time`, `systemd-run`, skróty `sudo`) nie ukrywają komendy przed hakiem | komendy z opakowaniami | ścieżka bezwzględna albo `cd <katalog> && <komenda>` |
+| 7 | Każdy zapis `.claude/settings.local.json` przez generator wymaga, żeby git ignorował plik tymczasowy; brak gita, błąd gita (np. niezaufany katalog) albo nieudany wpis w `.claude/.gitignore` wstrzymują zapis z ostrzeżeniem, także zapis haków | maszyny i projekty z niesprawnym gitem | napraw gita (np. `safe.directory`), potem `skillsync link`; plik ustawień tylko do odczytu też nie jest zapisywany |
+
+### Kroki
+
+1. Zatrzymaj usługę watch i serwery (stary kod przepisałby hak bez blokady), potem rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.2.0` i `skillsync layers update core --ref v2.2.0`.
+2. W projektach, które muszą czytać chroniony plik, dopisz `hooks.secret_allow` albo `hooks.guard_secrets: off`.
+3. `skillsync link <projekt>` (albo bez ścieżki): dopisuje blok reguł, argumenty haka, `.claude/hooks/secret-files.json` i wpisy `.claude/.gitignore` (`hooks/secret-files.json`, `settings.local.json.skillsync-tmp*`). Plik ustawień śledzony przez git nie jest zapisywany.
+4. Uruchom usługę watch (`skillsync-ctl restart`) i ponownie sesje Claude Code.
+5. `skillsync doctor`. Po aktualizacji, a przed `link`, zgłasza błąd braku listy wzorców obok haka i ostrzeżenia o braku bloku i argumentów.
+
+### Cofnięcie do wcześniejszej wersji
+
+1. Ustaw `hooks.guard_secrets: off` w manifestach i uruchom `skillsync link`: znikają blok i argumenty haka.
+2. Zatrzymaj `skillsync-watch`, zainstaluj wcześniejszą wersję, uruchom `link` i `skillsync-ctl restart`.
+3. Starszy generator nie zna bloku. Jeśli został w `.claude/settings.local.json`, usuń ręcznie z `permissions.deny` odcinek od `Read(//skillsync-secrets/begin)` do `Read(//skillsync-secrets/end)` włącznie, zostawiając własne reguły.
+
 ### Akceptacja prototypu słowem w czacie sesji
 
 Nowa droga akceptacji prototypu: oferta `skillsync prototype accept <projekt> <slug> --offer` i zapis linii użytkownika
