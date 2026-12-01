@@ -523,6 +523,42 @@ class Check(PlanCase):
                 self.assertEqual(self.report('plan', *args, code=2)['status'], 'BLOCKED')
 
 
+class ModelInPlanDetails(PlanCase):
+    """K8: the full model plan in `plan-details.md` (core and English layer) is the template of `plan new`, and a filled one passes every road to "GO implement"."""
+
+    FILES = {'pl': ROOT / 'library' / 'skills' / 'feature' / 'references' / 'plan-details.md',
+             'en': ROOT / 'layers' / 'core-en' / 'skills' / 'feature' / 'references' / 'plan-details.md'}
+    RUN = '2026-01-10-demo'
+
+    def model(self, lang):
+        text = self.FILES[lang].read_text(encoding='utf-8')
+        blocks = re.findall(r'(?ms)^```markdown\n(# Plan:.*?)^```$', text)
+        self.assertEqual(len(blocks), 1, f'{self.FILES[lang]}: need exactly one ```markdown block of a whole plan')
+        return blocks[0]
+
+    def test_the_model_is_equal_to_the_template(self):
+        for lang in ('pl', 'en'):
+            with self.subTest(lang):
+                self.assertEqual(self.model(lang), template(lang))
+
+    def test_a_filled_model_passes_check_approve_record_and_readiness(self):
+        for lang in ('pl', 'en'):
+            with self.subTest(lang):
+                self.language(lang)
+                name = f'docs/plans/{self.RUN}.md'
+                text = filled(self.model(lang).replace(RUN_SLOT[lang], self.RUN))
+                self.write(name, text)
+                (self.root / '.skillsync' / 'runs' / self.RUN).mkdir(parents=True, exist_ok=True)
+                self.assertEqual(self.report('plan', 'check', self.root, name)['violations'], [])
+                ready = self.report('readiness', self.root, '--layer', f'core={LIBRARY}', '--plan', name, '--risk', 'high', '--files', 'a.py')
+                self.assertEqual((ready['status'], ready['issues']), ('PASS', []))
+                recorded = self.report('approvals', 'record', self.root, '--word', 'GO implement', '--run', self.RUN, '--source', 'cli', '--file', name)
+                self.assertEqual(recorded['status'], 'PASS', recorded)
+                self.assertEqual(self.report('plan', 'approve', self.root, name)['status'], 'PASS')
+                self.assertIn('Status: approved', (self.root / name).read_text(encoding='utf-8'))
+                (self.root / '.skillsync' / 'runs' / self.RUN / 'approvals.jsonl').unlink()
+
+
 class Wheel(PlanCase):
     TEMPLATE_NAMES = ['skillsync_workflow/data/plan-template.pl.md', 'skillsync_workflow/data/plan-template.en.md']
     BASE = ['skillsync_workflow/__init__.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/__main__.py',

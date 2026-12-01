@@ -2,8 +2,8 @@
 title: "Aliasy angielskie tokenów protokołu: czytamy oba języki, zapisujemy po polsku"
 tags: [skillsync, protocol, tokens, i18n, aliases, parser, plan, spec]
 paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/plan_closure.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/status.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/plan_phases.py', 'skillsync_workflow/common.py', 'skillsync_workflow/retro.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py']
-source: "spec paczki CORE-1130-I18N-ALIASES (22.11, zatwierdzony) (status approved; decyzja Barcisia 22.11 „(b) Angielskie aliasy”); skillsync_workflow/protocol_tokens.py:30 (TOKENS), :79 (READINESS_PAIRS), :85 (PL_TO_EN), :112-120 (bare_names, bare_alternation), :131-155 (RunLine, RUN_LINE), :158-169 (risk_section_title), :172-180 (ACCEPTANCE_PATTERN, acceptance_title); skillsync_workflow/prototype.py:3180-3186, :3217-3225, :3296-3298; review 22.11 (runda 1)"
-verified: 2026-11-22
+source: "spec paczki CORE-1130-I18N-ALIASES (22.11, zatwierdzony) (status approved; decyzja Barcisia 22.11 „(b) Angielskie aliasy”); skillsync_workflow/protocol_tokens.py:30 (TOKENS), :79 (READINESS_PAIRS), :85 (PL_TO_EN), :112-120 (bare_names, bare_alternation), :131-155 (RunLine, RUN_LINE), :158-169 (risk_section_title), :172-180 (ACCEPTANCE_PATTERN, acceptance_title); skillsync_workflow/prototype.py:3180-3186, :3217-3225, :3296-3298; review 22.11 (runda 1); skillsync_workflow/protocol_tokens.py `phase`, `version_changelog` (CORE-2400-PLANNEW, 2026-12-01)"
+verified: 2026-12-01
 ---
 Reguła: parsery generatora czytają polskie **i** angielskie tokeny protokołu planu, speca i raportów. Rdzeń zapisuje własne wiersze po polsku, także w dokumencie angielskim. Jedyna lista tokenów to `skillsync_workflow/protocol_tokens.py` (`TOKENS`, `PL_TO_EN`, `READINESS_PAIRS`, `RUN_LINE`, `risk_section_title`, `acceptance_title`, `bare_names`, `bare_alternation`); moduły importują ją, nie kopiują reguł. Linie zamknięcia i porzucenia: `closure_line`, `closure_line_present`, `abandoned_line`, `fenced_lines`, `mask_fenced`. Jedyny wyjątek to hook `check-closure.py` (zob. niżej).
 
@@ -18,7 +18,8 @@ Pary (polski / angielski):
 - `Streszczenie dla człowieka` / `Summary for humans`; `Wynik` / `Result`.
 - `Kontrakty` / `Contracts`, `Migracja` / `Migration`, `Dane` / `Data` — sekcje ryzyka speca.
 - `nie dotyczy` / `not applicable` — treść pustej sekcji ryzyka.
-- kolumna `Krok` / `Step` — tabela kroków planu.
+- kolumna `Krok` / `Step` — tabela kroków planu; w kontroli formatu planu (reguła F3) także `Faza` / `Phase` (token `phase`).
+- `Wersja i changelog` / `Version and changelog` — nagłówek sekcji planu wymaganej przez regułę F6 (token `version_changelog`); `TESTY` / `TESTS` wymaga reguła F5.
 - `[EKSPERT]` / `[EXPERT]` — wiersz pytania do eksperta.
 - `Prototyp:` / `Prototype:`; `Bramka prototypu: pominięta — …` / `Prototype gate: skipped — …`.
 - sekcje `readiness`: Cel/Goal, Kryteria/Criteria, TESTY/TESTS, Wiedza/Knowledge, Ryzyka/Risks, Kontrakty/Contracts, Migracja/Migration (zasady dopasowania niżej).
@@ -31,7 +32,7 @@ Wyjątki i zasady:
 - `Acceptance tests` i `Acceptance criteria` nie są krokiem odbioru. Myślnik bez spacji przed nim nie kończy tytułu: `Acceptance-tests suite` nie jest krokiem odbioru (`protocol_tokens.py:174`, `[ \t]+-`).
 - Sekcje `readiness`: nagłówek pasuje do sekcji, gdy zawiera którąkolwiek nazwę pary (bez względu na wielkość liter). Konfigurowane `Cel` spełnia też `## Goal`, `TESTY` także `## TESTS`; `contracts` przyjmuje też `Kontrakty`, `risks` przyjmuje `Ryzyka`. `evidence` nie ma pary w `READINESS_PAIRS` — spełnia go tylko nagłówek `evidence` (stan kodu; do decyzji, czy dodać parę).
 - Sekcje `readiness` z dwiema nazwami: wygrywa pierwszy nagłówek od góry, także pusty; pusty nie ustępuje późniejszemu. Polski plan z pustym `## Risks of …` przed `## Ryzyka` daje `Empty plan section: risks`.
-- `Step` działa tylko w tabeli z kolumną Risk/Role/Files albo Ryzyko/Rola/Pliki; przy obu kolumnach `Krok` i `Step` wygrywa `Krok`.
+- `Step` działa tylko w tabeli z kolumną Risk/Role/Files albo Ryzyko/Rola/Pliki; przy obu kolumnach `Krok` i `Step` wygrywa `Krok`. `Faza` jak `Krok` (wystarcza `Id` obok), `Phase` jak `Step`; rozpoznawanie faz `[UI]` i `[T]` tego nie zmienia.
 - Bliska forma linii `Prototyp:` albo obejścia bramki daje `BLOCKED` (fail closed), w obu językach. Każda linia nagłówka planu (przed pierwszym `## `, bez `#` na początku), która zaczyna się od `Prototype gate` albo `Bramka prototypu` i nie jest pełną linią obejścia, także angielska proza, daje `BLOCKED` `invalid_bypass_line` (`prototype.py:3186`, `:3296-3298`). Lekcja: `docs/lessons/alias-regexu-fail-closed-zamyka-literowki.md`.
 - `waiting for` / `czeka na` po `Status:` w `approve` jest tylko dopiskiem do wyczyszczenia; nie jest zgodą. Lekcja: `docs/lessons/waiting-for-w-approve-to-tylko-dopisek.md`.
 - `plan_section(text, name)` przyjmuje listę nazw: wygrywa pierwszy nagłówek od góry, także pusty.

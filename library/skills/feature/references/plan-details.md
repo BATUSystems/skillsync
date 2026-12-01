@@ -17,7 +17,7 @@ Przy `specs.tracked: false` plan jest lokalny (ignorowany przez git): jego trwa�
 Plan dużej zmiany ma w nagłówku linię `Spec: <docs/specs/RRRR-MM-DD-slug.md>` (jak `Przebieg:`, osobny wiersz, sama ścieżka),
 a od „GO plan” `Spec-sha: <git hash-object speca>` (plan-szkic, [plan-large](plan-large.md) §5). Plan przy specu nie powtarza jego treści:
 ma dosłowne nagłówki `Cel` (z odnośnikiem do speca), `Kryteria akceptacji (mapowanie)` (tabela kryterium speca → kroki → dowód; kryteria
-i mapa wymagań FRD są w specu), `TESTY` (komendy), `Dokumentacja i wiedza` oraz kroki, zasoby, wersję, Progress i Wynik. Przy FRD plan
+i mapa wymagań FRD są w specu), `TESTY` (komendy), `Dokumentacja i wiedza` oraz kroki, zasoby, wersję, Wynik (nad Progress) i Progress. Przy FRD plan
 zapisuje sha pliku FRD i założenia z `LUKI` ([frd-intake](frd-intake.md)). Statusy, sha i wznowienie speca: [spec](spec.md).
 
 **Streszczenie dla człowieka.** Plan zaczyna się sekcją `## Streszczenie dla człowieka` (nagłówek dosłowny, zaraz po liniach metadanych),
@@ -60,6 +60,111 @@ rzeczywistych konsumentów i zapisz sekcje Kontrakty, Migracja, Ryzyka: w specu,
 poprawność merytoryczną ocenia orkiestrator/reviewer; przy specu `readiness` idzie w akcie II, przed „GO implement”. Plan `direct`
 przy ryzyku planu high albo na prośbę właściciela przechodzi [pętlę przeglądu](review-loop.md) w profilu `plan`; pozostałe plany mogą dostać jedną rundę.
 
+## Wzór planu i reguły formatu
+
+`skillsync plan new <projekt> <slug> [--spec <plik>]` zakłada `docs/plans/RRRR-MM-DD-<slug>.md` z tego wzoru w języku projektu (przy `--spec` z nagłówkami planu przy specu, jak wyżej).
+Miejsca `<…>` wypełnij; nie zostawiaj ich w planie, bo tekst zastępczy nie jest treścią. Pełny wzór planu `draft`:
+
+```markdown
+# Plan: <tytuł>
+
+Status: draft
+Data: <RRRR-MM-DD>
+Przebieg: <RRRR-MM-DD-slug>
+
+## Streszczenie dla człowieka
+
+**Co zmieniamy.** <opis zmiany>
+
+**Czego nie robimy.** <poza zakresem>
+
+**Ryzyka.** <najważniejsze ryzyka>
+
+**Decyzje do podjęcia.** <decyzje z rekomendacją albo „brak”>
+
+## Cel
+
+<cel zmiany>
+
+## Kryteria akceptacji
+
+| Kryterium | Krok | Dowód |
+|---|---|---|
+| <K1: obserwowalne zachowanie> | <id kroku> | <test albo kontrola> |
+
+## Zakres kroków
+
+| Id | Krok | Rola | Exec | Ryzyko kroku | Pliki |
+|---|---|---|---|---|---|
+| P1 | <tytuł kroku> | <rola> | <inline, dispatch albo group:id> | <low, medium albo high> | <pliki> |
+
+- <zależności i kolejność kroków>
+- <instrukcje i skille do odczytu>
+
+## Kontrakty
+
+<kontrakty API i danych oraz ich konsumenci albo „nie dotyczy” z uzasadnieniem>
+
+## Migracja
+
+<migracja i odwrócenie zmian albo „nie dotyczy” z uzasadnieniem>
+
+## TESTY
+
+- <komendy testów, cwd i środowisko>
+- <testy nowe i do dostosowania, porównanie z baseline>
+
+## Zasoby
+
+<bazy, porty i katalogi oraz ich właściciele>
+
+## Ryzyka
+
+<ryzyka, ich waga i sposób łagodzenia>
+
+## Dokumentacja i wiedza
+
+<dokumenty do aktualizacji, wiedza domenowa i właściciel zapisu>
+
+## Terminologia domenowa
+
+<terminy do dodania albo uzasadniony brak>
+
+## Wersja i changelog
+
+<propozycja wersji, pytanie do właściciela i wpis do changeloga>
+
+## Pytania otwarte
+
+<pytania albo „brak”>
+
+## Progress
+Pole puste (`- [ ]`) = do zrobienia, zaznaczone (`- [x]`) = zrobione; po kroku dopisz jego sha po ` — `. Sekcję `## Wynik` dodaj przy zamknięciu przebiegu nad tą sekcją.
+
+- [ ] P1 <tytuł kroku>
+```
+
+Wzór nie ma linii `Spec:`, `Spec-sha:`, `Katalog:`, `Oddanie:`, `Ryzyko planu:` i `Prototyp:`; dopisz te, które dotyczą planu (opisane wyżej). Sekcję `## Wynik` dodaj przy zamknięciu przebiegu **nad** `## Progress`.
+
+Reguły formatu (`skillsync plan check <projekt> <plik>` zgłasza wszystkie naruszenia naraz: kod reguły, linię i sposób poprawy; nagłówki i tabele liczą się poza blokami kodu):
+
+| Reguła | Wymaganie |
+|---|---|
+| F1 status | w nagłówku planu (przed pierwszym `## `) linia `Status:` ze słowem `draft`, `approved`, `in_progress`, `done` albo `archived` (dopisek w nawiasie dozwolony; `in progress` i `in-progress` to naruszenie) |
+| F2 przebieg | w nagłówku linia `Przebieg:` (`Run:`) z poprawnym identyfikatorem |
+| F3 tabela kroków | tabela z kolumnami `Id` i `Krok` (`Step`, `Faza`, `Phase`) z co najmniej jednym wypełnionym wierszem, bez powtórzonych id i bez stanu `[ ]`/`[x]` |
+| F4 postęp | dokładnie jeden nagłówek `## Progress`, bez nagłówka poziomu 2 po nim, z krokami `- [ ] <id> <tytuł>`, które czyta strona statusu |
+| F5 testy | niepusta sekcja `## TESTY` (`## TESTS`) |
+| F6 wersja | niepusta sekcja `## Wersja i changelog` (`## Version and changelog`) |
+
+**Blokada „GO implement”.** `skillsync plan approve`, przycisk strony statusu, `skillsync approvals record` ze słowem „GO implement” i `skillsync readiness --plan` (plik z `docs/plans`)
+odmawiają planowi `draft`, który łamie F1–F6 (BLOCKED, kod `plan_format`, pełna lista naruszeń); `skillsync doctor` tylko ostrzega. Plany `approved` i dalsze nie są sprawdzane; wyłącznika nie ma.
+Streszczenie dla człowieka i pozostałe wymagania tego pliku zostają ostrzeżeniami, bez blokady.
+
+**Bramka przed „GO implement”.** Przed pytaniem o „GO implement” uruchom `skillsync plan check` na planie i popraw każde naruszenie, aż wynik to PASS (potem `readiness` i pytanie o wersję).
+Po słowie „GO implement” wpisanym w sesji status planu zmienia wyłącznie `skillsync plan approve`: nie edytuj statusu ręcznie, bo ręczna zmiana omija bramkę formatu.
+Gdy `plan approve` odmówi (`BLOCKED`, `plan_format`): odmowa to STOP; popraw plan według listy naruszeń i zapytaj o zgodę ponownie.
+
 ## Kroki, Exec i Progress
 
 Krok planu to faza: spójny kawałek, który kończy się działającą aplikacją, zielonym szczeblem testów i commitem (zwykle 5–8 na
@@ -84,7 +189,7 @@ Przy ryzyku `high` (także zmiana współbieżności lub kolejności zapisów) p
 
 `Exec` ustalaj raz, przy planowaniu: `inline` (sesja główna), `dispatch[:tier]` (osobny podumysł na każdy krok), `group:<id>[:tier]` (jeden podumysł na serię kroków). Brak wartości znaczy `inline`. `tier` to klasa modelu: `cheap` dla kroku w pełni wyspecyfikowanego, `standard`, `capable` dla kroku trudnego; klasę na model tłumaczy adapter hosta, a modelu, którego dostępności nie potwierdzono, nie deklaruj.
 
-Sekcja `## Progress` jest obowiązkowa, parsowana przez narzędzia i stoi na końcu planu; jej wzór:
+Sekcja `## Progress` jest obowiązkowa, parsowana przez narzędzia i stoi na końcu planu (po niej nie ma nagłówków poziomu 2, więc `## Wynik` stoi nad nią); jej wzór:
 ```markdown
 ## Progress
 Pole puste (`- [ ]`) = do zrobienia, zaznaczone (`- [x]`) = zrobione; po wylądowaniu kroku dopisz jego sha po ` — `, a id ani tytułów nie zmieniaj.
@@ -125,7 +230,7 @@ PR: #123 (link: https://example.com/pr/123)
 
 ## Wynik: wzór
 
-Sekcja `## Wynik` powstaje przy zamknięciu przebiegu i ma stałe podsekcje (kolejność jak niżej; „brak” zapisz wprost):
+Sekcja `## Wynik` powstaje przy zamknięciu przebiegu, stoi nad `## Progress` (nagłówek poziomu 2 po `## Progress` to naruszenie F4) i ma stałe podsekcje (kolejność jak niżej; „brak” zapisz wprost):
 
 ```markdown
 ## Wynik

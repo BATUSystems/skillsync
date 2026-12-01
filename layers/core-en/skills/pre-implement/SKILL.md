@@ -7,7 +7,7 @@ description: "Readiness gate before risky changes (contracts, API, data, migrati
 
 A gate before a risky change: contract, API, data, migration, high risk. Input: the plan, and when the plan has a `Spec:` line also the spec; the nearest module instructions; the contract rules ([contracts](../workflow/references/contracts.md)).
 
-Structural check: `skillsync readiness <project> --plan <file> --risk high --files <paths>`, covers the plan sections and the places of change. The report alone does not excuse you from reading the consumers.
+Structural check: `skillsync readiness <project> --plan <file> --risk high --files <paths>`, covers the plan sections and the places of change. The report alone does not excuse you from reading the consumers. The plan format (F1–F6) is checked by `skillsync plan check <project> <file>`; `readiness` refuses a `draft` plan with a violation in the same way (also a `draft (waiting for GO implement)` draft).
 
 Procedure in this order:
 1. Define the goal, the criteria and the minimal scope; indicate who actually benefits from this.

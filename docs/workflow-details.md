@@ -213,7 +213,9 @@ Plan `docs/plans/RRRR-MM-DD-<slug>.md` ze statusem `draft` zawiera:
 - „Dokumentacja i wiedza”: dokumenty do aktualizacji, spodziewane odkrycia, miejsce zapisu i właściciel;
 - „Terminologia domenowa”: potwierdzone terminy, kandydaci z hipotezą i źródłem albo uzasadniony brak;
 - „Wersja i changelog”: aktualna wersja, propozycja, pliki wersji i pytanie do użytkownika;
-- otwarte pytania, `## Progress` i `## Wynik`.
+- otwarte pytania, `## Wynik` (przy zamknięciu przebiegu) i `## Progress` jako ostatnią sekcję: po `## Progress` nie stoi żaden nagłówek poziomu 2, bo strona statusu czyta kroki do następnego takiego nagłówka.
+
+`skillsync plan new <projekt> <slug> [--spec PLIK]` zakłada plik planu z tym wzorem w języku projektu (pełny wzór: `../library/skills/feature/references/plan-details.md`, sekcja „Wzór planu i reguły formatu”).
 
 **Ryzyko kroku** (`low`, `medium`, `high`): high przy kontrakcie, danych, uprawnieniach albo migracji. Krok high dostaje
 własną pętlę `kod` po kroku, a najwyższe ryzyko kroku jest ryzykiem planu (`readiness --risk`, zakres diffu pętli końcowej).
@@ -255,6 +257,8 @@ przyciskiem albo `plan approve` może też mieć `approved (czeka na GO implemen
 rozstrzyga wtedy tabela wznowienia (§6.4). `archived` jest poza
 kolejkami, bez `needsHuman`. `skillsync plan approve` zmienia słowo `draft` → `approved` i usuwa dopisek „czeka na GO implement” (`spec approve` — „czeka na … GO plan”; inne dopiski, np. „czeka na spec”, zostają); start aktu III i tak
 sprawdza pętlę, odpowiedź o wersję i `readiness`.
+
+**Bramka formatu planu.** Plan `draft` musi spełniać reguły F1–F6 (status z listy, linia przebiegu, tabela kroków z `Id`, dokładnie jeden `## Progress` na końcu, niepuste `TESTY` i `Wersja i changelog`; opis: [cli](cli.md#plan-new-i-plan-check)). `skillsync plan check <projekt> <plik>` zgłasza wszystkie naruszenia naraz i niczego nie zapisuje; sesja uruchamia je przed pytaniem o „GO implement”. Plan `draft` z naruszeniem nie dostaje zgody żadną drogą narzędziową: `plan approve` i przycisk strony odmawiają (kod `plan_format`, pełna lista naruszeń, plik bez zmian), `approvals record` ze słowem „GO implement” nie zapisuje wpisu (bez `--file` plan wyznacza linia `Przebieg:` równa `--run`), a `readiness` daje `BLOCKED`. `doctor` zgłasza te naruszenia tylko jako ostrzeżenia. Plany `approved` i dalsze nie są sprawdzane; wyłącznika nie ma. Słowo „GO implement” wpisane w sesji zmienia status wyłącznie przez `skillsync plan approve` (odmowa to STOP): ręczna edycja statusu omijałaby bramkę. Streszczenie dla człowieka i pozostałe wymagania planu zostają ostrzeżeniami bez blokady.
 
 ## 8. Bramka `pre-implement`
 
