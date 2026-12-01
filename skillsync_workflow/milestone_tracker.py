@@ -257,6 +257,9 @@ def _all_received(item) -> bool:
 
 def _failure(error: Exception) -> str:
     """The reason of a failed read without any text of the server, of a header or of an address."""
+    summary = getattr(error, 'summary', None)   # `tracker_http.TrackerError`: the driver gives the reason in the same words
+    if isinstance(summary, str):
+        return summary
     if isinstance(error, HTTPError):
         return f'HTTP {int(error.code)}'
     if isinstance(error, TimeoutError) or (isinstance(error, URLError) and isinstance(error.reason, TimeoutError)):
