@@ -41,6 +41,7 @@ GOLDEN = Path(__file__).resolve().parent / 'golden'
 LOCAL = '.claude/settings.local.json'
 BACKUP = '.claude/settings.local.json.skillsync-backup'
 CLAUDE_GITIGNORE = '.claude/.gitignore'
+TMP_IGNORE = 'settings.local.json.skillsync-tmp*'   # CORE-2101-A9: added where the settings file is written (the atomic write); not part of the patterns
 HOOKS_DIR = '.claude/hooks'
 PLACEHOLDER = '<PROJECT>'
 
@@ -54,8 +55,10 @@ HOOK_SOURCES = {
 }
 
 # Keys of the new hook families (spec K7), set off in every golden case: with them off `link` has to give the bytes of the old code (K2).
-# `publish_boundary: off` (CORE-2100-SEC D2) keeps the guard of commands without the publish arguments, so the patterns of F1 stay valid (not regenerated)
-NEW_HOOK_KEYS_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off'}
+# `publish_boundary: off` (CORE-2100-SEC D2) keeps the guard of commands without the publish arguments, so the patterns of F1 stay valid (not regenerated);
+# `guard_secrets: off` (CORE-2101-A9) does the same for the secret arguments, the block of `permissions.deny` and the copy of the list of patterns
+NEW_HOOK_KEYS_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off',
+                     'guard_secrets': 'off'}
 
 
 def json_bytes(data, eol='\n'):

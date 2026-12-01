@@ -53,10 +53,23 @@ class GoldenTrees(IsolatedTestCase):
         self.assertNotIn(b'\r', raw, f'{name}: a raw CR byte in the fixture file (.gitattributes would turn it into LF)')
         return json.loads(raw.decode('utf-8'))
 
+    # the cases in which `link` writes settings.local.json; in the others the file stays (or does not appear)
+    NOT_WRITTEN = ('tracked_settings', 'invalid_json', 'claude_false_fresh', 'feature_dry_run', 'foreign_dry_run')
+
+    def normalize_tmp_ignore(self, name, actual):
+        """CORE-2101-A9: the atomic write of the settings adds one line to `.claude/.gitignore`, only where it writes the file. Required exactly once
+        there and nowhere else, then removed, so the rest of the file stays compared with the pattern (as in `layers_equivalence`)."""
+        text = actual['claude_gitignore']
+        lines = [] if text is None else text.split('\n')
+        self.assertEqual(lines.count(cases.TMP_IGNORE), 0 if name in self.NOT_WRITTEN else 1, f'{name}: the line of the temporary file in .claude/.gitignore')
+        if text is not None:
+            actual['claude_gitignore'] = '\n'.join(line for line in lines if line != cases.TMP_IGNORE)
+
     def run_and_compare(self, name):
         expected = self.pattern(name)
         cases.write_machine_config(self.env['SKILLSYNC_CONFIG'])
         actual = cases.run_case(name, cases.CASES[name], self.work)
+        self.normalize_tmp_ignore(name, actual)
         for key in ('settings_local', 'settings_backup', 'hook_files', 'claude_gitignore', 'root_gitignore_skillsync',
                     'top_level_keys', 'event_order', 'stdout', 'second_stdout', 'second_settings_local', 'second_settings_backup',
                     'second_hook_files'):

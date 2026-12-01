@@ -14,6 +14,7 @@ Windows: a junction is a link here (`is_link`: a reparse point with a name-surro
 The check narrows, but does not close, the window in which another process swaps a directory for a link between the check and the write (TOCTOU)."""
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
@@ -228,6 +229,48 @@ def write_text(path, content: str) -> None:
 def write_bytes(path, data: bytes) -> None:
     check(path)
     Path(path).write_bytes(data)
+
+
+def link_target(path) -> Path:
+    """The file a write to `path` lands in: the real path of a link (also a dangling one), else `path` itself. `check(path)` comes first: only the
+    path under the project is known to be covered."""
+    return Path(_plain(os.path.realpath(path))) if is_link(path) else Path(path)
+
+
+def replace_file(path, temporary, data: bytes) -> None:
+    """Atomic write of `path`: the new content goes into `temporary` (created exclusively, in the directory of the target, with the permissions of the
+    original) and `os.replace` puts it in place, so an interruption leaves the original as it was. A link at `path` stays and its target is replaced.
+    The link, the temporary file and the target are all checked. On a failure the temporary file of this call is removed."""
+    from .prototype_server import retry_transient   # lazy: the module is large
+    check(path)
+    target = link_target(path)
+    check(temporary)
+    check(target)
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+    except FileNotFoundError:
+        mode = None
+    if mode is not None and not os.access(target, os.W_OK):   # a rename would go over a file the user made read-only
+        raise PermissionError(errno.EACCES, "the file is read-only", str(target))
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(temporary, flags, 0o666 if mode is None else 0o600)   # never wider than the original, also before `chmod`
+    done = False
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)
+        retry_transient(lambda: os.replace(temporary, target))   # Windows refuses for an instant while another process has the file open
+        done = True
+    finally:
+        if not done:
+            try:
+                os.chmod(temporary, 0o600)   # Windows does not remove a read-only file
+                os.unlink(temporary)
+            except OSError:
+                pass
 
 
 def make_dirs(path) -> None:

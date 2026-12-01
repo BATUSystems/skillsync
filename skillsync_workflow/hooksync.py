@@ -2,6 +2,9 @@
 
  * `merge_entry`: wspolne scalanie wpisu (cala grupa {matcher, hooks} buduje wolajacy); cudze hooki, uprawnienia i inne klucze zostaja,
    blad pliku to [warn] (nigdy wyjatek), plik sledzony przez git nie jest zapisywany;
+ * every write of the settings file goes through `write_settings`: atomic, and only when git ignores the temporary file (a full copy of the settings);
+   `clean_leftovers` removes the temporary files an interrupted run left;
+ * `sync_secret_rules`: the block of `permissions.deny` rules for files with secrets (CORE-2101-A9), between its two marker rules;
  * `merge_setting`: ten sam kontrakt dla jednego klucza najwyzszego poziomu (pasek statusu `statusLine`); cudzej wartosci klucza nie nadpisuje;
  * `sync_statusline`, `statusline_findings`: opcjonalny pasek statusu (`claude.statusline: true`), jego kopia skryptu, sprawdzenie cudzego paska
    i `disableAllHooks` w trzech plikach ustawien;
@@ -14,8 +17,12 @@ import json
 import os
 import re
 import shlex
+import secrets
 import shutil
+import stat
+import subprocess
 import sys
+import time
 from collections import namedtuple
 from pathlib import Path
 
@@ -64,15 +71,220 @@ def _check_targets(settings_path, backup) -> None:
             boundary.check(backup_path)
 
 
-def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwrite", extra=None, same=None, drop=None) -> bool:
+TMP_PREFIX = "settings.local.json.skillsync-tmp"
+TMP_IGNORE = TMP_PREFIX + "*"
+LEFTOVER_AGE = 60   # seconds: a younger temporary file may belong to a `link` that is running now
+_GIT_REDIRECTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
+
+def _ignore_problem(temporary):
+    """None when `temporary` (a path that does not exist yet) may be created: git ignores it, or its directory is in no git work tree. Else the reason;
+    every other failure of git is a reason (the file would be a full copy of the settings, also of `env`)."""
+    directory = os.path.realpath(temporary.parent)   # git refuses a path beyond a link
+    env = {key: value for key, value in os.environ.items() if key not in _GIT_REDIRECTS}
+    env.update(LC_ALL="C", LANGUAGE="", GIT_OPTIONAL_LOCKS="0")
+
+    def git(*args):
+        return subprocess.run(["git", "-C", directory, *args], capture_output=True, text=True, errors="replace", timeout=10, stdin=subprocess.DEVNULL, env=env)
+
+    try:
+        inside = git("rev-parse", "--is-inside-work-tree")
+        if inside.returncode != 0:
+            if "not a git repository (or any" in inside.stderr.lower():
+                return None
+            return f"git failed (exit {inside.returncode}): {inside.stderr.strip()[:200]}"
+        if inside.stdout.strip() != "true":
+            return None
+        ignored = git("check-ignore", "-q", "--", temporary.name)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"git could not run ({type(error).__name__})"
+    if ignored.returncode == 0:
+        return None
+    if ignored.returncode == 1:
+        return f"git does not ignore the temporary file {temporary.name}"
+    return f"git check-ignore failed (exit {ignored.returncode}): {ignored.stderr.strip()[:200]}"
+
+
+def write_settings(settings_path, data, backup) -> bool:
+    """The one writer of `settings.local.json`: True when written; False after a [warn] with nothing written (a boundary refusal of the file or of its
+    link raises). Order: the checks, the line of the temporary file in the `.gitignore` next to the settings, the question to git, the backup, the
+    atomic replacement. A link is written through only to a target that passes the boundary, is not tracked and has an ignored temporary file."""
+    from .cli import add_gitignore_entries, is_tracked, json_file_text, read_user_text  # cli importuje ten modul
+
+    _check_targets(settings_path, backup)
+    target = boundary.link_target(settings_path)
+    if target != settings_path and is_tracked(target):
+        print(f"[warn] {target} jest śledzony przez git, pomijam zapis")
+        return False
+    try:
+        previous = read_user_text(settings_path) if settings_path.exists() else None
+        content = json_file_text(data, previous or "").encode("utf-8")
+        try:
+            add_gitignore_entries(settings_path.parent / ".gitignore", [TMP_IGNORE])
+        except boundary.BoundaryError:
+            print(f"[warn] {settings_path}: nothing written, the line {TMP_IGNORE} could not be added to {settings_path.parent / '.gitignore'}")
+            return False
+        boundary.make_dirs(target.parent)
+        temporary = target.parent / f"{TMP_PREFIX}-{secrets.token_hex(8)}"
+        problem = _ignore_problem(temporary)
+        if problem:
+            print(f"[warn] {settings_path}: nothing written: {problem}")
+            return False
+        if previous is not None:
+            backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
+            if backup != "earliest" or not backup_path.exists():
+                boundary.write_text(backup_path, previous)
+        boundary.replace_file(settings_path, temporary, content)
+    except (OSError, ValueError) as error:
+        print(f"[warn] Nie udalo sie zapisac {settings_path}: {error}")
+        return False
+    print(f"Updated: {settings_path}")
+    return True
+
+
+def clean_leftovers(project_dir, dry_run=False) -> None:
+    """Removes the temporary files (regular files and links, never a directory) of the settings write that are older than a minute (left by an interrupted run), next to the settings file and, when
+    it is a link inside the project, next to its target. Tracked files stay."""
+    from .cli import is_tracked
+    settings_path = Path(project_dir) / SETTINGS
+    directories = [settings_path.parent]
+    if boundary.is_link(settings_path) and boundary.refusal(project_dir, settings_path) is None:
+        directories.append(boundary.link_target(settings_path).parent)
+    for directory in {os.path.realpath(item): item for item in directories}.values():   # each real directory once
+        for path in sorted(directory.glob(TMP_PREFIX + "*")):
+            try:
+                info = path.lstat()
+                if not (stat.S_ISREG(info.st_mode) or boundary.is_link(path)) or time.time() - info.st_mtime <= LEFTOVER_AGE:
+                    continue   # never a directory: only a file of the writer or a link of that name
+            except OSError:
+                continue
+            if is_tracked(path):
+                print(f"[warn] {path} jest śledzony przez git, pomijam usunięcie")
+                continue
+            boundary.check_entry(path)
+            if dry_run:
+                print(f"[dry-run] Would remove: {path}")
+                continue
+            try:
+                boundary.remove(path)
+            except OSError as error:
+                print(f"[warn] Nie udalo sie usunac {path}: {error}")
+
+
+def secrets_wanted(manifest) -> bool:
+    return claude_manifest.enabled(manifest) and guardhook.secret_settings(manifest)[0] == "deny"
+
+
+def apply_secret_rules(settings, manifest):
+    """`(new settings, the foreign entries moved behind the block)`: the block of the secret rules in `permissions.deny` as the manifest wants it
+    (spec "Blok i scalanie"). The same object comes back when nothing has to change, also for a wrong type of `permissions`/`deny` and for an unusable
+    list of patterns. With the blocking on, our block is replaced or inserted at position 0 (entries between the markers that the generator cannot
+    produce move behind it); off (and `claude: false`) every block of ours is removed and nothing else, with emptied containers."""
+    permissions = settings.get("permissions", {})
+    deny = permissions.get("deny", []) if isinstance(permissions, dict) else None
+    if not isinstance(deny, list):
+        return settings, []
+
+    def foreign(rules, span):
+        return [rule for rule in rules[span[0] + 1:span[1]] if not guardhook.is_generated_rule(rule)]
+
+    moved = []
+    if secrets_wanted(manifest):
+        block = guardhook.secret_block(manifest)
+        if block is None:
+            return settings, []
+        span = guardhook.find_secret_block(deny)
+        rest = list(deny)
+        if span is not None:
+            moved = foreign(deny, span)
+            rest = deny[:span[0]] + moved + deny[span[1] + 1:]
+        new = block + rest
+    else:
+        new = list(deny)
+        while (span := guardhook.find_secret_block(new)) is not None:
+            new = new[:span[0]] + foreign(new, span) + new[span[1] + 1:]
+    if new == deny:
+        return settings, []
+    updated = dict(settings)
+    section = dict(permissions)
+    if new:
+        section["deny"] = new
+    else:
+        section.pop("deny", None)
+    if section:
+        updated["permissions"] = section
+    else:
+        updated.pop("permissions", None)
+    return updated, moved
+
+
+def _moved_text(settings_path, moved):
+    text = f"[warn] {settings_path}: {len(moved)} entry(ies) between the markers of the secret rules are not ours; moved behind the block"
+    negations = guardhook._negations(moved)
+    if negations:
+        which = "is a `!` rule" if negations == 1 else "are `!` rules"
+        text += f"; {negations} of them {which}: such a rule behind the block lifts the protection of the block (remove it by hand if that is not meant)"
+    return text
+
+
+def sync_secret_rules(project_dir, manifest, dry_run=False) -> None:
+    """Writes `apply_secret_rules` to the settings file: one write, none when nothing changes (the entry of the guard of commands usually carries the
+    same change in its own write; this step covers every other case: no hook script, `claude: false`). Wrong types, a tracked file and stray markers
+    (which never delimit anything) get a warning."""
+    from .cli import is_tracked
+
+    settings_path = Path(project_dir) / SETTINGS
+    want = secrets_wanted(manifest)
+    if not want and not settings_path.exists():
+        return
+    # Without a wish for a block an unreadable file or a wrong type matters only when it names a marker (something of ours may be inside).
+    try:
+        marked = b"skillsync-secrets/" in settings_path.read_bytes()
+    except OSError:
+        marked = False
+    if not want and not marked and peek_settings(settings_path) is None:
+        return
+    existing, ok = load_settings(settings_path)
+    if not ok:
+        return
+    permissions = existing.get("permissions", {})
+    if not isinstance(permissions, dict) or not isinstance(permissions.get("deny", []), list):
+        if want or marked:
+            print(f"[warn] {settings_path}: `permissions`/`permissions.deny` has a wrong type, the rules for files with secrets are not touched")
+        return
+    if want and guardhook.secret_block(manifest) is None:
+        print("[warn] Missing or invalid list of files with secrets in the package (data/secret-files.json): the rules are not touched")
+        return
+    updated, moved = apply_secret_rules(existing, manifest)
+    deny = updated.get("permissions", {}).get("deny", [])
+    span = guardhook.find_secret_block(deny) if want else None
+    rest = deny if span is None else deny[span[1] + 1:]
+    if guardhook.SECRET_BEGIN in rest or guardhook.SECRET_END in rest:
+        print(f"[warn] {settings_path}: a stray marker of the secret rules outside our block; nothing it delimits is removed (remove the marker by hand)")
+    if updated == existing:
+        return
+    if settings_path.exists() and is_tracked(settings_path):
+        print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
+        return
+    if moved:
+        print(_moved_text(settings_path, moved))
+    _check_targets(settings_path, "earliest")
+    if dry_run:
+        print(f"[dry-run] Would update: {settings_path}")
+        return
+    write_settings(settings_path, updated, "earliest")
+
+
+def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwrite", extra=None, same=None, drop=None, secret_rules=None) -> bool:
     """Dopisuje (`want`) albo usuwa nasz wpis zdarzenia `event`; True, gdy po wywolaniu nie zostaje w pliku nasz wpis.
 
     `ours(hook)` rozpoznaje nasz hook (slownik); `backup`: `overwrite` nadpisuje kopie
     `settings.local.json.skillsync-backup`, `earliest` zachowuje najwczesniejsza. `extra` (slownik kluczy najwyzszego
     poziomu) jest stosowane tylko przy `want` w tym samym odczycie i zapisie; inna wartosc sama wymusza zapis.
     `same(groups)` (domyslnie: nasze hooki rowne `entry["hooks"]`) rozstrzyga, czy wpis jest aktualny (np. takze matcher);
-    `drop` (slownik) usuwa przy `not want` klucze najwyzszego poziomu o dokladnie tych wartosciach (nasze `attribution`)."""
-    from .cli import is_tracked, json_file_text, read_user_text  # cli importuje ten modul
+    `drop` (slownik) usuwa przy `not want` klucze najwyzszego poziomu o dokladnie tych wartosciach (nasze `attribution`). `secret_rules` (manifest): blok
+    regul sekretow (`apply_secret_rules`) trafia do tego samego zapisu co wpis, wiec argumenty haka i blok zmieniaja sie razem."""
+    from .cli import is_tracked  # cli importuje ten modul
 
     settings_path = Path(settings_path)
     if not want and not settings_path.exists():
@@ -114,28 +326,22 @@ def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwr
         hooks_section.pop(event, None)
     if hooks_section or "hooks" in existing:
         updated["hooks"] = hooks_section
+    moved = []
+    if secret_rules is not None:
+        updated, moved = apply_secret_rules(updated, secret_rules)
 
     if updated == existing:
         return not want
     if settings_path.exists() and is_tracked(settings_path):
         print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
         return False
+    if moved:
+        print(_moved_text(settings_path, moved))
     _check_targets(settings_path, backup)
     if dry_run:
         print(f"[dry-run] Would update: {settings_path}")
         return not want
-    try:
-        boundary.make_dirs(settings_path.parent)
-        if settings_path.exists():
-            backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
-            if backup != "earliest" or not backup_path.exists():
-                boundary.write_text(backup_path, read_user_text(settings_path))
-        boundary.write_text(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
-    except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {settings_path}: {error}")
-        return False
-    print(f"Updated: {settings_path}")
-    return not want
+    return write_settings(settings_path, updated, backup) and not want
 
 
 def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="earliest") -> bool:
@@ -143,7 +349,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
 
     `is_ours(wartosc)` rozpoznaje nasza wartosc klucza. Cudza wartosc nigdy nie jest nadpisana ani usuwana: przy `want` to [warn] z nazwa pliku i False.
     Sekcja `hooks` i inne klucze zostaja; plik sledzony przez git nie jest zapisywany; `backup`: jak w `merge_entry`."""
-    from .cli import is_tracked, json_file_text, read_user_text  # cli importuje ten modul
+    from .cli import is_tracked  # cli importuje ten modul
 
     settings_path = Path(settings_path)
     if not want and not settings_path.exists():
@@ -174,18 +380,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
     if dry_run:
         print(f"[dry-run] Would update: {settings_path}")
         return not want
-    try:
-        boundary.make_dirs(settings_path.parent)
-        if settings_path.exists():
-            backup_path = settings_path.with_name(settings_path.name + ".skillsync-backup")
-            if backup != "earliest" or not backup_path.exists():
-                boundary.write_text(backup_path, read_user_text(settings_path))
-        boundary.write_text(settings_path, json_file_text(updated, read_user_text(settings_path) if settings_path.exists() else ""))
-    except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {settings_path}: {error}")
-        return False
-    print(f"Updated: {settings_path}")
-    return not want
+    return write_settings(settings_path, updated, backup) and not want
 
 
 # --------------------------------------------------------------------------------------------------------------------------
@@ -206,7 +401,8 @@ COMMIT_DEFAULT = "deny"
 STATUSLINE_KEY = "statusLine"
 STATUSLINE_SCRIPT = "statusline.py"
 STATUSLINE_REFRESH = 15   # seconds (`refreshInterval` needs Claude Code 2.1.97; an older one ignores it)
-OWN_FILES = ("check-closure.py", "guard-commands.py", "guard-tests.py", "attribution-patterns.json", "test-tools.json") + tuple(spec.script for spec in SPECS)
+OWN_FILES = (("check-closure.py", "guard-commands.py", "guard-tests.py", "attribution-patterns.json", "test-tools.json", "secret-files.json")
+             + tuple(spec.script for spec in SPECS))
 EVENT_DAYS = 14   # the window and the parser of `session-context.py`
 EVENT_LINES = 500
 EVENT_TAIL_BYTES = 512 * 1024

@@ -898,6 +898,8 @@ class GuardLink(GuardBase):
         self.write(self.LOCAL, json.dumps(existing))
         self.link()
         data = self.local()
+        from skillsync_workflow import guardhook
+        self.assertEqual(data['permissions'].pop('deny'), guardhook.secret_block(self.manifest))
         self.assertEqual(data['permissions'], existing['permissions'])
         commands = json.dumps(data['hooks']['PreToolUse'])
         self.assertIn('foreign-pre', commands)

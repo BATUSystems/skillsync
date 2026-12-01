@@ -50,7 +50,8 @@ GENERATED_MATCHER = 'Write|Edit|NotebookEdit'
 SESSION_MATCHER = 'startup|resume|clear|compact'
 EVENT_ORDER = ['Stop', 'PostToolUse', 'PreToolUse', 'SessionStart', 'SubagentStop']
 FEATURE_DEFAULTS = {'session_context': True, 'guard_generated': 'warn', 'subagent_report': 'warn', 'subagent_commit': 'deny'}
-ALL_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off'}
+ALL_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off',
+           'guard_secrets': 'off'}
 ALL_ON = {'session_context': True, 'guard_generated': 'warn', 'subagent_report': 'warn', 'subagent_commit': 'deny'}
 # CORE-2100-SEC D2: the publish boundary adds `--publish-boundary`, `--delivery` and `--base` to the guard of commands (on by default in every
 # project with Claude; `hooks.publish_boundary: off` leaves them out, so the old bytes stay). The tests below that compare with the arguments of
@@ -79,6 +80,33 @@ def without_publish(args):
         kept.append(args[index])
         index += 1
     return kept
+
+
+# CORE-2101-A9: the blocking of files with secrets is on in every project with Claude: two more arguments of the guard of commands, a copy of the list of
+# patterns next to it and a block of `permissions.deny` (its content is pinned in `test_skillsync_secret_rules`). `guard_secrets: off` leaves all out.
+SECRET_ARGS = ['--secrets', 'deny']
+SECRET_FILE = 'secret-files.json'
+BEGIN, END = 'Read(//skillsync-secrets/begin)', 'Read(//skillsync-secrets/end)'
+
+
+def without_secrets(args):
+    """`args` without the secret arguments, which are required to close a command of a project with the default manifest."""
+    assert args[-2:] == SECRET_ARGS, args
+    return args[:-2]
+
+
+def without_block(data, rest):
+    """The settings without our block: `permissions.deny` must start with it and hold `rest` behind it."""
+    data = json.loads(json.dumps(data))
+    deny = data['permissions']['deny']
+    assert deny[0] == BEGIN and deny.count(END) == 1 and deny[deny.index(END) + 1:] == rest, deny
+    if rest:
+        data['permissions']['deny'] = rest
+    else:
+        del data['permissions']['deny']
+        if not data['permissions']:
+            del data['permissions']
+    return data
 
 
 def our_hooks(data, script):
@@ -203,7 +231,8 @@ class DefaultsFeature(HookLinkBase):
         project = self.project()
         self.link(project)
         self.assertEqual(self.events(project), EVENT_ORDER)
-        self.assertEqual(list(self.settings(project)), ['hooks', 'attribution'])
+        self.assertEqual(list(self.settings(project)), ['hooks', 'attribution', 'permissions'])
+        self.assertEqual(list(without_block(self.settings(project), [])), ['hooks', 'attribution'])
         self.assertEqual(self.settings(project)['attribution'], {'commit': '', 'pr': ''})
 
     def test_pre_tool_use_holds_two_groups_of_ours_the_guard_of_commands_first(self):
@@ -233,7 +262,7 @@ class DefaultsFeature(HookLinkBase):
         _, args = parse_command(self.guard_command(project))
         self.assertIn('--publish-boundary', args, 'the publish boundary is on by default (spec D2)')
         self.assertEqual(args[args.index('--publish-boundary') + 1], 'deny')
-        args = without_publish(args)
+        args = without_publish(without_secrets(args))
         at = args.index('--subagent-commit')
         self.assertEqual(args[:at] + args[at + 2:], old_args)
 
@@ -270,7 +299,7 @@ class DefaultsFeature(HookLinkBase):
         for script in OUR_SCRIPTS:
             with self.subTest(script=script):
                 self.assertEqual(descend(project, f'{cases.HOOKS_DIR}/{script}').read_bytes(), self.source(script))
-        self.assertEqual(self.hook_names(project), sorted(['attribution-patterns.json', 'test-tools.json', *OUR_SCRIPTS]))
+        self.assertEqual(self.hook_names(project), sorted(['attribution-patterns.json', 'test-tools.json', SECRET_FILE, *OUR_SCRIPTS]))
 
     def test_gitignore_lists_the_new_scripts_and_skillsync_state_dir(self):
         project = self.project()
@@ -295,7 +324,7 @@ class DefaultsFeature(HookLinkBase):
         self.assertEqual(data['hooks']['Notification'], cases.FOREIGN_SETTINGS['hooks']['Notification'])
         self.assertEqual(list(data['hooks'])[:3], ['Stop', 'PreToolUse', 'Notification'], 'existing events keep their place')
         self.assertEqual(list(data['hooks'])[3:], ['PostToolUse', 'SessionStart', 'SubagentStop'])
-        self.assertEqual(data['permissions'], cases.FOREIGN_SETTINGS['permissions'])
+        self.assertEqual(without_block(data, cases.FOREIGN_SETTINGS['permissions']['deny'])['permissions'], cases.FOREIGN_SETTINGS['permissions'])
 
 
 class DefaultsPlain(HookLinkBase):
@@ -309,17 +338,17 @@ class DefaultsPlain(HookLinkBase):
         self.assertEqual(args[args.index('--publish-boundary') + 1], 'deny')
         expected = json.loads(golden('plain_guard_only')['settings_local'])
         _, old_args = parse_command(expected['hooks']['PreToolUse'][0]['hooks'][0]['command'])
-        self.assertEqual(without_publish(args), old_args)
+        self.assertEqual(without_publish(without_secrets(args)), old_args)
         data['hooks']['PreToolUse'][0]['hooks'][0]['command'] = expected['hooks']['PreToolUse'][0]['hooks'][0]['command']
-        self.assertEqual(data, expected)
-        self.assertEqual(self.hook_names(project), golden('plain_guard_only')['hook_files'])
+        self.assertEqual(without_block(data, []), expected)
+        self.assertEqual(self.hook_names(project), sorted([*golden('plain_guard_only')['hook_files'], SECRET_FILE]))
         self.assert_nothing_new(project)
         self.assertNotIn('--subagent-commit', self.guard_command(project), 'with the key off the argument is left out, the bytes stay those of the old code')
         self.assertEqual(self.events(project), ['PreToolUse'])
         self.assertEqual(len(self.settings(project)['hooks']['PreToolUse']), 1)
 
     def test_plain_project_with_the_publish_boundary_off_is_byte_equal_to_the_golden_tree(self):
-        project = self.project(skills=(), hooks={'publish_boundary': 'off'})
+        project = self.project(skills=(), hooks={'publish_boundary': 'off', 'guard_secrets': 'off'})
         self.link(project)
         self.assertEqual(descend(project, LOCAL).read_bytes().decode('utf-8'), golden('plain_guard_only')['settings_local'])
         for flag in PUBLISH_FLAGS:
@@ -360,7 +389,7 @@ class DefaultsPlain(HookLinkBase):
         _, args = parse_command(self.guard_command(project))
         self.assertNotIn('--subagent-commit', args)
         _, old_args = parse_command(json.loads(golden('feature_only')['settings_local'])['hooks']['PreToolUse'][0]['hooks'][0]['command'])
-        self.assertEqual(without_publish(args), old_args)
+        self.assertEqual(without_publish(without_secrets(args)), old_args)
         self.assertEqual(self.events(project), EVENT_ORDER)
 
 

@@ -543,6 +543,7 @@ FILE_TARGETS = (
     ('hook check-closure', '.claude/hooks/check-closure.py', 'base', {}, 'outside\n'),
     ('hook guard-tests', '.claude/hooks/guard-tests.py', 'base', {}, 'outside\n'),
     ('hook test-tools', '.claude/hooks/test-tools.json', 'base', {}, 'outside\n'),
+    ('hook secret data', '.claude/hooks/secret-files.json', 'base', {}, 'outside\n'),
     ('hook session-context', '.claude/hooks/session-context.py', 'base', {}, 'outside\n'),
     ('hook guard-generated', '.claude/hooks/guard-generated.py', 'base', {}, 'outside\n'),
     ('hook statusline', '.claude/hooks/statusline.py', 'base', {}, 'outside\n'),
@@ -1208,7 +1209,7 @@ class CopyIntoDirectory(BoundaryCase):
 @needs_os_symlinks
 class GuardEntryAfterARefusal(BoundaryCase):
     def test_a_refused_data_file_of_the_guard_keeps_its_settings_entry(self):
-        for rel in ('.claude/hooks/attribution-patterns.json', '.claude/hooks/test-tools.json'):
+        for rel in ('.claude/hooks/attribution-patterns.json', '.claude/hooks/test-tools.json', '.claude/hooks/secret-files.json'):
             with self.subTest(rel=rel):
                 project = self.make_project()
                 target = write(child(self.decoy_dir(), 'data.json'), '{}\n')

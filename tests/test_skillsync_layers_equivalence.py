@@ -67,6 +67,7 @@ class EquivalenceCase(LayersCase):
         result['symlinks'] = {key: (value[len('<LIB>/'):] if value.startswith('<LIB>/') else value)
                               for key, value in ((k, v.replace('\\\\?\\', '', 1).replace('\\', '/')) for k, v in result['symlinks'].items())}
         self.normalize_task_command(project, tokens, result)
+        self.normalize_secret_rules(project, result)
         self.normalize_guard_gitignore(project, result)
         self.normalize_closure_hooks(project, result)
         self.normalize_mcp_pin(project, tokens, result)
@@ -105,6 +106,32 @@ class EquivalenceCase(LayersCase):
         # of the checkout or `-P -m skillsync_workflow`: the same entry, so it goes before `link`
         data = re.sub(r'("args": \[\n)(?:\s*"(?!link")[^"\n]*",\n)+(\s*"link")', r'\1\2', data)
         result['files']['.vscode/tasks.json'] = hashlib.sha256(data.encode('utf-8')).hexdigest()
+
+    # CORE-2101-A9, written out from the spec (not read from the code): the block of a project without `secret_files` and `secret_allow`
+    SECRET_BLOCK = (['Read(//skillsync-secrets/begin)']
+                    + [f'Read(**/{item})' for item in ('.envrc', '.env', '*.env', '.env.*', '.npmrc', '*.credentials.json', 'ConnectionString.config')]
+                    + [f'Read(!**/{item})' for item in ('*.example', '*.sample', '*.template')]
+                    + [f'Read(~/{item})' for item in ('.ssh/**', '.aws/**', '.azure/**', '.config/gh/**', '.config/gcloud/**', '.kube/config',
+                                                      '.docker/config.json', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.nuget/NuGet/NuGet.Config')]
+                    + ['Read(//skillsync-secrets/end)'])
+
+    def normalize_secret_rules(self, project, result):
+        """CORE-2101-A9: the blocking of files with secrets is on in every project with Claude: `permissions.deny` of `settings.local.json` holds exactly
+        our block, and `.claude/.gitignore` the temporary file of the atomic write and the list of patterns next to the hook. Each is required exactly
+        as specified and removed; `normalize_closure_hooks` and `normalize_guard_gitignore` (which run after this) hash what is left."""
+        path = project / '.claude' / 'settings.local.json'
+        if not path.is_file():
+            return
+        data = json.loads(path.read_bytes().decode('utf-8'))
+        self.assertEqual(data.pop('permissions', None), {'deny': self.SECRET_BLOCK}, 'settings.local.json carries exactly our block of secret rules')
+        path.write_bytes((json.dumps(data, indent=2) + '\n').encode('utf-8'))
+        ignore = project / '.claude' / '.gitignore'
+        lines = ignore.read_bytes().replace(b"\r\n", b"\n").decode('utf-8').split('\n')
+        for line in ('settings.local.json.skillsync-tmp*', 'hooks/secret-files.json'):
+            self.assertEqual(lines.count(line), 1, f'.claude/.gitignore lists {line} exactly once')
+            lines.remove(line)
+        ignore.write_bytes('\n'.join(lines).encode('utf-8'))
+        result['files']['.claude/.gitignore'] = hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()
 
     def normalize_closure_hooks(self, project, result):
         """CORE-1150-AUTOKEEP: the baseline predates two things in the closure hook entries of `.claude/settings.local.json`: the `--cli <argv>` argument of the Stop entry
