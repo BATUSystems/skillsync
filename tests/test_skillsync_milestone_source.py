@@ -700,7 +700,7 @@ class MainCheckoutOfSeparateRepositories(Repos):
     def test_a_separate_git_dir_with_core_worktree(self):
         root, side = self.separate()
         self.put(root, PLAN, plan(run='run-m'))
-        for value in (str(root), '../work', f'"{root.as_posix()}"  # note'):
+        for value in (str(root).replace('\\', '\\\\'), '../work', f'"{root.as_posix()}"  # note'):
             with self.subTest(value):
                 config = descend(self.path('store'), 'config')
                 before = config.read_text(encoding='utf-8')
