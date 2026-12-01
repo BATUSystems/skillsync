@@ -9,7 +9,9 @@
    "symlinki wymagają uprawnień",
    "symbolic links need privileges",
    "symlinki niedostępne",
-   "dowiązania symboliczne i O_NOFOLLOW"
+   "dowiązania symboliczne i O_NOFOLLOW",
+   "dowiązania niedostępne",
+   "no symbolic link here"
   ],
   "no-os-symlinks": [
    "OS cannot create symlinks",
@@ -59,7 +61,8 @@
    "letter case",
    "hard links",
    "refuses such a directory name",
-   "ignores the case of names"
+   "ignores the case of names",
+   "refuses such names"
   ],
   "linux-only-env": [
    "Linux ownership backend",
@@ -86,7 +89,9 @@
    "always resolves on Windows",
    "dowiązania i O_NOFOLLOW niedostępne",
    "cannot be shown on a real Windows file tree",
-   "Windows kills it with TerminateProcess"
+   "Windows kills it with TerminateProcess",
+   "no dir_fd",
+   "cannot set the time of a link itself"
   ],
   "symlinks-reason": [
    "symlinks"
@@ -110,7 +115,7 @@
   "linux/symlink": "Measured locally (full run 2.4 + step 3.1t): Node 22, SKILLSYNC_TEST_LIBRARY and SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE set, no Chrome.",
   "linux/copy": "As linux/symlink with SKILLSYNC_NO_SYMLINK=1. Since step 5.1 the prototype tests that plant hostile links use the OS-level guard (`needs_os_symlinks`), so they run in copy mode and no longer appear here.",
   "ubuntu-latest/*": "Measured from the CI logs of 8 jobs (Python 3.11-3.14, symlink and copy): 15 skips each, identical (13 Chrome E2E tests of category e2e-chrome run in the `e2e` job, the Windows-only test, the zsh hook test: the runner has no zsh); plus 3 Windows-only junction tests of test_skillsync_resolve_loop (not in those logs, same behaviour as the Linux entries). Added later, not measured on these runners yet: the 11 Chrome tests of test_skillsync_milestone_page_e2e and one Windows-only junction test of the milestone modules.",
-  "windows-latest/*": "windows-latest/copy measured from the CI logs of Python 3.11, 3.12 and 3.13 (identical sets); windows-latest/symlink stays null: the matrix excludes it (no OS symlinks without Developer Mode). The three PowerShell host tests of test_skillsync_completion_generate do not skip there: they run on `pwsh` when it is on PATH (the runner image has PowerShell 7) and on Windows PowerShell 5.1 (`powershell`) only when there is no `pwsh`.",
+  "windows-latest/*": "windows-latest/copy measured from the CI logs of Python 3.11, 3.12 and 3.13 (identical sets); windows-latest/symlink stays null: the matrix excludes it (no OS symlinks without Developer Mode). The three PowerShell host tests of test_skillsync_completion_generate do not skip there: they run on `pwsh` when it is on PATH (the runner image has PowerShell 7) and on Windows PowerShell 5.1 (`powershell`) only when there is no `pwsh`. The skips of the milestone and dashboard attach modules were added from two runs on a Windows 11 workstation (Python 3.11, copy mode), the second one with `os.symlink` refused to stand for a runner without the symlink privilege; not yet confirmed by a CI log. The 11 Chrome tests of the milestone view are listed here as on the other keys.",
   "macos-latest/*": "Measured from the CI runs of main (v1.3.0, 12.11): 35 skips, the same in all four jobs (3.11/3.12, symlink/copy): the Chrome E2E scenarios (job e2e), the Azure tests without the machine descriptor, the env lifecycle tests (process ownership backend on Linux only), BSD mktemp, file system limits and shellcheck (not installed on the macOS runner).",
   "e2e-chrome": "The 13 Chrome scenario scripts (one test per tests/e2e/prototype/*.mjs, incl. test_widok, test_w and test_p) are allowed: CI runs no Chrome; the prototype E2E runs separately with Chrome and leased ports. The 11 tests of test_skillsync_milestone_page_e2e (the milestone view of the status page) skip the same way and run in the `e2e` job, where a skip is an error.",
   "macos-uv/*": "The local macOS matrix (macmatrix-driver) runs the interpreters of uv (python-build-standalone) 3.11 and 3.12, which have NO time.tzset (the system Python and the setup-python of the CI runners have it): the key of that layout is macos-uv = macos-latest plus the tests that skip on a missing time.tzset (categories no-tzset and windows-no-mechanism). The CI runners keep macos-latest."
@@ -2941,6 +2946,194 @@
    {
     "id": "test_skillsync_milestone_check.Sources.test_cache_key_keeps_the_case_of_the_path",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_consent.AnotherProject.test_the_command_through_a_link_to_an_excluded_worktree_is_still_refused",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_consent.ForgedMarker.test_a_marker_that_is_a_link_to_a_regular_file",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_consent.ForgedMarker.test_a_skillsync_directory_that_is_a_link_to_an_attached_one",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_consent.OldTab.test_a_marker_swapped_for_a_link_to_a_regular_file_removes_the_tab",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_consent.OldTab.test_a_skillsync_directory_swapped_for_a_link_removes_the_tab",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.Command.test_a_dangling_marker_link_creates_nothing",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.Command.test_a_dangling_skillsync_link_is_refused",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.Command.test_a_linked_marker_is_never_followed_nor_removed",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.Command.test_a_linked_skillsync_directory_is_never_followed",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.CommandWithoutDirFd.test_a_dangling_marker_link_creates_nothing",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.CommandWithoutDirFd.test_a_dangling_skillsync_link_is_refused",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.CommandWithoutDirFd.test_a_linked_marker_is_never_followed_nor_removed",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.CommandWithoutDirFd.test_a_linked_skillsync_directory_is_never_followed",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.DirectorySwappedAfterTheCheck.test_the_open_of_the_directory_does_not_follow_a_link",
+    "category": "windows-no-mechanism"
+   },
+   {
+    "id": "test_skillsync_dashboard_attach_marker.MarkerSwappedAfterTheCheck.test_the_time_of_the_target_is_never_changed",
+    "category": "windows-no-mechanism"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.Discover.test_symlink_swap_after_registration_is_dropped_by_the_next_discover",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.DiscoverAttached.test_a_linked_marker_gives_no_activity",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.DiscoverAttached.test_a_marker_behind_a_linked_skillsync_directory_does_not_attach",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.DiscoverAttached.test_a_marker_that_is_a_symlink_does_not_attach",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.DiscoverAuto.test_symlink_swap_after_registration_is_dropped_by_the_next_discover",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.HasTrace.test_symlinked_docs_directory_is_ignored",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.HasTrace.test_symlinked_plan_file_is_ignored",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.HasTrace.test_symlinked_plans_directory_is_ignored",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.IsExcluded.test_symlink_marker_does_not_count",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.ListEntries.test_directory_swapped_for_a_symlink_after_the_registry_was_built",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.ListEntries.test_git_file_that_is_itself_a_symlink_is_rejected",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.ListEntries.test_parent_of_the_worktree_replaced_by_a_symlink_fails_the_revalidation",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_dashboard_worktrees.NormalizeAndId.test_normalize_path_collapses_dots_and_follows_symlinks",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_milestone_check.Sources.test_link_is_bad_source_and_not_read",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_fixtures.Frd.test_linked_directory_leading_outside_the_project",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_fixtures.Skipped.test_link",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_integration.ExplicitSource.test_an_frd_through_a_link_is_bad_source",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_milestone_integration.Parallel.test_a_session_reached_through_a_link",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_milestone_page.Documents.test_a_milestone_document_that_is_a_link_is_refused",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_page.Documents.test_a_plan_that_is_a_link_to_the_release_plan_is_no_plan_and_no_document",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_page.Documents.test_a_release_plan_that_is_a_link_to_another_file_of_docs_is_refused",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.Links.test_linked_directories",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.Links.test_linked_files",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.Sources.test_links",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.SpecialFiles.test_a_linked_directory_is_not_listed",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.SpecialFiles.test_a_linked_docs_directory_without_milestones_says_nothing",
+    "category": "needs-symlinks"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.SpecialFiles.test_a_pipe_does_not_hang_the_reading",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_milestone_parse.SpecialFiles.test_names_with_control_characters_are_skipped_and_escaped",
+    "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_milestone_source.SourceTable.test_a_read_error_is_not_absence",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_milestone_source.Unreadable.test_links",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_milestone_source.Unreadable.test_permission_errors",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_milestone_tracker.Boundaries.test_a_linked_state_directory_is_refused",
+    "category": "symlinks-reason"
    }
   ],
   "macos-latest/symlink": [
