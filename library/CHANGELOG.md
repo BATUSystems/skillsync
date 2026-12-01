@@ -4,6 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+- **Hook `guard-commands.py`, files with secrets** (arguments `--secrets deny`, `--secret-file`, `--secret-allow`, written by `link` from `hooks.guard_secrets`, on by default): refuses reading, copying, archiving and sending protected files, also by `git commit -F`, `gh … --body-file` and `gh gist create`; `SKILLSYNC_GUARD_EXCEPT` does not lift it.
+- **Hook `guard-commands.py`, delivery `direct`:** a plain push to a protected branch other than the base and the current working branch is refused.
+- **Hook `guard-commands.py`, wrappers:** their options no longer hide the command; a relative deletion target behind `env -C`, `sudo -D` or `--working-directory` is refused.
+
+### Changed
+
+- **Skill `skillsync`:** files with secrets (keys, the rule block, the copied list, the atomic write of the settings) and the push rule of delivery `direct`.
+- **Skill `capacitor-android-patterns`:** the agent does not read or edit `.env`; it works through `.env.example` and asks the user for the values.
+
+Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
+
 ## [2.1.0] - 2026-11-30
 
 ### Breaking

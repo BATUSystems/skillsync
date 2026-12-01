@@ -59,7 +59,7 @@ export PATH=$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/cm
 
 ### Backend runtime
 
-- Utrzymuj konfigurację push lokalnie w `.env` (gitignored), nie tylko w jednorazowym `export`:
+- Utrzymuj konfigurację push lokalnie w `.env` (gitignored), nie tylko w jednorazowym `export`. W Claude Code blokada plików z sekretami (`hooks.guard_secrets`, domyślnie włączona) nie pozwala agentowi czytać ani edytować `.env`: zmienne dopisz do `.env.example` (bez wartości sekretnych), plik utwórz przez `cp .env.example .env`, a o uzupełnienie wartości poproś użytkownika. Wyjątek w `hooks.secret_allow` to decyzja użytkownika. Postać pliku:
 
 ```dotenv
 FCM_ENABLED=True

@@ -12,6 +12,25 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- **Reads of files with secrets are blocked, on by default** (`hooks.guard_secrets: deny|off`, default `deny` in every project with Claude Code). `link` writes a block of `Read(…)` deny rules between two marker rules at the start of `permissions.deny` in `.claude/settings.local.json`, and the guard hook refuses (exit 2) known reading, copying, sending and history commands on `.envrc`, `.env`, `*.env`, `.env.*`, `.npmrc`, `*.credentials.json`, `ConnectionString.config` and on home paths such as `~/.ssh` and `~/.aws`, also in the main session; `SKILLSYNC_GUARD_EXCEPT` does not lift it. Sample files (`*.example`, `*.sample`, `*.template`) stay open. The agent also cannot create or edit such a file with an editing tool. With the sandbox of the host, subprocesses may lose access to these files, including `set -a; . ./.env`. Ways out: `hooks.secret_allow` or `hooks.guard_secrets: off`.
+- **Copies and archives of the home directories on the list, and a protected file sent by `git commit -F`, `gh … --body-file` or `gh gist create`, are refused.**
+- **Publish boundary, delivery `direct`:** a plain push to `main`, `master`, `develop` or `delivery.base` whose target is neither the base nor the current working branch is refused; the only exception is `SKILLSYNC_GUARD_EXCEPT` with a quote of the user's consent. Pushes to the base pass.
+- **Wrapper options no longer hide a command from the guard** (`systemd-run`, `env`, `nice`, `ionice`, `xargs`, `exec`, `time`, abbreviated long options of `sudo`), and a relative deletion target behind `env -C`, `sudo -D` or `--working-directory` is refused.
+- **Every write of `.claude/settings.local.json` by the generator now needs git to ignore the temporary file** (outside a git work tree no condition): without git, on a git error or when the line cannot be added to `.claude/.gitignore`, nothing is written and `link` warns.
+
+### Added
+
+- Manifest keys `hooks.guard_secrets`, `hooks.secret_files` and `hooks.secret_allow`; hook arguments `--secrets`, `--secret-file`, `--secret-allow` (an entry without them works as before); the list of patterns `skillsync_workflow/data/secret-files.json`, copied to `.claude/hooks/secret-files.json`.
+- `doctor`: state of the blocking, missing or drifted rule block, stray markers, rules that can lift the block, drift of the hook arguments and of the copied list, a project in a subdirectory of its repository.
+
+### Changed
+
+- `settings.local.json` is written atomically (temporary file `settings.local.json.skillsync-tmp-*` with the permissions of the original, then `os.replace`); `link` removes leftovers older than a minute and adds the pattern to `.claude/.gitignore`. A read-only settings file is not replaced.
+
+Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
+
 ## [2.1.0] - 2026-11-30
 
 ### Breaking

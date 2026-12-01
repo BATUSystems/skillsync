@@ -400,3 +400,15 @@ lessons:
     title: "Linux: dwa gniazda z SO_REUSEADDR przechodzą bind(), a równoczesne listen() potrafi odmówić obu"
     tags: [skillsync, python, sockets, linux, concurrency, dashboard, prototype, tests, flaky]
     paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
+  - path: mutacje-czysty-bytecode-i-kopia-drzewa.md
+    title: "Mutacje bez czystego bytecode dają fałszywe wyniki, a po ubiciu procesu mutacja zostaje w drzewie roboczym"
+    tags: [skillsync, tests, mutation, pycache, worktree, evidence, agents]
+    paths: ['tests/test_skillsync*.py', 'library/hooks/*.py', '.skillsync/runs/**/*mutations*']
+  - path: reguly-read-hosta-sprawdzaj-na-zywo.md
+    title: "Reguły Read w permissions.deny działają inaczej niż opis w dokumentacji hosta: odmawiają też ls i stat, w sandboxie blokują ładowanie .env"
+    tags: [skillsync, claude-code, permissions, secrets, sandbox, testy]
+    paths: ['skillsync_workflow/guardhook.py', 'skillsync_workflow/data/secret-files.json', 'docs/security.md']
+  - path: atomowa-zamiana-omija-tylko-do-odczytu.md
+    title: "Zapis przez os.replace omija bit tylko do odczytu i gubi ACL oraz twarde dowiązania, a kontrola granicy musi poprzedzać rozwiązanie dowiązania"
+    tags: [skillsync, atomic-write, permissions, symlink, boundary, windows]
+    paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_secret_rules.py', 'tests/test_skillsync_link_boundary.py']

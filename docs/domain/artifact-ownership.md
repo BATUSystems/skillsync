@@ -1,9 +1,9 @@
 ---
 title: Własność artefaktów generowanych w projektach
-tags: [skillsync, artifacts, ownership, link, boundary]
-paths: ['skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync*.py']
-source: odczyt skillsync (place, prune_managed, write_managed_text, build_*) 2026-10-02; boundary.py, cli.py (place, prune_managed, build_claude_mcp, ensure_gitignore), tests/test_skillsync_link_boundary.py 2026-11-30
-verified: 2026-11-30
+tags: [skillsync, artifacts, ownership, link, boundary, permissions]
+paths: ['skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
+source: odczyt skillsync (place, prune_managed, write_managed_text, build_*) 2026-10-02; boundary.py, cli.py (place, prune_managed, build_claude_mcp, ensure_gitignore), tests/test_skillsync_link_boundary.py 2026-11-30; guardhook.py (find_secret_block, is_generated_rule), hooksync.py (apply_secret_rules, write_settings), tests/test_skillsync_secret_rules.py 2026-12-01
+verified: 2026-12-01
 ---
 Reguła: generator zmienia w projekcie wyłącznie to, co sam wytworzył albo co jest jednoznacznie linkiem do biblioteki, i tylko pod korzeniem projektu. Zakres zależy od miejsca:
 
@@ -13,6 +13,7 @@ Reguła: generator zmienia w projekcie wyłącznie to, co sam wytworzył albo co
 | `.claude/skills/`, `.claude/agents/`, `.agents/skills/` | usuwane/zastępowane są tylko symlinki do biblioteki i nietknięte kopie z pliku stanu; własne pliki zostają (`[warn] Skipping ...`) |
 | Pliki pochodne kopiowane (`.codex/agents/*.toml`, `.codex/skillsync-instructions.md`) | zapis tylko, gdy plik nie istnieje lub jest nietknięty względem stanu; lokalna edycja → `[conflict] Preserving local file` (`write_managed_text`) |
 | `.claude/settings.json`, `.codex/config.toml`, `AGENTS.md`, `.vscode/tasks.json`, `.mcp.json` | scalane punktowo (hook Stop / blok `SKILLSYNC:*` / task `skillsync: link` / serwery pochodne); reszta pliku nietykalna; backup `*.skillsync-backup`: `AGENTS.md` i `config.toml` — tylko gdy backup jeszcze nie istnieje (pierwsza zmiana); `settings.json` i `tasks.json` — przy każdym zapisie, nadpisuje poprzedni (`merge_claude_settings`, `ensure_link_on_open`) |
+| `.claude/settings.local.json`, blok w `permissions.deny` | własny jest tylko odcinek między znacznikami `Read(//skillsync-secrets/begin)` i `…/end` (blok wiodący albo jedyna czysta para); własność leży w tym samym pliku, bez rejestru w stanie. Reguła poza blokiem nie znika, także identyczna z naszą; obcy wpis z odcinka trafia za blok (przy `off` zostaje po usunięciu odcinka); reguła o kształcie generatora w odcinku jest nasza; znacznik zabłąkany niczego nie wyznacza (`find_secret_block`, `apply_secret_rules`) |
 | `.mcp.json`, serwer domyślny | wersja przypięta (`DEFAULT_MCP_SERVERS`); wpis pod nazwą domyślną równy dawnemu domyślnemu (`FORMER_DEFAULT_MCP_SERVERS`) jest podmieniany, każdy inny zostaje; ta sama konfiguracja pod inną nazwą nie jest dublowana (`build_claude_mcp`) |
 | `.gitignore` | wpisy są tylko dopisywane; śledzone `.github/.skillsync.yaml` i `.mcp.json` nie są dopisywane (`ensure_gitignore`, `is_tracked`) |
 | `CLAUDE.md` | generowany; ręczny plik bez nagłówka generatora jest pomijany tylko, gdy projekt nie ma szablonu; w trybie `agents` tylko import `@AGENTS.md` |
