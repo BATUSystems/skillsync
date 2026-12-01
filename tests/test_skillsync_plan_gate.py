@@ -12,6 +12,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -130,22 +131,25 @@ class Approve(GateCase):
                 self.plan(valid_plan(status=note))
                 self.json_cli('plan', 'approve', self.root, NAME, code=0)
 
-    def test_a_violation_found_in_the_bytes_that_are_written_wins_over_the_earlier_read(self):
-        """Kontrola idzie na tych samych bajtach co zapis: plik zmieniony po wczytaniu nie przechodzi bez ponownej kontroli."""
+    def test_a_plan_broken_after_the_read_is_refused_and_the_edit_is_not_overwritten(self):
+        """Kontrola idzie na bajtach odczytanych pod blokadą; zapis spoza blokady tuż przed `os.replace` (jak `plan_abandon.writer_in_the_gap`)
+        nie przechodzi: odmowa, plik zostaje taki, jak go zapisał cudzy edytor, bez śladu pliku tymczasowego."""
         path = self.plan(valid_plan())
-        original = status_core.plan_gate_violations
-        seen = []
+        broken = BROKEN_DRAFT.encode('utf-8')
+        real, done = os.chmod, []
 
-        def spy(text, *args, **kwargs):
-            seen.append(text)
-            return original(text, *args, **kwargs)
-        status_core.plan_gate_violations = spy
-        try:
-            status_core.set_doc_status(self.root, NAME, 'approve', 'plans')
-        finally:
-            status_core.plan_gate_violations = original
-        self.assertEqual(len(seen), 1)
-        self.assertEqual(seen[0].replace('Status: draft', 'Status: approved', 1), path.read_text(encoding='utf-8'))
+        def chmod(target, mode, *args, **kwargs):
+            if not done and str(target).endswith('.tmp') and path.name in str(target):
+                done.append(1)
+                path.write_bytes(broken)
+            return real(target, mode, *args, **kwargs)
+        with mock.patch.object(status_core.os, 'chmod', chmod):
+            with self.assertRaises(ValueError):
+                status_core.set_doc_status(self.root, NAME, 'approve', 'plans')
+        self.assertEqual(done, [1])
+        self.assertEqual(path.read_bytes(), broken)
+        self.assertEqual([item.name for item in path.parent.iterdir()], [path.name])
+        self.assertEqual(self.trail(), [])
 
     def test_other_transitions_are_not_checked(self):
         """Archiwizacja, porzucenie i inne zmiany nie dotyczą „GO implement”: plan zepsuty w formacie nie blokuje `archive`."""
@@ -267,6 +271,12 @@ class Readiness(GateCase):
                 self.plan(text)
                 self.assertTrue(self.issues()[1])
 
+    def test_the_readme_of_docs_plans_is_not_a_plan(self):
+        for name in ('docs/plans/README.md', 'docs/plans/readme.md'):
+            with self.subTest(name):
+                self.plan(BROKEN_DRAFT, name)
+                self.assertEqual(self.issues(name)[1], [])
+
     def test_a_plan_outside_docs_plans_works_as_before(self):
         for name in ('plan.md', 'docs/specs/p.md', 'docs/plans/sub/p.md', 'docs/plans/p.txt'):
             with self.subTest(name):
@@ -369,6 +379,20 @@ class Page(HttpCase):
                 self.assertEqual((self.root / self.PLAN2).read_bytes(), before)
                 self.assertEqual(self.trail(), [])
                 self.assertNotIn('consent_intent', self.audit()[len(audit_before):])   # żaden ślad zamiaru
+
+    def test_a_plan_broken_between_the_check_and_the_write_gets_the_same_refusal(self):
+        """Gałąź `except PlanFormatError` przycisku: pierwsza kontrola przechodzi (atrapa), `set_doc_status` widzi plik zepsuty i odmawia tak samo."""
+        offer = self.offer(self.broken())
+        before = (self.root / self.PLAN2).read_bytes()
+        with mock.patch.object(srv.status_core, 'plan_gate_for_file', return_value=[]) as first:
+            code, body = self.post(self.body(offer), self.OK)
+        first.assert_called()
+        expected = [{key: item[key] for key in ('rule', 'line', 'message')} for item in plan_format.plan_violations(self.broken(), 'pl')]
+        self.assertEqual((code, body['code']), (409, 'plan_format'), body)
+        self.assertEqual(body['violations'], expected)
+        self.assertIn(expected[0]['message'], body['error'])
+        self.assertEqual((self.root / self.PLAN2).read_bytes(), before)
+        self.assertEqual(self.trail(), [])
 
     def test_the_error_language_is_the_language_of_the_project(self):
         self.manifest('language: en\n')

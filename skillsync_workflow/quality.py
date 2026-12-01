@@ -1621,7 +1621,7 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         text = path.read_text(encoding='utf-8')
         spec, spec_text, reasons = _read_spec(root, text)
         issues.extend(reasons)
-        if path.suffix == '.md' and path.parent == (Path(root).resolve() / 'docs' / 'plans'):   # CORE-2400-PLANNEW: the format gate of "GO implement"
+        if path.suffix == '.md' and path.name.lower() != 'readme.md' and path.parent == (Path(root).resolve() / 'docs' / 'plans'):   # CORE-2400-PLANNEW: the format gate of "GO implement"
             from . import i18n
             for item in plan_gate_violations(text, i18n.resolve_language(manifest)[0]):
                 issues.append(f'Plan format {item["rule"]}' + (f' (line {item["line"]})' if item['line'] else '') + f': {item["message"]}')
