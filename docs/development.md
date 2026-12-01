@@ -58,6 +58,10 @@ node library/skills/ui-verify/scripts/install.mjs
 node --test 'tests/ui_verify/*.test.mjs' 'tests/css_scope/*.test.mjs'
 ```
 
+Widok „Milestone'y” strony statusu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
+interpreter): bez `SKILLSYNC_E2E_CHROME` są pomijane (kategoria `e2e-chrome` w bazie skipów), a w zadaniu `e2e` pominięcie jest błędem. Lokalnie:
+`SKILLSYNC_E2E_CHROME=<ścieżka-chrome> SKILLSYNC_TEST_DASHBOARD_PORTS=<pula portów> python3 -m unittest tests.test_skillsync_milestone_page_e2e`.
+
 ### Skipy
 
 Skip bez powodu albo poza listą dozwolonych to błąd, nie zielony wynik. Same skipy nie dowodzą zaliczenia: sprawdź liczbę

@@ -13,7 +13,7 @@ Format and template: [format](references/format.md); releases and progress per r
 reading the tickets: [tracker](references/tracker.md).
 
 The skill enters a project only through `skills` of the manifest (add `milestone` and run `skillsync link`); it is not added
-by `feature` nor by `dispatch`. The commands come from a generator with `skillsync milestone` (core 2.2.0 or newer). A session whose `skillsync`
+by `feature` nor by `dispatch`. The commands come from a generator with `skillsync milestone` (core 2.3.0 or newer). A session whose `skillsync`
 does not know the `milestone` command (an older generator: `invalid choice`) treats the readiness of a package as **“unverified”**: STOP and ask,
 without judging the readiness from the file by eye.
 

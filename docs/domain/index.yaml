@@ -80,6 +80,10 @@ entries:
     title: Rekordy bootstrap i wczesne ładowanie glosariusza domenowego
     tags: [skillsync, knowledge, domain, terminology, routing]
     paths: ['skillsync_workflow/quality.py', 'tests/test_skillsync_workflow.py']
+  - path: milestones.md
+    title: "Milestone'y i plan wydań (docs/milestones, docs/releases.md): checkout źródłowy, paczki, gotowość, tracker, widok na stronie, zakładki dołączane jawnie"
+    tags: [skillsync, milestone, releases, dispatch, feature, dashboard, tracker, worktree, terminology]
+    paths: ['skillsync_workflow/milestones.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard_attach.py', 'library/skills/milestone/**', 'library/skills/feature/references/milestone-link.md', 'tests/test_skillsync_milestone*.py', 'tests/test_skillsync_dashboard_attach*.py']
   - path: dispatch-state-view.md
     title: "Widok stanu dyspozycji (skillsync dispatch): biała lista, brak wolnego tekstu, koszt paczki"
     tags: [skillsync, dispatch, ide-contract, redaction, cost, state]

@@ -13,7 +13,7 @@ Format i wzorzec: [format](references/format.md); wydania i postęp w wydaniach:
 odczyt zgłoszeń: [tracker](references/tracker.md).
 
 Skill trafia do projektu tylko przez `skills` manifestu (dopisz `milestone` i uruchom `skillsync link`); nie dołącza się
-z `feature` ani z `dispatch`. Komendy dają generator z `skillsync milestone` (rdzeń 2.2.0 lub nowszy). Sesja, której `skillsync`
+z `feature` ani z `dispatch`. Komendy dają generator z `skillsync milestone` (rdzeń 2.3.0 lub nowszy). Sesja, której `skillsync`
 nie zna komendy `milestone` (starszy generator: `invalid choice`), traktuje gotowość paczki jako **„niezweryfikowane”**: STOP i pytanie,
 bez liczenia gotowości z pliku na oko.
 

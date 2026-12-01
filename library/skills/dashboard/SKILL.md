@@ -85,13 +85,15 @@ odświeża się sam, więc dołączenie i odłączenie działa bez restartu serw
   ani przy `CP` w `pr`. Nieudane dołączenie to ostrzeżenie, nie zatrzymanie.
 - **Widoczność zakładek.** Dołączona zakładka nie zależy od śladu pracy. Dołączone zakładki nieaktywne dłużej niż 7 dni (`dashboard.worktrees.inactive_days`)
   i ponad limit 16 widocznych są pod „pokaż wszystkie” (powody `inactive`, `limit`); niedołączone worktree są tam z powodem `unattached`, bez ścieżki.
+  Aktywnością dołączonego worktree jest też czas znacznika: powtórzone `attach` odświeża tylko ten czas i przywraca zakładkę `inactive`.
   Wykluczenie wygrywa z dołączeniem. Zakładki są posortowane według ostatniej aktywności, główny katalog pierwszy; zakładka z oczekującą zgodą jest oznaczona.
-  `dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.1.x (zakładkę dostaje worktree ze śladem pracy skillsync: wpis
-  w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Rdzeń 2.1.x nie zna
-  klucza `mode` i kończy `serve` jako `BLOCKED`: klucz dodaje się, gdy wszystkie maszyny projektu mają 2.2.0.
+  `dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.2.x i starszych (zakładkę dostaje worktree ze śladem pracy skillsync: wpis
+  w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Rdzeń 2.2.x i starszy
+  nie zna klucza `mode` i kończy `serve` jako `BLOCKED`: klucz dodaje się, gdy wszystkie maszyny projektu mają 2.3.0.
 - **Pasek przy jednej zakładce.** Przy jednej widocznej zakładce pasek jest rysowany, gdy są worktree pod „pokaż wszystkie” (dowolny powód): ta zakładka
   i „pokaż wszystkie”, bez „Historii”; także gdy wybrana zakładka zniknęła, `?tab=` wskazuje nieznaną zakładkę albo zgoda z innej zakładki skończyła się
-  wynikiem do pokazania. Bez tego pasek nie jest rysowany. Pozycja „Milestone'y” (niżej) też jest na pasku przy jednej zakładce, gdy projekt ma milestone'y.
+  wynikiem do pokazania. Bez tego pasek nie jest rysowany. Pozycja „Milestone'y” (niżej) też jest na pasku przy jednej zakładce, gdy projekt ma milestone'y
+  (obok zakładki, która zniknęła, tylko dopóki jej widok jest otwarty). O zakładce, która zniknęła, strona mówi, że worktree został „usunięty albo odłączony”.
 - **Zgody.** Zgoda jest zawsze dla worktree i sha swojej zakładki (pole `tab` żądania); inne zakładki jej nie widzą. Jedna sesja `approver` działa na wszystkich zakładkach.
   Zgody, trasy z `?tab=`, ochrona zapisu i widok bez logowania dotyczą widocznych zakładek: worktree bez zakładki nie przyjmuje zgód ze strony, dopóki go nie dołączysz.
 - **Serwer osobny (standalone).** Gdy serwer projektu działa, a podano którąkolwiek flagę ustawień serwera (porty, nasłuch, hosty, proxy i adresy, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
@@ -115,14 +117,19 @@ odświeża się sam, więc dołączenie i odłączenie działa bez restartu serw
 ## Milestone'y (widok projektu)
 
 Gdy checkout źródłowy projektu ma milestone'y (`docs/milestones/M<n>-*.md`) albo plan wydań z nagłówkiem wydania (`docs/releases.md`; skill `milestone`),
-pasek ma pozycję **„Milestone'y”** na poziomie projektu, obok zakładek worktree i „Historii”. Pokazuje te same dane niezależnie od wybranej zakładki:
+pasek ma pozycję **„Milestone'y”** na poziomie projektu, między zakładkami worktree a „Historią” (adres `/?tab=milestones`). Pozycja jest, gdy status zakładki
+na stronie ma `milestones`; przy niewykrytym checkoucie źródłowym jej nie ma, a uwaga `milestone-unverified` stoi w widoku „Postęp”. Pokazuje te same dane
+niezależnie od wybranej zakładki:
 
-- nagłówek źródła (ścieżka i gałąź checkoutu źródłowego, `milestoneSource`; dla widza bez logowania ścieżka filtrowana jak inne ścieżki);
+- nagłówek źródła (ścieżka i gałąź checkoutu źródłowego, `milestoneSource`; widz bez logowania dostaje zamiast ścieżki samą nazwę katalogu);
 - listę milestone'ów w warstwach grafu z tekstowym opisem zależności, pasek paczek i wymagań (całość i każdy wycinek wydania), „gotowe do startu”,
-  otwarte bramki, dziennik decyzji, widok po wydaniach i znacznik trackera z czasem odczytu (tylko z pamięci odczytu; strona nie pyta trackera);
-- przy paczce z planem nazwę worktree z odnośnikiem do jego zakładki, gdy ją ma; w zakładce worktree plan z linią `Milestone:` ma odnośnik do paczki;
-- dokumenty milestone'ów i planu wydań w zakładce **Dokumenty** jako grupa `milestones`, czytane z zakładki głównego katalogu (serwer `standalone`
-  w worktree pokazuje dane bez podglądu tych dokumentów).
+  otwarte bramki, dziennik decyzji, widok po wydaniach, błędy i ostrzeżenia oraz znacznik trackera z czasem odczytu (tylko z pamięci odczytu
+  `.skillsync/milestone-tracker.json` po `skillsync milestone tracker --run`; strona nie pyta trackera);
+- przy paczce z planem nazwę worktree z odnośnikiem do jego zakładki tylko wtedy, gdy to dokładnie jedna zarejestrowana zakładka (inaczej „bez zakładki”);
+  w zakładce worktree plan z linią `Milestone:` ma odnośnik do paczki;
+- dokumenty milestone'ów i planu wydań w zakładce **Dokumenty** jako grupa `milestones`, tylko w zakładce checkoutu źródłowego (zwykle główny katalog;
+  kopie w worktree nie są pokazywane, a serwer `standalone` w worktree pokazuje dane bez podglądu tych dokumentów). Plan wydań nie ma znacznika statusu
+  (linie `Status:` należą do pojedynczych wydań).
 
 Pozycja tylko pokazuje: nie ma przycisków zmieniających pliki milestone'ów ani wydań, a wpisy w nich nie są zgodami. Postęp liczy się z checkoutu
 źródłowego i planów worktree projektu; trwałym źródłem postępu całości jest kolumna `Odbiór`. Strona czyta najwyżej 4 MiB plików milestone'ów
@@ -295,7 +302,7 @@ Zakładka „Testy” (ukryta do pierwszego biegu) pokazuje wyniki testów krok�
 
 | Plik | Rola |
 | --- | --- |
-| `index.html` | korzenie `<div id="wtabs">` (pasek zakładek, `createTabBar`; ukryty przy jednej zakładce, chyba że są ukryte worktree albo alert paska), `<div id="whistory">` (Historia, `createArchiveView`; ukryty, dopóki nie wybrana) i `<div id="app">` (strona zakładki); w `<head>` `app.css` i `theme.js`; skrypty: `dashboard-render.js`, potem `app.js` |
+| `index.html` | korzenie `<div id="wtabs">` (pasek zakładek, `createTabBar`; ukryty przy jednej zakładce, chyba że są ukryte worktree, milestone'y albo alert paska), `<div id="whistory">` (Historia, `createArchiveView`; ukryty, dopóki nie wybrana), `<div id="wmilestones">` (widok „Milestone'y”, `createMilestoneView`; ukryty, dopóki nie wybrany) i `<div id="app">` (strona zakładki); w `<head>` `app.css` i `theme.js`; skrypty: `dashboard-render.js`, potem `app.js` |
 | `dashboard-render.js` | **renderer**: czysty widok JSON (`schema: 1`) → DOM, cały szkielet strony, sprite ikon, dymki, zgody; ten sam plik wczytuje webview Skippstera |
 | `app.js` | **adapter strony**: `fetch` `/api/status`, `/api/doc`, `/api/approve` (nagłówki `X-Status-Board: 1` i `X-Skillsync-CSRF`), `/api/descriptions`, sesja (`/_api/v1/*`) i `/api/prototypes`; na serwerze z zakładkami także `/api/tabs`, `/api/history`, `/api/plan-status`, `/api/feedback-approve` i parametr `?tab=<id>` (status, dokumenty, testy, `/events`); SSE `/events` z pollingiem co 5 s i watchdogiem 40 s (dla usuniętej zakładki ani strumienia, ani odpytywania); `localStorage` (`dashboard:plan`, `dashboard:theme`, a przy zakładkach `dashboard:plan:<tab>`, `dashboard:view:<tab>` i `dashboard:terminalNote`); motyw; `#hash` adresu; zegar co 1 s; klawisze na poziomie dokumentu |
 | `theme.js` | motyw przed pierwszym rysowaniem (zapamiętany albo systemowy) |

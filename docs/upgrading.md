@@ -34,12 +34,26 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.2.0 → 2.3.0
 
-Wydanie jeszcze niewydane. **Zmiana zachowania w MINOR:** zakładki worktree na stronie statusu są dołączane jawnie.
+Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsync milestone …` i `skillsync dashboard attach|detach`, polami milestone'ów w `status` i na stronie statusu. **Zmiana zachowania w MINOR** (sekcja **Breaking** w `CHANGELOG.md`): zakładki worktree na stronie statusu są dołączane jawnie.
 
-- Po aktualizacji i restarcie `skillsync dashboard serve` niedołączone worktree znikają z paska zakładek (są pod „pokaż wszystkie” z powodem „niedołączony”), a ich plany także z „Historii”. Zgody w takim worktree wymagają zakładki.
-- Dołączenie: `skillsync dashboard attach <katalog>` albo wznowienie planu przez `feature`; `dashboard serve` uruchomione w katalogu pokazuje go do końca życia serwera. Odłączenie: `skillsync dashboard detach <katalog>`.
-- Powrót do wyboru zakładek jak w 2.1.x: `dashboard.worktrees.mode: auto` w manifeście **głównego** katalogu (pasek przy jednej zakładce, np. z ukrytymi worktree, jest nowy w obu trybach); znaczniki `.skillsync/dashboard-attach` można usunąć bez skutków.
-- Rdzeń 2.1.x nie zna klucza `mode`: `serve` kończy się `BLOCKED`, a działający serwer odmawia zapisów zgód w zakładkach worktree (główny katalog zapisuje dalej). Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.2.0.
+### Zakładki worktree dołączane jawnie
+
+- Po aktualizacji i restarcie `skillsync dashboard serve` niedołączone worktree znikają z paska zakładek (są pod „pokaż wszystkie” z powodem „niedołączony”), a ich plany także z „Historii”. Zgody w takim worktree wymagają zakładki: bez niej strona ich nie przyjmuje.
+- Dołączenie: `skillsync dashboard attach <katalog>` (katalog główny worktree) albo wznowienie planu przez `feature`; karty `dispatch` dołączają swój worktree po `ASSIGN`. `dashboard serve` uruchomione w katalogu pokazuje go do końca życia serwera. Odłączenie: `skillsync dashboard detach <katalog>`; strona mówi wtedy o zakładce, że worktree został „usunięty albo odłączony”.
+- Aktywność: czas modyfikacji znacznika `.skillsync/dashboard-attach` liczy się jako aktywność worktree, a powtórzone `attach` odświeża tylko ten czas. Stary worktree nieaktywny dłużej niż `dashboard.worktrees.inactive_days` (domyślnie 7 dni) wraca więc na pasek po ponownym `attach`; bez niego trafia pod „pokaż wszystkie” z powodem `inactive`. Odświeżenie wymaga, by znacznik należał do użytkownika uruchamiającego komendę (inaczej `BLOCKED marker_failed`).
+- Pasek zakładek jest rysowany także przy jednej zakładce, gdy są worktree pod „pokaż wszystkie”, projekt ma milestone'y (pozycja „Milestone'y”), wybrana zakładka zniknęła albo `?tab=` wskazuje nieznaną zakładkę; w obu trybach.
+- Powrót do wyboru zakładek jak w 2.2.x i starszych: `dashboard.worktrees.mode: auto` w manifeście **głównego** katalogu; znaczniki `.skillsync/dashboard-attach` można usunąć bez skutków.
+- Rdzeń 2.2.x i starszy nie zna klucza `mode`: `serve` kończy się `BLOCKED`, a działający serwer odmawia zapisów zgód w zakładkach worktree (główny katalog zapisuje dalej). Dodaj klucz dopiero, gdy wszystkie maszyny projektu mają 2.3.0.
+
+### Milestone'y (bez kroków obowiązkowych)
+
+- Nowe pliki i pola są opcjonalne: projekt bez `docs/milestones/` i bez linii `Milestone:` w planach nie widzi zmian w `status`, `dashboard show` ani na stronie.
+- Skill `milestone` nie jest towarzyszem `feature` ani częścią profilu: projekt, który go chce, dopisuje `milestone` do `skills` manifestu i uruchamia `skillsync link`. Biblioteka ze skillem wymaga rdzenia 2.3.0 (`core_min`); sesja, której `skillsync` nie zna komendy `milestone`, traktuje gotowość paczki jako „niezweryfikowane”.
+- Rdzeń 2.2.x i starszy ignoruje katalog `docs/milestones/`, plik `docs/releases.md`, linię `Milestone:` w planie i klucz `workflow.milestones.tracker.done_states`.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.3.0` (na Windows najpierw `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.3.0`.
+2. `skillsync link <projekt>` w projektach (skille `dashboard`, `feature`, `dispatch` opisują `dashboard attach`).
+3. Restart serwerów `skillsync dashboard serve`, potem `skillsync dashboard attach <worktree>` dla worktree, które mają mieć zakładkę (albo `mode: auto` po aktualizacji wszystkich maszyn).
 
 ## Przejście 2.1.0 → 2.2.0
 

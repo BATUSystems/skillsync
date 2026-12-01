@@ -308,7 +308,7 @@ claude: false                          # (opcjonalnie) wyłącza CLAUDE.md i wsz
 # vscode: {link_on_open: false}        # (opcjonalnie) bez taska `skillsync: link` (folderOpen) w .vscode/tasks.json
 # dispatch:                            # (opcjonalnie) konfiguracja skilla `dispatch`, walidowana przez doctor
 #   max_parallel: 3                    #   klucze: <katalog repo skillsync>/docs/manifest.md (sekcja `dispatch`; `pulse`: opt-in puls dyspozytora)
-# dashboard: {worktrees: {mode: auto}} # (opcjonalnie) zakładki worktree jak w 2.1.x; domyślnie `attached` (tylko po `dashboard attach`)
+# dashboard: {worktrees: {mode: auto}} # (opcjonalnie) zakładki worktree jak w 2.2.x i starszych; domyślnie `attached` (tylko po `dashboard attach`)
 # workflow: {milestones: {tracker: {done_states: [Done, Closed]}}}   # (opcjonalnie) stany końcowe zgłoszeń milestone'ów
 ```
 

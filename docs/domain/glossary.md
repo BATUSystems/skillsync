@@ -2,7 +2,7 @@
 title: Glosariusz domenowy Skillsync (słownik warstw, strażnika i workflow)
 tags: [terminology, skillsync, layers, leakguard, workflow, prototype]
 paths: ['skillsync', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard.py', 'skillsync_workflow/common.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py']
-source: "Definicje ze specu zadania (poza rdzeniem) (sekcja Terminologia domenowa, K1–K15, Kontrakty); AGENTS.md (podumysły); skillsync_workflow/layers.py (`match_rule`, `LayerSet`); plan zadania (poza rdzeniem) (Terminologia domenowa)"
+source: "Spec i plan zadania (poza rdzeniem; Terminologia domenowa, K1–K15, Kontrakty); AGENTS.md (podumysły); skillsync_workflow/layers.py (`match_rule`, `LayerSet`); spec CORE-2100-MILESTONE"
 verified: 2026-11-11
 ---
 Glosariusz: krótkie znaczenia pojęć projektu Skillsync. Szczegółowe reguły są w rekordach tematycznych
@@ -29,7 +29,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
 ### personal
 - **Znaczenie:** warstwa `kind: personal` dowolnego użytkownika; przenośna, bez tożsamości klientów. Najwyżej jedna na projekt.
-- **Nie oznacza:** „warstwy osoby X”; rdzeń nie zawiera niczego specyficznego dla jednego użytkownika.
+- **Nie oznacza:** „warstwy osoby X”.
 - **Źródło:** spec A, 2026-11-05.
 
 ### layer.kind
@@ -39,7 +39,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 ### LayerSet
 - **Znaczenie:** obiekt zbioru aktywnych warstw jednego wywołania (lista warstw z configu, reguła doboru, kolejność).
   Jedyne źródło ścieżek biblioteki dla konsumentów generatora.
-- **Nie oznacza:** pliku ani sekcji configu; to klasa w kodzie (`skillsync_workflow/layers.py`).
+- **Nie oznacza:** pliku ani sekcji configu; to klasa w `layers.py`.
 - **Źródło:** spec A, K1, 2026-11-05.
 
 ### layer_rules (reguły warstw)
@@ -65,7 +65,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 ### `_base.d` (fragmenty bazowe)
 - **Znaczenie:** katalog `instructions/_base.d/*.md` w warstwach; pliki sumowane w kolejności warstw z `use`, potem nazwy pliku.
   Fragmenty `00-`…`09-` idą przed tekstem `_base` rdzenia, pozostałe po nim.
-- **Źródło:** spec A, „Kontrakty” i K5, 2026-11-05; kontrakt kolejności zgodny z kodem (plan Wynik, 2.2a).
+- **Źródło:** spec A, „Kontrakty” i K5, 2026-11-05.
 
 ### `core_min`
 - **Znaczenie:** minimalna wersja generatora wymagana przez warstwę; porównywana z `__version__`.
@@ -109,9 +109,8 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
 ### identity (tożsamość)
 - **Znaczenie:** plik z terminami, których nie może zawierać repo niepubliczne: organizacje, projekty, osoby, domeny, nick
-  i imię właściciela. Czytany z każdej obecnej lokalnie warstwy (domyślnie `leakguard/identity.yaml`, ścieżka nadpisywalna
-  polem `identity` w `layer.yaml`) oraz z plików w `leakguard.identity_dir`.
-- **Źródło:** spec A, K7, 2026-11-05; `skillsync_workflow/layers.py` (`leakguard_inputs`), 2026-11-06. [leakguard](leakguard.md).
+  i imię właściciela. Skąd czytany: [leakguard](leakguard.md).
+- **Źródło:** spec A, K7, 2026-11-05; `skillsync_workflow/layers.py` (`leakguard_inputs`), 2026-11-06.
 
 ### klasa ścieżki
 - **Znaczenie:** `instrukcje`, `atrybucje` lub `inne` (K8); określa, które tożsamości są dozwolone w danym pliku.
@@ -139,7 +138,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 ### kreator setup (`skillsync setup`)
 - **Znaczenie:** polecenie konfigurujące maszynę: warstwa core, opcjonalnie organizacji (tylko odczyt), reguła doboru
   warstw i `layers check`; idempotentne.
-- **Nie oznacza:** konfiguracji projektu ani `link`; projekt linkuje się osobno.
+- **Nie oznacza:** konfiguracji projektu ani `link`.
 - **Źródło:** `skillsync_workflow/setup_wizard.py`, INST-1, 2026-11-09. [cli](../cli.md#konfiguracja-maszyny-setup).
 
 ## Workflow i agenci
@@ -151,7 +150,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 ### karta
 - **Znaczenie:** sesja robocza skilla `dispatch`, wykonująca paczkę przez `feature`, przydzielana przez dyspozytora; w zapisach
   z aliasem `karta-N`.
-- **Źródło:** skill `dispatch` (`library/skills/dispatch/SKILL.md`), 2026-11-05; alias `karta-N`: spec A, K5, 2026-11-05.
+- **Źródło:** skill `dispatch`, 2026-11-05; alias `karta-N`: spec A, K5, 2026-11-05.
 
 ## Prototypy
 
@@ -165,7 +164,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 - **Źródło:** `library/skills/prototype/references/comments-format.md` (biblioteka), 2026-11-06.
 
 ### iframe widoku, instancja osadzona
-- **Znaczenie:** iframe w ramce ekranu w widoku `mobile` (`?embed=view#view-sN`) i silnik w nim bez zapisów i sesji; dane i zapisy ma strona. Haki: [słownik](../prototype-contract/slownik-html-css.md), część C; fragment `#view-sN` (stary `#sN` nadal przyjmowany): lekcja o skoku strony, NR1-V23.
+- **Znaczenie:** iframe w ramce ekranu w widoku `mobile` (`?embed=view#view-sN`) i silnik w nim bez zapisów i sesji; dane i zapisy ma strona. Haki: [słownik](../prototype-contract/slownik-html-css.md), część C; fragment `#view-sN`: [lekcja](../lessons/fragment-adresu-iframe-przewija-strone-nadrzedna.md).
 
 ## Retrospektywa
 
@@ -188,14 +187,22 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 - **Nie oznacza:** `retro-decisions.json` przebiegu.
 - **Źródło:** [retro-proposals](retro-proposals.md), 2026-11-06.
 
+## Milestone'y
+
+### milestone, paczka milestone'a, checkout źródłowy
+- **Znaczenie:** plik `docs/milestones/M<n>-*.md` prowadzony przez sesję koordynującą; paczka `P<k>` to wiersz tabeli `Paczki` (kolumna `Odbiór`).
+- **Nie oznacza:** paczki dyspozycji (`packages[]` stanu `dispatch`) ani kroku „Odbiór” planu; `Zamknięcie: D<k> <data>` milestone'a to nie `Zamknięcie:` planu.
+- **Checkout źródłowy:** katalog z milestone'ami i planem wydań (główny checkout albo `--source`); kopie w worktree są ignorowane.
+- **Źródło:** spec CORE-2100-MILESTONE, 2026-11-30. [milestones](milestones.md).
+
 ## Dashboard i zgody
 
 ### dashboard
-- **Znaczenie:** strona statusu projektu: stan workflow (plany, specyfikacje, kroki, checkpointy, zgody, gotowość) jako JSON `schema: 1` (`dashboard show`), żywa strona (`dashboard serve`) i metryki przebiegu (`dashboard metrics`); jedyny zapis to zgody.
+- **Znaczenie:** strona statusu projektu: stan workflow jako JSON `schema: 1` (`dashboard show`), żywa strona (`dashboard serve`) i metryki przebiegu (`dashboard metrics`).
 - **Nie oznacza:** skilla `status-board` (alias warunkowy → `dashboard`).
 - **Źródło:** [dashboard-server](dashboard-server.md), `docs/dashboard-contract.md`, 2026-11-11.
 
 ### approvals.jsonl
-- **Znaczenie:** dziennik zgód przebiegu `.skillsync/runs/<run-id>/approvals.jsonl`: jedna linia JSON na zgodę (słowo GO plan, GO implement, CP lub READY, sha, kto, źródło, czas); pisany przez `skillsync approvals record` (pod blokadą, odmowa duplikatu), czytany przez `approvals wait` i dashboard. Zgodę wyraża tylko użytkownik; technicznie niewymuszone (granicą zaufania jest maszyna).
+- **Znaczenie:** dziennik zgód przebiegu `.skillsync/runs/<run-id>/approvals.jsonl`: linia JSON na zgodę (słowo, sha, kto, źródło, czas); pisze `skillsync approvals record`, czyta `approvals wait` i dashboard. Zgodę wyraża tylko użytkownik; technicznie niewymuszone.
 - **Nie oznacza:** dowodu tożsamości ani niepodrabialnego śladu.
 - **Źródło:** [dashboard-server](dashboard-server.md), `skillsync_workflow/status.py` (`record_approval`), 2026-11-11.

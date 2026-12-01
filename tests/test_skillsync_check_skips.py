@@ -353,12 +353,29 @@ class RealBaselineTests(unittest.TestCase):
             for entry in entries or []:
                 self.assertIn(entry['category'], self.data['categories'], (key, entry))
 
+    MILESTONE_E2E = 'test_skillsync_milestone_page_e2e'
+
     def test_every_chrome_e2e_script_is_allowed(self):
         for mode in ('symlink', 'copy'):
             chrome = [e['id'] for e in self.data['baselines'][f'linux/{mode}'] if e['category'] == 'e2e-chrome']
+            prototype = [i for i in chrome if not i.startswith(self.MILESTONE_E2E + '.')]
             scripts = sorted(p.stem.replace('-', '_') for p in (Path(__file__).parent / 'e2e' / 'prototype').glob('*.mjs') if p.name != 'lib.mjs')
-            self.assertEqual(sorted(i.rsplit('.test_', 1)[1] for i in chrome), scripts, mode)
-            self.assertTrue(all(i.startswith('test_skillsync_prototype_e2e.') for i in chrome), mode)
+            self.assertEqual(sorted(i.rsplit('.test_', 1)[1] for i in prototype), scripts, mode)
+            self.assertTrue(all(i.startswith('test_skillsync_prototype_e2e.') for i in prototype), mode)
+
+    def test_every_milestone_page_e2e_test_is_allowed_on_every_measured_key(self):
+        """The Chrome tests of the milestone view skip without SKILLSYNC_E2E_CHROME on every runner; the `e2e` job runs them."""
+        import ast
+        tree = ast.parse((Path(__file__).parent / f'{self.MILESTONE_E2E}.py').read_text(encoding='utf-8'))
+        tests = sorted(f'{self.MILESTONE_E2E}.{node.name}.{item.name}' for node in tree.body if isinstance(node, ast.ClassDef)
+                       for item in node.body if isinstance(item, ast.FunctionDef) and item.name.startswith('test_'))
+        self.assertEqual(len(tests), 11)
+        for key, entries in self.data['baselines'].items():
+            if entries is None:
+                continue
+            listed = sorted(e['id'] for e in entries if e['id'].startswith(self.MILESTONE_E2E + '.'))
+            self.assertEqual(listed, tests, key)
+            self.assertTrue(all(e['category'] == 'e2e-chrome' for e in entries if e['id'] in tests), key)
 
     def test_the_copy_baseline_is_the_symlink_one_plus_only_mode_dependent_skips(self):
         symlink = {e['id'] for e in self.data['baselines']['linux/symlink']}

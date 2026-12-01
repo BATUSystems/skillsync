@@ -85,13 +85,15 @@ refreshes itself, so attaching and detaching work without a restart of the serve
   nor at `CP` in `pr`. A failed attach is a warning, not a stop.
 - **Tab visibility.** An attached tab does not depend on a trace of work. Attached tabs inactive for longer than 7 days (`dashboard.worktrees.inactive_days`)
   and over the limit of 16 visible ones sit under "show all" (reasons `inactive`, `limit`); worktrees that are not attached are there with the reason `unattached`, without a path.
+  The activity of an attached worktree includes the time of the marker: a repeated `attach` refreshes only that time and brings back an `inactive` tab.
   Exclusion wins over attaching. Tabs are sorted by last activity, the main checkout first; a tab with a pending consent is marked.
-  `dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.1.x (a worktree with a trace of skillsync work gets a tab: an entry
-  in `.skillsync/runs/`, or a plan or spec that differs from the main checkout; without a trace the reason `trace`), and the marker has no meaning. The 2.1.x core does not know
-  the `mode` key and ends `serve` as `BLOCKED`: add the key when all machines of the project have 2.2.0.
+  `dashboard.worktrees.mode: auto` in the manifest of the main checkout restores the choice of 2.2.x and older (a worktree with a trace of skillsync work gets a tab: an entry
+  in `.skillsync/runs/`, or a plan or spec that differs from the main checkout; without a trace the reason `trace`), and the marker has no meaning. A core 2.2.x or older does not know
+  the `mode` key and ends `serve` as `BLOCKED`: add the key when all machines of the project have 2.3.0.
 - **Bar with one tab.** With one visible tab the bar is drawn when there are worktrees under "show all" (any reason): that tab
   and "show all", without "History"; also when the selected tab disappeared, `?tab=` names an unknown tab or a consent of another tab ended with
-  an outcome to show. Without that the bar is not drawn. The "Milestones" item (below) is also on the bar with one tab when the project has milestones.
+  an outcome to show. Without that the bar is not drawn. The "Milestones" item (below) is also on the bar with one tab when the project has milestones
+  (next to a tab that disappeared only while its view is open). About a tab that disappeared the page says that the worktree was "removed or detached".
 - **Consents.** A consent is always for the worktree and sha of its own tab (the `tab` field of the request); other tabs do not see it. One `approver` session works on all tabs.
   Consents, routes with `?tab=`, the write protection and the view without login concern the visible tabs: a worktree without a tab accepts no consents from the page until you attach it.
 - **Standalone server.** When a project server is running and any server-settings flag is given (ports, bind, hosts, proxy and addresses, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
@@ -115,14 +117,19 @@ refreshes itself, so attaching and detaching work without a restart of the serve
 ## Milestones (project view)
 
 When the source checkout of the project has milestones (`docs/milestones/M<n>-*.md`) or a release plan with a release heading (`docs/releases.md`; the `milestone` skill),
-the bar has the item **"Milestones"** at the project level, next to the worktree tabs and "History". It shows the same data whatever tab is selected:
+the bar has the item **"Milestones"** at the project level, between the worktree tabs and "History" (address `/?tab=milestones`). The item is there when the status
+of the tab on the page has `milestones`; with an undetected source checkout it is not, and the warning `milestone-unverified` stands in the "Progress" view. It shows
+the same data whatever tab is selected:
 
-- a header of the source (path and branch of the source checkout, `milestoneSource`; for a viewer without login the path is filtered like other paths);
+- a header of the source (path and branch of the source checkout, `milestoneSource`; a viewer without login gets only the name of the directory instead of the path);
 - the list of milestones in the layers of the graph with a text description of the dependencies, a bar of packages and requirements (the whole and every slice of a release), "ready to start",
-  open gates, the decision log, a view by release and a tracker badge with the time of the read (only from the cache of the reads; the page does not ask the tracker);
-- with a package that has a plan, the name of the worktree with a link to its tab when it has one; in a worktree tab a plan with a `Milestone:` line has a link to the package;
-- the documents of the milestones and of the release plan in the **Documents** tab as the group `milestones`, read from the tab of the main checkout (a `standalone` server
-  in a worktree shows the data without a preview of these documents).
+  open gates, the decision log, a view by release, errors and warnings and a tracker badge with the time of the read (only from the cache of the reads
+  `.skillsync/milestone-tracker.json` after `skillsync milestone tracker --run`; the page does not ask the tracker);
+- with a package that has a plan, the name of the worktree with a link to its tab only when it is exactly one registered tab (otherwise "no tab");
+  in a worktree tab a plan with a `Milestone:` line has a link to the package;
+- the documents of the milestones and of the release plan in the **Documents** tab as the group `milestones`, only in the tab of the source checkout (usually the main checkout;
+  copies in worktrees are not shown, and a `standalone` server in a worktree shows the data without a preview of these documents). The release plan has no status badge
+  (the `Status:` lines belong to single releases).
 
 The item only shows: it has no buttons that change milestone or release files, and the entries in them are not consents. The progress is computed from the source
 checkout and the plans of the worktrees of the project; the lasting source of the progress of the whole is the `Received` column. The page reads at most 4 MiB of milestone files
@@ -295,7 +302,7 @@ The "Tests" tab (hidden until the first run) shows the test results of plan step
 
 | File | Role |
 | --- | --- |
-| `index.html` | the roots `<div id="wtabs">` (the tab bar, `createTabBar`; hidden with one tab, unless there are hidden worktrees or an alert of the bar), `<div id="whistory">` (History, `createArchiveView`; hidden until selected) and `<div id="app">` (the page of a tab); in `<head>` `app.css` and `theme.js`; scripts: `dashboard-render.js`, then `app.js` |
+| `index.html` | the roots `<div id="wtabs">` (the tab bar, `createTabBar`; hidden with one tab, unless there are hidden worktrees, milestones or an alert of the bar), `<div id="whistory">` (History, `createArchiveView`; hidden until selected), `<div id="wmilestones">` (the "Milestones" view, `createMilestoneView`; hidden until selected) and `<div id="app">` (the page of a tab); in `<head>` `app.css` and `theme.js`; scripts: `dashboard-render.js`, then `app.js` |
 | `dashboard-render.js` | the **renderer**: a pure view JSON (`schema: 1`) → DOM, the whole page skeleton, the icon sprite, tooltips, consents; the same file is loaded by the Skippster webview |
 | `app.js` | the **page adapter**: `fetch` of `/api/status`, `/api/doc`, `/api/approve` (headers `X-Status-Board: 1` and `X-Skillsync-CSRF`), `/api/descriptions`, the session (`/_api/v1/*`) and `/api/prototypes`; on a server with tabs also `/api/tabs`, `/api/history`, `/api/plan-status`, `/api/feedback-approve` and the parameter `?tab=<id>` (status, documents, tests, `/events`); SSE `/events` with polling every 5 s and a 40 s watchdog (no stream and no polling for a removed tab); `localStorage` (`dashboard:plan`, `dashboard:theme`, and with tabs `dashboard:plan:<tab>`, `dashboard:view:<tab>` and `dashboard:terminalNote`); the theme; the address `#hash`; a clock every 1 s; keys at the document level |
 | `theme.js` | the theme before the first paint (remembered or system) |
