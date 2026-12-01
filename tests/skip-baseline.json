@@ -1964,6 +1964,14 @@
     "category": "no-mode-enforcement"
    },
    {
+    "id": "test_skillsync_plan_new.Check.test_a_name_that_is_not_valid_text_is_exit_2",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_plan_new.Check.test_a_system_error_is_exit_2",
+    "category": "no-mode-enforcement"
+   },
+   {
     "id": "test_skillsync_prototype.FileModeTests.test_index_gallery_follows_the_umask",
     "category": "no-mode-enforcement"
    },
