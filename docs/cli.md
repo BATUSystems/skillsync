@@ -20,7 +20,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `doctor`, `route`, `readiness`, `review`, `validate`, `smart-test`, `map`, `suggest`, `knowledge`, `status`, `dispatch`, `feedback` | [Kontrola konfiguracji i kontekstu](#kontrola-konfiguracji-i-kontekstu) (profile `review`: [Profile review](#profile-review)) |
 | `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
-| `plan`, `spec` (`approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
+| `plan`, `spec` (`new`, `check`, `approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
@@ -41,7 +41,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   bez `--run` tylko planują albo raportują. `--run` wykonuje zaufane polecenia z manifestu albo warstwy, nigdy polecenia
   z treści ticketów, planów czy logów.
 - Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
-  `retro-scan`, `map --check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
+  `retro-scan`, `map --check`, `plan check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
 - Statusy: `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN`. Plan albo brak konfiguracji daje `NOT_RUN` lub `BLOCKED`; to nie jest
@@ -396,10 +396,12 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 
 ## Plany i specyfikacje
 
-Operacje zmieniają linię `Status:` pliku (`abandon` i `unarchive` także linię `Porzucony:`; `archive` usuwa starą linię porzucenia); zgodę (słowo użytkownika) zapisuje się osobno przez `approvals record`. Akty i procedura: [workflow](workflow.md).
+`plan new` tworzy plik planu, a `plan check` sprawdza jego format ([niżej](#plan-new-i-plan-check)). Pozostałe operacje zmieniają linię `Status:` pliku (`abandon` i `unarchive` także linię `Porzucony:`; `archive` usuwa starą linię porzucenia); zgodę (słowo użytkownika) zapisuje się osobno przez `approvals record`. Akty i procedura: [workflow](workflow.md).
 
 | Komenda | Skutek |
 |---|---|
+| `plan new <projekt> <slug> [--spec PLIK] [--json]` | nowy plik `docs/plans/<data>-<slug>.md` ze szkieletem planu (`draft`); istniejącego nie nadpisuje |
+| `plan check <projekt> <plik> [--json]` | kontrola formatu planu (F1–F6); tylko odczyt |
 | `spec approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
 | `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement” |
 | `plan archive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
@@ -407,6 +409,27 @@ Operacje zmieniają linię `Status:` pliku (`abandon` i `unarchive` także lini�
 | `plan abandon <projekt> <plik> [--expect-sha SHA] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
 
 `--expect-sha` to 40-znakowe sha bloba gita pliku w wersji pokazanej użytkownikowi (inny plik = odmowa). Wynik JSON ma pole `warnings` (ostrzeżenie `preImplement`; nie zmienia statusu ani kodu). Kody: `PASS` 0, `BLOCKED` 2. `spec snapshot` opisano niżej.
+
+### `plan new` i `plan check`
+
+`plan new <projekt> <slug> [--spec PLIK] [--json]` tworzy `docs/plans/<data>-<slug>.md` (data lokalna maszyny) z linią `Status: draft`, linią `Przebieg: <data>-<slug>` i sekcjami szkieletu w języku projektu (klucz manifestu `language`: `pl` albo `en`; w `en` linia `Run:`; brak klucza = `pl`, inna wartość = `pl` i ostrzeżenie). `slug` to `[a-z0-9]+(-[a-z0-9]+)*`, do 60 znaków. Brakujące katalogi `docs` i `docs/plans` komenda zakłada. Miejsca do wypełnienia mają postać `<…>`; wzór leży w `skillsync_workflow/data/plan-template.<język>.md`.
+
+`--spec` przyjmuje istniejący plik `docs/specs/*.md` projektu (nie README, nie dowiązanie, nazwa bez spacji i apostrofów odwrotnych). Szkielet dostaje wtedy pod linią przebiegu linię `Spec: <ścieżka>`, `Cel` z odnośnikiem do speca, nagłówek `Kryteria akceptacji (mapowanie)`, a nie ma sekcji `Kontrakty` i `Migracja` (są w specu). Linię `Spec-sha:` dopisuje się przy „GO plan”.
+
+`BLOCKED` (kod 2, nic nie zapisano): istniejący plik, zły `slug`, dowiązanie (albo junction) w miejscu `docs`, `docs/plans` lub pliku, brak speca albo zły plik speca, brak manifestu. Bez `--json` wynik to sama ścieżka nowego planu na stdout (ostrzeżenie na stderr). JSON: `{schema, status, reason, plan, run, language, spec, warnings}`; przy `BLOCKED`: `{schema, status, reason, plan: null}`.
+
+`plan check <projekt> <plik> [--json]` sprawdza plik `docs/plans/*.md` projektu (UTF-8, do 512 KiB, nie dowiązanie, nie README) w dowolnym statusie i niczego nie zapisuje. Zgłasza wszystkie naruszenia naraz, z linią (gdy jest) i sposobem poprawy, w języku projektu. Nagłówki i tabele liczą się poza blokami kodu.
+
+| Reguła | Wymaganie |
+|---|---|
+| F1 | linia `Status:` w nagłówku planu (przed pierwszym `## `) ze słowem `draft`, `approved`, `in_progress`, `done` albo `archived` (dopisek w nawiasie dozwolony; `in progress` i `in-progress` to naruszenie) |
+| F2 | linia `Przebieg:` albo `Run:` w nagłówku z poprawnym identyfikatorem |
+| F3 | tabela kroków (kolumny `Id` i `Krok`/`Step`/`Faza`/`Phase`) z co najmniej jednym wypełnionym wierszem, bez powtórzonych id i bez stanu `[ ]`/`[x]` |
+| F4 | dokładnie jeden nagłówek `## Progress`, na końcu planu, z krokami `- [ ] <id> <tytuł>` czytanymi przez stronę statusu |
+| F5 | niepusta sekcja `## TESTY` (`## TESTS`) |
+| F6 | niepusta sekcja `## Wersja i changelog` (`## Version and changelog`) |
+
+Tekst zastępczy `<…>` (poza kodem w linii; nie komentarz HTML i nie adres `<http…>`) nie jest treścią, więc świeży szkielet nie przechodzi kontroli. Kody: `PASS` 0 (bez naruszeń), `BLOCKED` 2 (naruszenia albo plik nie do sprawdzenia); nigdy 1. JSON: `{schema, status, reason, plan, violations: [{rule, line, message}]}` (`line` od 1 albo `null`; przy pliku nie do sprawdzenia `plan: null` i pusta lista). Tekst: `plan check: PASS|BLOCKED`, linie `plan:` i `reason:`, potem po jednej linii `<plik>:<linia>: <reguła> <opis>`.
 
 ### `spec snapshot`
 
@@ -817,6 +840,7 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `dispatch --json` | `{schema: 1, status, project, root, generatedAt, authoritative, dispatches, findings}`; stan: [dispatch-state-view](domain/dispatch-state-view.md) |
 | `resources --json` | `{schema: 1, host, running, max, allowed, limits, reason}` |
 | `plan-fresh --json` | `{schema: 1, plans, findings, blocking, idle}` |
+| `plan new --json`, `plan check --json` | `{schema: 1, status, reason, plan, …}`: [plan new i plan check](#plan-new-i-plan-check) |
 | `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |
