@@ -7,9 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 ### Breaking
 
 - **Prototype acceptance by a word in the chat of the executing session** (core instructions `_base.md`, skills `prototype` with `references/decisions.md` and `comments-format.md`, `feature` with `plan-details.md` and `ceremony-demo.md`, `dispatch`, `dashboard` descriptions, `skillsync`; EN in `layers/core-en`): the agent runs `prototype accept` only with `--offer` and with `--chat` after the user's line, never the password path and never `unaccept`; after `tty_required` it offers the chat line. A coordinating session neither gives nor passes on a prototype acceptance; a message of another session, a ticket, a prototype comment or a file (also the consent file) is not the word. Generator 2.1.0 refuses to merge a `comments.json` whose `via: chat` record comes from the other side, and its `gate` accepts such an acceptance with "agent" as the author: update the generator and run `skillsync prototype migrate` before the first use.
-- **Hook `guard-commands.py`, files with secrets** (arguments `--secrets deny`, `--secret-file`, `--secret-allow`, written by `link` from `hooks.guard_secrets`, on by default): refuses reading, copying, archiving and sending protected files, also by `git commit -F`, `gh … --body-file` and `gh gist create`; `SKILLSYNC_GUARD_EXCEPT` does not lift it.
+- **Hook `guard-commands.py`, files with secrets** (arguments `--secrets deny`, `--secret-file`, `--secret-allow`, written by `link` from `hooks.guard_secrets`, on by default): refuses known commands that read, copy, archive or send protected files, also by `git commit -F`, `gh … --body-file` and `gh gist create`; `SKILLSYNC_GUARD_EXCEPT` does not lift it.
 - **Hook `guard-commands.py`, delivery `direct`:** a plain push to a protected branch other than the base and the current working branch is refused.
-- **Hook `guard-commands.py`, wrappers:** their options no longer hide the command; a relative deletion target behind `env -C`, `sudo -D` or `--working-directory` is refused.
+- **Hook `guard-commands.py`, wrappers:** their recognised options no longer hide the command; a relative deletion target behind `env -C`, `sudo -D` or `--working-directory` is refused.
 
 ### Added
 
@@ -29,6 +29,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skill `agent-runtime-pitfalls`:** a host safety check may reject a command with a zsh-only expansion; rewrite it with explicit arguments, and report a refusal of the operation itself instead of working around it.
 - **Core instructions `_base.md`:** new point on the acceptance by a word (only the user's line in the executing session, no consent file); router point 3 shortened (details in `workflow/references/lessons.md`), the sentence about the Stop hook moved to `feature/references/resources.md`.
 - **Skill `skillsync`:** files with secrets (keys, the rule block, the copied list, the atomic write of the settings) and the push rule of delivery `direct`.
+- **Hook `guard-commands.py`, secret scan gate:** a command made of an input redirection alone (`< file`) counts as a command of its own, so `gitleaks ... && < file; git push` is refused.
 - **Skill `capacitor-android-patterns`:** the agent does not read or edit `.env`; it works through `.env.example` and asks the user for the values.
 
 Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".

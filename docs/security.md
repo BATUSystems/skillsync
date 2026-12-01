@@ -233,7 +233,7 @@ Część `hooks/guard-commands.py` (PreToolUse na `Bash`, każdy projekt z `clau
 
 **Znane granice.** To siatka przeciw pomyłce, nie granica bezpieczeństwa; pełną ochronę daje ochrona gałęzi na hoście. Hak nie widzi:
 - poleceń poza tekstem komendy: `python -c`, `perl`, skryptów, potoków i heredoców do powłoki (`… | sh`, `bash <<EOF`), zmiennych jako komendy (`$CMD`), aliasów gita i `gh`, quotingu `$'…'`;
-- komend za opcją opakowania, której hak nie rozpoznaje: zna opcje z tabeli arności każdego opakowania i jednoznaczne skróty długich opcji `sudo`, a wartość nieznanej opcji albo nieznanego skrótu może wziąć za nazwę komendy albo pominąć zmianę katalogu (np. `env -a`, `env --ch=`, `systemd-run --working-dir=`, `systemd-run -M` i `--service-type` z osobną wartością, `time -f`, `nice --adj`, `timeout -vk`, `flock -nw`, `xargs -J` w wersji BSD). `${NAZWA}` hak pomija tylko tam, gdzie zaczynałaby się komenda. Napisy `env -S` zagnieżdżone ponad budżet pracy zostają nieprzeczytane: komenda przechodzi z ostrzeżeniem w kontekście modelu. To samo dotyczy usuwania, granicy commitu podumysłu, bramki skanu sekretów i [plików z sekretami](#pliki-z-sekretami);
+- komend za opcją opakowania, której hak nie rozpoznaje: zna opcje z tabeli arności każdego opakowania i jednoznaczne skróty długich opcji `sudo`, a wartość nieznanej opcji albo nieznanego skrótu może wziąć za nazwę komendy albo pominąć zmianę katalogu (np. `env -a`, `env --ch=`, `systemd-run --working-dir=`, `systemd-run -M` i `--service-type` z osobną wartością, `time -f`, `nice --adj`, `timeout -vk`, `flock -nw`, `xargs -J` w wersji BSD). Słowo złożone z samych `${NAZWA}` hak pomija tylko wśród opcji i przypisań `env` (także w napisie `-S`); na początku komendy i za innym opakowaniem bierze je za nazwę komendy (`${X} cat .env` i `sudo ${X} cat .env` przechodzą). Napisy `env -S` zagnieżdżone ponad budżet pracy zostają nieprzeczytane: komenda przechodzi z ostrzeżeniem w kontekście modelu. To samo dotyczy usuwania, granicy commitu podumysłu, bramki skanu sekretów i [plików z sekretami](#pliki-z-sekretami);
 - ustawień w konfiguracji: `push.followTags` (także `-c push.followTags`), `push.pushOption` (np. `merge_request.merge_when_pipeline_succeeds` bez `-o`), zapisów do `.git` innym narzędziem niż `git config`;
 - innych dróg zapisu: inne mutacje GraphQL, `curl` i inne klienty HTTP, `az rest`, `az devops invoke`, `gh release delete`, `gh repo sync --force`, zdjęcie ochrony gałęzi przez API, `git subtree push`, `git send-pack`, `--recurse-submodules` (push podmodułów), tag istniejący tylko na zdalnym przy `feat:v1.0`;
 - PowerShella ani innych narzędzi niż `Bash`; hostów bez haków (Codex, Copilot, Cursor);
@@ -275,7 +275,7 @@ Zachowanie hosta zaobserwowano na regułach wpisanych ręcznie (Claude Code 2.1.
 
 ### Hak
 
-Argumenty `--secrets deny`, `--secret-file`, `--secret-allow`. Odmowa (exit 2, komunikat z nazwą pliku i drogą wyjścia: plik wzorcowy, prośba do użytkownika, `hooks.secret_allow`) obowiązuje w sesji głównej i u podumysłów, także za opakowaniami, w `bash -c`, `$(…)` i przy `< plik`, niezależnie od `hooks.guard_delete`. `SKILLSYNC_GUARD_EXCEPT` jej **nie zdejmuje**: zmienić to może tylko manifest albo wyłącznik. Hak ocenia nazwy plików wszędzie, także poza katalogiem sesji, ocenia tylko pliki (nie katalogi, poza katalogami z listy domowej w kopiach i archiwach) oraz nazwane argumenty znanych komend, nie każde słowo komendy.
+Argumenty `--secrets deny`, `--secret-file`, `--secret-allow`. Odmowa (exit 2, komunikat z nazwą pliku i drogą wyjścia: dla pliku projektu plik wzorcowy, prośba do użytkownika i `hooks.secret_allow`, dla listy katalogu domowego tylko prośba do użytkownika) obowiązuje w sesji głównej i u podumysłów, także za rozpoznanymi opakowaniami, w `bash -c`, `eval`, `$(…)`, `<(…)` i `>(…)`, w podstawieniach w here-stringu i w heredocu z niecytowanym ogranicznikiem oraz przy `< plik`, niezależnie od `hooks.guard_delete`. `SKILLSYNC_GUARD_EXCEPT` jej **nie zdejmuje**: zmienić to może tylko manifest albo wyłącznik. Hak ocenia nazwy plików wszędzie, także poza katalogiem sesji, ocenia tylko pliki (nie katalogi, poza katalogami z listy domowej w kopiach i archiwach) oraz nazwane argumenty znanych komend, nie każde słowo komendy.
 
 | Odmowa, gdy chroniony plik jest | Komendy i argumenty |
 |---|---|
@@ -283,15 +283,21 @@ Argumenty `--secrets deny`, `--secret-file`, `--secret-allow`. Odmowa (exit 2, k
 | źródłem dowiązania lub podziału | `ln link split csplit` |
 | źródłem kopii lub archiwum | `cp mv install rsync scp tar zip` (źródła), `dd if=` |
 | plikiem czytanym po wzorcu lub programie | `grep egrep fgrep rg ag awk gawk sed jq yq` (pierwszy argument to wzorzec albo program, chyba że `-e` lub `-f`; plik po `-f` też) |
-| treścią wysyłaną | `curl` (`-d` i `--data*` z `@plik`, `--data-urlencode nazwa@plik`, `-F x=@plik` i `x=<plik`, `-T`, `-K`), `wget --post-file`, `--body-file` |
+| treścią wysyłaną | `curl` (`-d`, `--data*` poza `--data-raw` i `--json` z `@plik`, `--data-urlencode nazwa@plik`, `-F x=@plik` (także lista po przecinku) i `x=<plik`, `-T`, `-K`), `wget --post-file` i `--body-file` |
 | treścią commita lub zgłoszenia | `git commit -F` i `--file`, `gh … --body-file` i `-F`, argumenty plikowe `gh gist create` |
 | katalogiem z listy domowej jako źródłem | `cp mv install rsync scp tar zip`: sam katalog listy albo katalog w nim (np. `cp -r ~/.ssh …`, `tar c ~/.ssh`, także `~/.config/gh`) |
-| treścią z historii | `git show`, `diff`, `log` (z `-p` albo `--patch`), `blame`, `cat-file`, `grep` z `rev:ścieżka` albo ścieżką |
+| treścią z historii | `git show`, `diff`, `log` (tylko z łatą: `-p`, `-u`, `--patch`, `--patch-with-stat`, `--patch-with-raw`, `-L`), `blame`, `cat-file`, `grep` z `rev:ścieżka` albo ścieżką |
 | wejściem komendy | każda komenda z `< plik`, `N< plik`, `<> plik`, `N<> plik`, także `$(< plik)` |
 
-Przechodzą: pliki wzorcowe; `source`, `.`, `--env-file`, `direnv`; tożsamości (`ssh -i`, `scp -i`, `rsync -e 'ssh -i …'`); `ls`, `test`, `stat`, `rm`, `chmod`; `git add`, `status`, `check-ignore`; cel zapisu (`cp x .env`, `scp host:x .env`, `zip .env.zip src`, `sort -o .env`, `openssl -out`, `dd of=`); wartość opcji wykluczającej (`--exclude`, `-x`, `-g '!…'`, `:!ścieżka`); wzorzec `grep` i teksty (`echo .env >> .gitignore`, opis commita). Ładowanie przez podstawienie (`export $(grep -v … .env | xargs)`, `$(cat .env)`) jest odczytem i dostaje odmowę z podpowiedzią `set -a; . ./.env; set +a`, które hak przepuszcza.
+Przechodzą: pliki wzorcowe; `source`, `.`, `--env-file`, `direnv`; tożsamości (`ssh -i`, `scp -i`, `rsync -e 'ssh -i …'`); `ls`, `test`, `stat`, `rm`, `chmod`; `git add`, `status`, `check-ignore`; `tar` z `-t`, `-x` albo `-d`; cel zapisu (`cp x .env`, `scp host:x .env`, `zip .env.zip src`, `sort -o .env`, `openssl -out`, `dd of=`); wartość opcji wykluczającej (`--exclude`, `-x`, `-g '!…'`, `:!ścieżka`); wzorzec `grep` i teksty (`echo .env >> .gitignore`, opis commita). Ładowanie przez podstawienie (`export $(grep -v … .env | xargs)`, `$(cat .env)`) jest odczytem i dostaje odmowę z podpowiedzią `set -a; . ./.env; set +a`, które hak przepuszcza.
 
-Glob w argumencie hak rozwija jak powłoka (pliki z kropką tylko przy wzorcu z kropką), z limitem 1000 dopasowań i w budżecie czasu wpisu; istniejące dowiązanie ocenia także po celu. Fałszywe odmowy, które zostają: `git cat-file -e` i `git diff --name-only` oraz `--quiet` na chronionej ścieżce.
+Glob w argumencie hak rozwija jak powłoka (pliki z kropką tylko przy wzorcu z kropką), z limitem 1000 dopasowań na słowo i budżetem 4 s na całą komendę; istniejące dowiązanie ocenia także po celu. Po przekroczeniu limitu albo budżetu nieocenione argumenty przechodzą z komunikatem widocznym dla modelu; budżet nie jest sprawdzany między ocenami kolejnych dopasowań jednego katalogu.
+
+**Katalogi.** Katalogi-kandydatów po `cd` i `pushd` hak liczy jak [granica publikacji](#granica-publikacji); `cd --`, `-L`, `-P`, `-e` i `-@` nie zasłaniają celu. Limit to 32 kandydatów. Ponad limit zostają: katalog startowy, do 16 najkrótszych katalogów, z których da się sięgnąć listy domowej (sam katalog domowy i katalogi pod pierwszym członem jej wzorców, np. `~/.ssh`, `~/.aws`, `~/.azure`, `~/.config`), oraz najnowsze; reszta to katalog nieznany, do końca komendy i z komunikatem. W katalogu nieznanym (ponad limit, `env -C`, `sudo -D`, `systemd-run --working-directory`, `cd` do zmiennej nieznanej hakowi) względną nazwę hak ocenia tylko po wzorcach projektowych i `secret_files`, bez listy domowej (`env -C ~/.ssh cat id_ed25519` przechodzi bez komunikatu), a względny glob, który powłoka może rozwijać w takim katalogu, hak sprawdza tylko w katalogach znanych i bez trafienia przepuszcza z komunikatem.
+
+**Bramka skanu sekretów.** Komenda złożona z samego przekierowania wejścia (`< plik`) liczy się w niej jak osobne polecenie, więc `gitleaks … && < plik; git push` jest odmową.
+
+Fałszywe odmowy, które zostają: `git cat-file -e`, `-t` i `-s` oraz `git diff --name-only`, `--quiet` i `--stat` na chronionej ścieżce; `git diff ':/opis .env'` bez drugiej rewizji (wyszukiwanie commita po opisie zakończonym chronioną nazwą); glob za `tar -C katalog` hak rozwija w tym katalogu, choć powłoka rozwija go w katalogu sesji.
 
 **Błąd własny** (także brak albo błąd listy wzorców obok haka): komenda przechodzi z komunikatem widocznym dla modelu; reguły hosta zostają, a `doctor` zgłasza błąd listy.
 
@@ -299,10 +305,14 @@ Glob w argumencie hak rozwija jak powłoka (pliki z kropką tylko przy wzorcu z 
 
 Blokada nie obejmuje m.in.:
 
-- komend czytających spoza tabeli (`pr`, `fmt`, `expand`, `iconv`, `gzip -c`, `ed`, `vim -es`, `bash -v .env`);
+- komend czytających spoza tabeli (`pr`, `fmt`, `expand`, `iconv`, `gzip -c`, `ed`, `vim -es`, `bash -v .env`), w tym podkomend gita (`format-patch`, `stash show -p`, `whatchanged`, `diff-tree`, `difftool`, `annotate`, `archive`);
+- plików wskazanych opcją spoza tabeli (`curl -H @plik`, `-b`, `--variable x@plik`, `file://…`, `tar -T`, `rsync --files-from`, `sort --files0-from`) oraz zawartości archiwum (`tar xOf kopia.tar .env`);
+- wzorca ścieżki gita bez pasującego pliku w drzewie roboczym, gdy sam jego tekst nie jest chronioną nazwą: `git log -p -- '.env*'` i `'.env?'` przechodzą, choć historia może mieć taki plik (`'*.env'` jest odmawiane);
+- `:/…` przed `--` w `git show` i `git log`, a w `git diff` obok drugiej rewizji (hak bierze to za wyszukiwanie commita po opisie: `git show :/.env`, `git diff :/.env HEAD`);
+- podstawień oraz tekstów `bash -c` i `eval` zagnieżdżonych głębiej niż 4 poziomy, a także dalszej części podstawienia po `case … wzorzec)` bez nawiasu otwierającego (`ls $(case x in a) cat .env;; esac)`);
 - `grep -r` i innych czytników bez nazwy pliku, `git diff` i `git log -p` bez ścieżki;
 - poleceń poza tekstem komendy: `python -c`, `perl`, skryptów i interpreterów, `subprocess`, potoków do powłoki (`… | sh`), aliasów gita, `git $X`, `find -exec`, nazw plików z wejścia `xargs`;
-- nazw pochodzących w całości ze zmiennych (`cat "$PLIK"`);
+- nazw pochodzących w całości ze zmiennych (`cat "$PLIK"`) ani żadnej nazwy, której ostatni człon zawiera podstawienie lub zmienną nieznaną hakowi (hak zna tylko własne środowisko, nie przypisania z tej samej komendy), choćby reszta pasowała: `cat $NIEUSTAWIONA.env`, `E=; cat .env$E` i `cat .env$(true)` przechodzą bez komunikatu. Gdy nieznany jest tylko katalog, hak ocenia samą nazwę, bez listy domowej (`cat "$KATALOG/.env"` odmawia, `cat "$KATALOG/id_ed25519"` przechodzi);
 - zdalnego źródła kopii (`scp host:.env x`, `rsync host:.env x`);
 - globów `[^x]` i `[[:alpha:]]`, zapisu `$'…'` i ścieżek `//?/` w globie na Windows;
 - obiektów gita czytanych po identyfikatorze;
