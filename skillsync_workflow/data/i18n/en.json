@@ -17,6 +17,8 @@
   "plan.format.f5Missing": "There is no tests section. Add the heading \"## {heading}\" with the commands and the scope of the tests.",
   "plan.format.f6Empty": "The \"## {heading}\" section is empty (placeholder text and bare list or table marks are not content). Fill it in.",
   "plan.format.f6Missing": "There is no version section. Add the heading \"## {heading}\" with the proposed version and the changelog entry.",
+  "plan.new.mapping": "(mapping)",
+  "plan.new.specGoal": "According to the spec `{spec}`: the goal, decisions, contracts, migration and risks of the change are in the spec.",
   "srv.act.allMarked": "all steps marked",
   "srv.act.doneOf": {
     "one": "done {done} of {total} step",

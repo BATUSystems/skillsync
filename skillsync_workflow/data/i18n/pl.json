@@ -17,6 +17,8 @@
   "plan.format.f5Missing": "Brak sekcji testów. Dodaj nagłówek „## {heading}” z komendami i zakresem testów.",
   "plan.format.f6Empty": "Sekcja „## {heading}” jest pusta (tekst zastępczy i same znaki listy albo tabeli to nie treść). Wypełnij ją.",
   "plan.format.f6Missing": "Brak sekcji wersji. Dodaj nagłówek „## {heading}” z propozycją wersji i wpisem do changeloga.",
+  "plan.new.mapping": "(mapowanie)",
+  "plan.new.specGoal": "Według speca `{spec}`: cel, decyzje, kontrakty, migracja i ryzyka zmiany są w specu.",
   "srv.act.allMarked": "wszystkie kroki zaznaczone",
   "srv.act.doneOf": {
     "few": "zrobione {done} z {total} kroków",

@@ -17,7 +17,8 @@ REQUIRED = [
 ]
 DATA_PREFIX = 'skillsync_workflow/data/'
 # module -> data files it cannot work without (a wheel with the module must carry them)
-REQUIRED_DATA = {'skillsync_workflow/guardhook.py': ['skillsync_workflow/data/secret-files.json']}
+REQUIRED_DATA = {'skillsync_workflow/guardhook.py': ['skillsync_workflow/data/secret-files.json'],
+                 'skillsync_workflow/status.py': [DATA_PREFIX + f'plan-template.{lang}.md' for lang in ('pl', 'en')]}   # `plan new`
 # UI text catalogs: `data/i18n/<lang>.json` and the fragments `data/i18n/<lang>.<namespace>.json` (e.g. `pl.proto.json`).
 I18N_CATALOG = re.compile(r'^[a-z]{2,3}(?:\.[a-z0-9]+)?\.json$')
 DIST_INFO = re.compile(r'^[^/]+\.dist-info/(?:licenses/)?[^/]+$')

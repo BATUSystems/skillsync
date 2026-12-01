@@ -1,23 +1,27 @@
-"""Project status for IDE integrations (read-only: plans with progress, specs, FRD files, run checkpoints, claims) and the only write
-operations, `plan approve|archive|unarchive|abandon` and `spec approve`, which rewrite a single Status line, and `approvals record`,
-which appends one consent entry to `.skillsync/runs/<run-id>/approvals.jsonl`."""
+"""Project status for IDE integrations (read-only: plans with progress, specs, FRD files, run checkpoints, claims, and `plan check`, the
+format check of one plan) and the only write operations: `plan new`, which creates one plan file from a template and never overwrites,
+`plan approve|archive|unarchive|abandon` and `spec approve`, which rewrite a single Status line, and `approvals record`, which appends one
+consent entry to `.skillsync/runs/<run-id>/approvals.jsonl`."""
 import functools
 import hashlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unicodedata
 import yaml
 
-from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact
+from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, write_all
 from .delivery_mode import delivery_info
+from . import boundary
 from . import i18n
+from . import plan_format
 from . import protocol_tokens as tokens
 from . import plan_closure
 from .layers import add_layer_argument
@@ -1188,6 +1192,212 @@ def abandon_plan(root, name, expect_sha=None):
             'plan': rel, 'from': result['from'], 'to': result['to'], 'sha': result['sha'], 'warnings': warnings}
 
 
+PLAN_SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+PLAN_SLUG_MAX = 60
+# The slots of `data/plan-template.<lang>.md` that `plan new` fills: (date, run id). The other `<…>` fragments are left to the author.
+_TEMPLATE_SLOTS = {'pl': ('<RRRR-MM-DD>', '<RRRR-MM-DD-slug>'), 'en': ('<YYYY-MM-DD>', '<YYYY-MM-DD-slug>')}
+
+
+def _plan_next_to_spec(text, lang, spec_rel):
+    """The skeleton of a plan next to a spec: the `Spec:` line under the run line, the goal as a pointer to the spec, the criteria as a mapping
+    and no sections that the spec holds (contracts, migration)."""
+    index = 1 if lang == 'en' else 0
+    goal, criteria = tokens.names('goal')[index], tokens.names('criteria')[index].lower()
+    left_to_spec = tuple(f'## {tokens.names(key)[index]}' for key in ('contracts', 'migration'))
+    header, *sections = re.split(r'(?m)^(?=## )', text)
+    run_line = re.search('^' + re.escape(tokens.names('run')[index]) + r'[^\n]*\n', header, re.MULTILINE)
+    header = f'{header[:run_line.end()]}Spec: {spec_rel}\n{header[run_line.end():]}'
+    kept = []
+    for section in sections:
+        heading = file_lines(section)[0]
+        if heading in left_to_spec:
+            continue
+        if heading == f'## {goal}':
+            section = f'{heading}\n\n{i18n.t(lang, "plan.new.specGoal", spec=spec_rel)}\n\n'
+        elif criteria in heading.lower():
+            section = f'{heading} {i18n.t(lang, "plan.new.mapping")}{section[len(heading):]}'
+        kept.append(section)
+    return header + ''.join(kept)
+
+
+def _inside_project(root, path):
+    """`path` of a file that is read, if its real path stays in the project; a Windows junction passes the symlink checks of `_doc_file`."""
+    reason = boundary.refusal(root, path)
+    if reason:
+        raise ValueError(f'Path {path.relative_to(root).as_posix()} {reason}')
+    return path
+
+
+def _plan_directory(root):
+    """`<root>/docs/plans` as plain directories of the project (created when missing); a link or a junction on the way is refused, also one
+    that stays inside the project."""
+    current = root
+    for part in ('docs', 'plans'):
+        current = current / part
+        shown = current.relative_to(root).as_posix()
+        if not boundary.is_link(current):
+            try:
+                os.mkdir(current)
+            except FileExistsError:
+                pass
+        if boundary.is_link(current):
+            raise ValueError(f'Symlink or junction in plan path: {shown}; nothing was written')
+        if not current.is_dir():
+            raise ValueError(f'Not a directory: {shown}; nothing was written')
+    return current
+
+
+def _create_plan(root, path, data):
+    """Create the file `path` with `data`, never over an existing entry (a dangling link is one); a failed write leaves no file."""
+    shown = path.relative_to(root).as_posix()
+    exists = f'Plan already exists: {shown}; nothing was written'
+    reason = boundary.refusal(root, path, entry=True)
+    if reason:
+        raise ValueError(f'Plan path {reason}; nothing was written')
+    if os.path.lexists(path):   # Windows: an exclusive create may follow a dangling link
+        raise ValueError(exists)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0), 0o666)
+    except FileExistsError:
+        raise ValueError(exists) from None
+    written = False
+    try:
+        write_all(fd, data)
+        written = True
+    finally:
+        os.close(fd)
+        if not written:
+            path.unlink(missing_ok=True)
+
+
+def new_plan(root, slug, spec=None, lang='pl'):
+    """`plan new`: create `docs/plans/<local date>-<slug>.md` from the template of `lang`; with `spec` (a `docs/specs/*.md` file of the
+    project) the skeleton of a plan next to that spec. Every argument is checked before anything is created. A refusal is a ValueError."""
+    root = Path(root).resolve()
+    if len(slug) > PLAN_SLUG_MAX or not PLAN_SLUG.fullmatch(slug):
+        raise ValueError(f'Invalid slug: use lower case letters a-z and digits joined by single hyphens, at most {PLAN_SLUG_MAX} characters')
+    spec_rel = None
+    if spec is not None:
+        spec_rel = _inside_project(root, _doc_file(root, spec, 'specs')).relative_to(root).as_posix()
+        if not is_spec_path(spec_rel) or not SPEC_FULL.match(f'Spec: {spec_rel}'):
+            raise ValueError('Spec file name must not contain spaces or backticks (the `Spec:` line could not be read)')
+    day = date.today().isoformat()
+    run = f'{day}-{slug}'
+    text = (i18n.CATALOG_DIR.parent / f'plan-template.{lang}.md').read_text(encoding='utf-8')
+    if spec_rel:
+        text = _plan_next_to_spec(text, lang, spec_rel)
+    day_slot, run_slot = _TEMPLATE_SLOTS[lang]
+    data = text.replace(run_slot, run).replace(day_slot, day).encode('utf-8')
+    path = _plan_directory(root) / f'{run}.md'
+    _create_plan(root, path, data)
+    rel = path.relative_to(root).as_posix()
+    return {'schema': SCHEMA, 'status': 'PASS', 'reason': f'Plan created: {rel}', 'plan': rel, 'run': run, 'language': lang,
+            'spec': spec_rel, 'warnings': []}
+
+
+def check_plan(root, name, lang='pl'):
+    """`plan check`: the violations of F1-F6 (`plan_format`) in a `docs/plans/*.md` file of the project, whatever its status. Read only.
+    A file that is not such a plan (or over `MAX_PLAN_BYTES`, or not UTF-8) is a ValueError."""
+    root = Path(root).resolve()
+    path = _inside_project(root, _plan_file(root, name))
+    rel = path.relative_to(root).as_posix()
+    with open(path, 'rb') as handle:
+        raw = handle.read(MAX_PLAN_BYTES + 1)
+    if len(raw) > MAX_PLAN_BYTES:
+        raise ValueError(f'Plan over {MAX_PLAN_BYTES // 1024} KiB: {rel}')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError(f'Plan is not valid UTF-8: {rel}') from None
+    violations = [{key: item[key] for key in ('rule', 'line', 'message')} for item in plan_format.plan_violations(text, lang)]
+    reason = f'Plan format (F1-F6): {len(violations)} violation(s)' if violations else 'Plan format (F1-F6): no violations'
+    return {'schema': SCHEMA, 'status': 'BLOCKED' if violations else 'PASS', 'reason': reason, 'plan': rel, 'violations': violations}
+
+
+def _emit_plan_report(report, as_json, text_lines):
+    """Prints a report of `plan new|check`: the JSON, or the lines of `text_lines(report)`. A text that the output cannot encode (a file name
+    that is not valid text) is escaped: printing must not turn a result into a crash (exit 1)."""
+    report = redact(report)
+    encoding = sys.stdout.encoding or 'utf-8'
+    if as_json:
+        text = json.dumps(report, ensure_ascii=False, indent=2)
+        try:
+            text.encode(encoding)
+        except UnicodeError:
+            text = json.dumps(report, ensure_ascii=True, indent=2)
+    else:
+        text = '\n'.join(text_lines(report)).encode(encoding, 'backslashreplace').decode(encoding)
+    print(text)
+    return 0 if report['status'] == 'PASS' else 2
+
+
+def _plan_new_lines(report):
+    if report['status'] != 'PASS':
+        return ['plan new: BLOCKED', f'  reason: {report["reason"]}']
+    return [report['plan']]
+
+
+def _plan_check_lines(report):
+    lines = [f'plan check: {report["status"]}']
+    if report['plan'] is None:
+        return lines + [f'  reason: {report["reason"]}']
+    lines.append(f'  plan: {report["plan"]}')
+    if report['violations']:
+        lines.append(f'  reason: {report["reason"]}')
+    for item in report['violations']:
+        place = report['plan'] if item['line'] is None else f'{report["plan"]}:{item["line"]}'
+        lines.append(f'{place}: {item["rule"]} {item["message"]}')
+    return lines
+
+
+_PLAN_FILE_ERRORS = (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError)   # RuntimeError: a link loop before 3.13
+
+
+def _cmd_plan_new(args):
+    try:
+        root, manifest = read_project(args.path)
+        lang, warning = i18n.resolve_language(manifest)
+        report = new_plan(root, args.slug, args.spec, lang)
+        if warning:
+            report['warnings'] = [warning]
+            if not args.json:
+                print(f'warning: {redact(warning)}', file=sys.stderr)
+    except _PLAN_FILE_ERRORS as error:
+        report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'plan': None}
+    return _emit_plan_report(report, args.json, _plan_new_lines)
+
+
+def _cmd_plan_check(args):
+    try:
+        root, manifest = read_project(args.path)
+        report = check_plan(root, args.doc, i18n.resolve_language(manifest)[0])
+    except _PLAN_FILE_ERRORS as error:
+        report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'plan': None, 'violations': []}
+    return _emit_plan_report(report, args.json, _plan_check_lines)
+
+
+def _register_plan_files(actions):
+    """`plan new` and `plan check`: they are not status transitions."""
+    new = actions.add_parser('new', help='Create docs/plans/<date>-<slug>.md from the plan template (never overwrites)',
+                             description='Create docs/plans/<local date>-<slug>.md with status draft and the sections of the plan template, in the language of '
+                                         'the project manifest. An existing file, an invalid slug, a link in the path or a missing spec is refused (exit 2) '
+                                         'and nothing is written. Prints the path of the new plan.')
+    new.add_argument('path', help='project directory')
+    new.add_argument('slug', help=f'short name of the plan: a-z and digits joined by single hyphens, at most {PLAN_SLUG_MAX} characters')
+    new.add_argument('--spec', help='spec file in docs/specs: adds the Spec line and the headings of a plan next to a spec')
+    new.set_defaults(func=_cmd_plan_new)
+    check = actions.add_parser('check', help='Check the format of a docs/plans/*.md file (rules F1-F6); writes nothing',
+                               description='Check the format of a docs/plans/*.md file (rules F1-F6: status, run line, step table, Progress, tests, version), '
+                                           'whatever its status. Lists every violation with its line and the way to fix it; exit 0 without violations, '
+                                           'exit 2 with violations or an unreadable file. Writes nothing.')
+    check.add_argument('path', help='project directory')
+    check.add_argument('doc', metavar='plan', help='Plan file (relative to the project or absolute) in docs/plans')
+    check.set_defaults(func=_cmd_plan_check)
+    for sub in (new, check):
+        add_layer_argument(sub)
+        sub.add_argument('--json', action='store_true', help='print the report as JSON instead of text')
+
+
 def _cmd_doc(args):
     folder = 'specs' if args.doc_kind == 'spec' else 'plans'
     try:
@@ -1534,8 +1744,8 @@ def register(subparsers):
     add_layer_argument(record)
     record.add_argument('--json', action='store_true', help='accepted for symmetry; the report is always JSON')
     record.set_defaults(func=_cmd_approvals_record)
-    plan = subparsers.add_parser('plan', help='Plan file operations: approve / archive / unarchive / abandon (changes the Status line)',
-                                 description='Change the Status line of a plan file in docs/plans/*.md: approve, archive, unarchive or abandon. Writes that line (abandon and unarchive also add or remove the abandonment line); prints JSON.')
+    plan = subparsers.add_parser('plan', help='Plan file operations: new / check / approve / archive / unarchive / abandon',
+                                 description='Plan files in docs/plans/*.md: new creates one from the template, check verifies its format; approve, archive, unarchive and abandon change its Status line (abandon and unarchive also add or remove the abandonment line) and print JSON.')
     spec = subparsers.add_parser('spec', help='Spec file operation: approve ("GO plan"; changes only the Status line)',
                                  description='Change the Status line of a spec file in docs/specs/*.md (approve = "GO plan") or save a snapshot of the spec and plan of a run. Prints JSON or text.')
     for kind, parser_, transitions in (('plan', plan, _TRANSITIONS), ('spec', spec, _SPEC_TRANSITIONS)):
@@ -1560,3 +1770,5 @@ def register(subparsers):
         if kind == 'spec':
             from .spec_snapshot import register_snapshot  # lazy: the module imports this one
             register_snapshot(actions)
+        else:
+            _register_plan_files(actions)

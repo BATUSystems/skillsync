@@ -90,6 +90,8 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("status",): "no-fail",
     ("approvals", "wait"): "wait",
     ("approvals", "record"): "no-fail",
+    ("plan", "new"): "no-fail",
+    ("plan", "check"): "no-fail",
     ("plan", "approve"): "no-fail",
     ("plan", "archive"): "no-fail",
     ("plan", "unarchive"): "no-fail",
