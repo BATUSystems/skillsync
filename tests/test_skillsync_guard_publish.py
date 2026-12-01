@@ -26,6 +26,7 @@ import tempfile
 import time
 import unittest
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -35,6 +36,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 from layers_helpers import needs_sh  # noqa: E402
 from test_skillsync_guard_hook import GuardBase, WRAPPER_OPTIONS, WRAPPER_VALUE_NOT_TAKEN, review_rows  # noqa: E402
+from test_skillsync_guard_push_gate import NO_SUBSTITUTION, SUBSTITUTIONS, TARGET_CASES, UNCLOSED  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
 HOOK = ROOT / 'library' / 'hooks' / 'guard-commands.py'
@@ -51,6 +53,7 @@ RULES = {
     'R': 'zapis na refy chronione',
     'E': 'release i refy',
     'P': 'push na gałąź chronioną',
+    'O': 'push na inną gałąź chronioną',
     'U': 'cel nierozstrzygalny',
 }
 BOTH, PR, NONE = 'both', 'pr', 'none'   # refused in both deliveries / only in `pr` / in none
@@ -456,6 +459,10 @@ for _index, (_command, _refused) in enumerate(review_rows(FORCED), 1):
     TABLE.append(R(f'n{_index:03}', 'opakowania', BOTH if _refused else NONE, ('U' if _command.startswith('xargs ') else 'FP') if _refused else '',
                    _command, pair=None if _refused else 'a08'))
 BY_ID = {case.id: case for case in TABLE}
+# CORE-2101-A9 K9 (D11): rows that pass `direct` for every other rule, refused there only as a plain push on another protected branch (rule O). In
+# `s14` and `s15` the command switches to `main` first: the hook does not know the current branch after a change of it, so it refuses.
+DIRECT_OTHER = frozenset(('a19', 'c02', 'c03', 'c04', 'c05', 'c06', 'c14', 'c15', 'c23', 'c25', 'c28', 'c29', 'c30', 'g02', 'g04', 'g08', 'o08', 'o09',
+                          'p01', 'p02', 'p03', 'p04', 'p05', 's14', 's15'))
 # D2 points of the spec and the tightenings of the plan: each must have a refused row and (where a pass is possible) a passing one
 POINTS = ('cel', 'stan', 'git-c', 'opcje', 'wymuszony', 'usunięcie', 'tagi', 'merge', 'zapisujące', 'refy', 'release', 'chroniona', 'opakowania',
           'zaostrzenie-stan', 'zaostrzenie-git-c', 'zaostrzenie-refy')
@@ -473,6 +480,18 @@ def named_rules(stderr):
         if match:
             found += [name.strip().lower() for name in match.group(1).split(',')]
     return found
+
+
+# a part of the hook that failed lets the command through and says so; the secrets part speaks in the JSON of `additionalContext`
+FAIL_OPEN = ('blad granicy publikacji', 'blad hooka', 'błąd blokady odczytu sekretów')
+
+
+def failed_open(done):
+    """The fail-open messages of a finished hook call."""
+    text = done.stderr
+    if done.stdout.strip():
+        text += json.loads(done.stdout)['hookSpecificOutput']['additionalContext']
+    return [mark for mark in FAIL_OPEN if mark in text]
 
 
 def refused_in(case, delivery):
@@ -568,6 +587,7 @@ class HookRunner:
     def assert_allowed(self, done):
         self.assertEqual(done.returncode, 0, f'expected a pass; stderr: {done.stderr!r}')
         self.assertNotIn('granica publikacji', done.stderr.lower())
+        self.assertEqual(failed_open(done), [], f'passed because a part failed: {done.stderr!r} {done.stdout!r}')
 
     def exceptions_log(self, repo='feat'):
         path = descend(self.repos[repo], '.skillsync/hook-exceptions.jsonl')
@@ -585,6 +605,9 @@ class TableShape(unittest.TestCase):
                 self.assertIn(case.expect, (BOTH, PR, NONE))
                 self.assertTrue(set(case.rules) <= set(RULES), case.rules)
                 self.assertEqual(bool(case.rules), case.expect != NONE, 'a refused row names its rule, a passing one none')
+
+    def test_the_rows_of_rule_o_are_refused_in_pr_only_otherwise(self):
+        self.assertEqual({case_id for case_id in DIRECT_OTHER if BY_ID[case_id].expect != PR}, set())
 
     def test_every_point_has_refused_and_passing_rows(self):
         for point in POINTS:
@@ -607,6 +630,16 @@ class TableShape(unittest.TestCase):
                     self.assertEqual(control.point.split('-')[-1], case.point.split('-')[-1], f'{case.id}: the control belongs to another point')
 
 
+class FailOpenCanFail(unittest.TestCase):
+    def test_every_fail_open_message_is_seen(self):
+        warning = json.dumps({'hookSpecificOutput': {'additionalContext': 'Uwaga (guard-commands): błąd blokady odczytu sekretów (X)'}})
+        for stdout, stderr, mark in (('', 'guard-commands: blad granicy publikacji, komenda przepuszczona', FAIL_OPEN[0]),
+                                     ('', 'guard-commands: blad hooka, komenda przepuszczona (X)', FAIL_OPEN[1]), (warning, '', FAIL_OPEN[2])):
+            self.assertEqual(failed_open(subprocess.CompletedProcess([], 0, stdout, stderr)), [mark])
+        source = HOOK.read_text(encoding='utf-8')
+        self.assertEqual([mark for mark in FAIL_OPEN if mark not in source], [], 'the hook prints other words now')
+
+
 class RuleNamesCanFail(unittest.TestCase):
     """Review S-2/1 m3: the check of the rule name fails when the name stands only outside the list of the refusal."""
 
@@ -627,7 +660,12 @@ class PublishTable(HookRunner, unittest.TestCase):
             for delivery in ('pr', 'direct'):
                 with self.subTest(case=case.id, delivery=delivery, command=case.command):
                     done = self.hook(case.command, self.publish(delivery, case.base), repo=case.repo)
-                    if refused_in(case, delivery):
+                    if delivery == 'direct' and case.id in DIRECT_OTHER:
+                        self.assert_refused(done, 'O')
+                        self.assertEqual(named_rules(done.stderr), [RULES['O']], done.stderr)
+                        self.assertIn(EXCEPT, done.stderr, 'the main session is told about the exception')
+                        self.assertIn('cytat', done.stderr.lower(), 'the exception needs a quote of the consent')
+                    elif refused_in(case, delivery):
                         self.assert_refused(done, case.rules)
                         self.assertIn(EXCEPT, done.stderr, 'the main session is told about the exception')
                         self.assertRegex(done.stderr.lower(), r'polece\w*', 'the exception only after an explicit command of the user')
@@ -656,7 +694,11 @@ class PublishArguments(HookRunner, unittest.TestCase):
         command = 'git push origin main'
         self.assert_refused(self.hook(command, ['--publish-boundary', 'deny']), 'P')
         self.assert_refused(self.hook(command, ['--publish-boundary', 'deny', '--delivery', 'weird']), 'P')
-        self.assert_allowed(self.hook(command, ['--publish-boundary', 'deny', '--delivery', 'direct']))
+        self.assert_refused(self.hook(command, ['--publish-boundary', 'deny', '--delivery', 'direct']), 'O')   # D11: neither base nor current (feat)
+        # the controls: `direct` passes the same push when `main` is the current branch or the base, where `pr` still refuses it
+        for repo, base in (('main', []), ('feat', ['--base', 'main'])):
+            self.assert_allowed(self.hook(command, ['--publish-boundary', 'deny', '--delivery', 'direct', *base], repo=repo))
+            self.assert_refused(self.hook(command, ['--publish-boundary', 'deny', *base], repo=repo), 'P')
 
     def test_the_boundary_does_not_depend_on_the_other_parts(self):
         for args in (['--mode', 'off'], ['--mode', 'off', '--attribution', 'off'], ['--mode', 'off', '--attribution', 'off', '--tests', 'off', '--subagent-commit', 'off']):
@@ -820,7 +862,7 @@ class PublishReviewFixes(HookRunner, unittest.TestCase):
         for command in ('rm -rf build', "env A9=1 bash -c 'rm -rf build'", 'env -C ../main true; rm -rf build', f"env -C ../main rm -rf '{target}'"):
             with self.subTest(command=command):
                 done = self.hook(command, delete)
-                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assert_allowed(done)
 
     @unittest.skipIf(os.name == 'nt' or not hasattr(os, 'mkfifo'), 'posix-only: a named pipe')
     def test_a_graphql_body_from_a_fifo_does_not_stall_the_hook(self):
@@ -859,6 +901,229 @@ class PublishGitBudget(HookRunner, unittest.TestCase):
         self.assert_refused(self.hook('git push', self.publish('direct'), env=env), 'U')
         self.assert_refused(self.hook('git push origin HEAD', self.publish('direct'), env=env), 'U')
         self.assert_allowed(self.hook('git push origin feat:review', self.publish('direct'), env=env))   # a literal source:target needs no query
+
+
+class PublishSubstitutions(HookRunner, unittest.TestCase):
+    """CORE-2101-A9 K12: the publish boundary judges a push wherever the shell runs a substitution (the matrix of the push gate x the target)."""
+
+    REFUSED = (('git push --force origin main', 'FP'), ('git push origin main', 'PU'), ('git push origin :main', 'D'), ('git push --tags', 'T'))
+
+    def rows(self, forms, targets):
+        return [(form.format(target), rules) for form in forms for target, rules in targets]
+
+    def run_rows(self, rows):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return zip(rows, list(pool.map(lambda row: self.hook(row[0], self.publish('pr')), rows)))
+
+    def test_a_push_in_a_substitution_is_refused(self):
+        for (command, rules), done in self.run_rows(self.rows(SUBSTITUTIONS, self.REFUSED)):
+            with self.subTest(command=command):
+                self.assert_refused(done, rules)
+
+    def test_a_case_in_an_unquoted_target_does_not_hide_the_push(self):
+        for (command, rules), done in self.run_rows(self.rows(TARGET_CASES, (('git push --force origin main', 'FP'),))):
+            with self.subTest(command=command):
+                self.assert_refused(done, rules)
+
+    def test_a_redirection_without_a_target_takes_no_word_of_the_next_command(self):
+        for form in ('exec 3>&-; {}', 'exec 3>&-\n{}', 'wc -l <&-\n{}'):
+            with self.subTest(form=form):
+                self.assert_refused(self.hook(form.format('git push --force origin main'), self.publish('pr')), 'FP')
+
+    def test_an_unclosed_form_is_answered_without_a_failure(self):
+        for (command, _), done in self.run_rows(self.rows(UNCLOSED, (('git push origin feat:review', ''),))):
+            with self.subTest(command=command):
+                self.assertIn(done.returncode, (0, 2), done.stderr)
+                self.assertEqual(failed_open(done), [], done.stderr)
+
+    def test_an_open_target_and_a_text_that_nothing_runs_pass(self):
+        rows = self.rows(SUBSTITUTIONS, (('git push origin feat:review', ''),)) + self.rows(NO_SUBSTITUTION, (('git push --force origin main', ''),))
+        for (command, _), done in self.run_rows(rows):
+            with self.subTest(command=command):
+                self.assert_allowed(done)
+
+
+# CORE-2101-A9 K11: the ways that multiply the candidate directories; `{d}` is a directory that does not lie under another one of the list
+MULTIPLIERS = {
+    'subshell': '(cd {d}; ls); ',
+    'subshell-lines': '(cd {d}\nls)\n',
+    'pipeline': 'cd {d} | cat; ',
+    'background': 'cd {d} & ',
+    'or': 'true || cd {d}; ',
+    'if-block': 'if true; then cd {d}; fi; ',
+    'brace-group': '{{ cd {d}; }}; ',
+    'pushd': 'pushd {d}; ',
+    'missing': 'cd {d}/missing; ',
+    'chain': 'true && cd {d} && ',
+}
+# commands with a publish action that pass in a few directories (direct delivery) ...
+OVER_LIMIT_PUBLISH = (
+    'git push origin feat:review', 'git push -u origin feat:review', 'timeout 5 git push origin feat:review', "bash -c 'git push origin feat:review'",
+    'x=$(git push origin feat:review)', 'git push --dry-run origin feat:review',
+)
+# ... and commands that are refused in any directory
+OVER_LIMIT_ALWAYS = (('gh pr merge 5', 'MU'), ('gh release create v2', 'EU'), ('git push --force origin main', 'FPU'), ('glab mr merge 3', 'MU'))
+OVER_LIMIT_NO_PUBLISH = ('git status', 'gh pr view 5', 'echo git push', 'git commit -m "git push"', 'gh api repos/o/r/releases', 'az repos ref list',
+                         'git log --oneline')
+
+
+class PublishDirectoryLimit(HookRunner, unittest.TestCase):
+    """CORE-2101-A9 K11: matrix of the way that multiplies the directories x the publish command. Over the limit of 32 candidates a publish action is
+    refused (never passed) and the hook answers within the 10 s of its entry; a command without a publish action is not refused."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.folders = []
+        for number in range(40):
+            folder = descend(cls.base, 'many/d%02d' % number)
+            folder.mkdir(parents=True)
+            cls.folders.append(folder.as_posix())
+
+    def prefix(self, way, count):
+        text = ''.join(MULTIPLIERS[way].format(d=folder) for folder in self.folders[:count])
+        return text + 'true; ' if way == 'chain' else text
+
+    def timed(self, command, args=None, **kwargs):
+        start = time.monotonic()
+        try:
+            done = self.hook(command, args or self.publish('direct'), **kwargs)
+        except subprocess.TimeoutExpired:
+            self.fail('no answer of the hook')
+        self.assertLess(time.monotonic() - start, 9.5, 'the hook answers within the 10 s of its entry')
+        return done
+
+    def run_rows(self, rows, **kwargs):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return zip(rows, list(pool.map(lambda command: self.timed(command, **kwargs), rows)))
+
+    def assert_over_limit(self, done, rules='U'):
+        self.assert_refused(done, rules)
+        self.assertIn('limit 32', done.stderr, 'the message names the limit of directories')
+
+    def test_over_the_limit_a_publish_action_is_refused(self):
+        rows = [(way, command, self.prefix(way, 40) + command) for way in MULTIPLIERS for command in OVER_LIMIT_PUBLISH]
+        for (way, command, _), (_, done) in zip(rows, self.run_rows([row[2] for row in rows])):
+            with self.subTest(way=way, command=command):
+                self.assert_over_limit(done)
+
+    def test_over_the_limit_the_other_publish_rules_stay(self):
+        rows = [(way, command, rules, self.prefix(way, 40) + command) for way in MULTIPLIERS for command, rules in OVER_LIMIT_ALWAYS]
+        for (way, command, rules, _), (_, done) in zip(rows, self.run_rows([row[3] for row in rows])):
+            with self.subTest(way=way, command=command):
+                self.assert_refused(done, rules)
+
+    def test_a_few_directories_do_not_refuse_the_publish_action(self):
+        rows = [(way, command, self.prefix(way, 3) + command) for way in MULTIPLIERS for command in OVER_LIMIT_PUBLISH]
+        for (way, command, _), (_, done) in zip(rows, self.run_rows([row[2] for row in rows])):
+            with self.subTest(way=way, command=command):
+                self.assert_allowed(done)
+
+    def test_over_the_limit_a_command_without_a_publish_action_passes(self):
+        rows = [(way, command, self.prefix(way, 40) + command) for way in MULTIPLIERS for command in OVER_LIMIT_NO_PUBLISH]
+        for (way, command, _), (_, done) in zip(rows, self.run_rows([row[2] for row in rows])):
+            with self.subTest(way=way, command=command):
+                self.assert_allowed(done)
+
+    def test_the_limit_is_32_candidates(self):
+        self.assert_allowed(self.timed(self.prefix('subshell', 31) + 'git push origin feat:review'))
+        self.assert_over_limit(self.timed(self.prefix('subshell', 32) + 'git push origin feat:review'))
+
+    def test_the_directories_kept_for_a_broken_chain_count(self):
+        """A chain of `&& cd` runs in one directory; the ones it keeps for the case that it breaks count too."""
+        self.assert_over_limit(self.timed(''.join('true && cd %s && ' % folder for folder in self.folders) + 'git push origin feat:review'))
+
+    def test_the_place_of_the_publish_action_does_not_matter(self):
+        many = self.prefix('subshell', 40)
+        for command in ('git push origin feat:review; ' + many + 'ls', 'x=$(' + many + 'git push origin feat:review)',
+                        'echo $(' + many + 'ls); git push origin feat:review', "bash -c '" + many + "git push origin feat:review'",
+                        "eval '" + many + "'; git push origin feat:review", "bash -c '" + many + "ls' && git push origin feat:review"):
+            with self.subTest(command=command[:40] + ' ... ' + command[-60:]):
+                self.assert_over_limit(self.timed(command))
+
+    def test_relative_directories_that_double_the_candidates_answer_in_time(self):
+        for count in (20, 400):
+            many = ''.join('(cd a%d; ls); ' % number for number in range(count))
+            with self.subTest(count=count):
+                self.assert_over_limit(self.timed(many + 'git push origin feat:review'))
+                self.assert_allowed(self.timed(many + 'git status'))
+
+    def test_thousands_of_directories_answer_in_time(self):
+        many = ''.join('(cd a%d; ls); ' % number for number in range(3000))
+        self.assert_over_limit(self.timed(many + 'git push origin feat:review'))
+
+    def test_every_part_of_the_hook_together_answers_in_time(self):
+        args = self.publish('direct') + ['--tests', 'warn', '--secrets', 'deny', '--subagent-commit', 'off']
+        many = ''.join('(cd a%d; ls); ' % number for number in range(20))
+        self.assert_over_limit(self.timed(many + 'git push origin feat:review', args))
+        self.assert_allowed(self.timed(many + 'git status', args))
+
+    def test_the_exception_of_the_main_session_and_no_exception_for_a_sub_agent(self):
+        command = self.prefix('subshell', 40) + EXCEPT + "='zgoda na push' git push origin feat:review"
+        self.assert_allowed(self.timed(command))
+        self.assert_refused(self.timed(command, agent='a7'), 'U')
+
+
+class PublishDirectOtherBranch(HookRunner, unittest.TestCase):
+    """CORE-2101-A9 K9 (D11): delivery direct, base `develop`, current branch feat."""
+
+    def direct(self, command, repo='feat'):
+        return self.hook(command, self.publish('direct', 'develop'), repo=repo)
+
+    def test_the_base_and_the_current_branch_pass(self):
+        for command, repo in (('git push origin develop', 'feat'), ('git push origin etap0/x:develop', 'feat'), ('git push origin main', 'main'),
+                              ('git push origin HEAD', 'main'), ('git push', 'main'), ('git push origin feat:main', 'main')):
+            with self.subTest(command=command, repo=repo):
+                self.assert_allowed(self.direct(command, repo))
+
+    def test_other_publications_are_refused(self):
+        for command, rules in (('git push origin main', 'O'), ('git push origin feat:master', 'O'), ('cd ../main && git push origin master', 'O'),
+                               ('git push origin wip', 'O'), ('git push --force origin develop', 'F'), ('git push --tags', 'T'),
+                               ('glab mr merge 3', 'M'), ('x=$(git push origin main)', 'O'), ('echo `git push origin main`', 'O'),
+                               ('git push origin Develop', 'O'), ('git push --all origin', 'O')):
+            repo = 'upstream' if command.endswith(' wip') else 'feat'
+            with self.subTest(command=command):
+                self.assert_refused(self.direct(command, repo), rules)
+
+    def test_a_branch_without_a_commit_is_the_current_one_and_a_detached_head_is_none(self):
+        unborn = child(self.base, 'unborn')
+        unborn.mkdir()
+        run_git(unborn, self.env, 'init', '-q')   # on `main`, no commit: no ref yet
+        detached = child(self.base, 'detached')
+        shutil.copytree(self.repos['main'], detached, symlinks=True)
+        run_git(detached, self.env, 'checkout', '-q', '--detach')
+        self.repos = {**self.repos, 'unborn': unborn, 'detached': detached}
+        for command in ('git push origin HEAD:main', 'git push origin main', 'git push origin x:main'):
+            with self.subTest(command=command):
+                self.assert_allowed(self.direct(command, 'unborn'))
+                self.assert_refused(self.direct(command, 'detached'), 'O')
+        self.assert_refused(self.direct('git push origin x:master', 'unborn'), 'O')   # the control: another protected branch
+
+    def test_a_current_branch_that_the_hook_cannot_know_is_none(self):
+        """The push targets `main`, the branch the repository is on when the hook reads it; the command leaves it, or names another repository."""
+        for command in ('git switch feat && git push origin main', 'git checkout feat; git push origin feat:main', 'git switch -c x && git push origin x:main',
+                        'GIT_DIR=../feat/.git git push origin x:main', 'sudo git push origin x:main'):
+            with self.subTest(command=command):
+                self.assert_refused(self.direct(command, 'main'), 'O')
+        self.assert_allowed(self.direct('git push origin main', 'main'))   # the control
+
+    def test_only_a_plain_push_in_direct_needs_the_quote(self):
+        reason = EXCEPT + "='na polecenie' "
+        for command in ('git push --force origin main', 'git push --force --all origin', 'git push --force origin :',
+                        "git push --force origin 'refs/heads/*'"):
+            with self.subTest(command=command):
+                self.assert_allowed(self.direct(reason + command))
+        for command in ('git push origin main', 'git push --all origin', 'git push origin :', "git push origin 'refs/heads/*'"):
+            with self.subTest(command=command):
+                self.assert_allowed(self.hook(reason + command, self.publish('pr', 'develop')))   # `pr`: as before, no quote asked
+                done = self.direct(reason + command)
+                self.assert_refused(done, 'O')
+                self.assertIn('nie zawiera cytatu', done.stderr)
+
+    def test_the_exception_needs_a_quote(self):
+        self.assert_refused(self.direct(EXCEPT + "='push na main' git push origin main"), 'O')
+        self.assert_allowed(self.direct(EXCEPT + "='właściciel: „push main”' git push origin main"))
+        self.assert_refused(self.hook(EXCEPT + "='właściciel: „push main”' git push origin main", self.publish('direct', 'develop'), agent='a7'), 'O')
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -997,6 +1262,7 @@ class PublishLink(GuardBase):
                 payload = json.dumps({'tool_name': 'Bash', 'tool_input': {'command': text}, 'cwd': str(self.root)})
                 done = subprocess.run(['sh', '-c', command], input=payload, capture_output=True, text=True, cwd=self.root, env=hook_env, timeout=30)
                 results[(mode, text)] = done.returncode
+                self.assertEqual(failed_open(done), [], done.stderr)
         self.assertEqual(results, {('direct', 'git push origin HEAD:main'): 0, ('direct', 'gh pr merge 1'): 2,
                                    ('pr', 'git push origin HEAD:main'): 2, ('pr', 'gh pr merge 1'): 2})
 

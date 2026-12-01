@@ -5,7 +5,8 @@ Guardrail against a slip, not a security boundary: it reads the text of the comm
 scripts, variables it cannot resolve or deeper nesting. It never blocks because of its own failure (fail-open).
 
 Also refused, whatever `--mode` (like the attribution ban): a `git push` after a secret scan (`gitleaks`, `leakcheck`) of the same command text with `|`, `;`, `&`
-or a newline in between (the scan result would not gate the push; `&&` or a separate command whose result was read does), unless `SKILLSYNC_GUARD_EXCEPT='<reason>'` stands right before the push (this exception is not written to the exception log; a prefix of an outer `bash -c` is not inherited).
+or a newline in between (the push also inside substitutions, `bash -c` and `eval`, nested up to 4 levels; inside a text that a gate before it holds, its own
+operators do not count; the substitution of a heredoc body counts as after a newline) (the scan result would not gate the push; `&&` or a separate command whose result was read does), unless `SKILLSYNC_GUARD_EXCEPT='<reason>'` stands right before the push (this exception is not written to the exception log; a prefix of an outer `bash -c` is not inherited).
 
 Also refused, whatever `--mode`: a writing `glab` command whose text has a line starting with `/word` (a GitLab quick action, run by the server).
 
@@ -36,11 +37,14 @@ Reads of files with secrets (CORE-2101-A9, `--secrets deny`; an entry without it
 the command and before the exception log), for the main session and for sub-agents, whatever `--mode`; `SKILLSYNC_GUARD_EXCEPT` does not lift it. A file
 is protected by its name (the project patterns of `secret-files.json` next to this script plus `--secret-file`, without regard to the letter case, unless
 a pattern file `*.example|*.sample|*.template` or `--secret-allow`) or by its place under HOME (the home list; no exception). Judged: the read arguments of
-the commands of the table (`cat`, `grep` after its pattern, `cp` sources, `curl -d @f`, `git show rev:path` ...), the input redirections of every command
+the commands of the table (`cat`, `grep` after its pattern, `cp` sources, `curl -d @f`, `git show rev:path`, `git commit -F f`,
+`gh … --body-file|-F f`, `gh gist create f` ...), a directory of the home list (or in one, or `~/.config` above two of them) as the source of
+`cp|mv|install|rsync|scp|tar|zip`, the input redirections of every command
 (`< f`, `N< f`, `<> f`, `$(< f)`), also behind wrappers, in `bash -c`, `eval` and substitutions, with `cd` and the directory of a wrapper read like the
 publish boundary; a glob is expanded like the shell (at most 1000 matches; without a match the word counts as written when such a file exists, and a
-pattern of git after `--` or in `rev:path` by its name), a link is judged also by its target, a directory is no file. Only this part reads `<(...)`/`>(...)`
-as a substitution and the substitutions of here-strings and of heredocs with a bare delimiter. At most 32 candidate directories, 4 s for the walk. Not a read:
+pattern of git after `--` or in `rev:path` by its name; with a trailing slash only its directories), a link is judged also by its target, a directory is otherwise no file. Only this part reads
+`<(...)`/`>(...)` as a substitution (the others read the commands inside as commands of the text). This part, the publish boundary and the push gate also
+read the substitutions of heredocs with a bare delimiter, of arithmetic and of the targets of here-strings and redirections (read like words). At most 32 candidate directories, 4 s for the walk. Not a read:
 write targets, excluding values, identities (`ssh -i`), `--env-file`, `source`/`.`, and every command outside the table. A missing or broken pattern list,
 an own error, an oversized glob, too many candidate directories, the time budget: the command passes with a message in the context of the model (the
 rules of the host stay); a read found before stays refused.
@@ -48,10 +52,13 @@ Publish boundary (CORE-2100-SEC D2, `--publish-boundary deny`; an entry without 
 a forced push on a protected branch (main, master, develop, `--base`) or with --all/--branches/`:`/`*`, --mirror, --prune, deleting a protected branch, pushing tags,
 merge (`gh pr merge`, `glab mr merge|accept`, `az repos pr update --status completed|--auto-complete`, merge endpoints of `gh api`/`glab api`, GraphQL mergePullRequest,
 `-o merge_request.*`), writes to protected refs (`az repos ref`, contents/commits/files endpoints), release and refs; with `--delivery pr` (also a missing or unknown value)
-also a plain push on a protected branch. A target that cannot be resolved (state changed earlier in the command, `push.default=matching`, `remote.<r>.push` or `mirror`,
+also a plain push on a protected branch; with `--delivery direct` a plain push on a protected branch that is neither the base nor the current branch of
+the directory (unknown after a change of the branch earlier in the command; a branch without a commit counts, a detached HEAD does not), and a plain push of
+many branches. A target that cannot be resolved (state changed earlier in the command, `push.default=matching`, `remote.<r>.push` or `mirror`,
 `-c`/GIT_* that the queries cannot follow, a slow or failing git) is refused in every delivery: an explicit `source:target` resolves it. git is asked only read-only
-questions (`config --list`, `for-each-ref`), with one budget of 5 s. The main session may pass with `SKILLSYNC_GUARD_EXCEPT='<reason>'` (logged); the reason of a merge must
-quote the command of the user („…” or "…"). The prefix does not help a sub-agent. Its own failure is fail-open, with a message on stderr and in the context of the model.
+questions (`config --list`, `for-each-ref`, `symbolic-ref -q HEAD`), with one budget of 5 s. At most 32 candidate directories after `cd`: over it the directories are no longer
+followed and every `git push` of the text is refused as unresolvable (also one before them); a command without a push is not refused for it. The main session may pass with `SKILLSYNC_GUARD_EXCEPT='<reason>'` (logged); the reason of a merge and of a push on another protected
+branch in `direct` must quote the command of the user („…” or "…"). The prefix does not help a sub-agent. Its own failure is fail-open, with a message on stderr and in the context of the model.
 Commit boundary of a sub-agent (K6, `--subagent-commit`, default off = the behaviour of old entries): a call whose payload has a non-empty string `agent_id` is a sub-agent (the main
 session, a falsy or non-string `agent_id` and a lone `agent_type` are not touched; a whitespace-only string is a sub-agent). `deny` refuses (exit 2, "podumysły nie commitują ... zgłoś zmiany orkiestratorowi") git commit|push|tag|merge|rebase|reset|
 stash (not `stash list|show`)|restore|clean|cherry-pick|revert|`checkout --`|`checkout .`|`add -A|--all|.`, `gh pr create|merge|edit|close|ready` and every `glab mr` subcommand except `view|show|list|ls|diff`; `warn` only adds `additionalContext`. It does not
@@ -228,6 +235,28 @@ def _match_paren(text, i, arith=False):
     return n
 
 
+def _arithmetic(text, first):
+    """True when the `((` at `first` is closed by `))` (or not closed); otherwise the shell reads two parentheses of commands
+    (`$((cd x; ls); git push)`)."""
+    end = _match_paren(text, first + 2, True)
+    return end >= len(text) or text[end + 1:end + 2] == ')'
+
+
+def _backtick(text, i, quoted=False):
+    """`(command text, index of the closing backtick or len(text))` of the substitution that opens at `i`. Like the shell, the backslash before `$`, a
+    backtick or a backslash is taken off (`quoted`, inside double quotes: before `"` too), so a nested substitution (escaped backticks) is read."""
+    escapable = '$`\\"' if quoted else '$`\\'
+    out, k, n = [], i + 1, len(text)
+    while k < n and text[k] != '`':
+        if text[k] == '\\':
+            out.append(text[k + 1] if k + 1 < n and text[k + 1] in escapable else text[k:k + 2])
+            k += 2
+        else:
+            out.append(text[k])
+            k += 1
+    return ''.join(out), min(k, n)
+
+
 def _body_substitutions(body):
     """The texts of `$(...)` and backticks in the body of a heredoc with a bare delimiter (the shell runs them; quotes mean nothing there, a
     backslash escapes)."""
@@ -235,31 +264,35 @@ def _body_substitutions(body):
     while i < n:
         if body[i] == '\\':
             i += 2
-        elif body.startswith('$((', i):
+        elif body.startswith('$((', i) and _arithmetic(body, i + 1):
             i += 3   # arithmetic: a substitution inside it is found by the steps after
         elif body.startswith('$(', i):
             end = _match_paren(body, i + 2)
             found.append(body[i + 2:end])
             i = end + 1
         elif body[i] == '`':
-            end = body.find('`', i + 1)
-            end = end if end >= 0 else n
-            found.append(body[i + 1:end])
+            inner, end = _backtick(body, i)
+            found.append(inner)
             i = end + 1
         else:
             i += 1
     return found
 
 
-def parse(text, info=None, reading=False):
+def parse(text, info=None, reading=False, hidden=False):
     """Commands of a shell text: `[Cmd]` (words after quote removal; redirections and heredoc bodies dropped). `info` (a dict, optional) gets
     `group: True` when the text has a subshell `( ... )` of its own (not a `(` in quotes, in a heredoc body or in `$(...)`).
-    `reading` (the block on reading secrets only; the other guards read the text as before): `<(...)`/`>(...)` is a substitution (a placeholder in
-    the words, the command goes on after it), and so are the `$(...)`/backticks of a here-string and of a heredoc with a bare delimiter."""
+    `hidden` (the publish boundary and the push gate): the `$(...)`/backticks that the shell runs besides the words of a command count as substitutions
+    too: of a heredoc with a bare delimiter, of arithmetic, and of the target of a here-string or of a redirection, which is then read like a word (its
+    quotes, blanks and substitutions are those of the shell; it is no argument of the command; the commands of an unquoted `$(` in it follow as
+    commands of the text).
+    `reading` (the block on reading secrets): the same, and `<(...)`/`>(...)` is a substitution (a placeholder in the words, the command goes on after
+    it); without it the commands inside follow as commands of the text. The other guards read the text without both."""
+    hidden = hidden or reading
     commands, words, subs, inputs = [], [], [], []
     cur = None
     pending = []  # heredoc delimiters waiting for their body
-    dropping = False  # the word being read is a here-string: its substitutions count, it is no argument
+    dropping = ''  # the operator of the redirection whose target is the word being read: its substitutions count, it is no argument
     i, n = 0, len(text)
 
     def end_word():
@@ -267,12 +300,14 @@ def parse(text, info=None, reading=False):
         if cur is not None:
             if not dropping:
                 words.append(''.join(cur))
-            cur, dropping = None, False
+            elif dropping in ('<', '<>') and ''.join(cur):
+                inputs.append(''.join(cur))
+            cur, dropping = None, ''
 
     def end_cmd():
         nonlocal words, subs, inputs, dropping
         end_word()
-        dropping = False
+        dropping = ''
         if words or subs or inputs:
             assigns = []
             while words and ASSIGN.match(words[0]) and not words[0].startswith('='):
@@ -383,7 +418,7 @@ def parse(text, info=None, reading=False):
                     nxt = text[i + 1]
                     add(nxt if nxt in '"\\$`' else '\\' + nxt)
                     i += 2
-                elif ch == '$' and text[i + 1:i + 2] == '(' and text[i + 1:i + 3] != '((':
+                elif ch == '$' and text[i + 1:i + 2] == '(' and not (text[i + 2:i + 3] == '(' and _arithmetic(text, i + 1)):
                     end = _match_paren(text, i + 2)
                     if end >= n and info is not None:
                         info['unclosed'] = True
@@ -391,22 +426,30 @@ def parse(text, info=None, reading=False):
                     add(SUBST + text[i + 2:end].strip() + SUBST)
                     i = end + 1
                 elif ch == '`':
-                    j = text.find('`', i + 1)
-                    j = j if j >= 0 else n
-                    subs.append(text[i + 1:j])
-                    add(SUBST + text[i + 1:j].strip() + SUBST)
+                    inner, j = _backtick(text, i, True)
+                    subs.append(inner)
+                    add(SUBST + inner.strip() + SUBST)
                     i = j + 1
                 else:
                     add(ch)
                     i += 1
             i += 1
             continue
-        elif c == '$' and text[i + 1:i + 3] == '((':
+        elif c == '$' and text[i + 1:i + 3] == '((' and _arithmetic(text, i + 1):
             end = _match_paren(text, i + 2, True)
+            if hidden:
+                subs.extend(_body_substitutions(text[i + 2:end]))
             add(text[i:end + 1])
             i = end + 1
             continue
-        elif c == '$' and text[i + 1:i + 2] == '(' and text[i + 1:i + 3] != '((':
+        elif c == '$' and text[i + 1:i + 2] == '(' and dropping and not (reading and dropping == '<<<'):
+            # an unquoted `$(` in the target of a redirection: its commands follow as commands of the text (also those behind `case x in a)`, where
+            # the matching of the parenthesis ends early); an input keeps what stands after the substitution as the end of its name
+            end = _match_paren(text, i + 2)
+            if dropping in ('<', '<>') and end + 1 < n and text[end + 1] not in ' \t\n;&|()<>':
+                inputs.append(''.join(cur or []) + SUBST + read_word_after(end + 1)[0])
+            add('$')
+        elif c == '$' and text[i + 1:i + 2] == '(':
             end = _match_paren(text, i + 2)
             if end >= n and info is not None:
                 info['unclosed'] = True
@@ -415,10 +458,9 @@ def parse(text, info=None, reading=False):
             i = end + 1
             continue
         elif c == '`':
-            j = text.find('`', i + 1)
-            j = j if j >= 0 else n
-            subs.append(text[i + 1:j])
-            add(SUBST + text[i + 1:j].strip() + SUBST)
+            inner, j = _backtick(text, i)
+            subs.append(inner)
+            add(SUBST + inner.strip() + SUBST)
             i = j + 1
             continue
         elif reading and c in '<>' and text[i + 1:i + 2] == '(':
@@ -429,7 +471,7 @@ def parse(text, info=None, reading=False):
         elif c in '<>' or (c == '&' and text[i + 1:i + 2] == '>'):
             # a redirection: `>`, `>>`, `2>`, `&>`, `>&2`, `<`, `<<EOF`, `<<<`; the target is not an argument
             if cur is not None and ''.join(cur).isdigit():
-                cur, dropping = None, False
+                cur, dropping = None, ''
             else:
                 end_word()
             j = i
@@ -442,20 +484,19 @@ def parse(text, info=None, reading=False):
                     j += 1
                 start = j
                 delimiter, j = read_word_after(j)
-                pending.append((delimiter, strip, reading and not any(mark in text[start:j] for mark in '\'"\\')))
+                pending.append((delimiter, strip, hidden and not any(mark in text[start:j] for mark in '\'"\\')))
             else:
                 if text[j:j + 1] == '-' and operator.endswith('&'):
                     j += 1
-                if reading:
-                    k = j
-                    while k < n and text[k] in ' \t':
-                        k += 1
-                    if text[k:k + 2] in ('<(', '>('):   # `< <(...)`: the target of the redirection, no word
-                        i = process_substitution(k)
-                        continue
-                    if operator == '<<<':
-                        dropping, i = True, k
-                        continue
+                k = j
+                while k < n and text[k] in ' \t':
+                    k += 1
+                if reading and text[k:k + 2] in ('<(', '>('):   # `< <(...)`: the target of the redirection, no word
+                    i = process_substitution(k)
+                    continue
+                if hidden:
+                    dropping, i = operator, k   # the loop reads the target (`<(...)` without `reading`: its commands follow)
+                    continue
                 target, j = read_word_after(j)
                 if operator in ('<', '<>') and target:   # `<(...)` (process substitution) gives no target here
                     inputs.append(target)
@@ -470,8 +511,11 @@ def parse(text, info=None, reading=False):
             if len(commands) > before:
                 commands[-1].sep = text[start:i]
             continue
-        elif c == '(' and text[i + 1:i + 2] == '(' and cur is None and not words:
-            i = _match_paren(text, i + 1, True) + 1  # an arithmetic command ((...)): its `<<` is not a heredoc
+        elif c == '(' and text[i + 1:i + 2] == '(' and cur is None and not words and _arithmetic(text, i):
+            end = _match_paren(text, i + 1, True)   # an arithmetic command ((...)): its `<<` is not a heredoc
+            if hidden:
+                subs.extend(_body_substitutions(text[i + 1:end]))
+            i = end + 1
             continue
         elif c in '()':
             end_cmd()
@@ -1627,26 +1671,43 @@ def _is_scan(words):
     return bool(names) and names[0] not in PUSH_NOT_A_SCAN and any(name in PUSH_SCANS for name in names)
 
 
-def push_gate_violation(command, depth=0):
+def _shell_text(words):
+    """The command text that the words of ONE command hand to a shell (`bash -c '...'`, `eval ...`, also behind wrappers), else None."""
+    argv, _, _ = strip_wrappers(list(words), [])
+    name = _command_name(argv[0]) if argv else ''
+    if name == 'eval':
+        return ' '.join(argv[1:])
+    if name in SHELLS:
+        for k, arg in enumerate(argv[1:-1], 1):
+            if arg.startswith('-') and not arg.startswith('--') and 'c' in arg[1:]:
+                return argv[k + 1]
+    return None
+
+
+def push_gate_violation(command, depth=0, state=(False, False)):
     """`True` when a `git push` follows a secret scan (`gitleaks`, `leakcheck`) of the SAME command text and something other than `&&` lies between them
     (`gitleaks ... | tail; git commit; git push`: the pipe hides the status of the scan, `;` ignores it). The gate is `&&` or a separate command whose
-    result was read. `SKILLSYNC_GUARD_EXCEPT='<reason>'` before the push lets it through. Never raises (fail-open)."""
+    result was read. The push counts also inside `$(...)`, backticks and the other substitutions, `bash -c` and `eval`, nested up to MAX_DEPTH levels.
+    `state`: `(a scan was seen, it no longer gates)` of the text around such an inner text; a gate that holds there holds for the whole inner text,
+    until a scan of its own. `SKILLSYNC_GUARD_EXCEPT='<reason>'` before the push lets it through. Never raises (fail-open)."""
     try:
-        seen, ungated = False, False
-        for cmd in parse(command):
+        seen, ungated = state
+        held = seen and not ungated
+        for cmd in parse(command, hidden=True):
             words = cmd.words
-            name = os.path.basename(words[0]).lower() if words else ''
-            if name in SHELLS and depth < MAX_DEPTH:
-                inner = [k for k, arg in enumerate(words[1:], 1) if arg.startswith('-') and not arg.startswith('--') and 'c' in arg[1:] and k + 1 < len(words)]
-                if inner and push_gate_violation(words[inner[0] + 1], depth + 1):
+            excused = any(key == EXCEPT_VAR and value.strip() for key, value in cmd.assigns)
+            if depth < MAX_DEPTH:
+                inner = [(sub, (seen, ungated)) for sub in cmd.subs]   # the shell runs them before the command
+                text = _shell_text(words)
+                if text is not None:   # the prefix of an outer `bash -c` is not inherited, and the text behind it is not judged by the outer scan
+                    inner.append((text, (False, False) if excused else (seen, ungated)))
+                if any(push_gate_violation(item, depth + 1, around) for item, around in inner):
                     return True
             if words and _is_scan(words):
-                seen, ungated = True, False
-            elif seen and ungated and words and _boundary_words(words) == 'git push':
-                excused = any(key == EXCEPT_VAR and value.strip() for key, value in cmd.assigns)
-                if not excused:
-                    return True
-            if seen and cmd.sep in PUSH_UNGATED:
+                seen, ungated, held = True, False, False
+            elif seen and ungated and words and not excused and _boundary_words(words) == 'git push':
+                return True
+            if seen and not held and cmd.sep in PUSH_UNGATED:
                 ungated = True
     except Exception:  # noqa: BLE001
         return False
@@ -1663,8 +1724,10 @@ def push_gate_message():
 # Refused in the main session and for sub-agents, whatever `--mode`: forced push on a protected branch, deletion of a protected branch, push of tags,
 # merge, writes to protected refs next to `git push`, release and refs; in the delivery `pr` also a plain push on a protected branch. A target that
 # cannot be resolved is a refusal in every delivery. The text of the command is only read (never run); git is asked only read-only questions
-# (`config --list`, `for-each-ref`) with one shared budget of `PUBLISH_BUDGET` seconds.
+# (`config --list`, `for-each-ref`, `symbolic-ref -q HEAD`) with one shared budget of `PUBLISH_BUDGET` seconds.
 PUBLISH_BUDGET = 5.0
+PUBLISH_DIRECTORIES = 32   # candidate directories of a command (every `cd` that may not reach it doubles them); over it every push of the text is refused
+PUBLISH_CROWDED = 'za dużo katalogów po `cd` (limit %d)' % PUBLISH_DIRECTORIES
 PROTECTED = ('main', 'master', 'develop')
 PUBLISH_RULES = {
     'F': 'push wymuszony',
@@ -1674,6 +1737,7 @@ PUBLISH_RULES = {
     'R': 'zapis na refy chronione',
     'E': 'release i refy',
     'P': 'push na gałąź chronioną',
+    'O': 'push na inną gałąź chronioną',
     'U': 'cel nierozstrzygalny',
 }
 # the program name may be glued to the `-S` of `env` (`env -iSgit push`)
@@ -1696,6 +1760,7 @@ API_FIELDS = {'-f', '--raw-field', '-F', '--field'}
 GH_GQL_MERGE = re.compile(r'\b(?:mergePullRequest|enablePullRequestAutoMerge)\b')
 QUOTE = re.compile('[\u201e\u201c\u201d"]([^\u201e\u201c\u201d"]*)(?=[\u201d\u201c"])')   # one unambiguous run per opening mark: linear time
 REASON_LIMIT = 1000
+QUOTED_RULES = ('M', 'O')   # their exception needs a quote of the consent of the user in the reason
 
 
 def _command_name(word):
@@ -1902,6 +1967,7 @@ class Publish:
         import time
         self.delivery = 'direct' if delivery == 'direct' else 'pr'
         self.protected = {name.casefold() for name in PROTECTED + ((base,) if base else ())}
+        self.base = base
         self.git = GitState(deadline if deadline is not None else time.monotonic() + PUBLISH_BUDGET, environ)
         self.home = environ.get('HOME') or os.path.expanduser('~')
         start = os.path.realpath(cwd or os.getcwd())
@@ -1915,6 +1981,8 @@ class Publish:
         self.findings = []
         self.paren = False
         self.substitution = 0         # depth of the `$(...)`/backticks around the command being judged
+        self.crowded = False          # the candidate directories went over the limit somewhere in the text
+        self.pushes = []              # `(words, exception reason or None)` of every push judged: refused when `crowded`
 
     # -- helpers ------------------------------------------------------------------------------------------------------------------------------
     def is_protected(self, name):
@@ -1970,9 +2038,21 @@ class Publish:
         first = cmd.words[0] if cmd.words else ''
         return sum(1 for word in getattr(cmd, 'keywords', ()) if word in ('fi', 'done', '}', 'else', 'elif')) + (first == 'esac')
 
+    def limit_directories(self):
+        """Over PUBLISH_DIRECTORIES candidates the directories are no longer followed (the work of the walk stays bounded) and the directory is
+        unknown; `crowded_findings` then refuses every push of the text."""
+        if max(len(self.dirs), len(self.fallback or ())) > PUBLISH_DIRECTORIES:
+            self.crowded, self.dirs, self.fallback = True, [None], None
+
+    def crowded_findings(self):
+        """After the walk: with too many candidate directories anywhere in the text a push is unresolvable, also one judged before or beside them."""
+        if self.crowded:
+            for words, reason in self.pushes:
+                self.add('U', words, reason, PUBLISH_CROWDED)
+
     def walk(self, text, depth=0, inherited=None, split=True):
         info = {}
-        commands = parse(text, info, self.READING)
+        commands = parse(text, info, self.READING, True)
         if info.get('group'):
             self.paren = True   # a subshell `( ... )`: a `cd` may not reach the commands after it, every directory seen stays a candidate
         prev, saved_fallback, saved_block = '', self.fallback, self.block
@@ -1988,6 +2068,7 @@ class Publish:
             self.prev = prev
             self.block += self.opens(cmd)   # `then`, `do`, `{` ... open a block; `fi`, `done`, `}` close it
             self.command(cmd, depth, inherited)
+            self.limit_directories()
             self.block -= self.closes(cmd)
             if self.block < 0:
                 self.block = 99   # unbalanced: in doubt every later `cd` keeps the old directories
@@ -2244,6 +2325,7 @@ class Publish:
         return flags, options, operands
 
     def push(self, words, rest, dirs, configs, foreign, reason, from_stdin):
+        self.pushes.append((words, reason))
         flags, options, operands = self._push_options(rest)
         forced = bool(flags & {'force', 'force-with-lease', 'force-if-includes'})
         for option in options:
@@ -2265,6 +2347,7 @@ class Publish:
             return
         if flags & {'all', 'branches'}:
             self.add('F' if forced else 'P', words, reason, '--all/--branches')
+            self._many(words, forced, reason, '--all/--branches')
             return
         if 'mirror' in flags:
             return
@@ -2306,12 +2389,28 @@ class Publish:
             return None
         return self.git.info(directory, configs)
 
-    def _target(self, words, name, forced, reason, detail):
-        """A resolved branch target `name` of a push."""
+    def _many(self, words, forced, reason, detail):
+        """A plain push of many branches reaches protected ones too: in `direct` it is a push on another protected branch."""
+        if self.delivery == 'direct' and not forced:
+            self.add('O', words, reason, detail)
+
+    def _current(self, directory, configs, foreign):
+        """The current branch of the directory, or None when it cannot be known (also after a change of it in the same command)."""
+        info = None if self.taint_of(directory) & {'head'} else self._query(directory, configs, foreign)
+        if not info or info['head']:
+            return info['head'] if info else None
+        head = (self.git._run(directory, configs, ['symbolic-ref', '-q', 'HEAD']) or '').strip()   # a branch without a commit is no ref yet
+        return head[len('refs/heads/'):] if head.startswith('refs/heads/') else None
+
+    def _target(self, words, name, forced, reason, detail, directory, configs, foreign):
+        """A resolved branch target `name` of a push. In `direct` a plain push on a protected branch that is neither the base nor the current branch
+        of the directory is a finding of its own (D11)."""
         if name in ('HEAD', '@') or self.is_protected(name):
             if forced:
                 self.add('F', words, reason, detail)
             self.add('P', words, reason, detail)
+            if self.delivery == 'direct' and not forced and name != self.base and name != self._current(directory, configs, foreign):
+                self.add('O', words, reason, detail)
 
     def refspec(self, words, spec, directory, remote, configs, foreign, forced, delete, reason):
         if _unknown(spec) or (remote is not None and _unknown(remote) and ':' not in spec):
@@ -2329,12 +2428,14 @@ class Publish:
             return
         if body == ':':
             self.add('F' if force else 'P', words, reason, 'refspec :')
+            self._many(words, force, reason, 'refspec :')
             return
         if '*' in body:
             if any(_covers_tags(side) for side in body.split(':')):
                 self.add('T', words, reason, body)   # `refs/*`, `*:*`, `*` reach refs/tags/ too
             if not all(side.startswith(('refs/tags/', 'tags/')) for side in body.split(':') if side):
                 self.add('F' if force else 'P', words, reason, body)
+                self._many(words, force, reason, body)
             return
         src, colon, dst = body.partition(':')
         if colon:
@@ -2355,7 +2456,7 @@ class Publish:
                     self.add('T', words, reason, spec)
                     return
             if kind in ('branch', 'head'):
-                self._target(words, name, force, reason, spec)
+                self._target(words, name, force, reason, spec, directory, configs, foreign)
             return
         # no colon: the source names the target
         if body.startswith('refs/tags/') or body in self.created_tags:
@@ -2367,7 +2468,7 @@ class Publish:
             if not info or not info['head']:
                 self.add('U', words, reason, spec)
                 return
-            self._target(words, info['head'], force, reason, spec)
+            self._target(words, info['head'], force, reason, spec, directory, configs, foreign)
             return
         kind, name = _branch_name(body)
         if kind == 'other':
@@ -2384,7 +2485,7 @@ class Publish:
             if name not in info['branches']:
                 return
         if name not in info['branches']:
-            self._target(words, name, force, reason, spec)   # not a local branch: git takes the name as it stands
+            self._target(words, name, force, reason, spec, directory, configs, foreign)   # not a local branch: git takes the name as it stands
             return
         targets = self.mapped(info, name, remote)
         if targets is False:
@@ -2395,7 +2496,7 @@ class Publish:
             self.add('U', words, reason, spec)
             return
         for target in names:
-            self._target(words, target, force or mapping_forced, reason, spec)
+            self._target(words, target, force or mapping_forced, reason, spec, directory, configs, foreign)
 
     def mapped(self, info, branch, remote):
         """`(target names, mapped, forced)` of a pushed local branch; `False` = unresolvable."""
@@ -2464,7 +2565,7 @@ class Publish:
             kind, target = _branch_name(merge)
             targets = [target] if mode in ('upstream', 'tracking') else [branch, target]
         for target in dict.fromkeys(targets):
-            self._target(words, target, False, reason, 'bez refspec')
+            self._target(words, target, False, reason, 'bez refspec', directory, configs, foreign)
 
     # -- gh, glab, az ------------------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -2650,6 +2751,7 @@ def publish_findings(command, cwd, delivery, base, environ=None):
         return []
     checker = Publish(cwd, delivery, base, os.environ if environ is None else environ)
     checker.walk(command)
+    checker.crowded_findings()
     return checker.findings
 
 
@@ -2659,15 +2761,19 @@ def publish_message(found, agent, missing_quote=False):
     lines = ['Zablokowano (guard-commands, granica publikacji): ' + ', '.join(rules) + ' (' + detail + '): ' + shown]
     if any(item[0] == 'U' for item in found):
         lines.append('Cel pusha nierozstrzygalny: podaj jawny refspec źródło:cel (np. `git push origin feat:feat`), bez zmiany gałęzi lub konfiguracji pusha w tej samej komendzie.')
+    if any(item[3] == PUBLISH_CROWDED for item in found):
+        lines.append('Hak nie śledzi katalogów komendy: ' + PUBLISH_CROWDED + '. Wykonaj `git push` osobną komendą.')
     if any(item[0] == 'P' for item in found):
         lines.append('W dostawie pr zmiany trafiają na gałąź chronioną przez PR, nie pushem.')
+    if any(item[0] == 'O' for item in found):
+        lines.append('W dostawie direct zwykły push idzie na bazę albo na bieżącą gałąź roboczą; inna gałąź chroniona tylko wyjątkiem z cytatem.')
     if agent:
         lines.append('Jesteś podumysłem: wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podumysłów; zgłoś to sesji głównej.')
     else:
         lines.append('Wyjątek wolno dodać tylko po jawnym poleceniu użytkownika: ' + EXCEPT_VAR + "='<powód>' <komenda>; ślad trafia do .skillsync/hook-exceptions.jsonl. "
-                     'Dla merge powód musi zawierać cytat polecenia użytkownika w cudzysłowie („…” albo "…").')
+                     'Dla merge i pusha na inną gałąź chronioną w direct powód musi zawierać cytat polecenia użytkownika w cudzysłowie („…” albo "…").')
         if missing_quote:
-            lines.append('Powód wyjątku nie zawiera cytatu polecenia użytkownika (niepusty fragment w „…” albo "…"): merge odmówiony.')
+            lines.append('Powód wyjątku nie zawiera cytatu polecenia użytkownika (niepusty fragment w „…” albo "…"): odmowa.')
     return '\n'.join(lines)
 
 
@@ -2681,9 +2787,9 @@ def publish_verdict(command, payload, delivery, base):
         return None, []
     if agent:
         return publish_message(found, True), []
-    refused = [item for item in found if not item[2] or (item[0] == 'M' and not has_quote(item[2]))]
+    refused = [item for item in found if not item[2] or (item[0] in QUOTED_RULES and not has_quote(item[2]))]
     if refused:
-        missing = any(item[0] == 'M' and item[2] and not has_quote(item[2]) for item in refused)
+        missing = any(item[0] in QUOTED_RULES and item[2] and not has_quote(item[2]) for item in refused)
         return publish_message(refused, False, missing), []
     return None, list(dict.fromkeys(item[2] for item in found))
 
@@ -3082,6 +3188,45 @@ SECRET_READERS.update({
 })
 for _alias, _name in (('egrep', 'grep'), ('fgrep', 'grep'), ('gawk', 'awk')):
     SECRET_READERS[_alias] = SECRET_READERS[_name]
+# `gh … -F <file>` / `--body-file`, also in a group behind flags without a value (`-dF file`)
+GH_FILE_SHORT = re.compile(r'^-[acdefmprsw]*F=?(.*)$', re.DOTALL)
+
+
+def _gh_reads(args):
+    """The files whose content `gh` sends: `--body-file`/`-F <file>`, the file arguments of `gh gist create`, and for the commands with fields
+    (`gh api`, `gh workflow run`) the file of `-F name=@file`/`--field name=@file` (their `-f`/`--raw-field` sends the text as it is)."""
+    groups, rest = Publish._groups(args, GH_VALUE_FLAGS, 2)
+    if groups[:1] == ['gist'] and groups[1:] in (['create'], ['new']):
+        found = _operands(_secret_getopt(rest, 'dfR', ('--desc', '--filename', '--repo')))
+    else:
+        fields = groups[:1] == ['api'] or groups == ['workflow', 'run']
+        found, i = [], 0
+        while i < len(args) and args[i] != '--':
+            word = args[i]
+            i += 1
+            key, equals, value = word.partition('=')
+            if key not in ('--body-file', '--field'):
+                short = GH_FILE_SHORT.match(word)
+                if not short:
+                    continue
+                value = short.group(1)
+                equals = value
+            if not equals:
+                value = args[i] if i < len(args) else ''
+                i += 1
+            if fields:
+                content = value.partition('=')[2]
+                if content.startswith('@'):
+                    found.append(content[1:])
+            elif key != '--field':
+                found.append(value)
+    return [word for word in found if word not in ('', '-')]
+
+
+SECRET_READERS['gh'] = _gh_reads
+SECRET_TREE_READERS = {'cp', 'mv', 'install', 'rsync', 'scp', 'tar', 'zip'}   # their source may be a whole directory: judged against the home list
+GIT_COMMIT_LONGS = ('--message', '--file', '--fil', '--reuse-message', '--reedit-message', '--template', '--author', '--date', '--cleanup', '--fixup',
+                    '--squash', '--trailer', '--pathspec-from-file')
 GIT_SECRET_SUBCOMMANDS = {'show', 'diff', 'log', 'blame', 'cat-file', 'grep'}
 GIT_SECRET_VALUES = 'nSGLO'
 GIT_SECRET_LONGS = ('--max-count', '--skip', '--since', '--after', '--until', '--before', '--author', '--committer', '--grep', '--grep-reflog', '--encoding',
@@ -3192,11 +3337,11 @@ class SecretReads(Publish):
             if self.hits:
                 return
             if word is not None:
-                self.read(word, dirs, words, word in named)
+                self.read(word, dirs, words, word in named, name in SECRET_TREE_READERS)
 
     def git_reads(self, args, dirs):
-        """`(words read, directories, named)` of a git command: the paths and `rev:path` of `show`, `diff`, `blame`, `cat-file`, `grep`, and of `log`
-        with a patch. `named`: the paths of `rev:path`, of a pathspec with `:` and after `--`; git reads them from history, so a pattern among them
+        """`(words read, directories, named)` of a git command: the file of `commit -F`/`--file`, the paths and `rev:path` of `show`, `diff`, `blame`,
+        `cat-file`, `grep`, and of `log` with a patch. `named`: the paths of `rev:path`, of a pathspec with `:` and after `--`; git reads them from history, so a pattern among them
         counts by its name also when no file matches it here."""
         i = 0
         while i < len(args):
@@ -3213,6 +3358,10 @@ class SecretReads(Publish):
                 i += 1
             else:
                 break
+        if i < len(args) and args[i] == 'commit':
+            rest = [word for word in args[i + 1:] if not re.match(r'^-[Su].', word)]   # `-S<key>`, `-u<mode>`: an attached value only
+            entries = _secret_getopt(rest, 'mFCct', GIT_COMMIT_LONGS)
+            return [value for option, value in entries if option in ('-F', '--file', '--fil') and value not in (None, '-')], dirs, ()
         if i >= len(args) or args[i] not in GIT_SECRET_SUBCOMMANDS:
             return [], dirs, ()
         sub, rest = args[i], args[i + 1:]
@@ -3249,8 +3398,9 @@ class SecretReads(Publish):
         word = SECRET_VARIABLE.sub(value, word)
         return None if '\x02' in word or '$' in word else msys_to_native(word)
 
-    def read(self, word, dirs, words, named=False):
-        """Judge one word that a command reads (`dirs`: where the command runs; the shell expands a glob in `self.dirs`; `named`: see `git_reads`)."""
+    def read(self, word, dirs, words, named=False, tree=False):
+        """Judge one word that a command reads (`dirs`: where the command runs; the shell expands a glob in `self.dirs`; `named`: see `git_reads`;
+        `tree`: the word is the source of a copy or an archive, so a directory of the home list counts too)."""
         for item in _expand_braces(word) or [word]:
             if self.hits or self.expired():
                 return
@@ -3260,27 +3410,33 @@ class SecretReads(Publish):
                 if name and not _unknown(name):
                     self.judge_name(item, name, words)
                 continue
-            if text.endswith(('/', '\\')):
-                continue   # a directory
+            slash = text.endswith(('/', '\\'))
+            if slash:
+                if not tree:
+                    continue   # a directory
+                text = text.rstrip('/\\') or text
             if GLOB.search(text):
                 try:
                     matched = False
                     for match in self.glob(text):
                         matched = True
-                        self.judge_file(match, dirs, words)
+                        if slash and not any(os.path.isdir(match if isabs(match) else os.path.join(base, match)) for base in self.dirs
+                                             if base is not None or isabs(match)):
+                            continue   # the shell takes directories only for `pattern/`
+                        self.judge_file(match, dirs, words, tree)
                         if self.hits:
                             return
                     if not matched:
-                        self.unmatched(text, dirs, words, named)
+                        self.unmatched(text, dirs, words, named, tree)
                 except SecretUnjudged as error:
                     self.note('%s (%s)' % (item[:200], error))
                 continue
-            self.judge_file(text, dirs, words)
+            self.judge_file(text, dirs, words, tree)
 
-    def unmatched(self, text, dirs, words, named):
+    def unmatched(self, text, dirs, words, named, tree):
         """A glob without matches stays as written (a quoted `app/[id]/.env`): judged when such a file exists, a `named` path of git by its name."""
         if any(os.path.lexists(text if isabs(text) else os.path.join(base, text)) for base in dirs if base is not None or isabs(text)):
-            self.judge_file(text, dirs, words)
+            self.judge_file(text, dirs, words, tree)
         elif named:
             self.judge_name(text, re.split(r'[\\/]', text)[-1], words)
 
@@ -3327,8 +3483,16 @@ class SecretReads(Publish):
                     if os.path.lexists(path):
                         yield shown
 
-    def judge_file(self, text, dirs, words):
-        """A path that is read: refused by its name (also the name of the target of a link) or by the home list; a directory is no file (P7)."""
+    def judge_file(self, text, dirs, words, tree=False):
+        """A path that is read: refused by its name (also the name of the target of a link) or by the home list; a directory is no file (P7), except
+        as the source of a copy or an archive (`tree`) when it is of the home list."""
+        if tree:
+            for base in dirs:
+                path = text if isabs(text) else (None if base is None else os.path.join(base, text))
+                found = None if path is None or os.path.isfile(path) else self.home_directory(path)
+                if found:
+                    self.hit(text, found[0], found[1], True, words, True)
+                    return
         name = re.split(r'[\\/]', text)[-1]
         if name in ('', '.', '..') or len(name) > SECRET_NAME_MAX:
             return
@@ -3361,6 +3525,24 @@ class SecretReads(Publish):
 
     def home_rule(self, path):
         """`(name, pattern)` when the path (as written, after `..`, or after the links) is on the home list; no exception lifts it."""
+        for parts in self.home_parts(path):
+            for text, compiled, recursive in self.home_rules:
+                size = len(compiled)
+                if (len(parts) > size if recursive else len(parts) == size) and all(c.fullmatch(p) for c, p in zip(compiled, parts)):
+                    return parts[-1], text
+        return None
+
+    def home_directory(self, path):
+        """`(name, pattern)` when the path is a directory of the home list (`~/.ssh`, `~/.config/gh`), stands in one, or is a directory under HOME above
+        one (`~/.config`): only the patterns `~/.../**` name directories."""
+        for parts in self.home_parts(path):
+            for text, compiled, recursive in self.home_rules:
+                if recursive and all(c.fullmatch(p) for c, p in zip(compiled, parts)):
+                    return parts[-1], text
+        return None
+
+    def home_parts(self, path):
+        """The parts below HOME of the path as written (after `..`) and after the links."""
         for form in dict.fromkeys((os.path.normpath(os.path.abspath(path)), os.path.realpath(path))):
             for home in self.homes:
                 try:
@@ -3368,25 +3550,25 @@ class SecretReads(Publish):
                 except ValueError:   # another drive
                     continue
                 parts = [part for part in re.split(r'[\\/]', relative) if part and part != '.']
-                if not parts or parts[0] == '..':
-                    continue
-                for text, compiled, recursive in self.home_rules:
-                    size = len(compiled)
-                    if (len(parts) > size if recursive else len(parts) == size) and all(c.fullmatch(p) for c, p in zip(compiled, parts)):
-                        return parts[-1], text
-        return None
+                if parts and parts[0] != '..':
+                    yield parts
 
-    def hit(self, text, name, pattern, home, words):
+    def hit(self, text, name, pattern, home, words, directory=False):
         shown = ' '.join(str(word) for word in words).replace(SUBST, '`')
-        self.hits.append({'word': text, 'name': name, 'pattern': pattern, 'home': home, 'loading': self.substitution > 0, 'command': shown[:300]})
+        self.hits.append({'word': text, 'name': name, 'pattern': pattern, 'home': home, 'directory': directory, 'loading': self.substitution > 0,
+                          'command': shown[:300]})
 
 
 def secret_message(hit, agent):
     word, name = hit['word'], hit['name']
-    target = word if re.split(r'[\\/]', word)[-1] == name else '%s (plik %s)' % (word, name)
-    lines = ['Zablokowano odczyt pliku z sekretami (skillsync guard-commands): %s pasuje do wzorca %s.' % (target, hit['pattern']),
-             'Komenda: ' + hit['command']]
-    if hit['home']:
+    target = word if re.split(r'[\\/]', word)[-1] == name else '%s (%s %s)' % (word, 'katalog' if hit['directory'] else 'plik', name)
+    first = ('Zablokowano kopię katalogu z sekretami (skillsync guard-commands): %s obejmuje pliki wzorca %s.' if hit['directory']
+             else 'Zablokowano odczyt pliku z sekretami (skillsync guard-commands): %s pasuje do wzorca %s.')
+    lines = [first % (target, hit['pattern']), 'Komenda: ' + hit['command']]
+    if hit['directory']:
+        lines.append('To katalog z listy katalogu domowego jako źródło kopii lub archiwum: wpis w hooks.secret_allow manifestu go nie zdejmuje. Jeśli '
+                     'kopia jest potrzebna, poproś użytkownika, żeby sam wykonał komendę.')
+    elif hit['home']:
         lines.append('To plik z listy katalogu domowego: wpis w hooks.secret_allow manifestu go nie zdejmuje. Jeśli potrzebna jest jego wartość, '
                      'poproś użytkownika, żeby ją podał albo sam wykonał komendę.')
     else:
