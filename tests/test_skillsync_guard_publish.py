@@ -1133,6 +1133,45 @@ PUBLISH_FLAGS = ('--publish-boundary', '--delivery', '--base')
 COMMAND_ARGS = re.compile(r'"\$f" (.*); fi\s*$', re.DOTALL)
 
 
+class PublishBraceSequences(HookRunner, unittest.TestCase):
+    """CORE-2101-A9 review A-6 round 2: a long or huge brace sequence is an unresolvable target (never a failure of the hook); sequences like lists."""
+
+    HUGE = '{1..' + '9' * 4400 + '}'
+
+    def test_a_huge_or_long_sequence_in_a_push_is_unresolvable(self):
+        for delivery in ('pr', 'direct'):
+            for command in ('git push origin main %s' % self.HUGE, 'git push origin %s' % self.HUGE, 'git push origin {1..100}',
+                            'git push origin feat:{1..100}'):
+                with self.subTest(delivery=delivery, command=command[:40]):
+                    done = self.hook(command, self.publish(delivery))
+                    self.assert_refused(done, 'U')
+                    self.assertEqual(failed_open(done), [])
+
+    def test_a_malformed_sequence_is_a_plain_word_without_a_failure(self):
+        for word in ('{a..}', '{1..}', '{..3}', '{1..3..}'):
+            with self.subTest(word=word):
+                done = self.hook('git push origin %s' % word, self.publish('pr'))
+                self.assertNotIn('Traceback', done.stderr)
+                self.assertEqual(failed_open(done), [])
+
+    def test_a_sequence_of_branches_is_judged_like_the_list(self):
+        for sequence, listed in (('HEAD:refs/heads/{a..c}', 'HEAD:refs/heads/{a,b,c}'), ('main:{a..c}', 'main:{a,b,c}'), ('{a..c}', '{a,b,c}')):
+            for delivery in ('pr', 'direct'):
+                with self.subTest(sequence=sequence, delivery=delivery):
+                    self.assert_allowed(self.hook('git push origin ' + sequence, self.publish(delivery)))
+                    self.assert_allowed(self.hook('git push origin ' + listed, self.publish(delivery)))
+        for command in ('git push origin {a..c} main', 'git push origin feat:{a,b,c,main}', 'git push origin feat:{a..c} main:main'):
+            with self.subTest(command=command):
+                self.assert_refused(self.hook(command, self.publish('pr')), 'P')
+
+    def test_a_protected_branch_current_with_a_sequence_is_refused_like_the_list(self):
+        for command in ('git push origin HEAD:refs/heads/{a..c}', 'git push origin {a..c}'):
+            with self.subTest(command=command):   # on `main` the pushed name is another, the source is main: judged by the target
+                self.assert_allowed(self.hook(command, self.publish('pr'), repo='main'))
+        self.assert_refused(self.hook('git push origin HEAD', self.publish('pr'), repo='main'), 'P')   # the control: the same repository refuses HEAD
+
+
+
 def publish_args(command):
     """{flag: [values]} of the publish arguments of an installed guard command."""
     match = COMMAND_ARGS.search(command)

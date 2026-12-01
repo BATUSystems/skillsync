@@ -1800,6 +1800,9 @@ def _unknown(word):
     return SUBST in word or '$' in word or '`' in word
 
 
+BRACE_DIGITS = 18      # digits of a number of a brace sequence that the hook converts; more is "a long sequence" (it would only raise a limit anyway)
+BRACE_VARIED = 16      # groups of a word that the candidates vary when its expansion is too big
+BRACE_CANDIDATES = 512  # candidates of one word
 BRACE_SEQUENCE = re.compile(r'^(?:(-?\d+)\.\.(-?\d+)|([A-Za-z])\.\.([A-Za-z]))(?:\.\.(-?\d+))?$')
 
 
@@ -1809,6 +1812,8 @@ def _brace_sequence(text, limit=65):
     if not found:
         return None
     first, last, letter_first, letter_last, step = found.groups()
+    if any(len(number.lstrip('-')) > BRACE_DIGITS for number in (first, last, step) if number):   # no integer of thousands of digits is converted
+        return [str(number) for number in range(limit)]   # a long sequence for the caller: over its limit
     step = abs(int(step)) if step and int(step) else 1
     if first is None:
         low, high = ord(letter_first), ord(letter_last)
@@ -1828,7 +1833,12 @@ def _brace_sequence(text, limit=65):
 
 def _brace_groups(word):
     """`[(start, end, pieces)]` of the top-level `{a,b}` and `{a..b}` groups of a word (a long sequence is cut: the limit of the expansion catches it)."""
-    depth, start, commas, groups = 0, -1, [], []
+    return list(_iter_brace_groups(word))
+
+
+def _iter_brace_groups(word):
+    """The groups of `_brace_groups` one by one (the caller that needs the first one does not build the rest)."""
+    depth, start, commas = 0, -1, []
     for index, ch in enumerate(word):
         if ch == '{':
             if depth == 0:
@@ -1843,31 +1853,32 @@ def _brace_groups(word):
                 for comma in commas + [index]:
                     pieces.append(word[last:comma])
                     last = comma + 1
-                groups.append((start, index, pieces))
+                yield start, index, pieces
             elif depth == 0:
                 pieces = _brace_sequence(word[start + 1:index])
                 if pieces:
-                    groups.append((start, index, pieces))
-    return groups
+                    yield start, index, pieces
 
 
 def _first_brace(word):
     """`(start, end, pieces)` of the first top-level `{a,b}` or `{a..b}` of a word, or None."""
-    groups = _brace_groups(word)
-    return groups[0] if groups else None
+    return next(_iter_brace_groups(word), None)
 
 
-def _brace_candidates(word):
-    """The words to judge when the expansion of a word is too big: each piece of each group alone (the other groups take their first piece)."""
+def _brace_candidates(word, expired=None):
+    """The words to judge when the expansion of a word is too big: each piece of each of the first BRACE_VARIED groups alone (the other groups take
+    their first piece), at most BRACE_CANDIDATES words; the work stops when `expired()` says so."""
     groups = _brace_groups(word)
     out = []
-    for number, (start, end, pieces) in enumerate(groups):
+    for number, (start, end, pieces) in enumerate(groups[:BRACE_VARIED]):
         for piece in pieces:
-            text, last = '', 0
+            if len(out) >= BRACE_CANDIDATES or expired is not None and expired():
+                return out
+            text, last = [], 0
             for other, (s, e, p) in enumerate(groups):
-                text += word[last:s] + (piece if other == number else p[0])
+                text.append(word[last:s] + (piece if other == number else p[0]))
                 last = e + 1
-            out.append(text + word[last:])
+            out.append(''.join(text) + word[last:])
     return out
 
 
@@ -3330,6 +3341,9 @@ def _git_path(word):
     return path if colon else word
 
 
+SHELL_MOVING = re.compile(r'\$(?:\{(?:PWD|OLDPWD)\}|(?:PWD|OLDPWD)(?![A-Za-z0-9_]))')
+
+
 class SecretReads(Publish):
     """The reads of protected files in a command text (`hits`, the first one ends the search) and the words left unjudged (`unjudged`). The walk,
     the wrappers, `cd`, `bash -c`, `eval` and the substitutions are those of the publish boundary; only the rule of a command differs. Bounded:
@@ -3356,6 +3370,8 @@ class SecretReads(Publish):
     def join(self, base, target):
         """The directory of `cd`/`git -C`: a variable the hook knows (`$HOME`, `${HOME}`) counts like `~`; an unknown one leaves it unknown."""
         if isinstance(target, str) and '$' in target:
+            if SHELL_MOVING.search(target):   # the shell changes them while the command runs: what the environment holds is not the directory
+                return None
             target = self.expand_word(target)
             if target is None:
                 return None
@@ -3489,7 +3505,9 @@ class SecretReads(Publish):
         items = _expand_braces(word)
         if items is None:   # too many words: each piece is judged alone, the rest of the combinations is a stated limit
             self.note('%s (za dużo kombinacji nawiasów klamrowych)' % word[:200])
-            items = [item for candidate in _brace_candidates(word) for item in (_expand_braces(candidate) or [candidate])]
+            items = []
+            for candidate in _brace_candidates(word, self.expired):
+                items += _expand_braces(candidate) or [candidate]
         for item in items:
             if self.hits or self.expired():
                 return

@@ -1641,6 +1641,67 @@ class ReviewMutationRows(SecretBase):
         self.assert_warned(done)
 
 
+class BraceAndDirectoryFixes(SecretBase):
+    """CORE-2101-A9 review A-6 round 2: the brace expansion never raises and is bounded; `$PWD` is not a known directory; sequences and directories."""
+
+    def test_a_sequence_of_thousands_of_digits_is_a_limit_and_not_a_fail_open(self):
+        huge = '{1..' + '9' * 4400 + '}'
+        self.assert_refused(self.run_hook('cat %s .env' % huge), '.env')   # the control: the word `.env` stands alone
+        done = self.run_hook('cat %s' % huge)
+        self.assert_warned(done)
+        self.assertNotIn('blad hooka', done.stdout + done.stderr)
+
+    def test_a_malformed_sequence_is_a_plain_word(self):
+        self.check_passing(['cat {a..}', 'cat {1..}', 'cat {..3}', 'cat {1..3..}', 'cat {a..b..}', 'cat {-..3}'])
+
+    def test_sequences_with_a_direction_and_a_step(self):
+        self.check_refused([
+            ('cat .en{u..w}', '.env'), ('cat .en{w..u}', '.env'), ('cat .en{r..z..4}', '.env'), ('cat .en{z..r..4}', '.env'),
+            ('cat .en{a,{u..w}}', '.env'), ('cat notes.txt .e{n..n}v', '.env'),
+        ], project=False)
+        self.check_passing(['cat .en{s..z..4}', 'cat .en{a,{b..d}}', 'cat {a..c}{1..3}', 'cat notes.txt.{1..9..4}', 'cat notes.{01..03}'])
+
+    def test_a_sequence_over_the_limit_says_so(self):
+        self.assert_warned(self.run_hook('cat notes.{1..100}'))
+
+    def test_the_budget_of_groups_and_candidates(self):
+        import time
+        for command in ('cat ' + '{a..z}{a..z}' * 1000 + ' .env', 'cat ' + '{a,b}' * 1000 + ' .env', 'cat ' + '{a..z}' * 3000 + '.txt .env'):
+            with self.subTest(command=command[:30]):
+                started = time.monotonic()
+                done = self.run_hook(command)
+                self.assertLess(time.monotonic() - started, 5)
+                self.assert_refused(done, '.env')
+
+    def test_the_budget_holds_when_the_secret_stands_inside_the_group_text(self):
+        import time
+        started = time.monotonic()
+        done = self.run_hook('cat ' + '{a..z}{a..z}' * 1000 + '{x,.env}')
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(done.returncode in (0, 2), True)
+        self.assertNotIn('Traceback', done.stderr)
+
+    def test_the_stated_limit_of_combinations(self):
+        self.assert_warned(self.run_hook('cat {x,.}{x,e}{x,n}{x,v}{,}{,}{,}'))
+        self.assertIn('nawias', self.run_hook('cat {x,.}{x,e}{x,n}{x,v}{,}{,}{,}').stdout)
+        self.assert_refused(self.run_hook('cat {x,.env}{,}{,}{,}{,}{,}{,}'), '.env')
+
+    def test_pwd_and_oldpwd_are_unknown_directories(self):
+        self.check_refused([
+            ('cd ~/.ssh; cd $PWD; cat id_ed25519', 'id_ed25519'), ('cd ~/.ssh; cd "${PWD}"; cat id_ed25519', 'id_ed25519'),
+            ('cd ~/.ssh; cd "$OLDPWD"; cat id_ed25519', 'id_ed25519'), ('cd ~/.ssh; cd "$PWD/x"; cat id_ed25519', 'id_ed25519'),
+        ], project=False)
+        self.check_passing(['cd "$HOME/proj" && cat notes.txt'])
+
+    def test_more_forms_of_cd(self):
+        self.check_refused([('cd -- "$HOME/.ssh" && cat id_ed25519', 'id_ed25519'), ('cd "$HOME"/.ssh && cat id_ed25519', 'id_ed25519')], project=False)
+
+    def test_cd_to_an_unknown_target_stays_as_it_is(self):
+        done = self.run_hook('cd "${HOME:-/x}/.ssh" && cat id_ed25519')   # documented: the target is unknown, the name stands alone and is not protected
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('Traceback', done.stderr)
+
+
 class TableShape(unittest.TestCase):
     def test_no_command_is_both_refused_and_passing(self):
         refused = {command for command, _ in ALL_REFUSED + HOME_REFUSED}

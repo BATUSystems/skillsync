@@ -104,7 +104,7 @@ KNOWN_LIMITS = (   # (item of AK8, section of `docs/security.md`, phrase that de
     ('secrets: manifest can switch it off', SECRETS, 'który może wyłączyć blokadę'),
     ('secrets: subdirectory and fresh worktree', SECRETS, 'świeżego worktree przed `link`'),
     ('secrets: exception prefix does not lift it', SECRETS, '`SKILLSYNC_GUARD_EXCEPT` jej **nie zdejmuje**'),
-    ('secrets: generated rules not confirmed on the host', SECRETS, '**Nie potwierdzono**, że host stosuje reguły zapisane przez `link`'),
+    ('secrets: generated rules confirmed on the host', SECRETS, '**Potwierdzono** (próba na żywym hoście, Claude Code 2.1.332, Linux, ustawienia wygenerowane przez `link`'),
     ('secrets: second pair of markers at off', SECRETS, 'druga para staje się blokiem'),
     ('secrets: rejected pattern is unprotected', SECRETS, 'odrzucony wpis `secret_files` **nie jest chroniony**'),
     ('secrets: quoting under cmd.exe', SECRETS, '`cmd.exe`'),
