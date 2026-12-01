@@ -86,6 +86,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 import tempfile
 
@@ -784,6 +785,11 @@ def brace_expand(word, limit=64):
     return [word]
 
 
+# A component that Windows may spell otherwise than the file system does (an 8.3 short name `KUBE~1`, a trailing dot or space): realpath gives the real name
+# (D14 compares it with `.kube`), so such a component is never taken as it stands.
+UNPLAIN_NAME = re.compile(r'~\d|[. ]$')
+
+
 class Guard:
     def __init__(self, cwd, scratchpad, allow, environ):
         self.cwd = os.path.realpath(cwd or os.getcwd())
@@ -869,8 +875,28 @@ class Guard:
         if not isabs(path):
             if (base or self.cwd) == UNKNOWN_DIRECTORY:
                 return None
-            path = os.path.join(base or self.cwd, path)
+            return self.real_below(base or self.cwd, path)
         return os.path.realpath(path)
+
+    def real_below(self, base, relative):
+        """realpath of `base/relative`. The cwd of the hook is always a real path, so for a plain relative path only its own components are looked
+        at: a chain of `cd` stays linear (the whole path again on every `cd` cost 80 000 lstat for 400 of them, over 10 s on Windows)."""
+        parts = relative.split('/')
+        plain = base == self.cwd and not any(part == '..' or '\\' in part or ':' in part or (part != '.' and UNPLAIN_NAME.search(part)) for part in parts)
+        if plain:
+            current = base
+            for part in parts:
+                if part in ('', '.'):
+                    continue
+                current = os.path.join(current, part)
+                try:
+                    info = os.lstat(current)
+                except OSError:   # not there (yet): realpath leaves such a component as it is
+                    continue
+                if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0):   # a link or a Windows junction
+                    plain = False
+                    break
+        return current if plain else os.path.realpath(os.path.join(base, relative))
 
     def target_ok(self, word):
         """A target is fine when its (glob-cut) path is allowed, or when the part before a glob inside a name (`/tmp/foo-*`)

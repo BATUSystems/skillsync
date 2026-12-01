@@ -1313,3 +1313,88 @@ class PublishDoctor(GuardBase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ChainOfCdIsLinear(unittest.TestCase):
+    """CORE-2101-A9 (A-2b, Windows): a chain of `cd` into relative directories looked at the whole path again on every `cd` (80 000 lstat for 400
+    of them, over 10 s on Windows). The cwd is a real path, so only the new component is looked at; a link or `..` still goes through realpath."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('guard_commands_linear', str(Path(__file__).resolve().parents[1] / 'library' / 'hooks' / 'guard-commands.py'))
+        cls.hook = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.hook)
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix='guard-linear-')).resolve()
+        self.addCleanup(shutil.rmtree, str(self.root), True)
+        self.guard = self.hook.Guard(str(self.root), None, [], {})
+
+    def calls_of_realpath(self, words):
+        seen = []
+        original = os.path.realpath
+        os.path.realpath = lambda path, *a, **k: (seen.append(path), original(path, *a, **k))[1]
+        try:
+            return [self.guard.resolve(word) for word in words], seen
+        finally:
+            os.path.realpath = original
+
+    def test_a_plain_relative_directory_is_not_resolved_again_from_the_root(self):
+        self.guard.cwd = str(self.root)
+        for number in range(30):
+            (target,), seen = self.calls_of_realpath(['a%d' % number])
+            self.assertEqual(target, os.path.join(self.guard.cwd, 'a%d' % number))
+            self.assertEqual(seen, [], 'no realpath of a plain relative directory')
+            self.guard.cwd = target
+        self.assertEqual(len(self.guard.cwd.split(os.sep)), len(str(self.root).split(os.sep)) + 30)
+
+    def test_a_link_in_the_new_component_is_still_resolved(self):
+        (self.root / 'real').mkdir()
+        try:
+            os.symlink(str(self.root / 'real'), str(self.root / 'link'), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest('no symlinks here')
+        self.guard.cwd = str(self.root)
+        (target,), seen = self.calls_of_realpath(['link/inner'])
+        self.assertEqual(target, str(self.root / 'real' / 'inner'))
+        self.assertTrue(seen)
+
+    def test_dotdot_and_absolute_paths_go_through_realpath(self):
+        (self.root / 'sub').mkdir()
+        self.guard.cwd = str(self.root / 'sub')
+        (up, absolute), seen = self.calls_of_realpath(['../sub/..', str(self.root)])
+        self.assertEqual((up, absolute), (str(self.root), str(self.root)))
+        self.assertEqual(len(seen), 2)
+
+    def test_a_name_that_windows_may_spell_otherwise_goes_through_realpath(self):
+        """An 8.3 short name (`KUBE~1`), a trailing dot or space: realpath gives the real name, which D14 compares with `.kube`."""
+        self.guard.cwd = str(self.root)
+        for name in ('KUBE~1', 'PROGRA~2', 'kube.', 'kube '):
+            with self.subTest(name=name):
+                (_, ), seen = self.calls_of_realpath([name])
+                self.assertEqual(len(seen), 1)
+
+    def test_a_reparse_point_without_the_link_bit_goes_through_realpath(self):
+        """A junction (Windows, Python 3.11: not S_ISLNK, but a reparse tag) is resolved by realpath like a link."""
+        self.guard.cwd = str(self.root)
+        (self.root / 'junction').mkdir()
+        original = os.lstat
+
+        def lstat(path, *a, **k):
+            info = original(path, *a, **k)
+            if os.path.basename(str(path)) != 'junction':
+                return info
+            return type('Info', (), {'st_mode': info.st_mode, 'st_reparse_tag': 0xA0000003})()
+        os.lstat = lstat
+        try:
+            (_, ), seen = self.calls_of_realpath(['junction/inner'])
+        finally:
+            os.lstat = original
+        self.assertEqual(len(seen), 1)
+
+    def test_a_component_that_does_not_exist_is_taken_as_realpath_takes_it(self):
+        self.guard.cwd = str(self.root)
+        (target,), seen = self.calls_of_realpath(['no/such/dir'])
+        self.assertEqual(target, os.path.realpath(os.path.join(str(self.root), 'no', 'such', 'dir')))
+        self.assertEqual(seen, [])
