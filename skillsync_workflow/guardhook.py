@@ -453,8 +453,19 @@ LINK_TRACES = ('.claude/hooks', '.claude/settings.local.json')
 
 
 def never_linked(root):
-    """True when the project shows no trace of `skillsync link` for Claude Code: a missing hook is then only a hint, not a FAIL."""
-    return not any((Path(root) / rel).exists() for rel in LINK_TRACES)
+    """True when the project shows no trace of `skillsync link` for Claude Code: a missing hook is then only a hint, not a FAIL.
+    A settings file holding nothing but our block of secret rules is no trace: the block depends on the manifest only, so `link` writes it also
+    when the layers have no hook script."""
+    return not any((Path(root) / rel).exists() and not (rel == SETTINGS and _only_secret_block(Path(root) / rel)) for rel in LINK_TRACES)
+
+
+def _only_secret_block(path):
+    """True when the settings file is exactly `{"permissions": {"deny": [<our block>]}}`."""
+    data = _read_settings(path)[0]
+    if not data or set(data) != {'permissions'} or not isinstance(data['permissions'], dict) or set(data['permissions']) != {'deny'}:
+        return False
+    deny = data['permissions']['deny']
+    return isinstance(deny, list) and find_secret_block(deny) == (0, len(deny) - 1)
 
 
 def attribution_findings(root, home=None):

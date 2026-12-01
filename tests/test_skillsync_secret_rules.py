@@ -680,9 +680,10 @@ class AtomicWrite(Base):
         os.chmod(descend(project, LOCAL), 0o400)
         self.addCleanup(os.chmod, descend(project, LOCAL), 0o600)
         calls, (windows, replace) = self.windows_replace(None)
-        with windows, replace, mock.patch.object(prototype_server.time, 'sleep') as sleep:
+        # only the clock of the retry is replaced: `time.sleep` itself is also called by `subprocess` while it waits for git
+        with windows, replace, mock.patch.object(prototype_server, 'time') as clock:
             out, _ = self.sync(project)
-        self.assertEqual((calls, sleep.call_count), ([], 0))
+        self.assertEqual((calls, clock.sleep.call_count), ([], 0))
         self.assertIn('[warn]', out)
 
     def test_the_answer_of_git_outside_a_repository_is_read_without_regard_to_case(self):
@@ -1049,6 +1050,24 @@ class Doctor(LinkBase):
         project = self.installed(config)
         self.assertEqual(self.problems(project, config), [])
         self.assertIn('blocking on, 1 extra pattern(s), 1 exception(s)', self.state_line(project, config))
+
+    def test_a_settings_file_with_only_our_block_is_no_trace_of_a_linked_project(self):
+        """A layer without the hook script: `link` writes only the block, and a missing hook stays a hint (not a FAIL), as without the block."""
+        project = self.project()
+        self.put(project, {'permissions': {'deny': block()}})
+        self.assertTrue(guardhook.never_linked(project))
+        for label, data in (('a rule of the user behind', {'permissions': {'deny': block() + ['Read(./moje)']}}),
+                            ('a rule before the block', {'permissions': {'deny': ['Read(./moje)'] + block()}}),
+                            ('another permission', {'permissions': {'deny': block(), 'allow': []}}),
+                            ('another key', {'permissions': {'deny': block()}, 'env': {}}),
+                            ('no block', {'permissions': {'deny': []}}),
+                            ('empty', {})):
+            with self.subTest(label):
+                self.put(project, data)
+                self.assertFalse(guardhook.never_linked(project))
+        self.put(project, {'permissions': {'deny': block()}})
+        (project / '.claude' / 'hooks').mkdir()
+        self.assertFalse(guardhook.never_linked(project))
 
     def test_off_is_reported_as_the_state(self):
         project = self.installed(manifest(guard_secrets='off'))
