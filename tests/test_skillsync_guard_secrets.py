@@ -1384,6 +1384,20 @@ class HomeDirectoriesAndSentFiles(SecretBase):
     def test_kube_docker_and_nuget_as_a_source_are_refused_in_every_spelling(self):
         self.check_refused(HOME_SMALL, project=False)
 
+    @unittest.skipUnless(os.name == 'nt', 'the 8.3 short names exist only on a Windows file system')
+    def test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one(self):
+        """`cd KUBE~1 && tar czf a.tgz .` and the case variants: the long name decides (CORE-2101-A9 A-6, `real_below`)."""
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(260)
+        found = ctypes.windll.kernel32.GetShortPathNameW(str(self.home / '.kube'), buffer, 260)
+        if not found:
+            self.skipTest('the volume has no 8.3 names')
+        short = os.path.basename(buffer.value)
+        self.assertNotEqual(short.lower(), '.kube', 'a short name differs from the long one')
+        rows = [('cd %s && tar czf a.tgz .' % short, '.kube'), ('cd %s && cp -r . out' % short.lower(), '.kube'),
+                ('cd .KUBE && tar czf a.tgz .', '.kube'), ('cd .Kube && cp -r . out', '.kube'), ('cp -r ~/%s out' % short, '.kube')]
+        self.check_refused(rows, project=False, cwd=self.home)
+
     def test_the_session_in_home_and_a_link_to_home(self):
         self.assert_refused(self.run_hook('tar czf a.tgz .', cwd=self.home), 'home', project=False)
         self.assert_passed(self.run_hook('tar czf a.tgz notes.txt', cwd=self.home))
