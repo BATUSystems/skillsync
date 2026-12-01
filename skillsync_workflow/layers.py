@@ -54,7 +54,7 @@ _LANGUAGE = re.compile(r'[a-z]{2,3}(-[a-z0-9]{2,8})*')
 _SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 _SKIP_DIRS = {'.git', '__pycache__'}
 SEVERITIES = ('blocked', 'error', 'warning', 'info')
-CONFIG_KEYS = ('layers', 'layer_rules', 'isolation', 'leakguard', 'allow_override', 'legacy_library')
+CONFIG_KEYS = ('layers', 'layer_rules', 'isolation', 'leakguard', 'allow_override', 'legacy_library', 'language')
 
 # Merge rules (spec A, "Tabela semantyki scalania"); see `merge_rule`.
 BASE_FILE = 'instructions/_base.md'   # core-only, except that a translation layer may replace it (translation_of: core)
@@ -149,6 +149,8 @@ def composed_root(system=None):
 
 def config_path():
     """Machine config path: `SKILLSYNC_CONFIG` or `~/.config/skillsync/config.yaml` (`skillsync.config_path()` delegates here)."""
+    if os.environ.get('SKILLSYNC_FORBID_REAL_CONFIG') and not os.environ.get('SKILLSYNC_CONFIG'):
+        raise RuntimeError('SKILLSYNC_FORBID_REAL_CONFIG is set: reading the real machine config is forbidden; set SKILLSYNC_CONFIG to an isolated file')
     return Path(os.environ.get('SKILLSYNC_CONFIG') or (Path.home() / '.config' / 'skillsync' / 'config.yaml'))
 
 
@@ -579,6 +581,13 @@ class MachineConfig:
     feedback_targets: list = field(default_factory=list)   # [{layer, kind, organization, project}]: targets a human approved (CORE-1140-FEEDBACK)
     legacy_library: Path = None
     warnings: list = field(default_factory=list)
+
+    @property
+    def language(self):
+        """The machine key `language` (`pl` or `en`), or None when absent or unusable. Not validated by `parse_machine_config` (a bad value
+        is a warning of `i18n.machine_language`, never an error, so a typo cannot block a command)."""
+        value = self.raw.get('language') if isinstance(self.raw, dict) else None
+        return value if isinstance(value, str) and value in ('pl', 'en') else None
 
     @property
     def legacy_library_key(self):

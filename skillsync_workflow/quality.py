@@ -1220,6 +1220,9 @@ def doctor(root, manifest, library):
         finding(level, path, reason)
     from . import i18n, translations   # the interface language of the manifest against the language of the layers (CORE-1130-I18N)
     language, language_warning = i18n.resolve_language(manifest)
+    machine_warnings = i18n.machine_language()[1]   # a bad key `language` of the machine config: a warning, the manifest decides (K3)
+    for message in machine_warnings:
+        finding('warning', posix(i18n._machine_config_path()), message)
     for message in ([language_warning] if language_warning else []) + [item['message'] for item in translations.language_findings(layerset, language)]:
         finding('warning', '.github/.skillsync.yaml', message)
     from . import supersedes   # a layer replacing local files of the project (CORE-1140-SUP-TOOLS): texts only, nothing from a layer is run

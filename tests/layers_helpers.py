@@ -14,6 +14,7 @@ Usage:
 
 For both link modes (symlink and copy) use `LinkModesMixin.for_each_link_mode()`.
 """
+import atexit
 import contextlib
 import functools
 import json
@@ -65,6 +66,20 @@ def home_env(base):
 # Inherited by every process the test run starts (also by a server detached from its process tree): `_foreign_server`.
 TEST_RUN_MARKER = 'SKILLSYNC_TEST_RUN'
 os.environ.setdefault(TEST_RUN_MARKER, str(os.getpid()))
+
+
+def _default_machine_config():
+    """P2 (CORE-2400-LANG): a test process never reads the real machine config (`~/.config/skillsync/config.yaml`, which may hold
+    `language: en`): unless the run sets `SKILLSYNC_CONFIG` itself, it points at a missing file in a temporary directory. The variable is
+    inherited by every child process (the CLI, servers). Importing this module is the single bootstrap of the modules that use the helpers."""
+    if os.environ.get('SKILLSYNC_CONFIG'):
+        return
+    directory = tempfile.TemporaryDirectory(prefix='skillsync-test-config-')
+    atexit.register(directory.cleanup)
+    os.environ['SKILLSYNC_CONFIG'] = str(Path(directory.name) / 'config.yaml')
+
+
+_default_machine_config()
 
 
 def _reads_process_owners():

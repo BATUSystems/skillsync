@@ -910,6 +910,7 @@ def project_status(root, manifest):
     lang, language_warning = i18n.resolve_language(manifest)
     if language_warning:
         findings.append(language_warning)
+    findings.extend(i18n.machine_language()[1])   # a bad key `language` of the machine config (K3): a warning, never an error
     context = {'lang': lang, 'mode': delivery_info(manifest)['mode'], 'approvals': approvals, 'runs': _run_ids(root), 'root': root, 'changes': PlanChangeTimes(root),
                'tracked': lambda: specs_info(root, manifest)['tracked']}
     report = {'schema': SCHEMA, 'status': 'PASS', 'project': name or f'{root.parent.name}/{root.name}', 'root': posix(root),

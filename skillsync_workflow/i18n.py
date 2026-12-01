@@ -5,19 +5,27 @@ The catalog is flat (`srv.wait.generic`), values are either a string or an objec
 status JSON are ready); keys `ui.*` go to the renderer (`catalog_for_client`) in the status JSON field `texts` together with `lang`;
 a renderer without `texts` falls back to its built-in Polish.
 `resolve_language` is the only source of truth for the manifest key `language` (default `pl`; unknown value = warning and `pl`).
+`effective_language` is the one place that settles the language of the texts a human sees: flag > machine config key `language` >
+manifest key `language` > default (`pl` in a project, `en` outside any project); it returns the language, its source and the warnings.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
+
+import yaml
 
 DEFAULT_LANGUAGE = 'pl'
 SUPPORTED_LANGUAGES = ('pl', 'en')
 CATALOG_DIR = Path(__file__).resolve().parent / 'data' / 'i18n'
 _PLURAL_FORMS = ('one', 'few', 'many', 'other')
 _PARAM = re.compile(r'\{(\w+)\}')
+NO_PROJECT_LANGUAGE = 'en'   # the language of the commands that run outside any project, when neither a flag nor the machine key sets one (Q14)
+# Closed list of the commands that run without a project (spec "Zakres"); a test compares it with the registered subcommands.
+COMMANDS_WITHOUT_PROJECT = ('setup', 'completion', 'servers', 'layers list', 'resources', 'language')
 
 
 def _safe(value, limit=40):
@@ -111,3 +119,70 @@ def t(lang, key, n=None, **params):
     if isinstance(value, dict):
         value = pick_plural(lang if lang in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE, value, n)
     return fmt(value, **({'n': n} if n is not None else {}), **params)
+
+
+def parse_language_flag(value):
+    """The value of a `--language` flag: exactly `pl` or `en`; anything else raises ValueError (the command answers with exit 2)."""
+    if isinstance(value, str) and value in SUPPORTED_LANGUAGES:
+        return value
+    raise ValueError(f"--language must be one of {', '.join(SUPPORTED_LANGUAGES)} (got {_safe(value)!r})")
+
+
+def _machine_config_path():
+    """The machine config file (`SKILLSYNC_CONFIG` or the default); the single place a test guard can hook into."""
+    from . import layers
+    return layers.config_path()
+
+
+def machine_language(path=None):
+    """`(language, warnings)` of the key `language` in the machine config. The language is `pl`, `en` or `None` (no file, no key, or
+    a value that cannot be used); `warnings` name the file, never its content, and an unreadable config is a warning, not an error
+    (the language then comes from the next source). Reading the key does not need a private file (a language is not a secret)."""
+    path = Path(path) if path else _machine_config_path()
+    where = str(path) if len(str(path)) <= 120 else '...' + str(path)[-117:]
+    try:
+        text = path.read_text(encoding='utf-8') if path.is_file() else None
+    except (OSError, UnicodeError):
+        return None, [f'machine config {where}: cannot be read; its key language is ignored']
+    if text is None:
+        return None, []
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None, [f'machine config {where}: not valid YAML; its key language is ignored']
+    if data is None:
+        return None, []
+    if not isinstance(data, dict):
+        return None, [f'machine config {where}: must be a mapping; its key language is ignored']
+    if 'language' not in data or data['language'] is None:
+        return None, []
+    value = data['language']
+    if isinstance(value, str) and value in SUPPORTED_LANGUAGES:
+        return value, []
+    return None, [f"machine config {where}: key 'language' must be one of {', '.join(SUPPORTED_LANGUAGES)} "
+                  f"(got {_safe(value)!r}); ignored"]
+
+
+def effective_language(manifest=None, *, flag=None, with_project=True, config_path=None):
+    """`(language, source, warnings)`; `source` is `flag`, `machine`, `manifest` or `default`.
+
+    Order: `flag` > machine config key > manifest key > default. With `with_project=False` (commands that run outside a project, Q14)
+    the manifest is not consulted and the default is `en`; in a project the default is `pl`. A server of a tab passes the manifest of
+    that tab. A bad `flag` raises ValueError (`parse_language_flag`); every other bad value is a warning and the next source decides."""
+    warnings = []
+    if flag is not None:
+        return parse_language_flag(flag), 'flag', warnings
+    machine, machine_warnings = machine_language(config_path)
+    warnings.extend(machine_warnings)
+    if machine:
+        manifest_warning = resolve_language(manifest)[1] if with_project else None
+        if manifest_warning:
+            warnings.append(manifest_warning)
+        return machine, 'machine', warnings
+    if with_project:
+        language, manifest_warning = resolve_language(manifest)
+        if manifest_warning:
+            warnings.append(manifest_warning)
+        has_key = isinstance(manifest, dict) and manifest.get('language') is not None
+        return language, ('manifest' if has_key and not manifest_warning else 'default'), warnings
+    return NO_PROJECT_LANGUAGE, 'default', warnings
