@@ -19,6 +19,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skill `feature`, `plan-details`:** a UI step with a layout criterion gets a real-browser measurement on edge data before its review, covering the page and the parent containers; tests without a layout engine (jsdom) do not prove it.
 - **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and `skillsync doctor` format warnings are cleared before "GO implement".
 - **Skill `agent-runtime-pitfalls`:** two pitfalls: a PowerShell double-quoted here-string treats the backtick as an escape; a `node_modules` junction to another checkout does not isolate the install.
+- **Skill `feature`, `review-loop`:** a second consecutive round with a new blocker or major of the same class is not patched path by path: one place all paths go through, a matrix test and a plan entry first; ask the user when no such place exists.
+- **Skill `pre-implement`:** for a behaviour change the gate searches the existing tests (also shared ones) and lists the assertions to change as file:line before the code.
+- **Skill `agent-runtime-pitfalls`:** a host safety check may reject a command with a zsh-only expansion; rewrite it with explicit arguments, and report a refusal of the operation itself instead of working around it.
 - **Core instructions `_base.md`:** new point on the acceptance by a word (only the user's line in the executing session, no consent file); router point 3 shortened (details in `workflow/references/lessons.md`), the sentence about the Stop hook moved to `feature/references/resources.md`.
 
 ## [2.1.0] - 2026-11-30

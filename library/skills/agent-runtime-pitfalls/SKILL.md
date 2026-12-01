@@ -24,6 +24,9 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   opcje opcjonalne buduj w tablicy (`args=(--opcja "$x"); cmd "${args[@]}"`) albo użyj
   `${=VAR}` świadomie. To samo w pętlach: `for x in "a b"; do set -- $x` nie rozbija `x`
   (brak `SH_WORD_SPLIT`); pisz `set -- ${=x}` albo osobne wywołania (`skillsync claim` zwracał BLOCKED przy poprawnych danych).
+- **Kontrola bezpieczeństwa hosta potrafi odrzucić polecenie z rozwinięciem właściwym tylko dla zsh**, zanim się wykona.
+  Przepisz je na jawne argumenty, które kontrola potrafi odczytać. Gdy odmowa dotyczy samej operacji, a nie zapisu
+  polecenia, nie obchodź jej, tylko zgłoś użytkownikowi.
 - **`command` to builtin powłoki — `xargs` go nie uruchomi** (`xargs: nie udało się
   uruchomić polecenia 'command'`); aliasy i tak nie działają w `xargs`, więc podawaj ścieżkę
   bezwzględną: `xargs -0 -I{} /usr/bin/cp --parents {} <cel>/` (skutek: snapshot
