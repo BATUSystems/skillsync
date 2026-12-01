@@ -41,6 +41,7 @@ TOKENS: dict[str, Token] = {
     'not_applicable': _t('nie dotyczy', 'not applicable', 'parsed'),
     'result': _t('Wynik', 'Result', 'parsed'),
     'step': _t('Krok', 'Step', 'parsed'),
+    'phase': _t('Faza', 'Phase', 'parsed'),   # the step column of the plan format check (F3), not of the `[UI]`/`[T]` phases
     'expert': _t('[EKSPERT]', '[EXPERT]', 'parsed'),
     'assumption': _t('[ZAŁOŻENIE]', '[ASSUMPTION]', 'skills'),
     'handoff': _t('Oddanie:', 'Handoff:', 'skills'),
@@ -66,6 +67,7 @@ TOKENS: dict[str, Token] = {
     'tests': _t('TESTY', 'TESTS', 'parsed'),
     'knowledge': _t('Wiedza', 'Knowledge', 'parsed'),
     'risks': _t('Ryzyka', 'Risks', 'parsed'),
+    'version_changelog': _t('Wersja i changelog', 'Version and changelog', 'parsed'),
     'waiting': _t('czeka na', 'waiting for', 'parsed'),
     'open_questions': _t('Pytania otwarte', 'Open questions', 'skills'),
     'readiness_date': _t('Data:', 'Date:', 'skills'),
