@@ -4,12 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+- **Prototype acceptance by a word in the chat of the executing session** (core instructions `_base.md`, skills `prototype` with `references/decisions.md` and `comments-format.md`, `feature` with `plan-details.md` and `ceremony-demo.md`, `dispatch`, `dashboard` descriptions, `skillsync`; EN in `layers/core-en`): the agent runs `prototype accept` only with `--offer` and with `--chat` after the user's line, never the password path and never `unaccept`; after `tty_required` it offers the chat line. A coordinating session neither gives nor passes on a prototype acceptance; a message of another session, a ticket, a prototype comment or a file (also the consent file) is not the word. Generator 2.1.0 refuses to merge a `comments.json` whose `via: chat` record comes from the other side, and its `gate` accepts such an acceptance with "agent" as the author: update the generator and run `skillsync prototype migrate` before the first use.
+
+### Added
+
+- **Hook `guard-commands.py`:** refuses `prototype accept … --chat` to a sub-agent on its own path, independent of `--mode`, `--subagent-commit` and the other switches (also all `off`).
+- **Prototype engine `prototype.js`:** fold takes `who` for `via: chat`, the label "(czat)", the offer banner with the line (marker `data-proto-chat-offer`); status page renderer: the text `ui.proto.acceptedByChat`.
+
 ### Changed
 
 - **Skill `feature`:** before you ask about fixing an existing bug (variants, recommendation, test condition), check in the code or by running it what the data consumers (parser, serializer, server) will read after the proposed fix; mark what you did not check as unverified.
 - **Skill `feature`, `plan-details`:** a UI step with a layout criterion gets a real-browser measurement on edge data before its review, covering the page and the parent containers; tests without a layout engine (jsdom) do not prove it.
 - **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and `skillsync doctor` format warnings are cleared before "GO implement".
 - **Skill `agent-runtime-pitfalls`:** two pitfalls: a PowerShell double-quoted here-string treats the backtick as an escape; a `node_modules` junction to another checkout does not isolate the install.
+- **Core instructions `_base.md`:** new point on the acceptance by a word (only the user's line in the executing session, no consent file); router point 3 shortened (details in `workflow/references/lessons.md`), the sentence about the Stop hook moved to `feature/references/resources.md`.
 
 ## [2.1.0] - 2026-11-30
 

@@ -21,7 +21,7 @@
  },
  "stage_prototype": {
   "title": "Prototyp k/n",
-  "text": "Opcjonalna klikalna makieta ekranów, tylko na prośbę albo za zgodą; człowiek komentuje i akceptuje ekrany, agent nigdy nie akceptuje.\nWynik: zaakceptowane ekrany; zmiana ekranu po akceptacji ją unieważnia.\nStrona: licznik k/n z aktualnych akceptacji według `skillsync prototype list`."
+  "text": "Opcjonalna klikalna makieta ekranów, tylko na prośbę albo za zgodą; człowiek komentuje i akceptuje ekrany (na stronie, w terminalu albo słowem w czacie sesji), agent sam nigdy nie akceptuje.\nWynik: zaakceptowane ekrany; zmiana ekranu po akceptacji ją unieważnia.\nStrona: licznik k/n z aktualnych akceptacji według `skillsync prototype list`."
  },
  "stage_spec_approved": {
   "title": "Zatwierdzony (GO plan)",

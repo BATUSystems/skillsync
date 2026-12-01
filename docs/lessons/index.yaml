@@ -116,6 +116,10 @@ lessons:
     title: "Commit przed iteracją (K40) i testy git: add z :(exclude) na ignorowanym pliku daje błąd, a pusty comments.json.lock łamie asercje „nic nie zapisano”"
     tags: [skillsync, git, prototype, testing, commit, lock, tests]
     paths: ['skillsync_workflow/prototype.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype.py']
+  - path: zgoda-slowem-wiazana-z-trescia-i-oferta.md
+    title: "Zgoda słowem musi wskazywać treść i konkretną ofertę: sam kod treści przepuszcza starą linię po zastąpieniu, wygaśnięciu albo unaccept"
+    tags: [skillsync, prototype, acceptance, consent, chat, replay, security, review]
+    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_chat_accept.py', 'tests/test_skillsync_protocol_tokens.py']
   - path: getpass-czyta-dev-tty-mimo-stdin.md
     title: "getpass czyta /dev/tty także przy stdin z rury: wymóg hasła z terminala trzeba sprawdzić przez stdin.isatty()"
     tags: [skillsync, python, getpass, tty, security, prototype, cli]

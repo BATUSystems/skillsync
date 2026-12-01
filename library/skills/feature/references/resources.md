@@ -8,7 +8,7 @@ Równoległość wymaga **niezależnych zależności, plików i zasobów**, nie 
 - Domyślnie jeden aktywny proces testowy na wspólną bazę, port i katalog build/coverage.
   Dotyczy także testów `test-writer`, implementera i hooków. Testy równoległe tylko po
   potwierdzeniu izolacji wszystkich tych zasobów. Osobny worktree nie izoluje bazy ani portów.
-- Testy w tym workflow uruchamia przydzielony agent, nie automatyczny hook `Stop`.
+- Testy w tym workflow uruchamia przydzielony agent, nie automatyczny hook `Stop`; hook nie dubluje runnera.
   `skillsync` usuwa własny hook testowy w projektach z `feature`; cudze hooki pozostawia.
   Przed testami sprawdź, czy pozostałe hooki także nie uruchamiają tego samego zestawu.
 - Agent bez przydziału zasobów raportuje `NOT_RUN` i oddaje komendę runnerowi. Nie czeka

@@ -8,7 +8,7 @@ Parallelism needs **independent dependencies, files and resources**, not just di
 - By default one active test process per shared database, port and build/coverage directory.
   This includes the tests of `test-writer`, the implementer and hooks. Parallel tests only after
   the isolation of all these resources is confirmed. A separate worktree isolates neither the database nor the ports.
-- In this workflow the tests are run by the assigned agent, not by the automatic `Stop` hook.
+- In this workflow the tests are run by the assigned agent, not by the automatic `Stop` hook; the hook does not duplicate the runner.
   `skillsync` removes its own test hook in projects with `feature`; it leaves other hooks alone.
   Before testing, check that the remaining hooks do not run the same suite too.
 - An agent without a resource grant reports `NOT_RUN` and hands the command to the runner. It does not wait

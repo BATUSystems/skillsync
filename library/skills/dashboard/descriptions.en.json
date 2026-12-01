@@ -21,7 +21,7 @@
  },
  "stage_prototype": {
   "title": "Prototype k/n",
-  "text": "An optional clickable mockup of screens, only on request or with consent; a human comments on and accepts the screens, the agent never accepts.\nResult: accepted screens; changing a screen after acceptance invalidates it.\nPage: the k/n counter of current acceptances according to `skillsync prototype list`."
+  "text": "An optional clickable mockup of screens, only on request or with consent; a human comments on and accepts the screens (on the page, in the terminal or with a word in the chat of the session), the agent never accepts on its own.\nResult: accepted screens; changing a screen after acceptance invalidates it.\nPage: the k/n counter of current acceptances according to `skillsync prototype list`."
  },
  "stage_spec_approved": {
   "title": "Approved (GO plan)",

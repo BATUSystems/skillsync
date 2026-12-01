@@ -465,7 +465,7 @@ JS_TAIL = r"""
       const detail = { schema: 1, slug: 'run-alpha', title: 'Alpha', format: 2, version: 'a'.repeat(64), iteration: 3, writing: null, sourceWrites: false, iterations: [1, 2],
         can: { accept: true, restore: true, project: true }, problems: [{ screen: 's9', problem: 'unclosed' }], threadsMore: 2,
         screens: [{ id: 's1', title: 'One', hash: 'b'.repeat(64), state: 'accepted', acceptedBy: 'ola', canUnaccept: true },
-          { id: 's2', title: 'Two', hash: 'c'.repeat(64), state: 'stale', canUnaccept: false }, { id: 's3', title: '', hash: 'd'.repeat(64), state: 'pending', canUnaccept: false }],
+          { id: 's2', title: 'Two', hash: 'c'.repeat(64), state: 'stale', acceptedBy: 'ola', acceptedVia: 'chat', canUnaccept: false }, { id: 's3', title: '', hash: 'd'.repeat(64), state: 'pending', canUnaccept: false }],
         threads: [{ id: 't1', screen: 's1', status: 'open', author: 'ola', at: '2026-01-12T11:00:00Z', text: 'note', messages: 2, canResolve: true, canDelete: true }] };
       const answers = [null, 'stale_view', 'forbidden_role', 'prototypes_not_served', 'cid_conflict', 'other'];
       let view = detail;
@@ -650,6 +650,14 @@ class EnglishRenderer(unittest.TestCase):
         unused = sorted(key for key in set(self.en) - used - {"ui.title.loading", "ui.page.title"} if not key.startswith(("ui.wt.", "ui.history.")))
         self.assertEqual(unused, [], "keys not reached by any scenario (add a scenario that shows them)")
         self.assertEqual(sorted(used - set(self.en)), [], "the renderer asked for a key that the catalog does not have")
+
+    def test_the_source_of_an_acceptance_by_a_word_in_the_chat_is_shown(self):
+        """CORE-2101-ACCEPTWORD (spec p. 10, AK7): a screen accepted by a word in the chat (`acceptedVia: chat`) names the chat beside the person;
+        another one (control: s1, no `acceptedVia`) does not."""
+        lines = self.out["runs"]["protos-actions"].split("\n")
+        self.assertIn("accepted by: ola (chat)", lines)
+        self.assertIn("accepted by: ola", lines, "control: an acceptance without a source")
+        self.assertEqual(self.pl["ui.proto.acceptedByChat"], "akceptacja: {who} (czat)")
 
     def test_questions_tab_texts_in_english(self):
         """CORE-QTAB: the new `ui.q.*` texts with their parameters in the English run of the overflow scenario and of the empty realize group."""

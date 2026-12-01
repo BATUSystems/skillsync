@@ -483,6 +483,7 @@
   "ui.progress.pendingTip": "Kroki zgłoszone jako zrobione w checkpointach ({ids}), jeszcze niezaznaczone [x] w planie — czekają na review",
   "ui.proto.acceptProject": "Akceptacja całego projektu",
   "ui.proto.acceptedBy": "akceptacja: {who}",
+  "ui.proto.acceptedByChat": "akceptacja: {who} (czat)",
   "ui.proto.act.accept": "Akceptuj ekran",
   "ui.proto.act.delete": "Usuń wątek",
   "ui.proto.act.project": "Akceptuj cały projekt",

@@ -58,7 +58,7 @@ skillsync dashboard show <projekt> [--json] [--plan docs/plans/<plik>.md]   # je
 - Kafelek Akt I ma przycisk „Otwórz specyfikację”, Akt II „Otwórz plan” (gdy plik istnieje): przejście do zakładki
   **Dokumenty** z otwartym plikiem.
 - Zakładka **Prototypy** (gdy są prototypy; bez logowania): tytuł, iteracja, ekrany zaakceptowane i nieaktualne, znacznik zapisu, wątki, komentarze po akceptacji, bramka planu i „Otwórz” (nowa karta). Przy `prototype.frame` także „Pokaż w zakładce” (ramka w sandboxie; dopóki jest na ekranie, przycisków zgód nie ma).
-  Zalogowany ma „Zaloguj w prototypach” (przekazanie sesji bez ról `approver`, `acceptor`, `developer`) i widok „Akceptacje i wątki” bez ramki (akcje z oknem potwierdzenia, prawo według ról).
+  Zalogowany ma „Zaloguj w prototypach” (przekazanie sesji bez ról `approver`, `acceptor`, `developer`) i widok „Akceptacje i wątki” bez ramki (akcje z oknem potwierdzenia, prawo według ról; akceptacja słowem w czacie ma przy autorze dopisek „(czat)”, bez cytatu linii).
 - Wrapper projektu (np. `scripts/status.sh`) i port w tunelu dodaje projekt, nie ten skill.
 
 ## Zakładki worktree i Historia

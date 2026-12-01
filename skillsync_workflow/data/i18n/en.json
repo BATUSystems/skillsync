@@ -466,6 +466,7 @@
   "ui.progress.pendingTip": "Steps reported as done in the checkpoints ({ids}), not yet ticked [x] in the plan - they wait for review",
   "ui.proto.acceptProject": "Accept the whole project",
   "ui.proto.acceptedBy": "accepted by: {who}",
+  "ui.proto.acceptedByChat": "accepted by: {who} (chat)",
   "ui.proto.act.accept": "Accept the screen",
   "ui.proto.act.delete": "Delete the thread",
   "ui.proto.act.project": "Accept the whole project",

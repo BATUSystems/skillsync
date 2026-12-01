@@ -226,6 +226,9 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
   `--delivery` to `direct` tylko przy `delivery.mode: direct`, inaczej `pr`; `--base` z `delivery.base`, a bez niej z `origin/HEAD`
   repozytorium projektu (git szuka w górę). Przy `off` wpis nie ma tych argumentów; wpis bez nich działa bez granicy publikacji.
   `doctor` zgłasza dryf argumentów i złą wartość klucza.
+- Odmowa `prototype accept … --chat` dla podumysła (akceptacja słowem) nie ma argumentu ani klucza manifestu: działa w każdym wpisie
+  `guard-commands.py`, przed resztą haka i także przy wszystkich przełącznikach `off` (wtedy hak czyta wejście, zamiast od razu kończyć).
+  Granice rozpoznawania: [security](security.md#akceptacja-prototypu-słowem).
 - `session-context.py` wstrzykuje do kontekstu do 2000 znaków (projekt, `delivery.mode`, plan z `skillsync status`,
   liczba ostrzeżeń `subagent-report`, jedna linia, gdy `status` zgłasza niezlinkowane skille claude: `linkage_status` w `skillsync_workflow/linkage.py`,
   ta sama funkcja zasila zbiorczy błąd `doctor`, pola `route` i `status` oraz wiersz na stderr; hak instaluje `link`, więc świeży klon go nie ma). Limit czasu CLI: 2 s; brak wyniku = pominięta sekcja.

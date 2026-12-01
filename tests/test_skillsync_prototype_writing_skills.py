@@ -35,7 +35,7 @@ REQUIRED = [
     ('dec-writing-done', DECISIONS, r'5\. ponownie `ids <projekt> <slug> --check`, sprawdzenie, że slug jest na stronie głównej `serve`, i `writing <projekt> <slug> done`'),
     ('skill-sygnal', SKILL, r'Marker to sygnał koordynacji, nie autoryzacja'),
     ('skill-dwóch-agentow', SKILL, r'wygrywa ostatni `start`, a pierwszy `done` zdejmuje marker dla obu'),
-    ('skill-accept-zakaz', SKILL, r'Agent nadal nigdy nie uruchamia `accept`'),
+    ('skill-accept-zakaz', SKILL, r'Agent nadal nigdy nie uruchamia `accept` drogą hasłową ani `unaccept`'),
     ('skill-wait-writing', SKILL, r'`gate` zwraca powód `writing`, a `wait` czeka dalej'),
     ('skillsync-komenda', SKILLSYNC, r'`writing <projekt> <slug> start\|done\|status \[--ttl <s>\] \[--by <login>\]`'),
     ('skillsync-kody', SKILLSYNC, r'`BLOCKED` z `error`: `needs_migration` \(prototyp bez `comments\.json`\), `lock_timeout`.*`invalid_args`'),
@@ -50,6 +50,26 @@ def norm(text):
 
 def read(rel):
     return norm((Path(LIB) / rel).read_text(encoding='utf-8'))
+
+
+ACCEPT_RULE = ('agent uruchamia `skillsync prototype accept` tylko z `--offer` oraz z `--chat` po dosłownej linii użytkownika '
+               'w swojej sesji; nigdy drogą hasłową')
+# Zdanie pozwalające agentowi na `accept`/`unaccept` bez zawężenia „tylko z `--offer`” (np. droga hasłowa z `--by`).
+PERMISSIVE = re.compile(r'agent (?:sam )?(?:uruchamia|wykonuje) `(?:skillsync prototype )?(?:un)?accept[^`]*`(?! tylko z `--offer`)', re.I)
+
+
+def accept_rule_problems(text):
+    """Braki reguły akceptacji w tekście skilla: `rule`, `password`, `unaccept`, `permissive`."""
+    problems = []
+    if ACCEPT_RULE not in text:
+        problems.append('rule')
+    if 'nigdy drogą hasłową' not in text:
+        problems.append('password')
+    if 'nigdy `unaccept`' not in text:
+        problems.append('unaccept')
+    if PERMISSIVE.search(text):
+        problems.append('permissive')
+    return problems
 
 
 def writing_examples():
@@ -130,9 +150,18 @@ class WritingSkillPhraseTests(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
 
     def test_agent_never_accepts(self):
+        """CORE-2101-ACCEPTWORD p. 9: agent tylko `--offer` i `--chat` po słowie; nigdy droga hasłowa ani `unaccept`."""
+        self.assertEqual(accept_rule_problems(read(SKILL)), [])
+
+    def test_the_accept_rule_check_can_fail(self):
         text = read(SKILL)
-        self.assertIn('agent nigdy nie uruchamia `skillsync prototype accept`', text)
-        self.assertNotRegex(text, r'agent (uruchamia|wykonuje) `(skillsync prototype )?accept`')
+        for name, broken in (('rule', text.replace(ACCEPT_RULE, 'agent akceptuje')),
+                             ('password', text.replace('nigdy drogą hasłową', 'także drogą hasłową')),
+                             ('unaccept', text.replace('nigdy `unaccept`', 'także `unaccept`')),
+                             ('permissive', text + ' Agent uruchamia `skillsync prototype accept --by x --all`.'),
+                             ('permissive', text + ' agent wykonuje `unaccept`.')):
+            with self.subTest(case=name):
+                self.assertIn(name, accept_rule_problems(broken))
 
 
 @SKIP

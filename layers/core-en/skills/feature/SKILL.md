@@ -200,7 +200,8 @@ defines the format; `pre-implement` checks contract changes and high risk.
    A plan with UI gets in its header a line `Prototype: <root>/<slug>` for every prototype created for this change.
    A plan with UI with a line `Prototype: <root>/<slug>` has a prototype gate: run `skillsync prototype gate` before asking
    for “GO implement” and again after receiving it. FAIL = refusal to start act III with a list of gaps, BLOCKED = a report.
-   Prototype acceptance is not plan approval; the agent never runs `skillsync prototype accept` or `unaccept`.
+   Prototype acceptance is not plan approval; the agent runs `skillsync prototype accept` only with `--offer` and with `--chat`
+   after the user's verbatim line in its own session; never the password path and never `unaccept` (a subagent never `--chat`).
    Exception and details: [plan](references/plan-details.md#prototype-gate).
    A plan with `[UI]` phases has a per-phase gate (the `[UI]` marker in the steps table): a `[UI]` phase starts only after `skillsync prototype gate
    <project> --plan <plan> --phase <Fn>` (FAIL or BLOCKED = the phase does not start; no JSON with exit code 2 = BLOCKED), and the request

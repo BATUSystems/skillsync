@@ -147,6 +147,7 @@ prototype:
   guidelines: docs/design/prototype.md  # opcjonalnie
   commit_before_iteration: false        # opcjonalnie
   dark_theme: true                      # opcjonalnie; false = prototypy bez ciemnego motywu
+  chat_accept: true                     # opcjonalnie; false = bez akceptacji słowem w czacie sesji
   public_url: https://proto.example.org # opcjonalnie
   port: 5130                            # opcjonalnie
 ```
@@ -171,6 +172,8 @@ Błąd wartości to błąd walidacji z nazwą klucza: `doctor` go zgłasza, a ko
 Nieznany klucz w `prototype.theme` daje ostrzeżenie `doctor` z listą znanych kluczy.
 
 `dark_theme` (bool, domyślnie `true`): `false` wyłącza ciemny motyw prototypów i ukrywa przycisk „Motyw” w pasku silnika (strona zawsze jasna, także przy ciemnym systemie i zapamiętanym wyborze). `init` i `migrate` zapisują na znaczniku `<html>` atrybuty `data-theme="light" data-proto-dark="off"` (poza `<head>` i ekranami, więc hashe ekranów i akceptacje zostają ważne); istniejące prototypy dostają to przez `skillsync prototype migrate`, a `sync --check` ostrzega, dopóki go nie wykonasz. Wartość inna niż `true`/`false` to błąd walidacji (`doctor`).
+
+`chat_accept` (bool, domyślnie `true`): droga akceptacji prototypu słowem w czacie sesji (`prototype accept --offer` i `--chat`, [prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji)). `false` wyłącza ofertę i zapis (`BLOCKED chat_accept_disabled`); zapisanych już akceptacji nie cofa (to robi tylko `unaccept` na stronie). Droga działa dopiero z kluczem `prototype.chat_acceptor` w configu maszyny ([configuration](configuration.md#pozostałe-klucze)), którego w manifeście nie ma. Wartość inna niż `true`/`false` to błąd walidacji: `doctor` go zgłasza, a `accept --offer`/`--chat` odmawia z listą błędów, zanim sprawdzi cokolwiek innego.
 
 `port` (liczba całkowita 1024-65535) to port serwera prototypów tego projektu: domyślny port `prototype serve` (flaga `--port` wygrywa; bez klucza 4445), port sprawdzany przez stronę statusu dla zakładek innych worktree (zakładkę startową obsługuje własny origin prototypów serwera strony, [cli](cli.md)) i domyślny adres `prototype question url`. Dzięki jednemu kluczowi serwer i strona statusu zgadzają się co do portu; `doctor` zgłasza błędną wartość. `public_url` to adres, pod którym eksperci otwierają serwer prototypów (np. koniec tunelu ssh albo odwrotne proxy): http(s), bez danych logowania, zapytania i fragmentu; końcowy `/` jest obcinany. Zmienna środowiskowa `SKILLSYNC_PROTOTYPE_PUBLIC_URL` ma pierwszeństwo przed manifestem. Adres trafia do `prototype question url`, pola `url` w `prototype question add` (także gdy serwer nie działa lokalnie) i dodatkowej linii „Adres publiczny” komunikatu `prototype serve`; `prototype link` zostaje lokalny. Błędna wartość w manifeście to błąd walidacji (`doctor`), a w zmiennej BLOCKED `invalid_public_url`.
 

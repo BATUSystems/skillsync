@@ -103,6 +103,40 @@ Konto bez roli `developer`, `acceptor` ani `expert` (domyślnie `commenter`) dos
 - Zapisy są limitowane (60 na 60 s per login, 50 komentarzy na pytanie, progi rozmiaru pliku 768/896/1024 KiB). Ryzyko rezydualne: złośliwe
   konto może wypełnić plik komentarzami i zużyć rezerwę na odpowiedzi; wymaga to interwencji programisty (usunięcie konta, odtworzenie pliku z gita).
 
+## Akceptacja prototypu słowem
+
+Droga `prototype accept --offer` / `--chat` ([prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji)) zapisuje akceptację bez
+terminala i hasła. **Granica zaufania:** opiera się na tym, że linię w czacie sesji wykonawcy wpisał człowiek, a sesja ją wiernie
+przekazała. To to samo zaufanie, na którym stoją `GO` i `CP` w terminalu, i jest słabsze niż hasło z TTY, którego agent nie zna.
+Strona, `gate` i `comments` pokazują źródło (`(czat)`, `via: chat`), a rekord niesie cytat linii (`quote`) i `offerId`.
+
+Zabezpieczenia: kod treści (8 znaków hex z hashy ekranów oferty) i znacznik oferty (6 znaków hex losowego `offerId`) w linii,
+oferta ważna 24 h, zużywana przed zapisem, jedna transakcja pod blokadą `comments.json`; włączona domyślnie, ale działa dopiero
+z `prototype.chat_acceptor` w configu maszyny; wyłącznik `prototype.chat_accept: false`.
+
+Ograniczenia (ryzyko rezydualne):
+
+- **`comments.json` nie ma ochrony integralności.** Kto może pisać w repozytorium (także agent), może dopisać operację `accept` z `via: chat`
+  bez oferty i bez słowa; kontrola drogi `--chat` dotyczy tylko tej komendy. Przegląd zmian `comments.json` w diffie zostaje potrzebny.
+- **`who` to właściciel wskazany w configu maszyny, nie zweryfikowana osoba.** Komenda sprawdza konto `prototype.chat_acceptor`
+  (rola, `mustChange`) w pliku kont głównego checkoutu, ale nie to, kto wpisał linię.
+- **Agent może wskazać inny config** (`SKILLSYNC_CONFIG`) albo zmienić config maszyny. Config musi przejść kontrolę prywatności
+  (`machine_config_not_private`), a raport `--chat` i `doctor` podają ścieżkę i ostrzegają o `SKILLSYNC_CONFIG`; nie blokuje to
+  agenta, który ma prawo zapisu do takiego pliku.
+- **Powtórka znacznika sprzed dwóch ofert.** Nowa oferta nie powtarza znacznika poprzedniej oferty ani `offerId` z dziennika, ale
+  znacznik oferty wcześniejszej, zastąpionej bez zużycia, nie jest pamiętany: stara linia do niej przejdzie z prawdopodobieństwem 2^-24,
+  jeśli trafi na ofertę o tej samej treści, iteracji i trybie.
+- **Serwer prototypów bez `--login-to-view` wydaje całe operacje** (także cytat linii, `who` i `offerId`) i bieżącą ofertę z linią
+  każdemu, kto zna adres (jak resztę dziennika, sekcja wyżej). Redakcja anonima dotyczy widoku z redakcją: bez oferty, cytatu i loginu.
+- **Hak `guard-commands.py` odmawia podumysłowi `prototype accept … --chat`** (także `--chat=…` i skróty `--c`, `--ch`, `--cha`, przez
+  `skillsync`, `python -m skillsync_workflow`, ścieżkę wrappera i `test-run -- …`), osobną ścieżką niezależną od `hooks.subagent_commit`,
+  `--mode` strażnika usuwania (także `off` i `warn`) i reszty przełączników; `SKILLSYNC_GUARD_EXCEPT` jej nie zdejmuje, a `--offer`
+  przechodzi. To zabezpieczenie przed pomyłką, nie granica bezpieczeństwa. Hak nie rozpoznaje `uv run`, `uvx` ani `pipx run`,
+  heredoca do powłoki, `python -c` z importem pakietu, `pythonw`, cytowania `$'…'`, skryptów, zmiennych, aliasów ani narzędzi poza
+  `Bash`; błąd własnej ścieżki przepuszcza komendę z notą na stderr. Poza Claude Code (i w projektach bez haka) obowiązuje tylko reguła.
+- **Wersja 2.1.0** przyjmuje taką akceptację w `gate` (z autorem „agent”), a jej sterownik scalania odmawia, gdy rekord `via: chat` przychodzi z drugiej strony
+  ([upgrading](upgrading.md#przejście-210--220)).
+
 ## Warstwy bez symlinków
 
 Repo warstwy nie może zawierać symlinków, junctions ani reparse points, także na ścieżce do `subdir` warstwy oraz

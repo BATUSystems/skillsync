@@ -7,6 +7,7 @@ Lessons are read mainly by subagents — the orchestrator gives them the record 
 index.yaml has version: 1 and a lessons: list of path/title/tags/paths. The path is relative
 to the index and does not leave the directory. The task router reads the index and then the selected records.
 Do not load all lessons and do not write the whole history into _base.md.
+Boundary rules stay in the instructions; evidence and experience in the indexed records.
 
 A Markdown record has YAML title, tags (a list of topics), paths (optional patterns).
 Content (an executable form for agents): Symptom → Cause → Rule → How to detect; evidence (log, test, commit),

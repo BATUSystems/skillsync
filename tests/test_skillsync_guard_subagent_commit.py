@@ -390,5 +390,176 @@ class FailOpen(HookCase):
         self.assert_denied('git commit -m x')   # the control: with valid input the same hook does refuse
 
 
+# --- CORE-2101-ACCEPTWORD AK6, D6: `skillsync prototype accept ... --chat` is refused to a sub-agent by its own path --------------------------------
+CHAT_HINT = 'podumysł nie zapisuje akceptacji'
+LINE = '"AKCEPTUJĘ demo v2 a1b2c3-x9y8 wszystkie"'
+CHAT_FORBIDDEN = [
+    'skillsync prototype accept . --chat %s' % LINE, 'skillsync prototype accept --chat %s .' % LINE, "skillsync prototype accept . --chat='AKCEPTUJĘ demo v1 a-b wszystkie'",
+    'skillsync prototype accept . --json --chat %s' % LINE, 'skillsync prototype accept --chat x --json proj', 'skillsync prototype accept . --cha x',
+    'skillsync prototype accept . --ch x', 'skillsync prototype accept . --c x', 'skillsync prototype accept . --offer --chat x',
+    # composition and wrappers the guard strips
+    'cd proj && skillsync prototype accept . --chat x', 'true; skillsync prototype accept . --chat x', 'false || skillsync prototype accept . --chat x',
+    'ls\nskillsync prototype accept . --chat x', "bash -c 'skillsync prototype accept . --chat x'", 'bash -lc "cd p && skillsync prototype accept . --chat x"',
+    "sh -c 'skillsync prototype accept . --chat x'", "sudo bash -c 'skillsync prototype accept . --chat x'", "eval 'skillsync prototype accept . --chat x'",
+    'sudo skillsync prototype accept . --chat x', 'sudo -u bob skillsync prototype accept . --chat x', 'env A=1 skillsync prototype accept . --chat x',
+    'FOO=1 skillsync prototype accept . --chat x', 'timeout 60 skillsync prototype accept . --chat x', 'command skillsync prototype accept . --chat x',
+    'nohup skillsync prototype accept . --chat x', 'flock /tmp/l skillsync prototype accept . --chat x', "flock /tmp/l -c 'skillsync prototype accept . --chat x'",
+    'systemd-run --user --scope -q -p MemoryMax=1G skillsync prototype accept . --chat x', 'echo $(skillsync prototype accept . --chat x)',
+    'echo `skillsync prototype accept . --chat x`', "SKILLSYNC_GUARD_EXCEPT='zgoda' skillsync prototype accept . --chat x",
+    # the program: the wrapper by path, the package as a module, a Windows console script
+    '/opt/tools/skillsync prototype accept . --chat x', './skillsync prototype accept . --chat x', '~/.local/bin/skillsync prototype accept . --chat x',
+    'skillsync.exe prototype accept . --chat x', 'python3 ~/.local/bin/skillsync prototype accept . --chat x', 'python3 skillsync prototype accept . --chat x',
+    'python3 -m skillsync_workflow prototype accept . --chat x', 'python3 -m skillsync_workflow.cli prototype accept . --chat x',
+    'python3.11 -I -m skillsync_workflow prototype accept . --chat x', 'python3 -Im skillsync_workflow prototype accept . --chat x',
+    'python3 -X utf8 -m skillsync_workflow prototype accept . --chat x', 'py -3 -m skillsync_workflow prototype accept . --chat x',
+    'python.exe -m skillsync_workflow prototype accept . --chat x', 'python3 skillsync_workflow prototype accept . --chat x',
+    'PYTHONPATH=. python3 -m skillsync_workflow prototype accept . --chat x',
+    # through `skillsync test-run ... -- <command>`
+    'skillsync test-run --run r --step s -- skillsync prototype accept . --chat x',
+]
+CHAT_ALLOWED = [
+    'skillsync prototype accept . --offer demo', 'skillsync prototype accept . --offer --screen s1 demo', 'skillsync prototype accept --help',
+    'skillsync prototype gate . demo', 'skillsync prototype unaccept . demo --by x', 'skillsync prototype comments . demo', 'skillsync status .',
+    'echo "skillsync prototype accept . --chat x"', "printf '%s' 'skillsync prototype accept . --chat x'", 'grep -- "--chat" docs/prototypes.md',
+    'git commit -m "skillsync prototype accept . --chat x"', 'cat <<EOF\nskillsync prototype accept . --chat x\nEOF', 'ls skillsync prototype accept --chat',
+    'python3 -c "print(\'skillsync prototype accept --chat x\')"', "bash -c 'echo skillsync prototype accept --chat x'", 'skillsync-ctl status',
+    'python3 -m unittest tests.test_skillsync_prototype_chat_accept', 'skillsync prototype accept-x . --chat x', 'skillsync accept . --chat x',
+    'skillsync prototype question add . --chat x', 'python3 -m other_tool prototype accept . --chat x',
+]
+OFF_EVERYWHERE = ('--mode', 'off', '--attribution', 'off', '--tests', 'off', '--subagent-commit', 'off', '--publish-boundary', 'off')
+SWITCHES = [(), ('--mode', 'off', '--attribution', 'off'), OFF_EVERYWHERE, ('--mode', 'warn', '--attribution', 'warn'), ('--subagent-commit', 'off'),
+            ('--subagent-commit', 'warn'), ('--subagent-commit', 'deny'), ('--mode', 'deny', '--attribution', 'on', '--tests', 'warn'),
+            ('--mode', 'deny', '--attribution', 'on', '--publish-boundary', 'deny', '--delivery', 'direct')]
+
+
+class ChatAccept(HookCase):
+    def chat(self, command, *args, agent_id=SUB, **kwargs):
+        return self.run_hook(command, *args, agent_id=agent_id, **kwargs)
+
+    def assert_chat_denied(self, command, *args, **kwargs):
+        rc, out, err = self.chat(command, *args, **kwargs)
+        self.assertEqual(rc, 2, 'not denied: %r %r (stdout=%r stderr=%r)' % (command, args, out, err))
+        self.assertIn(CHAT_HINT, err, command)
+        self.assertIn('sesja wykonawcy', err, command)
+        self.assertNotIn('Traceback', err)
+        self.assertEqual(out.strip(), '', 'a refusal is exit 2 with stderr, not a JSON decision')
+
+    def assert_chat_passes(self, result, command=''):
+        rc, out, err = result
+        self.assertEqual(rc, 0, '%r: %r' % (command, err))
+        self.assertNotIn(CHAT_HINT, err, command)
+
+    def test_every_form_from_a_subagent_is_denied_with_its_own_hint(self):
+        for command in CHAT_FORBIDDEN:
+            with self.subTest(command=command):
+                self.assert_chat_denied(command)
+
+    def test_the_path_does_not_depend_on_any_other_switch_even_all_of_them_off(self):
+        """D6: `main` returns early when every other part is off; the path still runs there (and never needs `--subagent-commit`)."""
+        for args in SWITCHES:
+            for command in ('skillsync prototype accept . --chat x', "bash -c 'cd p && python3 -m skillsync_workflow prototype accept . --chat=x'"):
+                with self.subTest(args=args, command=command):
+                    self.assert_chat_denied(command, *args)
+            with self.subTest(args=args, control='offer'):
+                self.assert_chat_passes(self.chat('skillsync prototype accept . --offer demo', *args), 'offer')
+
+    def test_text_in_arguments_and_other_commands_pass_while_the_control_is_denied(self):
+        self.assert_chat_denied('skillsync prototype accept . --chat control')   # the control: the negatives below are not vacuous
+        for args in ((), OFF_EVERYWHERE):
+            for command in CHAT_ALLOWED:
+                with self.subTest(args=args, command=command):
+                    self.assert_chat_passes(self.chat(command, *args), command)
+
+    def test_the_offer_of_a_subagent_is_not_refused(self):
+        """Spec p. 8 refuses only `--chat`; `--offer` alone is not this path (the rule, not the hook, says who makes the offer)."""
+        self.assert_chat_denied('skillsync prototype accept . --offer --chat x')
+        for args in SWITCHES:
+            with self.subTest(args=args):
+                rc, out, err = self.chat('skillsync prototype accept . --offer demo', *args)
+                self.assertEqual(rc, 0, err)
+                self.assertNotIn(CHAT_HINT, err)
+
+    def test_the_main_session_passes_in_every_switch(self):
+        for args in SWITCHES:
+            for command in CHAT_FORBIDDEN[:12] + ['python3 -m skillsync_workflow prototype accept . --chat x', "bash -c 'skillsync prototype accept . --chat x'"]:
+                with self.subTest(args=args, command=command):
+                    self.assert_chat_passes(self.chat(command, *args, agent_id=None), command)
+        self.assert_chat_denied('skillsync prototype accept . --chat x')   # the control: the same command from a sub-agent
+
+    def test_falsy_and_non_string_agent_ids_are_the_main_session_and_a_whitespace_one_is_a_subagent(self):
+        command = 'skillsync prototype accept . --chat x'
+        for value in ('', None, 0, False, [], {}, 123, ['a'], {'id': 1}, True, 1.5):
+            for args in ((), OFF_EVERYWHERE):
+                with self.subTest(agent_id=value, args=args):
+                    data = self.payload(command)
+                    data['agent_id'] = value
+                    result = self.raw(json.dumps(data), *args)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn(CHAT_HINT, result.stderr.decode('utf-8', 'replace'))
+        for value in ('  ', '\t'):
+            with self.subTest(agent_id=value):
+                data = self.payload(command)
+                data['agent_id'] = value
+                result = self.raw(json.dumps(data), *OFF_EVERYWHERE)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(CHAT_HINT, result.stderr.decode('utf-8', 'replace'))
+
+    def test_the_one_time_exception_does_not_lift_it(self):
+        for env in ({}, {'SKILLSYNC_GUARD_EXCEPT': 'zgoda'}):
+            with self.subTest(env=env):
+                self.assert_chat_denied("SKILLSYNC_GUARD_EXCEPT='zgoda' skillsync prototype accept . --chat x", env=env)
+                self.assert_chat_denied('skillsync prototype accept . --chat x', *OFF_EVERYWHERE, env=env)
+
+    def test_a_commit_refusal_of_the_same_subagent_still_works_next_to_it(self):
+        self.assert_denied('git commit -m x')
+        rc, _, err = self.sub('skillsync prototype accept . --chat x; git commit -m y', 'deny')
+        self.assertEqual(rc, 2, err)
+        self.assertIn(CHAT_HINT, err)
+
+    def test_garbage_input_with_every_switch_off_is_fail_open(self):
+        for stdin in (b'', b'{not json', b'[]', b'null', b'{}', b'{"tool_name":"Bash","tool_input":null}', b'\xff\xfe\x00'):
+            with self.subTest(stdin=stdin):
+                result = self.raw(stdin, *OFF_EVERYWHERE)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), b'')
+        data = self.payload('skillsync prototype accept . --chat x', SUB)
+        data['tool_name'] = 'Read'
+        self.assertEqual(self.raw(json.dumps(data), *OFF_EVERYWHERE).returncode, 0)
+        self.assert_chat_denied('skillsync prototype accept . --chat x', *OFF_EVERYWHERE)   # the control
+
+    def test_odd_and_long_text_never_crashes_and_is_still_judged(self):
+        for command in ('skillsync prototype accept . --chat "unterminated', "skillsync prototype accept --chat 'x", 'skillsync prototype accept $(',
+                        'skillsync', 'skillsync prototype', 'python3 -m', 'python3 -X', 'skillsync test-run --', 'x' * 100000):
+            with self.subTest(command=command[:40]):
+                rc, out, err = self.chat(command, *OFF_EVERYWHERE)
+                self.assertIn(rc, (0, 2))
+                self.assertNotIn('Traceback', err)
+        self.assert_chat_denied('echo %s; skillsync prototype accept . --chat x' % ('x' * 200000), *OFF_EVERYWHERE)
+        self.assert_chat_denied('skillsync prototype accept . --chat "unterminated', *OFF_EVERYWHERE)   # an open quote still shows `--chat`
+
+    def test_an_own_failure_of_the_path_is_fail_open_with_a_note(self):
+        """The hook imported as a module: an exception inside the path lets the command through (exit 0) and says so on stderr."""
+        import importlib.util
+        import io
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location('guard_commands_chat_failure', self.hook)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        payload = json.dumps(self.payload('skillsync prototype accept . --chat x', SUB)).encode('utf-8')
+        for args in ([], list(OFF_EVERYWHERE)):
+            with self.subTest(args=args):
+                err = io.StringIO()
+                with mock.patch.object(module, '_chat_accept_words', side_effect=RuntimeError('boom')), \
+                        mock.patch.object(module.sys, 'stdin', io.TextIOWrapper(io.BytesIO(payload))), mock.patch.object(module.sys, 'stderr', err):
+                    rc = module.main(args)
+                self.assertEqual(rc, 0, err.getvalue())
+                self.assertIn('akceptacji', err.getvalue())
+                self.assertIn('boom', err.getvalue())
+        err = io.StringIO()
+        with mock.patch.object(module.sys, 'stdin', io.TextIOWrapper(io.BytesIO(payload))), mock.patch.object(module.sys, 'stderr', err):
+            self.assertEqual(module.main(list(OFF_EVERYWHERE)), 2)   # the control: without the injected failure the same payload is refused
+        self.assertIn(CHAT_HINT, err.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()

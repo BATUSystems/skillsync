@@ -377,6 +377,23 @@ class Protocol(unittest.TestCase):
         root = self.project()
         self.assertEqual(self.run_hook(self.bash('rm -rf src', root), '--mode', 'off', cwd=root).returncode, 0)
 
+    def test_chat_acceptance_of_a_subagent_is_refused_even_when_every_part_is_off(self):
+        """CORE-2101-ACCEPTWORD D6 (AK6): the early exit of `main` (every other part off) does not skip the refusal of `prototype accept --chat` to a sub-agent;
+        the main session (no `agent_id`) passes and the rest stays off (the deletion control below is not refused)."""
+        root = self.project()
+        command = 'cd sub && skillsync prototype accept . --chat "AKCEPTUJĘ demo v1 a1b2c3-x9y8 wszystkie"'
+        off = ('--mode', 'off', '--attribution', 'off', '--tests', 'off', '--subagent-commit', 'off', '--publish-boundary', 'off')
+        for args in (off, ('--mode', 'off'), ()):
+            with self.subTest(args=args):
+                done = self.run_hook(self.bash(command, root, agent_id='a1', agent_type='implementer'), *args, cwd=root)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn('podumysł nie zapisuje akceptacji', done.stderr)
+                main = self.run_hook(self.bash(command, root), *args, cwd=root)
+                self.assertEqual((main.returncode, main.stdout), (0, ''), main.stderr)
+                self.assertNotIn('akceptacji', main.stderr)
+        rest = self.run_hook(self.bash('rm -rf src', root, agent_id='a1'), *off, cwd=root)
+        self.assertEqual((rest.returncode, rest.stdout, rest.stderr), (0, '', ''), 'every other part stays off: no refusal, no note')
+
     def test_allow_arguments(self):
         root = self.project()
         self.assertEqual(self.run_hook(self.bash('rm -rf coverage', root), cwd=root).returncode, 2)
