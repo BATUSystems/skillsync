@@ -226,7 +226,7 @@ PR: #123 (link: https://example.com/pr/123)
   then `acceptance` (`done`). Findings from the acceptance return as new plan steps, not as consent.
 - Phases are headings of level 3 or lower; a level-2 heading closes the `Progress` section.
 - The line `PR: #<n> (link: <url>)` starts a row (it is not a list item or a quote) and stands under `## Progress`; the optional `Ticket: <KEY> (link: <url>)` carries a Jira key, e.g. `ABC-123`.
-- Plans without `Progress` (older) are valid and need no migration; the optional run to a PR is described by [pr-run](../../pr-run/SKILL.md).
+- A `draft` plan must have `## Progress` by the time of "GO implement" (rule F4); older `approved` and later plans without `Progress` are valid and need no migration; the optional run to a PR is described by [pr-run](../../pr-run/SKILL.md).
 
 ## Result: template
 

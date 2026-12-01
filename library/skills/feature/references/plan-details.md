@@ -226,7 +226,7 @@ PR: #123 (link: https://example.com/pr/123)
   potem `acceptance` (`done`). Uwagi z odbioru wracają jako nowe kroki planu, nie jako zgoda.
 - Fazy to nagłówki poziomu 3 lub niższego; nagłówek poziomu 2 zamyka sekcję `Progress`.
 - Linia `PR: #<n> (link: <url>)` zaczyna wiersz (nie jest punktem listy ani cytatem) i stoi pod `## Progress`; opcjonalna `Ticket: <KEY> (link: <url>)` ma klucz Jira, np. `ABC-123`.
-- Plany bez `Progress` (starsze) są poprawne i nie wymagają migracji; opcjonalny przebieg do PR-a opisuje [pr-run](../../pr-run/SKILL.md).
+- Plan `draft` musi mieć `## Progress` najpóźniej do chwili „GO implement” (reguła F4); starsze plany `approved` i dalsze bez `Progress` są poprawne i nie wymagają migracji; opcjonalny przebieg do PR-a opisuje [pr-run](../../pr-run/SKILL.md).
 
 ## Wynik: wzór
 

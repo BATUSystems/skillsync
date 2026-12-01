@@ -44,7 +44,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - **Skill `feature`:** before you ask about fixing an existing bug (variants, recommendation, test condition), check in the code or by running it what the data consumers (parser, serializer, server) will read after the proposed fix; mark what you did not check as unverified.
 - **Skill `feature`, `plan-details`:** a UI step with a layout criterion gets a real-browser measurement on edge data before its review, covering the page and the parent containers; tests without a layout engine (jsdom) do not prove it.
-- **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and `skillsync doctor` format warnings are cleared before "GO implement".
+- **Skill `feature`, `plan-details`:** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
+- **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and the format is checked by `skillsync plan check` before "GO implement" (see Breaking).
 - **Skill `agent-runtime-pitfalls`:** two pitfalls: a PowerShell double-quoted here-string treats the backtick as an escape; a `node_modules` junction to another checkout does not isolate the install.
 - **Skill `feature`, `review-loop`:** a second consecutive round with a new blocker or major of the same class is not patched path by path: one place all paths go through, a matrix test and a plan entry first; ask the user when no such place exists.
 - **Skill `feature`:** run the secret scan before a commit as a separate command and read its exit code before `git commit` (a pipeline such as `scan | tail` hides a finding).

@@ -431,7 +431,7 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 | F5 | niepusta sekcja `## TESTY` (`## TESTS`) |
 | F6 | niepusta sekcja `## Wersja i changelog` (`## Version and changelog`) |
 
-Tekst zastępczy `<…>` (poza kodem w linii; nie komentarz HTML i nie adres `<http…>`) nie jest treścią, więc świeży szkielet nie przechodzi kontroli. Kody: `PASS` 0 (bez naruszeń), `BLOCKED` 2 (naruszenia albo plik nie do sprawdzenia); nigdy 1. JSON: `{schema, status, reason, plan, violations: [{rule, line, message}]}` (`line` od 1 albo `null`; przy pliku nie do sprawdzenia `plan: null` i pusta lista). Tekst: `plan check: PASS|BLOCKED`, linie `plan:` i `reason:`, potem po jednej linii `<plik>:<linia>: <reguła> <opis>`.
+Tekst zastępczy `<…>` (poza kodem w linii; nie komentarz HTML i nie adres `<http…>`) nie jest treścią, więc świeży szkielet nie przechodzi kontroli. Kody: `PASS` 0 (bez naruszeń), `BLOCKED` 2 (naruszenia albo plik nie do sprawdzenia); nigdy 1. JSON: `{schema, status, reason, plan, violations: [{rule, line, message}]}` (`line` od 1 albo `null`; przy pliku nie do sprawdzenia `plan: null` i pusta lista). Tekst: `plan check: PASS|BLOCKED`, linia `plan:`, linia `reason:` (tylko przy naruszeniach), potem po jednej linii `<plik>:<linia>: <reguła> <opis>`.
 
 ### Blokada formatu planu przy „GO implement”
 
