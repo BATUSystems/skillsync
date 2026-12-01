@@ -34,6 +34,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
 
+### Fixed
+
+- **Hook `guard-commands.py`:** a chain of `cd` into relative directories is resolved in linear time (400 groups: from over 10 s to 0.2 s on Windows); a directory changed to by `$HOME` counts like `~`, `$PWD` and `$OLDPWD` are unknown to the hook, brace sequences `{a..b}` are expanded within a budget, and a number of over 18 digits in a sequence no longer ends in an error that opens the hook.
 
 ## [2.1.0] - 2026-11-30
 
