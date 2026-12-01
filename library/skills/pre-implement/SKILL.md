@@ -7,7 +7,7 @@ description: "Readiness gate before risky changes (contracts, API, data, migrati
 
 Bramka przed ryzykowną zmianą: kontrakt, API, dane, migracja, wysokie ryzyko. Wejście: plan, a gdy plan ma linię `Spec:` także spec; najbliższe instrukcje modułu; reguły kontraktów ([kontrakty](../workflow/references/contracts.md)).
 
-Kontrola strukturalna: `skillsync readiness <projekt> --plan <plik> --risk high --files <ścieżki>`, obejmuje sekcje planu i miejsca zmian. Sam raport nie zwalnia z czytania konsumentów.
+Kontrola strukturalna: `skillsync readiness <projekt> --plan <plik> --risk high --files <ścieżki>`, obejmuje sekcje planu i miejsca zmian. Sam raport nie zwalnia z czytania konsumentów. Format planu (F1–F6) sprawdza `skillsync plan check <projekt> <plik>`; `readiness` odmawia planowi `draft` z naruszeniem tak samo (także szkicowi `draft (czeka na GO implement)`).
 
 Procedura w tej kolejności:
 1. Określ cel, kryteria i zakres minimalny; wskaż, kto faktycznie z tego korzysta.

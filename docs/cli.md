@@ -405,7 +405,7 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 | `plan new <projekt> <slug> [--spec PLIK] [--json]` | nowy plik `docs/plans/<data>-<slug>.md` ze szkieletem planu (`draft`); istniejącego nie nadpisuje |
 | `plan check <projekt> <plik> [--json]` | kontrola formatu planu (F1–F6); tylko odczyt |
 | `spec approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
-| `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement” |
+| `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement”; plan łamiący F1–F6 dostaje `BLOCKED` ([blokada](#blokada-formatu-planu-przy-go-implement)) |
 | `plan archive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
 | `plan unarchive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `archived` → `done`; plan z linią `Porzucony:` wraca do `approved` i traci linię |
 | `plan abandon <projekt> <plik> [--expect-sha SHA] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
@@ -432,6 +432,19 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 | F6 | niepusta sekcja `## Wersja i changelog` (`## Version and changelog`) |
 
 Tekst zastępczy `<…>` (poza kodem w linii; nie komentarz HTML i nie adres `<http…>`) nie jest treścią, więc świeży szkielet nie przechodzi kontroli. Kody: `PASS` 0 (bez naruszeń), `BLOCKED` 2 (naruszenia albo plik nie do sprawdzenia); nigdy 1. JSON: `{schema, status, reason, plan, violations: [{rule, line, message}]}` (`line` od 1 albo `null`; przy pliku nie do sprawdzenia `plan: null` i pusta lista). Tekst: `plan check: PASS|BLOCKED`, linie `plan:` i `reason:`, potem po jednej linii `<plik>:<linia>: <reguła> <opis>`.
+
+### Blokada formatu planu przy „GO implement”
+
+Plan `draft` (także plan bez linii `Status:` albo ze słowem spoza listy F1) łamiący F1–F6 nie dostaje „GO implement” żadną drogą narzędziową; każda odmowa to `BLOCKED` (kod 2) z całą listą naruszeń i bez zmiany pliku:
+
+| Droga | Odmowa |
+|---|---|
+| `plan approve` | JSON: `status: BLOCKED`, `code: plan_format`, `violations[{rule, line, message}]`, `reason` z pełną listą w języku projektu; plik, wpis zgody i ślad zamiaru bez zmian |
+| przycisk „GO implement” strony statusu | HTTP 409 z `code: plan_format`, `error` (pełna lista) i `violations[]`; strona pokazuje `error` w języku projektu |
+| `approvals record --word "GO implement"` | `BLOCKED` z `code: plan_format` i `violations[]`, bez wpisu w `approvals.jsonl`; z `--file` sprawdzany jest ten plik, bez niego jedyny plan z linią `Przebieg:` równą `--run` (brak takiego planu albo więcej niż jeden to `BLOCKED`); sprawdzany jest bieżący plik także wtedy, gdy `--sha` jest inne |
+| `readiness --plan` (plik z `docs/plans`) | `BLOCKED`; w `issues` pozycje `Plan format F<n> (line N): <opis>` |
+
+`doctor` zgłasza te same naruszenia planów `draft` jako `warning` (nigdy `error`). Plany `approved`, `in_progress`, `done` i `archived` nie są sprawdzane; wyłącznika nie ma. Plik spoza `docs/plans` sprawdza `readiness` jak dotąd. Sesja uruchamia `plan check` przed pytaniem o „GO implement”, a po słowie wpisanym w sesji zmienia status wyłącznie przez `plan approve` (odmowa to STOP).
 
 ### `spec snapshot`
 

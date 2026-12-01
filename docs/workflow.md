@@ -262,7 +262,9 @@ projektu albo skill organizacji, nie rdzeń.
 | Czekanie na zgodę (Monitor) | `approvals wait <projekt> --word <GO plan\|GO implement\|CP\|READY> [--since ISO] [--run ID] [--sha SHA] [--file PLIK] [--timeout S]` | 0 = zgoda w `approvals.jsonl` (albo GO: plik `approved`), 3 = timeout; pobudka to sygnał, zgodę sesja sprawdza w pliku |
 | Zapis zgody | `approvals record <projekt> --word <GO plan\|GO implement\|CP\|READY> --run ID --source cli\|ide [--sha SHA] [--target CEL] [--branch GAŁĄŹ] [--file PLIK] [--expect-plan-state draft|approved|in_progress|done|archived]` | jedno źródło zgód: linia w `.skillsync/runs/<run-id>/approvals.jsonl` (blokada plikowa, odmowa duplikatu, dla `CP`/`READY` z flagą odmowa przy innym statusie planu), 0 = zapisano, 2 = odmowa; słowo wpisuje użytkownik (albo przycisk strony statusu), agent komendy nie wywołuje |
 | Migawka speca i planu | `spec snapshot <projekt> --run-id ID [--check] [--to KATALOG]` | przy `specs.tracked: false`: kopia speca i planu w `.skillsync/runs/<run-id>/docs/`; `--check` sprawdza kopie (warunek sprzątania worktree) |
-| Zgoda „GO implement” | `plan approve <projekt> <plik> [--expect-sha SHA]` | słowo statusu `draft` → `approved` i usunięty dopisek „czeka na GO implement” (inne zostają; start aktu III i tak sprawdza pętlę, wersję i `readiness`) |
+| Szkielet planu | `plan new <projekt> <slug> [--spec PLIK]` | `docs/plans/<data>-<slug>.md` ze szkieletem (status `draft`, linia `Przebieg:`, wszystkie sekcje wzoru) w języku projektu; bez nadpisywania |
+| Format planu (przed pytaniem o „GO implement”) | `plan check <projekt> <plik>` | reguły F1–F6 (status, przebieg, tabela kroków, `## Progress`, TESTY, wersja), wszystkie naruszenia naraz; tylko odczyt |
+| Zgoda „GO implement” | `plan approve <projekt> <plik> [--expect-sha SHA]` | słowo statusu `draft` → `approved` i usunięty dopisek „czeka na GO implement” (inne zostają; start aktu III i tak sprawdza pętlę, wersję i `readiness`); plan `draft` z naruszeniem F1–F6 dostaje odmowę (`BLOCKED`, `plan_format`) bez zmiany pliku |
 | Środowisko i dostęp | `env`, `claim`, `guard`, `profiles` | receptura środowiska, dzierżawa zadania, strażnik konwencji, katalog skilli |
 | Testy | `smart-test <projekt> [--run]`, `validate <projekt> --profile quick\|final [--run]` | selekcja i uruchomienie zaufanych kontroli z logami |
 | Testy kroku | `test-run <projekt> --run ID --step S -- <komenda>` | uruchomienie komendy testów z zapisem wyniku (adaptery `--format`, `--junit`, `--import`) w `.skillsync/runs/<run-id>/tests/`; dowód dla kroków `[T]` (`checkpoint --status PASS` bez niego wymaga `--no-tests POWÓD`); opis adapterów: [test-adapters.md](test-adapters.md), kody wyjścia: [cli.md](cli.md) |
@@ -560,8 +562,10 @@ Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsk
 | `Streszczenie dla człowieka` | `Summary for humans` | sekcja planu czytana przez status |
 | `Kontrakty`, `Migracja`, `Dane` | `Contracts`, `Migration`, `Data` | sekcja ryzyka speca; polskie słowo działa w dowolnym miejscu tytułu, angielskie tylko na jego początku (zob. niżej) |
 | `nie dotyczy` | `not applicable` | treść sekcji ryzyka, gdy nie dotyczy |
-| `Wynik` | `Result` | sekcja planu czytana przez `common.plan_section` |
+| `Wynik` | `Result` | sekcja planu czytana przez `common.plan_section`; stoi nad `## Progress` |
 | kolumna `Krok` | `Step` | tabela kroków, tylko gdy ma też kolumnę Risk/Role/Files albo Ryzyko/Rola/Pliki; gdy są obie kolumny `Krok` i `Step`, wygrywa `Krok` |
+| kolumna `Faza` | `Phase` | to samo co `Krok`/`Step` w kontroli formatu planu (`plan check`, reguła F3) |
+| `Wersja i changelog` | `Version and changelog` | nagłówek sekcji planu wymaganej przez `plan check` (reguła F6) |
 | `[EKSPERT]` | `[EXPERT]` | wiersz pytania do eksperta w specu |
 | `Prototyp:` | `Prototype:` | linia bramki prototypu w nagłówku planu |
 | `Bramka prototypu: pominięta — <powód> — <osoba>, <RRRR-MM-DD>` | `Prototype gate: skipped — <reason> — <person>, <YYYY-MM-DD>` | obejście bramki prototypu |

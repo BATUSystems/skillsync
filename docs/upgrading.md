@@ -32,6 +32,24 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.3.0 → 2.4.0
+
+### Blokada „GO implement” dla planu o złym formacie (Breaking)
+
+`plan approve`, przycisk „GO implement” strony statusu, `approvals record` ze słowem „GO implement” i `readiness --plan` (plik z `docs/plans`)
+odmawiają planowi `draft`, który łamie reguły formatu F1–F6 (status z listy, linia `Przebieg:`, tabela kroków z `Id`, dokładnie jeden `## Progress`,
+niepuste `TESTY` i `Wersja i changelog`). Odmowa to `BLOCKED` (kod 2) z kodem `plan_format` i pełną listą naruszeń; plik i wpis zgody zostają bez zmian.
+Dotyczy to także szkicu `draft (czeka na GO implement)` i planu bez linii `Status:` albo ze słowem spoza listy. Plany `approved`, `in_progress`, `done` i `archived`
+nie są sprawdzane; wyłącznika nie ma, a `doctor` zgłasza te naruszenia tylko jako ostrzeżenia.
+
+Co zrobić przed aktualizacją:
+
+1. Plany `draft`, które mają jeszcze dostać „GO implement”, sprawdź `skillsync plan check <projekt> <plik>`; komenda wypisuje wszystkie naruszenia z linią i sposobem poprawy.
+2. Krótkie plany i briefy (np. z `bugfix`) muszą mieć tabelę kroków z kolumną `Id`, sekcje `TESTY` i `Wersja i changelog` oraz `## Progress` jako ostatnią sekcję; `## Wynik` stoi nad nią.
+3. Nowe plany zakładaj przez `skillsync plan new <projekt> <slug> [--spec PLIK]`: szkielet jest w języku projektu i przechodzi kontrolę po wypełnieniu miejsc `<…>`.
+
+Starszy generator nie ma komend `plan new` i `plan check` i niczego nie blokuje; plany z `plan new` są dla niego zwykłymi planami. Szczegóły: [cli](cli.md#plan-new-i-plan-check).
+
 ## Przejście 2.2.0 → 2.3.0
 
 Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsync milestone …` i `skillsync dashboard attach|detach`, polami milestone'ów w `status` i na stronie statusu. **Zmiana zachowania w MINOR** (sekcja **Breaking** w `CHANGELOG.md`): zakładki worktree na stronie statusu są dołączane jawnie.

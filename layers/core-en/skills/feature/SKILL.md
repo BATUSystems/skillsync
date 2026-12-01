@@ -198,6 +198,7 @@ defines the format; `pre-implement` checks contract changes and high risk.
    for a plan with a spec compare `Spec-sha` with the one recorded at “GO plan” ([spec](references/spec.md)). Before the start
    of act III, also after approval by a button or `skillsync plan approve`, check the answer about the version and `readiness`;
    missing = a question.
+   Before asking about “GO implement”, run `skillsync plan check` on the plan and fix the F1–F6 violations until the result is PASS. After the word “GO implement” typed in the session, the status of the plan is changed only by `skillsync plan approve`: do not edit the status by hand. When `plan approve` refuses (`BLOCKED`, `plan_format`): a refusal is a STOP; fix the plan and ask again ([plan](references/plan-details.md#plan-template-and-format-rules)).
    A bug or `direct` that reveals a change of contract or data not described in the plan: ask about a spec,
    without extending the scope on your own.
    Ask the question about fixing an existing bug (variants, recommendation, test condition) after checking, in the code or by running it,
