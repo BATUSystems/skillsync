@@ -786,6 +786,24 @@ class Names(SecretBase):
         self.check_refused([('cat .en{v,x}', '.env'), ('cat {notes.txt,prod.env}', 'prod.env')])
         self.check_passing(['cat .en{x,y}', 'cat {notes.txt,other.txt}'])
 
+    def test_cd_to_a_directory_named_by_a_known_variable_counts_like_a_tilde(self):
+        self.check_refused([
+            ('cd "$HOME/.ssh" && cat id_ed25519', 'id_ed25519'), ('cd $HOME && cp -r .ssh x', '.ssh'),
+            ('cd "${HOME}/.ssh"; cat id_ed25519', 'id_ed25519'), ('pushd "$HOME/.ssh"; cat id_ed25519', 'id_ed25519'),
+            ('cd $HOME && tar czf k.tgz .kube', '.kube'), ('cd "$HOME" && tar czf k.tgz .kube', '.kube'),
+        ], project=False)
+        self.check_passing(['cd "$HOME/proj" && cat notes.txt', 'cd $A9_UNSET && cat notes.txt'])
+
+    def test_braces_over_the_limit_and_sequences_are_judged(self):
+        many = ','.join(str(n) for n in range(65))
+        self.check_refused([
+            ('cat .en{v..v}', '.env'), ('cat ~/.s{s..s}h/id_ed25519', 'id_ed25519'), ('cat {%s,.env}' % many, '.env'),
+            ('cat ~/{%s,.aws/credentials}' % many, 'credentials'), ('cat {notes.txt..notes.txt,.env}', '.env'),
+        ], project=False)
+        self.check_passing(['cat {a,b}.txt', 'cat {1..3}.txt', 'cat {a..c}.txt'])
+        done = self.run_hook('cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}.txt')   # too many words: not judged, and the model is told
+        self.assert_warned(done)
+
 
 class ManifestPatterns(SecretBase):
     def args(self, files=(), allow=()):

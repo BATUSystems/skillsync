@@ -1800,9 +1800,35 @@ def _unknown(word):
     return SUBST in word or '$' in word or '`' in word
 
 
-def _first_brace(word):
-    """`(start, end, pieces)` of the first top-level `{a,b}` of a word, or None."""
-    depth, start, commas = 0, -1, []
+BRACE_SEQUENCE = re.compile(r'^(?:(-?\d+)\.\.(-?\d+)|([A-Za-z])\.\.([A-Za-z]))(?:\.\.(-?\d+))?$')
+
+
+def _brace_sequence(text, limit=65):
+    """The words of a sequence `{1..3}`, `{a..e}`, `{01..10..2}` (integers or single letters, optional step), cut after `limit` words; None for another text."""
+    found = BRACE_SEQUENCE.match(text)
+    if not found:
+        return None
+    first, last, letter_first, letter_last, step = found.groups()
+    step = abs(int(step)) if step and int(step) else 1
+    if first is None:
+        low, high = ord(letter_first), ord(letter_last)
+        letters = True
+    else:
+        low, high = int(first), int(last)
+        letters = False
+    width = max(len(first.lstrip('-')), len(last.lstrip('-'))) if not letters and (first.lstrip('-')[:1] == '0' and len(first.lstrip('-')) > 1
+                                                                                   or last.lstrip('-')[:1] == '0' and len(last.lstrip('-')) > 1) else 0
+    direction = 1 if low <= high else -1
+    out, value = [], low
+    while len(out) < limit and (value <= high if direction > 0 else value >= high):
+        out.append(chr(value) if letters else ('-' if value < 0 else '') + str(abs(value)).zfill(width))
+        value += direction * step
+    return out
+
+
+def _brace_groups(word):
+    """`[(start, end, pieces)]` of the top-level `{a,b}` and `{a..b}` groups of a word (a long sequence is cut: the limit of the expansion catches it)."""
+    depth, start, commas, groups = 0, -1, [], []
     for index, ch in enumerate(word):
         if ch == '{':
             if depth == 0:
@@ -1817,8 +1843,32 @@ def _first_brace(word):
                 for comma in commas + [index]:
                     pieces.append(word[last:comma])
                     last = comma + 1
-                return start, index, pieces
-    return None
+                groups.append((start, index, pieces))
+            elif depth == 0:
+                pieces = _brace_sequence(word[start + 1:index])
+                if pieces:
+                    groups.append((start, index, pieces))
+    return groups
+
+
+def _first_brace(word):
+    """`(start, end, pieces)` of the first top-level `{a,b}` or `{a..b}` of a word, or None."""
+    groups = _brace_groups(word)
+    return groups[0] if groups else None
+
+
+def _brace_candidates(word):
+    """The words to judge when the expansion of a word is too big: each piece of each group alone (the other groups take their first piece)."""
+    groups = _brace_groups(word)
+    out = []
+    for number, (start, end, pieces) in enumerate(groups):
+        for piece in pieces:
+            text, last = '', 0
+            for other, (s, e, p) in enumerate(groups):
+                text += word[last:s] + (piece if other == number else p[0])
+                last = e + 1
+            out.append(text + word[last:])
+    return out
 
 
 def _expand_braces(word, limit=64):
@@ -3303,6 +3353,14 @@ class SecretReads(Publish):
         self.hits = []
         self.unjudged = []
 
+    def join(self, base, target):
+        """The directory of `cd`/`git -C`: a variable the hook knows (`$HOME`, `${HOME}`) counts like `~`; an unknown one leaves it unknown."""
+        if isinstance(target, str) and '$' in target:
+            target = self.expand_word(target)
+            if target is None:
+                return None
+        return super().join(base, target)
+
     def note(self, text):
         if text not in self.unjudged:
             self.unjudged.append(text)
@@ -3428,7 +3486,11 @@ class SecretReads(Publish):
     def read(self, word, dirs, words, named=False, tree=False):
         """Judge one word that a command reads (`dirs`: where the command runs; the shell expands a glob in `self.dirs`; `named`: see `git_reads`;
         `tree`: the word is the source of a copy or an archive, so a directory of the home list counts too)."""
-        for item in _expand_braces(word) or [word]:
+        items = _expand_braces(word)
+        if items is None:   # too many words: each piece is judged alone, the rest of the combinations is a stated limit
+            self.note('%s (za dużo kombinacji nawiasów klamrowych)' % word[:200])
+            items = [item for candidate in _brace_candidates(word) for item in (_expand_braces(candidate) or [candidate])]
+        for item in items:
             if self.hits or self.expired():
                 return
             text = self.expand_word(item)
