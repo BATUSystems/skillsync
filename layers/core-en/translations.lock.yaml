@@ -35,7 +35,7 @@ files:
   skills/feature-explainer/references/publish-artifact.md: 468336c7bb9c5bc69d173359fc85f8ebc2b9d6aef91c80f1b9a67257a2544819
   skills/feature-explainer/references/publish-static.md: 519925fcbc04e3daa69a7924321ad1b9ab3c992e89cafa622967347198211b3a
   skills/feature-explainer/references/screenshots.md: a1882dd8938a39aa8f11d73ecc1be474893f16ee4b97624e78aa96245f0b2d19
-  skills/feature/SKILL.md: 251a4bc0fda891ecce1f690c23621395e9978a551b20a8ea0ab840ca61141597
+  skills/feature/SKILL.md: c336eedf5512763025367988bd251bfdbf42eb0301284649a9d048467c8fbd45
   skills/feature/references/ceremony-demo.md: 9b5b668188d26d7e23d618dd2d1db8816dbd4b067e16077297d19dcd8312a3e6
   skills/feature/references/claude.md: abccf6dedbf3fc93e2aa6623c33f45a28f300aead72da1cd2e6aebed0d801b03
   skills/feature/references/codex.md: b37b17479c2df5d40c4cd58d0c5afdc9aa83297c561133a7132e7e9014b91897
@@ -53,7 +53,7 @@ files:
   skills/feature/references/review-loop.md: b151f8484ed2629edf9c4cbbd1861e59ca869e92160416479cdcff86628356c8
   skills/feature/references/review-material.md: 5af951897cde4c0bd0d55aba08a06d6be7b13f1f046cba27ee52ea88c90f885c
   skills/feature/references/spec-store.md: 62c75019d60cf50df457cd07abc09be3902322f08141a6dc751b49111a798e92
-  skills/feature/references/spec.md: 416da6903587a210f3c428d271bc2e09cc9558155be5412b14eaff3a35a9581d
+  skills/feature/references/spec.md: 922a0ba753c71e5fc1adcb7ac65f69fc0df346b7d5fed3285adf0b1ea8ad3dad
   skills/feature/references/tests-baseline.md: 8bf5c22959f644c3dbe72b2ce54b2821d6643f005e9c761fae7b367cb8bcc54d
   skills/feature/references/ticket-intake.md: 5bd08fa024c3961dd0a531bd97cff2058a072412b5c59730a0a577e63cc56515
   skills/feature/references/workdir.md: aeae651686f89ffd761c38be19e3ce85e018c8e0131f5362e30868f6bc9b4869

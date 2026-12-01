@@ -186,6 +186,8 @@ defines the format; `pre-implement` checks contract changes and high risk.
    [pr-after-approval](references/pr-after-approval.md), only on “do the PR”.
    An unclear UI flow: propose an optional mock-up (`prototype`, if available); do not create one without the user's consent.
    With `specs.tracked: false` the first commit is the code commit (the spec and the plan do not enter commits; a snapshot instead of a commit, [spec-store](references/spec-store.md)).
+   Run the secret scan before the commit as a separate command and read its exit code; issue `git commit` only after that, because a pipeline
+   (`scan | tail`) returns the exit code of the last command and a finding does not stop the commit.
 4. Before execution (act III) the plan must have “GO implement” (with `direct` a bare `GO` suffices) or an equivalent explicit consent;
    do not ask for consent again. A request for analysis alone does not authorize implementation — without consent
    present a concrete plan and wait. An order to implement a concrete previously

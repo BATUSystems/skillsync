@@ -186,6 +186,8 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    [pr-after-approval](references/pr-after-approval.md), tylko na „rób PR”.
    Niejasny przepływ UI: zaproponuj opcjonalną makietę (`prototype`, jeśli dostępny); bez zgody użytkownika nie twórz.
    Przy `specs.tracked: false` pierwszym commitem jest commit kodu (spec i plan nie wchodzą do commitów; migawka zamiast commita, [spec-store](references/spec-store.md)).
+   Skan sekretów przed commitem uruchom osobnym poleceniem i odczytaj jego kod wyjścia; `git commit` wydaj dopiero potem, bo potok
+   (`skan | tail`) oddaje kod ostatniego polecenia i znalezisko nie zatrzymuje commita.
 4. Przed realizacją (akt III) plan musi mieć „GO implement” (przy `direct` wystarcza samo `GO`) lub równoważną jawną zgodę;
    nie żądaj ponownej zgody. Sama prośba o analizę nie upoważnia do implementacji — bez zgody
    przedstaw konkretny plan i zaczekaj. Polecenie implementacji konkretnej uprzednio
