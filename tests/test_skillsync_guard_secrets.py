@@ -396,13 +396,44 @@ HOME_TREES = [
     ('sudo cp -r ~/.ssh out', '.ssh'), ("bash -c 'tar c ~/.ssh'", '.ssh'), ('x=$(tar c ~/.ssh)', '.ssh'),
 ]
 HOME_TREES_OPEN = [
-    'cp -r src out', 'cp -r ~/.config/other out', 'cp -r ~/.docker/contexts out', 'cp -r ~/.kube out', 'cp -r ~/work out',   # only `~/…/**` names directories
+    'cp -r src out', 'cp -r ~/.config/other out', 'cp -r ~/.docker/contexts out', 'cp -r ~/work out',
     'cp -r ~/.sshx out', 'cp -r ~/ssh out',
     'cp -r src ~/.ssh', 'cp -r src ~/.config', 'rsync -a src/ ~/.ssh/', 'cp -t ~/.ssh notes.txt', 'scp -r src host:.ssh', 'scp -r host:.ssh out',
     'scp -i ~/.ssh/id_ed25519 -r src host:', "rsync -a -e 'ssh -i ~/.ssh/id_ed25519' src host:", 'tar xzf a.tgz -C ~/.ssh', 'tar tf a.tar',
     'tar czf ~/.ssh/a.tgz src', 'zip -r ~/.ssh/a.zip src', 'ls -R ~/.ssh', 'rsync -a --exclude .ssh src/ out/', 'tar czf a.tgz --exclude=.ssh src',
     'cp -r .ssh out', 'cp -r .config out', 'cp -r venvproj/.env out', 'tar czf a.tgz -C sub .', 'cd ~/.ssh && ls', 'cd ~/.ssh && cp ../notes.txt .',
     'install -d ~/.ssh', 'echo cp -r ~/.ssh out', 'rm -r ~/.ssh', 'chmod -R go-rwx ~/.ssh',
+]
+
+# CORE-2101-A9 K10 (D14): the whole HOME and `~/.kube`, `~/.docker`, `~/.nuget` as the source of a copy or an archive, in every spelling of the path.
+# `{H}` is the substituted HOME (its real path); a directory of HOME is `<form>/<name>`.
+HOME_FORMS = ('~', '~/', '$HOME', '${HOME}', '"$HOME"', '"${HOME}/"', '{H}', '{H}/')
+HOME_DIRECTORIES = ('.kube', '.docker', '.nuget')
+# `{}` is the source; every command copies or archives it
+COPY_SOURCES = ('cp -r {} out', 'cp -a {} out', 'cp {} out', 'mv {} out', 'install -t out {}', 'rsync -a {} out/', 'scp -r {} host:', 'tar c {}',
+                'tar czf a.tgz {}', 'zip -r a.zip {}')
+HOME_WHOLE = [(command.format(form), 'home') for form in HOME_FORMS for command in COPY_SOURCES]
+HOME_WHOLE += [('tar -C %s -czf a.tgz .' % form, 'home') for form in HOME_FORMS] + [('tar czf a.tgz -C %s .' % form, 'home') for form in HOME_FORMS]
+HOME_TOKEN = re.compile(r'\$\{HOME\}|\$HOME|\{H\}|~')
+HOME_SMALL = [(command.format(HOME_TOKEN.sub(lambda match: match.group(0) + '/' + name, form, 1)), name)
+              for name in HOME_DIRECTORIES for form in HOME_FORMS for command in COPY_SOURCES]
+HOME_SMALL += [('cp -r ~/.KUBE out', '.KUBE'), ('cp -r ~/.Docker/ out', '.Docker'), ('cp -r ~/.NuGet out', '.NuGet')]   # the letter case does not matter
+HOME_SMALL += [('tar -C ~/%s -czf a.tgz .' % name, name) for name in HOME_DIRECTORIES] + [('cd ~/%s && tar czf a.tgz .' % name, name) for name in HOME_DIRECTORIES]
+HOME_SMALL += [('cd ~ && cp -r %s out' % name, name) for name in HOME_DIRECTORIES] + [('tar -C ~ -czf a.tgz %s' % name, name) for name in HOME_DIRECTORIES]
+# false refusals that stay: the session sits in HOME, or a command goes there first
+HOME_WHOLE += [('cd ~ && cp -r . out', 'home'), ('cd ~ && tar czf a.tgz .', 'home'), ('cd && rsync -a ./ out/', 'home'), ('cd ~ && zip -r a.zip .', 'home')]
+HOME_WHOLE_OPEN = [
+    'cp -r ~/projects out', 'cp ~/notes.txt out', 'cp -r ~/.kube/cache out', 'cp -r ~/.docker/contexts out', 'cp -r ~/.nuget/packages out',
+    'cp -r ~/.kubex out', 'cp -r ~/kube out', 'cp -r ~/.kube.d out', 'cp -r ~/projects/.kube out', 'cp -r ~/work/.docker out', 'cp -r $HOME/projects out',
+    'cp -r ~root out', 'cp -r $HOMEDIR out', 'cp -r ${HOME_DIR}/ out', 'cp -r ~/* out', 'rsync -a ~/projects/ out/', 'tar czf a.tgz ~/projects', 'zip -r a.zip ~/projects',
+    'scp -r ~/projects host:',
+    # the home as a target or an identity, extraction and listing, remote sources
+    'cp -r src ~', 'cp -r src ~/', 'cp -r src $HOME', 'cp -t ~ notes.txt', 'mv notes.txt ~/', 'rsync -a src/ ~/', 'scp -r src host:~', 'scp host:~ out',
+    'rsync -a host:~/ out/', 'tar xzf a.tgz -C ~', 'tar -C ~ -xzf a.tgz', 'tar tf a.tar', 'tar czf ~/a.tgz src', 'zip ~/a.zip src', 'install -d ~', 'ls ~', 'ls -R $HOME',
+    'echo cp -r ~ out', 'rm -r ~/out', 'chmod -R go-rwx ~', 'cd ~ && ls', 'cd ~ && cp notes.txt out', 'cd ~ && cp -r projects out', 'cd ~ && cp -r * out',
+    'cd ~ && tar czf a.tgz projects',
+    # a directory above HOME is no HOME, and the directory of an unknown place is not judged (a limit)
+    'cp -r ../ out', 'env -C ~ cp -r . out', 'cp -r "$UNSET_DIR" out',
 ]
 
 # CORE-2101-A9 K10: a glob with a trailing slash matches directories only
@@ -1327,6 +1358,47 @@ class HomeDirectoriesAndSentFiles(SecretBase):
         empty.mkdir(exist_ok=True)
         done = self.run_hook('cp -r ~/.ssh out', env={'HOME': str(empty), 'USERPROFILE': str(empty)})
         self.assert_refused(done, '.ssh', project=False)
+
+    def test_the_whole_home_as_a_source_is_refused_in_every_spelling(self):
+        self.check_refused(HOME_WHOLE, project=False)
+        self.check_refused(HOME_WHOLE[::7], project=False, agent=True)
+
+    def test_kube_docker_and_nuget_as_a_source_are_refused_in_every_spelling(self):
+        self.check_refused(HOME_SMALL, project=False)
+
+    def test_the_session_in_home_and_a_link_to_home(self):
+        self.assert_refused(self.run_hook('tar czf a.tgz .', cwd=self.home), 'home', project=False)
+        self.assert_passed(self.run_hook('tar czf a.tgz notes.txt', cwd=self.home))
+        link = child(self.base, 'home-link')
+        if not link.exists() and hasattr(os, 'symlink'):
+            try:
+                os.symlink(self.home, link, target_is_directory=True)
+            except OSError:
+                link = None
+        if link is not None and link.exists():
+            for command in ('cp -r ~ out', 'cp -r $HOME out', 'cp -r {R} out', 'tar c {R}/', 'cp -r {R}/.kube out', 'cp -r ~/.docker out'):
+                with self.subTest(command=command):
+                    env = {'HOME': str(link), 'USERPROFILE': str(link)}
+                    done = self.run_hook(command.replace('{R}', self.home.as_posix()), env=env)
+                    self.assertEqual(done.returncode, 2, done.stderr)
+                    self.assertNotIn(CANARY, done.stderr + done.stdout)
+            self.assert_passed(self.run_hook('cp -r ~/projects out', env={'HOME': str(link), 'USERPROFILE': str(link)}))
+
+    def test_a_file_that_bears_the_name_of_such_a_directory_is_no_directory(self):
+        odd = descend(self.base, 'odd-home')
+        write(odd, '.docker', 'a file\n')
+        env = {'HOME': str(odd), 'USERPROFILE': str(odd)}
+        self.assert_passed(self.run_hook('cp ~/.docker out', env=env))
+        self.assert_refused(self.run_hook('cp -r ~ out', env=env), 'odd-home', project=False)   # the control
+
+    def test_the_manifest_does_not_open_the_whole_home(self):
+        args = (*ARGS, '--secret-allow', '*', '--secret-allow', 'home')
+        self.assert_refused(self.run_hook('cp -r ~ out', args=args), 'home', project=False)
+        self.assert_refused(self.run_hook('cp -r ~/.kube out', args=args), '.kube', project=False)
+
+    def test_other_directories_and_sources_of_home_pass(self):
+        self.check_passing(HOME_WHOLE_OPEN)
+        self.check_passing(HOME_WHOLE_OPEN[::3], agent=True)
 
     def test_other_directories_and_targets_pass(self):
         self.check_passing(HOME_TREES_OPEN)

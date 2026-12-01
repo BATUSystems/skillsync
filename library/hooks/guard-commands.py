@@ -38,8 +38,8 @@ the command and before the exception log), for the main session and for sub-agen
 is protected by its name (the project patterns of `secret-files.json` next to this script plus `--secret-file`, without regard to the letter case, unless
 a pattern file `*.example|*.sample|*.template` or `--secret-allow`) or by its place under HOME (the home list; no exception). Judged: the read arguments of
 the commands of the table (`cat`, `grep` after its pattern, `cp` sources, `curl -d @f`, `git show rev:path`, `git commit -F f`,
-`gh … --body-file|-F f`, `gh gist create f` ...), a directory of the home list (or in one, or `~/.config` above two of them) as the source of
-`cp|mv|install|rsync|scp|tar|zip`, the input redirections of every command
+`gh … --body-file|-F f`, `gh gist create f` ...), a directory of the home list (or in one, or `~/.config` above two of them), HOME itself, `~/.kube`, `~/.docker`
+and `~/.nuget` as the source of `cp|mv|install|rsync|scp|tar|zip`, the input redirections of every command
 (`< f`, `N< f`, `<> f`, `$(< f)`), also behind wrappers, in `bash -c`, `eval` and substitutions, with `cd` and the directory of a wrapper read like the
 publish boundary; a glob is expanded like the shell (at most 1000 matches; without a match the word counts as written when such a file exists, and a
 pattern of git after `--` or in `rev:path` by its name; with a trailing slash only its directories), a link is judged also by its target, a directory is otherwise no file. Only this part reads
@@ -3224,6 +3224,7 @@ def _gh_reads(args):
 
 
 SECRET_READERS['gh'] = _gh_reads
+SECRET_HOME_TREES = ('.kube', '.docker', '.nuget')   # directories of HOME that a copy or an archive may not take along (their files are on the home list)
 SECRET_TREE_READERS = {'cp', 'mv', 'install', 'rsync', 'scp', 'tar', 'zip'}   # their source may be a whole directory: judged against the home list
 GIT_COMMIT_LONGS = ('--message', '--file', '--fil', '--reuse-message', '--reedit-message', '--template', '--author', '--date', '--cleanup', '--fixup',
                     '--squash', '--trailer', '--pathspec-from-file')
@@ -3534,15 +3535,21 @@ class SecretReads(Publish):
 
     def home_directory(self, path):
         """`(name, pattern)` when the path is a directory of the home list (`~/.ssh`, `~/.config/gh`), stands in one, or is a directory under HOME above
-        one (`~/.config`): only the patterns `~/.../**` name directories."""
+        one (`~/.config`): only the patterns `~/.../**` name directories. Also HOME itself and `~/.kube`, `~/.docker`, `~/.nuget` (D14), which hold
+        files of the list but are no directories of it: as the source of a copy they take the files along."""
+        for parts in self.home_parts(path, True):
+            if not parts:
+                return os.path.basename(self.homes[0]) or '~', 'cały katalog domowy (~)'
+            if len(parts) == 1 and parts[0].casefold() in SECRET_HOME_TREES:
+                return parts[0], '~/' + parts[0]
         for parts in self.home_parts(path):
             for text, compiled, recursive in self.home_rules:
                 if recursive and all(c.fullmatch(p) for c, p in zip(compiled, parts)):
                     return parts[-1], text
         return None
 
-    def home_parts(self, path):
-        """The parts below HOME of the path as written (after `..`) and after the links."""
+    def home_parts(self, path, whole=False):
+        """The parts below HOME of the path as written (after `..`) and after the links (`whole`: also none, for HOME itself)."""
         for form in dict.fromkeys((os.path.normpath(os.path.abspath(path)), os.path.realpath(path))):
             for home in self.homes:
                 try:
@@ -3550,7 +3557,7 @@ class SecretReads(Publish):
                 except ValueError:   # another drive
                     continue
                 parts = [part for part in re.split(r'[\\/]', relative) if part and part != '.']
-                if parts and parts[0] != '..':
+                if parts and parts[0] != '..' or whole and not parts:
                     yield parts
 
     def hit(self, text, name, pattern, home, words, directory=False):
