@@ -59,7 +59,7 @@ Kolejność aktualizacji, zanim ktokolwiek użyje słowa:
 2. **Kopie silnika w repozytoriach:** `skillsync prototype migrate <projekt> <slug>` w każdym prototypie. `doctor` ostrzega
    o każdej kopii `prototype.js` starszej niż 2.2.0 (bez znacznika `data-proto-chat-offer`): taka strona nie pokaże oferty ani „(czat)”.
 3. **Człowiek ustawia `prototype.chat_acceptor`** w configu maszyny ([configuration](configuration.md#pozostałe-klucze)); konto musi być
-   w pliku kont głównego checkoutu, z rolą `acceptor` albo `developer`. `doctor` pokazuje stan drogi („ready” oznacza gotową).
+   w pliku kont głównego checkoutu, z rolą `acceptor` albo `developer`. `doctor` pokazuje stan drogi: „ready” znaczy, że config maszyny ma `chat_acceptor`; konto, jego rolę i prawa pliku kont sprawdza dopiero `--chat`.
 4. Uruchom ponownie serwery prototypów i strony statusu (kod z chwili startu) i sesje Claude Code (świeży hak po `link`).
 5. Dopiero wtedy pierwsze użycie słowa.
 
