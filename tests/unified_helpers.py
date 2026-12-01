@@ -36,6 +36,7 @@ for _entry in (str(ROOT), str(HERE)):
 from layers_helpers import GIT_IDENTITY_VARS, guard_real_state, isolated_paths  # noqa: E402
 from serve_start import ATTEMPTS, kill_tree, lost_bind, own_state, release, require_isolated_state, state_files, state_snapshot  # noqa: E402
 from tmp_paths import descend  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 
 from skillsync_workflow.status import git_blob_sha  # noqa: E402
 
@@ -330,8 +331,9 @@ class UnifiedCase(unittest.TestCase):
         descend(self.project, f".skillsync/runs/{RUN2_ID}").mkdir(parents=True, exist_ok=True)
 
     def plan_waits_for_go_implement(self) -> None:
-        plan = write(descend(self.project, PLAN2), f"# Plan: Demo 2\n\nStatus: draft (czeka na GO implement)\nSpec: {SPEC2}\nPrzebieg: {RUN2_ID}\n\n"
-                                                   "## Progress\n\n- [ ] S1 Krok\n")
+        # CORE-2400-PLANNEW: a draft must meet F1-F6 to get "GO implement": the step table, TESTY, the version section and Progress come from `fit`
+        plan = write(descend(self.project, PLAN2), fit(f"# Plan: Demo 2\n\nStatus: draft (czeka na GO implement)\nSpec: {SPEC2}\nPrzebieg: {RUN2_ID}\n")
+                     .replace("- [ ] P1 Zrobić rzecz", "- [ ] S1 Krok"))
         later = descend(self.project, SPEC2).stat().st_mtime + 100
         os.utime(plan, (later, later))
 

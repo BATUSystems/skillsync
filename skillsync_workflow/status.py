@@ -1024,6 +1024,67 @@ def state_subdir(root, name):
     return current
 
 
+_FORMAT_SKIPPED = ('approved', 'in_progress', 'done', 'archived')   # statuses the format gate does not check (D3): only a draft is on its way to "GO implement"
+
+
+class PlanFormatError(ValueError):
+    """A `draft` plan that breaks a format rule (F1-F6) is refused its "GO implement"; the text is the whole list in the project language
+    and `violations` is `[{rule, line, message}]`. `code` is the refusal code of the status page."""
+    code = 'plan_format'
+
+    def __init__(self, violations, lang='pl'):
+        self.violations = [{key: item[key] for key in ('rule', 'line', 'message')} for item in violations]
+        super().__init__(i18n.t(lang if lang in i18n.SUPPORTED_LANGUAGES else i18n.DEFAULT_LANGUAGE, 'plan.format.refused',
+                                count=len(self.violations), list=plan_violations_text(self.violations)))
+
+
+def plan_violations_text(violations):
+    """One line per violation list: `[F3:12] message [F5] message` (the line only when the rule has one)."""
+    return ' '.join(f'[{item["rule"]}{":" + str(item["line"]) if item.get("line") else ""}] {item["message"]}' for item in violations)
+
+
+def plan_gate_violations(text, lang='pl', only_draft=False):
+    """The F1-F6 violations that block "GO implement" of a plan (`plan_format`): none for a plan that is `approved`, `in_progress`, `done` or
+    `archived`; for a `draft` one, and one with no status or a word outside the list (F1), the whole list. `only_draft`: only the status
+    `draft` (the warnings of `doctor`). Pure; `text` is the plan as it is written."""
+    match = _STATUS.search(text[:4000])
+    word = status_word(match) if match else None
+    if word in _FORMAT_SKIPPED or (only_draft and word != 'draft'):
+        return []
+    return plan_format.plan_violations(text, lang)
+
+
+def plan_gate_for_file(root, name, lang='pl'):
+    """`plan_gate_violations` of the `docs/plans` file `name` of the project, as it is on disk now (a ValueError for a file that is not a plan
+    or not UTF-8). Read only."""
+    root = Path(root).resolve()
+    path = _doc_file(root, name, 'plans')
+    with open(path, 'rb') as handle:
+        raw = handle.read(MAX_PLAN_BYTES + 1)
+    if len(raw) > MAX_PLAN_BYTES:
+        raise ValueError(f'Plan over {MAX_PLAN_BYTES // 1024} KiB: {path.relative_to(root).as_posix()}')
+    return plan_gate_violations(raw.decode('utf-8'), lang)
+
+
+def _plans_of_run(root, run_id):
+    """`[relative path]` of every `docs/plans/*.md` whose `Przebieg:` line names the run (the reading of `test_gate.plan_for_run`, all of them)."""
+    from . import test_gate   # lazy, like `plan_state_for_run`
+    directory = Path(root) / 'docs' / 'plans'
+    if (Path(root) / 'docs').is_symlink() or directory.is_symlink() or not directory.is_dir():
+        return []
+    found = []
+    for path in sorted(directory.glob('*.md')):
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLAN_BYTES:
+                continue
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        if test_gate.run_of_plan(text) == run_id:
+            found.append(f'docs/plans/{path.name}')
+    return found
+
+
 def plan_status_lock(root, timeout=None):
     """The file lock of every plan/spec status write (`<root>/.skillsync/locks/plan-status.lock`: CLI `plan archive|approve`, the dashboard buttons;
     it does not guard an editor). Not re-entrant in a process: a holder calls `set_doc_status(..., lock=False)`. A busy lock after `timeout`
@@ -1071,6 +1132,10 @@ def _set_doc_status(root, name, action, folder, expect_sha, lang, before_write=N
     current = status_word(match)
     if current != source:
         raise ValueError(f'Cannot {action} a {kind.lower()} with status {current!r}; expected {source!r}')
+    if folder == 'plans' and action == 'approve':
+        violations = plan_gate_violations(text, lang)   # the bytes that are written below (`raw` is compared again right before the replace)
+        if violations:
+            raise PlanFormatError(violations, lang)
     if folder == 'plans' and action != 'approve':
         if action == 'abandon':
             blocker = plan_abandon_blocker(root, path.relative_to(root).as_posix(), text, path.stat().st_mtime)
@@ -1406,6 +1471,9 @@ def _cmd_doc(args):
             report, code = abandon_plan(root, args.doc, args.expect_sha), 0
         else:
             report, code = set_doc_status(root, args.doc, args.doc_action, folder, args.expect_sha, i18n.resolve_language(manifest)[0]), 0
+    except PlanFormatError as error:   # the whole list: `reason` is not cut like the other reasons
+        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(str(error)).split()), 'code': error.code,
+                        'violations': error.violations, 'root': posix(Path(args.path).expanduser().resolve())}, 2
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500),
                         'root': posix(Path(args.path).expanduser().resolve())}, 2
@@ -1558,6 +1626,19 @@ def _approval_entries(path):
     return rows
 
 
+def _require_plan_format(root, run_id, file, lang):
+    """The format gate of the record of "GO implement": the plan is `file`, or without it the single plan of the run (D8: none or several = refusal)."""
+    if file is None:
+        found = _plans_of_run(root, run_id)
+        if len(found) != 1:
+            raise ValueError(f'"GO implement" without --file needs exactly one plan with `{tokens.names("run")[0]} {run_id}` in docs/plans; found {len(found)}; '
+                             'pass --file docs/plans/<plan>.md')
+        file = found[0]
+    violations = plan_gate_for_file(root, file, lang)
+    if violations:
+        raise PlanFormatError(violations, lang)
+
+
 class PlanStateChanged(ValueError):
     """The plan of the run is not in the state the caller expected (`expect_plan_state`); the report of the refused write carries `code`."""
     code = 'plan_state_changed'
@@ -1565,7 +1646,7 @@ class PlanStateChanged(ValueError):
 
 def record_approval(root, word, run_id, sha=None, source='cli', target=None, branch=None, file=None, by=None, now=None,
                     plan=None, ahead=None, mode=None, sha_after=None, via=None, plan_state=None, expect_plan_state=None, worktree=None,
-                    role=None, session=None, before_write=None):
+                    role=None, session=None, before_write=None, lang='pl'):
     """The only writer of `.skillsync/runs/<run-id>/approvals.jsonl` (CLI `approvals record`, the dashboard server, IDE).
     Appends one JSON line under an inter-process lock and fsyncs it; refuses an entry equal in (word, sha, planState) to the last entry of the same word in the run.
     `sha`: for GO the git blob sha of the approved file (default: of `file`), for CP/READY the HEAD the consent pushes
@@ -1578,6 +1659,9 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     `role` / `session` (optional, audit only; CORE-2000-UNIFIED): the role the consent was given in (`approver`) and the short digest of the session of the page (never a token),
     stored as `role` and `session`; `by` is then the pseudonym of the account. The readers ignore them: they are a trail, not a check.
     `before_write` (a callable, the server of the page): asked under the file lock right before the write; False = BLOCKED, `code: write_refused`.
+    "GO implement" (CORE-2400-PLANNEW): under the lock the plan is read again (`file`, or without it the one plan whose `Przebieg:` is `run_id`: none or
+    several = BLOCKED) and one that is not `approved`, `in_progress`, `done` or `archived` must meet F1-F6, otherwise BLOCKED (`code: plan_format`, `violations`),
+    nothing written; `lang` is the language of the texts.
     Returns {schema, status PASS|BLOCKED, reason, entry, path}; no subprocess."""
     root = Path(root).expanduser().resolve()
     try:
@@ -1644,6 +1728,8 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
                     raise ValueError(f'Approvals path is not a regular file: {APPROVALS_FILE}')
                 if size + len(line) + 1 > MAX_APPROVALS_BYTES:
                     raise ValueError(f'Approvals file would exceed {MAX_APPROVALS_BYTES // 1024} KiB; start a new run')
+                if word == 'GO implement':
+                    _require_plan_format(root, run_id, file, lang)
                 if read_under_lock:
                     plan_state = plan_state_for_run(root, run_id)
                     if expect_plan_state is not None and plan_state != expect_plan_state:
@@ -1680,6 +1766,9 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     except WriteRefused:
         return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': 'The write was refused right before it was made; consent not recorded', 'entry': None,
                 'code': 'write_refused'}
+    except PlanFormatError as error:
+        return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(str(error)).split()), 'entry': None, 'code': error.code,
+                'violations': error.violations}
     except (OSError, ValueError, TypeError, UnicodeDecodeError) as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'entry': None}
         if isinstance(error, PlanStateChanged):
@@ -1697,9 +1786,9 @@ def _cmd_approvals_record(args):
         if args.source not in CLI_APPROVAL_SOURCES:
             hint = '; dashboard is set only by the dashboard server in its own process' if args.source == 'dashboard' else ''
             raise ValueError(f'Unknown source {args.source!r}; the command accepts: {", ".join(CLI_APPROVAL_SOURCES)}{hint}')
-        root, _ = read_project(args.path)
+        root, manifest = read_project(args.path)
         report = record_approval(root, args.word, args.run, args.sha, args.source, args.target, args.branch, args.file,
-                                 expect_plan_state=args.expect_plan_state)
+                                 expect_plan_state=args.expect_plan_state, lang=i18n.resolve_language(manifest)[0])
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'entry': None}
     print(json.dumps(redact(report), ensure_ascii=False, indent=2))
