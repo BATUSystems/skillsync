@@ -7,6 +7,7 @@ import unittest
 
 from tests.test_skillsync_workflow import CLI, WorkflowFixture
 from tests.layers_helpers import needs_os_symlinks  # noqa: E402
+from tests.plan_gate_fixture import fit  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
@@ -20,12 +21,15 @@ class PreImplementFixture(WorkflowFixture):
     def doc(self, name, text):
         return self.write(name, text)
 
-    def plan_with(self, status='approved', spec='docs/specs/s.md', run='R-1'):
+    def plan_with(self, status='approved', spec='docs/specs/s.md', run='R-1', formatted=False):
+        """`formatted`: a plan that meets F1-F6 (CORE-2400-PLANNEW), for the cases that approve a draft; the Progress section is then the one of `fit`."""
         lines = ['# Plan', '', f'Status: {status}']
         if spec:
             lines.append(f'Spec: {spec}')
         if run:
             lines.append(f'Przebieg: {run}')
+        if formatted:
+            return self.doc('docs/plans/p.md', fit('\n'.join(lines) + '\n', run=run))
         lines += ['', '## Progress', '', '- [ ] F1 krok']
         return self.doc('docs/plans/p.md', '\n'.join(lines) + '\n')
 
@@ -179,7 +183,7 @@ class StatusPreImplement(PreImplementFixture):
 class ApproveWarnings(PreImplementFixture):
     def test_plan_approve_returns_warning_and_still_passes(self):
         self.doc('docs/specs/s.md', RISKY)
-        self.plan_with(status='draft')
+        self.plan_with(status='draft', formatted=True)
         report = self.approve('plan', 'docs/plans/p.md')
         self.assertEqual((report['status'], report['to']), ('PASS', 'approved'))
         self.assertEqual(len(report['warnings']), 1)
@@ -188,7 +192,7 @@ class ApproveWarnings(PreImplementFixture):
 
     def test_plan_approve_without_risk_has_empty_warnings(self):
         self.doc('docs/specs/s.md', CALM)
-        self.plan_with(status='draft')
+        self.plan_with(status='draft', formatted=True)
         self.assertEqual(self.approve('plan', 'docs/plans/p.md')['warnings'], [])
 
     def test_spec_approve_uses_linked_plan(self):
@@ -205,7 +209,7 @@ class ApproveWarnings(PreImplementFixture):
 
     def test_ready_report_gives_no_warnings(self):
         self.doc('docs/specs/s.md', RISKY)
-        self.plan_with(status='draft')
+        self.plan_with(status='draft', formatted=True)
         self.report_file('R-1', 'pre-implement.md', 'Werdykt: READY\n')
         self.assertEqual(self.approve('plan', 'docs/plans/p.md')['warnings'], [])
 

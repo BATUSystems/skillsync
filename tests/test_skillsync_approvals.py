@@ -12,6 +12,7 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 
 HEAD = 'f27ef059c38902e6beef347221a4c0b7aaf8837a'
 
@@ -75,7 +76,7 @@ class Approvals(WorkflowFixture):
     def test_go_wait_also_ends_on_an_approved_status(self):
         plan = self.root / 'docs/plans/p.md'
         plan.parent.mkdir(parents=True, exist_ok=True)
-        plan.write_text('# P\n\nStatus: draft (czeka na GO implement)\n', encoding='utf-8')
+        plan.write_text(fit('# P\n\nStatus: draft (czeka na GO implement)\n'), encoding='utf-8')   # CORE-2400-PLANNEW: a draft must meet F1-F6 to be approved
         self.cli('approvals', 'wait', self.root, '--word', 'GO implement', '--file', 'docs/plans/p.md', '--timeout', '0',
                  code=3)
         self.cli('plan', 'approve', self.root, 'docs/plans/p.md')

@@ -781,6 +781,13 @@ def load_descriptions(path: Path | None, lang: str = i18n.DEFAULT_LANGUAGE) -> d
 
 # --------------------------------------------------------------------------- live state
 
+def _plan_format_refusal(lang: str, error) -> dict:
+    """The refusal of a plan that breaks the format rules F1-F6: `error` is the WHOLE list in the project language (never cut: the page shows
+    `error` as it is), `violations` the same as `[{rule, line, message}]`."""
+    return {"error": i18n.t(lang, "srv.http.planFormat", list=status_core.plan_violations_text(error.violations)),
+            "code": error.code, "violations": error.violations}
+
+
 def _who_fields(who: dict | None) -> dict:
     """The keyword arguments of `status.record_approval` for `who` (`{by, role, session}`): nothing for a caller without a session."""
     if not who:
@@ -1220,12 +1227,22 @@ class Board:
             folder = "specs" if kind == "spec" else "plans"
             if guard is not None and not guard():
                 return 409, {"error": i18n.t(lang, "srv.http.tabChanged"), "code": "tabChanged"}
+            if kind == "plan":   # before the audit `intent` (nothing is announced for a refusal); `set_doc_status` checks the written bytes again
+                try:
+                    broken = status_core.plan_gate_for_file(self.root, rel, lang)
+                except (OSError, ValueError, UnicodeDecodeError):
+                    broken = []   # the writer below refuses such a file with its own reason
+                if broken:
+                    return 409, _plan_format_refusal(lang, status_core.PlanFormatError(broken, lang))
             if intent is not None and not intent({"word": word, "path": rel, "run": offer.get("run"), "sha": sha}):
                 return 503, {"error": i18n.t(lang, "srv.http.auditUnavailable"), "code": "audit_unavailable"}
             try:
-                report = status_core.set_doc_status(self.root, rel, "approve", folder, expect_sha=sha, before_write=guard)
+                texts = {"lang": lang} if kind == "plan" else {}   # the language of the refusal of a plan that breaks the format rules
+                report = status_core.set_doc_status(self.root, rel, "approve", folder, expect_sha=sha, before_write=guard, **texts)
             except WriteRefused:
                 return 409, {"error": i18n.t(lang, "srv.http.tabChanged"), "code": "tabChanged"}
+            except status_core.PlanFormatError as error:   # the file changed between the check and the write: the same refusal (the `intent` line stays)
+                return 409, _plan_format_refusal(lang, error)
             except (OSError, ValueError, TypeError, KeyError, UnicodeDecodeError) as error:
                 return 409, {"error": i18n.t(lang, "srv.http.statusRefused", reason=status_core._message(error, 300)), "code": "statusRefused"}
             run_id = offer.get("run")

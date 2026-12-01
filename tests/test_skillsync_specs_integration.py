@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import needs_sh  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 
 SPEC = 'docs/specs/2026-11-20-demo.md'
@@ -26,8 +27,9 @@ def spec_text(status='draft'):
 
 
 def plan_text(spec_sha, status='draft', checked='[ ]', run='RUN-1'):
-    return (f'# Plan: demo\n\nStatus: {status}\nSpec: {SPEC}\nSpec-sha: {spec_sha}\nPrzebieg: {run}\n{SECTIONS}\n'
-            f'## Progress\n- {checked} A1 Code\n')
+    # CORE-2400-PLANNEW: a draft plan must meet F1-F6 to be approved: `fit` adds the step table, TESTY, the version section and Progress
+    head = f'# Plan: demo\n\nStatus: {status}\nSpec: {SPEC}\nSpec-sha: {spec_sha}\nPrzebieg: {run}\n{SECTIONS}'
+    return fit(head).replace('- [ ] P1 Zrobić rzecz', f'- {checked} A1 Code')
 
 
 @needs_sh   # the spy `git` is a POSIX shell script

@@ -13,6 +13,7 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 
 
 class PlanArchive(WorkflowFixture):
@@ -66,10 +67,10 @@ class PlanArchive(WorkflowFixture):
         self.assertEqual([p.name for p in path.parent.iterdir()], ['b.md'])
 
     def test_approve_changes_only_draft_to_approved(self):
-        path = self.plan('e.md', b'# E\r\n\r\nStatus: draft (szkic)\r\nrest')
+        path = self.plan('e.md', fit(b'# E\r\n\r\nStatus: draft (szkic)\r\nrest'))   # CORE-2400-PLANNEW: a draft must meet F1-F6 to be approved
         report = self.cli('plan', 'approve', self.root, 'docs/plans/e.md', '--json')
         self.assertEqual((report['status'], report['from'], report['to']), ('PASS', 'draft', 'approved'))
-        self.assertEqual(path.read_bytes(), b'# E\r\n\r\nStatus: approved (szkic)\r\nrest')
+        self.assertEqual(path.read_bytes(), fit(b'# E\r\n\r\nStatus: approved (szkic)\r\nrest'))
         self.assertEqual(self.status_rows()['docs/plans/e.md']['status'], 'approved')
         for status in ('approved', 'in_progress', 'done', 'archived'):
             path.write_bytes(f'Status: {status}\n'.encode())
@@ -117,13 +118,16 @@ class PlanArchive(WorkflowFixture):
         ]
         for kind, before, after in cases:
             with self.subTest(kind=kind, before=before):
+                if kind == 'plan':   # CORE-2400-PLANNEW: a draft plan must meet F1-F6 to be approved; the Status line is what the case is about
+                    before, after = fit(before), fit(after)
                 path = (self.spec if kind == 'spec' else self.plan)('x.md', before.encode())
                 self.cli(kind, 'approve', self.root, f'docs/{kind}s/x.md')
                 self.assertEqual(path.read_text(encoding='utf-8'), after)
 
     def test_expect_sha_binds_the_approval_to_the_shown_version(self):
-        shown = b'# P\n\nStatus: draft (czeka na GO implement)\n'
-        for kind, path in (('plan', self.plan('p.md', shown)), ('spec', self.spec('p.md', shown))):
+        text = b'# P\n\nStatus: draft (czeka na GO implement)\n'
+        # a plan draft must meet F1-F6 (CORE-2400-PLANNEW); the spec keeps the bare text
+        for kind, path, shown in (('plan', self.plan('p.md', fit(text)), fit(text)), ('spec', self.spec('p.md', text), text)):
             with self.subTest(kind):
                 rel = f'docs/{kind}s/p.md'
                 sha = git_blob_sha(shown)

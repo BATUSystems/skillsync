@@ -36,7 +36,7 @@ from . import linkage
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
-from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
+from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
 
 def plan_validation(root, manifest, library, profile='quick', files=None, check_ids=None):
@@ -1512,6 +1512,8 @@ def doctor(root, manifest, library):
     from . import plan_fresh   # step ids the parser cannot read (CORE-1160-STEPID): its own loop, never through `plan_closure_findings`
     for plan_path, reason in plan_fresh.step_id_findings(root):
         finding('warning', plan_path, reason)
+    for plan_path, reason in plan_format_findings(root, language):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
+        finding('warning', plan_path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes}
 
 
@@ -1524,6 +1526,27 @@ def detected_areas(root, config, files):
     if any(matches(f, config.get('review', {}).get('ui_paths', [])) for f in files) and 'ui' not in areas:
         areas.append('ui')
     return areas
+
+
+def plan_format_findings(root, lang='pl'):
+    """`[(path, reason)]` of the `draft` plans of `docs/plans` that break a format rule F1-F6 (`status.plan_gate_violations`, `only_draft`): one entry per
+    violation, in the language of the project. Read only; a file that is too big, not UTF-8 or not a plain file is skipped."""
+    directory = Path(root) / 'docs' / 'plans'
+    if (Path(root) / 'docs').is_symlink() or directory.is_symlink() or not directory.is_dir():
+        return []
+    found = []
+    for path in sorted(directory.glob('*.md')):
+        if path.is_symlink() or not path.is_file() or path.name.lower() == 'readme.md':
+            continue
+        try:
+            if path.stat().st_size > MAX_PLAN_BYTES:
+                continue
+            text = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        for item in plan_gate_violations(text, lang, only_draft=True):
+            found.append((f'docs/plans/{path.name}', f'Plan format {item["rule"]}' + (f' (line {item["line"]})' if item['line'] else '') + f': {item["message"]}'))
+    return found
 
 
 def _read_spec(root, plan_text):
@@ -1598,6 +1621,10 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         text = path.read_text(encoding='utf-8')
         spec, spec_text, reasons = _read_spec(root, text)
         issues.extend(reasons)
+        if path.suffix == '.md' and path.parent == (Path(root).resolve() / 'docs' / 'plans'):   # CORE-2400-PLANNEW: the format gate of "GO implement"
+            from . import i18n
+            for item in plan_gate_violations(text, i18n.resolve_language(manifest)[0]):
+                issues.append(f'Plan format {item["rule"]}' + (f' (line {item["line"]})' if item['line'] else '') + f': {item["message"]}')
         label = 'plan or spec' if spec else 'plan'
         for section in dict.fromkeys(required):
             states = [_section_state(text, section)] + ([_section_state(spec_text, section)] if spec else [])

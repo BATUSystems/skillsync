@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from tmp_paths import descend  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 
 from layers_helpers import guard_real_state  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
@@ -986,7 +987,7 @@ def go_files(root: Path, kind: str, differ: bool) -> None:
     later = (root / PLAN).stat().st_mtime + 100
     os.utime(spec, (later, later))
     if kind == "plan":
-        plan = write(root / PLAN2, f"# Plan: Demo 2\n\nStatus: draft (czeka na GO implement)\nSpec: {SPEC2}\nPrzebieg: {RUN2}\n{extra}")
+        plan = write(root / PLAN2, fit(f"# Plan: Demo 2\n\nStatus: draft (czeka na GO implement)\nSpec: {SPEC2}\nPrzebieg: {RUN2}\n{extra}"))   # CORE-2400-PLANNEW: F1-F6
         os.utime(plan, (later + 10, later + 10))
 
 

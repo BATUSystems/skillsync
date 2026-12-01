@@ -7,6 +7,7 @@ import unittest
 
 from skillsync_workflow import quality, protocol_tokens
 from skillsync_workflow.status import set_doc_status
+from tests.plan_gate_fixture import fit
 from tests.test_skillsync_workflow import CLI, WorkflowFixture
 
 PL_PLAN = ('# Plan\n## Cel\nc\n## Kryteria\nk\n## TESTY\nt\n## Wiedza\nw\n## Ryzyka\nr\n## Kontrakty\nk\n## Migracja\nm\n')
@@ -127,19 +128,25 @@ class ReviewProfileAliasTests(WorkflowFixture):
                 self.assertEqual(quality.review(*args, profile=english), quality.review(*args, profile=polish))
 
 
+def expected_form(kind, text):
+    """CORE-2400-PLANNEW: a draft plan must meet F1-F6 to be approved, so the plan of these cases gets the run line and the sections (`fit`);
+    the Status line, which is what the cases are about, stays as written. A spec is left as it is."""
+    return fit(text) if kind == 'plan' else text
+
+
 class ApproveAliasTests(WorkflowFixture):
     def doc(self, kind, text):
         path = self.write(f'docs/{kind}s/x.md', text)
         return path
 
     def approve(self, kind, text):
-        path = self.doc(kind, text)
+        path = self.doc(kind, expected_form(kind, text))
         set_doc_status(self.root, f'docs/{kind}s/x.md', 'approve', folder=f'{kind}s')
         return path.read_text(encoding='utf-8')
 
     def test_polish_note_removed_for_the_right_consent(self):  # zielony: regresja
         self.assertEqual(self.approve('spec', 'Status: draft (czeka na GO plan)\n'), 'Status: approved\n')
-        self.assertEqual(self.approve('plan', 'Status: draft (czeka na GO implement)\nrest'), 'Status: approved\nrest')
+        self.assertEqual(self.approve('plan', 'Status: draft (czeka na GO implement)\nrest'), expected_form('plan', 'Status: approved\nrest'))
 
     def test_english_note_removed_for_the_right_consent(self):
         cases = (
@@ -152,7 +159,7 @@ class ApproveAliasTests(WorkflowFixture):
         )
         for kind, before, after in cases:
             with self.subTest(kind=kind, before=before):
-                self.assertEqual(self.approve(kind, before), after)
+                self.assertEqual(self.approve(kind, before), expected_form(kind, after))
 
     def test_other_notes_stay_in_both_languages(self):
         cases = (
@@ -164,7 +171,7 @@ class ApproveAliasTests(WorkflowFixture):
         )
         for kind, before, after in cases:
             with self.subTest(kind=kind, before=before):
-                self.assertEqual(self.approve(kind, before), after)
+                self.assertEqual(self.approve(kind, before), expected_form(kind, after))
 
     def test_multiple_parentheses_only_the_right_one_is_removed(self):
         for waiting in ('(waiting for GO plan)', '(czeka na GO plan)'):
@@ -187,18 +194,18 @@ class ApproveAliasTests(WorkflowFixture):
 
     def test_wrong_consent_note_stays(self):
         # plan nie jest zgodą „GO plan”, spec nie jest zgodą „GO implement”
-        self.assertEqual(self.approve('plan', 'Status: draft (waiting for GO plan)\n'), 'Status: approved (waiting for GO plan)\n')
+        self.assertEqual(self.approve('plan', 'Status: draft (waiting for GO plan)\n'), expected_form('plan', 'Status: approved (waiting for GO plan)\n'))
         self.assertEqual(self.approve('spec', 'Status: draft (waiting for GO implement)\n'), 'Status: approved (waiting for GO implement)\n')
 
     def test_waiting_for_outside_status_parentheses_is_untouched(self):
         text = ('# Plan\n\nStatus: draft (czeka na spec)\n\nwaiting for GO implement\n(waiting for GO implement)\n'
                 'Status: draft (waiting for GO implement)\n')
         out = self.approve('plan', text)
-        self.assertEqual(out, text.replace('Status: draft (czeka', 'Status: approved (czeka', 1))
+        self.assertEqual(out, expected_form('plan', text.replace('Status: draft (czeka', 'Status: approved (czeka', 1)))
         for text in ('# Plan\n\nStatus: draft — waiting for GO implement\n', '# Spec\n\nStatus: draft waiting for GO plan\n'):
             kind = 'plan' if 'Plan' in text else 'spec'
             with self.subTest(text):
-                self.assertEqual(self.approve(kind, text), text.replace('draft', 'approved', 1))
+                self.assertEqual(self.approve(kind, text), expected_form(kind, text.replace('draft', 'approved', 1)))
 
     def test_waiting_text_gives_no_consent_and_approve_refuses_non_draft(self):
         self.doc('plan', '# P\n\nStatus: draft\n\nwaiting for GO implement\n(waiting for GO implement)\n')

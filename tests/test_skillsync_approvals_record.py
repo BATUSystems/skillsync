@@ -18,6 +18,7 @@ from skillsync_workflow import prototype_server as server  # noqa: E402
 from skillsync_workflow import quality, status  # noqa: E402
 from tests.test_skillsync_dashboard import FIXTURES, DashboardFixture, git_commit_all, normalized  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
@@ -466,7 +467,7 @@ class RecordCli(RecordFixture):
 
     def test_go_needs_file_or_sha(self):
         git_commit_all(self.root, self.env)  # a readable HEAD must not become the sha of a GO consent
-        plan = self.doc('plans', 'p.md')
+        plan = self.doc('plans', 'p.md', fit('# Doc\n\nStatus: draft\n', run=RUN))   # CORE-2400-PLANNEW: "GO implement" checks the draft against F1-F6
         for word in ('GO plan', 'GO implement'):
             with self.subTest(word=word):
                 report = self.record_cli(word=word, code=2)
@@ -499,7 +500,7 @@ class RecordCli(RecordFixture):
         self.assertEqual(status.find_approval(self.root, 'CP', RUN, HEAD)['word'], 'CP')
 
     def test_source_ide_passes_the_readers(self):
-        plan = self.doc('plans', 'p.md')
+        plan = self.doc('plans', 'p.md', fit('# Doc\n\nStatus: draft\n', run=RUN))   # CORE-2400-PLANNEW: "GO implement" checks the draft against F1-F6
         report = self.record_cli('--file', 'docs/plans/p.md', word='GO implement', source='ide')
         sha = status.git_blob_sha(plan.read_bytes())
         self.assertEqual((report['entry']['sha'], report['entry']['source']), (sha, 'ide'))
