@@ -18,8 +18,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest import mock
 from pathlib import Path
@@ -271,18 +273,31 @@ class DashboardCommands(SettingsMixin, WorkflowFixture):
 
     def test_a_port_held_by_a_foreign_state_file_names_the_owner_in_english(self):
         """`port_owner` (the role of the holder) goes into `reason`: it is English at every setting, whatever the language of the machine."""
-        holder = socket.socket()
-        holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        class Alive(BaseHTTPRequestHandler):   # answers `/healthz`: on Windows only an answering page is named as the owner
+            def do_GET(self):
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        class Holder(ThreadingHTTPServer):
+            allow_reuse_address = os.name != 'nt'   # on Windows SO_REUSEADDR lets another process take the port
+
         for busy in range(5171, 5180):   # the allowed range of the serve command; the pool of this suite on the station
             try:
-                holder.bind(('127.0.0.1', busy))
+                holder = Holder(('127.0.0.1', busy), Alive)
                 break
             except OSError:
                 continue
         else:
             self.skipTest('no free port in 5171-5179')
-        holder.listen(1)
-        self.addCleanup(holder.close)
+        threading.Thread(target=holder.serve_forever, daemon=True).start()
+        self.addCleanup(holder.server_close)
+        self.addCleanup(holder.shutdown)
         page = self.library / 'skills' / 'dashboard' / 'assets'
         page.mkdir(parents=True)
         (page / 'index.html').write_text('<!doctype html><title>t</title>', encoding='utf-8')   # the serve command checks the page before it binds

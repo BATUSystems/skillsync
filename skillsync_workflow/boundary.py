@@ -280,12 +280,14 @@ def make_dirs(path) -> None:
 
 
 def copy_file(source, dest, executable: bool = False) -> None:
-    """`shutil.copy2` (which writes THROUGH a link at `dest`) after `check` of `dest`; `executable` adds the x bits. A directory at `dest` is
-    refused: `copy2` would write `dest/<name of source>`, a path that was never checked."""
+    """Content and mode of `source` into `dest` (writes THROUGH a link at `dest`) after `check` of `dest`; `executable` adds the x bits. A
+    directory at `dest` is refused. The times of the source are NOT copied: a refreshed copy with the size and the time of the previous one
+    looks unchanged to `git status` (the stat cache of the index), so the new content could stay unnoticed."""
     check(dest)
     if os.path.isdir(dest):
         reject(f"{dest}: write refused, a directory stands where the file goes; nothing written there (move or delete it)")
-    shutil.copy2(source, dest)
+    shutil.copyfile(source, dest)
+    shutil.copymode(source, dest)
     if executable:
         dest = Path(dest)
         dest.chmod(dest.stat().st_mode | 0o111)

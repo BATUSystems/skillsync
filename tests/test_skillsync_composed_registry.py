@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import layers_helpers as helpers  # noqa: E402
 import test_skillsync_attached_translation as attached  # noqa: E402
-from layers_helpers import ComposeCase, SKILL_TEXT, needs_os_symlinks, require_os_symlinks, tree_snapshot, write  # noqa: E402
+from layers_helpers import ComposeCase, SKILL_TEXT, link_mode, needs_os_symlinks, require_os_symlinks, tree_snapshot, write  # noqa: E402
 import tmp_paths  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 from skillsync_workflow import cli, layers, quality  # noqa: E402
@@ -883,11 +883,13 @@ class ProducedKeyTests(ComposeCase):
         self.assertEqual(list(json.loads((self.composed_dir() / '.projects.lang.json').read_text())), [expected])
         self.assertEqual(self.gen._registered_hashes(project, self.ids), used[expected])
 
+    @link_mode('symlink')  # composites exist only with links: pinned in a copy-mode run
     def test_a_symlinked_project_path_gives_the_key_of_the_real_one(self):
         alias = self.work / 'alias-of-project'
         alias.symlink_to(self.project, target_is_directory=True)
         self.check(alias, layers.resolve_layers(alias))
 
+    @link_mode('symlink')  # composites exist only with links: pinned in a copy-mode run
     def test_an_unresolved_project_in_the_layerset_gives_the_same_key(self):
         alias = self.work / 'alias-of-project'
         alias.symlink_to(self.project, target_is_directory=True)
@@ -895,6 +897,7 @@ class ProducedKeyTests(ComposeCase):
         layerset.project = alias                       # a layerset that kept the path as typed
         self.check(self.project, layerset)
 
+    @link_mode('symlink')  # composites exist only with links: pinned in a copy-mode run
     def test_a_layer_override_gives_the_same_key(self):
         layerset = layers.resolve_layers(self.project, layers=[f'{layer_id}={path}' for layer_id, path in self.layer_paths.items() if layer_id in self.ids])
         self.check(self.project, layerset)

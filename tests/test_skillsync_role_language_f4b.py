@@ -6,6 +6,7 @@ A tracked artefact takes its set of layers from the manifest key `language`, nev
 Real `git` on temporary repositories and real `skillsync link` / `instructions` / `doctor` runs; every negative assertion has a positive control,
 and the K9d test is proved by a mutation in a copy of the generator outside the tree.
 """
+import hashlib
 import json
 import os
 import re
@@ -19,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_skillsync_attached_translation as attached  # noqa: E402
 import test_skillsync_file_language_f4a as f4a  # noqa: E402
-from layers_helpers import SKILLSYNC, git, commit, composed_root, generator_version, make_layer, needs_os_symlinks, require_os_symlinks, write  # noqa: E402
+from layers_helpers import SKILLSYNC, git, commit, composed_root, generator_version, link_mode, make_layer, needs_os_symlinks, require_os_symlinks, write  # noqa: E402
 from skillsync_workflow import cli, filestate, layers, rolestate  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
@@ -28,6 +29,7 @@ GITHUB_SKILL, AGENTS_SKILL = '.github/skills/feature', '.agents/skills/feature'
 ARTEFACTS = (ROLE, SKILL, GITHUB_SKILL, AGENTS_SKILL, TOML)
 ROLE_TEXT = '---\nname: explore\ndescription: {tag}\n---\nBODY-{tag}\n'
 HANDWRITTEN = '---\nname: explore\ndescription: HAND\n---\nBODY-HAND\n'
+HANDWRITTEN_HASH = hashlib.sha256(HANDWRITTEN.encode()).hexdigest()   # a state that records exactly this content
 
 
 def at(root, rel):
@@ -153,6 +155,7 @@ class TrackedArtefactsFollowTheKeyTest(RoleCase):
         self.assert_artefact_language(repo, 'pl')
 
     @needs_os_symlinks
+    @link_mode('symlink')  # composites exist only with links: pinned, also for the child processes
     def test_key_en_machine_pl_gives_roles_skills_and_codex_roles_in_english(self):
         """The artefacts were committed in Polish (no key); the key `en` is added: one run gives all of them in English whatever the machine says,
         with the composite of the derived set under `.en` and its entry `<project>#core,core-en` in `.projects.lang.json`."""
@@ -263,6 +266,29 @@ class InstructionsWithCodexRolesTest(RoleCase):
         self.assertEqual({rel: at(repo, rel).lstat().st_mtime_ns for rel in ARTEFACTS}, mtimes)
         self.run_command(repo)   # control: the real run does change the tracked Polish artefacts to the key `en`
         self.assertNotEqual(self.seen(repo), before)
+
+
+class RefreshedCopyIsSeenByGitTest(RoleCase):
+    """A copy written by `link` gets its own time: new content of the same size, from a source with the time of the old one, shows in `git status`."""
+
+    def test_same_size_and_source_time_still_show_as_modified(self):
+        stamp = 1_000_000_000
+        self.checkout()
+        repo = self.seeded_roles('same-size', 'pl', language='pl', sync={'method': 'copy'})
+        git(repo, 'config', 'core.trustctime', 'false')   # only size and mtime, what git on Windows can compare
+        git(repo, 'config', 'core.checkStat', 'minimal')
+        os.utime(at(repo, ROLE), (stamp, stamp))
+        git(repo, 'update-index', '--refresh')
+        self.assertEqual(self.status(repo, (ROLE,)), '')   # control: the index holds the old time
+        sources = [path for path in self.work.rglob('explore.md')
+                   if path.parent.name == 'agents' and repo not in path.parents and 'BODY-PL' in path.read_text(encoding='utf-8')]
+        self.assertTrue(sources)
+        for source in sources:
+            source.write_bytes(source.read_bytes().replace(b'BODY-PL', b'BODY-PX'))
+            os.utime(source, (stamp, stamp))
+        self.run_command(repo)
+        self.assertIn('BODY-PX', self.words(repo, ROLE))   # control: `link` did refresh the copy
+        self.assertIn(ROLE, self.status(repo, (ROLE,)))
 
 
 class MutationProvesTheTestOfK9dTest(RoleCase):
@@ -396,7 +422,7 @@ class RoleLanguageWarningTest(RoleCase):
             'polish-skills': dict(machine='pl', key=None),
             'untracked': dict(machine='en', key='pl', track=False),
             'symlink': dict(machine='en', key='pl', symlink=True),
-            'in-state': dict(machine='en', key='pl', state={'claude-agent:explore.md': 'a' * 64}),
+            'in-state': dict(machine='en', key='pl', state={'claude-agent:explore.md': HANDWRITTEN_HASH}),
         }
         for name, options in cases.items():
             with self.subTest(case=name):
@@ -436,6 +462,42 @@ class RoleLanguageWarningTest(RoleCase):
         write(at(outside, ROLE), HANDWRITTEN)
         self.assertEqual(rolestate.foreign_tracked_roles(outside, ['explore']), [])   # outside git nothing is tracked
 
+    def test_a_state_entry_counts_only_while_the_file_has_the_recorded_content(self):
+        """The unit of the next test: legacy and per-file entries; a stale hash, `base: null` and a broken entry prove nothing."""
+        self.checkout()
+        repo = self.hand_role('k18-hash', 'en', 'pl')
+        key = 'claude-agent:explore.md'
+        for state, foreign in (({key: HANDWRITTEN_HASH}, []), ({'files': {key: {'owner': 'core', 'base': HANDWRITTEN_HASH}}}, []),
+                               ({key: 'a' * 64}, [ROLE]), ({'files': {key: {'owner': 'core', 'base': 'a' * 64}}}, [ROLE]),
+                               ({'files': {key: {'owner': 'core', 'base': None}}}, [ROLE]), ({'files': {key: 'x'}}, [ROLE]),
+                               ({'claude-agent:other.md': HANDWRITTEN_HASH}, [ROLE]), ({}, [ROLE])):
+            with self.subTest(state=state):
+                write(at(repo, '.github/.skillsync-state.json'), json.dumps(state))
+                self.assertEqual(rolestate.foreign_tracked_roles(repo, ['explore']), foreign)
+        write(at(repo, '.github/.skillsync-state.json'), json.dumps({key: HANDWRITTEN_HASH}))
+        at(repo, ROLE).write_bytes(HANDWRITTEN.replace('\n', '\r\n').encode())   # autocrlf is not an edit
+        self.assertEqual(rolestate.foreign_tracked_roles(repo, ['explore']), [])
+        self.assertEqual(rolestate._content_hash(at(repo, ROLE)), cli.tree_hash(at(repo, ROLE)))
+
+    def test_a_hand_written_role_that_replaced_a_copy_is_not_advised_to_be_untracked(self):
+        """Copy mode (manifest `sync.method`, so it holds in every run): the entry of the replaced copy stays in the state."""
+        self.checkout()
+        self.configure(language='en')
+        repo = self.repo('k18-replaced', language='pl', sync={'method': 'copy'})
+        self.run_command(repo)
+        state = json.loads(at(repo, '.github/.skillsync-state.json').read_text(encoding='utf-8'))
+        self.assertIn('claude-agent:explore.md', state['files'])   # control: `link` recorded the copy
+        git(repo, 'add', '-f', '--', ROLE)
+        commit(repo, 'copy')
+        self.assertEqual(rolestate.foreign_tracked_roles(repo, ['explore']), [])   # control: the untouched copy is ours
+        write(at(repo, ROLE), HANDWRITTEN)
+        git(repo, 'add', '-f', '--', ROLE)
+        commit(repo, 'hand')
+        commands, reason = self.untrack(repo)
+        self.assertEqual(commands, [], reason)
+        self.assertIn('Not listed for untracking', reason)
+        self.assertEqual(len(self.warnings(repo)[1]), 1)
+
     def ignored_and_tracked_role(self, name, machine, key, *, also=()):
         """The team's own role under a name `link` writes an ignore entry for, tracked; `also` = generated files tracked next to it."""
         self.configure(language=machine)
@@ -474,7 +536,7 @@ class RoleLanguageWarningTest(RoleCase):
         self.assertEqual(len(advice), 1, reason)
         self.assertIn(TOML, advice[0])
         self.assertNotIn(ROLE, advice[0])
-        write(at(repo, '.github/.skillsync-state.json'), json.dumps({'claude-agent:explore.md': 'a' * 64}))
+        write(at(repo, '.github/.skillsync-state.json'), json.dumps({'claude-agent:explore.md': HANDWRITTEN_HASH}))
         advice, reason = self.untrack(repo)
         self.assertIn(ROLE, advice[0], reason)
         self.assertNotIn('Not listed for untracking', reason)
@@ -504,6 +566,7 @@ class BrokenCodexYamlTest(RoleCase):
 class UsesComposedCacheTest(RoleCase):
     """`uses_composed_cache` counts the set of a file "to git": the lock is taken before the first write when only that set needs a composite."""
 
+    @link_mode('symlink')  # composites exist only with links: pinned, also for the child processes
     def test_a_skill_with_two_owners_only_in_the_set_of_the_key_needs_the_cache(self):
         """The machine set is `core` only (machine pl), the set of the key `en` is `core` + `core-en`: the skill has two owners only there."""
         self.checkout()
@@ -652,6 +715,7 @@ class SkillsInThreeHostsTest(RoleCase):
         path = composed_root() / name
         return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
 
+    @link_mode('symlink')  # composites exist only with links: pinned, also for the child processes
     def test_the_three_hosts_share_the_composite_of_the_derived_set(self):
         self.checkout()
         repo = self.seeded_roles('hosts', 'pl')
@@ -667,6 +731,7 @@ class SkillsInThreeHostsTest(RoleCase):
         self.assertTrue(next(iter(lang)).endswith('#core,core-en'), lang)
         self.assertEqual(next(iter(lang.values())), {'feature': Path(next(iter(links.values()))).name})
 
+    @link_mode('symlink')  # composites exist only with links: pinned, also for the child processes
     def test_two_sets_in_one_project_keep_both_entries(self):
         """A tracked `.claude` skill with the key `pl` (set `core,org`) and ignored `.github` / `.agents` skills with the machine `en`
         (`core,core-en,org`): both sets need a composite, one run, both registered, nothing dropped by `update_composites`."""
@@ -693,6 +758,56 @@ class SkillsInThreeHostsTest(RoleCase):
             self.assertTrue((at(repo, rel) / 'SKILL.md').is_file(), rel)
 
 
+class CopyModeKeyTest(RoleCase):
+    """Copy mode (no composites): the counterpart of the tests pinned to symlink, and K9 for the key `en`."""
+
+    def registry_files(self):
+        return sorted(path.name for path in composed_root().glob('.projects*')), composed_root().exists()
+
+    def test_a_skill_with_two_owners_and_the_key_en_is_copied_whole_without_a_composite(self):
+        """Why the composite tests are pinned to symlink: a copy builds nothing in `composed/`, it takes every file of both owners itself."""
+        for name, manifest, mode in (('method', {'sync': {'method': 'copy'}}, None), ('variable', {}, 'copy')):
+            with self.subTest(by=name), link_mode(mode or 'symlink'):
+                self.checkout()
+                org = child(self.work, f'org-{name}')
+                make_layer(org, 'org', 'org', {'skills/feature/org.md': 'org\n'})
+                self.configure(language='pl', layers_extra=[('org', 'org', org)])
+                repo = self.repo(f'two-owners-{name}', language='en', **manifest)
+                self.run_command(repo)
+                self.track(repo, (SKILL,))
+                self.run_command(repo)
+                for rel in (SKILL, GITHUB_SKILL, AGENTS_SKILL):
+                    self.assertFalse(at(repo, rel).is_symlink(), rel)
+                    self.assertEqual({path.name for path in at(repo, rel).iterdir()}, {'SKILL.md', 'extra.md', 'org.md'}, rel)
+                    self.assertEqual(at(repo, f'{rel}/extra.md').read_text(encoding='utf-8'), 'extra\n')
+                    self.assertEqual(at(repo, f'{rel}/org.md').read_text(encoding='utf-8'), 'org\n')
+                self.assert_artefact_language(repo, 'en', (SKILL,))   # the tracked copy: the key
+                self.assertFalse((composed_root() / '.projects.lang.json').exists())
+                self.assertFalse(composed_root().exists(), self.registry_files())
+
+    def test_the_key_en_changes_the_tracked_copies_once(self):
+        """K9 with `sync.method: copy`: artefacts committed in Polish, the key `en` is added, the machine speaks `pl`."""
+        self.checkout()
+        repo = self.seeded_roles('k9-copy-en', 'pl', sync={'method': 'copy'})
+        for rel in ARTEFACTS:
+            self.assertFalse(at(repo, rel).is_symlink(), rel)   # control: real files and directories
+        self.set_manifest(repo, language='en', sync={'method': 'copy'})
+        self.configure(language='pl')
+        out = self.run_command(repo)
+        self.assert_artefact_language(repo, 'en')
+        changed = {line[3:] for line in self.status(repo).splitlines()}
+        for rel in ARTEFACTS:
+            self.assertTrue(any(item == rel or item.startswith(rel + '/') for item in changed), f'{rel}: {changed} {out}')
+        git(repo, 'add', '-u')
+        commit(repo, 'translated')
+        before = self.seen(repo)
+        contents = {rel: self.words(repo, rel) for rel in ARTEFACTS}
+        out = self.run_command(repo)
+        self.assertEqual(self.status(repo), '', out)
+        self.assertEqual(self.seen(repo), before)
+        self.assertEqual({rel: self.words(repo, rel) for rel in ARTEFACTS}, contents)
+
+
 class RolestateModuleTest(unittest.TestCase):
     def test_state_file_equals_the_one_of_the_cli(self):
         self.assertEqual(rolestate.STATE_FILE, cli.STATE_FILE)
@@ -706,12 +821,6 @@ class RolestateModuleTest(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         process = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, cwd=str(root), env={**os.environ, 'PYTHONPATH': str(root)})
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
-
-    def test_a_per_file_state_entry_counts_as_created_by_link(self):
-        self.assertTrue(rolestate._created_by_link({'claude-agent:explore.md': 'x'}, 'explore'))
-        self.assertTrue(rolestate._created_by_link({'files': {'claude-agent:explore.md/a': 'x'}}, 'explore'))
-        self.assertFalse(rolestate._created_by_link({'claude-agent:other.md': 'x'}, 'explore'))   # control
-        self.assertFalse(rolestate._created_by_link({}, 'explore'))
 
 
 if __name__ == '__main__':

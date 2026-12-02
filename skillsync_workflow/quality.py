@@ -1192,8 +1192,9 @@ def untrack_message(root, tracked, per_line=8, max_lines=20):
     tracked = [item for item in tracked if item not in foreign]
     note = ''
     if skipped:
-        note = (f'Not listed for untracking, because `skillsync link` on this machine did not generate them: {", ".join(skipped)} (if `link` generated '
-                f'them, typically in a clone without the state, remove the file and run `skillsync link`; if they are hand written, leave them).')
+        note = (f'Not listed for untracking, because `skillsync link` on this machine did not generate them or they changed since generated: '
+                f'{", ".join(skipped)} (an untouched file of `link`, typically in a clone without the state, can be removed and `skillsync link` run; '
+                f'leave a hand written or edited file: removing it loses its changes).')
     if not tracked:
         return f'{len(skipped)} file(s) listed in .gitignore are tracked in git. {note}'
     lines = []
@@ -1240,9 +1241,11 @@ def installed_entry_sets(root, manifest, layerset, rels):
 
 def role_language_message(rel, skills_language, manifest_language):
     """K18: the warning about a tracked role `link` did not create, while the skills of the project are in `skills_language`."""
-    text = (f"the role {rel} is tracked in git and `skillsync link` did not create it, so `link` does not change it and it keeps the language its author "
+    text = (f"the role {rel} is tracked in git and `skillsync link` did not create it or it changed since generated, so `link` does not change it "
+            f"and it keeps the language its author "
             f"wrote (the skills of this project are in '{skills_language}'); to have it in '{skills_language}', move it to a layer of your own and remove the file; "
-            f"a role that `link` generated earlier (a clone has no state) only needs the file removed and `skillsync link` run")
+            f"a role that `link` generated earlier (a clone has no state) and nobody edited only needs the file removed and `skillsync link` run; "
+            f"removing an edited file loses its changes, so move them into the layer first")
     if manifest_language == 'pl':
         text += ("; the manifest language is 'pl': files shared in the repository have the language of the manifest, so the role stays in Polish "
                  "even after `link` takes it over")
