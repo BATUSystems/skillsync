@@ -205,8 +205,8 @@ EXCEPTIONS = [
     *_entries(_W + 'dashboard.py', 'compute_acts', 'exact', 'document-parser', 'part of a report file name', 'prototyp'),
     *_entries(_W + 'dashboard.py', 'waiting_items', 'exact', 'document-parser', 'word searched in the waiting items', 'prototyp'),
     *_entries(_W + 'dashboard.py', 'build_status', 'exact', 'document-parser', 'header field of a plan or a spec', 'prototyp'),
-    # the same words are the keys of WHO_ALIASES and the values of WHO_ROLES (labels that nothing shows: only the keys are read)
-    *_entries(_W + 'dashboard.py', '<module>', 'exact', 'to-decide', 'WHO_ROLES values are Polish labels nobody reads (the same words are also keys of WHO_ALIASES)',
+    # keys of WHO_ALIASES: role words that checkpoints written in Polish use
+    *_entries(_W + 'dashboard.py', '<module>', 'exact', 'document-parser', 'WHO_ALIASES keys: role words read from checkpoints',
               'akceptujący', 'komentujący'),
     *_entries(_W + 'dashboard.py', 'parse_header', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
     *_entries(_W + 'dashboard.py', '_plan_content', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
@@ -390,7 +390,7 @@ class StaticScan(unittest.TestCase):
     def test_the_temporary_exceptions_are_the_expected_ones(self):
         """A new temporary exception needs a decision: it changes this number in the review."""
         counts = {name: sum(1 for item in EXCEPTIONS if item.category == name) for name in TEMPORARY_CATEGORIES}
-        self.assertEqual(counts, {'pending-integration': 1, 'pending-T1d': 0, 'to-decide': 2})
+        self.assertEqual(counts, {'pending-integration': 1, 'pending-T1d': 0, 'to-decide': 0})
 
 
 class NegativeInjection(unittest.TestCase):
