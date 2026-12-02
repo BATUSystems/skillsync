@@ -33,7 +33,7 @@ import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
 from .fsutil import isabs, rmtree_force
-from . import tools_check, tools_index
+from . import tools_check, tools_index, winacl
 from .pathfmt import posix
 
 # `common` is imported inside functions only, so that `common` can import this module (2.2a).
@@ -2658,6 +2658,63 @@ def text_append_top(text, key, value):
     return ''.join(lines) + f'{key}:\n' + _indent(dumped, '  ')
 
 
+def _inline_comment(rest):
+    """The comment (with the blanks before it) that ends `rest`, the part of a line after `key:`; '' when there is none.
+    A `#` inside a quoted value is not a comment: the part before the comment has to be valid YAML on its own."""
+    for match in re.finditer(r'[ \t]+#', rest):
+        try:
+            yaml.safe_load(rest[:match.start()])
+        except (yaml.YAMLError, ValueError):
+            continue
+        return rest[match.start():]
+    return ''
+
+
+def text_set_top_key(text, key, value):
+    """Set the top-level scalar `key: value`, present or not, keeping the comments: the comment of the key line stays, the
+    whole old value (also a list or a block) is replaced. The same value gives `text` unchanged. None when the layout is
+    uncertain (a BOM, a quoted key, `key :`, a flow document, a repeated key, a comment inside the old value that cannot
+    be carried over: after an alias or on a later line of the value): the caller rewrites the file."""
+    try:
+        data = (yaml.safe_load(text) if text.strip() else {}) or {}
+    except (yaml.YAMLError, ValueError):
+        return None
+    if not isinstance(data, dict) or isinstance(value, (dict, list)):
+        return None
+    if key in data and type(data[key]) is type(value) and data[key] == value:
+        return text
+    if text.startswith('\ufeff'):
+        return None
+    lines = text.splitlines(keepends=True)
+    _ensure_newline(lines)
+    plain = [line for line in lines if re.match(rf'^{re.escape(key)}:(\s|$)', line)]
+    if key not in data:
+        return None if plain else text_append_top(text, key, value)
+    if len(plain) != 1:
+        return None
+    start, end, _ = _top_block(lines, key)
+    last = _last_content(lines, start, end)
+    rest = lines[start].rstrip('\n')[len(key) + 1:]
+    comment = _inline_comment(rest)
+    if not comment and re.search(r'[ \t]#', rest):
+        try:
+            yaml.safe_load(rest)        # valid alone: the `#` is a part of a quoted value
+        except (yaml.YAMLError, ValueError):
+            return None                 # e.g. `*alias # c`: a comment would be lost without a word
+    value_start = rest[:len(rest) - len(comment)].strip()
+    if value_start.startswith(('|', '>')):      # a block scalar: an indented line that starts with `#` is a part of the value
+        last = max([i for i in range(start, end) if i == start or (lines[i][:1] in ' \t' and lines[i].strip())])
+        kept = []
+    else:
+        kept = []
+        for line in lines[start + 1:last + 1]:
+            if line.lstrip().startswith('#'):
+                kept.append(line)
+            elif re.search(r'[ \t]#', line):      # a comment after a part of the old value
+                return None
+    return ''.join(lines[:start] + [f'{key}: {_yaml_scalar(value)}{comment}\n'] + kept + lines[last + 1:])
+
+
 def text_rename_top_key(text, old, new):
     """Rename the top-level key `old:` to `new:` (value and comments kept); None when absent or
     when `new` already exists."""
@@ -2687,25 +2744,50 @@ def _backup_path(path):
     stamp = time.strftime('%Y%m%d-%H%M%S')
     candidate = path.with_name(f'{path.name}.bak-{stamp}')
     counter = 1
-    while candidate.exists():
+    while os.path.lexists(candidate):
         counter += 1
         candidate = path.with_name(f'{path.name}.bak-{stamp}-{counter}')
     return candidate
 
 
-def _write_atomic(path, text):
+def _acl_refused(path):
+    return LayerError(f'Cannot restrict access to the new files of the private machine config {path} (Windows ACL); '
+                      'the config was not changed. Likely cause: the volume has no access control lists (FAT/exFAT, a '
+                      'network share) or you may not change the permissions there. Move the config to a directory that '
+                      'you own on an NTFS drive (set SKILLSYNC_CONFIG) or fix the permissions of its directory, then run '
+                      'the command again.', 'config-acl')
+
+
+def _restrict_new(created, config, private, warnings):
+    """Windows ACL of the new, still empty file `created` of the machine config: never the ACL inherited from the directory.
+    A failure refuses the write of a private config; otherwise it is one warning in `warnings`."""
+    if winacl.restrict_to_owner(created, emit=False, label=config):
+        return
+    if private:
+        raise _acl_refused(config)
+    warning = f'Cannot restrict access to {config} (Windows ACL); other users of this computer may be able to read it'
+    if warning not in warnings:
+        warnings.append(warning)
+
+
+def _write_atomic(path, text, *, private=False, acl=None):
     """Atomic write (temporary file + `os.replace`); a symlinked file (e.g. dotfiles) is written at its target,
-    so the link stays."""
+    so the link stays. The options are for the machine config (`edit_config`): with `acl` (a list of warnings) the
+    temporary file is restricted (Windows ACL, handed over by `os.replace`) before any data is written; a failure is a
+    warning added to the list, or with `private` a refusal to replace."""
+    from .prototype_server import retry_transient      # Windows: a short retry while another process has the file open
     if os.path.islink(path):
         path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=str(path.parent), prefix='.' + path.name + '.')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
+            if acl is not None:
+                _restrict_new(temp, path, private, acl)
             handle.write(text)
         if path.exists():
             shutil.copymode(path, temp)
-        os.replace(temp, path)
+        retry_transient(lambda: os.replace(temp, path))
     except BaseException:
         if os.path.exists(temp):
             os.unlink(temp)
@@ -2721,7 +2803,7 @@ def _edit_text(original, operations, label):
     text = original or ''
     try:
         data = (yaml.safe_load(text) if text.strip() else {}) or {}
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:
         raise LayerError(f'{label} is not valid YAML ({type(exc).__name__})') from None
     if not isinstance(data, dict):
         raise LayerError(f'{label} must be a mapping')
@@ -2738,41 +2820,82 @@ def _edit_text(original, operations, label):
     if not rewritten:
         try:
             rewritten = yaml.safe_load(text) != expected
-        except yaml.YAMLError:
+        except (yaml.YAMLError, ValueError):
             rewritten = True
     if rewritten:
         text = yaml.safe_dump(expected, sort_keys=False, allow_unicode=True, default_flow_style=False)
     return text, expected, rewritten
 
 
-def _write_with_backup(path, original, text):
+def _write_backup(backup, data, mode, private, config, warnings):
+    """A new file (`O_EXCL`, 0600; never through a link) with `data`, restricted before the data is written
+    (`_restrict_new`). The mode of the original is set at the end."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0)
+    fd = os.open(backup, flags, 0o600)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            _restrict_new(backup, config, private, warnings)
+            handle.write(data)
+        os.chmod(backup, mode)
+    except BaseException:
+        if os.path.exists(backup):
+            os.unlink(backup)
+        raise
+
+
+def _write_with_backup(path, target, text):
     """Backup of the existing file (`<name>.bak-<stamp>` next to `path`; for a symlink: the target's content next
-    to the link) and an atomic write (a symlink is written at its target); returns the backup path."""
-    backup = None
-    if original is not None:
-        backup = _backup_path(path)
-        shutil.copy2(path, backup)
-    _write_atomic(path, text)
-    return backup
+    to the link) and an atomic write of `target` (the resolved `path`); returns `(backup path or None, acl warnings)`.
+
+    On Windows both new files are restricted to the owner, also when the old config is readable by others; a failure
+    refuses the write only for a private config (anything but a clear "others can read it"). The new text has LF line
+    ends; the backup keeps the bytes of the original."""
+    warnings = []
+    if not os.path.exists(target):
+        _write_atomic(target, text, acl=warnings)
+        return None, warnings
+    data = target.read_bytes()
+    mode = stat.S_IMODE(os.stat(target).st_mode)
+    private = winacl.is_owner_only(target) is not False      # unknown counts as private
+    backup = _backup_path(path)
+    _write_backup(backup, data, mode, private, target, warnings)
+    try:
+        _write_atomic(target, text, private=private, acl=warnings)
+    except LayerError:      # refused before the replace: nothing changed, so the copy has no use
+        os.unlink(backup)
+        raise
+    return backup, warnings
 
 
-def edit_config(path, operations, *, apply=True):
+def edit_config(path, operations, *, apply=True, redact_errors=False):
     """Apply `operations` [(text_function, args, mutate)] to the config text, keeping comments
-    (see `_edit_text`). Returns `{config, backup, rewritten, changed}`; written atomically after a
-    backup copy. `apply=False` (dry-run) writes nothing and adds `preview` (the new text). A result
-    equal to the current text writes nothing (no backup either)."""
+    (see `_edit_text`). Returns `{config, backup, rewritten, changed}` (and `acl_warnings` when the ACL of a written
+    file could not be set; a report takes the result through `edit_report`); written atomically after a backup copy. `apply=False` (dry-run) writes nothing and
+    adds `preview` (the new text: the whole config, secrets included, never for a report). A result equal to the
+    current text writes nothing (no backup either). A symlinked config is resolved once and written at its target.
+    `redact_errors`: a rejected config is reported without the validator message, which can quote its values."""
     path = Path(path)
-    original = read_config_text(path)
-    text, expected, rewritten = _edit_text(original, operations, f'Machine config {path}')
-    parse_machine_config(expected, path)
+    target = Path(os.path.realpath(path))
+    if os.path.lexists(target) and not os.path.isfile(target):
+        raise LayerError(f'Machine config is not a regular file: {path}')
+    original = read_config_text(target)
+    try:
+        text, expected, rewritten = _edit_text(original, operations, f'Machine config {path}')
+        parse_machine_config(expected, path)
+    except Exception:
+        if not redact_errors:
+            raise
+        raise LayerError(f'Machine config is not valid: {path}') from None
     changed = text != (original or '')
     result = {'config': posix(path), 'backup': None, 'rewritten': rewritten, 'changed': changed}
     if not apply:
         result['preview'] = text
         return result
     if changed:
-        backup = _write_with_backup(path, original, text)
+        backup, warnings = _write_with_backup(path, target, text)
         result['backup'] = posix(backup) if backup else None
+        if warnings:
+            result['acl_warnings'] = warnings
     return result
 
 
@@ -2832,6 +2955,23 @@ def _insert_rule_op(rule, index):
             rules = data['layer_rules'] = []
         rules.insert(index, copy.deepcopy(rule))
     return (text_insert_rule, (rule, index), mutate)
+
+
+def edit_report(edited, warnings=None):
+    """The result of `edit_config` as keys of a command report: never `preview` (the whole config, secrets included),
+    `acl_warnings` appended to `warnings` (the warnings of the command, when it has any)."""
+    keys = {key: value for key, value in edited.items() if key not in ('preview', 'acl_warnings')}
+    merged = list(warnings or []) + list(edited.get('acl_warnings', []))
+    if warnings is not None or merged:
+        keys['warnings'] = merged
+    return keys
+
+
+def set_top_op(key, value):
+    """Operation for `edit_config`: set the top-level scalar `key` (added or replaced, comments kept)."""
+    def mutate(data):
+        data[key] = value
+    return (text_set_top_key, (key, value), mutate)
 
 
 def _append_top_op(key, value):
@@ -3071,7 +3211,7 @@ def _init_layer(directory, kind, layer_id, register_target):
         report['warnings'].append(f'hooks: {hooks.get("reason") or hooks["status"]}')
     if register_target and layer_id not in config.targets:
         stub = target_stub(kind, directory)
-        report.update(edit_config(config.path, [_add_target_op(layer_id, stub)]))
+        report.update(edit_report(edit_config(config.path, [_add_target_op(layer_id, stub)]), report['warnings']))
         report['target'] = stub
     elif layer_id in config.targets:
         report['warnings'].append(f'leakguard.targets.{layer_id} already exists; left unchanged')
@@ -3206,7 +3346,7 @@ def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable,
     if not any(rule for rule in config.rules if layer_id in rule['use']) and kind != 'core':
         warnings.append(f'No layer_rules entry uses {layer_id}; add one with `skillsync layers use {layer_id} --match <glob>`')
     return _report('PASS', layer=layer.as_json(), target=stub, hooks=(hooks or {}).get('hooks', []),
-                   warnings=warnings, rules_updated=rules_updated, **edited)
+                   rules_updated=rules_updated, **edit_report(edited, warnings))
 
 
 def _declared_supersedes(layer):
@@ -3296,7 +3436,8 @@ def layers_update(layer_id=None, *, ref=None):
             status = 'NOT_RUN'  # nothing was updated (e.g. only non-git checkouts)
         else:
             status = 'PASS'
-        return _report(status, layers=results, **({'superseded': superseded} if superseded else {}), **(edited or {}))
+        return _report(status, layers=results, **({'superseded': superseded} if superseded else {}),
+                       **edit_report(edited or {}))
     except (LayerError, OSError) as exc:
         return _blocked(exc)
 
@@ -3629,8 +3770,8 @@ def layers_use(layer_id, match, *, position=None):
             use = _rule_use(config, layer_id, base=list(same['use']))
             rule = {'match': globs, 'use': use}
             edited = edit_config(config.path, [_extend_rule_use_op(same['index'], use)])
-            return _report('PASS', rule=rule, index=same['index'], extended=True,
-                           warnings=[f'Added to the existing layer_rules entry {same["index"]} with this match (no second rule)'], **edited)
+            note = f'Added to the existing layer_rules entry {same["index"]} with this match (no second rule)'
+            return _report('PASS', rule=rule, index=same['index'], extended=True, **edit_report(edited, [note]))
         rule = {'match': globs, 'use': _rule_use(config, layer_id, warnings=warnings)}
         default = _default_rule(config)
         if position is None:
@@ -3642,7 +3783,7 @@ def layers_use(layer_id, match, *, position=None):
         if default is not None and index > default['index']:
             warnings.append('The rule is placed after the default rule (`**`), so it never matches')
         edited = edit_config(config.path, [_insert_rule_op(rule, index)])
-        return _report('PASS', rule=rule, index=index, warnings=warnings, **edited)
+        return _report('PASS', rule=rule, index=index, **edit_report(edited, warnings))
     except (LayerError, OSError) as exc:
         return _blocked(exc)
 
@@ -3660,7 +3801,7 @@ def layers_ensure_core_rule():
             return _report('PASS', changed=False, rules=len(config.rules), config=posix(config.path))
         rule = {'match': ['**'], 'use': [core.id]}
         edited = edit_config(config.path, [_insert_rule_op(rule, 0)])
-        return _report('PASS', rule=rule, **edited)   # `edited` carries `changed`
+        return _report('PASS', rule=rule, **edit_report(edited))   # `edited` carries `changed`
     except (LayerError, OSError) as exc:
         return _blocked(exc)
 
@@ -3997,7 +4138,7 @@ def migrate_config(*, sources=(), kinds=(), matches=(), apply=False):
                 '--manifests` for project manifests')
     else:
         hint = 'Dry-run: nothing written. Rerun with --apply to write (a backup copy is kept)'
-    return _report('PASS', dry_run=not apply, changes=changes, warnings=warnings, next=hint, **edited)
+    return _report('PASS', dry_run=not apply, changes=changes, next=hint, **edit_report(edited, warnings))
 
 
 def migrate_manifest_text(text):
@@ -4166,7 +4307,8 @@ def migrate_finish(*, apply=False, system=None):
         return _report('BLOCKED', code='finish-blocked', reason='Cannot finish the migration: ' + '; '.join(reasons),
                        findings=findings)
     edited = edit_config(config.path, [_remove_top_op('legacy_library')], apply=apply)
-    report = _report('PASS', dry_run=not apply, changes=[f'legacy_library: {config.legacy_library} removed'], **edited)
+    report = _report('PASS', dry_run=not apply, changes=[f'legacy_library: {config.legacy_library} removed'],
+                     **edit_report(edited))
     if not apply:
         report['next'] = 'Dry-run: nothing written. Rerun with --apply to write (a backup copy is kept)'
     return report

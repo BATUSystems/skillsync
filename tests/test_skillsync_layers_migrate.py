@@ -178,7 +178,8 @@ class DryRunAndApplyTest(MigrateCase):
                 self.assertTrue(report['changes'], 'the plan lists the changes')
                 self.assertIsNone(report['backup'])
                 self.assertIn('--apply', report['next'])
-                self.assertIn('legacy_library', report['preview'])                    # the would-be config
+                self.assertIn('-> legacy_library', '\n'.join(report['changes']))       # the would-be config
+                self.assertNotIn('preview', report)                                   # never the config text (secrets)
                 self.assertEqual(self.machine_tree(), before, 'dry-run: config and its directory unchanged')
                 self.assertEqual(self.config_file.read_text(encoding='utf-8'), original)
         process = self.cli('layers', 'migrate', *self.core_args())                      # text output says so too

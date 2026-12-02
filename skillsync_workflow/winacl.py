@@ -3,11 +3,13 @@
 POSIX keeps a private file private with the mode 0600; on Windows the mode means nothing, so the access control list does
 that job: only the user of the process, `SYSTEM` and the local administrators (by SID, never by name: the names are
 localized). The helper is stand-alone (standard library; `ctypes` is imported only on Windows and only when it is first
-needed) and never raises: every error is `False` and, once per process and path, a warning.
+needed) and never raises: an error is `False` (`None` from `is_owner_only`) and a failed restriction gives, once per process
+and path, a warning.
 
     restrict_to_owner(path) -> bool    file or directory; a directory is restricted with inheritance (new files and the
                                        existing files that inherit from it follow); other systems: True, nothing done
-    is_owner_only(path) -> bool        POSIX: no group/other bits; Windows: every ACE allows only the SIDs above
+    is_owner_only(path) -> bool|None   POSIX: no group/other bits; Windows: every ACE allows only the SIDs above;
+                                       None: unknown (the permissions cannot be read)
     ensure_private(path) -> (ok, repaired)
     private_notes(path) -> [str]       what a command reports about a private file (a repair, or a warning), [] when fine
     warn_once(path, reason) -> str|None
@@ -98,7 +100,8 @@ def _restrict(path, emit, label=None):
 
 def is_owner_only(path):
     """POSIX: no group/other bits. Windows: the DACL exists and every ACE allows only the user, SYSTEM, the administrators
-    (or an owner placeholder); a missing file or any error is False."""
+    (or an owner placeholder). None when this cannot be read (a missing file or any error): unknown, falsy, and a caller
+    that protects a secret treats it as private (`is not False`)."""
     try:
         if not IS_WINDOWS:
             return stat.S_IMODE(os.stat(path).st_mode) & 0o077 == 0
@@ -109,13 +112,13 @@ def is_owner_only(path):
         allowed = {backend.user_sid(), SYSTEM_SID, ADMINISTRATORS_SID} | _NEUTRAL_SIDS
         return bool(aces) and all(kind == 0 and sid in allowed for kind, _flags, _mask, sid in aces)
     except Exception:
-        return False
+        return None
 
 
 def ensure_private(path, emit=False):
     """`(ok, repaired)`: private already -> (True, False); else a repair is tried -> (result, result)."""
     if not IS_WINDOWS:
-        return is_owner_only(path), False
+        return bool(is_owner_only(path)), False
     if is_owner_only(path):
         return True, False
     ok, _note = _restrict(path, emit)
