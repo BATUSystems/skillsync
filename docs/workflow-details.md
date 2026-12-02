@@ -73,8 +73,8 @@ Główna sesja:
 - rozmawia z użytkownikiem i utrzymuje uzgodniony zakres;
 - zapisuje baseline, spec, plan, postęp, zasoby, otwarte decyzje i uwagi review;
 - dobiera role i koszt modelu do trudności kroku (`Exec` i `tier` w planie);
-- prowadzi najwyżej 5 podumysłów naraz (w tym najwyżej dwa piszące kod) i zamyka ukończone wątki, gdy zajmują limit; przed
-  zleceniem czyta `skillsync resources --json` (pole `allowed`: limit pomniejszony o trwające biegi, obciążenie i pamięć
+- prowadzi najwyżej tyle podumysłów naraz, ile podaje `max` z `skillsync resources --json` (domyślnie 5, w tym najwyżej `writers`, domyślnie 2, piszących kod), i zamyka ukończone wątki, gdy zajmują limit; limit jest miękki (manifest, config maszyny, `--max`), a przekroczenie wymaga pytania użytkownika; przed
+  zleceniem czyta to samo polecenie (pole `allowed`: limit pomniejszony o trwające biegi, obciążenie i pamięć
   maszyny; `byLoad` z `load1`, a na Windows z próbki procesora; hak sesji procesora nie próbkuje, więc na Windows jego `byLoad` jest `null`); host Codex ma własny limit wątków (`max_concurrent_threads_per_session` w `codex.yaml`, domyślnie 3);
 - przydziela wyłączne zakresy zapisu oraz zasoby testowe;
 - dostarcza podumysłom kompletne zlecenia, ale nie pełną historię rozmowy;

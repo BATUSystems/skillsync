@@ -39,6 +39,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skill `feature`, `plan-details`:** the whole template of a plan (equal to the skeleton of `skillsync plan new`, PL and EN) with the rules F1–F6 and the gate before "GO implement"; the skill `skillsync` lists `plan new` and `plan check`.
 - **Hook `guard-commands.py`:** refuses `prototype accept … --chat` to a sub-agent on its own path, independent of `--mode`, `--subagent-commit` and the other switches (also all `off`).
 - **Prototype engine `prototype.js`:** fold takes `who` for `via: chat`, the label "(czat)", the offer banner with the line (marker `data-proto-chat-offer`); status page renderer: the text `ui.proto.acceptedByChat`.
+- **Skill `feature` (also `references/claude.md`):** the soft limit of subagents comes from `skillsync resources --json` (`max`, `writers`, `allowed`, `limitSource`), set by `workflow.limits` in the manifest, `limits` in the machine config or `--max`; exceeding it only after asking the user (a choice window, with a reason, no permanent write without asking); a suggestion to raise it rests on data (`allowed`, disjoint plan steps, shared resources); the Codex thread limit applies on top.
+- **Skill `skillsync`:** the description of `resources` lists the limit keys, their precedence (`--max` 1-16) and the new fields `writers`, `limitSource` and `warnings`.
 
 ### Changed
 
