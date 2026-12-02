@@ -26,6 +26,7 @@ goal: "Domknięcie paczek F05–F08"
 repo: /home/user/Repos/Org/App          # jedno repo na dyspozycję
 base_branch: main
 base_commit: 1a2b3c4                    # master w chwili startu
+coordinator_path: /home/user/Repos/Org/App   # checkout źródłowy milestone'ów (tylko przy pracy z milestone'ami)
 mode: messages                          # messages | manual (tryb ręczny Codex)
 status: running                         # planning | running | draining | done | aborted
 model_gate: { required: "opus-5.5|fable-5.1", confirmed: "claude-opus-5-5", at: "2026-10-02T10:05:00Z" }
@@ -49,6 +50,7 @@ packages:
   - id: F05
     title: "Powiadomienia"
     depends_on: []
+    milestone: M2/P3                    # paczka milestone'a (tylko przy pracy z milestone'ami)
     risk: medium                        # low | medium | high
     areas: ["src/Notifications/**"]
     forbidden_for_others: true
@@ -86,6 +88,11 @@ events:                                 # krótki dziennik (ostatnie ~50) do dia
 ```
 
 Pola są minimalne; dodawaj tylko to, co potrzebne do wznowienia. Pole nieznane zachowaj.
+
+Praca z milestone'ami (skill `milestone`): `packages[].milestone` to `M<n>/P<k>` paczki milestone'a, a `coordinator_path` to ścieżka
+checkoutu źródłowego, z którego czytasz gotowość (zostaje w pliku stanu także wtedy, gdy `ASSIGN` jej nie niesie). Widok `skillsync dispatch`
+pokazuje `milestone` (tylko wartość o kształcie `M<n>/P<k>`, inna to `null` z ustaleniem) i nigdy nie pokazuje ścieżki; starszy widok ignoruje
+oba pola. Przed przydziałem paczki milestone'a sprawdź, czy żadna paczka w stanie nie ma już tego samego `milestone` w statusie innym niż `done`.
 
 Czasy, które czyta puls (`cards[].last_message`, `cards[].last_probe`, `decisions[].asked`, `leases[].granted_at`): ISO z offsetem (np. wynik
 `date -Iseconds`); czas bez strefy i tekst puls pomija (dla kart i dzierżaw ustalenie `age-unknown`). Pytanie do użytkownika zapisuj z `asked` i

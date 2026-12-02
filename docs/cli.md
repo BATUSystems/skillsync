@@ -21,6 +21,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
 | `plan`, `spec` (`approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
+| `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
@@ -38,9 +39,10 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   m.in. w `link`, `push`, `doctor`, `layers list`, `layers check`. Pierwszeństwo: `--layer` > warstwy przekazane przez
   nadrzędny proces `skillsync` > config maszyny. Warstw nie przekazuje się zmienną środowiskową.
 - Komendy kontrolne (`validate`, `smart-test`, `benchmark`, `env`, `e2e`, `ci`, `claim`, `tracker`, `upgrade`, `guard`)
-  bez `--run` tylko planują albo raportują. `--run` wykonuje zaufane polecenia z manifestu albo warstwy, nigdy polecenia
-  z treści ticketów, planów czy logów.
-- Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
+  i `milestone tracker` bez `--run` tylko planują albo raportują. `--run` komend kontrolnych wykonuje zaufane polecenia z manifestu albo
+  warstwy, nigdy polecenia z treści ticketów, planów czy logów. `milestone tracker --run` nie wykonuje poleceń z konfiguracji: czyta
+  zgłoszenia wbudowanymi sterownikami i zapisuje wynik w pamięci odczytu ([niżej](#odczyt-trackera-milestone-tracker)).
+- Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone` (poza `tracker --run`), `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
   `retro-scan`, `map --check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
@@ -418,6 +420,101 @@ Składnia: `spec snapshot <projekt> --run-id <id> --check [--to KATALOG] [--json
 
 Tylko odczyt: porównuje sha speca i planu przebiegu z kopiami w `.skillsync/runs/<id>/docs/`, w archiwum (gdy jest) i w `KATALOG` (korzeń kopii projektu; sprawdzane jest `<KATALOG>/.skillsync/runs/<id>/docs/specs|plans/`). `PASS` (0) gdy wszystkie cele zgadzają się; `BLOCKED` (2) z listą rozbieżnych celów, gdy archiwum jest niedostępne, albo w połączonym worktree bez celu poza nim (ani archiwum, ani `--to`). Procedura usuwa worktree tylko po `PASS` celu poza worktree
 
+## Milestone'y (`milestone`)
+
+Komendy czytają pliki `docs/milestones/M<n>-<slug>.md` i `docs/releases.md` checkoutu źródłowego (format: skill `milestone`)
+i nagłówki planów; poza `tracker --run` ([niżej](#odczyt-trackera-milestone-tracker)) nic nie zapisują i nie korzystają z sieci. Liczą z kompletu danych: obowiązują limity 200 plików i 512 KiB na plik, bez łącznego limitu 4 MiB strony
+i `status`. `<projekt>` to katalog projektu z manifestem. Bez `--json` wynik to tekst dla człowieka, z `--json` JSON (`schema: 1`).
+Każde wyjście (tekst, JSON, komunikat błędu, ścieżki znalezisk) jest maskowane tą samą funkcją co `status`.
+
+**Checkout źródłowy.** Dla katalogu bez `.git` i w głównym checkoucie (także osobnym klonie, submodule, `--separate-git-dir`
+i podkatalogu) to katalog `<projekt>`; w powiązanym worktree to ta sama ścieżka względna w głównym checkoucie. Przy repozytorium bare,
+worktree repozytorium z `--separate-git-dir` albo submodułu, uszkodzonym wpisie, braku powiązania zwrotnego i błędzie odczytu źródła nie
+da się wykryć: wynik to `BLOCKED` (kod 2) z powodem, bez odczytu kopii z worktree. `--source <katalog>` (wszystkie komendy `milestone`) wskazuje
+źródło jawnie: katalog jest brany bez wykrywania i musi mieć `docs/milestones/` albo `docs/releases.md`. `<projekt>` nadal jest katalogiem
+sesji: z niego pochodzą plan `--plan` i druga lista worktree. Ze źródła pochodzą też sha pliku FRD, `untracked-files` i `delivery.base`
+(ostrzeżenie `source-branch`: inna gałąź, odłączony albo nieczytelny `HEAD`, także z niedrukowalną nazwą; gałąź, której nie da się
+ustalić w formacie reftable, nie daje ostrzeżenia). Wynik zawiera `milestoneSource: {path, branch}` (tekst: pierwszy wiersz
+`source: <ścieżka> (branch <gałąź|->)`).
+
+**Plany.** Przy włączonej funkcji (plik `M<n>-*.md` albo nagłówek wydania w źródle) komendy czytają nagłówki (pierwsze 8 KiB) planów
+`docs/plans/*.md` ze źródła, katalogu sesji, wszystkich powiązanych worktree obu repozytoriów i ich głównych checkoutów (limity: 64
+worktree na repozytorium, 1000 planów na katalog, najnowsze według nazwy); bez niej tylko z katalogu sesji. Nagłówek to wiersze przed
+pierwszym `## ` poza blokami kodu; tak samo czytana jest linia `Milestone:` planów bieżącego katalogu. Główny checkout repozytorium,
+którego wspólny katalog git nie nazywa się `.git` (submoduł, `--separate-git-dir`), wskazuje `core.worktree` z jego `config` (bez
+plików dołączanych), gdy `.git` tego katalogu to plik wskazujący ten wspólny katalog; inaczej jest nim źródło albo katalog sesji, który
+nie jest powiązanym worktree tego repozytorium. Gdy żadne z tego nie zachodzi, a repozytorium nie jest bare, powstaje błąd `file-skipped`
+(`path` = `.git`: nie można ustalić głównego checkoutu). Ten sam błąd daje źródło albo katalog sesji będący worktree bez poprawnego
+powiązania zwrotnego: repozytorium z jego `commondir` nie jest wtedy czytane. Kopie o tej samej ścieżce
+i linii `Przebieg:` to jeden plan. Nieczytelne dane i przekroczone limity to błąd `file-skipped` (żadna paczka nie jest gotowa), brakujący
+katalog worktree bez `locked` to ostrzeżenie `worktree-skipped`. Powód `has-plan` i uwagi o planach spoza źródła niosą `worktree` (nazwa
+katalogu). W tekście `list` i `show` powód `has-plan` podaje ścieżkę planu i `(worktree <nazwa>)` (`list`: wiersz
+`P<k> not ready: has-plan …` pod milestone'em), a wiersz uwagi kończy się `(worktree <nazwa>)`. Pełne reguły: [dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings).
+
+| Komenda | Zachowanie |
+|---|---|
+| `milestone list [<projekt>] [--release WERSJA] [--json]` | milestone'y: status, zależności, wydania, postęp całości i każdego wycinku, gotowość milestone'a i paczek, warstwa grafu (`layer`); `--release` zostawia milestone'y z wycinkiem tego wydania, `progress` i `releases` wiersza to ten wycinek, a `releases` raportu to to jedno wydanie (wersja nieznana planowi wydań i żadnemu milestone'owi = `BLOCKED`) |
+| `milestone graph [<projekt>] [--json]` | warstwy topologiczne (`layers`, warstwa 0 bez zależności; milestone'y jednej warstwy mogą iść równolegle) i krawędzie `{from, to}` od zależności do zależnego; milestone w cyklu albo za nim nie ma warstwy (opisuje go znalezisko `cycle`) |
+| `milestone show <projekt> M<n> [--plan PLIK] [--json]` | jeden milestone z paczkami (gotowość, `blockedBy`), śledzeniem wymagań (`requirements`), bramkami, dziennikiem i opiniami; powtórzony numer daje oba pliki; `--plan` (plan sesji, ścieżka względem projektu) wyłącza powód `has-plan` dokładnie tego planu: o tej ścieżce i o linii `Przebieg:` kopii w katalogu `<projekt>` (gdy tam takiego pliku nie ma, nie wyłącza niczego) |
+| `milestone check [<projekt>] [--json]` | błędy i ostrzeżenia, w tym pliki milestone'ów i plan wydań nieśledzone przez git (`untracked-files`; poza repozytorium albo bez gita nie jest sprawdzane) |
+
+`list`, `show`, `graph` i `check` liczą sha FRD z linii `Źródło:`. `list`, `show` i `graph` niosą te same `findings[]` co `check`, także `untracked-files`: każda z czterech
+komend (`list`, `graph`, `show`, `check`) woła lokalnie `git ls-files` (jedyne wywołanie gita; `status` i strona go nie wołają).
+
+JSON: `list` i `show` dają `{schema: 1, status: "PASS", findings[], milestones[], releases[]}` (wiersze jak w `status`, zob.
+[dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings); `list` dodaje `layer`, `show` dodaje `requirements`,
+`listedReleases`, `layer` oraz w paczkach `line`, `dependsOn`, `fileArea`, `risk`, `specPlan`, `dropped`; `releases` w `show` to wydania
+z wycinkiem tego milestone'a, z nim jednym w `milestones`). `graph` daje `{schema: 1, status, findings[], layers[][], edges[]}`, `check`
+daje `{schema: 1, status, findings[]}`; każdy z tych raportów ma też `milestoneSource` (raport `tracker`: [niżej](#odczyt-trackera-milestone-tracker)). Znalezisko: `{code, severity: error|warning, path, line, message}` (`line` albo `null`).
+Błąd wejścia i niewykryte źródło: `{schema: 1, status: "BLOCKED", reason}`.
+
+Kody wyjścia: `check` 0 (`PASS`, ostrzeżenia dozwolone), 1 (`FAIL`, każdy błąd danych), 2 (`BLOCKED`); `graph` 0, 1 tylko przy błędzie,
+po którym grafu nie da się narysować poprawnie (`cycle`, `duplicate-id`, `file-skipped` pliku milestone'a), 2; `list` i `show` 0 także
+przy błędach danych (są w `findings`), 2 przy błędzie wejścia. Błąd wejścia: brak projektu albo manifestu, zły identyfikator (`M<n>`,
+`n` od 1 bez zer wiodących), nieznany milestone w `show`, ścieżka `--plan` bezwzględna albo wychodząca poza projekt, nieznane wydanie
+w `--release`, niewykryte źródło, `--source` bez katalogu albo bez plików milestone'ów. Kody błędów i ostrzeżeń: [statuses-and-exit-codes](domain/statuses-and-exit-codes.md).
+
+### Odczyt trackera (`milestone tracker`)
+
+`milestone tracker <projekt> [M<n>] [--run] [--source KATALOG] [--json]` dotyczy milestone'ów z linią `Zgłoszenie:` (`Ticket:`);
+`M<n>` zawęża do jednego. Praca bez tej linii niczego z trackera nie wymaga.
+
+JSON: `{schema: 1, status: "NOT_RUN"|"PASS"|"BLOCKED", run, doneStates, tickets[], findings[], milestoneSource}`; `reason` tylko przy
+`BLOCKED`. `run` mówi, czy podano `--run`; `doneStates` to lista stanów końcowych albo `null` (brak klucza lub zła wartość); `findings[]`
+to `bad-ticket` i `file-skipped` plików, których zgłoszenia nie da się ustalić, oraz `bad-config`. Błąd wejścia (np. nieznany `M<n>`,
+niewykryte źródło): `{schema: 1, status: "BLOCKED", reason}` bez pozostałych pól.
+
+- **Bez `--run`** (`NOT_RUN`, kod 0): plan odczytu, czyli zgłoszenia (`tickets[]`: `{milestone, path, line, key, provider, params,
+  configuration: {required, optional, missing}}`; same nazwy zmiennych, nigdy wartości) i stany końcowe (`doneStates`). Bez sieci i bez
+  zapisu. Przed `--run` przejrzyj cele: token użytkownika sięga każdego repozytorium, projektu i organizacji w swoim zasięgu, a odczytany
+  stan pokazuje też strona (także bez logowania).
+- **Z `--run`**: po jednym żądaniu GET na różne zgłoszenie, tylko operacja `read` wbudowanych sterowników GitHub, Jira i Azure (HTTPS
+  bez przekierowań). Poświadczenia ze środowiska: `GH_TOKEN` albo `GITHUB_TOKEN` (opcjonalne dla repozytorium publicznego);
+  `JIRA_URL` oraz `JIRA_TOKEN` albo `JIRA_USER` i `JIRA_API_TOKEN`; `AZURE_DEVOPS_EXT_PAT`. Deskryptory dostawców
+  (`.skillsync/providers/`, `workflow/trackers/*.yaml` warstw, także `argv`) nie są czytane, a `workflow.delivery` nie ma znaczenia.
+  Wiersze dostają `state`, `readAt`, `drift`, `driftReasons`, `previousState`, `error` (nie dostają ich, gdy `BLOCKED` wynika
+  z nieczytelnej pamięci odczytu albo nieudanego zapisu). Wynik trafia do `.skillsync/milestone-tracker.json` checkoutu źródłowego;
+  zapis zachowuje wpisy odczytanych milestone'ów i do 2000 wpisów pozostałych (w kolejności pliku).
+- **Czas** (przyjęte ograniczenie): odczyty idą po kolei, limit 30 s dotyczy każdej operacji na gnieździe, a łącznego limitu czasu
+  żądania ani komendy nie ma, więc serwer odpowiadający po kawałku może przeciągać bieg. Zapis następuje po wszystkich odczytach:
+  przerwany bieg niczego nie zapisuje.
+- **`BLOCKED`** (kod 2): któregoś zgłoszenia nie dało się odczytać (błąd albo brak konfiguracji, błędna linia `Zgłoszenie:`, pominięty
+  plik, powtórzony numer, sekret w linii; pozostałe odczyty są zapisane, nieudany jako „niezweryfikowane”), nieznany `M<n>`, albo pamięć
+  odczytu jest nieczytelna lub nie da się jej zapisać. Przy nieczytelnej pamięci nic nie jest czytane ani nadpisywane: plik można usunąć
+  (traci się historię rozjazdu). Powód błędu to stały tekst (np. `HTTP 404`, `timed out`, odmowa sterownika); treści odpowiedzi serwera
+  nie są powtarzane. Nazwę Azure spoza ASCII przyjmuje parser, ale sterownik ją odrzuca: zgłoszenie jest niezweryfikowane.
+
+**Stany końcowe** to `workflow.milestones.tracker.done_states` manifestu checkoutu źródłowego ([manifest](manifest.md#klucz-workflowmilestonestrackerdone_states)).
+**Rozjazd** (`drift: true`) liczy i zapisuje tylko `--run`: wszystkie nieporzucone paczki (co najmniej jedna) są odebrane, a stan nie jest
+końcowy (`received-not-final`), albo zgłoszenie wróciło ze stanu końcowego do innego (`left-final`; trwa, także przez nieudane odczyty,
+aż stan znów będzie końcowy). Bez listy `drift` to `null`. Zmiana klucza w linii `Zgłoszenie:` zaczyna historię od nowa.
+
+`list`, `show`, `graph`, `check`, `status`, `dashboard show` i strona tylko czytają zapis. Pole `tracker` milestone'a to `null` (brak
+linii) albo `{key, state, readAt, drift}`; bez udanego ostatniego odczytu tego klucza `state`, `readAt` i `drift` to `null`
+(„niezweryfikowane”). Ostrzeżenie `tracker-unverified` powstaje po nieudanym odczycie, przy zapisie innego klucza, powtórzonym numerze
+z zapisem i nieczytelnej pamięci; zgłoszenie nigdy nieodczytane nie daje ostrzeżenia. `drift: true` daje ostrzeżenie `tracker-drift`
+z powodem. Ostrzeżenia nie zmieniają gotowości ani kodu wyjścia.
+
 ## Testy (`test-run`)
 
 ```
@@ -467,6 +564,8 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
 | `dashboard show <projekt> [--json] [--plan <rel>]` | stan projektu jako JSON `schema: 1` ([dashboard-contract](dashboard-contract.md)); tylko odczyt; teksty w języku z manifestu `language` (pole `lang`; `texts` tylko dla języka innego niż `pl`) |
 | `dashboard url <projekt> [--port N] [--host NAZWA] [--read] [--lan] [--all-tabs] [--json]` | adres strony działającego `dashboard serve` projektu (z pliku stanu w katalogu danych maszyny; bez tokenu, zgody daje sesja `approver`); w projekcie git bez `--port` wskazuje serwer rodzaju `project` i zwraca adres zakładki podanego katalogu, `/?tab=<id>` (tylko jego zakładka); gdy serwera projektu nie ma, odpowiada jedyny serwer tego katalogu (`standalone` albo starszej wersji, adres `/`); `--all-tabs`: adresy wszystkich zakładek serwera, adres podanego katalogu ostatni (w `--json` pole `tabs`; dla człowieka, karty tej flagi nie używają); `--port N`: dowolny serwer projektu na tym porcie, także rodzaju `standalone` (adres `/`) i serwer bez zakładek; `--read`: adres gniazda odczytu, bez fragmentu; `--lan`: adresy gniazda odczytu dla innych urządzeń, jeden na linię (`http://<IP>:<port>/`; w `--json` pole `lanUrls`); `--json`: obiekt `{schema, status, url, port, pid[, tab, tabs, role, readUrl, lanUrls]}` albo `BLOCKED {code, reason}`; adres idzie na stdout (ostatnia linia), uwagi na stderr; `BLOCKED` (exit 2): kody w [tabeli](#kody-blocked-serve-i-url); zob. [dashboard-contract](dashboard-contract.md) |
 | `dashboard stop <projekt> [--port N] [--timeout S] [--force] [--dry-run] [--json]` | łagodne zatrzymanie serwerów strony statusu tego projektu (zob. [`dashboard serve --detach` i `dashboard stop`](#dashboard-serve---detach-i-dashboard-stop)) |
+| `dashboard attach <katalog> [--json]` | dołącza worktree do strony statusu: po sprawdzeniu powiązania zwrotnego gita i wykluczenia zapisuje znacznik `<katalog>/.skillsync/dashboard-attach`; dla głównego katalogu `PASS` bez zapisu (zob. [dołączanie worktree](#dashboard-attach-i-dashboard-detach)) |
+| `dashboard detach <katalog> [--json]` | odłącza worktree: usuwa znacznik `.skillsync/dashboard-attach` (zob. [dołączanie worktree](#dashboard-attach-i-dashboard-detach)) |
 | `dashboard metrics <projekt> <run-id> [--json] [--plan <rel>]` | czasy podkroków `Fn.k`, liczby rund i porażek przebiegu; podkrok bez danych jest oznaczony jawnie |
 | `approvals record <projekt> --word "GO plan\|GO implement\|CP\|READY" --run <run-id> --source cli\|ide [--sha SHA] [--file PLIK] [--target X] [--branch Y] [--expect-plan-state draft|approved|in_progress|done|archived]` | zapis zgody użytkownika w `.skillsync/runs/<run-id>/approvals.jsonl`; dla `CP` i `READY` dopisuje pole `planState` (status planu przebiegu w chwili zgody), a duplikat to ta sama para (sha, `planState`) jako ostatni wpis słowa w przebiegu; `--expect-plan-state <status>` (tylko `CP`/`READY`): zapis odmawia (kod 2, `status: BLOCKED`, `code: plan_state_changed`, nic nie zapisane), gdy status planu przebiegu odczytany pod tą samą blokadą pliku jest inny niż podany albo nieznany (brak planu z `Przebieg:`, brak linii `Status:`, status spoza listy, plan ponad limit rozmiaru); komunikat: `approvals record: plan state changed (expected <X>, current <Y>); consent not recorded` (`<Y>` = `unknown` przy nieznanym); wartość spoza listy i słowo GO z flagą to zwykłe `BLOCKED` z JSON-em, bez `code` |
 | `approvals wait …` | czekanie na zgodę (odczyt tego samego pliku), opis w [workflow](workflow.md); przy `tracked: false` zamknięcie planu nie zmienia HEAD, a `wait` nie zna `planState`, więc zawsze podawaj `--since <czas STOP>` |
@@ -530,7 +629,7 @@ Co widzi czytelnik bez sesji: [security](security.md), sekcja „Strona statusu 
 
 #### Worktree jednego projektu: dopisanie zamiast drugiego serwera
 
-Jedna strona statusu obsługuje wszystkie worktree projektu git: każdy katalog to zakładka (własny stan i własna blokada zgód), a zakładki są u góry strony. Zgody nie mają tokenu: sesja `approver` działa dla wszystkich zakładek, a zgoda trafia do zakładki wskazanej w ciele żądania (`tab`). Zasady wspólne: [manifest](manifest.md#sekcja-dashboard) (wykluczenia, `inactive_days`), kontrakt: [dashboard-contract](dashboard-contract.md).
+Jedna strona statusu obsługuje wszystkie worktree projektu git: każdy katalog to zakładka (własny stan i własna blokada zgód), a zakładki są u góry strony. Zgody nie mają tokenu: sesja `approver` działa dla wszystkich zakładek, a zgoda trafia do zakładki wskazanej w ciele żądania (`tab`). Zasady wspólne: [manifest](manifest.md#sekcja-dashboard) (wykluczenia, `inactive_days`, `mode`), kontrakt: [dashboard-contract](dashboard-contract.md).
 
 - **Dopisanie.** `dashboard serve` w projekcie git, w którym działa serwer rodzaju `project`, i bez żadnej flagi ustawień serwera (`--port`, `--read-port`, `--approve-port`, `--read-bind`, `--approve-bind`, `--read-host`, `--approve-host`, `--allow-proxy-headers`, `--allow-remote-approvals`, `--no-approvals`, `--layer`, `--allow-plain-login`, `--local-only`, `--trust-proxy`, `--proxy-address`, `--secure-cookies`, `--public-url`, `--prototype-url`, `--prototype-port`, `--page-port`, `--single-origin`, `--host`, `--session-url`, `--poll`, `--verbose`) i bez `--standalone` nie otwiera gniazd: dopisuje katalog jako zakładkę, wypisuje jej adres i kończy się kodem 0. Serwer jest szukany po wspólnym katalogu gita (`commonDir`) w plikach stanu, nie po nazwie pliku. `--plan` jest ustawieniem zakładki i nie blokuje dopisania. Obowiązują ustawienia działającego serwera (porty, nasłuch, zgody); komenda ostrzega o tym na stderr.
 - **Start serwera.** Bez działającego serwera projektu `serve` startuje serwer rodzaju `project`: korzeniem jest główny katalog (jeśli istnieje), zakładką startową katalog uruchomienia; flagi ustawień są wtedy dozwolone. Zakładka powstaje tylko dla głównego katalogu albo worktree z poprawnym powiązaniem zwrotnym gita, niewykluczonego; start z innego katalogu to serwer `standalone` z ostrzeżeniem.
@@ -538,7 +637,7 @@ Jedna strona statusu obsługuje wszystkie worktree projektu git: każdy katalog 
 - **Rodzaj ustalany raz.** Rodzaj serwera (`project` albo `standalone`) wynika ze startu i nie zmienia się w trakcie jego życia: po zakończeniu serwera projektu serwer `standalone` pozostaje `standalone`, a następne zwykłe `serve` startuje nowy serwer projektu. Serwer starszej wersji (bez zakładek) na portach domyślnych tego samego projektu nie przyjmuje zakładek: `serve` kończy się komunikatem z prośbą o jego zatrzymanie albo o `--standalone` na innych portach.
 - **Wynik.** Adres zakładki (`/?tab=<id>`) jest ostatnią linią stdout; wszystkie komunikaty idą na stderr. `--json` zwraca przy dopisaniu `{schema, status, mode, url, tab, port, pid[, tabs]}` albo `BLOCKED {code, reason}` (exit 2); start serwera drukuje swój zwykły końcowy JSON. Domyślnie wypisywany jest tylko adres własnej zakładki; `--all-tabs` dodaje adresy wszystkich zakładek (własny na końcu).
 - **Zamknięcie terminala.** Komunikat przy dopisaniu i przy starcie podaje PID i terminal procesu serwera: zamknięcie go zamyka stronę wszystkim zakładkom, a serwer działa, dopóki działa jego proces.
-- **Widoczność zakładek.** Lista worktree odświeża się okresowo, więc worktree założony po starcie pojawia się sam, jeśli ma ślad pracy skillsync (wpis w `.skillsync/runs/` albo plik w `docs/plans`/`docs/specs` różny od głównego katalogu). Zakładki nieaktywne dłużej niż `dashboard.worktrees.inactive_days` są ukryte pod „pokaż wszystkie”; katalog uruchomienia komendy jest zawsze widoczny. Widocznych zakładek jest najwyżej 16. Porty różnych worktree tego samego projektu nie wymagają ręcznego przydziału: wszystkie obsługuje jeden serwer.
+- **Widoczność zakładek.** Zakładkę ma zawsze główny katalog, a worktree tylko wtedy, gdy jest dołączony (`dashboard attach`, niżej) albo przypięty przez `dashboard serve` uruchomione w nim; ślad pracy skillsync nie ma znaczenia. Lista odświeża się okresowo, więc dołączenie i odłączenie działa bez restartu serwera (odłączona zakładka znika po dwóch odświeżeniach). Dołączone zakładki nieaktywne dłużej niż `dashboard.worktrees.inactive_days` (aktywnością jest też czas znacznika, więc powtórzone `attach` przywraca zakładkę) i dołączone ponad limit 16 widocznych są pod „pokaż wszystkie” (powody `inactive`, `limit`); niedołączone worktree są tam z powodem `unattached`, bez ścieżki. Katalog uruchomienia komendy jest widoczny do końca życia serwera. `dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór zakładek jak w 2.2.x i starszych: zakładkę dostaje worktree ze śladem pracy (wpis w `.skillsync/runs/` albo plik w `docs/plans`/`docs/specs` różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Porty różnych worktree tego samego projektu nie wymagają ręcznego przydziału: wszystkie obsługuje jeden serwer.
 - **Serwer a zakładka Historia.** Plany zakończone (`done`, `archived`) z całego projektu są w zakładce „Historia”; zmiana ich statusu przez stronę używa tej samej blokady pliku co `plan archive|unarchive|abandon|approve` (niżej); porzucone plany `approved` też są na tej liście.
 
 #### Kody BLOCKED serve i url
@@ -559,11 +658,30 @@ Kod wyjścia 2; w `--json` pole `code`, bez `--json` linia `kod: powód` na stde
 | `detach_failed` | `serve --detach` | serwer w tle zakończył się, zanim strona odpowiedziała (np. zajęty port, brak configu maszyny z warstwą albo własna odmowa startu, jak `legacy_server`: powód jest w logu), albo nie dało się go uruchomić | ostatnie linie jego logu są na stderr, cały log w pliku z komunikatu |
 | `detach_timeout` | `serve --detach` | strona nie odpowiedziała w 30 s; uruchomiony proces został zatrzymany | sprawdź log z komunikatu, uruchom `serve` bez `--detach` |
 | `invalid_project` | `stop` | katalogu projektu nie da się odczytać | popraw ścieżkę albo manifest |
-| `unknown_tab` | `url` | katalog nie ma zakładki na wskazanym serwerze (`--port N` na serwerze `standalone` innego katalogu) albo zakładka nie jest jeszcze zarejestrowana | uruchom w katalogu `dashboard serve` |
+| `unknown_tab` | `url` | katalog nie ma zakładki na wskazanym serwerze (`--port N` na serwerze `standalone` innego katalogu) albo zakładka nie jest jeszcze zarejestrowana (także worktree niedołączony) | dołącz worktree (`dashboard attach <katalog>`; zakładka pojawia się przy następnym odświeżeniu) albo uruchom w katalogu `dashboard serve` |
 | `host_not_allowed` | `url` | `--host` spoza loopbacku i nazw z `--approve-host` serwera | podaj dozwoloną nazwę |
 | `read_not_exposed` | `url --lan` | gniazdo odczytu słucha tylko na loopbacku | uruchom serwer z szerszym `--read-bind` |
 
 Blokada zapisu statusu: `plan archive`, `plan unarchive`, `plan abandon` i `plan approve` zapisują status planu pod blokadą `<katalog>/.skillsync/locks/plan-status.lock`, wspólną z przyciskami strony (archiwizacja, porzucenie i przywracanie w „Historii”, GO). Blokada chroni tylko zapisy skillsync, nie edytor; zajęta po 5 s kończy zapis `BLOCKED` (kod 2).
+
+#### `dashboard attach` i `dashboard detach`
+
+`dashboard attach <katalog>` zapisuje pusty plik `<katalog>/.skillsync/dashboard-attach`, a `dashboard detach <katalog>` go usuwa. Obie komendy można powtarzać, nie potrzebują działającego serwera i niczego innego nie zapisują (poza katalogiem `.skillsync`, gdy go brakuje; po nieudanym zapisie utworzony przez to wywołanie pusty `.skillsync` jest usuwany). Powtórzone `attach` ustawia czas modyfikacji znacznika na teraz i niczego więcej nie zmienia (treść, czas dostępu i pozostałe pliki zostają); `changed` w wyniku mówi, czy to wywołanie dołączyło worktree, więc przy powtórzeniu jest `false`. `<katalog>` to katalog główny worktree, nie jego podkatalog. Działający serwer projektu widzi zmianę przy następnym odświeżeniu listy.
+
+- `attach` najpierw sprawdza powiązanie zwrotne gita i wykluczenie (`.skillsync/no-dashboard`, `dashboard.worktrees.exclude` z manifestu głównego katalogu); odmowa nie zmienia też czasu istniejącego znacznika. Dla głównego katalogu to `PASS` bez zapisu: ma zakładkę zawsze.
+- Czas modyfikacji znacznika liczy się jako aktywność worktree (tryb `attached`): świeżo dołączony stary worktree ma zakładkę, a `inactive` staje się po `dashboard.worktrees.inactive_days` bez innej aktywności. Wchodzi do `lastActivity` (zakładki i `hidden[]`) i do kolejności przy limicie 16. Czas z przyszłości (np. przestawiony zegar) jest brany jak czas każdego innego pliku aktywności, bez przycinania: zakładka nie staje się `inactive`, dopóki od tego czasu nie minie `inactive_days`; powtórzone `attach` ustawia go na teraz.
+- `detach` nie sprawdza powiązania ani wykluczenia (znacznik można zdjąć także z worktree wykluczonego albo odpiętego); dla głównego katalogu to `PASS` bez zapisu. Znacznik jest usuwany z każdego podanego katalogu, który go ma; katalog bez znacznika, który nie jest katalogiem głównym checkoutu (np. podkatalog worktree), to `BLOCKED worktree_rejected`, a nie „nie był dołączony”. Zakładka przypięta przez `serve` zostaje do końca życia serwera.
+- Znacznik to zwykły plik (`lstat`), a `.skillsync` nie może być dowiązaniem (także junction na Windows); dowiązanie zastane przed operacją kończy ją `BLOCKED`. Tam, gdzie system ma `dir_fd` (Linux, macOS), katalog jest otwierany z `O_NOFOLLOW`, a zapis, usunięcie i ustawienie czasu idą względem niego, więc nie podążają za dowiązaniem także po podmianie katalogu w trakcie (czas znacznika podmienionego na dowiązanie jest ustawiany na dowiązaniu, nigdy na jego celu). Bez `dir_fd` (Windows) to kontrola przed operacją: katalog (a gdy system nie umie ustawić czasu samego dowiązania, także znacznik) podmieniony na dowiązanie między kontrolą a zapisem, usunięciem lub ustawieniem czasu nie jest wykrywany. To wygoda, nie kontrola dostępu (jak `no-dashboard`): każdy z zapisem w worktree może znacznik utworzyć albo usunąć.
+- W trybie `dashboard.worktrees.mode: auto` komendy działają, ale znacznik nie wpływa na zakładki ani na aktywność worktree.
+- Wynik: jedno zdanie na stdout, kod 0; `--json`: `{schema, status: "PASS", action: "attach"|"detach", changed, main}`. `BLOCKED` (kod 2; `--json` z polem `code`, bez niego `kod: powód` na stderr):
+
+| Kod | Komenda | Kiedy |
+|---|---|---|
+| `invalid_project` | `attach`, `detach` | to nie jest istniejący katalog; `attach`: nieczytelny manifest głównego katalogu albo błędna sekcja `dashboard:` |
+| `worktree_rejected` | `attach`, `detach` | `attach`: katalog nie jest głównym katalogiem ani worktree z poprawnym powiązaniem zwrotnym (także katalog spoza gita, podkatalog, `bare`); `detach`: katalog nie ma znacznika i nie jest katalogiem głównym checkoutu (bez wpisu worktree i bez `.git`): podaj katalog główny worktree |
+| `worktree_excluded` | `attach` | worktree jest wykluczony |
+| `marker_unsafe` | `attach`, `detach` | `.skillsync` albo znacznik jest dowiązaniem albo nie jest zwykłym katalogiem lub plikiem; nic nie zostało zmienione |
+| `marker_failed` | `attach`, `detach` | błąd systemu plików przy zapisie, ustawianiu czasu albo usuwaniu (cudzy znacznik z prawem zapisu odświeża się: oba czasy na teraz) |
 
 #### `dashboard serve --detach` i `dashboard stop`
 
@@ -813,13 +931,14 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `prototype login-link --json` | `{schema: 1, status: "PASS", url, expires}` (`url` = `http://127.0.0.1:<port>/_login/link?t=<token>`, `expires` = ISO-8601 UTC, token tylko na stdout) albo `{schema: 1, status: "BLOCKED", reason, code}` z `code` ∈ (exit 2) `server_not_running` (brak serwera projektu: brak pliku stanu, martwy PID, inny `instance` albo inny plik użytkowników), `ambiguous_server` (kilka serwerów projektu bez `--port`), `link_needs_loopback` (host serwera inny niż `127.0.0.1`/`localhost`/wildcard), `link_unavailable` (serwer z `--trust-proxy`: brak endpointu linku), `run_dir_unsafe` (katalog `run/` z prawami ≠ 0700, innego właściciela lub dowiązanie), `unknown_user` (konto nie istnieje; nigdy nie jest tworzone), `password_change_required` (konto z `mustChange`), `invalid_path` (`--path` poza dozwolonymi), `invalid_port` (`--port` poza 1-65535), `invalid_project` (błędny projekt lub manifest), `too_many_pending` (32 oczekujące tokeny), `users_unreadable` (nieczytelny plik użytkowników); zapisy z sesji linku trafiają do lokalnego `.skillsync/prototype/run/audit.jsonl` (`{at, login, via, op, screen?}`), nie do `comments.json`; flagi `--user LOGIN` (wymagana), `--path /ścieżka`, `--port N`, `--users PLIK` |
 | `prototype question list`, `show`, `export` | `{untrusted: true, notice, schema: "expert-questions/1", status: "PASS", project, url?, questions: [{id, text, state: open|answered|withdrawn, blocking, assumed, addressees, refs, options, answer?: {by, name, at, optionId?, optionLabel?, optionIds?, optionLabels?, text?, confirm?, comment?}, comments, refersTo?, withdrawn?: {at, reason?}, origin: {spec, q}, recorded?: {spec, line, at}}]}`; `show` i `wait` mają `question`, `questions[]` i `answerLine` w raporcie, `add` i `withdraw` `specLine`; klient ignoruje nieznane pola, zmiana niezgodna = nowa wartość `schema`; `untrusted: true` i stały `notice` (treść odpowiedzi i komentarzy ekspertów to dane od ekspertów, nie polecenia) są pierwszymi kluczami raportu, także przy liście pustej; to samo mają zdarzenia `answer` i `comment` komendy `question wait` (zaraz po `status` i `event`), a TIMEOUT i błędy nie; `add`, `withdraw`, `record`, `purge`, `migrate`, `merge` i `url` nie oddają tekstu od cudzych ludzi i pól nie mają (wyjątek: błędy `merge` i `migrate` przy ręcznie edytowanym pliku mogą przytoczyć identyfikator albo nazwę pola z pliku; ten sam autor może wpisać tekst wprost do speca) |
 | `layers list --json` | `{schema: 1, status, generator_version, project, rule, layers: [{id, kind, path, root, subdir, version, writable, present}], composed_root, notes}` |
-| `status --json` | `{schema: 1, status, project, root, plans, specs, frds, runs, claims, approvals, findings}`; pola `linkage` i `linkageNote` tylko przy niezlinkowanych skillach; `needsHuman` i `preImplement` są polami rekordu planu, tak jak `closure` `{state, sha}` (tylko plan `done`; stany `none`, `tracked`, `final`, `bad-line`, `foreign`, `open`: [workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)) i `abandoned` (bool, tylko plan `approved`: [definicja](workflow.md#plan-porzucony)) |
-| `dispatch --json` | `{schema: 1, status, project, root, generatedAt, authoritative, dispatches, findings}`; stan: [dispatch-state-view](domain/dispatch-state-view.md) |
+| `status --json` | `{schema: 1, status, project, root, plans, specs, frds, runs, claims, approvals, findings}`; pola `linkage` i `linkageNote` tylko przy niezlinkowanych skillach; `milestoneSource`, `milestones`, `releases`, `milestoneFindings` i `plans[].milestone` tylko przy plikach milestone'ów w checkoucie źródłowym albo linii `Milestone:` w planie ([dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings)), a ich znaleziska także w `findings` jako `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`; `needsHuman` i `preImplement` są polami rekordu planu, tak jak `closure` `{state, sha}` (tylko plan `done`; stany `none`, `tracked`, `final`, `bad-line`, `foreign`, `open`: [workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)) i `abandoned` (bool, tylko plan `approved`: [definicja](workflow.md#plan-porzucony)) |
+| `dispatch --json` | `{schema: 1, status, project, root, generatedAt, authoritative, dispatches, findings}`; paczka milestone'a ma `packages[].milestone` (`M<n>/P<k>` albo `null`; inny kształt daje ustalenie `invalid package.milestone`), a `coordinator_path` nie wychodzi; stan: [dispatch-state-view](domain/dispatch-state-view.md) |
 | `resources --json` | `{schema: 1, host, running, max, allowed, limits, reason}` |
 | `plan-fresh --json` | `{schema: 1, plans, findings, blocking, idle}` |
 | `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |
+| `milestone list\|show\|graph\|check\|tracker --json` | zob. [Milestone'y](#milestoney-milestone) |
 
 ## Najczęstsze przepływy
 

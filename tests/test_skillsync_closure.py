@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -22,6 +23,7 @@ from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from layers_helpers import needs_os_symlinks, needs_sh  # noqa: E402
 from cli_module import skillsync as skillsync_cli  # noqa: E402
 from skillsync_workflow import guardhook  # noqa: E402
+import time_scale  # noqa: E402
 
 # The hook belongs to the shared library. The test reads it only from `SKILLSYNC_TEST_LIBRARY`: no fallback to the
 # machine library in `~`, so a run does not depend on whatever happens to be installed there (K13: explicit skip).
@@ -30,6 +32,20 @@ HOOK_SOURCE = Path(_TEST_LIBRARY) / 'hooks' / 'check-closure.py' if _TEST_LIBRAR
 needs_hook = unittest.skipUnless(HOOK_SOURCE is not None and HOOK_SOURCE.is_file(),
                                  'set SKILLSYNC_TEST_LIBRARY to a library with hooks/check-closure.py')
 PLAN = 'docs/plans/2026-11-05-x.md'
+
+
+def load_hook(name):
+    spec = importlib.util.spec_from_file_location(name, HOOK_SOURCE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def hook_env():
+    """The environment of a run of the hook: the deadlines of the hook follow the speed of this machine (CORE-2201-FLAKES), unless set by hand."""
+    env = dict(os.environ)
+    env.setdefault('SKILLSYNC_HOOK_BUDGET_SCALE', time_scale.hook_budget_scale())
+    return env
 
 
 def plan_text(status='done', run='abc', title='X'):
@@ -235,7 +251,7 @@ class ClosureHook(WorkflowFixture):
         if raw is None:
             raw = json.dumps({'cwd': str(root), 'stop_hook_active': False, **(payload or {})})
         result = subprocess.run([sys.executable, str(self.hook)], input=raw, capture_output=True, text=True,
-                                timeout=20, cwd=cwd or root)
+                                timeout=20 * time_scale.scale(), cwd=cwd or root, env=hook_env())
         self.assertNotIn('Traceback', result.stderr, result.stderr)
         return result
 
@@ -1013,7 +1029,7 @@ class FreshnessCase(WorkflowFixture):
             args += ['--cli', cli]
         raw = json.dumps({'cwd': str(self.root), 'session_id': session, 'stop_hook_active': False, **(payload or {})})
         result = subprocess.run(args, input=raw, capture_output=True, text=True, timeout=60, cwd=self.root,
-                                env={**os.environ, 'TMPDIR': self.tmp, 'TMP': self.tmp, 'TEMP': self.tmp, **(extra or {})})
+                                env={**hook_env(), 'TMPDIR': self.tmp, 'TMP': self.tmp, 'TEMP': self.tmp, **(extra or {})})
         self.assertNotIn('Traceback', result.stderr, result.stderr)
         return result
 
@@ -1136,19 +1152,45 @@ class FreshnessHook(FreshnessCase):
         try:
             started = time.monotonic()
             self.assertIsNone(module.plan_fresh(str(self.root)))
-            self.assertLess(time.monotonic() - started, 5)
+            self.assertLess(time.monotonic() - started, time_scale.scaled(5))
             module._STARTED = time.monotonic() - 10   # the budget is already spent: the CLI is not even started
             self.assertIsNone(module.plan_fresh(str(self.root)))
         finally:
             sys.argv = old
+
+    def test_the_budget_scale_stretches_both_deadlines_and_the_git_timeout(self):
+        for raw, scale in (('', 1.0), ('1', 1.0), ('2', 2.0), ('2.5', 2.5), ('5', 5.0), (' 3 ', 3.0)):
+            with self.subTest(raw=raw), mock.patch.dict(os.environ, {'SKILLSYNC_HOOK_BUDGET_SCALE': raw}):
+                module = load_hook('check_closure_scale')
+                self.assertEqual((module.BUDGET_SCALE, module.TOTAL_BUDGET, module.NUDGE_BUDGET, module.GIT_TIMEOUT),
+                                 (scale, 7.0 * scale, 3.0 * scale, 1.5 * scale))
+
+    def test_a_wrong_budget_scale_is_one(self):
+        for raw in ('0', '0.5', '5.1', '100', '-2', 'x', 'nan', 'inf', '1,5'):
+            with self.subTest(raw=raw), mock.patch.dict(os.environ, {'SKILLSYNC_HOOK_BUDGET_SCALE': raw}):
+                module = load_hook('check_closure_scale_wrong')
+                self.assertEqual((module.BUDGET_SCALE, module.TOTAL_BUDGET, module.NUDGE_BUDGET), (1.0, 7.0, 3.0))
+
+    def test_the_guard_of_commands_does_not_read_the_budget_scale(self):
+        """The guard refuses after its own deadline; a variable of the environment may not stretch it (CORE-2201-FLAKES, CORE-2101 D13)."""
+        library = Path(os.environ['SKILLSYNC_TEST_LIBRARY']) / 'hooks'
+        for hook in sorted(library.glob('*.py')):
+            with self.subTest(hook=hook.name):
+                self.assertEqual('SKILLSYNC_HOOK_BUDGET_SCALE' in hook.read_text(encoding='utf-8'), hook.name == 'check-closure.py')
+        guard = library / 'guard-commands.py'
+        for scale in ('1', '5'):
+            done = subprocess.run([sys.executable, str(guard), '--mode', 'deny', '--attribution', 'on', '--publish-boundary', 'deny', '--delivery', 'direct',
+                                   '--secrets', 'off'], input=json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'rm -rf /etc'}, 'cwd': str(self.root)}),
+                                  capture_output=True, text=True, timeout=60, env={**os.environ, 'SKILLSYNC_HOOK_BUDGET_SCALE': scale})
+            self.assertEqual(done.returncode, 2, done.stderr)
 
     def test_the_deadline_is_a_total_one_with_git(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('check_closure_budget', HOOK_SOURCE)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.assertLessEqual(module.TOTAL_BUDGET, 7.0)
-        self.assertLess(module.TOTAL_BUDGET, 10)   # the entry has a 10 s timeout
+        self.assertLessEqual(module.TOTAL_BUDGET, 7.0 * module.BUDGET_SCALE)
+        self.assertLess(module.TOTAL_BUDGET / module.BUDGET_SCALE, 10)   # the entry has a 10 s timeout
 
     def test_the_soft_reminder_does_not_block_and_comes_once(self):
         self.checkpoint('- 10:00 w toku: nic')
@@ -1313,7 +1355,7 @@ class TrackedClosureHook(WorkflowFixture):
         self.sessions += 1
         payload = json.dumps({'cwd': str(root), 'stop_hook_active': False, 'session_id': f'{root}-{self.sessions}'})
         result = subprocess.run([sys.executable, str(self.hook)], input=payload, capture_output=True, text=True,
-                                encoding='utf-8', errors='replace', timeout=20, cwd=root)
+                                encoding='utf-8', errors='replace', timeout=20 * time_scale.scale(), cwd=root, env=hook_env())
         self.assertNotIn('Traceback', result.stderr, result.stderr)
         return result
 
@@ -1597,11 +1639,11 @@ class NudgeHook(FreshnessCase):
         spec = importlib.util.spec_from_file_location('check_closure_nudge', HOOK_SOURCE)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        self.assertLessEqual(module.NUDGE_BUDGET, 3.0)
+        self.assertLessEqual(module.NUDGE_BUDGET, 3.0 * module.BUDGET_SCALE)
         self.stale()
         started = time.monotonic()
         result = self.post(cli=json.dumps([sys.executable, '-c', 'import time; time.sleep(30)']))
-        self.assertLess(time.monotonic() - started, 5)
+        self.assertLess(time.monotonic() - started, 3.0 * float(hook_env()['SKILLSYNC_HOOK_BUDGET_SCALE']) + 2.0 * time_scale.scale())   # the deadline of the hook and the 2 s of the start
         self.assertSilent(result)
 
     def test_broken_stdin_is_silent(self):

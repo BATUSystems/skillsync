@@ -91,6 +91,79 @@ READINESS_PAIRS: dict[str, tuple[str, str]] = {
 PL_TO_EN: dict[str, str] = {t.pl: t.en for t in TOKENS.values()}
 
 
+# Tokeny formatu plików milestone'ów i planu wydań (`skillsync_workflow/milestones.py`). Osobna tabela, bo część polskich nazw ma tu
+# inny odpowiednik niż w `TOKENS` (`Odbiór` to kolumna `Received`), a część nazw jest taka sama w obu językach (`Id`, `Status:`).
+# Nazwy wspólne z `TOKENS` pochodzą z tamtej tabeli.
+def _same(key: str, kind: str = 'parsed') -> Token:
+    return Token(TOKENS[key].pl, TOKENS[key].en, kind)
+
+
+MILESTONE_TOKENS: dict[str, Token] = {
+    # linie nagłówka
+    'status': _t('Status:', 'Status:', 'parsed'),
+    'depends': _t('Zależy od:', 'Depends on:', 'parsed'),
+    'releases': _t('Wydania:', 'Releases:', 'parsed'),
+    'closure': _same('closure'),
+    'source': _t('Źródło:', 'Source:', 'parsed'),
+    'ticket': _t('Zgłoszenie:', 'Ticket:', 'parsed'),
+    'estimate': _t('Szacunek:', 'Estimate:', 'parsed'),
+    'date': _same('readiness_date'),
+    # sekcje
+    'section_goal': _same('goal'),
+    'section_scope': _t('Zakres', 'Scope', 'parsed'),
+    'section_out_of_scope': _t('Poza zakresem', 'Out of scope', 'parsed'),
+    'section_closing_criteria': _t('Kryteria zamknięcia', 'Closing criteria', 'parsed'),
+    'section_packages': _t('Paczki', 'Packages', 'parsed'),
+    'section_trace': _t('Śledzenie wymagań', 'Requirements trace', 'parsed'),
+    'section_gates': _t('Bramki właściciela', 'Owner gates', 'parsed'),
+    'section_opinion': _t('Opinia', 'Opinion', 'parsed'),
+    'section_decisions': _t('Dziennik decyzji', 'Decision log', 'parsed'),
+    'section_run_rules': _t('Reguły przebiegu', 'Run rules', 'parsed'),
+    'section_risks': _same('risks'),
+    'section_result': _same('result'),
+    # kolumny tabel (nazwa wspólna z linią nagłówka to ten sam wpis bez dwukropka: `depends`, `source`)
+    'col_id': _t('Id', 'Id', 'parsed'),
+    'col_package': _t('Paczka', 'Package', 'parsed'),
+    'col_release': _t('Wydanie', 'Release', 'parsed'),
+    'col_depends': _t('Zależy od', 'Depends on', 'parsed'),
+    'col_files': _t('Obszar plików', 'File area', 'parsed'),
+    'col_risk': _t('Ryzyko', 'Risk', 'parsed'),
+    'col_spec_plan': _t('Spec / plan', 'Spec / plan', 'parsed'),
+    'col_received': _t('Odbiór', 'Received', 'parsed'),
+    'col_requirement': _t('Wymaganie', 'Requirement', 'parsed'),
+    'col_criterion': _t('Kryterium', 'Criterion', 'parsed'),
+    'col_evidence': _t('Test / dowód', 'Test / evidence', 'parsed'),
+    'col_notes': _t('Uwagi', 'Notes', 'parsed'),
+    'col_gate': _t('Bramka', 'Gate', 'parsed'),
+    'col_before': _t('Przed', 'Before', 'parsed'),
+    'col_result': _same('result'),
+    'col_when': _t('Kiedy', 'When', 'parsed'),
+    'col_question': _t('Pytanie', 'Question', 'parsed'),
+    'col_choice': _t('Wybór (dosłownie)', 'Choice (verbatim)', 'parsed'),
+    'col_source': _t('Źródło', 'Source', 'parsed'),
+    # wartości i nagłówek wydania (`done` nie ma aliasu)
+    'brief': _t('opis', 'brief', 'parsed'),
+    'dropped': _t('porzucona', 'dropped', 'parsed'),
+    'out_of_scope': _t('poza zakresem', 'out of scope', 'parsed'),
+    'closing': _t('zamknięcie', 'closure', 'parsed'),
+    'release': _t('Wydanie', 'Release', 'parsed'),
+}
+
+# Klucze sekcji milestone'a (bez przedrostka `section_`), w kolejności formatu.
+MILESTONE_SECTIONS: tuple[str, ...] = tuple(key[len('section_'):] for key in MILESTONE_TOKENS if key.startswith('section_'))
+
+
+def milestone_names(key: str) -> tuple[str, str]:
+    """Zwraca (polski, angielski) tokenu formatu milestone'ów; KeyError dla nieznanego klucza."""
+    tok = MILESTONE_TOKENS[key]
+    return (tok.pl, tok.en)
+
+
+def milestone_bare(key: str) -> tuple[str, str]:
+    """Jak `milestone_names`, ale bez końcowego dwukropka."""
+    return tuple(n[:-1] if n.endswith(':') else n for n in milestone_names(key))  # type: ignore[return-value]
+
+
 def names(key: str) -> tuple[str, str]:
     """Zwraca (polski, angielski) dla klucza; KeyError dla nieznanego klucza."""
     tok = TOKENS[key]
@@ -185,21 +258,21 @@ def plan_header(text: str) -> str:
 _FENCE = re.compile(r'^[ \t]*(`{3,}(?=[^`]*$)|~{3,})')
 
 
-def _scan_fences(lines: list[str]) -> tuple[set[int], bool]:
-    """(numery wierszy bloków kodu razem ze znacznikami, czy ostatni blok został bez zamknięcia)."""
-    opened, found = None, set()
+def _scan_fences(lines: list[str]) -> tuple[set[int], int | None]:
+    """(numery wierszy bloków kodu razem ze znacznikami, numer wiersza otwierającego blok bez zamknięcia albo None)."""
+    opened, start, found = None, 0, set()
     for index, line in enumerate(lines):
         if opened is None:
             match = _FENCE.match(line.rstrip('\r\n'))
             if match:
-                opened = match.group(1)
+                opened, start = match.group(1), index
                 found.add(index)
         else:
             found.add(index)
             stripped = line.strip()
             if stripped.startswith(opened) and not stripped.strip(opened[0]):
                 opened = None
-    return found, opened is not None
+    return found, None if opened is None else start
 
 
 def fenced_lines(lines: list[str]) -> set[int]:
@@ -210,7 +283,12 @@ def fenced_lines(lines: list[str]) -> set[int]:
 def unclosed_fence(text: str) -> bool:
     """Czy tekst ma blok kodu bez zamknięcia (brak pary, zamknięcie z dopiskiem albo krótszym znacznikiem): reszty tekstu nie da się
     wtedy ocenić, więc czytelnik, który nie może się pomylić, nie wyciąga z niej wniosków."""
-    return _scan_fences(text.split('\n'))[1]
+    return _scan_fences(text.split('\n'))[1] is not None
+
+
+def unclosed_fence_start(lines: list[str]) -> int | None:
+    """Numer (od zera) wiersza, który otwiera blok kodu bez zamknięcia, albo None."""
+    return _scan_fences(lines)[1]
 
 
 def mask_fenced(text: str) -> str:

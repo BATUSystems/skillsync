@@ -48,6 +48,7 @@ _BRANCH = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,119}')
 _HASH = re.compile(r'[0-9a-f]{7,40}')
 _SLUG = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}')  # same alphabet as runs._slug: no ':' (drive-relative paths on Windows)
 _TOKEN_SHAPE = re.compile(r'[A-Za-z0-9_]{32,}')  # long unbroken runs look like credentials, not identifiers or branches
+_MILESTONE = re.compile(r'M[1-9][0-9]{0,8}/P[1-9][0-9]{0,8}')  # `packages[].milestone`; `coordinator_path` is a path and never shown
 
 
 def _iso(value):
@@ -244,6 +245,7 @@ def _package(reader, root, run_id, item, claims, findings, now, cache):
             'branch': reader.text(item.get('branch'), _BRANCH, 'package.branch'),
             'inputCommit': reader.text(item.get('input_commit'), _HASH, 'package.input_commit'),
             'resultCommit': reader.text(result, _HASH if isinstance(result, str) and _HASH.fullmatch(result) else _BRANCH, 'package.result_commit'),
+            'milestone': reader.text(item.get('milestone'), _MILESTONE, 'package.milestone'),
             'evidenceCount': count, 'claim': claim, 'claimActive': active, 'run': run, 'cost': cost}
 
 

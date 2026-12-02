@@ -8,6 +8,18 @@ lessons:
     title: "Nowa reguła haka bezpieczeństwa: testuj bliskie warianty tej samej klasy (znana zmienna, limity, ogromne liczby), nie tylko przypadek z raportu"
     tags: [skillsync, hooks, guard, secrets, review, tests, fail-open]
     paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_secrets.py', 'tests/test_skillsync_guard_publish.py']
+  - path: podumysl-nie-commituje-takze-w-repo-tymczasowym.md
+    title: "Granica commitu podumysłu nie patrzy na repozytorium: git add -A i commit są odmawiane także w repo tymczasowym, więc scenariusze z worktree buduje test Pythona albo runner"
+    tags: [skillsync, hooks, subagent, git, worktree, tests, guard-commands]
+    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_milestone_skill.py', 'tests/test_skillsync_milestone_source.py']
+  - path: milestone-check-untracked-tylko-w-repo-git.md
+    title: "milestone check: untracked-files daje każdy plik w repo git bez commita, a poza gitem nie daje nic; wzorzec sprawdzaj poza gitem albo po commicie"
+    tags: [skillsync, milestone, git, tests, templates]
+    paths: ['skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'library/skills/milestone/references/format.md', 'tests/test_skillsync_milestone_skill.py']
+  - path: dobor-modulow-testow-grepem-po-dotknietych-plikach.md
+    title: "Moduły testów do biegu punktowego dobieraj grepem po każdym dotkniętym pliku, nie z pamięci: ręczne listy przepuściły dashboard (fikstura) i i18n (klucze)"
+    tags: [skillsync, tests, smart-test, dashboard, i18n, fixtures, ci]
+    paths: ['tests/test_skillsync_dashboard.py', 'tests/test_skillsync_i18n.py', 'tests/fixtures/dashboard/**', 'skillsync_workflow/data/i18n/*.json', 'library/skills/dashboard/assets/*']
   - path: dowod-zamkniecia-w-gicie-nie-w-magazynie-lokalnym.md
     title: "Dowód potrzebny w innym checkoucie musi leżeć w gicie: magazyn .skillsync jest lokalny, a przykład linii w bloku kodu nie może udawać dowodu"
     tags: [skillsync, closure, plan, runs, git, multi-machine, parser, worktree]
@@ -195,7 +207,7 @@ lessons:
   - path: reason-bez-sciezek-i-tresci.md
     title: "reason w BLOCKED nie zawiera ścieżek ani treści plików: stałe komunikaty także dla OSError i błędów configu"
     tags: [skillsync, retro, redaction, privacy, blocked, errors]
-    paths: ['skillsync_workflow/retro.py', 'skillsync_workflow/retro_scan.py', 'tests/test_skillsync_retro.py']
+    paths: ['skillsync_workflow/retro.py', 'skillsync_workflow/retro_scan.py', 'tests/test_skillsync_retro.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/tracker_http.py', 'tests/test_skillsync_milestone_tracker_stub.py']
   - path: testy-rdzenia-bez-historii-gita-i-fallback-fontu.md
     title: "Testy rdzenia nie zależą od historii gita sprzed migawki; pasek prototypu nie może zależeć od szerokości fontu systemowego"
     tags: [testing, e2e, prototype, ci, fonts, css, git]

@@ -208,7 +208,7 @@ class WindowsRetries(Tmp):
         observer = srv.Observer(registry, threading.Event(), project=SimpleNamespace(main_path=str(main)), root=main, manifest={})
         found = dw.Registry()
         found.tabs = [entry(main, registry.default_id, "main"), entry(second, dw.tab_id(str(second)))]
-        with mock.patch.object(token, "worktree_settings", return_value={"exclude": [], "inactive_days": 7}), \
+        with mock.patch.object(token, "worktree_settings", return_value={"exclude": [], "inactive_days": 7, "mode": "attached"}), \
                 mock.patch.object(dw, "discover", return_value=found):
             observer.refresh()
             self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["tabs"]), 1, "inside the backoff nothing is retried")

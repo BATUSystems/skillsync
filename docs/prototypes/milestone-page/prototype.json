@@ -1,0 +1,7 @@
+{
+  "slug": "milestone-page",
+  "title": "Zakładka „Milestone'y” strony statusu (CORE-2100)",
+  "requirements": "spec CORE-2100-MILESTONE (przechowywany poza repozytorium rdzenia)",
+  "created": "2026-11-29T14:04:38Z",
+  "generated_by": "skillsync prototype"
+}

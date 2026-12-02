@@ -99,6 +99,9 @@ Przy `specs.tracked: false` (spec i plan ignorowane przez git; `skillsync route`
 **Katalog roboczy.** Przy „GO plan” (bez niego: przy „GO implement”) sesja pyta: „własny worktree” (domyślnie, zalecane) albo „główny checkout” (praca na bieżącej gałęzi głównego checkoutu, także bazowej).
 Wybór zapisuje linia planu `Katalog: worktree <nazwa-katalogu>` albo `Katalog: główny`; wznowienie ją czyta, brak linii = worktree. Karta (`ASSIGN`) nie pyta, a wejście z klucza zgłoszenia zostaje bez zmian.
 Warunki `główny` (odłączony HEAD, brudne drzewo, żywa dzierżawa, `pr` na bazie), ścieżki porażek i skutki dla `CP`, `pr-run` i „TAK P<n>”: [workdir](references/workdir.md).
+Worktree przebiegu dołączasz do strony statusu (`skillsync dashboard attach <worktree>`) przy jego założeniu, starcie i wznowieniu planu w nim,
+a odłączasz (`dashboard detach`) po oddaniu na bazę (`direct`), po `READY` albo zamknięciu PR-a (`pr`) i przy porzuceniu planu; nie przy samym `done`
+ani przy `CP` w `pr` (zakładka jest potrzebna do zgód). Nieudane dołączenie to ostrzeżenie, nie zatrzymanie ([workdir](references/workdir.md#zakładka-na-stronie-statusu)).
 
 **Pytania w specu.** Pytanie `- Q<n>: …` jest blokujące (STOP, jak dotąd). Pytanie `- Q<n> [ZAŁOŻENIE]: <pytanie> — przyjęte: <wartość>`
 to założenie nieblokujące: nie zatrzymuje „draft z Q” i zostaje widoczne do korekty (format i zakaz: [spec](references/spec.md#klasy-pytań-q)).
@@ -209,6 +212,9 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    <projekt> --plan <plan> --phase <Fn>` (FAIL albo BLOCKED = faza nie startuje; brak JSON-a przy kodzie wyjścia 2 = BLOCKED), a prośba
    o „GO implement” wymienia jawnie fazy `[UI]` i fazy bez znacznika (`uiPhases`, `nonUiPhases` z `readiness`); szczegóły w tym samym miejscu.
    Przy planie z fazami `[UI]` FAIL bramki całego planu nie blokuje faz bez znacznika ani `readiness`; o starcie fazy decyduje `prototype gate --phase <Fn>`.
+   Plan (albo zlecenie) paczki milestone'a ma w nagłówku linię `Milestone: M<n>/P<k>`. Przed kodem paczka musi być gotowa według checkoutu
+   źródłowego (`skillsync milestone show <projekt> M<n> --plan <plan>`): niegotowa albo „niezweryfikowana” (także `skillsync` bez komendy
+   `milestone`) = STOP, a dalej tylko decyzją właściciela wypowiedzianą w tej sesji; wpis w dzienniku milestone'a nie jest zgodą ([milestone-link](references/milestone-link.md)).
 5. Dla kontraktów/API/danych/wysokiego ryzyka przed zapisem kodu użyj `pre-implement` (przy specu w akcie I, przed
    pętlą `spec`) i `skillsync readiness` (w akcie II, przed „GO implement”; szczegóły w [planie](references/plan-details.md)).
    `pre-implement` wykonuje podumysł tylko do odczytu (`reviewer` z briefem pre-implement); raport w

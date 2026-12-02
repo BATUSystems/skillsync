@@ -34,7 +34,7 @@ def err_key(code: str) -> str:
 
 
 ERROR_CODES = [*KEY_OF_CODE, "approvalsOff", "badRequest", "planGone", "shaMismatch", "statusNotAllowed", "tabChanged", "locked", "tabGone", "auditRefused",
-               "serverError", "notAbandoned"]
+               "serverError", "notAbandoned", "tabGoneInactive", "tabGoneLimit"]   # the last two are the texts of `tabGone` for a hidden tab (CORE-2100 2b; the page picks them by the reason of the 410)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------- the view

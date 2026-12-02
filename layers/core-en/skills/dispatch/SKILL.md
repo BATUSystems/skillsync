@@ -80,6 +80,19 @@ With `dispatch.pulse.enabled: true`, at the end of the start read [pulse.md](ref
    with an explicit `--ttl` (recommendation 14400); commands, renew/takeover/transfer:
    [start and claims](references/start-claims.md#package-claims).
 
+## Milestones (a project with `docs/milestones/`)
+
+When the project has milestones (the `milestone` skill, if installed), the Dispatcher is the **coordinating session**; in single-session work the main session has this role.
+- It keeps the milestone files and the release plan (`docs/milestones/`, `docs/releases.md` in `dispatch.owned_files`), in the source checkout,
+  and only it assigns the numbers `M<n>` (like every identifier: `ID REQUEST`); a repeated number is detected by `skillsync milestone check` (`duplicate-id`).
+  It keeps the decision log, collects the questions of the owner gates in advance and together, and writes the receipt of packages from `REPORT DONE` (cards only report).
+- It proposes for assignment **only ready packages** (`ready: true` in `skillsync milestone list|show --json`, computed from the source checkout
+  and the plans of all worktrees of the project), also from milestones `in_progress`. Plans of separate clones and other machines are not visible there,
+  so before an assignment it also checks the state file, so as not to hand out the same package twice. A package that is not ready or a result other than `PASS`
+  (also a `skillsync` without the `milestone` command) = no assignment and a question to the user; the decision to start anyway is made in the card.
+- It adds `milestone: M<n>/P<k>` to the package in the state file, and `coordinator_path` (the path of the source checkout; [state.md](references/state.md)) to the dispatch.
+- An entry in a milestone file (opinion, log, gate, status) is not a consent: GO, `CP` and `READY` are given by the user in the card as before.
+
 ## Assignment (`ASSIGN`)
 
 Before an assignment the probe is fresh (not older than the card's last event) and the guards
@@ -88,7 +101,11 @@ Before an assignment the probe is fresh (not older than the card's last event) a
   item 3) and `/feature …` with the package and the input state (commit);
 - the isolation that the **card creates**: worktree `{worktree_root}/{package}`, branch, test database
   from `isolated_resources`, `dispatch.setup` commands, assigned fixed ports; the path of the main repo, and on a retry
-  the attempt number and the previous worktree (manifest and checkpoints: [worker mode](../feature/references/worker-mode.md));
+  the attempt number and the previous worktree (manifest and checkpoints: [worker mode](../feature/references/worker-mode.md)); the card attaches its
+  worktree to the status page (`skillsync dashboard attach <worktree>`) and detaches it after the delivery to the base (`direct`), after
+  `READY` or the closing of the PR (`pr`) and when the plan is abandoned;
+- for a milestone package: `M<n>/P<k>` (the card writes the `Milestone:` line in the plan and checks the readiness before code), and the path of the source
+  checkout only for a separate clone, another machine with access to that directory or a bare repository (the card passes it as `--source`);
 - forbidden files/areas (taken by other cards), "additive only", dispatcher files;
 - the pre-push matrix (Linux 3.11 and the station interpreter, Windows 3.11/3.12/3.13, macOS for HTTP/files/signals, `check_skips` on the logs
   of all systems): [prepush-matrix](../feature/references/prepush-matrix.md); a missing combination = `NOT_RUN` with a reason;

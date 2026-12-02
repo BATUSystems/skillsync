@@ -79,6 +79,12 @@ BAR_TAIL = r"""
   {
     const m = mk(); m.bar.update(model);
     out.runs.full = describe(m.root); out.runs.fullText = dump(m.root);
+    // a tab that is only hidden (inactive / over the limit; CORE-2100 2b) has its own caption and alert text: draw them too, then go back to the full model
+    const hiddenTab = (id, goneSuffix) => ({ id, name: 'g-' + id, sub: '', active: false, waiting: false, readOnly: true, gone: true, goneSuffix });
+    m.bar.update(Object.assign({}, model, { tabs: model.tabs.concat([hiddenTab('x1', 'Inactive'), hiddenTab('x2', 'Limit')]),
+      alerts: [{ kind: 'error', title: ['ui.wt.goneTitleInactive', { name: 'g-x1' }], body: null, dismiss: null }, { kind: 'error', title: ['ui.wt.goneTitleLimit', { name: 'g-x2' }], body: null, dismiss: null }] }));
+    out.runs.hiddenText = dump(m.root);
+    m.bar.update(model);
     // show all
     m.bar.update(Object.assign({}, model, { showAll: true }));
     out.runs.shown = describe(m.root);
@@ -209,7 +215,8 @@ MODEL = {
     ],
     "archive": {"count": 3, "active": False},
     "hidden": [{"name": "ENROLL-6402", "lastActivity": "2026-11-13T10:00:00+00:00", "reason": "inactive"},
-               {"name": "scratch", "lastActivity": None, "reason": "trace"}, {"name": "far", "lastActivity": "2026-11-01T10:00:00+00:00", "reason": "limit"}],
+               {"name": "scratch", "lastActivity": None, "reason": "trace"}, {"name": "far", "lastActivity": "2026-11-01T10:00:00+00:00", "reason": "limit"},
+               {"name": "loose", "lastActivity": None, "reason": "unattached"}],
     "showAll": False,
     "lang": "pl",
     "note": ["ui.wt.readOnlyNote", {"name": "ENROLL-6431"}],
@@ -270,16 +277,16 @@ class TabBarRenderer(unittest.TestCase):
     def test_a_removed_tab_is_marked(self):
         tab = next(t for t in self.pl["full"]["tabs"] if t["id"] == TAB_C)
         self.assertIn("is-gone", tab["cls"])
-        self.assertIn("usunięty", tab["text"])
+        self.assertIn("usunięty albo odłączony", tab["text"])
 
     def test_show_all_lists_the_worktrees_without_a_tab(self):
         full, shown = self.pl["full"], self.pl["shown"]
-        self.assertEqual(full["all"], {"text": "pokaż wszystkie (+3)", "expanded": "false"})
+        self.assertEqual(full["all"], {"text": "pokaż wszystkie (+4)", "expanded": "false"})
         self.assertEqual(full["rows"], [])
-        self.assertEqual(shown["all"], {"text": "ukryj nieaktywne", "expanded": "true"})
+        self.assertEqual(shown["all"], {"text": "ukryj listę", "expanded": "true"})
         self.assertEqual(shown["heads"], ["worktree", "ostatnia aktywność", "powód ukrycia"])
-        self.assertEqual([row[0] for row in shown["rows"]], ["ENROLL-6402", "scratch", "far"])
-        self.assertEqual([row[2] for row in shown["rows"]], ["nieaktywny", "bez śladu skillsync", "poza limitem widocznych zakładek"])
+        self.assertEqual([row[0] for row in shown["rows"]], ["ENROLL-6402", "scratch", "far", "loose"])
+        self.assertEqual([row[2] for row in shown["rows"]], ["nieaktywny", "bez śladu skillsync", "poza limitem widocznych zakładek", "niedołączony"])
         self.assertEqual(shown["rows"][1][1], "brak", "no activity at all")
         self.assertEqual(self.pl["allCalls"], 1)
 
@@ -301,8 +308,8 @@ class TabBarRenderer(unittest.TestCase):
         self.assertEqual([a["role"] for a in alerts], ["alert", "status", "status", "alert", "status", "status", "status"])
         self.assertTrue(all(f"wt-alert-{kind}" in a["cls"] for a, kind in zip(alerts, ("error", "warn", "info", "error", "info", "warn", "info"))))
         self.assertEqual([a["close"] for a in alerts], [0, 0, 1, 0, 1, 1, 0])
-        self.assertIn("Worktree ENROLL-6409 został usunięty", alerts[0]["text"])
-        self.assertEqual(alerts[1]["code"], ["skillsync dashboard serve"], "the command is a code fragment, the backticks are not drawn")
+        self.assertIn("Worktree ENROLL-6409 został usunięty albo odłączony", alerts[0]["text"])
+        self.assertEqual(alerts[1]["code"], ["skillsync dashboard attach KATALOG", "skillsync dashboard serve"], "the commands are code fragments, the backticks are not drawn")
         self.assertNotIn("`", alerts[1]["text"])
         self.assertEqual(self.pl["dismissed"], ["note", "outcome", "outcome"])
 
@@ -366,7 +373,7 @@ class TabBarRenderer(unittest.TestCase):
         self.assertIn("</script><script>alert(1)</script>", got["dump"])
         self.assertIn("<b>x</b>", got["dump"])
         self.assertEqual(got["ids"], ["main", "ok-id"], "an id outside the pattern never reaches the DOM")
-        self.assertEqual(got["alert"][0]["text"], "Worktree <script> został usunięty", "an unknown kind is an info alert; the backticks of a parameter make a code span only")
+        self.assertEqual(got["alert"][0]["text"], "Worktree <script> został usunięty albo odłączony", "an unknown kind is an info alert; the backticks of a parameter make a code span only")
         self.assertIn("wt-alert-info", got["alert"][0]["cls"])
         self.assertEqual(self.pl["noRoot"], "TypeError")
 
@@ -374,14 +381,22 @@ class TabBarRenderer(unittest.TestCase):
         text = self.en["fullText"]
         self.assertIsNone(POLISH.search(text), text)
         self.assertIn("Project tabs", text)
-        self.assertIn("show all (+3)", self.en["full"]["all"]["text"])
+        hidden = self.en["hiddenText"]
+        self.assertIsNone(POLISH.search(hidden), hidden)
+        self.assertIn("hidden: inactive", hidden)
+        self.assertIn("hidden: over the limit", hidden)
+        for line in hidden.splitlines():   # the model also holds a really removed tab: only the lines of the two hidden ones are judged
+            if "g-x1" in line or "g-x2" in line or line.startswith("hidden:"):
+                self.assertNotIn("removed", line, "a hidden worktree is not called removed")
+        self.assertIn("show all (+4)", self.en["full"]["all"]["text"])
         self.assertEqual(self.en["shown"]["heads"], ["worktree", "last activity", "why hidden"])
         keys = {key for key in ui_catalog("en") if key.startswith("ui.wt.")}
         self.assertGreater(len(keys), 20)
         for key in sorted(keys):   # also the keys that the runs below do not draw
             self.assertIsNone(POLISH.search(ui_catalog("en")[key]), key)
         # `ui.wt.why.other` and `ui.wt.never` are drawn by a model with an odd reason / no date (the hostile model), the rest by the full model
-        missing = sorted(keys - set(self.en["usedKeys"]) - {"ui.wt.why.other", "ui.wt.unknownTab"})
+        # `ui.wt.milestones` (the project item of CORE-2100) is drawn by `tests.test_skillsync_milestone_page` (`ProjectItem`), with its own model
+        missing = sorted(keys - set(self.en["usedKeys"]) - {"ui.wt.why.other", "ui.wt.unknownTab", "ui.wt.milestones"})
         self.assertEqual(missing, [], "keys of the bar that no run draws (add them to the model of the test)")
 
     def test_both_catalogs_have_the_same_wt_keys_with_the_same_parameters(self):
@@ -449,6 +464,10 @@ ctx.DashboardRenderer = {
 };
 if (!sc.noArchive) ctx.DashboardRenderer.createArchiveView = (el, deps) => { ctx.archDeps = deps; return { update: (m) => { log.archive.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 if (!sc.noBar) ctx.DashboardRenderer.createTabBar = (el, deps) => { ctx.barDeps = deps; return { update: (m) => { log.models.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
+if (sc.milestones || sc.oldMilestones) roots.wmilestones = { ownerDocument: {}, id: 'wmilestones', hidden: true, setAttribute() {}, removeAttribute() {} };
+if (sc.milestones) {   // the project item: its own root and a fake view of the milestones (`oldMilestones`: the root of a new page, a renderer without the view)
+  ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update() {}, relabel() {} }; };
+}
 vm.createContext(ctx);
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
 (async () => {
@@ -482,6 +501,8 @@ const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) 
     }
     else if (step.op === 'bar') ctx.barDeps[step.name](...(step.args || []));
     else if (step.op === 'arch') ctx.archDeps[step.name](...(step.args || []));
+    else if (step.op === 'ms') ctx.msDeps[step.name](...(step.args || []));
+    else if (step.op === 'openMilestone') ctx.deps.actions.openMilestone(step.ref);
     else if (step.op === 'key') { const target = step.inInput ? { closest: () => ({}) } : { closest: () => null }; listeners_doc.keydown && listeners_doc.keydown({ key: step.key, ctrlKey: Boolean(step.ctrlKey), target }); log.themes = doc.documentElement.dataset.theme ? [doc.documentElement.dataset.theme] : []; }
     else if (step.op === 'tick') { for (const timer of timers) if (timer.ms === step.ms) timer.fn(); }
     else if (step.op === 'visibility') doc.visibilityState = step.value;
@@ -495,6 +516,7 @@ const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) 
   }
   log.hashes.push(location.hash);
   log.panels = { app: roots.app.hidden, history: roots.whistory.hidden };
+  if (sc.milestones || sc.oldMilestones) log.panels.milestones = roots.wmilestones.hidden;
   console.log(JSON.stringify({ storage, log, results, session: ctx.deps.session(), title: doc.title, location: { search: location.search, hash: location.hash } }));
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -558,7 +580,7 @@ class TabsPageAdapter(unittest.TestCase):
     def test_a_server_with_one_tab_is_the_page_of_today(self):
         routes = {"/api/tabs": tabs_body(TAB_A), "/api/status": status_body(), "/api/approve": {"status": 200, "body": {"word": "CP", "next": "ok"}}}
         routes.update({"/api/doc": status_body(), "/api/tests": status_body(), "/_api/v1/session": session_route()})
-        out = run_page(routes=routes, storage={"dashboard:approveToken": BARE, "dashboard:plan": "docs/plans/b.md"}, search="?tab=" + TAB_B, steps=[{"op": "approve"}, {"op": "doc"}, {"op": "tests"}])
+        out = run_page(routes=routes, storage={"dashboard:approveToken": BARE, "dashboard:plan": "docs/plans/b.md"}, search="?tab=" + TAB_A, steps=[{"op": "approve"}, {"op": "doc"}, {"op": "tests"}])
         self.assertEqual(urls(out, "/api/status"), ["/api/status?plan=docs%2Fplans%2Fb.md"], "no tab parameter, the plan of the single key")
         self.assertEqual([s for s in out["log"]["streams"]], ["/events"])
         approve = next(call for call in out["log"]["fetch"] if call["url"] == "/api/approve")
@@ -1044,6 +1066,226 @@ class TabsPageAdapter(unittest.TestCase):
         self.assertEqual(last_model(out)["hidden"], [{"name": "ENROLL-6402", "lastActivity": "2026-11-13T10:00:00+00:00", "reason": "inactive"}])
         out = run_page(routes={"/api/tabs": tabs_body(TAB_A, TAB_B, hidden=hidden), "/api/status": status_body()}, steps=[{"op": "bar", "name": "onToggleAll"}])
         self.assertTrue(last_model(out)["showAll"])
+
+    def test_one_tab_with_a_worktree_that_is_not_attached_has_a_bar_with_that_tab_and_show_all_only(self):
+        hidden = [{"name": "ENROLL-6402", "lastActivity": None, "reason": "unattached"}, {"name": "old", "lastActivity": "2026-11-13T10:00:00+00:00", "reason": "inactive"}]
+        routes = {"/api/tabs": tabs_body(TAB_A, hidden=hidden), "/api/status": status_body()}
+        out = run_page(routes=routes, steps=[{"op": "bar", "name": "onToggleAll"}])
+        model = last_model(out)
+        self.assertEqual([(tab["id"], tab["active"]) for tab in model["tabs"]], [(TAB_A, True)])
+        self.assertEqual([item["name"] for item in model["hidden"]], ["ENROLL-6402", "old"])
+        self.assertTrue(model["showAll"])
+        self.assertNotIn("archive", model, "no History with one tab, as before")
+        self.assertEqual(model["alerts"], [])
+        self.assertEqual(urls(out, "/api/status"), ["/api/status"], "the page of the one tab is asked for without a tab, as before")
+        self.assertIn(["--wt-h", "40px"], out["log"]["vars"], "the header sticks below the bar")
+
+    def test_one_tab_has_a_bar_for_a_hidden_worktree_of_any_reason(self):
+        for reason in ("inactive", "trace", "limit"):
+            with self.subTest(reason=reason):
+                hidden = [{"name": "old", "lastActivity": None, "reason": reason}]
+                model = last_model(run_page(routes={"/api/tabs": tabs_body(TAB_A, hidden=hidden), "/api/status": status_body()}))
+                self.assertEqual([tab["id"] for tab in model["tabs"]], [TAB_A])
+                self.assertEqual([item["reason"] for item in model["hidden"]], [reason])
+
+    def test_one_tab_without_a_hidden_worktree_has_no_bar(self):
+        out = run_page(routes={"/api/tabs": tabs_body(TAB_A, hidden=[]), "/api/status": status_body()})
+        self.assertEqual(last_model(out), {"tabs": []})
+
+    def test_the_lone_bar_goes_when_the_last_hidden_worktree_goes(self):
+        routes = {"/api/tabs": tabs_body(TAB_A, hidden=[{"name": "loose", "lastActivity": None, "reason": "unattached"}]), "/api/status": status_body()}
+        out = run_page(routes=routes, steps=[{"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A, hidden=[])}, {"op": "poll"}])
+        self.assertEqual(last_model(out), {"tabs": []})
+
+    # ---------------------------------------------------------------------------------------------------------------- one tab left: never a silent switch
+    def _detached(self, *steps, search="?tab=" + TAB_B, hidden=(), **routes):
+        """The page watches the worktree B next to the main checkout A; then B is detached and two polls see a list with A only."""
+        one = tabs_body(TAB_A, hidden=list(hidden))
+        base = {"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body(), "/_api/v1/session": session_route(), "/api/approve": {"status": 200, "body": {"word": "CP"}},
+                "/api/feedback-approve": {"status": 200, "body": {}}}
+        return run_page(routes={**base, **routes}, search=search, storage={"dashboard:terminalNote": "1"},
+                        steps=[{"op": "route", "path": "/api/tabs", "value": one}, {"op": "poll"}, {"op": "poll"}, *steps])
+
+    def test_a_detached_tab_stays_on_the_page_when_one_tab_is_left_and_no_consent_leaves_the_page(self):
+        for hidden in ([], [{"name": "ENROLL-6431", "lastActivity": None, "reason": "unattached"}]):
+            with self.subTest(hidden=bool(hidden)):
+                out = self._detached({"op": "title", "value": "Status"}, {"op": "approve"}, {"op": "feedback"}, {"op": "session"}, hidden=hidden)
+                model = last_model(out)
+                self.assertEqual([(tab["id"], tab["gone"], tab["active"], tab["readOnly"]) for tab in model["tabs"]], [(TAB_A, False, False, False), (TAB_B, True, True, True)])
+                self.assertEqual(model["alerts"], [{"kind": "error", "title": ["ui.wt.goneTitle", {"name": "ENROLL-6431"}], "body": ["ui.wt.goneBody", {}], "dismiss": None}])
+                self.assertNotIn("archive", model, "no History with one tab")
+                self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [], "no consent for main (or anything) without a choice")
+                self.assertEqual([(r["ok"], r.get("code")) for r in out["results"][:2]], [(False, "tabGone"), (False, "tabGone")])
+                self.assertEqual(out["results"][2]["tab"], "ENROLL-6431", "the page still says which tab it is on")
+                self.assertEqual(out["title"], "Status · ENROLL-6431")
+                self.assertTrue(all("tab=" + TAB_B in url for url in urls(out, "/api/status")), "the status of main is never asked for by itself")
+                self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B], "no stream of another tab")
+                self.assertEqual(out["log"]["creates"], 1, "what was on the page stays")
+                self.assertEqual(out["location"]["search"], "?tab=" + TAB_B)
+                self.assertEqual(out["log"]["vars"][-1], ["--wt-h", "40px"])
+
+    def test_a_status_that_finds_the_tab_gone_before_the_list_is_one_tab_keeps_the_gone_tab(self):
+        gone = {"status": 404, "body": {"error": "no tab", "code": "unknownTab"}}
+        out = run_page(routes={"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body(), "/_api/v1/session": session_route()}, search="?tab=" + TAB_B,
+                       steps=[{"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A)}, {"op": "route", "path": "/api/status", "value": gone}, {"op": "stream", "name": "change"}, {"op": "approve"}])
+        self.assertEqual([(tab["id"], tab["gone"]) for tab in last_model(out)["tabs"]], [(TAB_A, False), (TAB_B, True)])
+        self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [])
+        self.assertNotIn("/api/status", urls(out, "/api/status"))
+
+    def test_choosing_the_remaining_tab_leaves_the_gone_one(self):
+        out = self._detached({"op": "select", "id": TAB_A}, {"op": "poll"}, {"op": "approve"})
+        self.assertEqual(last_model(out), {"tabs": []}, "one tab and nothing to say: no bar, as today")
+        self.assertEqual(urls(out, "/api/status")[-1], "/api/status")
+        self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B, "/events"])
+        self.assertEqual(out["log"]["creates"], 2, "its own renderer")
+        self.assertEqual(out["location"]["search"], "?tab=" + TAB_A)
+        posts = [call for call in out["log"]["fetch"] if call["method"] == "POST"]
+        self.assertEqual([(call["url"], "tab" in call["body"]) for call in posts], [("/api/approve", False)], "after the choice the consent is that of the one tab")
+        self.assertTrue(out["results"][0]["ok"])
+        hidden = [{"name": "ENROLL-6431", "lastActivity": None, "reason": "unattached"}]
+        model = last_model(self._detached({"op": "select", "id": TAB_A}, hidden=hidden))
+        self.assertEqual([(tab["id"], tab["active"], tab["gone"]) for tab in model["tabs"]], [(TAB_A, True, False)])
+        self.assertEqual(model["alerts"], [])
+
+    def test_back_and_forward_choose_only_a_listed_tab_while_the_page_holds_a_gone_one(self):
+        out = self._detached({"op": "popstate", "url": "/?tab=" + TAB_C})
+        self.assertEqual([(tab["id"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_A, False), (TAB_B, True)])
+        self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B])
+        out = self._detached({"op": "popstate", "url": "/?tab=" + TAB_A})
+        self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B, "/events"])
+        out = self._detached({"op": "select", "id": TAB_A}, {"op": "popstate", "url": "/?tab=" + TAB_B})
+        self.assertEqual(out["log"]["replaced"][-1], "/?tab=" + TAB_A, "the address names the tab that is shown")
+        self.assertEqual(out["log"]["creates"], 2)
+
+    def test_the_history_closes_onto_the_gone_tab_when_one_tab_is_left(self):
+        routes = {"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body(), "/api/history": {"status": 200, "body": {"items": [], "tabs": [], "count": 0}}}
+        out = run_page(routes=routes, search="?tab=" + TAB_B, steps=[{"op": "select", "id": "history"}, {"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A)}, {"op": "poll"}])
+        self.assertEqual(out["log"]["panels"], {"app": False, "history": True})
+        self.assertEqual(out["location"]["search"], "?tab=" + TAB_B)
+        self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_A, False, False), (TAB_B, True, True)])
+
+    def test_one_tab_then_two_then_one_never_switches_the_content_by_itself(self):
+        routes = {"/api/tabs": tabs_body(TAB_A), "/api/status": status_body(), "/_api/v1/session": session_route()}
+        two = {"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A, TAB_B, current=TAB_B)}
+        one = {"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_A)}
+        out = run_page(routes=routes, steps=[two, {"op": "poll"}])
+        self.assertEqual([(tab["id"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_A, True), (TAB_B, False)], "the tab on the page stays, whatever the server calls current")
+        self.assertEqual(out["log"]["creates"], 1)
+        steps = [two, {"op": "poll"}, {"op": "select", "id": TAB_B}, one, {"op": "poll"}, {"op": "poll"}, {"op": "approve"}]
+        out = run_page(routes=routes, steps=steps)
+        self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_A, False, False), (TAB_B, True, True)])
+        self.assertEqual(urls(out, "/api/status")[-1], "/api/status?tab=" + TAB_B)
+        self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [])
+        # the worktree is attached again: the same renderer follows it again
+        out = run_page(routes=routes, steps=steps + [two, {"op": "poll"}])
+        self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_A, False, False), (TAB_B, False, True)])
+        self.assertEqual(out["log"]["streams"][-1], "/events?tab=" + TAB_B)
+        self.assertEqual(out["log"]["creates"], 2)
+        # the tab shown by the one-tab page is not among the two of the next list: it is gone, not replaced
+        out = run_page(routes=routes, steps=[{"op": "route", "path": "/api/tabs", "value": tabs_body(TAB_B, TAB_C)}, {"op": "poll"}, {"op": "approve"}])
+        self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in last_model(out)["tabs"]], [(TAB_B, False, False), (TAB_C, False, False), (TAB_A, True, True)])
+        self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [])
+
+    # ---------------------------------------------------------------------------------------------------------------- a tab goes under the milestone view
+    def _under_milestones(self, *steps, left=(TAB_A,)):
+        """The page watches the worktree B, the user opens the project item, then B is detached; `left` = the tabs of the next lists."""
+        routes = {"/api/tabs": tabs_body(TAB_A, TAB_B, TAB_C) if len(left) > 1 else tabs_body(TAB_A, TAB_B), "/api/status": status_body(milestones=[], releases=[]),
+                  "/_api/v1/session": session_route(), "/api/approve": {"status": 200, "body": {"word": "CP"}}}
+        return run_page(routes=routes, search="?tab=" + TAB_B, storage={"dashboard:terminalNote": "1"}, milestones=True,
+                        steps=[{"op": "select", "id": "milestones"}, {"op": "route", "path": "/api/tabs", "value": tabs_body(*left)}, {"op": "poll"}, {"op": "poll"}, *steps])
+
+    def assert_bar(self, out, project, *tabs):
+        model = last_model(out)
+        self.assertEqual([(tab["id"], tab["gone"], tab["active"]) for tab in model["tabs"]], list(tabs))
+        self.assertEqual(model["project"], project)
+
+    def assert_nothing_switched(self, out):
+        self.assertEqual([call for call in out["log"]["fetch"] if call["method"] == "POST"], [])
+        self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B], "no stream of another tab")
+        self.assertEqual(out["log"]["creates"], 1, "what was on the page stays")
+        self.assertTrue(all("tab=" + TAB_B in url for url in urls(out, "/api/status")))
+
+    def test_a_tab_that_goes_under_the_milestone_view_leaves_the_project_item_selected(self):
+        for left in ((TAB_A,), (TAB_A, TAB_C)):
+            with self.subTest(left=left):
+                out = self._under_milestones({"op": "approve"}, left=left)
+                self.assert_bar(out, {"active": True}, *[(tab, False, False) for tab in left], (TAB_B, True, False))
+                self.assertIn(["ui.wt.goneTitle", {"name": "ENROLL-6431"}], [alert["title"] for alert in last_model(out)["alerts"]])
+                self.assertEqual(out["log"]["panels"], {"app": True, "history": True, "milestones": False})
+                self.assertEqual(out["location"]["search"], "?tab=milestones")
+                self.assertEqual(out["results"][0]["code"], "tabGone")
+                self.assert_nothing_switched(out)
+
+    def test_leaving_the_view_for_the_gone_tab_keeps_its_rules(self):
+        for leave in ({"op": "select", "id": TAB_B}, {"op": "popstate", "url": "/?tab=" + TAB_B}):
+            with self.subTest(leave=leave["op"]):
+                out = self._under_milestones(leave, {"op": "poll"}, {"op": "approve"})
+                self.assert_bar(out, None, (TAB_A, False, False), (TAB_B, True, True))
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], "?tab=" + TAB_B)
+                self.assertEqual(out["results"][0]["code"], "tabGone")
+                self.assert_nothing_switched(out)
+        # Forward, or the link of a plan on that page: the view again, with its item selected
+        for back in ({"op": "popstate", "url": "/?tab=milestones"}, {"op": "openMilestone", "ref": "M1/P1"}):
+            with self.subTest(back=back["op"]):
+                out = self._under_milestones({"op": "select", "id": TAB_B}, back)
+                self.assert_bar(out, {"active": True}, (TAB_A, False, False), (TAB_B, True, False))
+                self.assertEqual(out["log"]["panels"], {"app": True, "history": True, "milestones": False})
+                self.assert_nothing_switched(out)
+
+    def test_the_choice_of_the_remaining_tab_or_of_a_document_leaves_the_gone_one_from_the_view(self):
+        for choice in ({"op": "select", "id": TAB_A}, {"op": "ms", "name": "onOpenDoc", "args": ["docs/releases.md"]}):
+            with self.subTest(choice=choice["op"]):
+                out = self._under_milestones(choice, {"op": "poll"})
+                self.assert_bar(out, {"active": False}, (TAB_A, False, True))
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], "?tab=" + TAB_A)
+                self.assertEqual(out["log"]["streams"], ["/events?tab=" + TAB_B, "/events"])
+                self.assertEqual(out["log"]["creates"], 2, "its own renderer")
+                if choice["op"] == "ms":
+                    self.assertEqual(out["location"]["hash"], "#docs%3Adocs%2Freleases.md")
+
+    # ---------------------------------------------------------------------------------------------------------------- `?tab=milestones` without the view
+    def test_an_older_renderer_with_the_address_of_the_milestones_shows_the_page_of_the_tab(self):
+        """A `dashboard-render.js` without `createMilestoneView` (an older layer) and a status with `milestones`: no item, no blank page."""
+        for tabs, search in (((TAB_A, TAB_B), "?tab=" + TAB_A), ((TAB_A,), "")):
+            with self.subTest(tabs=len(tabs)):
+                routes = {"/api/tabs": tabs_body(*tabs), "/api/status": status_body(milestones=[], releases=[])}
+                out = run_page(routes=routes, search="?tab=milestones", storage={"dashboard:terminalNote": "1"}, oldMilestones=True, steps=[{"op": "poll"}])
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], search, "the address names the page that is shown")
+                self.assertTrue(all(model.get("project") is None for model in out["log"]["models"]), "no item of a view that cannot be drawn")
+
+    def test_back_to_the_milestones_without_them_keeps_the_address_and_the_page_together(self):
+        """Back or Forward to `?tab=milestones` while the status has no `milestones`: the page of the tab, and the address says so."""
+        cases = (((TAB_A, TAB_B), [], "?tab=" + TAB_A), ((TAB_A, TAB_B), [{"op": "select", "id": "history"}], "?tab=" + TAB_A), ((TAB_A,), [], ""))
+        for tabs, before, search in cases:
+            with self.subTest(tabs=len(tabs), before=[step["id"] for step in before]):
+                routes = {"/api/tabs": tabs_body(*tabs), "/api/status": status_body(), "/api/history": {"status": 200, "body": {"plans": [], "count": 0}}}
+                out = run_page(routes=routes, search="?tab=" + TAB_A if len(tabs) > 1 else "", storage={"dashboard:terminalNote": "1"}, milestones=True,
+                               steps=[*before, {"op": "popstate", "url": "/?tab=milestones"}, {"op": "poll"}])
+                self.assertEqual(out["log"]["panels"], {"app": False, "history": True, "milestones": True})
+                self.assertEqual(out["location"]["search"], search)
+
+    def test_an_unknown_tab_on_a_server_with_one_tab_is_said(self):
+        routes = {"/api/tabs": tabs_body(TAB_A), "/api/status": status_body()}
+        out = run_page(routes=routes, search="?tab=" + TAB_C, steps=[{"op": "poll"}])
+        model = last_model(out)
+        self.assertEqual([(tab["id"], tab["active"], tab["gone"]) for tab in model["tabs"]], [(TAB_A, True, False)])
+        self.assertEqual(model["alerts"], [{"kind": "warn", "title": ["ui.wt.unknownTab", {"id": TAB_C}], "body": None, "dismiss": "unknown"}])
+        self.assertEqual(out["log"]["replaced"], ["/?tab=" + TAB_A])
+        self.assertEqual(urls(out, "/api/status"), ["/api/status"])
+        out = run_page(routes=routes, search="?tab=" + TAB_C, steps=[{"op": "bar", "name": "onDismiss", "args": ["unknown"]}])
+        self.assertEqual(last_model(out), {"tabs": []})
+        out = run_page(routes={**routes, "/api/approve": {"status": 200, "body": {"word": "CP", "next": "ok"}}, "/_api/v1/session": session_route()},
+                       search="?tab=" + TAB_C, steps=[{"op": "approve"}])
+        approve = next(call for call in out["log"]["fetch"] if call["url"] == "/api/approve")
+        self.assertNotIn("tab", approve["body"], "the consent of the default tab names no tab")
+
+    def test_a_server_without_the_tabs_route_ignores_a_tab_in_the_address(self):
+        out = run_page(search="?tab=" + TAB_C)
+        self.assertEqual(last_model(out), {"tabs": []})
+        self.assertEqual((urls(out, "/api/status"), out["log"]["streams"], out["log"]["replaced"]), (["/api/status"], ["/events"], []))
 
     def test_the_note_about_the_server_terminal_is_shown_until_it_is_dismissed(self):
         routes = {"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body()}

@@ -12,6 +12,39 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
+### Breaking
+
+- **The push gate after a secret scan also refuses `||` and a negated scan.** `gitleaks detect || git push`, `gitleaks detect && true || git push`, `(gitleaks detect || :) && git push` and `! gitleaks detect && git push` used to pass although the push runs when the scan found something; now they are refused like the `;` and `|` forms. `scan || exit 1 && git push` is refused too (the safe form is `scan && git push`). The negation `!` counts for that one command only: a later `scan && git push` keeps its own gate.
+- **The deletion guard no longer cuts a brace list at 64 words.** `rm -rf {a0,…,a63,/etc/x}` (65 words and more) passed because the 65th word was never judged; now every word is judged (a long list is split at its first group and each piece is expanded on its own), and a list that makes more than 1024 words is refused. Commands that delete many allowed paths with a long `{…}` list are still allowed.
+- **Worktree tabs of the status page are attached explicitly.** `dashboard.worktrees.mode` defaults to `attached`: a git worktree gets a tab only after `skillsync dashboard attach <dir>`, or while a `dashboard serve` started in it runs. Unattached worktrees move under "show all" (reason `unattached`), their plans leave the History tab, and consents in them need a tab. The key `dashboard.worktrees.mode: auto` restores the former selection of tabs. Core 2.2.x and older do not know `mode`: `serve` ends `BLOCKED` and a running server refuses consent writes in worktree tabs, so add the key only when every machine of the project runs 2.3.0. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.2.0 → 2.3.0".
+
+### Added
+
+- **`SKILLSYNC_HOOK_BUDGET_SCALE` for the `check-closure.py` hook** (a number from 1 to 5; anything else is 1): it multiplies both deadlines and the time limit of one `git` call. Under a heavy load (macOS) the hook used to run out of its 7 s and 3 s, stay silent and fail a test. Nothing else reads the variable; the `guard-commands.py` guard does not (its deadline stays). The default changes nothing.
+- **Skill `milestone`** (Polish and English, opt-in through `skills:`; not a companion of `feature` and in no profile): milestone files `docs/milestones/M<n>-<slug>.md` (packages run by `feature`, requirements trace, owner gates, opinions, decision log) and the release plan `docs/releases.md`. Headers, sections, columns and values are read in Polish and in English. No new consent word: an entry in a file is never a consent.
+- **`skillsync milestone list|graph|show|check`** (read only, no network): dependency graph, readiness of milestones and packages with the reasons (`blockedBy`), progress of the whole and of each release, errors and warnings with file and line. They read the source checkout (detected from the `.git` files, or `--source <dir>`) and the plans of all worktrees, bound to packages by the plan header line `Milestone: M<n>/P<k>`.
+- **`skillsync milestone tracker [M<n>] [--run]`:** without `--run` a plan of the reads; with `--run` one read-only request per ticket through the built-in GitHub, Jira and Azure drivers, and the drift against the new manifest key `workflow.milestones.tracker.done_states` (read from the source checkout only), stored in `.skillsync/milestone-tracker.json`. `status` and the status page read only that file.
+- **`skillsync status` and `dashboard show`:** the fields `milestoneSource`, `milestones`, `releases`, `milestoneFindings` and `plans[].milestone`, only in a project with milestone files or a `Milestone:` line; findings never change the status or the exit code of `status`. `dispatch --json` has `packages[].milestone`.
+- **Status page:** the project view "Milestones" (graph, releases, errors and warnings, packages, gates, decisions, opinions, tracker state), a link from a plan to its package, and the document group `milestones` in the tab of the source checkout. A reader without a login sees opinions, the decision log and ticket keys, like plans.
+- **`skillsync dashboard attach <dir>` and `detach <dir>`** (`--json`); the modification time of the marker counts as activity of the worktree, and a repeated `attach` refreshes it.
+
+### Changed
+
+- **The tab bar of the status page** is drawn with one tab too when worktrees are hidden under "show all", the project has milestones, the shown tab is gone, or `?tab=` names an unknown tab. A consent is not sent from a tab that is gone.
+- **A tab that is gone says why.** A tab whose worktree was removed or detached says "removed or detached" (Polish and English texts). A tab that is only hidden (inactive for longer than `dashboard.worktrees.inactive_days`, or over the limit of visible tabs) says it is hidden and that the worktree can be attached again. Its 410 answer keeps `code: tabGone` and adds `reason` (`removed|detached|inactive|limit`).
+- Skills `feature` (reference `milestone-link`), `dispatch` (milestone packages in `ASSIGN` and the dispatch state; the coordinating session owns the milestone files; a card attaches its worktree), `dashboard`, `pr-run`, `skillsync` and `workflow` (release plan and the version question) describe the above.
+- **Repository and CI (no change to the product code):** the job `e2e` also runs the browser tests of the milestone view (limit 60 min).
+- **Repository and tests (no change to the product code):** the speed thresholds of the milestone CLI test (`status` as a whole and its milestone part) are multiplied by `time_scale.scaled` (from 1.0 to 3.0, measured on the machine), like the other timing tests.
+
+### Fixed
+
+- The two gaps above (CORE-2301-GUARDGAPS), found in the review of 2.2.0.
+- The operator after a `)` was lost, so `(scan) || git push`, `(scan); git push` and `! (scan) && git push` passed the push gate; `time ! scan`, a scan after `||` (`true || scan && git push`) and the separators `;&` and `;;&` passed too.
+- The deletion guard no longer fails open on a brace expression nested or repeated about a thousand times (the `RecursionError` let the whole command through; present since 2.1.0), and `rm` with 12 or more groups `{a,b}` no longer takes exponential time (16 groups: about a second, 20 groups: 16 seconds, 100 groups: minutes); more than 32 `{` in one word is refused.
+- Three flaky tests (CORE-2201-FLAKES): `dashboard_history` accepts both codes of the page that loses the lock to the CLI (`shaMismatch` or `statusNotAllowed`) and has a separate deterministic test of `shaMismatch`; time limits of tests that measure the speed of a process (`is_cheap` 0.25 s, the deadlines of `NudgeHook` and of the `closure` and `session-context` hook tests) go through the shared helper `tests/time_scale.py`, which stretches them by 1 to 3 on a slow or loaded machine and leaves the values for a fast one.
+
 ## [2.2.0] - 2026-12-02
 
 ### Breaking

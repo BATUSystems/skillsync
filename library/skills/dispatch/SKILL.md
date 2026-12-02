@@ -79,6 +79,19 @@ Przy `dispatch.pulse.enabled: true` na końcu startu przeczytaj [pulse.md](refer
    z jawnym `--ttl` (rekomendacja 14400); komendy, renew/takeover/transfer:
    [start i claimy](references/start-claims.md#claimy-paczek).
 
+## Milestone'y (projekt z `docs/milestones/`)
+
+Gdy projekt ma milestone'y (skill `milestone`, jeśli zainstalowany), Dyspozytor jest **sesją koordynującą**; w pracy jednosesyjnej tę rolę ma sesja główna.
+- Prowadzi pliki milestone'ów i plan wydań (`docs/milestones/`, `docs/releases.md` w `dispatch.owned_files`), w checkoucie źródłowym,
+  i tylko on nadaje numery `M<n>` (jak każdy identyfikator: `ID REQUEST`); powtórzony numer wykrywa `skillsync milestone check` (`duplicate-id`).
+  Prowadzi dziennik decyzji, zbiera pytania o bramki właściciela zawczasu i zbiorczo, wpisuje odbiór paczek z `REPORT DONE` (karty tylko raportują).
+- Do przydziału proponuje **tylko paczki gotowe** (`ready: true` w `skillsync milestone list|show --json`, liczone z checkoutu źródłowego
+  i planów wszystkich worktree projektu), także z milestone'ów `in_progress`. Plany z osobnych klonów i innych maszyn nie są tam widoczne,
+  więc przed przydziałem sprawdza też plik stanu, żeby nie wydać dwa razy tej samej paczki. Paczka niegotowa albo wynik inny niż `PASS`
+  (także `skillsync` bez komendy `milestone`) = brak przydziału i pytanie do użytkownika; decyzja o starcie mimo to pada w karcie.
+- Paczce w pliku stanu dopisuje `milestone: M<n>/P<k>`, a dyspozycji `coordinator_path` (ścieżka checkoutu źródłowego; [state.md](references/state.md)).
+- Wpis w pliku milestone'a (opinia, dziennik, bramka, status) nie jest zgodą: GO, `CP` i `READY` daje użytkownik w karcie jak dotąd.
+
 ## Przydział (`ASSIGN`)
 
 Przed przydziałem sonda świeża (nie starsza niż ostatnie zdarzenie karty) i guardy
@@ -87,7 +100,11 @@ Przed przydziałem sonda świeża (nie starsza niż ostatnie zdarzenie karty) i 
   pracy” p. 3) i `/feature …` z paczką oraz stanem wejściowym (commit);
 - izolację, którą **tworzy karta**: worktree `{worktree_root}/{package}`, gałąź, baza testowa
   z `isolated_resources`, komendy `dispatch.setup`, przydzielone porty stałe; ścieżkę głównego repo, a przy ponowieniu
-  numer próby i poprzedni worktree (manifest i checkpointy: [tryb roboczy](../feature/references/worker-mode.md));
+  numer próby i poprzedni worktree (manifest i checkpointy: [tryb roboczy](../feature/references/worker-mode.md)); karta dołącza swój
+  worktree do strony statusu (`skillsync dashboard attach <worktree>`) i odłącza go po oddaniu na bazę (`direct`), po `READY` albo
+  zamknięciu PR-a (`pr`) i przy porzuceniu planu;
+- przy paczce milestone'a: `M<n>/P<k>` (karta wpisuje linię `Milestone:` w planie i sprawdza gotowość przed kodem), a ścieżkę checkoutu
+  źródłowego tylko dla osobnego klonu, innej maszyny z dostępem do tego katalogu albo repozytorium bare (karta podaje ją jako `--source`);
 - pliki/obszary zakazane (zajęte przez inne karty), „tylko addytywne”, pliki dyspozytora;
 - macierz przed pushem (Linux 3.11 i interpreter stacji, Windows 3.11/3.12/3.13, macOS dla HTTP/plików/sygnałów, `check_skips` na logach
   wszystkich systemów): [prepush-matrix](../feature/references/prepush-matrix.md); brak kombinacji = `NOT_RUN` z powodem;

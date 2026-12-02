@@ -111,13 +111,14 @@ def _message(error, limit):
     return ' '.join(redact(str(error)).split())[:limit]
 
 
-def _status_fields(text, allowed):
-    """Return (status, statusText) from the first status line; a word outside `allowed` gives `unknown`."""
-    window = redact(text[:_STATUS_WINDOW_READ])[:4000]   # masked BEFORE the window is cut and before the markers are stripped (a secret that holds `*` or a backtick)
+def _status_fields(text, allowed, mask=redact):
+    """Return (status, statusText) from the first status line; a word outside `allowed` gives `unknown`. `mask`: `redact`, or the same
+    masking with the secrets of the environment read once (a caller with many texts)."""
+    window = mask(text[:_STATUS_WINDOW_READ])[:4000]   # masked BEFORE the window is cut and before the markers are stripped (a secret that holds `*` or a backtick)
     match = _STATUS.search(window)
     status = status_word(match) if match else 'unknown'
     status_text = re.sub(r'[`*]', '', match.group('raw')).strip()[:STATUS_TEXT_MAX] if match else None
-    return status if status in allowed else 'unknown', redact(status_text) if status_text else None
+    return status if status in allowed else 'unknown', mask(status_text) if status_text else None
 
 
 def unknown_status_warning(text):
@@ -590,6 +591,7 @@ def plan_record(root, path, context=None):
     gap = _review_gap(root, text, status, spec, context) if context is not None else {}
     rel = path.relative_to(root).as_posix()
     abandoned = status == 'approved' and plan_abandon_blocker(root, rel, text, path.stat().st_mtime, (context or {}).get('changes')) is None
+    milestone = _milestone_link(rel, text, status, context)
     return {'path': rel, 'title': title.group(1) if title else path.stem, 'status': status,
             'statusText': status_text, 'steps': steps, 'pr': {'number': int(pr.group(1)), 'link': pr.group(2)} if pr else None,
             'ticket': {'key': ticket.group(1), 'link': ticket.group(2)} if ticket else None, 'spec': spec,
@@ -597,7 +599,56 @@ def plan_record(root, path, context=None):
             'updated': _iso(path.stat().st_mtime),
             'preImplement': pre, 'summary': plan_summary(text), **gap,
             **({'closure': plan_closure.closure_verdict(root, text)} if status == 'done' else {}),
-            **({'abandoned': abandoned} if status == 'approved' else {})}
+            **({'abandoned': abandoned} if status == 'approved' else {}),
+            **({'milestone': milestone} if milestone else {})}
+
+
+MILESTONE_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`, named here so the masking needs no import
+
+
+def _milestone_link(rel, text, status, context):
+    """`"M<n>/P<k>"` of the `Milestone:` line of a plan (None without the line or for another shape); the line itself goes to
+    `context['milestoneLinks']` for the milestone checks. Never raises: the milestones must not break `status`."""
+    if 'Milestone:' not in text:   # most plans: no parsing, no masking
+        return None
+    try:
+        from . import milestone_cli, milestone_check
+        found = milestone_cli.plan_link(text)
+        if found is None:
+            return None
+        if context is not None:
+            context.setdefault('milestoneLinks', []).append(milestone_check.PlanLink(rel, found[0], status, found[1]))
+        return milestone_cli.link_target(found[0])
+    except Exception:   # noqa: BLE001 - the session start hook calls `status`
+        return None
+
+
+def _milestone_fields(root, context, findings):
+    """`milestoneSource`, `milestones`, `releases`, `milestoneFindings` (only with the function on in the source checkout, a plan with the
+    line or an undetectable source next to such files) and their lines in `findings`.
+    Any exception gives one finding and no fields: `status` stays PASS."""
+    try:
+        from . import milestone_cli
+        fields, lines = milestone_cli.status_fields(root, context.get('milestoneLinks', ()))
+    except Exception as error:   # noqa: BLE001 - the session start hook calls `status`
+        findings.append(f'Milestones unreadable ({type(error).__name__}): the milestone fields are left out')
+        return {}
+    findings.extend(lines)
+    return fields
+
+
+def masked_report(report):
+    """`redact(report)`; the milestone fields are masked by `milestone_cli.mask` (the same masking, once per distinct string: they repeat codes
+    and paths thousands of times)."""
+    if not any(key in report for key in MILESTONE_KEYS):
+        return redact(report)
+    try:
+        from . import milestone_cli
+        masked = redact({key: value for key, value in report.items() if key not in MILESTONE_KEYS})
+        extra = milestone_cli.mask({key: report[key] for key in MILESTONE_KEYS if key in report})
+    except Exception:   # noqa: BLE001 - fall back to the plain masking of everything
+        return redact(report)
+    return {**masked, **extra}
 
 
 def _closed_not_done(root, path, row):
@@ -857,9 +908,11 @@ def project_status(root, manifest):
         findings.append(language_warning)
     context = {'lang': lang, 'mode': delivery_info(manifest)['mode'], 'approvals': approvals, 'runs': _run_ids(root), 'root': root, 'changes': PlanChangeTimes(root),
                'tracked': lambda: specs_info(root, manifest)['tracked']}
-    return {'schema': SCHEMA, 'status': 'PASS', 'project': name or f'{root.parent.name}/{root.name}', 'root': posix(root),
-            'plans': _plans(root, findings, context), 'specs': _specs(root, findings), 'frds': _frds(root, findings), 'runs': _runs(root, findings), 'claims': _claims(root, findings),
-            'approvals': approvals, 'findings': findings}
+    report = {'schema': SCHEMA, 'status': 'PASS', 'project': name or f'{root.parent.name}/{root.name}', 'root': posix(root),
+              'plans': _plans(root, findings, context), 'specs': _specs(root, findings), 'frds': _frds(root, findings), 'runs': _runs(root, findings), 'claims': _claims(root, findings),
+              'approvals': approvals, 'findings': findings}
+    report.update(_milestone_fields(root, context, findings))   # additive; nothing without milestone files and without `Milestone:` lines (K9)
+    return report
 
 
 def _linkage_fields(root, manifest):
@@ -880,7 +933,7 @@ def _cmd_status(args):
         report.update(_linkage_fields(root, manifest))
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(redact(report), ensure_ascii=False, indent=2))
+    print(json.dumps(masked_report(report), ensure_ascii=False, indent=2))
     return code
 
 

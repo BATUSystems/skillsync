@@ -14,7 +14,7 @@ nie pisze do prawdziwego stanu.
 
 Gdy karta pracuje w worktree tego samego projektu git, co działający serwer strony statusu projektu, nie dostaje portu z puli: `skillsync dashboard serve` w jej worktree, bez flag ustawień serwera,
 dopisuje zakładkę tego worktree do strony projektu i wypisuje adres własnej zakładki (`/?tab=<id>`, ostatnia linia stdout). Nie startuje procesu (brak PID do zatrzymania) i nie otwiera portu.
-Karta podaje ten adres w raporcie; `--all-tabs` (adresy wszystkich zakładek) jest dla człowieka i karty go nie używają. Bez działającego serwera to samo polecenie startuje serwer projektu
+Najpierw karta dołącza swój worktree (`skillsync dashboard attach <worktree>`, skill `dashboard`): przypięcie przez `serve` trwa tylko do końca życia serwera, a dołączenie przetrwa jego restart; nieudane dołączenie to ostrzeżenie. Karta podaje ten adres w raporcie; `--all-tabs` (adresy wszystkich zakładek) jest dla człowieka i karty go nie używają. Bez działającego serwera to samo polecenie startuje serwer projektu
 (wtedy jest jego procesem, tak jak w szablonie niżej). Zakładka pokazuje kod strony z warstw serwera, nie z worktree karty.
 Dopisanie zakładki zapisuje plik przypięcia w prawdziwym katalogu danych (`<data home>/dashboard/<serverId>-pins`), więc działa tylko bez izolowanego `XDG_DATA_HOME` (katalogu danych); podgląd z izolacją to serwer standalone.
 

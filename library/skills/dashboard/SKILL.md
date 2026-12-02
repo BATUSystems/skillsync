@@ -20,6 +20,8 @@ skillsync dashboard serve <projekt> [--page-port N | --port N | --read-port N --
 skillsync dashboard url [<projekt>] [--port N] [--host NAZWA] [--read | --lan] [--all-tabs] [--json]   # adres działającego serwera
 skillsync dashboard stop [<projekt>] [--port N] [--timeout S] [--force] [--dry-run] [--json]   # łagodne zatrzymanie
 skillsync dashboard show <projekt> [--json] [--plan docs/plans/<plik>.md]   # jednorazowy zrzut JSON (jak /api/status, bez pól serwera)
+skillsync dashboard attach <katalog> [--json]   # dołącza worktree: zakładka na stronie (znacznik .skillsync/dashboard-attach)
+skillsync dashboard detach <katalog> [--json]   # odłącza worktree (usuwa znacznik)
 ```
 
 - Serwer działa na pierwszym planie (Ctrl+C albo SIGTERM kończy; na Windows Ctrl+C albo CTRL_BREAK do grupy procesów, zob. docs/dashboard-contract.md „Jak zatrzymać serwer na Windows”, wynik `{"status": "PASS", "stopped": true}`); odmowa startu
@@ -63,9 +65,10 @@ skillsync dashboard show <projekt> [--json] [--plan docs/plans/<plik>.md]   # je
 
 ## Zakładki worktree i Historia
 
-Jedna strona (jeden serwer projektu) pokazuje wszystkie katalogi robocze projektu git: główny katalog i każdy jego worktree to zakładka na górze strony,
-a na końcu paska stoi zakładka „Historia”. Wnętrze zakładki to zwykła strona statusu tego katalogu (postęp, zgody, pytania, testy, dokumenty), z własnym planem,
-i przebiegiem. Rejestr zakładek odświeża się sam, więc worktree założony po starcie serwera pojawia się bez restartu.
+Jedna strona (jeden serwer projektu) obsługuje katalogi robocze projektu git: główny katalog ma zakładkę zawsze, a worktree tylko **dołączony**
+(`skillsync dashboard attach`) albo przypięty przez `dashboard serve` uruchomione w nim; zakładki stoją na górze strony, a na końcu paska jest zakładka „Historia”.
+Wnętrze zakładki to zwykła strona statusu tego katalogu (postęp, zgody, pytania, testy, dokumenty), z własnym planem i przebiegiem. Rejestr zakładek
+odświeża się sam, więc dołączenie i odłączenie działa bez restartu serwera (odłączona zakładka znika po dwóch odświeżeniach).
 
 - **Dopisanie zakładki.** `skillsync dashboard serve` bez flag ustawień serwera, uruchomione w katalogu projektu git z działającym serwerem projektu, nie otwiera gniazd:
   dopisuje zakładkę tego katalogu i wypisuje jej adres (`/?tab=<id>`) jako **ostatnią linię stdout**
@@ -73,26 +76,69 @@ i przebiegiem. Rejestr zakładek odświeża się sam, więc worktree założony 
   Zakładkę dostaje tylko katalog, który jest głównym katalogiem albo worktree z poprawnym powiązaniem zwrotnym gita i nie jest wykluczony; wykluczenie to plik
   `.skillsync/no-dashboard` albo lista `dashboard.worktrees.exclude` w manifeście. Dopisanie przypina katalog uruchomienia (zawsze widoczny), a jego zakładka liczy się do limitu 16.
   Adres własnej zakładki podaje też `skillsync dashboard url` uruchomione w jej katalogu; katalog bez zakładki dostaje `BLOCKED`.
-- **Widoczność zakładek.** Pozostałe worktree mają zakładkę, gdy mają ślad pracy skillsync (wpis w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu) i były aktywne
-  w ostatnich 7 dniach (`dashboard.worktrees.inactive_days`); reszta jest pod „pokaż wszystkie” razem z nadmiarem ponad 16 widocznych zakładek.
-  Zakładki są posortowane według ostatniej aktywności, główny katalog pierwszy; zakładka z oczekującą zgodą jest oznaczona.
+- **Dołączanie (tryb domyślny `dashboard.worktrees.mode: attached`).** `skillsync dashboard attach <katalog>` sprawdza powiązanie zwrotne gita
+  i wykluczenie, po czym zapisuje znacznik `<katalog>/.skillsync/dashboard-attach`; `dashboard detach <katalog>` go usuwa. Obie komendy są powtarzalne,
+  nie potrzebują serwera i niczego innego nie zapisują; `<katalog>` to katalog główny worktree; dla głównego katalogu to `PASS` bez zapisu. `BLOCKED` (kod 2):
+  `invalid_project`, `worktree_rejected`, `worktree_excluded`, `marker_unsafe` (`.skillsync` albo znacznik jest dowiązaniem), `marker_failed`.
+  Znacznik to wygoda, nie kontrola dostępu (jak `no-dashboard`). Dołącza `feature` przy założeniu worktree, starcie i wznowieniu planu w nim, a karta
+  `dispatch` po `ASSIGN`; odłącza po oddaniu na bazę (`direct`), po `READY` albo zamknięciu PR-a (`pr`) i przy porzuceniu planu, nie przy samym `done`
+  ani przy `CP` w `pr`. Nieudane dołączenie to ostrzeżenie, nie zatrzymanie.
+- **Widoczność zakładek.** Dołączona zakładka nie zależy od śladu pracy. Dołączone zakładki nieaktywne dłużej niż 7 dni (`dashboard.worktrees.inactive_days`)
+  i ponad limit 16 widocznych są pod „pokaż wszystkie” (powody `inactive`, `limit`); niedołączone worktree są tam z powodem `unattached`, bez ścieżki.
+  Aktywnością dołączonego worktree jest też czas znacznika: powtórzone `attach` odświeża tylko ten czas i przywraca zakładkę `inactive`.
+  Wykluczenie wygrywa z dołączeniem. Zakładki są posortowane według ostatniej aktywności, główny katalog pierwszy; zakładka z oczekującą zgodą jest oznaczona.
+  `dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.2.x i starszych (zakładkę dostaje worktree ze śladem pracy skillsync: wpis
+  w `.skillsync/runs/` albo plan lub spec różny od głównego katalogu; bez śladu powód `trace`), a znacznik nie ma znaczenia. Rdzeń 2.2.x i starszy
+  nie zna klucza `mode` i kończy `serve` jako `BLOCKED`: klucz dodaje się, gdy wszystkie maszyny projektu mają 2.3.0.
+- **Pasek przy jednej zakładce.** Przy jednej widocznej zakładce pasek jest rysowany, gdy są worktree pod „pokaż wszystkie” (dowolny powód): ta zakładka
+  i „pokaż wszystkie”, bez „Historii”; także gdy wybrana zakładka zniknęła, `?tab=` wskazuje nieznaną zakładkę albo zgoda z innej zakładki skończyła się
+  wynikiem do pokazania. Bez tego pasek nie jest rysowany. Pozycja „Milestone'y” (niżej) też jest na pasku przy jednej zakładce, gdy projekt ma milestone'y
+  (obok zakładki, która zniknęła, tylko dopóki jej widok jest otwarty). O zakładce, która zniknęła, strona mówi, że worktree został „usunięty albo odłączony”; o zakładce ukrytej jako nieaktywna albo ponad limit mówi, że jest ukryta, a worktree istnieje (dołączenie: `skillsync dashboard attach KATALOG`).
 - **Zgody.** Zgoda jest zawsze dla worktree i sha swojej zakładki (pole `tab` żądania); inne zakładki jej nie widzą. Jedna sesja `approver` działa na wszystkich zakładkach.
+  Zgody, trasy z `?tab=`, ochrona zapisu i widok bez logowania dotyczą widocznych zakładek: worktree bez zakładki nie przyjmuje zgód ze strony, dopóki go nie dołączysz.
 - **Serwer osobny (standalone).** Gdy serwer projektu działa, a podano którąkolwiek flagę ustawień serwera (porty, nasłuch, hosty, proxy i adresy, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
   startuje osobny serwer z jedną zakładką, do którego inne katalogi się nie dopisują i który `dashboard url` bez `--port` wskazuje tylko wtedy, gdy serwera projektu nie ma
   (adres: `dashboard url --port N`). Gdy żaden serwer projektu nie działa, te flagi startują serwer projektu. Standalone jest zawsze przy `--standalone`, `--no-approvals`, `--layer`
   i `--read-port` bez `--approve-port`. Rodzaj serwera ustala start i się nie zmienia.
   Podgląd z cudzą warstwą (`--port <port> --no-approvals --layer core=<worktree>/library`) jest zawsze serwerem standalone na własnym porcie.
-- **Karty (agenty)** nie przydzielają ręcznie portów: `skillsync dashboard serve` w swoim worktree dopisuje zakładkę i wypisuje
-  adres. `--all-tabs` (adresy wszystkich zakładek, własna ostatnia) jest dla człowieka; karty go nie używają.
+- **Karty (agenty)** nie przydzielają ręcznie portów: dołączają swój worktree (`skillsync dashboard attach <worktree>`), a adres zakładki
+  podaje `skillsync dashboard url` w worktree; `dashboard serve` w swoim worktree dopisuje i przypina zakładkę i wypisuje adres.
+  `--all-tabs` (adresy wszystkich zakładek, własna ostatnia) jest dla człowieka; karty go nie używają.
 - **Odczyt.** Strona (i gniazdo odczytu) udostępnia status, dokumenty i testy wszystkich zakładek projektu (ścieżki, gałęzie, HEAD, treść planów); granicą jest wykluczenie worktree.
 - **Terminal serwera.** Serwer projektu działa dopóki działa jego proces: zamknięcie terminala, w którym go uruchomiono, zamyka stronę wszystkim zakładkom (strona i `url` ostrzegają).
   Po utracie połączenia wystarczy ponownie uruchomić `skillsync dashboard serve` w dowolnym katalogu projektu.
-- **Historia** to zakładka z zakończonymi planami (`done` i `archived`) wszystkich zakładek, pogrupowanymi według zakładki (adres `/?tab=history`); pokazuje też porzucone plany `approved`
+- **Historia** to zakładka z zakończonymi planami (`done` i `archived`) wszystkich zarejestrowanych zakładek (plany niedołączonych worktree się w niej nie pojawiają; śledzone po scaleniu widać w głównym katalogu), pogrupowanymi według zakładki (adres `/?tab=history`); pokazuje też porzucone plany `approved`
   (żadnego `[x]`, brak lokalnego przebiegu, ponad 14 dni bez zmian według gita) z akcją „Porzuć”. Podgląd planu jest tylko do odczytu, ale z akcjami „Archiwizuj”, „Porzuć” i „Przywróć” (dla sesji `approver`). Ten sam plik widoczny w kilku
   worktree jest pokazany raz z liczbą kopii. Plany historyczne są tylko w Historii, nie w menu planów zakładki, ale tylko na serwerze z więcej niż jedną zakładką (serwer z jedną zakładką pokazuje menu jak dotąd).
   Plan `done` ma przycisk „Archiwizuj”, porzucony `approved` „Porzuć”, plan `archived` „Przywróć” (porzucony wraca do `approved`, inny do `done`); każdy z potwierdzeniem, inne statusy nie mają przycisku. Licznik przy zakładce to `count` z `GET /api/history`, czytanego w tle tylko przy widocznej karcie
   i nie częściej niż co 60 s (od razu po otwarciu Historii i po udanej zmianie statusu); pole `tabs[].history` z `/api/tabs` jest tylko wskazówką (do pierwszego odczytu pasek pokazuje jego największą wartość). Zapis zmienia linię `Status` planu (porzucenie i przywrócenie także linię `Porzucony:`) (trasa `POST /api/plan-status`, sesja `approver` z CSRF, `tab` właściciela pliku, kontrola sha, wiersz audytu w
   `.skillsync/audit/plan-status.jsonl` katalogu zakładki) i zabrudza `git status` tego worktree; nie dotyka `approvals.jsonl`. Wykluczone worktree nie mają planów w Historii.
+
+## Milestone'y (widok projektu)
+
+Gdy checkout źródłowy projektu ma milestone'y (`docs/milestones/M<n>-*.md`) albo plan wydań z nagłówkiem wydania (`docs/releases.md`; skill `milestone`),
+pasek ma pozycję **„Milestone'y”** na poziomie projektu, między zakładkami worktree a „Historią” (adres `/?tab=milestones`). Pozycja jest, gdy status zakładki
+na stronie ma `milestones`; przy niewykrytym checkoucie źródłowym jej nie ma, a uwaga `milestone-unverified` stoi w widoku „Postęp”. Pokazuje te same dane
+niezależnie od wybranej zakładki:
+
+- nagłówek źródła (ścieżka i gałąź checkoutu źródłowego, `milestoneSource`; widz bez logowania dostaje zamiast ścieżki samą nazwę katalogu);
+- listę milestone'ów w warstwach grafu z tekstowym opisem zależności, pasek paczek i wymagań (całość i każdy wycinek wydania), „gotowe do startu”,
+  otwarte bramki, dziennik decyzji, widok po wydaniach, błędy i ostrzeżenia oraz znacznik trackera z czasem odczytu (tylko z pamięci odczytu
+  `.skillsync/milestone-tracker.json` po `skillsync milestone tracker --run`; strona nie pyta trackera);
+- przy paczce z planem nazwę worktree z odnośnikiem do jego zakładki tylko wtedy, gdy to dokładnie jedna zarejestrowana zakładka (inaczej „bez zakładki”);
+  w zakładce worktree plan z linią `Milestone:` ma odnośnik do paczki;
+- dokumenty milestone'ów i planu wydań w zakładce **Dokumenty** jako grupa `milestones`, tylko w zakładce checkoutu źródłowego (zwykle główny katalog;
+  kopie w worktree nie są pokazywane, a serwer `standalone` w worktree pokazuje dane bez podglądu tych dokumentów). Plan wydań nie ma znacznika statusu
+  (linie `Status:` należą do pojedynczych wydań).
+
+Pozycja tylko pokazuje: nie ma przycisków zmieniających pliki milestone'ów ani wydań, a wpisy w nich nie są zgodami. Postęp liczy się z checkoutu
+źródłowego i planów worktree projektu; trwałym źródłem postępu całości jest kolumna `Odbiór`. Strona czyta najwyżej 4 MiB plików milestone'ów
+(najpierw plan wydań, potem niezamknięte, na końcu zamknięte), więc może pokazać paczkę jako niegotową, choć `skillsync milestone show` liczy ją jako gotową:
+rozstrzygają komendy. Widz bez logowania widzi milestone'y jak plany: dosłowne opinie, dziennik decyzji i klucze zgłoszeń są jawne, a podgląd
+dokumentu maskuje tylko sekrety. W nieufnej sieci użyj `dashboard.local_only` albo `--local-only`.
+
+Dane są w polach `milestoneSource`, `milestones`, `releases`, `milestoneFindings` i `plans[].milestone` JSON-a (`dashboard show`, `/api/status`),
+obecnych tylko w projekcie z milestone'ami albo z planem z linią `Milestone:` (kontrakt: `docs/dashboard-contract.md` w repo Skillsync).
 
 ## Co czyta (formaty skilla `feature`)
 
@@ -104,6 +150,8 @@ i przebiegiem. Rejestr zakładek odświeża się sam, więc worktree założony 
 | `.skillsync/runs/<run-id>/*.md` | nazwy `spec-review*`, `plan-review*`, `pre-implement*`, `*prototyp*` | etapy aktów I i II, lista dokumentów |
 | `.git/HEAD`, `.git/config` (`[remote "origin"] url`), `refs/remotes/origin/<gałąź>` | gałąź, HEAD, adres repozytorium (Azure DevOps, GitHub, gitlab.com), czy gałąź jest na serwerze | nagłówek: gałąź jako link do repozytorium (tylko gdy jest na `origin`; inny host = sam tekst) |
 | linia `PR: #n (link: https://…)` pod `## Progress` planu (zapisuje ją `pr-run`) | numer i adres PR-a | nagłówek: znaczek „PR #n” z linkiem |
+| linia `Milestone: M<n>/P<k>` w nagłówku planu | paczka milestone'a (`plans[].milestone`) | odnośnik do paczki w widoku „Milestone'y” |
+| `docs/milestones/M<n>-*.md`, `docs/releases.md` i `.skillsync/milestone-tracker.json` checkoutu źródłowego | milestone'y, plan wydań, pamięć odczytu trackera | pozycja „Milestone'y”, grupa dokumentów `milestones` |
 
 - **Akt III:** % = zaznaczone kroki / wszystkie kroki z `Progress`. „Teraz wykonywane” = id po frazie „w toku” (do `;`)
   z najnowszego checkpointu, który ją zawiera; liczą się tylko pozycje zaczynające się od id (`S2b/S2d (test-writer)` tak,
@@ -254,7 +302,7 @@ Zakładka „Testy” (ukryta do pierwszego biegu) pokazuje wyniki testów krok�
 
 | Plik | Rola |
 | --- | --- |
-| `index.html` | korzenie `<div id="wtabs">` (pasek zakładek, `createTabBar`; ukryty przy jednej zakładce), `<div id="whistory">` (Historia, `createArchiveView`; ukryty, dopóki nie wybrana) i `<div id="app">` (strona zakładki); w `<head>` `app.css` i `theme.js`; skrypty: `dashboard-render.js`, potem `app.js` |
+| `index.html` | korzenie `<div id="wtabs">` (pasek zakładek, `createTabBar`; ukryty przy jednej zakładce, chyba że są ukryte worktree, milestone'y albo alert paska), `<div id="whistory">` (Historia, `createArchiveView`; ukryty, dopóki nie wybrana), `<div id="wmilestones">` (widok „Milestone'y”, `createMilestoneView`; ukryty, dopóki nie wybrany) i `<div id="app">` (strona zakładki); w `<head>` `app.css` i `theme.js`; skrypty: `dashboard-render.js`, potem `app.js` |
 | `dashboard-render.js` | **renderer**: czysty widok JSON (`schema: 1`) → DOM, cały szkielet strony, sprite ikon, dymki, zgody; ten sam plik wczytuje webview Skippstera |
 | `app.js` | **adapter strony**: `fetch` `/api/status`, `/api/doc`, `/api/approve` (nagłówki `X-Status-Board: 1` i `X-Skillsync-CSRF`), `/api/descriptions`, sesja (`/_api/v1/*`) i `/api/prototypes`; na serwerze z zakładkami także `/api/tabs`, `/api/history`, `/api/plan-status`, `/api/feedback-approve` i parametr `?tab=<id>` (status, dokumenty, testy, `/events`); SSE `/events` z pollingiem co 5 s i watchdogiem 40 s (dla usuniętej zakładki ani strumienia, ani odpytywania); `localStorage` (`dashboard:plan`, `dashboard:theme`, a przy zakładkach `dashboard:plan:<tab>`, `dashboard:view:<tab>` i `dashboard:terminalNote`); motyw; `#hash` adresu; zegar co 1 s; klawisze na poziomie dokumentu |
 | `theme.js` | motyw przed pierwszym rysowaniem (zapamiętany albo systemowy) |

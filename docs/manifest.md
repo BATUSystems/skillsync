@@ -62,6 +62,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `workflow` | mapa | nadpisania ustawień workflow, patrz sekcja „Scalanie ustawień workflow” niżej |
 | `workflow.ceremony` | `full` \| `demo` | ceremonia skilla `feature`; brak klucza = `full`; wartości tylko małymi literami, inna wartość (także pusta, `null`, nie napis) = błąd `doctor`. Czytany wyłącznie z manifestu projektu: w `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` jest ignorowany. `route` zwraca `ceremony {value, source: manifest\|default\|invalid[, error]}` |
 | `workflow.specs` | mapa `{tracked: bool, archive: string}` (oba klucze opcjonalne) | przechowywanie speców i planów. `tracked: false` = spec i plan nie są śledzone przez git (tryb nieśledzony); bez klucza tryb wykrywa reguła `/docs/specs/` i `/docs/plans/` w którymkolwiek `.gitignore` drzewa repozytorium (także zagnieżdżonym). `archive` = opcjonalne archiwum speców poza repozytorium, `~/` albo ścieżka bezwzględna (bezwzględna daje ostrzeżenie), bez `..`. `tracked: true` przy regule obu katalogów = błąd (`source: invalid`). Czytany wyłącznie z manifestu projektu. `route` zwraca `specs {tracked, archive, source: manifest\|gitignore\|default\|invalid[, error]}`; szczegóły: [spec-store](../library/skills/feature/references/spec-store.md) |
+| `workflow.milestones.tracker.done_states` | lista napisów | stany końcowe zgłoszeń dla `skillsync milestone tracker`; czytany wyłącznie z manifestu projektu w checkoucie źródłowym, szczegóły: [niżej](#klucz-workflowmilestonestrackerdone_states) |
 | `dispatch` | mapa | konfiguracja skilla `dispatch`; walidowana (nieznany klucz = ostrzeżenie), bez wpływu na artefakty; klucze: `max_parallel`, `worktree_root`, `setup`, `isolated_resources`, `leased_resources`, `owned_files`, `additive_files`, `id_registries`, `guards` (`min_free_disk_gb`, `max_load`) i `pulse`; podsekcja `pulse` (opt-in puls dyspozytora: `enabled`, `interval_minutes` 1–60, `idle_card_minutes`, `user_wait_notify_minutes`, `lease_overdue_minutes`); szczegóły: [workflow](workflow.md), rekord [domain/dispatch-manifest-section](domain/dispatch-manifest-section.md) |
 | `prototype` | mapa | konfiguracja komendy `prototype`; szczegóły: [prototypes](prototypes.md) |
 | `dashboard` | mapa `local_only`, `read_bind`, `approve_bind`, `worktrees` | nasłuch `dashboard serve` tego projektu i wykluczenia worktree; szczegóły niżej (sekcja „Sekcja `dashboard`”) |
@@ -102,6 +103,25 @@ to ciąg albo lista ciągów (produkt z kilku repozytoriów): [workflow](workflo
 Klucz `workflow.review.prototype` (lista kontrolna review prototypu) nie zastępuje listy rdzenia, tylko jest do niej dopisywany z deduplikacją po treści: [layers-authoring](layers-authoring.md).
 Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`) i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
 
+## Klucz `workflow.milestones.tracker.done_states`
+
+```yaml
+workflow:
+  milestones:
+    tracker:
+      done_states: [Done, Closed]
+```
+
+Niepusta lista niepustych napisów, wspólna dla GitHub, Jira i Azure. Porównywane są formy oczyszczone nazwy i stanu zgłoszenia: bez
+znaków sterujących i formatujących (np. spacji zerowej szerokości), z ciągami białych znaków zamienionymi na jedną spację i bez nich na
+brzegach, z zamaskowanymi sekretami, przycięte do 200 znaków; po normalizacji NFC, bez rozróżniania wielkości liter.
+Czytana **wyłącznie** z `.github/.skillsync.yaml` checkoutu źródłowego (wprost, bez scalania: `workflow/defaults.yaml`
+i `workflow/projects/<slug>.yaml` warstw są ignorowane). Bez klucza stan zgłoszenia jest pokazywany bez oceny rozjazdu. Zła wartość
+(także pusta lista, `null`, element nie będący napisem albo pusty po oczyszczeniu, `milestones` lub `tracker` nie będące mapą) albo
+nieczytelny manifest źródła daje ostrzeżenie `bad-config`; nie jest to błąd. `status`, strona i `milestone list|graph|show|check`
+pokazują je, gdy funkcja milestone'ów jest włączona, a `milestone tracker` także bez niej. Rozjazd liczy tylko `milestone tracker --run`, więc
+zmiana listy działa od następnego odczytu. Starszy rdzeń ignoruje klucz. Opis komendy: [cli](cli.md#odczyt-trackera-milestone-tracker).
+
 ## Pliki generowane
 
 Pliki, które zapisuje `skillsync link`, są generowane i nie edytuje się ich ręcznie. Ich listę per host agenta
@@ -122,6 +142,7 @@ dashboard:
     exclude:              # lista worktree bez zakładki
       - ../Projekt-wt/eksperyment
     inactive_days: 7      # liczba całkowita >= 1, domyślnie 7
+    mode: attached        # attached (domyślnie) albo auto (wybór zakładek jak w 2.2.x i starszych)
 ```
 
 - `read_bind`, `approve_bind`: literał IP, `localhost`, `0.0.0.0` albo `::`. Jawny bind wygrywa ze skrótem `local_only`
@@ -132,10 +153,18 @@ dashboard:
     te mogą się powtarzać); wymieniony worktree nie ma zakładki (GET 404, zapis 403), a `dashboard serve` w nim kończy się
     BLOCKED `worktree_excluded`.
   - `inactive_days`: liczba całkowita >= 1, domyślnie 7; zakładki nieaktywne dłużej są ukryte pod „pokaż wszystkie”
-    (katalog uruchomienia komendy jest zawsze widoczny).
+    (katalog uruchomienia komendy jest zawsze widoczny). Aktywność to czas modyfikacji plików przebiegów i `docs/plans|specs`,
+    a w trybie `attached` także znacznika `dashboard-attach` (powtórzone `dashboard attach` go odświeża).
+  - `mode`: `attached` (domyślnie) albo `auto`. `attached`: worktree ma zakładkę tylko po `skillsync dashboard attach`
+    (znacznik `.skillsync/dashboard-attach`, [cli](cli.md#dashboard-attach-i-dashboard-detach)) albo gdy uruchomiono w nim
+    `dashboard serve`; niedołączone są pod „pokaż wszystkie” (`unattached`). `auto`: wybór zakładek jak w 2.2.x i starszych, zakładkę dostaje
+    worktree ze śladem pracy skillsync, a znacznik `dashboard-attach` nie ma znaczenia (pasek przy jednej zakładce z ukrytymi
+    worktree jest nowy w obu trybach). Inna wartość to błąd jak przy każdej złej wartości w
+    `dashboard:`. Rdzeń 2.2.x i starszy nie zna tego klucza i odmawia `serve` (działający serwer odmawia zapisów zgód w zakładkach
+    worktree; główny katalog zapisuje dalej), więc dodaj go dopiero, gdy wszystkie maszyny projektu mają 2.3.0.
   - Czytane wyłącznie z manifestu GŁÓWNEGO katalogu serwera (nie z manifestu worktree); w configu maszyny
     `dashboard.worktrees` jest odrzucane jawnym komunikatem ([configuration](configuration.md#pozostałe-klucze)). Gdy głównego
-    katalogu brak, działa tylko znacznik. Nieczytelny manifest głównego katalogu to błąd (lista wykluczeń nie znika po cichu).
+    katalogu brak, z wykluczeń działa tylko znacznik `no-dashboard`. Nieczytelny manifest głównego katalogu to błąd (lista wykluczeń nie znika po cichu).
   - Znacznik `.skillsync/no-dashboard` (zwykły plik w worktree) wyklucza ten worktree bez wpisu w manifeście. To wygoda, nie
     kontrola dostępu: każdy z zapisem w worktree może go usunąć. Nie wyklucza głównego katalogu.
   - Limit: najwyżej 16 widocznych zakładek; nadmiar pod „pokaż wszystkie”, a dopisanie worktree ponad limit kończy się BLOCKED `tab_limit`.

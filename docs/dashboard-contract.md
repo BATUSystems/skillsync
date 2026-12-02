@@ -87,7 +87,8 @@ projektu lub przebiegu). Raport komend zapisujących i `metrics --json` to JSON 
 - `input/` jest kopiowany do katalogu o nazwie `demo`, więc `project.name` = `demo`; `project.path` zastąpione `<root>`;
 - wszystkie pliki wejściowe mają czas modyfikacji `2026-01-11T10:00:00Z`, strefa `UTC` (stąd `mtime`, `lastUpdate`,
   `run.lastReportAt` = `2026-01-11T10:00:00+00:00`);
-- `generatedAt` zastąpione `2026-01-12T12:00:00+00:00`, `app.version` zastąpione `<version>`;
+- `generatedAt` zastąpione `2026-01-12T12:00:00+00:00`, `app.version` zastąpione `<version>`, `milestoneSource.path` (gdy pole jest)
+  zastąpione `<root>`;
 - bez repozytorium git (wejście to same pliki tekstowe): `git.*` ma wartości `null`, `delivery.ahead` = `null`, `delivery.commits` = `null`, `delivery.commitsMore` = `0`;
 - wyjątek: przypadek `cp-ready` wymaga repozytorium; test zakłada w kopii `input/` repozytorium git (gałąź `feat/demo`,
   jeden commit, neutralna tożsamość, bez `origin`), a sha HEAD (pełne, 12, 8 i 7 znaków) zastępuje `<head>`. Wariant
@@ -129,7 +130,7 @@ Pole opcjonalne `schema: 1`: lista zakładek serwera projektu (zob. „Serwer pr
 | `branch` | string lub `null` | gałąź z `HEAD` zakładki (odczyt z plików, bez `git`); `null` przy odłączonym HEAD |
 | `head` | string lub `null` | pierwsze 12 znaków HEAD zakładki, z plików gita |
 | `current` | bool | `true` dla zakładki domyślnej serwera (katalog, w którym uruchomiono `dashboard serve`; bez `?tab=` otwiera ją strona i API) |
-| `lastActivity` | string lub `null` | najnowszy plik przebiegu, planu lub checkpointu zakładki, ISO 8601 UTC z dokładnością do sekundy; `null` = brak śladu |
+| `lastActivity` | string lub `null` | najnowszy czas modyfikacji pliku przebiegu, planu lub checkpointu zakładki, a w trybie `attached` także znacznika `.skillsync/dashboard-attach` worktree (tryb `auto` go pomija; główny katalog znacznika nie ma); ISO 8601 UTC z dokładnością do sekundy; `null` = brak śladu |
 | `waiting` | bool | czy sesja tej zakładki czeka na użytkownika (wskaźnik „czeka” na pasku zakładek); semantyka niżej |
 
 `branch`, `head` i `lastActivity` są odświeżane razem z listą zakładek (co 2 s, bez uruchamiania `git`).
@@ -193,6 +194,10 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | `estimates` | tablica (opcjonalne) | wiersze szacunków z linii `eta:` checkpointów, jeden na serię (brak pola = żaden checkpoint nie ma `eta:`; zob. sekcja `estimates`) |
 | `tests` | obiekt (opcjonalne) | wyniki testów kroków planu z `.skillsync/runs/<run-id>/tests/` (brak pola = zakładka „Testy” niewidoczna; zob. sekcja `tests`) |
 | `timing` | obiekt | czas pracy i czas czekania na człowieka per krok i per faza planu |
+| `milestoneSource` | obiekt (opcjonalne) | `{path, branch}` checkoutu źródłowego plików milestone'ów; razem z pozostałymi polami milestone'ów, gdy źródło da się wykryć (zob. „`milestones`, `releases`, `milestoneFindings`”) |
+| `milestones` | tablica (opcjonalne) | milestone'y projektu (`docs/milestones/M<n>-*.md` checkoutu źródłowego), tylko przy włączonej funkcji (zob. „`milestones`, `releases`, `milestoneFindings`”) |
+| `releases` | tablica (opcjonalne) | wydania z `docs/releases.md` checkoutu źródłowego w kolejności pliku, tylko przy włączonej funkcji |
+| `milestoneFindings` | tablica (opcjonalne) | błędy i ostrzeżenia milestone'ów i powiązań planów; przy włączonej funkcji, przy planie z linią `Milestone:` i przy niewykrytym źródle obok plików milestone'ów |
 | `worktrees` | tablica (opcjonalne) | zakładki serwera projektu, tylko z `GET /api/status` serwera, który ma więcej niż jedną zakładkę; `dashboard show` jej nie ma (zob. „`worktrees[]`”) |
 
 **Formatowanie w linii** (tylko `GET /api/status`, nie `show`; addytywnie, `schema: 1`): teksty jednoliniowe mają obok pola tekstowego pole `…Html` z bezpiecznym HTML-em w linii (pogrubienie, kursywa, kod, przekreślenie, link bezpiecznego schematu; bez bloków, nagłówków, list i tabel; surowy HTML źródła escapowany; ten sam renderer co `/api/doc`). Pola: `progress.phases[].steps[].titleHtml`, `progress.current.titleHtml`, `substeps[].titleHtml` (od `title`), `run.checkpoints[].textHtml` (od `text`; serwer wyróżnia w nim id kroków i frazy kluczowe tak jak strona w wierszu bez formatowania: `<span class=\"sidc\">`, `<span class=\"ph\">`, tylko w tekście poza `<code>` i `<a>`), `waiting[].whatHtml` i `waiting[].actionHtml` (od `what` i `action`), `expertQuestions.items[].textHtml` i `expertQuestions.current.items[].textHtml` (od `text`, przycięte do tych samych 160 znaków co zwykły tekst; przycięcie na źródle PRZED renderem, nigdy w środku znacznika, a zakres kodu, linku albo pogrubienia, który przecięłaby granica, odpada w całości). Pole `…Html` jest tylko wtedy, gdy tekst ma formatowanie; bez niego klient pokazuje zwykły tekst. Pola tekstowe (`title`, `what`, `action`, `text`) zostają bez zmian, a dymki, `title` i `aria-*` używają wyłącznie ich (z zdjętymi znacznikami po stronie renderera). Tekst jest maskowany z sekretów przy odczycie planu i checkpointów, przed renderem. Strona wstawia HTML wyłącznie przez `deps.mountHtml`. Pola `…Html` (jak `result.html`) dochodzą tylko z `GET /api/status`, nie z `dashboard show`. Wtyczka edytora używa kopii renderera z rdzenia (`npm run sync:dashboard`) i czyta `show`, więc ich nie dostaje i pokazuje pola tekstowe jako zwykły tekst (znaczniki Markdown widoczne), a renderer bez `deps.mountHtml` ignoruje `…Html` także wtedy. `forecast` i `timing.acts` są w `show`, więc dochodzą do wtyczki bez zmian.
@@ -223,7 +228,7 @@ W trybach innych niż `plan` pola `plan`, `progress.phases` itd. są puste (`pla
 ### `plans[]`
 
 `path` (string), `title` (string), `status` (`draft`, `approved`, `in_progress`, `done`, `implemented` albo null), `spec`
-(ścieżka speca lub null), `run` (id przebiegu lub null). Plan wiąże się z przebiegiem linią `Przebieg: <run-id>` albo `Run: <run-id>` w nagłówku planu, czyli przed pierwszym `## ` (`parse_header`); gdy występują obie, wygrywa linia położona wcześniej. `skillsync status` (`status.py`) czyta polskie `Przebieg:` w całym tekście planu, a angielskie `Run:` tylko w nagłówku (`protocol_tokens.RUN_LINE`). Sam `checkpoint --run-id X` tworzy `.skillsync/runs/X`, ale bez tej linii `plans[].run` i `run.id` strony statusu zostają `null` (strona nie zgaduje powiązania). Tę samą regułę stosują wszystkie czytniki linii przebiegu (`quality._PLAN_RUN`, `test_gate._RUN_LINE`, a przez nie `status.plan_state_for_run`, czyli `planState` zgód): `Przebieg:` w całym tekście, `Run:` tylko w nagłówku; zob. [domain/i18n-ui](domain/i18n-ui.md).
+(ścieżka speca lub null), `run` (id przebiegu lub null), `milestone` (opcjonalne: `"M<n>/P<k>"`, tylko gdy nagłówek planu ma linię `Milestone:`, której wartość zaczyna się od tego identyfikatora; opis w „`milestones`, `releases`, `milestoneFindings`”). Plan wiąże się z przebiegiem linią `Przebieg: <run-id>` albo `Run: <run-id>` w nagłówku planu, czyli przed pierwszym `## ` (`parse_header`); gdy występują obie, wygrywa linia położona wcześniej. `skillsync status` (`status.py`) czyta polskie `Przebieg:` w całym tekście planu, a angielskie `Run:` tylko w nagłówku (`protocol_tokens.RUN_LINE`). Sam `checkpoint --run-id X` tworzy `.skillsync/runs/X`, ale bez tej linii `plans[].run` i `run.id` strony statusu zostają `null` (strona nie zgaduje powiązania). Tę samą regułę stosują wszystkie czytniki linii przebiegu (`quality._PLAN_RUN`, `test_gate._RUN_LINE`, a przez nie `status.plan_state_for_run`, czyli `planState` zgód): `Przebieg:` w całym tekście, `Run:` tylko w nagłówku; zob. [domain/i18n-ui](domain/i18n-ui.md).
 
 ### `plan`
 
@@ -729,6 +734,145 @@ PROGNOZA, nie pomiar: ile jeszcze PRACY do końca kroków planu, jeśli nikt na 
 
 **Widok na stronie.** Pole `forecast` w JSON niesie zakres (`lowSeconds`, `medianSeconds`, `highSeconds`); domyślnie strona pokazuje zakres pracy do końca kroków i orientacyjną godzinę końca (`orientacyjnie: do końca kroków ok. A–B pracy (zostało M kroków, tempo z K próbek…), bez czekania na zgody; koniec ok. HH:MM–HH:MM. Rząd wielkości, nie obietnica.`; godzina liczona z `deps.now` w chwili odświeżenia strony, bez godziny przy `paused`). Opcja `tempo` pokazuje samo tempo: „orientacyjnie, tempo: ok. N min pracy na krok, z K zakończonych kroków; zostało M kroków” (`medianSeconds / remaining`), bez sumy i godziny. Widok wybiera stała `FORECAST_VIEW` renderera (`"range"` domyślnie) albo opcja hosta `deps.forecastView` (`"range"` / `"tempo"`); zmiana nie zmienia JSON-a. Renderer pokazuje prognozę inaczej niż pomiar: etykieta „Prognoza:”, przerywana ramka i kursywa, zawsze przedział, a bez liczby powód (domyślny widok `range` pokazuje przedział, opcja `tempo` samo tempo); pomiar („Pomiar:”, ciągła ramka) to `timing.acts` w kafelkach aktów I i II. Klient bez `forecast` albo z uszkodzonym polem nie pokazuje wiersza.
 
+### `milestones`, `releases`, `milestoneFindings`
+
+Pola opcjonalne (CORE-2100-MILESTONE, `schema: 1`, addytywnie), te same w `dashboard show`, w `GET /api/status` sesji zalogowanej i w
+`skillsync status`. Liczy je `skillsync_workflow/milestone_cli.py` (`page_fields`) z parsera `milestones.py` i kontroli
+`milestone_check.py`; format plików, reguły gotowości i wydań opisuje spec skilla `milestone`.
+
+**Checkout źródłowy.** `docs/milestones/` i `docs/releases.md` są czytane tylko z niego; kopie w powiązanych worktree są
+ignorowane. Dla katalogu bez `.git` i dla głównego checkoutu (także osobnego klonu, submodułu, `--separate-git-dir` i podkatalogu) to
+ten katalog; w powiązanym worktree z poprawnym powiązaniem zwrotnym, gdy wspólny katalog git nazywa się `.git` i repozytorium nie jest
+bare, to ta sama ścieżka względna w głównym checkoucie. W innym worktree, przy uszkodzonym wpisie albo błędzie odczytu źródła nie da się
+wykryć (bez uruchamiania gita: do wykrycia źródła czytane są `.git`, `commondir` i pliki wpisu worktree). `status` i `dashboard show` jawnej ścieżki nie przyjmują.
+
+**`milestoneSource`**: `{path, branch}`: katalog źródła (ze znakami `/`) i jego gałąź; `branch` = null przy odłączonym albo nieczytelnym
+HEAD (także z niedrukowalną nazwą), przy gałęzi nie do ustalenia (format reftable) i bez repozytorium.
+
+**Kiedy są.** `milestones` i `releases` są obecne, gdy checkout źródłowy ma funkcję włączoną: co najmniej jeden plik
+`docs/milestones/M<n>-*.md` (sam `README.md` nie wystarcza) albo `docs/releases.md` z co najmniej jednym nagłówkiem
+`## Wydanie <wersja>` / `## Release <wersja>` (wersja zaczyna się od cyfry albo `v` i cyfry). Worktree bez tych plików pokazuje dane
+źródła; `plans[]` i `plans[].milestone` dotyczą zawsze bieżącego katalogu. `milestoneFindings` jest obecne przy włączonej funkcji i wtedy,
+gdy któryś plan bieżącego katalogu ma linię `Milestone:` (przy źródle bez plików: ostrzeżenie `milestone-unverified`). `milestoneSource`
+towarzyszy `milestoneFindings`. Gdy źródła nie da się wykryć, a katalog sesji ma pliki milestone'ów, plan wydań z nagłówkiem wydania
+albo plan z linią `Milestone:`, jedynym polem jest `milestoneFindings` z jedną uwagą `milestone-unverified` (bez `milestoneSource`,
+`milestones` i `releases`). Bez plików w źródle i bez linii `Milestone:` w planach odpowiedź jest taka sama jak w 2.2.x i starszych: żadnego z czterech
+kluczy, `plans[]` bez `milestone`, a planów innych katalogów się nie czyta. Zastany plik, który niczego nie włącza (`docs/releases.md` bez
+nagłówków wydań, `docs/milestones/m1.md`), nie daje znalezisk.
+
+**Plany.** Przy włączonej funkcji powiązania planów z paczkami (`has-plan`, `duplicate-plan-link`, `unknown-plan-link`,
+`progress-mismatch`) pochodzą z checkoutu źródłowego, katalogu sesji, wszystkich powiązanych worktree obu repozytoriów (źródła i sesji) i ich
+głównych checkoutów, pod tą samą ścieżką względną projektu. Główny checkout repozytorium ze wspólnym katalogiem git o innej nazwie niż
+`.git` (submoduł, `--separate-git-dir`) wskazuje `core.worktree` z jego `config` (czytanego bez podążania za dowiązaniem, do 1 MiB, bez
+plików dołączanych), gdy `.git` tego katalogu to plik wskazujący ten wspólny katalog; inaczej jest nim źródło albo katalog sesji, który
+nie jest powiązanym worktree tego repozytorium. Zakładki strony nie mają tu znaczenia. Czytany jest tylko nagłówek planu
+(pierwsze 8 KiB; wiersze przed pierwszym `## ` poza blokami kodu, tak samo dla `plans[].milestone`). Kopie o tej samej ścieżce i linii `Przebieg:` to jeden plan; blokuje go każda niezarchiwizowana kopia. Status planu dla
+`progress-mismatch` daje jedna kopia: spośród katalogów z `.skillsync/runs/<run-id>/`, bez takich ze źródła, bez niego dowolna; wśród
+nich ta o najdalszym statusie. Nieaktualna kopia w katalogu z przebiegiem może więc dać mylące ostrzeżenie. Limity: 64
+worktree na repozytorium i 1000 planów na katalog (najnowsze według nazwy). Błąd `file-skipped` (blokuje gotowość wszystkiego) dają:
+nieczytelny plan albo `docs/plans` (dowiązanie, ponad 512 KiB, zły UTF-8, nagłówek poza 8 KiB, brak uprawnień), przekroczony limit,
+nieczytelna lista albo wpis `worktrees/`, istniejący katalog worktree, którego nie da się zweryfikować (także źródło albo katalog sesji
+bez poprawnego powiązania zwrotnego: repozytorium z ich `commondir` nie jest czytane), nieustalony główny checkout repozytorium, które nie
+jest bare (`path` = `.git`), katalog o nazwie `*.md` w `docs/plans`, nieczytelny katalog przebiegu
+oraz brakujący katalog worktree z blokadą `locked`. Brakujący katalog bez `locked` to ostrzeżenie `worktree-skipped`. Uwagi o wpisach
+worktree mają `path` `.git/worktrees[/<nazwa wpisu>]`. Ostrzeżenie `source-branch` (`path` = `.github/.skillsync.yaml`): manifest
+źródła ma `delivery.base`, a źródło jest na innej gałęzi, na odłączonym `HEAD` albo jego `HEAD` nie da się odczytać; gałąź nie do
+ustalenia (reftable) nie daje ostrzeżenia.
+
+**`milestones[]`** (po numerze, także pliki pominięte: `id` z nazwy pliku albo null, `status` null):
+`{id, path, title, status, dependsOn[], ready, blockedBy[], progress: {packages: {done, total}, requirements: {covered, total}},
+packages[], releases[], gates[], decisions[], opinions[], tracker, issues[]}`.
+
+- `ready`: „gotowy do startu” (`planned`, każda zależność `done`, żadnego błędu w nim ani w zależnościach, także pośrednich).
+- `blockedBy[]` (także w paczkach): `{code, ref, path}`, kody z zamkniętej listy `milestone-status` (`ref` = status), `milestone-dependency`
+  (`ref` = `M<n>`), `package-dependency` (`P<k>`), `open-gate` (`B<k>`), `has-plan` (`path` = plan), `received`, `dropped`, `data-error`
+  (`ref` = kod błędu, `path` = plik z błędem). Powód z innego katalogu niż źródło niesie `worktree` (nazwa katalogu checkoutu). `ready` to
+  brak jakiegokolwiek powodu; lista może być pusta przy `ready: false` tylko razem z `blockedByTruncated`. Każda paczka powtarza
+  powody milestone'a (`milestone-status`, `milestone-dependency`, `data-error`).
+- `blockedByTruncated`: tylko `true`, w `milestones[]` i `packages[]`, gdy lista jest przycięta: ponad 20 powodów na paczkę albo milestone,
+  a w `packages[]` także po wyczerpaniu łącznego limitu 2000 powodów w odpowiedzi (w kolejności milestone'ów i paczek: paczka, na której
+  limit się kończy, ma listę częściową, dalsze z powodami `blockedBy: []`). `ready` się przez to nie zmienia; `blockedBy[]` milestone'a do
+  limitu łącznego się nie liczy, a komendy `skillsync milestone` go nie mają.
+- `packages[]`: `{id, title, release, received, ready, blockedBy[]}`; `release` to wydanie efektywne (komórka albo jedyne wydanie z
+  `Wydania:`), null = nieprzypisana; `received` to `{sha, date}` albo null.
+- `releases[]` (wycinki): `{version, state, packages: {done, total}, requirements: {covered, total}}`, `state` = `empty`, `open` albo
+  `complete`; kolejność: wydania z `Wydania:` według planu wydań (także puste), inne wersje, na końcu wycinek „nieprzypisane”
+  (`version: null`, tylko gdy niepusty). `progress` to suma wycinków.
+- `gates[]`: `{id, title, before, result}` (`before` = `P<k>`, `closure` albo null przy błędnym wierszu; `result` = `D<k>` albo null).
+- `decisions[]`: `{id, when, question, choice, source}`; `opinions[]`: `{date, text}`. Treść jest dosłowna (po maskowaniu sekretów).
+- `tracker`: `null` bez linii `Zgłoszenie:`, inaczej `{key, state, readAt, drift}` z lokalnej pamięci odczytu
+  `.skillsync/milestone-tracker.json` checkoutu źródłowego (zapisuje ją tylko `skillsync milestone tracker --run`; strona, `status` i serwer
+  trackera nie wołają). `state` = null: „niezweryfikowane” (nigdy nieodczytane, błąd odczytu, inny klucz, nieczytelna pamięć); `drift`:
+  `true`/`false`, a null bez listy `workflow.milestones.tracker.done_states` w manifeście źródła (stan bez oceny rozjazdu).
+- `issues[]`: `{code, severity, line}`, znaleziska pliku tego milestone'a (`line` w tym pliku albo null).
+
+**`releases[]`** (kolejność sekcji `docs/releases.md`, powtórzona wersja raz): `{version, status, date, milestones: [{id, state, packages,
+requirements}], issues: [{code, severity, line}]}`. `issues` bez `path`: znaleziska sekcji wydania mają `line` w `docs/releases.md`, a
+`released-incomplete`, `empty-slice` i `release-cancelled` mają `line` wiersza `Wydania:` pliku milestone'a; pełną postać z `path`
+daje `milestoneFindings`.
+
+**`milestoneFindings[]`**: `{code, severity: error|warning, path, line, message}`, wszystkie znaleziska (także nieprzypisane do wiersza
+list powyżej, do 50 na ścieżkę). Uwaga z innego katalogu niż źródło niesie `worktree`. `skillsync status` ma je dodatkowo w `findings`
+jako napisy `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`, z dopiskiem ` (worktree <nazwa>)` przy polu `worktree`.
+
+**Worktree wykluczone ze strony** (`.skillsync/no-dashboard` albo `dashboard.worktrees.exclude` w manifeście głównego checkoutu; gdy tego
+manifestu nie da się odczytać albo jego sekcja `dashboard:` jest błędna lub ma nieznany klucz, oraz gdy katalogu worktree nie da się
+ustalić, worktree liczy się jako wykluczone; główny checkout nigdy). `status` i strona nie podają jego nazwy ani ścieżek: powód ma
+`path: null` bez `worktree`; uwaga ma stały komunikat o wykluczonym worktree, bez `worktree`, z `path: null` i `line: null` (plik
+milestone'a i plan wydań, jako pliki źródła, zachowują ścieżkę i wiersz), a napis w `findings` zaczyna się wtedy od
+`milestone[<kod>] (excluded worktree):`. Komendy `skillsync milestone` pokazują wszystko.
+
+**Granice liczenia na stronie i w `status`.** Łączny limit treści 4 MiB (plan wydań, potem milestone'y niezamknięte, na końcu `done`
+i `abandoned`, w każdej grupie od najwyższego numeru); plik poza limitem to `file-skipped`, więc jego gotowość i gotowość zależnych
+od niego to `false`. Zamknięta zależność, która wypadła z limitu, daje więc na stronie „niegotowy”, a komendy `skillsync milestone`
+(bez łącznego limitu) mogą pokazać „gotowy”: rozstrzygają komendy. Strona i `status` nie czytają plików FRD (brak `source-changed`
+i `source-unverified` nie znaczy zgodności) i nie uruchamiają gita (brak `untracked-files`). Postęp w osobnych klonach i na innych
+maszynach nie jest widoczny. Błąd w pliku milestone'a nigdy nie psuje odpowiedzi; wyjątek części milestone'ów zostawia cztery klucze
+nieobecne (`status`: jedna uwaga w `findings`).
+
+**Maskowanie.** Treść plików jest maskowana w całości przez parser, zanim zostanie pocięta; całe pola (także ścieżki znalezisk, czyli
+nazwy plików) przechodzą jeszcze `milestone_cli.mask`: ta sama funkcja co `redact`, liczona raz na różny napis (`dashboard show` i
+`GET /api/status` kończą odpowiedź przez `dashboard.finalize_show`). Widok bez logowania dostaje te cztery klucze
+(`PUBLIC_STATUS_KEYS`, drzewo kluczy przypięte w `tests/fixtures/unified-anonymous-keys.json`) z dotychczasowym filtrem tekstu: adresy
+e-mail i ścieżki bezwzględne w treści są zastępowane, sekrety maskowane, loginy zapisane w treści, opinie, dziennik i klucze zgłoszeń
+zostają; `milestoneSource.path` to sama nazwa katalogu źródła (gałąź zostaje). `plans[].milestone` przechodzi razem z `plans`.
+
+**Na stronie** (pozycja projektu „Milestone'y”, `?tab=milestones`, renderer `createMilestoneView`). Pozycja stoi na pasku zakładek
+między zakładkami worktree a „Historią” i jest rysowana tylko wtedy, gdy status zakładki na stronie ma `milestones` (projekt bez plików
+milestone'ów nie widzi żadnej zmiany; przy niewykrytym źródle pozycji nie ma, a uwaga `milestone-unverified` stoi w widoku „Postęp”).
+Przy jednej zakładce pasek jest rysowany także dla tej pozycji (decyzja właściciela do makiety, 29.11): zakładka i „Milestone'y”, bez
+„Historii”. Dane są te same w każdej zakładce (liczy je checkout źródłowy); widok tylko pokazuje: graf w warstwach liczonych w
+przeglądarce z `dependsOn` (cykl, zależność od cyklu albo od nieznanego milestone'a: „bez warstwy”), warstwy jako kolumny (do trzech po
+jednej trzeciej szerokości; przy większej liczbie przewija się w poziomie tylko obszar grafu, dostępny z klawiatury; przy widoku do 900 px
+warstwy stoją jedna pod drugą), „gotowe do startu”, otwarte bramki,
+wydania (z wycinkami „nieprzypisane” złożonymi z `milestones[].releases[]` o `version: null`), błędy i ostrzeżenia z kolumną worktree i
+wpływem na gotowość oraz szczegóły milestone'a (paczki z powodami, bramki, dziennik od najnowszego wpisu, opinie, tracker). Żaden przycisk
+nie zmienia pliku ani nie daje zgody; wpis w pliku nie jest zgodą. Odnośnik „otwórz zakładkę” przy powodzie `has-plan` jest tylko
+wtedy, gdy `worktree` powodu to nazwa dokładnie jednej zarejestrowanej zakładki serwera; bez zakładki strona pisze „(bez zakładki)”, a
+przy `path: null` „ma plan (bez nazwy worktree i ścieżki)”. W zakładce worktree plan z `plans[].milestone` ma tylko odnośnik do paczki
+(przy `milestones` w statusie; bez nich sam znacznik `Milestone: M<n>/P<k>`). „Dokument” otwiera plik w przeglądarce dokumentów zakładki
+katalogu głównego; serwer bez tej zakładki (`serve` w worktree) pokazuje dane bez podglądu dokumentów. Wszystko z plików trafia do DOM
+jako tekst; widok nie ma odnośnika `href` z danych. Starszy renderer i starszy host nowe pola ignorują.
+
+**Dokumenty.** `docs[]` ma grupę `milestones` (plan wydań, potem pliki milestone'ów w kolejności `milestones[]`) tylko w zakładce, która jest
+checkoutem źródłowym i ma funkcję włączoną; kopia w worktree nie jest pokazywana. Plan wydań ma w grupie i w odpowiedzi `GET /api/doc` `status: null` (linie `Status:`
+należą do pojedynczych wydań, nie do pliku), więc ani lista, ani podgląd nie rysują przy nim znacznika. `GET /api/doc` otwiera `docs/releases.md` i pliki wprost
+w `docs/milestones/` tylko wtedy, gdy są w tej grupie zakładki (ten sam warunek, pola z pamięci statusu), z tymi samymi limitami i maskowaniem
+co plany. Poza nią (zakładka worktree, projekt bez funkcji, ręczny `docs/releases.md` bez nagłówka wydania, `docs/milestones/README.md`) jest
+404, także dla zalogowanego. Dowiązanie w tych ścieżkach daje 404. Lista dopuszczonych ścieżek pozostałych dokumentów się nie
+zmienia: `docs/releases.md` nie jest planem (także jako cel dowiązania z `docs/plans/`), celem linii `Spec:` ani odnośnikiem `data-doc` w podglądzie.
+Pod listą grupy strona pisze, że inne pliki wprost w `docs/` nie są dostępne. Uwaga wydania (`releases[].issues[]` nie ma ścieżki) to
+znalezisko `milestoneFindings` o tym samym kodzie i wierszu w planie wydań albo w pliku milestone'a z wycinkiem w tym wydaniu, każde raz.
+
+**Odświeżanie.** Serwer liczy pola milestone'ów raz na zmianę obserwowanych plików zakładki (pamięć `Board.milestone_fields`, klucz:
+licznik zmian obserwatora i linie `Milestone:` planów zakładki, najwyżej 30 s), nie przy każdym żądaniu. Obserwator zakładki obejmuje
+`docs/milestones/` (katalog i do 200 plików `*.md` o najwyższych nazwach, tyle ile czyta parser), `docs/releases.md`,
+`.skillsync/milestone-tracker.json` i manifest checkoutu źródłowego oraz, gdy źródło ma pliki, `docs/plans` źródła i powiązanych worktree
+jego repozytorium (katalog i do 1000 plików o najwyższych nazwach, jak parser; do 64 wpisów `worktrees/`, w kolejności parsera) z ich
+znacznikami `.skillsync/no-dashboard` i `.skillsync/dashboard-attach` (w checkoucie i w katalogu projektu): nowy znacznik wykluczenia daje nowe
+pola. Listę katalogów obserwator czyta z plików `gitdir` (bez gita) i odświeża co 30 s. Zakładki jednego źródła dzielą jedno przejście `stat`
+w tym samym przebiegu obserwatora (wynik młodszy niż 0,5 s, zrobiony przez inną zakładkę).
+
 ## Metryki przebiegu (`dashboard metrics`)
 
 `skillsync dashboard metrics <projekt> <run-id> [--json] [--plan <rel>]` liczy ogólne metryki jednego przebiegu (bez
@@ -797,6 +941,8 @@ Pola rekordu planu tylko w `skillsync status` (`GET /api/status` ich nie ma; kon
 
 - `plans[].closure` `{state, sha}`, tylko dla planów `done`: `state` to `none`, `tracked`, `final`, `bad-line`, `foreign` albo `open` ([workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)); `sha` (40 znaków hex z linii `Zamknięcie:`) tylko przy `tracked`, inaczej `null`. Pole nie niesie nazwy hosta ani ścieżek.
 - `plans[].abandoned` (bool), tylko dla planów `approved` ([definicja](workflow.md#plan-porzucony)).
+
+Pola milestone'ów (`milestoneSource`, `milestones`, `releases`, `milestoneFindings`, `plans[].milestone`) są w obu raportach te same; `skillsync status` ma dodatkowo ich napisy w `findings`.
 
 Różnice rozstrzygnięte świadomie:
 
@@ -938,19 +1084,19 @@ Jeden projekt git (wspólny katalog git, `commondir` po `realpath`) ma jeden ser
 
 **Zakładka** to katalog roboczy z własnym `Board` (korzeń, cache, blokada zgód, ścieżki feedbacku). Wspólne dla serwera są gniazda i opcje nasłuchu, `serverId` i limity: najwyżej 16 widocznych zakładek, jeden wątek obserwatora, jeden licznik SSE (64 łącznie, 48 na gnieździe odczytu i 16 na gnieździe zgód, niezależnie od liczby zakładek). Id zakładki: `main` (główny katalog) albo pierwsze 12 znaków szesnastkowych `sha256` znormalizowanej ścieżki (na Windows i macOS bez rozróżniania wielkości liter); musi pasować do `^(main|[0-9a-f]{12})$` i jest wyłącznie kluczem słownika rejestru, nigdy częścią ścieżki pliku. Gdy dwie ścieżki dają to samo 12-znakowe id, druga zakładka jest pominięta z ostrzeżeniem w logu.
 
-**Adresowanie.** Strona: `/?tab=<id>`; widok zakończonych planów to `/?tab=history` (`history` nie jest id zakładki katalogu). Trasy `GET /api/status`, `/api/doc`, `/api/tests` i `/events` przyjmują `?tab=<id>`; bez `tab` odpowiada zakładka domyślna (katalog uruchomienia serwera). Id spoza wzorca, nieznane, zakładka, której już nie ma, i zakładka domyślna wykluczona znacznikiem albo kluczem manifestu dają 404 `{error, code: "unknownTab"}`; `/api/doc` rozwiązuje ścieżkę wyłącznie pod korzeniem wskazanej zakładki. `/api/tabs`, `/api/history`, `/api/descriptions`, `/healthz` i assety nie biorą `tab`. Strona ukrywa w menu planów zakładki plany `done` i `archived` (są w Historii) tylko wtedy, gdy serwer ma więcej niż jedną zakładkę; serwer z jedną zakładką pokazuje menu jak dotąd. Wykluczona zakładka domyślna nie jest wymieniana w `GET /api/tabs` (zachowanie docelowe). Pole `worktrees[]` w statusie: [sekcja wyżej](#worktrees).
+**Adresowanie.** Strona: `/?tab=<id>`; widok zakończonych planów to `/?tab=history`, a pozycja projektu „Milestone'y” to `/?tab=milestones` (żadne z nich nie jest id zakładki katalogu; `milestones` bez pól milestone'ów w statusie wraca do zakładki). Trasy `GET /api/status`, `/api/doc`, `/api/tests` i `/events` przyjmują `?tab=<id>`; bez `tab` odpowiada zakładka domyślna (katalog uruchomienia serwera). Id spoza wzorca, nieznane, zakładka, której już nie ma, i zakładka domyślna wykluczona znacznikiem albo kluczem manifestu dają 404 `{error, code: "unknownTab"}`; `/api/doc` rozwiązuje ścieżkę wyłącznie pod korzeniem wskazanej zakładki. `/api/tabs`, `/api/history`, `/api/descriptions`, `/healthz` i assety nie biorą `tab`. Strona ukrywa w menu planów zakładki plany `done` i `archived` (są w Historii) tylko wtedy, gdy serwer ma więcej niż jedną zakładkę; serwer z jedną zakładką pokazuje menu jak dotąd. Zakładka, która zniknęła spod strony, zostaje na niej oznaczona także wtedy, gdy na serwerze została jedna (strona nie przełącza treści sama; inną wybiera użytkownik), a nieznany `?tab=` na serwerze z `/api/tabs` pokazuje zakładkę domyślną z ostrzeżeniem. Wykluczona zakładka domyślna nie jest wymieniana w `GET /api/tabs` (zachowanie docelowe). Pole `worktrees[]` w statusie: [sekcja wyżej](#worktrees).
 
-**`GET /api/tabs`** (każde gniazdo, które czyta; bez tokenów): `{tabs: [{id, name, path, kind, branch, head, current, history}], current[, hidden]}`; `tabs[]` ma te same pola co `worktrees[]` poza `lastActivity` i `waiting`, a `history` to liczba planów `done` i `archived` zakładki z ostatniego odświeżenia listy (0 do pierwszego odświeżenia; licznik na pasku „Historia”); `current` to id zakładki domyślnej. `hidden[]` jest tylko przy serwerze projektu: worktree, które ostatnie odświeżenie pominęło, od najnowszej aktywności, najwyżej 64, `{name, lastActivity, reason}` bez ścieżki i tokenu; `reason`: `trace` (brak śladu pracy skillsync), `inactive` (nieaktywny dłużej niż `dashboard.worktrees.inactive_days`, domyślnie 7 dni) albo `limit` (ponad limit 16). Wykluczone worktree nie są tam wymieniane. Strona bez `/api/tabs` (starszy serwer, odpowiedź 404) jest jednozakładkowa.
+**`GET /api/tabs`** (każde gniazdo, które czyta; bez tokenów): `{tabs: [{id, name, path, kind, branch, head, current, history}], current[, hidden]}`; `tabs[]` ma te same pola co `worktrees[]` poza `lastActivity` i `waiting`, a `history` to liczba planów `done` i `archived` zakładki z ostatniego odświeżenia listy (0 do pierwszego odświeżenia; licznik na pasku „Historia”); `current` to id zakładki domyślnej. Worktree ma zakładkę, gdy przechodzi walidację (powiązanie zwrotne gita, brak wykluczenia) i jest dołączony (znacznik `.skillsync/dashboard-attach`, `dashboard attach`) albo przypięty przez `serve`; w trybie `dashboard.worktrees.mode: auto` zamiast dołączenia decyduje ślad pracy skillsync. Zgody, trasy z `?tab=`, ochrona zapisu, widok bez logowania i „Historia” dotyczą zarejestrowanych zakładek, więc plany niedołączonych worktree nie trafiają do „Historii”. Odłączona zakładka znika jak usunięta (dwa odświeżenia, potem 410 `tabGone`). Nagrobek niesie powód: `removed` (worktree usunięty), `detached` (odłączony albo bez śladu pracy w trybie `auto`), `inactive` (wypchnięty jako nieaktywny) albo `limit` (ponad limit 16). Odpowiedź 410 ma wtedy `{error, code: "tabGone", reason}`; dla `inactive` i `limit` tekst mówi prawdę, że zakładka jest ukryta, a worktree istnieje (dołączenie: `skillsync dashboard attach KATALOG`), a nie że został usunięty albo odłączony. Strona bierze powód z odpowiedzi 410 albo z `hidden[]` (`reason`) i pokazuje go w pasku, alercie i komunikatach „Historii”. `hidden[]` jest tylko przy serwerze projektu: worktree, które ostatnie odświeżenie pominęło, od najnowszej aktywności, najwyżej 64, `{name, lastActivity, reason}` bez ścieżki i tokenu; `reason`: `unattached` (niedołączony; tryb domyślny `attached`), `trace` (brak śladu pracy skillsync; tylko tryb `auto`), `inactive` (nieaktywny dłużej niż `dashboard.worktrees.inactive_days`, domyślnie 7 dni) albo `limit` (ponad limit 16). `lastActivity` jak w `worktrees[]` (w trybie `attached` liczy się też czas znacznika, więc `inactive` oznacza brak aktywności także od ostatniego `dashboard attach`). Wykluczone worktree nie są tam wymieniane. Strona bez `/api/tabs` (starszy serwer, odpowiedź 404) jest jednozakładkowa. Przy jednej zakładce pasek zakładek nie jest rysowany, chyba że `hidden[]` nie jest pusta (dowolny powód), status ma `milestones`, wybrana zakładka zniknęła spod strony, `?tab=` wskazuje nieznaną zakładkę albo zgoda wysłana z innej zakładki skończyła się wynikiem do pokazania: wtedy pasek ma tę zakładkę, pozycję „Milestone'y” (przy `milestones`; obok znikniętej zakładki tylko dopóki widok „Milestone'y” jest otwarty), oznaczoną zakładkę, która zniknęła, „pokaż wszystkie” (przy `hidden[]`) i alert (zniknięta zakładka, nieznany `?tab=`, wynik zgody), bez „Historii”. Gdy widok „Milestone'y” jest otwarty, a zakładka pod nim zniknęła, zaznaczona pozostaje pozycja projektu, „Dokument” prowadzi do zakładki `main`, a Wstecz i Dalej przechodzą między widokiem a stroną znikniętej zakładki (obowiązują jej reguły: bez zgód i bez samoczynnej zmiany treści).
 
-**Zakładka w zgodzie.** Zgoda nie ma tokenu ani nagłówka `X-Approve-Token`. Adres zakładki to `/?tab=<id>` (bez fragmentu). Zgoda niesie pole `tab` w ciele żądania: brak pola na serwerze z więcej niż jedną zakładką to 400 `badRequest`, a nieznany id to 404 `unknownTab`, zakładka po usunięciu to 410 `tabGone`. Pliki stanu nie zawierają żadnego sekretu (`tabs[]` to `{id, path[, current]}`); `serve` i `url` drukują adresy bez fragmentu, a `--all-tabs` dodaje adresy wszystkich zakładek.
+**Zakładka w zgodzie.** Zgoda nie ma tokenu ani nagłówka `X-Approve-Token`. Adres zakładki to `/?tab=<id>` (bez fragmentu). Zgoda niesie pole `tab` w ciele żądania: brak pola na serwerze z więcej niż jedną zakładką to 400 `badRequest`, a nieznany id to 404 `unknownTab`, zakładka po zniknięciu (nagrobek) to 410 `{error, code: "tabGone", reason}` (`reason`: `removed|detached|inactive|limit`). Pliki stanu nie zawierają żadnego sekretu (`tabs[]` to `{id, path[, current]}`); `serve` i `url` drukują adresy bez fragmentu, a `--all-tabs` dodaje adresy wszystkich zakładek.
 
 **Kolejność odmów zapisu** (tabela „Kolejność odmów na gnieździe zgód”): po sesji, roli i CSRF serwer sprawdza `tab` z ciała i stan zakładki. Dopiero po tym:
 
 | Sytuacja | Odpowiedź |
 |---|---|
-| `tab` z nagrobkiem zakładki (usunięta przed chwilą) | 410 `tabGone`, bez zapisu |
+| `tab` z nagrobkiem zakładki (przed chwilą zniknęła, np. worktree usunięty, odłączony, nieaktywny albo ponad limit) | 410 `{error, code: "tabGone", reason}`, bez zapisu |
 | `tab` nieznany | 404 `unknownTab` |
-| zakładka zniknęła między sprawdzeniem a zapisem | 410 `tabGone` |
+| zakładka zniknęła między sprawdzeniem a zapisem | 410 `{error, code: "tabGone", reason}` |
 | powiązanie zwrotne (R2) albo korzeń zakładki zmienione, wykluczenie (R3) dodane od rejestracji, nieczytelne `dashboard.worktrees` albo serwer bez projektu i z wieloma zakładkami (re-walidacja tuż przed zapisem, pod blokadą zakładki) | 409 `tabChanged`, bez zapisu |
 | `branch`/`target`/`mode`/`base` z CP lub READY inne niż pokazane na stronie | 409 `delivery_changed`, bez zapisu |
 | `planState` inny niż status planu w chwili zapisu | 409 `plan_state_changed`, bez zapisu |
@@ -999,7 +1145,7 @@ Każda odmowa kończy żądanie; odpowiedź nie mówi, które warstwy przeszły.
 | 8 | rola `approver` brak u konta (także sesja z linku logowania lub przekazania) | 403 `forbidden_role` |
 | 9 | konto musi zmienić hasło | 403 `password_change_required` |
 | 10 | zgody wyłączone (`--no-approvals`) | 403 `approvals_disabled` |
-| 11 | długość ciała 1–4096, ciało tak długie, jak zapowiada `Content-Length` (urwane połączenie = 400 `badLength`), obiekt JSON; przy wielu zakładkach `tab` w ciele; `tab` nieznany / z nagrobkiem | 400 `badLength` / `badRequest`, 404 `unknownTab`, 410 `tabGone` |
+| 11 | długość ciała 1–4096, ciało tak długie, jak zapowiada `Content-Length` (urwane połączenie = 400 `badLength`), obiekt JSON; przy wielu zakładkach `tab` w ciele; `tab` nieznany / z nagrobkiem | 400 `badLength` / `badRequest`, 404 `unknownTab`, 410 `tabGone` (`{error, code, reason}`) |
 | 12 | CP/READY: `branch`, `target`, `mode` i `base` (`delivery.base`) w ciele (wszystkie wymagane, `null` dozwolone) | 400 `badRequest`; różne od pokazanych = 409 `delivery_changed` |
 | 13 | zapis: linia zamiaru w audycie (`consent_intent` w `run/audit.jsonl`), potem ponowne sprawdzenie sesji i zakładki; to samo sprawdzenie powtarza pisarz pod blokadą pliku, tuż przed zapisem | 503 `audit_unavailable` (zgoda nie zapisana); zmiana sesji = 401/403, zakładki = 409 `tabChanged` |
 | 14 | zapis: `planState` inny niż status planu w chwili zapisu; `sha` inne niż oferta; zakładka zmieniona (R2/R3) | 409 `plan_state_changed`, 409 (sha), 409 `tabChanged` |
@@ -1045,7 +1191,7 @@ Zgody nie mają tokenu. Zgodę wyraża zalogowana sesja konta z rolą `approver`
 
 Strona (`assets/app.js` + `assets/dashboard-render.js`) zatwierdza wyłącznie sesją originu strony. Czyta ją z `GET /_api/v1/session` (start, co 30 s przy widocznej karcie, powrót do karty, ponowne połączenie strumienia i po odmowie), token CSRF trzyma tylko w pamięci, loguje przez `/_login?next=<bieżący adres>`, wylogowuje i zmienia hasło przez `/_api/v1/logout|password`. Przy starcie usuwa z `localStorage` klucze `dashboard:approveToken*` i `status-board:approveToken*`, a fragment `#zgoda=` usuwa z paska adresu. `server` w odpowiedzi sesji na originie strony ma dla zalogowanego dodatkowo `passwordMin` (minimalna długość nowego hasła **konta**, także gdy sesja nie pokazuje roli `approver`) i `passwordSignIn` (`true`: konto ma rolę `approver`, a ta sesja, np. z linku logowania, nie zatwierdza i trzeba zalogować się hasłem); bez sesji tych pól nie ma. `server.alerts` (tylko dla sesji z efektywną rolą `approver`): lista `{at, account, failures}`, serie nieudanych logowań na konta z rolą `approver` od startu serwera (najwyżej 20; seria to co trzecia porażka konta w oknie 15 minut, `account` to pseudonim, `failures` liczba porażek w oknie). `server.passwordChange: false` (pole obecne tylko wtedy, dla zalogowanego) mówi, że ten serwer nie przyjmie nowego hasła konta: konto `approver` poza originem strony albo origin prototypów obok strony; `POST /_api/v1/password` odpowiada wtedy 403 `approver_login_elsewhere` albo `login_on_page`.
 
-Żądania zapisu strony mają nagłówki `Content-Type: application/json`, `X-Status-Board: 1` i `X-Skillsync-CSRF`; `Origin`, `Sec-Fetch-Site` i ciasteczko dodaje przeglądarka. `POST /api/approve`: `{kind, path, sha, plan, branch, target, mode, base[, planState][, tab]}`; `tab` strona wysyła na serwerze z więcej niż jedną zakładką. `POST /api/plan-status`: `{tab, path, sha, action}`.
+Żądania zapisu strony mają nagłówki `Content-Type: application/json`, `X-Status-Board: 1` i `X-Skillsync-CSRF`; `Origin`, `Sec-Fetch-Site` i ciasteczko dodaje przeglądarka. `POST /api/approve`: `{kind, path, sha, plan, branch, target, mode, base[, planState][, tab]}`; `tab` strona wysyła na serwerze z więcej niż jedną zakładką; zgody z zakładki, która zniknęła spod strony, strona nie wysyła wcale. `POST /api/plan-status`: `{tab, path, sha, action}`.
 
 Kontrakt renderera (dodatki; wszystkie opcjonalne, host bez nich, np. webview, zachowuje się jak dotąd: dwa kliknięcia i brak nagłówka konta):
 
@@ -1123,7 +1269,7 @@ Endpointy:
 | `GET /`, `/index.html` | strona (`assets/index.html` skilla `dashboard`) |
 | `GET /assets/<plik>` | tylko nazwy `[\w-]+.(html\|css\|js\|svg)` z `skills/dashboard/assets/` aktywnych warstw (`LayerSet.skill_files`: późniejsza warstwa wygrywa per plik, dowiązania pomijane); inne = 404 |
 | `GET /api/status[?plan=<rel>][&tab=<id>]` | kontrakt `schema: 1` (to samo co `show`, z tym samym maskowaniem sekretów, z żywym `version`, `session.url` tylko dla zalogowanej sesji, `prototype.up`) plus `approvals.here` i `approvals.viewer` (zob. sekcję `approvals`) oraz pole `session` (tylko przy zalogowanym żądaniu: konto tej sesji, zob. „Zgody i sesje”); w trybie dwóch gniazd także `approvals.role` (`read`/`approve`), a `here` i `viewer` są z gniazda, nie z `Host` |
-| `GET /api/doc?path=<rel>[&tab=<id>]` | `{path, title, status, mtime, size, truncated, html}`: podgląd `*.md` z `docs/specs`, `docs/plans`, `docs/design`, `docs/domain` i `.skillsync/runs/<run>/`; bez `..`, ścieżek absolutnych, ukrytych katalogów i dowiązań poza listę; limit 2 MB (`truncated`); inne = 404; dokument i cała odpowiedź (także `path` i `title`) są maskowane (`redact`), tak jak `/api/status`; zasady odczytu tekstu niżej |
+| `GET /api/doc?path=<rel>[&tab=<id>]` | `{path, title, status, mtime, size, truncated, html}`: podgląd `*.md` z `docs/specs`, `docs/plans`, `docs/design`, `docs/domain` i `.skillsync/runs/<run>/`, a także dokumenty grupy `milestones` zakładki (`docs/releases.md` i pliki wprost w `docs/milestones/`, tylko w checkoucie źródłowym z włączoną funkcją; zob. „Dokumenty” w sekcji milestone'ów); bez `..`, ścieżek absolutnych, ukrytych katalogów i dowiązań poza listę; limit 2 MB (`truncated`); inne = 404; dokument i cała odpowiedź (także `path` i `title`) są maskowane (`redact`), tak jak `/api/status`; zasady odczytu tekstu niżej |
 | `GET /events[?tab=<id>]` | SSE zakładki (domyślnej bez `tab`): `hello {version, heartbeat}` (z `retry: 3000`), `change {version}` po zmianie obserwowanych plików, `ping {version, t}` co 15 s; najwyżej 64 połączenia na gnieździe strony (dalej 503; w trybie dwóch gniazd osobne udziały: 48 na gnieździe odczytu i 16 na gnieździe zgód, więc urządzenie zapełniające odczyt nie odbierze odświeżania stronie zatwierdzającego); `HEAD /events` = same nagłówki (200, `text/event-stream`), bez strumienia i bez zajmowania miejsca |
 | `GET /api/descriptions` | `descriptions.json` skilla (`{klucz: {title, text}}`) |
 | `GET /healthz` | `{ok: true, version, serverId}`; `serverId` to losowy identyfikator procesu serwera (nie sekret), po którym `dashboard url` i dopisanie odróżniają ten serwer od obcego procesu na porcie; pola `tokenId` nie ma (serwer nie ma tokenu zgód) |

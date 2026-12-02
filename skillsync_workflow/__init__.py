@@ -1,7 +1,7 @@
 """Local workflow commands for skillsync."""
 
 # Generator version (SemVer, K12): `core_min` of layers is compared with it.
-__version__ = "2.2.0"
+__version__ = "2.3.0"
 
 
 # Module -> the top-level commands its `register` adds, in registration order (it fixes the order of `skillsync --help`).
@@ -16,6 +16,7 @@ COMMAND_MODULES = (
     ("resources", ("resources",)),
     ("servers", ("servers",)),
     ("plan_fresh", ("plan-fresh",)),
+    ("milestone_cli", ("milestone",)),
     ("environment", ("env",)),
     ("e2e", ("e2e",)),
     ("delivery", ("tracker", "ci")),

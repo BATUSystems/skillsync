@@ -59,7 +59,7 @@ entries:
   - path: state-and-runtime-dirs.md
     title: Stan lokalny (.github/.skillsync-state.json, .skillsync/)
     tags: [skillsync, state, runs, dispatch]
-    paths: ['skillsync', 'skillsync_workflow/storage.py', 'skillsync_workflow/runs.py']
+    paths: ['skillsync', 'skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/milestone_tracker.py']
   - path: dispatch-manifest-section.md
     title: Sekcja dispatch manifestu
     tags: [skillsync, dispatch, manifest]
@@ -80,6 +80,10 @@ entries:
     title: Rekordy bootstrap i wczesne ładowanie glosariusza domenowego
     tags: [skillsync, knowledge, domain, terminology, routing]
     paths: ['skillsync_workflow/quality.py', 'tests/test_skillsync_workflow.py']
+  - path: milestones.md
+    title: "Milestone'y i plan wydań (docs/milestones, docs/releases.md): checkout źródłowy, paczki, gotowość, tracker, widok na stronie, zakładki dołączane jawnie"
+    tags: [skillsync, milestone, releases, dispatch, feature, dashboard, tracker, worktree, terminology]
+    paths: ['skillsync_workflow/milestones.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard_attach.py', 'library/skills/milestone/**', 'library/skills/feature/references/milestone-link.md', 'tests/test_skillsync_milestone*.py', 'tests/test_skillsync_dashboard_attach*.py']
   - path: dispatch-state-view.md
     title: "Widok stanu dyspozycji (skillsync dispatch): biała lista, brak wolnego tekstu, koszt paczki"
     tags: [skillsync, dispatch, ide-contract, redaction, cost, state]
@@ -115,7 +119,7 @@ entries:
   - path: dashboard-server.md
     title: "Serwer strony statusu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2)"
     tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history]
-    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py']
+    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py']
   - path: run-classes.md
     title: Klasy przebiegów, final, kandydaci zmian (metrics --classify, retro)
     tags: [skillsync, workflow, retro, classify, checkpoints, runs]
@@ -159,7 +163,7 @@ entries:
   - path: protocol-tokens-aliasy.md
     title: "Aliasy angielskie tokenów protokołu: czytamy oba języki, zapisujemy po polsku"
     tags: [skillsync, protocol, tokens, i18n, aliases, parser, plan, spec]
-    paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/plan_closure.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/status.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/plan_phases.py', 'skillsync_workflow/common.py', 'skillsync_workflow/retro.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py']
+    paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/plan_closure.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/status.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/plan_phases.py', 'skillsync_workflow/common.py', 'skillsync_workflow/retro.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py', 'skillsync_workflow/milestones.py', 'tests/test_skillsync_milestone_parse.py', 'skillsync_workflow/milestone_check.py']
   - path: i18n-ui.md
     title: "Język interfejsu (klucz manifestu `language`), katalog tekstów `srv.`/`ui.`, liczba mnoga i kontrakt `lang`/`texts` statusu"
     tags: [skillsync, i18n, dashboard, manifest, catalog, plural, renderer]

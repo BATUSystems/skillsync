@@ -14,7 +14,7 @@ writes to the real state.
 
 When a card works in a worktree of the same git project as a running project status-page server, it does not get a port from the pool: `skillsync dashboard serve` in its worktree, without server-settings flags,
 adds a tab for that worktree to the project page and prints the address of its own tab (`/?tab=<id>`, the last line of stdout). It starts no process (no PID to stop) and opens no port.
-The card gives this address in its report; `--all-tabs` (the addresses of all tabs) is for a human and cards do not use it. Without a running server the same command starts the project server
+First the card attaches its worktree (`skillsync dashboard attach <worktree>`, the `dashboard` skill): pinning by `serve` lasts only until the end of the life of the server, while attaching survives its restart; a failed attach is a warning. The card gives this address in its report; `--all-tabs` (the addresses of all tabs) is for a human and cards do not use it. Without a running server the same command starts the project server
 (then it is its process, as in the template below). The tab shows the page code of the server's layers, not of the card's worktree.
 Adding a tab writes a pin file in the real data directory (`<data home>/dashboard/<serverId>-pins`), so it works only without an isolated `XDG_DATA_HOME` (data directory); a preview with isolation is a standalone server.
 

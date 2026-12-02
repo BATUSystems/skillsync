@@ -86,6 +86,12 @@ worktree), a commity i pushe idą według `delivery.mode` (`pr` albo `direct`); 
 **Dashboard.** `skillsync dashboard show` wypisuje stan projektu (plany, kroki, checkpointy, zgody) jako JSON,
 `skillsync dashboard serve` pokazuje ten sam stan jako stronę z żywym odświeżaniem, a `skillsync dashboard metrics` liczy
 metryki przebiegu. `skillsync approvals record` zapisuje zgodę użytkownika (`GO plan`, `GO implement`, `CP`, `READY`). Wpis `status-board` w `skills:` manifestu rozwija się do `dashboard`, gdy żadna warstwa nie dostarcza własnego `status-board`. Klucz manifestu `workflow.ceremony` (`full` | `demo`) ustala, ile ceremonii procesu stosuje agent ([docs/manifest.md](docs/manifest.md)). Kontrakt JSON: [docs/dashboard-contract.md](docs/dashboard-contract.md).
+Worktree git dostaje własną zakładkę po `skillsync dashboard attach <worktree>` (`detach` ją usuwa; `dashboard.worktrees.mode: auto` dobiera zakładki automatycznie).
+
+**Milestone'y.** Skill `milestone` (włączany przez `skills:` w manifeście) dzieli dużą zmianę na pliki milestone'ów
+(`docs/milestones/M<n>-<slug>.md`: paczki realizowane przez `feature`, zależności, bramki właściciela, dziennik decyzji) i prowadzi
+plan wydań w `docs/releases.md`. Czytają je komendy `skillsync milestone list|graph|show|check`, powiązane zgłoszenia odczytuje
+`skillsync milestone tracker --run`, a strona statusu pokazuje widok projektu „Milestone'y”. Zobacz [docs/cli.md](docs/cli.md).
 
 **Co jeszcze potrafi.**
 
@@ -122,7 +128,7 @@ Tabela opiera się na wynikach CI (testy, install smoke); każde wydanie jest te
 ## Instalacja
 
 ```bash
-uv tool install git+https://github.com/BATUSystems/skillsync@v2.2.0
+uv tool install git+https://github.com/BATUSystems/skillsync@v2.3.0
 ```
 
 Sprawdź instalację:
@@ -159,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercont
 ```
 
 Z opcjami `skillsync setup`: `$s = irm <ten sam adres>`, potem `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
-Zamiast `<tag>` podaj tag wydania (np. `v2.2.0`). WSL2 z `install.sh` też działa na Windows.
+Zamiast `<tag>` podaj tag wydania (np. `v2.3.0`). WSL2 z `install.sh` też działa na Windows.
 Poniższe kroki robią to samo ręcznie.
 
 Ta ścieżka nie wymaga warstwy organizacji: wystarczy warstwa osobista i warstwa core.
@@ -178,7 +184,7 @@ sync: {method: symlink}
 
 ```bash
 # 1. Dodaj warstwę core (skille, workflow i role); należy do każdej reguły
-skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.2.0
+skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.3.0
 
 # 2. Utwórz szkielet własnej warstwy osobistej (repo git) i zacommituj go:
 #    `layers add` klonuje repo, więc szkielet musi być najpierw w commicie

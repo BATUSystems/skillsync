@@ -1,11 +1,14 @@
 """Worktrees of one git project for the status page: identity, registration, trace of work, exclusion, tab ids (CORE-1180-MULTIWT).
 
 A pure module: it only reads files (git is never run, nothing is written) and it never raises for a bad entry: every `OSError` or
-`ValueError` means "absent". The list comes from `<common dir>/worktrees/*`; a worktree becomes a tab only when all of this holds:
+`ValueError` means "absent". The list comes from `<common dir>/worktrees/*`; a worktree that is not pinned becomes a tab only when all of
+this holds (R1 in the `auto` mode, the attach marker in the default `attached` mode):
 - R2 (back link): `worktrees/<id>/gitdir` names `<wt>/.git`, that file says `gitdir: <worktrees/<id>>`, the entry's `commondir` is the
   common directory, the directory exists, and no path leaves its directory through a symbolic link. Relative paths (git >= 2.48) are
   resolved against the directory of the file they stand in. Other entries are skipped with a warning.
-- R1 (trace of work, noise only, not security): `.skillsync/runs/` has an entry, or a plan/spec file under `docs/` has content (sha256)
+- Attached (mode `attached`): the regular file `.skillsync/dashboard-attach` in a `.skillsync` that is no link (`skillsync dashboard attach`;
+  a convenience, not access control). The trace of work does not matter; the modification time of the marker counts as activity.
+- R1 (mode `auto`; trace of work, noise only, not security): `.skillsync/runs/` has an entry, or a plan/spec file under `docs/` has content (sha256)
   that the main checkout lacks at the same relative path. Modification time is only a cache key, never the criterion.
 - R3 (exclusion): the file `.skillsync/no-dashboard` or the manifest list `dashboard.worktrees.exclude`. An excluded worktree has no tab.
 The main checkout is always the first tab. Tab id: `main` or 12 hex of sha256 of the normalised path.
@@ -21,13 +24,17 @@ import sys
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import fsutil, pathfmt
 
 ID_PATTERN = re.compile(r'^(main|[0-9a-f]{12})$')
 MAX_VISIBLE = 16
 DEFAULT_INACTIVE_DAYS = 7
+MODES = ('attached', 'auto')   # `dashboard.worktrees.mode`
+DEFAULT_MODE = 'attached'
+ATTACH_MARKER = ('.skillsync', 'dashboard-attach')
+_LINK_TAGS = tuple(getattr(stat, name) for name in ('IO_REPARSE_TAG_SYMLINK', 'IO_REPARSE_TAG_MOUNT_POINT') if hasattr(stat, name))
 MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES_PER_DIR = 200
 MAX_ACTIVITY_FILES = 2000
@@ -293,6 +300,40 @@ def _sha(path, info):
     return digest
 
 
+def plain_dir(path):
+    """True for a real directory that is no link: not a symlink and not a Windows junction (a directory for `lstat` on every Python version)."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISDIR(info.st_mode) and getattr(info, 'st_reparse_tag', 0) not in (_LINK_TAGS or (None,))
+
+
+def attach_time(path):
+    """The modification time of the attach marker of the directory: a regular file (`lstat`) in a `.skillsync` that is no link; None without one."""
+    path = os.fspath(path)
+    if not plain_dir(os.path.join(path, ATTACH_MARKER[0])):
+        return None
+    info = _lstat_regular(os.path.join(path, *ATTACH_MARKER))
+    return None if info is None else info.st_mtime
+
+
+def is_attached(path):
+    """True when the directory carries the attach marker (`attach_time`)."""
+    return attach_time(path) is not None
+
+
+def with_attach_activity(entry, mode):
+    """`entry` with the time of its attach marker counted as activity: a worktree in a mode other than `auto` (there the marker means nothing). The
+    newest time wins; a time in the future is taken as it is, like that of any other file."""
+    if mode == 'auto' or entry.kind == 'main':
+        return entry
+    stamp = attach_time(entry.path)
+    if stamp is None or (entry.last_activity is not None and entry.last_activity >= stamp):
+        return entry
+    return replace(entry, last_activity=stamp)
+
+
 def _doc_names(folder_path):
     """Names of `*.md` regular files (no symlinks, no README) of a docs folder, the NEWEST first (the dated names sort descending), at most MAX_FILES_PER_DIR."""
     try:
@@ -366,7 +407,8 @@ def is_excluded(path, *, manifest_exclude=(), main_path=None):
 
 
 def last_activity(path):
-    """Newest mtime of a file in `.skillsync/runs/` (depth 3) or of `docs/plans|specs/*.md` (no symlinks), else None."""
+    """Newest mtime of a file in `.skillsync/runs/` (depth 3) or of `docs/plans|specs/*.md` (no symlinks), else None. The attach marker counts too,
+    but only where the mode says so (`with_attach_activity`)."""
     path = os.fspath(path)
     newest, budget = [None], [MAX_ACTIVITY_FILES]
 
@@ -410,7 +452,7 @@ class Registry:
     tabs: list = field(default_factory=list)
     hidden: list = field(default_factory=list)
     excluded: list = field(default_factory=list)
-    hidden_reasons: dict = field(default_factory=dict)   # entry id -> 'trace' | 'inactive' | 'limit'
+    hidden_reasons: dict = field(default_factory=dict)   # entry id -> 'unattached' | 'trace' | 'inactive' | 'limit'
     warnings: list = field(default_factory=list)
 
 
@@ -418,8 +460,10 @@ def _order(entry):
     return (entry.last_activity is None, -(entry.last_activity or 0.0), entry.name)
 
 
-def discover(project, *, pinned=(), manifest_exclude=(), inactive_days=DEFAULT_INACTIVE_DAYS, now=None, warn=None):
-    """`Registry`: visible tabs (main first, then by activity, at most MAX_VISIBLE), hidden entries, excluded paths and warnings."""
+def discover(project, *, pinned=(), manifest_exclude=(), inactive_days=DEFAULT_INACTIVE_DAYS, mode=DEFAULT_MODE, now=None, warn=None):
+    """`Registry`: visible tabs (main first, then by activity, at most MAX_VISIBLE), hidden entries, excluded paths and warnings. A worktree that
+    is neither excluded (it wins) nor pinned needs the attach marker (`mode` `attached`; any value but `auto`) or a trace of work (`auto`);
+    `inactive_days` and the limit hold for both; in `attached` the time of the marker is activity of the worktree."""
     registry = Registry()
 
     def note(message):
@@ -429,7 +473,7 @@ def discover(project, *, pinned=(), manifest_exclude=(), inactive_days=DEFAULT_I
 
     now = time.time() if now is None else now
     pins = {normalize_key(item) for item in pinned or () if item}
-    entries = list_entries(project, warn=note)
+    entries = [with_attach_activity(entry, mode) for entry in list_entries(project, warn=note)]
     found = set()
     main = None
     pinned_list, candidates = [], []
@@ -447,7 +491,10 @@ def discover(project, *, pinned=(), manifest_exclude=(), inactive_days=DEFAULT_I
             continue
         if key in pins:
             pinned_list.append(entry)
-        elif not has_trace(entry.path, project.main_path):
+        elif mode != 'auto' and not is_attached(entry.path):
+            registry.hidden.append(entry)
+            registry.hidden_reasons[entry.id] = 'unattached'
+        elif mode == 'auto' and not has_trace(entry.path, project.main_path):
             registry.hidden.append(entry)
             registry.hidden_reasons[entry.id] = 'trace'
         elif entry.last_activity is not None and now - entry.last_activity > inactive_days * 86400:

@@ -26,9 +26,20 @@ import sys
 import tempfile
 import time
 
-GIT_TIMEOUT = 1.5
-TOTAL_BUDGET = 7.0
-NUDGE_BUDGET = 3.0
+def _budget_scale():
+    """`SKILLSYNC_HOOK_BUDGET_SCALE`: a number from 1 to 5 that stretches both deadlines (slow or loaded machines, tests); anything else is 1.
+    Only this hook reads it: after its deadline it stays silent (fail-open is allowed here; the guards of `guard-commands.py` do not know the variable)."""
+    try:
+        value = float(os.environ.get('SKILLSYNC_HOOK_BUDGET_SCALE', ''))
+    except ValueError:
+        return 1.0
+    return value if 1.0 <= value <= 5.0 else 1.0   # NaN fails the comparison
+
+
+BUDGET_SCALE = _budget_scale()
+GIT_TIMEOUT = 1.5 * BUDGET_SCALE
+TOTAL_BUDGET = 7.0 * BUDGET_SCALE
+NUDGE_BUDGET = 3.0 * BUDGET_SCALE
 CLI_RESERVE = 0.3
 _STARTED = time.monotonic()
 MAX_PLAN_BYTES = 512 * 1024

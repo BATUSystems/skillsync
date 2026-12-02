@@ -1,0 +1,920 @@
+{
+  "acts": [
+    {
+      "detail": null,
+      "key": "spec",
+      "linkWarning": null,
+      "name": "Spec",
+      "roman": "I",
+      "stages": [
+        {
+          "done": false,
+          "key": "stage_spec_draft",
+          "label": "Szkic",
+          "state": "planned",
+          "tip": "brak speca"
+        },
+        {
+          "done": false,
+          "key": "stage_spec_review",
+          "label": "Review",
+          "state": "planned",
+          "tip": "rundy review speca w katalogu przebiegu"
+        },
+        {
+          "done": false,
+          "key": "stage_spec_approved",
+          "label": "Zatwierdzony",
+          "state": "planned",
+          "tip": "Status speca: —"
+        }
+      ],
+      "state": "planned",
+      "status": null,
+      "warning": null
+    },
+    {
+      "detail": "2 kroków w 1 fazach",
+      "key": "plan",
+      "name": "Plan",
+      "roman": "II",
+      "stages": [
+        {
+          "done": true,
+          "key": "stage_plan",
+          "label": "Plan",
+          "state": "done",
+          "tip": "docs/plans/2026-01-10-widok.md"
+        },
+        {
+          "done": false,
+          "key": "stage_plan_review",
+          "label": "Review",
+          "state": "planned",
+          "tip": "rundy review planu w katalogu przebiegu"
+        },
+        {
+          "done": false,
+          "key": "stage_pre_implement",
+          "label": "Pre-implement",
+          "state": "planned",
+          "tip": "bramka gotowości przed ryzykowną zmianą"
+        },
+        {
+          "done": true,
+          "key": "stage_go_implement",
+          "label": "GO implement",
+          "state": "done",
+          "tip": "Status planu: in_progress"
+        }
+      ],
+      "state": "done",
+      "status": "in_progress"
+    },
+    {
+      "detail": "krok 2 z 2: F1.2 Testy",
+      "key": "real",
+      "name": "Realizacja",
+      "percent": 50,
+      "roman": "III",
+      "stages": [
+        {
+          "done": false,
+          "key": "code_review",
+          "label": "Review kodu",
+          "state": "planned",
+          "tip": "raporty code-review*/final-review* w katalogu przebiegu"
+        },
+        {
+          "done": false,
+          "key": "closure",
+          "label": "Zamknięcie",
+          "state": "planned",
+          "tip": "Status planu: in_progress"
+        }
+      ],
+      "state": "active",
+      "status": "in_progress"
+    }
+  ],
+  "app": {
+    "name": "dashboard",
+    "version": "<version>"
+  },
+  "approvals": {
+    "actions": [
+      {
+        "blocked": "zgoda „GO implement” już dana",
+        "given": {
+          "at": null
+        },
+        "kind": "plan",
+        "path": "docs/plans/2026-01-10-widok.md",
+        "reason": "zgoda „GO implement” już dana",
+        "run": null,
+        "sha": "42ac3bcf4c488ed13c656e6c59ca66c710568e34",
+        "state": "after",
+        "word": "GO implement"
+      },
+      {
+        "blocked": "czeka na koniec realizacji (CP → origin; nic do dostarczenia)",
+        "given": null,
+        "kind": "cp",
+        "path": null,
+        "reason": "czeka na koniec realizacji (CP → origin; nic do dostarczenia)",
+        "run": null,
+        "sha": "",
+        "state": "running",
+        "target": null,
+        "word": "CP"
+      }
+    ],
+    "enabled": true,
+    "last": null
+  },
+  "assumptions": {
+    "count": 0,
+    "items": []
+  },
+  "blockingQuestions": {
+    "count": 0,
+    "items": []
+  },
+  "delivery": {
+    "ahead": null,
+    "base": "main",
+    "branch": null,
+    "commits": null,
+    "commitsMore": 0,
+    "mode": "direct",
+    "pushed": null,
+    "remote": null,
+    "source": "manifest",
+    "target": null,
+    "words": [
+      {
+        "active": false,
+        "target": null,
+        "tip": "CP → origin; nic do dostarczenia",
+        "word": "CP"
+      }
+    ]
+  },
+  "docs": [
+    {
+      "items": [
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/plans/2026-01-10-widok.md",
+          "status": "in_progress",
+          "title": "Plan widoku katalogu"
+        }
+      ],
+      "key": "task",
+      "label": "Bieżące zadanie"
+    },
+    {
+      "items": [
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/plans/2026-01-11-raport.md",
+          "status": "draft",
+          "title": "Plan raportu"
+        }
+      ],
+      "key": "plans",
+      "label": "Plany"
+    },
+    {
+      "items": [
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/releases.md",
+          "status": null,
+          "title": "Plan wydań"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M1-fundament.md",
+          "status": "done",
+          "title": "Milestone M1: Fundament"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M2-katalog.md",
+          "status": "in_progress",
+          "title": "Milestone M2: Katalog"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M3-raporty.md",
+          "status": "planned",
+          "title": "Milestone M3: Raporty"
+        },
+        {
+          "mtime": "2026-01-11T10:00:00+00:00",
+          "path": "docs/milestones/M4-pomoc.md",
+          "status": "planned",
+          "title": "Milestone M4: Help"
+        }
+      ],
+      "key": "milestones",
+      "label": "Milestone’y"
+    }
+  ],
+  "eta": null,
+  "expertQuestions": {
+    "blocking": 0,
+    "current": null,
+    "items": [],
+    "open": 0,
+    "runs": []
+  },
+  "feedback": {
+    "drafts": [],
+    "enabled": false,
+    "total": 0
+  },
+  "forecast": {
+    "reason": "no-run-start",
+    "scope": "plan"
+  },
+  "generatedAt": "2026-01-12T12:00:00+00:00",
+  "git": {
+    "branch": null,
+    "branchPushed": null,
+    "branchUrl": null,
+    "head": null,
+    "headFull": null,
+    "remote": null
+  },
+  "lang": "pl",
+  "lastUpdate": "2026-01-11T10:00:00+00:00",
+  "milestoneFindings": [
+    {
+      "code": "unknown-plan-link",
+      "line": 4,
+      "message": "the plan names `M7/P1`, which is no package of a milestone",
+      "path": "docs/plans/2026-01-11-raport.md",
+      "severity": "warning"
+    }
+  ],
+  "milestoneSource": {
+    "branch": null,
+    "path": "<root>"
+  },
+  "milestones": [
+    {
+      "blockedBy": [
+        {
+          "code": "milestone-status",
+          "path": "docs/milestones/M1-fundament.md",
+          "ref": "done"
+        }
+      ],
+      "decisions": [
+        {
+          "choice": "„porzucamy”",
+          "id": "D1",
+          "question": "P2 potrzebna?",
+          "source": "rozmowa; opinia z 2026-01-02 w `## Opinia`",
+          "when": "2026-01-06 10:00 +01:00"
+        },
+        {
+          "choice": "„tak”",
+          "id": "D2",
+          "question": "Zamykamy M1?",
+          "source": "okno wyboru",
+          "when": "2026-01-09 10:00 +01:00"
+        }
+      ],
+      "dependsOn": [],
+      "gates": [
+        {
+          "before": "closure",
+          "id": "B1",
+          "result": "D2",
+          "title": "Odbiór całości"
+        }
+      ],
+      "id": "M1",
+      "issues": [],
+      "opinions": [
+        {
+          "date": "2026-01-02",
+          "text": "- 2026-01-02: „Fundament najpierw.” Skutek: start od M1."
+        }
+      ],
+      "packages": [
+        {
+          "blockedBy": [
+            {
+              "code": "milestone-status",
+              "path": "docs/milestones/M1-fundament.md",
+              "ref": "done"
+            },
+            {
+              "code": "received",
+              "path": "docs/milestones/M1-fundament.md",
+              "ref": "P1"
+            }
+          ],
+          "id": "P1",
+          "ready": false,
+          "received": {
+            "date": "2026-01-05",
+            "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "release": "2.0.0",
+          "title": "Podstawa"
+        },
+        {
+          "blockedBy": [
+            {
+              "code": "milestone-status",
+              "path": "docs/milestones/M1-fundament.md",
+              "ref": "done"
+            },
+            {
+              "code": "dropped",
+              "path": "docs/milestones/M1-fundament.md",
+              "ref": "P2"
+            }
+          ],
+          "id": "P2",
+          "ready": false,
+          "received": null,
+          "release": "2.0.0",
+          "title": "Zbędna"
+        }
+      ],
+      "path": "docs/milestones/M1-fundament.md",
+      "progress": {
+        "packages": {
+          "done": 1,
+          "total": 1
+        },
+        "requirements": {
+          "covered": 1,
+          "total": 1
+        }
+      },
+      "ready": false,
+      "releases": [
+        {
+          "packages": {
+            "done": 1,
+            "total": 1
+          },
+          "requirements": {
+            "covered": 1,
+            "total": 1
+          },
+          "state": "complete",
+          "version": "2.0.0"
+        }
+      ],
+      "status": "done",
+      "title": "Fundament",
+      "tracker": null
+    },
+    {
+      "blockedBy": [
+        {
+          "code": "milestone-status",
+          "path": "docs/milestones/M2-katalog.md",
+          "ref": "in_progress"
+        }
+      ],
+      "decisions": [
+        {
+          "choice": "„nie teraz”",
+          "id": "D1",
+          "question": "P5 potrzebna?",
+          "source": "rozmowa",
+          "when": "2026-02-07 10:00 +01:00"
+        }
+      ],
+      "dependsOn": [
+        "M1"
+      ],
+      "gates": [
+        {
+          "before": "P4",
+          "id": "B1",
+          "result": null,
+          "title": "Wygląd eksportu"
+        },
+        {
+          "before": "closure",
+          "id": "B2",
+          "result": null,
+          "title": "Odbiór całości"
+        }
+      ],
+      "id": "M2",
+      "issues": [],
+      "opinions": [
+        {
+          "date": "2026-01-20",
+          "text": "- 2026-01-20: „Katalog w dwóch wydaniach.” Skutek: dwa wydania."
+        }
+      ],
+      "packages": [
+        {
+          "blockedBy": [
+            {
+              "code": "received",
+              "path": "docs/milestones/M2-katalog.md",
+              "ref": "P1"
+            }
+          ],
+          "id": "P1",
+          "ready": false,
+          "received": {
+            "date": "2026-02-01",
+            "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "release": "2.1.0",
+          "title": "Format"
+        },
+        {
+          "blockedBy": [
+            {
+              "code": "received",
+              "path": "docs/milestones/M2-katalog.md",
+              "ref": "P2"
+            }
+          ],
+          "id": "P2",
+          "ready": false,
+          "received": {
+            "date": "2026-02-05",
+            "sha": "cccccccccccccccccccccccccccccccccccccccc"
+          },
+          "release": "2.1.0",
+          "title": "Lista"
+        },
+        {
+          "blockedBy": [
+            {
+              "code": "has-plan",
+              "path": "docs/plans/2026-01-10-widok.md",
+              "ref": "P3"
+            }
+          ],
+          "id": "P3",
+          "ready": false,
+          "received": null,
+          "release": "2.2.0",
+          "title": "Widok"
+        },
+        {
+          "blockedBy": [
+            {
+              "code": "package-dependency",
+              "path": "docs/milestones/M2-katalog.md",
+              "ref": "P3"
+            },
+            {
+              "code": "open-gate",
+              "path": "docs/milestones/M2-katalog.md",
+              "ref": "B1"
+            }
+          ],
+          "id": "P4",
+          "ready": false,
+          "received": null,
+          "release": "2.2.0",
+          "title": "Eksport"
+        },
+        {
+          "blockedBy": [
+            {
+              "code": "dropped",
+              "path": "docs/milestones/M2-katalog.md",
+              "ref": "P5"
+            }
+          ],
+          "id": "P5",
+          "ready": false,
+          "received": null,
+          "release": "2.2.0",
+          "title": "Wycofana"
+        }
+      ],
+      "path": "docs/milestones/M2-katalog.md",
+      "progress": {
+        "packages": {
+          "done": 2,
+          "total": 4
+        },
+        "requirements": {
+          "covered": 2,
+          "total": 5
+        }
+      },
+      "ready": false,
+      "releases": [
+        {
+          "packages": {
+            "done": 2,
+            "total": 2
+          },
+          "requirements": {
+            "covered": 2,
+            "total": 2
+          },
+          "state": "complete",
+          "version": "2.1.0"
+        },
+        {
+          "packages": {
+            "done": 0,
+            "total": 2
+          },
+          "requirements": {
+            "covered": 0,
+            "total": 2
+          },
+          "state": "open",
+          "version": "2.2.0"
+        },
+        {
+          "packages": {
+            "done": 0,
+            "total": 0
+          },
+          "requirements": {
+            "covered": 0,
+            "total": 1
+          },
+          "state": "open",
+          "version": null
+        }
+      ],
+      "status": "in_progress",
+      "title": "Katalog",
+      "tracker": null
+    },
+    {
+      "blockedBy": [
+        {
+          "code": "milestone-dependency",
+          "path": "docs/milestones/M2-katalog.md",
+          "ref": "M2"
+        }
+      ],
+      "decisions": [],
+      "dependsOn": [
+        "M2"
+      ],
+      "gates": [],
+      "id": "M3",
+      "issues": [],
+      "opinions": [
+        {
+          "date": "2026-01-25",
+          "text": "- 2026-01-25: „Raporty po katalogu.” Skutek: zależność od M2."
+        }
+      ],
+      "packages": [
+        {
+          "blockedBy": [
+            {
+              "code": "milestone-dependency",
+              "path": "docs/milestones/M2-katalog.md",
+              "ref": "M2"
+            }
+          ],
+          "id": "P1",
+          "ready": false,
+          "received": null,
+          "release": "2.2.0",
+          "title": "Raport"
+        }
+      ],
+      "path": "docs/milestones/M3-raporty.md",
+      "progress": {
+        "packages": {
+          "done": 0,
+          "total": 1
+        },
+        "requirements": {
+          "covered": 0,
+          "total": 0
+        }
+      },
+      "ready": false,
+      "releases": [
+        {
+          "packages": {
+            "done": 0,
+            "total": 1
+          },
+          "requirements": {
+            "covered": 0,
+            "total": 0
+          },
+          "state": "open",
+          "version": "2.2.0"
+        }
+      ],
+      "status": "planned",
+      "title": "Raporty",
+      "tracker": null
+    },
+    {
+      "blockedBy": [],
+      "decisions": [],
+      "dependsOn": [],
+      "gates": [],
+      "id": "M4",
+      "issues": [],
+      "opinions": [
+        {
+          "date": "2026-01-26",
+          "text": "- 2026-01-26: \"Help can run beside the rest.\" Effect: parallel."
+        }
+      ],
+      "packages": [
+        {
+          "blockedBy": [],
+          "id": "P1",
+          "ready": true,
+          "received": null,
+          "release": null,
+          "title": "Pages"
+        }
+      ],
+      "path": "docs/milestones/M4-pomoc.md",
+      "progress": {
+        "packages": {
+          "done": 0,
+          "total": 1
+        },
+        "requirements": {
+          "covered": 0,
+          "total": 1
+        }
+      },
+      "ready": true,
+      "releases": [
+        {
+          "packages": {
+            "done": 0,
+            "total": 1
+          },
+          "requirements": {
+            "covered": 0,
+            "total": 1
+          },
+          "state": "open",
+          "version": null
+        }
+      ],
+      "status": "planned",
+      "title": "Help",
+      "tracker": null
+    }
+  ],
+  "mode": "plan",
+  "plan": {
+    "date": null,
+    "fileSha": "42ac3bcf4c488ed13c656e6c59ca66c710568e34",
+    "mtime": "2026-01-11T10:00:00+00:00",
+    "path": "docs/plans/2026-01-10-widok.md",
+    "pr": null,
+    "status": "in_progress",
+    "statusText": "in_progress",
+    "title": "Plan widoku katalogu"
+  },
+  "planAuto": true,
+  "plans": [
+    {
+      "milestone": "M2/P3",
+      "path": "docs/plans/2026-01-10-widok.md",
+      "run": null,
+      "spec": null,
+      "status": "in_progress",
+      "title": "Plan widoku katalogu"
+    },
+    {
+      "milestone": "M7/P1",
+      "path": "docs/plans/2026-01-11-raport.md",
+      "run": null,
+      "spec": null,
+      "status": "draft",
+      "title": "Plan raportu"
+    }
+  ],
+  "progress": {
+    "active": [
+      "F1.2"
+    ],
+    "activePercent": 25,
+    "activeSource": "first-unchecked",
+    "current": {
+      "id": "F1.2",
+      "index": 2,
+      "title": "Testy"
+    },
+    "done": 1,
+    "parallel": 0,
+    "pending": 0,
+    "pendingPercent": 0,
+    "percent": 50,
+    "phases": [
+      {
+        "done": 1,
+        "label": "",
+        "name": "Faza 1",
+        "pending": 0,
+        "pendingPercent": 0,
+        "percent": 50,
+        "short": "Faza 1",
+        "state": "active",
+        "steps": [
+          {
+            "done": true,
+            "id": "F1.1",
+            "index": 1,
+            "note": "abc1234",
+            "sha": "abc1234",
+            "state": "done",
+            "title": "Widok"
+          },
+          {
+            "done": false,
+            "id": "F1.2",
+            "index": 2,
+            "note": "",
+            "sha": null,
+            "state": "active",
+            "title": "Testy"
+          }
+        ],
+        "total": 2
+      }
+    ],
+    "reported": [],
+    "total": 2
+  },
+  "project": {
+    "name": "demo",
+    "path": "<root>",
+    "worktree": null
+  },
+  "prototype": {
+    "port": 5130,
+    "slug": null,
+    "up": false,
+    "writing": null
+  },
+  "prototypes": [],
+  "readiness": {
+    "date": null,
+    "planSha": null,
+    "source": null,
+    "status": null
+  },
+  "releases": [
+    {
+      "date": "2026-01-10",
+      "issues": [],
+      "milestones": [
+        {
+          "id": "M1",
+          "packages": {
+            "done": 1,
+            "total": 1
+          },
+          "requirements": {
+            "covered": 1,
+            "total": 1
+          },
+          "state": "complete"
+        }
+      ],
+      "status": "released",
+      "version": "2.0.0"
+    },
+    {
+      "date": "2026-02-10",
+      "issues": [],
+      "milestones": [
+        {
+          "id": "M2",
+          "packages": {
+            "done": 2,
+            "total": 2
+          },
+          "requirements": {
+            "covered": 2,
+            "total": 2
+          },
+          "state": "complete"
+        }
+      ],
+      "status": "released",
+      "version": "2.1.0"
+    },
+    {
+      "date": "2026-03-10",
+      "issues": [],
+      "milestones": [
+        {
+          "id": "M2",
+          "packages": {
+            "done": 0,
+            "total": 2
+          },
+          "requirements": {
+            "covered": 0,
+            "total": 2
+          },
+          "state": "open"
+        },
+        {
+          "id": "M3",
+          "packages": {
+            "done": 0,
+            "total": 1
+          },
+          "requirements": {
+            "covered": 0,
+            "total": 0
+          },
+          "state": "open"
+        }
+      ],
+      "status": "planned",
+      "version": "2.2.0"
+    }
+  ],
+  "result": null,
+  "run": {
+    "checkpoints": [],
+    "exists": false,
+    "files": [],
+    "id": null,
+    "start": null,
+    "startIso": null
+  },
+  "schema": 1,
+  "session": {
+    "url": null
+  },
+  "silence": null,
+  "spec": {
+    "exists": false,
+    "path": null,
+    "preparing": false,
+    "prototype": null,
+    "sha": null
+  },
+  "substeps": [
+    {
+      "done": true,
+      "finishedAt": null,
+      "id": "F1.1",
+      "missingData": true,
+      "noData": true,
+      "phase": "Faza 1",
+      "seconds": null,
+      "startedAt": null,
+      "state": "done",
+      "title": "Widok"
+    },
+    {
+      "done": false,
+      "finishedAt": null,
+      "id": "F1.2",
+      "missingData": false,
+      "noData": true,
+      "phase": "Faza 1",
+      "seconds": null,
+      "startedAt": null,
+      "state": "active",
+      "title": "Testy"
+    }
+  ],
+  "timing": {
+    "acts": [],
+    "available": false,
+    "reason": "run start (RUN=) missing, or the first checkpoint is earlier than it, or a checkpoint time is unreadable",
+    "stages": [],
+    "steps": [],
+    "totals": {
+      "complete": false,
+      "unknownSteps": 0,
+      "unknownWindows": 0,
+      "waitSeconds": null,
+      "windows": 0,
+      "workSeconds": null
+    },
+    "windows": []
+  },
+  "version": 0,
+  "waiting": []
+}

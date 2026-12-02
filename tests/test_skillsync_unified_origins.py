@@ -795,7 +795,7 @@ class ServiceWorkerTests(OriginsCase):
 
 class OtherTabTests(OriginsCase):
     def add_worktree(self, name: str, prototype_port: int) -> Path:
-        """A worktree the way git lays it out, with a trace of work (a plan in progress) and its own `prototype.port`."""
+        """A worktree the way git lays it out, attached to the status page, with a plan in progress and its own `prototype.port`."""
         tree = child(self.tmp, name)
         entry = descend(self.project, f".git/worktrees/{name}")
         write(entry / "HEAD", f"ref: refs/heads/{name}\n")
@@ -803,6 +803,7 @@ class OtherTabTests(OriginsCase):
         write(entry / "gitdir", f"{tree / '.git'}\n")
         self.build_files(tree, prototype_port)
         write(tree / ".git", f"gitdir: {entry}\n")
+        write(descend(tree, ".skillsync/dashboard-attach"), "")
         write(descend(self.project, f".git/refs/heads/{name}"), "b" * 40 + "\n")
         return tree
 

@@ -58,6 +58,10 @@ node library/skills/ui-verify/scripts/install.mjs
 node --test 'tests/ui_verify/*.test.mjs' 'tests/css_scope/*.test.mjs'
 ```
 
+Widok „Milestone'y” strony statusu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
+interpreter): bez `SKILLSYNC_E2E_CHROME` są pomijane (kategoria `e2e-chrome` w bazie skipów), a w zadaniu `e2e` pominięcie jest błędem. Lokalnie:
+`SKILLSYNC_E2E_CHROME=<ścieżka-chrome> SKILLSYNC_TEST_DASHBOARD_PORTS=<pula portów> python3 -m unittest tests.test_skillsync_milestone_page_e2e`.
+
 ### Skipy
 
 Skip bez powodu albo poza listą dozwolonych to błąd, nie zielony wynik. Same skipy nie dowodzą zaliczenia: sprawdź liczbę
@@ -195,7 +199,13 @@ Port z `free_port()` był wolny tylko w chwili próby. Serwer w wątku binduje p
 | `SKILLSYNC_PROTOTYPE_ENGINE_SKIP_FRESHNESS=1` | jawne pominięcie kontroli świeżości (gdy `V2_PATH` wskazuje inny silnik niż kopia) |
 | `SKILLSYNC_PROTOTYPE_NOW` | wstrzyknięty zegar `prototype init` (pole `created`); tylko testy |
 | `SKILLSYNC_TEST_DOC_TOPICS` | plik `tematy-dokumentow.md` dla testu tematów (opcjonalny; bez niego test czyta plik z `docs/prototype-contract/`) |
+| `SKILLSYNC_TEST_TIME_SCALE` | mnożnik 1–3 progów czasu w testach (`tests/time_scale.py`); bez zmiennej pomiar maszyny (koszt startu interpretera), poza zakresem ignorowana |
+| `SKILLSYNC_HOOK_BUDGET_SCALE` | mnożnik 1–5 terminów haka `check-closure.py` (`TOTAL_BUDGET` 7 s, `NUDGE_BUDGET` 3 s, `GIT_TIMEOUT` 1,5 s); testy `closure` ustawiają go z pomiaru maszyny; czyta go tylko ten hak, nigdy `guard-commands.py` (strażnik po terminie odmawia); zła wartość = 1 |
 | `SKILLSYNC_CONFIG` | config maszyny; w testach ustawiaj konfigurację słownikiem `config`, a nie zmienną po imporcie |
+
+**Progi czasu w testach przez pomocnika.** Limit czasu w teście (`assertLess(czas, 0.25)`, termin haka, `timeout`) pisz jako `time_scale.scaled(<wartość dla szybkiej maszyny>)` (`from time_scale import scaled`; `tests/` jest w `PYTHONPATH`). Wartość bazowa zostaje taka, jaka jest na stacji Linux; wolniejsza lub obciążona maszyna (macOS, Windows z Defenderem) dostaje mnożnik 1–3 z jednorazowego pomiaru startu interpretera. Test haka, który uruchamia `check-closure.py` jako podproces, ustawia też `SKILLSYNC_HOOK_BUDGET_SCALE` z `time_scale.hook_budget_scale()`. Skala nie zastępuje liczenia pracy zamiast zegara (lekcja `limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar`).
+
+**Obciążona stacja.** Pomiar `time_scale` liczy koszt startu interpretera, więc nie widzi prędkości rdzenia przy pracy czysto procesorowej w Pythonie (np. `test_skillsync_milestone_cli.Timing`: maskowanie sekretów po 4 MiB tekstu; przy obciążeniu ok. 5 na stacji część milestone'u trwa 1,3–1,9 s przy limicie 1,0 s). Na obciążonej stacji ustaw `SKILLSYNC_TEST_TIME_SCALE=2` dla biegów lokalnych; CI liczy bez tej zmiennej.
 
 Kompletny bieg prototypów kończy się bez skipów: wymaga Node, `SKILLSYNC_TEST_LIBRARY`, `SKILLSYNC_E2E_CHROME` i node ≥ 22 dla E2E.
 Ciężkie biegi uruchamiaj pod limitem pamięci, np. `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`.
@@ -392,9 +402,11 @@ python3 -m unittest discover -s tests -p 'test_skillsync*.py'
 
 Dla zmiany linkowania dodatkowo: `link --dry-run` na projekcie testowym (receptura wyżej).
 
-**Rdzeń nie przechowuje specyfikacji ani planów zadań.** Repozytorium jest publiczne: pliki pod `docs/specs/` i `docs/plans/` nie są śledzone, a w plikach poza `tests/` nie wskazujemy konkretnych (datowanych) specyfikacji ani planów; piszemy opis bez ścieżki. Pilnuje tego `tests/test_skillsync_repo_hygiene.py` (w CI na każdym PR). Konwencja katalogów projektu użytkownika (`docs/specs/*.md`, `docs/plans/*.md`), z której korzysta generator, pozostaje opisana normalnie.
+**Rdzeń nie przechowuje specyfikacji, planów zadań, milestone'ów ani planu wydań.** Repozytorium jest publiczne: pliki pod `docs/specs/`, `docs/plans/` i `docs/milestones/` oraz `docs/releases.md` nie są śledzone, a w plikach poza `tests/` nie wskazujemy konkretnych (datowanych) specyfikacji ani planów; piszemy opis bez ścieżki. Pilnuje tego `tests/test_skillsync_repo_hygiene.py` (w CI na każdym PR). Konwencja katalogów projektu użytkownika (`docs/specs/*.md`, `docs/plans/*.md`), z której korzysta generator, pozostaje opisana normalnie.
 
-Rdzeń ignoruje `/docs/specs/` i `/docs/plans/` w korzeniowym `.gitignore` (wpis zakotwiczony, więc fikstury `tests/fixtures/**/input/docs/{specs,plans}/` pozostają śledzone i nieignorowane). Strażnik higieny (`test_skillsync_repo_hygiene.py`) sprawdza to przez `git check-ignore --no-index -v` i wywołuje `specs_info(REPO, {})`, które musi dać `tracked: false`, `source: gitignore`. Testy `check-ignore` używają środowiska z `skillsync_workflow/specs.py` (`_git_env`: bez zmiennych `GIT_*`, `HOME` i `XDG_CONFIG_HOME` wskazują na nieistniejący katalog, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`), żeby wynik nie zależał od konfiguracji maszyny. Zmiana wpisu w `.gitignore` wymaga aktualizacji tego testu i tej sekcji.
+Rdzeń ignoruje `/docs/specs/`, `/docs/plans/`, `/docs/milestones/` i `/docs/releases.md` w korzeniowym `.gitignore` (wpisy zakotwiczone, więc fikstury `tests/fixtures/**/input/docs/{specs,plans}/` pozostają śledzone i nieignorowane). Strażnik higieny (`test_skillsync_repo_hygiene.py`) sprawdza to przez `git check-ignore --no-index -v` i wywołuje `specs_info(REPO, {})`, które musi dać `tracked: false`, `source: gitignore`. Testy `check-ignore` używają środowiska z `skillsync_workflow/specs.py` (`_git_env`: bez zmiennych `GIT_*`, `HOME` i `XDG_CONFIG_HOME` wskazują na nieistniejący katalog, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`), żeby wynik nie zależał od konfiguracji maszyny. Zmiana wpisu w `.gitignore` wymaga aktualizacji tego testu i tej sekcji.
+
+To wyjątek rdzenia: w innych projektach `docs/milestones/` i `docs/releases.md` są śledzone w gicie także wtedy, gdy `docs/specs/` i `docs/plans/` są ignorowane. W rdzeniu te pliki istnieją tylko w checkoucie źródłowym; sesja koordynująca archiwizuje je w repozytorium operacyjnym (po zamknięciu milestone'a i przed usunięciem albo ponownym sklonowaniem checkoutu).
 
 ## Strażnik wycieków na maszynie dewelopera
 

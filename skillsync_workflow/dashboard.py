@@ -42,6 +42,10 @@ PORT_MIN, PORT_MAX = 5100, 5199
 FORBIDDEN_PORTS = frozenset({4444, 4445, 4446, 4447, 4448, 9222, 9333})
 DOC_DIRS = ('docs/specs', 'docs/plans', 'docs/design', 'docs/domain')
 DOC_LABELS = {'docs/specs': 'srv.docs.specs', 'docs/plans': 'srv.docs.plans', 'docs/design': 'srv.docs.design', 'docs/domain': 'srv.docs.domain'}   # catalog keys
+# The documents of the milestones (CORE-2100): the files right in `docs/milestones/` and exactly `docs/releases.md` (no other file right in `docs/`).
+# Not a `DOC_DIRS` entry: their group is drawn only with the function on, from the source checkout (`milestone_group`), never from a copy in a worktree.
+MILESTONE_DOCS_DIR = 'docs/milestones'
+RELEASES_DOC = 'docs/releases.md'
 PROTOTYPES_DIR = 'docs/prototypes'
 RUNS_DIR = '.skillsync/runs'
 READINESS_FILE = 'readiness.md'
@@ -92,7 +96,7 @@ REF_NAME_RE = re.compile(r'^(?!-)[\w.][\w./-]{0,120}$')
 PLAN_PR_RE = re.compile(r'^PR:\s*#(?P<num>\d+)\s*\(link:\s*(?P<url>https://[^\s)]+)\)\s*$', re.MULTILINE)
 APPROVE_KINDS = {'spec': 'GO plan', 'plan': 'GO implement', 'cp': 'CP', 'ready': 'READY'}
 
-PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity')  # used to choose a plan, not part of the contract
+PLAN_ROW_INTERNAL = ('mtime', 'complete', 'runAlive', 'activity', 'milestoneLine')  # used to choose a plan (and `milestoneLine` for the milestone checks), not part of the contract
 STATUS_RANK = {'in_progress': 0, 'approved': 1, 'draft': 2, 'done': 3}  # done: the last closed one (time for CP/READY)
 SPEC_DONE = {'approved', 'implemented', 'done', 'accepted'}
 SPEC_OPEN = {'draft', 'approved'}  # a spec that may not have a plan yet (act I)
@@ -688,6 +692,33 @@ def is_allowed_rel(rel):
     return any(rel.startswith(directory + '/') for directory in DOC_DIRS)
 
 
+def is_milestone_doc_rel(rel):
+    """A path of the documents of the milestones (CORE-2100, no disk access): exactly `docs/releases.md` or a `*.md` file right in
+    `docs/milestones/`. Not part of `is_allowed_rel`: such a path is a document only where `milestone_group` gives the group (the source checkout
+    with the function on), so it is never a plan, a spec, a link of a document or a document of another tab."""
+    if not isinstance(rel, str) or '\x00' in rel or '\\' in rel or not rel.endswith('.md'):
+        return False
+    if rel == RELEASES_DOC:
+        return True
+    parts = rel.split('/')
+    return len(parts) == 3 and rel.startswith(MILESTONE_DOCS_DIR + '/') and parts[2] not in ('', '.md') and not parts[2].startswith('.')
+
+
+def resolve_milestone_doc(root, rel):
+    """`resolve_doc` for a path of `is_milestone_doc_rel`: the file itself, never a link (a link anywhere on the way gives a real path other than
+    `rel`, so it is refused)."""
+    if not is_milestone_doc_rel(rel):
+        return None
+    root_real = Path(root).resolve()
+    try:
+        target = (root_real / rel).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if _posix_rel(root_real, target) != rel or not target.is_file():
+        return None
+    return target
+
+
 def resolve_doc(root, rel):
     """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside."""
     if not rel or not is_allowed_rel(rel):
@@ -739,8 +770,10 @@ def _cache_put(cache, key, value):
 
 
 def _plan_content(path):
-    """(title, status, spec, run, complete) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
+    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
     every change of the project and on every poll, and a plan is read whole to count its steps. None when unreadable.
+    `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
+    (`dashboard_http.waiting_signature` reads the spec at index 2).
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory on every call."""
     try:
         info = path.stat()
@@ -761,9 +794,21 @@ def _plan_content(path):
     except OSError:
         steps = []
     content = (title, doc_status(text)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
-               bool(steps) and all(step['done'] for step in steps))
+               bool(steps) and all(step['done'] for step in steps), _milestone_line(text))
     _cache_put(_PLAN_CACHE, key, (stamp, content))
     return content
+
+
+def _milestone_line(text):
+    """`(value, line, "M<n>/P<k>" or None)` of the `Milestone:` line in the (masked) header of a plan, or None; never raises."""
+    if 'Milestone:' not in text:
+        return None
+    try:
+        from . import milestone_cli
+        found = milestone_cli.plan_link(text, masked=True)
+        return None if found is None else (found[0], found[1], milestone_cli.link_target(found[0]))
+    except Exception:   # noqa: BLE001 - a plan row never breaks the page
+        return None
 
 
 def list_plans(root):
@@ -775,7 +820,7 @@ def list_plans(root):
         content = _plan_content(path)
         if content is None:
             continue
-        title, status, spec, run, complete = content
+        title, status, spec, run, complete, milestone = content
         mtime = _mtime(path) or 0
         alive, activity = False, mtime
         directory = run_dir(root, run)
@@ -783,9 +828,14 @@ def list_plans(root):
             alive = True
             activity = max([activity] + [stamp for stamp in (_mtime(directory / name) for name in ('checkpoints.md', 'approvals.jsonl'))
                                          if stamp])
-        plans.append({'path': rel, 'title': title or path.stem, 'status': status,
-                      'spec': spec, 'run': run, 'mtime': mtime,
-                      'complete': complete, 'runAlive': alive, 'activity': activity})
+        row = {'path': rel, 'title': title or path.stem, 'status': status,
+               'spec': spec, 'run': run, 'mtime': mtime,
+               'complete': complete, 'runAlive': alive, 'activity': activity}
+        if milestone is not None:   # additive: only a plan with the `Milestone:` line
+            if milestone[2]:
+                row['milestone'] = milestone[2]
+            row['milestoneLine'] = (milestone[0], milestone[1])
+        plans.append(row)
     return plans
 
 
@@ -2295,8 +2345,8 @@ def waiting_items(run, spec, plan, slug, writing=None, expert=None, lang='pl'):
     return items
 
 
-def doc_item(root, rel):
-    path = resolve_doc(root, rel)
+def doc_item(root, rel, resolve=None):
+    path = (resolve or resolve_doc)(root, rel)
     if not path:
         return None
     try:
@@ -2329,6 +2379,49 @@ def doc_groups(root, current, run_files, run_id, lang='pl'):
     return groups
 
 
+_MILESTONE_DOC_CACHE: dict = {}
+
+
+def _milestone_doc_item(root, rel):
+    """`doc_item`, kept per (real path, mtime_ns, size): a page with 200 milestone files does not read 200 headers at every request."""
+    path = resolve_milestone_doc(root, rel)
+    if not path:
+        return None
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    key = (str(path), rel)
+    with _PLAN_CACHE_LOCK:
+        hit = _MILESTONE_DOC_CACHE.get(key)
+    if hit is not None and hit[0] == (info.st_mtime_ns, info.st_size):
+        return dict(hit[1])
+    item = doc_item(root, rel, resolve_milestone_doc)
+    if item is not None:
+        _cache_put(_MILESTONE_DOC_CACHE, key, ((info.st_mtime_ns, info.st_size), dict(item)))
+    return item
+
+
+def milestone_group(root, fields, lang='pl'):
+    """The group `milestones` of the document browser (CORE-2100): the release plan, then the milestone files of `fields['milestones']`, only when
+    the function is on and this directory IS the source checkout (a copy in a worktree is never offered); None otherwise. The paths are of
+    `is_milestone_doc_rel` (never links, `resolve_milestone_doc`), with the header limits of every other document; `/api/doc` serves exactly the
+    paths of this group (`Board.doc`). The release plan has `status: null`: its `Status:` lines belong to single releases, not to the file."""
+    rows = fields.get('milestones') if isinstance(fields, dict) else None
+    source = (fields.get('milestoneSource') or {}).get('path') if isinstance(fields, dict) else None
+    if not isinstance(rows, list) or not isinstance(source, str):
+        return None
+    try:
+        if os.path.normcase(os.path.realpath(source)) != os.path.normcase(os.path.realpath(root)):
+            return None
+    except (OSError, ValueError):
+        return None
+    rels = [RELEASES_DOC] + [row.get('path') for row in rows if isinstance(row, dict) and isinstance(row.get('path'), str)]
+    items = [item for item in (_milestone_doc_item(Path(root), rel) for rel in dict.fromkeys(rels)) if item]
+    items = [{**item, 'status': None} if item['path'] == RELEASES_DOC else item for item in items]
+    return {'key': 'milestones', 'label': i18n.t(lang, 'srv.docs.milestones'), 'items': items} if items else None
+
+
 def _normal_plan_rel(plan):
     return plan.replace(os.sep, '/').removeprefix('./') if plan else None
 
@@ -2343,13 +2436,14 @@ def feedback_state(root):
 
 
 def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=None, prototype_port=PROTOTYPE_PORT,
-                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None):
+                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None, milestones=None):
     """The dashboard contract (`schema: 1`) for the project at `root`. Read-only: nothing in the project is written.
 
     `plan` = plan path relative to the project (unknown = automatic choice, `planAuto: true`). `version`, `session_url`,
     and the probes `ahead(root, branch, head)`, `prototype_up()`, `acceptance(slug)` let a server add its live state and
     caches; `show` uses the defaults (`version` 0, no session, prototype `up` false).  `writing(slug)` is the probe of the
-    writing marker (default: the file, read with `now_ms` or the host clock)."""
+    writing marker (default: the file, read with `now_ms` or the host clock). `milestones(root, plans)` gives the milestone fields (default:
+    `_milestone_fields`, computed now; the server passes its cache, so the project data is computed once per change, not per request)."""
     root = Path(root).resolve()
     if manifest is None:
         _, manifest = read_project(root)
@@ -2506,7 +2600,39 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         status['estimates'] = estimates   # additive, only when the checkpoints hold `eta:` lines
     if lang != i18n.DEFAULT_LANGUAGE:   # the renderer has its Polish built in; another language brings its catalog
         status['texts'] = i18n.catalog_for_client(lang)
+    found = (milestones or _milestone_fields)(root, plans)   # additive: only with milestone files or `Milestone:` lines (K9); the server passes its cache
+    status.update(found)
+    group = milestone_group(root, found, lang) if 'milestones' in found else None
+    if group:
+        status['docs'] = status['docs'] + [group]
     return dashboard_tests.add_to_status(status, root, run_id, progress['phases'])
+
+
+MILESTONE_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # `milestone_cli.STATUS_KEYS`
+
+
+def _milestone_fields(root, plans):
+    """`milestoneSource`, `milestones`, `releases` and `milestoneFindings` of the page; an exception leaves them out (the page never breaks
+    on them)."""
+    try:
+        from . import milestone_cli
+        return milestone_cli.dashboard_fields(root, plans)
+    except Exception:   # noqa: BLE001 - the milestones never break the page
+        return {}
+
+
+def finalize_show(report, mask_tests=False):
+    """`dashboard_tests.finalize_status`, with the milestone fields masked by `milestone_cli.mask` (the same masking, once per distinct
+    string) and kept at the end."""
+    if not isinstance(report, dict) or not any(key in report for key in MILESTONE_KEYS):
+        return dashboard_tests.finalize_status(report, mask_tests)
+    rest = {key: value for key, value in report.items() if key not in MILESTONE_KEYS}
+    try:
+        from . import milestone_cli
+        extra = milestone_cli.mask({key: report[key] for key in MILESTONE_KEYS if key in report})
+    except Exception:   # noqa: BLE001 - fall back to the plain masking of everything
+        return dashboard_tests.finalize_status(report, mask_tests)
+    return {**dashboard_tests.finalize_status(rest, mask_tests), **extra}
 
 
 # --------------------------------------------------------------------------- metrics
@@ -2655,7 +2781,7 @@ def _cmd_show(args):
         report, code = build_status(root, args.plan, manifest=manifest), 0
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(dashboard_tests.finalize_status(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
+    print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
     return code
 
 
@@ -2684,7 +2810,8 @@ def _cmd_url(args):
 
 def register(subparsers):
     parser = subparsers.add_parser('dashboard', help='Project status page (JSON contract schema 1, docs/dashboard-contract.md)',
-                                   description='Project status page: print its JSON (show, metrics), serve it live (serve) or print the address of a running server (url).')
+                                   description='Project status page: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
+                                               'or choose the worktrees that have a tab (attach, detach).')
     actions = parser.add_subparsers(dest='dashboard_action', required=True)
     show = actions.add_parser('show', help='Print the dashboard JSON of a project (read-only)',
                               description='Print the dashboard JSON of a project (contract schema 1). Read-only.')
@@ -2769,6 +2896,8 @@ def register(subparsers):
     serve.set_defaults(func=_cmd_serve)
     from .dashboard_detach import register as register_detach
     register_detach(actions, serve)
+    from .dashboard_attach import register as register_attach
+    register_attach(actions)
     url = actions.add_parser('url', help='Print the address of a running `dashboard serve` of the project (read from the machine state)',
                          description='Print the address of a running `dashboard serve` of the project, read from the machine state. Read-only.')
     url.add_argument('path', nargs='?', default='.', help='Project path (default: .)')

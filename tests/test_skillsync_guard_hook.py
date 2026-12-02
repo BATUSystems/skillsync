@@ -19,6 +19,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import needs_sh, transitional_config  # noqa: E402
 from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
+from time_scale import scaled  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / 'library' / 'hooks' / 'guard-commands.py'
@@ -498,6 +499,74 @@ class Classifier(unittest.TestCase):
     def test_findings_name_the_kind(self):
         found = guard.Guard(WORK, SCRATCH, [], ENV).walk('git worktree remove --force /x/F; rm -rf src')
         self.assertEqual([item[0] for item in found], ['worktree-force', 'rm'])
+
+
+def names(count, prefix='/tmp/a'):
+    return ','.join('%s%d' % (prefix, k) for k in range(count))
+
+
+class LongBraceLists(unittest.TestCase):
+    """CORE-2301-GUARDGAPS: a list of more than 64 words is judged whole: the dangerous word at the end is not cut off, and a list that is too long
+    is refused instead of let through."""
+
+    def test_the_word_after_the_64th_is_judged(self):
+        for count in (63, 64, 65, 200, 1000):
+            with self.subTest(count=count):
+                self.assertIs(verdict('rm -rf {%s,/etc/zlo}' % names(count)), True)
+                self.assertIs(verdict('rm -rf {%s,/etc/zlo,/tmp/z}' % names(count)), True)
+                self.assertIs(verdict('rm -rf {/etc/zlo,%s}' % names(count)), True)
+
+    def test_a_long_list_of_allowed_words_is_allowed(self):
+        for count in (65, 1000):
+            with self.subTest(count=count):
+                self.assertIs(verdict('rm -rf {%s}' % names(count)), False)
+
+    def test_the_dangerous_word_inside_a_word_is_judged(self):
+        self.assertIs(verdict('rm -rf /tmp/{%s,../etc/zlo}' % names(80, 'a')), True)
+        self.assertIs(verdict('rm -rf {%s,/tmp/x}/zlo' % names(80, '/tmp/a')), False)
+        self.assertIs(verdict('rm -rf {%s,/etc}/zlo' % names(80, '/tmp/a')), True)
+
+    def test_many_groups_are_judged_per_group_or_refused(self):
+        for count, refused in ((6, False), (8, False), (14, True), (20, True)):   # 2 ** count words
+            with self.subTest(count=count):
+                text = ''.join('{a,b}' for _ in range(count))
+                self.assertIs(verdict('rm -rf /tmp/%s' % text), refused)
+                self.assertIs(verdict('rm -rf {/tmp/a,/etc}%s' % text), True)   # one word of the first group leaves the allowed roots
+                self.assertIs(verdict('rm -rf {/tmp/a,/tmp/b}%s' % text), refused)
+        self.assertIs(verdict('rm -rf {,x}{/etc,y}'), True)   # a later group changes the root
+        self.assertIs(verdict('rm -rf {%s}{/etc,y}' % names(80, '/tmp/a')), False)   # `/tmp/a0/etc`: inside the temporary root
+        self.assertIs(verdict('rm -rf {%s,/etc}{/x,y}' % names(80, '/tmp/a')), True)
+
+    def test_a_list_over_the_limit_is_refused_and_the_message_is_not_a_crash(self):
+        self.assertIs(verdict('rm -rf {%s}' % names(guard.BRACE_TARGET_LIMIT + 10)), True)
+        self.assertIs(verdict('rm -rf {%s}{x,y}' % names(guard.BRACE_TARGET_LIMIT // 2 + 10)), True)
+
+    def test_nesting_deeper_than_the_stack_is_refused(self):
+        deep = '{a,' * 1500 + '/etc' + '}' * 1500
+        self.assertIs(verdict('rm -rf ' + deep), True)
+        self.assertIn(guard.BRACE_OVERFLOW, guard.brace_targets(deep))
+
+    def test_a_thousand_groups_are_refused_without_the_stack_or_the_clock(self):
+        text = '/tmp/x' + '{a,b}' * 1000
+        self.assertIs(verdict('rm -rf /etc ' + text), True)
+        self.assertIn(guard.BRACE_OVERFLOW, guard.brace_targets(text))
+
+    def test_many_groups_are_refused_in_time(self):
+        """CORE-2301-GUARDGAPS: 100-700 groups `{a,b}` were minutes of work (growth with groups times length): refused before the expansion; the limit
+        is generous (a hang is what it catches), not a measure of speed."""
+        import time
+        for count in (31, 32, 33, 100, 700):
+            text = '/tmp/x' + '{a,b}' * count
+            started = time.monotonic()
+            self.assertIs(verdict('rm -rf ' + text), True)
+            self.assertIs(verdict('rm -rf /etc ' + text), True)
+            self.assertLess(time.monotonic() - started, scaled(60), count)
+
+    def test_brace_targets_never_cut_the_list(self):
+        words = guard.brace_targets('{%s,/etc/zlo}' % names(100))
+        self.assertEqual(len(words), 101)
+        self.assertIn('/etc/zlo', words)
+        self.assertIn(guard.BRACE_OVERFLOW, guard.brace_targets('{%s}' % names(guard.BRACE_TARGET_LIMIT + 1)))
 
 
 class Protocol(unittest.TestCase):

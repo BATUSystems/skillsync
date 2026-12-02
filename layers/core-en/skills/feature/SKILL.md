@@ -99,6 +99,9 @@ With `specs.tracked: false` (spec and plan ignored by git; `skillsync route`, th
 **Working directory.** At “GO plan” (without it: at “GO implement”) the session asks: “own worktree” (the default, recommended) or “main checkout” (work on the current branch of the main checkout, also the base one).
 The choice is recorded by the plan line `Directory: worktree <directory-name>` or `Directory: main`; resumption reads it, no line = worktree. A card (`ASSIGN`) does not ask, and entry from a ticket key stays unchanged.
 The conditions for `main` (detached HEAD, dirty tree, a live lease, `pr` on the base), failure paths and the effects on `CP`, `pr-run` and “YES P<n>”: [workdir](references/workdir.md).
+You attach the worktree of the run to the status page (`skillsync dashboard attach <worktree>`) when you create it and when a plan starts or resumes in it,
+and detach it (`dashboard detach`) after handing over to the base (`direct`), after `READY` or after the PR is closed (`pr`), and when the plan is abandoned; not at `done` alone
+nor at `CP` in `pr` (the tab is needed for the consents). A failed attach is a warning, not a stop ([workdir](references/workdir.md#the-tab-on-the-status-page)).
 
 **Questions in the spec.** A question `- Q<n>: …` is blocking (STOP, as before). A question `- Q<n> [ASSUMPTION]: <question> — assumed: <value>`
 is a non-blocking assumption: it does not stop the “draft with Q” and stays visible for correction (format and prohibition: [spec](references/spec.md#question-classes-q)).
@@ -209,6 +212,9 @@ defines the format; `pre-implement` checks contract changes and high risk.
    <project> --plan <plan> --phase <Fn>` (FAIL or BLOCKED = the phase does not start; no JSON with exit code 2 = BLOCKED), and the request
    for “GO implement” explicitly lists the `[UI]` phases and the phases without the marker (`uiPhases`, `nonUiPhases` from `readiness`); details in the same place.
    With a plan with `[UI]` phases, a FAIL of the whole-plan gate blocks neither phases without the marker nor `readiness`; the start of a phase is decided by `prototype gate --phase <Fn>`.
+   The plan (or the assignment) of a milestone package has the header line `Milestone: M<n>/P<k>`. Before code the package must be ready according to the source
+   checkout (`skillsync milestone show <project> M<n> --plan <plan>`): not ready or “unverified” (also a `skillsync` without the `milestone`
+   command) = STOP, and you go on only on an owner decision spoken in this session; an entry in the decision log of the milestone is not a consent ([milestone-link](references/milestone-link.md)).
 5. For contracts/API/data/high risk before writing code use `pre-implement` (with a spec in act I, before
    the `spec` loop) and `skillsync readiness` (in act II, before “GO implement”; details in the [plan](references/plan-details.md)).
    `pre-implement` is performed by a read-only subagent (`reviewer` with the pre-implement brief); the report goes to

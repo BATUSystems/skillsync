@@ -86,6 +86,12 @@ acceptance. `skillsync prototype login-link` issues a one-time login link for th
 **Dashboard.** `skillsync dashboard show` prints the project status (plans, steps, checkpoints, approvals) as JSON,
 `skillsync dashboard serve` shows the same state as a live page and `skillsync dashboard metrics` computes run metrics.
 `skillsync approvals record` writes the user's consent (`GO plan`, `GO implement`, `CP`, `READY`). A `status-board` entry in the manifest `skills:` list expands to `dashboard` when no layer provides its own `status-board`. The manifest key `workflow.ceremony` (`full` | `demo`) sets how much process ceremony the agent applies ([docs/manifest.md](docs/manifest.md)). The JSON contract: [docs/dashboard-contract.md](docs/dashboard-contract.md).
+A git worktree gets its own tab after `skillsync dashboard attach <worktree>` (`detach` removes it; `dashboard.worktrees.mode: auto` picks the tabs automatically).
+
+**Milestones.** The `milestone` skill (opt-in through `skills:` in the manifest) splits a large change into milestone files
+(`docs/milestones/M<n>-<slug>.md`: packages delivered by `feature`, dependencies, owner gates, a decision log) and keeps the
+release plan in `docs/releases.md`. `skillsync milestone list|graph|show|check` read them, `skillsync milestone tracker --run`
+reads the linked tickets, and the status page shows the project view “Milestones”. See [docs/cli.md](docs/cli.md) (Polish).
 
 **What else it does.**
 
@@ -122,7 +128,7 @@ The table rests on CI results (tests, install smoke); each release is also run b
 ## Install
 
 ```bash
-uv tool install git+https://github.com/BATUSystems/skillsync@v2.2.0
+uv tool install git+https://github.com/BATUSystems/skillsync@v2.3.0
 ```
 
 Check the installation:
@@ -159,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercont
 ```
 
 With `skillsync setup` options: `$s = irm <the same URL>` then `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
-Replace `<tag>` with a release tag (for example `v2.2.0`). WSL2 with `install.sh` also works on Windows.
+Replace `<tag>` with a release tag (for example `v2.3.0`). WSL2 with `install.sh` also works on Windows.
 The steps below do the same by hand.
 
 This path needs no organization layer: a personal layer and the core layer are enough.
@@ -178,7 +184,7 @@ sync: {method: symlink}
 
 ```bash
 # 1. Add the core layer (skills, workflow and roles); it is part of every rule
-skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.2.0
+skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.3.0
 
 # 2. Create the skeleton of your personal layer (a git repository) and commit it:
 #    `layers add` clones the repository, so the skeleton must be committed first

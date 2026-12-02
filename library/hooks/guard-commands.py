@@ -4,8 +4,8 @@
 Guardrail against a slip, not a security boundary: it reads the text of the command, so it does not see what hides in
 scripts, variables it cannot resolve or deeper nesting. It never blocks because of its own failure (fail-open).
 
-Also refused, whatever `--mode` (like the attribution ban): a `git push` after a secret scan (`gitleaks`, `leakcheck`) of the same command text with `|`, `;`, `&`
-or a newline in between (the push also inside substitutions, `bash -c` and `eval`, nested up to 4 levels; inside a text that a gate before it holds, its own
+Also refused, whatever `--mode` (like the attribution ban): a `git push` after a secret scan (`gitleaks`, `leakcheck`) of the same command text with `|`, `;`, `&`,
+`||`, a `!` before the scan or a newline in between (the push also inside substitutions, `bash -c` and `eval`, nested up to 4 levels; inside a text that a gate before it holds, its own
 operators do not count; the substitution of a heredoc body counts as after a newline) (the scan result would not gate the push; `&&` or a separate command whose result was read does), unless `SKILLSYNC_GUARD_EXCEPT='<reason>'` stands right before the push (this exception is not written to the exception log; a prefix of an outer `bash -c` is not inherited).
 
 Also refused, whatever `--mode`: a writing `glab` command whose text has a line starting with `/word` (a GitLab quick action, run by the server).
@@ -131,6 +131,7 @@ class Cmd:
         self.assigns = assigns  # [(name, raw value)]
         self.subs = subs  # texts of `$(...)` / backticks found in the words
         self.inputs = []  # targets of the input redirections (`< f`, `N< f`, `<> f`, `N<> f`); they are not words of the command
+        self.group_sep = ''  # the operator after a `)` that closed a group ending with this command (`(scan) || push`); `sep` stays '' there
         self.sep = ''  # the operator that ends the command (`;`, `|`, `&&`, `||`, `&`, newline); '' for the last command and for groups
         self.keyword = False  # a keyword (`then`, `do`, `{` ...) stood before the command: it runs only under a condition or in a group
 
@@ -511,6 +512,8 @@ def parse(text, info=None, reading=False, hidden=False):
                 i += 1
             if len(commands) > before:
                 commands[-1].sep = text[start:i]
+            elif commands and not commands[-1].sep and not commands[-1].group_sep and not cur and text[:start].rstrip()[-1:] == ')':
+                commands[-1].group_sep = text[start:i]
             continue
         elif c == '(' and text[i + 1:i + 2] == '(' and cur is None and not words and _arithmetic(text, i):
             end = _match_paren(text, i + 1, True)   # an arithmetic command ((...)): its `<<` is not a heredoc
@@ -759,8 +762,8 @@ def _flags(args):
     return shorts, longs, operands
 
 
-def brace_expand(word, limit=64):
-    """`a{b,c}d` -> [abd, acd] (nested, bounded); a word without a top-level `{x,y}` is returned as it is."""
+def _first_group(word):
+    """`(start, end, pieces)` of the first top-level `{x,y}` of the word (a group without a comma is plain text), else None."""
     depth, start, commas = 0, -1, []
     for index, ch in enumerate(word):
         if ch == '{':
@@ -776,13 +779,63 @@ def brace_expand(word, limit=64):
                 for comma in commas + [index]:
                     pieces.append(word[last:comma])
                     last = comma + 1
-                out = []
-                for piece in pieces:
-                    out += brace_expand(word[:start] + piece + word[index + 1:], limit)
-                    if len(out) > limit:
-                        return out[:limit]
-                return out
-    return [word]
+                return start, index, pieces
+    return None
+
+
+def brace_expand(word, limit=64):
+    """`a{b,c}d` -> [abd, acd] (nested, bounded: the list is cut at `limit`, so a caller that must not miss a word asks `brace_targets`); a word
+    without a top-level `{x,y}` is returned as it is."""
+    out = []
+
+    def go(text):   # stops at the first word over the limit: the work does not grow with the product of the groups
+        group = _first_group(text)
+        if group is None:
+            out.append(text)
+            return
+        start, index, pieces = group
+        for piece in pieces:
+            go(text[:start] + piece + text[index + 1:])
+            if len(out) > limit:
+                return
+
+    go(word)
+    return out[:limit]
+
+
+BRACE_TARGET_LIMIT = 1024   # words that the deletion guard judges for ONE target; more is refused (the text is not truncated: a cut would let the rest through)
+BRACE_GROUPS_LIMIT = 32   # `{` in one word; more is refused before any expansion
+BRACE_OVERFLOW = UNKNOWN_DIRECTORY   # the word that stands for "too many": it is no allowed target, so the deletion is refused
+
+
+def brace_targets(word, total=BRACE_TARGET_LIMIT):
+    """Every word that the shell makes of `word` for the deletion guard. A list that `brace_expand` would cut is split at its first group instead
+    and each piece is expanded on its own (so a long list of harmless names does not hide the dangerous one); more than `total` words in all
+    end with `BRACE_OVERFLOW`, which the guard refuses. Never drops a word."""
+    if word.count('{') > BRACE_GROUPS_LIMIT:   # the work grows with the groups times the length: not read, refused
+        return [word, BRACE_OVERFLOW]
+    left = [total]
+
+    def walk(text):
+        if left[0] < 0:
+            return []
+        full = brace_expand(text, 65)
+        if len(full) <= 64:
+            left[0] -= len(full)
+            return full
+        start, index, pieces = _first_group(text)
+        out = []
+        for piece in pieces:
+            out += walk(text[:start] + piece + text[index + 1:])
+            if left[0] < 0:
+                break
+        return out
+
+    try:
+        words = walk(word)
+    except RecursionError:   # nesting deeper than the stack: refused, not let through
+        return [word, BRACE_OVERFLOW]
+    return words + [BRACE_OVERFLOW] if left[0] < 0 else words
 
 
 # A component that Windows may spell otherwise than the file system does (an 8.3 short name `KUBE~1`, a trailing dot or space): realpath gives the real name
@@ -955,7 +1008,7 @@ class Guard:
     def expand_targets(targets):
         out = []
         for target in targets:
-            out += brace_expand(target)
+            out += brace_targets(target)
         return out
 
     def classify(self, cmd, depth=0):
@@ -1680,7 +1733,7 @@ def feedback_provider_message():
 
 
 PUSH_SCANS = {'gitleaks', 'leakcheck'}
-PUSH_UNGATED = {'|', '|&', ';', ';;', '\n', '&'}   # after a scan these operators let the next command run whatever the scan found (a pipe hides its status behind the last command)
+PUSH_UNGATED = {'|', '|&', ';', ';;', ';&', ';;&', '\n', '&', '||'}   # after a scan these operators let the next command run whatever the scan found (a pipe hides its status behind the last command; `||` runs it when the scan FAILED)
 PUSH_NOT_A_SCAN = {'echo', 'printf', 'grep', 'rg', 'cat', 'head', 'tail', 'ls', 'git', 'command', 'which', 'type', 'man', 'whereis'}
 
 
@@ -1719,6 +1772,8 @@ def push_gate_violation(command, depth=0, state=(False, False)):
     try:
         seen, ungated = state
         held = seen and not ungated
+        bang = False
+        skipped = False   # the command before ended with `||`: a scan after it may not run at all
         for cmd in parse(command, hidden=True):
             words = cmd.words
             excused = any(key == EXCEPT_VAR and value.strip() for key, value in cmd.assigns)
@@ -1729,11 +1784,18 @@ def push_gate_violation(command, depth=0, state=(False, False)):
                     inner.append((text, (False, False) if excused else (seen, ungated)))
                 if any(push_gate_violation(item, depth + 1, around) for item, around in inner):
                     return True
+            if not words and '!' in getattr(cmd, 'keywords', ()):
+                bang = True   # `! (scan)`: the group stands behind the `!`
             if words and _is_scan(words):
-                seen, ungated, held = True, False, False
+                negated = bang or skipped or '!' in getattr(cmd, 'keywords', ()) or '!' in words[:5]   # `! scan`: the next command runs when the scan FOUND something; the negation is this command's alone
+                seen, ungated, held = True, negated, False
             elif seen and ungated and words and not excused and _boundary_words(words) == 'git push':
                 return True
-            if seen and not held and cmd.sep in PUSH_UNGATED:
+            if words:
+                bang = False
+            skipped = cmd.sep == '||'
+            after = cmd.sep or (cmd.group_sep if cmd.group_sep == '||' or (words and _is_scan(words)) else '')   # behind a `)`: `||` always, the other operators only when the scan itself closes the group (`((true); push)` after `scan &&` stays gated)
+            if seen and not held and after in PUSH_UNGATED:
                 ungated = True
     except Exception:  # noqa: BLE001
         return False
@@ -1741,8 +1803,8 @@ def push_gate_violation(command, depth=0, state=(False, False)):
 
 
 def push_gate_message():
-    return ('Zablokowano (guard-commands, bramka push): `git push` w tej samej komendzie co skan sekretów (gitleaks, leakcheck) połączony przez `|`, `;`, `&` albo nową linię nie czeka '
-            'na wynik skanu (potok ukrywa jego status, `;` go ignoruje). Połącz je przez `&&` albo uruchom skan osobną komendą, odczytaj wynik i dopiero wtedy wypchnij; '
+    return ('Zablokowano (guard-commands, bramka push): `git push` w tej samej komendzie co skan sekretów (gitleaks, leakcheck) połączony przez `|`, `;`, `&`, `||`, `!` przed skanem albo nową linię nie czeka '
+            'na wynik skanu (potok ukrywa jego status, `;` go ignoruje, `||` i `!` uruchamiają push przy złym wyniku). Połącz je przez `&&` albo uruchom skan osobną komendą, odczytaj wynik i dopiero wtedy wypchnij; '
             'wyjątek: SKILLSYNC_GUARD_EXCEPT=\'<powód>\' przed `git push`.')
 
 

@@ -152,8 +152,8 @@ def problems_matrix(ci, cells=None):
         errs.append(f"shards per system: {ci_plan.SHARDS_BY_OS} (the macOS pool is about 5 jobs)")
     if job.get("timeout-minutes") != TEST_TIMEOUT:
         errs.append(f"timeout test: {job.get('timeout-minutes')}")
-    if ci["jobs"].get("e2e", {}).get("timeout-minutes") != 45:
-        errs.append("timeout e2e != 45")
+    if ci["jobs"].get("e2e", {}).get("timeout-minutes") != 60:
+        errs.append("timeout e2e != 60")
     if job.get("continue-on-error") != TEST_CONTINUE_ON_ERROR:
         errs.append(f"test: continue-on-error {job.get('continue-on-error')!r}")
     conc = ci.get("concurrency") or {}

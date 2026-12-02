@@ -120,10 +120,12 @@ class Base(wtt.Layout):
 
     # --- layout
     def worktree(self, name, *, runs=False, marker=False) -> Path:
+        """`runs`: a worktree with a run that is attached to the status page, so the server gives it a tab without a pin; `marker`: excluded."""
         wt = self.add_worktree(name)
         wtt.write(wt / ".github" / ".skillsync.yaml", "skills: [dashboard]\n")
         if runs:
             self.run_dir(wt)
+            wtt.attach(wt)
         if marker:
             wtt.write(wt / ".skillsync" / "no-dashboard", "")
         return wt
@@ -337,8 +339,9 @@ class FreshWorktree(Base):
         wt = self.worktree("fresh")
         wtt.write(wt / "docs" / "plans" / "2026-11-01-demo.md", "# Plan\n\nStatus: approved\n")
         self.assertFalse(dw.has_trace(str(wt), str(self.main)), "precondition: R1 would skip this worktree")
+        self.assertFalse(dw.is_attached(str(wt)), "precondition: it is not attached either")
         _proc, _read, approve = self.start_project()
-        self.assertNotIn(self.tab_of(wt), tab_ids(self.record_at(approve)), "precondition: a worktree without a trace is not registered by itself")
+        self.assertNotIn(self.tab_of(wt), tab_ids(self.record_at(approve)), "precondition: a worktree that is not attached is not registered by itself")
         result = self.cli("serve", str(wt))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(ADDRESS.match(result.stdout.strip().splitlines()[-1])["tab"], self.tab_of(wt))
@@ -645,7 +648,7 @@ class PinnedWinsOverUnpinnedAtTheLimit(Base):
             self.worktree(f"busy{index:02d}", runs=True)
         latecomer = self.worktree("latecomer")
         _proc, _read, approve = self.start_project()
-        self.assertLessEqual(len(tab_ids(self.record_at(approve))), 16)
+        self.assertEqual(len(tab_ids(self.record_at(approve))), 16, "control: the visible tabs are full")
         self.assertIn("main", tab_ids(self.record_at(approve)))
         result = self.cli("serve", str(latecomer))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1474,6 +1477,13 @@ class VictimOfTheLimitSurvivesAFailedPin(Base):
         self.assertIn(self.tab_of(self.late), after)
         self.assertEqual(len(before - after), 1, "one tab made room")
         self.assertEqual(len(after), 16)
+
+    def test_the_victim_of_the_swap_is_gone_for_the_limit_and_its_tombstone_says_so(self) -> None:
+        """CORE-2100 2b: a tab pushed out by a pinned `serve` is hidden over the limit, not removed: its 410 says `limit`."""
+        before = set(self.registry.ids())
+        self.assertTrue(self.watcher.run_once())
+        victim = (before - set(self.registry.ids())).pop()
+        self.assertEqual(self.registry.gone_reason(victim), "limit")
 
     def test_the_listeners_never_hear_of_seventeen_tabs_during_the_swap(self) -> None:
         """The state file is written by a listener: a reader that comes between the new tab and the removal of the victim must not see 17."""

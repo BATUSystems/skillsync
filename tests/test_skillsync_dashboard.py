@@ -58,6 +58,8 @@ def normalized(data, head=None):
         worktree['path'] = '<root>'
         if worktree['mainPath']:
             worktree['mainPath'] = '<main>'
+    if 'milestoneSource' in data:
+        data['milestoneSource']['path'] = '<root>'
     data['generatedAt'] = '2026-01-12T12:00:00+00:00'
     data['app']['version'] = '<version>'
     text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + '\n'

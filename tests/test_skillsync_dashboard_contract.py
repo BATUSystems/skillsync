@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'tests' / 'fixtures' / 'dashboard'
 CONTRACT_DOC = ROOT / 'docs' / 'dashboard-contract.md'
-CASES = ('empty', 'plan-in-progress', 'spec-act', 'run-mode', 'silence', 'readiness-blocked', 'questions', 'cp-ready', 'timing', 'eta')
+CASES = ('empty', 'plan-in-progress', 'spec-act', 'run-mode', 'silence', 'readiness-blocked', 'questions', 'cp-ready', 'timing', 'eta', 'milestones')
 GENERATED_BY_LINK = {'.mcp.json', '.claude', '.github', '.gitignore', 'AGENTS.md', 'CLAUDE.md'}
 FORBIDDEN_IN_INPUT = ('/home/', '@')  # ogólne wzorce; nazwy prywatne pilnuje leakcheck (strażnik), nie źródło testu
 MODES = {'plan', 'spec', 'run', 'none'}
@@ -31,7 +31,8 @@ TOP = {
 }
 ETA = ({'operation': str, 'until': str, 'untilIso': STR_OR_NONE, 'untilOriginalIso': STR_OR_NONE, 'since': str, 'steps': list, 'paused': bool,
         'shiftSeconds': int}, {})
-OPTIONAL_TOP = {'estimates': list}   # CORE-1150-ETA: only when the checkpoints hold `eta:` lines
+OPTIONAL_TOP = {'estimates': list,   # CORE-1150-ETA: only when the checkpoints hold `eta:` lines
+                'milestoneSource': dict, 'milestones': list, 'releases': list, 'milestoneFindings': list}   # CORE-2100-MILESTONE: only with milestone files or `Milestone:` lines
 # Pola obiektów zagnieżdżonych: wymagane (typ) i opcjonalne (opcjonalne tylko gdy opisane w kontrakcie jako opcjonalne).
 NESTED = {
     'app': ({'name': str, 'version': str}, {}),
@@ -61,7 +62,7 @@ WORKTREE = ({'kind': str, 'name': str, 'path': str, 'mainPath': STR_OR_NONE}, {}
 WORKTREE_KINDS = {'main', 'worktree'}
 PLAN = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'statusText': STR_OR_NONE, 'date': STR_OR_NONE, 'mtime': str,
          'fileSha': STR_OR_NONE, 'pr': (dict, type(None))}, {})
-PLAN_ROW = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'spec': STR_OR_NONE, 'run': STR_OR_NONE}, {})
+PLAN_ROW = ({'path': str, 'title': str, 'status': STR_OR_NONE, 'spec': STR_OR_NONE, 'run': STR_OR_NONE}, {'milestone': str})
 ACT = ({'key': str, 'roman': str, 'name': str, 'state': str, 'status': STR_OR_NONE, 'detail': STR_OR_NONE,
         'stages': list}, {'warning': STR_OR_NONE, 'percent': int, 'linkWarning': STR_OR_NONE})
 STAGE = ({'label': str, 'done': bool, 'tip': str, 'key': STR_OR_NONE}, {'state': str, 'since': str})
@@ -98,6 +99,22 @@ EXPERT_ITEM = ({'id': str, 'runSlug': str, 'text': str, 'blocking': bool, 'addre
 PROTOTYPE_ROW = ({'slug': str, 'iteration': (int, type(None)), 'screens': int, 'accepted': int, 'stale': int, 'threads': dict,
                   'commentsAfterAcceptance': dict, 'gate': str, 'writing': (dict, type(None))}, {'title': str})
 EXPERT_RUN = ({'slug': str, 'open': int, 'blocking': int, 'url': str}, {'addressees': (str, list)})
+COUNTS = ({'packages': dict, 'requirements': dict}, {})
+MILESTONE_ROW = ({'id': STR_OR_NONE, 'path': str, 'title': str, 'status': STR_OR_NONE, 'dependsOn': list, 'ready': bool, 'blockedBy': list,
+                  'progress': dict, 'packages': list, 'releases': list, 'gates': list, 'decisions': list, 'opinions': list,
+                  'tracker': (dict, type(None)), 'issues': list}, {})
+MILESTONE_PACKAGE = ({'id': str, 'title': str, 'release': STR_OR_NONE, 'received': (dict, type(None)), 'ready': bool, 'blockedBy': list}, {})
+MILESTONE_BLOCKER = ({'code': str, 'ref': STR_OR_NONE, 'path': STR_OR_NONE}, {'worktree': str})
+MILESTONE_SOURCE = ({'path': str, 'branch': STR_OR_NONE}, {})
+MILESTONE_SLICE = ({'version': STR_OR_NONE, 'state': str, 'packages': dict, 'requirements': dict}, {})
+MILESTONE_GATE = ({'id': str, 'title': str, 'before': STR_OR_NONE, 'result': STR_OR_NONE}, {})
+MILESTONE_DECISION = ({'id': str, 'when': str, 'question': str, 'choice': str, 'source': str}, {})
+MILESTONE_OPINION = ({'date': str, 'text': str}, {})
+MILESTONE_ISSUE = ({'code': str, 'severity': str, 'line': (int, type(None))}, {})
+RELEASE_ROW = ({'version': str, 'status': STR_OR_NONE, 'date': STR_OR_NONE, 'milestones': list, 'issues': list}, {})
+RELEASE_MILESTONE = ({'id': STR_OR_NONE, 'state': str, 'packages': dict, 'requirements': dict}, {})
+MILESTONE_FINDING = ({'code': str, 'severity': str, 'path': STR_OR_NONE, 'line': (int, type(None)), 'message': str}, {'worktree': str})
+BLOCKER_CODES = {'milestone-status', 'milestone-dependency', 'package-dependency', 'open-gate', 'has-plan', 'received', 'dropped', 'data-error'}
 
 
 def load(case):
@@ -313,6 +330,50 @@ class DashboardContract(unittest.TestCase):
         self.assertIsNotNone(cp['given']['at'])
         self.each(after['approvals']['actions'], ACTION, 'cp-ready after: approvals.actions')
         self.assertEqual(after['project']['worktree'], cp_ready['project']['worktree'])
+
+    def test_milestone_fields_follow_the_contract(self):
+        """CORE-2100-MILESTONE: the four keys only in the case with milestone files and `Milestone:` lines (K9), rows of the spec."""
+        for case in CASES:
+            data = json.loads(load(case)[1])
+            keys = {'milestoneSource', 'milestones', 'releases', 'milestoneFindings'}
+            present = {key for key in keys if key in data}
+            self.assertEqual(present, keys if case == 'milestones' else set(), case)
+            if case != 'milestones':
+                self.assertFalse([row for row in data['plans'] if 'milestone' in row], case)
+        data = json.loads(load('milestones')[1])
+        self.check_shape(data['milestoneSource'], MILESTONE_SOURCE, 'milestoneSource')
+        self.assertEqual(data['milestoneSource'], {'path': '<root>', 'branch': None})
+        self.each(data['milestones'], MILESTONE_ROW, 'milestones')
+        for row in data['milestones']:
+            self.check_shape(row['progress'], COUNTS, 'milestones.progress')
+            self.each(row['packages'], MILESTONE_PACKAGE, 'milestones.packages')
+            self.each(row['blockedBy'], MILESTONE_BLOCKER, 'milestones.blockedBy')
+            for package in row['packages']:
+                self.each(package['blockedBy'], MILESTONE_BLOCKER, 'milestones.packages.blockedBy')
+                self.assertLessEqual({item['code'] for item in package['blockedBy']}, BLOCKER_CODES)
+                self.assertEqual(package['ready'], not package['blockedBy'])
+            self.each(row['releases'], MILESTONE_SLICE, 'milestones.releases')
+            self.assertNotIn(None, [part['version'] for part in row['releases'][:-1]], 'the unassigned slice comes last')
+            self.each(row['gates'], MILESTONE_GATE, 'milestones.gates')
+            self.each(row['decisions'], MILESTONE_DECISION, 'milestones.decisions')
+            self.each(row['opinions'], MILESTONE_OPINION, 'milestones.opinions')
+            self.each(row['issues'], MILESTONE_ISSUE, 'milestones.issues')
+            self.assertIsNone(row['tracker'])
+        self.each(data['releases'], RELEASE_ROW, 'releases')
+        for row in data['releases']:
+            self.each(row['milestones'], RELEASE_MILESTONE, 'releases.milestones')
+            self.each(row['issues'], MILESTONE_ISSUE, 'releases.issues')
+        self.each(data['milestoneFindings'], MILESTONE_FINDING, 'milestoneFindings')
+        self.assertEqual([(item['code'], item['path']) for item in data['milestoneFindings']], [('unknown-plan-link', 'docs/plans/2026-01-11-raport.md')])
+        self.assertEqual({row['path']: row.get('milestone') for row in data['plans']},
+                         {'docs/plans/2026-01-10-widok.md': 'M2/P3', 'docs/plans/2026-01-11-raport.md': 'M7/P1'})
+        m2 = next(row for row in data['milestones'] if row['id'] == 'M2')
+        self.assertEqual([(part['version'], part['state']) for part in m2['releases']], [('2.1.0', 'complete'), ('2.2.0', 'open'), (None, 'open')])
+        p3 = next(package for package in m2['packages'] if package['id'] == 'P3')
+        self.assertEqual(p3['blockedBy'], [{'code': 'has-plan', 'path': 'docs/plans/2026-01-10-widok.md', 'ref': 'P3'}])
+        doc = CONTRACT_DOC.read_text(encoding='utf-8')
+        for key in ('milestoneSource', 'milestones', 'releases', 'milestoneFindings', 'plans[].milestone'):
+            self.assertIn(f'`{key}`', doc, key)
 
     def test_top_level_keys_documented(self):
         doc = CONTRACT_DOC.read_text(encoding='utf-8')

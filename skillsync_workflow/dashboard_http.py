@@ -788,6 +788,10 @@ def _who_fields(who: dict | None) -> dict:
     return {key: who[key] for key in ("by", "role", "session") if who.get(key)}
 
 
+_MS_SIG_LOCK = threading.Lock()
+_MS_SIGS: dict = {}   # (source, worktree checkouts) -> (time, token of the board that made it, signature): `Board._milestone_signature`
+
+
 class Board:
     """Server state: project, file watcher and the version counter for SSE. The status itself is `build_status`."""
 
@@ -836,6 +840,10 @@ class Board:
         self._store: tuple[float, Path] | None = None
         self._proto = (0.0, False)
         self._accept: tuple[tuple, float, dict] = ((), 0.0, {})
+        self._ms_lock = threading.Lock()
+        self._ms_fields: tuple | None = None   # (key, time, fields) of `milestone_fields`: computed once per change of the watched files, not per request
+        self._ms_watch: tuple | None = None    # (time, source, worktree checkouts) of `_milestone_watch`
+        self._ms_token = object()   # who made a shared signature of the milestones (`_milestone_signature`)
         self._sig = self.signature()
 
     def manifest(self) -> dict:
@@ -855,6 +863,10 @@ class Board:
         self.last_request = self.clock() if now is None else now
 
     def watched_paths(self) -> list[Path]:
+        """Every file the watcher looks at: those of this tab and those of the milestones (`_milestone_paths`, statted by `_milestone_signature`)."""
+        return self._own_paths() + self._milestone_paths()
+
+    def _own_paths(self) -> list[Path]:
         paths: list[Path] = [self.root / MANIFEST]
         for d in engine.DOC_DIRS:
             base = self.root / d
@@ -942,9 +954,133 @@ class Board:
             pass
         return paths
 
+    MILESTONE_WATCH_FILES = 200   # newest `M*.md` names of the milestone folder of the source (the parser reads at most `milestones.MAX_FILES` = 200)
+    MILESTONE_WATCH_WORKTREES = 64   # entries of `<common>/worktrees/`, in the order and to the limit of the parser (`milestone_source.MAX_WORKTREES`)
+    MILESTONE_SIG_SHARE_S = 0.5   # the stat pass of one source is shared by the other tabs of the same pass of the observer (see `_milestone_signature`)
+
+    def _milestone_watch(self) -> tuple:
+        """`(source, worktree checkouts)` the milestone fields of this tab are read from (CORE-2100), from `.git` files only (no `git`), kept
+        `STORE_TTL_S` seconds: the source checkout (`milestone_source.detect_source`; None when it cannot be detected) and, only when the source has
+        the files, the checkouts named by the `gitdir` files of the linked worktrees of its repository (unverified: watching is a `stat`, never a
+        read), in the order of the parser (newest names first, at most `MILESTONE_WATCH_WORKTREES`). A project without milestone files watches nothing
+        more. A source whose repository cannot be read (`Undetectable`, a race with a removed worktree) watches its own files only."""
+        now = time.monotonic()
+        cached = self._ms_watch
+        if cached is not None and now - cached[0] < self.STORE_TTL_S:
+            return cached[1], cached[2]
+        source, checkouts = None, []
+        try:
+            from . import milestone_source as msrc
+            from . import milestones as ms
+            try:
+                source = Path(msrc.detect_source(self.root))
+            except msrc.Undetectable:
+                source = None
+            if source is not None and any(os.path.lexists(source / rel) for rel in (ms.MILESTONE_DIR, ms.RELEASES_PATH)):
+                checkouts.append((source, ""))   # the source itself (a worktree tab does not watch its plans otherwise)
+                try:
+                    location = msrc.locate(str(source))
+                except msrc.Undetectable:
+                    location = None
+                if location is not None:
+                    base = os.path.join(location.common_dir, "worktrees")
+                    names = sorted(os.listdir(base), reverse=True) if os.path.isdir(base) else []
+                    for name in names[:self.MILESTONE_WATCH_WORKTREES]:
+                        try:
+                            value = engine.read_text(Path(base, name, "gitdir"), 4096).strip()
+                        except (OSError, ValueError):
+                            continue
+                        checkout = os.path.dirname(os.path.normpath(os.path.join(base, name, value)))
+                        checkouts.append((Path(checkout), location.relative or ""))
+        except (OSError, ValueError, ImportError):
+            pass
+        self._ms_watch = (now, source, checkouts)
+        return source, checkouts
+
+    def _milestone_paths(self) -> list[Path]:
+        """The files the milestone view depends on (`_milestone_files`, as paths)."""
+        return [Path(path) for path in self._milestone_files()]
+
+    def _milestone_files(self) -> list[str]:
+        """The files the milestone view depends on: the milestone files, the release plan, the cache of the tracker reads and the manifest of the
+        source checkout; for the source and every worktree its `docs/plans` (the folder and as many newest names as the parser reads,
+        `milestone_source.MAX_PLANS`: a changed plan with a `Milestone:` line changes the readiness) and the markers that exclude a worktree from
+        the page or attach it (`.skillsync/no-dashboard`, `.skillsync/dashboard-attach`, in the checkout and in the project directory: the fields
+        name nothing of an excluded worktree, so a new marker must give new fields). Strings, not `Path`: at the limits (64 worktrees with 1000
+        plans) the observer stats 64 000 names per pass."""
+        source, checkouts = self._milestone_watch()
+        if source is None:
+            return []
+        from . import milestone_source as msrc
+        from . import milestone_tracker as mt
+        from . import milestones as ms
+        join = os.path.join
+        top = os.fspath(source)
+        paths = [join(top, *ms.RELEASES_PATH.split("/")), join(top, *mt.CACHE_PATH.split("/")), join(top, *MANIFEST.split("/"))]
+        folders = [(join(top, *ms.MILESTONE_DIR.split("/")), self.MILESTONE_WATCH_FILES)]
+        for checkout, relative in checkouts:
+            checkout = os.fspath(checkout)
+            project = join(checkout, relative) if relative else checkout
+            for base in dict.fromkeys((checkout, project)):
+                paths.extend((join(base, ".skillsync", "no-dashboard"), join(base, ".skillsync", "dashboard-attach")))
+            folders.append((join(project, "docs", "plans"), msrc.MAX_PLANS))
+        for folder, limit in folders:
+            paths.append(folder)
+            try:
+                if os.path.isdir(folder) and not os.path.islink(folder):
+                    names = sorted((name for name in os.listdir(folder) if name.endswith(".md")), reverse=True)[:limit]
+                    prefix = folder + os.sep
+                    paths.extend(prefix + name for name in names)
+            except OSError:
+                continue
+        return paths
+
+    def _milestone_signature(self) -> tuple:
+        """`(path, mtime_ns, size)` of `_milestone_paths` that exist. Every tab of one project watches the same source, so one pass of the observer
+        stats it once: a tab takes the signature another tab made less than `MILESTONE_SIG_SHARE_S` seconds ago; its own signature it always makes
+        again (a tab checked twice sees its own change at once). A change between the two is seen at the next pass."""
+        source, checkouts = self._milestone_watch()
+        if source is None:
+            return ()
+        key = (str(source), tuple(str(checkout) for checkout, _relative in checkouts))
+        now = time.monotonic()
+        with _MS_SIG_LOCK:
+            hit = _MS_SIGS.get(key)
+        if hit is not None and hit[1] is not self._ms_token and now - hit[0] < self.MILESTONE_SIG_SHARE_S:
+            return hit[2]
+        sig = []
+        stat_of = os.stat
+        for path in self._milestone_files():
+            try:
+                info = stat_of(path)
+            except OSError:
+                continue
+            sig.append((path, info.st_mtime_ns, info.st_size))
+        found = tuple(sig)
+        with _MS_SIG_LOCK:
+            _MS_SIGS[key] = (now, self._ms_token, found)
+            while len(_MS_SIGS) > 64:   # one entry per source of the server; a bound for a long-lived process
+                _MS_SIGS.pop(next(iter(_MS_SIGS)))
+        return found
+
+    MILESTONE_CACHE_S = 30.0   # a safety net: the fields are computed again after this many seconds even when nothing watched has changed
+
+    def milestone_fields(self, root, plans) -> dict:
+        """`dashboard._milestone_fields`, kept while the watched files are the same (`version`) and the plan links of this tab are the same: the
+        project data is computed once per change, not for every request (spec, "Serwer liczy dane projektu raz na odświeżenie")."""
+        key = (self.version, tuple((row.get("path"), row.get("status"), tuple(row["milestoneLine"])) for row in plans if row.get("milestoneLine")))
+        with self._ms_lock:
+            hit = self._ms_fields
+            if hit is not None and hit[0] == key and time.monotonic() - hit[1] < self.MILESTONE_CACHE_S:
+                return json.loads(hit[2])
+            fields = engine._milestone_fields(root, plans)
+            frozen = json.dumps(fields, ensure_ascii=False)
+            self._ms_fields = (key, time.monotonic(), frozen)
+        return json.loads(frozen)
+
     def signature(self) -> tuple:
         sig = []
-        for p in self.watched_paths():
+        for p in self._own_paths():
             try:
                 st = p.stat()
                 sig.append((str(p), st.st_mtime_ns, st.st_size))
@@ -956,6 +1092,9 @@ class Board:
             for marker in protos.glob("*/.writing.json"):
                 valid = engine.prototype_writing(self.root, marker.parent.name) is not None
                 sig.append((f"writing:{marker.parent.name}", int(valid), 0))
+        milestones = self._milestone_signature()
+        if milestones:   # one entry: the files of the source and of the worktrees (a project without them: the signature of 2.1.x)
+            sig.append(("\x00milestones", 0, milestones))
         return tuple(sorted(sig))
 
     def check_once(self) -> bool:
@@ -1164,18 +1303,32 @@ class Board:
             self.root, plan_rel or self.default_plan, manifest=self.manifest(), approvals=self.approvals,
             session_url=self.session_url, prototype_port=self.prototype_port, version=self.version,
             ahead=lambda _root, branch, head: self.ahead(branch, head), prototype_up=self.prototype_up,
-            acceptance=lambda slug: self.prototype_acceptance(slug), overview=lambda slug: self.prototype_overview(slug))
+            acceptance=lambda slug: self.prototype_acceptance(slug), overview=lambda slug: self.prototype_overview(slug),
+            milestones=self.milestone_fields)
 
     # --- documents
+    def _milestone_doc_paths(self) -> frozenset:
+        """The paths of the group `milestones` of this tab (`dashboard.milestone_group`: only in the source checkout with the function on): the only
+        documents of the milestones that `/api/doc` serves. A tab of a worktree, a project without the function or a hand-written `docs/releases.md`
+        without a release heading has none, so such a path is a 404 there as before CORE-2100. The fields come from the cache of the status."""
+        try:
+            group = engine.milestone_group(self.root, self.milestone_fields(self.root, engine.list_plans(self.root)))
+        except Exception:  # noqa: BLE001 - no group: no document of the milestones (the page never breaks on them)
+            return frozenset()
+        return frozenset(item["path"] for item in group["items"]) if group else frozenset()
+
     def doc(self, rel: str | None) -> dict | None:
         path = engine.resolve_doc(self.root, rel)
+        if not path and engine.is_milestone_doc_rel(rel) and rel in self._milestone_doc_paths():
+            path = engine.resolve_milestone_doc(self.root, rel)
         if not path:
             return None
         size = path.stat().st_size
         text = engine.read_masked(path)   # the whole document is masked BEFORE it is parsed or rendered: this route is served on the read socket without a login
         title, _fields = engine.parse_header(text)
         # second layer, like `/api/status`: the whole answer is masked once more (the file name in `path` and in the fallback title is not part of the text)
-        return redact({"path": rel, "title": title or path.stem, "status": engine.doc_status(text)[0],
+        status = None if rel == engine.RELEASES_DOC else engine.doc_status(text)[0]   # a `Status:` there belongs to one release, not to the plan
+        return redact({"path": rel, "title": title or path.stem, "status": status,
                        "mtime": engine._iso(engine._mtime(path)), "size": size, "truncated": size > MAX_DOC_BYTES,
                        "html": render_markdown(text, rel or "")})
 
@@ -1348,7 +1501,7 @@ class TabRegistry:
         self._boards: dict[str, Board] = {}
         self._entries: dict[str, dashboard_worktrees.Entry] = {}
         self._paths: dict[str, str] = {}   # id -> the normalised path, computed once at registration (the HMAC never touches the disk)
-        self._tombs: list[tuple[str, str, float]] = []   # (id, normalised path, time), oldest first
+        self._tombs: list[tuple[str, str, float, str]] = []   # (id, normalised path, time, reason), oldest first; reason: removed | detached | inactive | limit
         self._pins: dict[str, str | None] = {}   # id -> its pin file (None: the directory the server was started in): a pinned tab outlasts the limit of the visible ones
         self._listeners: list = []   # called (without the lock) after the list of the tabs changed: the state files follow it
         self._sync_failed_at = None   # time (`_resync_clock`) of the last failed write of the state files; None after a success
@@ -1457,8 +1610,11 @@ class TabRegistry:
                 else:
                     board.foreign_origin_port, board._proto = port, (0.0, False)
 
-    def deregister(self, tab_id: str, *, tombstone: bool = True, notify: bool = True) -> None:
+    GONE_REASONS = ("removed", "detached", "inactive", "limit")
+
+    def deregister(self, tab_id: str, *, tombstone: bool = True, notify: bool = True, reason: str = "removed") -> None:
         """Remove a tab: stop its `Board` (its SSE streams end) and leave a tombstone (none with `tombstone=False`: an excluded tab must not answer 410).
+        `reason` is why the tab went (`removed`, `detached`, or `inactive` / `limit` for a worktree the view pushed out); the 410 and the page say it.
         An unknown id is ignored."""
         with self._lock:
             self._sweep()
@@ -1470,7 +1626,7 @@ class TabRegistry:
             if board is None or entry is None or path is None:
                 return
             if tombstone:
-                self._tombs.append((tab_id, path, self._now()))
+                self._tombs.append((tab_id, path, self._now(), reason if reason in self.GONE_REASONS else "removed"))
                 del self._tombs[:-self.TOMBSTONES]
         if pin:   # the pin lasts until the tab goes
             try:
@@ -1493,6 +1649,11 @@ class TabRegistry:
         with self._lock:
             self._sweep()
             return next((stone for stone in reversed(self._tombs) if stone[0] == tab_id), None)
+
+    def gone_reason(self, tab_id) -> str:
+        """Why the tab of a tombstone went: `removed`, `detached`, `inactive` or `limit` (`removed` without a tombstone)."""
+        stone = self._tombstone(tab_id) if isinstance(tab_id, str) else None
+        return stone[3] if stone is not None else "removed"
 
     def summary(self) -> list[dict]:
         """The tabs for `/api/tabs`: no secret."""
@@ -1652,7 +1813,8 @@ class TabRegistry:
                     shut = dashboard_worktrees.normalize_key(path) in excluded
                 except (OSError, ValueError):
                     shut = False
-                self.deregister(tab_id, tombstone=not shut)
+                why = reasons.get(tab_id)   # the verdict of the refresh that finally dropped the tab; no verdict = the worktree is gone
+                self.deregister(tab_id, tombstone=not shut, reason=why if why in ("inactive", "limit") else "detached" if why in ("unattached", "trace") else "removed")
                 changed = True
         return changed
 
@@ -1993,7 +2155,7 @@ PUBLIC_STATUS_KEYS = frozenset((
     "schema", "lang", "texts", "app", "project", "generatedAt", "version", "lastUpdate", "git", "plans", "planAuto", "mode", "plan", "spec", "run",
     "progress", "acts", "result", "waiting", "eta", "silence", "approvals", "delivery", "feedback", "session", "prototype", "prototypes", "docs",
     "readiness", "assumptions", "blockingQuestions", "expertQuestions", "substeps", "timing", "forecast", "estimates", "agents", "tests",
-    "worktrees", "singleOrigin"))
+    "worktrees", "singleOrigin", "milestoneSource", "milestones", "releases", "milestoneFindings"))
 PUBLIC_TABS_KEYS = frozenset(("tabs", "current", "hidden"))
 PUBLIC_TAB_KEYS = frozenset(("id", "name", "path", "kind", "branch", "head", "current", "history", "lastActivity", "waiting"))
 PUBLIC_HIDDEN_KEYS = frozenset(("name", "lastActivity", "reason"))
@@ -2045,6 +2207,8 @@ def public_status(data: dict, pseudonyms, roots) -> dict:
         shown["project"] = project
     if isinstance(shown.get("worktrees"), list):
         shown["worktrees"] = [public_tab(row) for row in shown["worktrees"]]
+    if isinstance(shown.get("milestoneSource"), dict):   # the header of the source: the name of the directory, as for the tabs; the branch stays
+        shown["milestoneSource"] = {**shown["milestoneSource"], "path": _last_part(shown["milestoneSource"].get("path"))}
     waiting = []
     for item in shown.get("waiting") or []:
         who = item.get("who")
@@ -2649,7 +2813,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 if session is not None:   # only for a signed-in request: the account of THIS session, never another one (added to the `session.url` object of the contract)
                     data["session"] = {**(data.get("session") if isinstance(data.get("session"), dict) else {}), **session}
                 masked = test_events.mask_setting(tab_board.manifest())
-                data = dashboard_tests.finalize_status(data, masked)   # secrets masked except the raw `tests` (decision 6)
+                data = engine.finalize_show(data, masked)   # secrets masked except the raw `tests` (decision 6); the milestone fields by `milestone_cli.mask`
                 if not self._signed_in():   # a signed-in account sees what `dashboard show` shows its operator
                     own = {**data["session"], "url": None} if session is not None else None   # not the link to the session of the agent
                     data = public_status(data, self._pseudonyms(), self._public_roots())
@@ -3059,7 +3223,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             seen["tab"] = tab_id[:40]
             verdict, board = self.tabs.lookup(tab_id)
             if verdict == "gone":
-                return refusal(410, "tabGone", "srv.http.tabGone")
+                reason = self.tabs.gone_reason(tab_id)
+                key = "srv.http.tabGoneInactive" if reason == "inactive" else "srv.http.tabGoneLimit" if reason == "limit" else "srv.http.tabGone"
+                return answer(410, {"error": i18n.t(lang, key, limit=dashboard_worktrees.MAX_VISIBLE), "code": "tabGone", "reason": reason})
             if board is None:
                 return refusal(404, "unknownTab", "srv.http.unknownTab")
             refused: list[tuple] = []   # the refusal of the session found right before the write (it replaces the answer of the write)
@@ -3631,14 +3797,15 @@ class PinWatcher:
             return False
         if entry.kind != "main":
             try:
-                exclude = dashboard_token.worktree_settings(self.project, self.root, self.manifest)["exclude"]
+                settings = dashboard_token.worktree_settings(self.project, self.root, self.manifest)
             except ValueError as exc:   # fail closed: the exclusion list cannot be read, so nothing is added
                 log(f"UWAGA: dashboard.worktrees nieczytelne, przypięcie {tab} odrzucone: {exc}")
                 self._refuse(pin, "nie można odczytać dashboard.worktrees.exclude")
                 return False
-            if dashboard_worktrees.is_excluded(entry.path, manifest_exclude=exclude, main_path=self.project.main_path):
+            if dashboard_worktrees.is_excluded(entry.path, manifest_exclude=settings["exclude"], main_path=self.project.main_path):
                 self._refuse(pin, "worktree jest wykluczony")
                 return False
+            entry = dashboard_worktrees.with_attach_activity(entry, settings["mode"])   # the activity `discover` gives at the next refresh
         board = registry.board(tab)
         if board is not None and dashboard_worktrees.normalize_key(board.root) == key:
             registry.pin(tab, pin["file"])   # already a tab: the pin keeps it and may bring a plan
@@ -3659,7 +3826,7 @@ class PinWatcher:
             return False
         registry.pin(tab, pin["file"])
         if victim is not None:
-            registry.deregister(victim, notify=False)
+            registry.deregister(victim, notify=False, reason="limit")
             registry._changed()   # the state file is written after the swap (also when the victim was gone already): never 17 tabs in it
         return True
 
@@ -3680,8 +3847,8 @@ class Observer:
     """The ONE background thread of a server (CORE-1180 M-4): it replaces `Board.watch_loop` per tab and the thread of the pins. Each `tick`:
 
     - pins: one `scandir` of the pin directory (`PinWatcher.poll`); a changed directory is read and the new tabs appear at once;
-    - the list of the project (every `REGISTRY_INTERVAL` seconds, project servers only): `discover` with the exclusion and `inactive_days` of the MAIN
-      manifest, then `TabRegistry.reconcile` (new worktrees become tabs, a vanished one goes after two refreshes); the pins are read in full then too;
+    - the list of the project (every `REGISTRY_INTERVAL` seconds, project servers only): `discover` with the exclusion, `inactive_days` and `mode`
+      of the MAIN manifest, then `TabRegistry.reconcile` (new worktrees become tabs, a vanished one goes after two refreshes); the pins are read in full then too;
     - the signature of the boards: only of a WATCHED board (a client of its SSE, a request for it in the last `WATCH_GRACE_S` seconds, or the only tab of
       the server: then nothing is saved), each at the `poll` of the board; a changed signature is a `change` event of that tab. The other tabs have
       the light summary the refresh keeps (`worktrees[]`: HEAD, last activity).
@@ -3788,7 +3955,7 @@ class Observer:
     run_once = tick
 
     def refresh(self) -> bool:
-        """The list of the project now: `discover` (exclusion and `inactive_days` of the main manifest, the pinned tabs kept) and `reconcile`. An unreadable
+        """The list of the project now: `discover` (exclusion, `inactive_days` and `mode` of the main manifest, the pinned tabs kept) and `reconcile`. An unreadable
         `dashboard.worktrees` changes nothing (fail closed for the additions, nothing is dropped for a typo)."""
         if self.project is None:
             return False
@@ -3800,7 +3967,7 @@ class Observer:
             self.registry.refresh_waiting()   # the flags come from the files of the tabs, not from the settings
             return False
         found = dashboard_worktrees.discover(self.project, pinned=self.registry.pinned_paths(), manifest_exclude=settings["exclude"],
-                                             inactive_days=settings["inactive_days"])
+                                             inactive_days=settings["inactive_days"], mode=settings["mode"])
         changed = self.registry.reconcile(found)
         self.registry.resync()   # a state file write that failed earlier is repeated now
         self.registry.refresh_waiting()
@@ -3809,7 +3976,8 @@ class Observer:
 
 def _prepare_registry(board: "Board", serve_plan, manifest: dict | None) -> tuple["TabRegistry", Path]:
     """The registry of the server over the `board` of the directory it was started in, and the root the state files are named after. A project server
-    (`serve_plan.kind == "project"`) gets a tab for the main checkout and each worktree that passes R1-R3 (the start directory is pinned); a standalone
+    (`serve_plan.kind == "project"`) gets a tab for the main checkout and each worktree that passes R2 and R3 and is attached (R1 in the `auto` mode;
+    the start directory is pinned); a standalone
     server has the one tab of its directory, as before."""
     project = serve_plan.project if serve_plan.kind == "project" else None
     registry = TabRegistry(board, project=project)
@@ -3827,7 +3995,8 @@ def _prepare_registry(board: "Board", serve_plan, manifest: dict | None) -> tupl
         return registry, state_root
     try:
         found = dashboard_worktrees.discover(project, pinned=[str(board.root)], manifest_exclude=settings["exclude"],
-                                             inactive_days=settings["inactive_days"], warn=lambda message: log(f"UWAGA: {message}"))
+                                             inactive_days=settings["inactive_days"], mode=settings["mode"],
+                                             warn=lambda message: log(f"UWAGA: {message}"))
         for entry in found.tabs:
             registry.register(entry)
     except Exception as exc:  # noqa: BLE001 - a broken neighbour must not stop the server: it starts with the tabs it has
