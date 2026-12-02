@@ -860,7 +860,11 @@ class ProjectCommands(PolishManifest, WorkflowFixture):
     def setUp(self):
         super().setUp()
         self.manifest['skills'] = ['dashboard']
+        # no module reads `sync.library`, and its absolute path is an `owner-path` finding of `leakcheck` when the temporary
+        # directory lies in the profile of the user (Windows)
+        self.manifest.pop('sync', None)
         self.polish_manifest()
+        self.write('.gitignore', '.skillsync/\n')   # as in a linked project: the run records of the commands hold absolute paths
         self.write('docs/specs/s.md', RISKY_SPEC)
         self.write('docs/plans/p.md', PLAN.format(status='draft'))
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True, capture_output=True, timeout=60)
