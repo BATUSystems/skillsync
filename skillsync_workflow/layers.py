@@ -508,7 +508,8 @@ class Layer:
     def as_json(self):
         return {'id': self.id, 'kind': self.kind, 'path': posix(self.path), 'subdir': self.subdir,
                 'version': self.version, 'writable': bool(self.writable), 'root': posix(self.root),
-                'synthetic': bool(self.synthetic), 'present': self.present, 'translation': self.is_translation}
+                'synthetic': bool(self.synthetic), 'present': self.present, 'translation': self.is_translation,
+                **({'implicit': True} if self.attached else {})}
 
     def __repr__(self):
         return f'Layer({self.id!r}, {self.kind!r}, {str(self.root)!r})'
@@ -1297,6 +1298,89 @@ def _order_notes(layers, notes):
         notes.append(_finding('personal-not-last', 'warning', 'The personal layer should be last in `use`', personal))
 
 
+# --------------------------------------------------------------------------- attached translation layer (Z3, Q1 A)
+
+ATTACHED_ID = 'core-en'
+ATTACHED_SUBDIR = 'layers/core-en'
+ATTACHED_LANGUAGE = 'en'
+
+
+def _attached_candidate(config):
+    """The translation layer of the core checkout (`<core checkout>/layers/core-en`), or None without a core layer. The path comes only
+    from `config.layers['core']`: never from a project, a manifest or a `--layer` value. Not read or validated here."""
+    core = config.layers.get('core')
+    if core is None or core.kind != 'core':
+        return None
+    return Layer(ATTACHED_ID, 'org', core.path, ATTACHED_SUBDIR, None, None, False, translation=True, attached=True)
+
+
+def _same_path(left, right):
+    return path_case_key(os.path.abspath(str(left))) == path_case_key(os.path.abspath(str(right)))
+
+
+def _attached_problem(candidate, ids):
+    """Why the candidate may not be attached (a message), else None. Checked BEFORE attaching, so that an invalid layer is never
+    in a LayerSet (and cannot make `LayerGate` refuse a project): the same conditions as the `blocked` findings of `check_layers`
+    plus the declaration of a translation of the core in the language `en`."""
+    if not candidate.root.is_dir():
+        return f'there is no directory {ATTACHED_SUBDIR} in the core checkout ({candidate.path})'
+    if not candidate.root_clean:
+        return f'the path {ATTACHED_SUBDIR} in the core checkout contains a symlink/junction'
+    if candidate.meta_error:
+        return f'layer.yaml is not valid ({candidate.meta_error})'
+    meta = candidate.meta
+    if meta is None:
+        return 'it has no layer.yaml'
+    wrong = [name for name, ok in (('id', meta['id'] == ATTACHED_ID), ('kind', meta['kind'] == 'org'),
+                                    ('translation_of', meta['translation_of'] == 'core'),
+                                    ('language', meta['language'] == ATTACHED_LANGUAGE)) if not ok]
+    if wrong:
+        return (f'layer.yaml is not a translation of core with id {ATTACHED_ID} and language {ATTACHED_LANGUAGE} '
+                f'(wrong: {", ".join(wrong)})')
+    if meta['version'] is None or meta['core_min'] is None:
+        return 'layer.yaml has no version or core_min'
+    if compare_versions(meta['core_min'], generator_version()) > 0:
+        return f'it needs generator >= {meta["core_min"]}'
+    missing = [item for item in meta['requires'] if item not in ids and item != ATTACHED_ID]
+    if missing:
+        return f'it requires layers that are not active ({", ".join(missing)})'
+    return None
+
+
+def attached_translation(config, ids=()):
+    """`(Layer or None, findings)`: the translation layer attached from the core checkout when the machine key `language` is `en`
+    (R3-3: the key of the machine, not the manifest; files tracked in a shared repository are Z4/F4). `ids` are the ids of the layers
+    already in the set. None without a finding when nothing is to be attached (another language, no core, a translation or an id
+    `core-en` already in the set); a `warning` finding and None when it cannot be attached: `isolation.allowed_layers` without `core-en`
+    (K16), a directory that is missing or does not validate (K6). The layer is `writable=False` and `attached=True`."""
+    if config.language != ATTACHED_LANGUAGE:
+        return None, []
+    core, candidate = config.layers.get('core'), _attached_candidate(config)
+    if candidate is None or not core.present:
+        return None, []
+    ids = set(ids)
+    if ATTACHED_ID in ids:
+        return None, []
+
+    def warn(code, text):
+        return None, [_finding(code, 'warning', f'Translation layer {ATTACHED_ID} is not attached: {text}; skills, roles and '
+                               'instructions stay in Polish', ATTACHED_ID)]
+
+    if config.allowed_layers is not None and ATTACHED_ID not in config.allowed_layers:
+        return warn('translation-layer-not-allowed', f'{ATTACHED_ID} is not in isolation.allowed_layers')
+    problem = _attached_problem(candidate, ids)
+    if problem:
+        return warn('translation-layer-invalid', problem)
+    return candidate, []
+
+
+def attached_translation_root(config):
+    """Root of the attached translation layer for `managed_roots` (W7): always (any language), but only for a clean path (no link
+    between the core checkout and the root); None otherwise."""
+    candidate = _attached_candidate(config)
+    return candidate.root if candidate is not None and candidate.root_clean else None
+
+
 def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=None):
     """Resolve the active LayerSet.
 
@@ -1344,6 +1428,12 @@ def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=N
             active.append(layer)
         else:
             notes.append(_finding('layer-absent', 'info', f'Layer {layer.id} is not present at {layer.root}; skipped', layer.id))
+    core_at = next((index for index, layer in enumerate(active) if layer.kind == 'core'), None)
+    if core_at is not None and not any(layer.is_translation for layer in active):   # never for --layer; right after the core (Q1 A)
+        attached, found = attached_translation(config, [layer.id for layer in active])
+        notes.extend(found)
+        if attached is not None:
+            active.insert(core_at + 1, attached)
     if rule:
         _order_notes(chosen, notes)
         for other in config.rules:   # the first matching rule wins, so a later rule with the very same match never takes effect
@@ -1365,6 +1455,7 @@ def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=N
 
 def _override_set(values, config, notes, project):
     active, seen = [], set()
+    ids = [parse_layer_flag(value).id for value in values]
     for value in values:
         override = parse_layer_flag(value)
         if override.id in seen:
@@ -1376,8 +1467,17 @@ def _override_set(values, config, notes, project):
         if kind is None:
             raise LayerError(f'--layer {override.id}: kind unknown (no config entry and no layer.yaml)', 'bad-layer-flag')
         writable = known.writable if known and not known.synthetic else None
+        translation, attached = bool(known and known.translation), False
+        if override.id == ATTACHED_ID:   # the status of a translation only for the computed directory (K7): the path is compared for this id only
+            candidate = _attached_candidate(config)
+            matches = candidate is not None and _same_path(candidate.root, override.path) \
+                and _attached_problem(candidate, {item.id for item in active} | set(ids)) is None
+            configured = bool(known and known.translation and _same_path(known.root, override.path))
+            translation, attached = configured or matches, matches and not configured
+            if attached:
+                writable = False
         layer = Layer(override.id, kind, override.path, '', known.source if known else None, None, writable,
-                      translation=bool(known and known.translation))
+                      translation=translation, attached=attached)
         if layer.present:
             active.append(layer)
         else:
@@ -3234,7 +3334,11 @@ def isolation_findings(config, system=None):
     def error(code, message, layer=None):
         findings.append(_finding(code, 'error', message, layer))
 
-    for layer in config.ordered_layers():
+    attached = attached_translation(config, config.layers)[0]   # only when it really is attached (language en, listed, valid)
+    configured = list(config.ordered_layers())
+    if attached is not None and not any(_path_key(item.root) == _path_key(attached.root) for item in configured):
+        configured.append(attached)
+    for layer in configured:
         if layer.id not in allowed:
             error('isolation-layer-not-allowed', f'Layer {layer.id} is configured but not in isolation.allowed_layers',
                   layer.id)
@@ -3370,14 +3474,14 @@ def layers_translations(project=None, *, update=False, system=None):
         if layerset.core is None:
             raise LayerError('No core layer is active', 'core-missing')
         if update:
-            for layer in found:   # all or none: a read-only layer stops the command before any lock is written
-                if not layer.writable:
+            for layer in found:   # all or none: a read-only layer stops the command before any lock is written (the attached one is skipped)
+                if not layer.writable and not layer.attached:
                     raise LayerError(f'Layer {layer.id} is read-only; its lock file cannot be updated', 'layer-readonly')
         rows = []
         for layer in found:
             row = {'layer': layer.id, 'language': layer.language,
                    'files': len(translations.translated_files(layer, layerset.core)), 'changed': []}
-            if update:
+            if update and not layer.attached:
                 row['changed'] = translations.update_lock(layer, layerset.core)[1]
             rows.append(row)
         findings = translations.conformance_findings(layerset)

@@ -180,6 +180,7 @@ class ConfigParsingTest(ConfigCase):
     def test_config_path_reads_the_environment_each_time(self):
         self.assertEqual(layers.config_path(), self.config_file)
         with mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': ''}):
+            os.environ.pop('SKILLSYNC_FORBID_REAL_CONFIG', None)   # this test reads the default path of the ISOLATED HOME on purpose; the guard is tested in test_skillsync_i18n
             self.assertEqual(layers.config_path(), Path(self.env['HOME']) / '.config' / 'skillsync' / 'config.yaml')
 
     def test_cli_reads_the_config_set_after_it_was_imported(self):

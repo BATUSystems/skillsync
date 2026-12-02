@@ -1690,6 +1690,9 @@ def managed_roots(layerset) -> list[Path]:
     cache and `legacy_library` (old library, recognised only to clean up after migration)."""
     roots = [layer.root for layer in layerset.layers]
     roots += [layer.root for layer in layerset.config.layers.values()]
+    attached = _layers_module().attached_translation_root(layerset.config)   # also at language pl: links of an earlier `en` stay recognised (W7)
+    if attached is not None:
+        roots.append(attached)
     roots.append(_layers_module().composed_root())
     if layerset.config.legacy_library:
         roots.append(Path(layerset.config.legacy_library))
