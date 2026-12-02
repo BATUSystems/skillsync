@@ -211,7 +211,7 @@ nie zapisuje niczego w tym projekcie.
 | `the composite links to … outside the layer set of its record` | kompozyt powstał z większej liczby warstw, niż ma zestaw | jak wyżej |
 | `no composite record for <skill>` | dowiązany kompozyt bez wpisu w rejestrze | skopiuj zmianę do warstwy ręcznie, usuń plik, uruchom `link` |
 | `the text before SKILLSYNC:BASE-END is the preamble of the layers …` | plik wygenerowano z innego zestawu niż jego bieżący | odłóż edycję, uruchom `link`, nanieś ją ponownie |
-| `tracked in git, and the version in git is not the copy link made` | tryb kopii: plik roli albo skilla śledzony w gicie ma w indeksie inną treść niż kopia z `link` (np. po `git pull`), albo git nie umie tego powiedzieć | przenieś zmianę do warstwy ręcznie; `link` tylko wtedy, gdy ma wrócić wersja z warstwy |
+| `tracked in git, and the version in git is not …` albo `git cannot tell …` | tryb kopii: plik roli albo skilla śledzony w gicie ma w indeksie inną treść niż kopia z `link` (np. po `git pull`), albo git nie umie tego powiedzieć | przenieś zmianę do warstwy ręcznie; gdy ma wrócić wersja z warstwy, usuń plik roli albo **cały katalog skilla** i uruchom `link` (sam `link` zmienionej kopii nie nadpisuje) |
 
 `link` w tych sytuacjach tylko ostrzega (`not adopted (…)`) i mówi, gdzie została edycja (`the edit stays in <ścieżka>`). Dwie różne edycje tego samego pliku
 warstwy w jednym `link`: zapisana zostaje pierwsza, druga dostaje ostrzeżenie `was also changed differently in another copy`. Gdy rejestru kompozytów nie da się

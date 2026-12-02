@@ -99,9 +99,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
-- **Security: `push` in copy mode no longer sends content that arrived through git to a layer.** A changed role or skill file that git tracks and
+- **Security: `push` in copy mode refuses a changed copy that git put in place.** A changed role or skill file that git tracks and
   whose version in the index is not the copy `link` made (or git cannot tell) is now `[conflict]`: exit code 2 and nothing written, where it was written
-  to the layer before. An uncommitted edit of a tracked copy and a new file in a tracked skill go to the layer as before
+  to the layer before. An uncommitted edit goes to the layer as before while the index holds the copy of `link`. Known limits: a new file in a tracked
+  skill (also a pulled one), an uncommitted overwrite and a file behind a linked parent directory still go to the layer
   ([docs/upgrading.md](docs/upgrading.md), section "Przejście 2.3.0 → 2.4.0").
 - **A copy refreshed by `link` is seen by `git status`.** Files copied into a project no longer keep the times of their source: new content of the same
   size with the time of the previous copy could look unchanged to git (seen on Windows).

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -18,7 +19,7 @@ import test_skillsync_attached_translation as attached  # noqa: E402
 import test_skillsync_file_language_f4a as f4a  # noqa: E402
 import test_skillsync_role_language_f4b as f4b  # noqa: E402
 from layers_helpers import SKILLSYNC, git, generator_version, make_layer, needs_os_symlinks, tree_snapshot  # noqa: E402
-from skillsync_workflow import layers, rolestate  # noqa: E402
+from skillsync_workflow import cli, filestate, layers, rolestate  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
 COPILOT, CLAUDE, ROLE, TOML = f4a.COPILOT, f4a.CLAUDE, f4b.ROLE, f4b.TOML
@@ -293,6 +294,47 @@ class HandWrittenReplacedCopyTest(PushLanguageCase):
     def test_a_hand_written_skill_file_is_not_pushed(self):
         rel = f'{f4b.SKILL}/SKILL.md'
         self.assert_refused(self.replaced('hand-skill', rel), rel)
+
+    def test_the_advised_way_back_restores_the_version_of_the_layer(self):
+        """`link` alone keeps a changed copy, so the message says to delete the role file or the whole skill directory first."""
+        for rel, dest in ((ROLE, ROLE), (f'{f4b.SKILL}/SKILL.md', f4b.SKILL)):
+            with self.subTest(file=rel):
+                repo = self.replaced(f'back-{len(rel)}', rel)
+                code, out = self.push(repo, '--to-layer', 'core')
+                self.assertEqual(code, 2, out)
+                self.assertIn(f'delete {descend(repo.resolve(), dest)} and run `skillsync link`', out)
+                self.run_command(repo)
+                self.assertEqual(descend(repo, rel).read_text(encoding='utf-8'), f4b.HANDWRITTEN)   # control: `link` alone keeps it
+                path = descend(repo, dest)
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                self.run_command(repo)
+                self.assertNotEqual(descend(repo, rel).read_text(encoding='utf-8'), f4b.HANDWRITTEN)
+                code, out = self.push(repo, '--to-layer', 'core')
+                self.assertEqual(code, 0, out)
+
+    def test_a_version_git_cannot_show_counts_as_replaced(self):
+        project = child(self.root, 'unknown-version')
+        states = mock.Mock(**{'state.return_value': filestate.TRACKED})
+        for answer in (None, (128, b'', 'fatal')):
+            with self.subTest(answer=answer), mock.patch.object(filestate, 'run_git', return_value=answer):
+                self.assertIn('git cannot tell', cli._replaced_in_git(states, project, descend(project, ROLE), 'base'))
+        states.state.return_value = filestate.UNKNOWN
+        self.assertIn('git cannot tell', cli._replaced_in_git(states, project, descend(project, ROLE), 'base'))
+        states.state.return_value = filestate.UNTRACKED
+        self.assertIsNone(cli._replaced_in_git(states, project, descend(project, ROLE), 'base'))
+
+    def test_an_uncommitted_edit_of_a_tracked_skill_file_is_still_pushed(self):
+        """Positive control (K21): the index holds the copy of `link`, so the edit is the user's."""
+        self.checkout()
+        self.configure(language='pl', writable=True)
+        repo = self.repo('tracked-edit', language='pl', sync={'method': 'copy'})
+        self.run_command(repo)
+        rel = f'{f4b.SKILL}/SKILL.md'
+        self.track(repo, (rel,))
+        descend(repo, rel).write_text(f4b.HANDWRITTEN, encoding='utf-8')
+        code, out = self.push(repo, '--to-layer', 'core')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.layer_text('skills/feature/SKILL.md'), f4b.HANDWRITTEN)
 
     def test_an_untracked_edited_copy_is_still_pushed(self):
         """Positive control: the same hand written text in an ignored copy is an edit of this user and goes to the layer."""

@@ -4594,17 +4594,20 @@ def copy_source(layerset, kind: str, name: str) -> "Source | None":
                   {rel: layer.id for rel, (layer, _path) in files.items()})
 
 
-def _replaced_in_git(states, project_dir: Path, target: Path, base: str) -> bool:
-    """True when git, not the user, may have put another file in place of the copy `link` made: `target` is tracked and the version in the
-    index is not `base`. A state or a version git cannot tell counts as replaced."""
+def _replaced_in_git(states, project_dir: Path, target: Path, base: str) -> str | None:
+    """Why git, not the user, may have put another file in place of the copy `link` made (None = it did not): `target` is tracked and the version
+    in the index is not `base`, or git cannot tell the state or the version (which counts as replaced)."""
     rel = target.relative_to(project_dir).as_posix()
     state = states.state(rel)
+    unknown = "git cannot tell whether the file is the copy `link` made"
     if state != filestate.TRACKED:
-        return state == filestate.UNKNOWN
+        return unknown if state == filestate.UNKNOWN else None
     shown = filestate.run_git(project_dir, ["cat-file", "blob", f":./{rel}"])
     if shown is None or shown[0] != 0:
-        return True
-    return hashlib.sha256(_normalized_bytes(shown[1])).hexdigest() != base
+        return unknown
+    if hashlib.sha256(_normalized_bytes(shown[1])).hexdigest() == base:
+        return None
+    return "tracked in git, and the version in git is not the copy `link` made (a hand written or pulled file may have replaced it)"
 
 
 def sync_copies_to_library(manifest: Path, config: dict, dry_run: bool = False, writer=None) -> int:
@@ -4660,10 +4663,10 @@ def sync_copies_to_library(manifest: Path, config: dict, dry_run: bool = False, 
                 found = [one.resolve(f"agents/{name}") for one in _candidate_sets(project_dir, manifest_data, config, rel_path)]
                 if any(item is not None and tree_hash(item[1]) == current for item in found):
                     continue
-            if entry is not None and entry.get("base") is not None and _replaced_in_git(states, project_dir, target, entry["base"]):
-                writer.conflict(f"{target}: tracked in git, and the version in git is not the copy `link` made (a hand written or pulled "
-                                "file may have replaced it); nothing written - move the change into the layer by hand (git), or run "
-                                "`skillsync link` if the version of the layer should come back (local changes of the file may be lost)")
+            replaced = _replaced_in_git(states, project_dir, target, entry["base"]) if entry is not None and entry.get("base") is not None else None
+            if replaced:
+                writer.conflict(f"{target}: {replaced}; nothing written - move the change into the layer by hand (git); if the version of the "
+                                f"layer should come back, delete {dest} and run `skillsync link` (the local changes there are lost)")
                 continue
             # Every conflict stops the whole push of the project (nothing written, exit 2), as Q3.
             if entry is not None and entry.get(OUTSIDE_SOURCE):

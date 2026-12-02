@@ -104,8 +104,11 @@ pod konfliktem mówi, gdzie leży edycja i co zrobić ([layers-authoring §8](la
 
 W trybie kopii `[conflict]` (kod 2, bez zapisu) dostaje też zmieniony plik roli albo skilla śledzony w gicie, którego wersja w **indeksie** nie jest kopią
 zrobioną przez `link` (także gdy git nie umie tego powiedzieć): plik mógł przyjść przez `git pull` albo zostać zacommitowany ręcznie. Dotąd `push` wysyłał
-go do warstwy. Zmianę przenieś do warstwy ręcznie albo uruchom `skillsync link`, gdy ma wrócić wersja z warstwy (lokalne zmiany pliku mogą wtedy przepaść).
-Niezacommitowana edycja śledzonej kopii i nowy plik w śledzonym skillu idą do warstwy jak dotąd.
+go do warstwy. Zmianę przenieś do warstwy ręcznie; gdy ma wrócić wersja z warstwy, usuń plik roli albo cały katalog skilla
+i uruchom `skillsync link` (lokalne zmiany przepadają; sam `link` zmienionej kopii nie nadpisuje).
+Niezacommitowana edycja śledzonej kopii idzie do warstwy jak dotąd tylko wtedy, gdy w indeksie leży kopia z `link`: po `link`, który odświeżył
+śledzoną kopię, najpierw zacommituj odświeżenie, a potem edytuj. Nadal idą do warstwy, także gdy przyszły przez `git pull`: nowy plik w śledzonym
+skillu, niezacommitowane ręczne nadpisanie kopii i plik za dowiązanym katalogiem nadrzędnym (np. dowiązane `.claude`).
 
 #### Pliki we wspólnym repozytorium
 
