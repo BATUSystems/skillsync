@@ -1465,7 +1465,7 @@ def _cmd_plan_new(args):
 def _cmd_plan_check(args):
     try:
         root, manifest = read_project(args.path)
-        report = check_plan(root, args.doc, 'en' if args.json else i18n.resolve_language(manifest)[0])
+        report = check_plan(root, args.doc, 'en' if args.json else i18n.effective_language(manifest)[0])
     except _PLAN_FILE_ERRORS as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'plan': None, 'violations': []}
     return _emit_plan_report(report, args.json, _plan_check_lines)
