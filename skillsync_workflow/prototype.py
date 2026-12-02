@@ -791,6 +791,12 @@ def _language_of(manifest):
     return i18n.resolve_language(manifest)[0]
 
 
+def _typed_language(manifest):
+    """The language of what the author types or pastes (the `line` of the chat offer, `specLine`, `answerLine`; O2 A): the key of the
+    machine, else the manifest's, else `pl`, without a flag. The gallery and the content of the repo keep `settings['language']` (K10)."""
+    return i18n.effective_language(manifest)[0]
+
+
 def _human_language(manifest, args=None):
     """The language of what a human reads on the terminal (stderr lines, prompts): the flag `--language` of the command, else the key of the machine,
     else the manifest's, else `pl` (`i18n.effective_language`). The text fields of the JSON reports do not use it (`JSON_LANGUAGE`)."""
@@ -1511,7 +1517,7 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
     warnings += theme_warnings
     fields = {'TITLE': title, 'SLUG': slug, 'REQUIREMENTS': requirements_value}
     rendered = {name: render_template(_read_asset(paths[f'repo/{name}']), fields) for name in TEMPLATE_FILES}
-    language = _language_of(manifest)
+    language = _typed_language(manifest)   # one-off write of `lang` at create: the language of the author's machine (K10, Q4 A); the gallery keeps the manifest's
     if language != 'pl':   # the template stays Polish (`<html lang="pl"`); the project language replaces it (`{{LANG}}` would break its placeholder guard)
         rendered['index.html'] = rendered['index.html'].replace('<html lang="pl"', f'<html lang="{language}"', 1)
     if not settings['dark_theme']:
@@ -3680,7 +3686,7 @@ def _offer_os_blocked(error):
     return _blocked('write_failed', f'the chat offer cannot be made: {error or type(error).__name__} (no offer written)')
 
 
-def _offer_chat_acceptance(repo, settings, slug, screens):
+def _offer_chat_acceptance(repo, settings, slug, screens, line_language):
     """`accept <slug> --offer [--screen sN ...]` after the flag and manifest checks: PASS with the line to type, else BLOCKED."""
     if not settings['chat_accept']:
         return _blocked('chat_accept_disabled', 'prototype.chat_accept is false in .github/.skillsync.yaml')
@@ -3733,8 +3739,8 @@ def _offer_chat_acceptance(repo, settings, slug, screens):
                   'iteration': snapshot.fold['currentIteration'], 'mode': 'screens' if chosen else 'all',
                   'screens': offered, 'code': server.chat_code(offered), 'createdAt': server.format_at(now),
                   'expiresAt': server.format_at(now + CHAT_OFFER_TTL_MS)}
-        # the line to type, in the language of the manifest, also for the page (the server shows it and computes nothing)
-        record['line'] = protocol_tokens.accept_word_line(settings['language'], slug, record['iteration'], record['code'],
+        # the line to type, in the language of the machine (O2 A), also for the page (the server shows it and computes nothing)
+        record['line'] = protocol_tokens.accept_word_line(line_language, slug, record['iteration'], record['code'],
                                                           chat_offer_tag(record['offerId']), wanted if chosen else None)
         _write_chat_offer(repo, path, record)
         return record
@@ -4027,7 +4033,7 @@ def chat_acceptance(root, manifest, slug=None, screens=None, all_screens=False, 
         return _blocked('chat_flags_conflict', '--offer takes <slug> and --screen only; not with ' + ', '.join(conflict))
     if slug is None:
         return _blocked('unknown_prototype', '--offer needs <slug>')
-    return _offer_chat_acceptance(repo, settings, slug, list(screens or []))
+    return _offer_chat_acceptance(repo, settings, slug, list(screens or []), _typed_language(manifest))
 
 
 def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False, project=False, by=None, users=None, offer=False, chat=None):
@@ -5160,7 +5166,7 @@ def add_question(root, manifest, args):
     base, running = _experts_url(repo, settings)
     base = base.rstrip('/') + '/' + slug
     report = {'status': 'PASS', 'questionId': question_id, 'slug': slug, 'idempotent': not result.operations,
-              'specLine': question_spec_line(question, language=_language_of(manifest)), 'files': files, 'created': created,
+              'specLine': question_spec_line(question, language=_typed_language(manifest)), 'files': files, 'created': created,
               'ignored': [path for path in created if path.endswith(server.LOCK_SUFFIX)], 'notes': notes,
               'warnings': warnings}
     if running or public_url_of(settings)[0]:
@@ -5241,7 +5247,7 @@ def show_question(root, manifest, question_id, users=None, slug=None):
     if not document['questions']:
         return _question_fail('not_found', f'no question {question_id}')
     document['question'] = document['questions'][0]
-    document['answerLine'] = question_answer_line(document['questions'][0], language=_language_of(manifest))
+    document['answerLine'] = question_answer_line(document['questions'][0], language=_typed_language(manifest))
     return mark_untrusted(document, 'question')
 
 
@@ -5345,7 +5351,7 @@ def withdraw_question(root, manifest, question_id, slug=None, reason=None, force
     question = store.snapshot().fold['byId'][question_id]
     report = {'status': 'PASS', 'questionId': question_id, 'slug': found[0], 'state': question['state'],
               'questions': [{'id': question_id, 'slug': found[0], 'state': question['state']}],
-              'changed': bool(result.operations), 'specLine': question_spec_line(question, expert=False, language=_language_of(manifest)),
+              'changed': bool(result.operations), 'specLine': question_spec_line(question, expert=False, language=_typed_language(manifest)),
               'files': [_relative(store.path, repo)] if result.operations else []}
     stored = (question.get('withdrawn') or {}).get('reason')
     if stored is not None:
@@ -5500,20 +5506,20 @@ def wait_question(root, manifest, question_id=None, all_questions=False, since=N
                 if question is None:
                     return _question_fail('not_found', f'no question {question_id}')
                 if question['state'] == 'answered':
-                    return _wait_report('answer', question, fold, name, language=_language_of(manifest))
+                    return _wait_report('answer', question, fold, name, language=_typed_language(manifest))
                 if question['state'] == 'withdrawn':
                     return _question_fail('withdrawn', f'question {question_id} was withdrawn')
             else:
                 ready = [item for item in fold['questions'] if item['state'] == 'answered' and item['recorded'] is None]
                 if ready:
-                    return _wait_report('answer', ready[0], fold, name, language=_language_of(manifest), pending=[item['id'] for item in ready])
+                    return _wait_report('answer', ready[0], fold, name, language=_typed_language(manifest), pending=[item['id'] for item in ready])
             # `--after` names an operation of one run's file: in the other files the events after its time count
             in_file = after is not None and any(operation.get('id') == after for operation in snapshot.operations)
             events = (_question_events(snapshot, wanted, since_at, after) if after is None or in_file
                       else _question_events(snapshot, wanted, after_at, None))
             if events:
                 first = events[0]
-                return _wait_report(first['event'], first['question'], fold, name, language=_language_of(manifest), opId=first['opId'], by=first['by'], at=first['at'])
+                return _wait_report(first['event'], first['question'], fold, name, language=_typed_language(manifest), opId=first['opId'], by=first['by'], at=first['at'])
         if time.monotonic() >= deadline:
             return {'status': 'TIMEOUT', 'reason': 'no new answer or comment on the question(s)'}
         time.sleep(min(max(0.2, float(interval)), max(0.0, deadline - time.monotonic())) or 0.2)

@@ -29,6 +29,8 @@ from tests.test_skillsync_prototype import CLI, PrototypeFixture  # noqa: E402
 from tests.test_skillsync_prototype_accept import CliProject, SECRET_PW, make_project_users  # noqa: E402
 import tests.test_skillsync_prototype_accept as accept_module  # noqa: E402  (a module, so that its test classes are not collected here)
 from tests.test_skillsync_prototype_server import setUpModule, tearDownModule  # noqa: E402,F401  (strażnik katalogu)
+from tests.test_skillsync_prototype_chat_accept import ChatProject  # noqa: E402
+from tests.test_skillsync_prototype_question_cli import QA, QuestionCase  # noqa: E402
 
 POLISH_LETTERS = re.compile('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]')
 ANNOUNCE = re.compile(r'^Serwer prototypów: (http://127\.0\.0\.1:(\d+)/) \(Ctrl\+C kończy\)$')
@@ -276,6 +278,180 @@ class JsonLanguageWrapperTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             wrapped(None)
         self.assertEqual((seen, ps.get_language()), (['en'], 'pl'))
+
+
+# O2 A (R3-5, K10, L2 A): what the author types or pastes (the `line` of the chat offer, `specLine`, `answerLine`) is in the effective language
+# of the machine: key of the machine > key of the manifest > `pl`, without a flag. (machine, manifest) -> language of the typed text:
+TYPED = tuple((machine, manifest, machine or manifest or 'pl') for machine in (None, 'pl', 'en') for manifest in (None, 'pl', 'en'))
+
+
+class TypedLineLanguageTests(LanguageSettings, ChatProject):
+    """The `line` of `accept --offer` and its check by `accept --chat`."""
+
+    def test_the_offer_line_is_in_the_effective_language_of_the_machine(self):
+        seen = set()
+        for machine, manifest, language in TYPED:
+            with self.subTest(machine=machine, manifest=manifest):
+                self.setting(machine, manifest)
+                line = self.offer('alpha')['line']
+                words = line.split(' ')
+                expected = ('AKCEPTUJĘ', 'wszystkie') if language == 'pl' else ('ACCEPT', 'all')
+                self.assertEqual((words[0], words[-1]), expected, line)
+                seen.add(words[0])
+        self.assertEqual(seen, {'AKCEPTUJĘ', 'ACCEPT'}, 'control: the matrix really produces both languages')
+
+    def test_the_offer_line_for_screens_starts_with_the_word_of_the_effective_language(self):
+        seen = set()
+        for machine, manifest, language in TYPED:
+            with self.subTest(machine=machine, manifest=manifest):
+                self.setting(machine, manifest)
+                line = self.offer('alpha', 's3')['line']
+                words = line.split(' ')
+                self.assertEqual((words[0], words[-1]), ('AKCEPTUJĘ' if language == 'pl' else 'ACCEPT', 's3'), line)
+                seen.add(words[0])
+        self.assertEqual(seen, {'AKCEPTUJĘ', 'ACCEPT'}, 'control: the matrix really produces both languages')
+
+    def test_the_line_in_either_language_is_accepted_whatever_the_machine_and_the_manifest_say(self):
+        """The verifier reads both languages: the English line at manifest `pl` (machine `en`) is accepted, also after the machine changed."""
+        self.setting('en', 'pl')
+        english = self.offer('alpha')['line']
+        self.assertTrue(english.startswith('ACCEPT '), english)
+        self.setting('pl', 'pl')
+        report = self.chat(english)
+        self.assertEqual(report['status'], 'PASS', report)
+        self.assertEqual(len(self.accepts()), 1)
+        # the other way round: a Polish line made at machine `pl`, checked at machine `en` with manifest `en`
+        self.setting('pl', 'pl')
+        polish = self.offer('beta')['line']
+        self.assertTrue(polish.startswith('AKCEPTUJĘ '), polish)
+        self.setting('en', 'en')
+        report = self.chat(polish)
+        self.assertEqual(report['status'], 'PASS', report)
+        self.assertEqual(len(self.accepts('beta')), 1)
+
+    def test_a_wrong_code_is_refused_in_both_languages(self):
+        """Control that the check can fail: the same line with a changed code is refused, so the PASS above is not vacuous."""
+        for machine in ('pl', 'en'):
+            with self.subTest(machine=machine):
+                self.setting(machine, None)
+                words = self.offer('alpha')['line'].split(' ')
+                prefix, tag = words[3].split('-')
+                words[3] = ('0' if not prefix.startswith('0') else '1') * len(prefix) + '-' + tag
+                report = self.chat(' '.join(words))
+                self.assertEqual(report['status'], 'BLOCKED', report)
+                self.assertEqual(self.accepts(), [])
+
+
+class TypedQuestionLinesTests(LanguageSettings, QuestionCase):
+    """`specLine` (add, withdraw) and `answerLine` (show, wait) of `prototype question`."""
+
+    TOKENS = {'pl': ('[ZAŁOŻENIE]', '[EKSPERT]', 'ekspert:'), 'en': ('[ASSUMPTION]', '[EXPERT]', 'expert:')}
+
+    def test_spec_line_follows_the_effective_language(self):
+        seen = set()
+        for number, (machine, manifest, language) in enumerate(TYPED, 1):
+            with self.subTest(machine=machine, manifest=manifest):
+                self.setting(machine, manifest)
+                qid = 'qn-%012x' % number
+                line = self.add(qid=qid)['specLine']
+                assumption, _expert, ref = self.TOKENS[language]
+                self.assertIn(assumption, line)
+                self.assertIn(f'({ref} {qid})', line)
+                self.assertNotIn(self.TOKENS['en' if language == 'pl' else 'pl'][0], line)
+                seen.add(language)
+        self.assertEqual(seen, {'pl', 'en'})
+
+    def test_answer_line_of_show_and_wait_follows_the_effective_language(self):
+        self.users(('ewa.ekspert@example.com', ['expert'], None))
+        self.add()
+        self.answer()
+        seen = set()
+        for machine, manifest, language in TYPED:
+            with self.subTest(machine=machine, manifest=manifest):
+                self.setting(machine, manifest)
+                _assumption, expert, ref = self.TOKENS[language]
+                shown = self.q('show', QA)['answerLine']
+                waited = self.q('wait', QA, '--timeout', '0', '--interval', '0.2')['answerLine']
+                for line in (shown, waited):
+                    self.assertIn(expert, line)
+                    self.assertIn(f'({ref} {QA})', line)
+                    self.assertNotIn(self.TOKENS['en' if language == 'pl' else 'pl'][1], line)
+                self.assertEqual(shown, waited)
+                seen.add(language)
+        self.assertEqual(seen, {'pl', 'en'})
+
+    def test_withdraw_spec_line_follows_the_effective_language(self):
+        self.add()
+        self.setting('en', 'pl')
+        line = self.q('withdraw', QA)['specLine']
+        self.assertIn('[ASSUMPTION]', line)
+        self.assertNotIn('[ZAŁOŻENIE]', line)
+
+    def test_the_english_row_is_read_back_by_the_record_check(self):
+        """The reader takes both languages: a row of `answerLine` made at machine `en` and manifest `pl` passes `question record`."""
+        self.users(('ewa.ekspert@example.com', ['expert'], None))
+        self.add()
+        self.answer()
+        self.setting('en', 'pl')
+        line = self.q('show', QA)['answerLine']
+        self.assertIn('[EXPERT]', line)
+        path = self.root / 'docs' / 'specs' / 'faktury.md'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(line + '\n', encoding='utf-8')
+        self.assertEqual(self.q('record', QA, '--spec', 'docs/specs/faktury.md', '--line', 1)['status'], 'PASS')
+
+
+class IndexFileIsLanguageIndependentTests(LanguageSettings, PrototypeFixture):
+    """K10, L2 A: `prototype index` and its `<html lang>` follow the manifest only; the machine language does not move a byte."""
+
+    def test_the_file_and_its_lang_follow_the_manifest_alone(self):
+        self.init('demo')
+        for manifest in (None, 'pl', 'en'):
+            written = {}
+            for machine in (None, 'pl', 'en'):
+                self.setting(machine, manifest)
+                self.proto('index')
+                written[machine] = (self.protos / 'index.html').read_bytes()
+            with self.subTest(manifest=manifest):
+                self.assertEqual(len(set(written.values())), 1, 'the generated file does not depend on the language of the machine')
+                self.assertIn(f'<html lang="{manifest or "pl"}">'.encode(), written['en'])
+        # control: the manifest does change the file (the comparison above can fail)
+        self.setting(None, 'pl')
+        self.proto('index')
+        polish = (self.protos / 'index.html').read_bytes()
+        self.setting(None, 'en')
+        self.proto('index')
+        self.assertNotEqual(polish, (self.protos / 'index.html').read_bytes())
+
+
+    def test_lang_of_a_new_prototype_is_the_language_of_the_machine(self):
+        """K10, Q4 A: `<html lang>` of a new prototype is written once at create in the typed language (machine key, else the manifest, else `pl`);
+        the gallery file (`prototype index`) stays the manifest's and is the same bytes at every machine setting."""
+        seen = set()
+        for machine, manifest, language in TYPED:
+            slug = f'p-{machine or "x"}-{manifest or "x"}'
+            with self.subTest(machine=machine, manifest=manifest):
+                self.setting(machine, manifest)
+                self.init(slug)
+                html = (self.protos / slug / 'index.html').read_text(encoding='utf-8')
+                self.assertIn(f'<html lang="{language}"', html)
+                seen.add(language)
+        self.assertEqual(seen, {'pl', 'en'}, 'control: the matrix really produces both languages')
+
+    def test_prototype_index_stays_byte_for_byte_with_prototypes_created_at_any_machine_language(self):
+        self.init('base')
+        for manifest in (None, 'pl', 'en'):
+            written = {}
+            for machine in (None, 'pl', 'en'):
+                self.setting(machine, manifest)
+                self.init(f'q-{machine or "x"}-{manifest or "x"}')
+            for machine in (None, 'pl', 'en'):
+                self.setting(machine, manifest)
+                self.proto('index')
+                written[machine] = (self.protos / 'index.html').read_bytes()
+            with self.subTest(manifest=manifest):
+                self.assertEqual(len(set(written.values())), 1)
+                self.assertIn(f'<html lang="{manifest or "pl"}">'.encode(), written['en'])
 
 
 if __name__ == '__main__':

@@ -279,10 +279,8 @@ class OfferMessage(SettingsMixin, ChatProject):
                 reports[(machine, manifest)] = masked
         self.assertEqual(len(set(reports.values())), 1, 'the message without the line does not depend on the language')
 
-    @unittest.expectedFailure  # O2 A (line follows the machine language) lands in F4; remove this decorator there
     def test_line_follows_the_machine_language(self):
-        """O2 A (R3-5): `line` is typed in the chat, so it is in the effective language of the machine, whatever the manifest says.
-        TDD: red until the effective language is wired into the offer (F2b/F4); today `line` follows the manifest language only."""
+        """O2 A (R3-5): `line` is typed in the chat, so it is in the effective language of the machine, whatever the manifest says."""
         for machine, manifest in SETTINGS:
             with self.subTest(machine=machine, manifest=manifest):
                 self.apply_setting(machine, manifest)
