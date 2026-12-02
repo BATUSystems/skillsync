@@ -407,6 +407,8 @@ class LanguageFindingsTest(TranslationCase):
             found = translations.language_findings(layerset, manifest)
             self.assertEqual([(item['code'], item['severity']) for item in found], [('language-mismatch', 'warning')])
             self.assertIn(manifest, found[0]['message'])
+            self.assertIn('the language of the texts is', found[0]['message'])
+            self.assertIn('skills, roles and instructions of this project are in', found[0]['message'])
 
     def test_the_last_translation_layer_decides(self):
         layerset = self.build(other=[('core-pt', 'org', {})])

@@ -265,13 +265,58 @@ def skill_language(layerset):
     return found[-1] if found else DEFAULT_SKILL_LANGUAGE
 
 
-def language_findings(layerset, manifest_language):
-    """`language-mismatch` (warning) when the interface language of the manifest (`i18n.resolve_language`) differs from the language of the layers.
-
-    The manifest key steers the interface; the language of skills is chosen by `layer_rules` of the machine config (a manifest never selects layers)."""
+def language_findings(layerset, language, source=None):
+    """`language-mismatch` (warning) when the language of the texts (`i18n.effective_language`: flag, machine key, manifest, default) differs
+    from the language of the layers (K8). The hint names the machine config key `language` and, when the rule has a translation layer,
+    that rule; a manifest never selects layers. `source` (`machine`, `manifest`, `default`) is named in the message when given."""
     skills = skill_language(layerset)
-    if manifest_language == skills:
+    if language == skills:
         return []
+    origin = f" (from the {source} setting)" if source and source != 'default' else ''
+    translation = [layer.id for layer in layerset.layers if layer.is_translation]
+    rule = layerset.rule
+    if skills != DEFAULT_SKILL_LANGUAGE and translation:
+        where = f'layer_rules[{rule["index"]}] ' if rule and 'index' in rule else 'the layer rule '
+        hint = (f"{where}selects the translation layer {', '.join(translation)}: set the key `language` of the machine config to '{skills}', "
+                "or remove the layer from the rule")
+    elif source == 'machine':   # the key is already set: setting it again would change nothing, the layer is what is missing
+        hint = (f"the machine config key `language: {language}` is already set, but no translation layer in '{language}' is attached "
+                "(see the warning `translation-layer-*` of the layer set) or chosen in `layer_rules`")
+    else:
+        hint = (f"set the key `language: {language}` of the machine config (for 'en' `link` attaches the translation layer core-en) "
+                "or choose the layers in `layer_rules`")
     return [layers._finding('language-mismatch', 'warning',
-                            f"manifest language is '{manifest_language}' but the skills, roles and instructions of this project are in '{skills}' "
-                            "(choose the layers in `layer_rules` of the machine config, or set `language` in the manifest)", None)]
+                            f"the language of the texts is '{language}'{origin} but the skills, roles and instructions of this project are in '{skills}'; {hint}", None)]
+
+
+def manifest_language_findings(layerset, manifest_language, machine_language=None):
+    """Warning when the manifest says `en` (an explicit key) but no translation layer in `en` is active: the files tracked in the repository stay
+    in Polish (K6, K16). The reason of a missing attached layer is in the notes of the layer set (`translation-layer-*`). `machine_language` is the
+    language the machine key sets (None without a key): at `en` the key is not what is missing, the layer was not attached."""
+    if manifest_language != 'en' or any(layer.is_translation and layer.language == 'en' for layer in layerset.layers):
+        return []
+    if machine_language == 'en':
+        cause = ("the machine key `language: en` is set, but the layer core-en is not attached (see the warning `translation-layer-*` of the "
+                 "layer set: it needs `layers/core-en` in the core checkout and `isolation.allowed_layers` listing it)")
+    else:
+        cause = ("core-en is attached by `link` only for the machine key `language: en`, from `layers/core-en` of the core checkout and "
+                 "when `isolation.allowed_layers` lists it")
+    return [layers._finding('manifest-language-without-layer', 'warning',
+                            f"manifest language is 'en' but no English translation layer is active, so the files tracked in the repository stay in Polish "
+                            f"({cause})", None)]
+
+
+def untranslated_skills(layerset, skills):
+    """Names of `skills` (installed in the project) that no translation layer translates, when the skills are in a language other than the
+    core's: the core file wins for them, so they stay in Polish (Q8 A). Skills of other layers are not judged."""
+    if skill_language(layerset) == DEFAULT_SKILL_LANGUAGE:
+        return []
+    found = []
+    for name in skills:
+        try:
+            owner = layerset.resolve(f'skills/{name}/SKILL.md')
+        except (layers.LayerError, ValueError):
+            continue
+        if owner and owner[0].kind == 'core':
+            found.append(name)
+    return sorted(found)

@@ -3572,9 +3572,13 @@ def cmd_attribution(args: argparse.Namespace) -> None:
 
 
 def watch_roots(machine) -> list[Path]:
-    """Roots watched by `watch`: every configured layer present on the machine and the composite cache
-    (new files written into a composite are adopted at the next rebuild)."""
+    """Roots watched by `watch`: every configured layer present on the machine, the attached translation layer of the core checkout
+    (whatever the key `language` says; none behind a link) and the composite cache (new files written into a composite are adopted
+    at the next rebuild)."""
     roots = [layer.root for layer in machine.ordered_layers() if layer.present]
+    attached = _layers_module().attached_translation_root(machine)   # K17: the translation layer of the core checkout, whatever the key `language` says
+    if attached is not None and attached.is_dir() and not any(_layers_module()._path_key(attached) == _layers_module()._path_key(root) for root in roots):
+        roots.append(attached)
     composed = _layers_module().composed_root()
     return roots + ([composed] if composed.is_dir() else [])
 
@@ -3607,7 +3611,11 @@ def cmd_watch(args: argparse.Namespace) -> int:
     last_snapshot = watch_snapshot(machine)
     memory_state: dict = {}
     status = 0
-    print(f"Watching layers {', '.join(layer.id for layer in machine.ordered_layers() if layer.present)} "
+    watched = [layer.id for layer in machine.ordered_layers() if layer.present]
+    attached = _layers_module().attached_translation_root(machine)
+    if attached is not None and attached.is_dir() and attached.name not in watched:
+        watched.append(f"{attached.name} (attached)")
+    print(f"Watching layers {', '.join(watched)} "
           f"(interval={interval}s)")
     for message in sync_memory(config, memory_state):
         print(message)

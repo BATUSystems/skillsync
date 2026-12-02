@@ -1220,12 +1220,17 @@ def doctor(root, manifest, library):
     for level, path, reason in layer_findings(root, manifest, layerset):
         finding(level, path, reason)
     from . import i18n, translations   # the interface language of the manifest against the language of the layers (CORE-1130-I18N)
-    language, language_warning = i18n.resolve_language(manifest)
-    machine_warnings = i18n.machine_language()[1]   # a bad key `language` of the machine config: a warning, the manifest decides (K3)
+    manifest_language, language_warning = i18n.resolve_language(manifest)
+    machine_path = layerset.config.path
+    machine_warnings = i18n.machine_language(machine_path)[1]   # a bad key `language` of the machine config: a warning, the manifest decides (K3)
+    language, language_source, _ = i18n.effective_language(manifest, config_path=machine_path)   # the machine key beats the manifest (K8)
     for message in machine_warnings:
-        finding('warning', posix(i18n._machine_config_path()), message)
-    for message in ([language_warning] if language_warning else []) + [item['message'] for item in translations.language_findings(layerset, language)]:
+        finding('warning', posix(machine_path), message)
+    for message in ([language_warning] if language_warning else []) + [item['message'] for item in translations.language_findings(layerset, language, language_source)]:
         finding('warning', '.github/.skillsync.yaml', message)
+    if manifest.get('language') is not None:   # an explicit key only (L2): without it the tracked files follow today's rules
+        for item in translations.manifest_language_findings(layerset, manifest_language, language if language_source == 'machine' else None):
+            finding('warning', '.github/.skillsync.yaml', item['message'])
     from . import supersedes   # a layer replacing local files of the project (CORE-1140-SUP-TOOLS): texts only, nothing from a layer is run
     for item in supersedes.doctor_findings(root, manifest, layerset):
         finding(item['level'], item['path'], item['reason'])
@@ -1340,6 +1345,9 @@ def doctor(root, manifest, library):
                 finding('error', linked, 'Installed skill copy differs from source (a copy edited by hand, or made before a layer changed); '
                                          f'to replace it with the current one delete this directory and run `skillsync link {_layers._quote_arg(str(root))}` '
                                          '(changes made by hand in it are lost)')
+    untranslated = translations.untranslated_skills(layerset, skills)   # Q8 A: the skills outside the translated set stay in Polish
+    if untranslated:
+        finding('info', 'skills', f"skills without a translation to '{translations.skill_language(layerset)}' stay in Polish: {', '.join(untranslated)}")
     from .catalog import catalog_findings
     for reason in catalog_findings(root, manifest, library, skills):
         finding('warning', '.github/.skillsync.yaml', reason)

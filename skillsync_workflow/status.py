@@ -931,10 +931,23 @@ def _linkage_fields(root, manifest):
         return {}
 
 
+def _language_findings(root, manifest):
+    """`language-mismatch` messages (K8) of the language of the texts (`i18n.effective_language`: the machine key beats the manifest) against the
+    language of the layers of the project. The layers are resolved best-effort, as in `_linkage_fields`: any failure means "unknown", no finding."""
+    try:
+        from . import layers as _layers, translations
+        layerset = _layers.resolve_layers(root)
+        language, source, _warnings = i18n.effective_language(manifest, config_path=layerset.config.path)
+        return [item['message'] for item in translations.language_findings(layerset, language, source)]
+    except Exception:   # noqa: BLE001 - an optional hint must never break `status`, which the session start hook calls
+        return []
+
+
 def _cmd_status(args):
     try:
         root, manifest = read_project(args.path)
         report, code = project_status(root, manifest), 0
+        report['findings'].extend(_language_findings(root, manifest))
         report.update(_linkage_fields(root, manifest))
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
