@@ -689,11 +689,28 @@ def lessons_location(root, manifest, library):
     return knowledge_locations(root, manifest, library, 'lessons')[0][0]
 
 
-def _validated_record(record, kind, index):
-    if not isinstance(record, dict) or not isinstance(record.get('path'), str) or not isinstance(record.get('title'), str):
-        raise ValueError(f'Invalid {kind} record: {index}')
-    strings(record.get('tags', []), f'{kind}.tags')
-    strings(record.get('paths', []), f'{kind}.paths')
+RECORD_PATH_LIMIT = 120
+
+
+def _record_error(kind, position, index, record, problem):
+    """`Invalid <kind> record #<position> (path: <path>) in <index>: <problem>`: the position in the list (from 1), the index file and the
+    `path` of the record cut to `RECORD_PATH_LIMIT` characters (only when it is a text); no other value of the record is shown."""
+    path = record.get('path') if isinstance(record, dict) else None
+    shown = f' (path: {" ".join(path.split())[:RECORD_PATH_LIMIT]})' if isinstance(path, str) and path.strip() else ''
+    return ValueError(f'Invalid {kind} record #{position}{shown} in {index}: {problem}')
+
+
+def _validated_record(record, kind, position, index):
+    if not isinstance(record, dict):
+        raise _record_error(kind, position, index, record, 'record must be a mapping')
+    for field in ('path', 'title'):
+        if not isinstance(record.get(field), str):
+            raise _record_error(kind, position, index, record, f'field {field} must be a string')
+    for field in ('tags', 'paths'):
+        try:
+            strings(record.get(field, []), field)
+        except ValueError:
+            raise _record_error(kind, position, index, record, f'field {field} must be a list of nonempty strings') from None
     return record
 
 
@@ -708,10 +725,10 @@ def _layer_lessons(layerset, kind, key):
             raise ValueError(f'Invalid {kind} index: {index}')
         last_source[layer_id] = index
     selected = []
-    for record in merged.data.get(key, []):
+    for position, record in enumerate(merged.data.get(key, []), 1):
         owner = merged.owners.get(f'lessons:{record.get("path")}') if isinstance(record, dict) else None
         index = last_source.get(owner) or (merged.sources[-1][1] if merged.sources else 'workflow/lessons/index.yaml')
-        _validated_record(record, kind, index)
+        _validated_record(record, kind, position, index)
         rel = record['path']
         if Path(rel).is_absolute() or '..' in Path(rel).parts or '\\' in rel:
             raise ValueError(f'Path escapes project: {rel}')
@@ -739,8 +756,8 @@ def knowledge_records(root, library, kind, manifest=None):
         data = read_yaml(index)
         if data.get('version', 1) != 1 or not isinstance(data.get(key, []), list):
             raise ValueError(f'Invalid {kind} index: {index}')
-        for record in data.get(key, []):
-            _validated_record(record, kind, index)
+        for position, record in enumerate(data.get(key, []), 1):
+            _validated_record(record, kind, position, index)
             path = contained(directory, record['path'])
             if not path.is_file():
                 raise ValueError(f'Missing indexed {kind}: {path}')
