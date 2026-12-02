@@ -333,6 +333,13 @@ def file_variant(project_set, layerset):
     return [] if ids == tuple(layer.id for layer in _layers_module().rule_layers(project_set)) else ids
 
 
+def file_skill_source(project_dir: Path, manifest: dict, config: dict, rel: str, name: str, method: str, dry_run: bool = False):
+    """`skill_source` of skill `name` for the installed copy or link `rel` (Z4): the set of that path (`file_set`), its composite in the
+    registry of that set (`file_variant`, the same ids give the same key, K22)."""
+    chosen = file_set(project_dir, manifest, config, rel)
+    return skill_source(with_file_layers(config, chosen.layerset), name, method, dry_run, variant=file_variant(chosen.project_set, chosen.layerset))
+
+
 def planned_gitignore(project_dir: Path, manifest: dict, config: dict, command: str = "link") -> list:
     """`(directory of the .gitignore, entry)` the command is about to write (W9), from the same lists the writers use."""
     planned = []
@@ -355,16 +362,83 @@ def planned_gitignore(project_dir: Path, manifest: dict, config: dict, command: 
     try:
         if codex_enabled(manifest, config):
             add(".codex", CODEX_IGNORE_FILES)
+            add(".codex", [f"agents/{name}" for name in codex_agent_filenames(manifest, config)])   # `build_codex` also runs in `instructions`
+            add(".agents", [f"skills/{name}" for name in project_skills(manifest, config)])
     except ValueError:
         pass
     return planned
 
 
+def codex_role_settings(manifest: dict, config: dict, source_name: str, defaults: dict | None = None) -> dict:
+    """Codex settings of the role `source_name`: the defaults of `codex.yaml`, the overrides under an old name of the role, then its own."""
+    defaults = codex_defaults(config) if defaults is None else defaults
+    local = manifest.get("codex") if isinstance(manifest.get("codex"), dict) else {}
+    overrides = local.get("agent_overrides", {})
+    old_names = [old for old, new in RENAMED_ROLE_ALIASES.items() if new == source_name]
+    return {**defaults.get("agents", {}).get(source_name, {}),
+            **{k: v for old in old_names for k, v in overrides.get(old, {}).items()},
+            **overrides.get(source_name, {})}
+
+
+def codex_agent_filenames(manifest: dict, config: dict) -> list[str]:
+    """`<name>.toml` of the Codex roles `link` writes (a role without a mapping or with an invalid name is left out; `build_codex` reports it)."""
+    names = []
+    roles = resolve_roles(manifest, config)
+    defaults = codex_defaults(config) if roles else {}   # merged once for all the roles, as `build_codex` does
+    for source_name in roles:
+        try:
+            name = codex_role_settings(manifest, config, source_name, defaults).get("name", "")
+        except (AttributeError, TypeError):
+            continue
+        if isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]*", name) and name + ".toml" not in names:
+            names.append(name + ".toml")
+    return names
+
+
+def generated_file_rels(project_dir: Path, manifest: dict, config: dict, command: str = "link") -> list[str]:
+    """Paths (relative to the project) of the roles, Codex roles, skills (three hosts) and Cursor skill rules the command writes: their git state is
+    asked once with the text files (F4b). `instructions` runs `build_codex` only (Codex skills and roles)."""
+    rels = []
+    try:
+        skills = project_skills(manifest, config)
+    except ValueError:
+        skills = []
+    if command == "link":
+        rels += [f".github/skills/{name}" for name in skills]
+        if claude_enabled(manifest):
+            try:
+                rels += [f".claude/agents/{role}.md" for role in resolve_roles(manifest, config)]
+            except ValueError:
+                pass   # a broken codex.yaml is reported by the writers, not by the read of the git state
+            rels += [f".claude/skills/{name}" for name in skills]
+    try:
+        if codex_enabled(manifest, config):
+            rels += [f".agents/skills/{name}" for name in skills]
+            rels += [f".codex/agents/{filename}" for filename in codex_agent_filenames(manifest, config)]
+    except ValueError:
+        pass
+    cursor = manifest.get("cursor")
+    if command == "link" and cursor and (cursor.get("skills", True) if isinstance(cursor, dict) else True):
+        rels += [f".cursor/rules/{name}.mdc" for name in skills]
+    return rels
+
+
+def layerset_of_language(config, language):
+    """The set of a file "to git" for the manifest key `language`, one per language and run (`prepare_file_state` drops the cache): it is the
+    same for every file of the project, so it is built (and its core-en checked) once for `state_independent` and `file_set`."""
+    project_set = config_layers(config)
+    cache = config.setdefault(FILESET_KEY, {}) if isinstance(config, dict) else {}
+    chosen = cache.get(("layerset", language))
+    if chosen is None:
+        chosen, _found = _layers_module().file_layerset(project_set, language)
+        cache[("layerset", language)] = chosen
+    return chosen
+
+
 def state_independent(manifest, config) -> bool:
     """True when a file "to git" gets the very same set as a local one (the set of the machine), so its git state cannot change the output."""
-    project_set = config_layers(config)
-    chosen, _found = _layers_module().file_layerset(project_set, manifest_language_key(manifest))
-    return tuple(chosen.ids) == tuple(project_set.ids)
+    derived = layerset_of_language(config, manifest_language_key(manifest))
+    return tuple(derived.ids) == tuple(config_layers(config).ids)
 
 
 def prepare_file_state(project_dir: Path, manifest: dict, config: dict, command: str = "link") -> None:
@@ -375,7 +449,7 @@ def prepare_file_state(project_dir: Path, manifest: dict, config: dict, command:
         config.pop(FILESTATE_KEY, None)   # no file can depend on its git state, so git is not asked (F4A-8)
     else:
         state = filestate.ProjectFileState(project_dir, planned_gitignore(project_dir, manifest, config, command))
-        state.prepare(TEXT_FILE_RELS)
+        state.prepare(list(TEXT_FILE_RELS) + generated_file_rels(project_dir, manifest, config, command))
         config[FILESTATE_KEY] = state
     if manifest_language_key(manifest) == "en":
         from . import translations
@@ -409,7 +483,7 @@ def file_set(project_dir: Path, manifest: dict, config: dict, rel: str, local: b
         chosen, dropped, language = project_set, (), manifest_language_key(manifest)
     else:
         language = manifest_language_key(manifest)
-        chosen, _found = _layers_module().file_layerset(project_set, language)
+        chosen = layerset_of_language(config, language)
         dropped = [item for item in _layers_module().rule_layers(project_set) if item.id not in chosen.ids]
         dropped = [item.id for item in dropped]
     result = FileSet(chosen, project_set, state, language, dropped)
@@ -999,7 +1073,7 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         prune_managed(skill_target, "codex-skill", set(skills), roots, state, dry_run)
     for name in skills:
         dest = skill_target / name
-        src = skill_source(config, name, method, dry_run)
+        src = file_skill_source(project_dir, manifest, config, f".agents/skills/{name}", name, method, dry_run)
         if src is None:
             print(f"[warn] Missing skill: skills/{name} (layers: {', '.join(layerset.ids) or 'none'})")
             continue
@@ -1010,11 +1084,7 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
             place(src, dest, method, state, f"codex-skill:{name}", False, dry_run)
     wanted = set()
     for source_name in (resolve_roles(manifest, config) if enabled else []):
-        overrides = local.get("agent_overrides", {})
-        old_names = [old for old, new in RENAMED_ROLE_ALIASES.items() if new == source_name]
-        settings = {**defaults.get("agents", {}).get(source_name, {}),
-                    **{k: v for old in old_names for k, v in overrides.get(old, {}).items()},
-                    **overrides.get(source_name, {})}
+        settings = codex_role_settings(manifest, config, source_name, defaults)
         if not settings:
             print(f"[warn] No Codex mapping for role: {source_name}")
             continue
@@ -1025,7 +1095,7 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         if filename in wanted:
             raise ValueError(f"Duplicate Codex role name: {name}")
         wanted.add(filename)
-        found = layerset.resolve(f"agents/{source_name}.md")
+        found = file_set(project_dir, manifest, config, f".codex/agents/{filename}").layerset.resolve(f"agents/{source_name}.md")   # Z4: the set of this file
         if found is None:
             print(f"[warn] Missing shared role: agents/{source_name}.md (layers: {', '.join(layerset.ids) or 'none'})")
             continue
@@ -1283,7 +1353,7 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
                         print(f"[clean] Removed obsolete cursor rule: {existing.name}")
 
         for skill in skills:
-            found = layerset.resolve(f"skills/{skill}/SKILL.md")
+            found = file_set(project_dir, manifest, config, f".cursor/rules/{skill}.mdc").layerset.resolve(f"skills/{skill}/SKILL.md")   # Z4
             if found is None:
                 print(f"[warn] Missing SKILL.md for cursor skill: {skill}")
                 continue
@@ -2693,7 +2763,7 @@ def build_claude_agents(project_dir: Path, manifest: dict, config: dict, dry_run
         prune_managed(agents_target, "claude-agent", {f"{a}.md" for a in agent_names}, managed_roots(layerset), state, dry_run)
 
     for agent in agent_names:
-        found = layerset.resolve(f"agents/{agent}.md")
+        found = file_set(project_dir, manifest, config, f".claude/agents/{agent}.md").layerset.resolve(f"agents/{agent}.md")   # Z4, K9d: the set of this file
         if found is None:
             print(f"[warn] Missing agent in library: {agent}")
             continue
@@ -2719,7 +2789,7 @@ def build_claude_skills(project_dir: Path, manifest: dict, config: dict, dry_run
         prune_managed(skills_target, "claude-skill", set(skills), managed_roots(config_layers(config)), state, dry_run)
 
     for skill in skills:
-        src = skill_source(config, skill, method, dry_run)
+        src = file_skill_source(project_dir, manifest, config, f".claude/skills/{skill}", skill, method, dry_run)
         if src is None:
             print(f"[warn] Missing skill in library: {skill}")
             continue
@@ -3412,10 +3482,15 @@ def uses_composed_cache(project_dir: Path, manifest: dict, config: dict, skills:
     if (manifest.get("sync") or {}).get("method", "symlink") == "copy" or symlinks_disabled():
         return False
     layerset = config_layers(config)
+    sets = [layerset]   # the set of a file "to git" (Z4) can differ from the set of the machine: its skills may need a composite too
+    chosen = _layers_module().file_layerset(layerset, manifest_language_key(manifest))[0]
+    if chosen.ids != layerset.ids:
+        sets.append(chosen)
     for name in skills:
-        owners = {layer.id: layer for layer, _path in layerset.skill_files(name).values()}
-        if len(owners) > 1 or any(skill_has_links(layer, name) for layer in owners.values()):
-            return True
+        for one in sets:
+            owners = {layer.id: layer for layer, _path in one.skill_files(name).values()}
+            if len(owners) > 1 or any(skill_has_links(layer, name) for layer in owners.values()):
+                return True
     return False
 
 
@@ -3442,7 +3517,7 @@ def _link_project(manifest: dict, project_dir: Path, config: dict, dry_run: bool
         prune_managed(skills_target, "github-skill", set(skills), managed_roots(layerset), state, dry_run, owned=True)
 
     for skill in skills:
-        src = skill_source(config, skill, method, dry_run)
+        src = file_skill_source(project_dir, manifest, config, f".github/skills/{skill}", skill, method, dry_run)
         if src is None:
             print(f"[warn] Missing skill in library: {skill}")
             continue

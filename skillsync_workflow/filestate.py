@@ -21,6 +21,7 @@ TRACKED, UNTRACKED, IGNORED, OUTSIDE, UNKNOWN = 'tracked', 'untracked', 'ignored
 TO_GIT = frozenset({TRACKED, UNTRACKED, UNKNOWN})
 LOCAL = frozenset({IGNORED, OUTSIDE})
 GIT_TIMEOUT = 15
+PATHSPEC_CHUNK = 400
 
 
 def run_git(project_dir, args, data=None, timeout=GIT_TIMEOUT):
@@ -85,17 +86,22 @@ class ProjectFileState:
         rels = [rel for rel in dict.fromkeys(rels) if rel not in self._states]
         if not rels:
             return
-        listed = self._run(self.project_dir, ['ls-files', '-z', '--', *[f':(literal){rel}' for rel in rels]])
-        if listed is None:
-            self._states.update({rel: UNKNOWN for rel in rels})
-            return
-        code, out, err = listed
-        if code != 0:
-            # Only a plain "not a git repository" means outside git; any other error is "cannot tell" (the manifest decides).
-            state = OUTSIDE if 'not a git repository' in err.lower() else UNKNOWN
-            self._states.update({rel: state for rel in rels})
-            return
-        tracked = {item.decode('utf-8', 'surrogateescape') for item in out.split(b'\0') if item}
+        tracked = set()
+        for start in range(0, len(rels), PATHSPEC_CHUNK):   # one call up to PATHSPEC_CHUNK paths (a long command line is a problem on Windows)
+            listed = self._run(self.project_dir, ['ls-files', '-z', '--', *[f':(literal){rel}' for rel in rels[start:start + PATHSPEC_CHUNK]]])
+            if listed is None:
+                self._states.update({rel: UNKNOWN for rel in rels})
+                return
+            code, out, err = listed
+            if code != 0:
+                # Only a plain "not a git repository" means outside git; any other error is "cannot tell" (the manifest decides).
+                state = OUTSIDE if 'not a git repository' in err.lower() else UNKNOWN
+                self._states.update({rel: state for rel in rels})
+                return
+            tracked.update(item.decode('utf-8', 'surrogateescape') for item in out.split(b'\0') if item)
+        for path in list(tracked):   # a directory (a skill) is tracked when a file below it is
+            parts = path.split('/')
+            tracked.update('/'.join(parts[:count]) for count in range(1, len(parts)))
         pending = []
         for rel in rels:
             if rel in tracked:

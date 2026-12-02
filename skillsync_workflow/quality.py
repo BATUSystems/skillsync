@@ -1182,7 +1182,19 @@ def tracked_generated_files(root):
 
 def untrack_message(root, tracked, per_line=8, max_lines=20):
     """The warning about tracked generated files with a command that can be pasted as it stands: `git -C <project>` (any directory), the full list of
-    paths in lines of `per_line`, every path quoted; `CLAUDE.md` and `AGENTS.md` are named only as a condition (a project may track them on purpose)."""
+    paths in lines of `per_line`, every path quoted; `CLAUDE.md` and `AGENTS.md` are named only as a condition (a project may track them on purpose).
+    A tracked role `link` did not create (`rolestate.foreign_tracked_roles`, the roles of K18) is never in the command, whatever the language."""
+    from . import rolestate
+    names = [item[len('.claude/agents/'):-len('.md')] for item in tracked if item.startswith('.claude/agents/') and item.endswith('.md')]
+    foreign = set(rolestate.foreign_tracked_roles(root, names))
+    skipped = [item for item in tracked if item in foreign]
+    tracked = [item for item in tracked if item not in foreign]
+    note = ''
+    if skipped:
+        note = (f'Not listed for untracking, because `skillsync link` on this machine did not generate them: {", ".join(skipped)} (if `link` generated '
+                f'them, typically in a clone without the state, remove the file and run `skillsync link`; if they are hand written, leave them).')
+    if not tracked:
+        return f'{len(skipped)} file(s) listed in .gitignore are tracked in git. {note}'
     lines = []
     for start in range(0, min(len(tracked), per_line * max_lines), per_line):
         paths = ' '.join(_layers._quote_arg(item) for item in tracked[start:start + per_line])
@@ -1194,6 +1206,8 @@ def untrack_message(root, tracked, per_line=8, max_lines=20):
         text += f'\n(and {more} more: run `skillsync doctor` again after these)'
     if any(item in ('CLAUDE.md', 'AGENTS.md') for item in tracked):
         text += '\nCLAUDE.md and AGENTS.md: untrack them only if `skillsync link` generates them for this project (a project may track them on purpose).'
+    if note:
+        text += '\n' + note
     return text
 
 
@@ -1209,6 +1223,17 @@ def other_skill_reference_resolves(layerset, skills, reference):
         return layerset.resolve('skills/' + '/'.join(parts[1:])) is not None
     except (_layers.LayerError, ValueError):
         return False
+
+
+def role_language_message(rel, skills_language, manifest_language):
+    """K18: the warning about a tracked role `link` did not create, while the skills of the project are in `skills_language`."""
+    text = (f"the role {rel} is tracked in git and `skillsync link` did not create it, so `link` does not change it and it keeps the language its author "
+            f"wrote (the skills of this project are in '{skills_language}'); to have it in '{skills_language}', move it to a layer of your own and remove the file; "
+            f"a role that `link` generated earlier (a clone has no state) only needs the file removed and `skillsync link` run")
+    if manifest_language == 'pl':
+        text += ("; the manifest language is 'pl': files shared in the repository have the language of the manifest, so the role stays in Polish "
+                 "even after `link` takes it over")
+    return text
 
 
 def doctor(root, manifest, library):
@@ -1394,6 +1419,15 @@ def doctor(root, manifest, library):
                     finding('error', role_path, 'Missing Claude role')
                 elif role_path.is_symlink() and (source is None or role_path.resolve() != source[1].resolve()):
                     finding('error', role_path, 'Foreign Claude role symlink')
+            skills_language = translations.skill_language(layerset)
+            if skills_language == translations.DEFAULT_SKILL_LANGUAGE:   # the manifest key `en` makes the files "to git" English on any machine (K9d)
+                key = manifest.get('language')
+                file_set = _layers.file_layerset(layerset, key if key in ('pl', 'en') else None)[0]
+                skills_language = translations.skill_language(file_set)
+            if skills_language != translations.DEFAULT_SKILL_LANGUAGE:   # K18: a tracked role `link` did not create stays as its author wrote it
+                from . import rolestate
+                for rel in rolestate.foreign_tracked_roles(root, roles):
+                    finding('warning', rel, role_language_message(rel, skills_language, manifest.get('language')))
             for remark in skill_frontmatter.agent_field_findings(role_frontmatters):   # one `info` per project: needs no `claude` process, never changes the exit code
                 finding('info', '.claude/agents', remark)
             if not (Path(root) / 'CLAUDE.md').is_file():
