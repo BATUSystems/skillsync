@@ -53,6 +53,27 @@ TABLE = [
     ('gitleaks detect\n  git push', True),
     ('gitleaks detect || x=$(git push)', True),
     ("gitleaks detect || bash -c 'git push'", True),
+    ('gitleaks detect --no-git || exit 1 && git push', True),   # deliberate false refusal; the safe form is `scan && git push`
+    # the operator behind a closing `)` belongs to the group
+    ('(gitleaks detect) || git push', True),
+    ('(gitleaks detect); git push', True),
+    ('gitleaks detect && (true) || git push', True),
+    ('(gitleaks detect) & git push', True),
+    ('! (gitleaks detect) && git push', True),
+    ('time ! gitleaks detect && git push', True),
+    ('time -p ! skillsync leakcheck && git push', True),
+    ('true || gitleaks detect && git push', True),   # the scan may not run at all
+    ('[ -n "$SKIP" ] || gitleaks detect && git push', True),
+    ('echo x || skillsync leakcheck && git push origin feat', True),
+    ('case 1 in 1) gitleaks detect ;& 2) git push ;; esac', True),
+    ('echo x; gitleaks detect && git push', False),   # an earlier `;` leaves the scan in the chain
+    ('echo x && gitleaks detect && git push', False),
+    ('! { gitleaks detect; } && git push', True),
+    ('(gitleaks detect) && git push', False),
+    ('gitleaks detect && ((true); git push)', False),   # `;` inside a group behind the gate
+    ('gitleaks detect && (true; git push)', True),   # `;` inside the group: ungated, as without the group
+    ('! (true) && gitleaks detect && git push', False),
+    ('! true; (gitleaks detect) && git push', False),
     # a negation of another command does not touch the gate of the scan
     ('! true; gitleaks detect && git push', False),
     ('! true && gitleaks detect && git push', False),

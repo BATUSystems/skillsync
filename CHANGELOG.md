@@ -20,6 +20,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Fixed
 
 - The two gaps above (CORE-2301-GUARDGAPS), found in the review of 2.2.0.
+- The operator after a `)` was lost, so `(scan) || git push`, `(scan); git push` and `! (scan) && git push` passed the push gate; `time ! scan`, a scan after `||` (`true || scan && git push`) and the separators `;&` and `;;&` passed too.
+- The deletion guard no longer fails open on a brace expression nested or repeated about a thousand times (the `RecursionError` let the whole command through; present since 2.1.0), and `rm` with 12 or more groups `{a,b}` no longer takes exponential time (16 groups: about a second, 20 groups: 16 seconds, 100 groups: minutes); more than 32 `{` in one word is refused.
 
 ## [2.2.0] - 2026-12-02
 
