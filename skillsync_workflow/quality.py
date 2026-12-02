@@ -1251,6 +1251,9 @@ def doctor(root, manifest, library):
     ceremony_errors, _ = validate_ceremony(manifest)
     for message in ceremony_errors:
         finding('error', '.github/.skillsync.yaml', message)
+    from .limits import doctor_warnings   # soft limit of the sub-agents (CORE-2400-SMALL): the same texts as `skillsync resources`
+    for message in doctor_warnings(manifest):
+        finding('warning', '.github/.skillsync.yaml', message)
     for level, path, reason in specs_findings(root, manifest):
         finding(level, path, reason)
     for severity, message in claude_manifest.findings(manifest):

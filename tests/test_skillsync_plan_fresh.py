@@ -9,6 +9,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -317,6 +318,25 @@ class Idle(FreshCase):
         self.put_plan()
         report = plan_fresh.analyze(self.project, now=self.now)
         self.assertGreaterEqual(report['idle']['allowed'], 1)   # nothing runs here: at least one place
+
+
+class SameLimit(FreshCase):
+    def test_the_hook_counts_with_the_manifest_limit_not_with_five(self):
+        manifest = self.project / '.github' / '.skillsync.yaml'
+        manifest.write_text(manifest.read_text(encoding='utf-8') + 'workflow:\n  limits:\n    subagents: 8\n', encoding='utf-8')
+        self.put_plan()
+        seen = []
+        real = plan_fresh.resources.collect
+
+        def spy(root, *args, **kwargs):
+            seen.append(real(root, *args, load=lambda: 0.0, mem=lambda: 65536, cpus=lambda: 32, **kwargs))
+            return seen[-1]
+        with mock.patch.object(plan_fresh.resources, 'collect', spy):
+            report = plan_fresh.analyze(self.project, now=self.now)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual((seen[0]['max'], seen[0]['limitSource']['subagents']), (8, 'manifest'))
+        self.assertEqual(report['idle']['allowed'], 8)   # not capped at 5
+        self.assertEqual(real(self.project, busy=None, load=lambda: 0.0, mem=lambda: 65536, cpus=lambda: 32)['allowed'], 8)
 
 
 class DoctorHelper(FreshCase):

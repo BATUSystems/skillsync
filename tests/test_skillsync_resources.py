@@ -105,9 +105,9 @@ class Limits(ResourcesCase):
             self.start(project, step=f'A-{number + 1}')
         self.assertEqual(self.report(project, max_agents=2)['allowed'], 0)
 
-    def test_max_must_be_one_to_five(self):
+    def test_max_must_be_one_to_sixteen(self):
         project = self.project()
-        for bad in (0, 6, -1, True):
+        for bad in (0, 17, -1, True):
             with self.assertRaises(ValueError):
                 self.report(project, max_agents=bad)
         self.assertEqual(self.report(project, max_agents=1)['allowed'], 1)
@@ -232,7 +232,7 @@ class CommandLine(ResourcesCase):
         done = self.cli('resources', str(project), '--json')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         data = json.loads(done.stdout)
-        self.assertEqual(set(data), {'schema', 'host', 'running', 'max', 'allowed', 'limits', 'reason'})
+        self.assertEqual(set(data), {'schema', 'host', 'running', 'max', 'writers', 'limitSource', 'warnings', 'allowed', 'limits', 'reason'})
         self.assertEqual(set(data['host']), {'os', 'cpus', 'load1', 'cpuBusy', 'memAvailableMiB', 'sources'})
         self.assertEqual(set(data['host']['sources']), {'load', 'mem'})
         self.assertGreaterEqual(data['allowed'], 1)
@@ -244,7 +244,7 @@ class CommandLine(ResourcesCase):
         self.assertIn('max 2', done.stdout)
 
     def test_bad_max_is_a_usage_error(self):
-        for bad in ('0', '6', 'x'):
+        for bad in ('0', '17', 'x'):
             done = self.cli('resources', str(self.project()), '--max', bad)
             self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
             self.assertNotIn('Traceback', done.stderr)
