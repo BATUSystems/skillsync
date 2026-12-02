@@ -1,4 +1,10 @@
 {
+  "limits.machineUnreadable": "machine: the machine config cannot be read or is not valid YAML (limits ignored)",
+  "limits.manifestUnreadable": "manifest: the manifest cannot be read (limits ignored)",
+  "limits.notInteger": "{label}: {prefix}.{name} must be an integer 1-{max}",
+  "limits.notMap": "{label}: {prefix} must be a mapping with the keys {keys}",
+  "limits.outOfRange": "{label}: {prefix}.{name} {value} is out of the range 1-{max}",
+  "limits.unknownKey": "{label}: {prefix}.{name}: unknown key (allowed: {keys})",
   "plan.format.f1Missing": "The plan header (before the first \"## \", within the first {limit} characters) has no status line. Add \"Status: draft\" to it (allowed words: {statuses}).",
   "plan.format.f1Spelling": "The status is written with a space or a dash. Write \"Status: in_progress\".",
   "plan.format.f1Word": "The status word of the plan is not on the list. Use one of: {statuses}; put a note in parentheses after the word.",

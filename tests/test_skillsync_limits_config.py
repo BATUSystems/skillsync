@@ -4,6 +4,7 @@ Precedence `--max` > manifest > machine config > 5 and 2; wrong values are warni
 machine config is read softly (never breaks `link`, `resources`, `doctor`); `doctor` prints the same texts as `resources`.
 """
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -13,7 +14,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import SKILL_TEXT, ComposeCase  # noqa: E402
-from skillsync_workflow import limits, resources  # noqa: E402
+from skillsync_workflow import i18n, limits, resources  # noqa: E402
+
+POLISH = re.compile(r'[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(?:musi|poza|zakresem|nieznany|klucz|nieczytelny|odczytać|liczbą)\b', re.IGNORECASE)
 
 CORE = {
     'instructions/_base.md': '# Core base\n<!-- SKILLSYNC:BASE-END -->\n',
@@ -279,6 +282,43 @@ class SameLimitEverywhere(LimitsCase):
         self.assertEqual({item['path'] for item in mine}, {'.github/.skillsync.yaml'})
         expected = self.report(project)['warnings']
         self.assertEqual([item['reason'] for item in mine], expected)
+
+
+class Languages(LimitsCase):
+    """K19: the warnings in a JSON result are English whatever the project language; the text output keeps the language of the project."""
+
+    BAD = {'subagents': 99, 'writers': 'x', 'zzz': 1}
+
+    def project(self, lang):
+        extra = {'workflow': {'limits': self.BAD}, **({'language': lang} if lang else {})}
+        self.add_layers(core=dict(CORE))
+        project = self.new_project(f'p-{lang}', skills=['alpha'], **extra)
+        self.write_config(layers=[('core', 'core', self.layer_paths['core'])], rules=[(['**'], ['core'])], limits='junk')
+        return project
+
+    def test_json_and_doctor_are_english_and_the_text_follows_the_project(self):
+        for lang in (None, 'pl', 'en'):
+            with self.subTest(lang):
+                project = self.project(lang)
+                data = json.loads(self.cli('resources', str(project), '--json').stdout)
+                self.assertEqual(len(data['warnings']), 4, data['warnings'])
+                self.assertEqual([item for item in data['warnings'] if POLISH.search(item)], [])
+                self.assertIn('machine: limits must be a mapping with the keys subagents, writers', data['warnings'])
+                findings = json.loads(self.cli('doctor', str(project), '--json').stdout)['findings']
+                mine = [item['reason'] for item in findings if item['reason'].startswith(('manifest: workflow.limits', 'machine: limits'))]
+                self.assertEqual(sorted(mine), sorted(data['warnings']))
+                shown = [line[len('warning: '):] for line in self.cli('resources', str(project)).stdout.splitlines() if line.startswith('warning: ')]
+                polish = 'machine: limits musi być mapą z kluczami subagents, writers'
+                self.assertIn(data['warnings'][-1] if lang == 'en' else polish, shown)
+
+    def test_every_limits_key_has_both_languages_with_the_same_parameters(self):
+        keys = [key for key in i18n.catalog('en') if key.startswith('limits.')]
+        self.assertEqual(len(keys), 6)
+        for key in keys:
+            with self.subTest(key):
+                english, polish = i18n.catalog('en')[key], i18n.catalog('pl')[key]
+                self.assertEqual(sorted(re.findall(r'\{(\w+)\}', english)), sorted(re.findall(r'\{(\w+)\}', polish)))
+                self.assertIsNone(POLISH.search(english))
 
 
 if __name__ == '__main__':

@@ -1,4 +1,10 @@
 {
+  "limits.machineUnreadable": "machine: config maszyny nieczytelny lub niepoprawny YAML (limits pominięte)",
+  "limits.manifestUnreadable": "manifest: nie da się odczytać manifestu (limits pominięte)",
+  "limits.notInteger": "{label}: {prefix}.{name} musi być liczbą całkowitą 1-{max}",
+  "limits.notMap": "{label}: {prefix} musi być mapą z kluczami {keys}",
+  "limits.outOfRange": "{label}: {prefix}.{name} {value} poza zakresem 1-{max}",
+  "limits.unknownKey": "{label}: {prefix}.{name}: nieznany klucz (dozwolone: {keys})",
   "plan.format.f1Missing": "Nagłówek planu (przed pierwszym „## ”, w pierwszych {limit} znakach) nie ma linii statusu. Dopisz w nim „Status: draft” (dozwolone słowa: {statuses}).",
   "plan.format.f1Spelling": "Status zapisany z odstępem albo myślnikiem. Napisz „Status: in_progress”.",
   "plan.format.f1Word": "Słowo statusu planu jest spoza listy. Użyj jednego ze słów: {statuses}; dopisek podaj w nawiasie po słowie.",

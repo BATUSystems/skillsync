@@ -5,7 +5,9 @@ session is resolved by `resolve`: `--max` (label `cli`) > manifest (`manifest`) 
 (`default`). A wrong value never stops the work: it becomes a warning text and the value of the next lower source is used.
 
 One function (`check_level`) validates a level, so `skillsync resources` and `skillsync doctor` print the same texts. The warning
-names the source by its label and the key, never a path, and echoes only an integer (never another value). The machine config is
+names the source by its label and the key, never a path, and echoes only an integer (never another value). The texts are in the
+catalog (`limits.*`); the default language is English (the fields of the JSON results, K19), the text output of `resources` passes
+the language of the project. The machine config is
 read softly (`read_sources`), outside `parse_machine_config`: a bad `limits` or a bad YAML must not break `link`, `resources` or
 `doctor`. Nothing here raises.
 """
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from . import i18n
 from .common import config_file, read_yaml
 
 DEFAULT_SUBAGENTS = 5
@@ -28,33 +31,37 @@ def _is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def check_level(raw, label):
+def check_level(raw, label, lang='en'):
     """`(values, warnings)` of one level (`label`: `manifest` or `machine`); `raw` is the `limits` value or `None` (absent).
     `values` has the valid keys only; a wrong value is dropped and warned about (lower sources then apply)."""
     if raw is _MISSING:
         return {}, []
     prefix = PREFIXES[label]
+
+    def text(key, **params):
+        return i18n.t(lang, 'limits.' + key, label=label, prefix=prefix, **params)
+
     if not isinstance(raw, dict):
-        return {}, [f'{label}: {prefix} musi być mapą z kluczami {", ".join(KEYS)}']
+        return {}, [text('notMap', keys=', '.join(KEYS))]
     values, warnings = {}, []
     for name in raw:
         if name not in KEYS:
-            warnings.append(f'{label}: {prefix}.{str(name)[:40]}: nieznany klucz (dozwolone: {", ".join(KEYS)})')
+            warnings.append(text('unknownKey', name=str(name)[:40], keys=', '.join(KEYS)))
     sub = raw.get('subagents', _MISSING)
     if sub is not _MISSING:
         if not _is_int(sub):
-            warnings.append(f'{label}: {prefix}.subagents musi być liczbą całkowitą 1-{MAX_SUBAGENTS}')
+            warnings.append(text('notInteger', name='subagents', max=MAX_SUBAGENTS))
         elif not 1 <= sub <= MAX_SUBAGENTS:
-            warnings.append(f'{label}: {prefix}.subagents {sub} poza zakresem 1-{MAX_SUBAGENTS}')
+            warnings.append(text('outOfRange', name='subagents', value=sub, max=MAX_SUBAGENTS))
         else:
             values['subagents'] = sub
     writers = raw.get('writers', _MISSING)
     if writers is not _MISSING:
         ceiling = values.get('subagents', DEFAULT_SUBAGENTS)
         if not _is_int(writers):
-            warnings.append(f'{label}: {prefix}.writers musi być liczbą całkowitą 1-{ceiling}')
+            warnings.append(text('notInteger', name='writers', max=ceiling))
         elif not 1 <= writers <= ceiling:
-            warnings.append(f'{label}: {prefix}.writers {writers} poza zakresem 1-{ceiling}')
+            warnings.append(text('outOfRange', name='writers', value=writers, max=ceiling))
         else:
             values['writers'] = writers
     return values, warnings
@@ -67,7 +74,7 @@ def _manifest_limits(manifest):
     return section['limits']
 
 
-def read_sources(root):
+def read_sources(root, lang='en'):
     """Soft read of both levels: `{'manifest': raw, 'machine': raw, 'warnings': [...]}` (`raw` is the `limits` value or the
     marker of absence). A missing manifest is the default without a warning; a manifest or machine config that cannot be read is a
     warning with the label (no path). Never raises."""
@@ -77,17 +84,17 @@ def read_sources(root):
         if manifest_file.is_file():
             levels['manifest'] = _manifest_limits(read_yaml(manifest_file))
     except (OSError, ValueError, yaml.YAMLError):
-        levels['warnings'].append('manifest: nie da się odczytać manifestu (limits pominięte)')
+        levels['warnings'].append(i18n.t(lang, 'limits.manifestUnreadable'))
     try:
         data = read_yaml(config_file())
         if 'limits' in data:
             levels['machine'] = data['limits']
     except (OSError, ValueError, yaml.YAMLError):
-        levels['warnings'].append('machine: config maszyny nieczytelny lub niepoprawny YAML (limits pominięte)')
+        levels['warnings'].append(i18n.t(lang, 'limits.machineUnreadable'))
     return levels
 
 
-def resolve(cli_max=None, levels=None):
+def resolve(cli_max=None, levels=None, lang='en'):
     """The effective limits: `{subagents, writers, source: {subagents, writers}, warnings}`. `levels` is the result of
     `read_sources` (or a dict of the same shape built by a test); `None` means no file sources (defaults). An explicit
     `cli_max` (int 1..16) is the label `cli` for `subagents`; `writers` has no `--max` and is cut to `subagents` without a warning
@@ -96,7 +103,7 @@ def resolve(cli_max=None, levels=None):
     warnings = list(levels.get('warnings', []))
     checked = {}
     for label in ('manifest', 'machine'):
-        checked[label], found = check_level(levels.get(label, _MISSING), label)
+        checked[label], found = check_level(levels.get(label, _MISSING), label, lang)
         warnings.extend(found)
     subagents, sub_source = DEFAULT_SUBAGENTS, 'default'
     if cli_max is not None:
@@ -116,13 +123,13 @@ def resolve(cli_max=None, levels=None):
 
 
 def doctor_warnings(manifest):
-    """Texts for `doctor`: the same `check_level` messages for the manifest and the machine config (soft read), no I/O of the
+    """Texts for `doctor` (a JSON result: English): the same `check_level` messages for the manifest and the machine config (soft read), no I/O of the
     project. `manifest` is the parsed manifest dict."""
     found = check_level(_manifest_limits(manifest), 'manifest')[1]
     try:
         data = read_yaml(config_file())
     except (OSError, ValueError, yaml.YAMLError):
-        return found + ['machine: config maszyny nieczytelny lub niepoprawny YAML (limits pominięte)']
+        return found + [i18n.t('en', 'limits.machineUnreadable')]
     if 'limits' in data:
         found += check_level(data['limits'], 'machine')[1]
     return found

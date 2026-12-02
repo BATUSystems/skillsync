@@ -24,7 +24,7 @@ import platform
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import agent_runs, hostmetrics, limits as limits_config
+from . import agent_runs, hostmetrics, i18n, limits as limits_config
 from .common import read_project
 
 SCHEMA = 1
@@ -84,18 +84,19 @@ def public_runs(items):
 
 
 def collect(root, max_agents=None, load=read_load1, mem=read_mem_available_mib, cpus=os.cpu_count, now=_now, busy=hostmetrics.SAMPLE,
-            limits=None):
+            limits=None, lang='en'):
     """The `resources` report (`schema: 1`). `load()`, `mem()`, `cpus()`, `now()` are injected sources (a `None` from `load` or
     `mem` means "no data": that limit is `null` and limits nothing). `busy` is the CPU busy fraction 0..1 used when there is no load
     average: `hostmetrics.SAMPLE` (default) takes the real sample only when `load` is the default reader (an injected `load` never
     triggers it), `None` takes no sample (the hook of the session), a function is called.
     `max_agents=None` resolves the limit from the sources (manifest of `root`, machine config; `limits` injects them as
-    `{'manifest': raw, 'machine': raw}` and then no file is read); a number is the source `cli` and reads no file."""
+    `{'manifest': raw, 'machine': raw}` and then no file is read); a number is the source `cli` and reads no file.
+    `lang`: the language of the texts of `warnings`; English for the JSON (K19), the text output passes the language of the project."""
     if max_agents is not None and (not isinstance(max_agents, int) or isinstance(max_agents, bool) or not 1 <= max_agents <= MAX_ALLOWED):
         raise ValueError(f'--max: liczba 1-{MAX_ALLOWED}')
     if limits is None and max_agents is None:
-        limits = limits_config.read_sources(root)
-    resolved = limits_config.resolve(max_agents, limits)
+        limits = limits_config.read_sources(root, lang)
+    resolved = limits_config.resolve(max_agents, limits, lang)
     max_agents = resolved['subagents']
     count = max(1, int(cpus() or 1))
     load1 = load()
@@ -177,9 +178,19 @@ def _max_type(text):
     return value
 
 
+def text_language(path):
+    """The language of the text output: the manifest key of the project (`pl` without a project or a usable key)."""
+    try:
+        manifest = read_project(path)[1]
+    except ValueError:
+        manifest = None
+    return i18n.resolve_language(manifest)[0]
+
+
 def cmd_resources(args):
     root = project_root(args.path)
-    report = collect(root, args.max, limits=limits_config.read_sources(root))
+    lang = 'en' if args.json else text_language(args.path)
+    report = collect(root, args.max, limits=limits_config.read_sources(root, lang), lang=lang)
     print(json.dumps(report, ensure_ascii=False) if args.json else render(report))
     return 0
 
