@@ -2524,6 +2524,10 @@
     "category": "posix-only"
    },
    {
+    "id": "test_skillsync_translation_layer.LockLifecycleTest.test_a_lock_that_is_a_symlink_is_neither_read_nor_written",
+    "category": "no-os-symlinks"
+   },
+   {
     "id": "test_skillsync_unified_limits.AuditRotation.test_a_link_at_an_old_name_is_replaced_not_followed",
     "category": "needs-symlinks"
    },
