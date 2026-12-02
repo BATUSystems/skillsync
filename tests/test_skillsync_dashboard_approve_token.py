@@ -399,8 +399,8 @@ class StateFile(unittest.TestCase):
         warnings = []
         self.assertTrue(dashboard_token.write_state(self.project, 5183, True, warn=warnings.append).is_file())
         self.assertTrue(dashboard_token.write_state(self.project, 5183, True, warn=warnings.append).is_file(), "a second write over an existing directory")
-        # a refusal says "nie zapisano ..."; the note about a missing ACL helper (this branch has none on Windows) is another thing
-        self.assertEqual([text for text in warnings if "nie zapisano" in text], [])
+        # a refusal says "... not written"; the note about a missing ACL helper (this branch has none on Windows) is another thing
+        self.assertEqual([text for text in warnings if "not written" in text], [])
 
     def test_a_start_removes_the_leftover_temporary_files_of_its_own_project_and_port_only(self) -> None:
         other = Path(self.tmp.name) / "other"

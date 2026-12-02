@@ -223,7 +223,7 @@ def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, 
         directory.mkdir(parents=True, exist_ok=True)
         if not _own_directory(directory):
             if warn:
-                warn("katalog pliku stanu jest dowiązaniem albo nie należy do użytkownika: pliku nie zapisano (`dashboard url` nie rozpozna tego serwera)")
+                warn("the state file directory is a link or not owned by the user: the file was not written (`dashboard url` will not recognise this server)")
             return None
         restricted = _restrict(directory)
         _sweep_temporaries(directory, root, port)
@@ -250,11 +250,11 @@ def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, 
         with _state_lock:
             restricted = _write_record(directory, path, record, root, port) and restricted
         if not restricted and warn:
-            warn("plik stanu serwera nie ma ograniczonego dostępu do właściciela (ACL/uprawnienia): ustaw je ręcznie")
+            warn("access to the server state file is not limited to the owner (ACL/permissions): set them by hand")
         return path
     except OSError as error:
         if warn:
-            warn(f"nie zapisano pliku stanu serwera ({error.strerror or error}); `dashboard url` nie rozpozna tego serwera")
+            warn(f"the server state file was not written ({error.strerror or error}); `dashboard url` will not recognise this server")
         return None
 
 
@@ -831,8 +831,8 @@ def plan_serve(args, language: "i18n.ServerLanguage | None" = None) -> ServePlan
             plan.race = not plan.legacy
     except Exception as error:  # noqa: BLE001 - see the docstring
         if not isinstance(error, (OSError, ValueError, yaml.YAMLError, layers.LayerError)):   # not a directory that cannot be read: say it
-            print(f"UWAGA: dashboard serve: nie można ustalić serwera projektu ({type(error).__name__}: {' '.join(str(error).split())[:300]}); "
-                  f"startuje osobny serwer tego katalogu", file=sys.stderr)
+            print(f"WARNING: dashboard serve: cannot determine the project server ({type(error).__name__}: {' '.join(str(error).split())[:300]}); "
+                  f"starting a separate server for this directory", file=sys.stderr)
         plan.mode, plan.kind = "start", "standalone"
         plan.live, plan.legacy, plan.race = [], [], False
     return plan

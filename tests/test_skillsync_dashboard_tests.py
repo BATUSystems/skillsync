@@ -167,7 +167,7 @@ class Sections(Base):
         w.test('x', 'x', 'failed')
         w.end('FAIL', 1)
         w.close()
-        self.assertEqual(dt.build_tests(self.root, 'R1')[0]['sections'][0]['attempts'][0]['groups'][0]['name'], 'pozostałe testy')
+        self.assertEqual(dt.build_tests(self.root, 'R1')[0]['sections'][0]['attempts'][0]['groups'][0]['name'], 'other tests')
 
 
 class GroupLimit(Base):

@@ -359,7 +359,7 @@ class SmallRules(unittest.TestCase):
     def test_lan_without_an_address_of_this_machine_is_blocked(self) -> None:
         blocked = []
         out = io.StringIO()
-        with mock.patch.object(srv, "lan_addresses", return_value=["<adres-tej-maszyny>"]), mock.patch("sys.stdout", new=out):
+        with mock.patch.object(srv, "lan_addresses", return_value=["<this-machine-address>"]), mock.patch("sys.stdout", new=out):
             code = dashboard_token._lan_addresses(SimpleNamespace(json=False), [{"port": 5162, "pid": 1, "role": "read", "bind": "0.0.0.0"}],
                                                   lambda code_, reason: blocked.append(code_) or 2)
         self.assertEqual((code, blocked, out.getvalue()), (2, ["read_not_exposed"], ""))

@@ -235,7 +235,7 @@ def guard_html(value):
         else:
             shown[key] = "<pre>" + html.escape(visible_html_text(item).replace("\x00", ""), quote=False) + "</pre>"
     if refused:
-        log("renderer: pole HTML odrzucone przez strażnika: " + ", ".join(sorted(set(refused) & set(value))))
+        log("renderer: HTML field rejected by the guard: " + ", ".join(sorted(set(refused) & set(value))))
     return {key: item for key, item in shown.items() if key not in refused}
 
 
@@ -1124,7 +1124,7 @@ class Board:
             try:
                 self.check_once()
             except Exception as exc:  # the watcher must not die
-                log(f"obserwator: {exc!r}")
+                log(f"observer: {exc!r}")
 
     # --- probes with caches (the engine calls them)
     def prototype_up(self) -> bool:
@@ -1410,8 +1410,8 @@ class Board:
                 if record["status"] == "PASS":
                     trail = record["path"]
                 else:
-                    log(f"ślad zgody „{word}” nie zapisany: {record['reason']}")
-            log(f"zgoda „{word}” dla {rel} (sha {sha[:10]}, ślad: {trail or 'brak przebiegu'})")
+                    log(f"consent trail “{word}” not written: {record['reason']}")
+            log(f"consent “{word}” for {rel} (sha {sha[:10]}, trail: {trail or 'no run'})")
         self.check_once()
         return 200, {"ok": True, "word": word, "file": rel, "trail": trail, "next": i18n.t(lang, "srv.http.nextHint")}
 
@@ -1450,9 +1450,9 @@ class Board:
             if record.get("code") == "plan_state_changed":
                 return 409, {"error": i18n.t(lang, "srv.http.planStateChanged"), "code": "plan_state_changed"}
             if record["status"] != "PASS":
-                log(f"wpis zgody „{word}” nie zapisany: {record['reason']}")
+                log(f"consent entry “{word}” not written: {record['reason']}")
                 return 500, {"error": i18n.t(lang, "srv.http.saveFailed", reason=record["reason"]), "code": "saveFailed"}
-            log(f"zgoda „{word}” dla HEAD {sha[:10]} (przebieg {run_id})")
+            log(f"consent “{word}” for HEAD {sha[:10]} (run {run_id})")
         self.check_once()
         return 200, {"ok": True, "word": word, "file": record["path"], "next": i18n.t(lang, "srv.http.nextHint")}
 
@@ -1475,7 +1475,7 @@ class Board:
             if guard is not None and not guard():
                 return 409, {"error": i18n.t(lang, "srv.http.tabChanged"), "code": "tabChanged"}
             if feedback.card_alias(self.root):   # a card of THIS tab never consents; the session directory is checked again by `approve_from_preview`
-                log(f"zgoda feedbacku {draft} odmówiona (card, zakładka {tab or '-'})")
+                log(f"feedback consent {draft} refused (card, tab {tab or '-'})")
                 return 403, {"error": i18n.t(lang, self.FEEDBACK_TEXT_KEYS["card"]), "code": "card"}
             try:
                 session = feedback.open_session(session_root or self.root)
@@ -1486,12 +1486,12 @@ class Board:
                 return 409, {"error": i18n.t(lang, "srv.http.tabChanged"), "code": "tabChanged"}
             except feedback.FeedbackError as error:
                 code = error.code if error.code in self.FEEDBACK_TEXT_KEYS else "failed"
-                log(f"zgoda feedbacku {draft} odmówiona ({code}, sha {sha[:12]}, via {self._via_text(via)})")
+                log(f"feedback consent {draft} refused ({code}, sha {sha[:12]}, via {self._via_text(via)})")
                 return (403 if code == "card" else 409), {"error": i18n.t(lang, self.FEEDBACK_TEXT_KEYS[code]), "code": code}
             except (ValueError, LayerError, yaml.YAMLError) as error:   # a project the session cannot be opened for: the refusal of a stale target, not a bad request
-                log(f"zgoda feedbacku {draft} odmówiona (sesja: {status_core._message(error, 120)})")
+                log(f"feedback consent {draft} refused (session: {status_core._message(error, 120)})")
                 return 409, {"error": i18n.t(lang, self.FEEDBACK_TEXT_KEYS["stale"]), "code": "stale"}
-            log(f"zgoda feedbacku {draft} (sha {result['sha12']}, {'już była' if result['already'] else 'zapisana'}, konto {(who or {}).get('by') or '-'}, via {self._via_text(via)}, zakładka {tab or '-'})")
+            log(f"feedback consent {draft} (sha {result['sha12']}, {'already recorded' if result['already'] else 'recorded'}, account {(who or {}).get('by') or '-'}, via {self._via_text(via)}, tab {tab or '-'})")
         self.check_once()
         return 200, {"ok": True, "draft": result["draft"], "sha12": result["sha12"], "approval": result["approval"], "already": result["already"]}
 
@@ -1740,7 +1740,7 @@ class TabRegistry:
             try:
                 listener()
             except Exception as exc:  # noqa: BLE001 - a state file that cannot be rewritten must not break the registry
-                log(f"zakładki: {exc!r}")
+                log(f"tabs: {exc!r}")
 
     # --- pins (the directory a `dashboard serve` was run in outlasts the limit of the visible tabs)
     def pin(self, tab_id: str, file: str | None = None) -> None:
@@ -1813,7 +1813,7 @@ class TabRegistry:
                 self.register(entry)
                 changed = changed or not before
             except (ValueError, OSError) as exc:
-                log_limited(self._logged, f"register:{entry.id}", f"zakładki: {entry.name}: {exc}")
+                log_limited(self._logged, f"register:{entry.id}", f"tabs: {entry.name}: {exc}")
         with self._lock:
             registered = [(tab_id, self._paths[tab_id]) for tab_id in self._boards if tab_id != self.default_id and tab_id not in desired]
             for tab_id in list(self._missing):
@@ -1851,7 +1851,7 @@ class TabRegistry:
                 flags[tab_id] = bool(board.waiting_cached(head, time.monotonic()))
                 counts[tab_id] = int(board.history_count)
             except Exception as exc:  # noqa: BLE001 - a broken neighbour must not hide the others
-                log(f"zakładki: waiting {tab_id}: {exc!r}")
+                log(f"tabs: waiting {tab_id}: {exc!r}")
         with self._lock:
             for tab_id, flag in flags.items():
                 if tab_id in self._boards:
@@ -1902,7 +1902,7 @@ class TabRegistry:
             else:
                 exclude = dashboard_token.worktree_settings(self.project, None, None)["exclude"]
         except ValueError as exc:
-            log_limited(self._logged, "write-settings", f"zakładki: zapis odmówiony, dashboard.worktrees nieczytelne: {exc}")
+            log_limited(self._logged, "write-settings", f"tabs: write refused, dashboard.worktrees unreadable: {exc}")
             return False
         return not dashboard_worktrees.is_excluded(entry.path, manifest_exclude=exclude, main_path=self.project.main_path)
 
@@ -2395,11 +2395,11 @@ def prototype_action_request(app, board: "Board", slug: str | None, action: str,
                    else "srv.http.protoNotFound" if status == 404 else "srv.http.protoRefused")
         # the message of the engine about a writing agent is in the language of the project and says until when
         message = error.message if code == "writing_in_progress" else i18n.t(lang, key)
-        log(f"prototyp {slug or 'projekt'} ({action}): odmowa {code}")
+        log(f"prototype {slug or 'project'} ({action}): refused {code}")
         if shown.get("accepted") or shown.get("recovery"):   # something was written before the refusal: the page must see it
             board.check_once()
         return status, {"error": message, "code": code, **shown}
-    log(f"prototyp {slug or 'projekt'}: {action} (konto {gate['who']['by']})")
+    log(f"prototype {slug or 'project'}: {action} (account {gate['who']['by']})")
     board.check_once()   # the tab's page sees the change (SSE `change`)
     return 200, {"ok": True, **result}
 
@@ -2541,12 +2541,12 @@ def plan_status_request(board: "Board", tab_id: str, body: dict, guard, via: dic
         if error.code == "badRequest":
             return refuse(400, "badRequest", "srv.http.badRequest")
         if error.code in HISTORY_TEXT_KEYS:
-            log(f"plan-status {action} {rel[:120]!r}: odmowa {error.code}")
+            log(f"plan-status {action} {rel[:120]!r}: refused {error.code}")
             return refuse(error.http, error.code, HISTORY_TEXT_KEYS[error.code])
-        log(f"plan-status {action} {rel[:120]!r}: błąd {error.detail}")
+        log(f"plan-status {action} {rel[:120]!r}: error {error.detail}")
         return refuse(500, "serverError", "srv.http.serverError")
     if result["auditFailed"]:
-        log(f"plan-status {result['from']}->{result['to']} {rel}: zmiana wykonana, audyt „done” nie zapisany")
+        log(f"plan-status {result['from']}->{result['to']} {rel}: change made, audit “done” not written")
     else:
         log(f"plan-status {result['from']}->{result['to']} {rel} (sha {result['sha'][:10]})")
     _bump_history()   # a read within the TTL must see the new status and sha (after the audit failure too: the change was made)
@@ -2706,7 +2706,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         except OverflowError:
             self._json(400, {"error": "invalid_request"})
         except Exception as exc:  # noqa: BLE001 - a route must not take the server down; the text of the error stays in the log
-            log(f"błąd {route}: {exc!r}")
+            log(f"error {route}: {exc!r}")
             try:
                 self._json(500, {"error": "internal_error"})
             except OSError:
@@ -2732,7 +2732,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if self._host_allowed(host):
             return False
         if self.verbose:
-            log(f"odmowa {self.command} {urlparse(self.path).path[:120]!r}: Host spoza listy ({host[:80]!r})")
+            log(f"refused {self.command} {urlparse(self.path).path[:120]!r}: Host not on the list ({host[:80]!r})")
         try:
             self._json(403, {"error": host_refused_message(self.role, self.headers.get("Host"), self.board.lang()), "code": "host_refused"})
         except OSError:
@@ -2892,7 +2892,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return None
         except Exception as exc:
-            log(f"błąd {route}: {exc!r}")
+            log(f"error {route}: {exc!r}")
             try:
                 return self._json(500, {"error": i18n.t(self.board.lang(), "srv.http.serverError")})
             except OSError:
@@ -2961,7 +2961,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                    else "srv.http.protoNotFound" if error.status == 404 else "srv.http.protoRefused")
             return refuse(error.status, error.code, key)
         except OSError as error:   # a file of the prototype that cannot be read now
-            log(f"widok prototypu {slug or 'projektu'}: {type(error).__name__}")
+            log(f"prototype view {slug or 'project'}: {type(error).__name__}")
             return refuse(404, "not_found", "srv.http.protoNotFound")
 
     def _approvals_role(self) -> tuple[bool, bool]:
@@ -3151,7 +3151,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 return False
             proto_engine.link_audit_append(app.audit_dir, record, app.config.lock_timeout)
         except Exception as error:  # noqa: BLE001 - fail closed whatever went wrong with the audit
-            log(f"audyt zgody nie zapisany ({type(error).__name__}): zgoda odrzucona")
+            log(f"consent audit not written ({type(error).__name__}): consent rejected")
             return False
         return True
 
@@ -3288,7 +3288,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                                            body.get("planState"), guard=guard, worktree=self.tabs.worktree_name(tab_id), who=who, intent=intent,
                                            shown=shown)
                 if code == 200 and via and not ports.is_loopback_bind(str(via.get("peer", ""))):
-                    log(f"zgoda z sieci: {via['peer']} (port {via['port']}, Host {via['host']})")
+                    log(f"consent from the network: {via['peer']} (port {via['port']}, Host {via['host']})")
             self._consent_audit_done(gate, route, tab_id, intents, code, data)
             if refused and code != 200:
                 status, name, key = refused[0]
@@ -3301,7 +3301,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             data = {"error": i18n.t(self.board.lang(), "srv.http.badRequest")}
             return self._json(400, data) if gate is None else answer(400, {**data, "code": "badRequest"})
         except Exception as exc:
-            log(f"błąd {route}: {exc!r}")
+            log(f"error {route}: {exc!r}")
             data = {"error": i18n.t(self.board.lang(), "srv.http.serverError")}
             return self._json(500, data) if gate is None else answer(500, {**data, "code": "serverError"})
 
@@ -3426,7 +3426,7 @@ def lan_addresses() -> list[str]:
     for ip in sorted(ports.host_addresses()):   # bounded: a resolver that blocks must not delay the start or the stop (SIGTERM)
         if ":" not in ip and not ip.startswith("127.") and ip not in found:
             found.append(ip)
-    return found or ["<adres-tej-maszyny>"]
+    return found or ["<this-machine-address>"]
 
 
 def port_problem(port: int) -> str | None:
@@ -3485,11 +3485,11 @@ def open_loopback_companion(server: "Server", port: int, make) -> "Server | None
     if local is None:
         return None
     if ports.port_taken(local, port):
-        raise OSError(errno.EADDRINUSE, f"Address already in use: {local}:{port}, gniazdo pętli zwrotnej obok {server.server_address[0]}")
+        raise OSError(errno.EADDRINUSE, f"Address already in use: {local}:{port}, loopback socket beside {server.server_address[0]}")
     try:
         return make(local)
     except OSError as error:
-        raise OSError(error.errno, f"{error.strerror or error}: {local}:{port}, gniazdo pętli zwrotnej obok {server.server_address[0]}") from error
+        raise OSError(error.errno, f"{error.strerror or error}: {local}:{port}, loopback socket beside {server.server_address[0]}") from error
 
 
 # --------------------------------------------------------------------------- CLI
@@ -3562,7 +3562,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     if errors:
         raise ValueError("; ".join(errors))
     if config.allow_plain_login:
-        log("UWAGA: " + proto_engine.tr("proto.srv.warn.plainLogin"))
+        log("WARNING: " + proto_engine.tr("proto.srv.warn.plainLogin"))
     app = proto_engine.PrototypeApp(config)
     app.public_url = public
     app.single_origin = single   # the engine then records and undoes no acceptance (`PrototypeApp.refuse_single_origin`)
@@ -3570,7 +3570,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
         log(i18n.t(board.lang(), "srv.serve.singleOrigin"))
     app.allow_remote_approvals = bool(getattr(args, "allow_remote_approvals", False))   # consents from a remote peer without TLS: off unless asked for
     if app.allow_remote_approvals:
-        log("UWAGA: --allow-remote-approvals: zgody ze zdalnego peera bez TLS; sesja approver powstaje tylko lokalnie albo przez TLS, więc to rzadko ma sens; używaj w zaufanej sieci.")
+        log("WARNING: --allow-remote-approvals: consents from a remote peer without TLS; an approver session is created only locally or through TLS, so this rarely makes sense; use it on a trusted network.")
     return app
 
 
@@ -3735,7 +3735,7 @@ def _enable_login_link(app, server: "Server | None") -> None:
     address = server.server_address
     app.enable_login_link(types.SimpleNamespace(server_address=address, port=address[1]))
     for warning in app.warnings:
-        log(f"UWAGA: {warning}")
+        log(f"WARNING: {warning}")
     app.warnings.clear()
 
 
@@ -3790,7 +3790,7 @@ class PinWatcher:
         return self.run_once()
 
     def _refuse(self, pin: dict, why: str) -> None:
-        log(f"UWAGA: przypięcie zakładki {pin['id']} odrzucone ({why})")
+        log(f"WARNING: pin of tab {pin['id']} rejected ({why})")
         try:
             os.unlink(pin["file"])
         except OSError:
@@ -3816,17 +3816,17 @@ class PinWatcher:
         key = dashboard_worktrees.normalize_key(pin["path"])
         entry = next((e for e in dashboard_worktrees.list_entries(self.project) if e.id == tab and dashboard_worktrees.normalize_key(e.path) == key), None)
         if entry is None:
-            self._refuse(pin, "to nie jest główny katalog ani worktree tego projektu z poprawnym powiązaniem zwrotnym")
+            self._refuse(pin, "it is neither the main directory nor a worktree of this project with a valid back link")
             return False
         if entry.kind != "main":
             try:
                 settings = dashboard_token.worktree_settings(self.project, self.root, self.manifest)
             except ValueError as exc:   # fail closed: the exclusion list cannot be read, so nothing is added
-                log(f"UWAGA: dashboard.worktrees nieczytelne, przypięcie {tab} odrzucone: {exc}")
-                self._refuse(pin, "nie można odczytać dashboard.worktrees.exclude")
+                log(f"WARNING: dashboard.worktrees unreadable, pin {tab} rejected: {exc}")
+                self._refuse(pin, "dashboard.worktrees.exclude cannot be read")
                 return False
             if dashboard_worktrees.is_excluded(entry.path, manifest_exclude=settings["exclude"], main_path=self.project.main_path):
-                self._refuse(pin, "worktree jest wykluczony")
+                self._refuse(pin, "the worktree is excluded")
                 return False
             entry = dashboard_worktrees.with_attach_activity(entry, settings["mode"])   # the activity `discover` gives at the next refresh
         board = registry.board(tab)
@@ -3838,7 +3838,7 @@ class PinWatcher:
         if len(registry.ids()) >= dashboard_worktrees.MAX_VISIBLE:
             victim = registry.evictable()
             if victim is None:
-                self._refuse(pin, f"limit {dashboard_worktrees.MAX_VISIBLE} przypiętych zakładek")
+                self._refuse(pin, f"limit of {dashboard_worktrees.MAX_VISIBLE} pinned tabs")
                 return False
         try:   # first the new tab; the victim goes only when it stands (a failure leaves the registry as it was)
             board = registry._new_board(entry.path)
@@ -3925,7 +3925,7 @@ class Observer:
 
     def _error(self, key: str, exc: BaseException) -> None:
         self.stats["errors"] += 1
-        self._log_limited(key, f"obserwator: {exc!r}")
+        self._log_limited(key, f"observer: {exc!r}")
 
     def _log_limited(self, key: str, text: str) -> None:
         """A lasting condition is logged once a minute per key, not five times a second; the table of keys stays small (one key per broken board would grow)."""
@@ -3972,7 +3972,7 @@ class Observer:
                 self._error(f"board:{board.root}", exc)
         took = self.clock() - began
         if took > self.SLOW_TICK_S:
-            self._log_limited("slow-tick", f"obserwator: jedno przejście trwało {took:.1f} s (próg {self.SLOW_TICK_S:.0f} s)")
+            self._log_limited("slow-tick", f"observer: one pass took {took:.1f} s (threshold {self.SLOW_TICK_S:.0f} s)")
         return {"tabs": tabs_changed, "changed": changed}
 
     run_once = tick
@@ -4013,17 +4013,17 @@ def _prepare_registry(board: "Board", serve_plan, manifest: dict | None) -> tupl
     try:
         settings = dashboard_token.worktree_settings(project, board.root, manifest)
     except ValueError as exc:   # fail closed: without the exclusion list no other directory becomes a tab (the start directory stays)
-        log(f"UWAGA: dashboard.worktrees nieczytelne ({exc}); serwer startuje tylko z zakładką tego katalogu")
+        log(f"WARNING: dashboard.worktrees unreadable ({exc}); the server starts with the tab of this directory only")
         registry.pin(registry.default_id)
         return registry, state_root
     try:
         found = dashboard_worktrees.discover(project, pinned=[str(board.root)], manifest_exclude=settings["exclude"],
                                              inactive_days=settings["inactive_days"], mode=settings["mode"],
-                                             warn=lambda message: log(f"UWAGA: {message}"))
+                                             warn=lambda message: log(f"WARNING: {message}"))
         for entry in found.tabs:
             registry.register(entry)
     except Exception as exc:  # noqa: BLE001 - a broken neighbour must not stop the server: it starts with the tabs it has
-        log(f"UWAGA: rejestr zakładek: {exc!r}")
+        log(f"WARNING: tab registry: {exc!r}")
     registry.pin(registry.default_id)
     return registry, state_root
 
@@ -4041,7 +4041,7 @@ def _stop_observer(observer: "Observer | None") -> None:
     if observer is not None:
         observer.join(3.0)
         if observer.alive():
-            log("UWAGA: obserwator nie zakończył się w 3 s po zatrzymaniu serwera")
+            log("WARNING: the observer did not end within 3 s after the server stopped")
 
 
 def _state_kwargs(registry: "TabRegistry", serve_plan, proto_server=None) -> dict:
@@ -4187,20 +4187,20 @@ def serve_command(args) -> int:
         console_close = _install_stop_handlers(cleanup_done)
         proto_thread = _start_prototype_origin(proto_server)
         _log_prototype_origin(proto_server)
-        log(f"projekt {board.root} → {url}  (Ctrl+C kończy)")
+        log(f"project {board.root} → {url}  (Ctrl+C stops)")
         if beside is not None:
             threading.Thread(target=beside.serve_forever, kwargs={"poll_interval": 0.5}, name="serve-loopback", daemon=True).start()
             beside_started = True
             log(i18n.t(board.lang(), "srv.serve.loopbackBeside", local=ports.LOOPBACK_BIND, port=port, url=url))
-            log(f"  na tej maszynie: {_tab_url(registry, serve_plan, port, ports.LOOPBACK_BIND)}")
+            log(f"  on this machine: {_tab_url(registry, serve_plan, port, ports.LOOPBACK_BIND)}")
         token_host = dashboard_token.bind_name(host)   # where the server really listens (a wildcard bind: loopback): the probe of `dashboard url`
         if board.approvals:
             shown_host = dashboard_token.address_host(host, board.approve_hosts)   # a name the page signs in under
-            log(f"zgody (przyciski na stronie): zaloguj się kontem z rolą approver na {_tab_url(registry, serve_plan, port, shown_host)} "
-                f"(lokalnie albo przez TLS; bez logowania strona działa tylko do odczytu; konto: `{approver_account_command(board.root)}`)")
+            log(f"consents (buttons on the page): sign in with an account that has the role approver at {_tab_url(registry, serve_plan, port, shown_host)} "
+                f"(locally or through TLS; without signing in the page is read only; account: `{approver_account_command(board.root)}`)")
             for name in sorted(board.approve_hosts - LOOPBACK_HOSTS):
-                log(f"  zdalnie ({name}, --approve-host): {_tab_url(registry, serve_plan, port, name)}")
-        dashboard_token.write_state(state_root, port, board.approvals, token_host, warn=lambda text: log(f"UWAGA: {text}"),
+                log(f"  remote ({name}, --approve-host): {_tab_url(registry, serve_plan, port, name)}")
+        dashboard_token.write_state(state_root, port, board.approvals, token_host, warn=lambda text: log(f"WARNING: {text}"),
                                     hosts=sorted(board.approve_hosts - LOOPBACK_HOSTS), **_state_kwargs(registry, serve_plan, proto_server))
         written.append(port)
         _announce(serve_plan, registry)
@@ -4211,23 +4211,23 @@ def serve_command(args) -> int:
         extra = sorted(board.approve_hosts - LOOPBACK_HOSTS)
         readers = sorted(board.read_hosts - board.approve_hosts)
         if extra:
-            log(f"dodatkowe hosty strony (--approve-host): {', '.join(extra)}"
-                f"{' (zgody wyłączone: --no-approvals)' if not board.approvals else ''}")
+            log(f"additional page hosts (--approve-host): {', '.join(extra)}"
+                f"{' (consents off: --no-approvals)' if not board.approvals else ''}")
         if readers:
-            log(f"dodatkowe hosty strony (--read-host): {', '.join(readers)}")
+            log(f"additional page hosts (--read-host): {', '.join(readers)}")
         if (extra or readers) and board.approvals:
-            log("zgody nie zależą od nazwy hosta: daje je tylko zalogowana sesja z rolą approver, lokalnie albo przez TLS; "
-                "stronę bez żadnych zgód daje --no-approvals.")
+            log("consents do not depend on the host name: only a signed-in session with the role approver gives them, locally or through TLS; "
+                "--no-approvals gives a page without any consents.")
         if args.host not in LOOPBACK_HOSTS:
             if not extra and not readers:
-                log(f"UWAGA: nasłuch na {args.host}, ale strona odpowiada tylko pod localhost (nagłówek Host); inne urządzenia "
-                    f"dostaną 403, dopóki ich adres z paska przeglądarki (nazwa lub IP) nie trafi do --approve-host "
-                    f"albo --read-host.")
+                log(f"WARNING: listening on {args.host}, but the page answers only under localhost (Host header); other devices "
+                    f"get 403 until the address in their browser bar (name or IP) is given to --approve-host "
+                    f"or --read-host.")
             else:
-                log(f"UWAGA: nasłuch na {args.host}; strona dostępna pod: {', '.join(sorted(set(extra) | set(readers)))} — używaj "
-                    f"w zaufanej sieci.")
+                log(f"WARNING: listening on {args.host}; the page is available at: {', '.join(sorted(set(extra) | set(readers)))} — use it "
+                    f"on a trusted network.")
             for ip in lan_addresses() if args.host in ("0.0.0.0", "::", "") else [args.host]:
-                log(f"  z innego urządzenia: http://{ip}:{port}/ (wymaga --approve-host {ip} albo --read-host {ip})")
+                log(f"  from another device: http://{ip}:{port}/ (needs --approve-host {ip} or --read-host {ip})")
         server.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:
         pass
@@ -4347,8 +4347,8 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         for role, server in beside.items():
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, name=f"serve-{role}-loopback", daemon=True).start()
             running.append(server)
-        warn = lambda text: log(f"UWAGA: {text}")  # noqa: E731
-        log(f"projekt {board.root} (Ctrl+C kończy)")
+        warn = lambda text: log(f"WARNING: {text}")  # noqa: E731
+        log(f"project {board.root} (Ctrl+C stops)")
         approve_hosts = sorted(board.approve_hosts - LOOPBACK_HOSTS)
         for role, server, port, bind in servers:
             local = dashboard_token.bind_name(bind)
@@ -4356,17 +4356,17 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
             peer_port = peer["port"] if peer else None
             if role == ports.ROLE_PAGE:
                 shown = dashboard_token.address_host(bind, board.approve_hosts)
-                log(f"strona (odczyt dla wszystkich; zgody po zalogowaniu kontem z rolą approver, lokalnie albo przez TLS): "
-                    f"{_tab_url(registry, serve_plan, port, shown)}  [nasłuch {bind}:{port}]")
+                log(f"page (everybody reads; consents after signing in with an account that has the role approver, locally or through TLS): "
+                    f"{_tab_url(registry, serve_plan, port, shown)}  [listening on {bind}:{port}]")
                 dashboard_token.write_state(state_root, port, board.approvals, local, warn=warn, hosts=approve_hosts, role=role, bind=bind,
                                             **_state_kwargs(registry, serve_plan, proto_server))
             elif role == ports.ROLE_READ:
-                log(f"odczyt (do tunelu i linków): {dashboard_token.read_address(port, local)}  [nasłuch {bind}:{port}, bez zgód]")
+                log(f"read (for tunnels and links): {dashboard_token.read_address(port, local)}  [listening on {bind}:{port}, no consents]")
                 dashboard_token.write_state(state_root, port, None, local, warn=warn, hosts=approve_hosts, role=role, peer=peer_port, bind=bind,
                                             **_state_kwargs(registry, serve_plan, proto_server))
             else:
                 shown = dashboard_token.address_host(bind, board.approve_hosts)
-                log(f"zgody (zaloguj się kontem z rolą approver): {_tab_url(registry, serve_plan, port, shown)}  [nasłuch {bind}:{port}]")
+                log(f"consents (sign in with an account that has the role approver): {_tab_url(registry, serve_plan, port, shown)}  [listening on {bind}:{port}]")
                 dashboard_token.write_state(state_root, port, board.approvals, local, warn=warn, hosts=approve_hosts, role=role, peer=peer_port,
                                             **_state_kwargs(registry, serve_plan, proto_server))
             states.append(port)
@@ -4375,31 +4375,31 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                            url=_tab_url(registry, serve_plan, port, _url_host(bind))))
             if not ports.is_loopback_bind(bind):
                 if role == ports.ROLE_APPROVE:
-                    log(f"UWAGA: port zgód {port} słucha na {bind}: widzi go każde urządzenie w sieci; zgody daje tylko sesja z rolą approver, "
-                        f"zalogowana lokalnie albo przez TLS (hasło nie idzie przez nieszyfrowane HTTP). W nieufnej sieci uruchom z "
+                    log(f"WARNING: consent port {port} listens on {bind}: every device on the network sees it; only a session with the role approver gives consents, "
+                        f"signed in locally or through TLS (the password does not go over unencrypted HTTP). On an untrusted network run with "
                         f"--approve-bind 127.0.0.1.")
                 else:
-                    log(f"UWAGA: port odczytu {port} słucha na {bind}: odczyt jest dostępny dla każdego urządzenia w tej sieci lokalnej (plany, spece, "
-                        f"wyniki; tajne dane zredagowane heurystycznie, ale wyniki testów (nazwy i komunikaty porażek) są jawne, bez maski; ruch nieszyfrowany). W nieufnej sieci uruchom z --read-bind 127.0.0.1 "
-                        f"albo ustaw dashboard.local_only: true w configu maszyny.")
+                    log(f"WARNING: read port {port} listens on {bind}: reading is open to every device on this local network (plans, specs, "
+                        f"results; secrets are redacted heuristically, but test results (names and failure messages) are shown as they are, unmasked; traffic is unencrypted). On an untrusted network run with --read-bind 127.0.0.1 "
+                        f"or set dashboard.local_only: true in the machine config.")
                     if mode.get("read_default") and _version_tuple(__version__) < ports.LISTEN_NOTE_UNTIL:
-                        log("  od 1.8.0 odczyt słucha domyślnie na wszystkich interfejsach; poprzedni nasłuch tylko lokalny przywraca "
-                            "--read-bind 127.0.0.1 albo dashboard.local_only: true.")
+                        log("  since 1.8.0 reading listens on all interfaces by default; the previous local-only listening is restored by "
+                            "--read-bind 127.0.0.1 or dashboard.local_only: true.")
                 if bind in ("0.0.0.0", "::", ""):
                     for ip in lan_addresses():
-                        log(f"  z innego urządzenia: http://{ip}:{port}/")
+                        log(f"  from another device: http://{ip}:{port}/")
                     if role in (ports.ROLE_READ, ports.ROLE_PAGE):
                         names = sorted(name for name in ports.own_names() if name.endswith(".local")) or sorted(ports.own_names())[:1]
                         for name in names:
-                            log(f"  albo po nazwie tej maszyny: http://{name}:{port}/")
+                            log(f"  or by the name of this machine: http://{name}:{port}/")
                     if role in (ports.ROLE_READ, ports.ROLE_PAGE) and os.name == "nt":
-                        log("  Zapora Windows może zapytać o dostęp: „Zezwól” w sieci prywatnej daje podgląd z telefonu, odmowa zostawia stronę lokalnie.")
+                        log("  Windows Firewall may ask for access: “Allow” on a private network gives a view from a phone, refusing keeps the page local.")
         approve_spec, read_spec = mode["approve"], mode["read"]
         if approve_spec and ports.is_loopback_bind(approve_spec["bind"]) and read_spec and not ports.is_loopback_bind(read_spec["bind"]):
-            log("zgody są tylko na tej maszynie; zgody z telefonu: --approve-bind 0.0.0.0 i dostęp przez TLS (zaufane proxy: --trust-proxy z --proxy-address); "
-                "po HTTP z sieci konto approver się nie loguje")
+            log("consents work on this machine only; consents from a phone: --approve-bind 0.0.0.0 and access through TLS (trusted proxy: --trust-proxy with --proxy-address); "
+                "an approver account does not sign in over HTTP from the network")
         if all(ports.is_loopback_bind(bind) for _role, _server, _port, bind in servers):
-            log("strona tylko na tej maszynie (nasłuch na loopbacku)")
+            log("the page is on this machine only (listening on loopback)")
         _announce(serve_plan, registry)
         if serve_plan.kind == "project":
             dashboard_token.sweep_pins()

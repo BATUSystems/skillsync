@@ -1611,12 +1611,12 @@ class ClockOfTheRefresh(Stack):
         self.slow_refresh(6.0, calls)
         self.clock[0] = 2.0
         self.observer.tick(2.0)
-        slow = [line for line in self.logged if "przejście" in line]
+        slow = [line for line in self.logged if "one pass took" in line]
         self.assertEqual(len(slow), 1, self.logged)
         self.observer._next_refresh = 0.0
         self.clock[0] = 20.0
         self.observer.tick(20.0)
-        self.assertEqual(len([line for line in self.logged if "przejście" in line]), 1, "a lasting slowness is not logged on every pass")
+        self.assertEqual(len([line for line in self.logged if "one pass took" in line]), 1, "a lasting slowness is not logged on every pass")
 
     def test_the_table_of_logged_keys_stays_small(self) -> None:
         self.start()
@@ -1633,7 +1633,7 @@ class ClockOfTheRefresh(Stack):
                 return True
 
         srv._stop_observer(Stuck())
-        self.assertTrue(any("obserwator nie zakończył" in line for line in self.logged), self.logged)
+        self.assertTrue(any("the observer did not end" in line for line in self.logged), self.logged)
 
 
 class WriteGuardIsFresh(Stack):

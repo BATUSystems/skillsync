@@ -386,7 +386,7 @@ class LimitedLogs(Tmp):
         with mock.patch.object(srv, "log", lines.append), mock.patch.object(registry, "register", side_effect=ValueError("boom")):
             for _ in range(5):
                 registry.reconcile(found)
-        self.assertEqual(sorted(line for line in lines if "boom" in line), ["zakładki: gone: boom", "zakładki: main: boom"], "one line per tab, not one per refresh")
+        self.assertEqual(sorted(line for line in lines if "boom" in line), ["tabs: gone: boom", "tabs: main: boom"], "one line per tab, not one per refresh")
 
 
 class ShutStartTab(Tmp):

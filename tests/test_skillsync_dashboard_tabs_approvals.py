@@ -276,10 +276,24 @@ class TabsCase(Tabs, unittest.TestCase):
     def assert_server_alive_and_quiet(self) -> None:
         code, tabs = self.get_json("/api/tabs")
         self.assertEqual(code, 200, tabs)
-        self.assertEqual([line for line in self.logged if line.startswith("błąd")], [], "an unhandled error was logged by the server")
+        self.assertEqual([line for line in self.logged if line.startswith("error ")], [], "an unhandled error was logged by the server")
 
     def assert_nothing_written(self) -> None:
         self.assertEqual((approvals_rows(self.root_a), approvals_rows(self.root_b)), ([], []))
+
+
+class QuietCheckControl(TabsCase):
+    """Control of `assert_server_alive_and_quiet`: an exception in a route is logged with the prefix the check filters on."""
+
+    def test_the_quiet_check_sees_an_unhandled_error(self) -> None:
+        with mock.patch.object(srv.TabRegistry, "summary", side_effect=RuntimeError("injected")):
+            try:
+                self.get_json("/api/tabs")
+            except OSError:
+                pass   # a route that dies may close the connection without an answer
+        self.assertTrue([line for line in self.logged if line.startswith("error ") and "injected" in line], self.logged)
+        with self.assertRaises(AssertionError):
+            self.assert_server_alive_and_quiet()
 
 
 # --------------------------------------------------------------------------- K3: the matrix tab (of the body) x sha
