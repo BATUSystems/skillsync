@@ -27,6 +27,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`push` refuses what it cannot attribute** (`[conflict]`, exit code 2, nothing written in the project): a read-only owner outside `core` (also the attached
   `core-en`), a composite whose layer set cannot be rebuilt or without a record, and a file that starts with the preamble of another set. `link` only warns and
   says where the edit stays.
+- **`push` in copy mode refuses** (`[conflict]`, exit code 2, nothing written) a tracked role or skill whose indexed version
+  differs from the layer; a script or an agent that expected exit code 0 gets 2. See "Security: `push` in copy mode" under "Fixed".
 - **A tracked file changes once** when the manifest says `language: pl` and a translation layer was chosen by hand in `layer_rules`; `link` warns.
 - **`layers migrate --json` has no key `preview`** (also `layers migrate --finish`); the planned changes are in `changes`.
   The key carried the whole machine config, see "Fixed".
