@@ -1501,7 +1501,7 @@ class TabRegistry:
         self._boards: dict[str, Board] = {}
         self._entries: dict[str, dashboard_worktrees.Entry] = {}
         self._paths: dict[str, str] = {}   # id -> the normalised path, computed once at registration (the HMAC never touches the disk)
-        self._tombs: list[tuple[str, str, float]] = []   # (id, normalised path, time), oldest first
+        self._tombs: list[tuple[str, str, float, str]] = []   # (id, normalised path, time, reason), oldest first; reason: removed | detached | inactive | limit
         self._pins: dict[str, str | None] = {}   # id -> its pin file (None: the directory the server was started in): a pinned tab outlasts the limit of the visible ones
         self._listeners: list = []   # called (without the lock) after the list of the tabs changed: the state files follow it
         self._sync_failed_at = None   # time (`_resync_clock`) of the last failed write of the state files; None after a success
@@ -1610,8 +1610,11 @@ class TabRegistry:
                 else:
                     board.foreign_origin_port, board._proto = port, (0.0, False)
 
-    def deregister(self, tab_id: str, *, tombstone: bool = True, notify: bool = True) -> None:
+    GONE_REASONS = ("removed", "detached", "inactive", "limit")
+
+    def deregister(self, tab_id: str, *, tombstone: bool = True, notify: bool = True, reason: str = "removed") -> None:
         """Remove a tab: stop its `Board` (its SSE streams end) and leave a tombstone (none with `tombstone=False`: an excluded tab must not answer 410).
+        `reason` is why the tab went (`removed`, `detached`, or `inactive` / `limit` for a worktree the view pushed out); the 410 and the page say it.
         An unknown id is ignored."""
         with self._lock:
             self._sweep()
@@ -1623,7 +1626,7 @@ class TabRegistry:
             if board is None or entry is None or path is None:
                 return
             if tombstone:
-                self._tombs.append((tab_id, path, self._now()))
+                self._tombs.append((tab_id, path, self._now(), reason if reason in self.GONE_REASONS else "removed"))
                 del self._tombs[:-self.TOMBSTONES]
         if pin:   # the pin lasts until the tab goes
             try:
@@ -1646,6 +1649,11 @@ class TabRegistry:
         with self._lock:
             self._sweep()
             return next((stone for stone in reversed(self._tombs) if stone[0] == tab_id), None)
+
+    def gone_reason(self, tab_id) -> str:
+        """Why the tab of a tombstone went: `removed`, `detached`, `inactive` or `limit` (`removed` without a tombstone)."""
+        stone = self._tombstone(tab_id) if isinstance(tab_id, str) else None
+        return stone[3] if stone is not None else "removed"
 
     def summary(self) -> list[dict]:
         """The tabs for `/api/tabs`: no secret."""
@@ -1805,7 +1813,8 @@ class TabRegistry:
                     shut = dashboard_worktrees.normalize_key(path) in excluded
                 except (OSError, ValueError):
                     shut = False
-                self.deregister(tab_id, tombstone=not shut)
+                why = reasons.get(tab_id)   # the verdict of the refresh that finally dropped the tab; no verdict = the worktree is gone
+                self.deregister(tab_id, tombstone=not shut, reason=why if why in ("inactive", "limit") else "detached" if why in ("unattached", "trace") else "removed")
                 changed = True
         return changed
 
@@ -3214,7 +3223,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             seen["tab"] = tab_id[:40]
             verdict, board = self.tabs.lookup(tab_id)
             if verdict == "gone":
-                return refusal(410, "tabGone", "srv.http.tabGone")
+                reason = self.tabs.gone_reason(tab_id)
+                key = "srv.http.tabGoneInactive" if reason == "inactive" else "srv.http.tabGoneLimit" if reason == "limit" else "srv.http.tabGone"
+                return answer(410, {"error": i18n.t(lang, key, limit=dashboard_worktrees.MAX_VISIBLE), "code": "tabGone", "reason": reason})
             if board is None:
                 return refusal(404, "unknownTab", "srv.http.unknownTab")
             refused: list[tuple] = []   # the refusal of the session found right before the write (it replaces the answer of the write)
@@ -3815,7 +3826,7 @@ class PinWatcher:
             return False
         registry.pin(tab, pin["file"])
         if victim is not None:
-            registry.deregister(victim, notify=False)
+            registry.deregister(victim, notify=False, reason="limit")
             registry._changed()   # the state file is written after the swap (also when the victim was gone already): never 17 tabs in it
         return True
 

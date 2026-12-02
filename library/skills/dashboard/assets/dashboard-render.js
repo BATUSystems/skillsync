@@ -341,6 +341,8 @@
     "ui.history.err.statusNotAllowed": "Ta zmiana nie jest możliwa dla obecnego statusu planu. Lista jest czytana ponownie.",
     "ui.history.err.tabChanged": "Worktree zakładki zmienił się lub został wykluczony. Nic nie zapisano.",
     "ui.history.err.tabGone": "Worktree tej zakładki został usunięty albo odłączony. Nic nie zapisano.",
+    "ui.history.err.tabGoneInactive": "Zakładka tego worktree jest ukryta: worktree nieaktywny (dołącz: skillsync dashboard attach KATALOG). Nic nie zapisano.",
+    "ui.history.err.tabGoneLimit": "Zakładka tego worktree jest ukryta: ponad limit widocznych zakładek (dołącz: skillsync dashboard attach KATALOG). Nic nie zapisano.",
     "ui.history.failedTitle": "Nie zmieniono statusu planu {title}.",
     "ui.history.groupEmpty": "brak zakończonych planów",
     "ui.history.heading": "Zakończone plany wszystkich zakładek",
@@ -893,7 +895,11 @@
     "ui.wt.consentScope": "Ta zgoda dotyczy tylko worktree {name} i sha {sha}. Inne zakładki jej nie widzą i nie zmieniają.",
     "ui.wt.goneBody": "Zgody są niedostępne (410), nic nie zostało zapisane. Przełącz się na inną zakładkę.",
     "ui.wt.goneSub": "usunięty albo odłączony",
+    "ui.wt.goneSubInactive": "ukryty: nieaktywny",
+    "ui.wt.goneSubLimit": "ukryty: ponad limit",
     "ui.wt.goneTitle": "Worktree {name} został usunięty albo odłączony",
+    "ui.wt.goneTitleInactive": "Zakładka worktree {name} jest ukryta: worktree nieaktywny (dołącz: skillsync dashboard attach KATALOG)",
+    "ui.wt.goneTitleLimit": "Zakładka worktree {name} jest ukryta: ponad limit widocznych zakładek (po zwolnieniu miejsca dołącz: skillsync dashboard attach KATALOG)",
     "ui.wt.hiddenHint": "Niedołączone, bez śladu pracy, nieaktywne albo poza limitem. Niedołączony worktree dołącza `skillsync dashboard attach KATALOG`; `skillsync dashboard serve` w jego katalogu pokazuje go do końca życia serwera.",
     "ui.wt.hiddenName": "worktree",
     "ui.wt.hiddenTitle": "Worktree bez zakładki",
@@ -3665,7 +3671,7 @@
   // ------------------------------------------------------------------ pasek zakładek projektu (CORE-1180-MULTIWT, serwer z wieloma zakładkami)
   // Osobny od `create`: wnętrze zakładki to dzisiejsza strona (ten sam `create`), a pasek stoi nad nią w osobnym korzeniu. Czysty widok: model dostarcza host
   // (app.js), teksty bierze z `deps.t(key, params)` (katalog `ui.wt.*`), nic nie czyta z sieci ani z pamięci. Model `update(model)`:
-  //   tabs: [{ id, name, sub, active, waiting, readOnly, gone }], archive: null | { count, active } (the tab of the finished plans, id `history`),
+  //   tabs: [{ id, name, sub, active, waiting, readOnly, gone, goneSuffix }], archive: null | { count, active } (the tab of the finished plans, id `history`),
   //   project: null | { active } (the project item „Milestone’y”, id `milestones`, between the worktree tabs and the History; CORE-2100),
   //   hidden: null | [{ id, name, lastActivity, reason }] (worktree bez zakładki), showAll: bool, lang,
   //   alerts: [{ kind: "info" | "warn" | "error", title: [key, params], body: [key, params], dismiss: string | null }].
@@ -3732,14 +3738,14 @@
     function tabButton(tab, active) {
       const sr = [];
       if (tab.waiting) sr.push(t("ui.wt.waitTip"));
-      if (tab.gone) sr.push(t("ui.wt.goneSub"));
+      if (tab.gone) sr.push(t("ui.wt.goneSub" + (tab.goneSuffix || "")));
       const tip = tab.gone ? "" : tab.readOnly ? plain(t("ui.wt.readOnlyTip")) : tab.waiting ? t("ui.wt.waitTip") : "";
       return h("button", { type: "button", role: "tab", id: "wt-tab-" + tab.id, "data-wt-tab": tab.id, "data-wt-focus": "tab:" + tab.id, "aria-selected": String(active), "aria-controls": deps.panelId || null,
         tabindex: active ? "0" : "-1", class: "wt-tab" + (active ? " is-active" : "") + (tab.gone ? " is-gone" : "") + (tab.waiting ? " is-waiting" : ""), title: tip || null,
         on: { click: () => pick(tab.id) } },
       tab.waiting ? h("span", { class: "wt-dot", "aria-hidden": "true" }) : null,
       h("span", { class: "wt-name" }, tab.name),
-      tab.gone ? h("span", { class: "wt-sub" }, t("ui.wt.goneSub")) : tab.sub ? h("span", { class: "wt-sub" }, tab.sub) : null,
+      tab.gone ? h("span", { class: "wt-sub" }, t("ui.wt.goneSub" + (tab.goneSuffix || ""))) : tab.sub ? h("span", { class: "wt-sub" }, tab.sub) : null,
       tab.readOnly && active ? h("span", { class: "wt-ro" }, t("ui.wt.readOnly")) : null,
       sr.length ? h("span", { class: "wt-sr" }, sr.join(", ")) : null);
     }

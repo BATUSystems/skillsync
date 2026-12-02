@@ -129,10 +129,10 @@
     return headers;
   }
   // What the page does after a refused write: ask the server again for what it knows (the session, the status, the tabs).
-  function afterRefusal(code, tab) {
+  function afterRefusal(code, tab, reason) {
     if (code === "login_required" || code === "session_expired") loadSession({ lost: true });
     if (code === "forbidden_role" || code === "password_change_required" || code === "consent_refused") loadSession();
-    if (code === "tabGone" && tab) tabMissing(tab);
+    if (code === "tabGone" && tab) tabMissing(tab, reason);
     if (code === "delivery_changed" || code === "tabChanged") refresh();
     if (code === "tabChanged") loadTabs();
   }
@@ -142,7 +142,7 @@
     const r = await fetch(route, { method: "POST", cache: "no-store", credentials: "same-origin", headers: writeHeaders(),
       body: JSON.stringify({ ...payload, ...(tab ? { tab } : {}) }) });
     const body = (await r.json().catch(() => ({}))) || {};
-    if (!r.ok) afterRefusal(body.code, tab);
+    if (!r.ok) afterRefusal(body.code, tab, body.reason);
     reportOther(tab, word, r.ok, body.error || "HTTP " + r.status);
     return { r, body };
   }
@@ -374,8 +374,8 @@
   const tabEntry = (tab, active, waiting) => ({ id: tab.id, name: tab.name, sub: tab.branch && tab.branch !== tab.name ? tab.branch : "", active, waiting, readOnly: false, gone: false });
   // The tab that is gone and still on the page: a marked entry after the listed ones, and the alert that says why nothing can be approved there.
   const isGhost = () => held() && !st.tabs.some((tab) => tab.id === st.tab);
-  const ghostTab = () => ({ id: st.tab, name: st.gone[st.tab].name, sub: "", active: !inArchive() && !inProject(), waiting: false, readOnly: true, gone: true });
-  const goneAlert = () => ({ kind: "error", title: ["ui.wt.goneTitle", { name: st.gone[st.tab].name }], body: ["ui.wt.goneBody", {}], dismiss: null });
+  const ghostTab = () => ({ id: st.tab, name: st.gone[st.tab].name, sub: "", active: !inArchive() && !inProject(), waiting: false, readOnly: true, gone: true, goneSuffix: goneSuffix(st.tab) });
+  const goneAlert = () => ({ kind: "error", title: ["ui.wt.goneTitle" + goneSuffix(st.tab), { name: st.gone[st.tab].name }], body: ["ui.wt.goneBody", {}], dismiss: null });
   const outcomeAlert = () => (st.outcome.ok ? { kind: "info", title: ["ui.wt.otherDone", { word: st.outcome.word, name: st.outcome.name }], body: null, dismiss: "outcome" }
     : { kind: "warn", title: ["ui.wt.otherRefused", { word: st.outcome.word, name: st.outcome.name }], body: ["ui.wt.otherReason", { reason: st.outcome.reason }], dismiss: "outcome" });
   const unknownAlert = () => ({ kind: "warn", title: ["ui.wt.unknownTab", { id: st.unknownId }], body: null, dismiss: "unknown" });
@@ -447,13 +447,19 @@
     if (key === "unknown") st.unknownId = null;
     renderBar();
   }
-  function markGone(id) {
-    if (!id || st.gone[id]) return;
-    st.gone[id] = { name: st.names[id] ? st.names[id].name : id };
+  // Why a tab left the view: `inactive` and `limit` are worktrees that still exist (hidden, to attach again); anything else reads as removed or detached.
+  const goneWhy = (value) => (value === "inactive" || value === "limit" ? value : "");
+  const goneSuffix = (id) => { const why = st.gone[id] ? st.gone[id].reason : ""; return why === "inactive" ? "Inactive" : why === "limit" ? "Limit" : ""; };
+  function markGone(id, reason) {
+    if (!id) return;
+    let why = goneWhy(reason);
+    if (reason === undefined && st.hidden && st.names[id]) { const item = st.hidden.find((x) => x.name === st.names[id].name); why = item ? goneWhy(item.reason) : ""; }   // the list says it too: the tab is among the hidden worktrees
+    if (st.gone[id]) { if (why && !st.gone[id].reason) { st.gone[id].reason = why; renderBar(); } return; }
+    st.gone[id] = { name: st.names[id] ? st.names[id].name : id, reason: why };
     if (id === st.tab) { if (st.es) { st.es.close(); st.es = null; } stopPolling(); }   // nothing to follow: no stream and no poll for a tab that is gone
     renderBar();
   }
-  function tabMissing(id) { markGone(id); loadTabs({ resume: false }); }   // no restart of the stream from here: the list and the status may disagree for a moment
+  function tabMissing(id, reason) { markGone(id, reason); loadTabs({ resume: false }); }   // no restart of the stream from here: the list and the status may disagree for a moment
   // The list of the tabs (`/api/tabs`, no token): the server may gain or lose a tab at any moment. A server without the route (404) or with another shape is a
   // one-tab server for this page; a network error changes nothing (the next poll tries again).
   async function loadTabs({ resume = true } = {}) {
@@ -764,9 +770,9 @@
           : { kind: "info", title: ["ui.history.doneTitle", { title, to: board.t("ui.history.status." + to) }], body: null };
       } else {
         const code = typeof body.code === "string" && Object.prototype.hasOwnProperty.call(PLAN_ERRORS, body.code) ? body.code : "";
-        afterRefusal(code, owner);
+        afterRefusal(code, owner, body && body.reason);
         notice = { kind: "error", title: ["ui.history.failedTitle", { title }], bodyText: text(body && body.error, 300),
-          body: code ? ["ui.history.err." + PLAN_ERRORS[code], { tab: archiveTabName(owner, item.tabName) }]   // a known code: the text of the catalog, not the server's
+          body: code ? ["ui.history.err." + PLAN_ERRORS[code] + (code === "tabGone" ? goneSuffix(owner) : ""), { tab: archiveTabName(owner, item.tabName) }]   // a known code: the text of the catalog, not the server's
             : text(body && body.error, 300) ? null : ["ui.history.err.other", { status: r.status }] };   // an unknown code: the server's text, or the generic line without one
       }
     } catch {

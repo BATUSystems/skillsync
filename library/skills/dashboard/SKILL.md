@@ -93,7 +93,7 @@ odświeża się sam, więc dołączenie i odłączenie działa bez restartu serw
 - **Pasek przy jednej zakładce.** Przy jednej widocznej zakładce pasek jest rysowany, gdy są worktree pod „pokaż wszystkie” (dowolny powód): ta zakładka
   i „pokaż wszystkie”, bez „Historii”; także gdy wybrana zakładka zniknęła, `?tab=` wskazuje nieznaną zakładkę albo zgoda z innej zakładki skończyła się
   wynikiem do pokazania. Bez tego pasek nie jest rysowany. Pozycja „Milestone'y” (niżej) też jest na pasku przy jednej zakładce, gdy projekt ma milestone'y
-  (obok zakładki, która zniknęła, tylko dopóki jej widok jest otwarty). O zakładce, która zniknęła, strona mówi, że worktree został „usunięty albo odłączony”.
+  (obok zakładki, która zniknęła, tylko dopóki jej widok jest otwarty). O zakładce, która zniknęła, strona mówi, że worktree został „usunięty albo odłączony”; o zakładce ukrytej jako nieaktywna albo ponad limit mówi, że jest ukryta, a worktree istnieje (dołączenie: `skillsync dashboard attach KATALOG`).
 - **Zgody.** Zgoda jest zawsze dla worktree i sha swojej zakładki (pole `tab` żądania); inne zakładki jej nie widzą. Jedna sesja `approver` działa na wszystkich zakładkach.
   Zgody, trasy z `?tab=`, ochrona zapisu i widok bez logowania dotyczą widocznych zakładek: worktree bez zakładki nie przyjmuje zgód ze strony, dopóki go nie dołączysz.
 - **Serwer osobny (standalone).** Gdy serwer projektu działa, a podano którąkolwiek flagę ustawień serwera (porty, nasłuch, hosty, proxy i adresy, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),

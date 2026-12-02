@@ -79,6 +79,12 @@ BAR_TAIL = r"""
   {
     const m = mk(); m.bar.update(model);
     out.runs.full = describe(m.root); out.runs.fullText = dump(m.root);
+    // a tab that is only hidden (inactive / over the limit; CORE-2100 2b) has its own caption and alert text: draw them too, then go back to the full model
+    const hiddenTab = (id, goneSuffix) => ({ id, name: 'g-' + id, sub: '', active: false, waiting: false, readOnly: true, gone: true, goneSuffix });
+    m.bar.update(Object.assign({}, model, { tabs: model.tabs.concat([hiddenTab('x1', 'Inactive'), hiddenTab('x2', 'Limit')]),
+      alerts: [{ kind: 'error', title: ['ui.wt.goneTitleInactive', { name: 'g-x1' }], body: null, dismiss: null }, { kind: 'error', title: ['ui.wt.goneTitleLimit', { name: 'g-x2' }], body: null, dismiss: null }] }));
+    out.runs.hiddenText = dump(m.root);
+    m.bar.update(model);
     // show all
     m.bar.update(Object.assign({}, model, { showAll: true }));
     out.runs.shown = describe(m.root);
@@ -375,6 +381,13 @@ class TabBarRenderer(unittest.TestCase):
         text = self.en["fullText"]
         self.assertIsNone(POLISH.search(text), text)
         self.assertIn("Project tabs", text)
+        hidden = self.en["hiddenText"]
+        self.assertIsNone(POLISH.search(hidden), hidden)
+        self.assertIn("hidden: inactive", hidden)
+        self.assertIn("hidden: over the limit", hidden)
+        for line in hidden.splitlines():   # the model also holds a really removed tab: only the lines of the two hidden ones are judged
+            if "g-x1" in line or "g-x2" in line or line.startswith("hidden:"):
+                self.assertNotIn("removed", line, "a hidden worktree is not called removed")
         self.assertIn("show all (+4)", self.en["full"]["all"]["text"])
         self.assertEqual(self.en["shown"]["heads"], ["worktree", "last activity", "why hidden"])
         keys = {key for key in ui_catalog("en") if key.startswith("ui.wt.")}

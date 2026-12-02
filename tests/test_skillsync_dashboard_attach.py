@@ -1478,6 +1478,13 @@ class VictimOfTheLimitSurvivesAFailedPin(Base):
         self.assertEqual(len(before - after), 1, "one tab made room")
         self.assertEqual(len(after), 16)
 
+    def test_the_victim_of_the_swap_is_gone_for_the_limit_and_its_tombstone_says_so(self) -> None:
+        """CORE-2100 2b: a tab pushed out by a pinned `serve` is hidden over the limit, not removed: its 410 says `limit`."""
+        before = set(self.registry.ids())
+        self.assertTrue(self.watcher.run_once())
+        victim = (before - set(self.registry.ids())).pop()
+        self.assertEqual(self.registry.gone_reason(victim), "limit")
+
     def test_the_listeners_never_hear_of_seventeen_tabs_during_the_swap(self) -> None:
         """The state file is written by a listener: a reader that comes between the new tab and the removal of the victim must not see 17."""
         seen = []

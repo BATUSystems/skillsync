@@ -93,7 +93,7 @@ refreshes itself, so attaching and detaching work without a restart of the serve
 - **Bar with one tab.** With one visible tab the bar is drawn when there are worktrees under "show all" (any reason): that tab
   and "show all", without "History"; also when the selected tab disappeared, `?tab=` names an unknown tab or a consent of another tab ended with
   an outcome to show. Without that the bar is not drawn. The "Milestones" item (below) is also on the bar with one tab when the project has milestones
-  (next to a tab that disappeared only while its view is open). About a tab that disappeared the page says that the worktree was "removed or detached".
+  (next to a tab that disappeared only while its view is open). About a tab that disappeared the page says that the worktree was "removed or detached"; about a tab hidden as inactive or over the limit it says that the tab is hidden and the worktree still exists (attach it: `skillsync dashboard attach DIR`).
 - **Consents.** A consent is always for the worktree and sha of its own tab (the `tab` field of the request); other tabs do not see it. One `approver` session works on all tabs.
   Consents, routes with `?tab=`, the write protection and the view without login concern the visible tabs: a worktree without a tab accepts no consents from the page until you attach it.
 - **Standalone server.** When a project server is running and any server-settings flag is given (ports, bind, hosts, proxy and addresses, `--allow-*`, `--local-only`, `--secure-cookies`, `--single-origin`, `--session-url`, `--poll`, `--verbose`),
