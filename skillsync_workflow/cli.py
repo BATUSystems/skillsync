@@ -277,8 +277,11 @@ def report_blocked(project_dir: Path, out=None) -> bool:
 
 
 def with_layers(config: dict, layerset) -> dict:
-    """Copy of `config` carrying the LayerSet used by every build_* function of one project."""
+    """Copy of `config` carrying the LayerSet used by every build_* function of one project; the caches that belong to another LayerSet
+    or project (the sets of the generated files, their git state) are not carried over."""
     result = dict(config)
+    result.pop(FILESET_KEY, None)
+    result.pop(FILESTATE_KEY, None)
     result[LAYERSET_KEY] = layerset
     result[COMPOSITES_KEY] = {}
     return result
@@ -441,7 +444,7 @@ def state_independent(manifest, config) -> bool:
     return tuple(derived.ids) == tuple(config_layers(config).ids)
 
 
-def prepare_file_state(project_dir: Path, manifest: dict, config: dict, command: str = "link") -> None:
+def prepare_file_state(project_dir: Path, manifest: dict, config: dict, command: str = "link", warn: bool = True) -> None:
     """Git state of the generated text files, asked once before the first write of `link` or `instructions` (Z4, W9); warns when a
     manifest `en` cannot get its translation layer (K6, K16). `config` is the config of the project (`with_layers`)."""
     config.pop(FILESET_KEY, None)
@@ -451,7 +454,7 @@ def prepare_file_state(project_dir: Path, manifest: dict, config: dict, command:
         state = filestate.ProjectFileState(project_dir, planned_gitignore(project_dir, manifest, config, command))
         state.prepare(list(TEXT_FILE_RELS) + generated_file_rels(project_dir, manifest, config, command))
         config[FILESTATE_KEY] = state
-    if manifest_language_key(manifest) == "en":
+    if warn and manifest_language_key(manifest) == "en":
         from . import translations
         for item in translations.manifest_language_findings(config_layers(config), "en"):
             print(f"[warn] {project_dir}: {item['message']}")
@@ -680,27 +683,30 @@ def missing_instruction(layerset, name: str) -> str:
     return f"instructions/{name}.md (layers: {', '.join(layerset.ids) or 'none'})"
 
 
+def instructions_text(manifest: dict, config: dict, layerset, quiet: bool) -> str | None:
+    """Text of `.github/copilot-instructions.md` built from `layerset` (`link` and `push`); None without any part."""
+    instructions = manifest.get("instructions") or {}
+    parts = []
+    for name in list(instructions.get("merge") or []) + [instructions.get("template")]:
+        text = read_instruction(layerset, name)
+        if text is None:
+            if not quiet:
+                print(f"[warn] Missing instructions template: {missing_instruction(layerset, name)}")
+            continue
+        parts.append(text)
+    if not parts:
+        return None
+    return apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
+
+
 def build_instructions(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False) -> None:
     instructions = manifest.get("instructions") or {}
     template_name = instructions.get("template")
     if not template_name:
         return
 
-    merge_list = list(instructions.get("merge") or [])
-    names = merge_list + [template_name]
-
     def render(layerset, quiet):
-        parts = []
-        for name in names:
-            text = read_instruction(layerset, name)
-            if text is None:
-                if not quiet:
-                    print(f"[warn] Missing instructions template: {missing_instruction(layerset, name)}")
-                continue
-            parts.append(text)
-        if not parts:
-            return None
-        return apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
+        return instructions_text(manifest, config, layerset, quiet)
 
     content, keep = generated_text(project_dir, manifest, config, ".github/copilot-instructions.md", render)
     if content is None or keep:
@@ -2006,6 +2012,11 @@ def write_layer_file(layer, rel: str, data: bytes) -> Path:
     return target
 
 
+def stays_in(file) -> str:
+    """Tail of a `[warn] ... not adopted` line: where the edit is now (a later clean-up of the cache moves it to `.orphans`)."""
+    return f"; the edit stays in {file}" if file else ""
+
+
 class LayerWriter:
     """Writes of one command into layers (K4). Planned writes go to the owner chosen by the caller;
     `commit` refuses read-only layers (`writable: false`), the core layer without
@@ -2014,9 +2025,13 @@ class LayerWriter:
 
     One unit (a project of `push`, an `import`, a `skills add`) is all-or-nothing: a BLOCKED refusal or a
     leak writes none of its files. `soft=True` (adoption during `link`): refusals and leaks are warnings
-    only and never change `status` (the caller keeps the file in `.orphans`)."""
+    only and never change `status` (the caller keeps the file in `.orphans`).
 
-    def __init__(self, layerset, to_layer=None, dry_run: bool = False, soft: bool = False):
+    `push=True` (K21 c): an owner other than the core that is read-only (`writable: false`, also the attached
+    translation layer) is reported as `[conflict]` with what to do about it."""
+
+    def __init__(self, layerset, to_layer=None, dry_run: bool = False, soft: bool = False, push: bool = False):
+        self.push = push
         self.layerset = layerset
         self.to_layer = to_layer
         self.dry_run = dry_run
@@ -2030,6 +2045,7 @@ class LayerWriter:
 
     def _reset(self) -> None:
         self.planned = {}
+        self.kept = {}   # {(layer id, rel): file that holds the edit when a soft write does not happen}
         self.finalizers = []
         self.aborted = False
 
@@ -2056,9 +2072,9 @@ class LayerWriter:
             self._refusals[layer.id] = result
         return self._refusals[layer.id]
 
-    def _note(self, level: str, label: str, message: str, code: int = 0) -> None:
+    def _note(self, level: str, label: str, message: str, code: int = 0, file=None) -> None:
         if self.soft:
-            print(f"[warn] {label}: not adopted ({message})")
+            print(f"[warn] {label}: not adopted ({message}){stays_in(file)}")
             return
         print(f"[{level}] {label}: {message}")
         if code:
@@ -2066,22 +2082,32 @@ class LayerWriter:
             if code == 2:
                 self.aborted = True
 
-    def plan(self, layer, rel: str, data: bytes, label: str, on_done=None) -> bool:
-        """Plan writing `data` to `rel` of `layer` (owner already chosen); False when refused/skipped."""
+    def _read_only_owner(self, layer, file: str) -> None:
+        self.conflict(f"{file}: owner layer {layer.id} is read-only; nothing written")
+        why = ("it comes from the checkout of the core: make the change in the core repository (git)" if layer.attached
+               else "move the change into the layer by hand (git)")
+        print(f"[info] {file}: layer {layer.id} is only read here; {why}, or discard the local edit and run `skillsync link`")
+
+    def plan(self, layer, rel: str, data: bytes, label: str, on_done=None, file=None) -> bool:
+        """Plan writing `data` to `rel` of `layer` (owner already chosen); False when refused/skipped. `file`: the
+        edited file of the project named by a read-only conflict (default: `label`)."""
         if layer is None:
-            self._note("blocked", label, "no personal layer is active; pass `--to-layer ID`", 2)
+            self._note("blocked", label, "no personal layer is active; pass `--to-layer ID`", 2, file)
             return False
         refused = self.refusal(layer)
+        if refused and self.push and not self.soft and layer.kind != "core" and (layer.attached or not layer.writable):
+            self._read_only_owner(layer, str(file or label))
+            return False
         if refused:
             code, message = refused
-            self._note("blocked" if code else "info", label, message + ("" if code else "; skipped"), code)
+            self._note("blocked" if code else "info", label, message + ("" if code else "; skipped"), code, file)
             if self.soft:
                 self.aborted = True
             return False
         try:  # path checks before any write of the unit (all or nothing)
             target = layer_file_target(layer, rel)
         except ValueError as exc:
-            self._note("blocked", label, str(exc), 2)
+            self._note("blocked", label, str(exc), 2, file)
             if self.soft:
                 self.aborted = True
             return False
@@ -2098,6 +2124,7 @@ class LayerWriter:
         # in `commit`: a concurrent push that changed it meanwhile is a conflict, never overwritten.
         expected = tree_hash(target) if target.is_file() else None
         self.planned[key] = [layer, data, label, [on_done] if on_done else [], expected]
+        self.kept[key] = file
         return True
 
     def conflict(self, message: str) -> None:
@@ -2173,7 +2200,8 @@ class LayerWriter:
             if leaks:
                 for layer_id, item in leaks:
                     line = f"{layer_id}:{item['path']} {item['location']} [{item['category']}]"
-                    print(f"[warn] leak {line}; not adopted" if self.soft else f"[leak] {line}")
+                    print(f"[warn] leak {line}; not adopted{stays_in(self.kept.get((layer_id, item['path'])))}" if self.soft
+                          else f"[leak] {line}")
                 if not self.soft:
                     print(f"[fail] leakcheck found a leak; nothing written ({len(self.planned)} planned file(s))")
                     self.status = status_code(self.status, 1)
@@ -2193,7 +2221,7 @@ class LayerWriter:
                     for layer_id, rel, label in changed:
                         message = (f"{label}: {layer_id}:{rel} changed in the layer since it was read (another push?); "
                                    "nothing written - run `skillsync link` and push again")
-                        print(f"[warn] {message}" if self.soft else f"[conflict] {message}")
+                        print(f"[warn] {message}{stays_in(self.kept.get((layer_id, rel)))}" if self.soft else f"[conflict] {message}")
                     if not self.soft:
                         self.status = status_code(self.status, 2)
                         return 2
@@ -2226,6 +2254,8 @@ LOCK_TIMEOUT_SECONDS = 60.0  # override: SKILLSYNC_LOCK_TIMEOUT
 _composite_warned = False
 _composed_lock = {"handle": None}
 _layer_links_cache: dict = {}
+_unrecorded_warned: set = set()   # (composite directory, file) already reported by `adopt_composite_files`, one run
+_adopted_in_run: dict = {}   # {(real layer root, rel): bytes} adopted by `link` in this command: other bytes never overwrite them
 
 
 def _lock_timeout() -> float:
@@ -2513,16 +2543,26 @@ def _registered_hashes(project_dir, variant=None) -> dict:
     return _read_registry(registry).get(variant_key(project_dir, variant), {})
 
 
-def plan_composite_adoption(layerset, name: str, directory: Path, writer: "LayerWriter", rels=None) -> int:
+def _foreign_link(layerset, links: dict) -> str | None:
+    """The first link target of a composite (`_composite_entries` links) outside every layer root of `layerset`, else None."""
+    roots = [os.path.join(_link_text(os.path.abspath(layer.root)), "") for layer in layerset.layers]
+    return next((target for _rel, target in sorted(links.items()) if not target.startswith(tuple(roots))), None)
+
+
+def plan_composite_adoption(layerset, name: str, directory: Path, writer: "LayerWriter", rels=None, shown=None) -> int:
     """Plan writes of the regular files of one composite directory of skill `name` (K4): a regular file
     where the owner's file exists (an editor's atomic save over a link) is a modification of the owner;
     a new file goes to the last provider of `SKILL.md` (else personal, or `--to-layer`). A written file
-    becomes a link to its new source again. Returns the number of planned writes."""
+    becomes a link to its new source again. `layerset` is the set of the variant the composite was made from (C2);
+    `shown` is the path under which the project sees `directory`. A composite that links outside `layerset` was made from more
+    layers than the set has (a layer absent or moved): the owner of its files is not known, nothing is planned.
+    Returns the number of planned writes."""
     if not directory.is_dir() or directory.is_symlink():
         return 0
-    _links, regular, _dirs = _composite_entries(directory)
+    links, regular, _dirs = _composite_entries(directory)
     if not regular:
         return 0
+    foreign = _foreign_link(layerset, links)
     files = layerset.skill_files(name)
     planned = 0
     for rel in regular if rels is None else [item for item in regular if item in rels]:
@@ -2534,10 +2574,20 @@ def plan_composite_adoption(layerset, name: str, directory: Path, writer: "Layer
                 continue  # unchanged copy of the owner's file: the sweep relinks it
         except OSError:
             continue
+        if foreign:
+            file = Path(shown or directory) / rel
+            why = f"the composite links to {foreign}, outside the layer set of its record"
+            if writer.soft:
+                writer._note("blocked", f"composite {name}/{directory.name}/{rel}", why, 2, path)
+            else:
+                writer.conflict(f"{file}: {why}; nothing written")
+                print(f"[info] {file}: the edit is in {path}; restore the layer (machine config, checkout) and push again, or copy the "
+                      "edit into the layer by hand (git), delete that file and run `skillsync link`")
+            continue
         if owner is not None:
             layer = owner[0]
         elif writer.to_layer:
-            layer = layerset.get(writer.to_layer)
+            layer = layerset.get(writer.to_layer) or writer.layerset.get(writer.to_layer)
         else:
             layer = layerset.skill_new_file_owner(name)
 
@@ -2546,35 +2596,144 @@ def plan_composite_adoption(layerset, name: str, directory: Path, writer: "Layer
             path.unlink()
             os.symlink(target, path)
 
-        if writer.plan(layer, f"skills/{name}/{rel}", data, f"composite {name}/{directory.name}/{rel}", relink):
+        if writer.plan(layer, f"skills/{name}/{rel}", data, f"composite {name}/{directory.name}/{rel}", relink,
+                       file=Path(shown or directory) / rel):
             planned += 1
     return planned
 
 
+def _regular_files(directory: Path) -> list:
+    """Regular files of a composite directory (an editor's save over a link, or a new file); [] without the directory."""
+    if not directory.is_dir() or directory.is_symlink():
+        return []
+    return _composite_entries(directory)[1]
+
+
+def _composite_records(project_dir) -> list:
+    """[(layer ids of the derived set or None for the rule's set, skill, hash)] of a project in both registries
+    (`.projects.json` first, then `.projects.lang.json`; K22). Unsafe names and hashes are left out."""
+    if project_dir is None:
+        return []
+    root = _layers_module().composed_root()
+    key = str(Path(project_dir).resolve())
+    entries = [(None, _read_registry(root / COMPOSED_REGISTRY).get(key, {}))]
+    for item, value in sorted(_read_registry(root / COMPOSED_LANG_REGISTRY).items()):
+        if _lang_project(item) == key:
+            ids = tuple(item[len(key) + 1:].split(","))
+            if all(_VARIANT_ID.fullmatch(layer_id) for layer_id in ids):
+                entries.append((ids, value))
+    return [(ids, name, digest) for ids, value in entries for name, digest in sorted(value.items())
+            if safe_skill_name(name) and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)]
+
+
+def _project_composite_links(project_dir) -> list:
+    """[(link, composite directory, skill)] of the skill links of ONE project (`.github`, `.claude`, `.agents`) that point
+    into the composite cache (K22 item 3, scoped to the project)."""
+    if project_dir is None:
+        return []
+    root = _layers_module().composed_root()
+    real_root = Path(os.path.realpath(root))
+    found = []
+    for host in (".github", ".claude", ".agents"):
+        directory = Path(project_dir) / host / "skills"
+        try:
+            entries = sorted(directory.iterdir()) if directory.is_dir() else []
+        except OSError as exc:
+            print(f"[warn] Cannot scan {directory} for composite links ({exc})")
+            continue
+        for entry in entries:
+            if not boundary.is_link(entry):
+                continue
+            try:
+                parts = Path(os.path.realpath(entry)).relative_to(real_root).parts
+            except (OSError, ValueError):
+                continue
+            derived = bool(parts) and parts[0] == COMPOSED_DERIVED_DIR
+            tail = parts[1:] if derived else parts
+            if len(tail) != 2 or tail[0].startswith("."):
+                continue
+            base = root / COMPOSED_DERIVED_DIR if derived else root
+            found.append((entry, base / tail[0] / tail[1], tail[0]))
+    return found
+
+
+def _variant_layerset(layerset, ids):
+    """LayerSet of a recorded composite variant of the project of `layerset` (C2, K21): `ids` None = the set of the rule,
+    else the derived set of those ids. LayerError (ValueError) when it cannot be rebuilt; a set that is not the rule's
+    (`--layer`) is never completed from the machine config, so another record than its own ids cannot be rebuilt."""
+    layers = _layers_module()
+    wanted = tuple(ids or ())
+    if wanted and tuple(layerset.ids) == wanted:
+        return layerset
+    if wanted and layerset.origin != "rule":
+        raise layers.LayerError(f"the record has the layers {list(wanted)}, the command runs with {layerset.ids} (`--layer`)", "bad-variant")
+    project_set = layerset
+    if layerset.origin == "rule" and layerset.project is not None:
+        project_set = layers.resolve_layers(layerset.project, config=layerset.config)
+    rule = layers.file_layerset(project_set, None)[0]
+    if not wanted:
+        return rule
+    for known in (project_set, rule):
+        if tuple(known.ids) == wanted:
+            return known
+    return layers.layerset_from_ids(project_set.config, wanted, project=project_set.project, rule=project_set.rule,
+                                    matched_path=project_set.matched_path, rule_ids=rule.ids)
+
+
 def adopt_composite_files(layerset, name: str, variant=None) -> None:
-    """Rebuild-time adoption (`link`/`watch`, K4): regular files in this project's previous composite of
-    `name` and in the current one are written to their owner after leakcheck, one file at a time; what
-    cannot be adopted (leak, read-only or core owner, detached HEAD) is moved to `.orphans` by the sweep."""
-    root = composite_root(variant)   # `variant`: layer ids of a derived set, resolved by the caller (None = the rule's set)
-    directories = []
-    previous = _registered_hashes(layerset.project, variant).get(name)
-    if previous:
-        directories.append(root / name / previous)
+    """Rebuild-time adoption (`link`/`watch`, K4): regular files in this project's previous composites of `name` (recorded
+    in either registry, K22) and in the current one are written to their owner after leakcheck, one file at a time, with
+    the layer set of the variant each composite was made from; what cannot be adopted (leak, read-only or core owner,
+    detached HEAD) is moved to `.orphans` by the sweep. A linked composite without a record is only reported (K21 a).
+    A second, different edit of a layer file adopted already in this command is not written over the first one."""
+    current = tuple(variant) if variant else None   # `variant`: layer ids of a derived set, resolved by the caller (None = the rule's set)
+    wanted = {}   # composite directory -> variant it was made from
+    for ids, skill, digest in _composite_records(layerset.project):
+        if skill == name:
+            wanted.setdefault(composite_root(ids) / name / digest, ids)
     try:
         files = layerset.skill_files(name)
     except ValueError:
         return
     if len({layer.id for layer, _path in files.values()}) > 1:
-        directories.append(root / name / composite_hash(files))
-    directories = [item for item in dict.fromkeys(directories) if item.is_dir() and not item.is_symlink()]
-    if not any(_composite_entries(item)[1] for item in directories):
+        wanted[composite_root(variant) / name / composite_hash(files)] = current
+    for link, directory, skill in _project_composite_links(layerset.project):
+        if skill != name or directory in wanted:
+            continue
+        for rel in _regular_files(directory):
+            if (directory, rel) not in _unrecorded_warned:
+                _unrecorded_warned.add((directory, rel))
+                print(f"[warn] {layerset.project}: {(link / rel).relative_to(layerset.project).as_posix()}: "
+                      f"no composite record for {name}; not adopted{stays_in(directory / rel)}")
+    directories = [item for item in wanted if _regular_files(item)]
+    if not directories:
         return
     acquire_composed_lock()
-    writer = LayerWriter(layerset, soft=True)
     for directory in directories:
-        for rel in _composite_entries(directory)[1]:
-            plan_composite_adoption(layerset, name, directory, writer, rels={rel})
+        try:
+            owners = layerset if wanted[directory] == current else _variant_layerset(layerset, wanted[directory])
+        except ValueError as exc:
+            for rel in _regular_files(directory):
+                if (directory, rel) not in _unrecorded_warned:
+                    _unrecorded_warned.add((directory, rel))
+                    print(f"[warn] {directory}: not adopted ({exc}){stays_in(directory / rel)}")
+            continue
+        writer = LayerWriter(owners, soft=True)
+        for rel in _regular_files(directory):
+            plan_composite_adoption(owners, name, directory, writer, rels={rel})
+            planned = {}
+            for key, (layer, data, label, *_rest) in list(writer.planned.items()):
+                place = (os.path.realpath(layer.root), key[1])
+                if _adopted_in_run.get(place, data) != data:
+                    print(f"[warn] {label}: {layer.id}:{key[1]} was also changed differently in another copy; "
+                          f"not adopted{stays_in(directory / rel)}")
+                    del writer.planned[key]
+                else:
+                    planned[place] = data
+            written = len(writer.written)
             writer.commit()  # per file: one leak does not orphan the clean files
+            if len(writer.written) > written:
+                _adopted_in_run.update(planned)
 
 
 def _read_registry(path: Path) -> dict:
@@ -3464,6 +3623,7 @@ def link_project(manifest_path: Path, config: dict, dry_run: bool = False, layer
         layerset = config.get(LAYERSET_KEY) or resolve_project_layers(project_dir, config)
     config = with_layers(config, layerset)
     _layer_links_cache.clear()
+    _unrecorded_warned.clear()
     with boundary.project(project_dir) as ctx:
         try:
             _link_project(manifest, project_dir, config, dry_run)
@@ -3688,6 +3848,7 @@ def cmd_link(args: argparse.Namespace) -> int:
     """Link every selected project; BLOCKED projects (exit 2) are reported and skipped, the rest is linked."""
     dry_run = getattr(args, "dry_run", False)
     config, selected, status = gated_projects(args)
+    _adopted_in_run.clear()
     for manifest, layerset in selected:
         try:
             status = status_code(status, link_project(manifest, config, dry_run=dry_run, layerset=layerset))
@@ -4031,10 +4192,12 @@ pass
 def cmd_instructions(args: argparse.Namespace) -> int:
     dry_run = getattr(args, "dry_run", False)
     config, selected, status = gated_projects(args)
+    _adopted_in_run.clear()
     for manifest, layerset in selected:
         project_config = with_layers(config, layerset)
         project_dir = manifest.parent.parent
         _layer_links_cache.clear()
+        _unrecorded_warned.clear()
         with boundary.project(project_dir) as ctx:
             try:
                 loaded = load_yaml(manifest)
@@ -4155,14 +4318,14 @@ def _blank_normalized(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip()
 
 
-def push_base_region(source_text: str, manifest: dict, config: dict, writer: "LayerWriter", label: str) -> None:
+def push_base_region(source_text: str, manifest: dict, config: dict, writer: "LayerWriter", label: str, layerset=None) -> None:
     """Text before `SKILLSYNC:BASE-END` of a generated file: each `_base.d` fragment block that differs from
     its fragment goes to the fragment's layer; the core `_base` text outside the blocks goes to the core
-    layer only with `--to-layer <core>` (otherwise `[info]`)."""
+    layer only with `--to-layer <core>` (otherwise `[info]`). `layerset`: the set the file was generated from (C2)."""
     instructions = manifest.get("instructions") or {}
     if "_base" not in (instructions.get("merge") or []) or BASE_PREAMBLE_END_MARKER not in source_text:
         return
-    layerset = writer.layerset
+    layerset = layerset or writer.layerset
     found = layerset.resolve("instructions/_base.md")
     if found is None:
         return
@@ -4186,7 +4349,7 @@ def push_base_region(source_text: str, manifest: dict, config: dict, writer: "La
             continue
         text = body if body.endswith("\n") else body + "\n"
         writer.plan(layerset.get(layer_id), f"{_layers_module().FRAGMENTS_DIR}/{name}", text.encode("utf-8"),
-                    f"{label} (fragment {layer_id}/{name})")
+                    f"{label} (fragment {layer_id}/{name})", file=label)
     outside = FRAGMENT_BLOCK.sub("", region)
     core_before, core_after = core_text.split(BASE_PREAMBLE_END_MARKER, 1)
     if _blank_normalized(outside) == _blank_normalized(apply_variables(core_before, manifest, config)):
@@ -4195,17 +4358,18 @@ def push_base_region(source_text: str, manifest: dict, config: dict, writer: "La
         variables_warning(f"{label} (base text)", found[0].id, "instructions/_base.md")
         return
     text = _blank_normalized(outside) + "\n" + BASE_PREAMBLE_END_MARKER + core_after
-    writer.plan(found[0], "instructions/_base.md", text.encode("utf-8"), f"{label} (base text)")
+    writer.plan(found[0], "instructions/_base.md", text.encode("utf-8"), f"{label} (base text)", file=label)
 
 
 def push_template_text(source: Path, source_text: str, manifest: dict, config: dict, writer: "LayerWriter",
-                       kind: str) -> None:
+                       kind: str, layerset=None) -> None:
     """Project part of a generated instructions file (after `BASE-END`) -> `instructions/<template>.md` of
-    its owner (a new template: `--to-layer`, else personal). Unchanged text writes nothing."""
+    its owner (a new template: `--to-layer`, else personal). Unchanged text writes nothing. `layerset`: the set the
+    file was generated from (C2; default: the set of the writer)."""
     instructions = manifest.get("instructions") or {}
     template_name = instructions.get("template")
-    layerset = writer.layerset
-    push_base_region(source_text, manifest, config, writer, str(source))
+    layerset = layerset or writer.layerset
+    push_base_region(source_text, manifest, config, writer, str(source), layerset)
     merge_parts = load_merge_parts(list(instructions.get("merge") or []), layerset, manifest, config)
     local_text, stripped_count = strip_merge_preamble(source_text, merge_parts)
     rel = f"instructions/{template_name}.md"
@@ -4222,14 +4386,76 @@ def push_template_text(source: Path, source_text: str, manifest: dict, config: d
     else:
         layer = writer.new_file_layer()
     detail = f"stripped merge preamble x{stripped_count}" if stripped_count > 0 else "no merge preamble stripped"
-    writer.plan(layer, rel, local_text.encode("utf-8"), f"{kind} ({detail}) {source}")
+    writer.plan(layer, rel, local_text.encode("utf-8"), f"{kind} ({detail}) {source}", file=source)
 
 
 def _own_writer(config: dict, dry_run: bool, writer):
     """(writer, owned) for the `sync_*` helpers called alone (tests, scripts): own writer committed at the end."""
     if writer is not None:
         return writer, False
-    return LayerWriter(config_layers(config), dry_run=dry_run), True
+    return LayerWriter(config_layers(config), dry_run=dry_run, push=True), True
+
+
+def _push_config(config: dict, writer: "LayerWriter") -> dict:
+    """`config` of the push of one project carrying the LayerSet of its writer (the sets of its files derive from it)."""
+    if config.get(LAYERSET_KEY) is writer.layerset:
+        return config
+    return with_layers(config, writer.layerset)
+
+
+def _candidate_sets(project_dir: Path, manifest: dict, config: dict, rel: str, local: bool = False) -> list:
+    """The sets the generated file `rel` may have been built from, its own set first: the set of the machine and of every
+    value of the manifest key (R4: the git state or the language may have changed since the file was written)."""
+    chosen = file_set(project_dir, manifest, config, rel, local=local)
+    found = [chosen.layerset, chosen.project_set]
+    found += [layerset_of_language(config, language) for language in (manifest_language_key(manifest), None, "pl", "en")]
+    unique = {}
+    for layerset in found:
+        unique.setdefault(tuple(layerset.ids), layerset)
+    return list(unique.values())
+
+
+def _is_generator_output(current: str, sets: list, render) -> bool:
+    """True when `current` is exactly (CRLF aside) the output `render(layerset)` of one of `sets`: nothing to push (R4)."""
+    wanted = current.replace("\r\n", "\n")
+    for layerset in sets:
+        try:
+            text = render(layerset)
+        except (OSError, ValueError):
+            continue
+        if text is not None and wanted == text.replace("\r\n", "\n"):
+            return True
+    return False
+
+
+def _preamble(text: str | None) -> str | None:
+    """Normalized text before `SKILLSYNC:BASE-END`; None without the marker."""
+    if text is None or BASE_PREAMBLE_END_MARKER not in text:
+        return None
+    return _blank_normalized(text.rsplit(BASE_PREAMBLE_END_MARKER, 1)[0])
+
+
+def _foreign_preamble(source: Path, current: str, sets: list, render, writer: "LayerWriter") -> bool:
+    """True (a conflict is reported) when the edited file starts with the preamble of another set than its own `sets[0]`: it was
+    generated from that set (e.g. the translation), so pushing it would write its text over the layers of the file's set."""
+    found = _preamble(current)
+    if found is None:
+        return False
+    rendered = []
+    for layerset in sets:
+        try:
+            rendered.append(_preamble(render(layerset)))
+        except (OSError, ValueError):
+            rendered.append(None)
+    if found == rendered[0]:
+        return False
+    other = next((one for one, text in zip(sets[1:], rendered[1:]) if text == found), None)
+    if other is None:
+        return False
+    writer.conflict(f"{source}: the text before SKILLSYNC:BASE-END is the preamble of the layers {','.join(other.ids)}, not of the "
+                    f"layers of this file ({','.join(sets[0].ids)}); nothing written")
+    print(f"[info] {source}: copy your edit aside, run `skillsync link` and make it again, or change the layer by hand (git)")
+    return True
 
 
 def sync_project_instructions_to_library(manifest: Path, config: dict, dry_run: bool = False, writer=None) -> int:
@@ -4251,8 +4477,14 @@ def sync_project_instructions_to_library(manifest: Path, config: dict, dry_run: 
         return 0
 
     writer, owned = _own_writer(config, dry_run, writer)
+    config = _push_config(config, writer)
     source_text = source.read_text(encoding="utf-8").replace("\r\n", "\n")
-    push_template_text(source, source_text, manifest_data, config, writer, "Synced instructions")
+    sets = _candidate_sets(project_dir, manifest_data, config, ".github/copilot-instructions.md")
+    def render(one):
+        return instructions_text(manifest_data, config, one, True)
+
+    if not _is_generator_output(source_text, sets, render) and not _foreign_preamble(source, source_text, sets, render, writer):
+        push_template_text(source, source_text, manifest_data, config, writer, "Synced instructions", sets[0])
     return writer.commit() if owned else 0
 
 
@@ -4276,9 +4508,10 @@ def sync_claude_md_to_library(manifest: Path, config: dict, dry_run: bool = Fals
         return 0
 
     source_text = source.read_text(encoding="utf-8").replace("\r\n", "\n")
-    if source_text.startswith(CLAUDE_MD_HEADER):
-        source_text = source_text[len(CLAUDE_MD_HEADER):]
-    if source_text.strip() == CLAUDE_IMPORT.strip():
+    header = CLAUDE_MD_HEADER if source_text.startswith(CLAUDE_MD_HEADER) else ""
+    source_text = source_text[len(header):]
+    imported = source_text.strip() == CLAUDE_IMPORT.strip()
+    if imported:
         source_text = agents_block_for_push(project_dir / "AGENTS.md")
         if source_text is None:
             return 0
@@ -4286,7 +4519,18 @@ def sync_claude_md_to_library(manifest: Path, config: dict, dry_run: bool = Fals
     # Same template as copilot-instructions.md: CLAUDE.md and copilot-instructions.md
     # share one project-local source of truth in the layers.
     writer, owned = _own_writer(config, dry_run, writer)
-    push_template_text(source, source_text, manifest_data, config, writer, "Synced CLAUDE.md")
+    config = _push_config(config, writer)
+    # In `agents` mode the body is the block of AGENTS.md, a local file (the set of the machine).
+    sets = _candidate_sets(project_dir, manifest_data, config, "AGENTS.md" if imported else "CLAUDE.md", local=imported)
+
+    def render(one):
+        body = claude_md_content(project_dir, manifest_data, config, quiet=True, ignore_handwritten=True, layerset=one)
+        if body is None:
+            return None
+        return body.strip("\n") + "\n" if imported else body
+
+    if not _is_generator_output(source_text, sets, render) and not _foreign_preamble(source, source_text, sets, render, writer):
+        push_template_text(source, source_text, manifest_data, config, writer, "Synced CLAUDE.md", sets[0])
     return writer.commit() if owned else 0
 
 
@@ -4336,7 +4580,8 @@ def sync_copies_to_library(manifest: Path, config: dict, dry_run: bool = False, 
     if not state:
         return 0
     writer, owned = _own_writer(config, dry_run, writer)
-    layerset = writer.layerset
+    config = _push_config(config, writer)
+    manifest_data = load_yaml(manifest) if manifest.exists() else {}
     layout = {
         "github-skill": project_dir / ".github" / "skills",
         "claude-skill": project_dir / ".claude" / "skills",
@@ -4348,6 +4593,8 @@ def sync_copies_to_library(manifest: Path, config: dict, dry_run: bool = False, 
         dest = layout[kind] / name
         if not dest.exists() or dest.is_symlink():
             continue
+        rel_path = dest.relative_to(project_dir).as_posix()
+        layerset = file_set(project_dir, manifest_data, config, rel_path).layerset   # the set the copy was made from (C2)
         src = copy_source(layerset, kind, name)
         if src is None:
             continue
@@ -4368,6 +4615,10 @@ def sync_copies_to_library(manifest: Path, config: dict, dry_run: bool = False, 
             if source_hash == current:
                 set_copy_entry(state, key, rel, src.owner(rel), current)
                 continue
+            if kind == "claude-agent":   # R4: the role as another set of the file writes it is not an edit
+                found = [one.resolve(f"agents/{name}") for one in _candidate_sets(project_dir, manifest_data, config, rel_path)]
+                if any(item is not None and tree_hash(item[1]) == current for item in found):
+                    continue
             # Every conflict stops the whole push of the project (nothing written, exit 2), as Q3.
             if entry is not None and entry.get(OUTSIDE_SOURCE):
                 print(f"[info] {target} is not in the layers (state conversion); not pushed - add it to a layer "
@@ -4397,18 +4648,48 @@ def sync_copies_to_library(manifest: Path, config: dict, dry_run: bool = False, 
             def adopted(key=key, rel=rel, layer=layer, current=current):
                 set_copy_entry(state, key, rel, layer.id if layer else None, current)
 
-            writer.plan(layer, layer_rel, target.read_bytes(), f"local edits {target}", adopted)
+            writer.plan(layer, layer_rel, target.read_bytes(), f"local edits {target}", adopted, file=target)
     writer.finally_(lambda: save_state(project_dir, state, dry_run))
     return writer.commit() if owned else 0
 
 
 def adopt_project_composites(project_dir: Path, writer: "LayerWriter") -> None:
-    """`push` in symlink mode: regular files in the composites of this project are planned for adoption."""
-    root = _layers_module().composed_root()
-    for name, digest in sorted(_registered_hashes(project_dir).items()):
-        if not safe_skill_name(name) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+    """`push` in symlink mode: regular files in the composites of this project (recorded in either registry) are planned
+    for adoption with the layer set of the recorded variant (C2, K21, K22). A linked composite without a record, or a
+    set that cannot be rebuilt, is a conflict: nothing of the project is written."""
+    shown = {}
+    links = _project_composite_links(project_dir)
+    for link, directory, _name in links:
+        shown.setdefault(directory, link)
+    recorded = {}
+    for ids, name, digest in _composite_records(project_dir):
+        recorded.setdefault(composite_root(ids) / name / digest, (name, ids))
+
+    def named(directory, rel):
+        link = shown.get(directory)
+        return (link / rel).relative_to(project_dir).as_posix() if link else str(directory / rel)
+
+    for directory, (name, ids) in recorded.items():
+        regular = _regular_files(directory)
+        if not regular:
             continue
-        plan_composite_adoption(writer.layerset, name, root / name / digest, writer)
+        try:
+            owners = _variant_layerset(writer.layerset, ids)
+        except ValueError as exc:
+            for rel in regular:
+                writer.conflict(f"{project_dir}: {named(directory, rel)}: the layer set of the composite record cannot be rebuilt "
+                                f"({exc}); nothing written")
+                print(f"[info] {project_dir}: {named(directory, rel)}: the edit is in {directory / rel}; restore the layers of the record "
+                      "(machine config, isolation, checkout; no `--layer`) and push again, or copy the edit into the layer by hand (git), "
+                      "delete that file and run `skillsync link`")
+            continue
+        plan_composite_adoption(owners, name, directory, writer, shown=shown.get(directory))
+    for directory, name in dict((directory, name) for _link, directory, name in links).items():
+        if directory not in recorded:
+            for rel in _regular_files(directory):
+                writer.conflict(f"{project_dir}: {named(directory, rel)}: no composite record for {name}; nothing written")
+                print(f"[info] {project_dir}: {named(directory, rel)}: the edit is in {directory / rel}; copy it into the layer that owns "
+                      "the file (git), delete that file and run `skillsync link`")
 
 
 def cmd_push(args: argparse.Namespace) -> int:
@@ -4440,20 +4721,21 @@ def cmd_push(args: argparse.Namespace) -> int:
             status = 2
             continue
         project_config = with_layers(config, layerset)
-        writer = LayerWriter(layerset, getattr(args, "to_layer", None), dry_run)
+        writer = LayerWriter(layerset, getattr(args, "to_layer", None), dry_run, push=True)
         if not target_layer_arg(writer, args):
             status = 2
             continue
-        registered = bool(_registered_hashes(project_dir))
+        root = _layers_module().composed_root()
+        registered = _project_registered(root / COMPOSED_REGISTRY, root / COMPOSED_LANG_REGISTRY, project_dir)
         with boundary.project(project_dir) as ctx:   # D1 K1: the state file of the project is written only inside it
             try:
                 if registered and not dry_run:
                     acquire_composed_lock()
+                prepare_file_state(project_dir, load_yaml(manifest), project_config, "link", warn=False)   # as `link` sees it (W9)
                 sync_project_instructions_to_library(manifest, project_config, dry_run, writer)
                 sync_claude_md_to_library(manifest, project_config, dry_run, writer)
                 sync_copies_to_library(manifest, project_config, dry_run, writer)
-                if registered:  # `--dry-run`: planned adoptions are shown, nothing is written
-                    adopt_project_composites(project_dir, writer)
+                adopt_project_composites(project_dir, writer)   # `--dry-run`: planned adoptions are shown, nothing is written
                 status = status_code(status, writer.commit())
             except ValueError as exc:
                 if getattr(exc, "code", None) not in ("lock-timeout", "symlink-in-layer"):

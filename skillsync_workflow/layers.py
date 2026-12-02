@@ -1421,14 +1421,19 @@ def file_layerset(layerset, language):
     return _derived_layerset(layerset, base), findings
 
 
-def layerset_from_ids(config, ids, *, project=None, rule=None, matched_path=None, origin='rule'):
+def layerset_from_ids(config, ids, *, project=None, rule=None, matched_path=None, origin='rule', rule_ids=None):
     """LayerSet of the layers named by `ids` (ascending precedence) from the machine `config`: the layers of the config, and `core-en` from the
     core checkout when it is not configured (validated like the attached layer). Rebuilds the set a composite or a file was made from
-    (`push`, adoption: C2, K21). A layer that is not configured or cannot be attached is a LayerError (`bad-variant`); no notes."""
+    (`push`, adoption: C2, K21). With `rule_ids` (the ids of the set of the rule) a `core-en` the rule does not name is the attached
+    one even when it is also configured. A layer that is not configured, is configured but absent on disk (a set without it would give
+    its files to another owner) or cannot be attached (also: `core-en` outside `isolation.allowed_layers`, as `attached_translation`)
+    is a LayerError (`bad-variant`); no notes."""
     active = []
     for item in ids:
         layer = config.layers.get(item)
-        if layer is None and item == ATTACHED_ID:
+        if item == ATTACHED_ID and (layer is None or (rule_ids is not None and item not in rule_ids)):
+            if config.allowed_layers is not None and item not in config.allowed_layers:
+                raise LayerError(f'Layer {item} cannot be rebuilt: it is not in isolation.allowed_layers', 'bad-variant')
             candidate = _attached_candidate(config)
             problem = _attached_problem(candidate, set(ids)) if candidate is not None else 'there is no core layer'
             if problem:
@@ -1436,6 +1441,8 @@ def layerset_from_ids(config, ids, *, project=None, rule=None, matched_path=None
             layer = candidate
         if layer is None:
             raise LayerError(f'Layer {item} is not configured; the set {list(ids)} cannot be rebuilt', 'bad-variant')
+        if not layer.present:
+            raise LayerError(f'Layer {item} cannot be rebuilt: it is not present at {layer.root}', 'bad-variant')
         active.append(layer)
     return LayerSet(tuple(active), config, origin, project, rule, matched_path, [])
 

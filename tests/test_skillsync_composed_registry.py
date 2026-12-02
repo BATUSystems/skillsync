@@ -4,11 +4,14 @@ Szkielet implementera F3a: integralność fikstury 2.1.0 (`tests/fixtures/compos
 K20 na prawdziwym kodzie 2.1.0 z fikstury (bez gita i sieci) oraz podstawowy niezmiennik GC K22. Pełny zestaw (dwa `link`,
 zestaw `en` z warstwą dołączoną po F3b, adopcja po poprzednim hashu w `.projects.lang.json`) dopisuje test-writer.
 """
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,8 +24,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import layers_helpers as helpers  # noqa: E402
+import test_skillsync_attached_translation as attached  # noqa: E402
 from layers_helpers import ComposeCase, SKILL_TEXT, needs_os_symlinks, require_os_symlinks, tree_snapshot, write  # noqa: E402
 import tmp_paths  # noqa: E402
+from tmp_paths import descend  # noqa: E402
 from skillsync_workflow import cli, layers, quality  # noqa: E402
 
 FIXTURE_DIR = Path(__file__).resolve().parent / 'fixtures' / 'composed-registry' / 'release-2.1.0'
@@ -678,7 +683,7 @@ class RealLinkTests(ComposeCase):
 @needs_os_symlinks
 class AdoptionByVariantTests(ComposeCase):
     """`adopt_composite_files(layerset, name, variant)` finds the previous composite of the variant in ITS registry (F3a).
-    Adoption at `push` and its `[conflict]` (K21 a) are F4 and are not tested here."""
+    Adoption at `push`, its `[conflict]` (K21 a, c) and the records in both registries are in `PushRecordTests` and below (F4c)."""
 
     OWNER_FILE = 'skills/feature/references/org.md'
 
@@ -734,6 +739,58 @@ class AdoptionByVariantTests(ComposeCase):
         self.assertEqual(self.owner_text(), 'org reference\n')
         after = {layer_id: tree_snapshot(path, mtimes=False) for layer_id, path in self.layer_paths.items()}
         self.assertEqual(after, before)
+
+    def two_composites(self, first, second):
+        """The rule composite and the derived one of the same files, each with its own edit of `references/org.md`."""
+        files = self.layerset().skill_files('feature')
+        edited = []
+        for variant, text in ((None, first), (self.ids, second)):
+            directory = self.gen.build_composite('feature', files, variant)
+            self.gen.update_composites(self.project, {self.gen.variant_key(self.project, variant): {'feature': directory.name}},
+                                       collect=False)
+            self.gen.release_composed_lock()
+            path = directory / 'references' / 'org.md'
+            temporary = path.with_name('.org.md.swp')
+            temporary.write_text(text)
+            os.replace(temporary, path)
+            edited.append(path)
+        return edited
+
+    def adopt(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.gen.adopt_composite_files(self.layerset(), 'feature')
+        self.gen.release_composed_lock()
+        return output.getvalue()
+
+    def test_two_different_edits_of_one_layer_file_are_not_written_over_each_other(self):
+        plain, derived = self.two_composites('first edit\n', 'second edit\n')
+        out = self.adopt()
+        self.assertEqual(self.owner_text(), 'first edit\n')
+        self.assertIn('was also changed differently in another copy; not adopted; the edit stays in ' + str(derived), out)
+        self.assertTrue(plain.is_symlink())
+        self.assertEqual(derived.read_text(), 'second edit\n')
+        self.adopt()   # the next call of the same command (another host of `link`) keeps the first edit too
+        self.assertEqual(self.owner_text(), 'first edit\n')
+        self.gen._adopted_in_run.clear()   # control: a new command knows nothing of the first one
+        self.adopt()
+        self.assertEqual(self.owner_text(), 'second edit\n')
+
+    def test_two_equal_edits_of_one_layer_file_are_adopted_without_a_warning(self):
+        self.two_composites('same edit\n', 'same edit\n')
+        out = self.adopt()
+        self.assertEqual(self.owner_text(), 'same edit\n')
+        self.assertNotIn('changed differently', out)
+
+    def test_with_layers_drops_the_file_caches_of_another_set_and_starts_its_own_composites(self):
+        config = {self.gen.FILESET_KEY: {'x': 1}, self.gen.FILESTATE_KEY: object(), self.gen.COMPOSITES_KEY: {'old': {}}, 'kept': 1}
+        source = dict(config)
+        result = self.gen.with_layers(config, self.layerset())
+        self.assertNotIn(self.gen.FILESET_KEY, result)
+        self.assertNotIn(self.gen.FILESTATE_KEY, result)
+        self.assertEqual(result[self.gen.COMPOSITES_KEY], {})
+        self.assertEqual(result['kept'], 1)
+        self.assertEqual(config, source)
 
     def test_the_entry_of_the_other_registry_does_not_answer_for_the_variant(self):
         # the plain entry (`.projects.json`) is not the previous composite of the derived set (they live in different trees)
@@ -941,6 +998,392 @@ class DerivedViewsTests(ComposeCase):
         self.assertIn('aaa.orphans', messages)
         self.assertIn('bbb.orphans', messages)
         self.assertNotIn('ccc.orphans', messages)
+
+
+RECORD_ORG_FILES = {**ORG_FILES, 'instructions/proj.md': '# Template\n'}
+ORG_REL = '.github/skills/feature/references/org.md'
+EDITED = 'edited in the editor\n'
+
+
+class RecordPush:
+    """Helpers of the `push`/`link` tests of composites: an editor's atomic save over a link of a linked composite, snapshots of the layers."""
+
+    def save_over_link(self, rel=ORG_REL, text=EDITED, project=None):
+        path = Path(project or self.project) / rel
+        self.assertTrue(path.is_symlink(), f'{rel} should be a link of the composite')
+        temporary = path.with_name('.editor.swp')
+        temporary.write_text(text, encoding='utf-8')
+        os.replace(temporary, path)
+        self.assertFalse(path.is_symlink())
+        return path
+
+    def push(self, *args, project=None):
+        process = self.cli('push', str(project or self.project), *args)
+        self.assertNotIn('Traceback', process.stderr, process.stderr)
+        return process.returncode, process.stdout + process.stderr
+
+    def layers_tree(self):
+        return {name: tree_snapshot(path) for name, path in self.trees.items()}
+
+    def composite_file(self, rel='references/org.md', project=None):
+        """The file of the composite the project links to now."""
+        return Path(os.path.realpath(Path(project or self.project) / '.github/skills/feature')) / rel
+
+    def assert_refused(self, line, *args):
+        """`push --dry-run` and `push`: exit 2, the line, no planned or real write, no layer touched, the edit stays."""
+        before = self.layers_tree()
+        for dry in (('--dry-run',), ()):
+            code, out = self.push(*args, *dry)
+            self.assertEqual(code, 2, out)
+            self.assertIn(line, out.splitlines(), out)
+            self.assertNotIn('Would write', out)
+            self.assertNotIn('Pushed:', out)
+            self.assertEqual(self.layers_tree(), before, out)
+
+    def registry_file(self, name='.projects.json'):
+        return tmp_paths.child(helpers.composed_root(), name)
+
+    def entries(self, name='.projects.json'):
+        path = self.registry_file(name)
+        return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+
+    def orphaned(self):
+        return [path for path in helpers.composed_root().rglob('*') if path.is_file() and any(part.endswith('.orphans') for part in path.parts)]
+
+
+@needs_os_symlinks
+class PushRecordTests(RecordPush, ComposeCase):
+    """K21 (a), (c), R6 and K22 item 2 for the set equal to the rule's set (`.projects.json`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_layers(core=CORE_FILES, org=RECORD_ORG_FILES)
+        self.trees = dict(self.layer_paths)
+        self.project = self.new_project('records', skills=('feature',))
+        self.link_ok(self.project)
+        self.assertIn(str(self.project.resolve()), self.entries())
+
+    def org_text(self, rel='skills/feature/references/org.md'):
+        return (self.layer_paths['org'] / rel).read_text(encoding='utf-8')
+
+    def forget(self):
+        self.registry_file().unlink()
+
+    def conflict_line(self):
+        return f'[conflict] {self.project.resolve()}: {ORG_REL}: no composite record for feature; nothing written'
+
+    def test_push_adopts_an_edit_through_the_record_of_the_previous_hash(self):
+        self.save_over_link()
+        write(self.layer_paths['org'] / 'skills/feature/references/extra.md', 'extra\n')   # the current hash is another one now
+        code, out = self.push('--dry-run')
+        self.assertEqual(code, 0, out)
+        self.assertIn('[dry-run] Would write:', out)
+        self.assertEqual(self.org_text(), 'org reference\n')
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.org_text(), EDITED)
+
+    def test_push_without_a_record_is_a_conflict_and_writes_nothing_of_the_project(self):
+        kept = self.registry_file().read_bytes()
+        self.save_over_link()
+        instructions = self.project / '.github' / 'copilot-instructions.md'
+        instructions.write_text(instructions.read_text(encoding='utf-8').replace('# Template', '# Template edited'), encoding='utf-8')
+        self.forget()
+        self.assert_refused(self.conflict_line())
+        self.assertEqual((self.project / ORG_REL).read_text(encoding='utf-8'), EDITED)
+        self.registry_file().write_bytes(kept)   # control: with the record the same push writes both files
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.org_text(), EDITED)
+        self.assertIn('# Template edited', self.org_text('instructions/proj.md'))
+
+    def test_push_without_a_record_says_how_to_repair_it_and_where_the_edit_is(self):
+        self.save_over_link()
+        kept = self.composite_file()
+        self.forget()
+        for dry in (('--dry-run',), ()):
+            code, out = self.push(*dry)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f'[info] {self.project.resolve()}: {ORG_REL}: the edit is in {kept}; copy it into the layer that owns the file '
+                          '(git), delete that file and run `skillsync link`', out.splitlines(), out)
+
+    def test_a_soft_refusal_of_link_names_where_the_edit_stays(self):
+        self.save_over_link()
+        kept = self.composite_file()
+        self.read_only_org()
+        write(self.layer_paths['org'] / 'skills/feature/references/extra.md', 'extra\n')
+        process = self.link_ok(self.project)
+        lines = [line for line in process.stdout.splitlines() if line.startswith('[warn] composite feature/') and 'not adopted' in line]
+        self.assertTrue(lines, process.stdout)
+        self.assertTrue(lines[0].endswith(f'; the edit stays in {kept}'), lines[0])
+
+    def absent_org_layer(self):
+        """The composite links two files of `org`; one is saved over, then the directory of `org` is gone (still configured)."""
+        write(self.layer_paths['org'] / 'skills/feature/references/org2.md', 'second\n')
+        self.link_ok(self.project)
+        self.save_over_link()
+        gone = self.layer_paths['org'].with_name('org-away')
+        os.rename(self.layer_paths['org'], gone)
+        self.trees['org'] = gone
+
+    def test_push_does_not_guess_the_owner_when_the_composite_links_a_layer_outside_the_set(self):
+        self.absent_org_layer()
+        before = self.layers_tree()
+        for dry in (('--dry-run',), ()):
+            code, out = self.push('--to-layer', 'core', *dry)
+            self.assertEqual(code, 2, out)
+            self.assertRegex(out, r'(?m)^\[conflict\] .*org\.md: the composite links to .*, outside the layer set of its record; nothing written$')
+            self.assertRegex(out, r'(?m)^\[info\] .*org\.md: the edit is in .*; restore the layer ')
+            self.assertNotIn('Would write', out)
+            self.assertNotIn('Pushed:', out)
+            self.assertEqual(self.layers_tree(), before, out)
+        self.assertFalse((self.layer_paths['core'] / 'skills/feature/references/org.md').exists())
+        os.rename(self.trees['org'], self.layer_paths['org'])   # control: with the layer back the same edit goes to its owner
+        self.trees['org'] = self.layer_paths['org']
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.org_text(), EDITED)
+
+    def test_link_does_not_guess_the_owner_when_the_composite_links_a_layer_outside_the_set(self):
+        self.absent_org_layer()
+        before = self.layers_tree()
+        process = self.link(self.project)
+        self.assertNotIn('Traceback', process.stderr)
+        self.assertRegex(process.stdout, r'(?m)^\[warn\] composite feature/.*org\.md: not adopted \(the composite links to .*\); the edit stays in ')
+        self.assertNotIn('Adopted:', process.stdout)
+        self.assertEqual(self.layers_tree(), before)
+        self.assertFalse((self.layer_paths['core'] / 'skills/feature/references/org.md').exists())
+
+    def test_a_composite_without_a_record_and_without_an_edit_is_no_conflict(self):
+        self.forget()
+        before = self.layers_tree()
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('[conflict]', out)
+        self.assertEqual(self.layers_tree(), before)
+
+    def test_link_without_a_record_warns_once_keeps_the_file_in_orphans_and_does_not_fail(self):
+        self.save_over_link()
+        self.forget()
+        write(self.layer_paths['org'] / 'skills/feature/references/extra.md', 'extra\n')   # the current composite is another directory
+        before = self.layers_tree()
+        kept = self.composite_file()   # F4C-3: where the edit is when the warning is printed
+        process = self.link_ok(self.project)
+        wanted = f'[warn] {self.project.resolve()}: {ORG_REL}: no composite record for feature; not adopted; the edit stays in {kept}'
+        self.assertEqual(process.stdout.splitlines().count(wanted), 1, process.stdout)
+        self.assertEqual(self.layers_tree(), before)
+        self.assertEqual([path.read_text(encoding='utf-8') for path in self.orphaned()], [EDITED])
+
+    def test_the_unrecorded_composite_of_another_project_does_not_stop_this_one(self):
+        other = self.new_project('other', skills=('feature',))
+        write(self.layer_paths['org'] / 'skills/feature/references/only-now.md', 'x\n')
+        self.link_ok(other)   # `other` has another composite than `self.project`
+        self.assertNotEqual(os.path.realpath(other / '.github/skills/feature'), os.path.realpath(self.project / '.github/skills/feature'))
+        self.save_over_link(project=other)
+        registry = self.entries()
+        del registry[str(other.resolve())]
+        self.registry_file().write_text(json.dumps(registry), encoding='utf-8')
+        before = self.layers_tree()
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('[conflict]', out)
+        self.assertEqual(self.layers_tree(), before)
+        code, out = self.push(project=other)   # control: the project that has the edit is refused
+        self.assertEqual(code, 2, out)
+        self.assertIn('no composite record for feature', out)
+
+    def read_only_org(self):
+        entries = [('core', 'core', self.layer_paths['core']), ('org', 'org', self.layer_paths['org'], {'writable': False})]
+        self.write_config(entries, [(['**'], ['core', 'org'])])
+
+    def test_a_read_only_owner_of_a_composite_file_is_a_conflict(self):
+        self.save_over_link()
+        self.read_only_org()
+        named = self.project.resolve() / ORG_REL
+        self.assert_refused(f'[conflict] {named}: owner layer org is read-only; nothing written')
+        code, out = self.push()
+        self.assertIn(f'[info] {named}: layer org is only read here; move the change into the layer by hand (git)', out)
+
+    def test_link_with_a_read_only_owner_warns_and_keeps_the_file_in_orphans(self):
+        self.save_over_link()
+        self.read_only_org()
+        write(self.layer_paths['org'] / 'skills/feature/references/extra.md', 'extra\n')
+        before = self.layers_tree()
+        process = self.link_ok(self.project)
+        self.assertRegex(process.stdout, r'(?m)^\[warn\] composite feature/.*org\.md.*not adopted')
+        self.assertNotIn('[conflict]', process.stdout)
+        self.assertEqual(self.layers_tree(), before)
+        self.assertEqual([path.read_text(encoding='utf-8') for path in self.orphaned()], [EDITED])
+
+    def test_a_core_file_without_consent_is_info_not_a_conflict(self):
+        """R6 for a composite: the owner `core` is skipped with `[info]`, exit 0."""
+        self.save_over_link('.github/skills/feature/references/core.md')
+        before = self.layers_tree()
+        for dry in (('--dry-run',), ()):
+            code, out = self.push(*dry)
+            self.assertEqual(code, 0, out)
+            self.assertRegex(out, r'(?m)^\[info\] composite .*written only with `--to-layer core`; skipped$')
+            self.assertNotIn('[conflict]', out)
+            self.assertEqual(self.layers_tree(), before)
+
+
+@needs_os_symlinks
+class PushDerivedRecordTests(RecordPush, attached.AttachedCase, ComposeCase):
+    """K21 and K22 item 2 for a derived set: a machine `en` with `core-en` attached, the record only in `.projects.lang.json`, owners from
+    the recorded variant (C2), also after the machine changed its language."""
+
+    CORE_SKILL = 'skills/feature/SKILL.md'
+
+    def setUp(self):
+        super().setUp()
+        self.checkout()
+        self.org = self.layer_dir('org', 'org', {'skills/feature/references/org.md': 'org reference\n'})
+        self.trees = {'core': descend(self.base, 'library'), 'core-en': descend(self.base, 'layers/core-en'), 'org': self.org}
+        self.use('en')
+        self.project = self.new_project('derived', skills=('feature',))
+        self.link_ok(self.project)
+        self.assertEqual(list(self.entries('.projects.lang.json')), [f'{self.project.resolve()}#core,core-en,org'])
+        self.assertNotIn(str(self.project.resolve()), self.entries())
+
+    def use(self, language, *, writable=False, org=True, **extra):
+        core = {'subdir': 'library', **({'writable': True} if writable else {})}
+        entries = [('core', 'core', self.base, core)] + ([('org', 'org', self.org)] if org else [])
+        self.write_config(entries, [(['**'], [item[0] for item in entries])], language=language, **extra)
+
+    def org_text(self):
+        return (self.org / 'skills/feature/references/org.md').read_text(encoding='utf-8')
+
+    def move_hash(self):
+        write(self.org / 'skills/feature/references/extra.md', 'extra\n')
+
+    def test_push_adopts_through_the_lang_registry_when_projects_json_has_no_entry(self):
+        self.save_over_link()
+        self.move_hash()
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r'(?m)^Pushed: composite feature/.* -> org:skills/feature/references/org\.md$')
+        self.assertEqual(self.org_text(), EDITED)
+
+    def test_link_adopts_the_previous_derived_composite_also_after_the_machine_language_changed(self):
+        for language in ('en', 'pl'):
+            with self.subTest(machine=language):
+                write(self.org / 'skills/feature/references/org.md', 'org reference\n')
+                self.use('en')
+                self.link_ok(self.project)
+                self.save_over_link()
+                write(self.org / f'skills/feature/references/more-{language}.md', 'more\n')
+                self.use(language)
+                self.link_ok(self.project)
+                self.assertEqual(self.org_text(), EDITED)
+
+    def test_the_owner_comes_from_the_recorded_set_not_from_the_machine(self):
+        """The composite is English (`core-en` owns `SKILL.md`); the machine now speaks Polish, where the owner would be the writable core."""
+        self.save_over_link('.github/skills/feature/SKILL.md', '# English edit\n')
+        self.use('pl', writable=True)
+        named = self.project.resolve() / '.github/skills/feature/SKILL.md'
+        self.assert_refused(f'[conflict] {named}: owner layer core-en is read-only; nothing written', '--to-layer', 'core')
+        self.assertEqual((self.trees['core'] / self.CORE_SKILL).read_text(encoding='utf-8'), attached.PL_SKILL)
+
+    def test_mutation_the_set_of_the_machine_would_write_the_english_text_into_the_polish_core(self):
+        """Positive control of the previous test, with a copy of the generator outside the tree."""
+        target = tmp_paths.child(self.root, 'mutant')
+        target.mkdir()
+        shutil.copytree(Path(layers.__file__).parent, descend(target, 'skillsync_workflow'), ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copy2(helpers.SKILLSYNC, descend(target, 'skillsync'))
+        source = descend(target, 'skillsync_workflow/cli.py')
+        text = source.read_text(encoding='utf-8')
+        needle = 'owners = _variant_layerset(writer.layerset, ids)'
+        self.assertEqual(text.count(needle), 1, 'the mutation target moved')
+        source.write_text(text.replace(needle, 'owners = writer.layerset'), encoding='utf-8')
+        self.save_over_link('.github/skills/feature/SKILL.md', '# English edit\n')
+        self.use('pl', writable=True)
+        process = subprocess.run([sys.executable, str(descend(target, 'skillsync')), 'push', str(self.project), '--to-layer', 'core'],
+                                 capture_output=True, text=True, env=dict(os.environ), timeout=300)
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertEqual((self.trees['core'] / self.CORE_SKILL).read_text(encoding='utf-8'), '# English edit\n')
+
+    def assert_cannot_rebuild(self, reason):
+        before = self.layers_tree()
+        prefix = (f'[conflict] {self.project.resolve()}: {ORG_REL}: the layer set of the composite record cannot be rebuilt (')
+        for dry in (('--dry-run',), ()):
+            code, out = self.push(*dry)
+            self.assertEqual(code, 2, out)
+            lines = [line for line in out.splitlines() if line.startswith(prefix)]
+            self.assertEqual(len(lines), 1, out)
+            self.assertIn(reason, lines[0])
+            self.assertTrue(lines[0].endswith('); nothing written'), lines[0])
+            self.assertNotIn('Would write', out)
+            self.assertNotIn('Pushed:', out)
+            self.assertEqual(self.layers_tree(), before, out)
+        self.assertEqual((self.project / ORG_REL).read_text(encoding='utf-8'), EDITED)
+
+    def override(self, org):
+        return ('--layer', f'core={descend(self.base, "library")}', '--layer', f'org={org}')
+
+    def test_a_layer_override_never_writes_the_configured_layers_through_another_record(self):
+        """F4C-1: the record is `core,core-en,org`; with `--layer` the set is `core,org` (another org directory)."""
+        self.save_over_link()
+        other = tmp_paths.child(self.root, 'org-other')
+        shutil.copytree(self.org, other)
+        self.trees['org-other'] = other
+        before = self.layers_tree()
+        for dry in (('--dry-run',), ()):
+            code, out = self.push(*self.override(other), *dry)
+            self.assertEqual(code, 2, out)
+            self.assertRegex(out, r'(?m)^\[conflict\] .*the layer set of the composite record cannot be rebuilt .*`--layer`.*; nothing written$')
+            self.assertNotIn('Would write', out)
+            self.assertNotIn('Pushed:', out)
+            self.assertEqual(self.layers_tree(), before, out)
+        process = self.link(self.project, *self.override(other))
+        self.assertNotIn('Traceback', process.stderr)
+        self.assertRegex(process.stdout, r'(?m)^\[warn\] .*: not adopted \(the record has the layers .*; the edit stays in ')
+        self.assertEqual(self.layers_tree(), before, process.stdout)
+
+    def test_without_the_override_the_same_edit_is_written_into_the_configured_layer(self):
+        """Positive control of the previous test."""
+        self.save_over_link()
+        code, out = self.push()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.org_text(), EDITED)
+
+    def test_a_set_that_cannot_be_rebuilt_says_how_to_repair_it_and_where_the_edit_is(self):
+        self.save_over_link()
+        kept = self.composite_file()
+        self.use('en', isolation={'allowed_layers': ['core', 'org']})
+        code, out = self.push()
+        self.assertEqual(code, 2, out)
+        self.assertIn(f'[info] {self.project.resolve()}: {ORG_REL}: the edit is in {kept}; restore the layers of the record (machine config, '
+                      'isolation, checkout; no `--layer`) and push again, or copy the edit into the layer by hand (git), delete that file '
+                      'and run `skillsync link`', out.splitlines(), out)
+        process = self.link(self.project)
+        self.assertRegex(process.stdout, r'(?m)^\[warn\] .*: not adopted \(Layer core-en cannot be rebuilt.*; the edit stays in ')
+        self.assertIn(f'; the edit stays in {kept}', process.stdout)
+
+    def test_isolation_without_core_en_cannot_rebuild_the_set(self):
+        self.save_over_link()
+        self.use('en', isolation={'allowed_layers': ['core', 'org']})
+        self.assert_cannot_rebuild('isolation.allowed_layers')
+
+    def test_a_missing_translation_directory_cannot_rebuild_the_set(self):
+        self.save_over_link()
+        shutil.rmtree(self.trees['core-en'])
+        self.assert_cannot_rebuild('Layer core-en cannot be rebuilt')
+
+    def test_a_layer_removed_from_the_config_cannot_rebuild_the_set(self):
+        self.save_over_link()
+        self.use('en', org=False)
+        self.assert_cannot_rebuild('Layer org is not configured')
+
+    def test_link_with_a_set_that_cannot_be_rebuilt_warns_and_writes_no_layer(self):
+        self.save_over_link()
+        self.use('en', isolation={'allowed_layers': ['core', 'org']})
+        before = self.layers_tree()
+        process = self.link(self.project)
+        self.assertNotIn('Traceback', process.stderr)
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertRegex(process.stdout, r'(?m)^\[warn\] .*: not adopted \(Layer core-en cannot be rebuilt')
+        self.assertEqual(self.layers_tree(), before)
+        self.assertEqual([path.read_text(encoding='utf-8') for path in self.orphaned()], [EDITED])
 
 
 if __name__ == '__main__':
