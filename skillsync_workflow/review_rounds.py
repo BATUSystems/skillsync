@@ -71,7 +71,7 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
     the `Przebieg:` of the current plan (`choose_plan`) or of `--plan`."""
     if run_id is not None:
         if not agent_runs.RUN_ID_RE.fullmatch(run_id):
-            raise ValueError(f"--run-id: wzorzec {agent_runs.RUN_ID_RE.pattern}")
+            raise ValueError(f"--run-id: pattern {agent_runs.RUN_ID_RE.pattern}")
         return run_id
     from . import dashboard
     base = Path(root).resolve()
@@ -122,7 +122,7 @@ def start(root, kind, step=None, run_id=None, spec=None, plan=None, eta=None):
     """(run id, round number, agent id, report file name) of the opened round."""
     _check_kind_step(kind, step)
     if eta is not None and not agent_runs.TIME_RE.fullmatch(eta):
-        raise ValueError("--eta: HH:MM (godzina z `date +%H:%M`)")
+        raise ValueError("--eta: HH:MM (a time from `date +%H:%M`)")
     run = resolve_run_id(root, kind, run_id, spec, plan)
     directory = agent_runs.run_directory(root, run, create=True)
     with agent_runs.locked(directory):
@@ -182,7 +182,7 @@ def freeze(root, kind, text, step=None, run_id=None, spec=None, plan=None, resul
     if not text.strip():
         raise ValueError("Report is empty")
     if len(text.encode("utf-8")) > MAX_REPORT:
-        raise ValueError("Raport przekracza 1 MiB")
+        raise ValueError("Report exceeds 1 MiB")
     final_result = result_of(text, result)
     run = resolve_run_id(root, kind, run_id, spec, plan)
     directory = agent_runs.run_directory(root, run, create=True)
@@ -265,7 +265,7 @@ def cmd_review_round(args):
     if args.file is not None and args.file != "-":
         source = _regular_file(args.file)
         if source.stat().st_size > MAX_REPORT:
-            raise ValueError("Raport przekracza 1 MiB")
+            raise ValueError("Report exceeds 1 MiB")
         text = source.read_bytes().decode("utf-8", "replace")
     else:
         text = sys.stdin.buffer.read(MAX_REPORT * 2).decode("utf-8", "replace")

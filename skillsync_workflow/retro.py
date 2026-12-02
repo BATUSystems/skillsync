@@ -1108,7 +1108,7 @@ RUN_FINAL = ("rejected", "applied")
 
 
 def _blocked(reason, writes=None):
-    return {"schema": 1, "status": "BLOCKED", "reason": " ".join(reason.split())[:500] or "Odmowa",
+    return {"schema": 1, "status": "BLOCKED", "reason": " ".join(reason.split())[:500] or "Refused",
             "writes": writes or {"run": "skipped", "registry": "skipped"}}
 
 
@@ -1263,7 +1263,7 @@ def retro_decide(args):
     try:
         report = _decide(args)
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Odmowa"}
+        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Refused"}
     return emit(report, args.json)
 
 

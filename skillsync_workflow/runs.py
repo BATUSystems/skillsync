@@ -255,7 +255,7 @@ def _read(path):
     if not stat.S_ISREG(mode):
         raise ValueError("Run is not a regular file")
     if path.stat().st_size > MAX_METADATA:
-        raise ValueError("Przekroczono limit metadanych")
+        raise ValueError("Metadata limit exceeded")
     try:
         data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_pairs)
     except RecursionError:
@@ -267,7 +267,7 @@ def _read(path):
     for record in data["checkpoints"]:
         if not isinstance(record, dict):
             raise ValueError("Invalid checkpoint record")
-        _slug(record.get("step"), "step (rekord checkpointu)")
+        _slug(record.get("step"), "step (checkpoint record)")
         if record.get("status") not in STATUSES or not isinstance(record.get("next"), str):
             raise ValueError("Invalid status or next step")
         if len(record["next"]) > 2000 or not isinstance(record.get("recorded_at"), str):
@@ -328,7 +328,7 @@ def _read(path):
 def _write(path, data):
     payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
     if len(payload.encode()) > MAX_METADATA:
-        raise ValueError("Przekroczono limit metadanych")
+        raise ValueError("Metadata limit exceeded")
     ensure_dir(path.parent)
     temporary = None
     try:
@@ -434,7 +434,7 @@ def _announce_plan_closure(root, manifest, closure):
     verb = "added" if closure["action"] == "added" else "refreshed"
     local = specs_info(root, manifest)["tracked"] is False
     hint = "local plan (specs.tracked: false), the line will not reach git" if local else "commit it"
-    print(_redact(f"skillsync: {verb} the Zamknięcie line in {closure['path']}; {hint}"), file=sys.stderr)
+    print(_redact(f"skillsync: {verb} the {tokens.names('closure')[0]} line in {closure['path']}; {hint}"), file=sys.stderr)
 
 
 def _stamp_plan_under_lock(root, run_id, head, day):
@@ -481,7 +481,7 @@ def _checkpoint_locked(args):
             if problem:
                 raise ValueError(problem)
     if len(args.next) > 2000 or len(args.cause or "") > 500:
-        raise ValueError("Opis przekracza limit metadanych")
+        raise ValueError("Description exceeds the metadata limit")
     record = {"step": _slug(args.step, "--step"), "status": args.status, "evidence": evidence,
               "next": _redact(args.next), "fingerprint": fingerprint(root), "sources_digest": _sources(root, getattr(args, "layers", None), getattr(args, "manifest", None)),
               "recorded_at": datetime.now(timezone.utc).isoformat(),
@@ -780,7 +780,7 @@ def _suite(path):
     import yaml
     path = Path(path)
     if path.stat().st_size > MAX_METADATA:
-        raise ValueError("Suite przekracza limit rozmiaru")
+        raise ValueError("Suite exceeds the size limit")
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list) or not data["cases"]:
         raise ValueError("Suite requires a non-empty cases list")

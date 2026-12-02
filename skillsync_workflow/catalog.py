@@ -14,7 +14,7 @@ from .pathfmt import posix
 
 SCOPES = ('org', 'client', 'project', 'tech', 'workflow', 'tool', 'personal')
 SCOPE_TITLES = {
-    'org': 'Organizations', 'client': 'Clients', 'project': 'Project', 'tech': 'Technology',
+    'org': 'Organizations', 'client': 'Clients', 'project': 'Project-specific', 'tech': 'Technology',
     'workflow': 'Workflow', 'tool': 'Tools', 'personal': 'Personal',
 }
 UNCATALOGUED = 'Uncatalogued'

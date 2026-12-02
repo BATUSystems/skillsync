@@ -185,7 +185,7 @@ def _stamp_file(path, run_id, day, sha):
         if not stat.S_ISREG(info.st_mode):
             raise ValueError('plan is not a regular file (symbolic link)')
         if info.st_size > MAX_PLAN_BYTES:
-            raise ValueError('plan przekracza limit rozmiaru')
+            raise ValueError('plan exceeds the size limit')
         raw = path.read_bytes()
         updated, action = _rewrite(raw, run_id, day, sha)
         if action == 'none':

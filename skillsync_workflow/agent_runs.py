@@ -52,14 +52,14 @@ def check_step(value, kind):
         return None
     pattern = STEP_REVIEW_RE if kind == "review" else STEP_RUN_RE
     if not isinstance(value, str) or len(value) > 32 or not pattern.fullmatch(value):
-        raise ValueError(f"--step: wzorzec {'[A-Za-z0-9.]+(-[A-Za-z0-9.]+)*' if kind == 'review' else '[A-Za-z0-9._-]{1,32}'} (otrzymano: {str(value)[:40]!r})")
+        raise ValueError(f"--step: pattern {'[A-Za-z0-9.]+(-[A-Za-z0-9.]+)*' if kind == 'review' else '[A-Za-z0-9._-]{1,32}'} (got: {str(value)[:40]!r})")
     return value
 
 
 def run_directory(root, run_id, create=False):
     """`<root>/.skillsync/runs/<run-id>` (created when `create`); a symlink anywhere on the way is a refusal."""
     if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
-        raise ValueError(f"--run-id: wzorzec {RUN_ID_RE.pattern} (otrzymano: {str(run_id)[:40]!r})")
+        raise ValueError(f"--run-id: pattern {RUN_ID_RE.pattern} (got: {str(run_id)[:40]!r})")
     base = Path(root).resolve()
     chain = [base / ".skillsync", base / ".skillsync" / "runs", base / ".skillsync" / "runs" / run_id]
     for item in chain:
@@ -187,9 +187,9 @@ def validate_start(role, kind, profile, step, round_number, eta):
         raise ValueError(f"--profile (only for --kind review): one of {', '.join(PROFILES)}")
     check_step(step, kind)
     if round_number is not None and (not isinstance(round_number, int) or isinstance(round_number, bool) or not 1 <= round_number <= 99):
-        raise ValueError("--round: liczba 1-99")
+        raise ValueError("--round: a number 1-99")
     if eta is not None and not TIME_RE.fullmatch(eta):
-        raise ValueError("--eta: HH:MM (godzina z `date +%H:%M`)")
+        raise ValueError("--eta: HH:MM (a time from `date +%H:%M`)")
 
 
 def _same_run(opened, role, kind, profile, step, round_number):
@@ -227,7 +227,7 @@ def start(root, run_id, role, kind, profile=None, step=None, round_number=None, 
 
 def move_eta(root, run_id, agent, eta):
     if not isinstance(eta, str) or not TIME_RE.fullmatch(eta):
-        raise ValueError("--eta: HH:MM (godzina z `date +%H:%M`)")
+        raise ValueError("--eta: HH:MM (a time from `date +%H:%M`)")
     directory = run_directory(root, run_id)
     with locked(directory):
         if agent not in open_runs(read_events(directory)):

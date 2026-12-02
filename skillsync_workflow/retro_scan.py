@@ -642,7 +642,7 @@ def retro_scan(args):
     except OSError:  # komunikat OSError zawiera ścieżkę: stały powód
         report = {"schema": 1, "status": "BLOCKED", "reason": "File read error"}
     except (ValueError, TypeError, KeyError, RecursionError, yaml.YAMLError) as error:
-        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Odmowa"}
+        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Refused"}
     return emit(report, args.json)
 
 

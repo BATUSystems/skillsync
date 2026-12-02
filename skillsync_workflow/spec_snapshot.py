@@ -200,7 +200,7 @@ def _sources(root, run_id, spec):
         plan_name = Path(found[0]).name
         data = (root / 'docs' / 'plans' / plan_name).read_bytes()
         if len(data) > MAX_PLAN_BYTES:
-            raise ValueError('plan przekracza dozwolony rozmiar')
+            raise ValueError('plan exceeds the allowed size')
         files.append(('plans', plan_name, data))
     return files, notes
 
