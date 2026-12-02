@@ -7,6 +7,7 @@ Lekcje czytają głównie podumysły — orkiestrator podaje im w zleceniu ście
 index.yaml ma version: 1 i lessons: listę path/title/tags/paths. Ścieżka jest względna
 do indeksu, nie wychodzi poza katalog. Task router czyta indeks, a następnie wybrane rekordy.
 Nie wczytuj wszystkich lekcji i nie wpisuj całej historii do _base.md.
+Reguły graniczne pozostają w instrukcjach; dowody i doświadczenia w indeksowanych rekordach.
 
 Rekord Markdown ma YAML title, tags (lista tematów), paths (opcjonalne wzorce).
 Treść (forma wykonawcza dla agentów): Objaw → Przyczyna → Reguła → Jak wykryć; dowód (log, test, commit),

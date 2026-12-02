@@ -17,6 +17,8 @@ Przy `demo` samo ukończenie speca i review `spec` nie jest powodem, by bezczynn
 sekcje UI, następnym krokiem jest prototyp (skill `prototype`, [plan-details](plan-details.md#bramka-prototypu)): zbuduj go od razu,
 przygotuj szkic planu `draft (szkic — czeka na GO plan)` i zatrzymaj się dopiero na akceptacji prototypu (STOP, `skillsync prototype wait`).
 Bez ekranów w specu nie ma prototypu: poproś o „GO plan” od razu. Zgody nadal daje wyłącznie użytkownik; prototyp nie jest „GO plan”.
+Akceptację prototypu też daje tylko użytkownik: na stronie, w terminalu albo linią z oferty (`prototype accept --offer`) wpisaną w czacie
+tej sesji; agent przekazuje ją dosłownie przez `--chat`, a linia akceptacji nie jest „GO plan”.
 
 ## Co zmienia `ceremony: demo`
 

@@ -62,7 +62,7 @@ FRAME = {   # (role, language) -> sentences of the frame
                             DATA['en']),
 }
 ROLE_DIRS = {'pl': 'library/agents', 'en': 'layers/core-en/agents'}
-PUBLISH, LINK = 'Granica publikacji', 'Granica zapisu `link`'
+PUBLISH, LINK, SECRETS = 'Granica publikacji', 'Granica zapisu `link`', 'Pliki z sekretami'
 KNOWN_LIMITS = (   # (item of AK8, section of `docs/security.md`, phrase that describes it there)
     ('python -c', PUBLISH, '`python -c`'),
     ('perl', PUBLISH, '`perl`'),
@@ -87,6 +87,30 @@ KNOWN_LIMITS = (   # (item of AK8, section of `docs/security.md`, phrase that de
     ('the quote of the consent cannot be verified', PUBLISH, 'hak nie umie sprawdzić, czy cytat jest prawdziwy'),
     ('window for swapping a link during a run', LINK, 'okno podmiany katalogu na dowiązanie w trakcie biegu'),
     ('hosts without hooks', PUBLISH, 'hostów bez haków'),
+    # CORE-2101-A9 (K7): limits of the blocking of files with secrets, in their own section
+    ('secrets: a net, not a boundary', SECRETS, 'nie granica bezpieczeństwa'),
+    ('secrets: commands outside the table', SECRETS, 'komend czytających spoza tabeli'),
+    ('secrets: recursive grep', SECRETS, '`grep -r` i innych czytników bez nazwy pliku'),
+    ('secrets: interpreters', SECRETS, 'skryptów i interpreterów'),
+    ('secrets: pipe into a shell', SECRETS, '`… | sh`'),
+    ('secrets: git variables', SECRETS, '`git $X`'),
+    ('secrets: names from variables', SECRETS, 'nazw pochodzących w całości ze zmiennych'),
+    ('secrets: remote source', SECRETS, 'zdalnego źródła kopii'),
+    ('secrets: globs not recognised', SECRETS, '`[[:alpha:]]`'),
+    ('secrets: loading into the environment', SECRETS, 'ładowania do środowiska i wypisania zmiennych'),
+    ('secrets: other tools and PowerShell', SECRETS, 'w tym PowerShella'),
+    ('secrets: no sandbox', SECRETS, 'podprocesów bez sandboxa'),
+    ('secrets: Codex and Copilot', SECRETS, 'Codexa, Copilota'),
+    ('secrets: manifest can switch it off', SECRETS, 'który może wyłączyć blokadę'),
+    ('secrets: subdirectory and fresh worktree', SECRETS, 'świeżego worktree przed `link`'),
+    ('secrets: exception prefix does not lift it', SECRETS, '`SKILLSYNC_GUARD_EXCEPT` jej **nie zdejmuje**'),
+    ('secrets: generated rules confirmed on the host', SECRETS, '**Potwierdzono** (próba na żywym hoście, Claude Code 2.1.332, Linux, ustawienia wygenerowane przez `link`'),
+    ('secrets: second pair of markers at off', SECRETS, 'druga para staje się blokiem'),
+    ('secrets: rejected pattern is unprotected', SECRETS, 'odrzucony wpis `secret_files` **nie jest chroniony**'),
+    ('secrets: quoting under cmd.exe', SECRETS, '`cmd.exe`'),
+    ('secrets: permissions of the backup', SECRETS, '`settings.local.json.skillsync-backup`'),
+    ('secrets: ACL and hard links', SECRETS, 'list ACL ani twardych dowiązań'),
+    ('secrets: partial exception', SECRETS, 'wyjątek częściowy'),
 )
 
 
@@ -223,7 +247,7 @@ class KnownLimitsOfSecurityDoc(unittest.TestCase):
                 self.assertEqual(missing_limits(mutated), [item])
 
     def test_the_phrase_in_another_section_does_not_count(self):
-        planted = '\n'.join(['## Inne', *(phrase for _, _, phrase in KNOWN_LIMITS), f'## {PUBLISH}', '', f'## {LINK}', ''])
+        planted = '\n'.join(['## Inne', *(phrase for _, _, phrase in KNOWN_LIMITS), f'## {PUBLISH}', '', f'## {LINK}', '', f'## {SECRETS}', ''])
         self.assertEqual(missing_limits(planted), [item for item, _, _ in KNOWN_LIMITS])
 
 

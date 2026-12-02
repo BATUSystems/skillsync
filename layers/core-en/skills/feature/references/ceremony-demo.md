@@ -17,6 +17,8 @@ With `demo` finishing the spec and the `spec` review is not a reason to idle wai
 UI sections, the next step is a prototype (the skill `prototype`, [plan-details](plan-details.md#prototype-gate)): build it right away,
 prepare a plan draft `draft (sketch — waiting for GO plan)` and stop only at the prototype acceptance (STOP, `skillsync prototype wait`).
 Without screens in the spec there is no prototype: ask for “GO plan” right away. Consents are still given only by the user; a prototype is not “GO plan”.
+The prototype acceptance is also given only by the user: on the page, in the terminal or with the line of an offer (`prototype accept --offer`) typed in the chat
+of this session; the agent passes it on verbatim with `--chat`, and the acceptance line is not “GO plan”.
 
 ## What `ceremony: demo` changes
 

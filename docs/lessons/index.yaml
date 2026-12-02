@@ -1,5 +1,13 @@
 version: 1
 lessons:
+  - path: limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar.md
+    title: "Test wydajności haka: licz pracę (wywołania realpath, lstat), nie zegar; test z zegarem zielony na Linuksie może być czerwony na Windows"
+    tags: [skillsync, hooks, guard, windows, performance, tests, realpath]
+    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py']
+  - path: nowa-regula-haka-macierz-wariantow-tej-samej-klasy.md
+    title: "Nowa reguła haka bezpieczeństwa: testuj bliskie warianty tej samej klasy (znana zmienna, limity, ogromne liczby), nie tylko przypadek z raportu"
+    tags: [skillsync, hooks, guard, secrets, review, tests, fail-open]
+    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_secrets.py', 'tests/test_skillsync_guard_publish.py']
   - path: dowod-zamkniecia-w-gicie-nie-w-magazynie-lokalnym.md
     title: "Dowód potrzebny w innym checkoucie musi leżeć w gicie: magazyn .skillsync jest lokalny, a przykład linii w bloku kodu nie może udawać dowodu"
     tags: [skillsync, closure, plan, runs, git, multi-machine, parser, worktree]
@@ -116,6 +124,10 @@ lessons:
     title: "Commit przed iteracją (K40) i testy git: add z :(exclude) na ignorowanym pliku daje błąd, a pusty comments.json.lock łamie asercje „nic nie zapisano”"
     tags: [skillsync, git, prototype, testing, commit, lock, tests]
     paths: ['skillsync_workflow/prototype.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype.py']
+  - path: zgoda-slowem-wiazana-z-trescia-i-oferta.md
+    title: "Zgoda słowem musi wskazywać treść i konkretną ofertę: sam kod treści przepuszcza starą linię po zastąpieniu, wygaśnięciu albo unaccept"
+    tags: [skillsync, prototype, acceptance, consent, chat, replay, security, review]
+    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_chat_accept.py', 'tests/test_skillsync_protocol_tokens.py']
   - path: getpass-czyta-dev-tty-mimo-stdin.md
     title: "getpass czyta /dev/tty także przy stdin z rury: wymóg hasła z terminala trzeba sprawdzić przez stdin.isatty()"
     tags: [skillsync, python, getpass, tty, security, prototype, cli]
@@ -400,3 +412,19 @@ lessons:
     title: "Linux: dwa gniazda z SO_REUSEADDR przechodzą bind(), a równoczesne listen() potrafi odmówić obu"
     tags: [skillsync, python, sockets, linux, concurrency, dashboard, prototype, tests, flaky]
     paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_listen_retry.py', 'tests/test_skillsync_dashboard_detach.py']
+  - path: wyjatki-http-client-poza-oserror.md
+    title: "Wyjątki `http.client` nie są `OSError` i mogą nieść treść odpowiedzi: zamknij je w sterowniku jednym wyjątkiem ze stałym komunikatem"
+    tags: [skillsync, python, http, security, secrets, tracker, errors]
+    paths: ['skillsync_workflow/tracker_http.py', 'skillsync_workflow/delivery.py', 'tests/test_skillsync_tracker_errors.py']
+  - path: mutacje-czysty-bytecode-i-kopia-drzewa.md
+    title: "Mutacje bez czystego bytecode dają fałszywe wyniki, a po ubiciu procesu mutacja zostaje w drzewie roboczym"
+    tags: [skillsync, tests, mutation, pycache, worktree, evidence, agents]
+    paths: ['tests/test_skillsync*.py', 'library/hooks/*.py', '.skillsync/runs/**/*mutations*']
+  - path: reguly-read-hosta-sprawdzaj-na-zywo.md
+    title: "Reguły Read w permissions.deny działają inaczej niż opis w dokumentacji hosta: odmawiają też ls i stat, w sandboxie blokują ładowanie .env"
+    tags: [skillsync, claude-code, permissions, secrets, sandbox, testy]
+    paths: ['skillsync_workflow/guardhook.py', 'skillsync_workflow/data/secret-files.json', 'docs/security.md']
+  - path: atomowa-zamiana-omija-tylko-do-odczytu.md
+    title: "Zapis przez os.replace omija bit tylko do odczytu i gubi ACL oraz twarde dowiązania, a kontrola granicy musi poprzedzać rozwiązanie dowiązania"
+    tags: [skillsync, atomic-write, permissions, symlink, boundary, windows]
+    paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_secret_rules.py', 'tests/test_skillsync_link_boundary.py']

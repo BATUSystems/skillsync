@@ -93,6 +93,8 @@ A section that does not apply: "not applicable" with a reason, without inventing
 
 Check the types, format and availability of the data the change consumes from an existing installation (dictionaries, settings, templates, records) against real data, and record the source of the check in `Contracts` or in the pattern research. Until you have checked it, this is a blocking question `Q` about data (see below), not an `[ASSUMPTION]`, and do not treat a type read from configuration as a fact.
 
+Check the effect of the change on older versions and other clients, given in a `Q` question, its options or in `Contracts`, by running that version. Mark a conclusion drawn from reading the code alone as unverified in the question and name the criterion with the test that will confirm it.
+
 Leave the headings `Contracts`, `Migration` and `Risks` verbatim, each with its content directly below it (no subheading right underneath):
 `skillsync readiness` ends a section at the nearest heading of any level and matches a substring of the heading, case-insensitively.
 Do not leave the words `TODO` or `TBD` in the spec text, because they block `readiness`.

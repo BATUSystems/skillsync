@@ -93,6 +93,8 @@ Sekcja bez zastosowania: „nie dotyczy” z powodem, bez wymyślania treści. B
 
 Typy, format i dostępność danych, które zmiana konsumuje z istniejącej instalacji (słowniki, ustawienia, szablony, rekordy), sprawdź na rzeczywistych danych i zapisz źródło sprawdzenia w `Kontrakty` albo w badaniu wzorców. Dopóki tego nie sprawdzisz, jest to blokujące pytanie `Q` o dane (zob. niżej), a nie `[ZAŁOŻENIE]`, i nie traktuj typu wyczytanego z konfiguracji jako faktu.
 
+Skutek zmiany dla starszych wersji i innych klientów, podawany w pytaniu `Q`, jego opcjach albo w `Kontrakty`, sprawdź uruchomieniem tej wersji. Wniosek z samego odczytu kodu oznacz w pytaniu jako niesprawdzony i wskaż kryterium z testem, które go potwierdzi.
+
 Nagłówki `Kontrakty`, `Migracja` i `Ryzyka` zostaw dosłownie, każdy z treścią bezpośrednio pod sobą (bez podnagłówka zaraz pod spodem):
 `skillsync readiness` kończy sekcję na najbliższym nagłówku dowolnego poziomu i dopasowuje podciąg nagłówka bez wielkości liter.
 W treści speca nie zostawiaj słów `TODO` ani `TBD`, bo blokują `readiness`.

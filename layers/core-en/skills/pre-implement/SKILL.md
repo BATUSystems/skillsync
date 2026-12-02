@@ -14,6 +14,8 @@ Procedure in this order:
 2. API, DTOs and events: client compatibility; rollout with the old and the new version coexisting.
 3. Existing data: migration, transactions, rollback, permissions, concurrency.
 4. Every risk has its own check or test; record gaps and resolutions explicitly.
+   For a behaviour change, search the existing tests (including shared ones outside the module) for the affected messages, keys,
+   numbers and call order; list the assertions to change as file:line, so that they are agreed before the code.
 5. Verdict: `READY`, `NEEDS_CHANGES` or `BLOCKED`, with evidence in the form file:line. Do not add tests that do not exist.
 
 Severity of findings: `Critical` blocks the start; `Warning` requires a compatibility bridge (alias, double emission, re-export). Group gaps: blocking, important, optional.

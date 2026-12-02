@@ -233,7 +233,7 @@ Pomoc: `skillsync <komenda> --help`.
 |---|---|
 | `init [katalog] [--id ID] [--json]` | tworzy warstwę personal (odpowiednik `layers init --kind personal`) |
 | `import <projekt> [--dry-run] [--layer ID=PATH] [--to-layer ID]` | kopiuje skille i instrukcje projektu do warstwy (domyślnie personal), tworzy manifest, jeśli go brak |
-| `link [path] [--dry-run] [--layer ID=PATH]` | warstwy → projekt: skille, instrukcje, role i pliki hostów (pełna lista: [architecture](architecture.md)); w projekcie z Claude Code zapisuje też hak PreToolUse na `Bash` (`.claude/hooks/guard-commands.py` zawsze odmawia poleceń z stopką lub trailerem narzędzia AI (z kopią wzorców `attribution-patterns.json`) i ustawia klucz `attribution` w `.claude/settings.local.json`; odmawia też trwałego usunięcia, `guard-tests.py` z `test-tools.json` ostrzega o szerokim biegu testów poza `skillsync test-run`) i jego wpis w `.claude/settings.local.json`, według kluczy `hooks.guard_delete`, `hooks.guard_tests`, `hooks.test_wrappers` i `hooks.wide_modules` ([manifest](manifest.md)); wpis i skrypty zostają zawsze (zakaz atrybucji nie ma przełącznika), a `hooks.guard_delete` i `hooks.guard_tests` wyłączają tylko swoje części; granice ostrzeżenia: [test-run](../library/skills/workflow/references/test-run.md) |
+| `link [path] [--dry-run] [--layer ID=PATH]` | warstwy → projekt: skille, instrukcje, role i pliki hostów (pełna lista: [architecture](architecture.md)); w projekcie z Claude Code zapisuje też hak PreToolUse na `Bash` (`.claude/hooks/guard-commands.py` zawsze odmawia poleceń z stopką lub trailerem narzędzia AI (z kopią wzorców `attribution-patterns.json`) i ustawia klucz `attribution` w `.claude/settings.local.json`; odmawia też trwałego usunięcia, `guard-tests.py` z `test-tools.json` ostrzega o szerokim biegu testów poza `skillsync test-run`) i jego wpis w `.claude/settings.local.json`, według kluczy `hooks.guard_delete`, `hooks.guard_tests`, `hooks.test_wrappers` i `hooks.wide_modules` ([manifest](manifest.md)); wpis i skrypty zostają zawsze (zakaz atrybucji nie ma przełącznika), a `hooks.guard_delete` i `hooks.guard_tests` wyłączają tylko swoje części; granice ostrzeżenia: [test-run](../library/skills/workflow/references/test-run.md). Zapisuje też blok reguł `Read(…)` dla plików z sekretami na początku `permissions.deny`, kopię `.claude/hooks/secret-files.json` i argumenty blokady sekretów w haku (`hooks.guard_secrets`, `secret_files`, `secret_allow`). `settings.local.json` jest zapisywany atomowo i tylko, gdy git ignoruje plik tymczasowy albo projekt jest poza gitem; brak gita lub jego błąd daje ostrzeżenie bez zapisu ([architecture](architecture.md#reguły-dla-plików-z-sekretami-i-zapis-ustawień)) |
 | `attribution [--user] [--dry-run] [--print-managed]` | ustawienie hosta wyłączające atrybucję narzędzia AI (puste `commit` i `pr`): bez flag raportuje stan pliku użytkownika (0 wyłączona, 1 włączona lub brak), `--user` zapisuje je w `~/.claude/settings.json` (jawnie, pozostałe klucze zostają, kopia zapasowa), `--print-managed` wypisuje obiekt do pliku ustawień zarządzanych (nigdy zapisywany). W projektach robi to `link` |
 | `instructions [path] [--dry-run] [--layer ID=PATH]` | przebudowuje instrukcje projektu (`.github/copilot-instructions.md`, `CLAUDE.md`, `AGENTS.md`, artefakty Codexa) |
 | `push [path] [--dry-run] [--to-layer ID] [--layer ID=PATH]` | projekt → warstwy właściciela plików (szczegóły: [layers-authoring](layers-authoring.md)) |
@@ -268,7 +268,7 @@ Każde pole ścieżki w raportach JSON ma na Windows ukośnik `/`: `root` i `pro
 
 | Komenda | Skutek |
 |---|---|
-| `doctor [path] [--layer ID=PATH] [--json]` | statyczna walidacja konfiguracji; `error` → FAIL (1), same ostrzeżenia → PASS (0), nieczytelny config albo config z kluczem `library:` → BLOCKED (2). Nie testuje aplikacji; raportuje też stan haka (zakaz stopek i podpisów narzędzi AI, usuwanie, ostrzeżenie o testach): brak haka, brak lub uszkodzone dane zakazu atrybucji, brak klucza `attribution` w `settings.local.json` (w projekcie nigdy niepodlinkowanym: tylko ostrzeżenie) oraz tekst zakazanej atrybucji w warstwie lub w wygenerowanych instrukcjach to `error` (FAIL); nieaktualny wobec manifestu lub generatora, ustawienia wspólne i użytkownika z włączoną atrybucją to ostrzeżenie; aktywny z trybem to `info` (zob. `link`) |
+| `doctor [path] [--layer ID=PATH] [--json]` | statyczna walidacja konfiguracji; `error` → FAIL (1), same ostrzeżenia → PASS (0), nieczytelny config albo config z kluczem `library:` → BLOCKED (2). Nie testuje aplikacji; raportuje też stan haka (zakaz stopek i podpisów narzędzi AI, usuwanie, ostrzeżenie o testach): brak haka, brak lub uszkodzone dane zakazu atrybucji, brak klucza `attribution` w `settings.local.json` (w projekcie nigdy niepodlinkowanym: tylko ostrzeżenie) oraz tekst zakazanej atrybucji w warstwie lub w wygenerowanych instrukcjach to `error` (FAIL); nieaktualny wobec manifestu lub generatora, ustawienia wspólne i użytkownika z włączoną atrybucją to ostrzeżenie; aktywny z trybem to `info` (zob. `link`). Dla plików z sekretami: brak albo błąd listy wzorców (w paczce lub obok haka) to `error`, a brak lub rozjazd bloku w `permissions.deny`, zabłąkane znaczniki, reguły przed blokiem i reguły `!` za nim, rozjazd argumentów haka, zła wartość `hooks.guard_secrets`, `secret_files` lub `secret_allow` i projekt w podkatalogu repozytorium to ostrzeżenia ([architecture](architecture.md#reguły-dla-plików-z-sekretami-i-zapis-ustawień)) |
 | `route`, `readiness`, `review`, `validate`, `smart-test` | dobór kontekstu, gotowość planu, checklista review, plan i wykonanie kontroli (`guard`: wiersz w sekcji [Rozszerzenia workflow](#rozszerzenia-workflow); wspólne flagi: `--files PLIKI…`, `--base REV`, `--risk low\|medium\|high`, `--profile`, `--run`; `route` także `--topics`, `--tools-all`, `--tools-history`; `smart-test --profile quick\|final`; `validate --profile P --check ID`). Profil i listy `review`: sekcja „Profile `review`” poniżej |
 | `map [--check]`, `suggest`, `knowledge init`, `status`, `dispatch [--run-id ID] [--pulse]` | mapa repo (`.skillsync/map.md`; `--check` kończy się kodem 1, gdy mapy brak albo jest nieaktualna), sugestie skilli do dodania lub usunięcia, szkielet `docs/domain` i `docs/lessons` (nigdy nie nadpisuje), odczyt stanu planów, przebiegów i dzierżaw (JSON), stan dyspozycji (`--pulse`: ustalenia pulsu) |
 
@@ -556,7 +556,7 @@ Kod wyjścia 2; w `--json` pole `code`, bez `--json` linia `kod: powód` na stde
 | `legacy_server` | `serve` | zwykły start serwera projektu (bez flag ustawień), a na portach domyślnych tego projektu (odczytu i zgód) działa serwer starszej wersji (plik stanu schema 1, bez zakładek); drugi serwer nie zająłby tych portów | zatrzymaj starszy serwer (PID w komunikacie) albo uruchom `dashboard serve --standalone` na innych portach |
 | `invalid_project` | `serve`, `url` | projekt nie wczytuje się, nieczytelny manifest głównego katalogu albo błędna sekcja `dashboard:`, nieistniejący `--plan`, błąd zapisu przypięcia | napraw manifest lub argumenty (komunikat nazywa klucz, nie wartość) |
 | `approvals_disabled` | `url` | serwer działa z `--no-approvals`: zgód nie ma | użyj `url --read` albo uruchom serwer ze zgodami |
-| `detach_failed` | `serve --detach` | serwer w tle zakończył się, zanim strona odpowiedziała (np. zajęty port albo własna odmowa startu, jak `legacy_server`: jej kod jest w logu), albo nie dało się go uruchomić | ostatnie linie jego logu są na stderr, cały log w pliku z komunikatu |
+| `detach_failed` | `serve --detach` | serwer w tle zakończył się, zanim strona odpowiedziała (np. zajęty port, brak configu maszyny z warstwą albo własna odmowa startu, jak `legacy_server`: powód jest w logu), albo nie dało się go uruchomić | ostatnie linie jego logu są na stderr, cały log w pliku z komunikatu |
 | `detach_timeout` | `serve --detach` | strona nie odpowiedziała w 30 s; uruchomiony proces został zatrzymany | sprawdź log z komunikatu, uruchom `serve` bez `--detach` |
 | `invalid_project` | `stop` | katalogu projektu nie da się odczytać | popraw ścieżkę albo manifest |
 | `unknown_tab` | `url` | katalog nie ma zakładki na wskazanym serwerze (`--port N` na serwerze `standalone` innego katalogu) albo zakładka nie jest jeszcze zarejestrowana | uruchom w katalogu `dashboard serve` |
@@ -609,6 +609,7 @@ Akcje (każda: `skillsync prototype <akcja> <projekt> …`; wszystkie przyjmują
 | `iterate <projekt> <slug>` | zamraża bieżącą wersję do `iterations/N/` (wymaga `ids --check` PASS) |
 | `restore <projekt> <slug> [--screen sN] [--from ITERACJA] [--reason T] [--who LOGIN] [--users PLIK] [--dry-run \| --resume]` | przywraca ekran z zamrożonej iteracji (najpierw zamraża bieżącą wersję) |
 | `accept <projekt> [slug] --by LOGIN [--screen sN \| --all \| --project] [--users PLIK]` | akceptacja ekranów bieżących plików; człowiek przy terminalu (hasło z TTY); BLOCKED `writing_in_progress`, gdy agent jeszcze pisze |
+| `accept <projekt> <slug> --offer [--screen sN …]`, `accept <projekt> --chat "LINIA"` | oferta i zapis akceptacji słowem w czacie sesji, bez terminala i hasła (niżej) |
 | `gate <projekt> [slugi…] [--plan PLIK [--phase Fn]]` | sprawdza akceptację prototypów planu (linie `Prototyp:`) albo wskazanych slugów (FAIL 1 = braki) |
 | `comments <projekt> <slug> [--status S]` | fakty wątków komentarzy (tylko odczyt) |
 | `triage <projekt> <slug> <wątek> --class clear\|disputed\|out_of_scope [--note T]` | klasyfikacja wątku przez agenta |
@@ -628,6 +629,50 @@ i dopasowuje id fazy dosłownie (wielkość liter). Wynik wg tabeli stanów ([pr
 (PASS/FAIL), faza bez `[UI]` w planie z fazami `[UI]` PASS z notą i pustymi `prototypes`, `missing`, `acceptances`, nieznana faza BLOCKED `unknown_phase`,
 plan z fazą `[UI]` bez linii `Prototyp:` i bez obejścia właściciela BLOCKED `ui_phase_without_prototype`. Raport dostaje opcjonalne pola `phase`
 (przy `--phase`) oraz `phases` i `uiPhases` (listy id, tylko gdy plan ma fazy `[UI]`). Kody wyjścia bez zmian: PASS 0, FAIL 1, BLOCKED 2.
+
+`prototype comments --json` ma pole `acceptances`: `[{screen, who, at, via, iteration, valid}]` dla każdego ekranu z akceptacją (`via`: `ui`, `cli`, `chat`; bez cytatu linii), `null`, gdy ekranów nie da się odczytać.
+
+### Akceptacja słowem w czacie (`accept --offer`, `accept --chat`)
+
+Opis drogi: [prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji). Obie formy działają bez terminala i bez hasła; nigdy nie dają `FAIL`.
+Zła wartość `prototype.chat_accept` w manifeście to błąd walidacji zgłaszany przed listą niżej.
+
+`accept <projekt> <slug> --offer [--screen sN …]`: PASS (0) z `slug`, `iteration`, `screens`, `code`, `tag`, `offerId`, `expiresAt`,
+`offer` (ścieżka pliku), `line`, `message`, opcjonalnie `skippedScreens`, `gitignore` (dopisany plik) i `warnings`. Plik oferty
+(`version`, `offerId`, `slug`, `iteration`, `mode` `all|screens`, `screens {sN: hash}`, `code`, `createdAt`, `expiresAt`, `line`) leży
+w `<projekt>/.skillsync/prototype/chat-offers/`; komenda dopilnowuje wpisu `.skillsync/` w `.gitignore` projektu (także poza gitem).
+Nieudany dopisek albo wpis, którego git nie respektuje (`git check-ignore` mówi „nie ignorowany”), to ostrzeżenie w `warnings`, nie odmowa.
+Powtórzone `--screen sN` jest scalane. Znacznik nowej oferty nie powtarza znacznika poprzedniej oferty ani żadnego `offerId` z dziennika
+(losowany ponownie, najwyżej 32 razy). BLOCKED (2), nic nie zapisane, w kolejności: `chat_flags_conflict` (`--by`, `--users`, `--all`,
+`--project`), `unknown_prototype` (brak `<slug>`), `chat_accept_disabled`, `unknown_prototype` (slug nie jest prototypem),
+`needs_migration`, `unknown_screen` (zły identyfikator w `--screen`); pod blokadą prototypu
+`unknown_screen` (także prototyp bez żadnego ekranu do akceptacji), `ambiguous_screen`, `writing_in_progress`; `lock_timeout`
+(zajęta blokada, ponów); `write_failed` (błąd odczytu ekranów albo stanu prototypu, zapisu pliku oferty, 32 nieudane losowania
+znacznika; poprzednia oferta zostaje).
+
+`accept <projekt> --chat "LINIA"`: PASS (0) z `accepted [{slug, screens}]`, `skipped`, `who`, `via: chat`, `quote`, `offerId`,
+`machineConfig` i ewentualnie `warnings` (config z `SKILLSYNC_CONFIG`). BLOCKED (2), `comments.json` bez zmian, w tej kolejności:
+
+| Kod | Kiedy |
+|---|---|
+| `chat_flags_conflict` | `--chat` z pozycyjnym slugiem, `--by`, `--users`, `--screen`, `--all`, `--project` albo `--offer` |
+| `chat_accept_disabled` | `prototype.chat_accept: false` |
+| `chat_word_invalid` | linia nie jest słowem akceptacji (gramatyka w [prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji)) |
+| `unknown_prototype`, `write_failed`, `needs_migration` | slug z linii nie jest prototypem; nie da się odczytać stanu prototypu; prototyp v1 |
+| `machine_config_unreadable`, `machine_config_not_private` | config maszyny nie istnieje albo nie jest mapą YAML; prawa szersze niż 0600 (Windows: ACL) |
+| `chat_acceptor_unset` | brak `prototype.chat_acceptor` w configu maszyny (raport podaje ścieżkę) |
+| `users_unreadable`, `forbidden`, `password_change_required` | plik kont głównego checkoutu brak, zbyt szerokie prawa, niepoprawny, uszkodzone powiązanie worktree albo repozytorium bare; konto bez roli `acceptor`/`developer`; konto z `mustChange` |
+| `lock_timeout` | zajęta blokada `comments.json` (ponów) |
+| `writing_in_progress` | ważny marker zapisu (pod blokadą) |
+| `chat_offer_missing` | brak oferty, plik nie regularny, za duży, nieczytelny albo niepoprawny, znacznik z linii inny niż znacznik bieżącej oferty, `offerId` oferty już w dzienniku, oferta z przyszłości (ponad 5 min) |
+| `chat_offer_expired` | oferta ma 24 h albo więcej |
+| `screens_changed` | lista ekranów linii inna niż lista oferty (także `wszystkie` wobec oferty z `--screen` i odwrotnie) albo ekran oferty zniknął lub jest niejednoznaczny |
+| `iteration_changed` | iteracja linii, oferty i prototypu nie są równe |
+| `code_mismatch` | kod linii, kod oferty i kod bieżących hashy ekranów oferty nie są równe (także po `migrate` między ofertą a słowem) |
+| `write_failed` | po kontrolach: limit rozmiaru `comments.json` albo operacja odrzucona przez schemat (oferta zostaje); błąd usunięcia oferty (nic nie zaakceptowane); błąd zapisu dziennika po usunięciu oferty: nic nie zaakceptowane, a oferta jest już zużyta (potrzebna nowa) |
+
+`machineConfig` jest w raporcie od kroku configu maszyny; wcześniejsze odmowy go nie mają. Treść `reason` jest po angielsku; po polsku
+albo angielsku (język manifestu) są tylko linia oferty, ostrzeżenie o `SKILLSYNC_CONFIG` i wskazówka przy `chat_acceptor_unset`.
 
 ### Marker zapisu (`prototype writing`)
 

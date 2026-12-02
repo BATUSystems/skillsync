@@ -23,6 +23,10 @@ class BaseSpecStoreRuleTests(unittest.TestCase):
     def test_base_fits_the_budget(self):
         self.assertLessEqual(len(BASE.read_bytes()), LIMIT)
 
+    def test_english_base_fits_the_budget(self):
+        english = BASE.parent.parent.parent / 'layers' / 'core-en' / 'instructions' / '_base.md'
+        self.assertLessEqual(len(english.read_bytes()), LIMIT)
+
     def test_pinned_rules_remain(self):
         for phrase in ('Bez stopek i podpisów narzędzi AI',
                        'katalog roboczy (pytanie, `Katalog:` w planie) i gałąź robocza',
@@ -32,7 +36,9 @@ class BaseSpecStoreRuleTests(unittest.TestCase):
                        'baza rozbieżna = STOP, rebase/merge tylko za osobną zgodą',
                        '`ceremony: demo`: zob. `feature/references/ceremony-demo.md`',
                        'Zgody tylko od użytkownika: słowo zgody działa tylko wpisane przez użytkownika',
-                       '`READY` — tylko w `pr` i tylko od użytkownika'):
+                       '`READY` — tylko w `pr` i tylko od użytkownika',
+                       # CORE-2101-ACCEPTWORD (spec p. 11)
+                       'Akceptacja prototypu słowem: tylko linia użytkownika w sesji wykonawcy, bez pliku zgód (`prototype`)'):
             self.assertIn(phrase, self.flat)
 
 

@@ -186,6 +186,8 @@ defines the format; `pre-implement` checks contract changes and high risk.
    [pr-after-approval](references/pr-after-approval.md), only on “do the PR”.
    An unclear UI flow: propose an optional mock-up (`prototype`, if available); do not create one without the user's consent.
    With `specs.tracked: false` the first commit is the code commit (the spec and the plan do not enter commits; a snapshot instead of a commit, [spec-store](references/spec-store.md)).
+   Run the secret scan before the commit as a separate command and read its exit code; issue `git commit` only after that, because a pipeline
+   (`scan | tail`) returns the exit code of the last command and a finding does not stop the commit.
 4. Before execution (act III) the plan must have “GO implement” (with `direct` a bare `GO` suffices) or an equivalent explicit consent;
    do not ask for consent again. A request for analysis alone does not authorize implementation — without consent
    present a concrete plan and wait. An order to implement a concrete previously
@@ -195,10 +197,13 @@ defines the format; `pre-implement` checks contract changes and high risk.
    missing = a question.
    A bug or `direct` that reveals a change of contract or data not described in the plan: ask about a spec,
    without extending the scope on your own.
+   Ask the question about fixing an existing bug (variants, recommendation, test condition) after checking, in the code or by running it,
+   what the data consumers (parser, serializer, server) will read after the proposed fix; mark what was not checked in the question as unverified.
    A plan with UI gets in its header a line `Prototype: <root>/<slug>` for every prototype created for this change.
    A plan with UI with a line `Prototype: <root>/<slug>` has a prototype gate: run `skillsync prototype gate` before asking
    for “GO implement” and again after receiving it. FAIL = refusal to start act III with a list of gaps, BLOCKED = a report.
-   Prototype acceptance is not plan approval; the agent never runs `skillsync prototype accept` or `unaccept`.
+   Prototype acceptance is not plan approval; the agent runs `skillsync prototype accept` only with `--offer` and with `--chat`
+   after the user's verbatim line in its own session; never the password path and never `unaccept` (a subagent never `--chat`).
    Exception and details: [plan](references/plan-details.md#prototype-gate).
    A plan with `[UI]` phases has a per-phase gate (the `[UI]` marker in the steps table): a `[UI]` phase starts only after `skillsync prototype gate
    <project> --plan <plan> --phase <Fn>` (FAIL or BLOCKED = the phase does not start; no JSON with exit code 2 = BLOCKED), and the request

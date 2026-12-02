@@ -83,6 +83,9 @@ except ImportError:
 # Edit the JSON files and run the script; do not change this block by hand (a test compares it with the files).
 _PROTO_TEXTS_JSON = r'''{
  "en": {
+  "proto.cli.chatAcceptorUnset": "prototype.chat_acceptor is not set in {path}: a person puts there the login of an account with the role acceptor or developer (chmod 600); until then the acceptance by a word records nothing",
+  "proto.cli.chatConfigFromEnv": "the machine config comes from SKILLSYNC_CONFIG ({path}): the acceptor is read from that file; check that the file belongs to the owner and was not chosen by an agent",
+  "proto.cli.chatOfferLine": "Ask the user to type exactly this line in the chat of this session (valid for 24 h): {line}",
   "proto.cli.dashboardHint": "The status page serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (accounts with the approver role sign in only there).",
   "proto.cli.notInGit": "{path} is not inside a git working copy: restoring from the UI is disabled (source writes off)",
   "proto.cli.promptPassword": "Password: ",
@@ -309,6 +312,9 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.writing.one": "The agent is still writing the screens of this prototype (until {time}). Acceptance will be available again when it finishes."
  },
  "pl": {
+  "proto.cli.chatAcceptorUnset": "brak prototype.chat_acceptor w {path}: człowiek wpisuje tam login konta z rolą acceptor lub developer (chmod 600); do tego czasu akceptacja słowem nic nie zapisuje",
+  "proto.cli.chatConfigFromEnv": "config maszyny wskazuje SKILLSYNC_CONFIG ({path}): akceptujący pochodzi z tego pliku; sprawdź, że to plik właściciela, a nie wskazany przez agenta",
+  "proto.cli.chatOfferLine": "Poproś użytkownika, żeby w czacie tej sesji wpisał dokładnie tę linię (ważna 24 h): {line}",
   "proto.cli.dashboardHint": "Te same prototypy serwuje strona statusu, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (konta z rolą approver logują się tylko tam).",
   "proto.cli.notInGit": "{path} nie leży w kopii roboczej gita: przywracanie z UI wyłączone (source writes off)",
   "proto.cli.promptPassword": "Hasło: ",
@@ -773,7 +779,11 @@ TRIAGE_CLASSES = ('clear', 'disputed', 'out_of_scope')
 DECISION_KINDS = ('agent', 'developer')
 DECISION_OUTCOMES = ('apply', 'keep', 'variant', 'defer', 'out_of_scope')
 ACCEPT_SCOPES = ('screen', 'all', 'project')
-ACCEPT_VIA = ('ui', 'cli')
+ACCEPT_VIA = ('ui', 'cli', 'chat')
+ACCEPT_WHO_VIA = ('cli', 'chat')   # `via` whose `payload.who` is the author of the acceptance (`by` is `agent`)
+CHAT_QUOTE_MAX = 500   # the chat line is at most 500 characters (`prototype accept --chat`)
+CHAT_OFFER_ID_RE = re.compile(r'[0-9a-f]{32}')
+_CHAT_QUOTE_BREAKS = frozenset('\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029')
 
 LEGACY_ROLES = ('commenter', 'acceptor', 'developer')   # the `role` field of older cores
 APPROVER = 'approver'   # the four consent words of the status page; additive, never part of acceptor/developer
@@ -1412,7 +1422,7 @@ def validate_payload(kind, payload, origin='file'):
         if 'iteration' in payload:
             _check_int(payload['iteration'], where + '.iteration')
     elif kind == 'accept':
-        _check_object(payload, where, ('scope', 'screens', 'iteration', 'via'), ('who',))
+        _check_object(payload, where, ('scope', 'screens', 'iteration', 'via'), ('who', 'quote', 'offerId'))
         _check_choice(payload['scope'], where + '.scope', ACCEPT_SCOPES)
         screens = payload['screens']
         if not isinstance(screens, dict) or not screens:
@@ -1424,6 +1434,21 @@ def validate_payload(kind, payload, origin='file'):
         _check_choice(payload['via'], where + '.via', ACCEPT_VIA)
         if 'who' in payload:
             _check_string(payload['who'], where + '.who', maximum=320)
+        if payload['via'] == 'chat':
+            # the acceptance by a word in the chat of the session: the acceptor of the machine config, the line verbatim, the offer it used
+            for key in ('who', 'quote', 'offerId'):
+                if key not in payload:
+                    _bad('%s.%s is required for via chat' % (where, key))
+            if payload['scope'] not in ('all', 'screen'):
+                _bad('%s.scope must be all or screen for via chat' % where)
+            _check_string(payload['quote'], where + '.quote', maximum=CHAT_QUOTE_MAX, strip_empty=True)
+            if any(char in _CHAT_QUOTE_BREAKS for char in payload['quote']):
+                _bad('%s.quote must be one line' % where)
+            _check_string(payload['offerId'], where + '.offerId', pattern=CHAT_OFFER_ID_RE)
+        else:
+            extra = [key for key in ('quote', 'offerId') if key in payload]
+            if extra:
+                _bad('%s.%s only with via chat' % (where, extra[0]))
     elif kind == 'unaccept':
         _check_object(payload, where, ('screens',))
         screens = payload['screens']
@@ -1682,7 +1707,7 @@ def fold_operations(operations):
     `accept`; keys sorted.  An `accept` counts when `payload.screens` is an object; its entries with a
     non-empty string hash are taken (others ignored); `scope` and `via` are kept when strings, else None.
     An `unaccept` counts when `payload.screens` is a list; its non-empty string elements drop the entry.
-    `who` = `payload.who` for `via: cli` (a non-empty string), else `by`;
+    `who` = `payload.who` for `via: cli` or `via: chat` (a non-empty string), else `by`;
     `iteration` = the payload number when integral, else None.  Validity is not part of the fold
     (see `acceptance_state`).
 
@@ -1784,7 +1809,7 @@ def _fold_accept(acceptance, operation, payload):
         if not _is_str(digest):
             continue
         acceptance[screen] = {
-            'hash': digest, 'by': by, 'who': who if via == 'cli' and _is_str(who) else by, 'at': operation['at'],
+            'hash': digest, 'by': by, 'who': who if via in ACCEPT_WHO_VIA and _is_str(who) else by, 'at': operation['at'],
             'iteration': int(iteration) if _is_integral(iteration) else None,
             'scope': scope if isinstance(scope, str) else None, 'via': via if isinstance(via, str) else None,
             'opId': operation['id'],
@@ -1951,7 +1976,7 @@ def collect_logins(operations):
 
 
 def accept_who_logins(operations):
-    """Logins from `payload.who` of `accept` operations with `via: cli` (their `by` is `agent`), in file order.
+    """Logins from `payload.who` of `accept` operations with `via: cli` or `via: chat` (their `by` is `agent`), in file order.
 
     `GET …/operations` adds them to `people` so the UI shows the name from the users file; the engine
     parity of `collect_logins` stays untouched."""
@@ -1961,7 +1986,7 @@ def accept_who_logins(operations):
             continue
         payload = _payload(operation)
         who = payload.get('who')
-        if payload.get('via') == 'cli' and _is_str(who) and who not in logins:
+        if payload.get('via') in ACCEPT_WHO_VIA and _is_str(who) and who not in logins:
             logins.append(who)
     return logins
 
@@ -2073,7 +2098,7 @@ _ANONYMOUS_PAYLOAD = {
     'delete': ((), ()),
     'triage': (('class', 'note'), ()),
     'decision': (('kind', 'outcome', 'text', 'iteration'), ()),
-    'accept': (('scope', 'iteration', 'via'), ()),   # `via` is `ui` or `cli`, never a network address
+    'accept': (('scope', 'iteration', 'via'), ()),   # `via` is `ui`, `cli` or `chat`, never a network address; no `quote` or `offerId`
     'unaccept': ((), ()),
     'iteration': (('number', 'hash', 'commit'), ()),
     'restore': (('screen', 'from', 'frozen', 'reason', 'hashBefore', 'hashAfter'), ()),
@@ -2786,6 +2811,101 @@ def screen_hash(assets_digest, head_digest, section):
 def prototype_version(screens):
     """SHA-256 of `screen\\0hash\\n` lines sorted by screen id (`version` in the API, F2)."""
     return _sha256_hex(''.join('%s\0%s\n' % (screen, screens[screen]) for screen in sorted(screens)))
+
+
+CHAT_CODE_LENGTH = 8
+
+
+def chat_code(screens):
+    """Code of the content of a chat acceptance offer: the first 8 hex characters of `prototype_version` of `{screen: hash}`."""
+    return prototype_version(screens)[:CHAT_CODE_LENGTH]
+
+
+# ── The offer of an acceptance by a word in the chat (CORE-2101-ACCEPTWORD) ───
+#
+# `prototype accept <project> <slug> --offer` writes the offer to `<project>/CHAT_OFFERS_DIR/<slug>.json` (the command module owns the writing and
+# the use of the offer); the server only reads it for the page (`chatOffer` of `GET …/operations`): the screens, the iteration, the code, the tag,
+# the expiry and the line to type, never to an anonymous reader of the redacted view.  The engine computes nothing: the code comes from here.
+
+CHAT_OFFERS_DIR = '.skillsync/prototype/chat-offers'
+CHAT_OFFER_TTL_MS = 24 * 3600 * 1000
+CHAT_OFFER_SKEW_MS = 5 * 60 * 1000   # an offer made later than this in the future of the clock is not trusted
+CHAT_OFFER_MAX_BYTES = 64 * 1024
+CHAT_OFFER_VERSION = 1
+CHAT_OFFER_TAG_LENGTH = 6   # the tag of an offer in the line: the first 6 hex digits of its `offerId`
+CHAT_CODE_RE = re.compile(r'[0-9a-f]{8}')
+# (word, all screens) of the line in Polish and in English: a copy of `accept_word`/`accept_all` of `protocol_tokens` (this module imports nothing
+# of the package; `test_skillsync_prototype_chat_view` keeps the two equal)
+CHAT_ACCEPT_WORDS = (('AKCEPTUJĘ', 'wszystkie'), ('ACCEPT', 'all'))
+
+
+def chat_offer_valid(data, slug):
+    """Is `data` (a parsed offer file) a valid offer of `slug`?  The rule of `accept --chat` and of the page; the optional `line` is checked
+    by `chat_offer_line_valid`, for the page only (a forged code stays a `code_mismatch` of the line, not a missing offer)."""
+    if not isinstance(data, dict) or data.get('version') != CHAT_OFFER_VERSION or data.get('slug') != slug:
+        return False
+    screens, iteration, offer_id, code = data.get('screens'), data.get('iteration'), data.get('offerId'), data.get('code')
+    if not (isinstance(offer_id, str) and CHAT_OFFER_ID_RE.fullmatch(offer_id) and _is_int(iteration) and iteration >= 1
+            and data.get('mode') in ('all', 'screens') and isinstance(code, str) and CHAT_CODE_RE.fullmatch(code)
+            and parse_at(data.get('createdAt')) is not None and isinstance(screens, dict) and screens
+            and all(isinstance(key, str) and SCREEN_ID_RE.fullmatch(key) and isinstance(value, str) and HASH_RE.fullmatch(value)
+                    for key, value in screens.items())):
+        return False
+    return True
+
+
+def chat_offer_line_valid(data):
+    """Is the `line` of a valid offer (the line printed by `--offer`, shown on the page) exactly the line `--offer` makes of this offer, in
+    Polish or in English: `<word> <slug> v<N> <code>-<tag> <all|screens>` (screens of a `screens` offer sorted as the offer keeps them)?"""
+    line = data.get('line')
+    if not isinstance(line, str) or len(line) > CHAT_QUOTE_MAX:
+        return False
+    named = '%s v%d %s-%s' % (data['slug'], data['iteration'], data['code'], data['offerId'][:CHAT_OFFER_TAG_LENGTH])
+    screens = ' '.join(sorted(data['screens'], key=_utf16_key))
+    return any(line == '%s %s %s' % (word, named, every if data['mode'] == 'all' else screens) for word, every in CHAT_ACCEPT_WORDS)
+
+
+def read_chat_offer(path, slug, limit=CHAT_OFFER_MAX_BYTES):
+    """The parsed offer file of `slug` when it is a regular file (no symbolic link) of at most `limit` bytes holding a valid offer, else None."""
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            return None
+        descriptor = os.open(path, flags)
+        with os.fdopen(descriptor, 'rb') as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return None
+            raw = handle.read(limit + 1)
+        data = json.loads(raw.decode('utf-8')) if len(raw) <= limit else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if chat_offer_valid(data, slug) else None
+
+
+def chat_offer_view(offers_dir, slug, operations, hashes, iteration, now_ms):
+    """`chatOffer` of the page: the current offer of `slug` in `offers_dir`, or None when there is none, it is not valid (also its line), its `offerId` is already
+    in the journal (used), it is 24 h old or older, or it was made more than `CHAT_OFFER_SKEW_MS` in the future of the clock (as `accept --chat`
+    judges it).  `current` = the offer still matches the iteration and the hashes of its screens (else its line would be refused)."""
+    if not offers_dir or not SLUG_RE.fullmatch(slug or ''):
+        return None
+    data = read_chat_offer(os.path.join(offers_dir, slug + '.json'), slug)
+    if data is None or not chat_offer_line_valid(data):   # the page shows an offer only with the line it was made with
+        return None
+    created = parse_at(data['createdAt'])
+    if created > now_ms + CHAT_OFFER_SKEW_MS or now_ms - created >= CHAT_OFFER_TTL_MS:
+        return None
+    for operation in operations:
+        payload = operation.get('payload') if isinstance(operation, dict) else None
+        if isinstance(payload, dict) and payload.get('offerId') == data['offerId']:
+            return None
+    offered = sorted(data['screens'], key=_utf16_key)
+    current = (data['iteration'] == iteration and all(hashes.get(screen) == data['screens'][screen] for screen in offered)
+               and chat_code(dict((screen, hashes[screen]) for screen in offered)) == data['code'])
+    view = {'slug': slug, 'iteration': data['iteration'], 'mode': data['mode'], 'screens': offered, 'code': data['code'],
+            'tag': data['offerId'][:CHAT_OFFER_TAG_LENGTH], 'createdAt': data['createdAt'], 'expiresAt': format_at(created + CHAT_OFFER_TTL_MS),
+            'line': data['line'], 'current': current}
+    return view
 
 
 def unique_problems(problems):
@@ -7316,8 +7436,11 @@ class ServerConfig(object):
                  lock_timeout=LOCK_TIMEOUT, log=None, git_checks=True, max_file_bytes=MAX_FILE_BYTES, recover=True,
                  gallery=None, runtime_dir=None, demo=False, language=None, origin_kind='proto', allow_plain_login=False,
                  local_only=False, trusted_proxies=None, pbkdf2_parallel=PBKDF2_PARALLEL, server_id=None, page_url=None,
-                 prototype_url=None, redact_anonymous=False):
+                 prototype_url=None, redact_anonymous=False, chat_offers=None):
         self.demo = bool(demo)
+        # `chat_offers`: the directory of the chat acceptance offers of the project (`<project>/CHAT_OFFERS_DIR`), whose current offer of a slug
+        # the page shows (`chatOffer`); None = the server knows no project (`prototype_server.py serve`) and shows no offer
+        self.chat_offers = os.path.abspath(os.fspath(chat_offers)) if chat_offers is not None and not demo else None
         # `redact_anonymous`: a request without a session sees pseudonyms and a white list of fields, and reads the expert questions too
         # (the status page, where the reading is open to the network).  Off = the stand-alone behavior.
         self.redact_anonymous = bool(redact_anonymous)
@@ -9417,13 +9540,19 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
             logins = collect_logins(snapshot.operations)
             logins.extend(who for who in accept_who_logins(snapshot.operations) if who not in logins)
             people = compute_people(logins, app.users.names())
-        self._json(200, {'prototypeId': slug, 'total': total, 'prefix': current_prefix, 'reset': reset,
-                         'operations': operations, 'people': people,
-                         'iteration': {'current': snapshot.fold['currentIteration']},
-                         'version': hashes['version'], 'screens': hashes['screens'],
-                         'acceptance': acceptance,
-                         'iterations': iterations_listing(_directory, snapshot.operations),
-                         'writing': public_writing(_directory, clock_ms(app.clock))})
+        now = clock_ms(app.clock)
+        body = {'prototypeId': slug, 'total': total, 'prefix': current_prefix, 'reset': reset,
+                'operations': operations, 'people': people,
+                'iteration': {'current': snapshot.fold['currentIteration']},
+                'version': hashes['version'], 'screens': hashes['screens'],
+                'chatCode': chat_code(hashes['screens']),   # the code of the content of all screens, as `accept --offer` computes it
+                'acceptance': acceptance,
+                'iterations': iterations_listing(_directory, snapshot.operations),
+                'writing': public_writing(_directory, now)}
+        if not anonymous:   # the redacted view of an anonymous reader gets no offer, not even the key (D7)
+            body['chatOffer'] = chat_offer_view(app.config.chat_offers, slug, snapshot.operations, hashes['screens'],
+                                                snapshot.fold['currentIteration'], now)
+        self._json(200, body)
 
     def _api_operations_post(self, slug, session, user):
         app = self.app

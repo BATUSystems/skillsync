@@ -63,3 +63,50 @@ jobs:
             "$UV_TOOL_BIN_DIR/skillsync" --version
             "$UV_TOOL_BIN_DIR/skillsync" layers check
           done
+      - name: install.ps1 from the tag (the documented one-liner, then the script block form with arguments)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A clean machine: the tool of "Install from the tag" is uninstalled and leaves PATH; own home, uv tool dir and config.
+          $oldBin = (& uv tool dir --bin | Select-Object -First 1).Trim().TrimEnd('\')
+          uv tool uninstall skillsync
+          if ($LASTEXITCODE -ne 0) { throw "uv tool uninstall failed with exit code $LASTEXITCODE" }
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $oldBin }) -join ';'
+          for ($i = 0; $i -lt 10; $i++) {
+            $found = Get-Command skillsync -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $found) { break }
+            $dir = Split-Path -Parent $found.Source
+            $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir.TrimEnd('\') }) -join ';'
+          }
+          $work = Join-Path $env:RUNNER_TEMP ('install-ps1-tag-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path "$work\home", "$work\local", "$work\roaming" | Out-Null
+          $env:HOME = "$work\home"
+          $env:USERPROFILE = "$work\home"
+          $env:LOCALAPPDATA = "$work\local"
+          $env:APPDATA = "$work\roaming"
+          $env:UV_TOOL_DIR = "$work\uv-tools"
+          $env:UV_TOOL_BIN_DIR = "$work\uv-bin"
+          $env:SKILLSYNC_CONFIG = "$work\config.yaml"
+          git config --global user.email ci@example.invalid
+          git config --global user.name ci
+          if (Get-Command skillsync -ErrorAction SilentlyContinue) { throw 'skillsync is still on PATH; the check would prove nothing' }
+          $expected = 'skillsync ' + ($env:TAG -replace '^v', '')
+          # 1. The one-liner of docs/installation.md (only the repository and the tag differ), the tool only.
+          $env:SKILLSYNC_NO_SETUP = '1'
+          powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/$env:REPOSITORY/$env:TAG/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
+          if ($LASTEXITCODE -ne 0) { throw "the one-liner failed with exit code $LASTEXITCODE" }
+          $actual = [string](& "$env:UV_TOOL_BIN_DIR\skillsync.exe" --version | Select-Object -First 1)
+          if ($LASTEXITCODE -ne 0) { throw "skillsync --version failed with exit code $LASTEXITCODE" }
+          Write-Host "expected: $expected; actual: $actual"
+          if ($actual.Trim() -ne $expected) { throw "the one-liner installed '$actual', the tag is $env:TAG" }
+          Remove-Item Env:SKILLSYNC_NO_SETUP
+          # 2. The form with arguments (docs/installation.md): the script block, `skillsync setup --yes`.
+          $s = irm "https://raw.githubusercontent.com/$env:REPOSITORY/$env:TAG/install.ps1"
+          & ([scriptblock]::Create($s)) --yes
+          if ($LASTEXITCODE -ne 0) { throw "the script block form failed with exit code $LASTEXITCODE" }
+          & "$env:UV_TOOL_BIN_DIR\skillsync.exe" layers check
+          if ($LASTEXITCODE -ne 0) { throw "layers check failed with exit code $LASTEXITCODE" }

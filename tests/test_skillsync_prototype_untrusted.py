@@ -82,7 +82,7 @@ class CommentsReportTests(UntrustedCase):
 
     def test_other_keys_of_the_report_are_unchanged(self):
         report = self.proto('comments', 'demo')
-        self.assertEqual(set(report) - {'warnings'}, {'status', 'slug', 'iteration', 'statuses', 'counts', 'threads', 'untrusted', 'notice'})
+        self.assertEqual(set(report) - {'warnings'}, {'status', 'slug', 'iteration', 'statuses', 'counts', 'threads', 'untrusted', 'notice', 'acceptances'})
         self.assertEqual(report['status'], 'PASS')
 
     def test_the_notice_is_a_constant_text_without_any_comment_content(self):

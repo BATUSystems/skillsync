@@ -206,6 +206,243 @@ TABLE = [
 ]
 
 
+# CORE-2101-A9 K6: options of the wrappers that hid the real command from the guards. One table for the four consumers of `strip_wrappers` (this module,
+# the sub-agent boundary, the push gate, the publish boundary). `{}` is the place of the command that really runs. The arity of every option was checked
+# on the real tools (systemd 262, coreutils 9.12, util-linux 2.42.4, findutils 4.11, bash 5, sudo 1.9.17p2); GNU `time` was not installed there, its
+# rows follow the GNU time manual.
+WRAPPER_OPTIONS = (
+    # systemd-run: -G/--collect and -d/--same-dir take no value; --uid/--gid take one (separate or attached)
+    'systemd-run --user --scope -G {}',
+    'systemd-run --user --scope -d {}',
+    'systemd-run --user --scope -qG {}',
+    'systemd-run --user --scope --collect {}',
+    'systemd-run --user --scope --same-dir {}',
+    'systemd-run --scope --uid nobody {}',
+    'systemd-run --scope --uid=nobody {}',
+    'systemd-run --scope --gid nogroup {}',
+    'systemd-run --scope --gid=nogroup {}',
+    # env: grouped -C/-u take the next word or the rest of the group; -S/--split-string carry the command in their value
+    'env -i {}',
+    'env -iC /srv {}',
+    'env -iC/srv {}',
+    'env -iu HOME {}',
+    'env -iuHOME {}',
+    "env -S '{}'",
+    "env -S'{}'",
+    "env -iS '{}'",
+    "env -iS'{}'",
+    "env --split-string '{}'",
+    "env --split-string='{}'",
+    "env '--split-string=timeout 5' {}",
+    # nice, ionice
+    'nice --adjustment 5 {}',
+    'nice --adjustment=5 {}',
+    'ionice --class idle {}',
+    'ionice --class=idle {}',
+    'ionice -t --class 3 {}',
+    # xargs: --max-lines/--eof (and -l/-e) take a value only attached
+    'xargs --max-lines {}',
+    'xargs --max-lines=1 {}',
+    'xargs --eof {}',
+    'xargs --eof=END {}',
+    'xargs -l {}',
+    'xargs -l1 {}',
+    'xargs -e {}',
+    'xargs -eEND {}',
+    # the builtin `exec`: -c and -l take no value, -a takes one
+    'exec -c {}',
+    'exec -cl {}',
+    'exec -a name {}',
+    'exec -aname {}',
+    'exec -cla name {}',
+    'exec -claname {}',
+    # GNU time
+    '/usr/bin/time -v {}',
+    '/usr/bin/time -p {}',
+    '/usr/bin/time -o time.log {}',
+    '/usr/bin/time -otime.log {}',
+    '/usr/bin/time -vo time.log {}',
+    '/usr/bin/time --output time.log {}',
+    '/usr/bin/time --output=time.log {}',
+    'command time -o time.log {}',
+    # sudo: unambiguous abbreviations of the long options that take a value ...
+    'sudo --us root {}',
+    'sudo --us=root {}',
+    'sudo --gr wheel {}',
+    'sudo --gr=wheel {}',
+    'sudo --ho box {}',
+    'sudo --ho=box {}',
+    'sudo --pro secret {}',
+    'sudo --pro=secret {}',
+    'sudo --chd /srv {}',
+    'sudo --chd=/srv {}',
+    'sudo --chr /srv {}',
+    'sudo --chr=/srv {}',
+    'sudo --com 5 {}',
+    'sudo --com=5 {}',
+    'sudo --ro staff_r {}',
+    'sudo --ro=staff_r {}',
+    'sudo --ty staff_t {}',
+    'sudo --ty=staff_t {}',
+    'sudo --clo 5 {}',
+    'sudo --clo=5 {}',
+    'sudo --oth nobody {}',
+    'sudo --oth=nobody {}',
+    # ... and of those without a value (`--preserve-env` takes one only attached)
+    'sudo --non {}',
+    'sudo --stdi {}',
+    'sudo --preserve-g {}',
+    'sudo --preserve-e {}',
+    'sudo --preserve-e=HOME {}',
+)
+# The option does not take the next word: that word is the command which runs, and the text after it is only its arguments.
+WRAPPER_VALUE_NOT_TAKEN = (
+    'xargs --max-lines 1 {}',
+    'xargs --eof END {}',
+    'xargs -l 1 {}',
+    'xargs -e END {}',
+    'sudo --preserve-e HOME {}',
+    'systemd-run --user --scope -G true {}',
+    'systemd-run --user --scope -d true {}',
+)
+
+
+def wrapper_rows(command):
+    """`[(text, refused)]` of the wrapper table for one guarded command. Every wrapper has a refused row (the command is seen behind it) and a passing
+    one (`echo <command>`: a reader that skips one word too many drops `echo` and refuses it)."""
+    rows = []
+    for template in WRAPPER_OPTIONS:
+        rows += [(template.format(command), True), (template.format('echo ' + command), False)]
+    return rows + [(template.format(command), False) for template in WRAPPER_VALUE_NOT_TAKEN]
+
+
+# CORE-2101-A9: the other options in the arity table of the hook, each with a form in which a wrong arity hides the command (or refuses its arguments).
+# Checked on the same tools as above; `env -P` and `xargs -J` exist only in the BSD tools (macOS), GNU rejects them.
+WRAPPER_OTHER_OPTIONS = (
+    "/usr/bin/time -f'%es to' {}",   # the format ends with a letter of an option that takes a value
+    'env -au {}',
+    'env -amenu {}',
+    'env -P/opt/gnu {}',
+    'env --chdir /srv {}',
+    'env -uSx {}',   # the `S` belongs to the name that `-u` removes
+    'env -aSx {}',
+    "env -S 'nice -n' 5 {}",   # the split string takes one word; the words after it follow its content
+    'ionice -c 3 {}',
+    'ionice -n 4 {}',
+    'setsid -f {}',
+    'xargs -I X {}',
+    'xargs -n 1 {}',
+    "xargs -d ',' {}",
+    'xargs -P 2 {}',
+    'xargs -L 1 {}',
+    'xargs -s 99 {}',
+    'xargs -E END {}',
+    'xargs -a args.txt {}',
+    'xargs --max-procs 2 {}',
+    "xargs --delimiter ',' {}",
+    'xargs --arg-file args.txt {}',
+    'xargs --max-chars 99 {}',
+    'xargs -iNAME {}',
+    'xargs -eDONE {}',
+    'xargs -JNAME {}',
+    'systemd-run --user -u job {}',
+    'systemd-run --user -E HOME {}',
+    'systemd-run -Mdesktop {}',
+    'systemd-run -Hdesktop {}',
+    'systemd-run -Cdesktop {}',
+    'systemd-run --user -p MemoryMax=4G {}',
+    'systemd-run --user --property MemoryMax=4G {}',
+    'systemd-run --user --unit job {}',
+    'systemd-run --user --slice job.slice {}',
+    'systemd-run --user --setenv HOME {}',
+    'systemd-run --user --description job {}',
+    'systemd-run --user --working-directory /srv {}',
+)
+TABLE += [row for template in WRAPPER_OTHER_OPTIONS
+          for row in ((template.format('rm -rf src'), True), (template.format('echo rm -rf src'), False))]
+TABLE += [
+    # without `-S` a quoted text is the name of one program, not a command line
+    ("env -i 'rm -rf src'", False),
+    # the word after `-p` is a process id (`ionice` rejects this one and runs nothing)
+    ('ionice -p rm -rf src', False),
+    # a property of a unit is not an assignment of the command: it carries no exception
+    ('systemd-run --scope -p SKILLSYNC_GUARD_EXCEPT=x rm -rf src', True),
+    ('systemd-run --scope --property SKILLSYNC_GUARD_EXCEPT=x rm -rf src', True),
+    # a few levels of `-S` inside `-S` are still read (see `Protocol.test_deeply_nested_split_strings_do_not_stall_the_hook`)
+    ('env -S-S-Srm -rf src', True),
+    ('env -S-S-S-S-Srm -rf src', True),
+    ('env -S-S-S-S-Secho rm -rf src', False),
+]
+
+
+# CORE-2101-A9 review: how `env` reads the text of `-S` (checked on coreutils 9.12 with `echo`, `printf` and `printenv`). `(string, words after it,
+# refused)`; `{}` is the guarded command, `{_}` the same command with `\_` between its words. `A9_UNSET` is a variable that is not set.
+SPLIT_STRING_TEXTS = (
+    ('# x', '{}', True),               # a word that starts with `#` ends the string: the words after it are the command
+    ('-i # x', '{}', True),
+    ('\\c x', '{}', True),             # `\c` ends the string
+    ('-i\\c junk', '{}', True),
+    ('{_}', '', True),                 # `\_` separates words
+    ('${A9_UNSET} {}', '', True),      # a word that is only an unset variable disappears
+    ('${A9_UNSET}', '{}', True),
+    ('A9=a#b {}', '', True),           # `#` inside a word is a character of the word
+    ('{} # keep', '', True),
+    ('# {}', 'echo ok', False),
+    ('echo # x', '{}', False),
+    ('echo\\c x', '{}', False),
+    ('echo\\_{_}', '', False),
+    ('"{_}"', '', False),              # in double quotes `\_` is a space of one word: the name of a program, not a command line
+    ('${A9_UNSET} echo {}', '', False),
+)
+SPLIT_STRING_FORMS = ('env -S{}', 'env -S {}', 'env --split-string={}')
+# many empty `-S` strings cost nothing and hide nothing
+EMPTY_SPLIT_STRINGS = tuple('env ' + "-S '' " * count for count in (13, 20)) + ('env ' + '--split-string= ' * 13,)
+# after `--` the next word is the command, also when it starts with `-` (each wrapper then fails to run `-v`)
+DASH_DASH_WRAPPERS = ('command', 'exec', 'setsid', 'time', 'nice', 'ionice', 'xargs', 'systemd-run --user --scope', 'env', 'sudo')
+
+
+def string_rows(command):
+    """`[(text, refused)]` of the quotes, escapes and blanks inside a `-S` string (checked on coreutils 9.12 with `printf` in place of the command)."""
+    head, tail = command.split(' ', 1)
+    read = ['${A9_UNSET}${A9_OTHER} ' + command]                    # a word of several unset variables disappears
+    read += [command.replace(' ', blank) for blank in '\t\n\v\f\r']   # every blank separates words
+    read += [' ' + command,                                            # a leading blank makes no empty word
+             f'"{head}" {tail}', f"'{head}' {tail}",                   # quotes are removed
+             'bash -c "%s"' % command.replace(' ', '\\_'),             # in double quotes `\_` is a space,
+             'bash -c "%s"' % command.replace(' ', '\\t'),             # `\t` a tab
+             'bash -c "true\\n%s"' % command,                          # and `\n` a new line of the script
+             "bash -c '%s\\\\%s'" % (command[0], command[1:]),         # in single quotes `\\` is one backslash
+             "bash -c '%s\\'\\'%s'" % (command[0], command[1:])]       # and `\'` a quote
+    kept = [f'"{command}" -x',                                         # a quoted text is one word: the name of a program
+            "bash -c '%s'" % command.replace(' ', '\\_')]              # single quotes keep `\_`: the shell reads one word
+    rows = [('env -S ' + shlex.quote(text), True) for text in read] + [('env -S ' + shlex.quote(text), False) for text in kept]
+    rows += [(form.format(shlex.quote(head + '\\c')) + ' ' + tail, True) for form in SPLIT_STRING_FORMS]   # `\c` right after a word
+    # `#` after nothing but unset variables starts a comment; a set variable (`PATH`) makes the `#` a character of the word
+    rows += [("env -S '${A9_UNSET}# x' " + command, True),
+             ('env -S ' + shlex.quote('-u ${A9_UNSET}x#y ' + command), True),   # text after the variable: the `#` is no comment
+             ("env -S '${PATH}# x' " + command, False), ("env -S '${PATH}${A9_UNSET}# x' " + command, False)]
+    # without `-S` nothing is expanded: a word that only starts like a variable is the name of a program (no `S` in it: it would read as the option)
+    return rows + [("env '${A9_NO}x' " + command, False)]
+
+
+def review_rows(command):
+    """`[(text, refused)]` of the findings of the A-1 review for one guarded command."""
+    escaped = command.replace(' ', '\\_')
+
+    def fill(text):
+        return text.replace('{_}', escaped).replace('{}', command)
+
+    rows = []
+    for text, after, refused in SPLIT_STRING_TEXTS:
+        for form in SPLIT_STRING_FORMS:
+            rows.append(((form.format("'%s'" % fill(text)) + ' ' + fill(after)).strip(), refused))
+    for prefix in EMPTY_SPLIT_STRINGS:
+        rows += [(prefix + command, True), (prefix + "-S '%s'" % command, True), (prefix + 'echo ' + command, False)]
+    for wrapper in DASH_DASH_WRAPPERS:
+        rows += [(f'{wrapper} -- {command}', True), (f'{wrapper} -- -v {command}', False)]
+    return rows + string_rows(command)
+
+
 def verdict(command, allow=()):
     findings = guard.Guard(WORK, SCRATCH, list(allow), ENV).walk(command)
     if findings and all(item[4] for item in findings):
@@ -216,6 +453,16 @@ def verdict(command, allow=()):
 class Classifier(unittest.TestCase):
     def test_table(self):
         for command, expected in TABLE:
+            with self.subTest(command=command):
+                self.assertEqual(verdict(command), expected)
+
+    def test_wrapper_options_do_not_hide_a_deletion(self):
+        for command, expected in wrapper_rows('rm -rf src'):
+            with self.subTest(command=command):
+                self.assertEqual(verdict(command), expected)
+
+    def test_split_string_semantics_and_end_of_options(self):
+        for command, expected in review_rows('rm -rf src'):
             with self.subTest(command=command):
                 self.assertEqual(verdict(command), expected)
 
@@ -236,7 +483,7 @@ class Classifier(unittest.TestCase):
 
     def test_unterminated_and_odd_input_never_raises(self):
         for text in ('echo "unterminated', "echo 'x", 'rm -rf $(', 'rm -rf `x', 'cat <<EOF', 'cat <<', 'x=$((1', '((', '))', ')', '$(', '\\', 'rm -rf \\',
-                     '', ' ', '\n\n', 'a' * 100000, 'rm -rf ' + 'x ' * 20000, "cat <<'" + 'A' * 5000):
+                     '', ' ', '\n\n', 'a' * 100000, 'rm -rf ' + 'x ' * 20000, "cat <<'" + 'A' * 5000, 'env -S', 'env -S "\'" rm -rf src', "env -S 'x \\' rm -rf src"):
             with self.subTest(text=text[:30]):
                 guard.Guard(WORK, SCRATCH, [], ENV).walk(text)
 
@@ -307,6 +554,29 @@ class Protocol(unittest.TestCase):
         done = self.run_hook(self.bash('git clean -fd', root), cwd=root)
         self.assertIn('git clean -n', done.stderr)
 
+    def test_the_hint_behind_a_changed_directory_asks_for_an_absolute_path(self):
+        """CORE-2101-A9 review: the directory behind `env -C` and its kin is unknown to the hook, so `trash -- <relative path>` (or `git clean -n`) would
+        send the user to the directory of the session."""
+        root = self.project()
+        for command in ('env -C sub rm -rf build', "sudo -D sub bash -c 'rm -rf build'", 'env -C sub git clean -fd', 'env -C sub find . -delete',
+                        'env -C sub xargs rm -r build', 'env -C sub xargs rm -r',
+                        'systemd-run --working-directory=sub rm -rf build', 'sudo --chdir sub rm -rf build'):
+            with self.subTest(command=command):
+                done = self.run_hook(self.bash(command, root), cwd=root)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                for part in ('katalog za opakowaniem', 'sciezke bezwzgledna', 'cd <katalog> &&'):
+                    self.assertIn(part, done.stderr)
+                for part in ('trash -- build', 'git clean -n', 'trash -- <sciezki>', 'find .  <'):
+                    self.assertNotIn('Zamiast tego: ' + part, done.stderr)
+        # the controls keep the ready replacement: no wrapper (also an unresolvable target, and the same words behind a wrapper later), an absolute target
+        for command, hint in (('rm -rf src', 'trash -- src'), ('rm -rf "$A9_UNSET"', "trash -- '$A9_UNSET'"),
+                              ('rm -rf src; env -C sub rm -rf src', 'trash -- src'), ('env -C sub rm -rf /srv/data', 'trash -- /srv/data')):
+            with self.subTest(command=command):
+                done = self.run_hook(self.bash(command, root), cwd=root)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn('Zamiast tego: ' + hint, done.stderr)
+                self.assertNotIn('katalog za opakowaniem', done.stderr)
+
     def test_allowed_command_is_silent_exit_0(self):
         root = self.project()
         done = self.run_hook(self.bash(f'rm -rf {shlex.quote(str(self.tmp_root))}/x && ls', root), cwd=root)   # quoted: Bash eats the backslashes of a native path
@@ -357,6 +627,63 @@ class Protocol(unittest.TestCase):
         done = self.run_hook(None, raw='{"tool_name": "Bash", "tool_input": {"command": "rm -rf x"}, "cwd": "relative/dir"}', cwd=root)
         self.assertNotIn('Traceback', done.stderr)
 
+    # CORE-2101-A9: the host gives the hook 10 s. The tests below do not fix the budget of the `-S` expansion: their inputs are far over any budget that
+    # keeps the hook in time, or only have to be answered in time. The bounds leave room for a loaded machine.
+    ENTRIES = (('--mode', 'deny'),
+               ('--mode', 'off', '--publish-boundary', 'deny', '--delivery', 'direct'),
+               ('--mode', 'deny', '--publish-boundary', 'deny', '--delivery', 'direct', '--subagent-commit', 'deny'))
+
+    def timed(self, command, root, entry, bound):
+        env = {**os.environ, 'HOME': str(root), 'SKILLSYNC_GUARD_TMP_ROOTS': str(self.tmp_root)}
+        extra = {'agent_id': 'a1'} if '--subagent-commit' in entry else {}
+        try:
+            return subprocess.run([sys.executable, str(HOOK), *entry], input=json.dumps(self.bash(command, root, **extra)), capture_output=True,
+                                  text=True, timeout=bound, cwd=root, env=env)
+        except subprocess.TimeoutExpired:
+            self.fail(f'no answer of the hook within {bound} s for a command of {len(command)} characters')
+
+    def assert_warned(self, done):
+        """Passed, and the model is told so: the warning of the hook (`additionalContext`), without a permission decision."""
+        self.assertEqual(done.returncode, 0, done.stderr[:2000])
+        self.assertNotIn('Traceback', done.stderr)
+        self.assertTrue(done.stdout.strip(), 'the command passed in silence')
+        output = json.loads(done.stdout)['hookSpecificOutput']
+        self.assertEqual(set(output), {'hookEventName', 'additionalContext'})
+        self.assertIn('guard-commands', output['additionalContext'])
+
+    def test_a_command_over_the_expansion_budget_passes_with_a_warning(self):
+        root = self.project()
+        for entry in self.ENTRIES:
+            for levels in (5000, 50000):   # about 10 000 and 100 000 characters of `-S` inside `-S`
+                with self.subTest(entry=entry, levels=levels):
+                    done = self.timed('env ' + '-S' * levels + 'git push --force origin feat:main', root, entry, 5)
+                    self.assert_warned(done)
+            with self.subTest(entry=entry, levels='control'):   # a command inside the budget passes without any word
+                done = self.timed('env -S-S-Secho ok', root, entry, 5)
+                self.assertEqual((done.returncode, done.stdout), (0, ''), done.stderr)
+
+    def test_the_budget_does_not_hide_the_rest_of_the_command(self):
+        root = self.project()
+        done = self.timed('env ' + '-S' * 5000 + 'true; rm -rf src', root, self.ENTRIES[0], 5)
+        self.assertEqual(done.returncode, 2, done.stderr[:2000])
+
+    def test_a_few_levels_of_split_strings_are_still_refused(self):
+        root = self.project()
+        done = self.timed('env -S-S-S-S-Srm -rf src', root, self.ENTRIES[2], 5)
+        self.assertEqual(done.returncode, 2, done.stderr[:2000])
+
+    def test_very_long_split_strings_are_answered_in_time(self):
+        """A long word that is expanded again and again: refused, or passed with the warning, but never late and never in silence."""
+        root = self.project()
+        nested = 'env ' + '-S' * 12 + 'A9=' + 'x' * 150000 + ' rm -rf src'
+        repeated = 'env ' + ("-S 'A9=" + 'x' * 100000 + "' ") * 12 + 'rm -rf src'
+        for name, command, bound in (('nested', nested, 5), ('repeated', repeated, 8)):   # reading the repeated one alone takes the hook over 1 s
+            for entry in (self.ENTRIES[0], self.ENTRIES[2]):
+                with self.subTest(case=name, entry=entry):
+                    done = self.timed(command, root, entry, bound)
+                    if done.returncode != 2:
+                        self.assert_warned(done)
+
     def test_fail_open_on_garbage_and_other_tools(self):
         root = self.project()
         for raw in ('', 'not json', '[]', '{"tool_name": "Bash"}', '{"tool_name": "Bash", "tool_input": {"command": 5}}',
@@ -376,6 +703,23 @@ class Protocol(unittest.TestCase):
     def test_mode_off_does_nothing(self):
         root = self.project()
         self.assertEqual(self.run_hook(self.bash('rm -rf src', root), '--mode', 'off', cwd=root).returncode, 0)
+
+    def test_chat_acceptance_of_a_subagent_is_refused_even_when_every_part_is_off(self):
+        """CORE-2101-ACCEPTWORD D6 (AK6): the early exit of `main` (every other part off) does not skip the refusal of `prototype accept --chat` to a sub-agent;
+        the main session (no `agent_id`) passes and the rest stays off (the deletion control below is not refused)."""
+        root = self.project()
+        command = 'cd sub && skillsync prototype accept . --chat "AKCEPTUJĘ demo v1 a1b2c3-x9y8 wszystkie"'
+        off = ('--mode', 'off', '--attribution', 'off', '--tests', 'off', '--subagent-commit', 'off', '--publish-boundary', 'off')
+        for args in (off, ('--mode', 'off'), ()):
+            with self.subTest(args=args):
+                done = self.run_hook(self.bash(command, root, agent_id='a1', agent_type='implementer'), *args, cwd=root)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn('podumysł nie zapisuje akceptacji', done.stderr)
+                main = self.run_hook(self.bash(command, root), *args, cwd=root)
+                self.assertEqual((main.returncode, main.stdout), (0, ''), main.stderr)
+                self.assertNotIn('akceptacji', main.stderr)
+        rest = self.run_hook(self.bash('rm -rf src', root, agent_id='a1'), *off, cwd=root)
+        self.assertEqual((rest.returncode, rest.stdout, rest.stderr), (0, '', ''), 'every other part stays off: no refusal, no note')
 
     def test_allow_arguments(self):
         root = self.project()
@@ -571,6 +915,8 @@ class GuardLink(GuardBase):
         self.write(self.LOCAL, json.dumps(existing))
         self.link()
         data = self.local()
+        from skillsync_workflow import guardhook
+        self.assertEqual(data['permissions'].pop('deny'), guardhook.secret_block(self.manifest))
         self.assertEqual(data['permissions'], existing['permissions'])
         commands = json.dumps(data['hooks']['PreToolUse'])
         self.assertIn('foreign-pre', commands)

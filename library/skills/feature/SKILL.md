@@ -186,6 +186,8 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    [pr-after-approval](references/pr-after-approval.md), tylko na „rób PR”.
    Niejasny przepływ UI: zaproponuj opcjonalną makietę (`prototype`, jeśli dostępny); bez zgody użytkownika nie twórz.
    Przy `specs.tracked: false` pierwszym commitem jest commit kodu (spec i plan nie wchodzą do commitów; migawka zamiast commita, [spec-store](references/spec-store.md)).
+   Skan sekretów przed commitem uruchom osobnym poleceniem i odczytaj jego kod wyjścia; `git commit` wydaj dopiero potem, bo potok
+   (`skan | tail`) oddaje kod ostatniego polecenia i znalezisko nie zatrzymuje commita.
 4. Przed realizacją (akt III) plan musi mieć „GO implement” (przy `direct` wystarcza samo `GO`) lub równoważną jawną zgodę;
    nie żądaj ponownej zgody. Sama prośba o analizę nie upoważnia do implementacji — bez zgody
    przedstaw konkretny plan i zaczekaj. Polecenie implementacji konkretnej uprzednio
@@ -195,10 +197,13 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    brak = pytanie.
    Błąd lub `direct`, które odsłonią zmianę kontraktu albo danych nieopisaną w planie: zapytaj o spec,
    bez samodzielnego rozszerzania zakresu.
+   Pytanie o naprawę zastanego błędu (warianty, rekomendacja, warunek testu) zadaj po sprawdzeniu na kodzie albo uruchomieniem,
+   co odbiorcy danych (parser, serializer, serwer) odczytają po proponowanej poprawce; czego nie sprawdzono, oznacz w pytaniu jako niezweryfikowane.
    Plan z UI dostaje w nagłówku linię `Prototyp: <root>/<slug>` dla każdego prototypu, który powstał do tej zmiany.
    Plan z UI z linią `Prototyp: <root>/<slug>` ma bramkę prototypu: uruchom `skillsync prototype gate` przed prośbą
    o „GO implement” i ponownie po jej otrzymaniu. FAIL = odmowa startu aktu III z listą braków, BLOCKED = zgłoszenie.
-   Akceptacja prototypu to nie zatwierdzenie planu; agent nigdy nie uruchamia `skillsync prototype accept` ani `unaccept`.
+   Akceptacja prototypu to nie zatwierdzenie planu; agent uruchamia `skillsync prototype accept` tylko z `--offer` oraz z `--chat`
+   po dosłownej linii użytkownika w swojej sesji; nigdy drogą hasłową i nigdy `unaccept` (podumysł nigdy `--chat`).
    Wyjątek i szczegóły: [plan](references/plan-details.md#bramka-prototypu).
    Plan z fazami `[UI]` ma bramkę per faza (znacznik `[UI]` w tabeli kroków): faza `[UI]` startuje dopiero po `skillsync prototype gate
    <projekt> --plan <plan> --phase <Fn>` (FAIL albo BLOCKED = faza nie startuje; brak JSON-a przy kodzie wyjścia 2 = BLOCKED), a prośba

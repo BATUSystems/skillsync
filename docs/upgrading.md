@@ -32,6 +32,78 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.1.0 → 2.2.0
+
+Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): blokada odczytu plików z sekretami (także kopii i archiwów katalogów domowych, w tym całego `~`), ostrzejsza granica publikacji w `delivery.mode: direct` z limitem 32 katalogów po `cd`, bramka skanu sekretów widząca `git push` w podstawieniach i warunek gita dla zapisu ustawień. Reguły i granice: [security](security.md#pliki-z-sekretami).
+
+### Zmiany niezgodne wstecz i co zrobić
+
+| Nr | Zmiana | Kogo dotyczy | Co zrobić |
+|---|---|---|---|
+| 1 | Agent nie odczyta plików z sekretami (`.env`, `.envrc`, `.npmrc`, `*.credentials.json`, `ConnectionString.config`, katalogi domowe jak `~/.ssh`) narzędziami Claude Code ani komendami z tabeli haka; `SKILLSYNC_GUARD_EXCEPT` tej odmowy nie zdejmuje | każdy projekt z Claude Code | używaj pliku wzorcowego (`*.example`); gdy agent musi czytać dany plik projektu, właściciel dopisuje `hooks.secret_allow` albo `hooks.guard_secrets: off` i uruchamia `link` |
+| 2 | Agent nie utworzy ani nie zmieni takiego pliku narzędziem edycji | jak wyżej | `cp .env.example .env` przechodzi; treść uzupełnia człowiek |
+| 3 | Przy włączonym sandboxie hosta podprocesy mogą stracić dostęp do `.env`, `~/.ssh`, `~/.npmrc`; `set -a; . ./.env` nie działa | sesje z sandboxem | ładuj token przez `direnv` przed startem sesji albo wyłącz blokadę |
+| 4 | W `delivery.mode: direct` zwykły push na `main`, `master`, `develop` albo `delivery.base`, gdy cel nie jest bazą ani bieżącą gałęzią roboczą, jest odmową (także `--all`, `--branches`, `:`, `refs/heads/*`; także po zmianie gałęzi w tej samej komendzie: `git switch main && git push origin main`). Komenda z ponad 32 katalogami-kandydatami po `cd` ma odmówiony każdy `git push` (w każdej dostawie) | projekty `direct`; limit katalogów każdy projekt z Claude Code | push na bazę przechodzi; na inną gałąź chronioną tylko po poleceniu użytkownika: `SKILLSYNC_GUARD_EXCEPT='polecenie: „…”' <komenda>` (wymuszony push wyjątku z cytatem nie wymaga); `git switch` i `git push` jako osobne komendy; `git push` osobną komendą, bez serii `(cd …);` |
+| 5 | Kopie, archiwa i przeniesienia (`cp`, `mv`, `install`, `rsync`, `scp`, `tar`, `zip`) katalogów z listy domowej (`~/.ssh`, `~/.aws`, `~/.azure`, `~/.config/gh`, `~/.config/gcloud`, nadrzędnego `~/.config`), `~/.kube`, `~/.docker`, `~/.nuget` i całego katalogu domowego (`~`, `$HOME`, ścieżka bezwzględna) oraz wysyłka chronionego pliku przez `git commit -F`, `gh … --body-file`, `gh … -F`/`--field nazwa=@plik` i `gh gist create` są odmawiane; kopia zapasowa całego `~` też (fałszywa odmowa) | każdy projekt z Claude Code | kopię wykonuje człowiek; podkatalogi (`~/.nuget/packages`, `~/.docker/contexts`) przechodzą |
+| 6 | Cel względny usunięcia za `env -C`, `sudo -D` i `systemd-run --working-directory` jest odmawiany, a rozpoznane opcje opakowań (`env`, `nice`, `ionice`, `xargs`, `exec`, `time`, `systemd-run`, jednoznaczne skróty `sudo`) nie ukrywają komendy przed hakiem ([granice](security.md#granica-publikacji)) | komendy z opakowaniami | ścieżka bezwzględna albo `cd <katalog> && <komenda>` |
+| 7 | Każdy zapis `.claude/settings.local.json` przez generator wymaga, żeby git ignorował plik tymczasowy; brak gita, błąd gita (np. niezaufany katalog) albo nieudany wpis w `.claude/.gitignore` wstrzymują zapis z ostrzeżeniem, także zapis haków | maszyny i projekty z niesprawnym gitem | napraw gita (np. `safe.directory`), potem `skillsync link`; plik ustawień tylko do odczytu też nie jest zapisywany |
+| 8 | Bramka skanu sekretów liczy komendę złożoną z samego przekierowania wejścia (`< plik`) jak osobne polecenie: `gitleaks … && < plik; git push` jest odmową. Widzi też `git push` w `$(…)`, odwrotnych apostrofach, `bash -c`, `eval`, ciele heredoca z niecytowanym ogranicznikiem i celu przekierowania (do 4 poziomów): `gitleaks … \| tail; echo $(git push)` jest odmową | komendy łączące skan z pushem | połącz skan i push przez `&&` albo uruchom je osobno |
+
+### Kroki
+
+1. Zatrzymaj usługę watch i serwery (stary kod przepisałby hak bez blokady), potem rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.2.0` i `skillsync layers update core --ref v2.2.0`.
+2. W projektach, które muszą czytać chroniony plik, dopisz `hooks.secret_allow` albo `hooks.guard_secrets: off`.
+3. `skillsync link <projekt>` (albo bez ścieżki): dopisuje blok reguł, argumenty haka, `.claude/hooks/secret-files.json` i wpisy `.claude/.gitignore` (`hooks/secret-files.json`, `settings.local.json.skillsync-tmp*`). Plik ustawień śledzony przez git nie jest zapisywany.
+4. Uruchom usługę watch (`skillsync-ctl restart`) i ponownie sesje Claude Code.
+5. `skillsync doctor`. Po aktualizacji, a przed `link`, zgłasza błąd braku listy wzorców obok haka i ostrzeżenia o braku bloku i argumentów.
+
+### Cofnięcie do wcześniejszej wersji
+
+1. Ustaw `hooks.guard_secrets: off` w manifestach i uruchom `skillsync link`: znikają blok i argumenty haka.
+2. Zatrzymaj `skillsync-watch`, zainstaluj wcześniejszą wersję, uruchom `link` i `skillsync-ctl restart`.
+3. Starszy generator nie zna bloku. Jeśli został w `.claude/settings.local.json`, usuń ręcznie z `permissions.deny` odcinek od `Read(//skillsync-secrets/begin)` do `Read(//skillsync-secrets/end)` włącznie, zostawiając własne reguły.
+
+### Akceptacja prototypu słowem w czacie sesji
+
+Nowa droga akceptacji prototypu: oferta `skillsync prototype accept <projekt> <slug> --offer` i zapis linii użytkownika
+`accept <projekt> --chat "<linia>"` ([prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji), granice: [security](security.md#akceptacja-prototypu-słowem)).
+Klucz manifestu `prototype.chat_accept` jest domyślnie `true`, ale droga działa dopiero z `prototype.chat_acceptor` w configu maszyny.
+
+**Zmiana niezgodna wstecz (Breaking).** Operacja `accept` z `via: chat` (pola `quote` i `offerId`) w `comments.json` jest nowa. Wersja 2.1.0
+wobec takiego pliku (zachowanie sprawdzone testem; starszych wersji nie sprawdzano):
+
+| Działanie w starszej wersji | Wynik |
+|---|---|
+| odczyt dziennika | plik jest czytany; autorem akceptacji jest „agent”, akceptujący nie trafia do listy osób |
+| `prototype gate` | akceptacja jest uznana (PASS) z `via: chat`, ale z `who: agent` zamiast akceptującego |
+| `unaccept` | akceptujący nie cofnie jej sam (403); cofa tylko konto `developer` |
+| sterownik scalania gita (`merge-comments --driver`) | konflikt (kod 2, plik A bez zmian), gdy rekord `via: chat` przychodzi z drugiej strony; gdy jest już po stronie A, samo scalanie (`merge_operations`) przechodzi (przez sterownik tego przypadku nie testowano) |
+| `merge-comments <projekt> <slug> <plik>` | to samo scalanie co w sterowniku (`merge_operations`); całej komendy nie testowano |
+| strona prototypów 2.1.0 i zapis nowej operacji przez 2.1.0 do takiego pliku | niepotwierdzone |
+
+Kolejność aktualizacji, zanim ktokolwiek użyje słowa:
+
+1. **Generator u całego zespołu i w CI na 2.2.0:** `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.2.0`
+   (na Windows najpierw `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.2.0` i `skillsync link <projekt>`.
+2. **Kopie silnika w repozytoriach:** `skillsync prototype migrate <projekt> <slug>` w każdym prototypie. `doctor` ostrzega
+   o każdej kopii `prototype.js` starszej niż 2.2.0 (bez znacznika `data-proto-chat-offer`): taka strona nie pokaże oferty ani „(czat)”.
+3. **Człowiek ustawia `prototype.chat_acceptor`** w configu maszyny ([configuration](configuration.md#pozostałe-klucze)); konto musi być
+   w pliku kont głównego checkoutu, z rolą `acceptor` albo `developer`. `doctor` pokazuje stan drogi: „ready” znaczy, że config maszyny ma `chat_acceptor`; konto, jego rolę i prawa pliku kont sprawdza dopiero `--chat`.
+4. Uruchom ponownie serwery prototypów i strony statusu (kod z chwili startu) i sesje Claude Code (świeży hak po `link`).
+5. Dopiero wtedy pierwsze użycie słowa.
+
+Zespół, który nie chce tej drogi: `prototype.chat_accept: false` w manifeście. Odwrócenie: `chat_accept: false` i usunięcie
+`chat_acceptor`; zapisane już akceptacje cofa tylko `unaccept` na stronie.
+
+Pozostałe zmiany zachowania:
+
+- Argparse już nie wymaga `--by`: `accept` bez terminala kończy się `tty_required`, a przy terminalu bez `--by` JSON-em `BLOCKED` (exit 2) zamiast usage.
+- Strona statusu pokazuje jako autora akceptacji z terminala osobę z `who` (dotąd „agent”); nowe pola `acceptedVia` ([dashboard-contract](dashboard-contract.md#akcje-na-prototypach)) i `comments.acceptances` ([cli](cli.md#akceptacja-słowem-w-czacie-accept---offer-accept---chat)).
+- `--offer` dopisuje `.skillsync/` do `.gitignore` projektu, gdy oferty nie ignoruje żaden wpis.
+- Hak `guard-commands.py` przy wszystkich przełącznikach `off` czyta wejście: niepoprawne daje notę `blad hooka` na stderr (exit 0) zamiast ciszy.
+- Reguła rdzenia i skille: agent uruchamia `prototype accept` tylko z `--offer` i z `--chat` po słowie użytkownika; sesja koordynująca nie daje
+  i nie przekazuje akceptacji prototypu (dotychczasowe delegowanie akceptacji się kończy).
+
 ## Przejście 2.0.2 → 2.1.0
 
 Wydanie MINOR z nowymi domyślnymi odmowami (sekcja **Breaking** w `CHANGELOG.md`): granica publikacji w haku `guard-commands.py`, granica zapisu `link` i węższe sprzątanie `.github/skills`. Reguły: [security](security.md#granica-publikacji), [architecture](architecture.md#granica-zapisu-w-projekcie). Nowość bez wpływu na istniejące instalacje: instalator `install.ps1` dla natywnego Windows ([installation](installation.md#szybka-instalacja-windows-natywny)); aktualizację na Windows zacznij od zatrzymania serwerów (`skillsync servers stop --all`).

@@ -1,4 +1,6 @@
 """`link` appends to a user's .gitignore without touching the existing bytes or line endings (Windows, CRLF/mixed)."""
+import contextlib
+import io
 import shutil
 import subprocess
 import sys
@@ -168,6 +170,21 @@ class SaveStateGitignoreTests(unittest.TestCase):
             skillsync.save_state(project, {"k": "v"})
             after = (project / ".github" / ".gitignore").read_bytes()
             self.assertEqual(after, before + skillsync.STATE_FILE.name.encode() + b"\r\n")
+
+
+class SettingsWriteGitignoreTests(unittest.TestCase):
+    """CORE-2101-A9: the atomic write of `settings.local.json` adds its temporary file to the `.gitignore` next to it before writing."""
+
+    def test_the_line_keeps_crlf_and_is_added_once(self):
+        from skillsync_workflow import hooksync
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / ".claude"
+            directory.mkdir()
+            (directory / ".gitignore").write_bytes(b"hooks/x.py\r\n")
+            for value in (1, 2):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertTrue(hooksync.write_settings(directory / "settings.local.json", {"x": value}, "earliest"))
+            self.assertEqual((directory / ".gitignore").read_bytes(), b"hooks/x.py\r\nsettings.local.json.skillsync-tmp*\r\n")
 
 
 class PrototypeEnsureLinesTests(unittest.TestCase):

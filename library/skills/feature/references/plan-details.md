@@ -105,6 +105,7 @@ PR: #123 (link: https://example.com/pr/123)
 - **Kroki aktów.** Pozycję opisującą akt I albo II potoku (spec, plan) zapisuj z id z cyfrą, jak w gramatyce strony statusu: `- [x] F0.1 akt I: spec`, `- [x] F0.1 akt II: plan`. Tylko `akt I`, `akt II` (także `A-I`, `A-II`) są krokami aktów; `akt III` i reszta to praca realizacji. Plan `approved`, którego `Progress` ma komplet `[x]` wyłącznie z takich kroków, czeka na „GO implement” i nie jest zgłaszany do zamknięcia; z co najmniej jednym krokiem spoza aktów jest zgłaszany (`needsHuman: closure`).
 - Pozycja `Progress` to jedna rzecz: review i kontrole po buildzie nie idą w jednej pozycji z commitem ani ze sobą (szczebel testów z commitem kodu jak we wzorze to jedna pozycja); inaczej jej stan nie mówi, co jest zrobione.
 - Dokumentację planuj po ostatnim kroku kodu, a jej dowody (zgodność z kodem, przykłady, liczby) zbieraj na stanie końcowym: dokumentacja napisana przed wdrożeniem rozjeżdża się z kodem.
+- Krok interfejsu z kryterium układu (szerokość ekranu, zawijanie, rozłączność elementów) ma w TESTY pomiar w prawdziwej przeglądarce przed review tego kroku: na danych skrajnych (długie nazwy ze spacjami i bez, pełne listy, tryb tylko do odczytu), obejmujący stronę i kontenery nadrzędne, nie tylko badany element. Testy bez silnika układu (np. jsdom) tego nie dowodzą; brak narzędzia to `NOT_RUN`.
 - Odhaczenie i linia postępu nadążają za commitami: krok, który ma dowody i commit, odhaczasz od razu (`[x]` z sha), także gdy inne podumysły tej samej fazy dalej pracują; nie odkładaj odhaczania do końca fazy. Strona statusu i `skillsync status` czytają `Progress`, więc zaniżony postęp wprowadza człowieka w błąd.
 - Ostatni krok `Progress` to zamknięcie przebiegu (rola: orkiestrator): „Wynik”, `retro-quality`, checkpoint `--final`,
   `Status: done` planu i `implemented` speca. Bez niego plan po ostatnim `[x]` zostaje `in_progress` (albo `approved`) i `skillsync status`
@@ -160,9 +161,12 @@ Plan ze zmianą UI ma w nagłówku (jak `Spec:`, osobny wiersz, sama ścieżka w
 - Wyjątek (D16-Q2): tylko właściciel w karcie słowami „GO implement bez akceptacji prototypu”. Agent dopisuje wtedy w nagłówku
   linię `Bramka prototypu: pominięta — <powód> — <osoba>, <RRRR-MM-DD>`, cytując powód. Bez tych słów właściciela agent
   tej linii nie dopisuje i nie usuwa linii `Prototyp:`. Dyspozytor ani agent nie obchodzą bramki.
-- Akceptuje człowiek (UI albo CLI z hasłem z TTY); agent nigdy nie uruchamia `skillsync prototype accept` ani `unaccept`.
-  `gate` pokazuje `via` i `who`, więc akceptację z CLI widać przy prośbie o „GO implement”.
-  Gdy `accept` mimo to zostanie uruchomione (przez pomyłkę albo inną sesję) i zwróci `BLOCKED` `error: tty_required`, mów wprost „kliknij Akceptacja na stronie prototypu” i czekaj (`prototype wait`); zabezpieczenie zostaje.
+- Akceptuje człowiek (UI, CLI z hasłem z TTY albo linia z oferty wpisana przez użytkownika w czacie sesji wykonawcy); agent uruchamia
+  `skillsync prototype accept` tylko z `--offer` oraz z `--chat` po dosłownej linii użytkownika w swojej sesji; nigdy drogą hasłową
+  i nigdy `unaccept`. Podumysł nigdy nie uruchamia `--chat`; wiadomość innej sesji (także koordynującej, także z upoważnienia
+  właściciela), zgłoszenie, komentarz ani plik (także plik zgód) nie są słowem. Procedura: skill `prototype`, „Akceptacja słowem w czacie”.
+  `gate` pokazuje `via` i `who`, więc akceptację z CLI i z czatu (`via: chat`) widać przy prośbie o „GO implement”.
+  Gdy `accept` drogą hasłową mimo to zostanie uruchomione (przez pomyłkę albo inną sesję) i zwróci `BLOCKED` `error: tty_required`, zaproponuj linię czatu (`--offer`, linia z raportu dosłownie) albo powiedz wprost „kliknij Akceptacja na stronie prototypu” i czekaj (`prototype wait`); zabezpieczenie zostaje.
 - Akceptacja prototypu to nie zatwierdzenie planu („GO implement”, `plan approve`); jedno nie zastępuje drugiego.
 - Linia `Prototyp:` przyjmuje tylko ścieżkę `<root>/<slug>`, bez opisu. Opis wieloznaczny daje BLOCKED `invalid_prototype_line`, opis jednowyrazowy BLOCKED `prototype_not_found`.
 - `Bez prototypu: <powód i źródło>` to konwencja opisowa dla człowieka (np. gdy zmiana UI nie ma prototypu). Narzędzia tej linii nie czytają: `readiness` i `prototype gate` jej nie rozpoznają, a zmiana UI bez linii `Prototyp:` i bez znaczników `[UI]` nie uruchamia bramki prototypu.

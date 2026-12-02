@@ -14,6 +14,8 @@ Procedura w tej kolejności:
 2. API, DTO i zdarzenia: zgodność klientów; wdrożenie przy współistnieniu starej i nowej wersji.
 3. Dane zastane: migracja, transakcje, cofanie, uprawnienia, równoległość.
 4. Każde ryzyko ma swoją kontrolę lub test; luki i rozstrzygnięcia zapisz jawnie.
+   Przy zmianie zachowania przeszukaj zastane testy (także wspólne, spoza modułu) po dotkniętych komunikatach, kluczach,
+   liczbach i kolejności wywołań; asercje do zmiany wypisz jako plik:linia, żeby zgoda na nie zapadła przed kodem.
 5. Werdykt: `READY`, `NEEDS_CHANGES` albo `BLOCKED`, z dowodami w formie plik:linia. Nie dopisuj testów, które nie istnieją.
 
 Wagi znalezisk: `Critical` blokuje start; `Warning` wymaga pomostu kompatybilności (alias, podwójne emitowanie, reeksport). Luki grupuj: blokujące, ważne, opcjonalne.

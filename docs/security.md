@@ -12,6 +12,7 @@ innej, a prywatne nawyki użytkownika nie mogą trafić do repo publicznego.
 | model zaufania warstw | nadpisaniem kontroli, ról i hooków rdzenia przez warstwę org bez zgody |
 | `leakcheck` + hooki git + CI | wyciekiem nazw, ścieżek, tożsamości i metadanych commitów do repo docelowego |
 | repo warstwy bez symlinków i reparse points | treścią spoza repo warstwy podpiętą linkiem i ominięciem strażnika |
+| reguły hosta i hak dla [plików z sekretami](#pliki-z-sekretami) | odczytem sekretów przez pomyłkę albo proste wstrzyknięte polecenie (siatka, nie granica) |
 
 ## `leakcheck`
 
@@ -103,6 +104,40 @@ Konto bez roli `developer`, `acceptor` ani `expert` (domyślnie `commenter`) dos
 - Zapisy są limitowane (60 na 60 s per login, 50 komentarzy na pytanie, progi rozmiaru pliku 768/896/1024 KiB). Ryzyko rezydualne: złośliwe
   konto może wypełnić plik komentarzami i zużyć rezerwę na odpowiedzi; wymaga to interwencji programisty (usunięcie konta, odtworzenie pliku z gita).
 
+## Akceptacja prototypu słowem
+
+Droga `prototype accept --offer` / `--chat` ([prototypes](prototypes.md#akceptacja-słowem-w-czacie-sesji)) zapisuje akceptację bez
+terminala i hasła. **Granica zaufania:** opiera się na tym, że linię w czacie sesji wykonawcy wpisał człowiek, a sesja ją wiernie
+przekazała. To to samo zaufanie, na którym stoją `GO` i `CP` w terminalu, i jest słabsze niż hasło z TTY, którego agent nie zna.
+Strona, `gate` i `comments` pokazują źródło (`(czat)`, `via: chat`), a rekord niesie cytat linii (`quote`) i `offerId`.
+
+Zabezpieczenia: kod treści (8 znaków hex z hashy ekranów oferty) i znacznik oferty (6 znaków hex losowego `offerId`) w linii,
+oferta ważna 24 h, zużywana przed zapisem, jedna transakcja pod blokadą `comments.json`; włączona domyślnie, ale działa dopiero
+z `prototype.chat_acceptor` w configu maszyny; wyłącznik `prototype.chat_accept: false`.
+
+Ograniczenia (ryzyko rezydualne):
+
+- **`comments.json` nie ma ochrony integralności.** Kto może pisać w repozytorium (także agent), może dopisać operację `accept` z `via: chat`
+  bez oferty i bez słowa; kontrola drogi `--chat` dotyczy tylko tej komendy. Przegląd zmian `comments.json` w diffie zostaje potrzebny.
+- **`who` to właściciel wskazany w configu maszyny, nie zweryfikowana osoba.** Komenda sprawdza konto `prototype.chat_acceptor`
+  (rola, `mustChange`) w pliku kont głównego checkoutu, ale nie to, kto wpisał linię.
+- **Agent może wskazać inny config** (`SKILLSYNC_CONFIG`) albo zmienić config maszyny. Config musi przejść kontrolę prywatności
+  (`machine_config_not_private`), a raport `--chat` i `doctor` podają ścieżkę i ostrzegają o `SKILLSYNC_CONFIG`; nie blokuje to
+  agenta, który ma prawo zapisu do takiego pliku.
+- **Powtórka znacznika sprzed dwóch ofert.** Nowa oferta nie powtarza znacznika poprzedniej oferty ani `offerId` z dziennika, ale
+  znacznik oferty wcześniejszej, zastąpionej bez zużycia, nie jest pamiętany: stara linia do niej przejdzie z prawdopodobieństwem 2^-24,
+  jeśli trafi na ofertę o tej samej treści, iteracji i trybie.
+- **Serwer prototypów bez `--login-to-view` wydaje całe operacje** (także cytat linii, `who` i `offerId`) i bieżącą ofertę z linią
+  każdemu, kto zna adres (jak resztę dziennika, sekcja wyżej). Redakcja anonima dotyczy widoku z redakcją: bez oferty, cytatu i loginu.
+- **Hak `guard-commands.py` odmawia podumysłowi `prototype accept … --chat`** (także `--chat=…` i skróty `--c`, `--ch`, `--cha`, przez
+  `skillsync`, `python -m skillsync_workflow`, ścieżkę wrappera i `test-run -- …`), osobną ścieżką niezależną od `hooks.subagent_commit`,
+  `--mode` strażnika usuwania (także `off` i `warn`) i reszty przełączników; `SKILLSYNC_GUARD_EXCEPT` jej nie zdejmuje, a `--offer`
+  przechodzi. To zabezpieczenie przed pomyłką, nie granica bezpieczeństwa. Hak nie rozpoznaje `uv run`, `uvx` ani `pipx run`,
+  heredoca do powłoki, `python -c` z importem pakietu, `pythonw`, cytowania `$'…'`, skryptów, zmiennych, aliasów ani narzędzi poza
+  `Bash`; błąd własnej ścieżki przepuszcza komendę z notą na stderr. Poza Claude Code (i w projektach bez haka) obowiązuje tylko reguła.
+- **Wersja 2.1.0** przyjmuje taką akceptację w `gate` (z autorem „agent”), a jej sterownik scalania odmawia, gdy rekord `via: chat` przychodzi z drugiej strony
+  ([upgrading](upgrading.md#przejście-210--220)).
+
 ## Warstwy bez symlinków
 
 Repo warstwy nie może zawierać symlinków, junctions ani reparse points, także na ścieżce do `subdir` warstwy oraz
@@ -160,7 +195,7 @@ Reguła rdzenia (stała w `_base.md`, nienadpisywalna): w żadnym tekście wycho
 
 ## Hook ochronny przed trwałym usunięciem
 
-Część `hooks/guard-commands.py` (PreToolUse na `Bash`, tylko Claude Code, projekty z `feature` (także pod aliasem `agentflow`) lub `dispatch`) odmawia `rm -r`, `git clean -f`, `git worktree remove --force` i podobnych poza katalogami tymczasowymi, scratchpadem i katalogami odtwarzalnymi. To **siatka przeciw pomyłce, nie granica bezpieczeństwa**: czyta tekst komendy, więc nie widzi poleceń ukrytych w skryptach, nieznanych wrapperach ani zmiennych, których nie umie rozwiązać; dokumentacja hostów mówi to samo o regułach `Bash`. Wyjątek (`SKILLSYNC_GUARD_EXCEPT`) agent dopisuje sam po zgodzie użytkownika w oknie wyboru; hook nie umie sprawdzić zgody, zostawia ślad w `.skillsync/hook-exceptions.jsonl` (komenda do 500 znaków, bez redakcji sekretów: nie wpisuj sekretów do komend). Błąd hooka nigdy nie blokuje pracy.
+Część `hooks/guard-commands.py` (PreToolUse na `Bash`, tylko Claude Code, projekty z `feature` (także pod aliasem `agentflow`) lub `dispatch`) odmawia `rm -r`, `git clean -f`, `git worktree remove --force` i podobnych poza katalogami tymczasowymi, scratchpadem i katalogami odtwarzalnymi. To **siatka przeciw pomyłce, nie granica bezpieczeństwa**: czyta tekst komendy, więc nie widzi poleceń ukrytych w skryptach, nieznanych wrapperach ani zmiennych, których nie umie rozwiązać; dokumentacja hostów mówi to samo o regułach `Bash`. Wyjątek (`SKILLSYNC_GUARD_EXCEPT`) agent dopisuje sam po zgodzie użytkownika w oknie wyboru; hook nie umie sprawdzić zgody, zostawia ślad w `.skillsync/hook-exceptions.jsonl` (komenda do 500 znaków, bez redakcji sekretów: nie wpisuj sekretów do komend). Błąd hooka nigdy nie blokuje pracy. Cel względny za opakowaniem, które zmienia katalog (`env -C`, `sudo -D`, `systemd-run --working-directory`), także wewnątrz `bash -c`, jest odmawiany, bo katalog jest dla haka nieznany: podaj ścieżkę bezwzględną albo `cd <katalog> && <komenda>`.
 
 **Quick actions GitLaba i `glab`.** Ten sam hook odmawia w każdej sesji zapisu `glab`, którego tekst ma linię zaczynającą się od `/słowo` (GitLab wykonałby ją po stronie serwera, np. scalił merge request), a podumysłowi przepuszcza z `glab mr` tylko odczyt. To także siatka przeciw pomyłce: nie czyta `glab api` (pola żądania ani `-X PUT …/merge`, jak `gh api`), przekierowania na standardowe wejście, `$(<plik)`, treści ze zmiennych ustawionych wcześniej, z `sed`, `jq` czy skryptów, plików zmienianych przez tę samą komendę po odczycie, tekstu za pierwszymi 64 KiB pliku, aliasów (`glab alias`), edytora interaktywnego ani narzędzi poza `Bash`. Zgodę na scalenie egzekwują dopiero ustawienia projektu na GitLabie (chronione gałęzie, uprawnienia tokenu).
 
@@ -181,32 +216,137 @@ Część `hooks/guard-commands.py` (PreToolUse na `Bash`, każdy projekt z `clau
 | zapis na refy chronione | każda | `az repos ref delete\|update`, `gh api` na `…/contents/…` z `branch` chronioną albo bez `branch`, `glab api` DELETE na `…/repository/branches/<chroniona>` oraz zapis na `…/repository/commits` (także `…/<sha>/cherry_pick\|revert`) i `…/repository/files/…` z `branch` chronioną albo bez niej |
 | release i refy | każda | `gh release create`, `gh release edit --draft=false`, `glab release create`, `gh api`/`glab api` zapisujące na ścieżkę z segmentem `releases`, `git/refs` albo `repository/tags` |
 | push na gałąź chronioną | tylko `pr` | zwykły push na gałąź chronioną, także `--all`, `--branches`, `:`, `refs/heads/*` |
+| push na inną gałąź chronioną | tylko `direct` | zwykły push, którego celem jest `main`, `master`, `develop` albo `delivery.base`, gdy cel nie jest ani bazą, ani bieżącą gałęzią roboczą, a także zwykły push wielu gałęzi (`--all`, `--branches`, refspec `:`, wzorzec `refs/heads/*`; niżej) (przy bazie `develop`: `git push origin main` to odmowa, a `git push origin develop` i `git push origin etap0/x:develop` przechodzą) |
 | cel nierozstrzygalny | każda | cel pusha, którego hak nie umie ustalić (niżej) |
 
 „Zapisujące” `gh api`/`glab api`: metoda inna niż GET albo pola `-f`, `-F`, `--field`, `--raw-field`, `--input`. Ciało GraphQL hak czyta też z `@plik` i `--input` (pliki regularne, do 64 KiB, względem katalogu komendy); stdin, zmienna albo plik nieczytelny dają odmowę `merge`.
 
-**Cel pusha.** `main`, `heads/main` i `refs/heads/main` to ta sama gałąź; `HEAD` i `@` to bieżąca gałąź katalogu komendy, bez mapowań. `źródło:cel` liczy się dosłownie. Refspec bez `:` przechodzi przez `remote.<r>.push` (`+` = wymuszenie), a przy `push.default=upstream|tracking` przez `branch.<b>.merge`. Bez refspec: `@{push}`; przy `push.default=matching`, ustawionym `remote.<r>.push` albo `remote.<r>.mirror` cel jest nierozstrzygalny. Hak pyta gita tylko do odczytu (`config --list`, `for-each-ref`), ze wspólnym budżetem 5 s; błąd albo przekroczenie = cel nierozstrzygalny. Z `-c` komendy przekazuje tylko `push.*`, `remote.*`, `branch.*`; inne `-c`, `--git-dir`, `--work-tree`, przypisania `GIT_*` (poza listą nieszkodliwych) i `sudo` czynią nierozstrzygalnym cel wymagający zapytania. Nieznana opcja `git push` i `xargs git push` też.
+**Cel pusha.** `main`, `heads/main` i `refs/heads/main` to ta sama gałąź; `HEAD` i `@` to bieżąca gałąź katalogu komendy, bez mapowań. `źródło:cel` liczy się dosłownie. Refspec bez `:` przechodzi przez `remote.<r>.push` (`+` = wymuszenie), a przy `push.default=upstream|tracking` przez `branch.<b>.merge`. Bez refspec: `@{push}`; przy `push.default=matching`, ustawionym `remote.<r>.push` albo `remote.<r>.mirror` cel jest nierozstrzygalny. Hak pyta gita tylko do odczytu (`config --list`, `for-each-ref`, `symbolic-ref -q HEAD`), ze wspólnym budżetem 5 s; błąd albo przekroczenie = cel nierozstrzygalny. Z `-c` komendy przekazuje tylko `push.*`, `remote.*`, `branch.*`; inne `-c`, `--git-dir`, `--work-tree`, przypisania `GIT_*` (poza listą nieszkodliwych) i `sudo` czynią nierozstrzygalnym cel wymagający zapytania. Nieznana opcja `git push` i `xargs git push` też.
 
 **Zmiana stanu w tej samej komendzie.** Gdy przed pushem stoi zmiana bieżącej gałęzi (`checkout`, `switch`, `symbolic-ref`, `bisect`, `update-ref … HEAD`, `rebase` z gałęzią albo `--abort|--continue`, `gh pr checkout`, `glab mr checkout`) albo konfiguracji (`branch -m|-M|-u|--move|--set-upstream-to|--unset-upstream|…`, `checkout|switch -b|-c|-t|--orphan`, `config` z kluczem `push|remote|branch|include*` lub `--edit`, `remote add|set-url|rename`), push bez refspec, `HEAD`, `@` i refspec z mapowaniem są nierozstrzygalne; zmiana konfiguracji w dowolnym repozytorium dotyczy każdego refspec bez `:` w całej komendzie. Literalne `źródło:cel` zostaje rozstrzygalne. Odczyty (`config --get`, `config -l`, `checkout -- <ścieżka>`) nie zmieniają stanu.
 
-**Katalog komendy.** `cd` zmienia katalog tylko bezwarunkowo (początek, po `;` albo nowej linii, w łańcuchu samych `&&`, poza potokiem, podpowłoką i blokiem `if`/`for`/`{ }`); w innych przypadkach hak ocenia push w każdym katalogu-kandydacie i odmawia, gdy którykolwiek daje odmowę. `git -C <literalna ścieżka>` do istniejącego katalogu daje znany katalog. `env -C`, `sudo -D` oraz `git -C` i `cd` do katalogu nieistniejącego albo podanego zmienną lub podstawieniem: katalog nieznany, cel z zapytania nierozstrzygalny. Rozbiór schodzi w `$(…)` (z pominięciem ciał heredoców), `bash|sh|zsh -c`, `eval`, opakowania (`timeout`, `env`, `nice`, `sudo`, `flock`…) i listy poleceń; filtr wstępny czyta tekst po zdjęciu `\` i cudzysłowów (`g\it`, `gi""t`).
+**Push na inną gałąź chronioną (`direct`).** Dotyczy zwykłego pusha (bez `+`, `--force` i pokrewnych: te idą regułą „push wymuszony”). Cel `main`, `master`, `develop` albo `delivery.base` przechodzi tylko wtedy, gdy jest bazą albo bieżącą gałęzią katalogu komendy; porównanie z bazą jest dokładne (przy bazie `develop` push na `Develop` to odmowa). Bieżąca gałąź może nie mieć jeszcze commita (hak pyta `symbolic-ref -q HEAD`); przy odłączonym `HEAD` nie jest znana. Bez ustalonej bazy (brak `--base` i `origin/HEAD`) zwalnia tylko gałąź bieżąca. Zwykły push wielu gałęzi (`--all`, `--branches`, refspec `:`, wzorzec `refs/heads/*`) jest tu odmową także wtedy, gdy lokalnie nie ma innej gałęzi chronionej. Gdy przed pushem komenda zmienia bieżącą gałąź, hak jej nie zna, więc push na chronioną gałąź inną niż baza jest odmową także na tę, na którą przełączono (`git switch main && git push origin main`; `git switch nowa && git push origin nowa` przechodzi, bo cel nie jest chroniony). Wyjście: osobna komenda w znanym katalogu albo wyjątek z cytatem (niżej). Dotyczy to też celu bez `:` za `cd` do katalogu nieznanego, `env -C`, `sudo`, `GIT_DIR=…` i `-c` z kluczem spoza `push.*`, `remote.*`, `branch.*`: cel nierozstrzygalny, także gdy to baza (`git push origin develop` odmowa, `git push origin develop:develop` przechodzi).
 
-**Wyjątek.** Tylko sesja główna: prefiks `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>` przepuszcza odmowę tej komendy (także wnętrze `bash -c`), ślad w `.skillsync/hook-exceptions.jsonl` (`kind: publish`). Wyjątek wolno dodać tylko po jawnym poleceniu użytkownika. Dla reguły `merge` powód musi zawierać cytat polecenia użytkownika (niepusty fragment w „…”, “…” albo "…"), inaczej odmowa; hak nie umie sprawdzić, czy cytat jest prawdziwy. Podumysłom prefiks nie pomaga. Ten sam prefiks zdejmuje też bramkę skanu sekretów przed pushem.
+**Katalog komendy.** `cd` zmienia katalog tylko bezwarunkowo (początek, po `;` albo nowej linii, w łańcuchu samych `&&`, poza potokiem, podpowłoką i blokiem `if`/`for`/`{ }`); w innych przypadkach hak ocenia push w każdym katalogu-kandydacie i odmawia, gdy którykolwiek daje odmowę. `git -C <literalna ścieżka>` do istniejącego katalogu daje znany katalog. `env -C`, `sudo -D`, `systemd-run --working-directory` oraz `git -C` i `cd` do katalogu nieistniejącego albo podanego zmienną lub podstawieniem: katalog nieznany, cel z zapytania nierozstrzygalny. Rozbiór schodzi w `$(…)` i odwrotne apostrofy (także zagnieżdżone), `<(…)` i `>(…)`, `$((…))` i `((…))`, ciała heredoców z niecytowanym ogranicznikiem (cytowany `<<'EOF'` to tekst), cele here-stringów i przekierowań, `bash|sh|zsh -c` (także `bash.exe`), `eval`, opakowania (`timeout`, `env`, `nice`, `sudo`, `flock`…) i listy poleceń, do 4 poziomów; filtr wstępny czyta tekst po zdjęciu `\` i cudzysłowów (`g\it`, `gi""t`).
+
+**Limit katalogów.** Katalogów-kandydatów po `cd` jest co najwyżej 32; każdy `cd`, który może nie dosięgać dalszych komend (w podpowłoce, w potoku, warunkowy), podwaja ich liczbę, więc pięć niezależnych grup `(cd a; ls);` przed pushem się mieści, szósta nie. Ponad limit hak przestaje śledzić katalogi, a **każdy** `git push` w tekście komendy, także ten przed grupami, jest odmową jako cel nierozstrzygalny (komunikat „za dużo katalogów po `cd` (limit 32)”), w każdej dostawie i u podumysłów; sesja główna przepuszcza go wyjątkiem z prefiksem przy samym `git push`. Komenda bez `git push` nie jest przez to odmawiana, a `gh api` i `gh pr create` zapisujące na niechronioną gałąź przechodzą (ich cel nie zależy od katalogu). Komenda z pushem i 3000 grup kończy się odmową w próbie po ok. 4 s.
+
+**Wyjątek.** Tylko sesja główna: prefiks `SKILLSYNC_GUARD_EXCEPT='<powód>' <komenda>` przepuszcza odmowę tej komendy (także wnętrze `bash -c`), ślad w `.skillsync/hook-exceptions.jsonl` (`kind: publish`). Wyjątek wolno dodać tylko po jawnym poleceniu użytkownika. Dla reguły `merge` i dla zwykłego pusha na inną gałąź chronioną w `direct` powód musi zawierać cytat polecenia użytkownika (niepusty fragment w „…”, “…” albo "…"), inaczej odmowa; hak nie umie sprawdzić, czy cytat jest prawdziwy. Wymuszony push z wyjątkiem przechodzi bez cytatu. Podumysłom prefiks nie pomaga. Ten sam prefiks zdejmuje też bramkę skanu sekretów przed pushem.
 
 **Błąd własny** granicy: fail-open z komunikatem na stderr i w kontekście modelu; porażka zapytań gita daje cel nierozstrzygalny, czyli odmowę.
 
 **Znane granice.** To siatka przeciw pomyłce, nie granica bezpieczeństwa; pełną ochronę daje ochrona gałęzi na hoście. Hak nie widzi:
 - poleceń poza tekstem komendy: `python -c`, `perl`, skryptów, potoków i heredoców do powłoki (`… | sh`, `bash <<EOF`), zmiennych jako komendy (`$CMD`), aliasów gita i `gh`, quotingu `$'…'`;
-- komend za opcją opakowania, której hak nie rozpoznaje: opcje opakowań rozbiera tylko w części, więc wartość nieznanej opcji bierze za nazwę komendy albo słowo komendy za wartość opcji bez wartości lub z wartością opcjonalną; skróty opcji długich też nie są rozpoznawane (np. `sudo --us root`, `sudo --login-class`, `systemd-run -G`, `-d`, `--uid`; `env -iC`, `-iu`, `-S` i `--split-string=` z doklejoną wartością; `nice --adjustment`, `ionice --class`; `xargs --max-lines`, `--eof`; `exec -a`; `/usr/bin/time -o`);
+- komend za opcją opakowania, której hak nie rozpoznaje: zna opcje z tabeli arności każdego opakowania i jednoznaczne skróty długich opcji `sudo`, a wartość nieznanej opcji albo nieznanego skrótu może wziąć za nazwę komendy albo pominąć zmianę katalogu (np. `env -a`, `env --ch=`, `systemd-run --working-dir=`, `systemd-run -M` i `--service-type` z osobną wartością, `time -f`, `nice --adj`, `timeout -vk`, `flock -nw`, `xargs -J` w wersji BSD). Słowo złożone z samych `${NAZWA}` hak pomija tylko wśród opcji i przypisań `env` (także w napisie `-S`); na początku komendy i za innym opakowaniem bierze je za nazwę komendy (`${X} cat .env` i `sudo ${X} cat .env` przechodzą). Napisy `env -S` zagnieżdżone ponad budżet pracy zostają nieprzeczytane: komenda przechodzi z ostrzeżeniem w kontekście modelu. To samo dotyczy usuwania, granicy commitu podumysłu, bramki skanu sekretów i [plików z sekretami](#pliki-z-sekretami);
 - ustawień w konfiguracji: `push.followTags` (także `-c push.followTags`), `push.pushOption` (np. `merge_request.merge_when_pipeline_succeeds` bez `-o`), zapisów do `.git` innym narzędziem niż `git config`;
 - innych dróg zapisu: inne mutacje GraphQL, `curl` i inne klienty HTTP, `az rest`, `az devops invoke`, `gh release delete`, `gh repo sync --force`, zdjęcie ochrony gałęzi przez API, `git subtree push`, `git send-pack`, `--recurse-submodules` (push podmodułów), tag istniejący tylko na zdalnym przy `feat:v1.0`;
 - PowerShella ani innych narzędzi niż `Bash`; hostów bez haków (Codex, Copilot, Cursor);
 - worktree bez zlinkowanych ustawień (`.claude/settings.local.json`) nie ma haka;
 - hak stosuje dostawę i bazę projektu sesji także po `cd` albo `git -C` do innego repozytorium;
 - wyłącznik `hooks.publish_boundary: off` i edycja ustawień haków przez agenta (agent może zmienić manifest albo `settings.local.json`);
+- podstawień, tekstów `bash -c` i `eval` głębiej niż 4 poziomy (push na piątym przechodzi, także w bramce skanu) oraz dalszej części podstawienia po `case … wzorzec)` bez nawiasu otwierającego (`echo $(case x in a) git push --force origin main;; esac)` przechodzi);
+- limitu katalogów poza `git push`: ponad limit nie są odmawiane ani `gh api` zapisujące na niechronioną gałąź, ani `gh pr create`, a komenda bez pusha z tysiącami grup `(cd a; ls);` może przekroczyć limit czasu wpisu haka (10 s; w próbie ponad 10 s przy 2000 grup), a skutek przekroczenia zależy od hosta;
 - semantyka bash: ogranicznik heredoca zamykany `EOF)` przyjmuje hak, a zsh go nie akceptuje; bardzo głęboko zagnieżdżone nawiasy (`((((…`) kończą się błędem własnym, czyli fail-open.
 
-Fałszywe odmowy, które zostają: pole `branch` z pliku (`-F branch=@plik`, `--input`) poza GraphQL liczy się jak brak pola, klamry w cudzysłowie są rozwijane (`git push origin '{feat,main}'`), przy niezamkniętym `$(` każda linia jest oceniana osobno (także linie ciał heredoców), `{ cd x && git push; }` i `cd` do katalogu tworzonego w tej samej komendzie dają unię katalogów, po bloku `if … elif … fi` hak może uznać dalsze `cd` za warunkowe i też ocenić unię katalogów, `sudo git push` i `cd "$(git rev-parse --show-toplevel)" && git push` dają cel nierozstrzygalny. Wyjście: jawny refspec `źródło:cel` albo osobna komenda ([upgrading](upgrading.md)).
+Fałszywe odmowy, które zostają: pole `branch` z pliku (`-F branch=@plik`, `--input`) poza GraphQL liczy się jak brak pola, klamry w cudzysłowie są rozwijane (`git push origin '{feat,main}'`), przy niezamkniętym `$(` każda linia jest oceniana osobno (także linie ciał heredoców), `{ cd x && git push; }` i `cd` do katalogu tworzonego w tej samej komendzie dają unię katalogów, dwie podpowłoki z różnymi względnymi `cd` przed `git push origin develop` (bez `:`) dają cel nierozstrzygalny także dla bazy, szósta taka grupa przekracza limit katalogów, `git switch main && git push origin main` jest odmową, choć po przełączeniu cel byłby bieżącą gałęzią (hak nie zna gałęzi po zmianie w tej samej komendzie), po bloku `if … elif … fi` hak może uznać dalsze `cd` za warunkowe i też ocenić unię katalogów, `sudo git push` i `cd "$(git rev-parse --show-toplevel)" && git push` dają cel nierozstrzygalny. Wyjście: jawny refspec `źródło:cel` albo osobna komenda ([upgrading](upgrading.md)).
+
+## Pliki z sekretami
+
+W każdym projekcie z Claude Code `link` włącza blokadę odczytu plików z sekretami (`hooks.guard_secrets: deny|off`, domyślnie `deny`; własne wzorce i wyjątki: `hooks.secret_files` i `hooks.secret_allow`, [manifest](manifest.md#wzorce-plików-z-sekretami)). Działają dwa mechanizmy: reguły hosta (blok `Read(…)` w `permissions.deny` pliku `.claude/settings.local.json`, [architecture](architecture.md#reguły-dla-plików-z-sekretami-i-zapis-ustawień)) oraz część haka `guard-commands.py` dla `Bash`. Obie biorą wzorce z jednej listy (`skillsync_workflow/data/secret-files.json`, kopia w `.claude/hooks/secret-files.json`). To **siatka przeciw pomyłce i prostemu wstrzykniętemu poleceniu, nie granica bezpieczeństwa**.
+
+### Chronione pliki
+
+| Grupa | Wzorce | Wyjątki |
+|---|---|---|
+| projektowe (nazwa pliku na każdej głębokości, bez rozróżniania wielkości liter) | `.envrc`, `.env`, `*.env`, `.env.*`, `.npmrc`, `*.credentials.json`, `ConnectionString.config` i wpisy `secret_files` | pliki wzorcowe `*.example`, `*.sample`, `*.template` oraz `secret_allow` |
+| katalog domowy | `~/.ssh/**`, `~/.aws/**`, `~/.azure/**`, `~/.config/gh/**`, `~/.config/gcloud/**`, `~/.kube/config`, `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, `~/.nuget/NuGet/NuGet.Config` | brak: ani `secret_allow`, ani pliki wzorcowe ich nie zdejmują |
+
+Plik typu `example.env` pasuje do `*.env` i jest chroniony. `~/.ssh/config` i klucze publiczne też są niedostępne dla narzędzi czytających.
+
+### Reguły hosta
+
+Kolejność w bloku: wzorce projektowe (`Read(**/…)`), wyjątki (`Read(!**/…)`), na końcu katalog domowy (`Read(~/…)`), więc żaden wyjątek nie stoi za regułą domową. Blok stoi na początku `permissions.deny`, więc nasze `!` nie zdejmują reguł użytkownika, które są za nim. Reguły projektowe są względne: host chroni pliki pod katalogiem sesji. Składnia hosta nie ma wzorca „tylko plik”, więc katalog o nazwie pasującej do wzorca (np. virtualenv `.env/`) jest dla niego chroniony w całości; wyjście: zmiana nazwy katalogu albo `guard_secrets: off`. Reguły obejmują też narzędzia edycji, więc agent nie utworzy ani nie zmieni pliku `.env` narzędziem; `cp .env.example .env` przechodzi.
+
+Zachowanie hosta zaobserwowano na regułach wpisanych ręcznie (Claude Code 2.1.332, Linux):
+
+- `Read` oraz `cat`, `head`, `grep <plik>` i `base64` na chronionym pliku są odmawiane, bez rozróżniania wielkości liter; odmawiane są też `ls` i `stat` (hak je przepuszcza);
+- przechodzą `source`, `--env-file`, `ssh -i`, `git add`, `git check-ignore`, `test`, `chmod`, `rm`, `echo .env >> .gitignore` i `cp .env.example .env`;
+- `git show :.env` host przepuszcza (zatrzymać ma go hak);
+- poza katalogiem sesji `Read` i `cat` chronionego pliku projektu przechodzą przez hosta;
+- `grep -r` i `python3 -c` czytają chronioną treść;
+- `!` z `.claude/settings.json` i z ustawień użytkownika nie zdejmuje naszego bloku, a `!` za blokiem w tym samym pliku zdejmuje;
+- przy włączonym sandboxie hosta podprocesy nie czytają chronionych plików (także `~/.netrc`), również przy ładowaniu do środowiska: `set -a; . ./.env` kończy się brakiem dostępu. Reguły mogą więc odciąć podprocesy od `~/.ssh`, `~/.npmrc` i `.env`; token w sandboxie ładuj przez `direnv` przed startem sesji.
+
+**Potwierdzono** (próba na żywym hoście, Claude Code 2.1.332, Linux, ustawienia wygenerowane przez `link`, `delivery: direct`): host stosuje zapisane reguły `Read` (odmowa `.env`, `sub/x.env`, `.env.production`, `~/.ssh`, `~/.kube`; `.env.example` przechodzi), a hak odmawia komend z tabeli próby (m.in. `cat`, `head`, `grep`, `base64` i `< plik` na `.env`, `~/.netrc`, plik poza katalogiem sesji, `git show :.env`, `cp -r ~/.kube`, `tar cf h.tar ~`, `git commit -F .env`, `git push origin main`, `$(git push …)`) i przepuszcza komendy kontrolne. Jedyne odstępstwo to granica opisana niżej: `cat $(echo .env)` przechodzi. **Nie potwierdzono** zachowania na Windows i macOS, przy `@plik` oraz w narzędziach `Grep` i `Glob`. Inna wersja hosta może działać inaczej.
+
+### Hak
+
+Argumenty `--secrets deny`, `--secret-file`, `--secret-allow`. Odmowa (exit 2, komunikat z nazwą pliku i drogą wyjścia: dla pliku projektu plik wzorcowy, prośba do użytkownika i `hooks.secret_allow`, dla listy katalogu domowego tylko prośba do użytkownika) obowiązuje w sesji głównej i u podumysłów, także za rozpoznanymi opakowaniami, w `bash -c`, `eval`, `$(…)`, `<(…)` i `>(…)`, w podstawieniach w here-stringu i w heredocu z niecytowanym ogranicznikiem oraz przy `< plik`, niezależnie od `hooks.guard_delete`. `SKILLSYNC_GUARD_EXCEPT` jej **nie zdejmuje**: zmienić to może tylko manifest albo wyłącznik. Hak ocenia nazwy plików wszędzie, także poza katalogiem sesji, ocenia tylko pliki (nie katalogi, poza źródłami kopii i archiwów: katalogami z listy domowej, `~/.config`, `~/.kube`, `~/.docker`, `~/.nuget` i samym katalogiem domowym) oraz nazwane argumenty znanych komend, nie każde słowo komendy.
+
+| Odmowa, gdy chroniony plik jest | Komendy i argumenty |
+|---|---|
+| czytanym argumentem | `cat tac nl head tail less more bat batcat strings xxd od hexdump base64 base32 sort uniq cut paste comm diff fold column rev openssl` |
+| źródłem dowiązania lub podziału | `ln link split csplit` |
+| źródłem kopii lub archiwum | `cp mv install rsync scp tar zip` (źródła), `dd if=` |
+| plikiem czytanym po wzorcu lub programie | `grep egrep fgrep rg ag awk gawk sed jq yq` (pierwszy argument to wzorzec albo program, chyba że `-e` lub `-f`; plik po `-f` też) |
+| treścią wysyłaną | `curl` (`-d`, `--data*` poza `--data-raw` i `--json` z `@plik`, `--data-urlencode nazwa@plik`, `-F x=@plik` (także lista po przecinku) i `x=<plik`, `-T`, `-K`), `wget --post-file` i `--body-file` |
+| treścią commita lub zgłoszenia | `git commit -F` i `--file`, `gh … --body-file` i `-F` (dla `gh api` i `gh workflow run` tylko pole `nazwa=@plik` z `-F` lub `--field`; `-f` i `--raw-field` pliku nie czytają), argumenty plikowe `gh gist create` i `gh gist new` |
+| katalogiem z listy domowej jako źródłem | `cp mv install rsync scp tar zip`: katalog z wzorca `~/…/**` (`~/.ssh`, `~/.aws`, `~/.azure`, `~/.config/gh`, `~/.config/gcloud`) albo katalog w nim, `~/.config` (nadrzędny `gh` i `gcloud`), `~/.kube`, `~/.docker`, `~/.nuget` oraz cały katalog domowy (np. `cp -r ~/.ssh …`, `tar c ~/.ssh`, `rsync -a ~/ host:`); `~`, `$HOME`, `${HOME}` i ścieżka bezwzględna, z ukośnikiem końcowym lub bez, bez rozróżniania wielkości liter; także `tar -C ~ -c .` i `cd ~ && cp -r . out` oraz `.` i `./`, gdy katalogiem sesji jest sam katalog domowy; `secret_allow` tego nie zdejmuje |
+| treścią z historii | `git show`, `diff`, `log` (tylko z łatą: `-p`, `-u`, `--patch`, `--patch-with-stat`, `--patch-with-raw`, `-L`), `blame`, `cat-file`, `grep` z `rev:ścieżka` albo ścieżką |
+| wejściem komendy | każda komenda z `< plik`, `N< plik`, `<> plik`, `N<> plik`, także `$(< plik)` |
+
+Przechodzą: pliki wzorcowe; `source`, `.`, `--env-file`, `direnv`; tożsamości (`ssh -i`, `scp -i`, `rsync -e 'ssh -i …'`); `ls`, `test`, `stat`, `rm`, `chmod`; `git add`, `status`, `check-ignore`; `tar` z `-t`, `-x` albo `-d`; cel zapisu (`cp x .env`, `scp host:x .env`, `zip .env.zip src`, `sort -o .env`, `openssl -out`, `dd of=`); wartość opcji wykluczającej (`--exclude`, `-x`, `-g '!…'`, `:!ścieżka`); wzorzec `grep` i teksty (`echo .env >> .gitignore`, opis commita). Ładowanie przez podstawienie (`export $(grep -v … .env | xargs)`, `$(cat .env)`) jest odczytem i dostaje odmowę z podpowiedzią `set -a; . ./.env; set +a`, które hak przepuszcza.
+
+Glob w argumencie hak rozwija jak powłoka (pliki z kropką tylko przy wzorcu z kropką), z limitem 1000 dopasowań na słowo i budżetem 4 s na całą komendę; istniejące dowiązanie ocenia także po celu; wzorzec z ukośnikiem na końcu (`cp -r */ out`) liczy tylko katalogi. Po przekroczeniu limitu albo budżetu nieocenione argumenty przechodzą z komunikatem widocznym dla modelu; budżet nie jest sprawdzany między ocenami kolejnych dopasowań jednego katalogu.
+
+**Katalogi.** Katalogi-kandydatów po `cd` i `pushd` hak liczy jak [granica publikacji](#granica-publikacji); `cd --`, `-L`, `-P`, `-e` i `-@` nie zasłaniają celu. Limit to 32 kandydatów. Ponad limit zostają: katalog startowy, do 16 najkrótszych katalogów, z których da się sięgnąć listy domowej (sam katalog domowy i katalogi pod pierwszym członem jej wzorców, np. `~/.ssh`, `~/.aws`, `~/.azure`, `~/.config`), oraz najnowsze; reszta to katalog nieznany, do końca komendy i z komunikatem. W katalogu nieznanym (ponad limit, `env -C`, `sudo -D`, `systemd-run --working-directory`, `cd` do zmiennej nieznanej hakowi; znane zmienne `$HOME` i `${HOME}` liczą się jak `~`, a `$PWD`, `$OLDPWD` i formy z podstawieniem wartości (`${HOME:-/x}`) są nieznane: `cd "${HOME:-/x}/.ssh" && cat id_ed25519` przechodzi bez komunikatu) względną nazwę hak ocenia tylko po wzorcach projektowych i `secret_files`, bez listy domowej (`env -C ~/.ssh cat id_ed25519` przechodzi bez komunikatu), a względny glob, który powłoka może rozwijać w takim katalogu, hak sprawdza tylko w katalogach znanych i bez trafienia przepuszcza z komunikatem.
+
+**Bramka skanu sekretów.** Komenda złożona z samego przekierowania wejścia (`< plik`) liczy się w niej jak osobne polecenie, więc `gitleaks … && < plik; git push` jest odmową. Bramka (odmowa `git push` po skanie `gitleaks` albo `leakcheck` połączonym przez `|`, `;`, `&` lub nową linię; niezależna od `--mode`) widzi `git push` także w `$(…)` i odwrotnych apostrofach (też zagnieżdżonych), `<(…)` i `>(…)`, `$((…))`, ciele heredoca z niecytowanym ogranicznikiem, celu here-stringu i przekierowania, `bash -c` i `eval` (także za opakowaniami, `bash.exe`), do 4 poziomów. Skan w podstawieniu obowiązuje do jego końca, a skan sprzed podstawienia obejmuje je wewnątrz (`gitleaks … && echo $(git push …)` przechodzi, `gitleaks … | tail; echo $(git push …)` jest odmową). Granice: skan w podstawieniu i push poza nim (`x=$(gitleaks dir .); git push` przechodzi), push głębiej niż 4 poziomy i po `case … wzorzec)` bez nawiasu otwierającego. Fałszywa odmowa: `gitleaks … && cat <<EOF` z `$(git push)` w ciele heredoca (ciało liczy się po nowej linii). Prefiks `SKILLSYNC_GUARD_EXCEPT` przy `git push` zdejmuje bramkę.
+
+Fałszywe odmowy, które zostają: `git cat-file -e`, `-t` i `-s` oraz `git diff --name-only`, `--quiet` i `--stat` na chronionej ścieżce; `git diff ':/opis .env'` bez drugiej rewizji (wyszukiwanie commita po opisie zakończonym chronioną nazwą); glob za `tar -C katalog` hak rozwija w tym katalogu, choć powłoka rozwija go w katalogu sesji; kopia, archiwum albo przeniesienie całego `~`, `~/.kube`, `~/.docker` albo `~/.nuget` (`cp -r ~ backup`, `tar czf h.tgz ~`, `mv ~/.nuget …`, także z `--exclude .kube`), `rsync -n --list-only ~/.kube host:` i `cp -r "~/.kube" out` (powłoka nie rozwija tyldy w cudzysłowie), a w sesji z katalogiem roboczym w `~` każda kopia lub archiwum z `.` albo `./` (`tar czf a.tgz .`, `cd ~ && zip -r a.zip .`). Podkatalogi przechodzą (`~/.nuget/packages`, `~/.docker/contexts`, `~/.kube/cache`); kopię całości wykonuje użytkownik.
+
+**Błąd własny** (także brak albo błąd listy wzorców obok haka): komenda przechodzi z komunikatem widocznym dla modelu; reguły hosta zostają, a `doctor` zgłasza błąd listy.
+
+### Znane granice blokady
+
+Blokada nie obejmuje m.in.:
+
+- komend czytających spoza tabeli (`pr`, `fmt`, `expand`, `iconv`, `gzip -c`, `ed`, `vim -es`, `bash -v .env`), w tym podkomend gita (`format-patch`, `stash show -p`, `whatchanged`, `diff-tree`, `difftool`, `annotate`, `archive`);
+- plików wskazanych opcją spoza tabeli (`curl -H @plik`, `-b`, `--variable x@plik`, `file://…`, `tar -T`, `rsync --files-from`, `sort --files0-from`) oraz zawartości archiwum (`tar xOf kopia.tar .env`);
+- wzorca ścieżki gita bez pasującego pliku w drzewie roboczym, gdy sam jego tekst nie jest chronioną nazwą: `git log -p -- '.env*'` i `'.env?'` przechodzą, choć historia może mieć taki plik (`'*.env'` jest odmawiane);
+- `:/…` przed `--` w `git show` i `git log`, a w `git diff` obok drugiej rewizji (hak bierze to za wyszukiwanie commita po opisie: `git show :/.env`, `git diff :/.env HEAD`);
+- podstawień oraz tekstów `bash -c` i `eval` zagnieżdżonych głębiej niż 4 poziomy, a także dalszej części podstawienia po `case … wzorzec)` bez nawiasu otwierającego (`ls $(case x in a) cat .env;; esac)`);
+- `grep -r` i innych czytników bez nazwy pliku, `git diff` i `git log -p` bez ścieżki;
+- poleceń poza tekstem komendy: `python -c`, `perl`, skryptów i interpreterów, `subprocess`, potoków do powłoki (`… | sh`), aliasów gita, `git $X`, `find -exec`, nazw plików z wejścia `xargs`;
+- nazw pochodzących w całości ze zmiennych (`cat "$PLIK"`) ani żadnej nazwy, której ostatni człon zawiera podstawienie lub zmienną nieznaną hakowi (hak zna tylko własne środowisko, nie przypisania z tej samej komendy), choćby reszta pasowała: `cat $NIEUSTAWIONA.env`, `E=; cat .env$E`, `cat .env$(true)` i `cat $(echo .env)` (nazwę składa dopiero powłoka z wyniku podstawienia) przechodzą bez komunikatu; hak chroni przed pomyłką agenta, nie przed celowym zaciemnianiem. Gdy nieznany jest tylko katalog, hak ocenia samą nazwę, bez listy domowej (`cat "$KATALOG/.env"` odmawia, `cat "$KATALOG/id_ed25519"` przechodzi);
+- zdalnego źródła kopii (`scp host:.env x`, `rsync host:.env x`);
+- kopii i archiwów całego katalogu projektu (`tar czf x.tgz .`, `zip -r x.zip .`, `rsync -a . host:`, `cp -r . /tmp/x`): zabierają `.env`, bo hak ocenia pliki, a z katalogów tylko źródła z listy domowej;
+- skróconych opcji z wartością (`tar --dir=$HOME .ssh`: `--dir` to skrót `--directory`, hak zna tylko pełną nazwę), pliku po `xargs -a` i opakowań oraz czytników spoza tabeli (`fakeroot`, `su -c`, `watch`, `taskset`, `unshare`, `busybox cat`, `fish -c`, `bsdtar`, `gtar`, `gcat`);
+- kombinacji nawiasów klamrowych ponad limit 64 słów, gdy chroniona nazwa powstaje dopiero ze złożenia kilku grup: przechodzą z komunikatem (`cat {x,.}{x,e}{x,n}{x,v}{,}{,}{,}`; jawna chroniona nazwa wśród alternatyw jest odmawiana, o ile mieści się w pierwszych 16 grupach i 512 słowach (dalsze grupy biorą pierwszy element), sekwencje `{a..z}` i `{1..9}` hak rozwija, w kandydatach ocenia najwyżej 16 grup i 512 słów); w poleceniu pusha ponad limit to odmowa;
+- `HOME` w stylu MSYS (`/c/Users/x`) na Windows: lista domowa jest liczona od ścieżki natywnej, zachowanie niezweryfikowane;
+- lokalizowanego napisu `$"…"` (jak `$'…'`);
+- kopii i wysyłki, które nie biorą źródła z komendy kopiującej katalog: `ln -s ~/.ssh l` (dowiązanie katalogu), `tar -T lista`, `rsync --files-from`, `gh release upload`, `gh release edit --notes-file`, `gh api --input plik`, `gh secret set -f`, `git tag|notes|merge -F`, `git commit -t`, `glab … -F`; katalogów zawierających plik listy, które nie są wzorcem `…/**` ani `~/.kube`, `~/.docker`, `~/.nuget` (`cp -r ~/.nuget/NuGet out` przechodzi), i podkatalogów tych trzech (`cp -r ~/.kube/cache out` przechodzi); innych katalogów domowych niż lista (`~/.gnupg`), glob `~/*` (bez plików z kropką), katalogu nadrzędnego katalogu domowego (`cp -r ../ out`) i katalogu nieznanego hakowi (`env -C ~ cp -r .ssh out`, `cd "$X" && cp -r . out`, `cp -r "$ZMIENNA" out`);
+- listy `~/.kube`, `~/.docker` i `~/.nuget` jako źródeł kopii: to stała w haku (`SECRET_HOME_TREES`), a nie wpis `secret-files.json`, więc `hooks.secret_files` jej nie rozszerza;
+- globów `[^x]` i `[[:alpha:]]`, zapisu `$'…'` i ścieżek `//?/` w globie na Windows;
+- obiektów gita czytanych po identyfikatorze;
+- argumentów po przekroczeniu limitu dopasowań lub czasu (przepuszczenie z komunikatem);
+- ładowania do środowiska i wypisania zmiennych (`set -a; . ./.env`, potem `env`);
+- narzędzi innych niż `Bash` i czytników hosta (np. `Monitor`), w tym PowerShella;
+- plików poza katalogiem sesji w regułach hosta; podprocesów bez sandboxa (natywny Windows nie ma sandboxa);
+- Codexa, Copilota i innych hostów bez blokady;
+- manifestu z repozytorium, który może wyłączyć blokadę (`hooks.guard_secrets: off`), ani agenta, który dopisze wyjątek w manifeście i uruchomi `link` albo zmieni ustawienia i hak;
+- reguły użytkownika z `!` za blokiem w tym samym pliku, która osłabia nasz blok (`doctor` ostrzega);
+- projektu w podkatalogu repozytorium (hak szuka skryptu w korzeniu gita) i świeżego worktree przed `link`.
+
+Granice zapisu reguł:
+
+- `permissions.deny`: wpis o kształcie reguły generatora wpisany ręcznie między znaczniki zostanie usunięty. Przy `off` (i `claude: false`) w układzie z drugą parą znaczników (`begin`, nasze reguły, `end`, `begin`, reguła użytkownika, `end`) po usunięciu pierwszego odcinka druga para staje się blokiem, więc reguła użytkownika o kształcie reguły generatora też znika; inne wpisy zostają;
+- generator odrzuca więcej wzorców, niż potrzebuje sama składnia nazwy pliku ([manifest](manifest.md#wzorce-plików-z-sekretami)); odrzucony wpis `secret_files` **nie jest chroniony**;
+- ostrzeżenie o zbyt szerokim wyjątku pada tylko, gdy `secret_allow` pokrywa cały wzorzec wbudowany; wyjątek częściowy (np. `.env.local`) nie ostrzega;
+- przy `off` i uszkodzonej liście wzorców w paczce reguły katalogu domowego nie są rozpoznawane jako nasze i zostają za usuniętymi znacznikami;
+- wartości argumentów haka są cytowane dla powłoki POSIX (`shlex.join`); przy uruchomieniu komendy przez `cmd.exe` apostrofy nie cytują;
+- kopia `settings.local.json.skillsync-backup` powstaje z uprawnieniami z `umask`, nie oryginału;
+- atomowa zamiana pliku ustawień (`os.replace`) nie przenosi list ACL ani twardych dowiązań oryginału.
 
 ## Granica zapisu `link`
 
@@ -246,6 +386,10 @@ Maska sekretów (`common.redact`) obejmuje raporty JSON CLI, stronę statusu, `d
 - Tam, gdzie konto nie może się zalogować (`approver` poza originem strony, w tym cały serwer z `--single-origin`; z `--allow-plain-login` zwykłe HTTP dla kont, których ta flaga nie wpuszcza; bez flagi zwykłe HTTP odmawia przed sprawdzeniem hasła i niczego nie liczy), dobre hasło liczy się jak próba: nie czyści licznika, kończy się na tym samym limicie (429) i podnosi alert konta `approver`. Ryzyko pozostające: odpowiedzi są różne (403 z drogą do logowania dla dobrego hasła, 401 dla złego albo nieznanego adresu, bez ujawniania, które adresy są kontami), więc w ramach limitu taki kanał odróżnia dobre hasło od złego.
 - Ciało żądania tras logowania (`/_api/v1/login`, `logout`, `password`, `handoff` i `POST /_handoff`) ma jeden limit czasu na całość (10 s): klient wysyłający po bajcie nie przedłuża go i dostaje 408 `body_timeout`.
 - `run/audit.jsonl` ma limit rozmiaru (5 MiB); pełny plik staje się `audit.jsonl.1`, zostają cztery starsze (`.1`–`.4`), najstarszy znika. Pola tekstowe są przycinane do 300 znaków, a linie odmów (`consent_refused`, `login_refused`, `login_limited`, `password_refused`) jednego źródła są ograniczone do 120 na minutę (reszta liczona w `suppressed`); zgody nie są pomijane. Ryzyko, które zostaje: nawet jedno źródło może w ciągu kilku do kilkunastu godzin (szacunek) zapełnić audyt odmowami i wypchnąć starsze wpisy, także zgody, a wiele adresów (np. wielu sieci IPv6) robi to szybciej, więc audyt, który ma przetrwać, trzeba kopiować poza maszynę. Gdy odłożenie się nie udaje (np. na Windows plik trzyma inny program), serwer dopisuje dalej do dwukrotności limitu, a potem traktuje audyt jako niedostępny, więc zgody są odrzucane (503 `audit_unavailable`), a konto `approver` się nie zaloguje. Narzędzie zbierające audyt powinno czytać także starsze pliki. Limit czasu nie obejmuje linii żądania i nagłówków (limit 30 s na odczyt) ani ciał tras zapisu zalogowanych kont.
+
+## Błędy trackera (`skillsync tracker`)
+
+Błąd połączenia albo odpowiedzi wbudowanego sterownika (`github`, `jira`, `azure`) daje `BLOCKED` ze stałym komunikatem, bez tracebacku. Sterownik zamienia taki błąd na wyjątek niosący tylko nazwę klasy błędu, kod HTTP, informację o przekroczeniu czasu albo stały komunikat sterownika (`summary`), bez treści odpowiedzi, nagłówków i adresu, bo serwer albo pośrednik może odesłać w niej nagłówek `Authorization`. Granice: udana odpowiedź nie jest maskowana pod kątem tokenu ponad zwykłe czyszczenie raportu, a wyjście adapterów uruchamianych jako komendy należy do tych komend.
 
 ## Zgłoszenia do trackera (`skillsync feedback`)
 

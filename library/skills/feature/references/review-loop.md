@@ -82,6 +82,11 @@ Challenger pomysłu i `pre-implement` są poza licznikiem rund. Kolejność w ak
 - Id uwag nadaje orkiestrator: `R<numer pliku>-<n>`. Rozstrzygnięcia w tabeli `Id | Waga | Opis | Rozstrzygnięcie | Powroty`.
 - Profil `kod`: poprawki robi właściciel kodu albo testu (wznowiony agent kroku), potem testy dotkniętych obszarów
   (szerzej, gdy zmienił się wspólny kontrakt), a w pętli końcowej zestaw końcowy, zanim ruszy kolejna runda.
+- Druga z rzędu runda z nowym blockerem albo majorem tej samej klasy (kolejna ścieżka tej samej szkody, także powstała
+  z poprzedniej poprawki): nie łataj pojedynczej ścieżki. Przed następną poprawką wyznacz jedno miejsce, przez które
+  przechodzą wszystkie, dodaj test macierzowy (przejście × chroniony stan) i zapisz to w planie. Gdy takiego miejsca nie
+  da się wskazać albo zmienia ono zachowanie lub zakres, zapytaj użytkownika. Limit rund i warunki STOP obowiązują
+  bez zmian.
 
 ## Stop i bezpieczniki
 

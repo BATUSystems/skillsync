@@ -44,7 +44,9 @@ poleceniem `skillsync prototype restore <projekt> <slug> --screen sN --from N --
 ## Akceptacja
 
 Ekran albo cały projekt akceptuje człowiek z rolą akceptującego albo programisty: w interfejsie albo poleceniem `skillsync prototype accept`
-(hasło wpisane w terminalu). Zmiana ekranu po akceptacji unieważnia ją. Bramka `skillsync prototype gate` sprawdza przed
+(hasło wpisane w terminalu) albo linią z oferty (`skillsync prototype accept <projekt> <slug> --offer`) wpisaną w czacie sesji
+agenta, która ją złożyła (agent przekazuje ją dosłownie przez `--chat`; działa po ustawieniu `prototype.chat_acceptor` w configu
+maszyny przez człowieka). Zmiana ekranu po akceptacji unieważnia ją. Bramka `skillsync prototype gate` sprawdza przed
 implementacją, czy każdy ekran ma aktualną akceptację.
 
 ## Gdzie zmieniać treść, style i motyw

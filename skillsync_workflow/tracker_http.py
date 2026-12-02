@@ -1,11 +1,33 @@
 """Small HTTPS tracker drivers with a common issue result contract."""
 import base64
+from http.client import HTTPException
 import json
 import os
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class TrackerError(ValueError):
+    """A failed request with a constant message: the answer, the headers and the address of a server may carry the token.
+
+    `summary` is the reason a caller may show: a status code, a time-out, the class of the error or a fixed text of the driver, never a
+    text of the server."""
+
+    def __init__(self, message, summary):
+        super().__init__(message)
+        self.summary = summary
+
+
+def _summary(error):
+    if isinstance(error, HTTPError):
+        return f'HTTP {int(error.code)}'
+    if isinstance(error, TimeoutError) or (isinstance(error, URLError) and isinstance(error.reason, TimeoutError)):
+        return 'timed out'
+    if isinstance(error, URLError):
+        return f'network error ({type(error.reason).__name__})'
+    return f'the read failed ({type(error).__name__})'
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -25,12 +47,18 @@ def _request(url, headers, method='GET', payload=None, timeout=30):
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('Tracker endpoints require HTTPS without URL credentials')
     data = json.dumps(payload).encode() if payload is not None else None
-    request = Request(url, data=data, headers=headers, method=method)
-    with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-        body = response.read(2 * 1024 * 1024 + 1)
-        if len(body) > 2 * 1024 * 1024:
-            raise ValueError('Tracker response exceeds size budget')
-        return json.loads(body) if body else None
+    try:
+        request = Request(url, data=data, headers=headers, method=method)
+        with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+            body = response.read(2 * 1024 * 1024 + 1)
+            if len(body) > 2 * 1024 * 1024:
+                message = 'Tracker response exceeds size budget'
+                raise TrackerError(message, f'the driver refused: {message}')
+            return json.loads(body) if body else None
+    except TrackerError:
+        raise
+    except (HTTPException, OSError, ValueError, RecursionError) as exc:
+        raise TrackerError(f'tracker request failed ({type(exc).__name__})', _summary(exc)) from None
 
 
 def invoke(provider, operation, params, timeout=30):

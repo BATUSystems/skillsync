@@ -82,6 +82,10 @@ The idea challenger and `pre-implement` are outside the round counter. Order in 
 - Finding ids are assigned by the orchestrator: `R<file number>-<n>`. Resolutions in the table `Id | Severity | Description | Resolution | Returns`.
 - `code` profile: fixes are made by the owner of the code or test (the step's resumed agent), then tests of the affected areas
   (broader when a shared contract changed), and in the final loop the final suite, before the next round starts.
+- A second consecutive round with a new blocker or major of the same class (another path to the same harm, including one
+  created by the previous fix): do not patch the single path. Before the next fix, choose one place that all paths go
+  through, add a matrix test (transition × protected state) and record it in the plan. When no such place can be named,
+  or it changes behaviour or scope, ask the user. The round limit and STOP conditions apply unchanged.
 
 ## Stop and safeguards
 

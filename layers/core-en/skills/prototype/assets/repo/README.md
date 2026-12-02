@@ -44,7 +44,9 @@ with the command `skillsync prototype restore <project> <slug> --screen sN --fro
 ## Acceptance
 
 A screen or the whole project is accepted by a human with the acceptor or developer role: in the interface or with the command `skillsync prototype accept`
-(password typed in the terminal). A change to a screen after acceptance invalidates it. The gate `skillsync prototype gate` checks before
+(password typed in the terminal) or with the line of an offer (`skillsync prototype accept <project> <slug> --offer`) typed in the chat
+of the agent session that made it (the agent passes it on verbatim with `--chat`; it works once a person has set `prototype.chat_acceptor`
+in the machine config). A change to a screen after acceptance invalidates it. The gate `skillsync prototype gate` checks before
 implementation that every screen has a current acceptance.
 
 ## Where to change content, styles and theme

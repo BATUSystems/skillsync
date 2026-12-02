@@ -501,7 +501,25 @@
       return firstRule(ACCEPT_RULES, 'error', [status, code, data]);
     };
 
-    const VIA_SUFFIX = { cli: ' (CLI)', ui: ' (UI)' };
+    const VIA_SUFFIX = { cli: ' (CLI)', ui: ' (UI)', chat: ' (czat)' };
+
+    // Oferta akceptacji słowem w czacie (`chatOffer` z serwera): notka strony z ekranami, iteracją, kodem ze znacznikiem, terminem i gotową
+    // linią; null bez ważnej oferty albo po jej terminie (`now` w ms). Silnik niczego nie liczy: kod, znacznik i linię podaje serwer.
+    // `line` null, gdy treść zmieniła się od oferty (taka linia nie przejdzie). `time`: sformatowany termin albo null (wtedy zapisany).
+    const chatOfferNote = (offer, now, time) => {
+      if (!isObject(offer) || !isStr(offer.line) || !isStr(offer.code) || !isStr(offer.tag) || !isInt(offer.iteration) ||
+          !Array.isArray(offer.screens) || !offer.screens.length || !offer.screens.every(isStr) || !isStr(offer.expiresAt)) return null;
+      const expires = Date.parse(offer.expiresAt);
+      if (!isFinite(expires) || typeof now !== 'number' || expires <= now) return null;
+      const stale = offer.current === false;
+      return {
+        text: 'Akceptacja słowem w czacie: ' + (offer.mode === 'all' ? 'wszystkie ekrany (' : 'ekrany ') + offer.screens.join(', ') +
+          (offer.mode === 'all' ? ')' : '') + ' · iteracja ' + offer.iteration + ' · kod ' + offer.code + '-' + offer.tag +
+          ' · ważna do ' + (isStr(time) ? time : offer.expiresAt) + '. ' +
+          (stale ? 'Treść zmieniła się od oferty: ta linia nie przejdzie, poproś agenta o nową ofertę.' : 'Wpisz tę linię w czacie sesji agenta:'),
+        line: stale ? null : offer.line
+      };
+    };
     const acceptedLine = (entry, name, time) => {
       if (!isObject(entry)) return 'Zaakceptowano: nieznany';
       const who = isStr(name) ? name : (isStr(entry.who) ? entry.who : 'nieznany');
@@ -516,7 +534,7 @@
       panelEscape: panelEscape, tabTarget: tabTarget, doneMessage: doneMessage, closedOutcome: closedOutcome,
       projectSummary: projectSummary, screenBody: screenBody, unacceptBody: unacceptBody, classifyResult: classifyResult,
       writingNote: writingNote,
-      acceptedLine: acceptedLine
+      acceptedLine: acceptedLine, chatOfferNote: chatOfferNote
     });
   })();
 
@@ -1306,10 +1324,11 @@
         const screens = payload.screens;
         if (!isObject(screens)) return;
         const by = authorOf(operation);
-        const viaCli = payload.via === 'cli' && isStr(payload.who);
+        // `who` z payloadu dla akceptacji zapisanej przez agenta: `cli` (hasło w terminalu) i `chat` (słowo w czacie sesji, 2.2.0)
+        const viaWho = (payload.via === 'cli' || payload.via === 'chat') && isStr(payload.who);
         Object.keys(screens).filter((screen) => isStr(screens[screen])).forEach((screen) => {
           state.acceptance[screen] = Shapes.acceptEntry({
-            hash: screens[screen], by: by, who: viaCli ? payload.who : by, at: operation.at,
+            hash: screens[screen], by: by, who: viaWho ? payload.who : by, at: operation.at,
             iteration: isIntegral(payload.iteration) ? payload.iteration + 0 : null, scope: strOr(payload.scope, null),
             via: strOr(payload.via, null), opId: operation.id
           });
@@ -2404,7 +2423,9 @@
       baseVersion: null,     // wersja prototypu przy pierwszym wczytaniu strony (to ją widział użytkownik)
       baseScreens: emptyMap(), // hashe ekranów z tego wczytania
       stale: false,          // pliki prototypu zmieniły się po wczytaniu strony
-      writing: null          // marker „agent jeszcze pisze ekrany” z ostatniej odpowiedzi operations ({since, expiresAt}) albo null
+      writing: null,         // marker „agent jeszcze pisze ekrany” z ostatniej odpowiedzi operations ({since, expiresAt}) albo null
+      chatOffer: null,       // bieżąca oferta akceptacji słowem w czacie (`chatOffer`) albo null: nie ma jej, zużyta, zastąpiona, po terminie
+      chatCode: null         // kod treści wszystkich ekranów (`chatCode`, liczy serwer)
     };
     let pollTimer = null;
     let polling = Promise.resolve();
@@ -2511,6 +2532,8 @@
       }
       state.acceptance = isObject(json.acceptance) ? json.acceptance : state.acceptance;
       state.writing = isObject(json.writing) ? json.writing : null;   // zawsze nadpisywane: stary serwer bez pola = brak markera
+      state.chatOffer = isObject(json.chatOffer) ? json.chatOffer : null;   // też zawsze: brak pola (anonim, stary serwer) = brak oferty
+      state.chatCode = strOr(json.chatCode, null);
       state.loaded = true;
       Bus.emit('data', state);
     };
@@ -3319,6 +3342,9 @@
       } else if (isObject(s.writing) && s.mode !== 'file' && !PageState.embedded) {
         rows.push({ key: 'writing', role: 'status', text: writingText(s.writing), buttons: writingButtons(s) });
       }
+      const offer = !frozenInfo && s.mode !== 'file' && !PageState.embedded ?
+        Acceptance.chatOfferNote(s.chatOffer, Date.now(), isObject(s.chatOffer) ? Model.formatTime(s.chatOffer.expiresAt) : null) : null;
+      if (offer) rows.push({ key: 'chat-offer', role: 'status', text: offer.text, code: offer.line, buttons: [] });
       if (s.pollProblem === 'invalid_log' || s.pollProblem === 'needs_migration' || (s.pollProblem && s.mode === 'full' && !s.loaded)) {
         rows.push({ key: 'poll', role: 'alert', text: s.pollProblem === 'needs_migration' ?
           'Prototyp wymaga migracji do formatu v2: uruchom „skillsync prototype migrate”.' :
@@ -3352,13 +3378,15 @@
     const render = () => {
       const rows = describe();
       rows.forEach((row) => { if (!row.links) row.links = []; });
-      const next = JSON.stringify(rows.map((row) => [row.key, row.role, row.text, row.buttons.map((b) => b.label), row.links.map((l) => l.label + l.href)]));
+      const next = JSON.stringify(rows.map((row) => [row.key, row.role, row.text, row.code || null, row.buttons.map((b) => b.label), row.links.map((l) => l.label + l.href)]));
       if (next === signature) return;
       signature = next;
       const host = ToolbarUi.refs.banners;
       host.textContent = '';
       rows.forEach((row) => {
         const node = Dom.make('div', { role: row.role, 'data-banner': row.key }, [Dom.make('span', { text: row.text })]);
+        // gotowa linia oferty czatu do skopiowania (tekst, nigdy HTML); atrybut to też znacznik kopii silnika 2.2.0 (`doctor`)
+        if (isStr(row.code)) node.appendChild(Dom.make('code', { 'data-proto-chat-offer': '', class: 'anno-chat-line', text: row.code }));
         row.links.forEach((spec) => node.appendChild(Dom.make('a', { href: spec.href, class: 'btn-outline btn-sm anno-banner-link', text: spec.label })));
         row.buttons.forEach((spec) => {
           const button = Dom.make('button', { type: 'button', class: 'btn-outline btn-sm', text: spec.label });

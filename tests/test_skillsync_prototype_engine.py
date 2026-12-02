@@ -54,7 +54,7 @@ def find_node():
 # Kopia: tests/fixtures/prototype/engine-v2/ (SOURCE.md). Strona Pythona: skillsync_workflow/prototype_server.py.
 
 ENGINE_V2_DIR = Path(__file__).resolve().parent / 'fixtures' / 'prototype' / 'engine-v2'
-ENGINE_V2_SHA256 = '00f99cd59d5172bce2853eada5c07d85ee19b50583fa2307b383451265f63b4d'
+ENGINE_V2_SHA256 = 'd0930948910a0ab124b3a3453b1cae60944ad1a429dec6e56bddadd1f391e368'
 REFRESH_V2 = 'Odśwież kopię wg tests/fixtures/prototype/engine-v2/SOURCE.md i zaktualizuj ENGINE_V2_SHA256.'
 ENGINE_V2_PATH_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_PATH'
 DIFF_SEEDS = (20261104, 7, 1234567, 99, 424242, 31337)
@@ -109,7 +109,7 @@ def is_plain_object(value):
 GEN_SCREENS = ('s1', 's2', 's3', 's10', 'ż1', 'a\U0001f600', 'a～', '__proto__', 'constructor')
 GEN_HASHES = ('h1', 'h2', 'h3', '0' * 64, 'ż', '', None, 5, True, 1.5, [], {})
 GEN_ACCEPT_ITERATIONS = (1, 2, 3, 2.0, 2.5, 0, -1, True, False, None, '2', [], {}, -0.0)
-GEN_ACCEPT_VIA = ('ui', 'ui', 'cli', 'cli', 'x', '', None, 5, True)
+GEN_ACCEPT_VIA = ('ui', 'ui', 'cli', 'cli', 'chat', 'chat', 'x', '', None, 5, True)   # `chat`: CORE-2101-ACCEPTWORD (2.2.0)
 GEN_ACCEPT_SCOPES = ('screen', 'all', 'project', 'x', None, 5)
 GEN_ACCEPT_WHO = ('jan@example.com', 'anna.lis@example.com', '', None, 5, [])
 
@@ -1850,7 +1850,7 @@ class EngineV2AcceptanceDifferentialTests(unittest.TestCase):
         """Bez tego zgodność mogłaby dotyczyć samych pustych `acceptance` (zbiór ≥ 3000 dzienników)."""
         total = sum(len(cases) for cases in self.corpora.values())
         self.assertGreaterEqual(total, 3000)
-        seen = {'non_empty': 0, 'cli_who': 0, 'ui_who_is_by': 0, 'iteration_null': 0, 'iteration_int': 0, 'scope_null': 0,
+        seen = {'non_empty': 0, 'cli_who': 0, 'chat_who': 0, 'ui_who_is_by': 0, 'iteration_null': 0, 'iteration_int': 0, 'scope_null': 0,
                 'unaccept_removed': 0, 'multi_screen': 0, 'proto_key': 0, 'malformed_accept': 0, 'malformed_unaccept': 0,
                 'bad_hash_skipped': 0}
         for cases in self.corpora.values():
@@ -1861,6 +1861,7 @@ class EngineV2AcceptanceDifferentialTests(unittest.TestCase):
                 seen['proto_key'] += '__proto__' in accepted
                 for entry in accepted.values():
                     seen['cli_who'] += entry['via'] == 'cli' and entry['who'] != entry['by']
+                    seen['chat_who'] += entry['via'] == 'chat' and entry['who'] != entry['by']
                     seen['ui_who_is_by'] += entry['via'] == 'ui' and entry['who'] == entry['by']
                     seen['iteration_null'] += entry['iteration'] is None
                     seen['iteration_int'] += isinstance(entry['iteration'], int)
@@ -1925,6 +1926,13 @@ class EngineV2AcceptanceDifferentialTests(unittest.TestCase):
             ('cli z pustym who', dict(good, via='cli', who=''), {'who': 'anna@example.com'}),
             ('cli z who liczbą', dict(good, via='cli', who=5), {'who': 'anna@example.com'}),
             ('ui ignoruje who', dict(good, via='ui', who='jan@example.com'), {'who': 'anna@example.com'}),
+            # CORE-2101-ACCEPTWORD: `who` akceptacji słowem w czacie jest autorem (agent zapisuje, `by` = agent); cytat i offerId nie wchodzą do foldu
+            ('chat z who', dict(good, via='chat', who='jan@example.com', quote='AKCEPTUJĘ demo v2 0123abcd-abcdef wszystkie',
+                                offerId='0123456789abcdef0123456789abcdef'),
+             {'who': 'jan@example.com', 'by': 'anna@example.com', 'via': 'chat', 'scope': 'screen'}),
+            ('chat z pustym who', dict(good, via='chat', who=''), {'who': 'anna@example.com', 'via': 'chat'}),
+            ('chat z who liczbą', dict(good, via='chat', who=5), {'who': 'anna@example.com'}),
+            ('Chat wielkimi literami to inne via', dict(good, via='Chat', who='jan@example.com'), {'who': 'anna@example.com', 'via': 'Chat'}),
         ]
         ops_list = [[acc_op(1, 'accept', payload)] for _, payload, _ in cases]
         js = self.js_folds(ops_list)
@@ -1939,6 +1947,7 @@ class EngineV2AcceptanceDifferentialTests(unittest.TestCase):
                     for key, value in expected.items():
                         self.assertEqual(py['s1'][key], value, key)
                     self.assertIsNot(py['s1']['iteration'], True)
+                    self.assertEqual(sorted(py['s1']), ['at', 'by', 'hash', 'iteration', 'opId', 'scope', 'via', 'who'], 'no quote in the fold')
 
     def test_last_operation_per_screen_wins(self):
         self.need_node()
@@ -2170,10 +2179,12 @@ class EngineV2AcceptancePureTests(unittest.TestCase):
     def test_slug_list_and_accepted_line(self):
         self.assertEqual(self.many('slugList', [[['a', 5, None, 'b', '']], ['x'], [None]]), [['a', 'b'], [], []])
         entry = {'who': 'jan@example.com', 'at': '2026-11-04T10:00:00.000Z', 'iteration': 2, 'via': 'cli'}
-        out = self.many('acceptedLine', [[entry, 'Jan', None], [dict(entry, via='ui', iteration=None), None, None], [None, None, None]])
+        out = self.many('acceptedLine', [[entry, 'Jan', None], [dict(entry, via='ui', iteration=None), None, None], [None, None, None],
+                                         [dict(entry, via='chat'), 'Jan', None]])
         self.assertEqual(out[0], 'Zaakceptowano: Jan, 2026-11-04T10:00:00.000Z, iteracja 2 (CLI)')
         self.assertEqual(out[1], 'Zaakceptowano: jan@example.com, 2026-11-04T10:00:00.000Z (UI)')
         self.assertEqual(out[2], 'Zaakceptowano: nieznany')
+        self.assertEqual(out[3], 'Zaakceptowano: Jan, 2026-11-04T10:00:00.000Z, iteracja 2 (czat)')
 
     def test_pure_assertions_can_fail(self):
         """Atrapa błędu: acceptor cofa cudze akceptacje; asercja `canUnaccept` musi to wykryć."""
@@ -2935,6 +2946,65 @@ class EngineV2PasswordElsewhereTests(unittest.TestCase):
     def test_the_sign_in_window_says_where_an_approver_signs_in(self):
         self.assertIn('stronie statusu', self.out['login'][0])
         self.assertEqual(self.out['login'][1], 'Nieprawidłowy e-mail lub hasło.', 'control')
+
+
+CHAT_OFFER_HARNESS = r"""
+const vm = require('vm');
+const ctx = { isObject: (v) => v !== null && typeof v === 'object' && !Array.isArray(v), isStr: (v) => typeof v === 'string' && v.length > 0,
+  isInt: (v, min) => Number.isInteger(v) && v >= (min === undefined ? 1 : min) };   // as `Values` of the engine
+vm.createContext(ctx);
+vm.runInContext(process.argv[1] + '\nglobalThis.note = chatOfferNote;', ctx);
+const cases = JSON.parse(process.argv[2]);
+console.log(JSON.stringify(cases.map((c) => ctx.note(c[0], c[1], c[2]))));
+"""
+
+
+class EngineV2ChatOfferTests(unittest.TestCase):
+    """CORE-2101-ACCEPTWORD (AK12): the note of the offer on the page shows what the server gives (screens, iteration, code, tag, expiry and the
+    ready line) and nothing once the offer is gone or expired; the engine computes no code.  `chatOfferNote` is a function of `Acceptance`
+    outside the export contract (107 names): the test runs its source alone."""
+
+    OFFER = {'slug': 'demo', 'iteration': 2, 'mode': 'all', 'screens': ['s2', 's3'], 'code': '0123abcd', 'tag': 'abcdef',
+             'createdAt': '2026-11-30T10:00:00.000Z', 'expiresAt': '2026-12-01T10:00:00.000Z',
+             'line': 'AKCEPTUJĘ demo v2 0123abcd-abcdef wszystkie', 'current': True}
+    NOW = 1764500000000   # 2025-11-30: before the expiry of OFFER
+
+    def notes(self, cases):
+        node, reason = find_node()
+        if not node:
+            self.skipTest(reason)
+        source = engine_v2_js().read_text(encoding='utf-8')
+        start = source.index('    const chatOfferNote = ')
+        block = source[start:source.index('\n    };\n', start) + len('\n    };\n')]
+        done = subprocess.run([node, '-e', CHAT_OFFER_HARNESS, block, json.dumps(cases)], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_the_note_shows_the_offer_and_its_line(self):
+        expires = 1764583200000   # 2025-12-01T10:00:00Z
+        offer = dict(self.OFFER, expiresAt='2025-12-01T10:00:00.000Z')
+        shown, chosen, changed = self.notes([[offer, self.NOW, '01.12.2025, 11:00'],
+                                             [dict(offer, mode='screens', screens=['s3'], line='AKCEPTUJĘ demo v2 0123abcd-abcdef s3'), self.NOW, None],
+                                             [dict(offer, current=False), self.NOW, None]])
+        self.assertEqual(shown['line'], offer['line'])
+        for part in ('wszystkie ekrany', 's2, s3', 'iteracja 2', '0123abcd-abcdef', '01.12.2025, 11:00'):
+            self.assertIn(part, shown['text'])
+        self.assertIn('ekrany s3', chosen['text'])
+        self.assertNotIn('wszystkie', chosen['text'])
+        self.assertIn('2025-12-01T10:00:00.000Z', chosen['text'], 'without a formatted time: the stored one')
+        self.assertIsNone(changed['line'], 'a line that would not pass is not offered')
+        self.assertIn('nową ofertę', changed['text'])
+        self.assertLess(self.NOW, expires)
+
+    def test_no_note_without_a_valid_live_offer(self):
+        offer = dict(self.OFFER, expiresAt='2025-12-01T10:00:00.000Z')
+        expired = 1764583200000 + 1
+        cases = [[None, self.NOW, None], ['x', self.NOW, None], [offer, expired, None], [dict(offer, expiresAt='nie data'), self.NOW, None],
+                 [dict(offer, line=''), self.NOW, None], [dict(offer, screens='s2'), self.NOW, None], [dict(offer, iteration='2'), self.NOW, None],
+                 [dict(offer, code=None), self.NOW, None], [offer, self.NOW, None]]
+        out = self.notes(cases)
+        self.assertEqual(out[:-1], [None] * (len(cases) - 1))
+        self.assertIsNotNone(out[-1], 'control')
 
 
 class WithoutNodeTests(unittest.TestCase):

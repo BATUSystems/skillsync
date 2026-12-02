@@ -2658,6 +2658,8 @@ def guard_gitignore_entries(manifest: dict, config: dict) -> list[str]:
     entries = ["hooks/guard-commands.py", "hooks/attribution-patterns.json", "settings.local.json", "settings.local.json.skillsync-backup"]
     if guard_tests_config(manifest, config) is not None:
         entries[2:2] = ["hooks/guard-tests.py", "hooks/test-tools.json"]
+    if guardhook.secrets_config(manifest) is not None:
+        entries.insert(entries.index("settings.local.json"), "hooks/secret-files.json")
     return entries
 
 
@@ -2699,8 +2701,28 @@ def copy_attribution_data(project_dir: Path, dry_run: bool = False) -> bool:
     return True
 
 
+def copy_secret_data(project_dir: Path, dry_run: bool = False) -> bool:
+    """The list of files with secrets (a copy of the package data, the one source of the host rules too) next to the hook script. False when missing:
+    the hook then lets reads through with a message and `doctor` reports an error."""
+    source = guardhook.SECRETS_DATA
+    dest = project_dir / guardhook.SECRETS_HOOK
+    if not source.is_file():
+        print("[warn] Missing list of files with secrets in the package: data/secret-files.json")
+        return False
+    boundary.check(dest)
+    if dry_run:
+        print(f"[dry-run] Would write: {dest}")
+        return True
+    try:
+        boundary.install_file(source, dest)
+    except OSError as error:
+        print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+        return False
+    return True
+
+
 def remove_guard_script(project_dir: Path, dry_run: bool = False) -> None:
-    for name in (guardhook.GUARD_HOOK, guardhook.TESTS_HOOK, guardhook.TOOLS_HOOK, guardhook.ATTRIBUTION_HOOK):
+    for name in (guardhook.GUARD_HOOK, guardhook.TESTS_HOOK, guardhook.TOOLS_HOOK, guardhook.ATTRIBUTION_HOOK, guardhook.SECRETS_HOOK):
         dest = project_dir / name
         if dest.is_file() and not dest.is_symlink():
             boundary.check(dest, "removal")
@@ -2765,17 +2787,19 @@ def merge_guard_settings(project_dir: Path, manifest: dict, config: dict, want: 
     _, allow, _ = guardhook.hook_settings(manifest)
     entry = guardhook.hook_entry(config.get("python_command", "python3"), guard_mode(manifest, config), allow, guard_tests_config(manifest, config),
                                  hooksync.commit_mode(manifest, project_skills(manifest, config)),
-                                 guardhook.publish_config(manifest, project_dir)) if want else None
+                                 guardhook.publish_config(manifest, project_dir), guardhook.secrets_config(manifest)) if want else None
     return hooksync.merge_entry(settings_path, "PreToolUse", entry, guardhook.is_guard_hook, want, dry_run, backup="earliest",
                                 extra={"attribution": dict(guardhook.ATTRIBUTION_SETTING)} if want else None,
-                                same=hooksync.guard_same(entry) if want else None)
+                                same=hooksync.guard_same(entry) if want else None,
+                                secret_rules=manifest if want else None)   # the block of the secret rules changes in the same write as the arguments
 
 
 def sync_guard_hook(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False) -> None:
     """Script and entry stay consistent: the entry only with the script, the script goes after the entry is removed."""
     if not claude_enabled(manifest):
         return
-    for reason in guardhook.hook_settings(manifest)[2] + guardhook.test_settings(manifest)[3] + guardhook.publish_settings(manifest)[1]:
+    for reason in (guardhook.hook_settings(manifest)[2] + guardhook.test_settings(manifest)[3] + guardhook.publish_settings(manifest)[1]
+                   + guardhook.secret_settings(manifest)[3] + guardhook.secret_warnings(manifest)):
         print(f"[warn] {reason}")
     if guard_wanted(manifest, config):
         copied = copy_guard_script(project_dir, config, dry_run)
@@ -2788,7 +2812,15 @@ def sync_guard_hook(project_dir: Path, manifest: dict, config: dict, dry_run: bo
                 copy_test_files(project_dir, config, dry_run)   # missing files: the test part stays silent, the delete guard is unaffected
             else:
                 remove_test_files(project_dir, dry_run)
+        secrets_on = guardhook.secrets_config(manifest) is not None
+        with boundary.step():
+            if copied and secrets_on:
+                copy_secret_data(project_dir, dry_run)
         merge_guard_settings(project_dir, manifest, config, copied, dry_run)
+        if not secrets_on:   # the data goes only when no installed entry asks for it any more
+            command = guardhook.installed(project_dir / guardhook.SETTINGS)
+            if dry_run or command is None or (command and guardhook.command_secrets(command) is None):
+                hooksync.remove_script(project_dir, Path(guardhook.SECRETS_HOOK).name, dry_run)
     elif merge_guard_settings(project_dir, manifest, config, False, dry_run):
         remove_guard_script(project_dir, dry_run)
 
@@ -3104,6 +3136,7 @@ def _link_project(manifest: dict, project_dir: Path, config: dict, dry_run: bool
         run(sync_closure_hook, project_dir, manifest, config, dry_run=dry_run)
         run(sync_guard_hook, project_dir, manifest, config, dry_run=dry_run)
         run(hooksync.sync_hooks, project_dir, manifest, config, dry_run=dry_run)
+        run(hooksync.sync_secret_rules, project_dir, manifest, dry_run=dry_run)
         run(build_claude_mcp, project_dir, manifest, config, dry_run=dry_run)
         run(ensure_claude_gitignore, project_dir / ".claude", claude_gitignore_entries(manifest, config), dry_run=dry_run)
         run(ensure_claude_gitignore, project_dir / ".claude", closure_gitignore_entries(manifest, config), dry_run=dry_run)
@@ -3112,6 +3145,8 @@ def _link_project(manifest: dict, project_dir: Path, config: dict, dry_run: bool
     else:
         run(build_claude_output_styles, project_dir, manifest, config, dry_run=dry_run)   # `claude: false` removes our copy of a style
         run(hooksync.remove_ours, project_dir, dry_run=dry_run, config=config)   # `claude: false` removes every entry and script of ours (K10)
+        run(hooksync.sync_secret_rules, project_dir, manifest, dry_run=dry_run)   # and the block of the secret rules
+    run(hooksync.clean_leftovers, project_dir, dry_run=dry_run)
     run(ensure_gitignore, github_dir, dry_run=dry_run)
     run(build_codex, project_dir, manifest, config, dry_run=dry_run, mode=mode)
     run(ensure_link_on_open, project_dir, manifest, config, dry_run=dry_run)
