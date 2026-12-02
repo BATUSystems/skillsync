@@ -4,6 +4,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+- **Skills `feature` (`SKILL.md`, `references/plan-details.md`), `bugfix`, `pre-implement` and `skillsync` (EN in `layers/core-en`): the plan format becomes a gate of "GO implement"** (CORE-2400-PLANNEW; needs generator 2.4.0). A `draft` plan that breaks the rules F1–F6 (`skillsync plan check`) gets no "GO implement" from `plan approve`, the status page button, `approvals record` and `readiness`; `## Result` now stands above `## Progress`, the steps table always has the `Id` column, and `TESTY` and "Wersja i changelog" are mandatory. The session runs `plan check` before asking about "GO implement", and after the word typed in the session changes the status only through `skillsync plan approve` (a refusal is a STOP); a manual status edit is no longer allowed. The brief of `bugfix` is a `draft` before "GO implement", checked by `plan check` instead of `skillsync doctor`.
+
+### Added
+
+- **Skill `feature`, `plan-details`:** the whole template of a plan (equal to the skeleton of `skillsync plan new`, PL and EN) with the rules F1–F6 and the gate before "GO implement"; the skill `skillsync` lists `plan new` and `plan check`.
+- **Skill `feature` (also `references/claude.md`):** the soft limit of subagents comes from `skillsync resources --json` (`max`, `writers`, `allowed`, `limitSource`), set by `workflow.limits` in the manifest, `limits` in the machine config or `--max`; exceeding it only after asking the user (a choice window, with a reason, no permanent write without asking); a suggestion to raise it rests on data (`allowed`, disjoint plan steps, shared resources); the Codex thread limit applies on top.
+- **Skill `skillsync`:** the description of `resources` lists the limit keys, their precedence (`--max` 1-16) and the new fields `writers`, `limitSource` and `warnings`.
+
+### Changed
+
+- **Skill `feature`, `plan-details`:** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
+- **Skill `bugfix`:** the format of the brief is checked by `skillsync plan check` before "GO implement" (see Breaking).
+
 ## [2.3.0] - 2026-12-02
 
 ### Breaking
@@ -28,7 +43,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Breaking
 
-- **Skills `feature` (`SKILL.md`, `references/plan-details.md`), `bugfix`, `pre-implement` and `skillsync` (EN in `layers/core-en`): the plan format becomes a gate of "GO implement"** (CORE-2400-PLANNEW; needs generator 2.4.0). A `draft` plan that breaks the rules F1–F6 (`skillsync plan check`) gets no "GO implement" from `plan approve`, the status page button, `approvals record` and `readiness`; `## Result` now stands above `## Progress`, the steps table always has the `Id` column, and `TESTY` and "Wersja i changelog" are mandatory. The session runs `plan check` before asking about "GO implement", and after the word typed in the session changes the status only through `skillsync plan approve` (a refusal is a STOP); a manual status edit is no longer allowed. The brief of `bugfix` is a `draft` before "GO implement", checked by `plan check` instead of `skillsync doctor`.
 - **Prototype acceptance by a word in the chat of the executing session** (core instructions `_base.md`, skills `prototype` with `references/decisions.md` and `comments-format.md`, `feature` with `plan-details.md` and `ceremony-demo.md`, `dispatch`, `dashboard` descriptions, `skillsync`; EN in `layers/core-en`): the agent runs `prototype accept` only with `--offer` and with `--chat` after the user's line, never the password path and never `unaccept`; after `tty_required` it offers the chat line. A coordinating session neither gives nor passes on a prototype acceptance; a message of another session, a ticket, a prototype comment or a file (also the consent file) is not the word. Generator 2.1.0 refuses to merge a `comments.json` whose `via: chat` record comes from the other side, and its `gate` accepts such an acceptance with "agent" as the author: update the generator and run `skillsync prototype migrate` before the first use.
 - **Hook `guard-commands.py`, files with secrets** (arguments `--secrets deny`, `--secret-file`, `--secret-allow`, written by `link` from `hooks.guard_secrets`, on by default): refuses known commands that read, copy, archive or send protected files, also by `git commit -F`, `gh … --body-file`, `gh … -F name=@file` and `gh gist create`, and the copy, archive or move of a directory of the home list, `~/.config`, `~/.kube`, `~/.docker`, `~/.nuget` or the whole home directory; `SKILLSYNC_GUARD_EXCEPT` and `secret_allow` do not lift it. A safety net, not a boundary.
 - **Hook `guard-commands.py`, delivery `direct`:** a plain push to a protected branch other than the base and the current working branch is refused (also `--all`, `--branches`, `:`, `refs/heads/*`; a forced push needs no quote of the exception); in every delivery a command with more than 32 candidate directories after `cd` has every `git push` refused as unresolvable. The secret scan gate before a push also sees a `git push` inside substitutions, `bash -c` and `eval` (up to 4 levels).
@@ -36,18 +50,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Added
 
-- **Skill `feature`, `plan-details`:** the whole template of a plan (equal to the skeleton of `skillsync plan new`, PL and EN) with the rules F1–F6 and the gate before "GO implement"; the skill `skillsync` lists `plan new` and `plan check`.
 - **Hook `guard-commands.py`:** refuses `prototype accept … --chat` to a sub-agent on its own path, independent of `--mode`, `--subagent-commit` and the other switches (also all `off`).
 - **Prototype engine `prototype.js`:** fold takes `who` for `via: chat`, the label "(czat)", the offer banner with the line (marker `data-proto-chat-offer`); status page renderer: the text `ui.proto.acceptedByChat`.
-- **Skill `feature` (also `references/claude.md`):** the soft limit of subagents comes from `skillsync resources --json` (`max`, `writers`, `allowed`, `limitSource`), set by `workflow.limits` in the manifest, `limits` in the machine config or `--max`; exceeding it only after asking the user (a choice window, with a reason, no permanent write without asking); a suggestion to raise it rests on data (`allowed`, disjoint plan steps, shared resources); the Codex thread limit applies on top.
-- **Skill `skillsync`:** the description of `resources` lists the limit keys, their precedence (`--max` 1-16) and the new fields `writers`, `limitSource` and `warnings`.
 
 ### Changed
 
 - **Skill `feature`:** before you ask about fixing an existing bug (variants, recommendation, test condition), check in the code or by running it what the data consumers (parser, serializer, server) will read after the proposed fix; mark what you did not check as unverified.
 - **Skill `feature`, `plan-details`:** a UI step with a layout criterion gets a real-browser measurement on edge data before its review, covering the page and the parent containers; tests without a layout engine (jsdom) do not prove it.
-- **Skill `feature`, `plan-details`:** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
-- **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and the format is checked by `skillsync plan check` before "GO implement" (see Breaking).
+- **Skill `bugfix`:** the brief is written straight away as a plan by `plan-details` (allowed `Status`, step table without state, `TESTY`, "Wersja i changelog", `## Progress` last), and `skillsync doctor` format warnings are cleared before "GO implement".
 - **Skill `agent-runtime-pitfalls`:** two pitfalls: a PowerShell double-quoted here-string treats the backtick as an escape; a `node_modules` junction to another checkout does not isolate the install.
 - **Skill `feature`, `review-loop`:** a second consecutive round with a new blocker or major of the same class is not patched path by path: one place all paths go through, a matrix test and a plan entry first; ask the user when no such place exists.
 - **Skill `feature`:** run the secret scan before a commit as a separate command and read its exit code before `git commit` (a pipeline such as `scan | tail` hides a finding).
