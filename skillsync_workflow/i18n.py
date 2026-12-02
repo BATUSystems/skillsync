@@ -148,7 +148,7 @@ def machine_language(path=None):
         return None, []
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError:
+    except Exception:   # the loader also raises ValueError, KeyError, AttributeError… for bad tags, with values in the message
         return None, [f'machine config {where}: not valid YAML; its key language is ignored']
     if data is None:
         return None, []

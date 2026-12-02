@@ -2861,8 +2861,11 @@ def _write_with_backup(path, target, text):
     _write_backup(backup, data, mode, private, target, warnings)
     try:
         _write_atomic(target, text, private=private, acl=warnings)
-    except LayerError:      # refused before the replace: nothing changed, so the copy has no use
-        os.unlink(backup)
+    except (LayerError, OSError):   # `os.replace` is the last step, so nothing changed and the copy has no use
+        try:
+            os.unlink(backup)
+        except OSError:
+            pass
         raise
     return backup, warnings
 

@@ -360,7 +360,7 @@ class SetupRedactionTest(SetupCase):
 class SetupInteractiveTest(SetupCase):
     def test_13_interactive_prompts(self):
         from skillsync_workflow import setup_wizard
-        answers = {'Organisation layer id': 'acme', 'Repository URL': str(self.org_src),
+        answers = {'Language of the texts': 'en', 'Organisation layer id': 'acme', 'Repository URL': str(self.org_src),
                    'Project path glob': '**'}
         asked = []
 
@@ -379,8 +379,9 @@ class SetupInteractiveTest(SetupCase):
             report = setup_wizard.run_setup(args)
         self.assertEqual(report['status'], 'PASS', report)
         res = self.results(report)
-        self.assertEqual((res['core'], res['org'], res['rule']), ('done', 'done', 'done'))
-        self.assertEqual(len(asked), 3, asked)
+        self.assertEqual((res['language'], res['core'], res['org'], res['rule']), ('done', 'done', 'done', 'done'))
+        self.assertEqual(len(asked), 4, asked)   # language, organisation id, its URL, the project glob
+        self.assertEqual(self.config()['language'], 'en')
         self.assertEqual(self.config()['layer_rules'], [{'match': ['**'], 'use': ['core', 'acme']}])
         self.assertEqual(self.layer_entry('acme')['kind'], 'org')
         self.layers_check_ok()
@@ -503,7 +504,7 @@ class SetupReviewR1Test(SetupCase):
     def test_20_interactive_email_is_stored_in_authors(self):
         from skillsync_workflow import setup_wizard
         Path(self.env['GIT_CONFIG_GLOBAL']).write_text('', encoding='utf-8')
-        answers = {'Commit author address': 'new.dev@example.test', 'Organisation layer id': ''}
+        answers = {'Commit author address': 'new.dev@example.test', 'Language of the texts': '', 'Organisation layer id': ''}
 
         def fake_input(prompt=''):
             for key, value in answers.items():

@@ -350,7 +350,7 @@ class CommandsWithoutProject(unittest.TestCase):
     """The closed list of commands that run outside any project (spec: Q13/Q14) against the registered subcommands."""
 
     EXPECTED = {"setup", "completion", "servers", "layers list", "resources", "language"}
-    PENDING = {"language"}   # `skillsync language` is added by step F6 (Z8); until then it is the only name allowed to be unregistered
+    PENDING = set()   # commands of the list that may still be unregistered; none
 
     @staticmethod
     def registered():

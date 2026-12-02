@@ -32,6 +32,7 @@ COMMAND_MODULES = (
     ("prototype", ("prototype",)),
     ("leakguard", ("leakcheck", "leakguard")),
     ("layers", ("layers",)),
+    ("language_cli", ("language",)),
     ("setup_wizard", ("setup",)),
     ("dashboard", ("dashboard",)),
     ("completion", ("completion",)),

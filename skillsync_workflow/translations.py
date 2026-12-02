@@ -267,7 +267,7 @@ def skill_language(layerset):
 
 def language_findings(layerset, language, source=None):
     """`language-mismatch` (warning) when the language of the texts (`i18n.effective_language`: flag, machine key, manifest, default) differs
-    from the language of the layers (K8). The hint names the machine config key `language` and, when the rule has a translation layer,
+    from the language of the layers (K8). The hint names `skillsync language set` and, when the rule has a translation layer,
     that rule; a manifest never selects layers. `source` (`machine`, `manifest`, `default`) is named in the message when given."""
     skills = skill_language(layerset)
     if language == skills:
@@ -277,13 +277,13 @@ def language_findings(layerset, language, source=None):
     rule = layerset.rule
     if skills != DEFAULT_SKILL_LANGUAGE and translation:
         where = f'layer_rules[{rule["index"]}] ' if rule and 'index' in rule else 'the layer rule '
-        hint = (f"{where}selects the translation layer {', '.join(translation)}: set the key `language` of the machine config to '{skills}', "
+        hint = (f"{where}selects the translation layer {', '.join(translation)}: run `skillsync language set {skills}`, "
                 "or remove the layer from the rule")
     elif source == 'machine':   # the key is already set: setting it again would change nothing, the layer is what is missing
         hint = (f"the machine config key `language: {language}` is already set, but no translation layer in '{language}' is attached "
                 "(see the warning `translation-layer-*` of the layer set) or chosen in `layer_rules`")
     else:
-        hint = (f"set the key `language: {language}` of the machine config (for 'en' `link` attaches the translation layer core-en) "
+        hint = (f"run `skillsync language set {language}` (for 'en' `link` attaches the translation layer core-en) "
                 "or choose the layers in `layer_rules`")
     return [layers._finding('language-mismatch', 'warning',
                             f"the language of the texts is '{language}'{origin} but the skills, roles and instructions of this project are in '{skills}'; {hint}", None)]

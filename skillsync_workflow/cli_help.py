@@ -157,6 +157,7 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("layers", "check"): "standard",
     ("layers", "translations"): "standard",
     ("layers", "migrate"): "no-fail",
+    ("language", "set"): "no-fail",
     ("setup",): "standard",
     ("dashboard", "show"): "no-fail",
     ("dashboard", "metrics"): "no-fail",
@@ -178,6 +179,12 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("feedback", "send"): "standard",
     ("feedback", "list"): "no-fail",
     ("feedback", "wait"): "wait",
+}
+
+
+# Groups that also run without a sub-command: they get the epilog of a class like a leaf (not part of EXIT_CLASS, which lists leaves).
+RUNNABLE_GROUPS: dict[tuple[str, ...], str] = {
+    ("language",): "no-fail",
 }
 
 
@@ -220,6 +227,8 @@ def finish(parser: argparse.ArgumentParser) -> None:
                 if epilog is not None and not node.epilog:
                     node.epilog = epilog
             return
+        if path in RUNNABLE_GROUPS and not node.epilog:
+            node.epilog = EXIT_CLASSES[RUNNABLE_GROUPS[path]][1]
         for action in subs:
             for name, child in action.choices.items():
                 if id(child) in seen:

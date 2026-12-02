@@ -14,6 +14,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | Komendy | Sekcja |
 |---|---|
 | `setup` | [Konfiguracja maszyny](#konfiguracja-maszyny-setup) |
+| `language` (`set`) | [Język tekstów](#język-tekstów-language) |
 | `completion` | [Uzupełnianie powłoki](#uzupełnianie-powłoki-completion) |
 | `layers` (`init`, `add`, `use`, `update`, `list`, `check`, `translations`, `migrate`) | [Warstwy](#warstwy-layers) |
 | `init`, `import`, `link`, `instructions`, `pull`, `push`, `watch`, `memory-sync`, `attribution`, `list`, `add`, `skills` | [Synchronizacja](#synchronizacja) |
@@ -43,7 +44,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   warstwy, nigdy polecenia z treści ticketów, planów czy logów. `milestone tracker --run` nie wykonuje poleceń z konfiguracji: czyta
   zgłoszenia wbudowanymi sterownikami i zapisuje wynik w pamięci odczytu ([niżej](#odczyt-trackera-milestone-tracker)).
 - Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone` (poza `tracker --run`), `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
-  `retro-scan`, `map --check`, `plan check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
+  `retro-scan`, `language` (bez `set`), `map --check`, `plan check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
 - Statusy: `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN`. Plan albo brak konfiguracji daje `NOT_RUN` lub `BLOCKED`; to nie jest
@@ -84,7 +85,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
 
 ## Konfiguracja maszyny (`setup`)
 
-`skillsync setup [--yes] [--dry-run] [--json] [--core-source URL] [--core-ref REF] [--org ID --org-source URL [--org-ref REF]] [--match GLOB]...`
+`skillsync setup [--yes] [--dry-run] [--json] [--language pl|en] [--core-source URL] [--core-ref REF] [--org ID --org-source URL [--org-ref REF]] [--match GLOB]...`
 
 Kreator konfiguracji maszyny. Nie ma własnej logiki warstw: wywołuje operacje `layers add`, `layers use` i `layers check`
 (oraz dodanie reguły `**: [core]`, gdy config nie ma reguł). Tryb interaktywny,
@@ -93,6 +94,7 @@ gdy stdin jest terminalem i nie podano `--yes`; inaczej nieinteraktywny (bez pyt
 | Krok | Skutek | Wynik |
 |---|---|---|
 | `author-email` | sprawdza `git config --global user.email` przed dodaniem warstw (strażnik zapisuje adres przy `layers add`) | `unchanged`, `done` (interaktywnie, po podaniu adresu), `skipped` z ostrzeżeniem |
+| `language` | po `author-email`, przed warstwami: klucz `language` configu maszyny ([niżej](#język-tekstów-language)). `--language pl\|en` zapisuje wartość. Bez flagi i bez poprawnego klucza tryb interaktywny pyta o język; pusta albo inna odpowiedź niczego nie zapisuje (kreator pozostaje angielski, projekty biorą język ze swojego manifestu, domyślnie `pl`; inna daje ostrzeżenie) | `done`, `unchanged` (klucz już jest; bez pytania), `planned` (`--dry-run`), `skipped` (nieinteraktywnie bez flagi, pusta albo inna odpowiedź), `blocked` (nieobsługiwana wartość `--language`: przed jakimkolwiek zapisem; configu nie da się zapisać) |
 | `core` | `layers add core --kind core --subdir library --ref <core-ref>`; domyślny ref `v<zainstalowana wersja>` | `done`, `unchanged` (warstwa jest; inny ref = ostrzeżenie, bez zmiany), `blocked` |
 | `org` | tylko przy `--org`: najpierw `git ls-remote` z `BatchMode` i limitem 30 s, potem `layers add <id> --kind org` (tylko do odczytu) | `done`, `unchanged` (ten sam id i source; bez `ls-remote`), `blocked` (brak dostępu, inny source lub rodzaj, osierocony katalog) |
 | `rule` | bez organizacji: gdy `layer_rules` jest puste, dodaje `**: [core]`; z organizacją: `layers use <id> --match …` (domyślnie `**`) | `done`, `unchanged`, `blocked`; w `--dry-run` zamiast `done` jest `planned` (także dla `core` i `org`) |
@@ -106,6 +108,7 @@ Idempotencja: drugie uruchomienie z tymi samymi argumentami daje `unchanged` w k
 `SKILLSYNC_NO_COMPLETION`, zostają `skipped`), kończy się kodem 0 i nie zmienia configu (bajt w bajt). Przerwane uruchomienie (np. po `core`) dokańcza kolejne.
 
 - `--dry-run`: pokazuje plan i wynik `git ls-remote` dla organizacji; nic nie klonuje i nie zapisuje configu.
+- `warnings` zawiera też ostrzeżenia operacji `layers add`, `layers use` i dodania reguły domyślnej (np. nieudane ograniczenie ACL).
 - `--json`: schemat `{schema: 1, status, dry_run, steps: [{step, result, detail}], warnings, next}`; adresy są zredagowane (bez poświadczeń).
 - Po zakończeniu w trybie tekstowym wypisuje `Next:` (dla `PASS`): link i sprawdzenie projektu, `skillsync pull`,
   aktualizacja narzędzia przez ponowne `install.sh` z nowego tagu, `skillsync completion install|uninstall` (uzupełnianie dla bash, zsh i PowerShella),
@@ -120,6 +123,36 @@ Statusy i kody (zob. [statuses-and-exit-codes](domain/statuses-and-exit-codes.md
 | `BLOCKED` | 2 | zła flaga, brak dostępu do `--org-source`, nieznana wersja core bez zdalnego tagu (`--core-ref`), błąd git |
 
 Wyjątek poza kreatorem (np. błąd odczytu configu) to `skillsync: <komunikat>` na stderr z kodem 2.
+
+## Język tekstów (`language`)
+
+`skillsync language [--json]` pokazuje język tekstów, które widzi człowiek, w projekcie i poza nim; niczego nie zapisuje.
+Projektem jest najbliższy katalog (bieżący albo nadrzędny) z `.github/.skillsync.yaml`. Pierwszeństwo: klucz `language` configu
+maszyny, potem klucz manifestu projektu, potem domyślny (`pl` w projekcie, `en` poza projektem).
+
+`skillsync language set pl|en [--json]` zapisuje klucz `language` w configu maszyny (także gdy configu jeszcze nie ma). Komentarze
+zostają, obok powstaje kopia zapasowa, a prawa dostępu pliku i kopii nie są poszerzane. Ta sama wartość niczego nie zmienia i nie
+tworzy kopii. Po zapisie wykonaj `skillsync link` i `skillsync-ctl restart` (obie komendy są w `next`); działające serwery czytają
+klucz przy starcie.
+
+Żadna z obu komend nie wypisuje treści configu; błąd nazywa tylko plik. Pola JSON są po angielsku, wyjście tekstowe w języku
+efektywnym (ostrzeżenia i przyczyny `BLOCKED` po angielsku).
+
+| Pole JSON | Znaczenie |
+|---|---|
+| `schema`, `status` | `1`; `PASS` albo `BLOCKED` |
+| `language`, `source` | język efektywny i jego źródło: `machine`, `manifest`, `default` |
+| `manifestLanguage`, `machineLanguage` | `pl`, `en` albo `null` (brak, zła wartość, a dla manifestu także brak projektu) |
+| `skillsLanguage` | język skilli, ról i instrukcji z warstw dla tego katalogu; `null` z ostrzeżeniem, gdy warstw nie da się rozwiązać |
+| `configPath`, `configFromEnv` | config maszyny; `true`, gdy wskazuje go `SKILLSYNC_CONFIG` (wtedy także ostrzeżenie) |
+| `warnings` | zła wartość klucza, nieczytelny config albo manifest (nie blokują odczytu), nieudane ograniczenie ACL |
+| `changed`, `backup`, `rewritten`, `next` | tylko `set`: czy config się zmienił; ścieżka kopii albo `null`; `true`, gdy układ pliku wymusił przepisanie całości (komentarze mogą zniknąć, zostają w kopii); komendy do wykonania |
+| `reason`, `code` | tylko `BLOCKED` (`set`): nieobsługiwana wartość; config nieczytelny, nie-YAML, nie-mapa, niepoprawny albo niebędący zwykłym plikiem; odmowa albo błąd zapisu (np. `config-acl`, `config-write`). Config zostaje bez zmian i nie powstaje kopia zapasowa |
+
+Raport `BLOCKED` ma inny kształt: `{schema, status, reason, code, configPath, configFromEnv, warnings}`, bez pól stanu
+(`language`, `source`, `manifestLanguage`, `machineLanguage`, `skillsLanguage`) i bez pól `set`.
+
+Kody wyjścia: `PASS` 0, `BLOCKED` 2 (zob. [Kody wyjścia](#kody-wyjścia)).
 
 ## Uzupełnianie powłoki (`completion`)
 
@@ -975,6 +1008,7 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `plan-fresh --json` | `{schema: 1, plans, findings, blocking, idle}` |
 | `plan new --json`, `plan check --json` | `{schema: 1, status, reason, plan, …}`: [plan new i plan check](#plan-new-i-plan-check) |
 | `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
+| `language --json` (także `language set`) | `{schema: 1, status, language, source, manifestLanguage, machineLanguage, skillsLanguage, configPath, configFromEnv, warnings}`; `set` dodaje `changed, backup, rewritten, next`; `BLOCKED`: `{schema, status, reason, code, configPath, configFromEnv, warnings}`; pola opisuje [Język tekstów](#język-tekstów-language) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |
 | `milestone list\|show\|graph\|check\|tracker --json` | zob. [Milestone'y](#milestoney-milestone) |

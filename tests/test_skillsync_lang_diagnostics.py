@@ -1,7 +1,7 @@
 """Diagnostics of the language (CORE-2400-LANG, F3c; spec K4-K8, K17, Q8 A; plan F3c).
 
-`language-mismatch` is judged against the EFFECTIVE language of the texts (machine key beats manifest), the hint names the machine key
-`language` (never `language set`, which arrives only in F6); `manifest-language-without-layer` (doctor) warns for an explicit manifest `en` when the English layer cannot be attached to the files tracked in
+`language-mismatch` is judged against the EFFECTIVE language of the texts (machine key beats manifest), the hint names
+`skillsync language set` or the rule, never the shared manifest (F6); `manifest-language-without-layer` (doctor) warns for an explicit manifest `en` when the English layer cannot be attached to the files tracked in
 the repository (F4a: they get it by the manifest key, not the machine key); `doctor` lists the skills that stay Polish (Q8 A); `status` repeats the mismatch best-effort; `watch` sees the
 attached translation layer whatever the key says (K17) and the derived composites in `composed/.en`.
 Every negative assertion has a positive control in the same test (a project of the same shape that DOES warn).
@@ -81,8 +81,7 @@ class MismatchAgainstEffectiveLanguageTest(DiagnosticsCase):
         reason = found[0]['reason']
         self.assertIn('layer_rules[0]', reason)
         self.assertIn('core-en', reason)
-        self.assertIn('`language`', reason)
-        self.assertNotIn('language set', reason)
+        self.assertIn('`skillsync language set en`', reason)
         code, report = self.status(project)
         self.assertEqual(len([item for item in report['findings'] if MISMATCH in item]), 1, report)
 
@@ -104,9 +103,7 @@ class MismatchAgainstEffectiveLanguageTest(DiagnosticsCase):
         found = self.reasons(self.doctor(project), MISMATCH)
         self.assertEqual(len(found), 1, found)
         reason = found[0]['reason']
-        self.assertIn('language: en', reason)
-        self.assertIn('machine config', reason)
-        self.assertNotIn('language set', reason)
+        self.assertIn('`skillsync language set en`', reason)
         self.assertNotIn('set `language` in the manifest', reason)
         code, report = self.status(project)
         self.assertEqual(len([item for item in report['findings'] if MISMATCH in item]), 1, report)
@@ -140,7 +137,8 @@ class MismatchAgainstEffectiveLanguageTest(DiagnosticsCase):
             with self.subTest(source=source):
                 message = translations.language_findings(layerset, 'en', source)[0]['message']
                 self.assertIn(f'from the {source} setting', message)
-                self.assertNotIn('language set', message)
+                # the machine key already says `en`: setting it again changes nothing, so the command is not advised
+                self.assertEqual('`skillsync language set en`' in message, source != 'machine', message)
         self.assertNotIn('from the', translations.language_findings(layerset, 'en', 'default')[0]['message'])
         self.assertNotIn('from the', translations.language_findings(layerset, 'en')[0]['message'])
 
@@ -219,9 +217,9 @@ class ManifestLanguageWithoutLayerTest(DiagnosticsCase):
         text = translations.language_findings(layerset, 'en', 'machine')[0]['message']
         self.assertIn('already set', text)
         self.assertIn('translation-layer-', text)
-        self.assertNotIn('set the key', text)
+        self.assertNotIn('language set', text)
         control = translations.language_findings(layerset, 'en', 'manifest')[0]['message']   # not the machine key: asking for it is right
-        self.assertIn('set the key `language: en`', control)
+        self.assertIn('`skillsync language set en`', control)
 
     def test_status_does_not_emit_it(self):
         """K6 gives the warning to `doctor` only in F3c (the `link` variant waits for F4)."""
