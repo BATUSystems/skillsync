@@ -1,9 +1,11 @@
 """`winacl`: private files on Windows through an ACL (DEBT-150-ACL). The Windows behaviour is switched on with the module seam
 (`IS_WINDOWS`, `_backend`) so the logic runs on every system; the real `advapi32` calls are tested on Windows only.
 Uruchamianie: `python3 -m unittest discover -s tests -p test_skillsync_winacl.py`."""
+import base64
 import importlib.util
 import io
 import os
+import subprocess
 import stat
 import sys
 import tempfile
@@ -111,6 +113,20 @@ class WindowsLogicTests(unittest.TestCase):
             with self.subTest(dacl=wide):
                 self.use(FakeBackend(dacl=wide))
                 self.assertFalse(winacl.is_owner_only(self.file))
+
+    def test_the_printed_command_quotes_the_path_for_powershell(self):
+        self.use(FakeBackend())
+        command = winacl.owner_only_command("C:\\a b\\it's \u2019 $(x) %X%.yaml")
+        self.assertTrue(command.startswith("icacls 'C:\\a b\\it''s \u2019\u2019 $(x) %X%.yaml' /inheritance:r "), command)
+
+    def test_a_deny_or_object_ace_without_a_foreign_allow_is_unknown(self):
+        own = (0, 0, 0x1f01ff, USER)
+        for dacl, expected in (([own, (1, 0, 0x1f01ff, OTHER)], None),     # deny: nobody gains access
+                               ([own, (5, 0, 0, '')], None),               # object ACE: cannot be judged
+                               ([(0, 0, 0x1200a9, OTHER), (1, 0, 0x1f01ff, USER)], False)):
+            with self.subTest(dacl=dacl):
+                self.use(FakeBackend(dacl=dacl))
+                self.assertIs(winacl.is_owner_only(self.file), expected)
 
     def test_is_owner_only_is_false_on_an_error(self):
         backend = self.use(FakeBackend())
@@ -390,6 +406,21 @@ class RealWindowsTests(unittest.TestCase):
         new = self.make('new.json')
         self.assertTrue(winacl.is_owner_only(new))
         self.assertTrue(winacl.is_owner_only(old), 'an existing file that inherits follows the directory')
+
+    def test_a_wide_access_list_is_copied_and_the_printed_command_closes_it(self):
+        source, target = self.make('source.yaml'), self.make("it's $(x) %X%.yaml")
+        backend = winacl._get_backend()
+        self.assertEqual(backend.set_dacl(source, 'D:P(A;;FA;;;%s)(A;;FR;;;BU)' % backend.user_sid()), 0)
+        self.assertTrue(winacl.copy_dacl(source, target))
+        self.assertEqual(backend.read_dacl(target), backend.read_dacl(source))
+        accounts = winacl.foreign_accounts(target)
+        self.assertEqual([(sid, reads) for sid, _name, reads in accounts], [('S-1-5-32-545', True)])
+        self.assertNotEqual(accounts[0][1], accounts[0][0], 'the name is resolved')
+        command = winacl.owner_only_command(target, [sid for sid, _name, _reads in accounts])
+        encoded = base64.b64encode(command.encode('utf-16-le')).decode('ascii')
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertTrue(winacl.is_owner_only(target))
 
     def test_a_missing_path_is_false_without_raising(self):
         with redirect_stderr(io.StringIO()):

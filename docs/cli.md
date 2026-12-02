@@ -132,7 +132,7 @@ maszyny, potem klucz manifestu projektu, potem domyślny (`pl` w projekcie, `en`
 
 `skillsync language set pl|en [--json]` zapisuje klucz `language` w configu maszyny (także gdy configu jeszcze nie ma). Komentarze
 zostają, obok powstaje kopia zapasowa, a prawa dostępu pliku i kopii nie są poszerzane. Ta sama wartość niczego nie zmienia i nie
-tworzy kopii. Po zapisie wykonaj `skillsync link` i `skillsync-ctl restart` (obie komendy są w `next`); działające serwery czytają
+tworzy kopii. Na Windows zapis zachowuje listę dostępu configu: prywatny (albo o nieznanym stanie) zostaje ograniczony do Ciebie, SYSTEM i administratorów, a przy szerszym dostępie `warnings` (JSON i tekst) nazywa inne konta (te z prawem odczytu i osobno te z innym dostępem, np. zapisu) i pliki, które go zachowały, oraz podaje komendy `icacls` dla PowerShell, które go zamykają. Gdy listy nie uda się skopiować na któryś plik, ten plik jest ograniczany jak prywatny; gdy i to zawiedzie, zostaje z uprawnieniami z katalogu, a ostrzeżenie to mówi. Po zapisie wykonaj `skillsync link` i `skillsync-ctl restart` (obie komendy są w `next`); działające serwery czytają
 klucz przy starcie.
 
 Żadna z obu komend nie wypisuje treści configu; błąd nazywa tylko plik. Pola JSON są po angielsku, wyjście tekstowe w języku

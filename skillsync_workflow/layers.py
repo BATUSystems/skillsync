@@ -2758,40 +2758,84 @@ def _acl_refused(path):
                       'the command again.', 'config-acl')
 
 
-def _restrict_new(created, config, private, warnings):
-    """Windows ACL of the new, still empty file `created` of the machine config: never the ACL inherited from the directory.
-    A failure refuses the write of a private config; otherwise it is one warning in `warnings`."""
-    if winacl.restrict_to_owner(created, emit=False, label=config):
+def _restrict_new(created, config, private, warnings, keep=None, name=None):
+    """Windows ACL of the new, still empty file `created` of the machine config, reported as `name` (the backup; default:
+    `config`, which `created` replaces). A private (or unknown) config: the user, SYSTEM and the administrators; a failure
+    refuses the write. A config that others can access: `keep` ({'source': the old config, 'kept': []}) hands its access
+    list over and `name` is added to `kept`. When that fails this file is restricted instead; when that fails too, it stays
+    with the permissions its directory gives (a warning only, the write goes on). The state is per file."""
+    name = name or config
+    if keep is not None and winacl.copy_dacl(keep['source'], created):
+        keep['kept'].append(name)
         return
-    if private:
+    restricted = winacl.restrict_to_owner(created, emit=False, label=config)
+    if not restricted and private:
         raise _acl_refused(config)
-    warning = f'Cannot restrict access to {config} (Windows ACL); other users of this computer may be able to read it'
-    if warning not in warnings:
-        warnings.append(warning)
+    if restricted:
+        if keep is not None:
+            warnings.append(f'Cannot keep the old access list (Windows ACL) on {name}; this file is restricted to you, '
+                            'SYSTEM and the administrators')
+        return
+    accounts = winacl.foreign_accounts(created)
+    command = winacl.owner_only_command(name, [sid for sid, _name, _reads in accounts])
+    failed = 'keep the old access list on, nor restrict access to,' if keep is not None else 'restrict access to'
+    warnings.append(f'Cannot {failed} {name} (Windows ACL); the file has the permissions its directory gives, so other '
+                    f'users of this computer may be able to read it{_account_list(accounts)}. To restrict it, run in '
+                    f'PowerShell: {command}')
 
 
-def _write_atomic(path, text, *, private=False, acl=None):
+def _account_list(accounts):
+    """`; ...` naming the `winacl.foreign_accounts` entries: those that can read, then those with other access only."""
+    text = ''
+    readers = ', '.join(name for _sid, name, reads in accounts if reads)
+    if readers:
+        text += f'; other accounts that can read it: {readers}'
+    others = ', '.join(name for _sid, name, reads in accounts if not reads)
+    if others:
+        text += f'; other accounts with access but no read right (e.g. write or change of permissions): {others}'
+    return text
+
+
+def _discard(path):
+    """Remove a temporary file or backup this module has just created; never raises. Windows refuses to delete a
+    read-only file (the mode copied from a read-only config), so the write bit is set and the removal repeated."""
+    try:
+        os.unlink(path)
+    except OSError:
+        try:
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _write_atomic(path, text, *, private=False, acl=None, keep=None):
     """Atomic write (temporary file + `os.replace`); a symlinked file (e.g. dotfiles) is written at its target,
     so the link stays. The options are for the machine config (`edit_config`): with `acl` (a list of warnings) the
-    temporary file is restricted (Windows ACL, handed over by `os.replace`) before any data is written; a failure is a
-    warning added to the list, or with `private` a refusal to replace."""
+    temporary file gets its Windows ACL (`_restrict_new`, handed over by `os.replace`) before any data is written; a failure
+    is a warning added to the list, or with `private` a refusal to replace."""
     from .prototype_server import retry_transient      # Windows: a short retry while another process has the file open
     if os.path.islink(path):
         path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=str(path.parent), prefix='.' + path.name + '.')
+    replaced = False
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
             if acl is not None:
-                _restrict_new(temp, path, private, acl)
+                _restrict_new(temp, path, private, acl, keep)
             handle.write(text)
         if path.exists():
             shutil.copymode(path, temp)
         retry_transient(lambda: os.replace(temp, path))
-    except BaseException:
-        if os.path.exists(temp):
-            os.unlink(temp)
-        raise
+        replaced = True
+    finally:
+        if not replaced:
+            _discard(temp)
+
+
+class _NotMapping(LayerError):
+    """The edited file is valid YAML but not a mapping; the message quotes nothing from it."""
 
 
 def _edit_text(original, operations, label):
@@ -2802,11 +2846,14 @@ def _edit_text(original, operations, label):
     YAML is rewritten with `yaml.safe_dump` (comments lost; the caller keeps a backup)."""
     text = original or ''
     try:
-        data = (yaml.safe_load(text) if text.strip() else {}) or {}
+        data = yaml.safe_load(text) if text.strip() else None
     except Exception as exc:
         raise LayerError(f'{label} is not valid YAML ({type(exc).__name__})') from None
-    if not isinstance(data, dict):
-        raise LayerError(f'{label} must be a mapping')
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):      # also `[]`, `false` and `0`: never overwritten as if the file were empty
+        raise _NotMapping(f'{label} must be a mapping (`key: value` lines); nothing was written. Fix the file by hand '
+                          '(or empty it to start from an empty config) and run the command again')
     expected = copy.deepcopy(data)
     rewritten = False
     for function, args, mutate in operations:
@@ -2827,29 +2874,32 @@ def _edit_text(original, operations, label):
     return text, expected, rewritten
 
 
-def _write_backup(backup, data, mode, private, config, warnings):
-    """A new file (`O_EXCL`, 0600; never through a link) with `data`, restricted before the data is written
+def _write_backup(backup, data, mode, private, config, warnings, keep=None):
+    """A new file (`O_EXCL`, 0600; never through a link) with `data`, its ACL set before the data is written
     (`_restrict_new`). The mode of the original is set at the end."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0)
     fd = os.open(backup, flags, 0o600)
+    complete = False
     try:
         with os.fdopen(fd, 'wb') as handle:
-            _restrict_new(backup, config, private, warnings)
+            _restrict_new(backup, config, private, warnings, keep, name=backup)
             handle.write(data)
         os.chmod(backup, mode)
-    except BaseException:
-        if os.path.exists(backup):
-            os.unlink(backup)
-        raise
+        complete = True
+    finally:
+        if not complete:
+            _discard(backup)
 
 
 def _write_with_backup(path, target, text):
     """Backup of the existing file (`<name>.bak-<stamp>` next to `path`; for a symlink: the target's content next
     to the link) and an atomic write of `target` (the resolved `path`); returns `(backup path or None, acl warnings)`.
 
-    On Windows both new files are restricted to the owner, also when the old config is readable by others; a failure
-    refuses the write only for a private config (anything but a clear "others can read it"). The new text has LF line
-    ends; the backup keeps the bytes of the original."""
+    On Windows the write keeps the access of the old config. A private one (anything but a clear "others can access it"):
+    both new files are restricted to the owner, and a failure refuses the write. Otherwise each gets the access list of the
+    old config (or, when that fails, what `_restrict_new` says), and a warning names the files that kept it, the other
+    accounts and the commands that close the access. The new text has LF line ends; the backup keeps the bytes of the
+    original."""
     warnings = []
     if not os.path.exists(target):
         _write_atomic(target, text, acl=warnings)
@@ -2857,23 +2907,44 @@ def _write_with_backup(path, target, text):
     data = target.read_bytes()
     mode = stat.S_IMODE(os.stat(target).st_mode)
     private = winacl.is_owner_only(target) is not False      # unknown counts as private
+    keep = {'source': target, 'kept': []} if winacl.IS_WINDOWS and not private else None
+    others = winacl.foreign_accounts(target) if keep else []
     backup = _backup_path(path)
-    _write_backup(backup, data, mode, private, target, warnings)
+    _write_backup(backup, data, mode, private, target, warnings, keep)
+    written = False
     try:
-        _write_atomic(target, text, private=private, acl=warnings)
-    except (LayerError, OSError):   # `os.replace` is the last step, so nothing changed and the copy has no use
-        try:
-            os.unlink(backup)
-        except OSError:
-            pass
-        raise
+        _write_atomic(target, text, private=private, acl=warnings, keep=keep)
+        written = True
+    finally:
+        # The copy has no use when the config still has its old bytes (an interrupt right after `os.replace` keeps it).
+        if not written and _has_bytes(target, data):
+            _discard(backup)
+    if keep and keep['kept']:
+        warnings.append(_wide_config_warning(target, keep['kept'], others))
     return backup, warnings
+
+
+def _wide_config_warning(config, kept, accounts):
+    """The warning about the files in `kept` (the config, its backup, or both) that have the old, wider access list."""
+    files = ' and '.join(f'the machine config {path}' if path == config else f'the backup {path} of the machine config'
+                         for path in kept)
+    named = _account_list(accounts) or '; it is not restricted to you (other accounts may have access)'
+    sids = [sid for sid, _name, _reads in accounts]
+    commands = '; '.join(winacl.owner_only_command(path, sids) for path in kept)
+    return f'The write kept the old access list (Windows ACL) on {files}{named}. To restrict, run in PowerShell: {commands}'
+
+
+def _has_bytes(path, data):
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
 
 
 def edit_config(path, operations, *, apply=True, redact_errors=False):
     """Apply `operations` [(text_function, args, mutate)] to the config text, keeping comments
     (see `_edit_text`). Returns `{config, backup, rewritten, changed}` (and `acl_warnings` when the ACL of a written
-    file could not be set; a report takes the result through `edit_report`); written atomically after a backup copy. `apply=False` (dry-run) writes nothing and
+    file could not be set, or others can access the config and the write kept that; a report takes the result through `edit_report`); written atomically after a backup copy. `apply=False` (dry-run) writes nothing and
     adds `preview` (the new text: the whole config, secrets included, never for a report). A result equal to the
     current text writes nothing (no backup either). A symlinked config is resolved once and written at its target.
     `redact_errors`: a rejected config is reported without the validator message, which can quote its values."""
@@ -2885,6 +2956,8 @@ def edit_config(path, operations, *, apply=True, redact_errors=False):
     try:
         text, expected, rewritten = _edit_text(original, operations, f'Machine config {path}')
         parse_machine_config(expected, path)
+    except _NotMapping:
+        raise
     except Exception:
         if not redact_errors:
             raise

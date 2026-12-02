@@ -34,7 +34,15 @@ class Backend(object):
 
     def __init__(self, dacl=PRIVATE_ACL, codes=(), read_error=None):
         self.dacl, self.codes, self.read_error = dacl, list(codes), read_error
-        self.sets = []
+        self.sets, self.copies = [], []
+        self.copy_codes, self.names = [], {}
+
+    def copy_dacl(self, source, target):
+        self.copies.append((os.path.basename(target), os.path.getsize(target)))
+        return self.copy_codes.pop(0) if self.copy_codes else 0
+
+    def account_name(self, sid):
+        return self.names[sid]
 
     def user_sid(self):
         return USER
@@ -65,6 +73,15 @@ class FileBackend(Backend):
         if code == 0:
             self.acls[os.stat(path).st_ino] = PRIVATE_ACL
         return code
+
+    def copy_dacl(self, source, target):
+        code = super().copy_dacl(source, target)
+        if code == 0:
+            self.acls[os.stat(target).st_ino] = self.acls.get(os.stat(source).st_ino, WIDE_ACL)
+        return code
+
+    def account_name(self, sid):
+        return 'BUILTIN\\Users'
 
     def read_dacl(self, path):
         acl = self.acls.get(os.stat(path).st_ino, WIDE_ACL)
@@ -255,7 +272,7 @@ class AclTests(ConfigCase):
             self.assertEqual([mode for _, _, mode in backend.sets], [0o600, 0o600])
         self.assertEqual(yaml.safe_load(self.text())['language'], 'en')
 
-    def test_an_unknown_state_counts_as_private_and_a_wide_file_is_restricted_too(self):
+    def test_an_unknown_state_counts_as_private_and_a_wide_file_keeps_its_access(self):
         self.put(self.before)
         backend = self.use(read_error=OSError(5, 'denied'))
         self.assertIsNone(winacl.is_owner_only(self.config))
@@ -264,25 +281,86 @@ class AclTests(ConfigCase):
         backend = self.use(dacl=WIDE_ACL)
         self.assertIs(winacl.is_owner_only(self.config), False)
         self.set_language('pl')
-        self.assertEqual([size for _, size, _ in backend.sets], [0, 0], backend.sets)
+        self.assertEqual(backend.sets, [], 'a wide config is not narrowed')
+        self.assertEqual([size for _, size in backend.copies], [0, 0], backend.copies)   # before any data
 
-    def test_a_failed_restriction_of_a_wide_config_is_only_a_warning(self):
+    def test_the_warning_of_a_wide_config_names_the_accounts_and_the_command(self):
+        extra = 'S-1-5-21-9-9-9-1002'
+        self.put(self.before)
+        backend = self.use(dacl=PRIVATE_ACL + WIDE_ACL + [(0, 0, 0x1200a9, extra)])
+        backend.names = {'S-1-5-32-545': 'BUILTIN\\Users', extra: 'PC\\guest'}
+        result = self.set_language()
+        self.assertEqual((backend.sets, len(result['acl_warnings'])), ([], 1), result)
+        warning = result['acl_warnings'][0]
+        for phrase in ('BUILTIN\\Users, PC\\guest', result['backup'].rsplit('/', 1)[-1], "icacls '", '/inheritance:r',
+                       f'/grant:r "*{USER}:F" "*S-1-5-18:F" "*S-1-5-32-544:F"', f'/remove:g "*S-1-5-32-545" "*{extra}"'):
+            self.assertIn(phrase, warning)
+        self.assertNotIn(SECRET, warning)
+        backend.names = {}                                    # the names cannot be read: the SIDs stand for them
+        self.assertIn(f'S-1-5-32-545, {extra}', self.set_language('pl')['acl_warnings'][0])
+
+    def test_the_language_command_shows_the_warning_in_json_and_text(self):
+        from skillsync_workflow import language_cli
+        self.put(self.before)
+        self.use(dacl=WIDE_ACL).names = {'S-1-5-32-545': 'BUILTIN\\Users'}
+        report = language_cli.redact(language_cli.set_report('en'))
+        self.assertTrue(any('BUILTIN\\Users' in item and 'icacls' in item for item in report['warnings']), report)
+        self.assertIn('BUILTIN\\Users', '\n'.join(language_cli.render(report, 'en')))
+
+    def test_a_failed_copy_of_the_access_list_restricts_instead_and_only_warns(self):
         self.put(self.before)
         backend = self.use(dacl=WIDE_ACL, codes=(5, 5))
+        backend.copy_codes = [5, 5]
         result = self.set_language()
-        self.assertEqual((len(backend.sets), len(result['acl_warnings'])), (2, 1), result)
+        self.assertEqual((len(backend.copies), len(backend.sets), len(result['acl_warnings'])), (2, 2, 2), result)
+        for warning, path in zip(result['acl_warnings'], (result['backup'], str(self.config))):
+            self.assertIn(f'nor restrict access to, {path} (Windows ACL)', warning)
+            self.assertIn('permissions its directory gives', warning)
+            self.assertIn(f"icacls '{path}'", warning)
         self.assertEqual(yaml.safe_load(self.text())['language'], 'en')
         self.assertEqual(Path(result['backup']).read_bytes(), self.before.encode('utf-8'))
 
-    def test_the_config_and_the_backup_are_never_less_private_than_before(self):
+    def test_one_failed_copy_is_reported_per_file(self):
+        for codes, wide_is_backup in (([0, 5], True), ([5, 0], False)):
+            with self.subTest(copy_codes=codes):
+                self.put(self.before)
+                backend = self.use(FileBackend(self.config, WIDE_ACL))
+                backend.copy_codes = list(codes)
+                result = self.set_language()
+                backup, config = result['backup'], str(self.config)
+                wide, narrow = (backup, config) if wide_is_backup else (config, backup)
+                self.assertIs(winacl.is_owner_only(wide), False)
+                self.assertIs(winacl.is_owner_only(narrow), True)
+                self.assertEqual(len(result['acl_warnings']), 2, result)
+                restricted, kept = result['acl_warnings']
+                self.assertIn(f'on {narrow}; this file is restricted to you', restricted)
+                self.assertNotIn('icacls', restricted)
+                self.assertIn('BUILTIN\\Users', kept)
+                self.assertIn(f"icacls '{wide}'", kept)
+                self.assertNotIn(f"icacls '{narrow}'", kept)
+                self.assertEqual('the backup ' in kept, wide_is_backup, kept)
+                self.assertEqual('on the machine config ' in kept, not wide_is_backup, kept)
+                os.unlink(backup)
+
+    def test_accounts_without_the_read_right_are_named_too(self):
+        writer = 'S-1-5-21-9-9-9-1003'
+        self.put(self.before)
+        backend = self.use(dacl=PRIVATE_ACL + WIDE_ACL + [(0, 0, 0x40000, writer)])      # WRITE_DAC only
+        backend.names = {'S-1-5-32-545': 'BUILTIN\\Users', writer: 'PC\\writer'}
+        warning = self.set_language()['acl_warnings'][0]
+        self.assertIn('can read it: BUILTIN\\Users;', warning)
+        self.assertIn('no read right (e.g. write or change of permissions): PC\\writer.', warning)
+
+    def test_the_config_and_the_backup_keep_the_privacy_they_had(self):
         for before, state in ((PRIVATE_ACL, True), (WIDE_ACL, False), (OSError(5, 'denied'), None)):
             with self.subTest(state=state):
                 self.put(self.before)
                 self.use(FileBackend(self.config, before))
                 self.assertIs(winacl.is_owner_only(self.config), state, 'control: the state before the write')
                 backup = self.set_language()['backup']
-                self.assertIs(winacl.is_owner_only(self.config), True)
-                self.assertIs(winacl.is_owner_only(backup), True)
+                expected = state is not False                     # unknown becomes private
+                self.assertIs(winacl.is_owner_only(self.config), expected)
+                self.assertIs(winacl.is_owner_only(backup), expected)
                 os.unlink(backup)
 
     def test_a_failed_restriction_changes_nothing(self):
@@ -313,6 +391,56 @@ class AclTests(ConfigCase):
         self.put(self.before)
         self.set_language(apply=False)
         self.assertEqual(backend.sets, [])
+
+
+class FailedWriteCleanupTests(ConfigCase):
+    before = f'# mine\nlanguage: pl\n# {SECRET}\n'
+
+    def test_a_failed_replace_leaves_no_temporary_file_and_no_backup(self):
+        for error in (PermissionError(13, 'denied'), KeyboardInterrupt(), RuntimeError('other')):
+            with self.subTest(error=type(error).__name__):
+                self.put(self.before)
+                with mock.patch.object(layers.os, 'replace', side_effect=error):
+                    with self.assertRaises(type(error)):
+                        self.set_language()
+                self.assertEqual((self.text(), self.names()), (self.before, ['config.yaml']))
+
+    def test_a_read_only_config_on_windows_leaves_no_files(self):
+        """Windows seam: the copied read-only mode makes `unlink` of the temporary file and of the backup fail."""
+        self.put(self.before, 0o400)
+        self.addCleanup(os.chmod, self.config, 0o600)
+        real_unlink = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if not os.stat(path).st_mode & stat.S_IWRITE:
+                raise PermissionError(13, 'read-only')
+            real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(layers.os, 'replace', side_effect=PermissionError(13, 'read-only')), \
+                mock.patch.object(layers.os, 'unlink', side_effect=unlink):
+            with self.assertRaises(PermissionError):
+                self.set_language()
+        self.assertEqual((self.text(), self.names()), (self.before, ['config.yaml']))
+
+
+class NotAMappingTests(ConfigCase):
+    def test_a_config_that_is_not_a_mapping_is_refused_without_a_write(self):
+        for before in ('[]\n', 'false\n', '0\n'):
+            for redact in (False, True):
+                with self.subTest(before=before, redact=redact):
+                    self.put(before)
+                    with self.assertRaises(layers.LayerError) as caught:
+                        self.set_language(redact_errors=redact)
+                    self.assertIn('must be a mapping', str(caught.exception))
+                    self.assertIn('Fix the file', str(caught.exception))
+                    self.assertEqual((self.text(), self.names()), (before, ['config.yaml']))
+
+    def test_an_empty_or_null_config_is_still_written(self):
+        for before in ('', 'null\n', '# only a comment\n'):
+            with self.subTest(before=before):
+                self.put(before)
+                self.assertTrue(self.set_language()['changed'])
+                self.assertEqual(yaml.safe_load(self.text()), {'language': 'en'})
 
 
 class CommandReportTests(LayersCase):
