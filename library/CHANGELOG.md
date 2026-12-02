@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+- **Hook `guard-commands.py`, push gate after a secret scan:** `||` after a scan and a negated scan (`! gitleaks detect && git push`) no longer count as a gate; `scan || git push`, `scan && x || git push` and `! scan && git push` are refused (the gate stays `scan && git push`). The negation `!` counts for that one command only.
+- **Hook `guard-commands.py`, deletion guard:** a brace list is no longer cut at 64 words; every word is judged, and a list of more than 1024 words is refused.
+
 ## [2.2.0] - 2026-12-02
 
 ### Breaking

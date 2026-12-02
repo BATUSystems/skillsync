@@ -35,6 +35,30 @@ TABLE = [
     ('git add x; gitleaks detect | tail; git push', True),
     ('gitleaks detect --no-git || exit 1; git push', True),   # deliberate: `;` after the scan; the way out is `&&` or the exception
     ('if gitleaks detect; then git push; fi', True),   # deliberate: the same, spelled with `if`
+    # CORE-2301-GUARDGAPS: `||` runs the push when the scan FAILED, `!` turns the status of the scan around
+    ('gitleaks detect --no-git || git push', True),
+    ('gitleaks detect && true || git push', True),
+    ('gitleaks detect || true && git push', True),
+    ('gitleaks detect && git commit -m x || git push', True),
+    ('(gitleaks detect || :) && git push', True),
+    ('{ gitleaks detect || :; } && git push', True),
+    ('gitleaks detect || echo failed && git push', True),
+    ('! gitleaks detect && git push', True),
+    ('! gitleaks detect --no-git; git push', True),
+    ('! skillsync leakcheck && git push origin feat', True),
+    ('if ! gitleaks detect; then git push; fi', True),
+    ('while ! gitleaks detect; do git push; done', True),
+    ('gitleaks detect | tail || git push', True),
+    ('gitleaks detect & git push || true', True),
+    ('gitleaks detect\n  git push', True),
+    ('gitleaks detect || x=$(git push)', True),
+    ("gitleaks detect || bash -c 'git push'", True),
+    # a negation of another command does not touch the gate of the scan
+    ('! true; gitleaks detect && git push', False),
+    ('! true && gitleaks detect && git push', False),
+    ('gitleaks detect && ! false && git push', False),
+    ('gitleaks detect && git push || echo not pushed', False),   # `||` AFTER the push: the push itself was gated
+    ('gitleaks detect && git push || git status', False),
     # allowed
     ('gitleaks detect && git push', False),
     ('skillsync leakcheck && git push origin main', False),
@@ -204,6 +228,19 @@ class Substitutions(unittest.TestCase):
 class Classifier(unittest.TestCase):
     def test_table(self):
         for command, refused in TABLE:
+            with self.subTest(command=command):
+                self.assertIs(gate(command), refused)
+
+    def test_a_negated_scan_elsewhere_in_the_chain_does_not_change_the_gate_of_a_later_scan(self):
+        """CORE-2301-GUARDGAPS: `!` belongs to ONE command of the chain; a later `scan && git push` keeps its own gate, an earlier one is not inherited."""
+        for command, refused in (
+                ('! gitleaks detect; gitleaks detect && git push', False),
+                ('! gitleaks detect || true; gitleaks detect --no-git && git push', False),
+                ('gitleaks detect && git push; ! gitleaks detect', False),
+                ('! gitleaks detect | tail; skillsync leakcheck && git push', False),
+                ('! gitleaks detect && gitleaks detect && git push', False),
+                ('gitleaks detect && ! gitleaks detect && git push', True),   # the negated scan is the one the push follows
+        ):
             with self.subTest(command=command):
                 self.assertIs(gate(command), refused)
 

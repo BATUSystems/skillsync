@@ -12,6 +12,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- **The push gate after a secret scan also refuses `||` and a negated scan.** `gitleaks detect || git push`, `gitleaks detect && true || git push`, `(gitleaks detect || :) && git push` and `! gitleaks detect && git push` used to pass although the push runs when the scan found something; now they are refused like the `;` and `|` forms. `scan || exit 1 && git push` is refused too (the safe form is `scan && git push`). The negation `!` counts for that one command only: a later `scan && git push` keeps its own gate.
+- **The deletion guard no longer cuts a brace list at 64 words.** `rm -rf {a0,…,a63,/etc/x}` (65 words and more) passed because the 65th word was never judged; now every word is judged (a long list is split at its first group and each piece is expanded on its own), and a list that makes more than 1024 words is refused. Commands that delete many allowed paths with a long `{…}` list are still allowed.
+
+### Fixed
+
+- The two gaps above (CORE-2301-GUARDGAPS), found in the review of 2.2.0.
+
 ## [2.2.0] - 2026-12-02
 
 ### Breaking
