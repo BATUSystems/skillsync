@@ -11,7 +11,7 @@ fitting the environment, fix it here instead of working around it.
 ## Shell (the user's zsh with aliases)
 
 - **`cp`, `mv`, `rm` may be aliases with `-i`.** The command asks "overwrite?" and in a script
-  without a terminal it waits forever. In scripts of subminds use `command cp -f`,
+  without a terminal it waits forever. In scripts of subagents use `command cp -f`,
   `command mv -f`, `command rm -f` (two shells hung on
   `cp -i` when restoring a file from a copy after a mutation test).
 - **`ls` may be an alias to `lsd`** with colors and icons — the output is not suitable for
@@ -35,7 +35,7 @@ fitting the environment, fix it here instead of working around it.
   `no matches found`, the command is not executed). Quote it: `--include='*.cs'`, `'*.md'`.
 - Mutation tests (deliberately breaking a file) always end with restoring through `git checkout --
   <file>` or `command cp -f`, and before the commit check `git diff`. Working copies of mutations
-  (scripts, subminds) save in the scratchpad or in the worktree directory, never directly in `/tmp`:
+  (scripts, subagents) save in the scratchpad or in the worktree directory, never directly in `/tmp`:
   a copy of `prototype.py` in `/tmp/x` broke a Skillsync test that assumes `/tmp/x` does not exist
   (`tests/test_skillsync_knowledge_init.py:97`).
   When the restore hangs (`cp -i`) or the script is interrupted, **the mutant stays on the disk**:
@@ -96,7 +96,7 @@ fitting the environment, fix it here instead of working around it.
   directories appended at the end (`~/.local/bin`, `~/bin`, `/usr/local/bin`); do not read the PATH from the login
   shell — it executes the rc and offline can hang (lesson
   `docs/lessons/path-hosta-z-systemd-user.md`).
-- **`pgrep -f` and `grep` catch their own shell** when the pattern is in the text of the command. Count with `pgrep -f '[w]zorzec' | wc -l` (a bracket on the first letter of the pattern),
+- **`pgrep -f` and `grep` catch their own shell** when the pattern is in the text of the command. Count with `pgrep -f '[p]attern' | wc -l` (a bracket on the first letter of the pattern),
   and check that a process belongs to a directory in `/proc/<pid>/cwd`.
 - **The session clock drifted from the machine.** A time "from the head", from the context of the conversation or from a timestamp in a message may be shifted by hours (a drift of about +2 h in a run state). Every time written into a plan, checkpoint, state or report take from `date` (e.g. `date +%H:%M`, `date -Iseconds`) or from the source that gave it; do not estimate and do not copy it from the previous message.
 
@@ -142,7 +142,7 @@ fitting the environment, fix it here instead of working around it.
 - **The hook `guard-commands.py` refuses the rest** (projects with the skill `feature` or `dispatch`) and gives a ready trash command. It is a net
   against a mistake, not a prohibition: when a permanent deletion is really needed, **ask the user in the choice window** (AskUserQuestion),
   and after consent repeat the command with the prefix `SKILLSYNC_GUARD_EXCEPT='<reason and quote of the consent>' <command>`. The hook appends a line to
-  `.skillsync/hook-exceptions.jsonl` (command, time, reason). You add the prefix only after consent; a submind reports the matter to the main session. The prefix with `bash -c '…'` covers the whole inner text, so do not combine in it deletions for which there was no consent. The hook itself does not see the consent (it is a net against a mistake): do not add the prefix without it.
+  `.skillsync/hook-exceptions.jsonl` (command, time, reason). You add the prefix only after consent; a subagent reports the matter to the main session. The prefix with `bash -c '…'` covers the whole inner text, so do not combine in it deletions for which there was no consent. The hook itself does not see the consent (it is a net against a mistake): do not add the prefix without it.
 
 ## Claude Code hooks: context, subagents, cost (Claude Code 2.1.318)
 
@@ -162,14 +162,14 @@ fitting the environment, fix it here instead of working around it.
   A report to the dispatcher starts with the line `date: <literal result of the date command>`; the pattern is in the skill `feature`
   (`references/multi-session.md`, "Verification and reports").
 
-## Subminds in the background
+## subagents in the background
 
-- **A review or another submind in the background may not come back** (a broken session, a restart). Set a deadline in the assignment;
+- **A review or another subagent in the background may not come back** (a broken session, a restart). Set a deadline in the assignment;
   after it treat the result as lost, send `STATUS` and run the task again — do not wait without a trace
   (a card waited for a review that did not come back; the dispatcher noticed it from the
   lack of writes in the transcript).
-- **Commit a step only after the submind that touched those files reports the end, also when it works in the background.**
-  A submind with control tests (mutations) makes changes in production files and reverts them after a series of tests; `git add` with explicit
+- **Commit a step only after the subagent that touched those files reports the end, also when it works in the background.**
+  A subagent with control tests (mutations) makes changes in production files and reverts them after a series of tests; `git add` with explicit
   paths does not save you if the state of the files is not final yet: a mutation lands in history (a constant with `void` without use,
   a commented-out condition, a changed threshold), and the tests in the saved state are red or check nothing. Before `git add` look at
   `git diff` for such traces and run the tests on the state you are saving. When assigning control mutations, require them to be reverted
@@ -237,7 +237,7 @@ fitting the environment, fix it here instead of working around it.
 - **`psql` without `-d` connects to the database named after the user** (e.g. `user`), which usually does not exist: the command
   ends with an error, and the cleanup script "dropped" the databases only in the report. Use `psql -d postgres` and check
   the result (`select count(*) from pg_database where datname like ...`) after every `dropdb`.
-- **A submind writes files relative to its own cwd**, not the orchestrator's worktree: the path `../<repo>-wt/<package>`
+- **A subagent writes files relative to its own cwd**, not the orchestrator's worktree: the path `../<repo>-wt/<package>`
   computed from the worktree gives `<repo>-wt-wt/...`. In the assignment give absolute paths and check `git status` after the step.
 - **Do not run a helper script by its name alone.** A script from a temporary directory (e.g. the session scratchpad) with a name
   suggesting an SQL query turned out to be a test runner: it collected 0 tests and for a moment changed the test
