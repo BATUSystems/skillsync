@@ -143,7 +143,7 @@ class RunsConsumer(ConsumersCase):
         write(self.org / 'workflow' / 'lessons' / 'org-lesson.md', LESSON.format('changed'))
         report = self.run_json('resume', str(self.app), '--run-id', 'r1', code=2)
         self.assertTrue(report['stale'], report)
-        self.assertTrue(any('źródła' in reason for reason in report['reasons']), report)
+        self.assertTrue(any('sources' in reason for reason in report['reasons']), report)
 
     def test_a_regular_file_in_a_composite_asks_for_skillsync_link(self):
         """Review 2.3 (minor): composite entries are links to layer files; a regular file in the composite (not
