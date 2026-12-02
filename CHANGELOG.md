@@ -56,6 +56,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Translations of three skills into the `core-en` layer:** `agent-runtime-pitfalls` (profile `core`), `test-env` (including
+  `references/db-snapshot.md`) and `observed-e2e` (profile `testing`). Other skills, `docs/` and `scripts/db_snapshot.py`
+  stay Polish.
 - **Plan and limit messages in JSON results are English** (CORE-2400-K19), whatever the language of the project: `plan check
   --json`, the refusal of `plan approve` and `approvals record` (`reason`, `violations[].message`), the `Plan format` issues of
   `readiness` and warnings of `doctor`, and the `limits` warnings of `resources --json` and `doctor`. The text output of `plan

@@ -129,7 +129,7 @@ Kolejność ma znaczenie:
 1. Na **nowej** wersji wykonaj `skillsync language set pl`, potem `skillsync link` w projektach.
 2. Dopiero potem zainstaluj starszą wersję i wykonaj `skillsync link`.
 
-Po instalacji starszej wersji uruchom najpierw jej `link`, a dopiero potem `doctor`: przed `link` `doctor` może skończyć się `BLOCKED` `Path escapes project: .github/skills/…/SKILL.md`.
+Po instalacji starszej wersji uruchom najpierw jej `link`, a dopiero potem `doctor`: przed `link` `doctor` kończy się `BLOCKED` (kod 2) `Path escapes project: .github/skills/…/SKILL.md`.
 
 Bez kroku 1 starsza wersja przepina skille w `.claude` i `.github`, ale linki Codexa `.agents/skills/*` zostają na `core-en`: `link` pisze
 `[conflict] Preserving external skill symlink`, a `doctor` kończy się błędem `Foreign installed skill symlink`. Naprawa po fakcie: usuń wskazane dowiązania
