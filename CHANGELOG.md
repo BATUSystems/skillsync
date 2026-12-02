@@ -32,6 +32,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - `skillsync resources --max` accepts 1-16 (was 1-5) through its own type check (exit code 2 for 0, 17, negative values and text); `--help` does not list the values.
 - `doctor`: the message about an invalid record of a lesson or domain index names the record number, the index file, the `path` of the record (cut to 120 characters) and the wrong field, e.g. `Invalid lesson record #3 (path: foo.md) in <index>: field title must be a string`. The status BLOCKED and exit code 2 are unchanged.
 
+### Fixed
+
+- **`scripts/merge_modules.py` selects the tests that scan every skill.** A change under `library/skills/**` or
+  `layers/core-en/skills/**` now also picks `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` and
+  `test_skillsync_core_en` (rule `skills`). Before, a new skill missing from a list in one of them passed the point runs and
+  failed only in CI.
+
 ### Tests
 
 - Tests for the limits (sources, precedence, wrong values, soft read of the machine config), the record message of `doctor`, the texts of the skill `feature` and of the documents, the list of former default MCP versions and `prototype serve` on a busy port.

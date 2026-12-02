@@ -27,6 +27,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                a subprocess and compare its output (ARTEFACT_TESTS: a baseline, tracked links) name no product file, so no other rule sees them;
   engine       the engine of the prototypes or its copy in the fixtures changed (ENGINE_SOURCES): the test that compares the copy with the library source
                (ENGINE_TESTS); it only compares when `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` is set, so selecting it without the variable prints a warning on stderr;
+  skills       a file of a library skill or of its translation changed (SKILL_SOURCES): the tests that scan every skill, some with closed lists of names
+               (SKILL_TESTS), name no changed file, so no other rule sees them;
   guard        the fixed guard set (GUARDS below), always.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
 Deleted or renamed product modules select the tests that import or name them. Limits: dynamic imports and commands named only by a string (`skillsync status`) are not seen except through the `path`,
@@ -56,6 +58,9 @@ ARTEFACT_TESTS = ('test_skillsync_layers_equivalence', 'test_skillsync_worktree_
 ENGINE_SOURCES = ('library/skills/prototype/assets/repo/prototype.js', 'tests/fixtures/prototype/engine-v2/')
 ENGINE_TESTS = ('test_skillsync_prototype_engine',)
 ENGINE_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE'
+# Tests that scan every skill of the library: they name no changed skill, so no other rule sees them.
+SKILL_SOURCES = ('library/skills/', 'layers/core-en/skills/')
+SKILL_TESTS = ('test_skillsync_skill_argument_hint', 'test_skillsync_skill_frontmatter', 'test_skillsync_core_en')
 PRODUCT_DIRS = ('skillsync_workflow', 'scripts', 'tests')
 VERSION_FILE = 'skillsync_workflow/__init__.py'
 VERSION_LINE = re.compile(r'^\s*__version__\s*=')
@@ -302,6 +307,11 @@ def select(repo, base, head):
         for name in ENGINE_TESTS:
             if 'tests.' + name in tests:
                 add('tests.' + name, f'engine: {engine_hits[0]} changed, the copy of the engine in the fixtures must equal the library source')
+    skill_hits = sorted(path for path in changed if path.startswith(SKILL_SOURCES))
+    if skill_hits:
+        for name in SKILL_TESTS:
+            if 'tests.' + name in tests:
+                add('tests.' + name, f'skills: {skill_hits[0]} changed, this test scans every skill of the library')
     for guard in GUARDS:
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')
