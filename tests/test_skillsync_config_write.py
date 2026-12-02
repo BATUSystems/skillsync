@@ -292,8 +292,11 @@ class AclTests(ConfigCase):
         result = self.set_language()
         self.assertEqual((backend.sets, len(result['acl_warnings'])), ([], 1), result)
         warning = result['acl_warnings'][0]
-        for phrase in ('BUILTIN\\Users, PC\\guest', result['backup'].rsplit('/', 1)[-1], "icacls '", '/inheritance:r',
-                       f'/grant:r "*{USER}:F" "*S-1-5-18:F" "*S-1-5-32-544:F"', f'/remove:g "*S-1-5-32-545" "*{extra}"'):
+        for phrase in ('BUILTIN\\Users, PC\\guest', result['backup'].rsplit('/', 1)[-1], "Get-Acl -LiteralPath '",
+                       '$a.SetAccessRuleProtection($true,$false)', "Set-Acl -LiteralPath '",
+                       *(f"SecurityIdentifier('{sid}')),'FullControl','Allow')" for sid in (USER, 'S-1-5-18', 'S-1-5-32-544')),
+                       *(f"PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier('{sid}')))"
+                         for sid in ('S-1-5-32-545', extra))):
             self.assertIn(phrase, warning)
         self.assertNotIn(SECRET, warning)
         backend.names = {}                                    # the names cannot be read: the SIDs stand for them
@@ -304,7 +307,7 @@ class AclTests(ConfigCase):
         self.put(self.before)
         self.use(dacl=WIDE_ACL).names = {'S-1-5-32-545': 'BUILTIN\\Users'}
         report = language_cli.redact(language_cli.set_report('en'))
-        self.assertTrue(any('BUILTIN\\Users' in item and 'icacls' in item for item in report['warnings']), report)
+        self.assertTrue(any('BUILTIN\\Users' in item and 'Set-Acl' in item for item in report['warnings']), report)
         self.assertIn('BUILTIN\\Users', '\n'.join(language_cli.render(report, 'en')))
 
     def test_a_failed_copy_of_the_access_list_restricts_instead_and_only_warns(self):
@@ -316,7 +319,7 @@ class AclTests(ConfigCase):
         for warning, path in zip(result['acl_warnings'], (result['backup'], str(self.config))):
             self.assertIn(f'nor restrict access to, {path} (Windows ACL)', warning)
             self.assertIn('permissions its directory gives', warning)
-            self.assertIn(f"icacls '{path}'", warning)
+            self.assertIn(f"Set-Acl -LiteralPath '{path}'", warning)
         self.assertEqual(yaml.safe_load(self.text())['language'], 'en')
         self.assertEqual(Path(result['backup']).read_bytes(), self.before.encode('utf-8'))
 
@@ -334,10 +337,10 @@ class AclTests(ConfigCase):
                 self.assertEqual(len(result['acl_warnings']), 2, result)
                 restricted, kept = result['acl_warnings']
                 self.assertIn(f'on {narrow}; this file is restricted to you', restricted)
-                self.assertNotIn('icacls', restricted)
+                self.assertNotIn('Set-Acl', restricted)
                 self.assertIn('BUILTIN\\Users', kept)
-                self.assertIn(f"icacls '{wide}'", kept)
-                self.assertNotIn(f"icacls '{narrow}'", kept)
+                self.assertIn(f"Set-Acl -LiteralPath '{wide}'", kept)
+                self.assertNotIn(f"Set-Acl -LiteralPath '{narrow}'", kept)
                 self.assertEqual('the backup ' in kept, wide_is_backup, kept)
                 self.assertEqual('on the machine config ' in kept, not wide_is_backup, kept)
                 os.unlink(backup)

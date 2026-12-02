@@ -93,7 +93,7 @@ Zasady configu:
 - Zapis configu maszyny (`layers init|add|use|update|migrate`, `feedback trust`, `language set`) zachowuje dostęp oryginału. Kopia zapasowa i plik tymczasowy dostają prawa przed
   danymi. Na Windows config prywatny (także o nieznanym stanie: `winacl.is_owner_only` jest trójstanowe, `None` liczy się jak prywatny) zostaje ograniczony do właściciela,
   SYSTEM i administratorów, a gdy się nie da (wolumin bez ACL, brak uprawnień), zapis kończy się `BLOCKED config-acl` bez zmian. Config z szerszym dostępem zachowuje
-  swoją listę dostępu; `warnings` nazywa inne konta (osobno te z prawem odczytu i te z innym dostępem) oraz pliki i podaje komendy `icacls` dla PowerShell, które go zamykają.
+  swoją listę dostępu; `warnings` nazywa inne konta (osobno te z prawem odczytu i te z innym dostępem) oraz pliki i podaje komendy PowerShell (`winacl.owner_only_command`: `Get-Acl`/`Set-Acl`, działa też dla SID bez nazwy konta), które go zamykają.
   Gdy listy nie da się skopiować na plik, jest on ograniczany jak prywatny, a gdy i to zawiedzie, ma uprawnienia z katalogu, co mówi ostrzeżenie. Przy błędzie zapisu plik
   tymczasowy i niepotrzebna kopia są usuwane. Config, który nie jest mapą (także `[]`, `false`, `0`), i ścieżka niebędąca zwykłym plikiem to `BLOCKED` bez zapisu. Zapis nie
   wykonuje `fsync` i zamienia CRLF na LF (kopia zapasowa trzyma oryginalne bajty). Na POSIX przenoszone są tylko bity trybu, nie grupa, właściciel ani ACL; blokady przed

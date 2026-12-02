@@ -51,8 +51,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   answer writes nothing. The questions of the wizard are in the language of the run (flag, machine key, answer, else English);
   its report (steps, warnings, `Next:`) is English.
 - **A warning when the machine config can be accessed by others** (Windows, after a write): it names the other accounts (those
-  that can read and those with other access) and the files that kept that access, and gives the `icacls` commands for
-  PowerShell that close it.
+  that can read and those with other access) and the files that kept that access, and gives the PowerShell commands
+  (`Get-Acl`/`Set-Acl`, one line per file) that close it, also for accounts without a name (a SID only).
 
 ### Changed
 

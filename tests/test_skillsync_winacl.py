@@ -117,7 +117,40 @@ class WindowsLogicTests(unittest.TestCase):
     def test_the_printed_command_quotes_the_path_for_powershell(self):
         self.use(FakeBackend())
         command = winacl.owner_only_command("C:\\a b\\it's \u2019 $(x) %X%.yaml")
-        self.assertTrue(command.startswith("icacls 'C:\\a b\\it''s \u2019\u2019 $(x) %X%.yaml' /inheritance:r "), command)
+        literal = "'C:\\a b\\it''s \u2019\u2019 $(x) %X%.yaml'"
+        self.assertTrue(command.startswith('$a=Get-Acl -LiteralPath %s; $a.SetAccessRuleProtection($true,$false); ' % literal),
+                        command)
+        self.assertTrue(command.endswith('; Set-Acl -LiteralPath %s -AclObject $a' % literal), command)
+        self.assertNotIn('\n', command)
+        self.assertNotIn('icacls', command)
+        for sid in (USER, winacl.SYSTEM_SID, winacl.ADMINISTRATORS_SID):
+            self.assertIn("FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('%s')),'FullControl','Allow')"
+                          % sid, command)
+
+    def test_the_printed_command_purges_a_sid_that_has_no_name(self):
+        orphan = 'S-1-5-21-1111111111-2222222222-3333333333-4444'
+        backend = self.use(FakeBackend(dacl=[(0, 0, 0x1200a9, orphan)]))
+        backend.account_name = mock.Mock(side_effect=OSError(1332, 'LookupAccountSidW'))
+        accounts = winacl.foreign_accounts(self.file)
+        self.assertEqual(accounts, [(orphan, orphan, True)])
+        command = winacl.owner_only_command(self.file, [sid for sid, _name, _reads in accounts])
+        self.assertIn("$a.PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier('%s')))" % orphan, command)
+        self.assertNotIn('/remove:g', command)
+
+    def test_the_printed_command_takes_only_sid_texts(self):
+        self.use(FakeBackend())
+        command = winacl.owner_only_command(self.file, ["x'); calc; ('", 'PC\\guest', '', 'S-1-5-32-545\n', OTHER])
+        self.assertEqual(command.count('PurgeAccessRules'), 1, command)
+        self.assertIn("SecurityIdentifier('%s')" % OTHER, command)
+        self.assertNotIn('calc', command)
+        self.assertNotIn('guest', command)
+
+    def test_the_printed_command_asks_powershell_for_an_unreadable_user(self):
+        backend = self.use(FakeBackend())
+        backend.user_sid = mock.Mock(side_effect=OSError(5, 'denied'))
+        command = winacl.owner_only_command(self.file)
+        self.assertIn("FileSystemAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().User,'FullControl','Allow')",
+                      command)
 
     def test_a_deny_or_object_ace_without_a_foreign_allow_is_unknown(self):
         own = (0, 0, 0x1f01ff, USER)
@@ -386,6 +419,11 @@ class RealWindowsTests(unittest.TestCase):
         Path(path).write_text(text, encoding='utf-8')
         return path
 
+    def powershell(self, command):
+        encoded = base64.b64encode(command.encode('utf-16-le')).decode('ascii')
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def test_a_file_becomes_owner_only_and_stays_usable(self):
         path = self.make('users.json')
         self.assertTrue(winacl.restrict_to_owner(path))
@@ -417,10 +455,23 @@ class RealWindowsTests(unittest.TestCase):
         self.assertEqual([(sid, reads) for sid, _name, reads in accounts], [('S-1-5-32-545', True)])
         self.assertNotEqual(accounts[0][1], accounts[0][0], 'the name is resolved')
         command = winacl.owner_only_command(target, [sid for sid, _name, _reads in accounts])
-        encoded = base64.b64encode(command.encode('utf-16-le')).decode('ascii')
-        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.powershell(command)
         self.assertTrue(winacl.is_owner_only(target))
+
+    def test_the_printed_command_removes_a_sid_that_has_no_name(self):
+        """`icacls /remove:g` ends with error 1332 for such a SID and changes nothing."""
+        orphan = 'S-1-5-21-1111111111-2222222222-3333333333-4444'
+        path = self.make("it's.yaml")
+        quoted = path.replace("'", "''")
+        self.powershell("$ErrorActionPreference='Stop'; $a=Get-Acl -LiteralPath '%s'; $a.SetAccessRule((New-Object "
+                        "Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('%s')),"
+                        "'Read','Allow'))); Set-Acl -LiteralPath '%s' -AclObject $a" % (quoted, orphan, quoted))
+        accounts = winacl.foreign_accounts(path)
+        self.assertIn((orphan, orphan, True), accounts, 'the SID is on the list and has no name')
+        self.powershell(winacl.owner_only_command(path, [sid for sid, _name, _reads in accounts]))
+        self.assertNotIn(orphan, [sid for _kind, _flags, _mask, sid in winacl._get_backend().read_dacl(path)])
+        self.assertTrue(winacl.is_owner_only(path))
+        self.assertEqual(Path(path).read_text(encoding='utf-8'), 'x')
 
     def test_a_missing_path_is_false_without_raising(self):
         with redirect_stderr(io.StringIO()):

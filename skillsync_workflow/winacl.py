@@ -9,7 +9,7 @@ and path, a warning.
     restrict_to_owner(path) -> bool    file or directory; a directory is restricted with inheritance (new files and the
                                        existing files that inherit from it follow); other systems: True, nothing done
     copy_dacl(source, target) -> bool   the access list of one file on another (protected, entries explicit)
-    foreign_accounts(path) -> [(sid, name, reads)]; owner_only_command(path, sids) -> the `icacls` command (PowerShell)
+    foreign_accounts(path) -> [(sid, name, reads)]; owner_only_command(path, sids) -> the PowerShell command (one line)
     is_owner_only(path) -> bool|None   POSIX: no group/other bits; Windows: every ACE allows only the SIDs above;
                                        None: unknown (the permissions cannot be read)
     ensure_private(path) -> (ok, repaired)
@@ -20,6 +20,7 @@ Measured on Windows (3.11, 3.12, 3.13): `os.replace` hands the ACL of the SOURCE
 temporary file has to be set before it is renamed over the real one (see `prototype_server.atomic_write_bytes`).
 """
 import os
+import re
 import stat
 import sys
 import threading
@@ -34,6 +35,7 @@ ADMINISTRATORS_SID = 'S-1-5-32-544'
 _NEUTRAL_SIDS = frozenset(('S-1-3-4', 'S-1-3-0'))        # OWNER RIGHTS, CREATOR OWNER
 EVERYONE_SID = 'S-1-1-0'
 _READ_BITS = 0x1 | 0x80000000 | 0x10000000             # FILE_READ_DATA, GENERIC_READ, GENERIC_ALL
+_SID_TEXT = re.compile(r'S-1-[0-9]+(?:-[0-9]+)*')       # the only SID text that is put into a command
 
 _lock = threading.Lock()
 _warned = set()
@@ -163,19 +165,28 @@ def foreign_accounts(path):
 
 
 def owner_only_command(path, others=()):
-    """The `icacls` command, for PowerShell, that gives `path` the access of `restrict_to_owner`. `/inheritance:r` removes only
-    inherited entries, so the explicit entries of the `others` (SIDs) are removed by name. The path is a single-quoted
-    literal (nothing in it is expanded); PowerShell also reads the typographic quotes U+2018-U+201B as single quotes."""
+    """The PowerShell command (one line) that gives the file `path` the access of `restrict_to_owner`: inheritance off (the
+    inherited entries are dropped), the explicit entries of the `others` (SIDs) purged, full control for the user, SYSTEM and
+    the administrators. Not `icacls`: it fails (error 1332) and changes nothing for a SID that has no account name. Only
+    `S-1-...` texts become SIDs in the command. The path is a single-quoted literal (nothing in it is expanded); PowerShell
+    also reads the typographic quotes U+2018-U+201B as single quotes."""
+    def identity(sid):
+        return "(New-Object Security.Principal.SecurityIdentifier('%s'))" % sid
+
     try:
-        user = _get_backend().user_sid()
-        grant = ' '.join('"*%s:F"' % sid for sid in (user, SYSTEM_SID, ADMINISTRATORS_SID))
+        sid = _get_backend().user_sid()
+        user = identity(sid) if _SID_TEXT.fullmatch(sid) else None
     except Exception:
-        grant = '"${env:USERNAME}:F" "*%s:F" "*%s:F"' % (SYSTEM_SID, ADMINISTRATORS_SID)
+        user = None
     quoted = ''.join(char * 2 if char in "'\u2018\u2019\u201a\u201b" else char for char in os.fspath(path))
-    command = "icacls '%s' /inheritance:r /grant:r %s" % (quoted, grant)
-    if others:
-        command += ' /remove:g ' + ' '.join('"*%s"' % sid for sid in others)
-    return command
+    steps = ["$a=Get-Acl -LiteralPath '%s'" % quoted, '$a.SetAccessRuleProtection($true,$false)']
+    steps += ['$a.PurgeAccessRules(%s)' % identity(sid) for sid in others if _SID_TEXT.fullmatch(sid)]
+    for who in (user or '[Security.Principal.WindowsIdentity]::GetCurrent().User',
+                identity(SYSTEM_SID), identity(ADMINISTRATORS_SID)):
+        steps.append("$a.SetAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(%s,'FullControl','Allow')))"
+                     % who)
+    steps.append("Set-Acl -LiteralPath '%s' -AclObject $a" % quoted)
+    return '; '.join(steps)
 
 
 def ensure_private(path, emit=False):
