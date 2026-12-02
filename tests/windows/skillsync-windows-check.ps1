@@ -240,7 +240,7 @@ if ($haveNew) {
     $hookCmd = @{ command = $pyExe; args = @(".claude/hooks/check-tests.py", $testCmd) }
     "cos" | Set-Content -LiteralPath (Join-Path $proj "zmiana.txt")
     $h1 = Invoke-Hook $hookCmd (@{ cwd = $proj; stop_hook_active = $false } | ConvertTo-Json -Compress) $proj
-    Check "hook Stop: porazka testow => exit 2 + stderr" ($h1.Code -eq 2) "exit 2, stderr zaczyna sie od 'Testy nie przechodza'" "exit=$($h1.Code) stderr='$(($h1.Err.Trim() -split "`n")[0])'"
+    Check "hook Stop: porazka testow => exit 2 + stderr" ($h1.Code -eq 2) "exit 2, stderr zaczyna sie od 'Tests are failing'" "exit=$($h1.Code) stderr='$(($h1.Err.Trim() -split "`n")[0])'"
     $h2 = Invoke-Hook $hookCmd (@{ cwd = $proj; stop_hook_active = $true } | ConvertTo-Json -Compress) $proj
     Check "hook Stop: stop_hook_active=true => exit 0 (ochrona przed petla)" ($h2.Code -eq 0) "exit 0" "exit=$($h2.Code)"
 } else { Skip "test hooka Stop" "brak prawdziwego check-tests.py w bibliotece" }

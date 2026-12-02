@@ -236,7 +236,7 @@ def build_segments(payload):
         return segments
     session = text_field(payload, 'session_name')
     if session:
-        segments.append(('session', 'sesja: ' + cap(session, 40)))
+        segments.append(('session', 'session: ' + cap(session, 40)))
     start = text_field(payload, 'workspace', 'project_dir') or text_field(payload, 'cwd')
     root = None
     try:

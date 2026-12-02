@@ -142,7 +142,7 @@ class GuardGeneratedHook(IsolatedTestCase):
         link.parent.mkdir()
         link.symlink_to(target)
         text = self.assertFlagged(self.write_payload(link))
-        self.assertIn('dowiązaniem do warstwy biblioteki', text)
+        self.assertIn('is a link into a library layer', text)
         self.assertIn('skillsync push', text)
 
     @needs_os_symlinks
@@ -154,8 +154,8 @@ class GuardGeneratedHook(IsolatedTestCase):
         link.parent.mkdir()
         link.symlink_to(target)
         text = self.assertFlagged(self.write_payload(link))
-        self.assertIn('wychodzi poza projekt', text)
-        self.assertNotIn('dowiązaniem do warstwy biblioteki', text)
+        self.assertIn('leaves the project', text)
+        self.assertNotIn('is a link into a library layer', text)
         self.assertNotIn('skillsync push', text)
 
     @needs_os_symlinks

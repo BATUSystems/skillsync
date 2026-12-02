@@ -29,7 +29,7 @@ from test_skillsync_guard_hook import review_rows, wrapper_rows  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / 'library' / 'hooks'
 DATA = ROOT / 'skillsync_workflow' / 'data'
-HINT = 'podumysły nie commitują'
+HINT = 'subagents do not commit'
 SUB = 'agent-7f3a'
 
 FORBIDDEN = [
@@ -127,7 +127,7 @@ class HookCase(unittest.TestCase):
         rc, out, err = self.sub(command, 'deny', *args, **kwargs)
         self.assertEqual(rc, 2, 'not denied: %r (stdout=%r stderr=%r)' % (command, out, err))
         self.assertIn(HINT, err, command)
-        self.assertIn('orkiestrator', err, command)
+        self.assertIn('orchestrator', err, command)
         self.assertNotIn('Traceback', err)
 
     def assert_silent_ok(self, rc_out_err, command=''):
@@ -308,9 +308,9 @@ class Warn(HookCase):
 
     def test_the_warning_says_that_the_command_was_already_executed(self):
         text = self.context(self.sub('git commit -m x', 'warn')[1])
-        self.assertIn('już wykonane', text)
-        self.assertIn('orkiestrator', text)
-        self.assertNotIn('już wykonane', self.sub('git commit -m x', 'deny')[2], 'the denial is not a post-factum message')
+        self.assertIn('already run', text)
+        self.assertIn('orchestrator', text)
+        self.assertNotIn('already run', self.sub('git commit -m x', 'deny')[2], 'the denial is not a post-factum message')
 
     def test_warn_is_not_a_boundary_and_not_a_denial(self):
         rc, out, err = self.sub('git push', 'warn')
@@ -413,7 +413,7 @@ class FailOpen(HookCase):
 
 
 # --- CORE-2101-ACCEPTWORD AK6, D6: `skillsync prototype accept ... --chat` is refused to a sub-agent by its own path --------------------------------
-CHAT_HINT = 'podumysł nie zapisuje akceptacji'
+CHAT_HINT = 'a subagent does not record the acceptance'
 LINE = '"AKCEPTUJĘ demo v2 a1b2c3-x9y8 wszystkie"'
 CHAT_FORBIDDEN = [
     'skillsync prototype accept . --chat %s' % LINE, 'skillsync prototype accept --chat %s .' % LINE, "skillsync prototype accept . --chat='AKCEPTUJĘ demo v1 a-b wszystkie'",
@@ -462,7 +462,7 @@ class ChatAccept(HookCase):
         rc, out, err = self.chat(command, *args, **kwargs)
         self.assertEqual(rc, 2, 'not denied: %r %r (stdout=%r stderr=%r)' % (command, args, out, err))
         self.assertIn(CHAT_HINT, err, command)
-        self.assertIn('sesja wykonawcy', err, command)
+        self.assertIn('executing session', err, command)
         self.assertNotIn('Traceback', err)
         self.assertEqual(out.strip(), '', 'a refusal is exit 2 with stderr, not a JSON decision')
 
@@ -575,7 +575,7 @@ class ChatAccept(HookCase):
                         mock.patch.object(module.sys, 'stdin', io.TextIOWrapper(io.BytesIO(payload))), mock.patch.object(module.sys, 'stderr', err):
                     rc = module.main(args)
                 self.assertEqual(rc, 0, err.getvalue())
-                self.assertIn('akceptacji', err.getvalue())
+                self.assertIn('acceptance', err.getvalue())
                 self.assertIn('boom', err.getvalue())
         err = io.StringIO()
         with mock.patch.object(module.sys, 'stdin', io.TextIOWrapper(io.BytesIO(payload))), mock.patch.object(module.sys, 'stderr', err):

@@ -48,7 +48,7 @@ OLD_ENTRIES = (('--mode', 'deny'),
 PROJECT_PATTERNS = ('.envrc', '.env', '*.env', '.env.*', '.npmrc', '*.credentials.json', 'ConnectionString.config')
 EXEMPT_PATTERNS = ('*.example', '*.sample', '*.template')
 
-USER_WORD = re.compile(r'u[żz]ytkownik', re.IGNORECASE)
+USER_WORD = re.compile(r'ask the user|only the user', re.IGNORECASE)
 SECRET_WORD = re.compile(r'sekret|secret', re.IGNORECASE)
 LOADING_HINT = 'set -a; . ./.env; set +a'
 # assembled at run time: no literal looks like a token for a secret scanner
@@ -1088,7 +1088,7 @@ class FailOpen(SecretBase):
         hooks = self.install_hook('hooks-shared', None)
         done = self.run_hook('git commit -m x && cat .env', args=(*ARGS, '--subagent-commit', 'warn'), hooks=hooks, agent=True)
         self.assert_warned(done)
-        self.assertIn('podumys', done.stdout)
+        self.assertIn('subagent boundary', done.stdout)
 
     def launched(self, mode, command, timeout=30):
         script = descend(self.base, 'launcher.py')
@@ -1218,7 +1218,7 @@ class Refusal(SecretBase):
         write(self.project, 'message.txt', FOOTER + '\n')
         write(self.project, 'quick.txt', '/merge\n')
         args = ('--mode', 'off', *SECRETS)
-        for command, other in (('git commit -F message.txt', 'stopk'), ('glab mr note 1 -F quick.txt', 'quick')):
+        for command, other in (('git commit -F message.txt', 'footer'), ('glab mr note 1 -F quick.txt', 'quick')):
             with self.subTest(command=command):
                 control = self.run_hook(command, args=args)
                 self.assertEqual(control.returncode, 2, control.stderr)   # the other part reads the file and refuses on its own
@@ -1281,12 +1281,12 @@ class ProcessSubstitution(SecretBase):
                 ('diff <(rm -rf src) notes.txt', 'trash -- src', False),
                 ('diff <(ls) notes.txt; rm -rf src', 'trash -- src', False),
                 ('cat <(ls) notes.txt && rm -rf src', 'trash -- src', False),
-                ('diff <(git push --force origin main) notes.txt', 'publikacji', False),
-                ('cat <(ls) notes.txt; git push --force origin main', 'publikacji', False),
-                ('cat <(git commit -m x) notes.txt', 'podagenta', True),
-                ('cat <(ls) notes.txt; git commit -m x', 'podagenta', True),
-                ('gitleaks detect; cat <(git push origin feat) notes.txt', 'bramka push', False),
-                ('gitleaks detect; cat <(ls) notes.txt; git push origin feat', 'bramka push', False)):
+                ('diff <(git push --force origin main) notes.txt', 'publish boundary', False),
+                ('cat <(ls) notes.txt; git push --force origin main', 'publish boundary', False),
+                ('cat <(git commit -m x) notes.txt', 'subagent boundary', True),
+                ('cat <(ls) notes.txt; git commit -m x', 'subagent boundary', True),
+                ('gitleaks detect; cat <(git push origin feat) notes.txt', 'push gate', False),
+                ('gitleaks detect; cat <(ls) notes.txt; git push origin feat', 'push gate', False)):
             with self.subTest(command=command):
                 done = self.run_hook(command, args=args, agent=agent)
                 self.assertEqual(done.returncode, 2, done.stderr)
@@ -1578,7 +1578,7 @@ class ReviewMutationRows(SecretBase):
             with self.subTest(command=command):
                 done = self.run_hook(command, args=args)
                 self.assertEqual(done.returncode, 2, done.stderr)
-                self.assertIn('publikacji', done.stderr)
+                self.assertIn('publish boundary', done.stderr)
 
     def test_every_heredoc_of_a_line_counts(self):
         self.assert_refused(self.run_hook('cat <<A <<B\n$(cat .env)\nA\nsecond\nB'), '.env')
@@ -1663,7 +1663,7 @@ class BraceAndDirectoryFixes(SecretBase):
         self.assert_refused(self.run_hook('cat %s .env' % huge), '.env')   # the control: the word `.env` stands alone
         done = self.run_hook('cat %s' % huge)
         self.assert_warned(done)
-        self.assertNotIn('blad hooka', done.stdout + done.stderr)
+        self.assertNotIn('hook error', done.stdout + done.stderr)
 
     def test_a_malformed_sequence_is_a_plain_word(self):
         self.check_passing(['cat {a..}', 'cat {1..}', 'cat {..3}', 'cat {1..3..}', 'cat {a..b..}', 'cat {-..3}'])
@@ -1691,7 +1691,7 @@ class BraceAndDirectoryFixes(SecretBase):
 
     def test_the_stated_limit_of_combinations(self):
         self.assert_warned(self.run_hook('cat {x,.}{x,e}{x,n}{x,v}{,}{,}{,}'))
-        self.assertIn('nawias', self.run_hook('cat {x,.}{x,e}{x,n}{x,v}{,}{,}{,}').stdout)
+        self.assertIn('brace', self.run_hook('cat {x,.}{x,e}{x,n}{x,v}{,}{,}{,}').stdout)
         self.assert_refused(self.run_hook('cat {x,.env}{,}{,}{,}{,}{,}{,}'), '.env')
 
     def test_pwd_and_oldpwd_are_unknown_directories(self):

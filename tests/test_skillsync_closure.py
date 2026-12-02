@@ -325,7 +325,7 @@ class ClosureHook(WorkflowFixture):
     def test_in_progress_plan_with_all_steps_checked_blocks(self):
         self.init_git()
         self.write(PLAN, plan_text(status='in_progress') + '\n## Progress\n- [x] A1 a\n- [x] A2 b\n')
-        self.assertIn('in_progress ze wszystkimi krokami', self.blocked())
+        self.assertIn('in_progress with all steps ticked', self.blocked())
 
     def test_an_approved_plan_with_all_steps_checked_does_not_block_but_in_progress_does(self):
         """CORE-CLOSURE-APPROVED K4 (decyzja Q1): hak zostaje przy `in_progress`; ten sam plan jako `in_progress` blokuje (kontrola)."""
@@ -340,7 +340,7 @@ class ClosureHook(WorkflowFixture):
                     self.assertEqual(self.allowed(payload=session).stderr, '')
                     self.write(name, (plan_text(status='in_progress') + steps).replace('\n', eol))
                     message = self.blocked(payload=session)
-                    self.assertIn('in_progress ze wszystkimi krokami', message)
+                    self.assertIn('in_progress with all steps ticked', message)
                     self.assertIn(name, message)
                     self.write(name, (plan_text(status=word) + steps).replace('\n', eol))   # nie zostaje blokujący dla następnego przypadku
 
@@ -475,7 +475,7 @@ class ClosureHook(WorkflowFixture):
         self.ignore_plans()
         self.init_git()
         self.write(PLAN, plan_text(status='in_progress') + '\n## Progress\n- [x] A1 a\n- [x] A2 b\n')
-        self.assertIn('in_progress ze wszystkimi krokami', self.blocked())
+        self.assertIn('in_progress with all steps ticked', self.blocked())
 
     def test_an_ignored_in_progress_plan_with_an_open_step_allows(self):
         self.ignore_plans()
@@ -976,7 +976,7 @@ class ClosureLink(WorkflowFixture):
         result = subprocess.run(['sh', '-c', command], input=json.dumps({**POST, 'cwd': str(self.root), 'session_id': 'x'}),
                                 capture_output=True, text=True, timeout=60, cwd=self.root, env=env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('wolna pojemnosc', json.loads(result.stdout)['hookSpecificOutput']['additionalContext'])
+        self.assertIn('spare capacity', json.loads(result.stdout)['hookSpecificOutput']['additionalContext'])
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1196,11 +1196,11 @@ class FreshnessHook(FreshnessCase):
         self.checkpoint('- 10:00 w toku: nic')
         first = self.fire()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-        self.assertIn('wolna pojemnosc:', first.stderr)
+        self.assertIn('spare capacity:', first.stderr)
         self.assertIn('A-1, A-2', first.stderr)
         again = self.fire()
         self.assertEqual((again.returncode, again.stderr), (0, ''))
-        self.assertIn('wolna pojemnosc:', self.fire(session='s2').stderr)
+        self.assertIn('spare capacity:', self.fire(session='s2').stderr)
 
     def test_the_soft_reminder_is_silent_with_one_open_step_or_a_step_in_progress(self):
         self.checkpoint('- 10:00 w toku: A-1')
@@ -1214,9 +1214,9 @@ class FreshnessHook(FreshnessCase):
         self.checkpoint(f'- 10:00 zrobione: A-1 ({SHA}); w toku: A-9')
         blocked = self.fire()
         self.assertEqual(blocked.returncode, 2)
-        self.assertNotIn('wolna pojemnosc', blocked.stderr)
+        self.assertNotIn('spare capacity', blocked.stderr)
         self.checkpoint('- 10:10 w toku: A-9')
-        self.assertIn('wolna pojemnosc', self.fire().stderr)
+        self.assertIn('spare capacity', self.fire().stderr)
 
     def test_closure_and_freshness_are_reported_together(self):
         self.stale()
@@ -1225,7 +1225,7 @@ class FreshnessHook(FreshnessCase):
         (self.root / '.skillsync' / 'runs' / 'abc').mkdir(parents=True, exist_ok=True)
         result = self.fire()
         self.assertEqual(result.returncode, 2)
-        self.assertIn('Plan done bez zamkniecia przebiegu', result.stderr)
+        self.assertIn('Plan done without a closed run', result.stderr)
         self.assertIn('step-reported-unchecked', result.stderr)
 
 
@@ -1247,25 +1247,25 @@ class ForeignRunHook(FreshnessCase):
         self.done_plan()
         result = self.fire()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('przebieg prowadzony poza tym checkoutem; brak sekcji Wynik w planie', result.stderr)
-        self.assertIn('przebieg abc', result.stderr)
-        self.assertEqual(len([line for line in result.stderr.splitlines() if 'poza tym checkoutem' in line]), 1, 'one information line')
-        for forbidden in ('--final', 'skillsync retro', 'Plan done bez zamkniecia przebiegu'):
+        self.assertIn('run handled outside this checkout; the plan has no `## Wynik`/`## Result` section', result.stderr)
+        self.assertIn('run abc', result.stderr)
+        self.assertEqual(len([line for line in result.stderr.splitlines() if 'outside this checkout' in line]), 1, 'one information line')
+        for forbidden in ('--final', 'skillsync retro', 'Plan done without a closed run'):
             self.assertNotIn(forbidden, result.stderr)
-        self.assertNotIn('przebieg prowadzony poza', self.fire().stderr, 'once per session')
+        self.assertNotIn('run handled outside', self.fire().stderr, 'once per session')
 
     def test_the_template_placeholder_is_not_a_result_but_does_not_block_either(self):
         self.done_plan('\n## Wynik\n\n(po wykonaniu)\n')
         result = self.fire()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('poza tym checkoutem', result.stderr)
+        self.assertIn('outside this checkout', result.stderr)
 
     def test_a_local_run_without_a_final_record_still_blocks_and_suggests_final(self):
         self.done_plan('\n## Wynik\n\nGotowe.\n')
         (self.root / '.skillsync' / 'runs' / 'abc').mkdir(parents=True)
         result = self.fire()
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn('Plan done bez zamkniecia przebiegu', result.stderr)
+        self.assertIn('Plan done without a closed run', result.stderr)
         self.assertIn('--final', result.stderr)
 
     def test_a_local_run_with_a_final_record_is_closed(self):
@@ -1366,14 +1366,14 @@ class TrackedClosureHook(WorkflowFixture):
     def assert_open(self):
         result = self.fire()
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn('Plan done bez zamkniecia przebiegu', result.stderr)
+        self.assertIn('Plan done without a closed run', result.stderr)
         return result.stderr
 
     def assert_foreign_information(self, root=None):
         result = self.fire(root)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('poza tym checkoutem', result.stderr)
-        for forbidden in ('--final', 'plan archive', 'Plan done bez zamkniecia przebiegu'):
+        self.assertIn('outside this checkout', result.stderr)
+        for forbidden in ('--final', 'plan archive', 'Plan done without a closed run'):
             self.assertNotIn(forbidden, result.stderr)
 
     def put(self, text):
@@ -1479,8 +1479,8 @@ class TrackedClosureHook(WorkflowFixture):
         local_trace(self.root, 'directory')
         self.put(plan_text())
         message = self.assert_open()
-        for fragment in ('skillsync checkpoint <projekt> --run-id abc', '--final', 'inna sesja lub maszyna', 'nie dopisuj',
-                         'wlasciciela', 'skillsync plan archive'):
+        for fragment in ('skillsync checkpoint <project> --run-id abc', '--final', 'another session or machine', 'do not add its record',
+                         'ask the owner', 'skillsync plan archive'):
             self.assertIn(fragment, message)
 
     def test_a_plan_changed_by_final_alone_with_an_open_step_does_not_block(self):
@@ -1494,7 +1494,7 @@ class TrackedClosureHook(WorkflowFixture):
     def assert_unclosed_steps(self):
         result = self.fire()
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn('in_progress ze wszystkimi krokami', result.stderr)
+        self.assertIn('in_progress with all steps ticked', result.stderr)
 
     def test_a_valid_line_silences_an_in_progress_plan_with_all_steps_checked(self):
         """K6 (doprecyzowane): poprawna linia zamknięcia zdejmuje blokadę „wszystkie kroki odhaczone”, także po cofnięciu statusu;
@@ -1573,11 +1573,11 @@ class NudgeHook(FreshnessCase):
         self.checkpoint('- 10:00 w toku: nic')
         first = self.post()
         text = self.context(first)
-        self.assertIn('wolna pojemnosc:', text)
+        self.assertIn('spare capacity:', text)
         self.assertIn('A-1, A-2', text)
         self.assertEqual(first.stderr, '')
         self.assertSilent(self.post())
-        self.assertIn('wolna pojemnosc:', self.context(self.post(session='s2')))
+        self.assertIn('spare capacity:', self.context(self.post(session='s2')))
 
     def test_stale_plan_adds_one_short_line_per_finding_and_never_blocks(self):
         self.stale()
@@ -1601,8 +1601,8 @@ class NudgeHook(FreshnessCase):
 
     def test_the_idle_reminder_is_independent_in_both_channels(self):
         self.checkpoint('- 10:00 w toku: nic')
-        self.assertIn('wolna pojemnosc', self.fire().stderr)
-        self.assertIn('wolna pojemnosc', self.context(self.post()))
+        self.assertIn('spare capacity', self.fire().stderr)
+        self.assertIn('spare capacity', self.context(self.post()))
 
     def test_silent_inside_a_subagent(self):
         self.stale()
@@ -1653,7 +1653,7 @@ class NudgeHook(FreshnessCase):
 
     def test_stop_hook_active_does_not_silence_post_tool_use(self):
         self.checkpoint('- 10:00 w toku: nic')
-        self.assertIn('wolna pojemnosc', self.context(self.post(payload={'stop_hook_active': True})))
+        self.assertIn('spare capacity', self.context(self.post(payload={'stop_hook_active': True})))
 
     def test_the_untrusted_text_is_cleaned(self):
         import importlib.util

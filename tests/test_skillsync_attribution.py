@@ -323,7 +323,7 @@ class HookTests(unittest.TestCase):
     def refused(self, command, **kwargs):
         result = self.run_hook(command, **kwargs)
         self.assertEqual(result.returncode, 2, (command, result.stderr))
-        self.assertIn('stopkę, podpis albo trailer', result.stderr)
+        self.assertIn('a footer, signature or trailer of an AI tool', result.stderr)
         return result
 
     def passes(self, command, **kwargs):
@@ -454,8 +454,8 @@ class HookTests(unittest.TestCase):
 
     def test_the_message_names_the_pattern_and_the_class(self):
         result = self.refused(f'git commit -m "{TRAILER}"')
-        self.assertIn('attr-coauthor-name (klasa B)', result.stderr)
-        self.assertIn('Usuń te linie', result.stderr)
+        self.assertIn('attr-coauthor-name (class B)', result.stderr)
+        self.assertIn('Remove these lines', result.stderr)
 
     def test_reading_and_quoting_commands_pass(self):
         for command in (

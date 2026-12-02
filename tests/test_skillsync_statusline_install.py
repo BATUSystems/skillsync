@@ -514,7 +514,7 @@ class LinkBase(IsolatedTestCase):
     def assert_bar_output(self, code, out, session='proba-paska'):
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 1, out)
-        self.assertIn(f'sesja: {session}', out)
+        self.assertIn(f'session: {session}', out)
 
 
 class Installation(LinkBase):
