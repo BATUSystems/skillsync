@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from . import i18n
-from .common import config_file, read_yaml
+from .common import read_yaml
 
 DEFAULT_SUBAGENTS = 5
 DEFAULT_WRITERS = 2
@@ -29,6 +29,12 @@ _MISSING = object()
 
 def _is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _config_file():
+    """The machine config path of the rest of the generator (`layers.config_path`): one place that a guard of the tests can hook into."""
+    from . import layers   # lazy: `resources` and the hooks do not need the layers module to be imported
+    return layers.config_path()
 
 
 def check_level(raw, label, lang='en'):
@@ -86,7 +92,7 @@ def read_sources(root, lang='en'):
     except (OSError, ValueError, yaml.YAMLError):
         levels['warnings'].append(i18n.t(lang, 'limits.manifestUnreadable'))
     try:
-        data = read_yaml(config_file())
+        data = read_yaml(_config_file())
         if 'limits' in data:
             levels['machine'] = data['limits']
     except (OSError, ValueError, yaml.YAMLError):
@@ -127,7 +133,7 @@ def doctor_warnings(manifest):
     project. `manifest` is the parsed manifest dict."""
     found = check_level(_manifest_limits(manifest), 'manifest')[1]
     try:
-        data = read_yaml(config_file())
+        data = read_yaml(_config_file())
     except (OSError, ValueError, yaml.YAMLError):
         return found + [i18n.t('en', 'limits.machineUnreadable')]
     if 'limits' in data:

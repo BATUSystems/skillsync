@@ -8,13 +8,14 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import SKILL_TEXT, ComposeCase  # noqa: E402
-from skillsync_workflow import i18n, limits, resources  # noqa: E402
+from skillsync_workflow import i18n, layers, limits, resources  # noqa: E402
 
 POLISH = re.compile(r'[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(?:musi|poza|zakresem|nieznany|klucz|nieczytelny|odczytać|liczbą)\b', re.IGNORECASE)
 
@@ -319,6 +320,19 @@ class Languages(LimitsCase):
                 english, polish = i18n.catalog('en')[key], i18n.catalog('pl')[key]
                 self.assertEqual(sorted(re.findall(r'\{(\w+)\}', english)), sorted(re.findall(r'\{(\w+)\}', polish)))
                 self.assertIsNone(POLISH.search(english))
+
+    def test_the_machine_config_is_read_through_the_path_of_the_layers(self):
+        """K15: one place decides which machine config is read (`layers.config_path`), so a guard of the tests covers the limits too."""
+        project = self.new_project('p', skills=['alpha'])
+        other = self.work / 'other-config.yaml'
+        other.write_text('limits: {subagents: 7}\n', encoding='utf-8')
+        with mock.patch.object(layers, 'config_path', return_value=other):
+            self.assertEqual(limits.read_sources(project)['machine'], {'subagents': 7})
+            self.assertEqual(limits.doctor_warnings({}), [])
+        with mock.patch.object(layers, 'config_path', side_effect=RuntimeError('guard')):
+            for call in (lambda: limits.read_sources(project), lambda: limits.doctor_warnings({})):
+                with self.assertRaises(RuntimeError):
+                    call()
 
 
 if __name__ == '__main__':
