@@ -49,7 +49,7 @@ class StatusPreImplement(PreImplementFixture):
         self.assertTrue(pre['required'])
         self.assertEqual(pre['sections'], ['Kontrakty'])
         self.assertEqual((pre['run'], pre['report'], pre['verdict']), ('R-1', None, None))
-        self.assertIn('brak pre-implement', pre['warning'])
+        self.assertIn('no pre-implement', pre['warning'])
         self.assertIn('Kontrakty', pre['warning'])
 
     def test_ready_report_clears_warning(self):
@@ -74,7 +74,7 @@ class StatusPreImplement(PreImplementFixture):
         self.report_file('R-1', 'pre-implement.md', '# Raport\nWerdykt: READY\n')
         pre = self.pre()
         self.assertIsNone(pre['report'])
-        self.assertIn('brak pre-implement', pre['warning'])
+        self.assertIn('no pre-implement', pre['warning'])
 
     def test_not_applicable_sections_are_not_required(self):
         self.doc('docs/specs/s.md', CALM)
@@ -87,7 +87,7 @@ class StatusPreImplement(PreImplementFixture):
         self.plan_with(run=None)
         pre = self.pre()
         self.assertIsNone(pre['run'])
-        self.assertIn('Przebieg', pre['warning'])
+        self.assertIn('no valid "Run:" line', pre['warning'])
 
     def test_plan_without_spec_has_no_pre_implement(self):
         self.plan_with(spec=None)
@@ -187,7 +187,7 @@ class ApproveWarnings(PreImplementFixture):
         report = self.approve('plan', 'docs/plans/p.md')
         self.assertEqual((report['status'], report['to']), ('PASS', 'approved'))
         self.assertEqual(len(report['warnings']), 1)
-        self.assertIn('brak pre-implement', report['warnings'][0])
+        self.assertIn('no pre-implement', report['warnings'][0])
         self.assertIn('Status: approved', (self.root / 'docs/plans/p.md').read_text())
 
     def test_plan_approve_without_risk_has_empty_warnings(self):
@@ -200,7 +200,7 @@ class ApproveWarnings(PreImplementFixture):
         self.plan_with(status='draft')
         report = self.approve('spec', 'docs/specs/s.md')
         self.assertEqual(report['to'], 'approved')
-        self.assertIn('brak pre-implement', report['warnings'][0])
+        self.assertIn('no pre-implement', report['warnings'][0])
         self.assertIn('R-1', report['warnings'][0])
 
     def test_spec_approve_without_any_plan_has_no_warnings(self):

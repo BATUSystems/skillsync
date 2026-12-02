@@ -909,7 +909,7 @@ class RoundTripTests(ProcessCase):
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         report = json.loads(done.stdout)
         self.assertEqual((report["status"], report["code"]), ("BLOCKED", "detach_failed"))
-        self.assertIn("nasłuchiwać", done.stderr)
+        self.assertIn("cannot listen", done.stderr)
         self.assertEqual([pid for pid in self.known_pids() if self.ours(pid)], [])
         self.assertEqual(self.records(), [])
 

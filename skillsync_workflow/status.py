@@ -229,7 +229,7 @@ def _pre_implement_reports(root, run_id):
     return rows
 
 
-def pre_implement_state(root, spec_rel, plan_text, status, lang='pl'):
+def pre_implement_state(root, spec_rel, plan_text, status, lang='en'):
     """State of the `pre-implement` gate for a spec: {required, sections, run, report, verdict, warning}, or None when the
     spec file is unreadable. The warning (a string or None) is computed only for plans being prepared or in progress."""
     root = Path(root)
@@ -591,7 +591,7 @@ def plan_record(root, path, context=None):
     ticket = _TICKET.search(text)
     needs = plan_text_needs_human(status, text)
     spec = _plan_spec(text)
-    pre = pre_implement_state(root, spec, text, status, (context or {}).get('lang', 'pl')) if spec else None
+    pre = pre_implement_state(root, spec, text, status, 'en') if spec else None
     gap = _review_gap(root, text, status, spec, context) if context is not None else {}
     rel = path.relative_to(root).as_posix()
     abandoned = status == 'approved' and plan_abandon_blocker(root, rel, text, path.stat().st_mtime, (context or {}).get('changes')) is None
@@ -1113,7 +1113,7 @@ def plan_status_lock(root, timeout=None):
         raise ValueError('Plan status lock unavailable (.skillsync/locks)') from None
 
 
-def set_doc_status(root, name, action, folder='plans', expect_sha=None, lang='pl', lock=True, before_write=None):
+def set_doc_status(root, name, action, folder='plans', expect_sha=None, lang='en', lock=True, before_write=None):
     """Rewrite only the status word of the first Status line (suffix and markup kept), atomically, under `plan_status_lock`. Returns the report.
     `expect_sha` (git blob sha of the file) refuses the change when the file differs from the version the user saw.
     `lock=False` only for a caller that already holds `plan_status_lock(root)` (it would wait for itself). A busy lock is a ValueError
@@ -1233,7 +1233,7 @@ def _plan_text_for_spec(root, spec_rel, spec_text):
     return None
 
 
-def _approve_warnings(root, path, text, folder, lang='pl'):
+def _approve_warnings(root, path, text, folder, lang='en'):
     """Pre-implement warning for the state after `approve` (a list, empty when nothing to warn about). Never raises."""
     try:
         if folder == 'plans':
@@ -1488,7 +1488,7 @@ def _cmd_doc(args):
         if args.doc_action == 'abandon':
             report, code = abandon_plan(root, args.doc, args.expect_sha), 0
         else:
-            report, code = set_doc_status(root, args.doc, args.doc_action, folder, args.expect_sha, i18n.resolve_language(manifest)[0]), 0
+            report, code = set_doc_status(root, args.doc, args.doc_action, folder, args.expect_sha), 0
     except PlanFormatError as error:   # the whole list: `reason` is not cut like the other reasons
         fields = error.json_fields()
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(fields['reason']).split()), 'code': error.code,

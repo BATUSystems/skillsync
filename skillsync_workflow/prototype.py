@@ -783,6 +783,9 @@ def _token(key, language):
     return en if language == 'en' else pl
 
 
+JSON_LANGUAGE = 'en'   # the text fields of the JSON reports (warnings, reason, message, notice) are English whatever the project language (CORE-2400-LANG)
+
+
 def _language_of(manifest):
     """The language of the project (manifest key `language`, default `pl`)."""
     return i18n.resolve_language(manifest)[0]
@@ -1253,7 +1256,7 @@ def _unguarded_dark_media(items, in_dark=False, parent=()):
 def read_app_theme(settings, repo):
     """`(bytes of app-theme.css, warnings)` for `prototype.theme.app_css`; a source that is not UTF-8 or not parsable stops the command
     (before any write: every caller composes the theme first)."""
-    language, name = settings['language'], _relative(settings['app_css'], repo)
+    language, name = JSON_LANGUAGE, _relative(settings['app_css'], repo)
     data = Path(settings['app_css']).read_bytes()
     if data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]
@@ -1318,7 +1321,7 @@ def _theme_aliases(settings, default_css, required, tokens_css, sheets, warnings
     """The aliases of `prototype.theme.map` that can be created: `{engine token: application token}`. A target is defined when it has a
     light value in `tokens.css`, in a root rule of a copied sheet (`sheets`: texts of `theme.css` and `app-theme.css`) or is itself a
     created alias. A cycle through an alias, light or dark, stops the command (before any write)."""
-    language, mapping = settings['language'], settings['map']
+    language, mapping = JSON_LANGUAGE, settings['map']
     parsed = [_parse_as_a_browser(sheet, 'theme.css') for sheet in sheets]
     root = {':root', 'html'}
     light_sheets = [pair for blocks in parsed for pair in _declared(blocks, lambda selectors: bool(selectors & root), [])]
@@ -1387,7 +1390,7 @@ def build_theme_files(settings, theme_assets, repo, missing_out=None):
     if settings['css'] is not None:
         theme_css_source = _read_project_text(settings['css'])
     tokens_css, warnings = compose_tokens_css(default_css, project_tokens, name, settings['dark_selectors'], settings['dark_media'],
-                                              settings['language'])
+                                              JSON_LANGUAGE)
     theme_css = compose_theme_css(theme_css_source)
     app_theme = b''
     if settings['app_css'] is not None:
@@ -1510,7 +1513,7 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
     if APP_CSS in theme_files:
         rendered['index.html'], status = add_app_css_link(rendered['index.html'])
         if status not in ('added', 'present'):
-            raise PrototypeError(_text(settings['language'], 'proto.gen.theme.noThemeLink'))
+            raise PrototypeError(_text(JSON_LANGUAGE, 'proto.gen.theme.noThemeLink'))
     metadata = {'slug': slug, 'title': title, 'requirements': requirements_value, 'created': created,
                 'generated_by': GENERATED_BY}
     prototypes_root = settings['root']
@@ -1585,7 +1588,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
             current = {}
             linked = True
             if APP_CSS in expected:
-                _refuse_foreign_app_theme(directory, settings['language'])
+                _refuse_foreign_app_theme(directory, JSON_LANGUAGE)
                 linked = add_app_css_link(_read_index_html(directory))[1] in ('present', 'present_without_theme')
             for file_name in expected:
                 path = directory / file_name
@@ -1599,7 +1602,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
                 current[file_name] = data
             changed = [file_name for file_name in expected if current[file_name] != expected[file_name]]
             if not linked:   # without the link an alias could point at a token the page never loads: no theme file is written at all
-                warnings.append(_text(settings['language'], 'proto.gen.theme.unlinked', slug=name))
+                warnings.append(_text(JSON_LANGUAGE, 'proto.gen.theme.unlinked', slug=name))
                 unlinked.append(name)
             if not settings['dark_theme']:
                 warnings += _light_only_notes(directory, name)
@@ -2743,10 +2746,10 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
     warnings += theme_warnings
     app_link = None
     if APP_CSS in theme_expected:
-        _refuse_foreign_app_theme(directory, settings['language'])
+        _refuse_foreign_app_theme(directory, JSON_LANGUAGE)
         locked, app_link = add_app_css_link(locked)
         if app_link not in ('added', 'present'):
-            raise PrototypeError(_text(settings['language'], 'proto.gen.theme.noThemeLink'))
+            raise PrototypeError(_text(JSON_LANGUAGE, 'proto.gen.theme.noThemeLink'))
     theme_changed = {}
     for file_name in theme_expected:
         path = directory / file_name
@@ -2824,7 +2827,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
             if lost_classes:
                 report['project_styles_warning'] = {
                     'classes': lost_classes,
-                    'message': _text(_language_of(manifest), 'proto.gen.cli.lostClasses')}
+                    'message': _text(JSON_LANGUAGE, 'proto.gen.cli.lostClasses')}
         if not dry_run:
             if name in server.ENGINE_ASSETS and current is not None:
                 _remember_engine_digest(directory, current)
@@ -3170,7 +3173,7 @@ def login_link_prototype(root, manifest, args):
     if record is None:
         return _link_blocked('unknown_user', f'no account {login or args.user!r} (create it: skillsync prototype user add)')
     if record['mustChange']:
-        return _link_blocked('password_change_required', 'the account must change its password first: ' + _text(_language_of(manifest), 'proto.gen.cli.changePassword'))
+        return _link_blocked('password_change_required', 'the account must change its password first: ' + _text(JSON_LANGUAGE, 'proto.gen.cli.changePassword'))
     try:
         token, expires = server.link_issue(run_dir, login, target, instance=state['instance'])
     except server.LoginLinkError as error:
@@ -3734,7 +3737,7 @@ def _offer_chat_acceptance(repo, settings, slug, screens):
     line = record['line']
     report = {'status': 'PASS', 'slug': slug, 'iteration': record['iteration'], 'screens': screens_list, 'code': record['code'],
               'tag': tag, 'offerId': record['offerId'], 'expiresAt': record['expiresAt'], 'offer': _relative_or_absolute(path, repo),
-              'line': line, 'message': _text(settings['language'], 'proto.cli.chatOfferLine', line=line)}
+              'line': line, 'message': _text(JSON_LANGUAGE, 'proto.cli.chatOfferLine', line=line)}
     if skipped:
         report['skippedScreens'] = skipped
     try:
@@ -3792,7 +3795,7 @@ def chat_doctor_findings(root, manifest):
     if not settings['chat_accept']:
         found.append(('info', 'prototype.chat_accept: off (false in .github/.skillsync.yaml): `accept --offer` and `accept --chat` refuse'))
     else:
-        _login, path, notes, refusal = _chat_acceptor(settings['language'])
+        _login, path, notes, refusal = _chat_acceptor(JSON_LANGUAGE)
         if refusal is not None:
             found.append(('info', f'prototype.chat_accept: on, but the acceptance by a word in the chat does not work yet ({refusal["error"]}, '
                                   f'machine config {path}): a person sets prototype.chat_acceptor there; `accept --chat` refuses until then'
@@ -3965,7 +3968,7 @@ def _chat_accept(repo, settings, line):
         return _blocked('write_failed', f'the prototype {slug} cannot be read: {error or type(error).__name__} (nothing is accepted)')
     if state == 'v1':
         return _server_blocked(server.NeedsMigration())
-    login, config, warnings, refusal = _chat_acceptor(settings['language'])
+    login, config, warnings, refusal = _chat_acceptor(JSON_LANGUAGE)
     extra = {'machineConfig': str(config)}
     if warnings:
         extra['warnings'] = warnings
@@ -4369,12 +4372,12 @@ UNTRUSTED_NOTICES = {
 UNTRUSTED_NOTICE = UNTRUSTED_NOTICES['comments']   # name of the first version (comments of a prototype)
 
 
-def mark_untrusted(report, kind, after=(), language='pl'):
+def mark_untrusted(report, kind, after=()):
     """`report` with `untrusted: true` and the constant `notice` of `kind` placed first, or right after the keys `after`
     (`status`, `event`), so a reader of a cut or streamed output meets the warning before any person text."""
     head = {key: report[key] for key in after if key in report}
     tail = {key: value for key, value in report.items() if key not in head and key not in ('untrusted', 'notice')}
-    return {**head, 'untrusted': True, 'notice': UNTRUSTED_NOTICES[kind] if language == 'pl' else _text(language, f'proto.gen.agent.{kind}'), **tail}
+    return {**head, 'untrusted': True, 'notice': _text(JSON_LANGUAGE, f'proto.gen.agent.{kind}'), **tail}
 
 
 def comments_prototype(root, manifest, slug, status=None):
@@ -4411,7 +4414,7 @@ def comments_prototype(root, manifest, slug, status=None):
     # `untrusted` and `notice` come first: a reader that sees the output in pieces (or cut) meets the warning before any comment text
     report = mark_untrusted({'status': 'PASS', 'slug': slug, 'iteration': fold['currentIteration'], 'statuses': statuses,
                              'counts': server.thread_counts(fold, screen_ids, proto_ids), 'acceptances': acceptances, 'threads': threads},
-                            'comments', after=('status', 'slug'), language=_language_of(manifest))
+                            'comments', after=('status', 'slug'))
     warnings = list(settings['warnings'])
     if fold['iterationDuplicates']:
         warnings.append('comments.json: duplicated iteration number(s): '
@@ -4572,7 +4575,7 @@ def wait_prototype(root, manifest, slug, since=None, after=None, timeout=1800.0,
             comments = _new_comments(store.snapshot(), since_at, after, _roles(root), _roles_all(root))
             if comments:
                 return mark_untrusted({'status': 'PASS', 'slug': slug, 'event': 'comment', 'comment': comments[0], 'comments': comments},
-                                      'comments', after=('status', 'slug', 'event'), language=_language_of(manifest))
+                                      'comments', after=('status', 'slug', 'event'))
         gate = prototype_gate(root, manifest, slugs=[slug])
         if gate.get('status') == 'BLOCKED':
             return gate
@@ -5213,7 +5216,7 @@ def list_questions(root, manifest, status=None, users=None, slug=None):
     document['counts']['toRecord'] = sum(1 for item in everything if item['state'] == 'answered' and 'recorded' not in item)
     document['runs'] = [{'slug': name, 'questions': sum(1 for item in everything if item['slug'] == name)}
                         for name in sorted({item['slug'] for item in everything if item['slug']})]
-    return mark_untrusted(document, 'question', language=_language_of(manifest))
+    return mark_untrusted(document, 'question')
 
 
 def show_question(root, manifest, question_id, users=None, slug=None):
@@ -5225,13 +5228,13 @@ def show_question(root, manifest, question_id, users=None, slug=None):
         return _question_fail('not_found', f'no question {question_id}')
     document['question'] = document['questions'][0]
     document['answerLine'] = question_answer_line(document['questions'][0], language=_language_of(manifest))
-    return mark_untrusted(document, 'question', language=_language_of(manifest))
+    return mark_untrusted(document, 'question')
 
 
 def export_questions_cli(root, manifest, users=None, slug=None):
     repo = Path(root).resolve()
     settings = _settings(repo, manifest)
-    return mark_untrusted(_question_documents(repo, settings, slug, users), 'question', language=_language_of(manifest))
+    return mark_untrusted(_question_documents(repo, settings, slug, users), 'question')
 
 
 RECORD_HINT = ('write the row from the `answerLine` of `question show`/`wait` into the spec first, then record the line '
@@ -5398,7 +5401,7 @@ def _wait_report(event, question, fold, slug=None, language='pl', **extra):
     report = {'status': 'PASS', 'event': event, 'questionId': question['id'], 'slug': slug, 'question': view,
               'questions': [view], 'answerLine': question_answer_line(view, language=language)}
     report.update(extra)
-    return mark_untrusted(report, 'question', after=('status', 'event'), language=language)
+    return mark_untrusted(report, 'question', after=('status', 'event'))
 
 
 WAIT_READ_RETRIES = 3

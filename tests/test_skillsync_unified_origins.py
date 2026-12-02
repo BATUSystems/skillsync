@@ -660,7 +660,7 @@ class HeaderTests(OriginsCase):
                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40, env=self.env, cwd=str(self.tmp),
                               stdin=subprocess.DEVNULL, check=False)
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
-        self.assertIn("(prototypy)", json.loads(done.stdout)["reason"])
+        self.assertIn("(prototypes)", json.loads(done.stdout)["reason"])
 
     def test_a_network_name_without_a_prototype_url_frames_and_hands_over_to_the_same_name(self) -> None:
         # kontrakt U-3b (odwrócenie M2): bez --prototype-url origin prototypów to ta sama nazwa i port drugiego gniazda

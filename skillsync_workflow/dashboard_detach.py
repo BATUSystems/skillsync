@@ -240,26 +240,26 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
         plan = dashboard_token.plan_serve(args)   # the server stopped between the two looks
     t = lambda key, **params: i18n.t(plan.lang, key, **params)   # noqa: E731
 
-    def blocked(code: str, reason: str) -> int:
-        return dashboard_token.blocked_report(args, code, reason)
+    def blocked(problem: str, key: str, /, **params) -> int:
+        return dashboard_token.blocked_report(args, problem, key, plan.lang, **params)
 
     if plan.legacy:   # a server of an earlier version: the same refusal as `dashboard serve` gives, and no process is started
-        return blocked("legacy_server", t("srv.serve.legacy", port=plan.legacy[0]["port"], pid=plan.legacy[0]["pid"]))
+        return blocked("legacy_server", "srv.serve.legacy", port=plan.legacy[0]["port"], pid=plan.legacy[0]["pid"])
     if plan.root is None:
-        return blocked("invalid_project", t("srv.detach.invalidProject", path=args.path))
+        return blocked("invalid_project", "srv.detach.invalidProject", path=args.path)
     try:
         servers.sweep_dead(kind="dashboard", roots=(str(plan.root),))
         before = {_identity(item) for item in running_here(plan)}
         log_path, log = open_log(plan.root, rotate=not before)
     except OSError as error:
-        return blocked("detach_failed", t("srv.detach.noLog", reason=" ".join(str(error).split())[:300]))
+        return blocked("detach_failed", "srv.detach.noLog", reason=" ".join(str(error).split())[:300])
     command = child_command(list(argv if argv is not None else sys.argv))
     environment = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         with log:
             child, tied = start_server(popen, command, os.name == "nt", stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=environment)
     except OSError as error:
-        return blocked("detach_failed", t("srv.detach.noStart", reason=" ".join(str(error).split())[:300]))
+        return blocked("detach_failed", "srv.detach.noStart", reason=" ".join(str(error).split())[:300])
     windows = os.name == "nt"
 
     parent = functools.lru_cache(maxsize=None)(parent_pid)
@@ -280,7 +280,7 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
         restore_signals(previous)
     if records is None:
         print(log_tail(log_path), file=sys.stderr)
-        return blocked("detach_timeout", t("srv.detach.timeout", seconds=f"{timeout:g}", log=str(log_path)))
+        return blocked("detach_timeout", "srv.detach.timeout", seconds=f"{timeout:g}", log=str(log_path))
     if not records:
         code = child.poll()
         if code == 0:   # the child added a tab to a server that had only just started: its answer is the answer
@@ -291,7 +291,7 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
                 print(answer)
                 return 0
         print(log_tail(log_path), file=sys.stderr)
-        return blocked("detach_failed", t("srv.detach.ended", code=code, log=str(log_path)))
+        return blocked("detach_failed", "srv.detach.ended", code=code, log=str(log_path))
     record, url = page_address(records, plan)
     print(t("srv.detach.running", pid=record["pid"], port=record["port"]), file=sys.stderr)
     print(t("srv.detach.log", log=str(log_path)), file=sys.stderr)
@@ -320,7 +320,7 @@ def stop_command(args) -> int:
     try:
         root, manifest = read_project(args.path)[:2]
     except Exception as error:  # noqa: BLE001 - any broken project is BLOCKED, as for the other `dashboard` commands
-        return dashboard_token.blocked_report(args, "invalid_project", " ".join(str(error).split())[:300])
+        return dashboard_token.blocked_report(args, "invalid_project", "srv.blocked.raw", text=dashboard_token.raw_text(error))
     roots = [str(root)]
     project = dashboard_worktrees.project_identity(root)
     main = project.main_path if project is not None else None

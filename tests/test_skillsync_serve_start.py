@@ -199,7 +199,7 @@ class StartServeAttempts(unittest.TestCase):
 
     def test_a_lost_bind_is_retried_until_the_attempts_run_out(self):
         with self.assertRaises(AssertionError) as raised:
-            start_serve(self, self.cli("nie można nasłuchiwać na 127.0.0.1:5190 (Address already in use)"), self.root, [], self.env, lambda: 5190)
+            start_serve(self, self.cli("cannot listen on 127.0.0.1:5190 (Address already in use)"), self.root, [], self.env, lambda: 5190)
         self.assertEqual(len(self.counter.read_text()), ATTEMPTS)
         self.assertIn("did not start", str(raised.exception))
 
@@ -231,7 +231,7 @@ class StopServe(unittest.TestCase):
 
 class LostBind(unittest.TestCase):
     def test_only_a_blocked_listen_is_retried(self):
-        self.assertTrue(lost_bind('{"status": "BLOCKED", "reason": "nie można nasłuchiwać na 127.0.0.1:5190 (Address already in use)"}'))
+        self.assertTrue(lost_bind('{"status": "BLOCKED", "reason": "cannot listen on 127.0.0.1:5190 (Address already in use)"}'))
         self.assertFalse(lost_bind('{"status": "BLOCKED", "reason": "--plan: nieznany plik"}'))   # SV4: a configuration error is not retried
         self.assertFalse(lost_bind("Traceback"))
 

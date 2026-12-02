@@ -90,7 +90,7 @@ class InitTests(AppFixture):
         self.assertIn('@import', warnings)
         self.assertIn('url()', warnings)
         self.assertEqual(warnings.count('prefers-color-scheme'), 1, warnings)
-        self.assertIn('app/theme.css: html w @media', warnings)
+        self.assertIn('app/theme.css: html in @media', warnings)
 
     def test_no_warning_for_absolute_urls_and_guarded_rules(self):
         data = (b'/* @import "x"; url(a.png) */\n.a { background: url(https://example.org/a.png); mask: url(#m); }\n'
@@ -312,7 +312,7 @@ class MigrateTests(AppFixture):
                 change()
                 before = self.snapshot()
                 for args in ((), ('--dry-run',)):
-                    self.assertIn('nic nie zapisano', self.migrate(*args, code=2)['reason'])
+                    self.assertIn('nothing was written', self.migrate(*args, code=2)['reason'])
                 self.assertEqual(self.snapshot(), before)
 
     def test_the_language_of_the_project(self):

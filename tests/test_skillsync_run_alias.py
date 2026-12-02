@@ -255,7 +255,7 @@ class StatusRunLine(TmpRoot):
     def test_pre_implement_state_without_report_warns_for_run_too(self) -> None:
         en = self.state(plan('Run', 'R-1', 'approved'))
         self.assertEqual(en['run'], 'R-1')
-        self.assertIn('brak pre-implement', en['warning'])
+        self.assertIn('no pre-implement', en['warning'])
         self.assertEqual(en, self.state(plan('Przebieg', 'R-1', 'approved')))
 
     def test_pre_implement_state_run_in_body_does_not_bind(self) -> None:
@@ -263,7 +263,7 @@ class StatusRunLine(TmpRoot):
         state = self.state(plan(None, None, 'approved') + '\nRun: R-1\n')
         self.assertIsNone(state['run'])
         self.assertIsNone(state['report'])
-        self.assertIn('brak pre-implement', state['warning'])
+        self.assertIn('no pre-implement', state['warning'])
 
     def test_pre_implement_state_unsafe_run_id_is_no_run(self) -> None:
         for token in TOKENS.values():

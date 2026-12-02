@@ -70,7 +70,7 @@ class PreImplementVerdict(unittest.TestCase):
     def test_unknown_word_is_not_a_verdict(self):
         st = self.state(('pre-implement.md', 'Verdict: MAYBE\n'))
         self.assertIsNone(st['verdict'])
-        self.assertIn('brak pre-implement', st['warning'])
+        self.assertIn('no pre-implement', st['warning'])
 
     def test_lowercase_label_is_not_a_verdict_like_polish(self):
         self.assertIsNone(self.state(('pre-implement.md', 'werdykt: READY\n'))['verdict'])

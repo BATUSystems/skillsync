@@ -3427,7 +3427,7 @@ def lan_addresses() -> list[str]:
 
 def port_problem(port: int) -> str | None:
     if port in FORBIDDEN_PORTS or not PORT_MIN <= port <= PORT_MAX:
-        return f"Port {port} poza dozwolonym zakresem {PORT_MIN}–{PORT_MAX} (zabronione: 4444–4448, 9222, 9333)."
+        return f"Port {port} is outside the allowed range {PORT_MIN}–{PORT_MAX} (forbidden: 4444–4448, 9222, 9333)."
     return None
 
 
@@ -3526,7 +3526,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     repo = Path(root).resolve()
     single = bool(getattr(args, "single_origin", False))
     if single:
-        refuse_single_origin_flags(args, board.lang())
+        refuse_single_origin_flags(args, "en")   # a refusal is the BLOCKED reason of the JSON: English
     try:
         settings = proto_cli._settings(repo, manifest)
     except proto_cli.PrototypeError as error:
@@ -3547,11 +3547,14 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     for flag, given, cleaned in (("--public-url", getattr(args, "public_url", None), public),
                                  ("--prototype-url", getattr(args, "prototype_url", None), public if single else config.prototype_url)):
         if given is not None and cleaned is None:   # the engine would silently ignore it
-            raise ValueError(f"{flag}: podaj sam origin, np. https://nazwa:port (bez ścieżki, zapytania i danych logowania).")
-    proto_engine.set_language(config.language)
-    errors, _warnings = proto_engine.startup_checks(config)
-    absent = {proto_engine.tr("proto.srv.start.rootMissing", path=config.root), proto_engine.tr("proto.srv.start.usersMissing", path=config.users)}
-    errors = [text for text in errors if text not in absent]
+            raise ValueError(f"{flag}: give the origin only, e.g. https://name:port (no path, query or credentials).")
+    proto_engine.set_language("en")   # the errors are the BLOCKED reason of the JSON: English whatever the language of the page
+    try:
+        errors, _warnings = proto_engine.startup_checks(config)
+        absent = {proto_engine.tr("proto.srv.start.rootMissing", path=config.root), proto_engine.tr("proto.srv.start.usersMissing", path=config.users)}
+        errors = [text for text in errors if text not in absent]
+    finally:
+        proto_engine.set_language(config.language)
     if errors:
         raise ValueError("; ".join(errors))
     if config.allow_plain_login:
@@ -3618,7 +3621,7 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
         return
     pages = [public] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]")]
     if ports.origin_key(effective) in {ports.origin_key(item) for item in pages if item}:
-        raise ValueError(i18n.t(lang, "srv.serve.sameOrigin", origin=effective))
+        raise ValueError(i18n.t("en", "srv.serve.sameOrigin", origin=effective))   # the BLOCKED reason of the JSON: English
     if public is not None and ports.likely_cross_site(public, effective):
         log(i18n.t(lang, "srv.serve.crossSite", page=public, prototypes=effective))
 
@@ -3650,8 +3653,7 @@ def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, 
         key = "srv.serve.prototypePortTaken" if explicit is not None else "srv.serve.noPrototypePort"
         wanted = explicit if explicit is not None else base_port + 2
         owner = dashboard_token.port_owner(wanted)
-        held = " " + i18n.t(lang, "srv.serve.portOwner", port=wanted, owner=owner) if owner else ""
-        raise ValueError(i18n.t(lang, key, port=wanted, bind=bind) + held)
+        raise ValueError(i18n.t("en", key, port=wanted, bind=bind) + (" " + i18n.t("en", "srv.serve.portOwner", port=wanted, owner=owner) if owner else ""))   # the BLOCKED reason of the JSON: English
     public, flag = app.public_url, app.config.prototype_url
     try:
         _check_distinct_origins(public, flag, page_ports, server.port, lang)
@@ -3738,7 +3740,7 @@ def _prototype_port(args, manifest, root=".") -> int:
     flag = getattr(args, "prototype_port", None)
     if flag is not None:
         if isinstance(flag, bool) or not 1024 <= flag <= 65535:
-            raise ValueError(f"--prototype-port {flag}: podaj port 1024–65535.")
+            raise ValueError(f"--prototype-port {flag}: give a port 1024–65535.")
         return flag
     from .prototype import resolve_prototype_settings  # lazy: the prototype module is large
     settings = resolve_prototype_settings((manifest or {}).get("prototype"), root)
@@ -4083,7 +4085,7 @@ def serve_command(args) -> int:
             if unknown:
                 raise ValueError(unknown)
             settings = dashboard_listen.settings(manifest)
-        mode = ports.resolve(args, port_problem, settings, lang)
+        mode = ports.resolve(args, port_problem, settings, "en")   # the refusals are the BLOCKED reason of the JSON: English
         ignored = dashboard_listen.approve_bind_sources(manifest) if mode is not None and mode["page"] else []
     except (LayerError, TypeError, yaml.YAMLError) as error:
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
@@ -4097,7 +4099,7 @@ def serve_command(args) -> int:
         serve_plan = dashboard_token.plan_serve(args)   # the server stopped between the two looks: decide again (it starts one)
     if serve_plan.legacy:
         first = serve_plan.legacy[0]
-        return dashboard_token.blocked_report(args, "legacy_server", i18n.t(serve_plan.lang, "srv.serve.legacy", port=first["port"], pid=first["pid"]))
+        return dashboard_token.blocked_report(args, "legacy_server", "srv.serve.legacy", serve_plan.lang, port=first["port"], pid=first["pid"])
     if mode is not None:
         if ignored:   # not silently: the setting was written for the consents socket, which the default mode does not have
             log(i18n.t(lang, "srv.serve.approveBindIgnored", sources=", ".join(ignored)))
@@ -4112,18 +4114,18 @@ def serve_command(args) -> int:
         if problem:
             raise ValueError(problem)
         if args.session_url and not session_url_ok(args.session_url):
-            raise ValueError("--session-url: tylko adres https bez danych logowania.")
+            raise ValueError("--session-url: only an https address without credentials.")
         plan = args.plan.replace(os.sep, "/").removeprefix("./") if args.plan else None
         if plan and engine.resolve_doc(root, plan) is None:
-            raise ValueError(f"Plan {args.plan} nie istnieje albo leży poza dozwolonymi katalogami dokumentów.")
+            raise ValueError(f"Plan {args.plan} does not exist or lies outside the allowed document directories.")
         for flag, names in (("--approve-host", args.approve_host), ("--read-host", getattr(args, "read_host", None) or ())):
             for name in names:
                 if not name.strip() or any(c in name for c in ":[]/") or any(c.isspace() for c in name.strip()):
-                    raise ValueError(f"{flag} {name!r}: podaj samą nazwę hosta, bez portu, nawiasów, ukośników i spacji.")
+                    raise ValueError(f"{flag} {name!r}: give the host name only, without a port, brackets, slashes or spaces.")
         assets, descriptions = skill_assets(layerset)
         if "index.html" not in assets:
-            raise ValueError(f"Brak strony: żadna aktywna warstwa nie ma skills/{SKILL}/assets/index.html "
-                             f"(warstwy: {', '.join(layerset.ids) or 'brak'}).")
+            raise ValueError(f"No page: no active layer has skills/{SKILL}/assets/index.html "
+                             f"(layers: {', '.join(layerset.ids) or 'none'}).")
         single = bool(getattr(args, "single_origin", False))
         board = Board(root, plan, poll=max(0.2, args.poll), approvals=not args.no_approvals and not single,
                       prototype_port=_prototype_port(args, manifest, root),
@@ -4155,8 +4157,8 @@ def serve_command(args) -> int:
         _enable_login_link(proto_app, beside or server)   # a login link is followed on the loopback
     except OSError as error:
         owner = dashboard_token.port_owner(args.port)
-        held = f"; port {args.port} trzyma {owner}" if owner else ""
-        return emit({"status": "BLOCKED", "reason": f"nie można nasłuchiwać na {args.host}:{args.port} "
+        held = f"; port {args.port} is held by {owner}" if owner else ""
+        return emit({"status": "BLOCKED", "reason": f"cannot listen on {args.host}:{args.port} "
                                                     f"({error.strerror or error}){held}"})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
@@ -4251,20 +4253,20 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
     try:
         root, manifest, layerset = load_layer_project(args.path, args.layers)
         if args.session_url and not session_url_ok(args.session_url):
-            raise ValueError("--session-url: tylko adres https bez danych logowania.")
+            raise ValueError("--session-url: only an https address without credentials.")
         plan = args.plan.replace(os.sep, "/").removeprefix("./") if args.plan else None
         if plan and engine.resolve_doc(root, plan) is None:
-            raise ValueError(f"Plan {args.plan} nie istnieje albo leży poza dozwolonymi katalogami dokumentów.")
+            raise ValueError(f"Plan {args.plan} does not exist or lies outside the allowed document directories.")
         for flag, names in (("--approve-host", args.approve_host), ("--read-host", getattr(args, "read_host", None) or ())):
             for name in names:
                 if flag == "--read-host" and name.strip() == "*":
                     continue   # any Host name, on the read socket only
                 if not name.strip() or any(c in name for c in ":[]/*") or any(c.isspace() for c in name.strip()):
-                    raise ValueError(f"{flag} {name!r}: podaj samą nazwę hosta, bez portu, nawiasów, ukośników i spacji.")
+                    raise ValueError(f"{flag} {name!r}: give the host name only, without a port, brackets, slashes or spaces.")
         assets, descriptions = skill_assets(layerset)
         if "index.html" not in assets:
-            raise ValueError(f"Brak strony: żadna aktywna warstwa nie ma skills/{SKILL}/assets/index.html "
-                             f"(warstwy: {', '.join(layerset.ids) or 'brak'}).")
+            raise ValueError(f"No page: no active layer has skills/{SKILL}/assets/index.html "
+                             f"(layers: {', '.join(layerset.ids) or 'none'}).")
         single = bool(getattr(args, "single_origin", False))
         board = Board(root, plan, poll=max(0.2, args.poll), approvals=bool(mode["approvals"]) and not single,
                       prototype_port=_prototype_port(args, manifest, root), session_url=args.session_url,
@@ -4309,9 +4311,9 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                 return code
         wanted = "/".join(str(mode[role]["port"]) for role in (ports.ROLE_PAGE, ports.ROLE_READ, ports.ROLE_APPROVE) if mode[role])
         owner = dashboard_token.port_owner(failing) if failing else None
-        who = f"; port {failing} trzyma {owner}" if owner else (f"; port {failing} zajęty przez inny proces" if failing else "")
-        return emit({"status": "BLOCKED", "reason": f"nie można nasłuchiwać ({error.strerror or error}); porty {wanted} muszą być wolne{who}. "
-                                                    f"Wskaż inny: --read-bind ADR dla innego adresu albo --port N (tryb jednego portu)."})
+        who = f"; port {failing} is held by {owner}" if owner else (f"; port {failing} is taken by another process" if failing else "")
+        return emit({"status": "BLOCKED", "reason": f"cannot listen ({error.strerror or error}); ports {wanted} must be free{who}. "
+                                                    f"Choose another: --read-bind ADDR for another address or --port N (single-port mode)."})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
         for server in [*beside.values(), *(item[1] for item in servers)]:
             server.server_close()

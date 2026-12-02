@@ -827,11 +827,10 @@ class LanguageTests(Fixture):
             texts.append(action())
         return texts
 
-    def assert_pair(self, texts, polish, english):
-        self.assertIn(polish, texts[0])
-        self.assertNotIn(english, texts[0])
+    def assert_english(self, texts, english):
+        # the JSON text is English whatever the project language (JSON_LANGUAGE), so both runs are the same
+        self.assertEqual(texts[0], texts[1])
         self.assertIn(english, texts[1])
-        self.assertNotIn(polish, texts[1])
 
     def test_the_warnings_about_the_source(self):
         self.disable()
@@ -843,16 +842,15 @@ class LanguageTests(Fixture):
             return report['warnings']
 
         pl, en = self.both(warnings)
+        self.assertEqual(pl, en)
         for marker in ('@import', 'url()', 'prefers-color-scheme'):
             with self.subTest(marker=marker):
-                first = [item for item in pl if marker in item]
-                second = [item for item in en if marker in item]
-                self.assertEqual((len(first), len(second)), (1, 1), (pl, en))
-                self.assertNotEqual(first, second)
-                self.assertTrue(first[0].startswith('app/theme.css') and second[0].startswith('app/theme.css'), (first, second))
+                found = [item for item in en if marker in item]
+                self.assertEqual(len(found), 1, en)
+                self.assertTrue(found[0].startswith('app/theme.css'), found)
         self.assertFalse([item for item in en if set('ąćęłńóśźż') & set(item)], en)
         unlinked = ['\n'.join(item for item in found if item.startswith('demo:')) for found in (pl, en)]
-        self.assert_pair(unlinked, 'nie linkuje app-theme.css', 'does not link app-theme.css')
+        self.assert_english(unlinked, 'does not link app-theme.css')
 
     def test_the_refusals(self):
         self.disable()
@@ -861,19 +859,19 @@ class LanguageTests(Fixture):
         path = self.file('app-theme.css')
         reason = lambda: self.migrate(code=2)['reason']
         path.write_bytes(FOREIGN)
-        self.assert_pair(self.both(reason), 'plik projektu', 'is a project file')
+        self.assert_english(self.both(reason), 'is a project file')
         failed = lambda: self.proto('sync', code=2)['failed'][0]['error']
-        self.assert_pair(self.both(failed), 'plik projektu', 'is a project file')
+        self.assert_english(self.both(failed), 'is a project file')
         path.unlink()
         path.mkdir()
-        self.assert_pair(self.both(reason), 'nic nie zapisano', 'nothing was written')
+        self.assert_english(self.both(reason), 'nothing was written')
         path.rmdir()
-        for data, polish, english in ((b'\xff', 'nie jest w UTF-8', 'is not UTF-8'), (b'a {', 'nie da się odczytać arkusza', 'cannot be parsed')):
+        for data, english in ((b'\xff', 'is not UTF-8'), (b'a {', 'cannot be parsed')):
             source.write_bytes(data)
-            self.assert_pair(self.both(reason), polish, english)
+            self.assert_english(self.both(reason), english)
         source.write_bytes(APP)
         self.drop_link(name='theme.css')
-        self.assert_pair(self.both(reason), 'nie ma w sekcji head arkusza theme.css', 'has no theme.css stylesheet')
+        self.assert_english(self.both(reason), 'has no theme.css stylesheet')
 
 
 if __name__ == '__main__':
