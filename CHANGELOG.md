@@ -12,6 +12,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-02
+
 ### Breaking
 
 - **"GO implement" is refused to a `draft` plan with a format error** (CORE-2400-PLANNEW): `skillsync plan approve`, the button of the status page (HTTP 409 `plan_format`), `approvals record --word "GO implement"` (without `--file` the plan is the one whose `Przebieg:`/`Run:` line equals `--run`; none or more than one is `BLOCKED`) and `readiness --plan` for a file in `docs/plans` return `BLOCKED` (exit code 2) with the whole list of violations of the rules F1–F6 (status from the list, run line, steps table with `Id`, exactly one `## Progress` as the last section, non-empty `TESTY`, non-empty `Wersja i changelog`); the file and the consent entry stay unchanged, and in the usual case (a plan broken at the first check) so does the intent line. Plans that passed before (also `draft (czeka na GO implement)` and a plan without a `Status:` line or with a word outside the list) can be refused now: check them with `skillsync plan check`. Plans that are `approved`, `in_progress`, `done` and `archived` are not checked, there is no switch, and `doctor` only warns (never an error). See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.3.0 → 2.4.0".
