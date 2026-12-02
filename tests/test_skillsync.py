@@ -580,6 +580,20 @@ class BuildClaudeMcpTests(TempProjectMixin, unittest.TestCase):
     def test_former_default_is_listed_in_code(self):
         self.assertIn(self.FORMER_DEFAULT, skillsync.FORMER_DEFAULT_MCP_SERVERS["chrome-devtools"])
 
+    # CORE-2400-SMALL K8: every released default of the `chrome-devtools` entry, oldest first (the last one is the current one).
+    RELEASED_CHROME_DEVTOOLS_VERSIONS = ("latest", "1.14.0")
+
+    def test_released_defaults_match_the_current_and_former_lists(self):
+        def entry(version):
+            return {"command": "npx", "args": ["-y", f"chrome-devtools-mcp@{version}", "--browserUrl", "http://127.0.0.1:9222"]}
+        current = skillsync.DEFAULT_MCP_SERVERS["chrome-devtools"]
+        former = skillsync.FORMER_DEFAULT_MCP_SERVERS["chrome-devtools"]
+        released = [entry(version) for version in self.RELEASED_CHROME_DEVTOOLS_VERSIONS]
+        self.assertEqual(current, released[-1], "DEFAULT_MCP_SERVERS changed: dopisz poprzednią wartość do FORMER_DEFAULT_MCP_SERVERS i do listy w tym teście (nową wersję daj na jej koniec)")
+        self.assertNotIn(current, former, "the current default must not be in FORMER_DEFAULT_MCP_SERVERS")
+        for old in released[:-1]:
+            self.assertIn(old, former, f"dopisz poprzednią wartość do FORMER_DEFAULT_MCP_SERVERS i do listy w tym teście: {old}")
+
     def test_new_file_has_the_pinned_version(self):
         skillsync.build_claude_mcp(self.project_dir, {}, self.config)
         args = self.read_mcp()["mcpServers"]["chrome-devtools"]["args"]
