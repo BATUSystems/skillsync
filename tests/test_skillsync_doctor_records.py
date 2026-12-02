@@ -53,7 +53,7 @@ class ProjectIndexTest(RecordCase):
                     self.assertIn(f'(path: {path})', reason)
                 else:
                     self.assertNotIn('(path:', reason)
-                self.assertIn(f'docs/{"domain" if kind == "domain" else "lessons"}/index.yaml', reason)
+                self.assertIn(f'docs/{"domain" if kind == "domain" else "lessons"}/index.yaml', reason.replace('\\', '/'))
                 self.assertIn(text, reason)
 
     def test_position_counts_records_of_the_list(self):
