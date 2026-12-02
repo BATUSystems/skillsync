@@ -4,11 +4,27 @@ import os
 from pathlib import Path
 import subprocess
 import yaml
+from . import i18n
 from .common import add_project_arguments, load_layer_project, redact
 from .pathfmt import posix
 from .quality import knowledge_is_listed, knowledge_locations
 
-README = """# Project documentation
+# The README goes into the repository, so its language is the key `language` of the project manifest (missing = `pl`), never the machine's.
+README = {'pl': """# Dokumentacja projektu
+
+Mapa dla ludzi i agentów. Plik utworzony przez `skillsync knowledge init`; po utworzeniu jest własnością projektu (generator go nie nadpisuje).
+
+## Wiedza projektu
+
+- `domain/` — reguły biznesowe i wiedza domenowa zweryfikowana w kodzie lub danych (indeks: `domain/index.yaml`). Czytaj przed zmianą logiki biznesowej.
+- `lessons/` — pułapki techniczne w formie Objaw → Przyczyna → Reguła → Jak wykryć (indeks: `lessons/index.yaml`). Czytają je przede wszystkim podumysły przed implementacją i review.
+- Zasady zapisu i format rekordów: skill `workflow`, `references/knowledge.md` oraz `references/lessons.md`. Nowy rekord wymaga wpisu w indeksie.
+- `skillsync route <projekt> --files ...` zwraca rekordy pasujące do zmienianych plików.
+
+## Pliki dokumentacji (do głębokości 2)
+
+{listing}
+""", 'en': """# Project documentation
 
 A map for people and agents. Created by `skillsync knowledge init`; once created it belongs to the project (the generator does not overwrite it).
 
@@ -22,17 +38,19 @@ A map for people and agents. Created by `skillsync knowledge init`; once created
 ## Documentation files (up to depth 2)
 
 {listing}
-"""
+"""}
+NO_OTHER_FILES = {'pl': '_(brak innych plików; dopisz je tutaj, gdy powstaną)_',
+                  'en': '_(no other files; add them here when they appear)_'}
 
 
-def _listing(docs):
+def _listing(docs, language):
     items = []
     if docs.is_dir():
         for path in sorted(docs.rglob('*.md')):
             relative = path.relative_to(docs)
             if len(relative.parts) <= 2 and relative.as_posix() != 'README.md':
                 items.append(f'- [{relative.as_posix()}]({relative.as_posix()})')
-    return '\n'.join(items) if items else '_(no other files; add them here when they appear)_'
+    return '\n'.join(items) if items else NO_OTHER_FILES[language]
 
 
 OWNED_ELSEWHERE = 'owned by another repository; run knowledge init there'
@@ -63,7 +81,8 @@ def init_knowledge(root, manifest, library, dry_run=False):
         if dry_run:
             continue
         if content is None:
-            content = README.format(listing=_listing(readme_docs))
+            language = i18n.resolve_language(manifest)[0]
+            content = README[language].format(listing=_listing(readme_docs, language))
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open('x', encoding='utf-8', newline='\n') as handle:
             handle.write(content)

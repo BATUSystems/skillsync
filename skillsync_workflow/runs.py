@@ -194,7 +194,7 @@ def _store_path(root, run_id):
     path = root / ".skillsync" / "runs" / (_slug(run_id, "--run-id") + ".json")
     for parent in (root / ".skillsync", path.parent, path):
         if parent.is_symlink():
-            raise ValueError("Run store must not be a symlink")
+            raise ValueError("The run store must not be a link")
     return path
 
 
@@ -724,7 +724,7 @@ def metrics(args):
     directory = _store_path(Path(root).resolve(), "metrics").parent
     runs, ids, stems = [], [], []
     if directory.exists() and not directory.is_dir():
-        raise ValueError("Run store is not a directory")
+        raise ValueError("The run store is not a directory")
     if directory.exists():
         for path in sorted(directory.glob("*.json")):
             if path.is_symlink():

@@ -1186,5 +1186,8 @@
   "ui.workdir.main": "main checkout",
   "ui.workdir.mainPath": "Main checkout: {path}",
   "ui.workdir.worktree": "worktree",
-  "ui.workdir.worktreeNamed": "worktree: {name}"
+  "ui.workdir.worktreeNamed": "worktree: {name}",
+  "srv.md.image": "image: {alt}",
+  "srv.md.checked": "done",
+  "srv.md.unchecked": "to do"
 }

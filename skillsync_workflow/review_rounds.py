@@ -114,7 +114,7 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
         chosen = dashboard.choose_plan(dashboard.list_plans(base))
         token = chosen.get("run") if chosen else None
     if not token or not agent_runs.RUN_ID_RE.fullmatch(token):
-        raise ValueError("Could not determine the plan run (no plan or no `Przebieg:` line): pass --run-id")
+        raise ValueError("Could not determine the plan run (no plan or no `Przebieg:` (or `Run:`) line): pass --run-id")
     return token
 
 
@@ -140,9 +140,9 @@ def result_of(text, given):
         matches = RESULT_LINE.findall(head)
         found = matches[0][1] if matches else None
         if len({value for _, value in matches}) > 1:
-            raise ValueError("Report has several different `Wynik:` lines: pass --result")
+            raise ValueError("Report has several different `Wynik:` (or `Result:`) lines: pass --result")
     if found not in FREEZE_RESULTS:
-        raise ValueError("Round result: pass --result " + "|".join(FREEZE_RESULTS) + " or a `Wynik: <result>` line in the report")
+        raise ValueError("Round result: pass --result " + "|".join(FREEZE_RESULTS) + " or a `Wynik: <result>` (or `Result: <result>`) line in the report")
     return found
 
 
@@ -305,4 +305,4 @@ def register(subparsers):
             item.add_argument("--eta", help="expected end time of the round as HH:MM from `date +%%H:%%M`")
         else:
             item.add_argument("--file", help="the report file, or - for stdin (default: -)")
-            item.add_argument("--result", choices=FREEZE_RESULTS, help="result of the round; without it the line `Wynik: <result>` of the report is used")
+            item.add_argument("--result", choices=FREEZE_RESULTS, help="result of the round; without it the line `Wynik: <result>` (or `Result: <result>`) of the report is used")

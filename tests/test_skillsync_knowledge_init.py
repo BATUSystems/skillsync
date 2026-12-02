@@ -37,6 +37,39 @@ class KnowledgeInit(WorkflowFixture):
                          {"version": 1, "lessons": []})
         self.assertTrue((descend(self.root, FILES[2])).read_text(encoding="utf-8").strip())
 
+    def machine_language(self, language):
+        data = yaml.safe_load(self.machine_config.read_text(encoding="utf-8"))
+        data["language"] = language
+        self.machine_config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    def readme_of(self, manifest_language, machine_language):
+        """The README of a fresh skeleton; the manifest language decides, the machine one is set to the opposite."""
+        if manifest_language is not None:
+            self.manifest["language"] = manifest_language
+            self.save()
+        self.machine_language(machine_language)
+        self.run_init()
+        return descend(self.root, FILES[2]).read_text(encoding="utf-8")
+
+    def assert_polish_readme(self, text):
+        self.assertTrue(text.startswith("# Dokumentacja projektu\n"), text)
+        self.assertIn("## Wiedza projektu", text)
+        self.assertIn("_(brak innych plików; dopisz je tutaj, gdy powstaną)_", text)
+        self.assertNotIn("Project documentation", text)
+
+    def test_readme_is_polish_for_a_manifest_without_language(self):
+        self.assert_polish_readme(self.readme_of(None, "en"))
+
+    def test_readme_is_polish_for_manifest_language_pl(self):
+        self.assert_polish_readme(self.readme_of("pl", "en"))
+
+    def test_readme_is_english_for_manifest_language_en(self):
+        text = self.readme_of("en", "pl")
+        self.assertTrue(text.startswith("# Project documentation\n"), text)
+        self.assertIn("## Project knowledge", text)
+        self.assertIn("_(no other files; add them here when they appear)_", text)
+        self.assertNotIn("Dokumentacja projektu", text)
+
     def test_second_run_overwrites_nothing(self):
         self.run_init()
         readme = self.root / "docs/README.md"

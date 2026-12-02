@@ -175,7 +175,7 @@ def names(key: str) -> tuple[str, str]:
 def alternation(*names_: str) -> str:
     """Nieprzechwytująca alternatywa `(?:a|b|...)`: elementy escapowane, unikalne, najdłuższy pierwszy."""
     if not names_:
-        raise ValueError('alternation wymaga co najmniej jednej nazwy')
+        raise ValueError('alternation needs at least one name')
     unique = sorted(set(names_), key=lambda n: (-len(n), n))
     return '(?:' + '|'.join(re.escape(n) for n in unique) + ')'
 

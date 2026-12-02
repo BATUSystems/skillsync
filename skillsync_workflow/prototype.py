@@ -5028,14 +5028,14 @@ def _parse_question_ref(value):
     return ref
 
 
-def _parse_question_screen(value):
+def _parse_question_screen(value, language='pl'):
     """`--screen <slug>#s<N>` -> a ref with the absolute path of the screen on the prototype server (`/<slug>/index.html#sN`): the page of the
-    experts renders it as a link to that screen. Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
+    experts renders it as a link to that screen; its title is a text for a human (`language`, stored with the question). Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
     (`fullmatch`, so no trailing newline); anything else is refused."""
     match = re.fullmatch(r'([^#]*)#s([0-9]+)', value)
     if not match or not server.SLUG_RE.fullmatch(match.group(1)) or len(f'/{match.group(1)}/index.html#s{match.group(2)}') > server.MAX_QUESTION_REF_HREF:
         raise PrototypeError(f'--screen {value!r}: use <prototype>#s<number> (lowercase letters, digits and single hyphens, e.g. demo#s4)')
-    return {'title': f'Ekran s{match.group(2)}', 'href': f'/{match.group(1)}/index.html#s{match.group(2)}'}
+    return {'title': _text(language, 'proto.q.screen', number=match.group(2)), 'href': f'/{match.group(1)}/index.html#s{match.group(2)}'}
 
 
 def _parse_question_options(values):
@@ -5070,7 +5070,8 @@ def add_question(root, manifest, args):
     _public, public_error = public_url_of(settings)
     if public_error:
         return _question_fail('invalid_public_url', public_error, status='BLOCKED')
-    refs = [_parse_question_ref(value) for value in args.ref or []] + [_parse_question_screen(value) for value in getattr(args, 'screen', None) or []]
+    screen_language = _human_language(manifest, args)
+    refs = [_parse_question_ref(value) for value in args.ref or []] + [_parse_question_screen(value, screen_language) for value in getattr(args, 'screen', None) or []]
     if len(refs) > server.MAX_QUESTION_REFS:
         return _question_fail('too_many_refs', f'--ref and --screen together: at most {server.MAX_QUESTION_REFS}')
     options = _parse_question_options(args.option)

@@ -1149,7 +1149,7 @@ def _plan_proposal(args):
     signals_path = folder / retro_scan.SIGNALS_FILE
     if not (signals_path.is_symlink() or signals_path.exists()):  # dowiązanie to plik niepoprawny, nie brak
         raise ValueError("retro-signals.json missing for run " + run_id + "; a retrospective with signals writes it "
-                         "after the scan (retro-quality.md, section „Po skanie”)")
+                         "after the scan (retro-quality.md, section `After the scan` / „Po skanie”)")
     limit = "a regular file (no link) of at most " + str(retro_scan.MAX_RUN_FILE_BYTES // 1048576) + " MiB"
     try:  # odczyt i parsowanie każdego pliku osobno: komunikat nazywa ten plik, bez treści i bez ścieżki
         base = retro_scan._parse_signals_file(run_id, retro_scan._json(signals_path, retro_scan.MAX_RUN_FILE_BYTES, True))

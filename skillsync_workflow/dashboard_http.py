@@ -304,7 +304,7 @@ def _code_spans(text: str, keep) -> str:
     return "".join(out)
 
 
-def render_inline(text: str, base_dir: str = "") -> str:
+def render_inline(text: str, base_dir: str = "", lang: str = "pl") -> str:
     store: list[str] = []
 
     def keep(fragment: str) -> str:
@@ -321,7 +321,7 @@ def render_inline(text: str, base_dir: str = "") -> str:
 
     text = text.replace("\x00", "")
     text = _code_spans(text, keep)
-    text = _IMAGE.sub(lambda m: keep('<span class="md-img">[obraz: ' + html.escape(m.group(1)) + "]</span>"), text)
+    text = _IMAGE.sub(lambda m: keep('<span class="md-img">[' + i18n.t(lang, "srv.md.image", alt=html.escape(m.group(1))) + "]</span>"), text)
     text = _LINK.sub(lambda m: keep(_render_link(fragments(m.group(1)), m.group(2), base_dir)), text)
     text = fragments(text)
     for _ in range(3):  # nested fragments (a link with code in its label)
@@ -353,7 +353,7 @@ def _split_row(line: str) -> list[str]:
     return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
 
 
-def _render_table(rows: list[str], sep: str, base_dir: str) -> str:
+def _render_table(rows: list[str], sep: str, base_dir: str, lang: str = "pl") -> str:
     aligns = []
     for cell in _split_row(sep):
         left, right = cell.startswith(":"), cell.endswith(":")
@@ -362,28 +362,28 @@ def _render_table(rows: list[str], sep: str, base_dir: str) -> str:
     out = ['<div class="md-table"><table><thead><tr>']
     for i, cell in enumerate(head):
         cls = f' class="al-{aligns[i]}"' if i < len(aligns) and aligns[i] else ""
-        out.append(f"<th{cls}>{render_inline(cell, base_dir)}</th>")
+        out.append(f"<th{cls}>{render_inline(cell, base_dir, lang)}</th>")
     out.append("</tr></thead><tbody>")
     for row in rows[1:]:
         out.append("<tr>")
         for i, cell in enumerate(_split_row(row)):
             cls = f' class="al-{aligns[i]}"' if i < len(aligns) and aligns[i] else ""
-            out.append(f"<td{cls}>{render_inline(cell, base_dir)}</td>")
+            out.append(f"<td{cls}>{render_inline(cell, base_dir, lang)}</td>")
         out.append("</tr>")
     out.append("</tbody></table></div>")
     return "".join(out)
 
 
-def _render_list(items: list[dict], base_dir: str) -> str:
+def _render_list(items: list[dict], base_dir: str, lang: str = "pl") -> str:
     def li(item: dict) -> str:
         body = item["body"]
         m = re.match(r"^\[([ xX])\]\s+(.*)$", body)
         if m:
             checked = m.group(1) != " "
-            box = (f'<span class="md-check{" is-done" if checked else ""}" role="img" '
-                   f'aria-label="{"zrobione" if checked else "do zrobienia"}"></span>')
-            return f'<li class="md-task">{box}<span>{render_inline(m.group(2), base_dir)}</span>'
-        return "<li>" + render_inline(body, base_dir)
+            label = html.escape(i18n.t(lang, "srv.md.checked" if checked else "srv.md.unchecked"))
+            box = f'<span class="md-check{" is-done" if checked else ""}" role="img" aria-label="{label}"></span>'
+            return f'<li class="md-task">{box}<span>{render_inline(m.group(2), base_dir, lang)}</span>'
+        return "<li>" + render_inline(body, base_dir, lang)
 
     def build(idx: int, indent: int, depth: int = 1) -> tuple[str, int]:
         ordered = items[idx]["ordered"]
@@ -412,10 +412,11 @@ def _render_list(items: list[dict], base_dir: str) -> str:
     return "".join(out)
 
 
-def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
+def render_markdown(text: str, doc_path: str = "", depth: int = 0, lang: str = "pl") -> str:
     """Simple renderer: headings, paragraphs, lists (nested, checkboxes), tables, code, quotes, links.
 
-    Raw HTML of the source is always escaped (the preview never executes document content).
+    Raw HTML of the source is always escaped (the preview never executes document content). `lang`: the language of the words the renderer
+    adds itself (image placeholder, labels of the task boxes).
     """
     base_dir = posixpath.dirname(doc_path)
     lines = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -427,9 +428,9 @@ def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
             # a block of `Key: value` fields (e.g. a plan header): every line on its own
             joiner = "<br>" if len(para) > 1 and all(HEADER_RE.match(x) for x in para) else " "
             if joiner == "<br>":
-                body = joiner.join(render_inline(x, base_dir) for x in para)
+                body = joiner.join(render_inline(x, base_dir, lang) for x in para)
             else:
-                body = render_inline(" ".join(para), base_dir)
+                body = render_inline(" ".join(para), base_dir, lang)
             out.append("<p>" + body + "</p>")
             para.clear()
 
@@ -441,14 +442,14 @@ def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
         if fence:
             flush()
             marker = fence.group("fence")
-            lang = fence.group("lang")
+            code_lang = fence.group("lang")
             body = []
             i += 1
             while i < n and not lines[i].strip().startswith(marker):
                 body.append(lines[i])
                 i += 1
             i += 1
-            cls = f' class="lang-{html.escape(lang, quote=True)}"' if lang else ""
+            cls = f' class="lang-{html.escape(code_lang, quote=True)}"' if code_lang else ""
             out.append(f"<pre><code{cls}>{html.escape(chr(10).join(body))}</code></pre>")
             continue
         if not stripped:
@@ -460,7 +461,7 @@ def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
             flush()
             level = len(heading.group(1))
             title = heading.group(2).rstrip().rstrip("#").rstrip()   # closing hashes; no pattern that backtracks over the spaces
-            content = render_inline(title, base_dir)
+            content = render_inline(title, base_dir, lang)
             out.append(f'<h{level} id="{_slug(visible_html_text(content))}">{content}</h{level}>')   # an id of the shown words only
             i += 1
             continue
@@ -476,7 +477,7 @@ def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
                 quote.append(re.sub(r"^\s*>\s?", "", lines[i]))
                 i += 1
             inner = "\n".join(quote)
-            body = render_markdown(inner, doc_path, depth + 1) if depth + 1 < MAX_NESTING else "<p>" + html.escape(inner, quote=False) + "</p>"
+            body = render_markdown(inner, doc_path, depth + 1, lang) if depth + 1 < MAX_NESTING else "<p>" + html.escape(inner, quote=False) + "</p>"
             out.append("<blockquote>" + body + "</blockquote>")
             continue
         if "|" in line and i + 1 < n and _is_table_separator(lines[i + 1]):
@@ -486,7 +487,7 @@ def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
             while i < n and lines[i].strip() and "|" in lines[i]:
                 rows.append(lines[i])
                 i += 1
-            out.append(_render_table(rows, sep, base_dir))
+            out.append(_render_table(rows, sep, base_dir, lang))
             continue
         item = _LIST_ITEM.match(line)
         if item and not para:
@@ -512,7 +513,7 @@ def render_markdown(text: str, doc_path: str = "", depth: int = 0) -> str:
             for entry in items:   # the continuation lines of an item, joined once
                 if "more" in entry:
                     entry["body"] = " ".join([entry["body"], *entry.pop("more")])
-            out.append(_render_list(items, base_dir))
+            out.append(_render_list(items, base_dir, lang))
             continue
         para.append(stripped)
         i += 1
@@ -563,15 +564,15 @@ def split_result(text: str, visible: int = RESULT_VISIBLE_LINES) -> tuple[str, s
     return "\n".join(lines[:cut]).rstrip(), "\n".join(lines[cut:]), len(lines) - cut
 
 
-def result_html(result: dict) -> dict:
+def result_html(result: dict, lang: str = "pl") -> dict:
     """The `result` of the status plus `html` (the visible part), `moreHtml` and `moreLines` (the collapsed rest), rendered by the same
     safe `render_markdown` as `/api/doc` (raw HTML escaped, only safe link schemes). The text was masked as a whole when the plan was read
     (`engine.read_masked`), before any cut; `redact` of the whole answer stays the second layer. `text` and `path` stay as they were."""
     head, rest, rest_lines = split_result(result["text"])
     path = result.get("path") or ""
-    answer = dict(result, html=render_markdown(head, path))
+    answer = dict(result, html=render_markdown(head, path, lang=lang))
     if rest:
-        answer["moreHtml"] = render_markdown(rest, path)
+        answer["moreHtml"] = render_markdown(rest, path, lang=lang)
         answer["moreLines"] = rest_lines
     return answer
 
@@ -595,14 +596,14 @@ def cut_inline(text: str, limit: int) -> str:
     return text[:cut].rstrip() + "…"
 
 
-def inline_html(text: object, limit: int = 0) -> str | None:
+def inline_html(text: object, limit: int = 0, lang: str = "pl") -> str | None:
     """Safe inline HTML of a one-line text, or None when it has no formatting (the client then shows the plain text)."""
     if not isinstance(text, str) or not text.strip():
         return None
     source = " ".join(text.split())
     if limit:
         source = cut_inline(source, limit)
-    rendered = render_inline(source)
+    rendered = render_inline(source, lang=lang)
     return rendered if rendered != html.escape(source, quote=False) else None
 
 
@@ -640,13 +641,13 @@ def _decorate_phrases(text: str) -> str:
     return _FEED_PHRASE.sub(lambda found: f'<span class="ph">{found.group(1)}</span>', text)
 
 
-def add_inline_html(data: dict) -> dict:
+def add_inline_html(data: dict, lang: str = "pl") -> dict:
     """Additive fields of `/api/status` (`schema` stays 1): `titleHtml` of the plan steps, of `substeps` and of `progress.current`,
     `textHtml` of `run.checkpoints[]` (the feed), `whatHtml` and `actionHtml` of `waiting[]` (the action text repeats the item), `textHtml` of `expertQuestions.items[]` and `expertQuestions.current.items[]` (cut to the same 160 characters as the plain text). The texts were
     masked when the plan and the checkpoints were read; `text`, `title`, `what` stay as they were (tooltips and `title`/`aria` use them)."""
     def put(item: object, source: str, out: str, limit: int = 0) -> None:
         if isinstance(item, dict):
-            rendered = inline_html(item.get(source), limit)
+            rendered = inline_html(item.get(source), limit, lang)
             if rendered:
                 item[out] = rendered
 
@@ -1180,9 +1181,10 @@ class Board:
     # --- status (the same JSON as `dashboard show`, plus the live state)
     def status(self, plan_rel: str | None = None) -> dict:
         data = self._status(plan_rel)
+        lang = self.lang()
         if isinstance(data.get("result"), dict) and isinstance(data["result"].get("text"), str):
-            data["result"] = result_html(data["result"])
-        return add_inline_html(data)
+            data["result"] = result_html(data["result"], lang)
+        return add_inline_html(data, lang)
 
     WAIT_RECHECK_S = 30.0   # `waiting_cached` computes again after this many seconds even when the files look unchanged (a safety net, e.g. a swapped symlink)
 
@@ -1341,7 +1343,7 @@ class Board:
         status = None if rel == engine.RELEASES_DOC else engine.doc_status(text)[0]   # a `Status:` there belongs to one release, not to the plan
         return redact({"path": rel, "title": title or path.stem, "status": status,
                        "mtime": engine._iso(engine._mtime(path)), "size": size, "truncated": size > MAX_DOC_BYTES,
-                       "html": render_markdown(text, rel or "")})
+                       "html": render_markdown(text, rel or "", lang=self.lang())})
 
     # --- consents (in-process, the shared core functions of status.py; no subprocess, no own jsonl writer)
     def approve(self, kind: str, rel: str, sha: str, plan: str | None = None, via: dict | None = None,

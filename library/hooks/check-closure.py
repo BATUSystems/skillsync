@@ -423,7 +423,7 @@ def freshness_lines(data, owner):
     blocking = [item for item in data['findings'] if item.get('blocking') is True and item.get('code') in HINTS]
     if not blocking or not unseen(owner, [('plan-fresh', fingerprint(blocking))]):
         return []
-    lines = ['The plan is out of date with respect to the checkpoints and the log of runs (fix it before the turn ends):']
+    lines = ['The plan is out of date with respect to the checkpoints and the run journal (fix it before the turn ends):']
     for item in blocking[:8]:
         step = clean_text(item.get('step', ''), 40)
         lines.append(f"  - {item['code']} {step} ({clean_text(item.get('plan', ''), 80)}): " + HINTS[item['code']].format(step=step))

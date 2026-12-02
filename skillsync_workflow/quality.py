@@ -997,7 +997,7 @@ def _closure_run_state(root, head):
     return f'run `{run_id}` has no `final` record'
 
 
-SUMMARY_MISSING = f'the plan has no `## {PLAN_SUMMARY}` section or it is empty (what changes, what is not done, risks, decisions to make)'
+SUMMARY_MISSING = f'the plan has no `## {PLAN_SUMMARY}` (or `## Summary for humans`) section or it is empty (what changes, what is not done, risks, decisions to make)'
 
 
 def plan_summary_missing(text):

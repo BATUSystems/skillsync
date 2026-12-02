@@ -3976,7 +3976,7 @@ class ProposalFlagsAndId(ProposalBase):
         (folder / 'retro-A.md').write_text('# x\n', encoding='utf-8')
         data = self.blocked_prop('onlymd/P1', 'rejected')
         self.assertEqual(data['reason'], 'retro-signals.json missing for run onlymd; a retrospective with signals '
-                         'writes it after the scan (retro-quality.md, section „Po skanie”)')
+                         'writes it after the scan (retro-quality.md, section `After the scan` / „Po skanie”)')
         folder = self.make_run('nosig')
         (folder / 'retro-signals.json').unlink()
         data = self.blocked_prop('nosig/P1', 'rejected')

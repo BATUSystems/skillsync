@@ -393,8 +393,8 @@ class G4MapOrderingAndNoGit(WorkflowFixture):
         self.init_git()
         self.assertEqual(self.run_map().returncode, 0)
         raw = (self.root / ".skillsync" / "map.md").read_text(encoding="utf-8").splitlines()
-        start = next((i for i, line in enumerate(raw) if line.startswith("## Tree")), None)
-        self.assertIsNotNone(start, "no '## Tree' section in map")
+        start = next((i for i, line in enumerate(raw) if line.startswith("## Drzewo")), None)
+        self.assertIsNotNone(start, "no '## Drzewo' section in map")
         end = next((i for i in range(start + 1, len(raw)) if raw[i].startswith("## ")), len(raw))
         lines = [line.strip().lstrip("-*+ `|\\_").rstrip("`/") for line in raw[start + 1:end]]
         def position(pattern):
@@ -416,6 +416,65 @@ class G4MapOrderingAndNoGit(WorkflowFixture):
         self.assertRegex(text, r"(?is)fingerprint\W+[0-9a-f]{64}")
         self.assertIn("Opis modułu poza gitem.", text)
         self.assertEqual(self.run_map("--check").returncode, 0)
+
+
+class G4MapLanguage(WorkflowFixture):
+    """The map is git-ignored, so its texts follow the language of the machine; `--check` compares the tree and HEAD only."""
+    POLISH = ("# Mapa repo\n", "Plik generowany: `skillsync map`.", "- projekt: project", "## Testy", "## Migracje",
+              "## Drzewo (głębokość ≤ 3, liczba plików śledzonych)", "- `tests/` — 1 plików")
+    ENGLISH = ("# Repo map\n", "Generated file: `skillsync map`.", "- project: project", "## Tests", "## Migrations",
+               "## Tree (depth ≤ 3, tracked file counts)", "- `tests/` — 1 files")
+
+    def setUp(self):
+        super().setUp()
+        self.write("tests/test_a.py", "pass\n")
+        self.write("db/migrations/0001.sql", "select 1;\n")
+        self.init_git()
+
+    def run_map(self, *args):
+        result = subprocess.run([sys.executable, str(CLI), "map", str(self.root), *args], capture_output=True, text=True,
+                                timeout=60, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def languages(self, machine, manifest):
+        data = yaml.safe_load(self.machine_config.read_text(encoding="utf-8"))
+        data.pop("language", None)
+        if machine is not None:
+            data["language"] = machine
+        self.machine_config.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        self.manifest.pop("language", None)
+        if manifest is not None:
+            self.manifest["language"] = manifest
+        self.save()
+
+    def map_text(self):
+        self.run_map()
+        return (self.root / ".skillsync" / "map.md").read_text(encoding="utf-8")
+
+    def assert_headings(self, text, present, absent):
+        for item in present:
+            self.assertIn(item, text)
+        for item in absent:
+            self.assertNotIn(item, text)
+
+    def test_polish_headings_by_default_and_from_the_machine_over_the_manifest(self):
+        for machine, manifest in ((None, None), ("pl", "en"), (None, "pl")):
+            with self.subTest(machine=machine, manifest=manifest):
+                self.languages(machine, manifest)
+                self.assert_headings(self.map_text(), self.POLISH, self.ENGLISH)
+
+    def test_english_headings_from_the_machine_over_the_manifest_or_from_the_manifest(self):
+        for machine, manifest in (("en", None), ("en", "pl"), (None, "en")):
+            with self.subTest(machine=machine, manifest=manifest):
+                self.languages(machine, manifest)
+                self.assert_headings(self.map_text(), self.ENGLISH, self.POLISH)
+
+    def test_check_stays_fresh_after_a_change_of_the_machine_language(self):
+        self.languages("pl", None)
+        before = self.map_text()
+        self.languages("en", None)
+        self.run_map("--check")   # exit 0: the fingerprint holds no language
+        self.assertEqual((self.root / ".skillsync" / "map.md").read_text(encoding="utf-8"), before)
 
 
 class RoutedInstructionTests(CatalogFixture):
