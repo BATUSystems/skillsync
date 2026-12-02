@@ -36,10 +36,10 @@ def load_settings(settings_path: Path):
         if settings_path.exists():
             existing = json.loads(settings_path.read_text(encoding="utf-8"))
     except ValueError:
-        print(f"[warn] Nieprawidlowy JSON w {settings_path}, pomijam scalanie")
+        print(f"[warn] Invalid JSON in {settings_path}, skipping merge")
         return None, False
     except OSError as error:
-        print(f"[warn] Nie udalo sie odczytac {settings_path}: {error}")
+        print(f"[warn] Could not read {settings_path}: {error}")
         return None, False
     if not isinstance(existing, dict) or not isinstance(existing.get("hooks", {}), dict):
         print(f"[warn] Invalid hook settings structure: {settings_path}")
@@ -114,7 +114,7 @@ def write_settings(settings_path, data, backup) -> bool:
     _check_targets(settings_path, backup)
     target = boundary.link_target(settings_path)
     if target != settings_path and is_tracked(target):
-        print(f"[warn] {target} jest śledzony przez git, pomijam zapis")
+        print(f"[warn] {target} is tracked by git, skipping write")
         return False
     try:
         previous = read_user_text(settings_path) if settings_path.exists() else None
@@ -136,7 +136,7 @@ def write_settings(settings_path, data, backup) -> bool:
                 boundary.write_text(backup_path, previous)
         boundary.replace_file(settings_path, temporary, content)
     except (OSError, ValueError) as error:
-        print(f"[warn] Nie udalo sie zapisac {settings_path}: {error}")
+        print(f"[warn] Could not write {settings_path}: {error}")
         return False
     print(f"Updated: {settings_path}")
     return True
@@ -159,7 +159,7 @@ def clean_leftovers(project_dir, dry_run=False) -> None:
             except OSError:
                 continue
             if is_tracked(path):
-                print(f"[warn] {path} jest śledzony przez git, pomijam usunięcie")
+                print(f"[warn] {path} is tracked by git, skipping removal")
                 continue
             boundary.check_entry(path)
             if dry_run:
@@ -168,7 +168,7 @@ def clean_leftovers(project_dir, dry_run=False) -> None:
             try:
                 boundary.remove(path)
             except OSError as error:
-                print(f"[warn] Nie udalo sie usunac {path}: {error}")
+                print(f"[warn] Could not remove {path}: {error}")
 
 
 def secrets_wanted(manifest) -> bool:
@@ -264,7 +264,7 @@ def sync_secret_rules(project_dir, manifest, dry_run=False) -> None:
     if updated == existing:
         return
     if settings_path.exists() and is_tracked(settings_path):
-        print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
+        print(f"[warn] {settings_path} is tracked by git, skipping write")
         return
     if moved:
         print(_moved_text(settings_path, moved))
@@ -333,7 +333,7 @@ def merge_entry(settings_path, event, entry, ours, want, dry_run, backup="overwr
     if updated == existing:
         return not want
     if settings_path.exists() and is_tracked(settings_path):
-        print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
+        print(f"[warn] {settings_path} is tracked by git, skipping write")
         return False
     if moved:
         print(_moved_text(settings_path, moved))
@@ -361,7 +361,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
         current = existing[key]
         if not is_ours(current):
             if want:
-                print(f"[warn] {settings_path}: klucz {key} ma cudza wartosc, nie nadpisuje jej")
+                print(f"[warn] {settings_path}: key {key} has a foreign value, not overwriting it")
                 return False
             return True
         if want and current == value:
@@ -374,7 +374,7 @@ def merge_setting(settings_path, key, value, is_ours, want, dry_run, backup="ear
     else:
         del updated[key]
     if settings_path.exists() and is_tracked(settings_path):
-        print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
+        print(f"[warn] {settings_path} is tracked by git, skipping write")
         return False
     _check_targets(settings_path, backup)
     if dry_run:
@@ -619,7 +619,7 @@ def copy_script(project_dir, config, name, dry_run=False) -> bool:
     dest = Path(project_dir) / HOOKS_DIR / name
     boundary.check(dest)   # D1 K1: a link out of the project (also dangling) or into its `.git` is refused (exit 1)
     if dest.is_symlink():
-        print(f"[warn] {dest} jest dowiązaniem symbolicznym, nie nadpisuję jego celu")
+        print(f"[warn] {dest} is a symbolic link, not overwriting its target")
         return False
     try:
         if dest.is_file() and os.access(dest, os.X_OK) and dest.read_bytes() == Path(found[1]).read_bytes():
@@ -629,7 +629,7 @@ def copy_script(project_dir, config, name, dry_run=False) -> bool:
             return True
         boundary.install_file(found[1], dest, executable=True)
     except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+        print(f"[warn] Could not write {dest}: {error}")
         return False
     return True
 
@@ -639,7 +639,7 @@ def remove_script(project_dir, name, dry_run=False) -> None:
     dest = Path(project_dir) / HOOKS_DIR / name
     if dest.is_file() and not dest.is_symlink():
         if cli.is_tracked(dest):
-            print(f"[warn] {dest} jest śledzony przez git, pomijam usunięcie")
+            print(f"[warn] {dest} is tracked by git, skipping removal")
             return
         boundary.check(dest, "removal")
         if dry_run:
@@ -648,7 +648,7 @@ def remove_script(project_dir, name, dry_run=False) -> None:
         try:
             boundary.remove(dest)
         except OSError as error:
-            print(f"[warn] Nie udalo sie usunac {dest}: {error}")
+            print(f"[warn] Could not remove {dest}: {error}")
 
 
 def _has_entry(settings_path, spec) -> bool:
@@ -900,7 +900,7 @@ def sync_statusline(project_dir, manifest, config, dry_run=False) -> None:
     if bar_current(project_dir, current):
         value = current   # up to date: the interpreter does not count, the file stays byte for byte
     elif settings_path.exists() and cli.is_tracked(settings_path):
-        print(f"[warn] {settings_path} jest śledzony przez git, pomijam zapis")
+        print(f"[warn] {settings_path} is tracked by git, skipping write")
         return
     copied = copy_script(project_dir, config, STATUSLINE_SCRIPT, dry_run)
     merge_setting(settings_path, STATUSLINE_KEY, value, bar_is_ours(project_dir), copied, dry_run, backup="earliest")

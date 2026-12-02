@@ -31,7 +31,7 @@ DIRECTIVE = re.compile(r'^(?:(?P<skip>SKIP(?:PED)?)|(?P<todo>TODO))\b[ \t]*(?P<r
 ESCAPE = re.compile(r'\\([\\#])')
 KEY = re.compile(r'^(?P<indent> *)(?P<key>[A-Za-z_]\w*):(?: +(?P<value>.*))?$')
 ERROR_COMMENT = re.compile(r'^\w*Error\b')
-NO_NAME = '(bez nazwy)'
+NO_NAME = '(unnamed)'
 
 
 def decode(text):

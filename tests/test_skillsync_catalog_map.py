@@ -285,8 +285,8 @@ class G3Index(unittest.TestCase):
         for name, desc in (("gizmo", "Opis projektu gizmo"), ("angular-21-patterns", "Wzorce Angulara"),
                            ("mystery", "Skill bez wpisu")):
             self.assertRegex(text, rf"(?m)^.*{re.escape(name)}.*{re.escape(desc)}")
-        self.assertIn("Nieskatalogowane", text)
-        tail = text.split("Nieskatalogowane", 1)
+        self.assertIn("Uncatalogued", text)
+        tail = text.split("Uncatalogued", 1)
         self.assertNotIn("mystery", tail[0])
         self.assertIn("mystery", tail[1])
         self.assertNotIn("gizmo", tail[1])
@@ -393,8 +393,8 @@ class G4MapOrderingAndNoGit(WorkflowFixture):
         self.init_git()
         self.assertEqual(self.run_map().returncode, 0)
         raw = (self.root / ".skillsync" / "map.md").read_text(encoding="utf-8").splitlines()
-        start = next((i for i, line in enumerate(raw) if line.startswith("## Drzewo")), None)
-        self.assertIsNotNone(start, "no '## Drzewo' section in map")
+        start = next((i for i, line in enumerate(raw) if line.startswith("## Tree")), None)
+        self.assertIsNotNone(start, "no '## Tree' section in map")
         end = next((i for i in range(start + 1, len(raw)) if raw[i].startswith("## ")), len(raw))
         lines = [line.strip().lstrip("-*+ `|\\_").rstrip("`/") for line in raw[start + 1:end]]
         def position(pattern):

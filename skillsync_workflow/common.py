@@ -747,11 +747,11 @@ def discover_excludes(config):
     if value is None:
         return []
     if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
-        raise ValueError("Konfiguracja maszyny: discover_exclude musi być listą niepustych ścieżek")
+        raise ValueError("Machine config: discover_exclude must be a list of non-empty paths")
     try:  # wykluczenia rozwiązujemy raz; `~nieznany` i pętla dowiązań nie kończą się tracebackiem
         return [resolve_loop_checked(Path(item).expanduser()) for item in value]
     except (OSError, RuntimeError):
-        raise ValueError("Konfiguracja maszyny: discover_exclude zawiera ścieżkę, której nie da się rozwiązać") from None
+        raise ValueError("Machine config: discover_exclude contains a path that cannot be resolved") from None
 
 
 def is_excluded(path, excludes):

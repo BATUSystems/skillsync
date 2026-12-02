@@ -151,7 +151,7 @@ def _rewrite(raw, run_id, day, sha):
             run_index = index
             break
     if run_index is None:
-        raise ValueError('nie znaleziono linii przebiegu w nagłówku poza blokami kodu')
+        raise ValueError('run line not found in the header outside code blocks')
     stale = {index for index in range(header_end)
              if index != run_index and index not in fenced and tokens.closure_line_replaceable(texts[index])}
     ending = lines[run_index][len(contents[run_index]):]
@@ -174,7 +174,7 @@ def _rewrite(raw, run_id, day, sha):
     if updated == raw:
         return raw, 'none'
     if tokens.closure_line(_normalized(updated)) != (day, sha):
-        raise ValueError(f'linia nie byłaby czytana (poza pierwszymi {tokens.HEADER_LIMIT} znakami nagłówka)')
+        raise ValueError(f'the line would not be read (outside the first {tokens.HEADER_LIMIT} header characters)')
     return updated, 'updated' if stale else 'added'
 
 
@@ -183,7 +183,7 @@ def _stamp_file(path, run_id, day, sha):
     for _attempt in range(2):
         info = os.lstat(path)
         if not stat.S_ISREG(info.st_mode):
-            raise ValueError('plan nie jest zwykłym plikiem (dowiązanie symboliczne)')
+            raise ValueError('plan is not a regular file (symbolic link)')
         if info.st_size > MAX_PLAN_BYTES:
             raise ValueError('plan przekracza limit rozmiaru')
         raw = path.read_bytes()
@@ -202,7 +202,7 @@ def _stamp_file(path, run_id, day, sha):
                 return action
         finally:
             Path(temporary).unlink(missing_ok=True)
-    raise ValueError('plan zmienia się w trakcie zapisu')
+    raise ValueError('plan changes during the write')
 
 
 def stamp_plan_closure(root, run_id, sha, day):
@@ -213,28 +213,28 @@ def stamp_plan_closure(root, run_id, sha, day):
     result = {'path': None, 'action': 'none'}
 
     def skipped(reason):
-        return result, [f'plan-closure: {reason}; linia `{tokens.names("closure")[0]}` nie została zapisana']
+        return result, [f'plan-closure: {reason}; the `{tokens.names("closure")[0]}` line was not written']
 
     try:
         root = Path(root)
         directory = root / 'docs' / 'plans'
         if (root / 'docs').is_symlink() or directory.is_symlink():
-            return skipped('docs/plans prowadzi przez dowiązanie symboliczne')
+            return skipped('docs/plans goes through a symbolic link')
         plans, in_body = _plans_of_run(directory, run_id) if directory.is_dir() else ([], [])
         if len(plans) > 1:
             names = ', '.join(path.relative_to(root).as_posix() for path in plans)
-            return skipped(f'więcej niż jeden plan przebiegu `{run_id}` ({names})')
+            return skipped(f'more than one plan for run `{run_id}` ({names})')
         if not plans:
             if in_body:
-                return skipped(f'linia przebiegu `{run_id}` jest poza nagłówkiem planu '
+                return skipped(f'run line `{run_id}` is outside the plan header '
                                f'({in_body[0].relative_to(root).as_posix()})')
-            return skipped(f'brak planu przebiegu `{run_id}` w docs/plans')
+            return skipped(f'no plan for run `{run_id}` in docs/plans')
         result['path'] = plans[0].relative_to(root).as_posix()
         if not isinstance(sha, str) or not _SHA40.fullmatch(sha):
-            return skipped('brak 40-znakowego sha HEAD')
+            return skipped('no 40-character HEAD sha')
         result['action'] = _stamp_file(plans[0], run_id, day, sha)
         return result, []
     except UnicodeDecodeError:
-        return skipped(f'{result["path"]}: plik nie jest w UTF-8')
+        return skipped(f'{result["path"]}: file is not UTF-8')
     except (OSError, ValueError) as error:
         return skipped(f'{result["path"] or "docs/plans"}: {error}')

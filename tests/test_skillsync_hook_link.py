@@ -487,7 +487,7 @@ class SwitchOffAndOn(HookLinkBase):
         before = self.state(project)
         self.set_hooks(project, guard_generated='off')
         result = self.link(project)
-        self.assertTrue(any(line.startswith('[warn]') and 'śledzony przez git' in line for line in self.lines(result)), result.stdout)
+        self.assertTrue(any(line.startswith('[warn]') and 'tracked by git' in line for line in self.lines(result)), result.stdout)
         self.assertEqual(self.state(project)['settings'], before['settings'], 'a tracked file is not written')
         self.assertIn('guard-generated.py', self.hook_names(project), 'the script goes only after its entry: a dangling entry would call a missing file')
 
@@ -591,7 +591,7 @@ class ClaudeFalse(HookLinkBase):
         self.write_manifest(project)
         result = self.link(project)
         self.assertEqual(self.state(project)['settings'], before)
-        self.assertTrue(any(line.startswith('[warn]') and 'śledzony przez git' in line for line in self.lines(result)), result.stdout)
+        self.assertTrue(any(line.startswith('[warn]') and 'tracked by git' in line for line in self.lines(result)), result.stdout)
         self.assertIn('guard-generated.py', self.hook_names(project), 'the scripts stay while their entries stay')
 
     def test_claude_back_on_installs_again(self):
@@ -909,7 +909,7 @@ class TrackedAndSymlinkedFiles(HookLinkBase):
         result = self.link(project)
         for name in tracked:
             self.assertIn(name, self.hook_names(project), name)
-            self.assertTrue(any(line.startswith('[warn]') and name in line and 'śledzony przez git' in line for line in self.lines(result)), result.stdout)
+            self.assertTrue(any(line.startswith('[warn]') and name in line and 'tracked by git' in line for line in self.lines(result)), result.stdout)
         for name in set(self.hook_names(project)) - set(tracked):
             self.fail(f'an untracked file of ours stayed: {name}')
 

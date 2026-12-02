@@ -27,9 +27,9 @@ def validate_ceremony(manifest):
     if value is _MISSING:
         return [], []
     if value is None:
-        return ['workflow.ceremony: klucz bez wartości (użyj full albo demo)'], []
+        return ['workflow.ceremony: key present without a value (use full or demo)'], []
     if not isinstance(value, str) or value not in VALUES:
-        return [f'workflow.ceremony: musi być jednym z: {", ".join(VALUES)} (małymi literami)'], []
+        return [f'workflow.ceremony: must be one of: {", ".join(VALUES)} (lowercase)'], []
     return [], []
 
 

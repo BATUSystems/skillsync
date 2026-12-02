@@ -64,11 +64,11 @@ def run_directory(root, run_id, create=False):
     chain = [base / ".skillsync", base / ".skillsync" / "runs", base / ".skillsync" / "runs" / run_id]
     for item in chain:
         if item.is_symlink():
-            raise ValueError("Katalog przebiegu nie może być dowiązaniem")
+            raise ValueError("Run directory must not be a symlink")
     directory = chain[-1]
     if not directory.is_dir():
         if not create:
-            raise ValueError(f"Brak katalogu przebiegu {run_id}: załóż go (`mkdir -p .skillsync/runs/{run_id}`) albo otwórz rundę review `review-round start`")
+            raise ValueError(f"Run directory {run_id} is missing: create it (`mkdir -p .skillsync/runs/{run_id}`) or open a review round with `review-round start`")
         directory.mkdir(parents=True, exist_ok=True)
     return directory
 
@@ -79,7 +79,7 @@ class _Lock:
     def __init__(self, directory):
         path = Path(directory) / LOCK_NAME
         if path.is_symlink():
-            raise ValueError("Plik blokady nie może być dowiązaniem")
+            raise ValueError("Lock file must not be a symlink")
         self.handle = open(path, "a+b")
 
     def __enter__(self):
@@ -97,7 +97,7 @@ class _Lock:
             except OSError:
                 if time.monotonic() >= deadline:
                     self.handle.close()
-                    raise ValueError(f"Dziennik biegów jest zablokowany przez inny proces dłużej niż {LOCK_TIMEOUT:g} s") from None
+                    raise ValueError(f"Run journal has been locked by another process for more than {LOCK_TIMEOUT:g} s") from None
                 time.sleep(0.02)
 
     def __exit__(self, *exc):
@@ -122,7 +122,7 @@ def read_events(directory):
     """All valid events of the log in order (a bad line is skipped); the whole file is read: ids come from it."""
     path = Path(directory) / LOG_NAME
     if path.is_symlink():
-        raise ValueError("Dziennik biegów nie może być dowiązaniem")
+        raise ValueError("Run journal must not be a symlink")
     if not path.is_file():
         return []
     events = []
@@ -156,12 +156,12 @@ def append_event(directory, event):
     """One `O_APPEND` line; the caller holds the lock."""
     path = Path(directory) / LOG_NAME
     if path.is_symlink():
-        raise ValueError("Dziennik biegów nie może być dowiązaniem")
+        raise ValueError("Run journal must not be a symlink")
     line = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     if len(line) > 4096:
-        raise ValueError("Zdarzenie jest zbyt długie")
+        raise ValueError("Event is too long")
     if path.exists() and path.stat().st_size > MAX_LOG_BYTES:
-        raise ValueError("Dziennik biegów przekroczył limit rozmiaru")
+        raise ValueError("Run journal exceeded the size limit")
     flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     fd = os.open(path, flags, 0o644)
     try:
@@ -178,13 +178,13 @@ def _event(name, agent, **fields):
 
 def validate_start(role, kind, profile, step, round_number, eta):
     if role not in ROLES:
-        raise ValueError(f"--role: jedna z {', '.join(ROLES)}")
+        raise ValueError(f"--role: one of {', '.join(ROLES)}")
     if kind not in KINDS:
-        raise ValueError(f"--kind: jedna z {', '.join(KINDS)}")
+        raise ValueError(f"--kind: one of {', '.join(KINDS)}")
     if kind == "review" and role not in ("reviewer", "verifier"):
-        raise ValueError("--kind review dotyczy roli reviewer albo verifier")
+        raise ValueError("--kind review applies to the reviewer or verifier role")
     if profile is not None and (kind != "review" or profile not in PROFILES):
-        raise ValueError(f"--profile (tylko dla --kind review): jedna z {', '.join(PROFILES)}")
+        raise ValueError(f"--profile (only for --kind review): one of {', '.join(PROFILES)}")
     check_step(step, kind)
     if round_number is not None and (not isinstance(round_number, int) or isinstance(round_number, bool) or not 1 <= round_number <= 99):
         raise ValueError("--round: liczba 1-99")
@@ -231,7 +231,7 @@ def move_eta(root, run_id, agent, eta):
     directory = run_directory(root, run_id)
     with locked(directory):
         if agent not in open_runs(read_events(directory)):
-            raise ValueError(f"Bieg {agent} nie jest otwarty")
+            raise ValueError(f"Run {agent} is not open")
         append_event(directory, _event("eta", agent, eta=eta))
 
 
@@ -240,12 +240,12 @@ def pick_open(events, agent=None, role=None, step=None, round_number=None):
     opened = open_runs(events)
     if agent is not None:
         if agent not in opened:
-            raise ValueError(f"Bieg {agent} nie jest otwarty (nie ma go w dzienniku albo już się zakończył)")
+            raise ValueError(f"Run {agent} is not open (it is not in the journal or has already finished)")
         return agent
     matches = [name for name, item in opened.items() if (role is None or item.get("role") == role)
                and (step is None or item.get("step") == step) and (round_number is None or item.get("round") == round_number)]
     if len(matches) != 1:
-        raise ValueError("Wskaż bieg przez --agent: " + ("żaden otwarty bieg nie pasuje" if not matches else f"pasuje {len(matches)} otwartych biegów"))
+        raise ValueError("Pick the run with --agent: " + ("no open run matches" if not matches else f"{len(matches)} open runs match"))
     return matches[0]
 
 
@@ -253,12 +253,12 @@ def finish_locked(directory, agent, result, report=None):
     """Appends `end` for an open run (the caller holds the lock). Returns the role of the run."""
     opened = open_runs(read_events(directory))
     if agent not in opened:
-        raise ValueError(f"Bieg {agent} nie jest otwarty (nie ma go w dzienniku albo już się zakończył)")
+        raise ValueError(f"Run {agent} is not open (it is not in the journal or has already finished)")
     role = opened[agent].get("role")
     if result not in RESULTS_BY_ROLE.get(role, RESULTS):
-        raise ValueError(f"--result dla roli {role}: jedna z {', '.join(RESULTS_BY_ROLE.get(role, RESULTS))}")
+        raise ValueError(f"--result for role {role}: one of {', '.join(RESULTS_BY_ROLE.get(role, RESULTS))}")
     if report is not None and not REPORT_RE.fullmatch(report):
-        raise ValueError("--report: sama nazwa pliku .md, bez ścieżki")
+        raise ValueError("--report: a bare .md file name, without a path")
     append_event(directory, _event("end", agent, result=result, report=report))
     return role
 

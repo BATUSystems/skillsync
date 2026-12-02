@@ -54,10 +54,10 @@ def warn_once(path, reason, emit=True):
         if key in _warned:
             return None
         _warned.add(key)
-    text = ('nie udało się ograniczyć dostępu do pliku %s (ACL Windows: %s); plik może być czytelny dla innych '
-            'użytkowników tego komputera' % (path, reason))
+    text = ('could not restrict access to file %s (Windows ACL: %s); the file may be readable by other '
+            'users of this computer' % (path, reason))
     if emit:
-        _stderr('ostrzeżenie: ' + text)
+        _stderr('warning: ' + text)
     return text
 
 
@@ -84,19 +84,19 @@ def restrict_to_owner(path, emit=True, label=None):
 
 def _restrict(path, emit, label=None):
     """`(ok, note)`: `note` is the warning text the first time a failure is seen (for `label` or `path`), else None."""
-    reason = 'nieznany błąd'
+    reason = 'unknown error'
     try:
         path = os.path.abspath(os.fspath(path))
         if os.path.islink(path):      # never change the ACL of a link's target
             return False, None
         backend = _get_backend()
         if not backend.volume_has_acls(path):
-            reason = 'wolumin bez list ACL (FAT/exFAT lub udział bez obsługi)'
+            reason = 'volume without ACLs (FAT/exFAT or a share without support)'
         else:
             code = backend.set_dacl(path, _sddl(backend.user_sid(), os.path.isdir(path)))
             if code == 0:
                 return True, None
-            reason = 'kod błędu %s' % code
+            reason = 'error code %s' % code
     except Exception as error:   # never raises: a failed ACL must not fail the write
         reason = '%s: %s' % (type(error).__name__, error)
     return False, warn_once(label or path, reason, emit)
@@ -197,7 +197,7 @@ def private_notes(path):
         return []
     ok, note = _restrict(path, False)
     if ok:
-        return ['ACL Windows: ograniczono dostęp do pliku %s (tylko użytkownik, SYSTEM i administratorzy)' % path]
+        return ['Windows ACL: access to file %s restricted (user, SYSTEM and administrators only)' % path]
     return [note] if note else []
 
 

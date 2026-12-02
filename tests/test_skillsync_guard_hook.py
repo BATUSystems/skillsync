@@ -1100,7 +1100,7 @@ class GuardLink(GuardBase):
         self.write(self.LOCAL, '{}')
         subprocess.run(['git', 'add', '-f', self.LOCAL], cwd=self.root, check=True)
         result = self.link()
-        self.assertIn('śledzony', result.stdout)
+        self.assertIn('tracked by git', result.stdout)
         self.assertEqual(self.guard_entries(self.local()), [])
 
     def test_python_command_with_spaces_is_quoted(self):

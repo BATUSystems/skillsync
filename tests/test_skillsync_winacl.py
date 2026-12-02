@@ -82,14 +82,14 @@ class WindowsLogicTests(unittest.TestCase):
             self.assertFalse(winacl.restrict_to_owner(self.file))
             self.assertFalse(winacl.restrict_to_owner(self.file))
         self.assertEqual([call for call in backend.calls if call[0] == 'set'], [])
-        self.assertEqual(buffer.getvalue().count('nie udało się ograniczyć dostępu'), 1, buffer.getvalue())
-        self.assertIn('wolumin bez list ACL', buffer.getvalue())
+        self.assertEqual(buffer.getvalue().count('could not restrict access'), 1, buffer.getvalue())
+        self.assertIn('volume without ACLs', buffer.getvalue())
 
     def test_an_error_code_is_false_and_never_raises(self):
         self.use(FakeBackend(code=5))
         with redirect_stderr(io.StringIO()) as buffer:
             self.assertFalse(winacl.restrict_to_owner(self.file))
-        self.assertIn('kod błędu 5', buffer.getvalue())
+        self.assertIn('error code 5', buffer.getvalue())
 
     def test_an_exception_in_the_backend_is_false_and_never_raises(self):
         self.use(FakeBackend(fail=OSError(2, 'boom')))
@@ -146,7 +146,7 @@ class WindowsLogicTests(unittest.TestCase):
         self.use(FakeBackend(dacl=[(0, 0, 1, OTHER)]))
         notes = winacl.private_notes(self.file)
         self.assertEqual(len(notes), 1)
-        self.assertIn('ograniczono dostęp', notes[0])
+        self.assertIn('access to file', notes[0])
         self.use(FakeBackend(dacl=[(0, 0, 1, USER)]))
         self.assertEqual(winacl.private_notes(self.file), [])
         self.assertEqual(winacl.private_notes(os.path.join(self.tmp.name, 'missing.json')), [])
@@ -172,14 +172,14 @@ class WindowsLogicTests(unittest.TestCase):
                 temporary = os.path.join(self.tmp.name, '.users.json.%d.tmp' % index)
                 Path(temporary).write_text('x', encoding='utf-8')
                 self.assertFalse(winacl.restrict_to_owner(temporary, label=self.file))
-        self.assertEqual(buffer.getvalue().count('nie udało się ograniczyć dostępu'), 1, buffer.getvalue())
+        self.assertEqual(buffer.getvalue().count('could not restrict access'), 1, buffer.getvalue())
         self.assertIn(self.file, buffer.getvalue())
 
     def test_private_notes_warn_once_when_the_repair_fails(self):
         self.use(FakeBackend(dacl=[(0, 0, 1, OTHER)], acls=False))
         first = winacl.private_notes(self.file)
         self.assertEqual(len(first), 1)
-        self.assertIn('nie udało się ograniczyć', first[0])
+        self.assertIn('could not restrict', first[0])
         self.assertEqual(winacl.private_notes(self.file), [], 'the same file warns once per process')
 
 
@@ -256,7 +256,7 @@ class AtomicWriteTests(unittest.TestCase):
             with redirect_stderr(buffer):
                 for index in range(4):
                     ps.atomic_write_bytes(self.target, b'x%d' % index, mode=0o600)
-        self.assertEqual(buffer.getvalue().count('nie udało się ograniczyć dostępu'), 1, buffer.getvalue())
+        self.assertEqual(buffer.getvalue().count('could not restrict access'), 1, buffer.getvalue())
         self.assertIn(self.target, buffer.getvalue())
         self.assertEqual(Path(self.target).read_bytes(), b'x3')
 

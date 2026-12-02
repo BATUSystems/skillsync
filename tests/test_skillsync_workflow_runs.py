@@ -83,7 +83,7 @@ class CheckpointContracts(PlanOfRun, WorkflowFixture):
         self.write('.skillsync/evidence/result.log', 'tampered evidence')
         report = self.report('resume', '--run-id', 'task', code=2)
         self.assertTrue(report['stale'])
-        self.assertTrue(any('Dowód' in reason or 'evidence' in reason.lower() for reason in report['reasons']))
+        self.assertTrue(any('Evidence' in reason or 'evidence' in reason.lower() for reason in report['reasons']))
 
     def test_internal_artifacts_and_ignored_files_do_not_stale(self):
         self.write('.gitignore', 'ignored.txt\n')
@@ -142,7 +142,7 @@ class CheckpointContracts(PlanOfRun, WorkflowFixture):
         self.record('verify', 'FAIL', 'a', '--cause', 'x')
         report = self.record('verify', 'PASS', 'a')
         self.assertEqual(len(report['warnings']), 1)
-        self.assertIn('dowód', report['warnings'][0])
+        self.assertIn('evidence', report['warnings'][0])
         self.assertEqual(self.record('verify', 'PASS', 'b').get('warnings'), None)
 
     def test_final_record_lists_every_unexplained_step(self):
@@ -560,7 +560,7 @@ class PlanClosureStamp(WorkflowFixture):
         self.assertEqual(report['planClosure'], {'path': self.PLAN, 'action': 'added'})
         self.assertNotIn('warnings', report)
         self.assertIn(self.PLAN, stderr)
-        self.assertIn('zacommituj', stderr)
+        self.assertIn('commit it', stderr)
         self.no_leftovers()
 
     def test_a_record_without_final_leaves_the_plan_alone(self):
@@ -851,8 +851,8 @@ class PlanClosureStamp(WorkflowFixture):
         report, stderr = self.final()
         self.assertEqual(path.read_bytes(), self.text(stamp=self.stamp(report) + '\n').encode('utf-8'))
         self.assertEqual(report['planClosure']['action'], 'added')
-        self.assertIn('plan lokalny', stderr)
-        self.assertNotIn('zacommituj', stderr)
+        self.assertIn('local plan', stderr)
+        self.assertNotIn('commit it', stderr)
 
     def stamped_in_process(self, **patches):
         from skillsync_workflow import plan_closure

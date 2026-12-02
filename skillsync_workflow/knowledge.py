@@ -8,18 +8,18 @@ from .common import add_project_arguments, load_layer_project, redact
 from .pathfmt import posix
 from .quality import knowledge_is_listed, knowledge_locations
 
-README = """# Dokumentacja projektu
+README = """# Project documentation
 
-Mapa dla ludzi i agentów. Plik utworzony przez `skillsync knowledge init`; po utworzeniu jest własnością projektu (generator go nie nadpisuje).
+A map for people and agents. Created by `skillsync knowledge init`; once created it belongs to the project (the generator does not overwrite it).
 
-## Wiedza projektu
+## Project knowledge
 
-- `domain/` — reguły biznesowe i wiedza domenowa zweryfikowana w kodzie lub danych (indeks: `domain/index.yaml`). Czytaj przed zmianą logiki biznesowej.
-- `lessons/` — pułapki techniczne w formie Objaw → Przyczyna → Reguła → Jak wykryć (indeks: `lessons/index.yaml`). Czytają je przede wszystkim podumysły przed implementacją i review.
-- Zasady zapisu i format rekordów: skill `workflow`, `references/knowledge.md` oraz `references/lessons.md`. Nowy rekord wymaga wpisu w indeksie.
-- `skillsync route <projekt> --files ...` zwraca rekordy pasujące do zmienianych plików.
+- `domain/` — business rules and domain knowledge verified in code or data (index: `domain/index.yaml`). Read it before changing business logic.
+- `lessons/` — technical pitfalls in the form Symptom → Cause → Rule → How to detect (index: `lessons/index.yaml`). Read mainly by subagents before implementation and review.
+- Writing rules and record format: skill `workflow`, `references/knowledge.md` and `references/lessons.md`. A new record needs an index entry.
+- `skillsync route <project> --files ...` returns the records matching the changed files.
 
-## Pliki dokumentacji (do głębokości 2)
+## Documentation files (up to depth 2)
 
 {listing}
 """
@@ -32,7 +32,7 @@ def _listing(docs):
             relative = path.relative_to(docs)
             if len(relative.parts) <= 2 and relative.as_posix() != 'README.md':
                 items.append(f'- [{relative.as_posix()}]({relative.as_posix()})')
-    return '\n'.join(items) if items else '_(brak innych plików; dopisz je tutaj, gdy powstaną)_'
+    return '\n'.join(items) if items else '_(no other files; add them here when they appear)_'
 
 
 OWNED_ELSEWHERE = 'owned by another repository; run knowledge init there'

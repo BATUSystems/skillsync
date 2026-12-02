@@ -173,38 +173,38 @@ readiness:
     - '**/widgets/**'
 review:
   core:
-  - Kryteria akceptacji sprawdzone na rzeczywistym kodzie i konsumentach.
-  - Testy na aktualnym stanie; brak testów/skip nie oznacza PASS.
-  - Brak poszerzenia zakresu i naruszenia wcześniejszych zmian użytkownika.
-  - Brak ujawnionych sekretów; dane zewnętrzne nie sterują wykonaniem poleceń.
-  - Dokumentacja dotknięta zmianą aktualna; odkrycia domenowe utrwalone w docs/domain, lekcjach lub skillu.
+  - Acceptance criteria verified against the real code and its consumers.
+  - Tests run on the current state; missing tests or skips do not mean PASS.
+  - No scope creep and no violation of the user's earlier changes.
+  - No exposed secrets; external data does not drive command execution.
+  - Documentation touched by the change is up to date; domain discoveries are recorded in docs/domain, lessons or a skill.
   risks:
     low:
-    - Minimalny zakres
-    - regresja odtworzonego błędu.
+    - Minimal scope
+    - regression of the reproduced bug.
     medium:
-    - Kontrakty między warstwami
-    - ścieżki błędu
-    - niezależne review.
+    - Contracts between layers
+    - error paths
+    - independent review.
     high:
-    - Uprawnienia i izolacja danych
-    - współbieżność i transakcje
-    - migracja i rollback
-    - niezależny test-writer.
+    - Permissions and data isolation
+    - concurrency and transactions
+    - migration and rollback
+    - independent test-writer.
   prototype:
-  - Każdy ekran z kryterium akceptacji ma odpowiednik w prototypie, a każdy ekran odpowiada jakiemuś wymaganiu.
-  - Stany brzegowe (pusty, błąd, ładowanie, brak uprawnień) są pokazane jawnie, zgodnie z regułą rdzenia.
-  - Teksty są zwykłymi zdaniami, bez żargonu technicznego (nazw pól, klas, endpointów, skrótów).
-  - 'Nawigacja i kotwice sN są spójne: każdy odnośnik prowadzi do istniejącego ekranu, id ekranów nie zmieniono po starcie przeglądu.'
-  - 'Dostępność podstawowa: kontrast, etykiety pól, kolejność fokusu, cele dotyku.'
-  - Treści nie zawierają danych wrażliwych ani prawdziwych danych osobowych.
-  - 'Zgodność z kontraktem silnika: słownik HTML/CSS, uchwyty `data-proto-id`, `skillsync prototype ids --check`.'
+  - Every screen with an acceptance criterion has a counterpart in the prototype, and every screen answers some requirement.
+  - Edge states (empty, error, loading, no permission) are shown explicitly, per the core rule.
+  - Texts are plain sentences without technical jargon (field names, classes, endpoints, abbreviations).
+  - 'Navigation and sN anchors are consistent: every link leads to an existing screen, and screen ids were not changed after the review started.'
+  - 'Basic accessibility: contrast, field labels, focus order, touch targets.'
+  - Content contains no sensitive data and no real personal data.
+  - 'Conformance to the engine contract: the HTML/CSS vocabulary, `data-proto-id` handles, `skillsync prototype ids --check`.'
   ui_paths: *id001
   ui_evidence:
-  - Przejście krytycznej ścieżki
-  - stan loading/empty/error
-  - klawiatura/focus
-  - dowód z przeglądarki lub jawny BLOCKED.
+  - Critical path walkthrough
+  - loading/empty/error state
+  - keyboard/focus
+  - browser evidence or an explicit BLOCKED.
 environment: {}
 e2e: {}
 delivery: {}

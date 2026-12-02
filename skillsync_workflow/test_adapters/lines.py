@@ -25,7 +25,7 @@ MAX_DETAIL_CHARS = 500
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')
 RESULT = re.compile(r'^(?P<word>PASS|FAIL)(?:[ \t]*[:\-–—][ \t]*|[ \t]+)(?P<name>\S.*)$')
 BARE = re.compile(r'^(?P<word>PASS|FAIL)$')
-NO_NAME = '(bez nazwy)'
+NO_NAME = '(unnamed)'
 SEPARATOR_CHARS = ' \t:-\u2013\u2014'   # a name made only of these (`PASS -`, `PASS ---`, `FAIL ::`) is no name: the line is not a result
 
 

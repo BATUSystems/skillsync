@@ -454,7 +454,7 @@ class CheckTests(Base):
         snapshot(self.worktree, manifest, RUN)
         report, code = check(self.worktree, manifest, RUN)
         self.assertEqual((code, report['status']), (2, 'BLOCKED'))
-        self.assertIn('poza worktree', report['reason'])
+        self.assertIn('outside the worktree', report['reason'])
 
     def test_linked_worktree_with_to_passes_and_does_not_write(self):
         manifest = {'project': {'name': 'proj'}}
@@ -508,7 +508,7 @@ class CheckTests(Base):
         with mock.patch.object(spec_snapshot, '_git_dirs', return_value=None):
             report, code = check(self.worktree, manifest, RUN)
         self.assertEqual((code, report['status']), (2, 'BLOCKED'))
-        self.assertIn('typu checkoutu', report['reason'])
+        self.assertIn('checkout type', report['reason'])
 
     def test_dangling_git_file_is_blocked_and_missing_git_is_not(self):
         manifest = {'project': {'name': 'proj'}}
@@ -519,7 +519,7 @@ class CheckTests(Base):
         (plain / '.git').write_text('gitdir: ' + str(self.base / 'nie-ma-repo') + '\n')
         report, code = check(plain, manifest, RUN)
         self.assertEqual((code, report['status']), (2, 'BLOCKED'))
-        self.assertIn('typu checkoutu', report['reason'])
+        self.assertIn('checkout type', report['reason'])
 
     def test_archive_inside_worktree_is_not_outside(self):
         inner = self.worktree / 'arch'

@@ -22,7 +22,7 @@ def _git(root, *args):
         args = (args[0], "--no-ext-diff", "--no-textconv", *args[1:])
     result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=15)
     if result.returncode:
-        raise ValueError("Git nie może ustalić zmian: " + " ".join(args))
+        raise ValueError("Git cannot determine changes: " + " ".join(args))
     return result.stdout
 
 
@@ -33,7 +33,7 @@ def _paths(data):
 def _local_changes(root, base=None):
     git_root = Path(_git(root, "rev-parse", "--show-toplevel").decode().strip()).resolve()
     if git_root != root.resolve():
-        raise ValueError("Projekt musi wskazywać katalog główny repozytorium Git")
+        raise ValueError("The project must point to the Git repository root")
     if base:
         revision = _git(root, "rev-parse", "--verify", base + "^{commit}").decode().strip()
         commands = [("diff", "--name-only", "-z", "--no-renames", revision, "--")]
@@ -57,13 +57,13 @@ def _normal_files(root, files):
             try:
                 candidate = candidate.relative_to(root)
             except ValueError as exc:
-                raise ValueError("Zmieniony plik poza projektem") from exc
+                raise ValueError("Changed file outside the project") from exc
         if ".." in candidate.parts:
-            raise ValueError("Zmieniony plik poza projektem")
+            raise ValueError("Changed file outside the project")
         try:
             project_file(root, candidate)   # the same rule as every list of files: a link that lies in the project is a file of the project
         except ValueError as exc:
-            raise ValueError("Zmieniony plik poza projektem przez dowiązanie") from exc
+            raise ValueError("Changed file outside the project through a link") from exc
         name = candidate.as_posix().removeprefix("./")
         if name and name != ".skillsync" and not name.startswith(".skillsync/"):
             normalized.append(name)
@@ -75,21 +75,21 @@ def _modules(testing):
     if isinstance(modules, dict):
         modules = [dict(value, id=name) for name, value in modules.items()]
     if not isinstance(modules, list):
-        raise ValueError("testing.modules musi być listą albo mapą")
+        raise ValueError("testing.modules must be a list or a mapping")
     mapping = {}
     for module in modules:
         if not isinstance(module, dict) or not isinstance(module.get("id"), str):
-            raise ValueError("Każdy moduł wymaga id")
+            raise ValueError("Every module requires an id")
         if module["id"] in mapping:
-            raise ValueError("Powtórzone id modułu")
+            raise ValueError("Duplicate module id")
         for key in ("paths", "checks", "depends_on"):
             value = module.get(key, [])
             if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-                raise ValueError("Moduł wymaga listy " + key)
+                raise ValueError("Module requires a list " + key)
         mapping[module["id"]] = module
     for module in mapping.values():
         if set(module.get("depends_on", [])) - mapping.keys():
-            raise ValueError("Nieznana zależność modułu " + module["id"])
+            raise ValueError("Unknown module dependency " + module["id"])
     return mapping
 
 
@@ -121,7 +121,7 @@ def _cache_key(root, files, revision, config, profile):
         try:
             path.parent.resolve().relative_to(root)
         except ValueError as exc:
-            raise ValueError("Cache nie może czytać pliku poza projektem") from exc
+            raise ValueError("Cache cannot read a file outside the project") from exc
         if path.is_symlink():
             digest.update(b"symlink:")
             digest.update(str(path.readlink()).encode())
@@ -141,7 +141,7 @@ def _cache_path(root, key):
     for part in relative.parts:
         current = current / part
         if current.is_symlink():
-            raise ValueError("Cache nie może zapisywać przez dowiązanie: " + str(current))
+            raise ValueError("Cache cannot write through a link: " + str(current))
     return destination
 
 
@@ -161,14 +161,14 @@ def plan_selection(root, manifest, library, *, base=None, files=None, profile="q
         report["files"] = changed
         testing = config.get("testing", {})
         if not isinstance(testing, dict):
-            raise ValueError("workflow.testing musi być mapą")
+            raise ValueError("workflow.testing must be a mapping")
         rules = testing.get("rules", [])
         if not isinstance(rules, list):
-            raise ValueError("testing.rules musi być listą")
+            raise ValueError("testing.rules must be a list")
         test_paths = testing.get("test_paths")
         if test_paths is not None and (not isinstance(test_paths, list)
                                        or any(not isinstance(item, str) for item in test_paths)):
-            raise ValueError("testing.test_paths musi być listą napisów")
+            raise ValueError("testing.test_paths must be a list of strings")
         modules = _modules(testing)
         selected, affected = set(), set()
         for name in changed:
@@ -178,7 +178,7 @@ def plan_selection(root, manifest, library, *, base=None, files=None, profile="q
             matched = False
             for rule in rules:
                 if not isinstance(rule, dict) or not isinstance(rule.get("paths"), list) or not isinstance(rule.get("checks"), list):
-                    raise ValueError("Reguła testów wymaga paths oraz checks")
+                    raise ValueError("A test rule requires paths and checks")
                 if matches(name, rule["paths"]):
                     selected.update(rule["checks"])
                     matched = bool(rule["checks"]) or matched
@@ -260,7 +260,7 @@ def command(args):
             report["status"] = "BLOCKED"
             report["reasons"].append({"reason": str(exc)})
         except OSError as exc:
-            report.setdefault("warnings", []).append("Nie zapisano cache planu: " + str(exc))
+            report.setdefault("warnings", []).append("Plan cache not written: " + str(exc))
     if args.run and report["status"] != "BLOCKED":
         report["execution"] = run_validation(root, report["checks"])
         report["status"] = report["execution"]["status"]

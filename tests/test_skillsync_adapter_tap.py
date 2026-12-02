@@ -118,8 +118,8 @@ class ResultLines(unittest.TestCase):
     def test_an_empty_description_is_a_name(self):
         rec = run(L(HEAD, 'ok 1', 'ok', 'not ok 3 -', 'ok 4 - '))[0]
         self.assertEqual([(c[1], c[2], c[3]) for c in rec.emitted()],
-                         [('(bez nazwy)', '(bez nazwy)', 'passed'), ('(bez nazwy) (2)', '(bez nazwy) (2)', 'passed'), ('(bez nazwy) (3)', '(bez nazwy) (3)', 'failed'),
-                          ('(bez nazwy) (4)', '(bez nazwy) (4)', 'passed')])
+                         [('(unnamed)', '(unnamed)', 'passed'), ('(unnamed) (2)', '(unnamed) (2)', 'passed'), ('(unnamed) (3)', '(unnamed) (3)', 'failed'),
+                          ('(unnamed) (4)', '(unnamed) (4)', 'passed')])
 
     def test_the_word_boundary_after_ok(self):
         rec = run(L(HEAD, 'okay 1 - no', 'ok-x', 'ok_y 1 - no', 'not okay 2 - no', 'not ok-x', 'oks - no', 'ok', 'ok 2 - yes', 'not ok', 'not ok 4 - yes too'))[0]
@@ -208,7 +208,7 @@ class Directives(unittest.TestCase):
                                   ('not ok # TODO', 'skipped', 'todo'), ('ok 4 -# SKIP why', 'skipped', 'why'), ('ok 5 - # SKIP why', 'skipped', 'why'), ('ok 6 # skipped why', 'skipped', 'why')):
             with self.subTest(line=line):
                 test_id, name, got, msg = self.one(line)
-                self.assertEqual((test_id, name, got), ('(bez nazwy)', '(bez nazwy)', state))
+                self.assertEqual((test_id, name, got), ('(unnamed)', '(unnamed)', state))
                 self.assertIn(word, msg.lower())
 
     def test_a_hash_straight_after_the_number_that_is_no_directive_stays_in_the_name(self):

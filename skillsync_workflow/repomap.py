@@ -74,13 +74,13 @@ def _dir_counts(files):
 
 
 def _tree(root, files, counts, depth_limit):
-    lines = [f'- ./ — {len(files)} plików' + (f' — {_purpose(root, "", files)}' if _purpose(root, '', files) else '')]
+    lines = [f'- ./ — {len(files)} files' + (f' — {_purpose(root, "", files)}' if _purpose(root, '', files) else '')]
     for directory in sorted(counts, key=lambda path: tuple(path.split('/'))):
         depth = directory.count('/') + 1
         if depth > depth_limit:
             continue
         purpose = _purpose(root, directory, files)
-        lines.append(f'{"  " * depth}- {directory.rsplit("/", 1)[-1]}/ — {counts[directory]} plików' + (f' — {purpose}' if purpose else ''))
+        lines.append(f'{"  " * depth}- {directory.rsplit("/", 1)[-1]}/ — {counts[directory]} files' + (f' — {purpose}' if purpose else ''))
     return lines
 
 
@@ -118,7 +118,7 @@ def _commands(root, manifest, library):
 
 
 def _named_dirs(counts, predicate):
-    return [f'- `{d}/` — {n} plików' for d, n in sorted(counts.items()) if predicate(d.rsplit('/', 1)[-1].lower(), d)][:20]
+    return [f'- `{d}/` — {n} files' for d, n in sorted(counts.items()) if predicate(d.rsplit('/', 1)[-1].lower(), d)][:20]
 
 
 def build_map(root, manifest, library):
@@ -127,25 +127,25 @@ def build_map(root, manifest, library):
     key = fingerprint(files, head)
     name = (manifest.get('project') or {}).get('name') if isinstance(manifest.get('project'), dict) else None
     sections = [
-        ('Komendy build/test', _commands(root, manifest, library)),
-        ('Entry pointy i manifesty', _entry_points(root, files)),
-        ('Testy', _named_dirs(counts, lambda b, d: b in TEST_NAMES or b.endswith(('tests', '.tests')))),
-        ('Migracje', _named_dirs(counts, lambda b, d: b in MIGRATION_NAMES)),
-        ('Wiedza projektu', _named_dirs(counts, lambda b, d: d.endswith(('docs/domain', 'docs/lessons')))),
+        ('Build/test commands', _commands(root, manifest, library)),
+        ('Entry points and manifests', _entry_points(root, files)),
+        ('Tests', _named_dirs(counts, lambda b, d: b in TEST_NAMES or b.endswith(('tests', '.tests')))),
+        ('Migrations', _named_dirs(counts, lambda b, d: b in MIGRATION_NAMES)),
+        ('Project knowledge', _named_dirs(counts, lambda b, d: d.endswith(('docs/domain', 'docs/lessons')))),
     ]
-    head_lines = ['# Mapa repo', f'<!-- skillsync:map fingerprint={key} -->',
+    head_lines = ['# Repo map', f'<!-- skillsync:map fingerprint={key} -->',
                   f'fingerprint: `{key}` (HEAD: `{head[:12]}`)',
-                  'Plik generowany: `skillsync map`. Nie edytuj ręcznie; odtwarzaj po zmianie drzewa lub HEAD.', '',
-                  f'- projekt: {name or Path(root).name}', '']
+                  'Generated file: `skillsync map`. Do not edit by hand; regenerate after a tree or HEAD change.', '',
+                  f'- project: {name or Path(root).name}', '']
     body = []
     for title, lines in sections:
         if lines:
             body += [f'## {title}', ''] + lines + ['']
     truncated = False
-    note = '\n\n_(obcięto do limitu 12 KB)_\n'
+    note = '\n\n_(truncated to the 12 KB limit)_\n'
     for depth in range(MAX_DEPTH, 0, -1):
-        tail = ['_(drzewo skrócone do głębokości %d: obcięto do limitu 12 KB)_' % depth, ''] if depth < MAX_DEPTH else []
-        text = '\n'.join(head_lines + body + ['## Drzewo (głębokość ≤ %d, liczba plików śledzonych)' % depth, ''] + tail + _tree(root, files, counts, depth)) + '\n'
+        tail = ['_(tree shortened to depth %d: truncated to the 12 KB limit)_' % depth, ''] if depth < MAX_DEPTH else []
+        text = '\n'.join(head_lines + body + ['## Tree (depth ≤ %d, tracked file counts)' % depth, ''] + tail + _tree(root, files, counts, depth)) + '\n'
         truncated = depth < MAX_DEPTH
         if len(text.encode()) <= MAP_LIMIT:
             break

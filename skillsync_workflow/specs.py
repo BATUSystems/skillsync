@@ -28,10 +28,10 @@ def _raw(manifest):
 
 def _archive_error(value):
     if not isinstance(value, str) or not value.strip():
-        return 'workflow.specs.archive: musi być niepustym napisem (ścieżką)'
+        return 'workflow.specs.archive: must be a non-empty string (a path)'
     parts = value.replace('\\', '/').split('/')
     if not (value.startswith('~/') or fsutil.isabs(value)) or '..' in parts:
-        return 'workflow.specs.archive: musi zaczynać się od ~/ albo być bezwzględną ścieżką, bez `..`'
+        return 'workflow.specs.archive: must start with ~/ or be an absolute path, without `..`'
     return None
 
 
@@ -41,21 +41,21 @@ def validate_specs(manifest):
     if value is _MISSING:
         return [], []
     if not isinstance(value, dict):
-        return ['workflow.specs: musi być mapą z kluczami tracked i archive'], []
+        return ['workflow.specs: must be a map with the keys tracked and archive'], []
     errors, warnings = [], []
     for key in value:
         if key not in KNOWN:
-            text = f'workflow.specs: nieznany klucz {str(key)!r} (znane: tracked, archive)'
+            text = f'workflow.specs: unknown key {str(key)!r} (known: tracked, archive)'
             if text not in warnings:
                 warnings.append(text)
     if 'tracked' in value and not isinstance(value['tracked'], bool):
-        errors.append('workflow.specs.tracked: musi być wartością logiczną (true albo false)')
+        errors.append('workflow.specs.tracked: must be a boolean (true or false)')
     if 'archive' in value:
         problem = _archive_error(value['archive'])
         if problem:
             errors.append(problem)
         elif not value['archive'].startswith('~/'):
-            warnings.append('workflow.specs.archive: ścieżka bezwzględna w śledzonym manifeście zdradza nazwę użytkownika; użyj ~/')
+            warnings.append('workflow.specs.archive: an absolute path in a tracked manifest leaks the user name; use ~/')
     return errors, warnings
 
 
@@ -115,8 +115,8 @@ def specs_info(repo, manifest):
     rules = ignore_rules(repo)
     if value.get('tracked') is True and rules == 2:
         return {'tracked': None, 'archive': archive, 'source': 'invalid',
-                'error': 'workflow.specs.tracked: true koliduje z regułą ignorowania docs/specs i docs/plans w .gitignore '
-                         '(usuń regułę albo klucz; git add -f na tych katalogach jest zakazany)'}
+                'error': 'workflow.specs.tracked: true conflicts with the .gitignore rule ignoring docs/specs and docs/plans '
+                         '(remove the rule or the key; git add -f on these directories is forbidden)'}
     if 'tracked' in value:
         return {'tracked': value['tracked'], 'archive': archive, 'source': 'manifest'}
     if rules == 2:
@@ -148,21 +148,21 @@ def specs_findings(repo, manifest):
     if info['source'] == 'invalid':
         return found + [('error', MANIFEST_PATH, info['error'])]
     if value.get('archive') is not None and info['tracked']:
-        found.append(('warning', MANIFEST_PATH, 'workflow.specs.archive: archiwum ma sens tylko przy tracked: false (przy śledzonych specach '
-                                                'historię trzyma git)'))
+        found.append(('warning', MANIFEST_PATH, 'workflow.specs.archive: an archive only makes sense with tracked: false (for tracked specs '
+                                                'git keeps the history)'))
     if value.get('tracked') is False and rules < 2:
-        found.append(('warning', '.gitignore', 'workflow.specs.tracked: false, ale .gitignore nie ignoruje obu katalogów; dopisz do .gitignore '
-                                              'wpisy `/docs/specs/` i `/docs/plans/` (inaczej `git add -A` je zacommituje)'))
+        found.append(('warning', '.gitignore', 'workflow.specs.tracked: false, but .gitignore does not ignore both directories; add the entries '
+                                              '`/docs/specs/` and `/docs/plans/` to .gitignore (otherwise `git add -A` will commit them)'))
     elif rules == 1:
-        found.append(('warning', '.gitignore', 'Reguła ignorowania w .gitignore dotyczy tylko jednego z katalogów docs/specs i docs/plans; '
-                                              'tryb nieśledzony wymaga obu (`/docs/specs/` i `/docs/plans/`) albo żadnego'))
+        found.append(('warning', '.gitignore', 'The .gitignore rule covers only one of the directories docs/specs and docs/plans; '
+                                              'untracked mode needs both (`/docs/specs/` and `/docs/plans/`) or neither'))
     if info['tracked'] is False:
         tracked = _tracked_files(repo)
         if tracked:
             shown = ' '.join(_quote_arg(item) for item in tracked[:40])
-            text = (f'{len(tracked)} plik(ów) w docs/specs lub docs/plans jest śledzonych mimo trybu nieśledzonego; '
-                    f'odepnij je (pliki zostają na dysku): git -C {_quote_arg(str(Path(repo)))} rm --cached -- {shown}')
+            text = (f'{len(tracked)} file(s) in docs/specs or docs/plans are tracked despite untracked mode; '
+                    f'untrack them (files stay on disk): git -C {_quote_arg(str(Path(repo)))} rm --cached -- {shown}')
             if len(tracked) > 40:
-                text += f'\n(i {len(tracked) - 40} więcej: uruchom `skillsync doctor` ponownie po tym poleceniu)'
+                text += f'\n(and {len(tracked) - 40} more: run `skillsync doctor` again after this command)'
             found.append(('warning', 'docs/specs', text))
     return found

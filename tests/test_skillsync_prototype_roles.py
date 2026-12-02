@@ -324,10 +324,10 @@ class UserRolesCommandTests(S.UsersCase):
 # ═════════════════════════════════════════════════════════════════════════════
 
 def password_warnings(stderr):
-    """stderr without the ACL notes of Windows (a repair of a wide file or a failed ACL: `ACL Windows: ...`,
-    `nie udało się ograniczyć dostępu ...`): they say nothing about the password."""
+    """stderr without the ACL notes of Windows (a repair of a wide file or a failed ACL: `Windows ACL: ...`,
+    `could not restrict access ...`): they say nothing about the password."""
     return ''.join(line for line in stderr.splitlines(True)
-                   if 'ACL Windows' not in line and 'nie udało się ograniczyć dostępu' not in line)
+                   if 'Windows ACL' not in line and 'could not restrict access' not in line)
 
 
 class WarningTests(S.UsersCase):
