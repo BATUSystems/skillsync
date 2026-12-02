@@ -182,6 +182,52 @@ class AttachmentTest(AttachedCase):
         self.assertEqual(self.ids(self.resolve()), ['core', 'core-en'])
 
 
+class LibraryPathConfigTest(AttachedCase):
+    """A core entry `path: <checkout>/library` without `subdir`: the checkout is never guessed from the parent, the note says how to fix it."""
+
+    def configure_core(self, **entry):
+        self.write_config([('core', 'core', entry.pop('path'), entry)], [(['**'], ['core'])], language='en')
+
+    def message(self, layerset):
+        return ' '.join(item['message'] for item in layerset.notes if item['code'] == 'translation-layer-invalid')
+
+    def test_the_library_path_form_gets_the_repair_line_and_the_subdir_form_attaches(self):
+        base = self.checkout()
+        self.configure_core(path=child(base, 'library'))
+        layerset = self.resolve()
+        self.assertEqual(self.ids(layerset), ['core'])
+        message = self.message(layerset)
+        self.assertIn(f'`path: {base.as_posix()}` and `subdir: library`', message)
+        self.assertIn('config.yaml', message)
+        self.configure_core(path=base, subdir='library')   # the repaired form
+        repaired = self.resolve('p2')
+        self.assertEqual(self.ids(repaired), ['core', 'core-en'])
+        self.assertEqual(self.message(repaired), '')
+
+    def test_a_translation_not_allowed_by_isolation_gets_the_repair_line_too(self):
+        base = self.checkout()
+        isolation = {'allowed_layers': ['core']}   # without core-en
+        self.write_config([('core', 'core', child(base, 'library'))], [(['**'], ['core'])], language='en', isolation=isolation)
+        layerset = self.resolve()
+        self.assertEqual(self.ids(layerset), ['core'])
+        messages = [item['message'] for item in layerset.notes if item['code'] == 'translation-layer-not-allowed']
+        self.assertEqual(len(messages), 1, layerset.notes)
+        self.assertIn(f'`path: {base.as_posix()}` and `subdir: library`', messages[0])
+        self.assertIn('config.yaml', messages[0])
+        # control: the same refusal of a core entry in the `subdir` form has nothing to repair
+        self.write_config([('core', 'core', base, {'subdir': 'library'})], [(['**'], ['core'])], language='en', isolation=isolation)
+        messages = [item['message'] for item in self.resolve('p2').notes if item['code'] == 'translation-layer-not-allowed']
+        self.assertEqual(len(messages), 1)
+        self.assertNotIn('subdir: library', messages[0])
+
+    def test_no_repair_line_without_a_translation_beside_the_library(self):
+        base = self.checkout(translation=False)
+        self.configure_core(path=child(base, 'library'))
+        message = self.message(self.resolve())
+        self.assertIn('there is no directory layers/core-en', message)
+        self.assertNotIn('subdir: library', message)
+
+
 class ValidationTest(AttachedCase):
     """K6: a layer that does not validate is not attached; the note is a `[warn]`, never `blocked`; the project goes on."""
 

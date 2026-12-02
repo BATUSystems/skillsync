@@ -18,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_skillsync_attached_translation as attached  # noqa: E402
-from layers_helpers import IsolatedTestCase, git, make_layer, generator_version, write, commit  # noqa: E402
+from layers_helpers import IsolatedTestCase, git, make_layer, generator_version, require_os_symlinks, write, commit  # noqa: E402
 from skillsync_workflow import filestate, layers  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
@@ -155,6 +155,108 @@ class FileStateGitTest(IsolatedTestCase):
         state.prepare(['tracked.md', 'p.md'])
         self.assertEqual(calls, ['ls-files'])
         self.assertEqual([state.state('tracked.md'), state.state('p.md')], [filestate.TRACKED, filestate.IGNORED])
+
+
+class FileStateBehindLinkTest(IsolatedTestCase):
+    """`git check-ignore` refuses the whole batch for one path "beyond a symbolic link": such a path is judged by the link, the others normally."""
+
+    BEHIND = ['.claude/skills/a', '.claude/skills/b/SKILL.md']
+
+    def linked_repo(self, name, ignore):
+        require_os_symlinks(self)
+        repo = self.make_repo(name)
+        outside = child(self.work, name + '-target')
+        outside.mkdir()
+        (repo / '.claude').mkdir()
+        os.symlink(outside, repo / '.claude' / 'skills', target_is_directory=True)
+        write(repo / 'CLAUDE.md', 'a\n')
+        write(repo / 'plain.md', 'b\n')
+        write(repo / '.gitignore', ignore)
+        return repo
+
+    def states(self, repo, **kwargs):
+        rels = ['CLAUDE.md', 'plain.md', *self.BEHIND]
+        state = filestate.ProjectFileState(repo, **kwargs)
+        state.prepare(rels)
+        return [state.state(rel) for rel in rels]
+
+    def test_a_path_behind_a_linked_directory_does_not_spoil_the_other_paths(self):
+        repo = self.linked_repo('r1', 'CLAUDE.md\n')
+        self.assertEqual(self.states(repo), [filestate.IGNORED, filestate.UNTRACKED, filestate.UNTRACKED, filestate.UNTRACKED])
+
+    def test_a_path_behind_an_ignored_link_is_ignored(self):
+        repo = self.linked_repo('r2', 'CLAUDE.md\n.claude/skills\n')
+        self.assertEqual(self.states(repo), [filestate.IGNORED, filestate.UNTRACKED, filestate.IGNORED, filestate.IGNORED])
+
+    def test_a_path_behind_a_tracked_link_goes_to_git_but_is_not_called_tracked(self):
+        repo = self.linked_repo('r3', 'CLAUDE.md\n')
+        git(repo, 'add', '.claude/skills')
+        self.assertEqual(self.states(repo), [filestate.IGNORED, filestate.UNTRACKED, filestate.UNTRACKED, filestate.UNTRACKED])
+
+    def test_a_planned_entry_applies_to_the_link_as_git_would_apply_it(self):
+        repo = self.linked_repo('r4', 'CLAUDE.md\n')
+        directory_only = self.states(repo, planned=[('.claude', 'skills/')])   # `dir/` does not ignore a symlink
+        self.assertEqual(directory_only[2:], [filestate.UNTRACKED] * 2)
+        by_name = self.states(repo, planned=[('.claude', 'skills')])
+        self.assertEqual(by_name[2:], [filestate.IGNORED] * 2)
+
+    def test_a_refused_batch_is_asked_path_by_path(self):
+        asked = []
+
+        def fake(project_dir, args, data=None, timeout=None):
+            if args[0] == 'ls-files':
+                return 0, b'', ''
+            paths = [item for item in data.split(b'\0') if item]
+            asked.append(paths)
+            if b'bad' in paths:
+                return 128, b'', 'fatal: pathspec is in a submodule'
+            return (0, data, '') if paths == [b'ignored'] else (1, b'', '')
+
+        state = filestate.ProjectFileState(self.work, run=fake)
+        state.prepare(['ignored', 'bad', 'plain'])
+        self.assertEqual([state.state(rel) for rel in ('ignored', 'bad', 'plain')], [filestate.IGNORED, filestate.UNKNOWN, filestate.UNTRACKED])
+        self.assertEqual(asked[1:], [[b'ignored'], [b'bad'], [b'plain']])
+
+
+    def test_the_first_single_question_without_an_answer_ends_the_loop(self):
+        asked = []
+
+        def fake(project_dir, args, data=None, timeout=None):
+            if args[0] == 'ls-files':
+                return 0, b'', ''
+            paths = [item for item in data.split(b'\0') if item]
+            asked.append(paths)
+            if len(paths) > 1:
+                return 128, b'', 'fatal: pathspec is in a submodule'
+            return None if paths == [b'slow'] else (1, b'', '')   # None: what `run_git` says after a time limit
+
+        state = filestate.ProjectFileState(self.work, run=fake)
+        rels = ['plain', 'slow', 'later', 'last']
+        state.prepare(rels)
+        self.assertEqual([state.state(rel) for rel in rels], [filestate.UNTRACKED, *[filestate.UNKNOWN] * 3])
+        self.assertEqual(asked[1:], [[b'plain'], [b'slow']])
+
+
+class FileStateGitEnvironmentTest(IsolatedTestCase):
+    def test_the_variables_of_a_git_hook_do_not_move_the_question_to_another_repository(self):
+        repo, other = self.make_repo('asked'), self.make_repo('hooked')
+        write(repo / 'a.md', 'a\n')
+        git(repo, 'add', 'a.md')
+        write(other / '.gitignore', 'a.md\n')
+        hook = {'GIT_DIR': str(other / '.git'), 'GIT_WORK_TREE': str(other), 'GIT_INDEX_FILE': str(other / '.git' / 'index')}
+        with mock.patch.dict(os.environ, hook):
+            self.assertEqual(filestate.ProjectFileState(repo).state('a.md'), filestate.TRACKED)
+
+
+    def test_the_pathspec_variables_do_not_change_the_meaning_of_the_literal_paths(self):
+        repo = self.make_repo('pathspecs')
+        write(repo / 'a.md', 'a\n')
+        git(repo, 'add', 'a.md')
+        for name in ('GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'):
+            with self.subTest(name=name), mock.patch.dict(os.environ, {name: '1'}):
+                state = filestate.ProjectFileState(repo)
+                state.prepare(['a.md', 'A.md'])
+                self.assertEqual([state.state('a.md'), state.state('A.md')], [filestate.TRACKED, filestate.UNTRACKED])
 
 
 class FileStateFailureTest(unittest.TestCase):

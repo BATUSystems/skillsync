@@ -629,6 +629,58 @@ class FailClosedCollectionTests(Layout):
         cli.update_composites(self.project, self.used_all())                       # readable again: the garbage goes
         self.assertFalse(garbage.exists())
 
+    def assert_registry_failure_changes_nothing(self, name, break_it):
+        self.populate()
+        garbage = self.composite(self.composed, '1' * 64)
+        path = tmp_paths.child(self.composed, name)
+        with break_it(path):
+            files = {item: tmp_paths.child(self.composed, item).read_bytes() for item in ('.projects.json', '.projects.lang.json')}
+            before = self.snapshot()
+            for collect in (True, False):
+                output = []
+                with mock.patch('builtins.print', lambda *a, **k: output.append(' '.join(map(str, a)))):
+                    cli.update_composites(self.project, self.used_all(), collect=collect)
+                self.assertTrue(any(line.startswith('[warn]') and name in line and 'not collected' in line for line in output), output)
+                warning = next(line for line in output if line.startswith('[warn]') and name in line)
+                self.assertLess(warning.index('Repair or restore the registry file first'), warning.index('If you delete it'))
+                for fragment in ('`skillsync link` without a path', 'outside discover_paths', 'composed/.en will be removed'):
+                    self.assertIn(fragment, warning)
+                self.assertEqual({item: tmp_paths.child(self.composed, item).read_bytes() for item in files}, files)
+                self.assertEqual(self.snapshot(), before)
+        self.assertTrue(garbage.is_dir() and self.o3.is_dir() and self.en.is_dir() and self.base.is_dir())
+        self.assert_all_links_alive()
+
+    def test_a_damaged_registry_is_not_overwritten_and_nothing_is_collected(self):
+        for name in ('.projects.json', '.projects.lang.json'):
+            for content in (b'{"cut', b'[]\n', b'\xff\xfe', b'{"/some/project": "not a mapping"}\n'):
+                with self.subTest(name=name, content=content):
+                    @contextlib.contextmanager
+                    def damaged(path, content=content):
+                        original = path.read_bytes()
+                        path.write_bytes(content)
+                        try:
+                            yield
+                        finally:
+                            path.write_bytes(original)
+                    self.assert_registry_failure_changes_nothing(name, damaged)
+                    shutil.rmtree(self.composed)
+                    shutil.rmtree(self.project)
+                    self.project.mkdir()
+
+    def test_an_unreadable_registry_is_not_overwritten_and_nothing_is_collected(self):
+        original = Path.read_text
+
+        @contextlib.contextmanager
+        def denied(broken):
+            def failing(path, *args, **kwargs):
+                if path == broken:
+                    raise PermissionError('denied')
+                return original(path, *args, **kwargs)
+            with mock.patch.object(Path, 'read_text', failing):
+                yield
+
+        self.assert_registry_failure_changes_nothing('.projects.lang.json', denied)
+
     def test_the_derived_directory_name_is_the_one_of_the_layers_module(self):
         self.assertEqual(cli.COMPOSED_DERIVED_DIR, layers.COMPOSED_DERIVED_DIR)
 

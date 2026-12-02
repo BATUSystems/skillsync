@@ -1318,6 +1318,17 @@ def _same_path(left, right):
     return path_case_key(os.path.abspath(str(left))) == path_case_key(os.path.abspath(str(right)))
 
 
+def _library_path_hint(config):
+    """The repair of a core entry `path: <checkout>/library` without `subdir`, else ''. The checkout is NOT taken from the parent of `path`
+    (K6: the translation comes only from the checkout the config names); the user names it. Only the existence of the sibling is looked at."""
+    core = config.layers.get('core')
+    if core is None or core.kind != 'core' or core.subdir or core.path.name != 'library' \
+            or (core.path / ATTACHED_SUBDIR).is_dir() or not (core.path.parent / ATTACHED_SUBDIR).is_dir():
+        return ''
+    return (f' (the core entry of {config.path} names the `library` directory itself; to use the translation beside it set '
+            f'`path: {core.path.parent.as_posix()}` and `subdir: library` for the layer `core`)')
+
+
 def _attached_problem(candidate, ids):
     """Why the candidate may not be attached (a message), else None. Checked BEFORE attaching, so that an invalid layer is never
     in a LayerSet (and cannot make `LayerGate` refuse a project): the same conditions as the `blocked` findings of `check_layers`
@@ -1368,10 +1379,10 @@ def attached_translation(config, ids=(), language=None):
                                'instructions stay in Polish', ATTACHED_ID)]
 
     if config.allowed_layers is not None and ATTACHED_ID not in config.allowed_layers:
-        return warn('translation-layer-not-allowed', f'{ATTACHED_ID} is not in isolation.allowed_layers')
+        return warn('translation-layer-not-allowed', f'{ATTACHED_ID} is not in isolation.allowed_layers{_library_path_hint(config)}')
     problem = _attached_problem(candidate, ids)
     if problem:
-        return warn('translation-layer-invalid', problem)
+        return warn('translation-layer-invalid', problem + _library_path_hint(config))
     return candidate, []
 
 

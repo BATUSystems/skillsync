@@ -2736,7 +2736,20 @@ def adopt_composite_files(layerset, name: str, variant=None) -> None:
                 _adopted_in_run.update(planned)
 
 
+def _load_registry_file(path: Path) -> dict:
+    """A composite registry as written; {} only when the file does not exist. An existing file that cannot be read (OSError) or is damaged
+    (not JSON, not a mapping of mappings) raises: whoever writes the registries or collects composites must not take it for an empty one."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict) or not all(isinstance(value, dict) for value in data.values()):
+        raise ValueError("not a mapping of mappings")
+    return data
+
+
 def _read_registry(path: Path) -> dict:
+    """For readers that delete nothing: an unreadable or damaged registry has no entries, a damaged entry is left out."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -2864,8 +2877,17 @@ def _update_registry(root: Path, registry_path: Path, project_dir: Path, used: d
     lang_path = registry_path.with_name(COMPOSED_LANG_REGISTRY)
     key = str(project_dir.resolve())
     base_used, derived_used = _split_used(key, used)
-    registry = _read_registry(registry_path)
-    lang = _read_registry(lang_path)
+    loaded = []
+    for path in (registry_path, lang_path):   # both are read before either is written (fail-closed: collection deletes data)
+        try:
+            loaded.append(_load_registry_file(path))
+        except (OSError, ValueError) as exc:
+            print(f"[warn] {path}: the composite registry cannot be read ({exc}); the registries are not updated and composites are "
+                  "not collected. Repair or restore the registry file first. If you delete it instead, run `skillsync link` without a path and "
+                  "then `skillsync link <project>` for every project outside discover_paths, or their composites in composed/ and "
+                  "composed/.en will be removed")
+            return
+    registry, lang = loaded
     if collect:
         if base_used:
             registry[key] = dict(sorted(base_used.items()))
