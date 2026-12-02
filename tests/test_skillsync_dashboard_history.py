@@ -698,10 +698,22 @@ class SharedLockCase(HistoryCase):
         cli_code = results["cli"][0]
         self.assertEqual(int(page_code == 200) + int(cli_code == 0), 1, results)   # exactly one wrote
         loser = results["cli"][1] if page_code == 200 else results["page"][1]
-        self.assertIn("BLOCKED" if page_code == 200 else "statusNotAllowed", json.dumps(loser) if not isinstance(loser, str) else loser)
+        # which one wins the lock is up to the two waiters; the page asked with the sha from BEFORE the write of the CLI, so the page that comes
+        # second is refused by the sha first (`shaMismatch`), whatever the status says; the deterministic case is `test_a_page_with_the_sha_from_before_...`
+        text = json.dumps(loser) if not isinstance(loser, str) else loser
+        self.assertTrue(any(word in text for word in (("BLOCKED",) if page_code == 200 else ("statusNotAllowed", "shaMismatch"))), text)
         self.assertEqual(status_of(self.root_a, DONE), "archived")
         phases = [row["phase"] for row in audit_rows(self.root_a)]
         self.assertEqual(phases, ["intent", "done"] if page_code == 200 else [], results)
+
+    def test_a_page_with_the_sha_from_before_the_write_of_the_cli_is_refused_by_the_sha(self) -> None:
+        body = self.body(self.id_a, self.root_a)   # the sha of the plan before the CLI writes
+        code, report = self.cli(self.root_a, "archive", str(self.root_a), DONE, "--json")
+        self.assertEqual(code, 0, report)
+        page_code, data = self.post_json(body, route=ROUTE)
+        self.assertEqual((page_code, data.get("code")), (409, "shaMismatch"), data)
+        self.assertEqual(status_of(self.root_a, DONE), "archived")
+        self.assertEqual(audit_rows(self.root_a), [])   # the refused page wrote nothing
 
 
 if __name__ == "__main__":
