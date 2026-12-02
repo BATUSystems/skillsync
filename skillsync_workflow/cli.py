@@ -135,7 +135,7 @@ def slug_from_project_name(name: str) -> str:
 
 
 LAYERSET_KEY = "_layerset"      # LayerSet attached to the config dict by `with_layers` (link, instructions)
-COMPOSITES_KEY = "_composites"  # {skill: hash} of composites placed during one link
+COMPOSITES_KEY = "_composites"  # {variant_key: {skill: hash}} of composites placed during one link (`variant_key`: K22)
 
 
 def _layers_module():
@@ -1958,7 +1958,11 @@ class LayerWriter:
 
 # ---------------------------------------------------------------- composite skills (K4)
 
-COMPOSED_REGISTRY = ".projects.json"
+COMPOSED_REGISTRY = ".projects.json"                # set equal to the rule's set (as in 2.1.0): `{project: {skill: hash}}`, directories `composed/<skill>/<hash>`
+COMPOSED_LANG_REGISTRY = ".projects.lang.json"      # derived sets (C1, K22): `{"<project>#<layer ids>": {skill: hash}}`, directories `composed/.en/<skill>/<hash>`
+COMPOSED_DERIVED_DIR = ".en"                        # 2.1.0 skips names with a dot in its collection, so it never sees this directory
+# (the same name is `layers.COMPOSED_DERIVED_DIR`: this module cannot import `layers` at load time; a test pins the equality)
+_VARIANT_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 COMPOSED_LOCK = ".lock"
 LOCK_TIMEOUT_SECONDS = 60.0  # override: SKILLSYNC_LOCK_TIMEOUT
 _composite_warned = False
@@ -2111,13 +2115,43 @@ def _sweep_composite(directory: Path, expected: dict, owners: dict) -> None:
             Path(current).rmdir()
 
 
-def build_composite(name: str, files: dict) -> Path | None:
+def variant_key(project_dir, ids=None) -> str:
+    """Registry key of one set of a project (K22): the project path for the set equal to the rule's set (`ids` empty),
+    else `<project>#<ids of the layers, separator ','>` (split at the last `#`; ids are [a-z0-9-])."""
+    key = str(Path(project_dir).resolve())
+    if not ids:
+        return key
+    ids = tuple(ids)
+    if not all(isinstance(item, str) and _VARIANT_ID.fullmatch(item) for item in ids):
+        raise ValueError(f"Unsafe layer id in a composite variant: {list(ids)}")
+    return f"{key}#{','.join(ids)}"
+
+
+def composite_variant(layerset, variant=None) -> tuple | None:
+    """Layer ids of the derived set of `layerset` (None = the set equals the rule's set, C1). `variant` (a list of ids)
+    forces a derived set (parameter for callers and tests); without it a set with an attached layer is derived."""
+    if variant is not None:
+        return tuple(variant) or None
+    if any(getattr(layer, "attached", False) for layer in layerset.layers):
+        return tuple(layerset.ids)
+    return None
+
+
+def composite_root(variant=None) -> Path:
+    """Directory with `<skill>/<hash>` composites: `composed/` for the rule's set, `composed/.en/` for derived sets."""
+    root = _layers_module().composed_root()
+    return root / COMPOSED_DERIVED_DIR if variant else root
+
+
+def build_composite(name: str, files: dict, variant=None) -> Path | None:
     """Composite of skill `name` in the cache: one symlink per file to its source in the owning layer
-    (`files` from `LayerSet.skill_files`). Rebuilt when it differs; None when symlinks are unavailable."""
+    (`files` from `LayerSet.skill_files`). Rebuilt when it differs; None when symlinks are unavailable.
+    `variant` (layer ids of a derived set, C1) places it in `composed/.en/<skill>/<hash>`."""
     global _composite_warned
     root = _layers_module().composed_root()
-    directory = root / name / composite_hash(files)
-    if not directory.resolve().is_relative_to(root.resolve()) or directory.parent.parent != root:
+    base = composite_root(variant)
+    directory = base / name / composite_hash(files)
+    if not directory.resolve().is_relative_to(root.resolve()) or directory.parent.parent != base:
         raise ValueError(f"Unsafe skill name: {name}")
     acquire_composed_lock()
     targets = {rel: os.path.abspath(path) for rel, (_layer, path) in files.items()}
@@ -2175,12 +2209,17 @@ def build_composite(name: str, files: dict) -> Path | None:
     return directory
 
 
-def skill_source(config: dict, name: str, method: str, dry_run: bool = False) -> Source | None:
+def skill_source(config: dict, name: str, method: str, dry_run: bool = False, variant=None) -> Source | None:
     """Source of skill `name`: the skill directory of its only layer (symlinked as today) or, with two
-    or more owning layers, a composite in the cache. Copy mode copies per file. None = missing skill."""
+    or more owning layers, a composite in the cache. Copy mode copies per file. None = missing skill.
+    A set with an attached layer (or `variant`, a list of ids) builds its composite in `composed/.en/` (C1).
+    `variant=None` means "decide from the layers" (auto: attached layer -> derived set), NOT "the rule's set"; a caller
+    that needs a specific set (F4: `adopt_composite_files`, `_registered_hashes`) passes `variant` explicitly. An empty
+    list forces the rule's set."""
     layerset = config_layers(config)
+    ids = composite_variant(layerset, variant)
     if not dry_run and method != "copy" and not symlinks_disabled():
-        adopt_composite_files(layerset, name)  # K4: regular files in the composite go to their owner first
+        adopt_composite_files(layerset, name, ids)  # K4: regular files in the composite go to their owner first
     files = layerset.skill_files(name)
     owners = {layer.id: layer for layer, _path in files.values()}
     plain = {rel: path for rel, (_layer, path) in files.items()}
@@ -2197,22 +2236,23 @@ def skill_source(config: dict, name: str, method: str, dry_run: bool = False) ->
     link = None
     if method != "copy" and not symlinks_disabled():
         if dry_run:
-            link = _layers_module().composed_root() / name / composite_hash(files)
+            link = composite_root(ids) / name / composite_hash(files)
         else:
-            link = build_composite(name, files)
-        if link is not None and COMPOSITES_KEY in config:
-            config[COMPOSITES_KEY][name] = link.name
+            link = build_composite(name, files, ids)
+        if link is not None and COMPOSITES_KEY in config and layerset.project is not None:
+            config[COMPOSITES_KEY].setdefault(variant_key(layerset.project, ids), {})[name] = link.name
     return Source(link, plain, file_owners)
 
 
-def _registered_hashes(project_dir) -> dict:
-    """{skill: hash} recorded for a project in the composite registry (empty without one)."""
+def _registered_hashes(project_dir, variant=None) -> dict:
+    """{skill: hash} recorded for a project in the composite registry (empty without one): the set equal to the
+    rule's set in `.projects.json`, with `variant` (layer ids of a derived set) the entry `<project>#<ids>` of `.projects.lang.json`."""
     if project_dir is None:
         return {}
-    registry = _layers_module().composed_root() / COMPOSED_REGISTRY
+    registry = _layers_module().composed_root() / (COMPOSED_LANG_REGISTRY if variant else COMPOSED_REGISTRY)
     if not registry.is_file():
         return {}
-    return _read_registry(registry).get(str(Path(project_dir).resolve()), {})
+    return _read_registry(registry).get(variant_key(project_dir, variant), {})
 
 
 def plan_composite_adoption(layerset, name: str, directory: Path, writer: "LayerWriter", rels=None) -> int:
@@ -2253,13 +2293,13 @@ def plan_composite_adoption(layerset, name: str, directory: Path, writer: "Layer
     return planned
 
 
-def adopt_composite_files(layerset, name: str) -> None:
+def adopt_composite_files(layerset, name: str, variant=None) -> None:
     """Rebuild-time adoption (`link`/`watch`, K4): regular files in this project's previous composite of
     `name` and in the current one are written to their owner after leakcheck, one file at a time; what
     cannot be adopted (leak, read-only or core owner, detached HEAD) is moved to `.orphans` by the sweep."""
-    root = _layers_module().composed_root()
+    root = composite_root(variant)   # `variant`: layer ids of a derived set, resolved by the caller (None = the rule's set)
     directories = []
-    previous = _registered_hashes(layerset.project).get(name)
+    previous = _registered_hashes(layerset.project, variant).get(name)
     if previous:
         directories.append(root / name / previous)
     try:
@@ -2287,15 +2327,23 @@ def _read_registry(path: Path) -> dict:
     return {key: value for key, value in data.items() if isinstance(value, dict)} if isinstance(data, dict) else {}
 
 
+def _lang_project(key: str) -> str | None:
+    """Project path of a `.projects.lang.json` key (`<project>#<ids>`, split at the last `#`); None for a malformed key."""
+    project, separator, ids = key.rpartition("#")
+    return project if separator and project and ids else None
+
+
 def update_composites(project_dir: Path, used: dict, dry_run: bool = False, collect: bool = True) -> None:
-    """Record the composites of a project (`<cache>/composed/.projects.json`) and, after `link`
-    (`collect`), remove every `<hash>` no recorded project uses; `.orphans` are never removed. Nothing is
-    written to the cache when no composite is involved."""
+    """Record the composites of a project (`<cache>/composed/.projects.json` for the set equal to the rule's set,
+    `.projects.lang.json` for derived sets) and, after `link` (`collect`), remove every `<hash>` no recorded project
+    uses and no live link points to; `.orphans` are never removed. Nothing is written to the cache when no composite
+    is involved. `used` = `{variant_key(project, ids): {skill: hash}}` (K22)."""
     if dry_run:
         return
     root = _layers_module().composed_root()
     registry_path = root / COMPOSED_REGISTRY
-    if not used and (not registry_path.exists() or str(project_dir.resolve()) not in _read_registry(registry_path)):
+    lang_path = root / COMPOSED_LANG_REGISTRY
+    if not used and not _project_registered(registry_path, lang_path, project_dir):
         # No composite and no registry entry: nothing to record or drop, so no lock (a foreign lock must
         # not turn a fully linked project into BLOCKED); unused hashes are collected by projects using the cache.
         return
@@ -2306,42 +2354,138 @@ def update_composites(project_dir: Path, used: dict, dry_run: bool = False, coll
         release_composed_lock()
 
 
-def _update_registry(root: Path, registry_path: Path, project_dir: Path, used: dict, collect: bool) -> None:
-    registry = _read_registry(registry_path)
-    key = str(project_dir.resolve())
-    if collect:
-        if used:
-            registry[key] = dict(sorted(used.items()))
-        else:
-            registry.pop(key, None)
-    elif used:
-        registry[key] = dict(sorted({**registry.get(key, {}), **used}.items()))
-    registry = {path: value for path, value in sorted(registry.items()) if Path(path).is_dir()}
-    if collect and root.is_dir():
-        live = {}
-        for value in registry.values():
-            for skill, digest in value.items():
-                live.setdefault(skill, set()).add(digest)
-        for skill_dir in sorted(root.iterdir()):
-            if skill_dir.name.startswith(".") or skill_dir.is_symlink() or not skill_dir.is_dir():
+def _project_registered(registry_path: Path, lang_path: Path, project_dir: Path) -> bool:
+    """True when the project has an entry in `.projects.json` or any entry `<project>#<ids>` in `.projects.lang.json`."""
+    key = str(Path(project_dir).resolve())
+    if registry_path.is_file() and key in _read_registry(registry_path):
+        return True
+    return lang_path.is_file() and any(_lang_project(item) == key for item in _read_registry(lang_path))
+
+
+def _live_composite_links(root: Path, projects):
+    """{(directory, skill, hash)} of composites some project still links to (K22 item 3): `directory` is `""` for
+    `composed/<skill>/<hash>` and `".en"` for `composed/.en/<skill>/<hash>`. Scans `.github/skills`, `.claude/skills` and
+    `.agents/skills` of the projects; a link (or junction) is followed to its real target. Fail-closed: a directory or
+    a link that cannot be read (`OSError`) makes the scan unknown, so None is returned and the caller collects nothing."""
+    live = set()
+    real_root = Path(os.path.realpath(root))
+    for project in projects:
+        for host in (".github", ".claude", ".agents"):
+            directory = Path(project) / host / "skills"
+            try:
+                entries = list(directory.iterdir()) if directory.is_dir() else []
+            except OSError as exc:
+                print(f"[warn] Cannot scan {directory} for live composite links ({exc}); composites are not collected")
+                return None
+            for entry in entries:
+                try:
+                    parts = Path(os.path.realpath(entry)).relative_to(real_root).parts
+                except ValueError:
+                    continue
+                except OSError as exc:
+                    print(f"[warn] Cannot resolve {entry} ({exc}); composites are not collected")
+                    return None
+                if len(parts) >= 3 and parts[0] == COMPOSED_DERIVED_DIR:
+                    live.add((COMPOSED_DERIVED_DIR, parts[1], parts[2]))
+                elif len(parts) >= 2 and not parts[0].startswith("."):
+                    live.add(("", parts[0], parts[1]))
+    return live
+
+
+def _collect_composites(base: Path, live: dict) -> None:
+    """Remove `<skill>/<hash>` under `base` that is not in `live` ({skill: {hash}}); names with a dot, links and `.orphans` stay."""
+    for skill_dir in sorted(base.iterdir()):
+        if skill_dir.name.startswith(".") or skill_dir.is_symlink() or not skill_dir.is_dir():
+            continue
+        for child in sorted(skill_dir.iterdir()):
+            if child.is_symlink() or not child.is_dir() or child.name.endswith(".orphans"):
                 continue
-            for child in sorted(skill_dir.iterdir()):
-                if child.is_symlink() or not child.is_dir() or child.name.endswith(".orphans"):
-                    continue
-                if child.name in live.get(skill_dir.name, ()):
-                    continue
-                _sweep_composite(child, {}, {})
-                if not any(child.iterdir()):
-                    child.rmdir()
-            if not any(skill_dir.iterdir()):
-                skill_dir.rmdir()
+            if child.name in live.get(skill_dir.name, ()):
+                continue
+            _sweep_composite(child, {}, {})
+            if not any(child.iterdir()):
+                child.rmdir()
+        if not any(skill_dir.iterdir()):
+            skill_dir.rmdir()
+
+
+def _write_registry(registry_path: Path, registry: dict, create: bool = True) -> None:
     text = json.dumps(registry, indent=2, sort_keys=True) + "\n"
-    if registry_path.is_file() and registry_path.read_text(encoding="utf-8") == text:
+    if registry_path.is_file():
+        if registry_path.read_text(encoding="utf-8") == text:
+            return
+    elif not create:
         return
-    root.mkdir(parents=True, exist_ok=True)
+    registry_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = registry_path.with_name(registry_path.name + f".tmp-{os.getpid()}")
     write_text_lf(temporary, text)
     os.replace(temporary, registry_path)
+
+
+def _split_used(key: str, used: dict) -> tuple[dict, dict]:
+    """(`{skill: hash}` of the rule's set, `{variant key: {skill: hash}}` of the derived sets) for the project `key`.
+    Fail-closed (collection deletes data): a wrong shape (the old flat `{skill: hash}`, a key of another project, a value
+    that is not `{str: str}`) is a ValueError, never an empty result that would drop the project from the link scan."""
+    if not isinstance(used, dict):
+        raise ValueError(f"Composite usage must be a dict {{variant key: {{skill: hash}}}}, got {type(used).__name__}")
+    base: dict = {}
+    derived: dict = {}
+    for item, value in used.items():
+        if not isinstance(item, str) or not isinstance(value, dict) \
+                or not all(isinstance(skill, str) and isinstance(digest, str) for skill, digest in value.items()):
+            raise ValueError(f"Composite usage entry {item!r} is not {{skill: hash}} of a variant key")
+        if item == key:
+            base = value
+        elif item.startswith(key + "#") and _lang_project(item) == key:
+            derived[item] = value
+        else:
+            raise ValueError(f"Composite usage key {item!r} does not belong to project {key!r}")
+    return base, derived
+
+
+def _update_registry(root: Path, registry_path: Path, project_dir: Path, used: dict, collect: bool) -> None:
+    lang_path = registry_path.with_name(COMPOSED_LANG_REGISTRY)
+    key = str(project_dir.resolve())
+    base_used, derived_used = _split_used(key, used)
+    registry = _read_registry(registry_path)
+    lang = _read_registry(lang_path)
+    if collect:
+        if base_used:
+            registry[key] = dict(sorted(base_used.items()))
+        else:
+            registry.pop(key, None)
+        lang = {item: value for item, value in lang.items() if _lang_project(item) != key}
+        lang.update({item: dict(sorted(value.items())) for item, value in derived_used.items() if value})
+    else:
+        if base_used:
+            registry[key] = dict(sorted({**registry.get(key, {}), **base_used}.items()))
+        for item, value in derived_used.items():
+            if value:
+                lang[item] = dict(sorted({**lang.get(item, {}), **value}.items()))
+    registry = {path: value for path, value in sorted(registry.items()) if Path(path).is_dir()}
+    lang = {item: value for item, value in sorted(lang.items()) if _lang_project(item) and Path(_lang_project(item)).is_dir()}
+    # Records first, collection after: a failed write leaves the directories (and so the live links) alone.
+    _write_registry(registry_path, registry)
+    _write_registry(lang_path, lang, create=bool(lang))
+    if collect and root.is_dir():
+        # A directory a live link points to is never removed, whatever the registries say (K22 item 3); the project
+        # being linked is always scanned, even when no registry entry is left for it.
+        links = _live_composite_links(root, {key, *registry, *(_lang_project(item) for item in lang)})
+        if links is None:
+            return
+        for directory, entries in (("", registry.values()), (COMPOSED_DERIVED_DIR, lang.values())):
+            live = {}
+            for value in entries:
+                for skill, digest in value.items():
+                    live.setdefault(skill, set()).add(digest)
+            for place, skill, digest in links:
+                if place == directory:
+                    live.setdefault(skill, set()).add(digest)
+            base = root / directory if directory else root
+            if base.is_dir() and not base.is_symlink():
+                _collect_composites(base, live)
+                if directory and not any(base.iterdir()):
+                    base.rmdir()
 
 
 def build_claude_agents(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False) -> None:
@@ -3074,8 +3218,8 @@ def uses_composed_cache(project_dir: Path, manifest: dict, config: dict, skills:
     """True when `link` of this project will touch the composite cache: a skill with two or more owning
     layers or with a link inside (symlink mode), or a registry entry of the project (to update/drop)."""
     layers = _layers_module()
-    registry = layers.composed_root() / COMPOSED_REGISTRY
-    if registry.is_file() and str(project_dir.resolve()) in _read_registry(registry):
+    root = layers.composed_root()
+    if _project_registered(root / COMPOSED_REGISTRY, root / COMPOSED_LANG_REGISTRY, project_dir):
         return True
     if (manifest.get("sync") or {}).get("method", "symlink") == "copy" or symlinks_disabled():
         return False

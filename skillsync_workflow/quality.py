@@ -526,7 +526,8 @@ def skill_link_state(layerset, name, linked):
         if target == Path(os.path.realpath(owner.root / 'skills' / name)):
             return 'ok'
     composed = Path(os.path.realpath(_layers.composed_root() / name))
-    if target.parent == composed and not target.name.endswith('.orphans'):
+    derived = Path(os.path.realpath(_layers.composed_root() / _layers.COMPOSED_DERIVED_DIR / name))   # composites of derived sets (C1)
+    if target.parent in (composed, derived) and not target.name.endswith('.orphans'):
         return 'ok' if files and _composite_matches(target, files) else 'stale'
     return 'foreign'
 

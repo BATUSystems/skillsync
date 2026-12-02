@@ -143,6 +143,9 @@ def default_layer_path(layer_id, system=None):
     return default_layers_dir(system) / layer_id
 
 
+COMPOSED_DERIVED_DIR = '.en'   # composites of derived sets: `composed/.en/<skill>/<hash>` (K22); `cli.COMPOSED_DERIVED_DIR` is the same name
+
+
 def composed_root(system=None):
     return cache_home(system) / 'composed'
 
@@ -430,6 +433,7 @@ class Layer:
     writable: bool = None
     synthetic: dict = None
     translation: bool = False   # consent of the machine config (`translation: true`), see `is_translation`
+    attached: bool = False      # translation layer attached from the core checkout (not listed in the rule): its set is a derived composite variant (C1)
 
     def __post_init__(self):
         self.path = Path(self.path)
@@ -2162,7 +2166,8 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
     if orphans:
         root = Path(cache_dir) if cache_dir else composed_root()
         if root.is_dir():
-            for directory in sorted(root.glob('*/*.orphans')):
+            # `<skill>/<hash>.orphans` of the rule's set and `.en/<skill>/<hash>.orphans` of derived sets (C1)
+            for directory in sorted([*root.glob('*/*.orphans'), *root.glob(f'{COMPOSED_DERIVED_DIR}/*/*.orphans')]):
                 if directory.is_dir() and any(directory.iterdir()):
                     findings.append(_finding('orphans', 'warning', f'Unadopted files in {directory} (never removed '
                                              'automatically; move them to a layer or delete)'))

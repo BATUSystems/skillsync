@@ -296,6 +296,8 @@ def _refreshed_by_read_only_git(path, relative=None):
 # the registry only for projects below the temporary directory (a test that links a REAL project there still fails the guard).
 _COMPOSED_SCOPES = (('composed',), ('cache', 'composed'))
 _COMPOSED_REGISTRY = '.projects.json'
+_COMPOSED_LANG_REGISTRY = '.projects.lang.json'   # derived sets (C1): key `<project>#<layer ids>`
+_COMPOSED_REGISTRIES = (_COMPOSED_REGISTRY, _COMPOSED_LANG_REGISTRY)
 _TMP_ROOT = Path(tempfile.gettempdir()).resolve()   # once, at import: the cleanup of a test runs under a substituted environment
 
 
@@ -308,19 +310,22 @@ def _composed_parts(parts):
 
 
 def _registry_entries(path):
-    """The registry entries (`{project: {skill: hash}}`) of projects below the temporary directory; a missing or damaged file is empty."""
+    """The registry entries (`{key: {skill: hash}}`) of projects below the temporary directory; a missing or damaged file is empty.
+    The key of `.projects.lang.json` is `<project>#<layer ids>`: the project is the part before the last `#`."""
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {}
     entries = {}
-    for project, value in (data.items() if isinstance(data, dict) else ()):
+    derived = path.name == _COMPOSED_LANG_REGISTRY
+    for key, value in (data.items() if isinstance(data, dict) else ()):
+        project = key.rpartition('#')[0] if derived else key
         try:
-            inside = Path(project).resolve().is_relative_to(_TMP_ROOT)
+            inside = bool(project) and Path(project).resolve().is_relative_to(_TMP_ROOT)
         except (OSError, ValueError):
             continue
         if inside:
-            entries[project] = value
+            entries[key] = value
     return entries
 
 
@@ -351,9 +356,9 @@ def real_state_snapshot():
             if _refreshed_by_read_only_git(path, relative):
                 continue
             inside = _composed_parts(relative.parts)
-            if inside is not None and inside[:1] and inside[0].startswith(_COMPOSED_REGISTRY + '.tmp-') and len(inside) == 1:
-                continue   # the temporary file of the atomic write of the registry
-            if inside == (_COMPOSED_REGISTRY,) and path.is_file():
+            if inside is not None and len(inside) == 1 and any(inside[0].startswith(name + '.tmp-') for name in _COMPOSED_REGISTRIES):
+                continue   # the temporary file (`.tmp-<pid>`) of the atomic write of a registry
+            if inside is not None and len(inside) == 1 and inside[0] in _COMPOSED_REGISTRIES and path.is_file():
                 for project, value in sorted(_registry_entries(path).items()):
                     entries[f'{relative.as_posix()}[{project}]'] = ('entry', json.dumps(value, sort_keys=True))
                 continue
