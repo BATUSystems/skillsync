@@ -10,6 +10,7 @@ files:
   instructions/BATUSystems-Skillsync.md: 316d1513ae7fab3f733113183a40c5f75ffbc46fd6a9ed36fcf1c127137218b7
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
+  skills/agent-runtime-pitfalls/SKILL.md: f582308ec5359334f641389ab0ccad44d80367cdf4be7d6f82881feba6be4828
   skills/bugfix/SKILL.md: fa608036aae3e195b240d6af8780147363c4edbf459dccb35f4fd7f2455dccea
   skills/bugfix/references/oracles.md: 80b9efdd4e89a131046ded4b7fc6c0437c29f564b79b42ab51993a036d24625a
   skills/codereview/SKILL.md: 2909b91502678292e126bdcd687941e3b1571fd649168056add06b29bef1d405
@@ -63,6 +64,7 @@ files:
   skills/milestone/references/format.md: 97f0be23cd82caecb326fa029553ce018f5c86652da97feaccb69f7786be38a9
   skills/milestone/references/releases.md: 4cfe6068f087bc7569eb7a6b73949a28c612cd82a73fed48e3508319fb989aad
   skills/milestone/references/tracker.md: 620f0780f8bef155b0d64d1d858b2be91e17b022fd3afa9db7879137c5414d51
+  skills/observed-e2e/SKILL.md: b9e0b9edd3aa138998a9f8eb40cbbb8a5bf948885f709f467805e6fd10468e17
   skills/pre-implement/SKILL.md: e582c31156e189c466c5550b8a74d608ec727074ee7c4f3842082fd5e92fa517
   skills/prototype/SKILL.md: 037befa5a2493f802c1e2036eaaafc07e58f2f9d7b5d6441c9c94753611fa180
   skills/prototype/assets/icons/ICONS.md: f2915fdb119ef8bad2359155d1a9204865ea52933da5ec69dd8c29c03b76ee10
@@ -76,6 +78,8 @@ files:
   skills/skillsync/SKILL.md: 5e25bdc36212de1b9c22f41641b0f68b9cba722aa3183cd6d8c8c606827e554b
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
+  skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654
+  skills/test-env/references/db-snapshot.md: 443ab27f04687426a1d468a0d6804a650f2f46710a89d2be8f39cc8aa8d1d571
   skills/workflow/SKILL.md: dd8cc5429af99513ce81dcb1aa6ab70d7af4eb2e665f651aa59924087527ddb3
   skills/workflow/references/benchmark.md: 2a098014d5b2a735f7bee4ba244a759a12e6195ae1537747d2c4cf87c35aacc3
   skills/workflow/references/configuration.md: c125e2cc062d4fcb7379915eed651941909b6d373598616bb0fabc1c4e87660a
