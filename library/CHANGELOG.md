@@ -9,10 +9,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Hook `guard-commands.py`, push gate after a secret scan:** `||` after a scan and a negated scan (`! gitleaks detect && git push`) no longer count as a gate; `scan || git push`, `scan && x || git push` and `! scan && git push` are refused (the gate stays `scan && git push`). The negation `!` counts for that one command only.
 - **Hook `guard-commands.py`, deletion guard:** a brace list is no longer cut at 64 words; every word is judged, and a list of more than 1024 words is refused.
 - **Hook `guard-commands.py`, fixes:** the operator after a `)` counts for the group (`(scan) || git push` is refused), `time ! scan`, a scan after `||` and the separators `;&`/`;;&` count in the push gate; the deletion guard refuses a brace expression nested or repeated beyond the stack and more than 32 `{` in a word instead of failing open, and expands a long list in time proportional to the words judged.
+- **Skill `dashboard`:** a worktree has a tab only after `skillsync dashboard attach` (mode `attached`, the default; `dashboard.worktrees.mode: auto` restores the former selection). Requires core 2.3.0.
 
 ### Added
 
 - **Hook `check-closure.py`:** the optional environment variable `SKILLSYNC_HOOK_BUDGET_SCALE` (a number from 1 to 5, otherwise 1) multiplies `TOTAL_BUDGET`, `NUDGE_BUDGET` and the time limit of one `git` call. No other hook reads it.
+- **Skill `milestone`** (`SKILL.md`, `references/format.md`, `references/releases.md`, `references/tracker.md`; EN in `layers/core-en`), opt-in through `skills:`; entry in the skill catalogue, in no profile. Requires core 2.3.0.
+- **Skill `feature`:** `references/milestone-link.md` (the plan line `Milestone: M<n>/P<k>`, readiness before the start, reports to the coordinating session).
+- **Renderer of the status page:** the view "Milestones" (Polish "Milestony") and the tab behaviour of attached worktrees.
+
+### Changed
+
+- **Skills `dispatch`, `dashboard`, `pr-run`, `skillsync`, `workflow` (`references/release.md`):** milestones, the release plan, `dashboard attach` and `detach`.
 
 ## [2.2.0] - 2026-12-02
 

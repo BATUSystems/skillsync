@@ -205,6 +205,8 @@ Port z `free_port()` był wolny tylko w chwili próby. Serwer w wątku binduje p
 
 **Progi czasu w testach przez pomocnika.** Limit czasu w teście (`assertLess(czas, 0.25)`, termin haka, `timeout`) pisz jako `time_scale.scaled(<wartość dla szybkiej maszyny>)` (`from time_scale import scaled`; `tests/` jest w `PYTHONPATH`). Wartość bazowa zostaje taka, jaka jest na stacji Linux; wolniejsza lub obciążona maszyna (macOS, Windows z Defenderem) dostaje mnożnik 1–3 z jednorazowego pomiaru startu interpretera. Test haka, który uruchamia `check-closure.py` jako podproces, ustawia też `SKILLSYNC_HOOK_BUDGET_SCALE` z `time_scale.hook_budget_scale()`. Skala nie zastępuje liczenia pracy zamiast zegara (lekcja `limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar`).
 
+**Obciążona stacja.** Pomiar `time_scale` liczy koszt startu interpretera, więc nie widzi prędkości rdzenia przy pracy czysto procesorowej w Pythonie (np. `test_skillsync_milestone_cli.Timing`: maskowanie sekretów po 4 MiB tekstu; przy obciążeniu ok. 5 na stacji część milestone'u trwa 1,3–1,9 s przy limicie 1,0 s). Na obciążonej stacji ustaw `SKILLSYNC_TEST_TIME_SCALE=2` dla biegów lokalnych; CI liczy bez tej zmiennej.
+
 Kompletny bieg prototypów kończy się bez skipów: wymaga Node, `SKILLSYNC_TEST_LIBRARY`, `SKILLSYNC_E2E_CHROME` i node ≥ 22 dla E2E.
 Ciężkie biegi uruchamiaj pod limitem pamięci, np. `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`.
 
