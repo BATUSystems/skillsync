@@ -1384,7 +1384,7 @@ class HomeDirectoriesAndSentFiles(SecretBase):
     def test_kube_docker_and_nuget_as_a_source_are_refused_in_every_spelling(self):
         self.check_refused(HOME_SMALL, project=False)
 
-    @unittest.skipUnless(os.name == 'nt', 'the 8.3 short names exist only on a Windows file system')
+    @unittest.skipUnless(os.name == 'nt', 'windows-only: the 8.3 short names exist only on a Windows file system')
     def test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one(self):
         """`cd KUBE~1 && tar czf a.tgz .` and the case variants: the long name decides (CORE-2101-A9 A-6, `real_below`)."""
         import ctypes
