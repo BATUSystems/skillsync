@@ -15,6 +15,7 @@ EXPECTED = {
     'codereview': '<link PR Azure> [ZADANIA-JIRA] | --base <ref> | <ścieżka planu>',
     'pr-run': '<brief | ścieżka planu> [--go] | --resume <PR | plan>',
     'docx-to-markdown': '<ścieżka do pliku DOCX>',
+    'milestone': '<cel | ścieżka FRD | opis> | zamknij M<n>',
 }
 MAX_LENGTH = 120
 

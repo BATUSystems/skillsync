@@ -948,6 +948,9 @@ button.tab-att.is-on { border-color: var(--accent); color: var(--accent); }
 @container ms (max-width: 640px) {
   .ms-summary { grid-template-columns: minmax(0, 1fr); }
   .ms-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* szersze czcionki nagłówków nie mogą wystawać poza ekran: ukryte komórki nagłówka też mają 1px */
+  .ms-table thead tr { display: block; width: 1px; padding: 0; border: 0; overflow: hidden; }
+  .ms-table thead th { display: block; width: 1px; height: 1px; padding: 0; overflow: hidden; white-space: nowrap; }
   .ms-table, .ms-table tbody, .ms-table tr, .ms-table td { display: block; width: 100%; }
   .ms-table tr { border-top: 1px solid var(--line); padding: .4rem 0; }
   .ms-table td { border-top: 0; padding: .15rem 0; }
