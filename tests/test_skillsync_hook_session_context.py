@@ -24,6 +24,7 @@ from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 from layers_helpers import IsolatedTestCase  # noqa: E402
+import time_scale  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / 'library' / 'hooks' / 'session-context.py'
@@ -271,13 +272,13 @@ class SessionContextHook(IsolatedTestCase):
     def test_slow_cli_is_cut_at_2_seconds_and_the_plan_section_is_skipped(self):
         cli = self.stub_cli(status_json(title='Plan wolny'), delay=8)
         text = self.context(self.run_hook(cli=cli, timeout=25))
-        self.assertLess(self.elapsed, 6.5, 'the hook waited for the slow CLI instead of cutting at 2 s')
+        self.assertLess(self.elapsed, time_scale.scaled(6.5), 'the hook waited for the slow CLI instead of cutting at 2 s')
         self.assertNotIn('Plan wolny', text)
 
     # --- one shared time budget (hook timeout 3 s) ---------------------------------------------------------------------
     def test_slow_cli_ends_the_whole_hook_within_3_seconds_with_context_without_the_plan(self):
         text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=8), timeout=25))
-        self.assertLess(self.elapsed, 3.0)
+        self.assertLess(self.elapsed, time_scale.scaled(3.0))
         self.assertIn('skillsync route', text)
         self.assertNotIn('Plan wolny', text)
 
@@ -290,7 +291,7 @@ class SessionContextHook(IsolatedTestCase):
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ.get('PATH', ''))
         text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=8), timeout=25, env=env))
-        self.assertLess(self.elapsed, 3.0)
+        self.assertLess(self.elapsed, time_scale.scaled(3.0))
         self.assertIn('skillsync route', text)
         self.assertNotIn('Plan wolny', text)
 

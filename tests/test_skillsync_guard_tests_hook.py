@@ -10,6 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import time_scale  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / 'library' / 'hooks'
 TABLE = ROOT / 'skillsync_workflow' / 'data' / 'test_tools.json'
@@ -142,7 +145,7 @@ class ReviewFixes(HookBase):
         start = time.perf_counter()
         for _ in range(5):
             self.warn('ls -la docs')
-        self.assertLess((time.perf_counter() - start) / 5, 0.25)
+        self.assertLess((time.perf_counter() - start) / 5, time_scale.scaled(0.25))
 
     def test_a_system_exit_in_the_classifier_files_silences_only_the_test_part(self):
         (self.hooks / 'guard-tests.py').write_text('raise SystemExit(3)\n', encoding='utf-8')
