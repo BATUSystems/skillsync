@@ -807,8 +807,9 @@ class Board:
                  approvals: bool = True, session_url: str | None = None, approve_hosts: tuple[str, ...] = (),
                  read_hosts: tuple[str, ...] = (),
                  assets: dict[str, Path] | None = None, descriptions: Path | None = None, manifest: dict | None = None,
-                 probe_prototype: bool = True):
+                 probe_prototype: bool = True, language: "i18n.ServerLanguage | None" = None):
         self.root = Path(root).resolve()
+        self.language = language or i18n.ServerLanguage()   # settled once at the start of the server (flag, machine key); None = the manifest of the tab decides
         self.approvals = approvals   # False (`--no-approvals`): every consent is refused (`approvals_disabled`); there is no token
         self._tabs: TabRegistry | None = None   # the registry that wraps this board for `make_server` (one per board, so both sockets share it)
         self.session_url = session_url if session_url_ok(session_url) else None
@@ -858,11 +859,14 @@ class Board:
         return self._manifest
 
     def lang(self, fresh: bool = False) -> str:
-        """The language of the project (`i18n.resolve_language` of its manifest) for the texts of the answers. The cached manifest serves
-        the routes that anyone may reach (a refusal does not read the file); `fresh` re-reads it (the consent paths)."""
+        """The language of the server for the texts of the answers: the flag or the key of the machine (settled at the start, never read again here),
+        else the manifest of the tab. The cached manifest serves the routes that anyone may reach (a refusal does not read the file); `fresh`
+        re-reads it (the consent paths)."""
+        if self.language.fixed:
+            return self.language.fixed
         if fresh or self._manifest is None:
             self.manifest()
-        return i18n.resolve_language(self._manifest)[0]
+        return self.language.of(self._manifest)
 
     # --- watcher
     def touch(self, now: float | None = None) -> None:
@@ -1308,7 +1312,7 @@ class Board:
     def _status(self, plan_rel: str | None = None) -> dict:
         return engine.build_status(
             self.root, plan_rel or self.default_plan, manifest=self.manifest(), approvals=self.approvals,
-            session_url=self.session_url, prototype_port=self.prototype_port, version=self.version,
+            session_url=self.session_url, prototype_port=self.prototype_port, version=self.version, lang=self.lang(),
             ahead=lambda _root, branch, head: self.ahead(branch, head), prototype_up=self.prototype_up,
             acceptance=lambda slug: self.prototype_acceptance(slug), overview=lambda slug: self.prototype_overview(slug),
             milestones=self.milestone_fields)
@@ -1612,7 +1616,7 @@ class TabRegistry:
         port = _tab_prototype_port(path)   # the `prototype.port` of THIS tab's manifest; none = no prototype (never the port of the default tab)
         board = Board(Path(path), poll=base.poll, heartbeat=base.heartbeat, prototype_port=port or engine.PROTOTYPE_PORT, approvals=base.approvals,
                      session_url=base.session_url, approve_hosts=tuple(base.approve_hosts), read_hosts=tuple(base.read_hosts),
-                     assets=base.assets, descriptions=base.descriptions, probe_prototype=port is not None)
+                     assets=base.assets, descriptions=base.descriptions, probe_prototype=port is not None, language=base.language)
         board.foreign_origin_port = base.origin_port
         if dashboard_worktrees.normalize_path(board.root) != path:   # the path moved between the registration and the board
             raise ValueError("the new board does not belong to the registered path")
@@ -4076,10 +4080,19 @@ def serve_command(args) -> int:
     """`skillsync dashboard serve`: foreground server (Ctrl+C or SIGTERM stops); BLOCKED (exit 2) when it may not start.
     `--read-port` / `--approve-port`: the two-port mode (`_serve_ports`); otherwise the single-port mode of 1.5.0, unchanged."""
     try:
-        settings, lang = None, i18n.DEFAULT_LANGUAGE
+        language = i18n.server_language(getattr(args, "language", None))   # the flag and the key of the machine, once
+    except ValueError as error:   # a bad flag: BLOCKED with a code, the line on stderr English (no language is settled), like `url`/`stop`/`--detach`
+        return dashboard_token.blocked_report(args, "invalid_language", "srv.blocked.raw", "en", text=dashboard_token.raw_text(error))
+    try:
+        settings, lang = None, language.of(None)
         if getattr(args, "port", None) is None or getattr(args, "page_port", None) is not None:
             _root, manifest = read_project(args.path)
-            lang = i18n.resolve_language(manifest)[0]
+            lang = language.of(manifest)
+        else:   # `--port N`: the manifest is not needed for the ports, but the language of the human lines is read from it all the same
+            try:
+                lang = language.of(read_project(args.path)[1])
+            except Exception:  # noqa: BLE001 - an unreadable project is reported by the start itself; the language stays the default
+                pass
         if getattr(args, "port", None) is None:   # the `dashboard:` setting only matters for the two-port mode
             unknown = dashboard_listen.blocking_unknown_keys(manifest)
             if unknown:
@@ -4091,12 +4104,12 @@ def serve_command(args) -> int:
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
     except ValueError as error:
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
-    serve_plan = dashboard_token.plan_serve(args)   # a running project server of this git project and no flag of settings: add a tab, open no socket
+    serve_plan = dashboard_token.plan_serve(args, language=language)   # a running project server of this git project and no flag of settings: add a tab, open no socket
     if serve_plan.mode == "append":
         code = dashboard_token.append_command(args, serve_plan)
         if code is not None:
             return code
-        serve_plan = dashboard_token.plan_serve(args)   # the server stopped between the two looks: decide again (it starts one)
+        serve_plan = dashboard_token.plan_serve(args, language=language)   # the server stopped between the two looks: decide again (it starts one)
     if serve_plan.legacy:
         first = serve_plan.legacy[0]
         return dashboard_token.blocked_report(args, "legacy_server", "srv.serve.legacy", serve_plan.lang, port=first["port"], pid=first["pid"])
@@ -4131,7 +4144,7 @@ def serve_command(args) -> int:
                       prototype_port=_prototype_port(args, manifest, root),
                       session_url=args.session_url, approve_hosts=tuple(args.approve_host),
                       read_hosts=tuple(getattr(args, "read_host", None) or ()), assets=assets,
-                      descriptions=descriptions, manifest=manifest)
+                      descriptions=descriptions, manifest=manifest, language=language)
         registry, state_root = _prepare_registry(board, serve_plan, manifest)
         proto_app = build_proto_app(root, manifest, board, args)
         server = make_server(board, args.host, args.port, args.verbose, proto_app=proto_app)
@@ -4271,7 +4284,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         board = Board(root, plan, poll=max(0.2, args.poll), approvals=bool(mode["approvals"]) and not single,
                       prototype_port=_prototype_port(args, manifest, root), session_url=args.session_url,
                       approve_hosts=tuple(args.approve_host), read_hosts=tuple(getattr(args, "read_host", None) or ()),
-                      assets=assets, descriptions=descriptions, manifest=manifest)
+                      assets=assets, descriptions=descriptions, manifest=manifest, language=serve_plan.language)
         registry, state_root = _prepare_registry(board, serve_plan, manifest)
         proto_app = build_proto_app(root, manifest, board, args)
         read_port = mode["read"]["port"] if mode["read"] else None

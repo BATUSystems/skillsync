@@ -186,3 +186,39 @@ def effective_language(manifest=None, *, flag=None, with_project=True, config_pa
         has_key = isinstance(manifest, dict) and manifest.get('language') is not None
         return language, ('manifest' if has_key and not manifest_warning else 'default'), warnings
     return NO_PROJECT_LANGUAGE, 'default', warnings
+
+
+class ServerLanguage:
+    """The language of one dashboard server, settled once at its start (never again per request): the flag or the machine key fix it for every
+    tab (`fixed`, with its `source`); without either, each tab takes the language of its own manifest (`of`, `resolve`), the default being `pl`."""
+
+    def __init__(self, fixed=None, source='default', warnings=()):
+        self.fixed = fixed
+        self.source = source if fixed else 'default'
+        self.warnings = list(warnings)
+
+    def resolve(self, manifest=None):
+        """`(language, source, warnings)` for the manifest of a tab: the fixed language, else the manifest's (same order as `effective_language`)."""
+        if self.fixed:
+            return self.fixed, self.source, list(self.warnings)
+        language, warning = resolve_language(manifest)
+        has_key = isinstance(manifest, dict) and manifest.get('language') is not None
+        return language, ('manifest' if has_key and not warning else 'default'), self.warnings + ([warning] if warning else [])
+
+    def of(self, manifest=None):
+        return self.resolve(manifest)[0]
+
+
+def server_language(flag=None, *, config_path=None):
+    """The `ServerLanguage` of a server or command that has the `--language` flag `flag` (None = not given): flag > machine key; a bad flag
+    raises ValueError. Reads the machine config once (here), so the caller keeps the result."""
+    if flag is not None:
+        return ServerLanguage(parse_language_flag(flag), 'flag')
+    machine, warnings = machine_language(config_path)
+    return ServerLanguage(machine, 'machine', warnings)
+
+
+def add_language_argument(parser):
+    """The `--language pl|en` flag of a command (the language of the texts a human sees; `i18n.effective_language`)."""
+    parser.add_argument('--language', default=None, metavar='pl|en',
+                        help='language of the texts a human sees (overrides the key `language` of the machine config and of the manifest)')

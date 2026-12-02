@@ -63,7 +63,7 @@ SETTING_FLAGS = (("--port", "port"), ("--read-port", "read_port"), ("--approve-p
                  ("--allow-plain-login", "allow_plain_login"), ("--local-only", "local_only"), ("--trust-proxy", "trust_proxy"), ("--proxy-address", "proxy_address"),
                  ("--secure-cookies", "secure_cookies"), ("--public-url", "public_url"), ("--prototype-url", "prototype_url"),
                  ("--prototype-port", "prototype_port"), ("--page-port", "page_port"), ("--single-origin", "single_origin"), ("--host", "host"), ("--session-url", "session_url"), ("--poll", "poll"),
-                 ("--verbose", "verbose"))
+                 ("--language", "language"), ("--verbose", "verbose"))
 DEFAULT_POLL = 1.0
 LEGACY_CONSENT_PORT = 5141    # the consent socket of the earlier versions: their servers may still run beside a server of this one
 _state_lock = threading.Lock()
@@ -716,6 +716,7 @@ class ServePlan:
         self.root = None
         self.manifest = None
         self.lang = i18n.DEFAULT_LANGUAGE
+        self.language = i18n.ServerLanguage()   # the flag and the key of the machine, read once (`plan_serve`); the manifest of the directory is the fallback
         self.flags: list[str] = []
         self.live: list[dict] = []
         self.legacy: list[dict] = []
@@ -780,16 +781,24 @@ def _legacy_servers(project, root) -> list[dict]:
     return out
 
 
-def plan_serve(args) -> ServePlan:
+def plan_serve(args, language: "i18n.ServerLanguage | None" = None) -> ServePlan:
     """Decide before anything is bound: append to a running project server, or start one (and of which `kind`). Never raises: a directory that cannot be
     read gives the plan of today (start, standalone) and the usual start reports the error; any other failure (a bug) gives the same plan and a warning on
     stderr with its text, never silently."""
     from .common import read_project
     plan = ServePlan()
+    if language is not None:   # settled once by the caller (`serve`): the plan does not read the machine config again
+        plan.language = language
+    else:
+        try:
+            plan.language = i18n.server_language(getattr(args, "language", None))
+        except ValueError:   # a bad flag is reported by the command before the plan (BLOCKED `invalid_language`); the plan of today stays
+            pass
+    plan.lang = plan.language.of(None)
     try:
         root, manifest = read_project(args.path)
         plan.root, plan.manifest = root, manifest
-        plan.lang = i18n.resolve_language(manifest)[0]
+        plan.lang = plan.language.of(manifest)
         plan.flags = settings_flags(args)
         project = dashboard_worktrees.project_identity(root)
         plan.project = project
@@ -971,10 +980,16 @@ def url_command(args) -> int:
         return blocked_report(args, problem, key, lang, **params)
 
     try:
+        language = i18n.server_language(getattr(args, "language", None))
+    except ValueError as error:   # a bad `--language`: the BLOCKED reason is English, the line on stderr too (no language is settled)
+        lang = "en"
+        return blocked("invalid_language", "srv.blocked.raw", text=raw_text(error))
+    lang = language.of(None)
+    try:
         root, manifest, _layerset = load_layer_project(args.path, getattr(args, "layers", None))
     except Exception as error:  # noqa: BLE001 - any broken project is BLOCKED, as for the other `dashboard` commands
         return blocked("invalid_project", "srv.blocked.raw", text=raw_text(error))
-    lang = i18n.resolve_language(manifest)[0]
+    lang = language.of(manifest)
     wanted = getattr(args, "port", None)
     project = dashboard_worktrees.project_identity(root)
     if project is not None:

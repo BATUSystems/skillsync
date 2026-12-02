@@ -2436,18 +2436,21 @@ def feedback_state(root):
 
 
 def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=None, prototype_port=PROTOTYPE_PORT,
-                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None, milestones=None):
+                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None, milestones=None, lang=None):
     """The dashboard contract (`schema: 1`) for the project at `root`. Read-only: nothing in the project is written.
 
     `plan` = plan path relative to the project (unknown = automatic choice, `planAuto: true`). `version`, `session_url`,
     and the probes `ahead(root, branch, head)`, `prototype_up()`, `acceptance(slug)` let a server add its live state and
     caches; `show` uses the defaults (`version` 0, no session, prototype `up` false).  `writing(slug)` is the probe of the
     writing marker (default: the file, read with `now_ms` or the host clock). `milestones(root, plans)` gives the milestone fields (default:
-    `_milestone_fields`, computed now; the server passes its cache, so the project data is computed once per change, not per request)."""
+    `_milestone_fields`, computed now; the server passes its cache, so the project data is computed once per change, not per request).
+    `lang`: the language of the texts, settled by the caller (`show`: flag,
+    machine key, manifest; a server: once at its start); without it the manifest key `language` decides (no config is read here))."""
     root = Path(root).resolve()
     if manifest is None:
         _, manifest = read_project(root)
-    lang, _language_warning = i18n.resolve_language(manifest)   # `skillsync status` reports the warning; the page keeps `pl`
+    if lang is None:
+        lang, _language_warning = i18n.resolve_language(manifest)   # `skillsync status` reports the warning; the page keeps `pl`
     plans = list_plans(root)
     requested = _normal_plan_rel(plan)
     chosen = next((row for row in plans if row['path'] == requested), None) if requested else None
@@ -2778,7 +2781,8 @@ def _cmd_show(args):
     try:
         root, manifest = read_project(args.path)
         manifest_for_mask = manifest
-        report, code = build_status(root, args.plan, manifest=manifest), 0
+        lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
+        report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
     print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
@@ -2817,6 +2821,7 @@ def register(subparsers):
                               description='Print the dashboard JSON of a project (contract schema 1). Read-only.')
     add_project_arguments(show)
     show.add_argument('--plan', help='plan relative to the project, e.g. docs/plans/<file>.md (default: chosen automatically)')
+    i18n.add_language_argument(show)
     show.set_defaults(func=_cmd_show)
     metrics = actions.add_parser('metrics', help='Print general metrics of one run: sub-step times, rounds, failures '
                                                  '(read-only; same JSON with or without --json)',
@@ -2881,6 +2886,7 @@ def register(subparsers):
                             'with the role approver, locally or through TLS')
     serve.add_argument('--no-approvals', action='store_true', help='read-only page: no consent buttons, POST /api/approve = 403')
     serve.add_argument('--session-url', help='https address of the session (the Open session button); no credentials')
+    i18n.add_language_argument(serve)
     serve.add_argument('--poll', type=float, default=1.0, help='Seconds between file change checks (default: 1.0, min 0.2)')
     serve.add_argument('--verbose', action='store_true', help='log every request to stderr')
     serve.add_argument('--standalone', action='store_true',
@@ -2912,5 +2918,6 @@ def register(subparsers):
                           'BLOCKED read_not_exposed when the read socket listens on this machine only')
     url.add_argument('--all-tabs', action='store_true',
                      help='print the addresses of ALL tabs of the project server, this directory last (default: only this directory)')
+    i18n.add_language_argument(url)
     url.add_argument('--json', action='store_true', help='JSON {schema, status, url, port, pid[, tab, tabs, role, readUrl, lanUrls]} or BLOCKED {code, reason} (exit 2)')
     url.set_defaults(func=_cmd_url)
