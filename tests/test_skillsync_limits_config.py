@@ -286,7 +286,7 @@ class SameLimitEverywhere(LimitsCase):
 
 
 class Languages(LimitsCase):
-    """K19: the warnings in a JSON result are English whatever the project language; the text output keeps the language of the project."""
+    """K19 and K12: the warnings of `resources` (JSON and text) and of `doctor` are English whatever the project language."""
 
     BAD = {'subagents': 99, 'writers': 'x', 'zzz': 1}
 
@@ -297,7 +297,7 @@ class Languages(LimitsCase):
         self.write_config(layers=[('core', 'core', self.layer_paths['core'])], rules=[(['**'], ['core'])], limits='junk')
         return project
 
-    def test_json_and_doctor_are_english_and_the_text_follows_the_project(self):
+    def test_json_text_and_doctor_are_english_whatever_the_project_says(self):
         for lang in (None, 'pl', 'en'):
             with self.subTest(lang):
                 project = self.project(lang)
@@ -309,8 +309,7 @@ class Languages(LimitsCase):
                 mine = [item['reason'] for item in findings if item['reason'].startswith(('manifest: workflow.limits', 'machine: limits'))]
                 self.assertEqual(sorted(mine), sorted(data['warnings']))
                 shown = [line[len('warning: '):] for line in self.cli('resources', str(project)).stdout.splitlines() if line.startswith('warning: ')]
-                polish = 'machine: limits musi być mapą z kluczami subagents, writers'
-                self.assertIn(data['warnings'][-1] if lang == 'en' else polish, shown)
+                self.assertEqual(shown, data['warnings'])
 
     def test_every_limits_key_has_both_languages_with_the_same_parameters(self):
         keys = [key for key in i18n.catalog('en') if key.startswith('limits.')]

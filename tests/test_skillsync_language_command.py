@@ -448,13 +448,12 @@ class SetupLanguageTest(SetupCase):
 
 
 class CommandsWithoutTextsOfTheListTest(unittest.TestCase):
-    """K12 (R11) for `completion` and `servers`: they have no text of the Q13 namespaces, so "flag > key > English" holds
-    because they never read a language: their output is English whatever the key says. `resources` does have texts for a
-    person (the limit warnings of its text output): see `TextOutputLanguageTest`."""
+    """K12 (R11) for `completion`, `servers` and `resources`: they have no text of the Q13 namespaces, so "flag > key >
+    English" holds because they never read a language: their output is English whatever the key says."""
 
     def test_no_language_is_resolved_by_these_modules(self):
         needles = ('i18n', 'effective_language', 'machine_language', 'server_language')
-        for name in ('completion', 'completion_install', 'servers'):
+        for name in ('completion', 'completion_install', 'servers', 'resources'):
             with self.subTest(name):
                 source = (ROOT / 'skillsync_workflow' / f'{name}.py').read_text(encoding='utf-8')
                 self.assertEqual([needle for needle in needles if needle in source], [])
@@ -463,8 +462,7 @@ class CommandsWithoutTextsOfTheListTest(unittest.TestCase):
 
 
 class TextOutputLanguageTest(unittest.TestCase):
-    """The text output of `resources` and `plan check` follows the effective language (machine key > manifest > `pl` in a
-    project, machine key > `en` without one); their JSON stays English."""
+    """The text output of `plan check` follows the effective language (machine key > manifest > `pl`); its JSON stays English."""
 
     def setUp(self):
         import tempfile
@@ -472,7 +470,6 @@ class TextOutputLanguageTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name)
         (self.tmp / 'project' / '.github').mkdir(parents=True)
-        (self.tmp / 'plain').mkdir()
         self.config = self.tmp / 'config.yaml'
         patcher = mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': str(self.config)})
         patcher.start()
@@ -485,16 +482,6 @@ class TextOutputLanguageTest(unittest.TestCase):
 
     def machine(self, language):
         self.config.write_text(f'language: {language}\n' if language else '{}\n', encoding='utf-8')
-
-    def test_resources_text_language(self):
-        from skillsync_workflow import resources
-        cases = ((None, None, 'pl', 'en'), (None, 'en', 'en', 'en'), ('en', 'pl', 'en', 'en'), ('pl', 'en', 'pl', 'pl'))
-        for machine, manifest, in_project, without_project in cases:
-            with self.subTest(machine=machine, manifest=manifest):
-                self.machine(machine)
-                self.manifest(manifest)
-                self.assertEqual(resources.text_language(str(self.tmp / 'project')), in_project)
-                self.assertEqual(resources.text_language(str(self.tmp / 'plain')), without_project)
 
     def test_plan_check_text_follows_the_machine_and_json_stays_english(self):
         import argparse

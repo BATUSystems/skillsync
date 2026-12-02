@@ -63,8 +63,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   stay Polish.
 - **Plan and limit messages in JSON results are English** (CORE-2400-K19), whatever the language of the project: `plan check
   --json`, the refusal of `plan approve` and `approvals record` (`reason`, `violations[].message`), the `Plan format` issues of
-  `readiness` and warnings of `doctor`, and the `limits` warnings of `resources --json` and `doctor`. The text output of `plan
-  check` and `resources` and the status page keep the language of the project. Scripts must match `status` and `code`, not the text.
+  `readiness` and warnings of `doctor`, and the `limits` warnings of `resources` (JSON and text) and `doctor`. The text output
+  of `plan check` and the status page follow the effective language (machine key, then the project). Scripts must match
+  `status` and `code`, not the text.
 - **Plan approval (CORE-2400-PLANNEW):** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
 - `skillsync resources --max` accepts 1-16 (was 1-5) through its own type check (exit code 2 for 0, 17, negative values and text); `--help` does not list the values.
 - `doctor`: the message about an invalid record of a lesson or domain index names the record number, the index file, the `path` of the record (cut to 120 characters) and the wrong field, e.g. `Invalid lesson record #3 (path: foo.md) in <index>: field title must be a string`. The status BLOCKED and exit code 2 are unchanged.
