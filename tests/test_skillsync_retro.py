@@ -1695,7 +1695,7 @@ class CandidateOrderAndText(CandidateBase):
         proposals = {c['proposal'] for c in found}
         self.assertEqual(len(proposals), 1)
         text = proposals.pop()
-        self.assertIn('użytkownika', text)
+        self.assertIn('user', text)
         self.assertNotIn(PERSON, text)
 
     def test_free_text_never_reaches_the_output(self):
@@ -3120,7 +3120,7 @@ class RetroAll(CandidateBase):
             self.config = self.use_layers(discover_paths=[str(self.repos)], tags={}, discover_exclude=bad)
             data = self.run_all(code=2)
             self.assertEqual(data['status'], 'BLOCKED')
-            self.assertEqual(data['reason'], 'Konfiguracja maszyny: discover_exclude musi być listą niepustych ścieżek')
+            self.assertEqual(data['reason'], 'Machine config: discover_exclude must be a list of non-empty paths')
             self.assertNotIn(str(self.base), self.text)
 
     def test_exclusion_given_as_a_symlink_excludes_its_target(self):
@@ -3155,7 +3155,7 @@ class RetroAll(CandidateBase):
             self.excluding(bad)
             data = self.run_all(code=2)
             self.assertEqual(data['reason'],
-                             'Konfiguracja maszyny: discover_exclude zawiera ścieżkę, której nie da się rozwiązać')
+                             'Machine config: discover_exclude contains a path that cannot be resolved')
             self.assertNotIn(str(self.base), self.text)
 
     def test_unresolvable_project_path_counts_as_excluded_without_a_traceback(self):
@@ -3603,7 +3603,7 @@ class LibraryPairs(CandidateBase):
 
         def failing(root, aliases, budget):
             if root.name == 'gamma-three':
-                raise ValueError('Nie można odczytać magazynu przebiegów')
+                raise ValueError('Cannot read the run store')
             return original(root, aliases, budget)
 
         self.two_projects()
@@ -3909,22 +3909,22 @@ class ProposalFlagsAndId(ProposalBase):
         self.assertEqual(data['decision']['proposal'], 'r1.2/P3')
 
     def test_missing_run_proposal_or_state_entry_is_refused_without_changes(self):
-        self.assertEqual(self.blocked_prop('nope/P1', 'rejected')['reason'], 'Brak przebiegu o podanym id')
-        self.assertEqual(self.blocked_prop('r1/P2', 'rejected')['reason'], 'Brak propozycji P2 w przebiegu')
+        self.assertEqual(self.blocked_prop('nope/P1', 'rejected')['reason'], 'No run with the given id')
+        self.assertEqual(self.blocked_prop('r1/P2', 'rejected')['reason'], 'No proposal P2 in the run')
         self.make_run('nostate', states=(), extra=('P1',))
         data = self.blocked_prop('nostate/P1', 'rejected')
-        self.assertEqual(data['reason'], 'Propozycja nie ma wpisu stanu w retro-decisions.json')
+        self.assertEqual(data['reason'], 'The proposal has no state entry in retro-decisions.json')
         self.make_run('nofile', states=(('P1', 'open'),), decisions_file=False)
         data = self.blocked_prop('nofile/P1', 'rejected')
-        self.assertEqual(data['reason'], 'Propozycja nie ma wpisu stanu w retro-decisions.json')
+        self.assertEqual(data['reason'], 'The proposal has no state entry in retro-decisions.json')
         self.make_run('other', states=(('P2', 'open'),))
-        self.assertEqual(self.blocked_prop('other/P1', 'rejected')['reason'], 'Brak propozycji P1 w przebiegu')
+        self.assertEqual(self.blocked_prop('other/P1', 'rejected')['reason'], 'No proposal P1 in the run')
         shutil.rmtree(self.root / '.skillsync/runs/r1')
         (self.root / '.skillsync/runs/r1').mkdir()  # katalog bez plików retro
         data = self.blocked_prop('r1/P1', 'rejected')
-        self.assertIn('Brak retro-signals.json przebiegu r1', data['reason'])
+        self.assertIn('retro-signals.json missing for run r1', data['reason'])
         shutil.rmtree(self.root / '.skillsync/runs')
-        self.assertEqual(self.blocked_prop('r1/P1', 'rejected')['reason'], 'Brak przebiegu o podanym id')
+        self.assertEqual(self.blocked_prop('r1/P1', 'rejected')['reason'], 'No run with the given id')
 
     def test_unreadable_run_files_refuse_without_leaking_the_base_path(self):
         folder = self.make_run('mismatch')
@@ -3947,11 +3947,11 @@ class ProposalFlagsAndId(ProposalBase):
         (self.root / '.skillsync/runs/brokendec/retro-decisions.json').write_text('{not json', encoding='utf-8')
         self.assert_bad_decisions('brokendec')
 
-    BAD_SIGNALS = ('Plik retro-signals.json jest niepoprawny; wymagania: run_id zgodne z nazwą przebiegu, schema 1, '
-                   'created_at, lista proposals, zwykły plik (bez dowiązania) nie większy niż 1 MiB')
-    BAD_DECISIONS = ('Plik retro-decisions.json jest niepoprawny; wymagania: run_id zgodne z nazwą przebiegu, '
-                     'schema 1, lista decisions z propozycją P<n> i stanem, zwykły plik (bez dowiązania) '
-                     'nie większy niż 1 MiB')
+    BAD_SIGNALS = ('retro-signals.json is invalid; requirements: run_id matching the run name, schema 1, '
+                   'created_at, a proposals list, a regular file (no link) of at most 1 MiB')
+    BAD_DECISIONS = ('retro-decisions.json is invalid; requirements: run_id matching the run name, '
+                     'schema 1, a decisions list with a P<n> proposal and a state, a regular file (no link) '
+                     'of at most 1 MiB')
 
     def edit_signals(self, folder, **top):
         path = folder / 'retro-signals.json'
@@ -3975,12 +3975,12 @@ class ProposalFlagsAndId(ProposalBase):
         (folder / 'retro-decisions.json').unlink()
         (folder / 'retro-A.md').write_text('# x\n', encoding='utf-8')
         data = self.blocked_prop('onlymd/P1', 'rejected')
-        self.assertEqual(data['reason'], 'Brak retro-signals.json przebiegu onlymd; retrospektywa z sygnałami '
-                         'zapisuje go po skanie (retro-quality.md, „Po skanie”)')
+        self.assertEqual(data['reason'], 'retro-signals.json missing for run onlymd; a retrospective with signals '
+                         'writes it after the scan (retro-quality.md, section `After the scan` / „Po skanie”)')
         folder = self.make_run('nosig')
         (folder / 'retro-signals.json').unlink()
         data = self.blocked_prop('nosig/P1', 'rejected')
-        self.assertIn('Brak retro-signals.json przebiegu nosig', data['reason'])
+        self.assertIn('retro-signals.json missing for run nosig', data['reason'])
 
     def test_signals_symlink_counts_as_invalid_not_missing(self):
         require_os_symlinks(self)
@@ -4005,12 +4005,12 @@ class ProposalFlagsAndId(ProposalBase):
     def test_missing_state_entry_and_missing_proposal_texts(self):
         self.make_run('nostate', states=(), extra=('P1',))
         data = self.blocked_prop('nostate/P1', 'rejected')
-        self.assertEqual(data['reason'], 'Propozycja nie ma wpisu stanu w retro-decisions.json')
+        self.assertEqual(data['reason'], 'The proposal has no state entry in retro-decisions.json')
         self.make_run('only1')
         data = self.blocked_prop('only1/P5', 'rejected')
-        self.assertEqual(data['reason'], 'Brak propozycji P5 w przebiegu')
+        self.assertEqual(data['reason'], 'No proposal P5 in the run')
         data = self.blocked_prop('nie-ma/P1', 'rejected')
-        self.assertEqual(data['reason'], 'Brak przebiegu o podanym id')
+        self.assertEqual(data['reason'], 'No run with the given id')
 
     def test_complete_run_passes(self):
         self.make_run('whole')
@@ -4022,7 +4022,7 @@ class ProposalFlagsAndId(ProposalBase):
         self.make_run('oserr')
         failing = mock.patch.object(retro_scan, '_json', side_effect=OSError(13, 'denied', '/x'))
         code, data = self.in_process('--proposal', 'oserr/P1', '--decision', 'rejected', patches=[failing])
-        self.assertEqual((code, data['reason']), (2, 'Błąd odczytu pliku'))
+        self.assertEqual((code, data['reason']), (2, 'File read error'))
 
     def test_invalid_signals_content_gives_the_exact_reason_and_no_changes(self):
         folder = self.make_run('badtime')

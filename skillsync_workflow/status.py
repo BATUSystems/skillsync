@@ -1,23 +1,27 @@
-"""Project status for IDE integrations (read-only: plans with progress, specs, FRD files, run checkpoints, claims) and the only write
-operations, `plan approve|archive|unarchive|abandon` and `spec approve`, which rewrite a single Status line, and `approvals record`,
-which appends one consent entry to `.skillsync/runs/<run-id>/approvals.jsonl`."""
+"""Project status for IDE integrations (read-only: plans with progress, specs, FRD files, run checkpoints, claims, and `plan check`, the
+format check of one plan) and the only write operations: `plan new`, which creates one plan file from a template and never overwrites,
+`plan approve|archive|unarchive|abandon` and `spec approve`, which rewrite a single Status line, and `approvals record`, which appends one
+consent entry to `.skillsync/runs/<run-id>/approvals.jsonl`."""
 import functools
 import hashlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unicodedata
 import yaml
 
-from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact
+from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, write_all
 from .delivery_mode import delivery_info
+from . import boundary
 from . import i18n
+from . import plan_format
 from . import protocol_tokens as tokens
 from . import plan_closure
 from .layers import add_layer_argument
@@ -150,7 +154,6 @@ def _plan_spec(text):
     return match.group(1) if match and is_spec_path(match.group(1)) else None
 
 
-PRE_IMPLEMENT_SECTIONS = tuple(tokens.names(key)[0] for key in ('contracts', 'migration', 'data'))   # Polish titles; English aliases wait for the title-prefix rule
 PRE_IMPLEMENT_VERDICTS = ('READY', 'NEEDS_CHANGES', 'BLOCKED')  # od najlepszego do najgorszego
 _PRE_HEADING = re.compile(r'^(?P<hashes>#{1,6})[ \t]+(?P<title>(?:.*[^ \t\n])?)[ \t]*$', re.MULTILINE)   # linear
 # Pusta treść: pierwsza niepusta linia (bez znaczników) to samo „nie dotyczy” (po nim koniec linii albo . - – — : , ;), samo
@@ -181,7 +184,7 @@ def _read_text_safe(path, limit=MAX_PLAN_BYTES, root=None):
 
 
 def pre_implement_sections(spec_text):
-    """Headings (any level) naming Kontrakty, Migracja or Dane whose body is not empty and not „nie dotyczy”/TODO/TBD/n/a/-.
+    """Headings (any level) naming a risk (`tokens.risk_section_title`: Kontrakty/Migracja/Dane, Contracts/Migration/Data) whose body is not empty and not „nie dotyczy”/TODO/TBD/n/a/-.
     The body ends at the nearest heading of the same or a higher level (subsections belong to it)."""
     marks = list(_PRE_HEADING.finditer(spec_text))
     found = []
@@ -225,7 +228,7 @@ def _pre_implement_reports(root, run_id):
     return rows
 
 
-def pre_implement_state(root, spec_rel, plan_text, status, lang='pl'):
+def pre_implement_state(root, spec_rel, plan_text, status, lang='en'):
     """State of the `pre-implement` gate for a spec: {required, sections, run, report, verdict, warning}, or None when the
     spec file is unreadable. The warning (a string or None) is computed only for plans being prepared or in progress."""
     root = Path(root)
@@ -587,7 +590,7 @@ def plan_record(root, path, context=None):
     ticket = _TICKET.search(text)
     needs = plan_text_needs_human(status, text)
     spec = _plan_spec(text)
-    pre = pre_implement_state(root, spec, text, status, (context or {}).get('lang', 'pl')) if spec else None
+    pre = pre_implement_state(root, spec, text, status, 'en') if spec else None
     gap = _review_gap(root, text, status, spec, context) if context is not None else {}
     rel = path.relative_to(root).as_posix()
     abandoned = status == 'approved' and plan_abandon_blocker(root, rel, text, path.stat().st_mtime, (context or {}).get('changes')) is None
@@ -906,6 +909,7 @@ def project_status(root, manifest):
     lang, language_warning = i18n.resolve_language(manifest)
     if language_warning:
         findings.append(language_warning)
+    findings.extend(i18n.machine_language()[1])   # a bad key `language` of the machine config (K3): a warning, never an error
     context = {'lang': lang, 'mode': delivery_info(manifest)['mode'], 'approvals': approvals, 'runs': _run_ids(root), 'root': root, 'changes': PlanChangeTimes(root),
                'tracked': lambda: specs_info(root, manifest)['tracked']}
     report = {'schema': SCHEMA, 'status': 'PASS', 'project': name or f'{root.parent.name}/{root.name}', 'root': posix(root),
@@ -926,10 +930,23 @@ def _linkage_fields(root, manifest):
         return {}
 
 
+def _language_findings(root, manifest):
+    """`language-mismatch` messages (K8) of the language of the texts (`i18n.effective_language`: the machine key beats the manifest) against the
+    language of the layers of the project. The layers are resolved best-effort, as in `_linkage_fields`: any failure means "unknown", no finding."""
+    try:
+        from . import layers as _layers, translations
+        layerset = _layers.resolve_layers(root)
+        language, source, _warnings = i18n.effective_language(manifest, config_path=layerset.config.path)
+        return [item['message'] for item in translations.language_findings(layerset, language, source)]
+    except Exception:   # noqa: BLE001 - an optional hint must never break `status`, which the session start hook calls
+        return []
+
+
 def _cmd_status(args):
     try:
         root, manifest = read_project(args.path)
         report, code = project_status(root, manifest), 0
+        report['findings'].extend(_language_findings(root, manifest))
         report.update(_linkage_fields(root, manifest))
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
@@ -1020,6 +1037,83 @@ def state_subdir(root, name):
     return current
 
 
+_FORMAT_SKIPPED = ('approved', 'in_progress', 'done', 'archived')   # statuses the format gate does not check (D3): only a draft is on its way to "GO implement"
+
+
+class PlanFormatError(ValueError):
+    """A `draft` plan that breaks a format rule (F1-F6) is refused its "GO implement"; the text is the whole list in the language of the
+    caller and `violations` is `[{rule, line, message}]`. `code` is the refusal code of the status page.
+    `english`: the same violations with English messages, for the JSON result of a command (K19; `json_fields`)."""
+    code = 'plan_format'
+
+    def __init__(self, violations, lang='pl', english=None):
+        self.violations = _public_violations(violations)
+        self.english = None if english is None else _public_violations(english)
+        super().__init__(_refusal_text(lang, self.violations))
+
+    def json_fields(self):
+        """`reason` and `violations` of the JSON result: English whatever the language of the refusal (without `english`: as raised)."""
+        if self.english is None:
+            return {'reason': str(self), 'violations': self.violations}
+        return {'reason': _refusal_text('en', self.english), 'violations': self.english}
+
+
+def _public_violations(violations):
+    return [{key: item[key] for key in ('rule', 'line', 'message')} for item in violations]
+
+
+def _refusal_text(lang, violations):
+    return i18n.t(lang if lang in i18n.SUPPORTED_LANGUAGES else i18n.DEFAULT_LANGUAGE, 'plan.format.refused',
+                  count=len(violations), list=plan_violations_text(violations))
+
+
+def plan_violations_text(violations):
+    """One line per violation list: `[F3:12] message [F5] message` (the line only when the rule has one)."""
+    return ' '.join(f'[{item["rule"]}{":" + str(item["line"]) if item.get("line") else ""}] {item["message"]}' for item in violations)
+
+
+def plan_gate_violations(text, lang='pl', only_draft=False):
+    """The F1-F6 violations that block "GO implement" of a plan (`plan_format`): none for a plan that is `approved`, `in_progress`, `done` or
+    `archived`; for a `draft` one, and one with no status or a word outside the list (F1), the whole list. `only_draft`: only the status
+    `draft` (the warnings of `doctor`). Pure; `text` is the plan as it is written."""
+    match = _STATUS.search(text[:4000])
+    word = status_word(match) if match else None
+    if word in _FORMAT_SKIPPED or (only_draft and word != 'draft'):
+        return []
+    return plan_format.plan_violations(text, lang)
+
+
+def plan_gate_for_file(root, name, lang='pl'):
+    """`plan_gate_violations` of the `docs/plans` file `name` of the project, as it is on disk now (a ValueError for a file that is not a plan
+    or not UTF-8). Read only."""
+    root = Path(root).resolve()
+    path = _doc_file(root, name, 'plans')
+    with open(path, 'rb') as handle:
+        raw = handle.read(MAX_PLAN_BYTES + 1)
+    if len(raw) > MAX_PLAN_BYTES:
+        raise ValueError(f'Plan over {MAX_PLAN_BYTES // 1024} KiB: {path.relative_to(root).as_posix()}')
+    return plan_gate_violations(raw.decode('utf-8'), lang)
+
+
+def _plans_of_run(root, run_id):
+    """`[relative path]` of every `docs/plans/*.md` whose `Przebieg:` line names the run (the reading of `test_gate.plan_for_run`, all of them)."""
+    from . import test_gate   # lazy, like `plan_state_for_run`
+    directory = Path(root) / 'docs' / 'plans'
+    if (Path(root) / 'docs').is_symlink() or directory.is_symlink() or not directory.is_dir():
+        return []
+    found = []
+    for path in sorted(directory.glob('*.md')):
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLAN_BYTES:
+                continue
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        if test_gate.run_of_plan(text) == run_id:
+            found.append(f'docs/plans/{path.name}')
+    return found
+
+
 def plan_status_lock(root, timeout=None):
     """The file lock of every plan/spec status write (`<root>/.skillsync/locks/plan-status.lock`: CLI `plan archive|approve`, the dashboard buttons;
     it does not guard an editor). Not re-entrant in a process: a holder calls `set_doc_status(..., lock=False)`. A busy lock after `timeout`
@@ -1031,7 +1125,7 @@ def plan_status_lock(root, timeout=None):
         raise ValueError('Plan status lock unavailable (.skillsync/locks)') from None
 
 
-def set_doc_status(root, name, action, folder='plans', expect_sha=None, lang='pl', lock=True, before_write=None):
+def set_doc_status(root, name, action, folder='plans', expect_sha=None, lang='en', lock=True, before_write=None):
     """Rewrite only the status word of the first Status line (suffix and markup kept), atomically, under `plan_status_lock`. Returns the report.
     `expect_sha` (git blob sha of the file) refuses the change when the file differs from the version the user saw.
     `lock=False` only for a caller that already holds `plan_status_lock(root)` (it would wait for itself). A busy lock is a ValueError
@@ -1067,6 +1161,10 @@ def _set_doc_status(root, name, action, folder, expect_sha, lang, before_write=N
     current = status_word(match)
     if current != source:
         raise ValueError(f'Cannot {action} a {kind.lower()} with status {current!r}; expected {source!r}')
+    if folder == 'plans' and action == 'approve':
+        violations = plan_gate_violations(text, lang)   # the bytes that are written below (`raw` is compared again right before the replace)
+        if violations:
+            raise PlanFormatError(violations, lang, english=plan_gate_violations(text, 'en'))
     if folder == 'plans' and action != 'approve':
         if action == 'abandon':
             blocker = plan_abandon_blocker(root, path.relative_to(root).as_posix(), text, path.stat().st_mtime)
@@ -1147,7 +1245,7 @@ def _plan_text_for_spec(root, spec_rel, spec_text):
     return None
 
 
-def _approve_warnings(root, path, text, folder, lang='pl'):
+def _approve_warnings(root, path, text, folder, lang='en'):
     """Pre-implement warning for the state after `approve` (a list, empty when nothing to warn about). Never raises."""
     try:
         if folder == 'plans':
@@ -1188,6 +1286,213 @@ def abandon_plan(root, name, expect_sha=None):
             'plan': rel, 'from': result['from'], 'to': result['to'], 'sha': result['sha'], 'warnings': warnings}
 
 
+PLAN_SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+PLAN_SLUG_MAX = 60
+# The slots of `data/plan-template.<lang>.md` that `plan new` fills: (date, run id). The other `<…>` fragments are left to the author.
+_TEMPLATE_SLOTS = {'pl': ('<RRRR-MM-DD>', '<RRRR-MM-DD-slug>'), 'en': ('<YYYY-MM-DD>', '<YYYY-MM-DD-slug>')}
+
+
+def _plan_next_to_spec(text, lang, spec_rel):
+    """The skeleton of a plan next to a spec: the `Spec:` line under the run line, the goal as a pointer to the spec, the criteria as a mapping
+    and no sections that the spec holds (contracts, migration)."""
+    index = 1 if lang == 'en' else 0
+    goal, criteria = tokens.names('goal')[index], tokens.names('criteria')[index].lower()
+    left_to_spec = tuple(f'## {tokens.names(key)[index]}' for key in ('contracts', 'migration'))
+    header, *sections = re.split(r'(?m)^(?=## )', text)
+    run_line = re.search('^' + re.escape(tokens.names('run')[index]) + r'[^\n]*\n', header, re.MULTILINE)
+    header = f'{header[:run_line.end()]}Spec: {spec_rel}\n{header[run_line.end():]}'
+    kept = []
+    for section in sections:
+        heading = file_lines(section)[0]
+        if heading in left_to_spec:
+            continue
+        if heading == f'## {goal}':
+            section = f'{heading}\n\n{i18n.t(lang, "plan.new.specGoal", spec=spec_rel)}\n\n'
+        elif criteria in heading.lower():
+            section = f'{heading} {i18n.t(lang, "plan.new.mapping")}{section[len(heading):]}'
+        kept.append(section)
+    return header + ''.join(kept)
+
+
+def _inside_project(root, path):
+    """`path` of a file that is read, if its real path stays in the project; a Windows junction passes the symlink checks of `_doc_file`."""
+    reason = boundary.refusal(root, path)
+    if reason:
+        raise ValueError(f'Path {path.relative_to(root).as_posix()} {reason}')
+    return path
+
+
+def _plan_directory(root):
+    """`<root>/docs/plans` as plain directories of the project (created when missing); a link or a junction on the way is refused, also one
+    that stays inside the project."""
+    current = root
+    for part in ('docs', 'plans'):
+        current = current / part
+        shown = current.relative_to(root).as_posix()
+        if not boundary.is_link(current):
+            try:
+                os.mkdir(current)
+            except FileExistsError:
+                pass
+        if boundary.is_link(current):
+            raise ValueError(f'Symlink or junction in plan path: {shown}; nothing was written')
+        if not current.is_dir():
+            raise ValueError(f'Not a directory: {shown}; nothing was written')
+    return current
+
+
+def _create_plan(root, path, data):
+    """Create the file `path` with `data`, never over an existing entry (a dangling link is one); a failed write leaves no file."""
+    shown = path.relative_to(root).as_posix()
+    exists = f'Plan already exists: {shown}; nothing was written'
+    reason = boundary.refusal(root, path, entry=True)
+    if reason:
+        raise ValueError(f'Plan path {reason}; nothing was written')
+    if os.path.lexists(path):   # Windows: an exclusive create may follow a dangling link
+        raise ValueError(exists)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0), 0o666)
+    except FileExistsError:
+        raise ValueError(exists) from None
+    written = False
+    try:
+        write_all(fd, data)
+        written = True
+    finally:
+        os.close(fd)
+        if not written:
+            path.unlink(missing_ok=True)
+
+
+def new_plan(root, slug, spec=None, lang='pl'):
+    """`plan new`: create `docs/plans/<local date>-<slug>.md` from the template of `lang`; with `spec` (a `docs/specs/*.md` file of the
+    project) the skeleton of a plan next to that spec. Every argument is checked before anything is created. A refusal is a ValueError."""
+    root = Path(root).resolve()
+    if len(slug) > PLAN_SLUG_MAX or not PLAN_SLUG.fullmatch(slug):
+        raise ValueError(f'Invalid slug: use lower case letters a-z and digits joined by single hyphens, at most {PLAN_SLUG_MAX} characters')
+    spec_rel = None
+    if spec is not None:
+        spec_rel = _inside_project(root, _doc_file(root, spec, 'specs')).relative_to(root).as_posix()
+        if not is_spec_path(spec_rel) or not SPEC_FULL.match(f'Spec: {spec_rel}'):
+            raise ValueError('Spec file name must not contain spaces or backticks (the `Spec:` line could not be read)')
+    day = date.today().isoformat()
+    run = f'{day}-{slug}'
+    text = (i18n.CATALOG_DIR.parent / f'plan-template.{lang}.md').read_text(encoding='utf-8')
+    if spec_rel:
+        text = _plan_next_to_spec(text, lang, spec_rel)
+    day_slot, run_slot = _TEMPLATE_SLOTS[lang]
+    data = text.replace(run_slot, run).replace(day_slot, day).encode('utf-8')
+    path = _plan_directory(root) / f'{run}.md'
+    _create_plan(root, path, data)
+    rel = path.relative_to(root).as_posix()
+    return {'schema': SCHEMA, 'status': 'PASS', 'reason': f'Plan created: {rel}', 'plan': rel, 'run': run, 'language': lang,
+            'spec': spec_rel, 'warnings': []}
+
+
+def check_plan(root, name, lang='en'):
+    """`plan check`: the violations of F1-F6 (`plan_format`) in a `docs/plans/*.md` file of the project, whatever its status. Read only.
+    `lang`: the language of the messages; English for the JSON (K19), the text output passes the language of the project.
+    A file that is not such a plan (or over `MAX_PLAN_BYTES`, or not UTF-8) is a ValueError."""
+    root = Path(root).resolve()
+    path = _inside_project(root, _plan_file(root, name))
+    rel = path.relative_to(root).as_posix()
+    with open(path, 'rb') as handle:
+        raw = handle.read(MAX_PLAN_BYTES + 1)
+    if len(raw) > MAX_PLAN_BYTES:
+        raise ValueError(f'Plan over {MAX_PLAN_BYTES // 1024} KiB: {rel}')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ValueError(f'Plan is not valid UTF-8: {rel}') from None
+    violations = [{key: item[key] for key in ('rule', 'line', 'message')} for item in plan_format.plan_violations(text, lang)]
+    reason = f'Plan format (F1-F6): {len(violations)} violation(s)' if violations else 'Plan format (F1-F6): no violations'
+    return {'schema': SCHEMA, 'status': 'BLOCKED' if violations else 'PASS', 'reason': reason, 'plan': rel, 'violations': violations}
+
+
+def _emit_plan_report(report, as_json, text_lines):
+    """Prints a report of `plan new|check`: the JSON, or the lines of `text_lines(report)`. A text that the output cannot encode (a file name
+    that is not valid text) is escaped: printing must not turn a result into a crash (exit 1)."""
+    report = redact(report)
+    encoding = sys.stdout.encoding or 'utf-8'
+    if as_json:
+        text = json.dumps(report, ensure_ascii=False, indent=2)
+        try:
+            text.encode(encoding)
+        except UnicodeError:
+            text = json.dumps(report, ensure_ascii=True, indent=2)
+    else:
+        text = '\n'.join(text_lines(report)).encode(encoding, 'backslashreplace').decode(encoding)
+    print(text)
+    return 0 if report['status'] == 'PASS' else 2
+
+
+def _plan_new_lines(report):
+    if report['status'] != 'PASS':
+        return ['plan new: BLOCKED', f'  reason: {report["reason"]}']
+    return [report['plan']]
+
+
+def _plan_check_lines(report):
+    lines = [f'plan check: {report["status"]}']
+    if report['plan'] is None:
+        return lines + [f'  reason: {report["reason"]}']
+    lines.append(f'  plan: {report["plan"]}')
+    if report['violations']:
+        lines.append(f'  reason: {report["reason"]}')
+    for item in report['violations']:
+        place = report['plan'] if item['line'] is None else f'{report["plan"]}:{item["line"]}'
+        lines.append(f'{place}: {item["rule"]} {item["message"]}')
+    return lines
+
+
+_PLAN_FILE_ERRORS = (OSError, RuntimeError, ValueError, TypeError, KeyError, yaml.YAMLError)   # RuntimeError: a link loop before 3.13
+
+
+def _cmd_plan_new(args):
+    try:
+        root, manifest = read_project(args.path)
+        lang, warning = i18n.resolve_language(manifest)
+        report = new_plan(root, args.slug, args.spec, lang)
+        if warning:
+            report['warnings'] = [warning]
+            if not args.json:
+                print(f'warning: {redact(warning)}', file=sys.stderr)
+    except _PLAN_FILE_ERRORS as error:
+        report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'plan': None}
+    return _emit_plan_report(report, args.json, _plan_new_lines)
+
+
+def _cmd_plan_check(args):
+    try:
+        root, manifest = read_project(args.path)
+        report = check_plan(root, args.doc, 'en' if args.json else i18n.effective_language(manifest)[0])
+    except _PLAN_FILE_ERRORS as error:
+        report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'plan': None, 'violations': []}
+    return _emit_plan_report(report, args.json, _plan_check_lines)
+
+
+def _register_plan_files(actions):
+    """`plan new` and `plan check`: they are not status transitions."""
+    new = actions.add_parser('new', help='Create docs/plans/<date>-<slug>.md from the plan template (never overwrites)',
+                             description='Create docs/plans/<local date>-<slug>.md with status draft and the sections of the plan template, in the language of '
+                                         'the project manifest. An existing file, an invalid slug, a link in the path or a missing spec is refused (exit 2) '
+                                         'and nothing is written. Prints the path of the new plan.')
+    new.add_argument('path', help='project directory')
+    new.add_argument('slug', help=f'short name of the plan: a-z and digits joined by single hyphens, at most {PLAN_SLUG_MAX} characters')
+    new.add_argument('--spec', help='spec file in docs/specs: adds the Spec line and the headings of a plan next to a spec')
+    new.set_defaults(func=_cmd_plan_new)
+    check = actions.add_parser('check', help='Check the format of a docs/plans/*.md file (rules F1-F6); writes nothing',
+                               description='Check the format of a docs/plans/*.md file (rules F1-F6: status, run line, step table, Progress, tests, version), '
+                                           'whatever its status. Lists every violation with its line and the way to fix it; exit 0 without violations, '
+                                           'exit 2 with violations or an unreadable file. Writes nothing.')
+    check.add_argument('path', help='project directory')
+    check.add_argument('doc', metavar='plan', help='Plan file (relative to the project or absolute) in docs/plans')
+    check.set_defaults(func=_cmd_plan_check)
+    for sub in (new, check):
+        add_layer_argument(sub)
+        sub.add_argument('--json', action='store_true', help='print the report as JSON instead of text')
+
+
 def _cmd_doc(args):
     folder = 'specs' if args.doc_kind == 'spec' else 'plans'
     try:
@@ -1195,7 +1500,11 @@ def _cmd_doc(args):
         if args.doc_action == 'abandon':
             report, code = abandon_plan(root, args.doc, args.expect_sha), 0
         else:
-            report, code = set_doc_status(root, args.doc, args.doc_action, folder, args.expect_sha, i18n.resolve_language(manifest)[0]), 0
+            report, code = set_doc_status(root, args.doc, args.doc_action, folder, args.expect_sha), 0
+    except PlanFormatError as error:   # the whole list: `reason` is not cut like the other reasons
+        fields = error.json_fields()
+        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(fields['reason']).split()), 'code': error.code,
+                        'violations': fields['violations'], 'root': posix(Path(args.path).expanduser().resolve())}, 2
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500),
                         'root': posix(Path(args.path).expanduser().resolve())}, 2
@@ -1348,6 +1657,19 @@ def _approval_entries(path):
     return rows
 
 
+def _require_plan_format(root, run_id, file, lang):
+    """The format gate of the record of "GO implement": the plan is `file`, or without it the single plan of the run (D8: none or several = refusal)."""
+    if file is None:
+        found = _plans_of_run(root, run_id)
+        if len(found) != 1:
+            raise ValueError(f'"GO implement" without --file needs exactly one plan whose run line names `{run_id}` in docs/plans; found {len(found)}; '
+                             'pass --file docs/plans/<plan>.md')
+        file = found[0]
+    violations = plan_gate_for_file(root, file, lang)
+    if violations:
+        raise PlanFormatError(violations, lang, english=plan_gate_for_file(root, file, 'en'))
+
+
 class PlanStateChanged(ValueError):
     """The plan of the run is not in the state the caller expected (`expect_plan_state`); the report of the refused write carries `code`."""
     code = 'plan_state_changed'
@@ -1355,7 +1677,7 @@ class PlanStateChanged(ValueError):
 
 def record_approval(root, word, run_id, sha=None, source='cli', target=None, branch=None, file=None, by=None, now=None,
                     plan=None, ahead=None, mode=None, sha_after=None, via=None, plan_state=None, expect_plan_state=None, worktree=None,
-                    role=None, session=None, before_write=None):
+                    role=None, session=None, before_write=None, lang='pl'):
     """The only writer of `.skillsync/runs/<run-id>/approvals.jsonl` (CLI `approvals record`, the dashboard server, IDE).
     Appends one JSON line under an inter-process lock and fsyncs it; refuses an entry equal in (word, sha, planState) to the last entry of the same word in the run.
     `sha`: for GO the git blob sha of the approved file (default: of `file`), for CP/READY the HEAD the consent pushes
@@ -1368,6 +1690,9 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     `role` / `session` (optional, audit only; CORE-2000-UNIFIED): the role the consent was given in (`approver`) and the short digest of the session of the page (never a token),
     stored as `role` and `session`; `by` is then the pseudonym of the account. The readers ignore them: they are a trail, not a check.
     `before_write` (a callable, the server of the page): asked under the file lock right before the write; False = BLOCKED, `code: write_refused`.
+    "GO implement" (CORE-2400-PLANNEW): under the lock the plan is read again (`file`, or without it the one plan whose `Przebieg:` is `run_id`: none or
+    several = BLOCKED) and one that is not `approved`, `in_progress`, `done` or `archived` must meet F1-F6, otherwise BLOCKED (`code: plan_format`, `violations`),
+    nothing written; `lang` is the language of the texts.
     Returns {schema, status PASS|BLOCKED, reason, entry, path}; no subprocess."""
     root = Path(root).expanduser().resolve()
     try:
@@ -1434,6 +1759,8 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
                     raise ValueError(f'Approvals path is not a regular file: {APPROVALS_FILE}')
                 if size + len(line) + 1 > MAX_APPROVALS_BYTES:
                     raise ValueError(f'Approvals file would exceed {MAX_APPROVALS_BYTES // 1024} KiB; start a new run')
+                if word == 'GO implement':
+                    _require_plan_format(root, run_id, file, lang)
                 if read_under_lock:
                     plan_state = plan_state_for_run(root, run_id)
                     if expect_plan_state is not None and plan_state != expect_plan_state:
@@ -1470,6 +1797,10 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     except WriteRefused:
         return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': 'The write was refused right before it was made; consent not recorded', 'entry': None,
                 'code': 'write_refused'}
+    except PlanFormatError as error:
+        fields = error.json_fields()
+        return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(fields['reason']).split()), 'entry': None, 'code': error.code,
+                'violations': fields['violations']}
     except (OSError, ValueError, TypeError, UnicodeDecodeError) as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'entry': None}
         if isinstance(error, PlanStateChanged):
@@ -1487,9 +1818,9 @@ def _cmd_approvals_record(args):
         if args.source not in CLI_APPROVAL_SOURCES:
             hint = '; dashboard is set only by the dashboard server in its own process' if args.source == 'dashboard' else ''
             raise ValueError(f'Unknown source {args.source!r}; the command accepts: {", ".join(CLI_APPROVAL_SOURCES)}{hint}')
-        root, _ = read_project(args.path)
+        root, manifest = read_project(args.path)
         report = record_approval(root, args.word, args.run, args.sha, args.source, args.target, args.branch, args.file,
-                                 expect_plan_state=args.expect_plan_state)
+                                 expect_plan_state=args.expect_plan_state, lang=i18n.resolve_language(manifest)[0])
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'entry': None}
     print(json.dumps(redact(report), ensure_ascii=False, indent=2))
@@ -1534,8 +1865,8 @@ def register(subparsers):
     add_layer_argument(record)
     record.add_argument('--json', action='store_true', help='accepted for symmetry; the report is always JSON')
     record.set_defaults(func=_cmd_approvals_record)
-    plan = subparsers.add_parser('plan', help='Plan file operations: approve / archive / unarchive / abandon (changes the Status line)',
-                                 description='Change the Status line of a plan file in docs/plans/*.md: approve, archive, unarchive or abandon. Writes that line (abandon and unarchive also add or remove the abandonment line); prints JSON.')
+    plan = subparsers.add_parser('plan', help='Plan file operations: new / check / approve / archive / unarchive / abandon',
+                                 description='Plan files in docs/plans/*.md: new creates one from the template, check verifies its format; approve, archive, unarchive and abandon change its Status line (abandon and unarchive also add or remove the abandonment line) and print JSON.')
     spec = subparsers.add_parser('spec', help='Spec file operation: approve ("GO plan"; changes only the Status line)',
                                  description='Change the Status line of a spec file in docs/specs/*.md (approve = "GO plan") or save a snapshot of the spec and plan of a run. Prints JSON or text.')
     for kind, parser_, transitions in (('plan', plan, _TRANSITIONS), ('spec', spec, _SPEC_TRANSITIONS)):
@@ -1560,3 +1891,5 @@ def register(subparsers):
         if kind == 'spec':
             from .spec_snapshot import register_snapshot  # lazy: the module imports this one
             register_snapshot(actions)
+        else:
+            _register_plan_files(actions)

@@ -28,9 +28,9 @@ def report_prefix(kind, step):
 
 def _check_kind_step(kind, step):
     if kind not in KINDS:
-        raise ValueError(f"--kind: jedna z {', '.join(KINDS)}")
+        raise ValueError(f"--kind: one of {', '.join(KINDS)}")
     if step is not None and kind != "code":
-        raise ValueError("--step dotyczy tylko --kind code")
+        raise ValueError("--step applies only to --kind code")
     return agent_runs.check_step(step, "review")
 
 
@@ -49,7 +49,7 @@ def used_numbers(directory, kind, step):
 def next_number(directory, kind, step):
     number = max(used_numbers(directory, kind, step), default=0) + 1
     if number > 99:
-        raise ValueError("Numer rundy ponad 99: zamknij przebieg i zacznij nowy")
+        raise ValueError("Round number above 99: close the run and start a new one")
     return number
 
 
@@ -58,10 +58,10 @@ def _inside_root(root, value, what):
         return None
     path = Path(value)
     if ".." in path.parts:
-        raise ValueError(f"{what}: ścieżka z `..`")
+        raise ValueError(f"{what}: path contains `..`")
     full = (path if path.is_absolute() else Path(root) / path).resolve()
     if not full.is_relative_to(Path(root).resolve()) or not full.is_file():
-        raise ValueError(f"{what}: plik musi istnieć wewnątrz projektu")
+        raise ValueError(f"{what}: file must exist inside the project")
     return full
 
 
@@ -71,7 +71,7 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
     the `Przebieg:` of the current plan (`choose_plan`) or of `--plan`."""
     if run_id is not None:
         if not agent_runs.RUN_ID_RE.fullmatch(run_id):
-            raise ValueError(f"--run-id: wzorzec {agent_runs.RUN_ID_RE.pattern}")
+            raise ValueError(f"--run-id: pattern {agent_runs.RUN_ID_RE.pattern}")
         return run_id
     from . import dashboard
     base = Path(root).resolve()
@@ -84,11 +84,11 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
             candidates = [item for item in specs if item["status"] in dashboard.SPEC_OPEN and item["path"] not in referenced
                           and not (chosen and chosen["mtime"] >= item["mtime"])]   # the rule of the page: an open spec newer than the plan
             if len(candidates) > 1:
-                raise ValueError("Kilka otwartych speców bez planu: podaj --spec <plik> albo --run-id")
+                raise ValueError("Several open specs without a plan: pass --spec <file> or --run-id")
             rel = candidates[0]["path"] if candidates else (chosen or {}).get("spec")
             spec_path = base / rel if rel and (base / rel).is_file() else None
         if spec_path is None:
-            raise ValueError("Nie wybrano speca: podaj --spec <plik> albo --run-id")
+            raise ValueError("No spec selected: pass --spec <file> or --run-id")
         fields = dashboard.parse_header(dashboard.read_masked(spec_path, 400_000))[1]
         stem = spec_path.stem
         names = []
@@ -99,7 +99,7 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
         names.append(stem)
         names = [name for name in names if agent_runs.RUN_ID_RE.fullmatch(name)]
         if not names:
-            raise ValueError("Nie ustalono przebiegu speca: podaj --run-id")
+            raise ValueError("Could not determine the spec run: pass --run-id")
         runs = base / ".skillsync" / "runs"
         for name in names:
             if (runs / name).is_dir() and not (runs / name).is_symlink():
@@ -114,7 +114,7 @@ def resolve_run_id(root, kind, run_id, spec=None, plan=None):
         chosen = dashboard.choose_plan(dashboard.list_plans(base))
         token = chosen.get("run") if chosen else None
     if not token or not agent_runs.RUN_ID_RE.fullmatch(token):
-        raise ValueError("Nie ustalono przebiegu planu (brak planu albo linii `Przebieg:`): podaj --run-id")
+        raise ValueError("Could not determine the plan run (no plan or no `Przebieg:` (or `Run:`) line): pass --run-id")
     return token
 
 
@@ -122,7 +122,7 @@ def start(root, kind, step=None, run_id=None, spec=None, plan=None, eta=None):
     """(run id, round number, agent id, report file name) of the opened round."""
     _check_kind_step(kind, step)
     if eta is not None and not agent_runs.TIME_RE.fullmatch(eta):
-        raise ValueError("--eta: HH:MM (godzina z `date +%H:%M`)")
+        raise ValueError("--eta: HH:MM (a time from `date +%H:%M`)")
     run = resolve_run_id(root, kind, run_id, spec, plan)
     directory = agent_runs.run_directory(root, run, create=True)
     with agent_runs.locked(directory):
@@ -140,9 +140,9 @@ def result_of(text, given):
         matches = RESULT_LINE.findall(head)
         found = matches[0][1] if matches else None
         if len({value for _, value in matches}) > 1:
-            raise ValueError("Raport ma kilka różnych linii `Wynik:`: podaj --result")
+            raise ValueError("Report has several different `Wynik:` (or `Result:`) lines: pass --result")
     if found not in FREEZE_RESULTS:
-        raise ValueError("Wynik rundy: podaj --result " + "|".join(FREEZE_RESULTS) + " albo linię `Wynik: <wynik>` w raporcie")
+        raise ValueError("Round result: pass --result " + "|".join(FREEZE_RESULTS) + " or a `Wynik: <result>` (or `Result: <result>`) line in the report")
     return found
 
 
@@ -180,9 +180,9 @@ def freeze(root, kind, text, step=None, run_id=None, spec=None, plan=None, resul
     """(run id, round number, agent id, result, report file name) of the closed round."""
     _check_kind_step(kind, step)
     if not text.strip():
-        raise ValueError("Raport jest pusty")
+        raise ValueError("Report is empty")
     if len(text.encode("utf-8")) > MAX_REPORT:
-        raise ValueError("Raport przekracza 1 MiB")
+        raise ValueError("Report exceeds 1 MiB")
     final_result = result_of(text, result)
     run = resolve_run_id(root, kind, run_id, spec, plan)
     directory = agent_runs.run_directory(root, run, create=True)
@@ -201,7 +201,7 @@ def freeze(root, kind, text, step=None, run_id=None, spec=None, plan=None, resul
             except FileExistsError:   # written by hand meanwhile: the next free number, never an overwrite
                 number = max(number, next_number(directory, kind, step) - 1) + 1
                 if number > 99:
-                    raise ValueError("Numer rundy ponad 99: zamknij przebieg i zacznij nowy") from None
+                    raise ValueError("Round number above 99: close the run and start a new one") from None
         if opened:
             agent = opened[-1][0]
         else:
@@ -265,7 +265,7 @@ def cmd_review_round(args):
     if args.file is not None and args.file != "-":
         source = _regular_file(args.file)
         if source.stat().st_size > MAX_REPORT:
-            raise ValueError("Raport przekracza 1 MiB")
+            raise ValueError("Report exceeds 1 MiB")
         text = source.read_bytes().decode("utf-8", "replace")
     else:
         text = sys.stdin.buffer.read(MAX_REPORT * 2).decode("utf-8", "replace")
@@ -277,7 +277,7 @@ def cmd_review_round(args):
 def _regular_file(value):
     path = Path(value)
     if not path.is_file() or path.is_symlink():
-        raise ValueError("--file: zwykły plik (nie dowiązanie)")
+        raise ValueError("--file: a regular file (not a symlink)")
     return path
 
 
@@ -305,4 +305,4 @@ def register(subparsers):
             item.add_argument("--eta", help="expected end time of the round as HH:MM from `date +%%H:%%M`")
         else:
             item.add_argument("--file", help="the report file, or - for stdin (default: -)")
-            item.add_argument("--result", choices=FREEZE_RESULTS, help="result of the round; without it the line `Wynik: <result>` of the report is used")
+            item.add_argument("--result", choices=FREEZE_RESULTS, help="result of the round; without it the line `Wynik: <result>` (or `Result: <result>`) of the report is used")

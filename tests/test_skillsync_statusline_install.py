@@ -290,7 +290,7 @@ class MergeSetting(IsolatedTestCase):
         result, out = self.merge()
         self.assertIs(result, False)
         self.assertEqual(self.snapshot(), before)
-        self.assertTrue(any('śledzony przez git' in line and line.startswith('[warn]') for line in out.splitlines()), out)
+        self.assertTrue(any('tracked by git' in line and line.startswith('[warn]') for line in out.splitlines()), out)
         self.put({'statusLine': our_value()})
         git(self.project, 'add', '-f', LOCAL)
         before = self.snapshot()
@@ -514,7 +514,7 @@ class LinkBase(IsolatedTestCase):
     def assert_bar_output(self, code, out, session='proba-paska'):
         self.assertEqual(code, 0)
         self.assertEqual(len(out.splitlines()), 1, out)
-        self.assertIn(f'sesja: {session}', out)
+        self.assertIn(f'session: {session}', out)
 
 
 class Installation(LinkBase):
@@ -782,7 +782,7 @@ class UnusableFiles(LinkBase):
         git(project, 'add', '-f', LOCAL)
         result = self.link(project)
         self.assertEqual(descend(project, LOCAL).read_bytes(), raw)
-        self.assertTrue([line for line in self.warns(result) if 'settings.local.json' in line and 'śledzony przez git' in line], result.stdout)
+        self.assertTrue([line for line in self.warns(result) if 'settings.local.json' in line and 'tracked by git' in line], result.stdout)
 
     def test_a_symlinked_script_keeps_its_target_and_no_entry_points_at_it(self):
         project = self.project()
@@ -872,7 +872,7 @@ class SwitchingOff(LinkBase):
         result = self.link(project)
         self.assertTrue(self.script(project).exists())
         self.assertNotIn('statusLine', self.settings(project))
-        self.assertTrue([line for line in self.warns(result) if 'statusline.py' in line and 'śledzony przez git' in line], result.stdout)
+        self.assertTrue([line for line in self.warns(result) if 'statusline.py' in line and 'tracked by git' in line], result.stdout)
 
     def test_when_the_settings_are_unreadable_the_script_stays_so_no_entry_dangles(self):
         project = self.project()

@@ -4,6 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-02
+
+### Breaking
+
+- **Skills `feature` (`SKILL.md`, `references/plan-details.md`), `bugfix`, `pre-implement` and `skillsync` (EN in `layers/core-en`): the plan format becomes a gate of "GO implement"** (CORE-2400-PLANNEW; needs generator 2.4.0). A `draft` plan that breaks the rules F1–F6 (`skillsync plan check`) gets no "GO implement" from `plan approve`, the status page button, `approvals record` and `readiness`; `## Result` now stands above `## Progress`, the steps table always has the `Id` column, and `TESTY` and "Wersja i changelog" are mandatory. The session runs `plan check` before asking about "GO implement", and after the word typed in the session changes the status only through `skillsync plan approve` (a refusal is a STOP); a manual status edit is no longer allowed. The brief of `bugfix` is a `draft` before "GO implement", checked by `plan check` instead of `skillsync doctor`.
+
+### Added
+
+- **Skill `feature`, `plan-details`:** the whole template of a plan (equal to the skeleton of `skillsync plan new`, PL and EN) with the rules F1–F6 and the gate before "GO implement"; the skill `skillsync` lists `plan new` and `plan check`.
+- **Skill `feature` (also `references/claude.md`):** the soft limit of subagents comes from `skillsync resources --json` (`max`, `writers`, `allowed`, `limitSource`), set by `workflow.limits` in the manifest, `limits` in the machine config or `--max`; exceeding it only after asking the user (a choice window, with a reason, no permanent write without asking); a suggestion to raise it rests on data (`allowed`, disjoint plan steps, shared resources); the Codex thread limit applies on top.
+- **Skill `skillsync`:** the description of `resources` lists the limit keys, their precedence (`--max` 1-16) and the new fields `writers`, `limitSource` and `warnings`.
+
+### Changed
+
+- **Skill `feature`, `plan-details`:** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
+- **Skill `bugfix`:** the format of the brief is checked by `skillsync plan check` before "GO implement" (see Breaking).
+- **Skill `skillsync`** (PL i EN): język tekstów z flagi, klucza `language` configu maszyny albo manifestu; `language: en` dołącza `core-en`; pola JSON po angielsku;
+  przed powrotem do starszej wersji `language: pl` i `link`.
+- **Skill `prototype`** (PL i EN): linia akceptacji słowem w czacie jest w języku maszyny autora.
+
 ## [2.3.0] - 2026-12-02
 
 ### Breaking

@@ -76,7 +76,7 @@ TRWA_RE = re.compile(r'^\s*(?:trwa|running|ongoing)\s*:\s*(?P<seg>.+)', re.IGNOR
 # Who the waiting item is addressed to: suffix `(kto: <role>[ <login>])` of a `czeka:` value.
 # linear: a match starts at the first space of a run; neither the name nor the tail has two repeats that share the spaces
 WHO_RE = re.compile(r'(?<!\s)\s*\(\s*(?:kto|who)\s*:(?P<who>[^()]*)\)\s*(?:\.\s*)?$', re.IGNORECASE)
-WHO_ROLES = {'acceptor': 'akceptujący', 'developer': 'programista', 'expert': 'ekspert', 'commenter': 'komentujący', 'agent': 'agent'}   # Polish labels (the default language)
+WHO_ROLES = ('acceptor', 'developer', 'expert', 'commenter', 'agent')   # role names; the labels come from the catalog (WHO_ROLE_KEYS)
 WHO_ROLE_KEYS = {'acceptor': 'srv.who.acceptor', 'developer': 'srv.who.developer', 'expert': 'srv.who.expert', 'commenter': 'srv.who.commenter',
                  'agent': 'srv.who.agent'}
 ACCEPTANCE_HEADS = ('odbiór', 'odbior', 'acceptance')   # the head of `(kto: odbiór)` / `(who: acceptance)`: an acceptor with its own label
@@ -101,7 +101,6 @@ STATUS_RANK = {'in_progress': 0, 'approved': 1, 'draft': 2, 'done': 3}  # done: 
 SPEC_DONE = {'approved', 'implemented', 'done', 'accepted'}
 SPEC_OPEN = {'draft', 'approved'}  # a spec that may not have a plan yet (act I)
 PLAN_APPROVED = {'approved', 'in_progress', 'done', 'implemented'}
-RISKY_SECTIONS = tuple(tokens.names(key)[0] for key in ('contracts', 'migration', 'data'))   # the Polish section titles (English aliases wait for the title-prefix rule)
 
 READINESS_RE = re.compile(r'^Readiness:\s*(?P<status>PASS|BLOCKED)\b', re.IGNORECASE)
 READINESS_DATE_RE = re.compile(r'^(?:Data|Date):\s*(?P<val>\S(?:.*\S)?)\s*$', re.MULTILINE)   # linear: the value ends at its last non-space
@@ -1309,13 +1308,17 @@ def prototype_writing(root, slug, now_ms=None):
 
 
 def risky_sections(text):
-    """Spec sections `## Kontrakty|Migracja|Dane` (only the Polish titles; the English ones return with the title-starts-with-alias rule of the aliases package) with content (not "nie dotyczy"/"not applicable"): pre-implement is needed before GO plan."""
+    """Titles of the spec's `##` sections naming a risk (`tokens.risk_section_title`: Kontrakty/Migracja/Dane, Contracts/Migration/Data)
+    with content (not "nie dotyczy"/"not applicable"), in document order: pre-implement is needed before GO plan."""
     found = []
-    for name in RISKY_SECTIONS:
-        match = re.search(rf'^##\s+{name}\b[^\n]*\n(?P<body>.*?)(?=^#{{1,6}}\s|\Z)', text, re.MULTILINE | re.DOTALL)
-        body = (match.group('body') if match else '').strip()
+    for heading in re.finditer(r'^##(?P<title>[^\S\n][^\n]*)\n', text, re.MULTILINE):   # linear: one required space, no second run over it
+        title = heading.group('title').strip()
+        if not tokens.risk_section_title(title):
+            continue
+        following = re.compile(r'^#{1,6}\s', re.MULTILINE).search(text, heading.end())
+        body = text[heading.end():following.start() if following else len(text)].strip()
         if body and not re.match(r'^[-*\s]*(?:nie dotyczy|not applicable)', body, re.IGNORECASE):
-            found.append(name)
+            found.append(title)
     return found
 
 
@@ -2436,18 +2439,21 @@ def feedback_state(root):
 
 
 def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=None, prototype_port=PROTOTYPE_PORT,
-                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None, milestones=None):
+                 version=0, ahead=None, prototype_up=None, acceptance=None, writing=None, now_ms=None, overview=None, milestones=None, lang=None):
     """The dashboard contract (`schema: 1`) for the project at `root`. Read-only: nothing in the project is written.
 
     `plan` = plan path relative to the project (unknown = automatic choice, `planAuto: true`). `version`, `session_url`,
     and the probes `ahead(root, branch, head)`, `prototype_up()`, `acceptance(slug)` let a server add its live state and
     caches; `show` uses the defaults (`version` 0, no session, prototype `up` false).  `writing(slug)` is the probe of the
     writing marker (default: the file, read with `now_ms` or the host clock). `milestones(root, plans)` gives the milestone fields (default:
-    `_milestone_fields`, computed now; the server passes its cache, so the project data is computed once per change, not per request)."""
+    `_milestone_fields`, computed now; the server passes its cache, so the project data is computed once per change, not per request).
+    `lang`: the language of the texts, settled by the caller (`show`: flag,
+    machine key, manifest; a server: once at its start); without it the manifest key `language` decides (no config is read here))."""
     root = Path(root).resolve()
     if manifest is None:
         _, manifest = read_project(root)
-    lang, _language_warning = i18n.resolve_language(manifest)   # `skillsync status` reports the warning; the page keeps `pl`
+    if lang is None:
+        lang, _language_warning = i18n.resolve_language(manifest)   # `skillsync status` reports the warning; the page keeps `pl`
     plans = list_plans(root)
     requested = _normal_plan_rel(plan)
     chosen = next((row for row in plans if row['path'] == requested), None) if requested else None
@@ -2778,7 +2784,8 @@ def _cmd_show(args):
     try:
         root, manifest = read_project(args.path)
         manifest_for_mask = manifest
-        report, code = build_status(root, args.plan, manifest=manifest), 0
+        lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
+        report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
     print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
@@ -2817,6 +2824,7 @@ def register(subparsers):
                               description='Print the dashboard JSON of a project (contract schema 1). Read-only.')
     add_project_arguments(show)
     show.add_argument('--plan', help='plan relative to the project, e.g. docs/plans/<file>.md (default: chosen automatically)')
+    i18n.add_language_argument(show)
     show.set_defaults(func=_cmd_show)
     metrics = actions.add_parser('metrics', help='Print general metrics of one run: sub-step times, rounds, failures '
                                                  '(read-only; same JSON with or without --json)',
@@ -2881,6 +2889,7 @@ def register(subparsers):
                             'with the role approver, locally or through TLS')
     serve.add_argument('--no-approvals', action='store_true', help='read-only page: no consent buttons, POST /api/approve = 403')
     serve.add_argument('--session-url', help='https address of the session (the Open session button); no credentials')
+    i18n.add_language_argument(serve)
     serve.add_argument('--poll', type=float, default=1.0, help='Seconds between file change checks (default: 1.0, min 0.2)')
     serve.add_argument('--verbose', action='store_true', help='log every request to stderr')
     serve.add_argument('--standalone', action='store_true',
@@ -2912,5 +2921,6 @@ def register(subparsers):
                           'BLOCKED read_not_exposed when the read socket listens on this machine only')
     url.add_argument('--all-tabs', action='store_true',
                      help='print the addresses of ALL tabs of the project server, this directory last (default: only this directory)')
+    i18n.add_language_argument(url)
     url.add_argument('--json', action='store_true', help='JSON {schema, status, url, port, pid[, tab, tabs, role, readUrl, lanUrls]} or BLOCKED {code, reason} (exit 2)')
     url.set_defaults(func=_cmd_url)

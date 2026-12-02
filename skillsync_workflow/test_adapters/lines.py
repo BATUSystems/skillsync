@@ -3,7 +3,7 @@
 The adapter is chosen only by `--format lines` (`explicit_only`, no `tools`): `auto` never picks it. It only reads lines of stdout (stderr is not read) and emits through `ctx.emit`.
 
 Grammar: a stdout line, after stripping ANSI sequences (CSI, character-set selection such as `ESC ( B`, OSC) and trailing white space (`\\r` included), is a result when it matches
-`^(PASS|FAIL)(?:[ \\t]*[:\\-–—][ \\t]*|[ \\t]+)(?P<name>\\S.*)$` or is a bare `PASS` / `FAIL` (the name is then `(bez nazwy)`). The anchor is column 0 and the case is
+`^(PASS|FAIL)(?:[ \\t]*[:\\-–—][ \\t]*|[ \\t]+)(?P<name>\\S.*)$` or is a bare `PASS` / `FAIL` (the name is then `(unnamed)`). The anchor is column 0 and the case is
 significant: indented lines, `ALL PASS`, `SUMMARY`, `PASSED`, `Pass`, `pass:` are not results. `PASS name` is `passed`, `FAIL name` is `failed`.
 
 `live = 'completion'`: a result is emitted AT ONCE. A failure is emitted once more when its block ends (the next result line or `end`), with the message: the non-empty lines after
@@ -25,7 +25,7 @@ MAX_DETAIL_CHARS = 500
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')
 RESULT = re.compile(r'^(?P<word>PASS|FAIL)(?:[ \t]*[:\-–—][ \t]*|[ \t]+)(?P<name>\S.*)$')
 BARE = re.compile(r'^(?P<word>PASS|FAIL)$')
-NO_NAME = '(bez nazwy)'
+NO_NAME = '(unnamed)'
 SEPARATOR_CHARS = ' \t:-\u2013\u2014'   # a name made only of these (`PASS -`, `PASS ---`, `FAIL ::`) is no name: the line is not a result
 
 

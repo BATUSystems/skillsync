@@ -12,7 +12,8 @@ i kto jest jego właścicielem.
 | `skillsync` | wrapper w korzeniu repo: uruchamia pakiet z checkoutu |
 | `skillsync_workflow/selfcmd.py` | `self_argv()`: polecenie, którym Skillsync wywołuje sam siebie w zapisywanych artefaktach (`[python, <checkout>/skillsync]` albo `[python, -P, -m, skillsync_workflow]`) |
 | `skillsync_workflow/dashboard.py` | stan projektu jako kontrakt JSON `schema: 1` (`dashboard show`, `dashboard metrics`) i polecenia `dashboard`; tylko odczyt, bez zapisu zgód; kontrakt: [dashboard-contract](dashboard-contract.md) |
-| `skillsync_workflow/status.py` | raport `status`, zmiana linii `Status:` (`plan`/`spec approve`) i zgody: `approvals wait` oraz `approvals record`, którego jedyny zapis `status.record_approval` woła też serwer dashboardu |
+| `skillsync_workflow/plan_format.py`, `data/plan-template.{pl,en}.md` | reguły formatu planu F1–F6 jako czysta funkcja (tekst → lista naruszeń, na tych samych parserach co strona statusu) i szablony `plan new`; komendy [plan new i plan check](cli.md#plan-new-i-plan-check) |
+| `skillsync_workflow/status.py` | raport `status`, tworzenie i kontrola planu (`plan new`, `plan check`), zmiana linii `Status:` (`plan`/`spec approve`) i zgody: `approvals wait` oraz `approvals record`, którego jedyny zapis `status.record_approval` woła też serwer dashboardu |
 | `skillsync_workflow/dashboard_http.py` | serwer HTTP strony statusu (`dashboard serve`, tylko biblioteka standardowa, ładowany leniwie); strona i zasoby pochodzą ze skilla `dashboard` aktywnych warstw; model zaufania: [domain/dashboard-server.md](domain/dashboard-server.md) |
 | `skillsync_workflow/dashboard_token.py` | plik stanu strony statusu (bez tokenu; zgody daje sesja konta `approver`): zapis w katalogu danych maszyny (0600/ACL), `skillsync dashboard url`, adres strony bez fragmentu. Plik stanu `schema: 2` (rodzaj serwera `project`/`standalone`, `commonDir`, `serverId`, `tabs[]`; pliki `schema: 1` starszych serwerów są czytane jako `standalone`); przypięcia: `dashboard serve` w kolejnym worktree zapisuje `<data home>/dashboard/<serverId>-pins/<id zakładki>.json` zamiast otwierać gniazda (serwer je waliduje i dopisuje zakładkę, `append_command`); `plan_serve` ustala, czy dopisać, czy wystartować |
 | `skillsync_workflow/dashboard_worktrees.py` | rejestr zakładek worktree jednego projektu git: tożsamość projektu, lista z `<common dir>/worktrees`, reguły R1 (ślad pracy, tryb `auto`), dołączenie (tryb `attached`), R2 (powiązanie zwrotne gita), R3 (wykluczenia), identyfikatory zakładek; tylko odczyt, bez wywołań gita; obserwator odświeżający listę działa w `dashboard_http.py` |
@@ -37,13 +38,13 @@ Generator nie zawiera treści organizacji. Wiedzę dostarczają warstwy, a gener
 ## 2. Składanie warstw
 
 Maszyna ma listę warstw w configu ([configuration](configuration.md)). Dobór warstw dla projektu idzie po ścieżce projektu
-(`layer_rules`). Składanie tworzy jeden widok rozwiązanych plików (`LayerSet`), z którego korzystają wszystkie komendy.
+(`layer_rules`). Składanie tworzy jeden widok rozwiązanych plików (`LayerSet`), z którego korzystają wszystkie komendy. Przy `language: en` w configu maszyny do zestawu dochodzi warstwa tłumaczenia `core-en` z checkoutu rdzenia, a plik śledzony w repozytorium projektu dostaje zestaw wg klucza manifestu ([manifest](manifest.md#język-i-pliki-śledzone)).
 
 ### Kolejność i własność pliku
 
 - Plik należy do warstwy, z której został rozwiązany. Późniejsza warstwa w kolejności `use` wygrywa, `core` jest pierwsza,
   `personal` ostatnia.
-- Nowy plik w skillu trafia do warstwy ostatniego dostawcy `SKILL.md`; nowy skill do `personal` (albo do wskazanej flagą warstwy).
+- Nowy plik w skillu trafia do warstwy ostatniego dostawcy `SKILL.md` (bez dołączonej warstwy tłumaczenia); nowy skill do `personal` (albo do wskazanej flagą warstwy).
 - Komenda `push` zapisuje zmianę do właściciela pliku.
 
 ### Semantyka scalania

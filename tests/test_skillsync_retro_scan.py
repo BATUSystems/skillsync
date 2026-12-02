@@ -2062,7 +2062,7 @@ class CrossProjectSelection(CrossBase):
         self.excluding(['~no-such-user-zz/x'])
         data = self.cross([sig('S1', 'flaky')], code=2)
         self.assertEqual(data['reason'],
-                         'Konfiguracja maszyny: discover_exclude zawiera ścieżkę, której nie da się rozwiązać')
+                         'Machine config: discover_exclude contains a path that cannot be resolved')
         self.assertNotIn(str(self.base), json.dumps(data))
 
     def test_wrong_discover_exclude_type_is_blocked_with_a_fixed_reason(self):
@@ -2070,7 +2070,7 @@ class CrossProjectSelection(CrossBase):
         for bad in ('archive', [1], ['']):
             self.excluding(bad)
             data = self.cross([sig('S1', 'flaky')], code=2)
-            self.assertEqual(data['reason'], 'Konfiguracja maszyny: discover_exclude musi być listą niepustych ścieżek')
+            self.assertEqual(data['reason'], 'Machine config: discover_exclude must be a list of non-empty paths')
             self.assertNotIn(str(self.base), json.dumps(data))
 
     def test_project_and_its_worktree_count_once(self):
@@ -2154,7 +2154,7 @@ class CrossProjectHardening(CrossBase):
                                                                                    side_effect=error)],
                                              extra=['--cross-project'])
                 self.assertEqual((code, data['status']), (2, 'BLOCKED'))
-                self.assertEqual(data['reason'], 'Konfiguracja maszyny jest nieczytelna')
+                self.assertEqual(data['reason'], 'Machine config is unreadable')
                 self.assertNotIn(str(self.base), json.dumps(data))
                 self.assertNotIn('secret-config', json.dumps(data))
 
@@ -2240,7 +2240,7 @@ class UnexpectedForeignErrors(WorktreeBase):
         error = OSError(13, 'Permission denied', str(self.base / 'charakterystyczny-fragment'))
         code, data = self.in_process([sig('S1', 'flaky')], [mock.patch.object(retro_scan, '_scan', side_effect=error)])
         self.assertEqual((code, data['status']), (2, 'BLOCKED'))
-        self.assertEqual(data['reason'], 'Błąd odczytu pliku')
+        self.assertEqual(data['reason'], 'File read error')
         self.assertNotIn('charakterystyczny', json.dumps(data))
 
     def cross_setup(self):

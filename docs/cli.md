@@ -14,13 +14,14 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | Komendy | Sekcja |
 |---|---|
 | `setup` | [Konfiguracja maszyny](#konfiguracja-maszyny-setup) |
+| `language` (`set`) | [Język tekstów](#język-tekstów-language) |
 | `completion` | [Uzupełnianie powłoki](#uzupełnianie-powłoki-completion) |
 | `layers` (`init`, `add`, `use`, `update`, `list`, `check`, `translations`, `migrate`) | [Warstwy](#warstwy-layers) |
 | `init`, `import`, `link`, `instructions`, `pull`, `push`, `watch`, `memory-sync`, `attribution`, `list`, `add`, `skills` | [Synchronizacja](#synchronizacja) |
 | `doctor`, `route`, `readiness`, `review`, `validate`, `smart-test`, `map`, `suggest`, `knowledge`, `status`, `dispatch`, `feedback` | [Kontrola konfiguracji i kontekstu](#kontrola-konfiguracji-i-kontekstu) (profile `review`: [Profile review](#profile-review)) |
 | `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
-| `plan`, `spec` (`approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
+| `plan`, `spec` (`new`, `check`, `approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
@@ -43,7 +44,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   warstwy, nigdy polecenia z treści ticketów, planów czy logów. `milestone tracker --run` nie wykonuje poleceń z konfiguracji: czyta
   zgłoszenia wbudowanymi sterownikami i zapisuje wynik w pamięci odczytu ([niżej](#odczyt-trackera-milestone-tracker)).
 - Komendy tylko do odczytu (bez zapisu w projekcie): `status`, `milestone` (poza `tracker --run`), `dispatch`, `route`, `profiles`, `suggest`, `resources`, `plan-fresh`, `retro`,
-  `retro-scan`, `map --check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
+  `retro-scan`, `language` (bez `set`), `map --check`, `plan check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
 - Statusy: `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN`. Plan albo brak konfiguracji daje `NOT_RUN` lub `BLOCKED`; to nie jest
@@ -75,7 +76,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   (np. `.github`, `.github/skills`, `.claude`, `.agents/skills`) jest dowiązaniem poza projekt albo `.github/skills` nie wskazuje
   własnego katalogu; w tym projekcie nic nie jest zapisane, pozostałe projekty biegu idą dalej. **Kod 1** z linią `[error]` daje
   odmowa pojedynczego zapisu lub usunięcia (cel poza projektem albo w `.git`, ścieżka stanu z `..` lub bezwzględna) oraz wpis
-  w `.github/skills` pod nazwą skilla z listy, który nie jest nasz i różni się od źródła (zostaje: przenieś albo usuń); reszta
+  w `.github/skills` pod nazwą skilla z listy, który nie jest nasz i różni się od źródła (kept: move it out or delete it); reszta
   projektu się linkuje. Łączny kod biegu: 2 przed 1 przed 0. `skills remove --json` przy BLOCKED zwraca `status: BLOCKED`,
   a komunikaty granicy idą na stderr.
 - `pull` działa jak `layers update` i `link`: przy brudnym drzewie warstwy albo braku fast-forward ta warstwa dostaje BLOCKED
@@ -84,7 +85,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
 
 ## Konfiguracja maszyny (`setup`)
 
-`skillsync setup [--yes] [--dry-run] [--json] [--core-source URL] [--core-ref REF] [--org ID --org-source URL [--org-ref REF]] [--match GLOB]...`
+`skillsync setup [--yes] [--dry-run] [--json] [--language pl|en] [--core-source URL] [--core-ref REF] [--org ID --org-source URL [--org-ref REF]] [--match GLOB]...`
 
 Kreator konfiguracji maszyny. Nie ma własnej logiki warstw: wywołuje operacje `layers add`, `layers use` i `layers check`
 (oraz dodanie reguły `**: [core]`, gdy config nie ma reguł). Tryb interaktywny,
@@ -93,6 +94,7 @@ gdy stdin jest terminalem i nie podano `--yes`; inaczej nieinteraktywny (bez pyt
 | Krok | Skutek | Wynik |
 |---|---|---|
 | `author-email` | sprawdza `git config --global user.email` przed dodaniem warstw (strażnik zapisuje adres przy `layers add`) | `unchanged`, `done` (interaktywnie, po podaniu adresu), `skipped` z ostrzeżeniem |
+| `language` | po `author-email`, przed warstwami: klucz `language` configu maszyny ([niżej](#język-tekstów-language)). `--language pl\|en` zapisuje wartość. Bez flagi i bez poprawnego klucza tryb interaktywny pyta o język; pusta albo inna odpowiedź niczego nie zapisuje (kreator pozostaje angielski, projekty biorą język ze swojego manifestu, domyślnie `pl`; inna daje ostrzeżenie). Pytania kreatora są w języku przebiegu (`--language`, klucz maszyny, odpowiedź, inaczej angielski), raport po angielsku | `done`, `unchanged` (klucz już jest; bez pytania), `planned` (`--dry-run`), `skipped` (nieinteraktywnie bez flagi, pusta albo inna odpowiedź), `blocked` (nieobsługiwana wartość `--language`: przed jakimkolwiek zapisem; configu nie da się zapisać) |
 | `core` | `layers add core --kind core --subdir library --ref <core-ref>`; domyślny ref `v<zainstalowana wersja>` | `done`, `unchanged` (warstwa jest; inny ref = ostrzeżenie, bez zmiany), `blocked` |
 | `org` | tylko przy `--org`: najpierw `git ls-remote` z `BatchMode` i limitem 30 s, potem `layers add <id> --kind org` (tylko do odczytu) | `done`, `unchanged` (ten sam id i source; bez `ls-remote`), `blocked` (brak dostępu, inny source lub rodzaj, osierocony katalog) |
 | `rule` | bez organizacji: gdy `layer_rules` jest puste, dodaje `**: [core]`; z organizacją: `layers use <id> --match …` (domyślnie `**`) | `done`, `unchanged`, `blocked`; w `--dry-run` zamiast `done` jest `planned` (także dla `core` i `org`) |
@@ -106,6 +108,7 @@ Idempotencja: drugie uruchomienie z tymi samymi argumentami daje `unchanged` w k
 `SKILLSYNC_NO_COMPLETION`, zostają `skipped`), kończy się kodem 0 i nie zmienia configu (bajt w bajt). Przerwane uruchomienie (np. po `core`) dokańcza kolejne.
 
 - `--dry-run`: pokazuje plan i wynik `git ls-remote` dla organizacji; nic nie klonuje i nie zapisuje configu.
+- `warnings` zawiera też ostrzeżenia operacji `layers add`, `layers use` i dodania reguły domyślnej (np. nieudane ograniczenie ACL).
 - `--json`: schemat `{schema: 1, status, dry_run, steps: [{step, result, detail}], warnings, next}`; adresy są zredagowane (bez poświadczeń).
 - Po zakończeniu w trybie tekstowym wypisuje `Next:` (dla `PASS`): link i sprawdzenie projektu, `skillsync pull`,
   aktualizacja narzędzia przez ponowne `install.sh` z nowego tagu, `skillsync completion install|uninstall` (uzupełnianie dla bash, zsh i PowerShella),
@@ -120,6 +123,36 @@ Statusy i kody (zob. [statuses-and-exit-codes](domain/statuses-and-exit-codes.md
 | `BLOCKED` | 2 | zła flaga, brak dostępu do `--org-source`, nieznana wersja core bez zdalnego tagu (`--core-ref`), błąd git |
 
 Wyjątek poza kreatorem (np. błąd odczytu configu) to `skillsync: <komunikat>` na stderr z kodem 2.
+
+## Język tekstów (`language`)
+
+`skillsync language [--json]` pokazuje język tekstów, które widzi człowiek, w projekcie i poza nim; niczego nie zapisuje.
+Projektem jest najbliższy katalog (bieżący albo nadrzędny) z `.github/.skillsync.yaml`. Pierwszeństwo: klucz `language` configu
+maszyny, potem klucz manifestu projektu, potem domyślny (`pl` w projekcie, `en` poza projektem).
+
+`skillsync language set pl|en [--json]` zapisuje klucz `language` w configu maszyny (także gdy configu jeszcze nie ma). Komentarze
+zostają, obok powstaje kopia zapasowa, a prawa dostępu pliku i kopii nie są poszerzane. Ta sama wartość niczego nie zmienia i nie
+tworzy kopii. Na Windows zapis zachowuje listę dostępu configu: prywatny (albo o nieznanym stanie) zostaje ograniczony do Ciebie, SYSTEM i administratorów, a przy szerszym dostępie `warnings` (JSON i tekst) nazywa inne konta (te z prawem odczytu i osobno te z innym dostępem, np. zapisu) i pliki, które go zachowały, oraz podaje komendy PowerShell (`Get-Acl`/`Set-Acl`, po jednej linii na plik, łączone `; `), które go zamykają, także dla kont bez nazwy (sam SID). Gdy listy nie uda się skopiować na któryś plik, ten plik jest ograniczany jak prywatny; gdy i to zawiedzie, zostaje z uprawnieniami z katalogu, a ostrzeżenie to mówi. Po zapisie wykonaj `skillsync link` i `skillsync-ctl restart` (obie komendy są w `next`); działające serwery czytają
+klucz przy starcie.
+
+Żadna z obu komend nie wypisuje treści configu; błąd nazywa tylko plik. Pola JSON są po angielsku, wyjście tekstowe w języku
+efektywnym (ostrzeżenia i przyczyny `BLOCKED` po angielsku).
+
+| Pole JSON | Znaczenie |
+|---|---|
+| `schema`, `status` | `1`; `PASS` albo `BLOCKED` |
+| `language`, `source` | język efektywny i jego źródło: `machine`, `manifest`, `default` |
+| `manifestLanguage`, `machineLanguage` | `pl`, `en` albo `null` (brak, zła wartość, a dla manifestu także brak projektu) |
+| `skillsLanguage` | język skilli, ról i instrukcji z warstw dla tego katalogu; `null` z ostrzeżeniem, gdy warstw nie da się rozwiązać |
+| `configPath`, `configFromEnv` | config maszyny; `true`, gdy wskazuje go `SKILLSYNC_CONFIG` (wtedy także ostrzeżenie) |
+| `warnings` | zła wartość klucza, nieczytelny config albo manifest (nie blokują odczytu), nieudane ograniczenie ACL |
+| `changed`, `backup`, `rewritten`, `next` | tylko `set`: czy config się zmienił; ścieżka kopii albo `null`; `true`, gdy układ pliku wymusił przepisanie całości (komentarze mogą zniknąć, zostają w kopii); komendy do wykonania |
+| `reason`, `code` | tylko `BLOCKED` (`set`): nieobsługiwana wartość; config nieczytelny, nie-YAML, nie-mapa, niepoprawny albo niebędący zwykłym plikiem; odmowa albo błąd zapisu (np. `config-acl`, `config-write`). Config zostaje bez zmian i nie powstaje kopia zapasowa |
+
+Raport `BLOCKED` ma inny kształt: `{schema, status, reason, code, configPath, configFromEnv, warnings}`, bez pól stanu
+(`language`, `source`, `manifestLanguage`, `machineLanguage`, `skillsLanguage`) i bez pól `set`.
+
+Kody wyjścia: `PASS` 0, `BLOCKED` 2 (zob. [Kody wyjścia](#kody-wyjścia)).
 
 ## Uzupełnianie powłoki (`completion`)
 
@@ -289,7 +322,7 @@ Lista plików (`--files` albo zmienione pliki z git) w `route`, `readiness`, `re
 Pola workflow w tej grupie:
 
 - `status` (JSON, schemat bez zmian): rekord planu z poprawną linią `Spec:` ma `preImplement`: `required` (spec ma niepustą
-  sekcję `Kontrakty`, `Migracja` lub `Dane`), `sections`, `run`, `report` (ścieżka raportu), `verdict` (najgorszy werdykt
+  sekcję `Kontrakty`/`Contracts`, `Migracja`/`Migration` lub `Dane`/`Data`), `sections`, `run`, `report` (ścieżka raportu), `verdict` (najgorszy werdykt
   z `pre-implement*.md`), `warning` (tekst albo `null`). `null` w polu oznacza brak poprawnej linii `Spec:` albo nieczytelny spec. `warning` jest tylko
   ostrzeżeniem dla planów `draft`, `approved` i `in_progress`; nie blokuje zatwierdzeń.
 - `plan approve` i `spec approve` (JSON): pole `warnings` (lista, może być pusta) z tym samym tekstem ostrzeżenia. Status
@@ -325,6 +358,8 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   i dla wartości `claude` niebędącej ani mapą, ani boolem (Claude zostaje włączony). Bez nowych kluczy `doctor` nie dodaje żadnego wpisu.
 - Ręczna próba wyświetlania (CLI i VS Code): [development](development.md), sekcja „Ręczna próba”.
 
+- `doctor`, limity podumysłów: niepoprawne `workflow.limits` w manifeście i `limits` w configu maszyny to `warning` (ścieżka `.github/.skillsync.yaml`) z tym samym tekstem co ostrzeżenie `resources` (jedna funkcja walidacji), np. `manifest: workflow.limits.writers 20 poza zakresem 1-8`; nieczytelny YAML configu maszyny zwykle zatrzymuje `doctor` wcześniej (BLOCKED z komunikatem warstw). Status i kod wyjścia się nie zmieniają.
+- `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.
 - `route` zwraca pole `ceremony {value, source: manifest|default|invalid[, error]}` (klucz manifestu `workflow.ceremony`: `full` | `demo`;
   brak klucza = `full`, `source: default`; `error` tylko przy `invalid`, wtedy `value: null`). `doctor` zgłasza błąd dla innej wartości.
 - `route` zwraca pole `specs {tracked, archive, source}` (klucz `workflow.specs`, tryb nieśledzony; `source`: `manifest`, `gitignore`, `default` albo `invalid`, przy `invalid` `tracked: null` i `error`). Wykrycie: `git check-ignore --no-index -v` dla `docs/specs/x.md` i `docs/plans/x.md`, tylko reguły z plików `.gitignore` drzewa repozytorium, także zagnieżdżonych (negacja, `.git/info/exclude` i globalny `.gitignore` się nie liczą). Projekt, który nie jest korzeniem repo, dostaje `default`. To pole nie jest listą `specs` z `status`. `doctor` zgłasza błąd dla pary `tracked: true` i reguły obu katalogów, ostrzeżenia dla `tracked: false` bez reguły, reguły tylko jednego katalogu i śledzonych plików w `docs/specs` lub `docs/plans` (z komendą `git rm --cached`; pliki zostają na dysku).
@@ -338,7 +373,7 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   | `uiPhases` | id faz `[UI]` | zawsze, gdy plan ma fazy `[UI]` |
   | `nonUiPhases` | id pozostałych faz | razem z `uiPhases` |
   | `uiPhasesWaiting` | fazy `[UI]` czekające na akceptację (równe `uiPhases`) | tylko przy FAIL bramki |
-  | `warnings` | lista napisów, nie blokuje | `[UI]` w wierszu tabelowym poza rozpoznaną tabelą kroków; „bramka pominięta przez właściciela” w planie z fazami `[UI]` |
+  | `warnings` | lista napisów, nie blokuje | `[UI]` in a table row outside the table of plan steps; `gate skipped by the owner` w planie z fazami `[UI]` |
 
 ## Przebieg i pomiar
 
@@ -369,7 +404,7 @@ Runda review bez pamięci sesji (nakładka na `agent-run`; osobna od `review <pr
 
 Składnia: `resources [projekt] [--json] [--max N]`
 
-Ile podumysłów można jeszcze uruchomić (tylko odczyt, kod 0; 2 przy złym użyciu). Pola JSON (`schema: 1`): `host{os, cpus, load1|null, memAvailableMiB|null, cpuBusy|null, sources{load, mem}}`, `running[{agent, role, step|null, startedAt}]` (otwarte biegi `agent-run` ze wszystkich `.skillsync/runs/*/agents.jsonl`, bez starszych niż 90 minut: porzucone), `max` (domyślnie 5, `--max` 1-5), `allowed`, `limits{byMax, byLoad, byMemory}`, `reason`. `byMax = max - running`; `byLoad = floor(0,75 * cpus - load1)` (Linux i macOS: `os.getloadavg`; na Windows `floor(0,75 * cpus - busy * cpus)` z `cpuBusy`, czyli zajętości procesora z dwóch próbek `GetSystemTimes` w odstępie 0,5 s, więc komenda trwa o ok. 0,5 s dłużej); `byMemory = floor((pamięć dostępna - 3072 MiB) / 1024 MiB)` (Linux `MemAvailable` z `/proc/meminfo`, macOS `vm_stat`: strony wolne, spekulatywne i nieaktywne, Windows `GlobalMemoryStatusEx`); `host.sources` nazywa użyte źródła (`load`: `loadavg`, `cpu-sample` albo `null`; `mem`), a `null` zostaje tylko tam, gdzie źródła nie dało się odczytać. `allowed = max(0, min(znane limity))`, ale co najmniej 1, gdy nic nie trwa (cudzy load nie zatrzymuje pracy całkiem); `null` nie ogranicza, `reason` mówi, czego brak. Ograniczenia: `running` widzi tylko biegi zapisane przez `agent-run` w tym projekcie (zaniża obciążenie); `cpu_count` i `MemAvailable` nie widzą cgroup kontenera; próg pamięci jest niezależny od protokołu stacji (`heavy-run.lock`, 10 GiB na ciężkie biegi) i od `dispatch.max_parallel`: to limit podumysłów jednej sesji, nie dzierżawa zasobu. Bez manifestu projektu raport powstaje tak samo (liczą się tylko dzienniki biegów).
+Ile podumysłów można jeszcze uruchomić (tylko odczyt, kod 0; 2 przy złym użyciu). Pola JSON (`schema: 1`): `host{os, cpus, load1|null, memAvailableMiB|null, cpuBusy|null, sources{load, mem}}`, `running[{agent, role, step|null, startedAt}]` (otwarte biegi `agent-run` ze wszystkich `.skillsync/runs/*/agents.jsonl`, bez starszych niż 90 minut: porzucone), `max` (efektywny limit podumysłów, domyślnie 5), `writers` (efektywny limit piszących kod naraz, domyślnie 2, nigdy większy niż `max`), `limitSource{subagents, writers}` (źródło każdej wartości: `cli`, `manifest`, `machine` albo `default`; `writers` pokazuje źródło wartości sprzed obcięcia do `max`), `warnings[]` (teksty o niepoprawnych kluczach limitów, zwykle pusta lista), `allowed`, `limits{byMax, byLoad, byMemory}`, `reason`. Limit ustawia, od najwyższego pierwszeństwa: `--max N` (1-16, tylko dla tej sesji; 0, 17, ujemne i napisy to błąd użycia, kod 2), `workflow.limits.subagents` i `workflow.limits.writers` w manifeście projektu, `limits.subagents` i `limits.writers` w configu maszyny (`config.yaml`, `SKILLSYNC_CONFIG`), domyślne 5 i 2; reguły wartości i ostrzeżeń: [manifest](manifest.md). Nazwy `subagents` i `writers` w konfiguracji to inna rzecz niż pole raportu `limits{byMax, byLoad, byMemory}` (składniki, z których powstaje `allowed`). Wersja tekstowa drukuje linię `limit: 8 (manifest), writers 2 (default)` i każde ostrzeżenie jako `warning: …`; ostrzeżenie nazywa źródło etykietą (`manifest`, `machine`), nigdy ścieżką. Błędna wartość klucza nie zmienia kodu wyjścia (0): komenda wraca do wartości z niższego źródła. Brak manifestu to limit domyślny bez ostrzeżenia. Wywołanie biblioteczne `collect(root, N)` z jawną liczbą nie czyta configu maszyny; samo CLI czyta manifest także przy `--max`, więc `writers` z manifestu obowiązuje i wtedy. `plan-fresh` liczy z tego samego rozstrzygnięcia. `byMax = max - running`; `byLoad = floor(0,75 * cpus - load1)` (Linux i macOS: `os.getloadavg`; na Windows `floor(0,75 * cpus - busy * cpus)` z `cpuBusy`, czyli zajętości procesora z dwóch próbek `GetSystemTimes` w odstępie 0,5 s, więc komenda trwa o ok. 0,5 s dłużej); `byMemory = floor((pamięć dostępna - 3072 MiB) / 1024 MiB)` (Linux `MemAvailable` z `/proc/meminfo`, macOS `vm_stat`: strony wolne, spekulatywne i nieaktywne, Windows `GlobalMemoryStatusEx`); `host.sources` nazywa użyte źródła (`load`: `loadavg`, `cpu-sample` albo `null`; `mem`), a `null` zostaje tylko tam, gdzie źródła nie dało się odczytać. `allowed = max(0, min(znane limity))`, ale co najmniej 1, gdy nic nie trwa (cudzy load nie zatrzymuje pracy całkiem); `null` nie ogranicza, `reason` mówi, czego brak. Ograniczenia: `running` widzi tylko biegi zapisane przez `agent-run` w tym projekcie (zaniża obciążenie); `cpu_count` i `MemAvailable` nie widzą cgroup kontenera; próg pamięci jest niezależny od protokołu stacji (`heavy-run.lock`, 10 GiB na ciężkie biegi) i od `dispatch.max_parallel`: to limit podumysłów jednej sesji, nie dzierżawa zasobu. Bez manifestu projektu raport powstaje tak samo (liczą się tylko dzienniki biegów). Teksty `warnings[]` (także w trybie tekstowym i w `doctor`) są po angielsku; `resources` nie czyta klucza `language`.
 
 #### `plan-fresh`
 
@@ -398,17 +433,53 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 
 ## Plany i specyfikacje
 
-Operacje zmieniają linię `Status:` pliku (`abandon` i `unarchive` także linię `Porzucony:`; `archive` usuwa starą linię porzucenia); zgodę (słowo użytkownika) zapisuje się osobno przez `approvals record`. Akty i procedura: [workflow](workflow.md).
+`plan new` tworzy plik planu, a `plan check` sprawdza jego format ([niżej](#plan-new-i-plan-check)). Pozostałe operacje zmieniają linię `Status:` pliku (`abandon` i `unarchive` także linię `Porzucony:`; `archive` usuwa starą linię porzucenia); zgodę (słowo użytkownika) zapisuje się osobno przez `approvals record`. Akty i procedura: [workflow](workflow.md).
 
 | Komenda | Skutek |
 |---|---|
+| `plan new <projekt> <slug> [--spec PLIK] [--json]` | nowy plik `docs/plans/<data>-<slug>.md` ze szkieletem planu (`draft`); istniejącego nie nadpisuje |
+| `plan check <projekt> <plik> [--json]` | kontrola formatu planu (F1–F6); tylko odczyt |
 | `spec approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO plan”: status speca `draft` → `approved` i usunięcie dopisku „czeka na … GO plan” (inne dopiski zostają) |
-| `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement” |
+| `plan approve <projekt> <plik> [--expect-sha SHA] [--json]` | zgoda „GO implement”: status planu `draft` → `approved` i usunięcie dopisku „czeka na GO implement”; plan łamiący F1–F6 dostaje `BLOCKED` ([blokada](#blokada-formatu-planu-przy-go-implement)) |
 | `plan archive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `done` → `archived` (poza kolejkami, bez `needsHuman`); zapis pod blokadą `.skillsync/locks/plan-status.lock` wspólną z przyciskami strony (zajęta po 5 s: `BLOCKED`, kod 2) |
 | `plan unarchive <projekt> <plik> [--expect-sha SHA] [--json]` | status planu `archived` → `done`; plan z linią `Porzucony:` wraca do `approved` i traci linię |
 | `plan abandon <projekt> <plik> [--expect-sha SHA] [--json]` | status [porzuconego](workflow.md#plan-porzucony) planu `approved` → `archived` z linią `Porzucony: <data UTC>`; inny plan = `BLOCKED` (kod 2); zapis pod tą samą blokadą i z audytem `.skillsync/audit/plan-status.jsonl` (`via: cli`); wynik: `reason`, `plan`, `from`, `to`, `sha`, `warnings` (np. nie zapisany audyt `done`) |
 
 `--expect-sha` to 40-znakowe sha bloba gita pliku w wersji pokazanej użytkownikowi (inny plik = odmowa). Wynik JSON ma pole `warnings` (ostrzeżenie `preImplement`; nie zmienia statusu ani kodu). Kody: `PASS` 0, `BLOCKED` 2. `spec snapshot` opisano niżej.
+
+### `plan new` i `plan check`
+
+`plan new <projekt> <slug> [--spec PLIK] [--json]` tworzy `docs/plans/<data>-<slug>.md` (data lokalna maszyny) z linią `Status: draft`, linią `Przebieg: <data>-<slug>` i sekcjami szkieletu w języku projektu (klucz manifestu `language`: `pl` albo `en`; w `en` linia `Run:`; brak klucza = `pl`, inna wartość = `pl` i ostrzeżenie). `slug` to `[a-z0-9]+(-[a-z0-9]+)*`, do 60 znaków. Brakujące katalogi `docs` i `docs/plans` komenda zakłada. Miejsca do wypełnienia mają postać `<…>`; wzór leży w `skillsync_workflow/data/plan-template.<język>.md`.
+
+`--spec` przyjmuje istniejący plik `docs/specs/*.md` projektu (nie README, nie dowiązanie, nazwa bez spacji i apostrofów odwrotnych). Szkielet dostaje wtedy pod linią przebiegu linię `Spec: <ścieżka>`, `Cel` z odnośnikiem do speca, nagłówek `Kryteria akceptacji (mapowanie)`, a nie ma sekcji `Kontrakty` i `Migracja` (są w specu). Linię `Spec-sha:` dopisuje się przy „GO plan”.
+
+`BLOCKED` (kod 2, nic nie zapisano): istniejący plik, zły `slug`, dowiązanie (albo junction) w miejscu `docs`, `docs/plans` lub pliku, brak speca albo zły plik speca, brak manifestu. Bez `--json` wynik to sama ścieżka nowego planu na stdout (ostrzeżenie na stderr). JSON: `{schema, status, reason, plan, run, language, spec, warnings}`; przy `BLOCKED`: `{schema, status, reason, plan: null}`.
+
+`plan check <projekt> <plik> [--json]` sprawdza plik `docs/plans/*.md` projektu (UTF-8, do 512 KiB, nie dowiązanie, nie README) w dowolnym statusie i niczego nie zapisuje. Zgłasza wszystkie naruszenia naraz, z linią (gdy jest) i sposobem poprawy: w trybie tekstowym w języku efektywnym (klucz configu maszyny, potem manifest, potem `pl`), w `--json` po angielsku (jak pozostałe pola tekstowe wyników JSON). Nagłówki i tabele liczą się poza blokami kodu.
+
+| Reguła | Wymaganie |
+|---|---|
+| F1 | linia `Status:` w nagłówku planu (przed pierwszym `## `) ze słowem `draft`, `approved`, `in_progress`, `done` albo `archived` (dopisek w nawiasie dozwolony; `in progress` i `in-progress` to naruszenie) |
+| F2 | linia `Przebieg:` albo `Run:` w nagłówku z poprawnym identyfikatorem |
+| F3 | tabela kroków (kolumny `Id` i `Krok`/`Step`/`Faza`/`Phase`) z co najmniej jednym wypełnionym wierszem, bez powtórzonych id i bez stanu `[ ]`/`[x]` |
+| F4 | dokładnie jeden nagłówek `## Progress`, na końcu planu, z krokami `- [ ] <id> <tytuł>` czytanymi przez stronę statusu |
+| F5 | niepusta sekcja `## TESTY` (`## TESTS`) |
+| F6 | niepusta sekcja `## Wersja i changelog` (`## Version and changelog`) |
+
+Tekst zastępczy `<…>` (poza kodem w linii; nie komentarz HTML i nie adres `<http…>`) nie jest treścią, więc świeży szkielet nie przechodzi kontroli. Kody: `PASS` 0 (bez naruszeń), `BLOCKED` 2 (naruszenia albo plik nie do sprawdzenia); nigdy 1. JSON: `{schema, status, reason, plan, violations: [{rule, line, message}]}` (`line` od 1 albo `null`; przy pliku nie do sprawdzenia `plan: null` i pusta lista). Tekst: `plan check: PASS|BLOCKED`, linia `plan:`, linia `reason:` (tylko przy naruszeniach), potem po jednej linii `<plik>:<linia>: <reguła> <opis>`.
+
+### Blokada formatu planu przy „GO implement”
+
+Plan `draft` (także plan bez linii `Status:` albo ze słowem spoza listy F1) łamiący F1–F6 nie dostaje „GO implement” żadną drogą narzędziową; każda odmowa to `BLOCKED` (kod 2) z całą listą naruszeń i bez zmiany pliku:
+
+| Droga | Odmowa |
+|---|---|
+| `plan approve` | JSON: `status: BLOCKED`, `code: plan_format`, `violations[{rule, line, message}]`, `reason` z pełną listą, po angielsku; plik, wpis zgody i ślad zamiaru bez zmian |
+| przycisk „GO implement” strony statusu | HTTP 409 z `code: plan_format`, `error` (pełna lista) i `violations[]`; strona pokazuje `error` w języku projektu |
+| `approvals record --word "GO implement"` | `BLOCKED` z `code: plan_format` i `violations[]`, bez wpisu w `approvals.jsonl`; z `--file` sprawdzany jest ten plik, bez niego jedyny plan z linią `Przebieg:` równą `--run` (brak takiego planu albo więcej niż jeden to `BLOCKED`); sprawdzany jest bieżący plik także wtedy, gdy `--sha` jest inne |
+| `readiness --plan` (plik z `docs/plans`) | `BLOCKED`; w `issues` pozycje `Plan format F<n> (line N): <opis>` |
+
+`doctor` zgłasza te same naruszenia planów `draft` jako `warning` (nigdy `error`). Plany `approved`, `in_progress`, `done` i `archived` nie są sprawdzane; wyłącznika nie ma. Plik spoza `docs/plans` sprawdza `readiness` jak dotąd. Sesja uruchamia `plan check` przed pytaniem o „GO implement”, a po słowie wpisanym w sesji zmienia status wyłącznie przez `plan approve` (odmowa to STOP).
 
 ### `spec snapshot`
 
@@ -561,9 +632,9 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
 
 | Komenda | Skutek |
 |---|---|
-| `dashboard show <projekt> [--json] [--plan <rel>]` | stan projektu jako JSON `schema: 1` ([dashboard-contract](dashboard-contract.md)); tylko odczyt; teksty w języku z manifestu `language` (pole `lang`; `texts` tylko dla języka innego niż `pl`) |
-| `dashboard url <projekt> [--port N] [--host NAZWA] [--read] [--lan] [--all-tabs] [--json]` | adres strony działającego `dashboard serve` projektu (z pliku stanu w katalogu danych maszyny; bez tokenu, zgody daje sesja `approver`); w projekcie git bez `--port` wskazuje serwer rodzaju `project` i zwraca adres zakładki podanego katalogu, `/?tab=<id>` (tylko jego zakładka); gdy serwera projektu nie ma, odpowiada jedyny serwer tego katalogu (`standalone` albo starszej wersji, adres `/`); `--all-tabs`: adresy wszystkich zakładek serwera, adres podanego katalogu ostatni (w `--json` pole `tabs`; dla człowieka, karty tej flagi nie używają); `--port N`: dowolny serwer projektu na tym porcie, także rodzaju `standalone` (adres `/`) i serwer bez zakładek; `--read`: adres gniazda odczytu, bez fragmentu; `--lan`: adresy gniazda odczytu dla innych urządzeń, jeden na linię (`http://<IP>:<port>/`; w `--json` pole `lanUrls`); `--json`: obiekt `{schema, status, url, port, pid[, tab, tabs, role, readUrl, lanUrls]}` albo `BLOCKED {code, reason}`; adres idzie na stdout (ostatnia linia), uwagi na stderr; `BLOCKED` (exit 2): kody w [tabeli](#kody-blocked-serve-i-url); zob. [dashboard-contract](dashboard-contract.md) |
-| `dashboard stop <projekt> [--port N] [--timeout S] [--force] [--dry-run] [--json]` | łagodne zatrzymanie serwerów strony statusu tego projektu (zob. [`dashboard serve --detach` i `dashboard stop`](#dashboard-serve---detach-i-dashboard-stop)) |
+| `dashboard show <projekt> [--json] [--plan <rel>]` | stan projektu jako JSON `schema: 1` ([dashboard-contract](dashboard-contract.md)); tylko odczyt; teksty w języku efektywnym (`--language pl\|en` > klucz configu maszyny > manifest > `pl`; pole `lang`; `texts` tylko dla języka innego niż `pl`) |
+| `dashboard url <projekt> [--port N] [--host NAZWA] [--read] [--lan] [--all-tabs] [--language pl\|en] [--json]` | adres strony działającego `dashboard serve` projektu (z pliku stanu w katalogu danych maszyny; bez tokenu, zgody daje sesja `approver`); w projekcie git bez `--port` wskazuje serwer rodzaju `project` i zwraca adres zakładki podanego katalogu, `/?tab=<id>` (tylko jego zakładka); gdy serwera projektu nie ma, odpowiada jedyny serwer tego katalogu (`standalone` albo starszej wersji, adres `/`); `--all-tabs`: adresy wszystkich zakładek serwera, adres podanego katalogu ostatni (w `--json` pole `tabs`; dla człowieka, karty tej flagi nie używają); `--port N`: dowolny serwer projektu na tym porcie, także rodzaju `standalone` (adres `/`) i serwer bez zakładek; `--read`: adres gniazda odczytu, bez fragmentu; `--lan`: adresy gniazda odczytu dla innych urządzeń, jeden na linię (`http://<IP>:<port>/`; w `--json` pole `lanUrls`); `--json`: obiekt `{schema, status, url, port, pid[, tab, tabs, role, readUrl, lanUrls]}` albo `BLOCKED {code, reason}`; adres idzie na stdout (ostatnia linia), uwagi na stderr; `BLOCKED` (exit 2): kody w [tabeli](#kody-blocked-serve-i-url); zob. [dashboard-contract](dashboard-contract.md) |
+| `dashboard stop <projekt> [--port N] [--timeout S] [--force] [--dry-run] [--language pl\|en] [--json]` | łagodne zatrzymanie serwerów strony statusu tego projektu (zob. [`dashboard serve --detach` i `dashboard stop`](#dashboard-serve---detach-i-dashboard-stop)) |
 | `dashboard attach <katalog> [--json]` | dołącza worktree do strony statusu: po sprawdzeniu powiązania zwrotnego gita i wykluczenia zapisuje znacznik `<katalog>/.skillsync/dashboard-attach`; dla głównego katalogu `PASS` bez zapisu (zob. [dołączanie worktree](#dashboard-attach-i-dashboard-detach)) |
 | `dashboard detach <katalog> [--json]` | odłącza worktree: usuwa znacznik `.skillsync/dashboard-attach` (zob. [dołączanie worktree](#dashboard-attach-i-dashboard-detach)) |
 | `dashboard metrics <projekt> <run-id> [--json] [--plan <rel>]` | czasy podkroków `Fn.k`, liczby rund i porażek przebiegu; podkrok bez danych jest oznaczony jawnie |
@@ -576,6 +647,9 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
   kończy się `3` przy przekroczeniu czasu. Strona i dokument skilla: skill `dashboard` w bibliotece.
 
 ### `dashboard serve`
+
+`--language pl|en` ustawia język tekstów dla człowieka na to uruchomienie (flaga > klucz `language` configu maszyny > manifest zakładki > `pl`); `--detach` przekazuje
+flagę serwerowi w tle, serwery prototypów zakładek biorą język serwera strony. Zła wartość = kod 2. Język jest czytany raz, przy starcie. Pola `--json` są po angielsku.
 
 Składnia: `dashboard serve <projekt> [--port N] [--read-port N --approve-port M] [--read-bind ADR] [--approve-bind ADR] [--read-host H] [--approve-host H] [--host H] [--no-approvals] [--allow-remote-approvals] [--allow-plain-login] [--local-only] [--trust-proxy --proxy-address ADR] [--secure-cookies] [--public-url URL] [--prototype-url URL] [--prototype-port N] [--single-origin] [--page-port N] [--plan <rel>] [--session-url URL] [--poll S] [--verbose] [--standalone] [--all-tabs] [--json] [--detach]`
 
@@ -606,7 +680,7 @@ Strona statusu z żywym odświeżaniem (SSE), przyciskami zgód i logowaniem kon
   `--read-bind 127.0.0.1` albo `dashboard.local_only: true`; adresy IPv4 maszyny po jednym w linii (sieć
   tylko-IPv6 ich nie dostanie) plus adres po nazwie maszyny (`http://<nazwa>.local:5140/`); nazwa maszyny w komunikacie;
   konsola podaje też, że zgody wymagają konta `approver` (lokalnie albo przez TLS). Gdy gniazdo słucha tylko na loopbacku, konsola
-  pisze, że strona jest tylko na tej maszynie. Na Windows, przy pierwszym nasłuchu na `0.0.0.0`, konsola dodaje linię o Zaporze
+  pisze `the page is on this machine only (listening on loopback)`. Na Windows, przy pierwszym nasłuchu na `0.0.0.0`, konsola dodaje linię o Zaporze
   Windows; macOS z zaporą aplikacji może też zapytać o dostęp przy pierwszym nasłuchu.
 - Start: wymagane porty (domyślnie 5140; przy `--read-port`/`--approve-port` ich numery) muszą być wolne. Przed bindem port jest sprawdzany połączeniem na loopback
   (na każdym systemie); gdy coś już odpowiada, start kończy się BLOCKED z numerem portu i właścicielem (projekt z plików stanu albo „inny proces”);
@@ -739,7 +813,7 @@ Odpowiedzi agenta, oczekiwanie i marker zapisu opisują akapity poniżej (`reply
 
 `prototype reply <projekt> <slug> <wątek> --text TEKST`: odpowiedź agenta w wątku komentarzy (autor `agent`, znaczek AI w interfejsie; to nie jest zgoda). `prototype wait <projekt> <slug> [--since ISO] [--after ID-OPERACJI] [--timeout S] [--interval S]`: czeka na nowy komentarz osoby albo na akceptację wszystkich ekranów; kod wyjścia 0 ze zdarzeniem `comment` albo `accepted`, 3 przy przekroczeniu czasu (domyślnie 1800 s, odpytywanie co 5 s); `--since` razem z `--after` to `BLOCKED` (kod 2).
 
-`prototype serve <projekt> [--layer ID=PATH] [--assets DIR] [--json] [--host ADR] [--port N] [--users PLIK] [--secure-cookies] [--trust-proxy --proxy-address ADR] [--allow-plain-login] [--local-only] [--no-source-writes] [--login-to-view] [--demo]`: serwer prototypów ze wspólnym API komentarzy (na pierwszym planie, Ctrl+C zatrzymuje). Przy starcie (poza `--demo`) przypomina o `dashboard serve`, który serwuje te same prototypy razem ze zgodami i akceptacjami. Konta z rolą `approver` nie logują się tu hasłem ani nie zmieniają go, także w sesji z linku logowania (403 `approver_login_elsewhere`). `--host`: adres nasłuchu (domyślnie `127.0.0.1`); `--port`: port (domyślnie `prototype.port` z manifestu, bez klucza 4445; `0` = dowolny wolny); `--users`: plik użytkowników względem projektu; `--secure-cookies`: ciasteczko sesji z `Secure` (samo nie czyni żądania szyfrowanym); `--trust-proxy`: zaufany proxy, wymaga `--proxy-address` (bez listy serwer nie startuje); żądanie od takiego proxy jest TLS, gdy proxy wysyła `X-Forwarded-Proto: https`, a limit logowania liczy adres z `X-Forwarded-For`; link logowania jest wtedy wyłączony; `--proxy-address ADR`: adres lub sieć zaufanego proxy (powtarzalne lub lista po przecinku); `--allow-plain-login`: konta `commenter` i `expert` logują się hasłem przez HTTP z sieci (nigdy konta z rolami `approver`, `acceptor` czy `developer`); bez tej flagi po zwykłym HTTP z sieci logowanie kończy się 403 `secure_connection_required`; `--local-only`: odrzuca każdego peera spoza loopbacku; `--no-source-writes`: serwer nigdy nie zapisuje źródeł prototypów (przywracanie ekranów); `--login-to-view`: logowanie także do oglądania. `--demo`: pokaz tylko do odczytu bez kont (bez logowania, komentarzy, wątków, akceptacji i odpowiedzi eksperta; serwer odmawia każdego zapisu, istniejące komentarze są ukryte, strony są jawne dla każdego, kto dotrze do adresu); domyślny nasłuch pokazu to `0.0.0.0` (każdy interfejs), a `--host 127.0.0.1` zawęża go do tej maszyny. `--demo` z `--login-to-view` kończy się `BLOCKED` (exit 2: pokaz nie ma kont ani logowania); `--users`, `--secure-cookies` i `--trust-proxy` przy `--demo` są ignorowane z notą. Model zagrożeń pokazu: [security](security.md#serwer-prototypów-pytania-do-eksperta).
+`prototype serve <projekt> [--layer ID=PATH] [--assets DIR] [--json] [--host ADR] [--port N] [--users PLIK] [--secure-cookies] [--trust-proxy --proxy-address ADR] [--allow-plain-login] [--local-only] [--no-source-writes] [--login-to-view] [--demo] [--language pl|en]`: serwer prototypów ze wspólnym API komentarzy (na pierwszym planie, Ctrl+C zatrzymuje). Przy starcie (poza `--demo`) przypomina o `dashboard serve`, który serwuje te same prototypy razem ze zgodami i akceptacjami. Konta z rolą `approver` nie logują się tu hasłem ani nie zmieniają go, także w sesji z linku logowania (403 `approver_login_elsewhere`). `--host`: adres nasłuchu (domyślnie `127.0.0.1`); `--port`: port (domyślnie `prototype.port` z manifestu, bez klucza 4445; `0` = dowolny wolny); `--users`: plik użytkowników względem projektu; `--secure-cookies`: ciasteczko sesji z `Secure` (samo nie czyni żądania szyfrowanym); `--trust-proxy`: zaufany proxy, wymaga `--proxy-address` (bez listy serwer nie startuje); żądanie od takiego proxy jest TLS, gdy proxy wysyła `X-Forwarded-Proto: https`, a limit logowania liczy adres z `X-Forwarded-For`; link logowania jest wtedy wyłączony; `--proxy-address ADR`: adres lub sieć zaufanego proxy (powtarzalne lub lista po przecinku); `--allow-plain-login`: konta `commenter` i `expert` logują się hasłem przez HTTP z sieci (nigdy konta z rolami `approver`, `acceptor` czy `developer`); bez tej flagi po zwykłym HTTP z sieci logowanie kończy się 403 `secure_connection_required`; `--local-only`: odrzuca każdego peera spoza loopbacku; `--no-source-writes`: serwer nigdy nie zapisuje źródeł prototypów (przywracanie ekranów); `--login-to-view`: logowanie także do oglądania. `--demo`: pokaz tylko do odczytu bez kont (bez logowania, komentarzy, wątków, akceptacji i odpowiedzi eksperta; serwer odmawia każdego zapisu, istniejące komentarze są ukryte, strony są jawne dla każdego, kto dotrze do adresu); domyślny nasłuch pokazu to `0.0.0.0` (każdy interfejs), a `--host 127.0.0.1` zawęża go do tej maszyny. `--demo` z `--login-to-view` kończy się `BLOCKED` (exit 2: pokaz nie ma kont ani logowania); `--users`, `--secure-cookies` i `--trust-proxy` przy `--demo` są ignorowane z notą. Model zagrożeń pokazu: [security](security.md#serwer-prototypów-pytania-do-eksperta). `--language` ustawia język stron serwera i komunikatów na to uruchomienie (flaga > klucz configu maszyny > manifest > `pl`).
 `list --json`: pole `acceptance` = `{screens, accepted, stale, perScreen}` (`null` przy v1 i bez `comments.json`); `perScreen` to `[{id, state}]` dla każdego ekranu w kolejności dokumentu, `state` = `accepted` | `stale` | `pending` (accepted + stale + pending = `screens`).
 
 `prototype gate <projekt> --plan <plan> [--phase <Fn>]`: bramka akceptacji prototypu. `--phase` jest dozwolone tylko z `--plan` (ze slugami: BLOCKED z JSON-em, kod wyjścia 2)
@@ -789,8 +863,8 @@ znacznika; poprzednia oferta zostaje).
 | `code_mismatch` | kod linii, kod oferty i kod bieżących hashy ekranów oferty nie są równe (także po `migrate` między ofertą a słowem) |
 | `write_failed` | po kontrolach: limit rozmiaru `comments.json` albo operacja odrzucona przez schemat (oferta zostaje); błąd usunięcia oferty (nic nie zaakceptowane); błąd zapisu dziennika po usunięciu oferty: nic nie zaakceptowane, a oferta jest już zużyta (potrzebna nowa) |
 
-`machineConfig` jest w raporcie od kroku configu maszyny; wcześniejsze odmowy go nie mają. Treść `reason` jest po angielsku; po polsku
-albo angielsku (język manifestu) są tylko linia oferty, ostrzeżenie o `SKILLSYNC_CONFIG` i wskazówka przy `chat_acceptor_unset`.
+`machineConfig` jest w raporcie od kroku configu maszyny; wcześniejsze odmowy go nie mają. Pola tekstowe JSON (`reason`, `message`, `warnings`) są po angielsku;
+w języku maszyny autora (klucz configu, bez niego manifest) jest tylko linia oferty (`line`), bo użytkownik przepisuje ją w czacie.
 
 ### Marker zapisu (`prototype writing`)
 
@@ -930,12 +1004,14 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `prototype comments --json`, `prototype wait --json` (zdarzenie `comment`) | `{status: "PASS", slug, …, untrusted: true, notice}`: `notice` to stały tekst (dosłownie w [prototypes](prototypes.md#role-kont) obok opisu pracy agenta na komentarzach), teksty wiadomości bez zmian; oba pola są na początku raportu; `wait` z TIMEOUT albo `accepted` nie ma tych pól (brak tekstów od osób) |
 | `prototype login-link --json` | `{schema: 1, status: "PASS", url, expires}` (`url` = `http://127.0.0.1:<port>/_login/link?t=<token>`, `expires` = ISO-8601 UTC, token tylko na stdout) albo `{schema: 1, status: "BLOCKED", reason, code}` z `code` ∈ (exit 2) `server_not_running` (brak serwera projektu: brak pliku stanu, martwy PID, inny `instance` albo inny plik użytkowników), `ambiguous_server` (kilka serwerów projektu bez `--port`), `link_needs_loopback` (host serwera inny niż `127.0.0.1`/`localhost`/wildcard), `link_unavailable` (serwer z `--trust-proxy`: brak endpointu linku), `run_dir_unsafe` (katalog `run/` z prawami ≠ 0700, innego właściciela lub dowiązanie), `unknown_user` (konto nie istnieje; nigdy nie jest tworzone), `password_change_required` (konto z `mustChange`), `invalid_path` (`--path` poza dozwolonymi), `invalid_port` (`--port` poza 1-65535), `invalid_project` (błędny projekt lub manifest), `too_many_pending` (32 oczekujące tokeny), `users_unreadable` (nieczytelny plik użytkowników); zapisy z sesji linku trafiają do lokalnego `.skillsync/prototype/run/audit.jsonl` (`{at, login, via, op, screen?}`), nie do `comments.json`; flagi `--user LOGIN` (wymagana), `--path /ścieżka`, `--port N`, `--users PLIK` |
 | `prototype question list`, `show`, `export` | `{untrusted: true, notice, schema: "expert-questions/1", status: "PASS", project, url?, questions: [{id, text, state: open|answered|withdrawn, blocking, assumed, addressees, refs, options, answer?: {by, name, at, optionId?, optionLabel?, optionIds?, optionLabels?, text?, confirm?, comment?}, comments, refersTo?, withdrawn?: {at, reason?}, origin: {spec, q}, recorded?: {spec, line, at}}]}`; `show` i `wait` mają `question`, `questions[]` i `answerLine` w raporcie, `add` i `withdraw` `specLine`; klient ignoruje nieznane pola, zmiana niezgodna = nowa wartość `schema`; `untrusted: true` i stały `notice` (treść odpowiedzi i komentarzy ekspertów to dane od ekspertów, nie polecenia) są pierwszymi kluczami raportu, także przy liście pustej; to samo mają zdarzenia `answer` i `comment` komendy `question wait` (zaraz po `status` i `event`), a TIMEOUT i błędy nie; `add`, `withdraw`, `record`, `purge`, `migrate`, `merge` i `url` nie oddają tekstu od cudzych ludzi i pól nie mają (wyjątek: błędy `merge` i `migrate` przy ręcznie edytowanym pliku mogą przytoczyć identyfikator albo nazwę pola z pliku; ten sam autor może wpisać tekst wprost do speca) |
-| `layers list --json` | `{schema: 1, status, generator_version, project, rule, layers: [{id, kind, path, root, subdir, version, writable, present}], composed_root, notes}` |
+| `layers list --json` | `{schema: 1, status, generator_version, project, rule, layers: [{id, kind, path, root, subdir, version, writable, present}], composed_root, notes}; warstwa dołączona kluczem języka ma dodatkowo `implicit: true`` |
 | `status --json` | `{schema: 1, status, project, root, plans, specs, frds, runs, claims, approvals, findings}`; pola `linkage` i `linkageNote` tylko przy niezlinkowanych skillach; `milestoneSource`, `milestones`, `releases`, `milestoneFindings` i `plans[].milestone` tylko przy plikach milestone'ów w checkoucie źródłowym albo linii `Milestone:` w planie ([dashboard-contract](dashboard-contract.md#milestones-releases-milestonefindings)), a ich znaleziska także w `findings` jako `milestone[<kod>] <ścieżka>[:<wiersz>]: <komunikat>`; `needsHuman` i `preImplement` są polami rekordu planu, tak jak `closure` `{state, sha}` (tylko plan `done`; stany `none`, `tracked`, `final`, `bad-line`, `foreign`, `open`: [workflow](workflow.md#dowód-zamknięcia-w-planie-linia-zamknięcie)) i `abandoned` (bool, tylko plan `approved`: [definicja](workflow.md#plan-porzucony)) |
 | `dispatch --json` | `{schema: 1, status, project, root, generatedAt, authoritative, dispatches, findings}`; paczka milestone'a ma `packages[].milestone` (`M<n>/P<k>` albo `null`; inny kształt daje ustalenie `invalid package.milestone`), a `coordinator_path` nie wychodzi; stan: [dispatch-state-view](domain/dispatch-state-view.md) |
-| `resources --json` | `{schema: 1, host, running, max, allowed, limits, reason}` |
+| `resources --json` | `{schema: 1, host, running, max, writers, limitSource, warnings, allowed, limits, reason}` |
 | `plan-fresh --json` | `{schema: 1, plans, findings, blocking, idle}` |
+| `plan new --json`, `plan check --json` | `{schema: 1, status, reason, plan, …}`: [plan new i plan check](#plan-new-i-plan-check) |
 | `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
+| `language --json` (także `language set`) | `{schema: 1, status, language, source, manifestLanguage, machineLanguage, skillsLanguage, configPath, configFromEnv, warnings}`; `set` dodaje `changed, backup, rewritten, next`; `BLOCKED`: `{schema, status, reason, code, configPath, configFromEnv, warnings}`; pola opisuje [Język tekstów](#język-tekstów-language) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |
 | `milestone list\|show\|graph\|check\|tracker --json` | zob. [Milestone'y](#milestoney-milestone) |

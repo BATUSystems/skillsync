@@ -1,0 +1,14 @@
+{
+ "readiness.none": "brak",
+ "readiness.unknown": "nieznane",
+ "readiness.reason": "Powód",
+ "readiness.risk": "Ryzyko",
+ "readiness.areas": "Obszary",
+ "readiness.plan": "Plan",
+ "readiness.issues": "Uwagi",
+ "readiness.sections": "Sekcje",
+ "readiness.files": "Pliki",
+ "readiness.note": "Notatka",
+ "readiness.fileExists": "istnieje",
+ "readiness.fileMissing": "brak"
+}

@@ -89,7 +89,7 @@ def _checkout_kind(root):
     if dirs:
         return 'linked' if dirs[0] != dirs[1] else 'main'
     if os.path.lexists(Path(root) / '.git'):
-        raise _Refused('nie da się ustalić typu checkoutu (git zawodzi przy istniejącym .git)')
+        raise _Refused('cannot determine the checkout type (git fails on an existing .git)')
     return 'none'
 
 
@@ -107,9 +107,9 @@ def _read_regular(path):
     except FileNotFoundError:
         return None
     if stat.S_ISLNK(info.st_mode):
-        raise _Refused('cel jest dowiązaniem symbolicznym')
+        raise _Refused('target is a symbolic link')
     if not stat.S_ISREG(info.st_mode):
-        raise _Refused('cel nie jest zwykłym plikiem')
+        raise _Refused('target is not a regular file')
     with open(path, 'rb') as handle:
         return handle.read(MAX_PLAN_BYTES + 1)
 
@@ -128,9 +128,9 @@ def _ensure_dir(path, create):
         os.chmod(path, 0o700)
         return True
     if stat.S_ISLNK(info.st_mode):
-        raise _Refused('katalog docelowy jest dowiązaniem symbolicznym')
+        raise _Refused('target directory is a symbolic link')
     if not stat.S_ISDIR(info.st_mode):
-        raise _Refused('ścieżka docelowa nie jest katalogiem')
+        raise _Refused('target path is not a directory')
     return True
 
 
@@ -177,7 +177,7 @@ def _sources(root, run_id, spec):
     notes = []
     for part in (root / 'docs', root / 'docs' / 'specs', root / 'docs' / 'plans'):
         if part.is_symlink():
-            raise ValueError(f'dowiązanie symboliczne w ścieżce źródeł: {part.relative_to(root)}')
+            raise ValueError(f'symbolic link in the source path: {part.relative_to(root)}')
     found = plan_for_run(root, run_id)
     spec_name = None
     if spec:
@@ -188,11 +188,11 @@ def _sources(root, run_id, spec):
         if linked:
             spec_name = Path(_doc_file(root, linked, 'specs')).name
         else:
-            notes.append('plan nie ma poprawnej linii Spec: (zapisano sam plan)')
+            notes.append('plan has no valid Spec: line (only the plan was saved)')
     if not found and not spec:
-        raise ValueError(f'brak planu z linią Przebieg: {run_id} w docs/plans i brak --spec; nic nie zapisano')
+        raise ValueError(f'no plan with a Przebieg: {run_id} line in docs/plans and no --spec; nothing saved')
     if not found:
-        notes.append('brak planu przebiegu (zapisano sam spec)')
+        notes.append('no plan for the run (only the spec was saved)')
     files = []
     if spec_name:
         files.append(('specs', spec_name, (root / 'docs' / 'specs' / spec_name).read_bytes()))
@@ -200,7 +200,7 @@ def _sources(root, run_id, spec):
         plan_name = Path(found[0]).name
         data = (root / 'docs' / 'plans' / plan_name).read_bytes()
         if len(data) > MAX_PLAN_BYTES:
-            raise ValueError('plan przekracza dozwolony rozmiar')
+            raise ValueError('plan exceeds the allowed size')
         files.append(('plans', plan_name, data))
     return files, notes
 
@@ -261,9 +261,9 @@ def _write_cell(directory, kind, name, data, target, saved, saved_ok, replace):
         return 'skipped', None
     if current is not None and not replace:
         if not saved_ok:
-            raise _Refused(f'{SAVED} nieczytelny, a kopia różni się od źródła; użyj --replace po decyzji człowieka')
+            raise _Refused(f'{SAVED} unreadable and the copy differs from the source; use --replace after a human decision')
         if saved.get(target, {}).get(key) != current_sha:
-            raise _Refused('kopia została zmieniona poza komendą albo nie ma wpisu zapisu; nadpisanie tylko z --replace po decyzji człowieka')
+            raise _Refused('the copy was changed outside the command or has no save entry; overwrite only with --replace after a human decision')
     _ensure_dir(sub, True)
     _atomic_write(sub, name, data)
     return 'written', None
@@ -274,13 +274,13 @@ def _write_target(label, base, parts, create_base, files, saved, saved_ok, repla
     result = {'target': label, 'status': 'PASS', 'reason': None, 'files': []}
     try:
         if not _ensure_dir(base, create_base):
-            raise OSError('katalog niedostępny')
+            raise OSError('directory unavailable')
         directory = _ensure_chain(base, parts, True)
     except _Refused as error:
         result.update(status='BLOCKED', reason=str(error))
         return result
     except OSError:
-        result.update(status='FAIL', reason='katalog celu niedostępny (brak, brak praw albo niezamontowany)')
+        result.update(status='FAIL', reason='target directory unavailable (missing, no permissions, or not mounted)')
         return result
     for kind, name, data in files:
         entry = {'file': f'{kind}/{name}', 'sha': git_blob_sha(data), 'status': None, 'reason': None}
@@ -293,7 +293,7 @@ def _write_target(label, base, parts, create_base, files, saved, saved_ok, repla
         except _Refused as error:
             entry['status'], entry['reason'] = 'BLOCKED', str(error)
         except OSError as error:
-            entry['status'], entry['reason'] = 'FAIL', f'zapis nie powiódł się ({error.__class__.__name__})'
+            entry['status'], entry['reason'] = 'FAIL', f'write failed ({error.__class__.__name__})'
     statuses = {entry['status'] for entry in result['files']}
     result['status'] = 'BLOCKED' if 'BLOCKED' in statuses else 'FAIL' if 'FAIL' in statuses else 'PASS'
     return result
@@ -312,7 +312,7 @@ def snapshot(root, manifest, run_id, spec=None, replace=False):
     """Zapisuje migawkę. `(raport, kod wyjścia)`."""
     root = Path(root).resolve()
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
-        return _blocked('nieprawidłowy --run-id', 'snapshot')
+        return _blocked('invalid --run-id', 'snapshot')
     try:
         files, notes = _sources(root, run_id, spec)
     except (OSError, ValueError) as error:
@@ -325,9 +325,9 @@ def snapshot(root, manifest, run_id, spec=None, replace=False):
         _ensure_chain(root, ('.skillsync', 'runs', run_id), True)
         _ensure_chain(run_dir, ('docs',), True)
     except _Refused as error:
-        return _blocked(f'katalog przebiegu: {error}', 'snapshot', run_id)
+        return _blocked(f'run directory: {error}', 'snapshot', run_id)
     except OSError as error:
-        return _blocked(f'katalog przebiegu niedostępny ({error.__class__.__name__})', 'snapshot', run_id)
+        return _blocked(f'run directory unavailable ({error.__class__.__name__})', 'snapshot', run_id)
     saved, saved_ok = _load_saved(run_dir)
     if replace and not saved_ok:
         saved, saved_ok = {}, True
@@ -381,7 +381,7 @@ def check(root, manifest, run_id, spec=None, to=None):
     """Porównuje sha źródeł z kopiami; bez zapisu. `(raport, kod)`: 0 PASS, 2 BLOCKED."""
     root = Path(root).resolve()
     if not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id):
-        return _blocked('nieprawidłowy --run-id', 'check')
+        return _blocked('invalid --run-id', 'check')
     try:
         files, notes = _sources(root, run_id, spec)
     except (OSError, ValueError) as error:
@@ -401,11 +401,11 @@ def check(root, manifest, run_id, spec=None, to=None):
         outside += bool(counts and state == 'ok')
         targets.append({'target': label, 'status': 'PASS' if state == 'ok' else 'BLOCKED', 'outside_worktree': bool(counts),
                         'path': posix(Path('.skillsync') / 'runs' / run_id / 'docs') if label == 'run' else _home(base),
-                        'reason': {'ok': None, 'mismatch': 'sha różni się od źródła', 'unavailable': 'katalog niedostępny, nie da się zweryfikować'}[state],
+                        'reason': {'ok': None, 'mismatch': 'sha differs from the source', 'unavailable': 'directory unavailable, cannot verify'}[state],
                         'mismatched': bad})
     reasons = []
     if any(target['status'] != 'PASS' for target in targets):
-        reasons.append('są rozbieżne albo niedostępne cele: ' + ', '.join(target['target'] for target in targets if target['status'] != 'PASS'))
+        reasons.append('targets differ or are unavailable: ' + ', '.join(target['target'] for target in targets if target['status'] != 'PASS'))
     else:
         try:
             kind = _checkout_kind(root)
@@ -414,9 +414,9 @@ def check(root, manifest, run_id, spec=None, to=None):
             reasons.append(str(error))
         if kind == 'linked':
             if not outside:
-                reasons.append('połączony worktree bez celu poza worktree (ustaw workflow.specs.archive albo podaj --to <korzeń kopii>)')
+                reasons.append('linked worktree without a target outside the worktree (set workflow.specs.archive or pass --to <copy root>)')
         elif kind and not any(target['outside_worktree'] for target in targets):
-            notes.append('główny checkout bez celu poza nim: sprzątania worktree to nie dotyczy')
+            notes.append('main checkout without a target outside it: does not apply to worktree cleanup')
     code = 2 if reasons else 0
     report = {'schema': SCHEMA, 'status': 'BLOCKED' if code else 'PASS', 'mode': 'check', 'run': run_id,
               'reason': '; '.join(reasons) or None, 'files': [{'file': f'{kind}/{name}', 'sha': git_blob_sha(data)} for kind, name, data in files],
@@ -429,15 +429,15 @@ def check(root, manifest, run_id, spec=None, to=None):
 def _render(report):
     lines = [f'spec snapshot {report.get("mode", "")}: {report["status"]}'.replace('  ', ' ')]
     if report.get('reason'):
-        lines.append(f'  powód: {report["reason"]}')
+        lines.append(f'  reason: {report["reason"]}')
     for target in report.get('targets', []):
         lines.append(f'  {target["target"]}: {target["status"]}' + (f' ({target["reason"]})' if target.get('reason') else ''))
         for entry in target.get('files', []):
             lines.append(f'    {entry["file"]}: {entry["status"]}' + (f' ({entry["reason"]})' if entry.get('reason') else ''))
         for name in target.get('mismatched', []):
-            lines.append(f'    {name}: rozbieżne')
+            lines.append(f'    {name}: differs')
     for note in report.get('notes', []):
-        lines.append(f'  uwaga: {note}')
+        lines.append(f'  note: {note}')
     return '\n'.join(lines)
 
 
@@ -445,9 +445,9 @@ def _cmd_snapshot(args):
     mode = 'check' if args.check else 'snapshot'
     try:
         if not args.check and args.to:
-            raise ValueError('--to dotyczy tylko --check')
+            raise ValueError('--to applies only to --check')
         if args.check and args.replace:
-            raise ValueError('--replace nie dotyczy --check (bez zapisu)')
+            raise ValueError('--replace does not apply to --check (no write)')
         root, manifest = read_project(args.path, args.manifest)
         if args.check:
             report, code = check(root, manifest, args.run_id, args.spec, args.to)

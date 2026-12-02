@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(TESTS))
 
 import k1_grep  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 from layers_helpers import SKILL_TEXT, SKILLSYNC, LayersCase, generator_version, git, link_mode, write, yaml_text  # noqa: E402
 
 LESSON = '---\ntags: [{0}]\n---\n{0} lesson\n'
@@ -142,7 +143,7 @@ class RunsConsumer(ConsumersCase):
         write(self.org / 'workflow' / 'lessons' / 'org-lesson.md', LESSON.format('changed'))
         report = self.run_json('resume', str(self.app), '--run-id', 'r1', code=2)
         self.assertTrue(report['stale'], report)
-        self.assertTrue(any('źródła' in reason for reason in report['reasons']), report)
+        self.assertTrue(any('sources' in reason for reason in report['reasons']), report)
 
     def test_a_regular_file_in_a_composite_asks_for_skillsync_link(self):
         """Review 2.3 (minor): composite entries are links to layer files; a regular file in the composite (not
@@ -387,7 +388,7 @@ class OrgDataPositiveControls(ConsumersCase):
         for project in (self.app, self.stray):
             for flags in ((), self.layer_flags()):
                 with self.subTest(project=project.name, flags=bool(flags)):
-                    write(project / 'docs' / 'plans' / '2026-11-05-x.md', '# Plan\n\nStatus: draft\n')
+                    write(project / 'docs' / 'plans' / '2026-11-05-x.md', fit('# Plan\n\nStatus: draft\n'))   # CORE-2400-PLANNEW: a draft must meet F1-F6
                     report = self.run_json('plan', 'approve', str(project), 'docs/plans/2026-11-05-x.md', *flags, code=0)
                     self.assertEqual((report['status'], report['to']), ('PASS', 'approved'), report)
 

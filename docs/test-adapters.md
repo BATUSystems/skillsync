@@ -132,7 +132,7 @@ Node 25; Windows (strumień na prawdziwym biegu); Node 20 na TTY; `bats --tap` i
 Gramatyka (po zdjęciu sekwencji ANSI i końcowych białych znaków, w tym `\r`): linia jest wynikiem, gdy zaczyna się w kolumnie 0 od `PASS` albo `FAIL`, po czym jest:
 
 - spacja albo tabulator, albo dwukropek, myślnik, półpauza lub pauza (z opcjonalnymi spacjami), a potem nazwa (reszta linii, bez białych znaków na końcu); albo
-- sama nazwa nie jest potrzebna: goły `PASS` albo `FAIL` to wynik o nazwie `(bez nazwy)`.
+- sama nazwa nie jest potrzebna: goły `PASS` albo `FAIL` to wynik o nazwie `(unnamed)`.
 
 Przykłady (syntetyczne):
 

@@ -54,7 +54,7 @@ w rozszerzeniu VS Code i w trybie `-p`; limit czasu komendy; działanie dowiąza
 
 - **Pasek** (`library/hooks/statusline.py`, kopia w `.claude/hooks/statusline.py`): jedna linia, tylko biblioteka
   standardowa, bez procesów (bez `git`), bez sieci, kod wyjścia zawsze 0. Sekcje (każda pomijana, gdy brak danych):
-  `sesja: <session_name>` (bez twierdzenia o tożsamości), nazwa katalogu projektu, gałąź i worktree, tryb
+  `session: <session_name>` (bez twierdzenia o tożsamości), nazwa katalogu projektu, gałąź i worktree, tryb
   dostarczania (`pr`/`direct` z manifestu, czytany liniowo), `plan <slug> N/M` dla najnowszego planu w statusie
   `in_progress`. Wszystkie pola są oczyszczane z sekwencji sterujących, a długość jest ograniczona (szerokość
   `min(120, COLUMNS)`, `NO_COLOR` wyłącza kolory).
@@ -90,7 +90,7 @@ w rozszerzeniu VS Code i w trybie `-p`; limit czasu komendy; działanie dowiąza
 
 - Opt-in w manifeście, nowe klucze domyślnie wyłączone; brak kluczy = zachowanie bez zmian.
 - Skrypt paska bez procesów: limit czasu nie jest znany, a nowy wyzwalacz anuluje działający skrypt.
-- Pasek pokazuje `session_name` jako „sesja: …” bez wnioskowania o tożsamości karty. Tożsamość sprawdza się
+- Pasek pokazuje `session_name` jako „session: …” bez wnioskowania o tożsamości karty. Tożsamość sprawdza się
   według instrukcji (`AGENTS.md`), nie z paska.
 - Styl `dyspozytor` odłożony; w pierwszym wydaniu tylko `karta`.
 - Wyświetlanie paska w VS Code i w `-p` jest niepotwierdzone; dowód to ręczna próba (`docs/development.md`).

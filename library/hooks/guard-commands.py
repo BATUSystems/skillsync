@@ -60,10 +60,10 @@ questions (`config --list`, `for-each-ref`, `symbolic-ref -q HEAD`), with one bu
 followed and every `git push` of the text is refused as unresolvable (also one before them); a command without a push is not refused for it. The main session may pass with `SKILLSYNC_GUARD_EXCEPT='<reason>'` (logged); the reason of a merge and of a push on another protected
 branch in `direct` must quote the command of the user („…” or "…"). The prefix does not help a sub-agent. Its own failure is fail-open, with a message on stderr and in the context of the model.
 Commit boundary of a sub-agent (K6, `--subagent-commit`, default off = the behaviour of old entries): a call whose payload has a non-empty string `agent_id` is a sub-agent (the main
-session, a falsy or non-string `agent_id` and a lone `agent_type` are not touched; a whitespace-only string is a sub-agent). `deny` refuses (exit 2, "podumysły nie commitują ... zgłoś zmiany orkiestratorowi") git commit|push|tag|merge|rebase|reset|
+session, a falsy or non-string `agent_id` and a lone `agent_type` are not touched; a whitespace-only string is a sub-agent). `deny` refuses (exit 2, "subagents do not commit ... Report the changes to the orchestrator") git commit|push|tag|merge|rebase|reset|
 stash (not `stash list|show`)|restore|clean|cherry-pick|revert|`checkout --`|`checkout .`|`add -A|--all|.`, `gh pr create|merge|edit|close|ready` and every `glab mr` subcommand except `view|show|list|ls|diff`; `warn` only adds `additionalContext`. It does not
 depend on `--mode`, `--tests`, `--attribution`, and `SKILLSYNC_GUARD_EXCEPT` does not lift it for a sub-agent.
-Acceptance by word of a sub-agent (CORE-2101-ACCEPTWORD p. 8): a sub-agent (the same test of `agent_id`) is refused (exit 2, "podumysł nie zapisuje akceptacji ...")
+Acceptance by word of a sub-agent (CORE-2101-ACCEPTWORD p. 8): a sub-agent (the same test of `agent_id`) is refused (exit 2, "a subagent does not record the acceptance ...")
 `skillsync prototype accept ... --chat` (also `--chat=`, a unique prefix such as `--cha`; the program as `skillsync`, a path to the wrapper, `python -m skillsync_workflow`,
 `python <path>/skillsync`, inside `skillsync test-run ... --`), through the same wrappers and shell forms as the commit boundary. Its own path: it does not depend on any
 switch (also every one off, when the rest of the hook does nothing), `SKILLSYNC_GUARD_EXCEPT` does not lift it, `--offer` is not refused; its own failure is fail-open with a note on stderr.
@@ -1168,12 +1168,12 @@ class Guard:
 
 HINTS = {
     'rm': 'trash -- {targets}',
-    'git-clean': 'git clean -n  (podglad; potem usun do kosza konkretne pliki: trash -- <sciezki>)',
-    'worktree-force': 'git worktree remove {targets}  (bez --force; gdy brudny, zglos uzytkownikowi)',
-    'find-delete': 'find {targets} <te same warunki> -print  (podglad; potem trash -- <sciezki>)',
-    'rmtree': 'trash -- <sciezka>  (zamiast rmtree w python -c)',
-    'powershell': 'usun do kosza (SendToRecycleBin), nie Remove-Item -Recurse',
-    'windows-rd': 'usun do kosza (SendToRecycleBin), nie rd /s',
+    'git-clean': 'git clean -n  (preview; then move the specific files to the trash: trash -- <paths>)',
+    'worktree-force': 'git worktree remove {targets}  (without --force; when it is dirty, report it to the user)',
+    'find-delete': 'find {targets} <the same conditions> -print  (preview; then trash -- <paths>)',
+    'rmtree': 'trash -- <path>  (instead of rmtree in python -c)',
+    'powershell': 'move it to the trash (SendToRecycleBin), not Remove-Item -Recurse',
+    'windows-rd': 'move it to the trash (SendToRecycleBin), not rd /s',
 }
 
 
@@ -1181,21 +1181,21 @@ def message(findings, agent, moved=False):
     kind, words, targets, from_stdin = findings[0][:4]
     shown = (shlex.join(words) if all(isinstance(w, str) for w in words) else ' '.join(map(str, words))).replace(SUBST, '`')
     # a glob stays unquoted (quotes would switch the expansion off); the other targets are quoted for the shell
-    quoted = ' '.join(t if (GLOB.search(t) and re.fullmatch(r'[\w@%+=:,./*?\[\]-]+', t)) else shlex.quote(t) for t in targets) if targets else '<sciezki>'
-    hint = HINTS.get(kind, 'trash -- <sciezki>').format(targets=quoted)
+    quoted = ' '.join(t if (GLOB.search(t) and re.fullmatch(r'[\w@%+=:,./*?\[\]-]+', t)) else shlex.quote(t) for t in targets) if targets else '<paths>'
+    hint = HINTS.get(kind, 'trash -- <paths>').format(targets=quoted)
     if moved:   # a ready replacement with a relative path would act in another directory
-        hint = ('katalog za opakowaniem (env -C, sudo -D, --working-directory) jest dla haka nieznany: podaj sciezke bezwzgledna albo uzyj '
-                '`cd <katalog> && <komenda>` bez tej opcji opakowania.')
+        hint = ('the directory behind the wrapper (env -C, sudo -D, --working-directory) is unknown to the hook: give an absolute path or use '
+                '`cd <directory> && <command>` without that wrapper option.')
     lines = [
-        'Zablokowano trwale usuniecie (skillsync guard-commands): ' + shown[:300],
-        'Zamiast tego: ' + hint,
-        'Wyjatek: tylko za zgoda uzytkownika w oknie wyboru (AskUserQuestion). Po zgodzie powtorz komende z prefiksem '
-        + EXCEPT_VAR + "='<powod>' <komenda>; slad trafia do .skillsync/hook-exceptions.jsonl.",
+        'Permanent deletion blocked (skillsync guard-commands): ' + shown[:300],
+        'Instead: ' + hint,
+        'Exception: only with the consent of the user in a choice dialog (AskUserQuestion). After the consent repeat the command with the prefix '
+        + EXCEPT_VAR + "='<reason>' <command>; the trace goes to .skillsync/hook-exceptions.jsonl.",
     ]
     if agent:
-        lines.append('Jestes podumyslem: nie ponawiaj, zglos to sesji glownej (ona pyta uzytkownika).')
+        lines.append('You are a subagent: do not retry, report it to the main session (it asks the user).')
     if len(findings) > 1:
-        lines.append('Wiecej niz jedno trafienie w tej komendzie (%d); pierwsze pokazano.' % len(findings))
+        lines.append('More than one finding in this command (%d); the first one is shown.' % len(findings))
     return '\n'.join(lines)
 
 
@@ -1314,7 +1314,7 @@ def log_exception(root, payload, command, reason, findings):
         with open(path, 'a', encoding='utf-8', newline='\n') as handle:
             handle.write(json.dumps(record) + '\n')
     except Exception as error:
-        print('guard-commands: nie udalo sie zapisac sladu wyjatku: %s' % error, file=sys.stderr)
+        print('guard-commands: the trace of the exception could not be written: %s' % error, file=sys.stderr)
 
 
 ATTRIBUTION_DATA = 'attribution-patterns.json'
@@ -1501,17 +1501,17 @@ def quick_action_findings(command, cwd):
 
 def quick_action_message(found):
     lines = ', '.join(dict.fromkeys(str(line) for _, _, line in found))
-    return ('guard-commands: odmowa. Tekst wysyłany przez `glab` ma linię zaczynającą się od „/słowo” (quick action GitLaba, linia %s): '
-            'GitLab wykonałby ją po stronie serwera (np. scalenie, zatwierdzenie, zamknięcie, zdjęcie draftu), także gdy leży w tekście '
-            'skopiowanym z zadania lub komentarza. Usuń tę linię albo poprzedź ją innym znakiem i uruchom polecenie ponownie.' % lines)
+    return ('guard-commands: refused. The text sent by `glab` has a line that starts with "/word" (a GitLab quick action, line %s): '
+            'GitLab would run it on the server side (e.g. merge, approve, close, remove the draft state), also when it is part of a text '
+            'copied from a ticket or a comment. Remove this line or put another character in front of it and run the command again.' % lines)
 
 
 def attribution_message(found):
-    ids = ', '.join(dict.fromkeys('%s (klasa %s)' % (rule_id, klass) for rule_id, klass, _ in found))
-    return ('guard-commands: odmowa. Tekst tego polecenia zawiera stopkę, podpis albo trailer narzędzia AI: %s.\n'
-            'Reguła rdzenia: w tekstach wychodzących (commit, PR, zadanie, dokument) nie dopisuje się stopek ani podpisów narzędzi AI. '
-            'Usuń te linie z treści (także z heredoc i plików -F/--body-file) i uruchom polecenie ponownie. '
-            'To zakaz bez jednorazowego wyjątku; jego sprawdzenie nie dotyczy poleceń, które tylko czytają lub cytują tekst.' % ids)
+    ids = ', '.join(dict.fromkeys('%s (class %s)' % (rule_id, klass) for rule_id, klass, _ in found))
+    return ('guard-commands: refused. The text of this command contains a footer, signature or trailer of an AI tool: %s.\n'
+            'Core rule: no footers or signatures of AI tools are added to outgoing texts (commit, PR, task, document). '
+            'Remove these lines from the content (also from heredocs and -F/--body-file files) and run the command again. '
+            'This ban has no one-time exception; the check does not apply to commands that only read or quote text.' % ids)
 
 
 SUBAGENT_GIT = {'commit', 'push', 'tag', 'merge', 'rebase', 'reset', 'restore', 'clean', 'cherry-pick', 'revert'}
@@ -1597,10 +1597,10 @@ def subagent_violation(command):
 
 def subagent_message(found, executed=False):
     if executed:
-        return ('Uwaga (guard-commands, granica podagenta): polecenie zostało już wykonane; podumysły nie commitują ani nie zmieniają stanu repozytorium (%s). '
-                'Zgłoś zmiany orkiestratorowi (sesji głównej), a on je zacommituje.' % found)
-    return ('Zablokowano (guard-commands, granica podagenta): podumysły nie commitują ani nie zmieniają stanu repozytorium (%s). '
-            'Zgłoś zmiany orkiestratorowi (sesji głównej), a on je zacommituje; wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podagenta.' % found)
+        return ('Warning (guard-commands, subagent boundary): the command has already run; subagents do not commit or change the state of the repository (%s). '
+                'Report the changes to the orchestrator (the main session), which commits them.' % found)
+    return ('Blocked (guard-commands, subagent boundary): subagents do not commit or change the state of the repository (%s). '
+            'Report the changes to the orchestrator (the main session), which commits them; the SKILLSYNC_GUARD_EXCEPT exception does not apply to a subagent.' % found)
 
 
 # --- acceptance by word of a sub-agent (CORE-2101-ACCEPTWORD p. 8, AK6) ---------------------------------------------------------------------------
@@ -1704,14 +1704,14 @@ def chat_accept_violation(command):
             if found:
                 return found, None
     except Exception as error:  # noqa: BLE001
-        return None, 'guard-commands: blad sprawdzenia akceptacji slowem (--chat) podumysla, komenda przepuszczona (%s: %s)' % (type(error).__name__, error)
+        return None, 'guard-commands: the check of a subagent acceptance by word (--chat) failed, the command was let through (%s: %s)' % (type(error).__name__, error)
     return None, None
 
 
 def chat_accept_message(found):
-    return ('Zablokowano (guard-commands, akceptacja słowem): podumysł nie zapisuje akceptacji prototypu (%s). Słowo użytkownika przyjmuje tylko '
-            'sesja wykonawcy, która złożyła ofertę, w swoim czacie; zgłoś orkiestratorowi, że akceptacja czeka, i nie przekazuj jej dalej. '
-            'Wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podagenta.' % found)
+    return ('Blocked (guard-commands, acceptance by word): a subagent does not record the acceptance of a prototype (%s). Only the executing '
+            'session that made the offer takes the word of the user, in its own chat; report to the orchestrator that the acceptance is waiting, and do not pass it on. '
+            'The SKILLSYNC_GUARD_EXCEPT exception does not apply to a subagent.' % found)
 
 
 _FEEDBACK_PROVIDER = re.compile(r'azure-feedback')
@@ -1803,9 +1803,9 @@ def push_gate_violation(command, depth=0, state=(False, False)):
 
 
 def push_gate_message():
-    return ('Zablokowano (guard-commands, bramka push): `git push` w tej samej komendzie co skan sekretów (gitleaks, leakcheck) połączony przez `|`, `;`, `&`, `||`, `!` przed skanem albo nową linię nie czeka '
-            'na wynik skanu (potok ukrywa jego status, `;` go ignoruje, `||` i `!` uruchamiają push przy złym wyniku). Połącz je przez `&&` albo uruchom skan osobną komendą, odczytaj wynik i dopiero wtedy wypchnij; '
-            'wyjątek: SKILLSYNC_GUARD_EXCEPT=\'<powód>\' przed `git push`.')
+    return ('Blocked (guard-commands, push gate): a `git push` in the same command as a secret scan (gitleaks, leakcheck), joined to it by `|`, `;`, `&`, `||`, `!` in front of the scan or a new line, does not wait '
+            'for the result of the scan (a pipe hides its status, `;` ignores it, `||` and `!` start the push on a bad result). Join them with `&&` or run the scan as a separate command, read the result and only then push; '
+            'exception: SKILLSYNC_GUARD_EXCEPT=\'<reason>\' before `git push`.')
 
 
 # --- publish boundary (CORE-2100-SEC D2) ---------------------------------------------------------------------------------------------------------
@@ -1815,18 +1815,18 @@ def push_gate_message():
 # (`config --list`, `for-each-ref`, `symbolic-ref -q HEAD`) with one shared budget of `PUBLISH_BUDGET` seconds.
 PUBLISH_BUDGET = 5.0
 PUBLISH_DIRECTORIES = 32   # candidate directories of a command (every `cd` that may not reach it doubles them); over it every push of the text is refused
-PUBLISH_CROWDED = 'za dużo katalogów po `cd` (limit %d)' % PUBLISH_DIRECTORIES
+PUBLISH_CROWDED = 'too many directories after `cd` (limit %d)' % PUBLISH_DIRECTORIES
 PROTECTED = ('main', 'master', 'develop')
 PUBLISH_RULES = {
-    'F': 'push wymuszony',
-    'D': 'usunięcie gałęzi chronionej',
-    'T': 'push tagów',
+    'F': 'forced push',
+    'D': 'deletion of a protected branch',
+    'T': 'push of tags',
     'M': 'merge',
-    'R': 'zapis na refy chronione',
-    'E': 'release i refy',
-    'P': 'push na gałąź chronioną',
-    'O': 'push na inną gałąź chronioną',
-    'U': 'cel nierozstrzygalny',
+    'R': 'write to protected refs',
+    'E': 'release and refs',
+    'P': 'push on a protected branch',
+    'O': 'push on another protected branch',
+    'U': 'unresolvable target',
 }
 # the program name may be glued to the `-S` of `env` (`env -iSgit push`)
 PUBLISH_WORD = re.compile(r'(?i)(?:^|[^A-Za-z0-9_]|-[A-Za-z0-9]*S)(?:git|gh|glab|az)(?![A-Za-z0-9_])')
@@ -2479,7 +2479,7 @@ class Publish:
         forced = bool(flags & {'force', 'force-with-lease', 'force-if-includes'})
         for option in options:
             if _unknown(option) or option.lower().startswith(PUSH_MERGE_OPTIONS):
-                self.add('M', words, reason, 'opcja -o ' + option)
+                self.add('M', words, reason, 'option -o ' + option)
         if 'mirror' in flags:
             self.add('F', words, reason, '--mirror')
         if 'prune' in flags:
@@ -2487,12 +2487,12 @@ class Publish:
         if flags & {'tags', 'follow-tags'}:
             self.add('T', words, reason, '--tags/--follow-tags')
         if any(flag.startswith('?') for flag in flags):
-            self.add('U', words, reason, 'nieznana opcja ' + ', '.join(sorted(f[1:] for f in flags if f.startswith('?'))))
+            self.add('U', words, reason, 'unknown option ' + ', '.join(sorted(f[1:] for f in flags if f.startswith('?'))))
         repo_flag = next((f[5:] for f in flags if f.startswith('repo=')), None)
         remote = operands[0] if operands else repo_flag
         refspecs = operands[1:] if operands else []
         if from_stdin:
-            self.add('U', words, reason, 'argumenty z xargs')
+            self.add('U', words, reason, 'arguments from xargs')
             return
         if flags & {'all', 'branches'}:
             self.add('F' if forced else 'P', words, reason, '--all/--branches')
@@ -2502,8 +2502,8 @@ class Publish:
             return
         if not refspecs:
             if forced:
-                self.add('F', words, reason, 'wymuszony bez jawnego refspec')
-                self.add('U', words, reason, 'wymuszony bez jawnego refspec')
+                self.add('F', words, reason, 'forced without an explicit refspec')
+                self.add('U', words, reason, 'forced without an explicit refspec')
                 return
             for directory in dirs:
                 self.default_push(words, directory, remote, configs, foreign, reason)
@@ -2518,7 +2518,7 @@ class Publish:
                 continue
             expanded = _expand_braces(spec)
             if expanded is None:
-                self.add('U', words, reason, 'za dużo kombinacji nawiasów klamrowych: ' + spec[:80])
+                self.add('U', words, reason, 'too many brace combinations: ' + spec[:80])
                 continue
             for item in expanded:   # `{feat,main}`: the shell expands it before git sees it (quoted braces are expanded too: the parser drops quotes)
                 for directory in dirs:
@@ -2689,24 +2689,24 @@ class Publish:
     def default_push(self, words, directory, remote, configs, foreign, reason):
         """`git push [<remote>]` without a refspec: the target from `@{push}` (computed from the configuration)."""
         if (remote is not None and _unknown(remote)) or self.taint_of(directory):
-            self.add('U', words, reason, 'bez refspec')
+            self.add('U', words, reason, 'without a refspec')
             return
         info = self._query(directory, configs, foreign)
         if not info or not info['head']:
-            self.add('U', words, reason, 'bez refspec')
+            self.add('U', words, reason, 'without a refspec')
             return
         branch, config = info['head'], info['config']
         remotes = [remote] if remote else self.default_remotes(config, branch)
         for name in remotes:
             mirror = (config.get('remote.%s.mirror' % name) or ['false'])[-1].lower()
             if config.get('remote.%s.push' % name) or mirror in ('true', 'yes', 'on', '1'):
-                self.add('U', words, reason, 'bez refspec, remote.%s.push/mirror' % name)
+                self.add('U', words, reason, 'without a refspec, remote.%s.push/mirror' % name)
                 return
         mode = (config.get('push.default') or ['simple'])[-1].lower()
         if mode == 'nothing':
             return
         if mode not in ('simple', 'current', 'upstream', 'tracking'):
-            self.add('U', words, reason, 'bez refspec, push.default=' + mode)
+            self.add('U', words, reason, 'without a refspec, push.default=' + mode)
             return
         targets = [branch]
         merge = (config.get('branch.%s.merge' % branch) or [None])[-1]
@@ -2714,7 +2714,7 @@ class Publish:
             kind, target = _branch_name(merge)
             targets = [target] if mode in ('upstream', 'tracking') else [branch, target]
         for target in dict.fromkeys(targets):
-            self._target(words, target, False, reason, 'bez refspec', directory, configs, foreign)
+            self._target(words, target, False, reason, 'without a refspec', directory, configs, foreign)
 
     # -- gh, glab, az ------------------------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -2907,22 +2907,22 @@ def publish_findings(command, cwd, delivery, base, environ=None):
 def publish_message(found, agent, missing_quote=False):
     rules = list(dict.fromkeys(PUBLISH_RULES[code] for code, _, _, _ in found))
     code, shown, _, detail = found[0]
-    lines = ['Zablokowano (guard-commands, granica publikacji): ' + ', '.join(rules) + ' (' + detail + '): ' + shown]
+    lines = ['Blocked (guard-commands, publish boundary): ' + ', '.join(rules) + ' (' + detail + '): ' + shown]
     if any(item[0] == 'U' for item in found):
-        lines.append('Cel pusha nierozstrzygalny: podaj jawny refspec źródło:cel (np. `git push origin feat:feat`), bez zmiany gałęzi lub konfiguracji pusha w tej samej komendzie.')
+        lines.append('Unresolvable push target: give an explicit source:target refspec (e.g. `git push origin feat:feat`), without a change of the branch or of the push configuration in the same command.')
     if any(item[3] == PUBLISH_CROWDED for item in found):
-        lines.append('Hak nie śledzi katalogów komendy: ' + PUBLISH_CROWDED + '. Wykonaj `git push` osobną komendą.')
+        lines.append('The hook does not follow the directories of the command: ' + PUBLISH_CROWDED + '. Run `git push` as a separate command.')
     if any(item[0] == 'P' for item in found):
-        lines.append('W dostawie pr zmiany trafiają na gałąź chronioną przez PR, nie pushem.')
+        lines.append('In the pr delivery changes reach a protected branch through a PR, not a push.')
     if any(item[0] == 'O' for item in found):
-        lines.append('W dostawie direct zwykły push idzie na bazę albo na bieżącą gałąź roboczą; inna gałąź chroniona tylko wyjątkiem z cytatem.')
+        lines.append('In the direct delivery a plain push goes to the base or to the current working branch; another protected branch only by an exception with a quote.')
     if agent:
-        lines.append('Jesteś podumysłem: wyjątek SKILLSYNC_GUARD_EXCEPT nie dotyczy podumysłów; zgłoś to sesji głównej.')
+        lines.append('You are a subagent: the SKILLSYNC_GUARD_EXCEPT exception does not apply to subagents; report it to the main session.')
     else:
-        lines.append('Wyjątek wolno dodać tylko po jawnym poleceniu użytkownika: ' + EXCEPT_VAR + "='<powód>' <komenda>; ślad trafia do .skillsync/hook-exceptions.jsonl. "
-                     'Dla merge i pusha na inną gałąź chronioną w direct powód musi zawierać cytat polecenia użytkownika w cudzysłowie („…” albo "…").')
+        lines.append('The exception may be added only after an explicit command of the user: ' + EXCEPT_VAR + "='<reason>' <command>; the trace goes to .skillsync/hook-exceptions.jsonl. "
+                     'For a merge and for a push on another protected branch in direct the reason must contain a quote of the command of the user in quotation marks („…” or "…").')
         if missing_quote:
-            lines.append('Powód wyjątku nie zawiera cytatu polecenia użytkownika (niepusty fragment w „…” albo "…"): odmowa.')
+            lines.append('The reason of the exception does not contain a quote of the command of the user (a non-empty fragment in „…” or "…"): refused.')
     return '\n'.join(lines)
 
 
@@ -3447,7 +3447,7 @@ class SecretReads(Publish):
         import time
         if time.monotonic() <= self.deadline:
             return False
-        self.note('dalsza część komendy (budżet czasu)')
+        self.note('the rest of the command (time budget)')
         return True
 
     def limit_directories(self):
@@ -3457,7 +3457,7 @@ class SecretReads(Publish):
                 homes = sorted((item for item in known if self.reaches_home_list(item)), key=len)[:SECRET_DIRECTORIES // 2]
                 kept = list(dict.fromkeys(known[:1] + homes + known[::-1]))[:SECRET_DIRECTORIES]
                 setattr(self, attribute, kept + [None])
-                self.note('katalogi po `cd` ponad limit %d kandydatów' % SECRET_DIRECTORIES)
+                self.note('directories after `cd` over the limit of %d candidates' % SECRET_DIRECTORIES)
 
     def reaches_home_list(self, directory):
         """Whether a file under this directory can be on the home list by its place: HOME itself or a directory of one of its patterns."""
@@ -3566,7 +3566,7 @@ class SecretReads(Publish):
         `tree`: the word is the source of a copy or an archive, so a directory of the home list counts too)."""
         items = _expand_braces(word)
         if items is None:   # too many words: each piece is judged alone, the rest of the combinations is a stated limit
-            self.note('%s (za dużo kombinacji nawiasów klamrowych)' % word[:200])
+            self.note('%s (too many brace combinations)' % word[:200])
             items = []
             for candidate in _brace_candidates(word, self.expired):
                 items += _expand_braces(candidate) or [candidate]
@@ -3620,7 +3620,7 @@ class SecretReads(Publish):
         last = max(k for k, part in enumerate(parts) if GLOB.search(part))
         for base in dict.fromkeys([None] if absolute else self.dirs):
             if not absolute and base is None:
-                raise SecretUnjudged('katalog nieznany')
+                raise SecretUnjudged('unknown directory')
             current, count = [(root or base, root)], 0
             for k, part in enumerate(parts):
                 if not GLOB.search(part):
@@ -3630,7 +3630,7 @@ class SecretReads(Publish):
                 matcher, hidden, found = re.compile(fnmatch.translate(part)), part.startswith('.'), []
                 for path, shown in current:
                     if time.monotonic() > self.deadline:
-                        raise SecretUnjudged('budżet czasu')
+                        raise SecretUnjudged('time budget')
                     try:
                         with os.scandir(path) as entries:
                             names = [entry.name for entry in entries]
@@ -3640,7 +3640,7 @@ class SecretReads(Publish):
                         if (hidden or not name.startswith('.')) and matcher.match(name):
                             count += 1
                             if count > SECRET_GLOB_LIMIT:
-                                raise SecretUnjudged('ponad %d dopasowań' % SECRET_GLOB_LIMIT)
+                                raise SecretUnjudged('over %d matches' % SECRET_GLOB_LIMIT)
                             item = (os.path.join(path, name), name if not shown else (shown + name if shown.endswith(('/', '\\')) else shown + '/' + name))
                             if k == len(parts) - 1:
                                 yield item[1]   # judged at once: a match before the limit still counts
@@ -3707,7 +3707,7 @@ class SecretReads(Publish):
         files of the list but are no directories of it: as the source of a copy they take the files along."""
         for parts in self.home_parts(path, True):
             if not parts:
-                return os.path.basename(self.homes[0]) or '~', 'cały katalog domowy (~)'
+                return os.path.basename(self.homes[0]) or '~', 'the whole home directory (~)'
             if len(parts) == 1 and parts[0].casefold() in SECRET_HOME_TREES:
                 return parts[0], '~/' + parts[0]
         for parts in self.home_parts(path):
@@ -3736,25 +3736,25 @@ class SecretReads(Publish):
 
 def secret_message(hit, agent):
     word, name = hit['word'], hit['name']
-    target = word if re.split(r'[\\/]', word)[-1] == name else '%s (%s %s)' % (word, 'katalog' if hit['directory'] else 'plik', name)
-    first = ('Zablokowano kopię katalogu z sekretami (skillsync guard-commands): %s obejmuje pliki wzorca %s.' if hit['directory']
-             else 'Zablokowano odczyt pliku z sekretami (skillsync guard-commands): %s pasuje do wzorca %s.')
-    lines = [first % (target, hit['pattern']), 'Komenda: ' + hit['command']]
+    target = word if re.split(r'[\\/]', word)[-1] == name else '%s (%s %s)' % (word, 'directory' if hit['directory'] else 'file', name)
+    first = ('Copy of a directory with secrets blocked (skillsync guard-commands): %s includes files of the pattern %s.' if hit['directory']
+             else 'Read of a file with secrets blocked (skillsync guard-commands): %s matches the pattern %s.')
+    lines = [first % (target, hit['pattern']), 'Command: ' + hit['command']]
     if hit['directory']:
-        lines.append('To katalog z listy katalogu domowego jako źródło kopii lub archiwum: wpis w hooks.secret_allow manifestu go nie zdejmuje. Jeśli '
-                     'kopia jest potrzebna, poproś użytkownika, żeby sam wykonał komendę.')
+        lines.append('This is a directory of the home directory list used as the source of a copy or an archive: an entry in hooks.secret_allow of the manifest does not lift it. If '
+                     'the copy is needed, ask the user to run the command themselves.')
     elif hit['home']:
-        lines.append('To plik z listy katalogu domowego: wpis w hooks.secret_allow manifestu go nie zdejmuje. Jeśli potrzebna jest jego wartość, '
-                     'poproś użytkownika, żeby ją podał albo sam wykonał komendę.')
+        lines.append('This is a file of the home directory list: an entry in hooks.secret_allow of the manifest does not lift it. If its value is needed, '
+                     'ask the user to give it or to run the command themselves.')
     else:
-        lines.append('Zamiast tego: czytaj plik wzorcowy (np. .env.example, *.sample, *.template) albo poproś użytkownika o potrzebną wartość. '
-                     'Stały wyjątek dla projektu dodaje tylko użytkownik: wzorzec w hooks.secret_allow manifestu i skillsync link.')
+        lines.append('Instead: read the example file (e.g. .env.example, *.sample, *.template) or ask the user for the value you need. '
+                     'Only the user adds a permanent exception for the project: a pattern in hooks.secret_allow of the manifest and skillsync link.')
         if hit['loading']:
             path = word if word.startswith(('/', './', '../', '~')) or isabs(word) else './' + word
-            lines.append('Ładowanie zmiennych do środowiska bez wypisania treści: set -a; . %s; set +a' % path)
-    lines.append('Tej odmowy nie zdejmuje wyjątek SKILLSYNC_GUARD_EXCEPT.')
+            lines.append('Loading the variables into the environment without printing the content: set -a; . %s; set +a' % path)
+    lines.append('The SKILLSYNC_GUARD_EXCEPT exception does not lift this refusal.')
     if agent:
-        lines.append('Jesteś podumysłem: nie ponawiaj, zgłoś to sesji głównej.')
+        lines.append('You are a subagent: do not retry, report it to the main session.')
     return '\n'.join(lines)
 
 
@@ -3764,22 +3764,22 @@ def secret_verdict(command, payload, files=(), allow=()):
     try:
         patterns = load_secret_patterns()
     except SecretDataError as error:
-        return None, ('Uwaga (guard-commands): lista wzorców plików z sekretami (%s obok haka) jest niedostępna albo zepsuta (%s); blokada odczytu '
-                      'sekretów nie sprawdziła tej komendy (reguły hosta zostają). Uruchom skillsync doctor i skillsync link.' % (SECRET_DATA, error))
+        return None, ('Warning (guard-commands): the pattern list of secret files (%s next to the hook) is missing or broken (%s); the block on reading '
+                      'secrets did not check this command (the rules of the host stay). Run skillsync doctor and skillsync link.' % (SECRET_DATA, error))
     checker = None
     try:
         checker = SecretReads(payload.get('cwd'), os.environ, patterns, files, allow)
         checker.walk(command)
     except Exception as error:  # noqa: BLE001 - fail-open, but never silent
         if checker is None or not checker.hits:   # a read found before the error stays refused
-            return None, ('Uwaga (guard-commands): błąd blokady odczytu sekretów (%s: %s); komenda przepuszczona bez tego sprawdzenia (reguły hosta '
-                          'zostają).' % (type(error).__name__, str(error)[:200]))
+            return None, ('Warning (guard-commands): error of the block on reading secrets (%s: %s); the command was let through without this check (the rules of the host '
+                          'stay).' % (type(error).__name__, str(error)[:200]))
     if checker.hits:
         agent = payload.get('agent_id')
         return secret_message(checker.hits[0], isinstance(agent, str) and bool(agent)), None
     if checker.unjudged:
-        return None, ('Uwaga (guard-commands): blokada odczytu sekretów nie sprawdziła części argumentów: %s; komenda przepuszczona. Podaj nazwy '
-                      'plików jawnie albo zawęź wzorzec.' % '; '.join(checker.unjudged[:3]))
+        return None, ('Warning (guard-commands): the block on reading secrets did not check a part of the arguments: %s; the command was let through. Give the file '
+                      'names explicitly or narrow the pattern.' % '; '.join(checker.unjudged[:3]))
     return None, None
 
 
@@ -3898,7 +3898,7 @@ def main(argv=None):
                 refusal, published = publish_verdict(command, payload, delivery, base)
             except Exception as error:  # noqa: BLE001
                 refusal, published = None, []
-                publish_error = 'guard-commands: blad granicy publikacji, komenda przepuszczona bez jej sprawdzenia (%s: %s)' % (type(error).__name__, error)
+                publish_error = 'guard-commands: publish boundary error, the command was let through without this check (%s: %s)' % (type(error).__name__, error)
                 print(publish_error, file=sys.stderr)
             if refusal:
                 print(refusal, file=sys.stderr)
@@ -3913,7 +3913,7 @@ def main(argv=None):
         if boundary and sub_mode == 'deny':   # the boundary was already found: fail-open only where nothing was detected
             print(subagent_message(boundary), file=sys.stderr)
             return 2
-        print('guard-commands: blad hooka, komenda przepuszczona (%s: %s)' % (type(error).__name__, error), file=sys.stderr)
+        print('guard-commands: hook error, the command was let through (%s: %s)' % (type(error).__name__, error), file=sys.stderr)
         if secret_note:   # a later part failed: the model still learns what the block on secrets did not judge
             try:
                 emit_warning(secret_note)
@@ -3949,7 +3949,7 @@ def main(argv=None):
         if tests_text:
             text = text + ' ' + tests_text if text else tests_text   # ONE output: two JSON documents on stdout would not parse
     if UNREAD:
-        unread = ('Uwaga (guard-commands): napisy `env -S` zagnieżdżone ponad budżet rozbioru; tej komendy hak nie przeczytał i przepuścił ją bez sprawdzenia.')
+        unread = ('Warning (guard-commands): `env -S` strings are nested beyond the parsing budget; the hook did not read this command and let it through without a check.')
         text = text + ' ' + unread if text else unread
     try:
         if text:

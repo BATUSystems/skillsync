@@ -1,11 +1,11 @@
 #requires -Version 5.1
 # skillsync installer for native Windows (Windows PowerShell 5.1 and PowerShell 7); the counterpart of install.sh.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/v2.3.0/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
+#   powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/BATUSystems/skillsync/v2.4.0/install.ps1 | iex; exit (Get-Variable LASTEXITCODE -ValueOnly)"
 #
 # With `skillsync setup` options (download first, read it, then run it with arguments):
 #
-#   $s = irm https://raw.githubusercontent.com/BATUSystems/skillsync/v2.3.0/install.ps1
+#   $s = irm https://raw.githubusercontent.com/BATUSystems/skillsync/v2.4.0/install.ps1
 #   & ([scriptblock]::Create($s)) --org <id> --org-source <url>
 #
 # or from a file: powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 --org <id> --org-source <url>
@@ -41,7 +41,7 @@
 #
 # All work is in Invoke-SkillsyncInstall, called on the last line: a truncated download then runs nothing.
 
-$SkillsyncDefaultTag = 'v2.3.0'
+$SkillsyncDefaultTag = 'v2.4.0'
 $script:UvInstallerUrl = 'https://astral.sh/uv/install.ps1'
 $script:SkillsyncRc = 0
 

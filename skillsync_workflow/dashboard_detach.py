@@ -232,34 +232,38 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
     answered, its last lines go to stderr; `detach_timeout`; `invalid_project`)."""
     from .common import emit
 
-    plan = dashboard_token.plan_serve(args)
+    try:
+        language = i18n.server_language(getattr(args, "language", None))   # the parent validates and settles for its own lines; the child settles again, once, at its start
+    except ValueError as error:   # no language is settled yet: the line on stderr is English, like the reason
+        return dashboard_token.blocked_report(args, "invalid_language", "srv.blocked.raw", "en", text=dashboard_token.raw_text(error))
+    plan = dashboard_token.plan_serve(args, language=language)
     if plan.mode == "append":
         code = dashboard_token.append_command(args, plan)
         if code is not None:
             return code
-        plan = dashboard_token.plan_serve(args)   # the server stopped between the two looks
+        plan = dashboard_token.plan_serve(args, language=language)   # the server stopped between the two looks
     t = lambda key, **params: i18n.t(plan.lang, key, **params)   # noqa: E731
 
-    def blocked(code: str, reason: str) -> int:
-        return dashboard_token.blocked_report(args, code, reason)
+    def blocked(problem: str, key: str, /, **params) -> int:
+        return dashboard_token.blocked_report(args, problem, key, plan.lang, **params)
 
     if plan.legacy:   # a server of an earlier version: the same refusal as `dashboard serve` gives, and no process is started
-        return blocked("legacy_server", t("srv.serve.legacy", port=plan.legacy[0]["port"], pid=plan.legacy[0]["pid"]))
+        return blocked("legacy_server", "srv.serve.legacy", port=plan.legacy[0]["port"], pid=plan.legacy[0]["pid"])
     if plan.root is None:
-        return blocked("invalid_project", t("srv.detach.invalidProject", path=args.path))
+        return blocked("invalid_project", "srv.detach.invalidProject", path=args.path)
     try:
         servers.sweep_dead(kind="dashboard", roots=(str(plan.root),))
         before = {_identity(item) for item in running_here(plan)}
         log_path, log = open_log(plan.root, rotate=not before)
     except OSError as error:
-        return blocked("detach_failed", t("srv.detach.noLog", reason=" ".join(str(error).split())[:300]))
+        return blocked("detach_failed", "srv.detach.noLog", reason=" ".join(str(error).split())[:300])
     command = child_command(list(argv if argv is not None else sys.argv))
     environment = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         with log:
             child, tied = start_server(popen, command, os.name == "nt", stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=environment)
     except OSError as error:
-        return blocked("detach_failed", t("srv.detach.noStart", reason=" ".join(str(error).split())[:300]))
+        return blocked("detach_failed", "srv.detach.noStart", reason=" ".join(str(error).split())[:300])
     windows = os.name == "nt"
 
     parent = functools.lru_cache(maxsize=None)(parent_pid)
@@ -280,7 +284,7 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
         restore_signals(previous)
     if records is None:
         print(log_tail(log_path), file=sys.stderr)
-        return blocked("detach_timeout", t("srv.detach.timeout", seconds=f"{timeout:g}", log=str(log_path)))
+        return blocked("detach_timeout", "srv.detach.timeout", seconds=f"{timeout:g}", log=str(log_path))
     if not records:
         code = child.poll()
         if code == 0:   # the child added a tab to a server that had only just started: its answer is the answer
@@ -291,7 +295,7 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
                 print(answer)
                 return 0
         print(log_tail(log_path), file=sys.stderr)
-        return blocked("detach_failed", t("srv.detach.ended", code=code, log=str(log_path)))
+        return blocked("detach_failed", "srv.detach.ended", code=code, log=str(log_path))
     record, url = page_address(records, plan)
     print(t("srv.detach.running", pid=record["pid"], port=record["port"]), file=sys.stderr)
     print(t("srv.detach.log", log=str(log_path)), file=sys.stderr)
@@ -318,9 +322,13 @@ def stop_command(args) -> int:
     from .common import read_project
 
     try:
+        language = i18n.server_language(getattr(args, "language", None))
+    except ValueError as error:
+        return dashboard_token.blocked_report(args, "invalid_language", "srv.blocked.raw", "en", text=dashboard_token.raw_text(error))
+    try:
         root, manifest = read_project(args.path)[:2]
     except Exception as error:  # noqa: BLE001 - any broken project is BLOCKED, as for the other `dashboard` commands
-        return dashboard_token.blocked_report(args, "invalid_project", " ".join(str(error).split())[:300])
+        return dashboard_token.blocked_report(args, "invalid_project", "srv.blocked.raw", language.of(None), text=dashboard_token.raw_text(error))
     roots = [str(root)]
     project = dashboard_worktrees.project_identity(root)
     main = project.main_path if project is not None else None
@@ -329,7 +337,7 @@ def stop_command(args) -> int:
         main_text = dashboard_token.root_text(main)
         # read only (`--dry-run` changes nothing, and a leftover file stays for the stop to report): the project server is recorded under the main checkout
         if any(item["alive"] and item.get("root") == main_text and args.port in (None, item["port"]) for item in servers.list_servers("dashboard")):
-            print(i18n.t(i18n.resolve_language(manifest)[0], "srv.detach.shared"), file=sys.stderr)
+            print(i18n.t(language.of(manifest), "srv.detach.shared"), file=sys.stderr)
     return servers.cmd_servers_stop(argparse.Namespace(root=roots, port=args.port, all=False, kind="dashboard", timeout=args.timeout, force=args.force,
                                                        dry_run=args.dry_run, json=args.json))
 
@@ -351,4 +359,5 @@ def register(actions, serve) -> None:
     stop.add_argument("--force", action="store_true", help="end a server that did not stop in time, only after the identity check")
     stop.add_argument("--dry-run", action="store_true", help="print what would be stopped and change nothing (exit code 3)")
     stop.add_argument("--json", action="store_true", help="print the result as JSON")
+    i18n.add_language_argument(stop)
     stop.set_defaults(func=stop_command)

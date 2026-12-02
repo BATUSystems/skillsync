@@ -509,7 +509,7 @@ Słowo akceptacji to nie słowo zgody `GO`, `CP` ani `READY`: dotyczy tylko konk
 1. **Oferta.** Agent uruchamia `skillsync prototype accept <projekt> <slug> --offer [--screen sN …]` (bez terminala i hasła).
    Komenda zapisuje `<projekt>/.skillsync/prototype/chat-offers/<slug>.json`: bieżącą iterację, tryb (`all` bez `--screen`,
    `screens` z listą), hashe ekranów (bez `--screen`: wszystkich jednoznacznych, niejednoznaczne trafiają do `skippedScreens`),
-   kod treści, losowy `offerId`, czas i linię do przepisania w języku manifestu. Agent pokazuje linię użytkownikowi dosłownie.
+   kod treści, losowy `offerId`, czas i linię do przepisania w języku maszyny autora (klucz configu, bez niego manifest). Agent pokazuje linię użytkownikowi dosłownie.
    Nowa oferta zastępuje poprzednią tego slugu; oferta wygasa po 24 h (liczone od `createdAt`).
 2. **Linia.** Cała wiadomość użytkownika to jedna linia:
    `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> wszystkie` albo `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> s1 s3`;
@@ -560,12 +560,12 @@ w każdym wierszu. W wierszach z `U = nie` kolumna „faza `[UI]`” nie ma zast
 
 | U | P | B | `gate` bez `--phase` | `gate --phase` faza `[UI]` | `gate --phase` faza bez `[UI]` | `gate --phase` nieznana faza | `readiness` |
 |---|---|---|---|---|---|---|---|
-| nie | nie | – | PASS (nota „plan bez linii Prototyp:”) | – | PASS, nota, `phase` | BLOCKED `unknown_phase` | bez zmian (brak bramki) |
+| nie | nie | – | PASS (nota `plan without a Prototyp: line`) | – | PASS, nota, `phase` | BLOCKED `unknown_phase` | bez zmian (brak bramki) |
 | nie | tak | – | wynik planu | – | wynik planu, `phase` | BLOCKED `unknown_phase` | BLOCKED przy FAIL |
 | tak | nie | nie | BLOCKED `ui_phase_without_prototype` | BLOCKED `ui_phase_without_prototype` | BLOCKED `ui_phase_without_prototype` | BLOCKED `unknown_phase` | BLOCKED (wpis w `issues`) |
-| tak | nie | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: bramka pominięta przez właściciela |
-| tak | tak | nie | wynik planu (FAIL, gdy brak akceptacji) | wynik planu | PASS, `note: faza bez znacznika [UI]`, pola `prototypes`, `missing`, `acceptances` puste, `phase` | BLOCKED `unknown_phase` | FAIL bramki bez wpisu w `issues`, `uiPhasesWaiting`; BLOCKED bramki jak wyżej |
-| tak | tak | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: bramka pominięta przez właściciela |
+| tak | nie | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: `gate skipped by the owner` |
+| tak | tak | nie | wynik planu (FAIL, gdy brak akceptacji) | wynik planu | PASS, `note: phase without the [UI] marker`, pola `prototypes`, `missing`, `acceptances` puste, `phase` | BLOCKED `unknown_phase` | FAIL bramki bez wpisu w `issues`, `uiPhasesWaiting`; BLOCKED bramki jak wyżej |
+| tak | tak | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: `gate skipped by the owner` |
 
 Raport `gate` dodaje `phase` (przy `--phase`) oraz `phases` i `uiPhases` (tylko gdy plan ma fazy `[UI]`); `readiness` dodaje `uiPhases`, `nonUiPhases`,
 `uiPhasesWaiting` (tylko przy FAIL bramki) i `warnings` ([cli](cli.md)). Plan z linią `Prototyp:` bez żadnej fazy `[UI]` działa tak: cały plan
@@ -754,7 +754,7 @@ skillsync prototype serve . --host 192.168.1.10 --port 4445 --login-to-view
   `--trust-proxy` (adres klienta z `X-Forwarded-For` do limitu prób logowania) włączaj tylko za zaufanym proxy; limit i tunel `ssh -L`:
   [Limit prób logowania i tunel ssh](#limit-prób-logowania-i-tunel-ssh).
   Serwer ostrzega przy starcie o HTTP poza loopbackiem.
-- Język interfejsu serwera (strony logowania i ekspertów, komunikaty serwera i CLI, galeria, pokaz `--demo`) wynika z klucza manifestu `language` (`pl` domyślnie, `en`; zob. [manifest](manifest.md)); tokeny protokołu i linia ogłoszenia `Serwer prototypów: <url> …` nie są tłumaczone. Samodzielny `prototype_server.py` ma flagę `--lang pl|en`, a `skillsync prototype serve` jej nie ma. Teksty i generator: [domain/prototype-comments-server](domain/prototype-comments-server.md).
+- Język serwera (strony logowania i ekspertów, komunikaty serwera i CLI, żywa galeria, pokaz `--demo`): flaga `--language` > klucz `language` configu maszyny > klucz manifestu > `pl`, czytany przy starcie. Zapisywana galeria `index.html` ma język manifestu ([manifest](manifest.md#język-i-pliki-śledzone)); tokeny protokołu i linia ogłoszenia `Serwer prototypów: <url> …` nie są tłumaczone. Samodzielny `prototype_server.py` ma flagę `--lang pl|en`. Teksty i generator: [domain/prototype-comments-server](domain/prototype-comments-server.md).
 - `--login-to-view` wymaga logowania także do oglądania; używaj go dla prototypów pokazywanych poza zespołem.
 - Za proxy przekaż oryginalny nagłówek `Host` (nginx: `proxy_set_header Host $host;`), bo ochrona zapisu porównuje
   `Origin` z adresem strony; inaczej zapis kończy się 403 `invalid_origin`.

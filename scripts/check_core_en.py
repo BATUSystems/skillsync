@@ -20,7 +20,10 @@ POLISH = re.compile('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]')
 QUOTED = re.compile('„[^”]*”')   # a label of the (still Polish) prototype engine, quoted verbatim with an English gloss next to it
 # Polish text that stays on purpose: values that code reads or writes and external systems (see the token maps of CORE-1130-I18N).
 ALLOWED = ('akceptacja prototypu', 'odpowiedź Q', 'Błąd w programie', 'stan przed iteracją', 'Paweł',
-           '`Odbiór`/`Acceptance`', 'Język i teksty interfejsu')   # the last two: the Polish forms listed next to the English tokens; a title of a Polish doc
+           '`Odbiór`/`Acceptance`', 'Język i teksty interfejsu',
+           'stan bazy mógł się zmienić', 'pliki kopii zostały częściowo usunięte', 'żaden plik kopii nie został usunięty')
+# `Odbiór`/`Acceptance` and `Język i teksty interfejsu`: the Polish forms listed next to the English tokens; a title of a Polish doc.
+# The last three: literal stderr lines of library/skills/test-env/scripts/db_snapshot.py (CHANGED_STATE_LINE, PRUNE_PARTIAL_LINE, PRUNE_NONE_DELETED_LINE).
 
 
 def polish_left(english):

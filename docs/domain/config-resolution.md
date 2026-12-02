@@ -10,7 +10,7 @@ Reguła:
   na każdym systemie. Brak pliku = błąd (exit 2, `Missing config: <ścieżka>`). Wyjątek: przy nadpisaniach `--layer`
   (`load_config(optional=True)` w `skillsync`) brak pliku daje pusty config bez błędu. Resolver warstw zgłasza brak
   configu jako BLOCKED `missing-config`. Klucze: `layers`, `layer_rules`, `isolation`, `leakguard`, `allow_override`,
-  `legacy_library`, `discover_paths`, `tags`, `variables`, `python_command`, `entrypoint`, `memory_sync`, `prototype`
+  `legacy_library`, `discover_paths`, `tags`, `variables`, `python_command`, `entrypoint`, `memory_sync`, `prototype`, `language`
   (opis: [layers](layers.md), [leakguard](leakguard.md)).
 - Dobór warstw wykonuje się po ścieżce projektu z `layer_rules` (`realpath`), nie po `project.name`. Szczegóły: [layers](layers.md).
 - **Klucz `library:` nie jest czytany przez żadną komendę.** Config z `library:`
@@ -27,6 +27,9 @@ Reguła:
   Mapy scalane, listy zastępowane. Scalanie plików wielowarstwowych (np. `skill-catalog.yaml`, `cause-keys.yaml`):
   [layers](layers.md), tabela K2.
 - `project.name` musi być bezpiecznym slugiem (bez `..`, ukośników wiodących i `\`), inaczej `workflow_config` rzuca błąd.
+
+- `language` (`pl`|`en`, opcjonalny) to język osoby przy tej maszynie: wygrywa z kluczem `language` manifestu w tekstach i przy `en` dołącza warstwę tłumaczenia.
+  Dla plików śledzonych w repozytorium rozstrzyga klucz manifestu. Zła wartość = ostrzeżenie, nigdy blokada ([i18n-ui](i18n-ui.md)).
 
 ## Katalogi danych, checkoutów, cache i kopii
 

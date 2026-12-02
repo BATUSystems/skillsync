@@ -3,10 +3,12 @@ title: Szkielet dokumentacji projektu (knowledge init)
 tags: [skillsync, knowledge, docs, lessons, domain]
 paths: ['skillsync_workflow/knowledge.py', 'skillsync_workflow/quality.py']
 source: odczyt skillsync_workflow/knowledge.py, quality.py:knowledge_locations; tests/test_skillsync_knowledge_init.py 2026-10-21; plan zadania (poza rdzeniem) (G6)
-verified: 2026-10-21
+verified: 2026-12-02
 ---
 Reguła: `skillsync knowledge init <projekt> [--dry-run]` tworzy tylko BRAKUJĄCE `docs/domain/index.yaml` (`entries: []`), `docs/lessons/index.yaml` (`lessons: []`) i `docs/README.md`;
 istniejących plików nie nadpisuje (zapis w trybie `x`). Zwraca JSON `{created, existing, skipped}`. `doctor` w projekcie z `feature` ostrzega „Missing lessons index” (analogicznie do indeksu domeny).
+
+Język: `docs/README.md` powstaje w języku klucza `language` **manifestu** projektu (`pl` albo `en`; brak klucza = `pl`), nie w języku maszyny, bo plik trafia do repozytorium (`knowledge.py`, `i18n.resolve_language`). Maszynowy klucz `language` tu nie działa.
 
 Dlaczego: pierwszy zapis wiedzy nie powinien wymagać ręcznego tworzenia indeksów; `route` i `doctor` zakładają ich format.
 

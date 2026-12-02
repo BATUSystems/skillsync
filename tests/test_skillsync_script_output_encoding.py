@@ -1,7 +1,8 @@
 """Scripts of the library write UTF-8 to stderr whatever the code page of a redirected stream says (Windows: cp1250, cp852).
 
-A real child process with PYTHONIOENCODING forcing the code page; the test reads the raw bytes. Covers the Polish messages of the hook
-`guard-commands.py` (the boundary of a sub-agent) and of `prototype/scripts/check_tokens.py`. The exit code and stdout stay as they were.
+A real child process with PYTHONIOENCODING forcing the code page; the test reads the raw bytes. Covers the messages of the hook
+`guard-commands.py` (the boundary of a sub-agent; the deletion refusal, which repeats non-ASCII words of the command) and the Polish ones of
+`prototype/scripts/check_tokens.py`. The exit code and stdout stay as they were.
 """
 import json
 import os
@@ -28,12 +29,12 @@ class EncodingBase(unittest.TestCase):
 
 
 class GuardCommandsEncodingTests(EncodingBase):
-    def run_guard(self, code_page):
+    def run_guard(self, code_page, command='git commit -m x'):
         tmp = tempfile.TemporaryDirectory(prefix='guard-enc-')
         self.addCleanup(tmp.cleanup)
         root = os.path.realpath(tmp.name)
         os.mkdir(os.path.join(root, '.git'))
-        payload = {'tool_name': 'Bash', 'tool_input': {'command': 'git commit -m x'}, 'cwd': root, 'session_id': 's1',
+        payload = {'tool_name': 'Bash', 'tool_input': {'command': command}, 'cwd': root, 'session_id': 's1',
                    'agent_id': 'a1', 'agent_type': 'implementer'}
         env = {**os.environ, 'HOME': root, 'PYTHONIOENCODING': code_page}
         return subprocess.run([sys.executable, str(GUARD), '--subagent-commit', 'deny'], input=json.dumps(payload).encode('utf-8'),
@@ -43,7 +44,11 @@ class GuardCommandsEncodingTests(EncodingBase):
         done = self.run_guard(code_page)
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertEqual(done.stdout, b'')
-        self.assert_utf8(done.stderr, code_page, 'podumysły nie commitują')
+        self.assert_utf8(done.stderr, code_page, 'subagents do not commit')
+        # the English text is plain ASCII: the encoding is proven by the words of the user's command that the refusal repeats
+        echoed = self.run_guard(code_page, 'rm -rf /srv/zażółć-日本')   # outside the temporary roots: refused (the hook only reads the text)
+        self.assertEqual(echoed.returncode, 2, echoed.stderr)
+        self.assert_utf8(echoed.stderr, code_page, 'zażółć-日本')
 
     def test_cp1250(self):
         self.check('cp1250')

@@ -14,7 +14,7 @@ from adapter_replay import replay, chunks_from_text  # noqa: E402
 from skillsync_workflow import test_adapters  # noqa: E402
 from skillsync_workflow import test_events as ev  # noqa: E402
 
-NO_NAME = '(bez nazwy)'
+NO_NAME = '(unnamed)'
 MAX_LINE = 2000
 MAX_SEEN = 50000
 

@@ -597,13 +597,13 @@ class Protocol(unittest.TestCase):
         self.assertIn('SKILLSYNC_GUARD_EXCEPT', done.stderr)
         self.assertIn('AskUserQuestion', done.stderr)
         self.assertEqual(done.stdout, '')
-        self.assertNotIn('podumyslem', done.stderr)
+        self.assertNotIn('You are a subagent', done.stderr)
 
     def test_subagent_is_told_to_report_to_the_main_session(self):
         root = self.project()
         done = self.run_hook(self.bash('rm -rf src', root, agent_id='a1', agent_type='implementer'), cwd=root)
         self.assertEqual(done.returncode, 2)
-        self.assertIn('podumyslem', done.stderr)
+        self.assertIn('You are a subagent', done.stderr)
 
     def test_glob_hint_stays_unquoted(self):
         root = self.project()
@@ -619,7 +619,7 @@ class Protocol(unittest.TestCase):
         done = self.run_hook(self.bash('git worktree remove --force ../F1', root), cwd=root)
         self.assertEqual(done.returncode, 2)
         self.assertIn('git worktree remove', done.stderr)
-        self.assertIn('bez --force', done.stderr)
+        self.assertIn('without --force', done.stderr)
         done = self.run_hook(self.bash('git clean -fd', root), cwd=root)
         self.assertIn('git clean -n', done.stderr)
 
@@ -633,18 +633,18 @@ class Protocol(unittest.TestCase):
             with self.subTest(command=command):
                 done = self.run_hook(self.bash(command, root), cwd=root)
                 self.assertEqual(done.returncode, 2, done.stderr)
-                for part in ('katalog za opakowaniem', 'sciezke bezwzgledna', 'cd <katalog> &&'):
+                for part in ('the directory behind the wrapper', 'give an absolute path', 'cd <directory> &&'):
                     self.assertIn(part, done.stderr)
-                for part in ('trash -- build', 'git clean -n', 'trash -- <sciezki>', 'find .  <'):
-                    self.assertNotIn('Zamiast tego: ' + part, done.stderr)
+                for part in ('trash -- build', 'git clean -n', 'trash -- <paths>', 'find . <'):
+                    self.assertNotIn('Instead: ' + part, done.stderr)
         # the controls keep the ready replacement: no wrapper (also an unresolvable target, and the same words behind a wrapper later), an absolute target
         for command, hint in (('rm -rf src', 'trash -- src'), ('rm -rf "$A9_UNSET"', "trash -- '$A9_UNSET'"),
                               ('rm -rf src; env -C sub rm -rf src', 'trash -- src'), ('env -C sub rm -rf /srv/data', 'trash -- /srv/data')):
             with self.subTest(command=command):
                 done = self.run_hook(self.bash(command, root), cwd=root)
                 self.assertEqual(done.returncode, 2, done.stderr)
-                self.assertIn('Zamiast tego: ' + hint, done.stderr)
-                self.assertNotIn('katalog za opakowaniem', done.stderr)
+                self.assertIn('Instead: ' + hint, done.stderr)
+                self.assertNotIn('the directory behind the wrapper', done.stderr)
 
     def test_allowed_command_is_silent_exit_0(self):
         root = self.project()
@@ -767,7 +767,7 @@ class Protocol(unittest.TestCase):
         payload['cwd'] = 5  # a type the guard cannot use: the hook must not block because of it
         done = self.run_hook(payload, cwd=root)
         self.assertEqual(done.returncode, 0)
-        self.assertIn('blad hooka', done.stderr)
+        self.assertIn('hook error', done.stderr)
 
     def test_mode_off_does_nothing(self):
         root = self.project()
@@ -783,10 +783,10 @@ class Protocol(unittest.TestCase):
             with self.subTest(args=args):
                 done = self.run_hook(self.bash(command, root, agent_id='a1', agent_type='implementer'), *args, cwd=root)
                 self.assertEqual(done.returncode, 2, done.stderr)
-                self.assertIn('podumysł nie zapisuje akceptacji', done.stderr)
+                self.assertIn('a subagent does not record the acceptance', done.stderr)
                 main = self.run_hook(self.bash(command, root), *args, cwd=root)
                 self.assertEqual((main.returncode, main.stdout), (0, ''), main.stderr)
-                self.assertNotIn('akceptacji', main.stderr)
+                self.assertNotIn('acceptance', main.stderr)
         rest = self.run_hook(self.bash('rm -rf src', root, agent_id='a1'), *off, cwd=root)
         self.assertEqual((rest.returncode, rest.stdout, rest.stderr), (0, '', ''), 'every other part stays off: no refusal, no note')
 
@@ -1100,7 +1100,7 @@ class GuardLink(GuardBase):
         self.write(self.LOCAL, '{}')
         subprocess.run(['git', 'add', '-f', self.LOCAL], cwd=self.root, check=True)
         result = self.link()
-        self.assertIn('śledzony', result.stdout)
+        self.assertIn('tracked by git', result.stdout)
         self.assertEqual(self.guard_entries(self.local()), [])
 
     def test_python_command_with_spaces_is_quoted(self):

@@ -26,16 +26,16 @@
   "second_settings_backup": null,
   "second_settings_local": "{ to nie jest json\r\n",
   "second_stdout": [
-    "[warn] Nieprawidlowy JSON w <PROJECT>/.claude/settings.local.json, pomijam scalanie",
-    "[warn] Nieprawidlowy JSON w <PROJECT>/.claude/settings.local.json, pomijam scalanie",
-    "[warn] Nieprawidlowy JSON w <PROJECT>/.claude/settings.local.json, pomijam scalanie"
+    "[warn] Invalid JSON in <PROJECT>/.claude/settings.local.json, skipping merge",
+    "[warn] Invalid JSON in <PROJECT>/.claude/settings.local.json, skipping merge",
+    "[warn] Invalid JSON in <PROJECT>/.claude/settings.local.json, skipping merge"
   ],
   "settings_backup": null,
   "settings_local": "{ to nie jest json\r\n",
   "stdout": [
-    "[warn] Nieprawidlowy JSON w <PROJECT>/.claude/settings.local.json, pomijam scalanie",
-    "[warn] Nieprawidlowy JSON w <PROJECT>/.claude/settings.local.json, pomijam scalanie",
-    "[warn] Nieprawidlowy JSON w <PROJECT>/.claude/settings.local.json, pomijam scalanie"
+    "[warn] Invalid JSON in <PROJECT>/.claude/settings.local.json, skipping merge",
+    "[warn] Invalid JSON in <PROJECT>/.claude/settings.local.json, skipping merge",
+    "[warn] Invalid JSON in <PROJECT>/.claude/settings.local.json, skipping merge"
   ],
   "top_level_keys": []
 }

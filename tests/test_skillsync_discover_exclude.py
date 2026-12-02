@@ -22,7 +22,7 @@ _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  
 from tmp_paths import child  # noqa: E402
 
 MANIFEST = '.github/.skillsync.yaml'
-BAD_MESSAGE = 'Konfiguracja maszyny: discover_exclude musi być listą niepustych ścieżek'
+BAD_MESSAGE = 'Machine config: discover_exclude must be a list of non-empty paths'
 
 
 def manifest_at(base, rel):

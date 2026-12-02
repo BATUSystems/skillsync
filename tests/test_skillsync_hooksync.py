@@ -10,7 +10,7 @@ Two groups of tests:
    `merge_entry(settings_path, event, entry, is_ours, want, dry_run, backup='overwrite'|'earliest', extra=None)`; RED (ImportError) until it exists.
    The contract is that of the merge functions today (`merge_closure_settings`, `merge_guard_settings`): `entry` is one group
    `{"matcher": ..., "hooks": [...]}`; `is_ours(hook)` recognises our hook in any group; the result is True when no entry of ours remains after the
-   call (so `want=True` gives False and a successful removal True); a tracked file is never written (`[warn] ... jest śledzony przez git, pomijam zapis`);
+   call (so `want=True` gives False and a successful removal True); a tracked file is never written (`[warn] ... is tracked by git, skipping write`);
    an unusable file is a `[warn]` line, never an exception; the EOL of the file is kept; foreign hooks, permissions and other keys stay; `extra` is a
    top-level key written in the same read and write as the entry (the guard's `attribution`).
 Temporary paths come from `tmp_paths.child`/`descend`; the tests use the repository library (no `SKILLSYNC_TEST_LIBRARY`)."""
@@ -142,7 +142,7 @@ class GoldenTrees(IsolatedTestCase):
         actual, _ = self.run_and_compare('tracked_settings')
         self.assertEqual(descend(child(self.work, 'tracked_settings'), cases.LOCAL).read_bytes(), cases.json_bytes(cases.FOREIGN_SETTINGS))
         self.assertIsNone(actual['settings_backup'])
-        self.assertTrue(any('śledzony przez git' in line for line in actual['stdout']), actual['stdout'])
+        self.assertTrue(any('tracked by git' in line for line in actual['stdout']), actual['stdout'])
 
     def test_invalid_json_is_a_warning_and_the_file_stays(self):
         actual, _ = self.run_and_compare('invalid_json')
@@ -341,7 +341,7 @@ class MergeEntry(IsolatedTestCase):
         self.assertIs(result, False)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(self.backup.exists())
-        self.assertEqual(out.splitlines(), [f'[warn] {self.path} jest śledzony przez git, pomijam zapis'])
+        self.assertEqual(out.splitlines(), [f'[warn] {self.path} is tracked by git, skipping write'])
 
     def test_tracked_file_with_our_entry_is_not_cleaned_by_a_removal(self):
         self.put({'hooks': {'Stop': [entry()]}})
@@ -351,7 +351,7 @@ class MergeEntry(IsolatedTestCase):
         result, out = self.merge(want=False)
         self.assertIs(result, False)   # our entry remains in the file
         self.assertEqual(self.snapshot(), before)
-        self.assertIn('śledzony przez git', out)
+        self.assertIn('tracked by git', out)
 
     def test_untracked_file_in_a_git_repository_is_written(self):
         self.put({'permissions': {'allow': ['A']}})

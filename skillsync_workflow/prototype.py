@@ -34,7 +34,7 @@ import unicodedata
 import time
 import urllib.parse
 import yaml
-from .common import append_missing_lines, contained, emit, file_lines, load_layer_project, read_project, read_yaml, require_layerset
+from .common import append_missing_lines, contained, emit, file_lines, load_layer_project, read_machine_config_yaml, read_project, require_layerset
 from .pathfmt import posix
 from . import layers as _layers
 from . import i18n
@@ -783,9 +783,27 @@ def _token(key, language):
     return en if language == 'en' else pl
 
 
+JSON_LANGUAGE = 'en'   # the text fields of the JSON reports (warnings, reason, message, notice) are English whatever the project language (CORE-2400-LANG)
+
+
 def _language_of(manifest):
     """The language of the project (manifest key `language`, default `pl`)."""
     return i18n.resolve_language(manifest)[0]
+
+
+def _typed_language(manifest):
+    """The language of what the author types or pastes (the `line` of the chat offer, `specLine`, `answerLine`; O2 A): the key of the
+    machine, else the manifest's, else `pl`, without a flag. The gallery and the content of the repo keep `settings['language']` (K10)."""
+    return i18n.effective_language(manifest)[0]
+
+
+def _human_language(manifest, args=None):
+    """The language of what a human reads on the terminal (stderr lines, prompts): the flag `--language` of the command, else the key of the machine,
+    else the manifest's, else `pl` (`i18n.effective_language`). The text fields of the JSON reports do not use it (`JSON_LANGUAGE`)."""
+    try:
+        return i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]
+    except ValueError:   # a bad flag is refused by `serve_prototypes`; a prompt of another command has no flag
+        return _language_of(manifest)
 
 
 def demo_lines(instance, host, language='pl'):
@@ -1253,7 +1271,7 @@ def _unguarded_dark_media(items, in_dark=False, parent=()):
 def read_app_theme(settings, repo):
     """`(bytes of app-theme.css, warnings)` for `prototype.theme.app_css`; a source that is not UTF-8 or not parsable stops the command
     (before any write: every caller composes the theme first)."""
-    language, name = settings['language'], _relative(settings['app_css'], repo)
+    language, name = JSON_LANGUAGE, _relative(settings['app_css'], repo)
     data = Path(settings['app_css']).read_bytes()
     if data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]
@@ -1318,7 +1336,7 @@ def _theme_aliases(settings, default_css, required, tokens_css, sheets, warnings
     """The aliases of `prototype.theme.map` that can be created: `{engine token: application token}`. A target is defined when it has a
     light value in `tokens.css`, in a root rule of a copied sheet (`sheets`: texts of `theme.css` and `app-theme.css`) or is itself a
     created alias. A cycle through an alias, light or dark, stops the command (before any write)."""
-    language, mapping = settings['language'], settings['map']
+    language, mapping = JSON_LANGUAGE, settings['map']
     parsed = [_parse_as_a_browser(sheet, 'theme.css') for sheet in sheets]
     root = {':root', 'html'}
     light_sheets = [pair for blocks in parsed for pair in _declared(blocks, lambda selectors: bool(selectors & root), [])]
@@ -1387,7 +1405,7 @@ def build_theme_files(settings, theme_assets, repo, missing_out=None):
     if settings['css'] is not None:
         theme_css_source = _read_project_text(settings['css'])
     tokens_css, warnings = compose_tokens_css(default_css, project_tokens, name, settings['dark_selectors'], settings['dark_media'],
-                                              settings['language'])
+                                              JSON_LANGUAGE)
     theme_css = compose_theme_css(theme_css_source)
     app_theme = b''
     if settings['app_css'] is not None:
@@ -1499,7 +1517,7 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
     warnings += theme_warnings
     fields = {'TITLE': title, 'SLUG': slug, 'REQUIREMENTS': requirements_value}
     rendered = {name: render_template(_read_asset(paths[f'repo/{name}']), fields) for name in TEMPLATE_FILES}
-    language = _language_of(manifest)
+    language = _typed_language(manifest)   # one-off write of `lang` at create: the language of the author's machine (K10, Q4 A); the gallery keeps the manifest's
     if language != 'pl':   # the template stays Polish (`<html lang="pl"`); the project language replaces it (`{{LANG}}` would break its placeholder guard)
         rendered['index.html'] = rendered['index.html'].replace('<html lang="pl"', f'<html lang="{language}"', 1)
     if not settings['dark_theme']:
@@ -1510,7 +1528,7 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
     if APP_CSS in theme_files:
         rendered['index.html'], status = add_app_css_link(rendered['index.html'])
         if status not in ('added', 'present'):
-            raise PrototypeError(_text(settings['language'], 'proto.gen.theme.noThemeLink'))
+            raise PrototypeError(_text(JSON_LANGUAGE, 'proto.gen.theme.noThemeLink'))
     metadata = {'slug': slug, 'title': title, 'requirements': requirements_value, 'created': created,
                 'generated_by': GENERATED_BY}
     prototypes_root = settings['root']
@@ -1585,7 +1603,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
             current = {}
             linked = True
             if APP_CSS in expected:
-                _refuse_foreign_app_theme(directory, settings['language'])
+                _refuse_foreign_app_theme(directory, JSON_LANGUAGE)
                 linked = add_app_css_link(_read_index_html(directory))[1] in ('present', 'present_without_theme')
             for file_name in expected:
                 path = directory / file_name
@@ -1599,7 +1617,7 @@ def sync_prototypes(root, manifest, layerset, slug=None, check=False, assets=Non
                 current[file_name] = data
             changed = [file_name for file_name in expected if current[file_name] != expected[file_name]]
             if not linked:   # without the link an alias could point at a token the page never loads: no theme file is written at all
-                warnings.append(_text(settings['language'], 'proto.gen.theme.unlinked', slug=name))
+                warnings.append(_text(JSON_LANGUAGE, 'proto.gen.theme.unlinked', slug=name))
                 unlinked.append(name)
             if not settings['dark_theme']:
                 warnings += _light_only_notes(directory, name)
@@ -2023,8 +2041,8 @@ def default_password(environ=None):
         raise PrototypeError(problem)
     warnings.extend(server.private_file_notes(str(path)))
     try:
-        data = read_yaml(path)
-    except (yaml.YAMLError, ValueError, OSError):
+        data = read_machine_config_yaml(path)
+    except (ValueError, OSError):
         raise PrototypeError(f'Machine config {path} cannot be read as a YAML mapping') from None
     section = data.get('prototype')
     value = section.get('default_password') if isinstance(section, dict) else None
@@ -2743,10 +2761,10 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
     warnings += theme_warnings
     app_link = None
     if APP_CSS in theme_expected:
-        _refuse_foreign_app_theme(directory, settings['language'])
+        _refuse_foreign_app_theme(directory, JSON_LANGUAGE)
         locked, app_link = add_app_css_link(locked)
         if app_link not in ('added', 'present'):
-            raise PrototypeError(_text(settings['language'], 'proto.gen.theme.noThemeLink'))
+            raise PrototypeError(_text(JSON_LANGUAGE, 'proto.gen.theme.noThemeLink'))
     theme_changed = {}
     for file_name in theme_expected:
         path = directory / file_name
@@ -2824,7 +2842,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
             if lost_classes:
                 report['project_styles_warning'] = {
                     'classes': lost_classes,
-                    'message': _text(_language_of(manifest), 'proto.gen.cli.lostClasses')}
+                    'message': _text(JSON_LANGUAGE, 'proto.gen.cli.lostClasses')}
         if not dry_run:
             if name in server.ENGINE_ASSETS and current is not None:
                 _remember_engine_digest(directory, current)
@@ -2937,7 +2955,7 @@ def user_command(root, args, manifest=None):
             password = None
             if gaining:   # a new approver: a password typed on a terminal (at least 14 characters) replaces the old one
                 warnings += server.approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), bool(getattr(args, 'password_prompt', False)))
-                password = _cli_password(args, _language_of(manifest))
+                password = _cli_password(args, _human_language(manifest, args))
             else:
                 warnings += server.approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), None)
             record, extra = server.set_roles(users, args.login, role_list, account=getattr(args, 'account', None), password=password,
@@ -2953,7 +2971,7 @@ def user_command(root, args, manifest=None):
                 target = users.get(server.normalize_login(args.login))
                 if target is not None and server.APPROVER in server.roles_of(target):   # an approver's password: terminal prompt only
                     server.require_approver_prompt(bool(getattr(args, 'password_prompt', False)))
-            password = _cli_password(args, _language_of(manifest))
+            password = _cli_password(args, _human_language(manifest, args))
             default = None
             if password is None:
                 default, extra = default_password()
@@ -3037,7 +3055,10 @@ def serve_prototypes(root, manifest, args, err=None):
     demo = bool(getattr(args, 'demo', False))
     if demo and args.login_to_view:
         return {'status': 'BLOCKED', 'reason': '--demo and --login-to-view contradict each other: the show has no accounts and no login'}
-    language, language_warning = i18n.resolve_language(manifest)   # the manifest key `language` (default pl)
+    try:   # flag > machine key > manifest key > pl; the live gallery follows this language, the file of `prototype index` follows the manifest (K10)
+        language, _source, language_warnings = i18n.effective_language(manifest, flag=getattr(args, 'language', None))
+    except ValueError as error:
+        return {'status': 'BLOCKED', 'reason': str(error)}
     language_kw = {} if language == 'pl' else {'language': language}   # the default language keeps the call as it was
     host = args.host if args.host is not None else (DEMO_HOST if demo else server.DEFAULT_HOST)
     source_writes = not demo and not args.no_source_writes and _in_git_worktree(settings['root'])
@@ -3051,14 +3072,16 @@ def serve_prototypes(root, manifest, args, err=None):
                                  chat_offers=repo / CHAT_OFFERS_DIR)
     try:
         instance = server.make_server(config)
-    except server.StartupError as error:
-        report = {'status': 'BLOCKED', 'reason': 'serve refused to start', 'errors': error.errors}
-        if error.warnings:
-            report['warnings'] = error.warnings
+    except server.StartupError as error:   # the errors are JSON text: English, so the checks run again under `en` (the human language set them)
+        server.set_language(JSON_LANGUAGE)
+        errors, warnings = server.startup_checks(config)
+        report = {'status': 'BLOCKED', 'reason': 'serve refused to start', 'errors': errors or error.errors}
+        if warnings or error.warnings:
+            report['warnings'] = warnings or error.warnings
         return report
     except OSError as error:
         return {'status': 'BLOCKED', 'reason': f'cannot listen on {host}:{port} ({error.strerror or error})'}
-    notes = list(settings['warnings']) + instance.app.warnings + ([language_warning] if language_warning else [])
+    notes = list(settings['warnings']) + instance.app.warnings + language_warnings
     if demo:
         notes += [_text(language, 'proto.gen.cli.demoIrrelevant', name=name)
                   for name, given in (('--users', args.users), ('--secure-cookies', args.secure_cookies), ('--trust-proxy', args.trust_proxy)) if given]
@@ -3170,7 +3193,7 @@ def login_link_prototype(root, manifest, args):
     if record is None:
         return _link_blocked('unknown_user', f'no account {login or args.user!r} (create it: skillsync prototype user add)')
     if record['mustChange']:
-        return _link_blocked('password_change_required', 'the account must change its password first: ' + _text(_language_of(manifest), 'proto.gen.cli.changePassword'))
+        return _link_blocked('password_change_required', 'the account must change its password first: ' + _text(JSON_LANGUAGE, 'proto.gen.cli.changePassword'))
     try:
         token, expires = server.link_issue(run_dir, login, target, instance=state['instance'])
     except server.LoginLinkError as error:
@@ -3663,7 +3686,7 @@ def _offer_os_blocked(error):
     return _blocked('write_failed', f'the chat offer cannot be made: {error or type(error).__name__} (no offer written)')
 
 
-def _offer_chat_acceptance(repo, settings, slug, screens):
+def _offer_chat_acceptance(repo, settings, slug, screens, line_language):
     """`accept <slug> --offer [--screen sN ...]` after the flag and manifest checks: PASS with the line to type, else BLOCKED."""
     if not settings['chat_accept']:
         return _blocked('chat_accept_disabled', 'prototype.chat_accept is false in .github/.skillsync.yaml')
@@ -3716,8 +3739,8 @@ def _offer_chat_acceptance(repo, settings, slug, screens):
                   'iteration': snapshot.fold['currentIteration'], 'mode': 'screens' if chosen else 'all',
                   'screens': offered, 'code': server.chat_code(offered), 'createdAt': server.format_at(now),
                   'expiresAt': server.format_at(now + CHAT_OFFER_TTL_MS)}
-        # the line to type, in the language of the manifest, also for the page (the server shows it and computes nothing)
-        record['line'] = protocol_tokens.accept_word_line(settings['language'], slug, record['iteration'], record['code'],
+        # the line to type, in the language of the machine (O2 A), also for the page (the server shows it and computes nothing)
+        record['line'] = protocol_tokens.accept_word_line(line_language, slug, record['iteration'], record['code'],
                                                           chat_offer_tag(record['offerId']), wanted if chosen else None)
         _write_chat_offer(repo, path, record)
         return record
@@ -3734,7 +3757,7 @@ def _offer_chat_acceptance(repo, settings, slug, screens):
     line = record['line']
     report = {'status': 'PASS', 'slug': slug, 'iteration': record['iteration'], 'screens': screens_list, 'code': record['code'],
               'tag': tag, 'offerId': record['offerId'], 'expiresAt': record['expiresAt'], 'offer': _relative_or_absolute(path, repo),
-              'line': line, 'message': _text(settings['language'], 'proto.cli.chatOfferLine', line=line)}
+              'line': line, 'message': _text(JSON_LANGUAGE, 'proto.cli.chatOfferLine', line=line)}
     if skipped:
         report['skippedScreens'] = skipped
     try:
@@ -3761,8 +3784,8 @@ def _chat_acceptor(language, environ=None):
     if not path.is_file():
         return None, path, warnings, _blocked('machine_config_unreadable', f'the machine config {path} does not exist')
     try:
-        data = read_yaml(path)
-    except (yaml.YAMLError, ValueError, OSError):
+        data = read_machine_config_yaml(path)
+    except (ValueError, OSError):
         return None, path, warnings, _blocked('machine_config_unreadable', f'the machine config {path} cannot be read as a YAML mapping')
     problem = server.private_file_problem(str(path))
     if problem:
@@ -3792,7 +3815,7 @@ def chat_doctor_findings(root, manifest):
     if not settings['chat_accept']:
         found.append(('info', 'prototype.chat_accept: off (false in .github/.skillsync.yaml): `accept --offer` and `accept --chat` refuse'))
     else:
-        _login, path, notes, refusal = _chat_acceptor(settings['language'])
+        _login, path, notes, refusal = _chat_acceptor(JSON_LANGUAGE)
         if refusal is not None:
             found.append(('info', f'prototype.chat_accept: on, but the acceptance by a word in the chat does not work yet ({refusal["error"]}, '
                                   f'machine config {path}): a person sets prototype.chat_acceptor there; `accept --chat` refuses until then'
@@ -3965,7 +3988,7 @@ def _chat_accept(repo, settings, line):
         return _blocked('write_failed', f'the prototype {slug} cannot be read: {error or type(error).__name__} (nothing is accepted)')
     if state == 'v1':
         return _server_blocked(server.NeedsMigration())
-    login, config, warnings, refusal = _chat_acceptor(settings['language'])
+    login, config, warnings, refusal = _chat_acceptor(JSON_LANGUAGE)
     extra = {'machineConfig': str(config)}
     if warnings:
         extra['warnings'] = warnings
@@ -4010,7 +4033,7 @@ def chat_acceptance(root, manifest, slug=None, screens=None, all_screens=False, 
         return _blocked('chat_flags_conflict', '--offer takes <slug> and --screen only; not with ' + ', '.join(conflict))
     if slug is None:
         return _blocked('unknown_prototype', '--offer needs <slug>')
-    return _offer_chat_acceptance(repo, settings, slug, list(screens or []))
+    return _offer_chat_acceptance(repo, settings, slug, list(screens or []), _typed_language(manifest))
 
 
 def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False, project=False, by=None, users=None, offer=False, chat=None):
@@ -4061,7 +4084,7 @@ def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False,
     if refusal is not None:
         return refusal
     try:
-        password = getpass.getpass(_text(_language_of(manifest), 'proto.cli.promptPasswordOf', login=login))
+        password = getpass.getpass(_text(_human_language(manifest), 'proto.cli.promptPasswordOf', login=login))
     except (EOFError, KeyboardInterrupt):
         return _blocked('tty_required', 'the password was not entered')
     if not server.verify_password(password, record['password']):
@@ -4255,8 +4278,8 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
                         pass
                 if not match or not valid_date or bypasses > 1:
                     note = _invisible_note(line)
-                    return _blocked('invalid_bypass_line', 'expected one line: Bramka prototypu: pominięta — <powód> '
-                                    '— <osoba>, <RRRR-MM-DD>' + (f'; got: {_show_gate_line(line)}{note}' if note else ''))
+                    return _blocked('invalid_bypass_line', 'expected one line: Bramka prototypu: pominięta — <reason> '
+                                    '— <person>, <YYYY-MM-DD>' + (f'; got: {_show_gate_line(line)}{note}' if note else ''))
                 bypass = {'reason': match.group('reason'), 'by': match.group('by'), 'date': match.group('date')}
         resolved = []
         for value in targets:
@@ -4281,7 +4304,7 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
             report['phase'] = phase
         if ui_phases and phase is not None and phase not in ui_phases and bypass is None:
             report.update({'status': 'PASS', 'prototypes': [], 'missing': [], 'acceptances': [],
-                           'note': 'faza bez znacznika [UI]'})
+                           'note': 'phase without the [UI] marker'})
             return report
     else:
         settings = _settings(repo, manifest)
@@ -4331,7 +4354,7 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
     if bypass is not None:
         report['bypassed'] = bypass
     if plan and not resolved and bypass is None:
-        report['note'] = 'plan bez linii Prototyp:'
+        report['note'] = 'plan without a Prototyp: line'
     return report
 
 
@@ -4369,12 +4392,12 @@ UNTRUSTED_NOTICES = {
 UNTRUSTED_NOTICE = UNTRUSTED_NOTICES['comments']   # name of the first version (comments of a prototype)
 
 
-def mark_untrusted(report, kind, after=(), language='pl'):
+def mark_untrusted(report, kind, after=()):
     """`report` with `untrusted: true` and the constant `notice` of `kind` placed first, or right after the keys `after`
     (`status`, `event`), so a reader of a cut or streamed output meets the warning before any person text."""
     head = {key: report[key] for key in after if key in report}
     tail = {key: value for key, value in report.items() if key not in head and key not in ('untrusted', 'notice')}
-    return {**head, 'untrusted': True, 'notice': UNTRUSTED_NOTICES[kind] if language == 'pl' else _text(language, f'proto.gen.agent.{kind}'), **tail}
+    return {**head, 'untrusted': True, 'notice': _text(JSON_LANGUAGE, f'proto.gen.agent.{kind}'), **tail}
 
 
 def comments_prototype(root, manifest, slug, status=None):
@@ -4411,7 +4434,7 @@ def comments_prototype(root, manifest, slug, status=None):
     # `untrusted` and `notice` come first: a reader that sees the output in pieces (or cut) meets the warning before any comment text
     report = mark_untrusted({'status': 'PASS', 'slug': slug, 'iteration': fold['currentIteration'], 'statuses': statuses,
                              'counts': server.thread_counts(fold, screen_ids, proto_ids), 'acceptances': acceptances, 'threads': threads},
-                            'comments', after=('status', 'slug'), language=_language_of(manifest))
+                            'comments', after=('status', 'slug'))
     warnings = list(settings['warnings'])
     if fold['iterationDuplicates']:
         warnings.append('comments.json: duplicated iteration number(s): '
@@ -4572,7 +4595,7 @@ def wait_prototype(root, manifest, slug, since=None, after=None, timeout=1800.0,
             comments = _new_comments(store.snapshot(), since_at, after, _roles(root), _roles_all(root))
             if comments:
                 return mark_untrusted({'status': 'PASS', 'slug': slug, 'event': 'comment', 'comment': comments[0], 'comments': comments},
-                                      'comments', after=('status', 'slug', 'event'), language=_language_of(manifest))
+                                      'comments', after=('status', 'slug', 'event'))
         gate = prototype_gate(root, manifest, slugs=[slug])
         if gate.get('status') == 'BLOCKED':
             return gate
@@ -5005,14 +5028,14 @@ def _parse_question_ref(value):
     return ref
 
 
-def _parse_question_screen(value):
+def _parse_question_screen(value, language='pl'):
     """`--screen <slug>#s<N>` -> a ref with the absolute path of the screen on the prototype server (`/<slug>/index.html#sN`): the page of the
-    experts renders it as a link to that screen. Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
+    experts renders it as a link to that screen; its title is a text for a human (`language`, stored with the question). Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
     (`fullmatch`, so no trailing newline); anything else is refused."""
     match = re.fullmatch(r'([^#]*)#s([0-9]+)', value)
     if not match or not server.SLUG_RE.fullmatch(match.group(1)) or len(f'/{match.group(1)}/index.html#s{match.group(2)}') > server.MAX_QUESTION_REF_HREF:
         raise PrototypeError(f'--screen {value!r}: use <prototype>#s<number> (lowercase letters, digits and single hyphens, e.g. demo#s4)')
-    return {'title': f'Ekran s{match.group(2)}', 'href': f'/{match.group(1)}/index.html#s{match.group(2)}'}
+    return {'title': _text(language, 'proto.q.screen', number=match.group(2)), 'href': f'/{match.group(1)}/index.html#s{match.group(2)}'}
 
 
 def _parse_question_options(values):
@@ -5047,7 +5070,8 @@ def add_question(root, manifest, args):
     _public, public_error = public_url_of(settings)
     if public_error:
         return _question_fail('invalid_public_url', public_error, status='BLOCKED')
-    refs = [_parse_question_ref(value) for value in args.ref or []] + [_parse_question_screen(value) for value in getattr(args, 'screen', None) or []]
+    screen_language = _human_language(manifest, args)
+    refs = [_parse_question_ref(value) for value in args.ref or []] + [_parse_question_screen(value, screen_language) for value in getattr(args, 'screen', None) or []]
     if len(refs) > server.MAX_QUESTION_REFS:
         return _question_fail('too_many_refs', f'--ref and --screen together: at most {server.MAX_QUESTION_REFS}')
     options = _parse_question_options(args.option)
@@ -5143,7 +5167,7 @@ def add_question(root, manifest, args):
     base, running = _experts_url(repo, settings)
     base = base.rstrip('/') + '/' + slug
     report = {'status': 'PASS', 'questionId': question_id, 'slug': slug, 'idempotent': not result.operations,
-              'specLine': question_spec_line(question, language=_language_of(manifest)), 'files': files, 'created': created,
+              'specLine': question_spec_line(question, language=_typed_language(manifest)), 'files': files, 'created': created,
               'ignored': [path for path in created if path.endswith(server.LOCK_SUFFIX)], 'notes': notes,
               'warnings': warnings}
     if running or public_url_of(settings)[0]:
@@ -5213,7 +5237,7 @@ def list_questions(root, manifest, status=None, users=None, slug=None):
     document['counts']['toRecord'] = sum(1 for item in everything if item['state'] == 'answered' and 'recorded' not in item)
     document['runs'] = [{'slug': name, 'questions': sum(1 for item in everything if item['slug'] == name)}
                         for name in sorted({item['slug'] for item in everything if item['slug']})]
-    return mark_untrusted(document, 'question', language=_language_of(manifest))
+    return mark_untrusted(document, 'question')
 
 
 def show_question(root, manifest, question_id, users=None, slug=None):
@@ -5224,14 +5248,14 @@ def show_question(root, manifest, question_id, users=None, slug=None):
     if not document['questions']:
         return _question_fail('not_found', f'no question {question_id}')
     document['question'] = document['questions'][0]
-    document['answerLine'] = question_answer_line(document['questions'][0], language=_language_of(manifest))
-    return mark_untrusted(document, 'question', language=_language_of(manifest))
+    document['answerLine'] = question_answer_line(document['questions'][0], language=_typed_language(manifest))
+    return mark_untrusted(document, 'question')
 
 
 def export_questions_cli(root, manifest, users=None, slug=None):
     repo = Path(root).resolve()
     settings = _settings(repo, manifest)
-    return mark_untrusted(_question_documents(repo, settings, slug, users), 'question', language=_language_of(manifest))
+    return mark_untrusted(_question_documents(repo, settings, slug, users), 'question')
 
 
 RECORD_HINT = ('write the row from the `answerLine` of `question show`/`wait` into the spec first, then record the line '
@@ -5328,7 +5352,7 @@ def withdraw_question(root, manifest, question_id, slug=None, reason=None, force
     question = store.snapshot().fold['byId'][question_id]
     report = {'status': 'PASS', 'questionId': question_id, 'slug': found[0], 'state': question['state'],
               'questions': [{'id': question_id, 'slug': found[0], 'state': question['state']}],
-              'changed': bool(result.operations), 'specLine': question_spec_line(question, expert=False, language=_language_of(manifest)),
+              'changed': bool(result.operations), 'specLine': question_spec_line(question, expert=False, language=_typed_language(manifest)),
               'files': [_relative(store.path, repo)] if result.operations else []}
     stored = (question.get('withdrawn') or {}).get('reason')
     if stored is not None:
@@ -5398,7 +5422,7 @@ def _wait_report(event, question, fold, slug=None, language='pl', **extra):
     report = {'status': 'PASS', 'event': event, 'questionId': question['id'], 'slug': slug, 'question': view,
               'questions': [view], 'answerLine': question_answer_line(view, language=language)}
     report.update(extra)
-    return mark_untrusted(report, 'question', after=('status', 'event'), language=language)
+    return mark_untrusted(report, 'question', after=('status', 'event'))
 
 
 WAIT_READ_RETRIES = 3
@@ -5483,20 +5507,20 @@ def wait_question(root, manifest, question_id=None, all_questions=False, since=N
                 if question is None:
                     return _question_fail('not_found', f'no question {question_id}')
                 if question['state'] == 'answered':
-                    return _wait_report('answer', question, fold, name, language=_language_of(manifest))
+                    return _wait_report('answer', question, fold, name, language=_typed_language(manifest))
                 if question['state'] == 'withdrawn':
                     return _question_fail('withdrawn', f'question {question_id} was withdrawn')
             else:
                 ready = [item for item in fold['questions'] if item['state'] == 'answered' and item['recorded'] is None]
                 if ready:
-                    return _wait_report('answer', ready[0], fold, name, language=_language_of(manifest), pending=[item['id'] for item in ready])
+                    return _wait_report('answer', ready[0], fold, name, language=_typed_language(manifest), pending=[item['id'] for item in ready])
             # `--after` names an operation of one run's file: in the other files the events after its time count
             in_file = after is not None and any(operation.get('id') == after for operation in snapshot.operations)
             events = (_question_events(snapshot, wanted, since_at, after) if after is None or in_file
                       else _question_events(snapshot, wanted, after_at, None))
             if events:
                 first = events[0]
-                return _wait_report(first['event'], first['question'], fold, name, language=_language_of(manifest), opId=first['opId'], by=first['by'], at=first['at'])
+                return _wait_report(first['event'], first['question'], fold, name, language=_typed_language(manifest), opId=first['opId'], by=first['by'], at=first['at'])
         if time.monotonic() >= deadline:
             return {'status': 'TIMEOUT', 'reason': 'no new answer or comment on the question(s)'}
         time.sleep(min(max(0.2, float(interval)), max(0.0, deadline - time.monotonic())) or 0.2)
@@ -5717,6 +5741,19 @@ def migrate_questions(root, manifest, dry_run=False, slug_for=None):
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
+def _json_language(handler):
+    """The engine builds the `message` of a `PrototypeServerError` in its process language at the moment of the raise: the BLOCKED reason of
+    the JSON is English whatever the machine and the project say, so the process language is `en` for the run and given back after it."""
+    def run(args):
+        before = server.get_language()
+        server.set_language(JSON_LANGUAGE)
+        try:
+            return handler(args)
+        finally:
+            server.set_language(before)
+    return run
+
+
 def _run(action, assets=False):
     """CLI handler. Only actions reading prototype assets (`assets=True`: init, sync, migrate) resolve
     the layers, and only without `--assets`; the rest needs just the project and its manifest."""
@@ -5738,7 +5775,7 @@ def _run(action, assets=False):
         except (OSError, ValueError, TypeError, RuntimeError, OverflowError, yaml.YAMLError, subprocess.SubprocessError) as error:
             report = {'status': 'BLOCKED', 'reason': str(error) or type(error).__name__}
         return emit(safe_report(report))
-    return handler
+    return _json_language(handler)
 
 
 def _cmd_init(args, root, manifest, layerset):
@@ -5985,6 +6022,7 @@ def register(subparsers):
     serve.add_argument('--allow-plain-login', action='store_true',
                        help='Let commenting accounts sign in over plain HTTP from the network (never an account with approver)')
     serve.add_argument('--local-only', action='store_true', help='Refuse every peer outside the loopback')
+    i18n.add_language_argument(serve)
     serve.add_argument('--no-source-writes', action='store_true', help='Never write prototype sources (restore, F2)')
     serve.add_argument('--login-to-view', action='store_true', help='Require login also to view prototypes')
     serve.add_argument('--demo', action='store_true',
@@ -6038,7 +6076,7 @@ def register(subparsers):
     login_link.add_argument('--path', dest='link_path', help='Server path to open after the login (default /; not /_api/)')
     login_link.add_argument('--port', type=int, help='Port of the server (required when several servers of the project run)')
     login_link.add_argument('--users', help=f'Users file, relative to the project (default {USERS_DEFAULT})')
-    login_link.set_defaults(func=_login_link_handler)
+    login_link.set_defaults(func=_json_language(_login_link_handler))
     iterate = actions.add_parser('iterate', description="Freeze the current version of a prototype into iterations/N/. Requires a passing 'ids --check'.",
         help='Freeze the current version to iterations/N/ (needs ids --check PASS)')
     _common(iterate)
@@ -6219,4 +6257,4 @@ def register(subparsers):
     merge.add_argument('other', nargs='?', help='The other comments.json, relative to the project')
     merge.add_argument('--driver', nargs=3, metavar=('O', 'A', 'B'), help='Git merge driver form: result = A + missing from B, written to A')
     merge.add_argument('--json', action='store_true', help='JSON output (the only format)')
-    merge.set_defaults(func=_merge_comments_handler)
+    merge.set_defaults(func=_json_language(_merge_comments_handler))

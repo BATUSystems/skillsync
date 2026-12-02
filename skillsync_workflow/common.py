@@ -33,6 +33,18 @@ def read_yaml(path):
     return data
 
 
+def read_machine_config_yaml(path):
+    """`read_yaml` for the machine config, which holds secrets: every parse or construction error (also ValueError or
+    KeyError of a bad tag or date) is a LayerError (a ValueError) that never quotes the file, neither in the message nor
+    in the printed chain."""
+    try:
+        return read_yaml(path)
+    except OSError:
+        raise
+    except Exception as exc:
+        raise _layers.LayerError(f'Machine config is not a valid YAML mapping: {path} ({type(exc).__name__})') from None
+
+
 def _read_manifest(path, manifest_file=None):
     """`(root, manifest)`; `manifest_file` (`--manifest PLIK`) replaces `<root>/.github/.skillsync.yaml`: the project
     root stays `path`, the manifest comes from a file outside it (e.g. a public core repository without a manifest)."""
@@ -679,7 +691,7 @@ def expand_project_skills(manifest, layerset):
     from .maintenance import resolve_profile_skills
     layerset = require_layerset(layerset, 'expand_project_skills')
     specs = strings(manifest.get('skills', []), 'skills') + resolve_profile_skills(manifest, layerset)
-    config = read_yaml(config_file())
+    config = read_machine_config_yaml(config_file())
     tags = config.get('tags', {})
     if not isinstance(tags, dict):
         raise ValueError('Skill tags must be a mapping')
@@ -735,11 +747,11 @@ def discover_excludes(config):
     if value is None:
         return []
     if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
-        raise ValueError("Konfiguracja maszyny: discover_exclude musi być listą niepustych ścieżek")
+        raise ValueError("Machine config: discover_exclude must be a list of non-empty paths")
     try:  # wykluczenia rozwiązujemy raz; `~nieznany` i pętla dowiązań nie kończą się tracebackiem
         return [resolve_loop_checked(Path(item).expanduser()) for item in value]
     except (OSError, RuntimeError):
-        raise ValueError("Konfiguracja maszyny: discover_exclude zawiera ścieżkę, której nie da się rozwiązać") from None
+        raise ValueError("Machine config: discover_exclude contains a path that cannot be resolved") from None
 
 
 def is_excluded(path, excludes):

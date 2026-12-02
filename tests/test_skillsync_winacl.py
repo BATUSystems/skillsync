@@ -1,9 +1,11 @@
 """`winacl`: private files on Windows through an ACL (DEBT-150-ACL). The Windows behaviour is switched on with the module seam
 (`IS_WINDOWS`, `_backend`) so the logic runs on every system; the real `advapi32` calls are tested on Windows only.
 Uruchamianie: `python3 -m unittest discover -s tests -p test_skillsync_winacl.py`."""
+import base64
 import importlib.util
 import io
 import os
+import subprocess
 import stat
 import sys
 import tempfile
@@ -80,14 +82,14 @@ class WindowsLogicTests(unittest.TestCase):
             self.assertFalse(winacl.restrict_to_owner(self.file))
             self.assertFalse(winacl.restrict_to_owner(self.file))
         self.assertEqual([call for call in backend.calls if call[0] == 'set'], [])
-        self.assertEqual(buffer.getvalue().count('nie udało się ograniczyć dostępu'), 1, buffer.getvalue())
-        self.assertIn('wolumin bez list ACL', buffer.getvalue())
+        self.assertEqual(buffer.getvalue().count('could not restrict access'), 1, buffer.getvalue())
+        self.assertIn('volume without ACLs', buffer.getvalue())
 
     def test_an_error_code_is_false_and_never_raises(self):
         self.use(FakeBackend(code=5))
         with redirect_stderr(io.StringIO()) as buffer:
             self.assertFalse(winacl.restrict_to_owner(self.file))
-        self.assertIn('kod błędu 5', buffer.getvalue())
+        self.assertIn('error code 5', buffer.getvalue())
 
     def test_an_exception_in_the_backend_is_false_and_never_raises(self):
         self.use(FakeBackend(fail=OSError(2, 'boom')))
@@ -112,6 +114,53 @@ class WindowsLogicTests(unittest.TestCase):
                 self.use(FakeBackend(dacl=wide))
                 self.assertFalse(winacl.is_owner_only(self.file))
 
+    def test_the_printed_command_quotes_the_path_for_powershell(self):
+        self.use(FakeBackend())
+        command = winacl.owner_only_command("C:\\a b\\it's \u2019 $(x) %X%.yaml")
+        literal = "'C:\\a b\\it''s \u2019\u2019 $(x) %X%.yaml'"
+        self.assertTrue(command.startswith('$a=Get-Acl -LiteralPath %s; $a.SetAccessRuleProtection($true,$false); ' % literal),
+                        command)
+        self.assertTrue(command.endswith('; Set-Acl -LiteralPath %s -AclObject $a' % literal), command)
+        self.assertNotIn('\n', command)
+        self.assertNotIn('icacls', command)
+        for sid in (USER, winacl.SYSTEM_SID, winacl.ADMINISTRATORS_SID):
+            self.assertIn("FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('%s')),'FullControl','Allow')"
+                          % sid, command)
+
+    def test_the_printed_command_purges_a_sid_that_has_no_name(self):
+        orphan = 'S-1-5-21-1111111111-2222222222-3333333333-4444'
+        backend = self.use(FakeBackend(dacl=[(0, 0, 0x1200a9, orphan)]))
+        backend.account_name = mock.Mock(side_effect=OSError(1332, 'LookupAccountSidW'))
+        accounts = winacl.foreign_accounts(self.file)
+        self.assertEqual(accounts, [(orphan, orphan, True)])
+        command = winacl.owner_only_command(self.file, [sid for sid, _name, _reads in accounts])
+        self.assertIn("$a.PurgeAccessRules((New-Object Security.Principal.SecurityIdentifier('%s')))" % orphan, command)
+        self.assertNotIn('/remove:g', command)
+
+    def test_the_printed_command_takes_only_sid_texts(self):
+        self.use(FakeBackend())
+        command = winacl.owner_only_command(self.file, ["x'); calc; ('", 'PC\\guest', '', 'S-1-5-32-545\n', OTHER])
+        self.assertEqual(command.count('PurgeAccessRules'), 1, command)
+        self.assertIn("SecurityIdentifier('%s')" % OTHER, command)
+        self.assertNotIn('calc', command)
+        self.assertNotIn('guest', command)
+
+    def test_the_printed_command_asks_powershell_for_an_unreadable_user(self):
+        backend = self.use(FakeBackend())
+        backend.user_sid = mock.Mock(side_effect=OSError(5, 'denied'))
+        command = winacl.owner_only_command(self.file)
+        self.assertIn("FileSystemAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().User,'FullControl','Allow')",
+                      command)
+
+    def test_a_deny_or_object_ace_without_a_foreign_allow_is_unknown(self):
+        own = (0, 0, 0x1f01ff, USER)
+        for dacl, expected in (([own, (1, 0, 0x1f01ff, OTHER)], None),     # deny: nobody gains access
+                               ([own, (5, 0, 0, '')], None),               # object ACE: cannot be judged
+                               ([(0, 0, 0x1200a9, OTHER), (1, 0, 0x1f01ff, USER)], False)):
+            with self.subTest(dacl=dacl):
+                self.use(FakeBackend(dacl=dacl))
+                self.assertIs(winacl.is_owner_only(self.file), expected)
+
     def test_is_owner_only_is_false_on_an_error(self):
         backend = self.use(FakeBackend())
         backend.read_dacl = mock.Mock(side_effect=OSError(5, 'denied'))
@@ -130,7 +179,7 @@ class WindowsLogicTests(unittest.TestCase):
         self.use(FakeBackend(dacl=[(0, 0, 1, OTHER)]))
         notes = winacl.private_notes(self.file)
         self.assertEqual(len(notes), 1)
-        self.assertIn('ograniczono dostęp', notes[0])
+        self.assertIn('access to file', notes[0])
         self.use(FakeBackend(dacl=[(0, 0, 1, USER)]))
         self.assertEqual(winacl.private_notes(self.file), [])
         self.assertEqual(winacl.private_notes(os.path.join(self.tmp.name, 'missing.json')), [])
@@ -156,14 +205,14 @@ class WindowsLogicTests(unittest.TestCase):
                 temporary = os.path.join(self.tmp.name, '.users.json.%d.tmp' % index)
                 Path(temporary).write_text('x', encoding='utf-8')
                 self.assertFalse(winacl.restrict_to_owner(temporary, label=self.file))
-        self.assertEqual(buffer.getvalue().count('nie udało się ograniczyć dostępu'), 1, buffer.getvalue())
+        self.assertEqual(buffer.getvalue().count('could not restrict access'), 1, buffer.getvalue())
         self.assertIn(self.file, buffer.getvalue())
 
     def test_private_notes_warn_once_when_the_repair_fails(self):
         self.use(FakeBackend(dacl=[(0, 0, 1, OTHER)], acls=False))
         first = winacl.private_notes(self.file)
         self.assertEqual(len(first), 1)
-        self.assertIn('nie udało się ograniczyć', first[0])
+        self.assertIn('could not restrict', first[0])
         self.assertEqual(winacl.private_notes(self.file), [], 'the same file warns once per process')
 
 
@@ -240,7 +289,7 @@ class AtomicWriteTests(unittest.TestCase):
             with redirect_stderr(buffer):
                 for index in range(4):
                     ps.atomic_write_bytes(self.target, b'x%d' % index, mode=0o600)
-        self.assertEqual(buffer.getvalue().count('nie udało się ograniczyć dostępu'), 1, buffer.getvalue())
+        self.assertEqual(buffer.getvalue().count('could not restrict access'), 1, buffer.getvalue())
         self.assertIn(self.target, buffer.getvalue())
         self.assertEqual(Path(self.target).read_bytes(), b'x3')
 
@@ -370,6 +419,11 @@ class RealWindowsTests(unittest.TestCase):
         Path(path).write_text(text, encoding='utf-8')
         return path
 
+    def powershell(self, command):
+        encoded = base64.b64encode(command.encode('utf-16-le')).decode('ascii')
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def test_a_file_becomes_owner_only_and_stays_usable(self):
         path = self.make('users.json')
         self.assertTrue(winacl.restrict_to_owner(path))
@@ -390,6 +444,34 @@ class RealWindowsTests(unittest.TestCase):
         new = self.make('new.json')
         self.assertTrue(winacl.is_owner_only(new))
         self.assertTrue(winacl.is_owner_only(old), 'an existing file that inherits follows the directory')
+
+    def test_a_wide_access_list_is_copied_and_the_printed_command_closes_it(self):
+        source, target = self.make('source.yaml'), self.make("it's $(x) %X%.yaml")
+        backend = winacl._get_backend()
+        self.assertEqual(backend.set_dacl(source, 'D:P(A;;FA;;;%s)(A;;FR;;;BU)' % backend.user_sid()), 0)
+        self.assertTrue(winacl.copy_dacl(source, target))
+        self.assertEqual(backend.read_dacl(target), backend.read_dacl(source))
+        accounts = winacl.foreign_accounts(target)
+        self.assertEqual([(sid, reads) for sid, _name, reads in accounts], [('S-1-5-32-545', True)])
+        self.assertNotEqual(accounts[0][1], accounts[0][0], 'the name is resolved')
+        command = winacl.owner_only_command(target, [sid for sid, _name, _reads in accounts])
+        self.powershell(command)
+        self.assertTrue(winacl.is_owner_only(target))
+
+    def test_the_printed_command_removes_a_sid_that_has_no_name(self):
+        """`icacls /remove:g` ends with error 1332 for such a SID and changes nothing."""
+        orphan = 'S-1-5-21-1111111111-2222222222-3333333333-4444'
+        path = self.make("it's.yaml")
+        quoted = path.replace("'", "''")
+        self.powershell("$ErrorActionPreference='Stop'; $a=Get-Acl -LiteralPath '%s'; $a.SetAccessRule((New-Object "
+                        "Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier('%s')),"
+                        "'Read','Allow'))); Set-Acl -LiteralPath '%s' -AclObject $a" % (quoted, orphan, quoted))
+        accounts = winacl.foreign_accounts(path)
+        self.assertIn((orphan, orphan, True), accounts, 'the SID is on the list and has no name')
+        self.powershell(winacl.owner_only_command(path, [sid for sid, _name, _reads in accounts]))
+        self.assertNotIn(orphan, [sid for _kind, _flags, _mask, sid in winacl._get_backend().read_dacl(path)])
+        self.assertTrue(winacl.is_owner_only(path))
+        self.assertEqual(Path(path).read_text(encoding='utf-8'), 'x')
 
     def test_a_missing_path_is_false_without_raising(self):
         with redirect_stderr(io.StringIO()):

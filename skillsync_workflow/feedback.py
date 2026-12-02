@@ -907,7 +907,10 @@ def cmd_trust(args):
     if answer != section['organization']:
         return {'status': 'BLOCKED', 'reason': 'not approved'}
     result = trust_target(session.config, args.layer, section)
-    return {'status': 'PASS', 'trusted': args.layer, 'changed': result['changed']}
+    report = {'status': 'PASS', 'trusted': args.layer, 'changed': result['changed']}
+    if result.get('acl_warnings'):
+        report['warnings'] = result['acl_warnings']
+    return report
 
 
 def cmd_draft(args):

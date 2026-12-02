@@ -169,7 +169,7 @@ def origin_matches(origins, host_header: str | None, secure: bool = False) -> bo
 
 def _port_problem(flag: str, port, check) -> None:
     if isinstance(port, bool) or not isinstance(port, int):
-        raise ValueError(f"{flag}: podaj numer portu.")
+        raise ValueError(f"{flag}: give a port number.")
     problem = check(port)
     if problem:
         raise ValueError(f"{flag}: {problem}")
@@ -191,54 +191,54 @@ def resolve(args, check_port, settings=None, lang: str = i18n.DEFAULT_LANGUAGE) 
     no_approvals = bool(getattr(args, "no_approvals", False))
     explicit = read_port is not None or approve_port is not None
     if allow_proxy:   # removed: a consent comes locally or through TLS (a trusted proxy that forwards HTTPS), never through a plain intermediary
-        raise ValueError("--allow-proxy-headers zostało usunięte: zgody przychodzą lokalnie albo przez TLS. Za odwrotnym proxy z TLS użyj "
-                         "--trust-proxy z --proxy-address ADRES.")
+        raise ValueError("--allow-proxy-headers was removed: consents come locally or through TLS. Behind a reverse proxy with TLS use "
+                         "--trust-proxy with --proxy-address ADDRESS.")
     if page_port is not None and (explicit or getattr(args, "port", None) is not None):
         raise ValueError(i18n.t(lang, "srv.serve.pagePortModes"))
     if not explicit and getattr(args, "port", None) is not None:   # `--port N`: the single-port mode of 1.5.0, unchanged
         for flag, value in bind_flags:
             if value is not None:
-                raise ValueError(f"{flag} nie łączy się z --port (tryb jednego portu): użyj --read-port / --approve-port albo usuń --port.")
+                raise ValueError(f"{flag} does not combine with --port (single-port mode): use --read-port / --approve-port or remove --port.")
         return None
     if getattr(args, "port", None) is not None:
-        raise ValueError("--port nie łączy się z --read-port ani --approve-port (niejednoznaczne): użyj tylko jednego trybu.")
+        raise ValueError("--port does not combine with --read-port or --approve-port (ambiguous): use only one mode.")
     default_mode = not explicit
     if default_mode:
         if "*" in {str(name).strip() for name in (getattr(args, "read_host", None) or ())}:
-            raise ValueError("--read-host '*' działa tylko na gnieździe odczytu (--read-port): strona zgód zawsze sprawdza nagłówek Host.")
+            raise ValueError("--read-host '*' works only on the read socket (--read-port): the consent page always checks the Host header.")
         # Calls that meant "one port with a Host gate" until 1.7.0 must not silently become another mode: they are refused with the way to the old one.
         if getattr(args, "host", None) is not None:
-            raise ValueError("--host bez --port zmieniłby znaczenie (do 1.7.0: jeden port z bramką Host). Stary tryb: --port N --host ADR. "
-                             "Adres jedynego gniazda: --read-bind ADR.")
+            raise ValueError("--host without --port would change its meaning (until 1.7.0: one port with a Host gate). Old mode: --port N --host ADDR. "
+                             "Address of the only socket: --read-bind ADDR.")
         if getattr(args, "approve_host", None):
-            raise ValueError("--approve-host bez --port zmieniłby znaczenie (do 1.7.0: jeden port z bramką Host). "
-                             "Stary tryb, także za tunelem: --port N --approve-host NAZWA. Nazwa, pod którą strona ma odpowiadać: --read-host NAZWA.")
+            raise ValueError("--approve-host without --port would change its meaning (until 1.7.0: one port with a Host gate). "
+                             "Old mode, also behind a tunnel: --port N --approve-host NAME. The name the page should answer to: --read-host NAME.")
         if bind_flags[1][1] is not None:
-            raise ValueError("--approve-bind bez --approve-port: zgody idą tym samym portem co strona (sesja z rolą approver), osobnego gniazda nie ma.")
+            raise ValueError("--approve-bind without --approve-port: consents use the same port as the page (a session with the approver role), there is no separate socket.")
         read_port = DEFAULT_READ_PORT if page_port is None else page_port
         if page_port is not None:
             _port_problem("--page-port", page_port, check_port)
     if no_approvals and approve_port is not None and explicit:
-        raise ValueError("--no-approvals z --approve-port: port zgód nie startuje bez zgód (usuń jedno z nich).")
+        raise ValueError("--no-approvals with --approve-port: the consent port does not start without consents (remove one of them).")
     if read_port is None and getattr(args, "read_bind", None) is not None:
-        raise ValueError("--read-bind bez --read-port.")
+        raise ValueError("--read-bind without --read-port.")
     if approve_port is None and getattr(args, "approve_bind", None) is not None:
-        raise ValueError("--approve-bind bez --approve-port.")
+        raise ValueError("--approve-bind without --approve-port.")
     for flag, port in (("--read-port", read_port), ("--approve-port", approve_port)):
         if port is not None:
             _port_problem(flag, port, check_port)
     if read_port is not None and read_port == approve_port:
-        raise ValueError("--read-port i --approve-port muszą być różnymi portami.")
+        raise ValueError("--read-port and --approve-port must be different ports.")
     if read_port is None and "*" in {str(name).strip() for name in (getattr(args, "read_host", None) or ())}:
-        raise ValueError("--read-host '*' działa tylko na gnieździe odczytu (--read-port).")
+        raise ValueError("--read-host '*' works only on the read socket (--read-port).")
     if approve_port is not None and "*" in {str(name).strip() for name in (getattr(args, "approve_host", None) or ())}:
-        raise ValueError("--approve-host '*' jest niedozwolone: nazwa zgód musi być jawna.")
+        raise ValueError("--approve-host '*' is not allowed: the consent host name must be explicit.")
     for flag, value in bind_flags:
         if value is not None and not str(value).strip():
-            raise ValueError(f"{flag}: podaj adres (0.0.0.0 = wszystkie interfejsy, 127.0.0.1 = tylko ta maszyna).")
+            raise ValueError(f"{flag}: give an address (0.0.0.0 = all interfaces, 127.0.0.1 = this machine only).")
     host = getattr(args, "host", None)
     if host is not None and read_port is None:
-        raise ValueError("--host dotyczy gniazda odczytu (--read-port); adres gniazda zgód ustawia --approve-bind.")
+        raise ValueError("--host applies to the read socket (--read-port); the address of the consent socket is set by --approve-bind.")
     if host is None:
         flag_default = None
     else:   # an explicit `--host X` is the bind of the READ socket; `--host ''` keeps meaning every interface

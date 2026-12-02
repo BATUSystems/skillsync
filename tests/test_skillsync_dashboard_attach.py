@@ -725,7 +725,7 @@ class PlanDecision(Base):
                 with mock.patch.object(dt, "_legacy_servers", side_effect=error), contextlib.redirect_stderr(err):
                     plan = dt.plan_serve(serve_args(self.wt))
                 self.assertEqual((plan.mode, plan.kind, plan.race), ("start", "standalone", False))
-                self.assertEqual(("UWAGA" in err.getvalue(), type(error).__name__ in err.getvalue(), "boom-marker" in err.getvalue()), (warned,) * 3,
+                self.assertEqual(("WARNING" in err.getvalue(), type(error).__name__ in err.getvalue(), "boom-marker" in err.getvalue()), (warned,) * 3,
                                  err.getvalue())
         control = dt.plan_serve(serve_args(self.wt))   # control: without the failure it is the project server of this git project
         self.assertEqual((control.mode, control.kind, control.race), ("start", "project", True))

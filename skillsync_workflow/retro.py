@@ -42,9 +42,9 @@ _TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:sk-ant-|sk-proj-|ghp_|gho_|github_pat_|
                     r"|AKIA[0-9A-Z]{16}")
 _LONG = re.compile(r"[A-Za-z0-9]{32,}")
 
-NOT_DETECTED = ("Klasa wynika wyłącznie z rekordów; zdarzenia niezapisane jako checkpoint, niezapisane porażki "
-                "i zgubione pliki paczek są niewidoczne.")
-NOTES = "Wyłącznie zapisane pomiary; narzędzie nie ustala przyczyn."
+NOT_DETECTED = ("The class derives only from records; events not saved as a checkpoint, unsaved failures "
+                "and lost package files are invisible.")
+NOTES = "Recorded measurements only; the tool does not determine causes."
 
 
 def _mask(value):
@@ -114,7 +114,7 @@ def _probe(root, rel):
 def _evidence(records, root, cache):
     passes = [record for record in records if record["status"] == "PASS"]
     if not passes:
-        return _unavailable("Brak rekordów PASS")
+        return _unavailable("No PASS records")
     counts = {"verified": 0, "changed": 0, "missing": 0, "refused": 0, "unreadable": 0}
     files = 0
     # Jednostką są pliki z rekordów PASS; dowody rekordów FAIL służą tylko kandydatom.
@@ -134,15 +134,15 @@ def _evidence(records, root, cache):
 def _counter(records, name):
     given = [record[name] for record in records if name in record]
     if not given:
-        return _unavailable("Brak pola w rekordach")
+        return _unavailable("Field missing in records")
     return {"status": "available" if len(given) == len(records) else "partial", "source": "checkpoints",
             "value": sum(given), "records_with_value": len(given), "records_total": len(records)}
 
 
 def _rubric(item, records, root, cache, steps):
     if not records:
-        return {name: _unavailable("Brak rekordów" if name != "plan_coverage"
-                                   else "Kroki checkpointu nie są powiązane z planem") for name in CRITERIA}
+        return {name: _unavailable("No records" if name != "plan_coverage"
+                                   else "Checkpoint steps are not linked to the plan") for name in CRITERIA}
     evidence = _evidence(records, root, cache)
     if evidence["status"] != "unavailable":
         evidence["reused_from_problem"] = sum(step["reused"] for step in steps.values())
@@ -150,7 +150,7 @@ def _rubric(item, records, root, cache, steps):
             "repeats": {"status": "available", "source": "checkpoints", "repeated_steps": item["repeated_steps"],
                         "attempts_over_1": sum(record["attempt"] > 1 for record in records)},
             "denied": _counter(records, "denied"), "inherited": _counter(records, "inherited"),
-            "plan_coverage": _unavailable("Kroki checkpointu nie są powiązane z planem")}
+            "plan_coverage": _unavailable("Checkpoint steps are not linked to the plan")}
 
 
 def _uncategorized(records):
@@ -228,7 +228,7 @@ DECISION_FIELDS = {"cause_key", "decision", "date", "owner", "case", "ref"}
 MAX_DECISIONS_BYTES = 1024 * 1024
 _DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _ATTEMPT_SUFFIX = re.compile(r"\.[0-9]+$")
-PROPOSAL = "Propozycja do zatwierdzenia przez użytkownika; narzędzie niczego nie zmienia."
+PROPOSAL = "A proposal for the user to approve; the tool changes nothing."
 
 
 def _failing_case(group, root, cache):
@@ -348,26 +348,26 @@ def _open_regular(path, limit, resolved=False):
     try:
         mode = path.lstat().st_mode
     except OSError:
-        raise ValueError("Plik jest nieczytelny") from None
+        raise ValueError("File is unreadable") from None
     if stat.S_ISLNK(mode) or not stat.S_ISREG(mode):
-        raise ValueError("Plik nie jest zwykłym plikiem bez dowiązania")
+        raise ValueError("File is not a regular file without a link")
     try:
         # NOFOLLOW i NONBLOCK: plik podmieniony po `lstat` na dowiązanie lub FIFO nie zawiesi odczytu.
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         with os.fdopen(os.open(path, flags), "rb") as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
-                raise ValueError("Plik nie jest zwykłym plikiem bez dowiązania")
+                raise ValueError("File is not a regular file without a link")
             if resolved:
                 real = os.path.realpath(path)
                 if (os.path.normcase(real) != os.path.normcase(os.path.normpath(path))
                         or not os.path.samestat(info, os.stat(real))):
-                    raise ValueError("Ścieżka pliku zmieniła się podczas odczytu")
+                    raise ValueError("The file path changed during reading")
             data = stream.read(limit + 1)
     except OSError:
-        raise ValueError("Plik jest nieczytelny") from None
+        raise ValueError("File is unreadable") from None
     if len(data) > limit:
-        raise ValueError("Plik przekracza limit rozmiaru")
+        raise ValueError("File exceeds the size limit")
     return data
 
 
@@ -616,11 +616,11 @@ def _store(root):
         except FileNotFoundError:
             return None
         except OSError:
-            raise ValueError("Magazyn przebiegów jest nieczytelny") from None
+            raise ValueError("The run store is unreadable") from None
         if stat.S_ISLNK(mode):
-            raise ValueError("Magazyn przebiegów nie może być dowiązaniem")
+            raise ValueError("The run store must not be a link")
         if not stat.S_ISDIR(mode):
-            raise ValueError("Magazyn przebiegów nie jest katalogiem")
+            raise ValueError("The run store is not a directory")
     return runs
 
 
@@ -719,7 +719,7 @@ def _report(root, library, scope, retro_section=False, all_states=False):
             names = sorted(os.listdir(directory))
             dirs, symlinks, invalid = _scan_dirs(directory)
         except OSError:
-            raise ValueError("Nie można odczytać magazynu przebiegów") from None
+            raise ValueError("Cannot read the run store") from None
         for name in names:
             if name.endswith(".json"):
                 ident, state, data = _load(directory, name)
@@ -732,7 +732,7 @@ def _report(root, library, scope, retro_section=False, all_states=False):
     if scope is not None and not any(entry["state"] != "benchmark" for entry in scoped) and not any(
             _in_runs(name, scope) for name in dirs):
         # Zakres bez żadnego przebiegu ani katalogu (sam benchmark się nie liczy).
-        return {"status": "BLOCKED", "reason": "Brak przebiegu ani katalogu o podanym id", "run_id": _mask(scope)}
+        return {"status": "BLOCKED", "reason": "No run or directory with the given id", "run_id": _mask(scope)}
 
     cache, runs, uncategorized, benchmarks = {}, [], 0, 0
     for entry in scoped:
@@ -886,8 +886,8 @@ def _machine_config():
     """Konfiguracja maszyny; błąd odczytu to `ValueError` ze stałym komunikatem (bez ścieżki i treści pliku)."""
     try:
         return read_yaml(Path(os.environ.get("SKILLSYNC_CONFIG") or Path.home() / ".config/skillsync/config.yaml"))
-    except (OSError, ValueError, UnicodeError, RecursionError, yaml.YAMLError):
-        raise ValueError("Konfiguracja maszyny jest nieczytelna") from None
+    except Exception:   # also ValueError/KeyError of a bad tag or date, with the value in the message
+        raise ValueError("Machine config is unreadable") from None
 
 
 def _project_name(path):
@@ -905,25 +905,25 @@ def _project_entry(path, layers):
         report = _report(Path(root).resolve(), source, None)
     except Exception as error:  # jeden projekt nigdy nie przerywa całości
         if isinstance(error, yaml.YAMLError):
-            reason = "Niepoprawny YAML"
+            reason = "Invalid YAML"
         elif isinstance(error, (ValueError, OSError)):
             reason = " ".join(str(error).split())[:300] or type(error).__name__
         else:
-            reason = "Błąd: " + type(error).__name__
+            reason = "Error: " + type(error).__name__
         # Ścieżki lokalne nie wychodzą do wyniku: najpierw projekt (dłuższa), potem dom.
-        reason = reason.replace(str(path), "<projekt>").replace(str(Path(path).resolve()), "<projekt>")
+        reason = reason.replace(str(path), "<project>").replace(str(Path(path).resolve()), "<project>")
         reason = reason.replace(str(Path.home()), "~")
         return {**entry, "status": "BLOCKED", "reason": redact(reason), "candidates": [], "coverage": None}, None, None
     entry.update(status=report["status"], candidates=report["candidates"], coverage=report["coverage"])
     if report["status"] == "BLOCKED":
-        entry["reason"] = ("Rejestr decyzji jest niepoprawny" if report["decisions"]["status"] == "invalid"
-                           else "Część przebiegów jest nieczytelna")
+        entry["reason"] = ("The decision registry is invalid" if report["decisions"]["status"] == "invalid"
+                           else "Some runs are unreadable")
     return entry, root, source
 
 
 def _retro_all(args):
     if args.run_id is not None or args.path is not None:
-        return _emit({"status": "BLOCKED", "reason": "--all nie przyjmuje --run-id ani ścieżki projektu"}, args.json)
+        return _emit({"status": "BLOCKED", "reason": "--all does not accept --run-id or a project path"}, args.json)
     try:
         config = _machine_config()
         discover_excludes(config)
@@ -986,11 +986,11 @@ def _retro_all(args):
 def _check_text(value, label):
     """`case` i `ref`: niepusty tekst do 300 znaków, bez znaków sterujących i wzorców tokenów (wartość nie jest cytowana)."""
     if not isinstance(value, str) or not value.strip() or len(value) > 300:
-        raise ValueError(label + " musi być niepustym tekstem do 300 znaków")
+        raise ValueError(label + " must be non-empty text of up to 300 characters")
     if any(unicodedata.category(char) in ("Cc", "Cf") for char in value):
-        raise ValueError(label + " nie może zawierać znaków sterujących")
+        raise ValueError(label + " must not contain control characters")
     if _TOKEN.search(value):
-        raise ValueError(label + " wygląda jak token")
+        raise ValueError(label + " looks like a token")
 
 
 def _safe_registry_path(root):
@@ -1003,13 +1003,13 @@ def _safe_registry_path(root):
         except FileNotFoundError:
             return
         if stat.S_ISLNK(mode):
-            raise ValueError("Ścieżka rejestru nie może zawierać dowiązania")
+            raise ValueError("The registry path must not contain a link")
         if current != root / DECISIONS_PATH and not stat.S_ISDIR(mode):
-            raise ValueError("Ścieżka rejestru nie jest katalogiem")
+            raise ValueError("The registry path is not a directory")
     if not stat.S_ISREG(mode):
-        raise ValueError("Rejestr decyzji nie jest zwykłym plikiem")
+        raise ValueError("The decision registry is not a regular file")
     if (root / DECISIONS_PATH).lstat().st_nlink > 1:
-        raise ValueError("Rejestr decyzji nie może mieć dowiązań twardych")
+        raise ValueError("The decision registry must not have hard links")
 
 
 def _write_registry(root, text):
@@ -1038,19 +1038,19 @@ def _decide(args):
     root = Path(root).resolve()
     key, value = args.cause_key, args.decision
     if not isinstance(key, str):
-        raise ValueError("Wymagany --cause-key")
+        raise ValueError("--cause-key is required")
     _extra_fields({"cause_key": key})
     if _TOKEN.search(key):
-        raise ValueError("Klucz przyczyny wygląda jak token")
+        raise ValueError("The cause key looks like a token")
     # Alias zamieniany jest dopiero po walidacji klucza; bez listy klucz zostaje taki, jaki podano.
     keys = _cause_keys(library)
     aliases = keys[0] if keys else {}
     key = aliases.get(key, key)
     if value not in DECISION_VALUES:
-        raise ValueError("--decision musi być jedną z wartości: " + ", ".join(DECISION_VALUES))
+        raise ValueError("--decision must be one of: " + ", ".join(DECISION_VALUES))
     given = {"owner": args.owner, "case": args.case, "ref": args.ref}
     if value == "rejected" and any(item is not None for item in given.values()):
-        raise ValueError("Decyzja rejected nie przyjmuje --owner, --case ani --ref")
+        raise ValueError("A rejected decision does not accept --owner, --case or --ref")
     if args.owner is not None:
         _extra_fields({"cause_key": key, "owner": args.owner})
     for label in ("case", "ref"):
@@ -1059,11 +1059,11 @@ def _decide(args):
     _safe_registry_path(root)
     state, items, found, _, has_proposals, raw_proposals = _registry_doc(root)
     if state == "invalid":
-        raise ValueError("Rejestr decyzji jest niepoprawny; popraw go ręcznie")
+        raise ValueError("The decision registry is invalid; fix it by hand")
     group = [position for position, item in enumerate(items)
              if aliases.get(item["cause_key"], item["cause_key"]) == key]
     if group and not args.replace:
-        raise ValueError("Wpis dla tego klucza już istnieje; użyj --replace")
+        raise ValueError("An entry for this key already exists; use --replace")
     # Efektywny wpis grupy (klucz kanoniczny i jego aliasy): późniejsza data, przy remisie pierwszy.
     index = None
     for position in group:
@@ -1080,7 +1080,7 @@ def _decide(args):
         for label in ("owner", "case"):
             chosen = given[label] if given[label] is not None else inherited.get(label)
             if chosen is None:
-                raise ValueError("Decyzja approved wymaga --owner i --case")
+                raise ValueError("An approved decision requires --owner and --case")
             entry[label] = chosen
         if given["ref"] is not None:
             entry["ref"] = given["ref"]
@@ -1094,11 +1094,11 @@ def _decide(args):
         document["proposals"] = raw_proposals
     text = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
     if len(text.encode("utf-8")) > MAX_DECISIONS_BYTES:
-        raise ValueError("Rejestr decyzji przekroczyłby limit rozmiaru")
+        raise ValueError("The decision registry would exceed the size limit")
     try:
         _parse_registry(text)
     except ValueError:
-        raise ValueError("Wynikowy rejestr nie przeszedłby walidacji") from None
+        raise ValueError("The resulting registry would not pass validation") from None
     _write_registry(root, text)
     return {"schema": 1, "status": "PASS", "path": DECISIONS_PATH.as_posix(),
             "decision": {"cause_key": key, "decision": value, "date": day.isoformat()}, "previous": previous}
@@ -1108,7 +1108,7 @@ RUN_FINAL = ("rejected", "applied")
 
 
 def _blocked(reason, writes=None):
-    return {"schema": 1, "status": "BLOCKED", "reason": " ".join(reason.split())[:500] or "Odmowa",
+    return {"schema": 1, "status": "BLOCKED", "reason": " ".join(reason.split())[:500] or "Refused",
             "writes": writes or {"run": "skipped", "registry": "skipped"}}
 
 
@@ -1118,74 +1118,74 @@ def _plan_proposal(args):
     Zwraca dict: katalog, teksty obu plików (`run_text` None = wpis przebiegu już jest, nic do zapisu) i wynik."""
     from . import retro_scan
     if any(item is not None for item in (args.cause_key, args.owner, args.case)):
-        raise ValueError("--proposal wyklucza --cause-key, --owner i --case")
+        raise ValueError("--proposal excludes --cause-key, --owner and --case")
     ident, value = args.proposal, args.decision
     if not isinstance(ident, str) or not PROPOSAL_ID.fullmatch(ident):
-        raise ValueError("--proposal musi mieć postać <run-id>/P<n>")
+        raise ValueError("--proposal must have the form <run-id>/P<n>")
     run_id, number = ident.rsplit("/", 1)
     if value not in PROPOSAL_DECISIONS:
-        raise ValueError("--decision musi być jedną z wartości: " + ", ".join(PROPOSAL_DECISIONS))
+        raise ValueError("--decision must be one of: " + ", ".join(PROPOSAL_DECISIONS))
     ref = args.ref
     if value == "rejected" and ref is not None:
-        raise ValueError("Decyzja rejected nie przyjmuje --ref")
+        raise ValueError("A rejected decision does not accept --ref")
     if value == "applied":
         if ref is None:
-            raise ValueError("Decyzja applied wymaga --ref (pełny sha)")
+            raise ValueError("An applied decision requires --ref (full sha)")
         _check_text(ref, "--ref")
         if not FULL_SHA.fullmatch(ref):
-            raise ValueError("--ref musi być pełnym sha (40 znaków hex)")
+            raise ValueError("--ref must be a full sha (40 hex characters)")
     root, _, _library = load_layer_project(args.path, args.layers)
     root = Path(root).resolve()
     if retro_scan.linked_worktree(root):
-        raise ValueError("W worktree decyzje propozycji zapadają w głównym checkoucie")
+        raise ValueError("In a worktree, proposal decisions are made in the main checkout")
     directory = _store(root)
     folder = None if directory is None else directory / run_id
     try:
         if folder is None or not stat.S_ISDIR(folder.lstat().st_mode):
             raise ValueError
     except (OSError, ValueError):
-        raise ValueError("Brak przebiegu o podanym id") from None
+        raise ValueError("No run with the given id") from None
     decisions_path = folder / retro_scan.DECISIONS_FILE
     signals_path = folder / retro_scan.SIGNALS_FILE
     if not (signals_path.is_symlink() or signals_path.exists()):  # dowiązanie to plik niepoprawny, nie brak
-        raise ValueError("Brak retro-signals.json przebiegu " + run_id + "; retrospektywa z sygnałami zapisuje go "
-                         "po skanie (retro-quality.md, „Po skanie”)")
-    limit = "zwykły plik (bez dowiązania) nie większy niż " + str(retro_scan.MAX_RUN_FILE_BYTES // 1048576) + " MiB"
+        raise ValueError("retro-signals.json missing for run " + run_id + "; a retrospective with signals writes it "
+                         "after the scan (retro-quality.md, section `After the scan` / „Po skanie”)")
+    limit = "a regular file (no link) of at most " + str(retro_scan.MAX_RUN_FILE_BYTES // 1048576) + " MiB"
     try:  # odczyt i parsowanie każdego pliku osobno: komunikat nazywa ten plik, bez treści i bez ścieżki
         base = retro_scan._parse_signals_file(run_id, retro_scan._json(signals_path, retro_scan.MAX_RUN_FILE_BYTES, True))
     except (ValueError, TypeError, KeyError, RecursionError, retro_scan._Unreadable):
-        raise ValueError("Plik retro-signals.json jest niepoprawny; wymagania: run_id zgodne z nazwą przebiegu, "
-                         "schema 1, created_at, lista proposals, " + limit) from None
+        raise ValueError("retro-signals.json is invalid; requirements: run_id matching the run name, "
+                         "schema 1, created_at, a proposals list, " + limit) from None
     exists = decisions_path.is_symlink() or decisions_path.exists()
     try:
         document = (retro_scan._json(decisions_path, retro_scan.MAX_RUN_FILE_BYTES, True) if exists
                     else {"schema": 1, "run_id": run_id, "decisions": []})
         states = retro_scan._parse_decisions_file(run_id, document)
     except (ValueError, TypeError, KeyError, RecursionError, retro_scan._Unreadable):
-        raise ValueError("Plik retro-decisions.json jest niepoprawny; wymagania: run_id zgodne z nazwą przebiegu, "
-                         "schema 1, lista decisions z propozycją P<n> i stanem, " + limit) from None
+        raise ValueError("retro-decisions.json is invalid; requirements: run_id matching the run name, "
+                         "schema 1, a decisions list with a P<n> proposal and a state, " + limit) from None
     try:
         run = retro_scan._combine_run(base, states)
     except (ValueError, TypeError, KeyError, RecursionError, retro_scan._Unreadable):
-        raise ValueError("Pliki retro-signals.json i retro-decisions.json przebiegu nie tworzą spójnej pary; "
-                         "sprawdź oba pliki") from None
+        raise ValueError("The run's retro-signals.json and retro-decisions.json do not form a consistent pair; "
+                         "check both files") from None
     proposal = run["proposals"].get(number)
     if proposal is None:
-        raise ValueError("Brak propozycji " + number + " w przebiegu")
+        raise ValueError("No proposal " + number + " in the run")
     current = proposal["state"]
     if current is None:
-        raise ValueError("Propozycja nie ma wpisu stanu w retro-decisions.json")
+        raise ValueError("The proposal has no state entry in retro-decisions.json")
     _safe_registry_path(root)
     state, items, found, _, has_proposals, raw = _registry_doc(root)
     if state == "invalid":
-        raise ValueError("Rejestr decyzji jest niepoprawny; popraw go ręcznie")
+        raise ValueError("The decision registry is invalid; fix it by hand")
     position = next((index for index, entry in enumerate(raw or []) if isinstance(entry, dict)
                      and entry.get("proposal") == ident), None)
     if current in RUN_FINAL or position is not None:
         if not args.replace:
-            raise ValueError("Propozycja ma już decyzję końcową; użyj --replace")
+            raise ValueError("The proposal already has a final decision; use --replace")
     elif value == "applied" and current not in ("approved", "handoff"):
-        raise ValueError("applied wymaga stanu approved albo handoff (jest: " + current + ")")
+        raise ValueError("applied requires state approved or handoff (is: " + current + ")")
     previous = None
     if position is not None:
         old = raw[position]
@@ -1202,7 +1202,7 @@ def _plan_proposal(args):
         document["decisions"].append(entry)
         run_text = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
         if len(run_text.encode("utf-8")) > retro_scan.MAX_RUN_FILE_BYTES:
-            raise ValueError("retro-decisions.json przekroczyłby limit rozmiaru")
+            raise ValueError("retro-decisions.json would exceed the size limit")
     registry_entry = {"proposal": ident, "repo": proposal["repo"], "target": proposal["target"], "decision": value,
                       "date": day}
     if value == "applied":
@@ -1215,11 +1215,11 @@ def _plan_proposal(args):
     text = yaml.safe_dump({"version": 1, "decisions": items, "proposals": listed}, sort_keys=False,
                           allow_unicode=True)
     if len(text.encode("utf-8")) > MAX_DECISIONS_BYTES:
-        raise ValueError("Rejestr decyzji przekroczyłby limit rozmiaru")
+        raise ValueError("The decision registry would exceed the size limit")
     try:
         _parse_registry_full(text)
     except ValueError:
-        raise ValueError("Wynikowy rejestr nie przeszedłby walidacji") from None
+        raise ValueError("The resulting registry would not pass validation") from None
     return {"root": root, "run_path": decisions_path, "run_text": run_text, "registry_text": text,
             "result": {"schema": 1, "status": "PASS", "path": DECISIONS_PATH.as_posix(),
                        "decision": {"proposal": ident, "decision": value, "date": day.isoformat()},
@@ -1232,9 +1232,9 @@ def _decide_proposal(args):
     try:
         plan = _plan_proposal(args)
     except retro_scan._Unreadable:
-        return _blocked("Pliki retro przebiegu są nieczytelne albo niepoprawne")
+        return _blocked("The run's retro files are unreadable or invalid")
     except OSError:  # komunikat OSError zawiera ścieżkę
-        return _blocked("Błąd odczytu pliku")
+        return _blocked("File read error")
     except (ValueError, TypeError, KeyError, RecursionError, yaml.YAMLError) as error:
         return _blocked(str(error))
     writes = {"run": "skipped", "registry": "skipped"}
@@ -1243,16 +1243,16 @@ def _decide_proposal(args):
             _write_atomic(plan["run_path"], plan["run_text"])
         except OSError:
             writes["run"] = "failed"
-            return _blocked("Zapis retro-decisions.json nie powiódł się; rejestr nie został zmieniony", writes)
+            return _blocked("Writing retro-decisions.json failed; the registry was not changed", writes)
         writes["run"] = "written"
     try:
         _safe_registry_path(plan["root"])
         _write_registry(plan["root"], plan["registry_text"])
     except (OSError, ValueError):
         writes["registry"] = "failed"
-        return _blocked("Zapis rejestru nie powiódł się; wpis w retro-decisions.json przebiegu "
-                        + ("został zapisany" if writes["run"] == "written" else "już istniał")
-                        + " (ponów z --replace)", writes)
+        return _blocked("Writing the registry failed; the entry in the run's retro-decisions.json "
+                        + ("was written" if writes["run"] == "written" else "already existed")
+                        + " (retry with --replace)", writes)
     writes["registry"] = "written"
     return {**plan["result"], "writes": writes}
 
@@ -1263,7 +1263,7 @@ def retro_decide(args):
     try:
         report = _decide(args)
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Odmowa"}
+        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Refused"}
     return emit(report, args.json)
 
 

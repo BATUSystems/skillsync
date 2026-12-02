@@ -139,15 +139,15 @@ Pole opcjonalne `schema: 1`: lista zakładek serwera projektu (zob. „Serwer pr
 
 ## Język i teksty interfejsu
 
-- Język interfejsu projektu bierze się z klucza manifestu `language` (`pl` domyślnie, `en`; zob. [manifest](manifest.md)). Klucz nie zmienia języka skilli.
+- Język tekstów (**język efektywny**): flaga `--language` > klucz `language` configu maszyny ([configuration](configuration.md#język-maszyny-language)) > klucz `language` manifestu zakładki ([manifest](manifest.md)) > `pl`. Serwer rozstrzyga flagę i klucz maszyny raz, przy starcie.
 - Status (`dashboard show --json`, `dashboard serve`) zawsze ma pole `lang` (`pl` albo `en`). Pole `texts` jest tylko przy `lang` ≠ `pl`: to katalog `ui.*` języka (napis albo obiekt form liczby mnogiej `{one, few, many, other}` dla pl, `{one, other}` dla en). Brak `texts` = renderer używa wbudowanego polskiego.
-- Teksty `srv.*` (zdania budowane przez serwer) nie są w `texts`: trafiają do pól JSON-a już przetłumaczone (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia, błędy HTTP).
+- Teksty `srv.*` (zdania budowane przez serwer) nie są w `texts`: trafiają do pól już przetłumaczone w języku efektywnym (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia strony, `error` odpowiedzi HTTP). Pozostałe pola tekstowe wyników `--json` komend rdzenia są po angielsku; wyjątkiem są `lang`, `texts` i te zdania statusu w `dashboard show --json`.
 - Pierwszeństwo tekstów renderera: `texts` ze statusu > wbudowany polski katalog (`DEFAULT_TEXTS`). Wyjątek: `deps.texts` hosta nadpisuje tylko `live`, `liveTip` i `noConnection`; to obiekt albo funkcja `(lang) => obiekt`, wołana przy każdym odczycie z aktualnym językiem (host zmienia teksty po zmianie języka); wyjątek funkcji lub wynik inny niż obiekt = brak nadpisania. Obiekt renderera ma `t(key, params, n)` (`board.t`), `lang()` i `DashboardRenderer.defaultTexts` (polski katalog). `DEFAULT_TEXTS` jest generowany z `skillsync_workflow/data/i18n/pl.json` przez `scripts/sync_renderer_defaults.py` (`--check`: kod 1 przy rozjeździe; nie edytuj bloku ręcznie).
 - Reguły wartości `texts`: renderer wstawia je wyłącznie przez `textContent`; wartości nie zawierają `<` ani `>`; fragment w odwrotnych apostrofach to kod (`mono`); `{nazwa}` podstawiane jest raz. Wartość nie może wyglądać jak sekret dla maskowania (`common.redact`: słowo `token`, `password`, `secret` i podobne, po którym idzie `:` albo `=`), bo zostanie zamaskowana.
 - Starsze renderery (zamrożone kopie w testach) ignorują pola `lang` i `texts`; nowe pola są addytywne. Funkcji `deps.texts` nie znają zamrożone kopie (czytają `texts.live` z funkcji jako brak nadpisania): host obsługujący starsze kopie podaje obiekt.
 - Opisy dymków: `descriptions.json` (pl) i obok `descriptions.en.json` w tej samej warstwie skilla `dashboard`. `GET /api/descriptions` wybiera plik wg `lang`; brak pliku = polski `descriptions.json`. Host, który kopiuje assety skilla (np. wtyczka), musi skopiować też `descriptions.<lang>.json`, inaczej dostanie polskie dymki.
 - Strona HTML: dla `en` atrybut `<html lang="en">` i `<title>` z katalogu; `app.js` aktualizuje `lang` wg pola `lang` statusu. Nagłówek „Wczytuję status…” przed pierwszym statusem zostaje po polsku.
-- Ostrzeżenie o nieznanej wartości `language` (np. `de`) pojawia się w `findings` `skillsync status`; status JSON wtedy ma `lang: "pl"` i nie ma `texts`.
+- Ostrzeżenie o nieznanej wartości `language` (np. `de`) pojawia się w `findings` `skillsync status`; status JSON wtedy ma `lang: "pl"` i nie ma `texts` (o ile flaga ani klucz maszyny nie ustawiają innego języka).
 
 Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 
@@ -156,7 +156,7 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | Klucz | Typ | Opis |
 |---|---|---|
 | `schema` | int | wersja kontraktu, obecnie `1` |
-| `lang` | string | język tekstów interfejsu projektu: `pl` (brak klucza `language` w manifeście albo nieznana wartość) albo `en`; zdania budowane przez serwer (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia, błędy HTTP) są już w tym języku. Pole addytywne |
+| `lang` | string | język efektywny tekstów (`pl` albo `en`; flaga > klucz maszyny > manifest > `pl`); zdania budowane przez serwer (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia, błędy HTTP) są już w tym języku. Pole addytywne |
 | `texts` | obiekt | tylko gdy `lang` ≠ `pl`: katalog tekstów renderera (klucze `ui.*`, napis albo obiekt form liczby mnogiej); brak pola = renderer używa wbudowanego polskiego |
 | `app` | obiekt | `name` (`"dashboard"`), `version` (wersja generatora, string) |
 | `project` | obiekt | `name` (nazwa katalogu projektu), `path` (ścieżka bezwzględna), `worktree` (obiekt albo `null`, niżej: „`project.worktree`”) |
@@ -294,7 +294,7 @@ Tokeny w drugim języku, też czytane przez parser (poza checkpointem):
 - gotowość przebiegu: `Date:` (jak `Data:`); `Readiness:` i `Plan-sha:` bez wariantu angielskiego (nazwy są wspólne);
 - decyzja retro: pozycja `what`, w której występują `TAK`/`YES` i `NIE`/`NO` (albo `P<n>`), dostaje akcję retro w obu językach.
 
-Sekcje ryzyka `Kontrakty`, `Migracja` i `Dane` parsery rdzenia czytają także po angielsku (`Contracts`, `Migration`, `Data`; sekcją ryzyka jest nagłówek, którego tytuł zaczyna się tym słowem). Ostrzeżenie `warning` aktu I (`acts[0]`) rozpoznaje tylko polskie tytuły.
+Sekcje ryzyka `Kontrakty`, `Migracja` i `Dane` parsery rdzenia czytają także po angielsku (`Contracts`, `Migration`, `Data`; sekcją ryzyka jest nagłówek, którego tytuł zaczyna się tym słowem). Ostrzeżenie `warning` aktu I (`acts[0]`) rozpoznaje te same tytuły (polskie i angielskie).
 
 ### `progress`
 
@@ -326,7 +326,7 @@ Rundę review w toku pokazuje etykieta `Review ×N` zieloną pulsującą kropką
 Stan `active` zostaje w danych także po śmierci sesji (serwer nie czyta zegara); renderer gasi tylko pulsowanie i pisze „brak aktywności od N min”, gdy przebieg jest cichy: wg `silence` (`since`, `thresholdMin`), a bez niego wg `run.lastReportAt` i tego samego progu 35 minut.
 
 Pola szczególne: `warning` (tylko akt I; ostrzeżenie o braku pre-implement przed „GO plan” przy sekcjach
-Kontrakty/Migracja/Dane), `linkWarning` (tylko akt I, opcjonalne; zdanie o przerwanym powiązaniu spec → przebieg → prototyp: brak `Przebieg:`, brak katalogu
+Kontrakty/Migracja/Dane albo Contracts/Migration/Data; zdanie wymienia tytuły nagłówków dosłownie, w kolejności dokumentu, liczą się tylko nagłówki `##`), `linkWarning` (tylko akt I, opcjonalne; zdanie o przerwanym powiązaniu spec → przebieg → prototyp: brak `Przebieg:`, brak katalogu
 przebiegu albo prototypu, którego nie ma; null przy kompletnym powiązaniu), `percent` (tylko akt III; = `progress.percent`).
 
 ### `waiting[]`
@@ -1018,12 +1018,12 @@ lokalnej (plany, specyfikacje, wyniki, sekrety zredagowane heurystycznie, ale wy
 albo `dashboard.local_only: true`. Adresy IPv4 maszyny (sieć tylko-IPv6 ich nie
 dostanie) są wypisane po jednym w linii, z adresem po nazwie maszyny (`http://<nazwa>.local:5140/`); nazwa maszyny (`socket.gethostname()`)
 pojawia się w komunikacie startowym. Konsola podaje, że zgody działają tylko lokalnie albo przez TLS, a sesja jest kontem `approver`.
-Gdy oba gniazda słuchają na loopbacku, konsola pisze „strona tylko na tej maszynie”. Na Windows, przy pierwszym nasłuchu na
+Gdy oba gniazda słuchają na loopbacku, konsola pisze `the page is on this machine only (listening on loopback)`. Na Windows, przy pierwszym nasłuchu na
 `0.0.0.0`, jest linia o Zaporze Windows: „Zezwól” w sieci prywatnej daje podgląd z telefonu, odmowa zostawia stronę lokalnie,
 w sieci publicznej nie zezwalaj. Na macOS zapora aplikacji może też zapytać o dostęp przy pierwszym nasłuchu.
 
-**Linie konsoli** (jedna linia na gniazdo): w trybie domyślnym `strona (odczyt dla wszystkich; zgody po zalogowaniu kontem z rolą approver, lokalnie albo przez TLS): <adres>  [nasłuch …]`;
-w trybie dwóch gniazd `odczyt (do tunelu i linków): <adres>` oraz `zgody (zaloguj się kontem z rolą approver): <adres>  [nasłuch …]`. Adres nigdy nie zawiera sekretu.
+**Linie konsoli** (jedna linia na gniazdo): w trybie domyślnym `page (everybody reads; consents after signing in with an account that has the role approver, locally or through TLS): <url>  [listening on <bind>:<port>]`;
+w trybie dwóch gniazd `read (for tunnels and links): <addr>  [listening on <bind>:<port>, no consents]` oraz `consents (sign in with an account that has the role approver): <url>  [listening on <bind>:<port>]`. Adres nigdy nie zawiera sekretu.
 
 **Start atomowy.** Oba gniazda wiązane są przed wątkami, plikami stanu i wpisami w konsoli. Błąd drugiego wiązania zamyka
 pierwsze i kończy `BLOCKED` (`nie można nasłuchiwać …; porty … muszą być wolne`, z numerem portu i właścicielem) bez śladu
@@ -1147,6 +1147,7 @@ Każda odmowa kończy żądanie; odpowiedź nie mówi, które warstwy przeszły.
 | 10 | zgody wyłączone (`--no-approvals`) | 403 `approvals_disabled` |
 | 11 | długość ciała 1–4096, ciało tak długie, jak zapowiada `Content-Length` (urwane połączenie = 400 `badLength`), obiekt JSON; przy wielu zakładkach `tab` w ciele; `tab` nieznany / z nagrobkiem | 400 `badLength` / `badRequest`, 404 `unknownTab`, 410 `tabGone` (`{error, code, reason}`) |
 | 12 | CP/READY: `branch`, `target`, `mode` i `base` (`delivery.base`) w ciele (wszystkie wymagane, `null` dozwolone) | 400 `badRequest`; różne od pokazanych = 409 `delivery_changed` |
+| 12a | „GO implement” (`kind: plan`): plan `draft` łamie regułę formatu F1–F6 (`skillsync plan check`), sprawdzane przed linią zamiaru i jeszcze raz, pod blokadą, na bajtach zapisywanych | 409 `plan_format`: `error` ma PEŁNĄ listę naruszeń w języku projektu (bez cięcia), `violations` to `[{rule, line, message}]`; plik i ślad zgody bez zmian, a w zwykłym przypadku (plan zepsuty przy pierwszej kontroli) także linia zamiaru |
 | 13 | zapis: linia zamiaru w audycie (`consent_intent` w `run/audit.jsonl`), potem ponowne sprawdzenie sesji i zakładki; to samo sprawdzenie powtarza pisarz pod blokadą pliku, tuż przed zapisem | 503 `audit_unavailable` (zgoda nie zapisana); zmiana sesji = 401/403, zakładki = 409 `tabChanged` |
 | 14 | zapis: `planState` inny niż status planu w chwili zapisu; `sha` inne niż oferta; zakładka zmieniona (R2/R3) | 409 `plan_state_changed`, 409 (sha), 409 `tabChanged` |
 
@@ -1197,7 +1198,7 @@ Kontrakt renderera (dodatki; wszystkie opcjonalne, host bez nich, np. webview, z
 
 - `deps.session()` zwraca `null` (host bez sesji) albo `{state: "loading"|"anonymous"|"user", name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn[, alerts][, login]}`. `alerts` (z `server.alerts`): dla konta z `approver` renderer rysuje w pasku sesji ostrzeżenie o ostatniej serii każdego konta; host bez tego pola rysuje stronę jak dotąd. Anonim i `loading` nie widzą przycisków zgód (zostają tylko „zgoda dana”); konto bez roli `approver` albo ze zmianą hasła do wykonania widzi je nieaktywne z powodem. `deps.hasApproveToken` i pole `approvals.tokenRequired` nie są czytane.
 - `actions.login()`, `actions.logout()` → `{ok}`, `actions.changePassword({current, next})` → `{ok, code}`: nagłówek konta, pasek logowania i okno zmiany hasła (minimum z `passwordMin`).
-- `actions.approve({kind, sha, path, word, planState, branch, target, mode, base})` → `{ok, word, text[, code]}`; dla kodów `login_required`, `session_expired`, `forbidden_role`, `password_change_required`, `consent_refused`, `delivery_changed` i `tabChanged` renderer pokazuje własny tekst katalogu.
+- `actions.approve({kind, sha, path, word, planState, branch, target, mode, base})` → `{ok, word, text[, code]}`; dla kodów `login_required`, `session_expired`, `forbidden_role`, `password_change_required`, `consent_refused`, `delivery_changed` i `tabChanged` renderer pokazuje własny tekst katalogu. Dla `plan_format` i pozostałych kodów bez klucza w katalogu renderer pokazuje `text` (`error` serwera) bez zmian.
 - Z sesją zgoda idzie przez okno potwierdzenia bez hasła (słowo, dokument, zakładka i ścieżka względna worktree, 7 znaków sha, gałąź, cel, tryb; dla `READY` cel to baza PR (`delivery.base`), a gałąź jest opisana jako robocza; fokus na „Anuluj”). Wysyłane jest dokładnie to, co okno pokazało. Okno zamyka się bez wysłania, gdy zmieni się `sha`, `path`, `planState`, `branch`, `target`, `mode`, `base` albo konto traci prawo zatwierdzania; zmiana zakładki niszczy je razem z rendererem, a `board.closeDialogs()` woła host, gdy chowa stronę (widok Historia).
 - **Okna decyzji** (zgoda, zmiana hasła, zgoda feedbacku, akcja na prototypie, potwierdzenie w Historii) to `<dialog>` otwierany `showModal()` (górna warstwa przeglądarki: nic z treści strony nie przykryje ich przycisków). `cancel` (Escape) i zamknięcie wymuszone przez przeglądarkę anulują okno; w trakcie zapisu okno zostaje. Host albo DOM bez `showModal` dostaje dotychczasową warstwę nad stroną (`role="dialog"` / `alertdialog`). `createArchiveView` rysuje potwierdzenie jako okno, więc host, który chowa Historię, podaje model bez `confirm`.
 - `board.sessionChanged()` po zmianie sesji. `createArchiveView`: `deps.onLogin`, a `why` wiersza to `login`, `role`, `password` albo `viewer`.
@@ -1260,7 +1261,7 @@ dla gniazda zgód dodaje `role: "approve"` i `readUrl` (adres odczytu, gdy znany
 **Ślad zgody (`via`).** Zgoda z gniazda zgód trybu dwóch gniazd dopisuje do wpisu `approvals.jsonl` pole
 `via: {port, host, peer}`: port gniazda, nazwa z `Host` (do 80 znaków) i adres klienta z połączenia (do 64 znaków). Wpisy bez
 `via` (także z trybu `--port`) czyta się bez zmian; `sha == HEAD` i pozostałe warunki zgody są te same. Zgoda z adresu
-spoza loopbacku (przez TLS i zaufany proxy) daje linię w konsoli (`zgoda z sieci: <adres> (port N, Host H)`).
+spoza loopbacku (przez TLS i zaufany proxy) daje linię w konsoli (`consent from the network: <peer> (port <port>, Host <host>)`).
 
 Endpointy:
 
@@ -1273,7 +1274,7 @@ Endpointy:
 | `GET /events[?tab=<id>]` | SSE zakładki (domyślnej bez `tab`): `hello {version, heartbeat}` (z `retry: 3000`), `change {version}` po zmianie obserwowanych plików, `ping {version, t}` co 15 s; najwyżej 64 połączenia na gnieździe strony (dalej 503; w trybie dwóch gniazd osobne udziały: 48 na gnieździe odczytu i 16 na gnieździe zgód, więc urządzenie zapełniające odczyt nie odbierze odświeżania stronie zatwierdzającego); `HEAD /events` = same nagłówki (200, `text/event-stream`), bez strumienia i bez zajmowania miejsca |
 | `GET /api/descriptions` | `descriptions.json` skilla (`{klucz: {title, text}}`) |
 | `GET /healthz` | `{ok: true, version, serverId}`; `serverId` to losowy identyfikator procesu serwera (nie sekret), po którym `dashboard url` i dopisanie odróżniają ten serwer od obcego procesu na porcie; pola `tokenId` nie ma (serwer nie ma tokenu zgód) |
-| `POST /api/approve` | na gnieździe strony i zgód (na gnieździe odczytu każda metoda zapisu = 404); tylko sesja `approver` (zob. „Zgody i sesje”); `{kind: spec\|plan\|cp\|ready, path, sha[, plan][, planState][, tab]}`, a dla `cp`/`ready` także pola `branch`, `target`, `mode` i `base` (muszą być w ciele, wartość może być `null`; inna niż w bieżącym `delivery` = 409 `delivery_changed`); `tab` jest wymagane, gdy serwer ma więcej niż jedną zakładkę; tylko akcja, którą `/api/status` właśnie oferuje w stanie `waiting`, z tym samym `sha`; odpowiedź 200: `{ok, word, file, next}`, dla GO także `trail` (ścieżka `approvals.jsonl` przebiegu albo null bez przebiegu) |
+| `POST /api/approve` | na gnieździe strony i zgód (na gnieździe odczytu każda metoda zapisu = 404); tylko sesja `approver` (zob. „Zgody i sesje”); `{kind: spec\|plan\|cp\|ready, path, sha[, plan][, planState][, tab]}`, a dla `cp`/`ready` także pola `branch`, `target`, `mode` i `base` (muszą być w ciele, wartość może być `null`; inna niż w bieżącym `delivery` = 409 `delivery_changed`); `tab` jest wymagane, gdy serwer ma więcej niż jedną zakładkę; tylko akcja, którą `/api/status` właśnie oferuje w stanie `waiting`, z tym samym `sha`; odpowiedź 200: `{ok, word, file, next}`, dla GO także `trail` (ścieżka `approvals.jsonl` przebiegu albo null bez przebiegu); odmowa formatu planu: 409 `plan_format` z `error` (cała lista naruszeń F1–F6 w języku projektu) i `violations[{rule, line, message}]`, strona pokazuje `error` tak, jak jest |
 | `POST /api/feedback-approve` | na gnieździe strony i zgód (na gnieździe odczytu 404; `--no-approvals` = 403 jak dla `/api/approve`); `{draft: "F<n>", sha: "<64 znaki hex>", tab}`, inne ciało = 400 bez wpisu; te same zabezpieczenia co `/api/approve` (`Host`, `Origin`, `X-Status-Board`, JSON, sesja `approver`, CSRF); zapis przez `feedback.approve_from_preview(..., source='dashboard')` w głównym checkoutcie, bez wywołania trackera; 200 `{ok, draft, sha12, approval, already}` (ponowny klik = 200 z `already: true`, jeden wiersz także przy równoległych żądaniach); odmowa `{error, code}`: `card` 403, `no_preview`, `content_changed`, `stale` (też podgląd bez `view`), `sent`, `scan` i inne błędy = 409, błąd zapisu = 500; tekst z katalogu `srv.feedback.<code>`, bez tytułu, treści i sha; log: tylko szkic, sha12 i `via` |
 | `GET /api/tabs` | każde gniazdo, które czyta; 200 `{tabs: [{id, name, path, kind, branch, head, current, history}], current[, hidden]}`, bez tokenów; `history` = liczba planów `done` i `archived` w katalogu zakładki, bez limitów i bez planów porzuconych, więc to wyłącznie wskazówka licznika, nie liczba wierszy `GET /api/history` (licznik na pasku strony pochodzi z `count` odpowiedzi `/api/history` czytanej w tle co najwyżej raz na 60 s przy widocznej karcie; do tego czasu strona pokazuje największą wskazówkę z `tabs[].history`) (ta ma limity, planów porzuconych i scala kopie; wykluczona zakładka znika z obu po odświeżeniu listy; wykluczona zakładka domyślna nie jest wymieniana w `tabs`), liczona przy odświeżeniu listy zakładek z planów, które odświeżenie i tak wylicza (bez dodatkowego otwarcia pliku i bez pracy w odczycie); 0 do pierwszego odświeżenia |
 | `GET /api/history` | każde gniazdo, które czyta (`Host` jak inne GET), bez parametru `tab`; czytana przy otwarciu Historii, po zmianie statusu i w tle co ≥60 s przy widocznej karcie; z korzeni zarejestrowanych zakładek (bez wykluczonych, R3); 200 `{schema: 1, here, truncated, count, tabs: [{id, name, branch, main}], items: [{tab, tabName, path, title, status: done\|archived\|approved, sha, copies, copyTabs, abandoned, action: archive\|unarchive\|abandon\|null, restoreTo: approved\|done\|null, mtime}]}`; wiersz = para (`path`, blob `sha`), właściciel = pierwsza zakładka z pary, `copies`/`copyTabs` (w kolejności `tabs`) liczą kopie; `abandoned` = plan `approved` [porzucony](workflow.md#plan-porzucony) (akcja `abandon`; strona pokazuje takie plany jako „porzucony”); `restoreTo` = cel `unarchive` wiersza `archived`; do 200 zakończonych planów na zakładkę (z co najwyżej 3000 przejrzanych plików) i 1000 wierszy; ucięcie którymkolwiek limitem = `truncated`, `count` = liczba wierszy przed limitem wierszy |

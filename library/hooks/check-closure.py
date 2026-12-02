@@ -299,21 +299,21 @@ def closure_lines(top, owner):
     unclosed = [rel for (rel,) in unseen(owner, [(rel,) for rel in unclosed])]
     lines = []
     if unclosed:
-        lines.append('Plan in_progress ze wszystkimi krokami odhaczonymi: ' + ', '.join(unclosed[:3])
-                     + '. Zamknij przebieg: sekcja Wynik, retro-quality, `skillsync checkpoint ... --final`, '
-                       'Status: done (spec implemented); albo odznacz niedokonczony krok.')
+        lines.append('Plan in_progress with all steps ticked: ' + ', '.join(unclosed[:3])
+                     + '. Close the run: the `## Wynik`/`## Result` section, retro-quality, `skillsync checkpoint ... --final`, '
+                       'Status: done (spec implemented); or untick the unfinished step.')
     if pending:
-        lines += ['Plan done bez zamkniecia przebiegu: ' + ', '.join(f'{rel} (przebieg {run_id})' for rel, run_id in pending[:3])
-                  + '. Zamknij go (jedno polecenie, potem retro):']
+        lines += ['Plan done without a closed run: ' + ', '.join(f'{rel} (run {run_id})' for rel, run_id in pending[:3])
+                  + '. Close it (one command, then retro):']
         run_id = pending[0][1]
-        lines.append(f'  skillsync checkpoint <projekt> --run-id {run_id} --step final --status PASS --next koniec '
-                     f'--final --evidence <plik>')
-        lines.append(f'  skillsync retro <projekt> --run-id {run_id}')
-        lines.append('  Jesli ten przebieg prowadzila inna sesja lub maszyna, nie dopisuj jej rekordu: popros wlasciciela o `final` '
-                     'albo zarchiwizuj plan (`skillsync plan archive`).')
+        lines.append(f'  skillsync checkpoint <project> --run-id {run_id} --step final --status PASS --next end '
+                     f'--final --evidence <file>')
+        lines.append(f'  skillsync retro <project> --run-id {run_id}')
+        lines.append('  If another session or machine handled this run, do not add its record yourself: ask the owner for `final` '
+                     'or archive the plan (`skillsync plan archive`).')
     if noresult:   # przebieg prowadzony poza tym checkoutem: sesja, ktora go nie prowadzila, niczego nie naprawi, wiec tylko informacja (bez blokady i bez --final)
-        FOREIGN_INFO.append('przebieg prowadzony poza tym checkoutem; brak sekcji Wynik w planie: '
-                            + ', '.join(f'{rel} (przebieg {run_id})' for rel, run_id in noresult[:3]))
+        FOREIGN_INFO.append('run handled outside this checkout; the plan has no `## Wynik`/`## Result` section: '
+                            + ', '.join(f'{rel} (run {run_id})' for rel, run_id in noresult[:3]))
     return lines
 
 
@@ -382,10 +382,10 @@ def plan_fresh(top, owner=None):
 
 
 HINTS = {
-    'step-reported-unchecked': 'checkpoint ma `zrobione:` z sha, a krok ma [ ] w planie: odhacz [x] z sha po PASS review; '
-                               'jesli krok czeka na review, przenies go do `w toku: {step} (review)`',
-    'step-running-unmarked': 'otwarty bieg podumyslu bez `w toku: {step}` w najnowszym checkpoincie: dopisz `w toku:` '
-                             'albo zamknij bieg (`skillsync agent-run end --run-id <id> --agent <a-N> --result <wynik>`)',
+    'step-reported-unchecked': 'the checkpoint has `zrobione:` with a sha, but the step is [ ] in the plan: tick [x] with the sha after the review PASS; '
+                               'if the step waits for the review, move it to `w toku: {step} (review)`',
+    'step-running-unmarked': 'an open subagent run without `w toku: {step}` in the newest checkpoint: add `w toku:` '
+                             'or close the run (`skillsync agent-run end --run-id <id> --agent <a-N> --result <result>`)',
 }
 
 
@@ -400,8 +400,8 @@ def clean_text(value, limit):
 
 
 SHORT_HINTS = {
-    'step-reported-unchecked': 'odhacz [x] z sha po PASS review albo przenies krok do `w toku: {step} (review)`',
-    'step-running-unmarked': 'dopisz `w toku: {step}` w checkpoincie albo zamknij bieg (`agent-run end`)',
+    'step-reported-unchecked': 'tick [x] with the sha after the review PASS or move the step to `w toku: {step} (review)`',
+    'step-running-unmarked': 'add `w toku: {step}` to the checkpoint or close the run (`agent-run end`)',
 }
 
 
@@ -413,7 +413,7 @@ def nudge_fresh_lines(data, owner):
     lines = []
     for item in blocking[:8]:
         step = clean_text(item.get('step', ''), 40)
-        lines.append(f"plan nieaktualny: {clean_text(item['code'], 40)} {step} ({clean_text(item.get('plan', ''), 80)}): "
+        lines.append(f"plan out of date: {clean_text(item['code'], 40)} {step} ({clean_text(item.get('plan', ''), 80)}): "
                      + SHORT_HINTS[item['code']].format(step=step))
     return lines
 
@@ -423,11 +423,11 @@ def freshness_lines(data, owner):
     blocking = [item for item in data['findings'] if item.get('blocking') is True and item.get('code') in HINTS]
     if not blocking or not unseen(owner, [('plan-fresh', fingerprint(blocking))]):
         return []
-    lines = ['Plan nieaktualny wzgledem checkpointow i dziennika biegow (napraw przed zakonczeniem tury):']
+    lines = ['The plan is out of date with respect to the checkpoints and the run journal (fix it before the turn ends):']
     for item in blocking[:8]:
         step = clean_text(item.get('step', ''), 40)
         lines.append(f"  - {item['code']} {step} ({clean_text(item.get('plan', ''), 80)}): " + HINTS[item['code']].format(step=step))
-    lines.append('  Po PASS review kroku: [x] z sha, `agent-run end`, `zrobione:`/`w toku:` w checkpoincie.')
+    lines.append('  After the review PASS of a step: [x] with the sha, `agent-run end`, `zrobione:`/`w toku:` in the checkpoint.')
     return lines
 
 
@@ -438,7 +438,7 @@ def idle_note(data, owner, space=''):
     if (isinstance(free, int) and not isinstance(free, bool) and free >= 1 and isinstance(steps, list) and len(steps) >= 2
             and all(isinstance(step, str) for step in steps)
             and unseen(owner, [(space + 'plan-idle', str(idle.get('plan', '')), ','.join(steps))])):
-        return f"wolna pojemnosc: {free} podumyslow; sprawdz, czy kroki {', '.join(steps[:6])} moga isc rownolegle"
+        return f"spare capacity: {free} subagent(s); check whether the steps {', '.join(steps[:6])} can run in parallel"
     return None
 
 

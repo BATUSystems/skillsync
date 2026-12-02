@@ -228,9 +228,9 @@ class SpecsFindingsTests(unittest.TestCase):
         first, _, rest = text.partition('\n')
         self.assertIn('f39.md', first)
         self.assertNotIn('f40.md', first)
-        self.assertNotIn('więcej', first)
-        self.assertIn('5 więcej', rest)
-        self.assertTrue(first.startswith('45 plik'))
+        self.assertNotIn('more', first)
+        self.assertIn('5 more', rest)
+        self.assertTrue(first.startswith('45 file'))
 
     def test_tracked_mode_with_tracked_files_is_silent(self):
         path = self.repo / 'docs' / 'specs' / 'a.md'
@@ -280,7 +280,7 @@ class SpecsCliTests(WorkflowFixture):
         self.save()
         report, errors = self.findings(code=1, level='error')
         self.assertEqual(report['status'], 'FAIL')
-        self.assertTrue(any('koliduje' in f['reason'] for f in errors))
+        self.assertTrue(any('conflicts' in f['reason'] for f in errors))
 
     def test_doctor_warns_for_tracked_false_without_rule(self):
         self.manifest['workflow']['specs'] = {'tracked': False}

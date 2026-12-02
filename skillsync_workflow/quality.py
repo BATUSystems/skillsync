@@ -19,7 +19,7 @@ import traceback
 import uuid
 import sys
 import yaml
-from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, load_layer_project, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
+from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, load_layer_project, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
 from .pathfmt import posix
 from .protocol_tokens import RUN_LINE
 from . import protocol_tokens
@@ -27,6 +27,7 @@ from . import plan_closure
 from .fsutil import ensure_dir
 from .selfcmd import self_argv
 from . import layers as _layers
+from . import filestate
 from . import skill_frontmatter
 from .ceremony import ceremony_info, validate_ceremony
 from .specs import specs_findings, specs_info
@@ -36,7 +37,7 @@ from . import linkage
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
-from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
+from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
 
 def plan_validation(root, manifest, library, profile='quick', files=None, check_ids=None):
@@ -526,7 +527,8 @@ def skill_link_state(layerset, name, linked):
         if target == Path(os.path.realpath(owner.root / 'skills' / name)):
             return 'ok'
     composed = Path(os.path.realpath(_layers.composed_root() / name))
-    if target.parent == composed and not target.name.endswith('.orphans'):
+    derived = Path(os.path.realpath(_layers.composed_root() / _layers.COMPOSED_DERIVED_DIR / name))   # composites of derived sets (C1)
+    if target.parent in (composed, derived) and not target.name.endswith('.orphans'):
         return 'ok' if files and _composite_matches(target, files) else 'stale'
     return 'foreign'
 
@@ -689,11 +691,28 @@ def lessons_location(root, manifest, library):
     return knowledge_locations(root, manifest, library, 'lessons')[0][0]
 
 
-def _validated_record(record, kind, index):
-    if not isinstance(record, dict) or not isinstance(record.get('path'), str) or not isinstance(record.get('title'), str):
-        raise ValueError(f'Invalid {kind} record: {index}')
-    strings(record.get('tags', []), f'{kind}.tags')
-    strings(record.get('paths', []), f'{kind}.paths')
+RECORD_PATH_LIMIT = 120
+
+
+def _record_error(kind, position, index, record, problem):
+    """`Invalid <kind> record #<position> (path: <path>) in <index>: <problem>`: the position in the list (from 1), the index file and the
+    `path` of the record cut to `RECORD_PATH_LIMIT` characters (only when it is a text); no other value of the record is shown."""
+    path = record.get('path') if isinstance(record, dict) else None
+    shown = f' (path: {" ".join(path.split())[:RECORD_PATH_LIMIT]})' if isinstance(path, str) and path.strip() else ''
+    return ValueError(f'Invalid {kind} record #{position}{shown} in {index}: {problem}')
+
+
+def _validated_record(record, kind, position, index):
+    if not isinstance(record, dict):
+        raise _record_error(kind, position, index, record, 'record must be a mapping')
+    for field in ('path', 'title'):
+        if not isinstance(record.get(field), str):
+            raise _record_error(kind, position, index, record, f'field {field} must be a string')
+    for field in ('tags', 'paths'):
+        try:
+            strings(record.get(field, []), field)
+        except ValueError:
+            raise _record_error(kind, position, index, record, f'field {field} must be a list of nonempty strings') from None
     return record
 
 
@@ -708,10 +727,10 @@ def _layer_lessons(layerset, kind, key):
             raise ValueError(f'Invalid {kind} index: {index}')
         last_source[layer_id] = index
     selected = []
-    for record in merged.data.get(key, []):
+    for position, record in enumerate(merged.data.get(key, []), 1):
         owner = merged.owners.get(f'lessons:{record.get("path")}') if isinstance(record, dict) else None
         index = last_source.get(owner) or (merged.sources[-1][1] if merged.sources else 'workflow/lessons/index.yaml')
-        _validated_record(record, kind, index)
+        _validated_record(record, kind, position, index)
         rel = record['path']
         if Path(rel).is_absolute() or '..' in Path(rel).parts or '\\' in rel:
             raise ValueError(f'Path escapes project: {rel}')
@@ -739,8 +758,8 @@ def knowledge_records(root, library, kind, manifest=None):
         data = read_yaml(index)
         if data.get('version', 1) != 1 or not isinstance(data.get(key, []), list):
             raise ValueError(f'Invalid {kind} index: {index}')
-        for record in data.get(key, []):
-            _validated_record(record, kind, index)
+        for position, record in enumerate(data.get(key, []), 1):
+            _validated_record(record, kind, position, index)
             path = contained(directory, record['path'])
             if not path.is_file():
                 raise ValueError(f'Missing indexed {kind}: {path}')
@@ -979,7 +998,7 @@ def _closure_run_state(root, head):
     return f'run `{run_id}` has no `final` record'
 
 
-SUMMARY_MISSING = f'plan nie ma sekcji „## {PLAN_SUMMARY}” albo jest ona pusta (Co zmieniamy, Czego nie robimy, Ryzyka, Decyzje do podjęcia)'
+SUMMARY_MISSING = f'the plan has no `## {PLAN_SUMMARY}` (or `## Summary for humans`) section or it is empty (what changes, what is not done, risks, decisions to make)'
 
 
 def plan_summary_missing(text):
@@ -1164,7 +1183,20 @@ def tracked_generated_files(root):
 
 def untrack_message(root, tracked, per_line=8, max_lines=20):
     """The warning about tracked generated files with a command that can be pasted as it stands: `git -C <project>` (any directory), the full list of
-    paths in lines of `per_line`, every path quoted; `CLAUDE.md` and `AGENTS.md` are named only as a condition (a project may track them on purpose)."""
+    paths in lines of `per_line`, every path quoted; `CLAUDE.md` and `AGENTS.md` are named only as a condition (a project may track them on purpose).
+    A tracked role `link` did not create (`rolestate.foreign_tracked_roles`, the roles of K18) is never in the command, whatever the language."""
+    from . import rolestate
+    names = [item[len('.claude/agents/'):-len('.md')] for item in tracked if item.startswith('.claude/agents/') and item.endswith('.md')]
+    foreign = set(rolestate.foreign_tracked_roles(root, names))
+    skipped = [item for item in tracked if item in foreign]
+    tracked = [item for item in tracked if item not in foreign]
+    note = ''
+    if skipped:
+        note = (f'Not listed for untracking, because `skillsync link` on this machine did not generate them or they changed since generated: '
+                f'{", ".join(skipped)} (an untouched file of `link`, typically in a clone without the state, can be removed and `skillsync link` run; '
+                f'leave a hand written or edited file: removing it loses its changes).')
+    if not tracked:
+        return f'{len(skipped)} file(s) listed in .gitignore are tracked in git. {note}'
     lines = []
     for start in range(0, min(len(tracked), per_line * max_lines), per_line):
         paths = ' '.join(_layers._quote_arg(item) for item in tracked[start:start + per_line])
@@ -1176,6 +1208,8 @@ def untrack_message(root, tracked, per_line=8, max_lines=20):
         text += f'\n(and {more} more: run `skillsync doctor` again after these)'
     if any(item in ('CLAUDE.md', 'AGENTS.md') for item in tracked):
         text += '\nCLAUDE.md and AGENTS.md: untrack them only if `skillsync link` generates them for this project (a project may track them on purpose).'
+    if note:
+        text += '\n' + note
     return text
 
 
@@ -1193,6 +1227,31 @@ def other_skill_reference_resolves(layerset, skills, reference):
         return False
 
 
+def installed_entry_sets(root, manifest, layerset, rels):
+    """`rel -> LayerSet` an installed skill entry is built from, as `link` chooses it (`cli.file_set`): an entry "to git" (tracked, or git could
+    not tell) has the set of the rule shaped by the manifest key `language`, every other one the set of the machine."""
+    key = manifest.get('language')
+    shared = _layers.file_layerset(layerset, key if key in ('pl', 'en') else None)[0]
+    if shared.ids == layerset.ids:
+        return lambda rel: layerset   # the state cannot change the set, so git is not asked
+    states = filestate.ProjectFileState(root)
+    states.prepare(rels)
+    return lambda rel: shared if states.state(rel) in (filestate.TRACKED, filestate.UNKNOWN) else layerset
+
+
+def role_language_message(rel, skills_language, manifest_language):
+    """K18: the warning about a tracked role `link` did not create, while the skills of the project are in `skills_language`."""
+    text = (f"the role {rel} is tracked in git and `skillsync link` did not create it or it changed since generated, so `link` does not change it "
+            f"and it keeps the language its author "
+            f"wrote (the skills of this project are in '{skills_language}'); to have it in '{skills_language}', move it to a layer of your own and remove the file; "
+            f"a role that `link` generated earlier (a clone has no state) and nobody edited only needs the file removed and `skillsync link` run; "
+            f"removing an edited file loses its changes, so move them into the layer first")
+    if manifest_language == 'pl':
+        text += ("; the manifest language is 'pl': files shared in the repository have the language of the manifest, so the role stays in Polish "
+                 "even after `link` takes it over")
+    return text
+
+
 def doctor(root, manifest, library):
     layerset = require_layerset(library, 'doctor')
     config = workflow_config(root, manifest, layerset)
@@ -1202,9 +1261,17 @@ def doctor(root, manifest, library):
     for level, path, reason in layer_findings(root, manifest, layerset):
         finding(level, path, reason)
     from . import i18n, translations   # the interface language of the manifest against the language of the layers (CORE-1130-I18N)
-    language, language_warning = i18n.resolve_language(manifest)
-    for message in ([language_warning] if language_warning else []) + [item['message'] for item in translations.language_findings(layerset, language)]:
+    manifest_language, language_warning = i18n.resolve_language(manifest)
+    machine_path = layerset.config.path
+    machine_warnings = i18n.machine_language(machine_path)[1]   # a bad key `language` of the machine config: a warning, the manifest decides (K3)
+    language, language_source, _ = i18n.effective_language(manifest, config_path=machine_path)   # the machine key beats the manifest (K8)
+    for message in machine_warnings:
+        finding('warning', posix(machine_path), message)
+    for message in ([language_warning] if language_warning else []) + [item['message'] for item in translations.language_findings(layerset, language, language_source)]:
         finding('warning', '.github/.skillsync.yaml', message)
+    if manifest.get('language') is not None:   # an explicit key only (L2): without it the tracked files follow today's rules
+        for item in translations.manifest_language_findings(layerset, manifest_language, language if language_source == 'machine' else None):
+            finding('warning', '.github/.skillsync.yaml', item['message'])
     from . import supersedes   # a layer replacing local files of the project (CORE-1140-SUP-TOOLS): texts only, nothing from a layer is run
     for item in supersedes.doctor_findings(root, manifest, layerset):
         finding(item['level'], item['path'], item['reason'])
@@ -1251,6 +1318,9 @@ def doctor(root, manifest, library):
     ceremony_errors, _ = validate_ceremony(manifest)
     for message in ceremony_errors:
         finding('error', '.github/.skillsync.yaml', message)
+    from .limits import doctor_warnings   # soft limit of the sub-agents (CORE-2400-SMALL): the same texts as `skillsync resources`
+    for message in doctor_warnings(manifest):
+        finding('warning', '.github/.skillsync.yaml', message)
     for level, path, reason in specs_findings(root, manifest):
         finding(level, path, reason)
     for severity, message in claude_manifest.findings(manifest):
@@ -1276,6 +1346,8 @@ def doctor(root, manifest, library):
     hosts = linkage.skill_hosts(manifest, layerset, skills)   # the same hosts and exclusions as `linkage_status` (CORE-1150-UNLINKED)
     for directory, line in linkage.summary(linkage.linkage_status(root, manifest, layerset)):   # one summary per host before the per-skill errors
         finding('error', directory, line)
+    entry_set = installed_entry_sets(root, manifest, layerset, [f'{prefix}/{name}' for _host, prefix, excluded in hosts
+                                                              for name in skills if name not in excluded])
     for name in skills:
         found = layerset.resolve(f'skills/{name}/SKILL.md')
         if not found:
@@ -1302,7 +1374,7 @@ def doctor(root, manifest, library):
                 else:
                     finding('error', linked, f'Missing installed skill; run `skillsync link {_layers._quote_arg(str(root))}`')
             elif linked.is_symlink():
-                state = skill_link_state(layerset, name, linked)
+                state = skill_link_state(entry_set(f'{prefix}/{name}'), name, linked)
                 if state == 'stale':
                     finding('error', linked, 'Installed skill symlink points to a stale composite; run `skillsync link`')
                 elif state != 'ok':
@@ -1312,10 +1384,13 @@ def doctor(root, manifest, library):
                                          f'is off, or links cannot be created); run `skillsync link {_layers._quote_arg(str(root))}`')
             elif not linked.is_dir() or any(item.is_symlink() for item in linked.rglob('*')):
                 finding('error', linked, 'Invalid installed skill copy')
-            elif _tree_hash(linked) != _files_hash(layerset.skill_files(name)):
+            elif _tree_hash(linked) != _files_hash(entry_set(f'{prefix}/{name}').skill_files(name)):
                 finding('error', linked, 'Installed skill copy differs from source (a copy edited by hand, or made before a layer changed); '
                                          f'to replace it with the current one delete this directory and run `skillsync link {_layers._quote_arg(str(root))}` '
                                          '(changes made by hand in it are lost)')
+    untranslated = translations.untranslated_skills(layerset, skills)   # Q8 A: the skills outside the translated set stay in Polish
+    if untranslated:
+        finding('info', 'skills', f"skills without a translation to '{translations.skill_language(layerset)}' stay in Polish: {', '.join(untranslated)}")
     from .catalog import catalog_findings
     for reason in catalog_findings(root, manifest, library, skills):
         finding('warning', '.github/.skillsync.yaml', reason)
@@ -1362,6 +1437,15 @@ def doctor(root, manifest, library):
                     finding('error', role_path, 'Missing Claude role')
                 elif role_path.is_symlink() and (source is None or role_path.resolve() != source[1].resolve()):
                     finding('error', role_path, 'Foreign Claude role symlink')
+            skills_language = translations.skill_language(layerset)
+            if skills_language == translations.DEFAULT_SKILL_LANGUAGE:   # the manifest key `en` makes the files "to git" English on any machine (K9d)
+                key = manifest.get('language')
+                file_set = _layers.file_layerset(layerset, key if key in ('pl', 'en') else None)[0]
+                skills_language = translations.skill_language(file_set)
+            if skills_language != translations.DEFAULT_SKILL_LANGUAGE:   # K18: a tracked role `link` did not create stays as its author wrote it
+                from . import rolestate
+                for rel in rolestate.foreign_tracked_roles(root, roles):
+                    finding('warning', rel, role_language_message(rel, skills_language, manifest.get('language')))
             for remark in skill_frontmatter.agent_field_findings(role_frontmatters):   # one `info` per project: needs no `claude` process, never changes the exit code
                 finding('info', '.claude/agents', remark)
             if not (Path(root) / 'CLAUDE.md').is_file():
@@ -1512,6 +1596,8 @@ def doctor(root, manifest, library):
     from . import plan_fresh   # step ids the parser cannot read (CORE-1160-STEPID): its own loop, never through `plan_closure_findings`
     for plan_path, reason in plan_fresh.step_id_findings(root):
         finding('warning', plan_path, reason)
+    for plan_path, reason in plan_format_findings(root):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
+        finding('warning', plan_path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes}
 
 
@@ -1524,6 +1610,27 @@ def detected_areas(root, config, files):
     if any(matches(f, config.get('review', {}).get('ui_paths', [])) for f in files) and 'ui' not in areas:
         areas.append('ui')
     return areas
+
+
+def plan_format_findings(root, lang='en'):
+    """`[(path, reason)]` of the `draft` plans of `docs/plans` that break a format rule F1-F6 (`status.plan_gate_violations`, `only_draft`): one entry per
+    violation, in `lang` (`doctor` is a JSON result: English, K19). Read only; a file that is too big, not UTF-8 or not a plain file is skipped."""
+    directory = Path(root) / 'docs' / 'plans'
+    if (Path(root) / 'docs').is_symlink() or directory.is_symlink() or not directory.is_dir():
+        return []
+    found = []
+    for path in sorted(directory.glob('*.md')):
+        if path.is_symlink() or not path.is_file() or path.name.lower() == 'readme.md':
+            continue
+        try:
+            if path.stat().st_size > MAX_PLAN_BYTES:
+                continue
+            text = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError):
+            continue
+        for item in plan_gate_violations(text, lang, only_draft=True):
+            found.append((f'docs/plans/{path.name}', f'Plan format {item["rule"]}' + (f' (line {item["line"]})' if item['line'] else '') + f': {item["message"]}'))
+    return found
 
 
 def _read_spec(root, plan_text):
@@ -1598,6 +1705,9 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         text = path.read_text(encoding='utf-8')
         spec, spec_text, reasons = _read_spec(root, text)
         issues.extend(reasons)
+        if path.suffix == '.md' and path.name.lower() != 'readme.md' and path.parent == (Path(root).resolve() / 'docs' / 'plans'):   # CORE-2400-PLANNEW: the format gate of "GO implement"
+            for item in plan_gate_violations(text, 'en'):   # a JSON result: English (K19)
+                issues.append(f'Plan format {item["rule"]}' + (f' (line {item["line"]})' if item['line'] else '') + f': {item["message"]}')
         label = 'plan or spec' if spec else 'plan'
         for section in dict.fromkeys(required):
             states = [_section_state(text, section)] + ([_section_state(spec_text, section)] if spec else [])
@@ -1642,10 +1752,10 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
     if plan:
         gate_warnings = []
         if phase_info['stray_ui']:
-            gate_warnings.append(f'[UI] w wierszu tabelowym poza tabelą kroków planu ({phase_info["stray_ui"]}): '
-                                 'faza nie jest rozpoznana jako [UI]')
+            gate_warnings.append(f'[UI] in a table row outside the table of plan steps ({phase_info["stray_ui"]}): '
+                                 'the phase is not recognised as [UI]')
         if ui_phases and gate is not None and gate.get('bypassed'):
-            gate_warnings.append('bramka pominięta przez właściciela')
+            gate_warnings.append('gate skipped by the owner')
         if plan_summary_missing(text):
             gate_warnings.append(SUMMARY_MISSING)
         status_warning = unknown_status_warning(text)
@@ -1661,23 +1771,41 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
     return report
 
 
-def readiness_markdown(report, plan=None, plan_sha=None, now=None):
-    """Short Markdown form of a readiness report; the first line is `Readiness: PASS|BLOCKED`."""
+def readiness_markdown(report, plan=None, plan_sha=None, now=None, language='pl'):
+    """Short Markdown form of a readiness report; the first line is `Readiness: PASS|BLOCKED`. The labels come from the catalog
+    (`readiness.*`) in `language`; the tokens `Readiness:`, `Data:` and `Plan-sha:` (read by the status page) are the same in every language."""
+    from . import i18n
+    def label(key):
+        return i18n.t(language, f'readiness.{key}')
+    def heading(key):
+        return f'## {label(key)}'
     def lines(items):
-        return [f'- {item}' for item in items] or ['- brak']
+        return [f'- {item}' for item in items] or [f'- {label("none")}']
     now = now or time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     out = [f'Readiness: {report["status"]}', f'Data: {now}']
     if plan_sha:
         out.append(f'Plan-sha: {plan_sha}')
     if report.get('reason'):
-        out += ['', '## Powód', '', ' '.join(str(report['reason']).split())[:500]]
-    out += ['', '## Ryzyko', '', str(report.get('risk', 'nieznane')), '', '## Obszary', '', *lines(report.get('areas') or [])]
+        out += ['', heading('reason'), '', ' '.join(str(report['reason']).split())[:500]]
+    out += ['', heading('risk'), '', str(report.get('risk', label('unknown'))), '', heading('areas'), '', *lines(report.get('areas') or [])]
     if plan:
-        out += ['', '## Plan', '', str(plan)]
-    out += ['', '## Uwagi', '', *lines(report.get('issues') or []), '', '## Sekcje', '', *lines(report.get('sections') or []),
-            '', '## Pliki', '', *lines(f'{item["file"]} ({"istnieje" if item["exists"] else "brak"})' for item in report.get('files', [])),
-            '', '## Notatka', '', str(report.get('note', ''))]
+        out += ['', heading('plan'), '', str(plan)]
+    out += ['', heading('issues'), '', *lines(report.get('issues') or []), '', heading('sections'), '', *lines(report.get('sections') or []),
+            '', heading('files'), '',
+            *lines(f'{item["file"]} ({label("fileExists") if item["exists"] else label("fileMissing")})' for item in report.get('files', [])),
+            '', heading('note'), '', str(report.get('note', ''))]
     return redact('\n'.join(out) + '\n')
+
+
+def _author_language(root):
+    """The language of the machine of the author for the local file `readiness.md`: the machine config key, else the manifest of the
+    project, else `pl` (`i18n.effective_language`). A manifest that cannot be read (the BLOCKED report of a broken project) counts as none."""
+    from . import i18n
+    try:
+        manifest = read_project(root)[1]
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        manifest = None
+    return i18n.effective_language(manifest)[0]
 
 
 def _plan_sha(root, plan):
@@ -1712,7 +1840,7 @@ def write_readiness_report(root, run_id, report, plan=None):
     fd, tmp = tempfile.mkstemp(prefix='.readiness.', suffix='.tmp', dir=directory)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-            handle.write(readiness_markdown(report, plan, _plan_sha(root, plan)))
+            handle.write(readiness_markdown(report, plan, _plan_sha(root, plan), language=_author_language(root)))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, target)
@@ -1726,11 +1854,11 @@ def write_readiness_report(root, run_id, report, plan=None):
 DOCS_PATHS = ['docs/**', 'library/skills/**/*.md', 'CHANGELOG*', '**/CHANGELOG*', '**/release-notes*', '**/RELEASE-NOTES*',
               '**/RELEASE_NOTES*']
 DOCS_CHECKLIST = [
-    'Każda obietnica w docs, CHANGELOG i notatkach ma dowód (test, CI, zrzut) albo jest oznaczona jako niepotwierdzona.',
-    'Instrukcje zgadzają się z narzędziami, które je sprawdzają (check_*, walidatory, doctor): sprawdź opisaną komendę na przykładzie z logu albo wskaż jej test.',
-    'Skille i dokumenty nie przeczą sobie nawzajem (np. ceremonia a sygnały retro, ścieżki, nazwy komend i flag).',
-    'Tylko bieżący stan: bez „dawniej X”, starych aliasów i opisu stanu sprzed zmiany (historia w CHANGELOG).',
-    'Brak nazw osób, klientów i wydarzeń w publicznym rdzeniu; opis PR i notatki wydania przechodzą skillsync leakcheck --text.',
+    'Every promise in docs, CHANGELOG and notes has evidence (test, CI, screenshot) or is marked as unconfirmed.',
+    'Instructions agree with the tools that check them (check_*, validators, doctor): check the described command on an example from a log or point to its test.',
+    'Skills and documents do not contradict each other (e.g. ceremony and retro signals, paths, names of commands and flags).',
+    'Current state only: no “formerly X”, old aliases or descriptions of the state before the change (history goes to CHANGELOG).',
+    'No names of people, clients or events in the public core; the PR description and release notes pass skillsync leakcheck --text.',
 ]
 
 

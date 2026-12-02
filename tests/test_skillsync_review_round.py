@@ -169,7 +169,7 @@ class FreezeRound(RoundCase):
         self.go(project, 'start', '--kind', 'spec')
         before = sorted(item.name for item in self.directory(project).iterdir())
         self.assertIn('Wynik', self.freeze_text(project, 'no result line here\n', '--kind', 'spec', code=2))
-        self.assertIn('pusty', self.freeze_text(project, '   \n', '--kind', 'spec', '--result', 'PASS', code=2))
+        self.assertIn('empty', self.freeze_text(project, '   \n', '--kind', 'spec', '--result', 'PASS', code=2))
         self.assertIn('1 MiB', self.freeze_text(project, 'x' * (1024 * 1024 + 1), '--kind', 'spec', '--result', 'PASS', code=2))
         self.freeze_text(project, 'Wynik: DONE\n', '--kind', 'spec', code=2)   # not a result of a reviewer
         self.assertEqual(sorted(item.name for item in self.directory(project).iterdir()), before)
@@ -210,7 +210,7 @@ class RunChoice(RoundCase):
     def test_nothing_to_choose_from_is_a_refusal_that_names_run_id(self):
         project = self.project()
         for kind in ('spec', 'plan', 'code'):
-            self.assertIn('podaj', self.go(project, 'start', '--kind', kind, code=2))
+            self.assertIn('pass', self.go(project, 'start', '--kind', kind, code=2))
         self.assertEqual(self.go(project, 'start', '--kind', 'plan', '--run-id', RUN)['run'], RUN)
 
     def test_bad_run_ids_and_files_outside_the_project_are_refused(self):

@@ -1033,7 +1033,7 @@ class ReviewDocsProfile(WorkflowFixture):
                 report = self.review(*files)
                 self.assertEqual(report['profile'], 'docs')
                 self.assertEqual(sorted(report['docsFiles']), sorted(files))
-                self.assertTrue(any('dowód' in item for item in report['checklist']), report['checklist'])
+                self.assertTrue(any('has evidence' in item for item in report['checklist']), report['checklist'])
                 self.assertTrue(any('leakcheck --text' in item for item in report['checklist']))
                 self.assertEqual(report['status'], 'NOT_RUN')
 
@@ -1440,7 +1440,7 @@ class ReadinessPrototypeGate(WorkflowFixture):
         report = self.run_readiness(0)
         self.assertEqual(self.gate_issues(report), [])
         self.assertEqual(report['prototypeGate']['bypassed']['by'], 'Alex')
-        self.assertEqual(report['warnings'], ['bramka pominięta przez właściciela'])
+        self.assertEqual(report['warnings'], ['gate skipped by the owner'])
         self.assertEqual((report['uiPhases'], report['nonUiPhases']), (['F1'], ['F2']))
         self.assertNotIn('uiPhasesWaiting', report)
 
@@ -1478,7 +1478,7 @@ class ReadinessPrototypeGate(WorkflowFixture):
         self.phase_plan(['Prototyp: docs/prototypes/alpha', self.BYPASS], self.UI_TABLE)
         report = self.run_readiness(0)
         self.assertEqual(report['prototypeGate']['status'], 'PASS')
-        self.assertEqual(report['warnings'], ['bramka pominięta przez właściciela'])
+        self.assertEqual(report['warnings'], ['gate skipped by the owner'])
         self.assertNotIn('uiPhasesWaiting', report)
         self.assertEqual(report['uiPhases'], ['F1'])
 
@@ -1514,8 +1514,8 @@ class ReadinessPrototypeGate(WorkflowFixture):
         self.phase_plan([self.BYPASS], self.UI_TABLE + self.STRAY_TABLE)
         report = self.run_readiness(0)
         self.assertEqual(len(report['warnings']), 2, report['warnings'])
-        self.assertIn('bramka pominięta przez właściciela', report['warnings'])
-        self.assertTrue(any('[UI]' in item and 'tabel' in item for item in report['warnings']))
+        self.assertIn('gate skipped by the owner', report['warnings'])
+        self.assertTrue(any('[UI]' in item and 'table' in item for item in report['warnings']))
 
     def test_phase_table_below_the_first_heading_is_read_but_gate_lines_there_are_not(self):
         self.prototype('alpha', accepted=False)

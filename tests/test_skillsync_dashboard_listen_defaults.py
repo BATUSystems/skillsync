@@ -249,10 +249,10 @@ class ServeCommand(unittest.TestCase):
     def test_the_owner_of_a_prototype_origin_is_named(self) -> None:
         dashboard_token.write_state(self.tmp / "other-project", 5163, True, "127.0.0.1", role="page", prototype_port=5162)
         with mock.patch.object(dashboard_token, "_windows", return_value=False):
-            self.assertEqual(dashboard_token.port_owner(5162), "projekt other-project (prototypy)")
-            self.assertEqual(dashboard_token.port_owner(5163), "projekt other-project (strona)")
+            self.assertEqual(dashboard_token.port_owner(5162), "project other-project (prototypes)")
+            self.assertEqual(dashboard_token.port_owner(5163), "project other-project (page)")
             _calls, answer = self.run_serve()
-        self.assertIn("port 5162 trzyma projekt other-project (prototypy)", answer["reason"])
+        self.assertIn("port 5162 is held by project other-project (prototypes)", answer["reason"])
 
     def test_a_manifest_that_widens_the_machine_config_blocks_serve(self) -> None:
         self.config.write_text("dashboard:\n  local_only: true\n", encoding="utf-8")
@@ -288,18 +288,18 @@ class ServeCommand(unittest.TestCase):
         self.assertEqual(answer["status"], "BLOCKED")
         self.assertIn("--read-bind", answer["reason"])
         self.assertIn("--port N", answer["reason"])
-        self.assertIn("port 5162 zajęty przez inny proces", answer["reason"])   # nobody of ours holds it
+        self.assertIn("port 5162 is taken by another process", answer["reason"])   # nobody of ours holds it
         dashboard_token.write_state(other, 5162, True, "127.0.0.1", role="page")
         with mock.patch.object(dashboard_token, "_windows", return_value=False):   # on Windows an owner must also answer /healthz (own test)
             calls, answer = self.run_serve()
-        self.assertIn("port 5162 trzyma projekt other-project (strona)", answer["reason"])
+        self.assertIn("port 5162 is held by project other-project (page)", answer["reason"])
         self.assertNotIn(str(other), answer["reason"])
         dashboard_token.write_state(other, 5165, True, "127.0.0.1", role="approve", peer=5164)
         with mock.patch.object(dashboard_token, "_windows", return_value=False):
             calls, answer = self.run_serve(stop_at=2, read_port=5164, approve_port=5165)   # the second socket (consents) fails: the state file names its owner
-        self.assertIn("port 5165 trzyma projekt other-project (zgody)", answer["reason"])
+        self.assertIn("port 5165 is held by project other-project (consents)", answer["reason"])
         with mock.patch.object(dashboard_token, "_windows", return_value=False):
-            self.assertEqual(dashboard_token.port_owner(5165), "projekt other-project (zgody)")
+            self.assertEqual(dashboard_token.port_owner(5165), "project other-project (consents)")
             self.assertIsNone(dashboard_token.port_owner(5199))
 
 
@@ -354,12 +354,12 @@ class SmallRules(unittest.TestCase):
             dashboard_token.write_state(tmp / "proj", 5167, True, "127.0.0.1", role="read", peer=5168)
             with mock.patch.object(dashboard_token, "_windows", return_value=True):
                 self.assertIsNone(dashboard_token.port_owner(5167, healthy=lambda *a: False))
-                self.assertEqual(dashboard_token.port_owner(5167, healthy=lambda *a: True), "projekt proj (odczyt)")
+                self.assertEqual(dashboard_token.port_owner(5167, healthy=lambda *a: True), "project proj (read)")
 
     def test_lan_without_an_address_of_this_machine_is_blocked(self) -> None:
         blocked = []
         out = io.StringIO()
-        with mock.patch.object(srv, "lan_addresses", return_value=["<adres-tej-maszyny>"]), mock.patch("sys.stdout", new=out):
+        with mock.patch.object(srv, "lan_addresses", return_value=["<this-machine-address>"]), mock.patch("sys.stdout", new=out):
             code = dashboard_token._lan_addresses(SimpleNamespace(json=False), [{"port": 5162, "pid": 1, "role": "read", "bind": "0.0.0.0"}],
                                                   lambda code_, reason: blocked.append(code_) or 2)
         self.assertEqual((code, blocked, out.getvalue()), (2, ["read_not_exposed"], ""))

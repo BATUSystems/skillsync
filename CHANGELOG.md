@@ -12,6 +12,122 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-02
+
+### Breaking
+
+- **"GO implement" is refused to a `draft` plan with a format error** (CORE-2400-PLANNEW): `skillsync plan approve`, the button of the status page (HTTP 409 `plan_format`), `approvals record --word "GO implement"` (without `--file` the plan is the one whose `Przebieg:`/`Run:` line equals `--run`; none or more than one is `BLOCKED`) and `readiness --plan` for a file in `docs/plans` return `BLOCKED` (exit code 2) with the whole list of violations of the rules F1–F6 (status from the list, run line, steps table with `Id`, exactly one `## Progress` as the last section, non-empty `TESTY`, non-empty `Wersja i changelog`); the file and the consent entry stay unchanged, and in the usual case (a plan broken at the first check) so does the intent line. Plans that passed before (also `draft (czeka na GO implement)` and a plan without a `Status:` line or with a word outside the list) can be refused now: check them with `skillsync plan check`. Plans that are `approved`, `in_progress`, `done` and `archived` are not checked, there is no switch, and `doctor` only warns (never an error). See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.3.0 → 2.4.0".
+- **Text fields of the JSON results are English** (CORE-2400-LANG), whatever the language of the machine or the project. With a manifest `language: pl` they were
+  Polish (`reason`, `message`, `notice`, `warning`, `warnings` of `dashboard url|detach|serve`, `prototype`, `status`, `plan approve`, `spec approve`). Exceptions:
+  `lang`, `texts` and the status sentences of `dashboard show --json` are in the effective language; `specLine`, `answerLine`, the acceptance line and `line` of the
+  chat offer are in the language of the author's machine. Scripts must match `status` and `code`, not the text.
+  The same applies to two values of JSON fields that are not sentences: the name of a group of tests without a group is
+  `other tests` (`groups[].name` of `dashboard`), and a bare `PASS` or `FAIL` line of `test-run` gets the name `(unnamed)`
+  instead of `(bez nazwy)`.
+- **`push` refuses what it cannot attribute** (`[conflict]`, exit code 2, nothing written in the project): a read-only owner outside `core` (also the attached
+  `core-en`), a composite whose layer set cannot be rebuilt or without a record, and a file that starts with the preamble of another set. `link` only warns and
+  says where the edit stays.
+- **`push` in copy mode refuses** (`[conflict]`, exit code 2, nothing written) a tracked role or skill whose indexed version
+  differs from the layer; a script or an agent that expected exit code 0 gets 2. See "Security: `push` in copy mode" under "Fixed".
+- **A tracked file changes once** when the manifest says `language: pl` and a translation layer was chosen by hand in `layer_rules`; `link` warns.
+- **`layers migrate --json` has no key `preview`** (also `layers migrate --finish`); the planned changes are in `changes`.
+  The key carried the whole machine config, see "Fixed".
+
+### Added
+
+- **`skillsync plan new <project> <slug> [--spec FILE] [--json]`:** creates `docs/plans/<date>-<slug>.md` with the plan skeleton (status `draft`, the run line, every section of the template) in the language of the project; it never overwrites a file and writes only inside `docs/plans` (a bad slug, a link, a missing spec are `BLOCKED`, exit code 2, nothing written).
+- **`skillsync plan check <project> <file> [--json]`:** checks the format of a plan (rules F1–F6) and reports every violation at once with the rule, the line and the way to fix; read only; `PASS` 0, `BLOCKED` 2, never 1; JSON `{schema, status, reason, plan, violations[{rule, line, message}]}`. A placeholder `<…>` is not content, so a fresh skeleton does not pass.
+- **`doctor`:** warnings (never errors) for F1–F6 violations of `draft` plans. Protocol tokens `Faza`/`Phase` (the step column) and `Wersja i changelog`/`Version and changelog` are read in both languages.
+- **Soft limit of subagents is configurable:** manifest keys `workflow.limits.subagents` (1-16, default 5) and `workflow.limits.writers` (1 to `subagents`, default 2), the same `limits` keys in the machine config; precedence `--max` > manifest > machine config > defaults. A wrong value is a warning (`resources` and `doctor` print the same text) and the value of the lower source is used; nothing stops the work.
+- `skillsync resources --json`: new fields `writers`, `limitSource` (`cli`, `manifest`, `machine` or `default`, separately for `subagents` and `writers`) and `warnings`; the text output prints `limit: 8 (manifest), writers 2 (default)` and each `warning: …`. `plan-fresh` counts the free capacity from the same resolution.
+- `skillsync doctor`: a warning for a wrong `workflow.limits` of the manifest and `limits` of the machine config.
+- Skill `feature` (Polish and `core-en`): the limit comes from `skillsync resources --json` (`max`, `writers`, `allowed`); exceeding the soft limit only after asking the user, with a reason and without a permanent write; the Codex thread limit still applies on top.
+- **Machine config key `language: pl|en`:** the language of the texts a human reads (flag `--language` > machine key > manifest key > default); a wrong value is
+  a warning in `status` and `doctor`.
+- **`language: en` attaches the translation layer `core-en`** from the core checkout, without `layers add` and `layers use` (read only; `layers list --json` marks
+  it `implicit`); `isolation.allowed_layers` must list it, and the `core` entry is `path: <checkout>` with `subdir: library` (a warning names the repair).
+- **`--language pl|en`** for `dashboard show|serve|url|stop` and `prototype serve`.
+- `doctor`: information about active skills without a translation and a warning about a tracked role that `link` did not create.
+- Composites of derived layer sets live in `composed/.en/` with the registry `composed/.projects.lang.json`; an older core ignores both.
+- **`skillsync language [--json]` and `skillsync language set pl|en`:** shows the language of the texts and its source, or writes
+  the machine key (comments kept, a backup next to the config, access not widened).
+- **`skillsync setup --language pl|en`:** sets the same key; without the flag and the key an interactive run asks, and an empty
+  answer writes nothing. The questions of the wizard are in the language of the run (flag, machine key, answer, else English);
+  its report (steps, warnings, `Next:`) is English.
+- **A warning when the machine config can be accessed by others** (Windows, after a write): it names the other accounts (those
+  that can read and those with other access) and the files that kept that access, and gives the PowerShell commands
+  (`Get-Acl`/`Set-Acl`, one line per file) that close it, also for accounts without a name (a SID only).
+
+### Changed
+
+- **Translations of three skills into the `core-en` layer:** `agent-runtime-pitfalls` (profile `core`), `test-env` (including
+  `references/db-snapshot.md`) and `observed-e2e` (profile `testing`). Other skills, `docs/` and `scripts/db_snapshot.py`
+  stay Polish.
+- **Plan and limit messages in JSON results are English** (CORE-2400-K19), whatever the language of the project: `plan check
+  --json`, the refusal of `plan approve` and `approvals record` (`reason`, `violations[].message`), the `Plan format` issues of
+  `readiness` and warnings of `doctor`, and the `limits` warnings of `resources` (JSON and text) and `doctor`. The text output
+  of `plan check` and the status page follow the effective language (machine key, then the project). Scripts must match
+  `status` and `code`, not the text.
+- **Plan approval (CORE-2400-PLANNEW):** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
+- `skillsync resources --max` accepts 1-16 (was 1-5) through its own type check (exit code 2 for 0, 17, negative values and text); `--help` does not list the values.
+- `doctor`: the message about an invalid record of a lesson or domain index names the record number, the index file, the `path` of the record (cut to 120 characters) and the wrong field, e.g. `Invalid lesson record #3 (path: foo.md) in <index>: field title must be a string`. The status BLOCKED and exit code 2 are unchanged.
+- **Files tracked in a project repository follow the manifest key `language`**, files that git ignores follow the machine; without the manifest key the tracked
+  files are generated by the layer rules as before.
+- The `language-mismatch` finding compares the skills with the effective language of the texts, not only with the manifest.
+- **Risk sections of a spec in English** (`Contracts`, `Migration`, `Data`) count like the Polish ones. For Polish specs the warning quotes the full heading titles
+  in the order of the document, and `## Skąd dane` now warns.
+- Rolling back to an older core after `language: en`: set `language: pl` and run `link` first, otherwise the Codex skill links stay on `core-en`
+  ([docs/upgrading.md](docs/upgrading.md)).
+- **Diagnostic lines of the CLI are English.** The `[warn]` and `[error]` lines on stderr (for example from `link`,
+  `instructions`, `doctor`, `layers`, `retro`, `winacl` and the hooks sync) and the texts of exceptions are English
+  whatever the `language` key says. Codes, exit codes and the `status`/`code` fields do not change. Scripts that match the
+  Polish text must match the code or the exit code instead.
+- **Hook refusals are English.** `guard-commands`, `guard-generated`, `session-context`, `check-closure` and `check-tests`
+  refuse in English, also the texts that had no Polish letters. Decisions, exit code 2 and the matched patterns are unchanged.
+- **The status line label is `session:`** (it was `sesja:`). The segment is still shown only when the session has a name.
+- **`readiness.md` is written in the language of the author's machine** (machine config key `language`, then the manifest,
+  then `pl`). The tokens `Readiness:`, `Data:` and `Plan-sha:` do not change. The checklists `review.core`, `review.risks`,
+  `review.prototype` and `review.ui_evidence` in `library/workflow/defaults.yaml` are English in every language;
+  `required_sections` and `risk_sections` are unchanged. The checklist of the documentation is English too.
+- **Generated files follow the rules of their target.** `.skillsync/map.md` (git-ignored) has its headings in the language of
+  the machine; `map --check` does not look at the language. `docs/README.md` from `knowledge init` is written in the language
+  of the project manifest (missing key = `pl`). The skills index template is English.
+- **Dashboard console and pages.** `dashboard serve` prints English lines (`project <root> → <url>  (Ctrl+C stops)`,
+  `WARNING: …`, `consent from the network: …`). On an `en` page the image placeholder and the task labels are English; on a `pl`
+  page they stay Polish. The console of a `pl` machine can therefore mix Polish catalog lines with English ones.
+- **Kept in Polish on purpose:** the announcement line `Serwer prototypów: <url> (Ctrl+C kończy)`, the commit subject of a
+  prototype snapshot (`prototyp <slug>: stan przed iteracją <n>`), the comment written into the project's `project.css`, and the
+  `Bramka prototypu: pominięta` token.
+
+### Fixed
+
+- **Security: `push` in copy mode refuses a changed copy that git put in place.** A changed role or skill file that git tracks and
+  whose version in the index is not the copy `link` made (or git cannot tell) is now `[conflict]`: exit code 2 and nothing written, where it was written
+  to the layer before. An uncommitted edit goes to the layer as before while the index holds the copy of `link`. Known limits: a new file in a tracked
+  skill (also a pulled one), an uncommitted overwrite and a file behind a linked parent directory still go to the layer
+  ([docs/upgrading.md](docs/upgrading.md), section "Przejście 2.3.0 → 2.4.0").
+- **A copy refreshed by `link` is seen by `git status`.** Files copied into a project no longer keep the times of their source: new content of the same
+  size with the time of the previous copy could look unchanged to git (seen on Windows).
+- **Copy mode: a role edited or replaced after `link` generated it** is no longer listed by `doctor` in the `git rm --cached` advice; the warnings say that
+  removing such a file loses its changes.
+- **`scripts/merge_modules.py` selects the tests that scan every skill.** A change under `library/skills/**` or
+  `layers/core-en/skills/**` now also picks `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` and
+  `test_skillsync_core_en` (rule `skills`). Before, a new skill missing from a list in one of them passed the point runs and
+  failed only in CI.
+- **`layers migrate --dry-run` and `layers migrate --finish --dry-run` no longer put the whole machine config into the report** (it could hold
+  `prototype.default_password`; present from 2.0.0 to 2.3.0). The key `preview` is gone; the planned changes are in `changes`.
+- **A machine config that fails to parse** (YAML tags such as `!!bool` or `!!int`, bad dates) no longer prints its values;
+  every reader reports a controlled error.
+- **Writing the machine config keeps its access list on Windows:** a private config (also one whose state cannot be read) stays
+  restricted to the owner, and is refused with `BLOCKED config-acl` when it cannot be; a wider one keeps its list. Temporary
+  files and the backup are removed when the write fails.
+- **A machine config that is not a mapping** (also `[]`, `false` or `0`) is refused with `BLOCKED` and left unchanged instead
+  of being treated as empty; so is a config path that is not a regular file.
+
+### Tests
+
+- Tests for the limits (sources, precedence, wrong values, soft read of the machine config), the record message of `doctor`, the texts of the skill `feature` and of the documents, the list of former default MCP versions and `prototype serve` on a busy port.
+
 ## [2.3.0] - 2026-12-02
 
 ### Breaking

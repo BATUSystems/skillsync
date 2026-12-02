@@ -11,7 +11,7 @@ i wiele sesji) jest w [workflow-details.md](workflow-details.md). Wersję HTML o
 w przeglądarce buduje `python3 docs/site/build.py` do `docs/site/out/` (katalog poza gitem; opis w
 [site/README.md](site/README.md)).
 
-Stan opisu: Skillsync `v2.3.0`.
+Stan opisu: Skillsync `v2.4.0`.
 
 ## Słownik
 
@@ -77,8 +77,8 @@ Reguły rozwijania skilli (towarzysze, profile) istnieją w dwóch miejscach gen
 | `mechanic` | `haiku`, low, `maxTurns` 40, `omitClaudeMd`, Read/Edit/Write/Grep/Glob/Bash | `mechanic`, `gpt-6-luna`, low, workspace-write | masowe, mechaniczne edycje według dokładnej mapy |
 
 Modele i limity pochodzą z `agents/*.md` i `codex.yaml`; to konfiguracja warstwy core i może się zmienić
-między wersjami. Podumysły nie delegują dalej; limit to najwyżej 5 podumysłów łącznie, w tym najwyżej dwa piszące kod naraz
-(`../library/skills/feature/SKILL.md`; wolną pojemność liczy `skillsync resources`). Host Codex ma własny limit wątków
+między wersjami. Podumysły nie delegują dalej; domyślny limit to najwyżej 5 podumysłów łącznie, w tym najwyżej dwa piszące kod naraz
+(miękki: klucze `workflow.limits.subagents` i `workflow.limits.writers` w manifeście, `limits` w configu maszyny, `--max` dla sesji; przekroczenie tylko po pytaniu użytkownika, `../library/skills/feature/SKILL.md`; efektywny limit i wolną pojemność podaje `skillsync resources`). Host Codex ma własny limit wątków
 (`max_concurrent_threads_per_session: 3` w `codex.yaml`, adapter `../library/skills/feature/references/codex.md`). Do poprawek tego samego kroku wznawia się tego samego agenta,
 ale **każda runda pętli przeglądu to nowy `reviewer`**. Model recenzenta w pętli: w Claude inny niż model sesji
 (sesja na `sonnet` → `model: opus` w wywołaniu), w Codexie tylko przez `codex.agent_overrides`. Skład ról w projekcie:
@@ -262,12 +262,14 @@ projektu albo skill organizacji, nie rdzeń.
 | Czekanie na zgodę (Monitor) | `approvals wait <projekt> --word <GO plan\|GO implement\|CP\|READY> [--since ISO] [--run ID] [--sha SHA] [--file PLIK] [--timeout S]` | 0 = zgoda w `approvals.jsonl` (albo GO: plik `approved`), 3 = timeout; pobudka to sygnał, zgodę sesja sprawdza w pliku |
 | Zapis zgody | `approvals record <projekt> --word <GO plan\|GO implement\|CP\|READY> --run ID --source cli\|ide [--sha SHA] [--target CEL] [--branch GAŁĄŹ] [--file PLIK] [--expect-plan-state draft|approved|in_progress|done|archived]` | jedno źródło zgód: linia w `.skillsync/runs/<run-id>/approvals.jsonl` (blokada plikowa, odmowa duplikatu, dla `CP`/`READY` z flagą odmowa przy innym statusie planu), 0 = zapisano, 2 = odmowa; słowo wpisuje użytkownik (albo przycisk strony statusu), agent komendy nie wywołuje |
 | Migawka speca i planu | `spec snapshot <projekt> --run-id ID [--check] [--to KATALOG]` | przy `specs.tracked: false`: kopia speca i planu w `.skillsync/runs/<run-id>/docs/`; `--check` sprawdza kopie (warunek sprzątania worktree) |
-| Zgoda „GO implement” | `plan approve <projekt> <plik> [--expect-sha SHA]` | słowo statusu `draft` → `approved` i usunięty dopisek „czeka na GO implement” (inne zostają; start aktu III i tak sprawdza pętlę, wersję i `readiness`) |
+| Szkielet planu | `plan new <projekt> <slug> [--spec PLIK]` | `docs/plans/<data>-<slug>.md` ze szkieletem (status `draft`, linia `Przebieg:`, wszystkie sekcje wzoru) w języku projektu; bez nadpisywania |
+| Format planu (przed pytaniem o „GO implement”) | `plan check <projekt> <plik>` | reguły F1–F6 (status, przebieg, tabela kroków, `## Progress`, TESTY, wersja), wszystkie naruszenia naraz; tylko odczyt |
+| Zgoda „GO implement” | `plan approve <projekt> <plik> [--expect-sha SHA]` | słowo statusu `draft` → `approved` i usunięty dopisek „czeka na GO implement” (inne zostają; start aktu III i tak sprawdza pętlę, wersję i `readiness`); plan `draft` z naruszeniem F1–F6 dostaje odmowę (`BLOCKED`, `plan_format`) bez zmiany pliku |
 | Środowisko i dostęp | `env`, `claim`, `guard`, `profiles` | receptura środowiska, dzierżawa zadania, strażnik konwencji, katalog skilli |
 | Testy | `smart-test <projekt> [--run]`, `validate <projekt> --profile quick\|final [--run]` | selekcja i uruchomienie zaufanych kontroli z logami |
 | Testy kroku | `test-run <projekt> --run ID --step S -- <komenda>` | uruchomienie komendy testów z zapisem wyniku (adaptery `--format`, `--junit`, `--import`) w `.skillsync/runs/<run-id>/tests/`; dowód dla kroków `[T]` (`checkpoint --status PASS` bez niego wymaga `--no-tests POWÓD`); opis adapterów: [test-adapters.md](test-adapters.md), kody wyjścia: [cli.md](cli.md) |
 | Pętla przeglądu i biegi podumysłów | `review-round start\|freeze --kind spec\|plan\|code`, `agent-run start\|eta\|end` | numeruje rundę, zapisuje zamrożony raport i dziennik `.skillsync/runs/<run-id>/agents.jsonl` (trwające biegi widać na stronie statusu) |
-| Zasoby i aktualność planu | `resources [--json] [--max N]`, `plan-fresh [--json]` | pojemność na kolejne podumysły (limit 1–5, domyślnie 5, pomniejszony o trwające biegi i obciążenie maszyny); kontrola, czy plan nadąża za checkpointami i dziennikiem biegów |
+| Zasoby i aktualność planu | `resources [--json] [--max N]`, `plan-fresh [--json]` | pojemność na kolejne podumysły (limit 1–16, domyślnie 5 i 2 piszących, z `--max`, manifestu lub configu maszyny; pomniejszony o trwające biegi i obciążenie maszyny); kontrola, czy plan nadąża za checkpointami i dziennikiem biegów |
 | Zgłoszenia do warstw | `feedback new\|targets\|trust\|draft\|approve\|send\|list\|wait` | szkic zgłoszenia, skan wycieków, podgląd i wysyłka za słowem `WYŚLIJ <sha12>` |
 | Wyciek danych | `leakcheck [<projekt>] [--worktree\|--staged\|--range A..B\|--history\|--stdin]` | skan treści i historii przed commitem lub wysyłką |
 | Sygnały retrospektywy | `retro-scan <projekt> --run-id ID --signals PLIK` | grupuje sygnały przebiegu w propozycje (tylko odczyt) |
@@ -366,7 +368,7 @@ Skrót; pola i kolejność odmów: [dashboard-contract.md](dashboard-contract.md
 - plan, akty, kroki i czasy podkroków, prognoza ETA, zgody (CP, READY, GO) i czekanie (także „odpowiedź eksperta”);
 - pole `agents` i sekcja biegów podumysłów oraz rund review z dziennika `agents.jsonl` (zapisują go `agent-run` i `review-round`);
 - zakładka „Testy” z wynikami `test-run` (grupy, czerwone testy, bieg w toku);
-- `project.worktree` (chip drzewa roboczego), `lang` i `texts` (język interfejsu z klucza manifestu `language: pl|en`, [manifest.md](manifest.md));
+- `project.worktree` (chip drzewa roboczego), `lang` i `texts` (język efektywny: flaga, klucz maszyny, manifest; [dashboard-contract.md](dashboard-contract.md));
 - zgody na zgłoszenia do warstw (`feedback`) i lista zgłoszeń;
 - zakładki worktree projektu (pasek na górze strony, wskaźnik „czeka” przy zakładce, `worktrees[]`) i zakładka „Historia” ze zakończonymi planami;
 - prototypy z drugiego originu tego samego serwera (port strony plus 2; `--prototype-port`, `--prototype-url`, `--single-origin`, [cli.md](cli.md)) i akcje na nich z sesją konta; czytelnik bez sesji widzi pseudonimy zamiast loginów i nazwy zamiast ścieżek ([security.md](security.md));
@@ -548,7 +550,7 @@ Porzucenie jest ręczne: `skillsync plan abandon <projekt> <plik>` albo „Porzu
 
 ## Aliasy angielskie tokenów protokołu
 
-Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsku albo po angielsku. Parsery czytają **oba języki**, a rdzeń **zapisuje po polsku**: wiersze, które tworzy sam (np. `— odpowiedź:`, `przyjęte:`), zostają polskie także w dokumencie angielskim. Jedyna lista tokenów to `skillsync_workflow/protocol_tokens.py`; uzasadnienie i reguły: [rekord domenowy](domain/protocol-tokens-aliasy.md).
+Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsku albo po angielsku. Parsery czytają **oba języki**, a rdzeń **zapisuje po polsku**: wiersze, które sam wpisuje do plików (np. `— odpowiedź:`, `przyjęte:`, `Zamknięcie:`), zostają polskie także w dokumencie angielskim. Wiersze do wklejenia albo przepisania przez autora (`specLine`, `answerLine`, linia akceptacji) idą w języku jego maszyny. Jedyna lista tokenów to `skillsync_workflow/protocol_tokens.py`; uzasadnienie i reguły: [rekord domenowy](domain/protocol-tokens-aliasy.md).
 
 | Token polski | Alias angielski | Gdzie działa |
 |---|---|---|
@@ -560,8 +562,10 @@ Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsk
 | `Streszczenie dla człowieka` | `Summary for humans` | sekcja planu czytana przez status |
 | `Kontrakty`, `Migracja`, `Dane` | `Contracts`, `Migration`, `Data` | sekcja ryzyka speca; polskie słowo działa w dowolnym miejscu tytułu, angielskie tylko na jego początku (zob. niżej) |
 | `nie dotyczy` | `not applicable` | treść sekcji ryzyka, gdy nie dotyczy |
-| `Wynik` | `Result` | sekcja planu czytana przez `common.plan_section` |
+| `Wynik` | `Result` | sekcja planu czytana przez `common.plan_section`; stoi nad `## Progress` |
 | kolumna `Krok` | `Step` | tabela kroków, tylko gdy ma też kolumnę Risk/Role/Files albo Ryzyko/Rola/Pliki; gdy są obie kolumny `Krok` i `Step`, wygrywa `Krok` |
+| kolumna `Faza` | `Phase` | to samo co `Krok`/`Step` w kontroli formatu planu (`plan check`, reguła F3) |
+| `Wersja i changelog` | `Version and changelog` | nagłówek sekcji planu wymaganej przez `plan check` (reguła F6) |
 | `[EKSPERT]` | `[EXPERT]` | wiersz pytania do eksperta w specu |
 | `Prototyp:` | `Prototype:` | linia bramki prototypu w nagłówku planu |
 | `Bramka prototypu: pominięta — <powód> — <osoba>, <RRRR-MM-DD>` | `Prototype gate: skipped — <reason> — <person>, <YYYY-MM-DD>` | obejście bramki prototypu |
@@ -577,7 +581,7 @@ Zasady czytania:
 - **Ryzyko w tytule angielskim.** `Contracts`, `Migration` i `Data` są sekcją ryzyka tylko na początku tytułu (po numeracji i znacznikach), a po nich jest koniec tytułu albo separator (`:`, `-`, `–`, `—`, `/`, `,`, `+`, `&`, `(`) lub ` and ` (bez względu na wielkość liter). „Data model” i „Migration of users” nie są sekcją ryzyka; „Data and migration” jest. Polski nagłówek `## Data` (słowo „data”) liczy się jako sekcja `Data`; to świadome ograniczenie.
 - **`waiting for` / `czeka na`** po `Status:` w `approve` to tylko dopisek informacyjny, czyszczony przy zatwierdzeniu. Nie jest zgodą i nie zmienia stanów zgody (`CP`, `READY`).
 - **Tokeny bez parsera w kodzie generatora** (`Katalog:`, `Oddanie:`, `Ryzyko planu:`, `Retro: sygnały`, decyzje wątku `Wprowadź`/`Wariant`/`Odłóż`/`Zostaw`) są tekstem skilli. Protokół wiadomości `TAK`/`NIE` i `POPRAW` także zostaje po polsku; alias `YES`/`NO` należy do warstwy skilli.
-- **Strona statusu i serwer prototypów** czytają te same aliasy z `protocol_tokens.py`: strona statusu m.in. `Run:`, nagłówki planu po angielsku, segment `waiting:` (wartości `acceptance of prototype`, `answer`), serwer prototypów `Prototype:`, linię obejścia bramki i `[EXPERT]`. Wyjątek: ostrzeżenie aktu I strony statusu o sekcjach ryzyka speca (`Kontrakty`, `Migracja`, `Dane`) rozpoznaje tylko nazwy polskie.
+- **Strona statusu i serwer prototypów** czytają te same aliasy z `protocol_tokens.py`: strona statusu m.in. `Run:`, nagłówki planu po angielsku, segment `waiting:` (wartości `acceptance of prototype`, `answer`), serwer prototypów `Prototype:`, linię obejścia bramki i `[EXPERT]`. Ostrzeżenie aktu I strony statusu o sekcjach ryzyka speca także czyta obie formy (`Kontrakty`/`Contracts`, `Migracja`/`Migration`, `Dane`/`Data`), tylko w nagłówkach `##`.
 
 ## Gdzie zmieniać, co
 

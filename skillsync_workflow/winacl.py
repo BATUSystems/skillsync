@@ -3,11 +3,15 @@
 POSIX keeps a private file private with the mode 0600; on Windows the mode means nothing, so the access control list does
 that job: only the user of the process, `SYSTEM` and the local administrators (by SID, never by name: the names are
 localized). The helper is stand-alone (standard library; `ctypes` is imported only on Windows and only when it is first
-needed) and never raises: every error is `False` and, once per process and path, a warning.
+needed) and never raises: an error is `False` (`None` from `is_owner_only`) and a failed restriction gives, once per process
+and path, a warning.
 
     restrict_to_owner(path) -> bool    file or directory; a directory is restricted with inheritance (new files and the
                                        existing files that inherit from it follow); other systems: True, nothing done
-    is_owner_only(path) -> bool        POSIX: no group/other bits; Windows: every ACE allows only the SIDs above
+    copy_dacl(source, target) -> bool   the access list of one file on another (protected, entries explicit)
+    foreign_accounts(path) -> [(sid, name, reads)]; owner_only_command(path, sids) -> the PowerShell command (one line)
+    is_owner_only(path) -> bool|None   POSIX: no group/other bits; Windows: every ACE allows only the SIDs above;
+                                       None: unknown (the permissions cannot be read)
     ensure_private(path) -> (ok, repaired)
     private_notes(path) -> [str]       what a command reports about a private file (a repair, or a warning), [] when fine
     warn_once(path, reason) -> str|None
@@ -16,18 +20,22 @@ Measured on Windows (3.11, 3.12, 3.13): `os.replace` hands the ACL of the SOURCE
 temporary file has to be set before it is renamed over the real one (see `prototype_server.atomic_write_bytes`).
 """
 import os
+import re
 import stat
 import sys
 import threading
 
 # Test seams: the tests switch these instead of `os.name` (pathlib breaks under a patched `os.name`).
 IS_WINDOWS = os.name == 'nt'
-_backend = None            # an object with `user_sid`, `volume_has_acls`, `set_dacl`, `read_dacl` (the real one is built lazily)
+_backend = None            # `user_sid`, `volume_has_acls`, `set_dacl`, `read_dacl`, `copy_dacl`, `account_name` (real: lazy)
 
 SYSTEM_SID = 'S-1-5-18'
 ADMINISTRATORS_SID = 'S-1-5-32-544'
 # read-only ACEs that restrict nobody but the owner (inherited by default in a user profile)
 _NEUTRAL_SIDS = frozenset(('S-1-3-4', 'S-1-3-0'))        # OWNER RIGHTS, CREATOR OWNER
+EVERYONE_SID = 'S-1-1-0'
+_READ_BITS = 0x1 | 0x80000000 | 0x10000000             # FILE_READ_DATA, GENERIC_READ, GENERIC_ALL
+_SID_TEXT = re.compile(r'S-1-[0-9]+(?:-[0-9]+)*')       # the only SID text that is put into a command
 
 _lock = threading.Lock()
 _warned = set()
@@ -48,10 +56,10 @@ def warn_once(path, reason, emit=True):
         if key in _warned:
             return None
         _warned.add(key)
-    text = ('nie udało się ograniczyć dostępu do pliku %s (ACL Windows: %s); plik może być czytelny dla innych '
-            'użytkowników tego komputera' % (path, reason))
+    text = ('could not restrict access to file %s (Windows ACL: %s); the file may be readable by other '
+            'users of this computer' % (path, reason))
     if emit:
-        _stderr('ostrzeżenie: ' + text)
+        _stderr('warning: ' + text)
     return text
 
 
@@ -78,19 +86,19 @@ def restrict_to_owner(path, emit=True, label=None):
 
 def _restrict(path, emit, label=None):
     """`(ok, note)`: `note` is the warning text the first time a failure is seen (for `label` or `path`), else None."""
-    reason = 'nieznany błąd'
+    reason = 'unknown error'
     try:
         path = os.path.abspath(os.fspath(path))
         if os.path.islink(path):      # never change the ACL of a link's target
             return False, None
         backend = _get_backend()
         if not backend.volume_has_acls(path):
-            reason = 'wolumin bez list ACL (FAT/exFAT lub udział bez obsługi)'
+            reason = 'volume without ACLs (FAT/exFAT or a share without support)'
         else:
             code = backend.set_dacl(path, _sddl(backend.user_sid(), os.path.isdir(path)))
             if code == 0:
                 return True, None
-            reason = 'kod błędu %s' % code
+            reason = 'error code %s' % code
     except Exception as error:   # never raises: a failed ACL must not fail the write
         reason = '%s: %s' % (type(error).__name__, error)
     return False, warn_once(label or path, reason, emit)
@@ -98,7 +106,9 @@ def _restrict(path, emit, label=None):
 
 def is_owner_only(path):
     """POSIX: no group/other bits. Windows: the DACL exists and every ACE allows only the user, SYSTEM, the administrators
-    (or an owner placeholder); a missing file or any error is False."""
+    (or an owner placeholder). None when this cannot be read (a missing file or any error) or when no foreign allow ACE
+    exists but a deny, object or other ACE type does: unknown, falsy, and a caller that protects a secret treats it as
+    private (`is not False`)."""
     try:
         if not IS_WINDOWS:
             return stat.S_IMODE(os.stat(path).st_mode) & 0o077 == 0
@@ -107,15 +117,82 @@ def is_owner_only(path):
         if aces is None:     # no DACL: everyone has full access
             return False
         allowed = {backend.user_sid(), SYSTEM_SID, ADMINISTRATORS_SID} | _NEUTRAL_SIDS
-        return bool(aces) and all(kind == 0 and sid in allowed for kind, _flags, _mask, sid in aces)
+        if not aces or any(kind == 0 and sid not in allowed for kind, _flags, _mask, sid in aces):
+            return False
+        return True if all(kind == 0 for kind, _flags, _mask, _sid in aces) else None
+    except Exception:
+        return None
+
+
+def copy_dacl(source, target):
+    """Give the file `target` the access list of `source`: the same entries in the same order, all explicit, protected (nothing
+    inherited from the directory of `target`). True on success (and off Windows, where nothing is done); never raises."""
+    if not IS_WINDOWS:
+        return True
+    try:
+        source, target = os.path.abspath(os.fspath(source)), os.path.abspath(os.fspath(target))
+        if os.path.islink(target):      # never change the ACL of a link's target
+            return False
+        backend = _get_backend()
+        return bool(backend.volume_has_acls(target)) and backend.copy_dacl(source, target) == 0
     except Exception:
         return False
+
+
+def foreign_accounts(path):
+    """`[(sid, name, reads)]` of the accounts other than the user, SYSTEM and the administrators that an allow ACE of `path`
+    names (no DACL: Everyone). `name` is the SID when it cannot be resolved; `[]` when the list cannot be read."""
+    try:
+        backend = _get_backend()
+        aces = backend.read_dacl(os.path.abspath(os.fspath(path)))
+        if aces is None:
+            aces = [(0, 0, 0x10000000, EVERYONE_SID)]
+        allowed = {backend.user_sid(), SYSTEM_SID, ADMINISTRATORS_SID} | _NEUTRAL_SIDS
+        found = {}
+        for kind, _flags, mask, sid in aces:
+            if kind == 0 and sid not in allowed:
+                found[sid] = found.get(sid, False) or bool(mask & _READ_BITS)
+    except Exception:
+        return []
+    accounts = []
+    for sid, reads in found.items():
+        try:
+            name = backend.account_name(sid)
+        except Exception:
+            name = sid
+        accounts.append((sid, name, reads))
+    return accounts
+
+
+def owner_only_command(path, others=()):
+    """The PowerShell command (one line) that gives the file `path` the access of `restrict_to_owner`: inheritance off (the
+    inherited entries are dropped), the explicit entries of the `others` (SIDs) purged, full control for the user, SYSTEM and
+    the administrators. Not `icacls`: it fails (error 1332) and changes nothing for a SID that has no account name. Only
+    `S-1-...` texts become SIDs in the command. The path is a single-quoted literal (nothing in it is expanded); PowerShell
+    also reads the typographic quotes U+2018-U+201B as single quotes."""
+    def identity(sid):
+        return "(New-Object Security.Principal.SecurityIdentifier('%s'))" % sid
+
+    try:
+        sid = _get_backend().user_sid()
+        user = identity(sid) if _SID_TEXT.fullmatch(sid) else None
+    except Exception:
+        user = None
+    quoted = ''.join(char * 2 if char in "'\u2018\u2019\u201a\u201b" else char for char in os.fspath(path))
+    steps = ["$a=Get-Acl -LiteralPath '%s'" % quoted, '$a.SetAccessRuleProtection($true,$false)']
+    steps += ['$a.PurgeAccessRules(%s)' % identity(sid) for sid in others if _SID_TEXT.fullmatch(sid)]
+    for who in (user or '[Security.Principal.WindowsIdentity]::GetCurrent().User',
+                identity(SYSTEM_SID), identity(ADMINISTRATORS_SID)):
+        steps.append("$a.SetAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(%s,'FullControl','Allow')))"
+                     % who)
+    steps.append("Set-Acl -LiteralPath '%s' -AclObject $a" % quoted)
+    return '; '.join(steps)
 
 
 def ensure_private(path, emit=False):
     """`(ok, repaired)`: private already -> (True, False); else a repair is tried -> (result, result)."""
     if not IS_WINDOWS:
-        return is_owner_only(path), False
+        return bool(is_owner_only(path)), False
     if is_owner_only(path):
         return True, False
     ok, _note = _restrict(path, emit)
@@ -131,7 +208,7 @@ def private_notes(path):
         return []
     ok, note = _restrict(path, False)
     if ok:
-        return ['ACL Windows: ograniczono dostęp do pliku %s (tylko użytkownik, SYSTEM i administratorzy)' % path]
+        return ['Windows ACL: access to file %s restricted (user, SYSTEM and administrators only)' % path]
     return [note] if note else []
 
 
@@ -161,6 +238,11 @@ class _Win32(object):
         adv.GetAclInformation.restype = w.BOOL
         adv.GetAce.argtypes = [void_p, w.DWORD, ctypes.POINTER(void_p)]
         adv.GetAce.restype = w.BOOL
+        adv.ConvertStringSidToSidW.argtypes = [w.LPCWSTR, ctypes.POINTER(void_p)]
+        adv.ConvertStringSidToSidW.restype = w.BOOL
+        adv.LookupAccountSidW.argtypes = [w.LPCWSTR, void_p, w.LPWSTR, ctypes.POINTER(w.DWORD), w.LPWSTR,
+                                          ctypes.POINTER(w.DWORD), ctypes.POINTER(w.DWORD)]
+        adv.LookupAccountSidW.restype = w.BOOL
         adv.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
         adv.OpenProcessToken.restype = w.BOOL
         adv.GetTokenInformation.argtypes = [w.HANDLE, w.DWORD, void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
@@ -235,6 +317,45 @@ class _Win32(object):
                 return ctypes.get_last_error() or -1
             # DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION: no inheritance from the parent
             return int(self.adv.SetNamedSecurityInfoW(path, 1, 0x4 | 0x80000000, None, None, dacl, None))
+        finally:
+            self.k32.LocalFree(descriptor)
+
+    def account_name(self, sid):
+        """`DOMAIN\\name` of a SID text."""
+        ctypes, w = self.ctypes, self.w
+        pointer = ctypes.c_void_p()
+        if not self.adv.ConvertStringSidToSidW(sid, ctypes.byref(pointer)):
+            raise OSError(ctypes.get_last_error(), 'ConvertStringSidToSidW')
+        try:
+            name, domain = ctypes.create_unicode_buffer(512), ctypes.create_unicode_buffer(512)
+            name_size, domain_size, use = w.DWORD(512), w.DWORD(512), w.DWORD()
+            if not self.adv.LookupAccountSidW(None, pointer, name, ctypes.byref(name_size), domain,
+                                              ctypes.byref(domain_size), ctypes.byref(use)):
+                raise OSError(ctypes.get_last_error(), 'LookupAccountSidW')
+            return domain.value + '\\' + name.value if domain.value else name.value
+        finally:
+            self.k32.LocalFree(pointer)
+
+    def copy_dacl(self, source, target):
+        """The DACL of `source` on `target`, protected, every entry explicit; returns the Windows error code (0 = success)."""
+        ctypes = self.ctypes
+        descriptor, dacl = ctypes.c_void_p(), ctypes.c_void_p()
+        code = self.adv.GetNamedSecurityInfoW(source, 1, 0x4, None, None, ctypes.byref(dacl), None, ctypes.byref(descriptor))
+        if code != 0:
+            return int(code)
+        try:
+            if dacl.value:      # a NULL DACL stays NULL
+                info = self._AclSizeInformation()
+                if not self.adv.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), 2):
+                    return ctypes.get_last_error() or -1
+                for index in range(info.AceCount):
+                    ace = ctypes.c_void_p()
+                    if not self.adv.GetAce(dacl, index, ctypes.byref(ace)):
+                        return ctypes.get_last_error() or -1
+                    # clear INHERITED_ACE in our copy of the descriptor, so the entry is written as an explicit one
+                    ctypes.c_ubyte.from_address(ace.value + 1).value &= 0xef
+            # DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION
+            return int(self.adv.SetNamedSecurityInfoW(target, 1, 0x4 | 0x80000000, None, None, dacl, None))
         finally:
             self.k32.LocalFree(descriptor)
 

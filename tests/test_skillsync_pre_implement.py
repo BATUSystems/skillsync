@@ -1,12 +1,15 @@
 """PROC-AB: `status` ostrzega o braku `pre-implement` (pole `preImplement`), `plan|spec approve` zwraca `warnings`,
 `readiness --run-id` zapisuje `.skillsync/runs/<id>/readiness.md`."""
 import os
+import re
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from tests.test_skillsync_workflow import CLI, WorkflowFixture
 from tests.layers_helpers import needs_os_symlinks  # noqa: E402
+from tests.plan_gate_fixture import fit  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
@@ -20,12 +23,15 @@ class PreImplementFixture(WorkflowFixture):
     def doc(self, name, text):
         return self.write(name, text)
 
-    def plan_with(self, status='approved', spec='docs/specs/s.md', run='R-1'):
+    def plan_with(self, status='approved', spec='docs/specs/s.md', run='R-1', formatted=False):
+        """`formatted`: a plan that meets F1-F6 (CORE-2400-PLANNEW), for the cases that approve a draft; the Progress section is then the one of `fit`."""
         lines = ['# Plan', '', f'Status: {status}']
         if spec:
             lines.append(f'Spec: {spec}')
         if run:
             lines.append(f'Przebieg: {run}')
+        if formatted:
+            return self.doc('docs/plans/p.md', fit('\n'.join(lines) + '\n', run=run))
         lines += ['', '## Progress', '', '- [ ] F1 krok']
         return self.doc('docs/plans/p.md', '\n'.join(lines) + '\n')
 
@@ -45,7 +51,7 @@ class StatusPreImplement(PreImplementFixture):
         self.assertTrue(pre['required'])
         self.assertEqual(pre['sections'], ['Kontrakty'])
         self.assertEqual((pre['run'], pre['report'], pre['verdict']), ('R-1', None, None))
-        self.assertIn('brak pre-implement', pre['warning'])
+        self.assertIn('no pre-implement', pre['warning'])
         self.assertIn('Kontrakty', pre['warning'])
 
     def test_ready_report_clears_warning(self):
@@ -70,7 +76,7 @@ class StatusPreImplement(PreImplementFixture):
         self.report_file('R-1', 'pre-implement.md', '# Raport\nWerdykt: READY\n')
         pre = self.pre()
         self.assertIsNone(pre['report'])
-        self.assertIn('brak pre-implement', pre['warning'])
+        self.assertIn('no pre-implement', pre['warning'])
 
     def test_not_applicable_sections_are_not_required(self):
         self.doc('docs/specs/s.md', CALM)
@@ -83,7 +89,7 @@ class StatusPreImplement(PreImplementFixture):
         self.plan_with(run=None)
         pre = self.pre()
         self.assertIsNone(pre['run'])
-        self.assertIn('Przebieg', pre['warning'])
+        self.assertIn('no valid "Run:" line', pre['warning'])
 
     def test_plan_without_spec_has_no_pre_implement(self):
         self.plan_with(spec=None)
@@ -179,16 +185,16 @@ class StatusPreImplement(PreImplementFixture):
 class ApproveWarnings(PreImplementFixture):
     def test_plan_approve_returns_warning_and_still_passes(self):
         self.doc('docs/specs/s.md', RISKY)
-        self.plan_with(status='draft')
+        self.plan_with(status='draft', formatted=True)
         report = self.approve('plan', 'docs/plans/p.md')
         self.assertEqual((report['status'], report['to']), ('PASS', 'approved'))
         self.assertEqual(len(report['warnings']), 1)
-        self.assertIn('brak pre-implement', report['warnings'][0])
+        self.assertIn('no pre-implement', report['warnings'][0])
         self.assertIn('Status: approved', (self.root / 'docs/plans/p.md').read_text())
 
     def test_plan_approve_without_risk_has_empty_warnings(self):
         self.doc('docs/specs/s.md', CALM)
-        self.plan_with(status='draft')
+        self.plan_with(status='draft', formatted=True)
         self.assertEqual(self.approve('plan', 'docs/plans/p.md')['warnings'], [])
 
     def test_spec_approve_uses_linked_plan(self):
@@ -196,7 +202,7 @@ class ApproveWarnings(PreImplementFixture):
         self.plan_with(status='draft')
         report = self.approve('spec', 'docs/specs/s.md')
         self.assertEqual(report['to'], 'approved')
-        self.assertIn('brak pre-implement', report['warnings'][0])
+        self.assertIn('no pre-implement', report['warnings'][0])
         self.assertIn('R-1', report['warnings'][0])
 
     def test_spec_approve_without_any_plan_has_no_warnings(self):
@@ -205,7 +211,7 @@ class ApproveWarnings(PreImplementFixture):
 
     def test_ready_report_gives_no_warnings(self):
         self.doc('docs/specs/s.md', RISKY)
-        self.plan_with(status='draft')
+        self.plan_with(status='draft', formatted=True)
         self.report_file('R-1', 'pre-implement.md', 'Werdykt: READY\n')
         self.assertEqual(self.approve('plan', 'docs/plans/p.md')['warnings'], [])
 
@@ -302,6 +308,83 @@ class ReadinessRunId(WorkflowFixture):
         report = self.report('readiness', '--files', 'src/api/orders.py', '--run-id', 'RUN-3', code=2)
         self.assertEqual(report['status'], 'BLOCKED')
         self.assertEqual(list(target.iterdir()), [])
+
+
+class ReadinessLanguage(WorkflowFixture):
+    """K8: `readiness.md` is written in the language of the author's machine; the structure and the tokens are the same in every language."""
+
+    REPORT = {'status': 'BLOCKED', 'reason': 'broken plan', 'risk': 'high', 'areas': ['api'], 'issues': [], 'sections': ['risks'],
+              'files': [{'file': 'a.py', 'exists': True}, {'file': 'b.py', 'exists': False}], 'note': 'Structural readiness only'}
+    NOW, SHA = '2026-01-11T10:00:00Z', 'a' * 40
+
+    def markdown(self, language):
+        from skillsync_workflow import quality
+        return quality.readiness_markdown(self.REPORT, 'plan.md', self.SHA, now=self.NOW, language=language)
+
+    @staticmethod
+    def shape(text):
+        """Per line: the kind only (token line verbatim, heading, list item, file item, blank, other)."""
+        kinds = []
+        for line in text.split('\n'):
+            if line.startswith(('Readiness:', 'Data:', 'Plan-sha:')):
+                kinds.append(line)
+            else:
+                kinds.append(next((mark for mark in ('## ', '- ') if line.startswith(mark)), 'text' if line else ''))
+        return kinds
+
+    def test_pl_and_en_differ_only_in_text(self):
+        pl, en = self.markdown('pl'), self.markdown('en')
+        self.assertNotEqual(pl, en)
+        self.assertEqual(self.shape(pl), self.shape(en))
+        self.assertEqual(re.findall(r'(?m)^## (.+)$', pl),
+                         ['Powód', 'Ryzyko', 'Obszary', 'Plan', 'Uwagi', 'Sekcje', 'Pliki', 'Notatka'])
+        self.assertEqual(re.findall(r'(?m)^## (.+)$', en),
+                         ['Reason', 'Risk', 'Areas', 'Plan', 'Issues', 'Sections', 'Files', 'Note'])
+        for line in ('- a.py (istnieje)', '- b.py (brak)', '- brak'):
+            self.assertIn(line, pl.split('\n'))
+        for line in ('- a.py (exists)', '- b.py (missing)', '- none'):
+            self.assertIn(line, en.split('\n'))
+        self.assertIsNone(re.search('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]', en))
+        self.assertNotIn('readiness.', pl + en, 'a missing catalog key would come back as the key')
+
+    def written(self, run_id):
+        from skillsync_workflow import quality
+        path = quality.write_readiness_report(self.root, run_id, self.REPORT)
+        return (descend(self.root, path)).read_text(encoding='utf-8')
+
+    def test_written_in_the_language_of_the_machine_and_read_by_the_dashboard(self):
+        from skillsync_workflow import dashboard, quality
+        plan = self.write('plan.md', '# P\n')
+        config = self.base / 'language.yaml'
+        read = {}
+        for language, heading in (('pl', '## Ryzyko'), ('en', '## Risk')):
+            config.write_text(f'language: {language}\n', encoding='utf-8')
+            run_id = f'RUN-{language}'
+            with mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': str(config)}):
+                path = quality.write_readiness_report(self.root, run_id, self.REPORT, 'plan.md')
+            text = (descend(self.root, path)).read_text(encoding='utf-8')
+            self.assertIn(heading, text.split('\n'))
+            read[language] = dashboard.read_readiness(self.root, run_id, True)
+        from skillsync_workflow.status import git_blob_sha
+        for language, result in read.items():
+            self.assertEqual((result['status'], result['planSha']), ('BLOCKED', git_blob_sha(plan.read_bytes())), language)
+            self.assertRegex(result['date'], r'^\d{4}-\d{2}-\d{2}T')
+
+    def test_a_broken_manifest_still_replaces_a_stale_pass_with_blocked(self):
+        from skillsync_workflow import quality
+        report = descend(self.root, quality.write_readiness_report(self.root, 'RUN-broken', {**self.REPORT, 'status': 'PASS'}))
+        self.assertEqual(report.read_text(encoding='utf-8').split('\n')[0], 'Readiness: PASS')
+        self.write('.github/.skillsync.yaml', 'skills: [\n')
+        quality.write_readiness_report(self.root, 'RUN-broken', self.REPORT)
+        self.assertEqual(report.read_text(encoding='utf-8').split('\n')[0], 'Readiness: BLOCKED')
+
+    def test_without_the_machine_key_the_manifest_decides(self):
+        self.assertIn('## Ryzyko', self.written('RUN-DEFAULT'))
+        self.manifest['language'] = 'en'
+        self.save()
+        self.assertIn('## Risk', self.written('RUN-MANIFEST'))
+        self.use_layers(language='pl')   # the machine key beats the manifest
+        self.assertIn('## Ryzyko', self.written('RUN-MACHINE'))
 
 
 if __name__ == '__main__':

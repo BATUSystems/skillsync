@@ -1,0 +1,14 @@
+{
+ "readiness.none": "none",
+ "readiness.unknown": "unknown",
+ "readiness.reason": "Reason",
+ "readiness.risk": "Risk",
+ "readiness.areas": "Areas",
+ "readiness.plan": "Plan",
+ "readiness.issues": "Issues",
+ "readiness.sections": "Sections",
+ "readiness.files": "Files",
+ "readiness.note": "Note",
+ "readiness.fileExists": "exists",
+ "readiness.fileMissing": "missing"
+}

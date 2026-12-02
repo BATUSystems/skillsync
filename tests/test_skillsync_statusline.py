@@ -196,7 +196,7 @@ class FailOpen(StatuslineCase):
         self.put(base, 'docs/plans/empty.md', '')
         result = self.run_script({'session_name': 'Alfa-1', 'workspace': {'project_dir': str(base)}})
         self.assert_one_line(result)
-        self.assertIn('sesja: Alfa-1', result.line)
+        self.assertIn('session: Alfa-1', result.line)
         garbage = child(self.work, 'proj-garbage')
         self.put(garbage, '.git', b'\x00\x01\x02 not a gitdir line')
         self.put(garbage, '.github/.skillsync.yaml', b'\xff\xfe: : :\n\x00')
@@ -216,7 +216,7 @@ class OutputShape(StatuslineCase):
         base, payload = self.rich(session='Żółw-ę 日本語')
         result = self.run_script(payload, PYTHONIOENCODING='latin-1', NO_COLOR='1')
         self.assert_one_line(result)
-        self.assertIn('sesja: Żółw-ę 日本語', result.line)
+        self.assertIn('session: Żółw-ę 日本語', result.line)
         self.assertIn('Żółw-ę 日本語'.encode('utf-8'), result.out)
 
     def test_rich_line_has_all_sections(self):
@@ -224,7 +224,7 @@ class OutputShape(StatuslineCase):
         result = self.run_script(payload, NO_COLOR='1')
         self.assert_one_line(result)
         line = result.line
-        self.assertIn('sesja: Alfa-1', line)
+        self.assertIn('session: Alfa-1', line)
         self.assertIn('proj', line)
         self.assertIn('feat/x', line)
         self.assertRegex(line, r'(?<![\w/-])direct(?![\w/-])')
@@ -242,7 +242,7 @@ class OutputShape(StatuslineCase):
         base, payload = self.rich()
         result = self.run_script(payload)
         self.assert_clean(result, colour=True)
-        self.assertIn('sesja: Alfa-1', visible(result.line))
+        self.assertIn('session: Alfa-1', visible(result.line))
 
     def test_line_never_longer_than_120_without_columns(self):
         base, payload = self.rich(session='S' * 500)
@@ -294,7 +294,7 @@ class Sections(StatuslineCase):
     """K2: session, project directory, branch and worktree, delivery mode."""
 
     def test_session_section(self):
-        for name, expected in (('Alfa-1', 'sesja: Alfa-1'), ('  spacje  ', 'sesja: spacje')):
+        for name, expected in (('Alfa-1', 'session: Alfa-1'), ('  spacje  ', 'session: spacje')):
             with self.subTest(name):
                 result = self.run_script({'session_name': name}, NO_COLOR='1')
                 self.assertIn(expected, result.line)
@@ -302,11 +302,11 @@ class Sections(StatuslineCase):
                                ('blank', {'session_name': '   '})):
             with self.subTest(label):
                 result = self.run_script(payload, NO_COLOR='1')
-                self.assertNotIn('sesja:', result.line)
+                self.assertNotIn('session:', result.line)
 
     def test_session_label_makes_no_identity_claim(self):
         result = self.run_script({'session_name': 'Beta-2'}, NO_COLOR='1')
-        self.assertIn('sesja: Beta-2', result.line)
+        self.assertIn('session: Beta-2', result.line)
         for word in ('karta', 'alias', 'tozsamosc'):
             self.assertNotIn(word, result.line)
 
@@ -418,12 +418,12 @@ class Sections(StatuslineCase):
                 base = self.project(f'projgit', head=head)
                 result = self.run_script({'session_name': 'Alfa-1', 'workspace': {'project_dir': str(base)}}, NO_COLOR='1')
                 self.assert_one_line(result)
-                self.assertIn('sesja: Alfa-1', result.line)
+                self.assertIn('session: Alfa-1', result.line)
         missing = self.linked_worktree('wtmissing')
         os.remove(next(Path(str(self.work)).glob('wtmissing-main/.git/worktrees/*/HEAD')))
         result = self.run_script({'session_name': 'Alfa-1', 'workspace': {'project_dir': str(missing)}}, NO_COLOR='1')
         self.assert_one_line(result)
-        self.assertIn('sesja: Alfa-1', result.line)
+        self.assertIn('session: Alfa-1', result.line)
 
     # --- delivery mode -----------------------------------------------------------------------------------------------
     def mode_in(self, manifest, **kwargs):
@@ -493,14 +493,14 @@ class Sanitizing(StatuslineCase):
                     self.check(result)
                     if not colour:
                         self.assertNotIn('\x1b', result.text)
-                    self.assertIn('sesja:', result.line)
+                    self.assertIn('session:', result.line)
 
     def test_removed_sequences_leave_the_text_around_them(self):
         result = self.run_script({'session_name': self.HOSTILE['ansi']}, NO_COLOR='1')
-        self.assertIn('sesja: ABC', result.line)
+        self.assertIn('session: ABC', result.line)
         self.assertNotIn('[31m', result.line)
         osc = self.run_script({'session_name': self.HOSTILE['osc bel']}, NO_COLOR='1')
-        self.assertTrue(osc.line.startswith('sesja: X'))
+        self.assertTrue(osc.line.startswith('session: X'))
         self.assertIn('Y', osc.line)
         self.assertNotIn(']8;;', osc.line)
 
@@ -755,7 +755,7 @@ class NoProcessesAndBoundedReads(StatuslineCase):
                 self.assertEqual(result.rc, 0, result.err)
                 self.assertEqual(result.log['blocked'], [])
         rich = self.run_script({'session_name': 'Alfa-1', 'workspace': {'project_dir': str(base)}}, wrapped=True, fixture=self.work, NO_COLOR='1')
-        self.assertIn('sesja: Alfa-1', rich.line)   # the wrapper did not break the script: the run above was a real one
+        self.assertIn('session: Alfa-1', rich.line)   # the wrapper did not break the script: the run above was a real one
 
     def test_number_of_file_opens_is_bounded(self):
         """300 plans on disk: at most the first 200 are read (the limit of K3) plus a handful of project files (manifest, `.git`, HEAD)."""
@@ -768,7 +768,7 @@ class NoProcessesAndBoundedReads(StatuslineCase):
         self.assertLessEqual(len(plans), 200, 'plan limit (K3: up to 200 files)')
         self.assertLessEqual(len(others), 10, others)
         self.assertEqual(len(plans), len(set(plans)), 'a plan is read at most once')
-        self.assertIn('sesja: Alfa-1', result.line)
+        self.assertIn('session: Alfa-1', result.line)
 
     def test_files_outside_the_documented_set_are_not_opened(self):
         base = self.project('projscope', mode='direct')

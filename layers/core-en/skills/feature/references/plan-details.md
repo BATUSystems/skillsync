@@ -17,7 +17,7 @@ With `specs.tracked: false` the plan is local (ignored by git): its durability i
 The plan of a large change has in its header a line `Spec: <docs/specs/YYYY-MM-DD-slug.md>` (like `Run:`, a separate row, the path alone),
 and from “GO plan” `Spec-sha: <git hash-object of the spec>` (the plan draft, [plan-large](plan-large.md) §5). A plan with a spec does not repeat its content:
 it has the literal headings `Goal` (the goal, with a link to the spec), `Acceptance criteria (mapping)` (the acceptance criteria mapping: a table of spec criterion → steps → evidence; the criteria
-and the FRD requirements map are in the spec), `TESTS` (the tests: commands), `Documentation and knowledge` (documentation and knowledge) and the steps, resources, version, Progress and Result. With an FRD the plan
+and the FRD requirements map are in the spec), `TESTS` (the tests: commands), `Documentation and knowledge` (documentation and knowledge) and the steps, resources, version, Result (above Progress) and Progress. With an FRD the plan
 records the sha of the FRD file and the assumptions from `GAPS` ([frd-intake](frd-intake.md)). Statuses, sha and resumption of the spec: [spec](spec.md).
 
 **Summary for humans.** The plan starts with the section `## Summary for humans` (the heading is literal, right after the metadata lines),
@@ -60,6 +60,111 @@ the actual consumers and write the sections Contracts, Migration, Risks: in the 
 the substantive correctness is judged by the orchestrator/reviewer; with a spec `readiness` runs in act II, before “GO implement”. A `direct` plan
 with plan risk high or at the owner's request goes through the [review loop](review-loop.md) in the `plan` profile; other plans may get one round.
 
+## Plan template and format rules
+
+`skillsync plan new <project> <slug> [--spec <file>]` creates `docs/plans/YYYY-MM-DD-<slug>.md` from this template in the language of the project (with `--spec`, with the headings of a plan next to a spec, as above).
+Fill in the places `<…>`; do not leave them in the plan, because a placeholder is not content. The whole template of a `draft` plan:
+
+```markdown
+# Plan: <title>
+
+Status: draft
+Date: <YYYY-MM-DD>
+Run: <YYYY-MM-DD-slug>
+
+## Summary for humans
+
+**What changes.** <description of the change>
+
+**What we do not do.** <out of scope>
+
+**Risks.** <the most important risks>
+
+**Decisions to make.** <decisions with a recommendation, or "none">
+
+## Goal
+
+<goal of the change>
+
+## Acceptance criteria
+
+| Criterion | Step | Evidence |
+|---|---|---|
+| <K1: observable behaviour> | <step id> | <test or check> |
+
+## Steps of work
+
+| Id | Step | Role | Exec | Step risk | Files |
+|---|---|---|---|---|---|
+| P1 | <step title> | <role> | <inline, dispatch or group:id> | <low, medium or high> | <files> |
+
+- <dependencies and order of the steps>
+- <instructions and skills to read>
+
+## Contracts
+
+<API and data contracts and their consumers, or "not applicable" with the reason>
+
+## Migration
+
+<migration and how to revert the change, or "not applicable" with the reason>
+
+## TESTS
+
+- <test commands, cwd and environment>
+- <new tests and tests to adjust, comparison with the baseline>
+
+## Resources
+
+<databases, ports and directories and their owners>
+
+## Risks
+
+<risks, their severity and mitigation>
+
+## Documentation and knowledge
+
+<documents to update, domain knowledge and who writes it>
+
+## Domain terminology
+
+<terms to add, or why there are none>
+
+## Version and changelog
+
+<proposed version, question to the owner and the changelog entry>
+
+## Open questions
+
+<questions, or "none">
+
+## Progress
+An empty box (`- [ ]`) = to do, a checked one (`- [x]`) = done; after a step add its sha after ` — `. When the run is closed, add the `## Result` section above this one.
+
+- [ ] P1 <step title>
+```
+
+The template has no `Spec:`, `Spec-sha:`, `Directory:`, `Handoff:`, `Plan risk:` or `Prototype:` lines; add those that concern the plan (described above). Add the section `## Result` when the run is closed, **above** `## Progress`.
+
+The format rules (`skillsync plan check <project> <file>` reports all violations at once: the rule code, the line and the way to fix it; headings and tables count outside code blocks):
+
+| Rule | Requirement |
+|---|---|
+| F1 status | in the plan header (before the first `## `) a `Status:` line with the word `draft`, `approved`, `in_progress`, `done` or `archived` (a note in parentheses is allowed; `in progress` and `in-progress` are violations) |
+| F2 run | in the header a `Run:` (`Przebieg:`) line with a valid identifier |
+| F3 steps table | a table with the columns `Id` and `Step` (`Krok`, `Phase`, `Faza`) with at least one filled row, without repeated ids and without the state `[ ]`/`[x]` |
+| F4 progress | exactly one heading `## Progress`, no level 2 heading after it, with the steps `- [ ] <id> <title>` that the status page reads |
+| F5 tests | a non-empty section `## TESTS` (`## TESTY`) |
+| F6 version | a non-empty section `## Version and changelog` (`## Wersja i changelog`) |
+
+**The “GO implement” block.** `skillsync plan approve`, the button of the status page, `skillsync approvals record` with the word “GO implement” and `skillsync readiness --plan` (a file in `docs/plans`)
+refuse a `draft` plan that breaks F1–F6 (BLOCKED, code `plan_format`, the whole list of violations); `skillsync doctor` only warns. Plans that are `approved` and later are not checked; there is no switch.
+The summary for humans and the other requirements of this file stay warnings, without blocking.
+
+**The gate before “GO implement”.** Before asking about “GO implement”, run `skillsync plan check` on the plan and fix every violation until the result is PASS (then `readiness` and the question about the version).
+After the word “GO implement” typed in the session, the status of the plan is changed only by `skillsync plan approve`: do not edit the status by hand, because a manual change bypasses the format gate.
+When `plan approve` refuses (`BLOCKED`, `plan_format`): a refusal is a STOP; fix the plan according to the list of violations and ask for the consent again.
+
 ## Steps, Exec and Progress
 
 A plan step is a phase: a coherent piece that ends with a working application, a green test tier and a commit (usually 5–8 per
@@ -84,7 +189,7 @@ With risk `high` (also a change of concurrency or of the order of writes) it pas
 
 Set `Exec` once, at planning: `inline` (the main session), `dispatch[:tier]` (a separate subagent for each step), `group:<id>[:tier]` (one subagent for a series of steps). No value means `inline`. `tier` is the model class: `cheap` for a fully specified step, `standard`, `capable` for a hard step; the host adapter translates the class into a model, and do not declare a model whose availability is not confirmed.
 
-The section `## Progress` is mandatory, parsed by tools and stands at the end of the plan; its template:
+The section `## Progress` is mandatory, parsed by tools and stands at the end of the plan (no level 2 heading follows it, so `## Result` stands above it); its template:
 ```markdown
 ## Progress
 An empty box (`- [ ]`) = to do, ticked (`- [x]`) = done; after a step lands, append its sha after ` — `, and do not change ids or titles.
@@ -121,11 +226,11 @@ PR: #123 (link: https://example.com/pr/123)
   then `acceptance` (`done`). Findings from the acceptance return as new plan steps, not as consent.
 - Phases are headings of level 3 or lower; a level-2 heading closes the `Progress` section.
 - The line `PR: #<n> (link: <url>)` starts a row (it is not a list item or a quote) and stands under `## Progress`; the optional `Ticket: <KEY> (link: <url>)` carries a Jira key, e.g. `ABC-123`.
-- Plans without `Progress` (older) are valid and need no migration; the optional run to a PR is described by [pr-run](../../pr-run/SKILL.md).
+- A `draft` plan must have `## Progress` by the time of "GO implement" (rule F4); older `approved` and later plans without `Progress` are valid and need no migration; the optional run to a PR is described by [pr-run](../../pr-run/SKILL.md).
 
 ## Result: template
 
-The section `## Result` is created when the run is closed and has fixed subsections (in the order below; write “none” explicitly):
+The section `## Result` is created when the run is closed, stands above `## Progress` (a level 2 heading after `## Progress` is an F4 violation) and has fixed subsections (in the order below; write “none” explicitly):
 
 ```markdown
 ## Result

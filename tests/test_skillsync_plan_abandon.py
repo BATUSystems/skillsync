@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import needs_mode_enforcement, needs_os_symlinks, needs_posix  # noqa: E402
+from plan_gate_fixture import fit  # noqa: E402
 from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 
@@ -651,8 +652,10 @@ class WriterOutsideTheLock(AbandonCase):
     def test_every_status_change_refuses_to_overwrite_a_concurrent_edit(self):
         for action, status in (('abandon', 'approved'), ('archive', 'done'), ('unarchive', 'archived'), ('approve', 'draft')):
             with self.subTest(action):
-                path = self.put(plan(status), age=15)
-                edited = plan(status, extra='Cudza zmiana.\n').encode('utf-8')
+                # CORE-2400-PLANNEW: a draft that is approved must meet F1-F6, so the plan of that case is a whole one (`fit` brings its own Progress)
+                shaped = (lambda **kwargs: fit(plan(status, steps=None, **kwargs))) if action == 'approve' else (lambda **kwargs: plan(status, **kwargs))
+                path = self.put(shaped(), age=15)
+                edited = shaped(extra='Cudza zmiana.\n').encode('utf-8')
                 with self.writer_in_the_gap(path, lambda: path.write_bytes(edited)):
                     with self.assertRaisesRegex(ValueError, 'sha mismatch'):
                         if action == 'abandon':
@@ -707,8 +710,8 @@ class AbandonmentLine(AbandonCase):
         self.assertEqual((written, to), ('# P\n\nStatus: done\n```\nPorzucony: 2026-01-01\n```\n', 'done'))
 
     def test_approve_does_not_touch_the_plan_apart_from_the_status(self):
-        written, _ = self.move('approve', '# P\n\nStatus: draft\nPorzucony: 2026-11-01\n')
-        self.assertEqual(written, '# P\n\nStatus: approved\nPorzucony: 2026-11-01\n')
+        written, _ = self.move('approve', fit('# P\n\nStatus: draft\nPorzucony: 2026-11-01\n'))   # CORE-2400-PLANNEW: a draft must meet F1-F6
+        self.assertEqual(written, fit('# P\n\nStatus: approved\nPorzucony: 2026-11-01\n'))
 
     def test_the_grammar_of_the_line(self):
         self.assertEqual(tuple(tokens.names('abandoned')), ('Porzucony:', 'Abandoned:'))

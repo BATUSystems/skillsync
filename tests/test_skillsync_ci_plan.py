@@ -162,7 +162,7 @@ class PlanTests(unittest.TestCase):
 
     def test_a_large_selected_set_uses_two_shards(self):
         original = ci_plan.SELECTED_SPLIT
-        ci_plan.SELECTED_SPLIT = 5      # the guard set alone is 11 modules
+        ci_plan.SELECTED_SPLIT = 5      # the guard set alone is 12 modules
         try:
             result = ci_plan.plan('pull_request', 'fix/x', set(), 'b', 'HEAD', ROOT, ['skillsync_workflow/status.py'])
         finally:

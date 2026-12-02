@@ -90,8 +90,8 @@ class AliasTests(MapFixture):
         self.assertNotIn('--color-y: var', tokens)
         warnings = '\n'.join(report['warnings'])
         self.assertIn('--color-y', warnings)
-        self.assertIn('--color-panel nie jest tokenem', warnings)
-        self.assertNotIn('--color-bg nie jest tokenem', warnings)
+        self.assertIn('--color-panel is not a token', warnings)
+        self.assertNotIn('--color-bg is not a token', warnings)
 
     def test_the_warnings_in_english(self):
         self.theme({'--color-typo': '--app-gone'})
@@ -130,7 +130,7 @@ class CycleTests(MapFixture):
                           if path.is_file() and not path.name.endswith('.lock')}, before)
         self.assertFalse(self.proto_dir('other').exists())
         for reason in reasons:
-            self.assertIn('pętlę var()', reason)
+            self.assertIn('var() cycle', reason)
         return reasons[0]
 
     def test_through_the_application_tokens(self):
@@ -187,7 +187,7 @@ class UnclosedThemeCssTests(MapFixture):
 
     def test_a_cycle_in_an_unclosed_block_stops_the_command(self):
         self.theme(own=':root { --app-surface: var(--color-bg);\n')
-        self.assertIn('pętlę var()', self.init('demo', code=2)['reason'])
+        self.assertIn('var() cycle', self.init('demo', code=2)['reason'])
 
 
 class NonAsciiCycleTests(MapFixture):

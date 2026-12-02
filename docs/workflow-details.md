@@ -6,7 +6,7 @@ pomiaru przebiegu i pracy wielu sesji. Nie opisuje instalacji, synchronizacji an
 i komend: [workflow.md](workflow.md). Źródłem prawdy są skille warstwy core (`../library/skills/feature/SKILL.md` i jego
 `references/`); przy rozbieżności wygrywa skill, a ten dokument trzeba poprawić.
 
-Stan opisu: Skillsync `v2.3.0`.
+Stan opisu: Skillsync `v2.4.0`.
 
 ## 1. Elementy systemu
 
@@ -73,8 +73,8 @@ Główna sesja:
 - rozmawia z użytkownikiem i utrzymuje uzgodniony zakres;
 - zapisuje baseline, spec, plan, postęp, zasoby, otwarte decyzje i uwagi review;
 - dobiera role i koszt modelu do trudności kroku (`Exec` i `tier` w planie);
-- prowadzi najwyżej 5 podumysłów naraz (w tym najwyżej dwa piszące kod) i zamyka ukończone wątki, gdy zajmują limit; przed
-  zleceniem czyta `skillsync resources --json` (pole `allowed`: limit pomniejszony o trwające biegi, obciążenie i pamięć
+- prowadzi najwyżej tyle podumysłów naraz, ile podaje `max` z `skillsync resources --json` (domyślnie 5, w tym najwyżej `writers`, domyślnie 2, piszących kod), i zamyka ukończone wątki, gdy zajmują limit; limit jest miękki (manifest, config maszyny, `--max`), a przekroczenie wymaga pytania użytkownika; przed
+  zleceniem czyta to samo polecenie (pole `allowed`: limit pomniejszony o trwające biegi, obciążenie i pamięć
   maszyny; `byLoad` z `load1`, a na Windows z próbki procesora; hak sesji procesora nie próbkuje, więc na Windows jego `byLoad` jest `null`); host Codex ma własny limit wątków (`max_concurrent_threads_per_session` w `codex.yaml`, domyślnie 3);
 - przydziela wyłączne zakresy zapisu oraz zasoby testowe;
 - dostarcza podumysłom kompletne zlecenia, ale nie pełną historię rozmowy;
@@ -213,7 +213,9 @@ Plan `docs/plans/RRRR-MM-DD-<slug>.md` ze statusem `draft` zawiera:
 - „Dokumentacja i wiedza”: dokumenty do aktualizacji, spodziewane odkrycia, miejsce zapisu i właściciel;
 - „Terminologia domenowa”: potwierdzone terminy, kandydaci z hipotezą i źródłem albo uzasadniony brak;
 - „Wersja i changelog”: aktualna wersja, propozycja, pliki wersji i pytanie do użytkownika;
-- otwarte pytania, `## Progress` i `## Wynik`.
+- otwarte pytania, `## Wynik` (przy zamknięciu przebiegu) i `## Progress` jako ostatnią sekcję: po `## Progress` nie stoi żaden nagłówek poziomu 2, bo strona statusu czyta kroki do następnego takiego nagłówka.
+
+`skillsync plan new <projekt> <slug> [--spec PLIK]` zakłada plik planu z tym wzorem w języku projektu (pełny wzór: `../library/skills/feature/references/plan-details.md`, sekcja „Wzór planu i reguły formatu”).
 
 **Ryzyko kroku** (`low`, `medium`, `high`): high przy kontrakcie, danych, uprawnieniach albo migracji. Krok high dostaje
 własną pętlę `kod` po kroku, a najwyższe ryzyko kroku jest ryzykiem planu (`readiness --risk`, zakres diffu pętli końcowej).
@@ -256,6 +258,8 @@ rozstrzyga wtedy tabela wznowienia (§6.4). `archived` jest poza
 kolejkami, bez `needsHuman`. `skillsync plan approve` zmienia słowo `draft` → `approved` i usuwa dopisek „czeka na GO implement” (`spec approve` — „czeka na … GO plan”; inne dopiski, np. „czeka na spec”, zostają); start aktu III i tak
 sprawdza pętlę, odpowiedź o wersję i `readiness`.
 
+**Bramka formatu planu.** Plan `draft` musi spełniać reguły F1–F6 (status z listy, linia przebiegu, tabela kroków z `Id`, dokładnie jeden `## Progress` na końcu, niepuste `TESTY` i `Wersja i changelog`; opis: [cli](cli.md#plan-new-i-plan-check)). `skillsync plan check <projekt> <plik>` zgłasza wszystkie naruszenia naraz i niczego nie zapisuje; sesja uruchamia je przed pytaniem o „GO implement”. Plan `draft` z naruszeniem nie dostaje zgody żadną drogą narzędziową: `plan approve` i przycisk strony odmawiają (kod `plan_format`, pełna lista naruszeń, plik bez zmian), `approvals record` ze słowem „GO implement” nie zapisuje wpisu (bez `--file` plan wyznacza linia `Przebieg:` równa `--run`), a `readiness` daje `BLOCKED`. `doctor` zgłasza te naruszenia tylko jako ostrzeżenia. Plany `approved` i dalsze nie są sprawdzane; wyłącznika nie ma. Słowo „GO implement” wpisane w sesji zmienia status wyłącznie przez `skillsync plan approve` (odmowa to STOP): ręczna edycja statusu omijałaby bramkę. Streszczenie dla człowieka i pozostałe wymagania planu zostają ostrzeżeniami bez blokady.
+
 ## 8. Bramka `pre-implement`
 
 `pre-implement` jest obowiązkowy przed zapisem kodu, gdy zmiana dotyczy publicznego API, DTO, zdarzeń, formatów danych,
@@ -279,8 +283,8 @@ dostępu, danych albo dowodu). Dla małej lokalnej zmiany wystarcza krótki zapi
 Konwencja raportu: plik `.skillsync/runs/<run-id>/pre-implement*.md` (np. `pre-implement.md`, `pre-implement-<krok>.md`),
 którego pierwsza niepusta linia to `Werdykt: READY|NEEDS_CHANGES|BLOCKED`. Plik zapisuje orkiestrator; podumysł tylko czyta.
 
-Ostrzeżenie (nie blokada): `skillsync status` ustawia `preImplement.warning`, gdy spec ma sekcję `Kontrakty`, `Migracja`
-lub `Dane` z treścią, a w katalogu przebiegu nie ma raportu z poprawnym werdyktem; tę samą treść zwracają `plan approve`
+Ostrzeżenie (nie blokada): `skillsync status` ustawia `preImplement.warning`, gdy spec ma sekcję `Kontrakty`/`Contracts`,
+`Migracja`/`Migration` lub `Dane`/`Data` z treścią, a w katalogu przebiegu nie ma raportu z poprawnym werdyktem; tę samą treść zwracają `plan approve`
 i `spec approve` w polu `warnings`. Werdykt `NEEDS_CHANGES` albo `BLOCKED` także ostrzega: liczy się najgorszy werdykt ze wszystkich raportów w przebiegu,
 więc ostrzeżenie znika dopiero, gdy żaden raport nie ma takiego werdyktu.
 Sekcje bez treści („nie dotyczy”, `TODO`, `TBD`, `n/a`, `-`) nie wymuszają raportu.

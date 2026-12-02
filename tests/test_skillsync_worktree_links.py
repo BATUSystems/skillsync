@@ -145,13 +145,13 @@ class TrackedSkillLinks(TrackedLinksFixture):
 
 
     def test_the_evidence_must_be_a_file_of_the_project_and_the_message_says_so(self):
-        for evidence, expected in (('opis tekstowy', 'Brak pliku: opis tekstowy'), ('/etc/hostname', 'Ścieżka wychodzi poza projekt')):
+        for evidence, expected in (('opis tekstowy', 'File not found: opis tekstowy'), ('/etc/hostname', 'Path escapes the project')):
             with self.subTest(evidence=evidence):
                 process = self.cli('checkpoint', str(self.proj), '--run-id', 'r1', '--step', 'F1', '--status', 'PASS', '--evidence', evidence,
                                    '--next', 'x', cwd=self.proj)
                 self.assertEqual(process.returncode, 2)
                 self.assertIn(expected, process.stderr + process.stdout)
-                self.assertIn('--evidence oczekuje ścieżki pliku w projekcie', process.stderr + process.stdout)
+                self.assertIn('--evidence expects a file path in the project', process.stderr + process.stdout)
         self.assertIn('paths of evidence files', self.cli('checkpoint', '--help').stdout)
 
     def test_doctor_warns_about_tracked_generated_files_with_the_command_to_untrack_them(self):
@@ -260,15 +260,15 @@ class GuardAndSelectionWithTrackedLinks(TrackedLinksFixture):
     def test_smart_test_classifies_a_repointed_tracked_link_by_its_own_path(self):
         self.repoint()
         code, report = self.run_cli(self.proj, 'smart-test', str(self.proj))
-        self.assertNotIn('przez dowiązanie', json.dumps(report.get('reasons', []), ensure_ascii=False), report)
+        self.assertNotIn('through a link', json.dumps(report.get('reasons', []), ensure_ascii=False), report)
         self.assertIn('.github/skills/foo', report.get('files', []), report)
         code, report = self.run_cli(self.proj, 'smart-test', str(self.proj), '--files', '.github/skills/foo')
-        self.assertNotIn('przez dowiązanie', json.dumps(report.get('reasons', []), ensure_ascii=False), report)
+        self.assertNotIn('through a link', json.dumps(report.get('reasons', []), ensure_ascii=False), report)
 
     def test_smart_test_still_refuses_a_link_directory_in_the_middle(self):
         code, report = self.run_cli(self.proj, 'smart-test', str(self.proj), '--files', 'outdir/target.txt')
         self.assertEqual((code, report['status']), (2, 'BLOCKED'), report)
-        self.assertIn('przez dowiązanie', json.dumps(report['reasons'], ensure_ascii=False))
+        self.assertIn('through a link', json.dumps(report['reasons'], ensure_ascii=False))
 
     def test_validate_is_not_blocked_when_only_repointed_links_changed(self):
         self.repoint(also_a_file=False)

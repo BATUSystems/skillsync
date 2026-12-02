@@ -42,7 +42,7 @@ def _step_is_ui(cell):
     return text.startswith(UI_MARK) or text.endswith(UI_MARK)
 
 
-def _title_of(rest):
+def title_of(rest):
     """The title of a checklist step: the text before the note (` — sha`, ` -- note`), as `dashboard.parse_progress` cuts it."""
     for sep in (' — ', ' -- ', ' – '):
         if sep in rest:
@@ -78,7 +78,7 @@ def parse_test_steps(text):
         if fence:
             continue
         match = _CHECKLIST_STEP.match(line)
-        if match and has_test_mark(_title_of(match.group(2))) and match.group(1) not in found:
+        if match and has_test_mark(title_of(match.group(2))) and match.group(1) not in found:
             found.append(match.group(1))
     found += [item for item in parse_table_phases(text)['test_phases'] if item not in found]
     return found
@@ -93,57 +93,76 @@ def parse_plan_phases(text):
 _PLAN_STEP_COLUMNS = frozenset(('Risk', 'Role', 'Files', 'Ryzyko', 'Rola', 'Pliki'))
 
 
-def parse_table_phases(text):
-    """The tables of the plan: `{'phases', 'ui_phases', 'test_phases', 'stray_ui'}` (`[T]` = a test step, 180-A)."""
-    phases, ui_phases, test_phases, stray = [], [], [], 0
+def iter_tables(text):
+    """The tables of a Markdown text outside code fences: lists of `(line number from 1, line without the leading spaces, cells)`; the first
+    row of a table is its header (separator rows are kept)."""
     fence = None  # (character, length) of the open code fence
-    table = None  # None outside a table, otherwise (id column, step column) or False for an unrecognised table
-    for line in file_lines(text):   # a lone CR and CRLF are line ends here, so no line keeps a `\r`
+    table = []
+    for number, line in enumerate(file_lines(text), 1):   # a lone CR and CRLF are line ends here, so no line keeps a `\r`
         stripped = line.lstrip(' ')
         indented = len(line) - len(stripped) >= 4 or stripped.startswith('\t')
         opening = None if indented else _FENCE_OPEN.match(stripped)
+        row = False
         if fence is not None:
             # CommonMark: the closing fence is the same character, at least as long, with nothing after it
             if opening and opening.group(1)[0] == fence[0] and len(opening.group(1)) >= fence[1] \
                     and not stripped[opening.end():].strip():
                 fence = None
-            table = None
-            continue
-        if opening:
+        elif opening:
             fence = (opening.group(1)[0], len(opening.group(1)))
-            table = None
-            continue
-        if indented or not stripped.startswith('|'):
-            table = None
-            continue
-        cells = _cells(stripped)
-        if table is None:  # the header row of a new table
-            if 'Id' in cells and _STEP_PL in cells:
-                table = (cells.index('Id'), cells.index(_STEP_PL))
-                continue
-            if 'Id' in cells and _STEP_EN in cells and _PLAN_STEP_COLUMNS.intersection(cells):
-                table = (cells.index('Id'), cells.index(_STEP_EN))
-                continue
-            table = False
-        if table is False:
-            if UI_MARK in _outside_code(stripped):
-                stray += 1
-            continue
-        if _is_separator(cells):
-            continue
-        id_column, step_column = table
-        if id_column >= len(cells):
+        else:
+            row = not indented and stripped.startswith('|')
+        if row:
+            table.append((number, stripped, _cells(stripped)))
+        elif table:
+            yield table
+            table = []
+    if table:
+        yield table
+
+
+def step_columns(header, names=(_STEP_PL,), english=(_STEP_EN,)):
+    """`(id column, step column)` of the header cells of a step table, or None. A step column of `names` needs only `Id` next to it, one of
+    `english` also a column of the plan (`_PLAN_STEP_COLUMNS`); the first matching name wins, `names` before `english`."""
+    if 'Id' not in header:
+        return None
+    for name in names:
+        if name in header:
+            return header.index('Id'), header.index(name)
+    for name in english:
+        if name in header and _PLAN_STEP_COLUMNS.intersection(header):
+            return header.index('Id'), header.index(name)
+    return None
+
+
+def step_rows(table, columns):
+    """`(line number, cells, id, id cell, step cell)` of the rows under the header of a step table (separator rows and rows without the `Id`
+    cell left out). The id is the first word of the `Id` cell without the `[UI]`/`[T]` markers, '' for a cell without one."""
+    id_column, step_column = columns
+    for number, _stripped, cells in table[1:]:
+        if _is_separator(cells) or id_column >= len(cells):
             continue
         id_cell = cells[id_column]
         token = id_cell.replace(UI_MARK, ' ').replace(TEST_MARK, ' ').split()
-        if not token:
+        yield number, cells, token[0] if token else '', id_cell, cells[step_column] if step_column < len(cells) else ''
+
+
+def parse_table_phases(text):
+    """The tables of the plan: `{'phases', 'ui_phases', 'test_phases', 'stray_ui'}` (`[T]` = a test step, 180-A)."""
+    phases, ui_phases, test_phases, stray = [], [], [], 0
+    for table in iter_tables(text):
+        columns = step_columns(table[0][2])
+        if columns is None:
+            stray += sum(1 for _number, stripped, _cells_of_row in table if UI_MARK in _outside_code(stripped))
             continue
-        phases.append(token[0])
-        step = cells[step_column] if step_column < len(cells) else ''
-        if UI_MARK in _outside_code(id_cell) or _step_is_ui(step):
-            ui_phases.append(token[0])
-        if TEST_MARK in _outside_code(id_cell) or has_test_mark(step):
-            test_phases.append(token[0])
+        for _number, _row, phase, id_cell, step in step_rows(table, columns):
+            if not phase:
+                continue
+            phases.append(phase)
+            if UI_MARK in _outside_code(id_cell) or _step_is_ui(step):
+                ui_phases.append(phase)
+            if TEST_MARK in _outside_code(id_cell) or has_test_mark(step):
+                test_phases.append(phase)
     if len(set(phases)) != len(phases):
         phases, ui_phases, test_phases = [], [], []
     return {'phases': phases, 'ui_phases': ui_phases, 'test_phases': test_phases, 'stray_ui': stray}

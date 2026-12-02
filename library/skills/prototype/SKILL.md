@@ -209,7 +209,7 @@ z TTY; `unaccept` to operacja strony i API, w interfejsie „Cofnij akceptację�
 
 1. `skillsync prototype accept <projekt> <slug> --offer [--screen sN …]` (bez TTY i hasła) zapisuje ofertę w
    `.skillsync/prototype/chat-offers/<slug>.json` (poza gitem, ważna 24 h, nowa zastępuje poprzednią) i podaje w polu `line` gotową
-   linię w języku manifestu: `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> wszystkie` albo z listą ekranów zamiast `wszystkie`
+   linię w języku maszyny autora (klucz configu, bez niego manifest): `AKCEPTUJĘ <slug> v<N> <kod>-<znacznik> wszystkie` albo z listą ekranów zamiast `wszystkie`
    (po angielsku `ACCEPT <slug> v<N> <kod>-<znacznik> all`). Linia w każdym języku przechodzi niezależnie od języka manifestu. Pokaż ją użytkownikowi dosłownie i poproś, żeby wpisał ją w czacie tej
    sesji; strona prototypu pokazuje tę samą ofertę.
 2. Słowo przyjmuje tylko sesja, która złożyła ofertę. Gdy użytkownik wpisze w Twojej sesji wiadomość, która jest dokładnie tą jedną

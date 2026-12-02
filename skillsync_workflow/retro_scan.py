@@ -60,76 +60,76 @@ def _json(path, limit, resolved=False):
         text = _open_regular(path, limit, resolved).decode("utf-8")
         return json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_no_constant)
     except RecursionError:
-        raise ValueError("Plik jest zbyt głęboko zagnieżdżony") from None
+        raise ValueError("File is nested too deeply") from None
 
 
 def _no_constant(_value):
-    raise ValueError("Niedozwolona stała JSON")
+    raise ValueError("JSON constant not allowed")
 
 
 def _read_input(root, run_id, rel):
     """Plik `--signals` (K1): względny do korzenia, po rozwiązaniu w `.skillsync/runs/<run-id>/`, zwykły plik
     bez dowiązania na trasie, do 256 KB. Zwraca sparsowany JSON."""
     if not isinstance(rel, str) or not rel or "\0" in rel:
-        raise ValueError("Wymagany --signals (ścieżka względna do korzenia projektu)")
+        raise ValueError("--signals is required (a path relative to the project root)")
     if "\\" in rel or Path(rel).is_absolute() or re.match(r"[A-Za-z]:", rel):
-        raise ValueError("--signals musi być ścieżką względną do korzenia projektu")
+        raise ValueError("--signals must be a path relative to the project root")
     parts = PurePosixPath(rel).parts
     if not parts or ".." in parts:
-        raise ValueError("--signals nie może wychodzić poza katalog przebiegu")
+        raise ValueError("--signals must not leave the run directory")
     candidate = root
     for part in parts:  # dowiązanie na trasie znaczy zmianę drzewa: odmowa
         candidate = candidate / part
         try:
             mode = candidate.lstat().st_mode
         except OSError:
-            raise ValueError("Plik --signals nie istnieje albo jest nieczytelny") from None
+            raise ValueError("File --signals does not exist or is unreadable") from None
         if stat.S_ISLNK(mode):
-            raise ValueError("--signals nie może przechodzić przez dowiązanie")
+            raise ValueError("--signals must not go through a link")
     base = os.path.realpath(root / ".skillsync" / "runs" / run_id)
     real = os.path.realpath(candidate)
     if os.path.commonpath([base, real]) != base or real == base:
-        raise ValueError("--signals musi leżeć w .skillsync/runs/<run-id>/")
+        raise ValueError("--signals must be inside .skillsync/runs/<run-id>/")
     try:
         return _json(candidate, MAX_INPUT_BYTES)
     except ValueError as error:
-        raise ValueError("Plik --signals: " + str(error)) from None
+        raise ValueError("File --signals: " + str(error)) from None
 
 
 def _parse_input(data, run_id):
     """Wejście skanu (K1): lista sygnałów `{id, key, repo, target, from_failure}`; pola dodatkowe ignorowane."""
     if not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
-        raise ValueError("Plik --signals: wymagane schema: 1")
+        raise ValueError("File --signals: schema: 1 is required")
     if data.get("run_id") != run_id:
-        raise ValueError("Plik --signals: run_id różni się od --run-id")
+        raise ValueError("File --signals: run_id differs from --run-id")
     items = data.get("signals")
     if not isinstance(items, list):
-        raise ValueError("Plik --signals: signals musi być listą")
+        raise ValueError("File --signals: signals must be a list")
     signals, seen = [], set()
     for index, item in enumerate(items, 1):
-        label = "Plik --signals: sygnał #%d: " % index
+        label = "File --signals: signal #%d: " % index
         if not isinstance(item, dict):
-            raise ValueError(label + "oczekiwany obiekt")
+            raise ValueError(label + "expected an object")
         missing = [name for name in ("id", "key", "repo", "target", "from_failure") if name not in item]
         if missing:
-            raise ValueError(label + "brak pola wymaganego: " + ", ".join(missing))
+            raise ValueError(label + "missing required field: " + ", ".join(missing))
         ident, key, repo, target = item["id"], item["key"], item["repo"], item["target"]
         if not isinstance(ident, str) or not _SIGNAL_ID.fullmatch(ident) or ident in seen:
-            raise ValueError(label + "id musi mieć postać S<n> i być unikalne")
+            raise ValueError(label + "id must have the form S<n> and be unique")
         if not isinstance(key, str) or not _CAUSE_KEY.fullmatch(key):
-            raise ValueError(label + "key nie pasuje do wzorca klucza przyczyny")
+            raise ValueError(label + "key does not match the cause key pattern")
         try:
             _extra_fields({"cause_key": key})
         except ValueError:
-            raise ValueError(label + "key wygląda jak token") from None
+            raise ValueError(label + "key looks like a token") from None
         if repo is not None and repo not in REPOS:
-            raise ValueError(label + "repo musi być library, project albo null")
+            raise ValueError(label + "repo must be library, project or null")
         if target is not None and not _target_ok(target):
-            raise ValueError(label + "target musi być ścieżką względną z / albo null")
+            raise ValueError(label + "target must be a relative path with / or null")
         if repo is None and target is not None:
-            raise ValueError(label + "repo: null wymaga target: null")
+            raise ValueError(label + "repo: null requires target: null")
         if type(item.get("from_failure")) is not bool:
-            raise ValueError(label + "from_failure musi być typu bool")
+            raise ValueError(label + "from_failure must be a bool")
         seen.add(ident)
         signals.append({"id": ident, "key": key, "repo": repo, "target": target, "from_failure": item["from_failure"]})
     return signals
@@ -240,7 +240,7 @@ def _read_runs(root, skip_identity, budget=None, resolved=False, decisions=True)
     try:
         names = sorted(os.listdir(directory), reverse=True)
     except OSError:
-        raise ValueError("Nie można odczytać magazynu przebiegów") from None
+        raise ValueError("Cannot read the run store") from None
     runs, unreadable, count, truncated = [], [], 0, False
     files = (SIGNALS_FILE, DECISIONS_FILE) if decisions else (SIGNALS_FILE,)
     for name in names:
@@ -308,7 +308,7 @@ def _read_source(root, skip_identity, budget=None, resolved=False):
     runs, unreadable, truncated = _read_runs(root, skip_identity, budget, resolved)
     state, registry = _registry_full(root, resolved)
     if state == "invalid":
-        raise ValueError("Rejestr decyzji jest niepoprawny; popraw go ręcznie")
+        raise ValueError("The decision registry is invalid; fix it by hand")
     return {"root": root, "runs": runs, "unreadable": unreadable, "truncated": truncated, "registry_state": state,
             "registry": [entry for entry in registry
                          if _ATTEMPT_SUFFIX.sub("", entry["proposal"].rsplit("/", 1)[0]) != skip_identity]}
@@ -478,17 +478,17 @@ def linked_worktree(root):
                 continue
             except OSError:
                 pass
-            raise ValueError("Nie można ustalić, czy projekt jest worktree")
+            raise ValueError("Cannot determine whether the project is a worktree")
         return False
     if result is None or result.returncode != 0:
-        raise ValueError("Nie można ustalić, czy projekt jest worktree")
+        raise ValueError("Cannot determine whether the project is a worktree")
     lines = result.stdout.decode("utf-8", "replace").split("\n")
     if len(lines) < 2:
-        raise ValueError("Nie można ustalić, czy projekt jest worktree")
+        raise ValueError("Cannot determine whether the project is a worktree")
     try:
         return (root / lines[0]).resolve() != (root / lines[1]).resolve()
     except (OSError, RuntimeError):
-        raise ValueError("Nie można ustalić, czy projekt jest worktree") from None
+        raise ValueError("Cannot determine whether the project is a worktree") from None
 
 
 def _cross_project(root, git, aliases, budget):
@@ -532,7 +532,7 @@ def _scan(args):
     root = Path(root).resolve()
     run_id = _slug(args.run_id) if isinstance(args.run_id, str) else None
     if run_id is None:
-        raise ValueError("Wymagany --run-id")
+        raise ValueError("--run-id is required")
     signals = _parse_input(_read_input(root, run_id, args.signals), run_id)
     keys = _cause_keys(layerset)
     aliases = keys[0] if keys else {}
@@ -640,9 +640,9 @@ def retro_scan(args):
     try:
         report = _scan(args)
     except OSError:  # komunikat OSError zawiera ścieżkę: stały powód
-        report = {"schema": 1, "status": "BLOCKED", "reason": "Błąd odczytu pliku"}
+        report = {"schema": 1, "status": "BLOCKED", "reason": "File read error"}
     except (ValueError, TypeError, KeyError, RecursionError, yaml.YAMLError) as error:
-        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Odmowa"}
+        report = {"schema": 1, "status": "BLOCKED", "reason": " ".join(str(error).split())[:500] or "Refused"}
     return emit(report, args.json)
 
 

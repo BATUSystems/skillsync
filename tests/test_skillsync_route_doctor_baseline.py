@@ -75,7 +75,7 @@ class DoctorBaselineTests(WorkflowFixture):
         report = self.report('doctor')
         self.assertEqual(report['status'], 'PASS')
         self.assertEqual(self.levels(report, 'error'), [])
-        self.assertIn('delivery.mode: brak, domyślnie pr', [f['reason'] for f in report['findings']])
+        self.assertIn('delivery.mode: missing, defaults to pr', [f['reason'] for f in report['findings']])
 
     def test_invalid_delivery_mode_is_an_error(self):
         self.manifest['delivery'] = {'mode': 'bogus'}

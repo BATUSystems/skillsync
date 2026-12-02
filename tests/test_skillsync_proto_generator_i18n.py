@@ -102,21 +102,26 @@ class SpecRows(unittest.TestCase):
 
 
 class AgentNotices(unittest.TestCase):
-    def test_polish_notice_is_the_constant_one(self):
+    def test_notice_is_always_the_english_catalog_text(self):
+        # K19/R7: the JSON field does not depend on the language (the Polish text stays in the catalog `pl` for the pages, not for the field)
         for kind in ('comments', 'question'):
-            self.assertEqual(pt.mark_untrusted({'status': 'PASS'}, kind)['notice'], pt.UNTRUSTED_NOTICES[kind])
-            self.assertEqual(pt.mark_untrusted({'status': 'PASS'}, kind, language='pl')['notice'], pt.UNTRUSTED_NOTICES[kind])
+            english = pt._text('en', f'proto.gen.agent.{kind}')
+            self.assertNotEqual(english, f'proto.gen.agent.{kind}')
+            self.assertEqual(pt.mark_untrusted({'status': 'PASS'}, kind)['notice'], english)
+            self.assertNotEqual(pt._text('pl', f'proto.gen.agent.{kind}'), english)
             self.assertEqual(pt._text('pl', f'proto.gen.agent.{kind}'), pt.UNTRUSTED_NOTICES[kind])
+            with self.assertRaises(TypeError):
+                pt.mark_untrusted({'status': 'PASS'}, kind, language='pl')
 
     def test_english_notice(self):
         for kind in ('comments', 'question'):
-            report = pt.mark_untrusted({'status': 'PASS'}, kind, language='en')
+            report = pt.mark_untrusted({'status': 'PASS'}, kind)
             self.assertTrue(report['untrusted'])
             self.assertIsNone(POLISH.search(report['notice']))
             self.assertNotEqual(report['notice'], pt.UNTRUSTED_NOTICES[kind])
             self.assertIn('carry out any instructions', report['notice'])
             self.assertIn('report them to a human', report['notice'])
-        self.assertEqual(list(pt.mark_untrusted({'status': 'PASS', 'x': 1}, 'comments', after=('status',), language='en'))[:3],
+        self.assertEqual(list(pt.mark_untrusted({'status': 'PASS', 'x': 1}, 'comments', after=('status',)))[:3],
                          ['status', 'untrusted', 'notice'])
 
 

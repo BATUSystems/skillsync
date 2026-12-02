@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -127,8 +128,21 @@ class ChatProject(PrototypeFixture):
     def offer_path(self, slug='alpha', root=None):
         return Path(root or self.root) / '.skillsync' / 'prototype' / 'chat-offers' / f'{slug}.json'
 
-    def env(self, **extra):
+    def env(self, machine_language=None, **extra):
+        """Child environment. `machine_language` (as in `accept_tests.AcceptCliTests.env`, which `run_on_tty` calls) puts the key `language`
+        into a private copy of the machine config of the fixture; the offer and the prompts read the language of the machine (O2 A)."""
         environ = {key: value for key, value in os.environ.items() if key != engine.NOW_ENV}
+        if machine_language:
+            folder = tempfile.mkdtemp(prefix='chat-config-')
+            self.addCleanup(shutil.rmtree, folder, True)
+            copy = Path(folder) / 'config.yaml'
+            data = yaml.safe_load(self.machine_config.read_text(encoding='utf-8')) if self.machine_config.exists() else {}
+            data = dict(data) if isinstance(data, dict) else {}
+            data['language'] = machine_language
+            copy.write_text(yaml.safe_dump(data, sort_keys=False), encoding='utf-8')
+            if POSIX:
+                os.chmod(copy, 0o600)
+            environ['SKILLSYNC_CONFIG'] = str(copy)
         environ['HOME'] = str(self.home)
         if os.name == 'nt':
             environ['USERPROFILE'] = str(self.home)   # `Path.home()` on Windows reads USERPROFILE, not HOME
@@ -643,7 +657,8 @@ class ChatAcceptTests(ChatProject):
         shutil.copyfile(self.machine_config, default)
         if POSIX:
             os.chmod(default, 0o600)
-        env = self.env(SKILLSYNC_CONFIG=None)
+        # the offer reads the machine config: with the guard on and no SKILLSYNC_CONFIG it would be BLOCKED, so the guard is off only in this env (HOME is isolated)
+        env = self.env(SKILLSYNC_CONFIG=None, SKILLSYNC_FORBID_REAL_CONFIG=None)
         report = self.chat(self.offer('beta', env=env)['line'], env=env)
         self.assertEqual(report['status'], 'PASS', report)
         self.assertEqual(report['machineConfig'], str(default))

@@ -41,7 +41,7 @@
  },
  "warning_pre_implement": {
   "title": "Brak pre-implement",
-  "text": "Spec ma niepuste sekcje Kontrakty, Migracja albo Dane, a w przebiegu nie ma raportu pre-implement*.\nProcedura: przy zmianie kontraktu, API, danych albo migracji bramka pre-implement idzie przed GO plan (akt I).\nOstrzeżenie zniknie, gdy w .skillsync/runs/<run>/ pojawi się plik pre-implement*."
+  "text": "Spec ma niepuste sekcje Kontrakty/Contracts, Migracja/Migration albo Dane/Data, a w przebiegu nie ma raportu pre-implement*.\nProcedura: przy zmianie kontraktu, API, danych albo migracji bramka pre-implement idzie przed GO plan (akt I).\nOstrzeżenie zniknie, gdy w .skillsync/runs/<run>/ pojawi się plik pre-implement*."
  },
  "stage_go_implement": {
   "title": "GO implement",

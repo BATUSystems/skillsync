@@ -13,23 +13,23 @@
       "rubric": {
         "evidence": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "repeats": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "denied": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "inherited": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "plan_coverage": {
           "status": "unavailable",
-          "reason": "Kroki checkpointu nie są powiązane z planem"
+          "reason": "Checkpoint steps are not linked to the plan"
         }
       }
     },
@@ -44,23 +44,23 @@
       "rubric": {
         "evidence": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "repeats": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "denied": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "inherited": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "plan_coverage": {
           "status": "unavailable",
-          "reason": "Kroki checkpointu nie są powiązane z planem"
+          "reason": "Checkpoint steps are not linked to the plan"
         }
       }
     },
@@ -75,23 +75,23 @@
       "rubric": {
         "evidence": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "repeats": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "denied": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "inherited": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "plan_coverage": {
           "status": "unavailable",
-          "reason": "Kroki checkpointu nie są powiązane z planem"
+          "reason": "Checkpoint steps are not linked to the plan"
         }
       }
     },
@@ -106,23 +106,23 @@
       "rubric": {
         "evidence": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "repeats": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "denied": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "inherited": {
           "status": "unavailable",
-          "reason": "Brak rekordów"
+          "reason": "No records"
         },
         "plan_coverage": {
           "status": "unavailable",
-          "reason": "Kroki checkpointu nie są powiązane z planem"
+          "reason": "Checkpoint steps are not linked to the plan"
         }
       }
     },
@@ -155,15 +155,15 @@
         },
         "denied": {
           "status": "unavailable",
-          "reason": "Brak pola w rekordach"
+          "reason": "Field missing in records"
         },
         "inherited": {
           "status": "unavailable",
-          "reason": "Brak pola w rekordach"
+          "reason": "Field missing in records"
         },
         "plan_coverage": {
           "status": "unavailable",
-          "reason": "Kroki checkpointu nie są powiązane z planem"
+          "reason": "Checkpoint steps are not linked to the plan"
         }
       }
     }
@@ -285,8 +285,8 @@
       "final_without_retro": 1
     }
   },
-  "not_detected": "Klasa wynika wyłącznie z rekordów; zdarzenia niezapisane jako checkpoint, niezapisane porażki i zgubione pliki paczek są niewidoczne.",
-  "notes": "Wyłącznie zapisane pomiary; narzędzie nie ustala przyczyn.",
+  "not_detected": "The class derives only from records; events not saved as a checkpoint, unsaved failures and lost package files are invisible.",
+  "notes": "Recorded measurements only; the tool does not determine causes.",
   "unknown_cause_keys": null,
   "proposals": [
     {

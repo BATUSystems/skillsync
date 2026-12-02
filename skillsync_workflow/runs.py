@@ -96,9 +96,9 @@ def _retro_warnings(path, run_id, records, moment):
     if retrospective_before(combined, moment):
         return []
     if unreadable:
-        return ["retro-quality-unverified: nie udało się odczytać pliku siostrzanego przebiegu, więc brak retrospektywy "
-                "nie jest pewny"]
-    return ["retro-quality-missing: przebieg nie ma rekordu retro-quality PASS przed final"]
+        return ["retro-quality-unverified: could not read the sibling run file, so the missing retrospective "
+                "is not certain"]
+    return ["retro-quality-missing: run has no retro-quality PASS record before final"]
 
 
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"
@@ -107,20 +107,20 @@ ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"
 def _slug(value, field="id"):
     """`value` when it is a short identifier; the error names the `field` (`--step`, `--run-id`) and the pattern."""
     if not isinstance(value, str) or not re.fullmatch(ID_PATTERN, value):
-        raise ValueError(f"{field}: musi być krótkim identyfikatorem bez separatorów ścieżki i spacji, "
-                         f"wzorzec {ID_PATTERN} (otrzymano: {str(value)[:40]!r})")
+        raise ValueError(f"{field}: must be a short identifier without path separators and spaces, "
+                         f"pattern {ID_PATTERN} (got: {str(value)[:40]!r})")
     return value
 
 
 def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("Pomiar musi być liczbą")
+        raise ValueError("Measurement must be a number")
     try:
         value = float(value)
     except OverflowError:
-        raise ValueError("Pomiar musi być skończoną nieujemną liczbą") from None
+        raise ValueError("Measurement must be a finite non-negative number") from None
     if not math.isfinite(value) or value < 0:
-        raise ValueError("Pomiar musi być skończoną nieujemną liczbą")
+        raise ValueError("Measurement must be a finite non-negative number")
     return value
 
 
@@ -144,13 +144,13 @@ def _is_rooted(value):
 def _inside(root, value, existing=True):
     path = Path(value)
     if ".." in path.parts:
-        raise ValueError("Ścieżka zawiera traversal")
+        raise ValueError("Path contains traversal")
     path = path if path.is_absolute() else root / path
     resolved = path.resolve()
     if not resolved.is_relative_to(root.resolve()):
-        raise ValueError("Ścieżka wychodzi poza projekt")
+        raise ValueError("Path escapes the project")
     if existing and not resolved.is_file():
-        raise ValueError("Brak pliku: " + str(value))
+        raise ValueError("File not found: " + str(value))
     return resolved
 
 
@@ -160,7 +160,7 @@ def fingerprint(root):
     def git(*argv, allow_empty=False):
         result = subprocess.run(["git", "-C", str(root), *argv], capture_output=True)
         if result.returncode and not allow_empty:
-            raise ValueError("Fingerprint wymaga dostępnego repozytorium git")
+            raise ValueError("Fingerprint requires an available git repository")
         return result.stdout if not result.returncode else b""
     head = git("rev-parse", "HEAD", allow_empty=True).decode().strip() or None
     git("rev-parse", "--show-toplevel")
@@ -182,11 +182,11 @@ def fingerprint(root):
         if path.is_symlink():
             digest.update(b"link\0" + os.fsencode(os.readlink(path)))
         elif not path.resolve().is_relative_to(root):
-            raise ValueError("Plik git wychodzi poza projekt")
+            raise ValueError("Git file escapes the project")
         elif path.is_file():
             digest.update(_hash_file(path).encode())
         else:
-            raise ValueError("Nie można odczytać pliku fingerprintu")
+            raise ValueError("Cannot read the fingerprint file")
     return {"head": head, "digest": digest.hexdigest()}
 
 
@@ -194,7 +194,7 @@ def _store_path(root, run_id):
     path = root / ".skillsync" / "runs" / (_slug(run_id, "--run-id") + ".json")
     for parent in (root / ".skillsync", path.parent, path):
         if parent.is_symlink():
-            raise ValueError("Magazyn przebiegów nie może być dowiązaniem")
+            raise ValueError("The run store must not be a link")
     return path
 
 
@@ -206,7 +206,7 @@ def _unknown_owner(name):
     """Odczyt rekordu z właścicielem, którego ta wersja nie zna (zapisanym przez nowszy generator): ostrzeżenie raz na proces, rekord zostaje."""
     if name not in _WARNED_OWNERS:
         _WARNED_OWNERS.add(name)
-        print(f"skillsync: ostrzeżenie: rekord przebiegu ma nieznanego właściciela {name!r} (zapis nowszego generatora); właściciel jest pomijany", file=sys.stderr)
+        print(f"skillsync: warning: run record has unknown owner {name!r} (written by a newer generator); owner is skipped", file=sys.stderr)
 
 
 def _extra_fields(record, reading=False):
@@ -215,111 +215,111 @@ def _extra_fields(record, reading=False):
     `reading`: odczyt pliku przebiegu toleruje właściciela o kształcie nazwy spoza `OWNERS` (nowszy generator może znać więcej właścicieli); zapis i
     `retro-decide` zostają ścisłe."""
     if "final" in record and (record["final"] is not True or record.get("status") != "PASS"):
-        raise ValueError("Znacznik final jest dozwolony tylko jako true przy statusie PASS")
+        raise ValueError("The final marker is allowed only as true with status PASS")
     if "cause_key" in record:
         key = record["cause_key"]
         if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", key):
-            raise ValueError("Klucz przyczyny musi pasować do [a-z0-9][a-z0-9-]{0,47}")
+            raise ValueError("Cause key must match [a-z0-9][a-z0-9-]{0,47}")
         # Długi segment bez myślnika wygląda jak token, nie jak klucz.
         if any(len(segment) >= 32 for segment in key.split("-")):
-            raise ValueError("Klucz przyczyny wygląda jak token")
+            raise ValueError("Cause key looks like a token")
     if "owner" in record:
         if reading and isinstance(record["owner"], str) and record["owner"] not in OWNERS and _OWNER_SHAPE.fullmatch(record["owner"]):
             _unknown_owner(record["owner"])
         elif not isinstance(record["owner"], str) or record["owner"] not in OWNERS:
-            raise ValueError("Właściciel musi być jednym z: " + ", ".join(OWNERS))
+            raise ValueError("Owner must be one of: " + ", ".join(OWNERS))
         if "cause_key" not in record:
-            raise ValueError("Właściciel wymaga klucza przyczyny")
+            raise ValueError("Owner requires a cause key")
     for name in ("denied", "inherited"):
         if name in record:
             value = record[name]
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise ValueError("Pole " + name + " musi być liczbą całkowitą nieujemną")
+                raise ValueError("Field " + name + " must be a non-negative integer")
 
 
 def _unique_pairs(pairs):
     keys = [key for key, _ in pairs]
     if len(keys) != len(set(keys)):
-        raise ValueError("Zduplikowany klucz w pliku przebiegu")
+        raise ValueError("Duplicate key in the run file")
     return dict(pairs)
 
 
 def _read(path):
     if path.is_symlink():
-        raise ValueError("Przebieg nie może być dowiązaniem")
+        raise ValueError("Run must not be a symlink")
     try:
         mode = path.lstat().st_mode
     except FileNotFoundError:
         return {"schema_version": 1, "checkpoints": []}
     # Przed otwarciem: FIFO lub urządzenie zawiesiłoby odczyt.
     if not stat.S_ISREG(mode):
-        raise ValueError("Przebieg nie jest zwykłym plikiem")
+        raise ValueError("Run is not a regular file")
     if path.stat().st_size > MAX_METADATA:
-        raise ValueError("Przekroczono limit metadanych")
+        raise ValueError("Metadata limit exceeded")
     try:
         data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_pairs)
     except RecursionError:
-        raise ValueError("Przebieg jest zbyt głęboko zagnieżdżony") from None
+        raise ValueError("Run is nested too deeply") from None
     if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("checkpoints"), list):
-        raise ValueError("Nieobsługiwany schemat przebiegu")
+        raise ValueError("Unsupported run schema")
     if len(data["checkpoints"]) > MAX_RECORDS:
-        raise ValueError("Przekroczono limit rekordów")
+        raise ValueError("Record limit exceeded")
     for record in data["checkpoints"]:
         if not isinstance(record, dict):
-            raise ValueError("Nieprawidłowy rekord checkpointu")
-        _slug(record.get("step"), "step (rekord checkpointu)")
+            raise ValueError("Invalid checkpoint record")
+        _slug(record.get("step"), "step (checkpoint record)")
         if record.get("status") not in STATUSES or not isinstance(record.get("next"), str):
-            raise ValueError("Nieprawidłowy status lub następny krok")
+            raise ValueError("Invalid status or next step")
         if len(record["next"]) > 2000 or not isinstance(record.get("recorded_at"), str):
-            raise ValueError("Nieprawidłowe metadane checkpointu")
+            raise ValueError("Invalid checkpoint metadata")
         try:
             datetime.fromisoformat(record["recorded_at"])
         except ValueError:
-            raise ValueError("Nieprawidłowa data checkpointu") from None
+            raise ValueError("Invalid checkpoint date") from None
         if not isinstance(record.get("provenance"), str):
-            raise ValueError("Brak źródła pomiaru")
+            raise ValueError("Missing measurement source")
         if "sources_digest" in record and not re.fullmatch(r"[0-9a-f]{64}", str(record["sources_digest"])):
-            raise ValueError("Nieprawidłowy fingerprint źródeł")
+            raise ValueError("Invalid sources fingerprint")
         cause = record.get("cause")
         if cause is not None and (not isinstance(cause, str) or len(cause) > 500):
-            raise ValueError("Nieprawidłowa przyczyna")
+            raise ValueError("Invalid cause")
         attempt = record.get("attempt")
         if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
-            raise ValueError("Nieprawidłowy numer próby")
+            raise ValueError("Invalid attempt number")
         for key in ("cost", "duration_seconds"):
             if key not in record:
-                raise ValueError("Brak pola pomiaru")
+                raise ValueError("Missing measurement field")
             if record[key] is not None:
                 record[key] = _number(record[key])
         if "cost_unit" in record and not re.fullmatch(r"[A-Z]{3}", str(record["cost_unit"])):
-            raise ValueError("Jednostka kosztu musi być trzyznakowym kodem waluty")
+            raise ValueError("Cost unit must be a three-letter currency code")
         _extra_fields(record, reading=True)
         state = record.get("fingerprint")
         if not isinstance(state, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(state.get("digest", ""))):
-            raise ValueError("Nieprawidłowy fingerprint")
+            raise ValueError("Invalid fingerprint")
         if state.get("head") is not None and not re.fullmatch(r"[0-9a-f]{40,64}", str(state["head"])):
-            raise ValueError("Nieprawidłowy HEAD")
+            raise ValueError("Invalid HEAD")
         evidence = record.get("evidence")
         if not isinstance(evidence, list) or (record["status"] == "PASS" and not evidence):
-            raise ValueError("Nieprawidłowe dowody checkpointu")
+            raise ValueError("Invalid checkpoint evidence")
         for item in evidence:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
-                raise ValueError("Nieprawidłowy dowód")
+                raise ValueError("Invalid evidence")
             if "\x00" in item["path"]:
-                raise ValueError("Nieprawidłowa ścieżka dowodu")
+                raise ValueError("Invalid evidence path")
             if _is_rooted(item["path"]) or ".." in Path(item["path"]).parts:
-                raise ValueError("Nieprawidłowa ścieżka dowodu")
+                raise ValueError("Invalid evidence path")
             if not re.fullmatch(r"[0-9a-f]{64}", str(item.get("sha256", ""))):
-                raise ValueError("Nieprawidłowy hash dowodu")
+                raise ValueError("Invalid evidence hash")
     if "benchmark" in data:
         if data["checkpoints"]:
-            raise ValueError("Plik benchmarku nie może zawierać checkpointów")
+            raise ValueError("Benchmark file must not contain checkpoints")
         bench = data["benchmark"]
         if not isinstance(bench, dict) or not isinstance(bench.get("cases"), list):
-            raise ValueError("Nieprawidłowy rekord benchmarku")
+            raise ValueError("Invalid benchmark record")
         for case in bench["cases"]:
             if not isinstance(case, dict) or case.get("status") not in STATUSES:
-                raise ValueError("Nieprawidłowy wynik benchmarku")
+                raise ValueError("Invalid benchmark result")
             if "duration_seconds" in case:
                 case["duration_seconds"] = _number(case["duration_seconds"])
     return data
@@ -328,7 +328,7 @@ def _read(path):
 def _write(path, data):
     payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
     if len(payload.encode()) > MAX_METADATA:
-        raise ValueError("Przekroczono limit metadanych")
+        raise ValueError("Metadata limit exceeded")
     ensure_dir(path.parent)
     temporary = None
     try:
@@ -392,7 +392,7 @@ def _sources(root, layers=None, manifest_file=None):
             for skill in directory.iterdir():
                 actual = skill.resolve()
                 if not inside(actual, composite=True):
-                    raise ValueError("Zainstalowany skill wychodzi poza projekt, warstwy lub kompozyt")
+                    raise ValueError("Installed skill escapes the project, layers or composite")
                 if actual.is_dir():
                     sources.extend(p for p in actual.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
     for source in sorted(set(sources)):
@@ -402,9 +402,9 @@ def _sources(root, layers=None, manifest_file=None):
             if not inside(resolved):
                 if resolved.is_relative_to(composed):
                     # Zwykły plik w kompozycie skilla (przed adopcją, K4): BLOCKED z instrukcją, plik zostaje.
-                    raise ValueError(f"Plik {resolved} w kompozycie skilla nie należy jeszcze do żadnej warstwy; "
-                                     "uruchom `skillsync link` (adopcja do warstwy właściciela) i powtórz")
-                raise ValueError("Źródło instrukcji wychodzi poza warstwy lub projekt")
+                    raise ValueError(f"File {resolved} in the skill composite does not belong to any layer yet; "
+                                     "run `skillsync link` (adoption into the owner layer) and retry")
+                raise ValueError("Instruction source escapes the layers or project")
             digest.update(_hash_file(source).encode())
         else:
             digest.update(b"missing")
@@ -419,7 +419,7 @@ def checkpoint(args):
     try:
         lock.mkdir()
     except FileExistsError:
-        raise ValueError("Przebieg jest zablokowany przez inny zapis; po awarii sprawdź właściciela blokady") from None
+        raise ValueError("Run is locked by another write; after a crash check the lock owner") from None
     try:
         return _checkpoint_locked(args)
     finally:
@@ -431,10 +431,10 @@ def _announce_plan_closure(root, manifest, closure):
     if closure["action"] == "none":
         return
     from .specs import specs_info
-    verb = "dopisano" if closure["action"] == "added" else "odświeżono"
+    verb = "added" if closure["action"] == "added" else "refreshed"
     local = specs_info(root, manifest)["tracked"] is False
-    hint = "plan lokalny (specs.tracked: false), linia nie trafi do gita" if local else "zacommituj"
-    print(_redact(f"skillsync: {verb} linię Zamknięcie w {closure['path']}; {hint}"), file=sys.stderr)
+    hint = "local plan (specs.tracked: false), the line will not reach git" if local else "commit it"
+    print(_redact(f"skillsync: {verb} the {tokens.names('closure')[0]} line in {closure['path']}; {hint}"), file=sys.stderr)
 
 
 def _stamp_plan_under_lock(root, run_id, head, day):
@@ -446,12 +446,12 @@ def _stamp_plan_under_lock(root, run_id, head, day):
         with plan_status_lock(root):
             return plan_closure.stamp_plan_closure(root, run_id, head, day)
     except server.LockUnavailable:
-        reason = "system plików nie obsługuje blokad (.skillsync/locks)"
+        reason = "the filesystem does not support locks (.skillsync/locks)"
     except server.LockTimeout:
-        reason = "plany są właśnie zmieniane przez inny zapis (.skillsync/locks/plan-status.lock); powtórz `--final`"
+        reason = "plans are being changed by another write (.skillsync/locks/plan-status.lock); repeat `--final`"
     except (OSError, ValueError) as error:
-        reason = f"blokada planów niedostępna: {error}"
-    return {"path": None, "action": "none"}, [f"plan-closure: {reason}; linia `{tokens.names('closure')[0]}` nie została zapisana"]
+        reason = f"plan lock unavailable: {error}"
+    return {"path": None, "action": "none"}, [f"plan-closure: {reason}; the `{tokens.names('closure')[0]}` line was not written"]
 
 
 def _checkpoint_locked(args):
@@ -460,19 +460,19 @@ def _checkpoint_locked(args):
     path = _store_path(root, args.run_id)
     data = _read(path)
     if "benchmark" in data:
-        raise ValueError("Plik benchmarku nie przyjmuje checkpointów")
+        raise ValueError("Benchmark file does not accept checkpoints")
     if len(data["checkpoints"]) >= MAX_RECORDS:
-        raise ValueError("Przekroczono limit checkpointów")
+        raise ValueError("Checkpoint limit exceeded")
     evidence = []
     for name in args.evidence or []:
         try:
             item = _inside(root, name)
         except ValueError as error:
             reason = str(error) if name in str(error) else f"{error}: {name}"
-            raise ValueError(f"{reason} (--evidence oczekuje ścieżki pliku w projekcie, nie opisu)") from None
+            raise ValueError(f"{reason} (--evidence expects a file path in the project, not a description)") from None
         evidence.append({"path": item.relative_to(root).as_posix(), "sha256": _hash_file(item)})
     if args.status == "PASS" and not evidence:
-        raise ValueError("PASS wymaga pliku z rzeczywistym dowodem; sama deklaracja nie wystarcza")
+        raise ValueError("PASS requires a file with real evidence; a declaration alone is not enough")
     if args.status == "PASS":   # the gate of the test steps (180-A): a `[T]` step needs the events file of a passing `skillsync test-run`
         from . import test_gate
         step_id = _slug(args.step, "--step")
@@ -481,7 +481,7 @@ def _checkpoint_locked(args):
             if problem:
                 raise ValueError(problem)
     if len(args.next) > 2000 or len(args.cause or "") > 500:
-        raise ValueError("Opis przekracza limit metadanych")
+        raise ValueError("Description exceeds the metadata limit")
     record = {"step": _slug(args.step, "--step"), "status": args.status, "evidence": evidence,
               "next": _redact(args.next), "fingerprint": fingerprint(root), "sources_digest": _sources(root, getattr(args, "layers", None), getattr(args, "manifest", None)),
               "recorded_at": datetime.now(timezone.utc).isoformat(),
@@ -500,9 +500,9 @@ def _checkpoint_locked(args):
         record["final"] = True
     _extra_fields(record)
     if args.attempt < 1:
-        raise ValueError("Numer próby musi być dodatni")
+        raise ValueError("Attempt number must be positive")
     if not re.fullmatch(r"[A-Z]{3}", record["cost_unit"]):
-        raise ValueError("Jednostka kosztu musi być trzyznakowym kodem waluty")
+        raise ValueError("Cost unit must be a three-letter currency code")
     data.update({"run_id": args.run_id, "project": posix(root)})
     data["checkpoints"].append(record)
     warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
@@ -528,28 +528,28 @@ def resume(args):
     root = Path(root).resolve()
     data = _read(_store_path(root, args.run_id))
     if not data["checkpoints"]:
-        raise ValueError("Brak checkpointu do wznowienia")
+        raise ValueError("No checkpoint to resume")
     last = data["checkpoints"][-1]
     stale = []
     if last["fingerprint"] != fingerprint(root):
-        stale.append("Zmienił się HEAD lub staged/unstaged/untracked stan projektu")
+        stale.append("HEAD or the staged/unstaged/untracked project state changed")
     if last.get("sources_digest") != _sources(root, getattr(args, "layers", None), getattr(args, "manifest", None)):
-        stale.append("Zmieniły się źródła konfiguracji lub instrukcji workflow")
+        stale.append("Workflow configuration or instruction sources changed")
     for item in last["evidence"]:
         try:
             actual = _hash_file(_inside(root, item["path"]))
         except (ValueError, OSError):
             actual = None
         if actual != item["sha256"]:
-            stale.append("Dowód zmieniony lub niedostępny: " + item["path"])
+            stale.append("Evidence changed or unavailable: " + item["path"])
     incomplete = last["status"] != "PASS"
     reasons = list(stale)
     if incomplete:
-        reasons.append("Poprzedni krok nie został zaliczony: " + last["status"])
+        reasons.append("Previous step was not passed: " + last["status"])
     result = {"run_id": args.run_id, "status": "BLOCKED" if stale or incomplete else "PASS",
               "previous_status": last["status"],
               "stale": bool(stale), "reasons": reasons, "step": last["step"],
-              "next": "Wykonaj brakującą weryfikację i zapisz nowy checkpoint. " + last["next"] if stale or incomplete else last["next"]}
+              "next": "Run the missing verification and save a new checkpoint. " + last["next"] if stale or incomplete else last["next"]}
     _emit(args, result)
     return 2 if stale or incomplete else 0
 
@@ -576,13 +576,13 @@ def _write_warnings(records, current, final):
         if (not final and name != current) or not step["problem"] or step["last_status"] != "PASS" or step["explained"]:
             continue
         if step["reused"]:
-            reason = "dowód PASS jest ten sam co przy porażce"
-            fix = "nowym dowodem" if step["labels"] else "nowym dowodem i --cause lub --cause-key"
+            reason = "the PASS evidence is the same as at the failure"
+            fix = "new evidence" if step["labels"] else "new evidence and --cause or --cause-key"
         else:
-            reason = "problem bez przyczyny"
-            fix = "--cause lub --cause-key"
-        warnings.append(f"Krok '{name}': {reason}, więc tak zakończony przebieg dostanie klasę unexplained; "
-                        f"dopisz rekord tego kroku z {fix}")
+            reason = "problem without a cause"
+            fix = "--cause or --cause-key"
+        warnings.append(f"Step '{name}': {reason}, so a run finished this way will get the class unexplained; "
+                        f"add a record of this step with {fix}")
     return warnings
 
 
@@ -675,7 +675,7 @@ def _classify(runs, skipped, empty_dirs=(), symlinks=0, invalid_dirs=0):
                 "no_data": sum(item["class"] == "no_data" for item in items),
                 "symlinks_skipped": symlinks, "invalid_dirs": invalid_dirs}
     return {"runs": items, "baseline_seconds": baseline, "cause_ranking": ordered, "coverage": coverage,
-            "notes": "Wyłącznie zapisane pomiary; klasyfikacja nie ustala przyczyn ani oszczędności."}
+            "notes": "Recorded measurements only; the classification does not determine causes or savings."}
 
 
 def _run_id(path):
@@ -724,11 +724,11 @@ def metrics(args):
     directory = _store_path(Path(root).resolve(), "metrics").parent
     runs, ids, stems = [], [], []
     if directory.exists() and not directory.is_dir():
-        raise ValueError("Magazyn przebiegów nie jest katalogiem")
+        raise ValueError("The run store is not a directory")
     if directory.exists():
         for path in sorted(directory.glob("*.json")):
             if path.is_symlink():
-                raise ValueError("Przebieg jest dowiązaniem")
+                raise ValueError("Run is a symlink")
             runs.append(_read(path))
             ids.append(_run_id(path))
             stems.append(path.stem)
@@ -780,12 +780,12 @@ def _suite(path):
     import yaml
     path = Path(path)
     if path.stat().st_size > MAX_METADATA:
-        raise ValueError("Suite przekracza limit rozmiaru")
+        raise ValueError("Suite exceeds the size limit")
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list) or not data["cases"]:
-        raise ValueError("Suite wymaga niepustej listy cases")
+        raise ValueError("Suite requires a non-empty cases list")
     if len(data["cases"]) > 100:
-        raise ValueError("Suite przekracza 100 przypadków")
+        raise ValueError("Suite exceeds 100 cases")
     return data
 
 
@@ -798,7 +798,7 @@ def _terminate(proc, windows_backend=None):
             pass
     else:
         if not windows_backend:
-            raise ValueError("Brak backendu kończącego drzewo procesów")
+            raise ValueError("No backend to terminate the process tree")
         try:
             subprocess.run([windows_backend, "/PID", str(proc.pid), "/T", "/F"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
@@ -811,7 +811,7 @@ def _terminate(proc, windows_backend=None):
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            raise ValueError("Nie udało się zakończyć procesu benchmarku") from None
+            raise ValueError("Failed to terminate the benchmark process") from None
 
 
 def benchmark(args):
@@ -821,29 +821,29 @@ def benchmark(args):
     ids = set()
     for case in suite["cases"]:
         if not isinstance(case, dict):
-            raise ValueError("Przypadek musi być mapą")
+            raise ValueError("Case must be a map")
         ident = _slug(case.get("id"))
         if ident in ids:
-            raise ValueError("Powtórzony identyfikator przypadku")
+            raise ValueError("Duplicate case identifier")
         ids.add(ident)
         argv = case.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
-            raise ValueError("Przypadek wymaga listy argv bez shell")
+            raise ValueError("Case requires an argv list without a shell")
         if not isinstance(case.get("cwd", "."), str):
-            raise ValueError("cwd musi być ścieżką tekstową")
+            raise ValueError("cwd must be a text path")
         if not isinstance(case.get("expected_exit", 0), int) or not isinstance(case.get("expected_output", ""), str):
-            raise ValueError("expected_exit musi być liczbą, expected_output tekstem")
+            raise ValueError("expected_exit must be a number, expected_output a string")
         timeout = _number(case.get("timeout", 30))
         if timeout <= 0 or timeout > 300:
-            raise ValueError("Timeout musi mieścić się w (0, 300]")
+            raise ValueError("Timeout must be within (0, 300]")
         fixture = case.get("fixture", {})
         if not isinstance(fixture, dict) or len(fixture) > 100:
-            raise ValueError("Nieprawidłowa fixture")
+            raise ValueError("Invalid fixture")
         for name, content in fixture.items():
             if not isinstance(name, str) or _is_rooted(name) or ".." in Path(name).parts:
-                raise ValueError("Fixture wychodzi poza izolowany katalog")
+                raise ValueError("Fixture escapes the isolated directory")
             if not isinstance(content, str) or len(content.encode()) > MAX_METADATA:
-                raise ValueError("Nieprawidłowa zawartość fixture")
+                raise ValueError("Invalid fixture content")
         planned.append((case, timeout))
     results = []
     for case, timeout in planned:
@@ -885,7 +885,7 @@ def benchmark(args):
                     target.write_text(content, encoding="utf-8", newline="")
                 cwd = _inside(fixture_root, replace(case.get("cwd", ".")), existing=False)
                 if not cwd.is_dir():
-                    raise ValueError("cwd benchmarku musi istnieć w fixture")
+                    raise ValueError("benchmark cwd must exist in the fixture")
                 argv = expand(case["argv"])
                 started = time.monotonic()
                 with tempfile.TemporaryFile() as output:

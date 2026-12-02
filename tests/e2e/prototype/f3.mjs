@@ -332,7 +332,9 @@ suite.add('E3-17', 'Akceptacja przez CLI widoczna w UI', async () => {
 
 suite.add('E3-18', 'Bramka prototypu', async () => {
   mkdirSync(`${ws.proj}/docs/plans`, { recursive: true });
-  writeFileSync(`${ws.proj}/docs/plans/plan.md`, '# Plan\n\nSpec: docs/specs/x.md\nPrototyp: docs/prototypes/alfa\n\n## Etap 1\nTreść.\n');
+  // CORE-2400-PLANNEW: `readiness` blocks a draft plan that breaks the format rules F1-F6, so the plan is a valid draft and the exit 2 below has the gate as its reason
+  const formatTail = '\n## Zakres kroków\n\n| Id | Krok | Rola | Pliki |\n|---|---|---|---|\n| P1 | Zrobić rzecz | implementer | a.py |\n\n## TESTY\n\n- `python3 -m unittest`\n\n## Wersja i changelog\n\n1.0.0, wpis w CHANGELOG.\n\n## Progress\n\n- [ ] P1 Zrobić rzecz\n';
+  writeFileSync(`${ws.proj}/docs/plans/plan.md`, '# Plan\n\nStatus: draft\nPrzebieg: 2026-01-10-alfa\nSpec: docs/specs/x.md\nPrototyp: docs/prototypes/alfa\n\n## Etap 1\nTreść.\n' + formatTail);
   await resetAcc('alfa', ['s1', 's2']);
   const gate = () => proto(ws, 'gate', '--plan', 'docs/plans/plan.md');
   const g1 = await gate();
@@ -344,7 +346,9 @@ suite.add('E3-18', 'Bramka prototypu', async () => {
   const rd = await new Promise((ok) => { import('node:child_process').then(({ spawn }) => { const ch = spawn('python3', [env.cli, 'readiness', ws.proj, '--plan', 'docs/plans/plan.md', '--files', 'docs/prototypes/alfa/index.html', '--json'], { env: { ...process.env, SKILLSYNC_CONFIG: env.config } }); let o = ''; ch.stdout.on('data', (d) => { o += d; }); ch.on('close', (code) => ok({ code, out: o })); }); });
   ws.write('alfa', 'index.html', orig);
   const miss1 = JSON.stringify(g1.json?.missing || []); const miss3 = JSON.stringify(g3.json?.missing || []);
-  return { ok: g1.code === 1 && /brak/.test(miss1) && g2.code === 0 && /via\W{0,6}ui\b/i.test(JSON.stringify(g2.json?.acceptances || [])) && g3.code === 1 && /nieaktualna/.test(miss3) && rd.code === 2, gateBefore: g1.code, gateAccepted: g2.code, gateAfterChange: g3.code, readinessExit: rd.code };
+  let rdIssues = []; try { rdIssues = JSON.parse(rd.out).issues || []; } catch { rdIssues = []; }
+  const formatIssues = rdIssues.filter((issue) => /^Plan format/.test(issue));
+  return { ok: formatIssues.length === 0 && g1.code === 1 && /brak/.test(miss1) && g2.code === 0 && /via\W{0,6}ui\b/i.test(JSON.stringify(g2.json?.acceptances || [])) && g3.code === 1 && /nieaktualna/.test(miss3) && rd.code === 2, gateBefore: g1.code, gateAccepted: g2.code, gateAfterChange: g3.code, readinessExit: rd.code, readinessFormatIssues: formatIssues.length };
 }, { critical: false });
 
 suite.add('E3-19', 'Narzędzia ekranu programisty', async () => {

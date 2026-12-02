@@ -9,7 +9,7 @@ import yaml
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from layers_helpers import LayersCase, generator_version, make_layer, require_os_symlinks, write, yaml_text  # noqa: E402
+from layers_helpers import LayersCase, generator_version, make_layer, needs_os_symlinks, write, yaml_text  # noqa: E402
 from skillsync_workflow import layers, translations  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
@@ -372,7 +372,7 @@ class LockLifecycleTest(TranslationCase):
         self.update_lock(layerset)
         self.assertNotIn('stale', yaml_load(lock_path))
 
-    @require_os_symlinks
+    @needs_os_symlinks
     def test_a_lock_that_is_a_symlink_is_neither_read_nor_written(self):
         layerset = self.build()
         layer = self.translation_layer(layerset)
@@ -407,6 +407,8 @@ class LanguageFindingsTest(TranslationCase):
             found = translations.language_findings(layerset, manifest)
             self.assertEqual([(item['code'], item['severity']) for item in found], [('language-mismatch', 'warning')])
             self.assertIn(manifest, found[0]['message'])
+            self.assertIn('the language of the texts is', found[0]['message'])
+            self.assertIn('skills, roles and instructions of this project are in', found[0]['message'])
 
     def test_the_last_translation_layer_decides(self):
         layerset = self.build(other=[('core-pt', 'org', {})])

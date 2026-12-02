@@ -141,9 +141,9 @@ def stop_serve(proc, windows=None):
 def lost_bind(output):
     """Does the output of a finished server say that the BIND was lost (retry on another port)? Another BLOCKED (a configuration error) is not retried (SV4).
 
-    It matches the Polish word of the production message ("nie można nasłuchiwać") in the decoded stdout. A Windows run without `PYTHONUTF8=1`
-    (CI sets it) can decode the word wrongly: the retry is then off and the start fails at once, which is safe but not obvious."""
-    return "BLOCKED" in output and "nasłuchiwać" in output
+    It matches the English text of the production message ("cannot listen", JSON `reason` is English, K19) in the decoded stdout; the text is
+    ASCII, so the decoding of the output does not matter."""
+    return "BLOCKED" in output and "cannot listen" in output
 
 
 # The variables that decide where a server writes its state, as the REAL user has them: read when this module is imported, before any test patches

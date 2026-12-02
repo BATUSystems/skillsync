@@ -23,7 +23,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | Klucz | Typ / domyślnie | Skutek |
 |---|---|---|
 | `version` | `1` | jedyna obsługiwana wersja |
-| `language` | `pl` (domyślnie) \| `en` | język interfejsu projektu: strona statusu, teksty serwera, atrybut `lang` strony, dymki i `<title>`; brak klucza = `pl` bez ostrzeżenia; inna wartość albo zły typ = `pl` i ostrzeżenie w `findings` `skillsync status` i `skillsync doctor` (nie błąd). Nie wpływa na język skilli (ten wybiera warstwa przez `layer_rules`). Szczegóły: [domain](domain/i18n-ui.md), kontrakt: [dashboard-contract](dashboard-contract.md), sekcja „Język i teksty interfejsu” |
+| `language` | `pl` \| `en` (opcjonalny) | język projektu. Dwie role: (1) domyślny język tekstów dla człowieka (strona statusu, serwery, komunikaty katalogu), gdy ani flaga `--language`, ani klucz `language` [configu maszyny](configuration.md#język-maszyny-language) go nie ustawiają; (2) język plików śledzonych w repozytorium (instrukcje, `CLAUDE.md`, role, skille i reguły w stanie „do gita”), niezależny od maszyny: `pl` bez warstw tłumaczenia innego języka, `en` z tłumaczeniem z reguły albo z `core-en` z checkoutu rdzenia. Brak klucza: domyślnym językiem tekstów jest `pl`, a pliki śledzone powstają z reguł `layer_rules`. Inna wartość albo zły typ = `pl` i ostrzeżenie w `findings` `skillsync status` i `skillsync doctor` (nie błąd). Szczegóły: [Język i pliki śledzone](#język-i-pliki-śledzone), [domain](domain/i18n-ui.md), kontrakt: [dashboard-contract](dashboard-contract.md), sekcja „Język i teksty interfejsu”. |
 | `project.name` | string | wybiera plik `workflow/projects/<name z / → ->.yaml`; nie wpływa na dobór warstw |
 | `skills` | lista | skille: nazwa, `@tag`, wildcard `*`/`?`; patrz sekcja „Specyfikacja `skills`” niżej |
 | `instructions.merge` | lista nazw | części wspólne scalane przed szablonem (zwykle `[_base]`) |
@@ -61,6 +61,7 @@ Po zapisaniu manifestu: `skillsync link <projekt> --dry-run`, potem `skillsync l
 | `vscode.link_on_open` | bool | `false` wyłącza dopisywanie taska `skillsync: link` |
 | `workflow` | mapa | nadpisania ustawień workflow, patrz sekcja „Scalanie ustawień workflow” niżej |
 | `workflow.ceremony` | `full` \| `demo` | ceremonia skilla `feature`; brak klucza = `full`; wartości tylko małymi literami, inna wartość (także pusta, `null`, nie napis) = błąd `doctor`. Czytany wyłącznie z manifestu projektu: w `workflow/defaults.yaml` i `workflow/projects/<slug>.yaml` jest ignorowany. `route` zwraca `ceremony {value, source: manifest\|default\|invalid[, error]}` |
+| `workflow.limits` | mapa `{subagents: 1-16, writers: 1-subagents}` (oba klucze opcjonalne) | miękki limit podumysłów skilla `feature`: `subagents` to najwyżej tylu podumysłów łącznie (domyślnie 5), `writers` najwyżej tylu piszących kod naraz (domyślnie 2, nie więcej niż `subagents`). Wartość poprawna to liczba całkowita (nie `true`, nie `3.0`, nie napis); `writers` sprawdza się względem `subagents` z tego samego poziomu (bez niego względem 5). Błędna wartość, nieznany podklucz albo `limits` niebędące mapą = ostrzeżenie `doctor` i `resources` (`warnings`), a limit bierze się z niższego źródła; praca nie staje. Ten sam klucz `limits: {subagents, writers}` w configu maszyny (`config.yaml`) ustawia limit dla wszystkich projektów maszyny; pierwszeństwo: `skillsync resources --max N` (sesja) > manifest > config maszyny > domyślne 5 i 2. Czytany wyłącznie z manifestu projektu. Opis pól raportu: [cli](cli.md#resources) |
 | `workflow.specs` | mapa `{tracked: bool, archive: string}` (oba klucze opcjonalne) | przechowywanie speców i planów. `tracked: false` = spec i plan nie są śledzone przez git (tryb nieśledzony); bez klucza tryb wykrywa reguła `/docs/specs/` i `/docs/plans/` w którymkolwiek `.gitignore` drzewa repozytorium (także zagnieżdżonym). `archive` = opcjonalne archiwum speców poza repozytorium, `~/` albo ścieżka bezwzględna (bezwzględna daje ostrzeżenie), bez `..`. `tracked: true` przy regule obu katalogów = błąd (`source: invalid`). Czytany wyłącznie z manifestu projektu. `route` zwraca `specs {tracked, archive, source: manifest\|gitignore\|default\|invalid[, error]}`; szczegóły: [spec-store](../library/skills/feature/references/spec-store.md) |
 | `workflow.milestones.tracker.done_states` | lista napisów | stany końcowe zgłoszeń dla `skillsync milestone tracker`; czytany wyłącznie z manifestu projektu w checkoucie źródłowym, szczegóły: [niżej](#klucz-workflowmilestonestrackerdone_states) |
 | `dispatch` | mapa | konfiguracja skilla `dispatch`; walidowana (nieznany klucz = ostrzeżenie), bez wpływu na artefakty; klucze: `max_parallel`, `worktree_root`, `setup`, `isolated_resources`, `leased_resources`, `owned_files`, `additive_files`, `id_registries`, `guards` (`min_free_disk_gb`, `max_load`) i `pulse`; podsekcja `pulse` (opt-in puls dyspozytora: `enabled`, `interval_minutes` 1–60, `idle_card_minutes`, `user_wait_notify_minutes`, `lease_overdue_minutes`); szczegóły: [workflow](workflow.md), rekord [domain/dispatch-manifest-section](domain/dispatch-manifest-section.md) |
@@ -101,7 +102,7 @@ Opis kluczy `workflow:` (`validation`, `testing`, `readiness`, `review`, `enviro
 w sensie provider i CI, `skill_profiles`, `guardrails`, `knowledge`): [workflow](workflow.md). `knowledge.domain` i `knowledge.lessons`
 to ciąg albo lista ciągów (produkt z kilku repozytoriów): [workflow](workflow.md), „Katalogi wiedzy: ciąg albo lista”.
 Klucz `workflow.review.prototype` (lista kontrolna review prototypu) nie zastępuje listy rdzenia, tylko jest do niej dopisywany z deduplikacją po treści: [layers-authoring](layers-authoring.md).
-Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`) i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
+Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`), `workflow.limits` i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
 
 ## Klucz `workflow.milestones.tracker.done_states`
 
@@ -127,6 +128,24 @@ zmiana listy działa od następnego odczytu. Starszy rdzeń ignoruje klucz. Opis
 Pliki, które zapisuje `skillsync link`, są generowane i nie edytuje się ich ręcznie. Ich listę per host agenta
 (Copilot, Claude Code, Codex, Cursor, VS Code) prowadzi [architecture](architecture.md), sekcja „Artefakty per host”.
 Manifest nieśledzony przez git `link` i `import` wpisują do `.github/.gitignore`; śledzonego (tak samo `.mcp.json`) nie dopisują, a istniejącego wpisu nie usuwają. Brak gita albo błąd zapytania: wpis jak dla pliku nieśledzonego.
+
+## Język i pliki śledzone
+
+`link` i `instructions` ustalają dla każdego generowanego pliku, czy trafia do gita, i według tego wybierają warstwy.
+
+| Stan pliku | Skąd język |
+|---|---|
+| **do gita**: śledzony, nieśledzony i nieignorowany, albo git nie umie odpowiedzieć | klucz `language` manifestu; bez klucza reguły `layer_rules` (bez warstwy dołączonej kluczem maszyny) |
+| **lokalny**: ignorowany albo projekt poza gitem | zestaw maszyny, czyli także [język maszyny](configuration.md#język-maszyny-language) |
+
+- Dotyczy: `.github/copilot-instructions.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, `.codex/skillsync-instructions.md`, ról (`.claude/agents/*.md`, `.codex/agents/*.toml`) i skilli
+  w `.github/skills`, `.claude/skills`, `.agents/skills`. Blok w `AGENTS.md` powstaje tylko wtedy, gdy plik jest ignorowany, więc jest lokalny.
+- Wpisy `.gitignore`, które `link` dopiero dopisze, liczą się jak już zapisane: pierwszy `link` na świeżym klonie daje to samo co drugi (także `--dry-run`).
+- Plik nieśledzony, który jest dokładnym wyjściem drugiego zestawu (maszyny), nie jest przepisywany.
+- Manifest `language: en`, a `core-en` nie da się dołączyć (brak katalogu, `isolation.allowed_layers`): `link` i `doctor` ostrzegają `manifest-language-without-layer`
+  i pliki śledzone zostają po polsku.
+- Rola śledzona w gicie, której `link` nie utworzył, zostaje bez zmian; przy skillach po angielsku `doctor` ostrzega o niej z nazwą pliku.
+- Galeria `docs/prototypes/index.html` ma język manifestu.
 
 ## Sekcja `dashboard`
 

@@ -32,6 +32,118 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.3.0 → 2.4.0
+
+### Blokada „GO implement” dla planu o złym formacie (Breaking)
+
+`plan approve`, przycisk „GO implement” strony statusu, `approvals record` ze słowem „GO implement” i `readiness --plan` (plik z `docs/plans`)
+odmawiają planowi `draft`, który łamie reguły formatu F1–F6 (status z listy, linia `Przebieg:`, tabela kroków z `Id`, dokładnie jeden `## Progress`,
+niepuste `TESTY` i `Wersja i changelog`). Odmowa to `BLOCKED` (kod 2) z kodem `plan_format` i pełną listą naruszeń; plik i wpis zgody zostają bez zmian.
+Dotyczy to także szkicu `draft (czeka na GO implement)` i planu bez linii `Status:` albo ze słowem spoza listy. Plany `approved`, `in_progress`, `done` i `archived`
+nie są sprawdzane; wyłącznika nie ma, a `doctor` zgłasza te naruszenia tylko jako ostrzeżenia.
+
+Co zrobić przed aktualizacją:
+
+1. Plany `draft`, które mają jeszcze dostać „GO implement”, sprawdź `skillsync plan check <projekt> <plik>`; komenda wypisuje wszystkie naruszenia z linią i sposobem poprawy.
+2. Krótkie plany i briefy (np. z `bugfix`) muszą mieć tabelę kroków z kolumną `Id`, sekcje `TESTY` i `Wersja i changelog` oraz `## Progress` jako ostatnią sekcję; `## Wynik` stoi nad nią.
+3. Nowe plany zakładaj przez `skillsync plan new <projekt> <slug> [--spec PLIK]`: szkielet jest w języku projektu i przechodzi kontrolę po wypełnieniu miejsc `<…>`.
+
+Starszy generator nie ma komend `plan new` i `plan check` i niczego nie blokuje; plany z `plan new` są dla niego zwykłymi planami. Szczegóły: [cli](cli.md#plan-new-i-plan-check).
+
+### Język per maszyna
+
+Config maszyny ma nowy klucz najwyższego poziomu `language: pl|en` ([configuration](configuration.md#język-maszyny-language)). Z wartością `en` strona statusu, serwery
+i komunikaty są po angielsku, a `link` bierze angielskie skille, role i instrukcje z warstwy `core-en` z checkoutu rdzenia, bez `layers add` i `layers use`.
+Bez klucza dobór języka i warstw jest jak w 2.3.0; zmiany niżej oznaczone **(Breaking)** dotyczą także maszyn bez klucza.
+
+#### Pola JSON po angielsku (Breaking)
+
+- Pola tekstowe wyników `--json` generowane przez rdzeń (`reason`, `message`, `notice`, `findings`, `warning`, `warnings` i podobne) są po angielsku przy każdym
+  języku maszyny i manifestu. Przy manifeście `language: pl` były po polsku, m.in. odmowy `dashboard url|detach|serve`, raporty `prototype`, ostrzeżenia
+  `status`, `plan approve` i `spec approve`.
+- Wyjątki: `lang`, `texts` i zdania statusu `dashboard show --json` są w języku efektywnym; `specLine`, `answerLine`, linia akceptacji i `line` oferty czatu
+  są w języku maszyny autora (to wiersze do zapisania w specu albo wpisania w czacie).
+- Skrypty dopasowują `status` i `code`, nie treść zdań.
+- Odpowiedzi HTTP serwera (`error`) nie są wynikiem komendy: są w języku serwera.
+- Wartości nie-zdaniowe: nazwa grupy testów bez grupy to `other tests` (`groups[].name` w `dashboard --json`), a goły `PASS`/`FAIL` w `test-run` ma nazwę
+  `(unnamed)`. Skrypty dopasowujące `(bez nazwy)` albo `pozostałe testy` przechodzą na te wartości.
+- `layers migrate --json` (także `--finish`) nie ma klucza `preview`: niósł cały config maszyny z `default_password`. Plan zmian jest w `changes`. Gdy agent
+  albo człowiek zapisał lub udostępnił taki raport (2.0.0–2.3.0), a config ma hasło domyślne, zmień je.
+
+#### Komunikaty CLI i odmowy haków po angielsku
+
+- Linie `[warn]` i `[error]` na stderr (np. `link`, `instructions`, `doctor`, `layers`, `retro`) i teksty wyjątków są po angielsku przy każdym `language`.
+- Odmowy haków `guard-commands`, `guard-generated`, `session-context`, `check-closure` i `check-tests` są po angielsku. Decyzje, kod wyjścia 2 i wzorce
+  dopasowania bez zmian.
+- Etykieta segmentu paska statusu: `sesja:` → `session:`.
+- Skrypty nie mogą dopasowywać tych tekstów; dopasowują kod wyjścia, `status` i `code`.
+
+#### Konsola dashboard i prefiksy
+
+- Konsola `dashboard serve` pisze stałe linie kodu po angielsku (np. `project <root> → <url>  (Ctrl+C stops)`, `consent from the network: …`) i linie
+  z katalogu tekstów w języku efektywnym.
+- Prefiks `WARNING:` stałych linii kodu nie jest tłumaczony. Linie z katalogu `pl` zaczynają się od `UWAGA:`, z katalogu `en` od `WARNING:`.
+- Przy `language: pl` konsola miesza więc linie polskie z angielskimi.
+- Odmowa `dashboard url|serve|detach|stop` na stderr zaczyna się od kodu odmowy (`{code}: …`).
+- Linia `Serwer prototypów: <url> (Ctrl+C kończy)` nie jest tłumaczona: czytają ją programy do wykrycia portu.
+
+#### Raport readiness, checklisty i pliki generowane
+
+- `readiness.md` jest w języku maszyny autora: klucz `language` configu maszyny, potem manifestu, potem `pl`. Tokeny `Readiness:`, `Data:` i `Plan-sha:` są
+  takie same w obu językach.
+- Checklisty `review.core`, `review.risks`, `review.prototype` i `review.ui_evidence` w `workflow/defaults.yaml` są po angielsku; `required_sections`
+  i `risk_sections` bez zmian.
+- `.skillsync/map.md` idzie za językiem maszyny (`map --check` tego nie sprawdza), a `docs/README.md` z `skillsync knowledge init` za językiem manifestu.
+  Istniejącego `docs/README.md` komenda nie nadpisuje.
+
+#### `push`: nowe konflikty (Breaking)
+
+`push` kończy się `[conflict]` i kodem 2, bez zapisu, gdy nie da się ustalić, skąd pochodzi zmieniony plik: właściciel jest tylko do odczytu (także dołączona
+`core-en`), zestawu warstw kompozytu nie da się odtworzyć, kompozyt nie ma wpisu w rejestrze albo plik zaczyna się preambułą innego zestawu. Linia `[info]`
+pod konfliktem mówi, gdzie leży edycja i co zrobić ([layers-authoring §8](layers-authoring.md#8-przeniesienie-zmian-z-projektu-do-warstwy)).
+
+W trybie kopii `[conflict]` (kod 2, bez zapisu) dostaje też zmieniony plik roli albo skilla śledzony w gicie, którego wersja w **indeksie** nie jest kopią
+zrobioną przez `link` (także gdy git nie umie tego powiedzieć): plik mógł przyjść przez `git pull` albo zostać zacommitowany ręcznie. Dotąd `push` wysyłał
+go do warstwy. Zmianę przenieś do warstwy ręcznie; gdy ma wrócić wersja z warstwy, usuń plik roli albo cały katalog skilla
+i uruchom `skillsync link` (lokalne zmiany przepadają; sam `link` zmienionej kopii nie nadpisuje).
+Niezacommitowana edycja śledzonej kopii idzie do warstwy jak dotąd tylko wtedy, gdy w indeksie leży kopia z `link`: po `link`, który odświeżył
+śledzoną kopię, najpierw zacommituj odświeżenie, a potem edytuj. Nadal idą do warstwy, także gdy przyszły przez `git pull`: nowy plik w śledzonym
+skillu, niezacommitowane ręczne nadpisanie kopii i plik za dowiązanym katalogiem nadrzędnym (np. dowiązane `.claude`).
+
+#### Pliki we wspólnym repozytorium
+
+- Plik śledzony w gicie (albo taki, który może do niego trafić) powstaje w języku klucza `language` **manifestu**, niezależnie od języka maszyny; plik ignorowany
+  ma język maszyny. Manifest bez klucza: pliki śledzone powstają z reguł warstw jak w 2.3.0.
+- Dodanie klucza `language` do manifestu zmienia pliki śledzone przy następnym `link`; usunięcie klucza przywraca poprzednie reguły. Ustal to w zespole przed włączeniem.
+- **Jednorazowa zmiana:** manifest z jawnym `language: pl` przy warstwie `core-en` wybranej ręcznie w `layer_rules`: plik śledzony zmienia się raz na polski, a `link` o tym ostrzega.
+- Zespół z różnymi wersjami rdzenia i manifestem `en`: starszy rdzeń nie zna dołączonej warstwy i wygeneruje plik po polsku, nowszy po angielsku. Zaktualizujcie
+  wszystkie maszyny albo na starszych dodajcie ręczną regułę z `core-en`.
+- Pliki, które komendy zapisują do repozytorium jako treść projektu, idą za językiem manifestu, nie maszyny: szablon `docs/README.md` z `knowledge init` wybiera `pl`
+  albo `en` z manifestu; komunikat commita prototypu i komentarz w `project.css` są po polsku. `.skillsync/map.md` (ignorowana przez git) idzie za językiem maszyny.
+
+#### Włączenie języka angielskiego na maszynie
+
+1. Checkout rdzenia w configu zapisany jako `path: <checkout>` z `subdir: library`. Starsza forma `path: <checkout>/library` bez `subdir` nie widzi `layers/core-en`:
+   `link` i `doctor` ostrzegają i podają linię naprawy, a skille zostają polskie.
+2. Gdy config ma `isolation.allowed_layers`, dopisz do listy `core-en`.
+3. `skillsync language set en` (zapisuje klucz w configu maszyny); przy nowej instalacji to samo robi `skillsync setup --language en`.
+4. `skillsync link` (wszystkie projekty albo `skillsync link <projekt>`).
+5. Uruchom ponownie `skillsync-ctl restart` (Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`: czytają klucz przy starcie.
+
+#### Powrót do starszej wersji po `language: en`
+
+Kolejność ma znaczenie:
+
+1. Na **nowej** wersji wykonaj `skillsync language set pl`, potem `skillsync link` w projektach.
+2. Dopiero potem zainstaluj starszą wersję i wykonaj `skillsync link`.
+
+Po instalacji starszej wersji uruchom najpierw jej `link`, a dopiero potem `doctor`: przed `link` `doctor` kończy się `BLOCKED` (kod 2) `Path escapes project: .github/skills/…/SKILL.md`.
+
+Bez kroku 1 starsza wersja przepina skille w `.claude` i `.github`, ale linki Codexa `.agents/skills/*` zostają na `core-en`: `link` pisze
+`[conflict] Preserving external skill symlink`, a `doctor` kończy się błędem `Foreign installed skill symlink`. Naprawa po fakcie: usuń wskazane dowiązania
+w `.agents/skills/` i wykonaj `skillsync link`. Sam klucz `language` starsza wersja ignoruje bez komunikatu (sprawdzone na 2.1.0 i 2.3.0); nie czyta i nie usuwa
+`composed/.projects.lang.json` ani katalogu `composed/.en/`.
+
 ## Przejście 2.2.0 → 2.3.0
 
 Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsync milestone …` i `skillsync dashboard attach|detach`, polami milestone'ów w `status` i na stronie statusu. **Zmiana zachowania w MINOR** (sekcja **Breaking** w `CHANGELOG.md`): zakładki worktree na stronie statusu są dołączane jawnie.

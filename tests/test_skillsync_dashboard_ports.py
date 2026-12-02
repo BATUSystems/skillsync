@@ -1133,14 +1133,14 @@ class Process(unittest.TestCase):
         read_port, approve_port = two_ports()
         proc = self.serve("--read-port", str(read_port), "--approve-port", str(approve_port), "--approve-bind", "127.0.0.1", "--read-bind", "127.0.0.1")
         self.wait_up(read_port, approve_port)
-        _lines, finish = self.console_until(proc, "odczyt (do tunelu", "zgody (zaloguj się")
+        _lines, finish = self.console_until(proc, "read (for tunnels", "consents (sign in")
         err = finish()
         lines = err.splitlines()
-        read_lines = [line for line in lines if "odczyt (do tunelu" in line]
-        approve_lines = [line for line in lines if "zgody (zaloguj się" in line]   # contract U-2: the consent line asks for a login, it has no token
+        read_lines = [line for line in lines if "read (for tunnels" in line]
+        approve_lines = [line for line in lines if "consents (sign in" in line]   # contract U-2: the consent line asks for a login, it has no token
         self.assertEqual((len(read_lines), len(approve_lines)), (1, 1))
         self.assertNotIn("#zgoda=", err)
-        self.assertNotIn("UWAGA: port zgód", err)   # both narrowed to loopback: no network warning
+        self.assertNotIn("WARNING: consent port", err)   # both narrowed to loopback: no network warning
 
     def test_listening_beyond_loopback_warns_for_the_read_socket_only_and_keeps_consents_local(self) -> None:
         read_port, approve_port = two_ports()
@@ -1153,43 +1153,43 @@ class Process(unittest.TestCase):
             pass
         with self.assertRaises(OSError):   # the consent socket: this machine only
             socket.create_connection((address, approve_port), timeout=2).close()
-        _lines, finish = self.console_until(proc, f"UWAGA: port odczytu {read_port}")
+        _lines, finish = self.console_until(proc, f"WARNING: read port {read_port}")
         err = finish()
-        self.assertIn(f"UWAGA: port odczytu {read_port} słucha na 0.0.0.0", err)
-        self.assertNotIn("UWAGA: port zgód", err)
+        self.assertIn(f"WARNING: read port {read_port} listens on 0.0.0.0", err)
+        self.assertNotIn("WARNING: consent port", err)
 
     def test_console_of_the_default_listen_address(self) -> None:
         """K5/K8/K12: one address line per LAN address, the warning, the sentence about the changed default, the consents-are-local line."""
         read_port, approve_port = two_ports()
         proc = self.serve("--read-port", str(read_port), "--approve-port", str(approve_port))
         self.wait_up(read_port, approve_port)
-        _lines, finish = self.console_until(proc, f"UWAGA: port odczytu {read_port}", "zgody są tylko na tej maszynie")
+        _lines, finish = self.console_until(proc, f"WARNING: read port {read_port}", "consents work on this machine only")
         err = finish()
         if srv._version_tuple(srv.__version__) < ports.LISTEN_NOTE_UNTIL:   # the sentence ends with 1.10
-            self.assertIn("od 1.8.0 odczyt słucha domyślnie na wszystkich interfejsach", err)
+            self.assertIn("since 1.8.0 reading listens on all interfaces by default", err)
         else:
-            self.assertNotIn("od 1.8.0", err)
+            self.assertNotIn("since 1.8.0", err)
         self.assertIn("--read-bind 127.0.0.1", err)
         self.assertIn("dashboard.local_only: true", err)
-        self.assertIn("zgody z telefonu: --approve-bind 0.0.0.0", err)
+        self.assertIn("consents from a phone: --approve-bind 0.0.0.0", err)
         self.assertNotIn("--allow-remote-approvals", err)   # it opens no way for a phone: an approver does not sign in over plain HTTP
-        self.assertNotIn("strona tylko na tej maszynie", err)
-        names = [line for line in err.splitlines() if "albo po nazwie tej maszyny" in line]
+        self.assertNotIn("the page is on this machine only", err)
+        names = [line for line in err.splitlines() if "or by the name of this machine" in line]
         if ports.own_names():   # a machine without a usable host name prints no such line
             self.assertEqual(len(names), 1)
             self.assertIn(f":{read_port}/", names[0])
         address = lan_address()
         if address is not None:
-            self.assertEqual(len([line for line in err.splitlines() if line.rstrip().endswith(f"z innego urządzenia: http://{address}:{read_port}/")]), 1)
+            self.assertEqual(len([line for line in err.splitlines() if line.rstrip().endswith(f"from another device: http://{address}:{read_port}/")]), 1)
 
     def test_console_of_a_narrowed_listen_address_has_no_warning_and_no_sentence(self) -> None:
         read_port, approve_port = two_ports()
         proc = self.serve("--read-port", str(read_port), "--approve-port", str(approve_port), "--read-bind", "127.0.0.1")
         self.wait_up(read_port, approve_port)
-        _lines, finish = self.console_until(proc, "strona tylko na tej maszynie")
+        _lines, finish = self.console_until(proc, "the page is on this machine only")
         err = finish()
-        self.assertIn("strona tylko na tej maszynie", err)
-        for text in ("UWAGA: port odczytu", "od 1.8.0", "zgody z telefonu"):
+        self.assertIn("the page is on this machine only", err)
+        for text in ("WARNING: read port", "since 1.8.0", "consents from a phone"):
             self.assertNotIn(text, err)
 
     def test_the_consent_socket_listens_beyond_loopback_only_by_an_explicit_flag(self) -> None:
@@ -1201,8 +1201,8 @@ class Process(unittest.TestCase):
             self.skipTest("no non-loopback address on this machine; deliberately not in skip-baseline, so on CI runners (which have one) a skip is an error")
         with socket.create_connection((address, approve_port), timeout=2):
             pass
-        _lines, finish = self.console_until(proc, f"UWAGA: port zgód {approve_port}")
-        self.assertIn(f"UWAGA: port zgód {approve_port} słucha na 0.0.0.0", finish())
+        _lines, finish = self.console_until(proc, f"WARNING: consent port {approve_port}")
+        self.assertIn(f"WARNING: consent port {approve_port} listens on 0.0.0.0", finish())
 
     def slow_resolver_env(self) -> dict:
         directory = self.tmp / "slow-dns"

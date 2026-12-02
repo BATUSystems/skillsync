@@ -11,8 +11,12 @@ and the memory readings do not see the cgroup of a container; a source that fail
 the Windows CPU sample is one short window (more jumpy than a one-minute load average, no run queue depth); the hook of the session
 (`plan-fresh`) takes no CPU sample.
 
-The function `collect` is pure over injected sources (`load`, `mem`, `cpus`, `now`, `busy`), so the tests need no real machine.
+The limit of the sub-agents and of the writers is soft and configurable (`limits.py`): `--max` > `workflow.limits` of the manifest >
+`limits` of the machine config > 5 and 2; the report names the source (`limitSource`) and carries the warnings about wrong values.
+
+The function `collect` is pure over injected sources (`load`, `mem`, `cpus`, `now`, `busy`, `limits`), so the tests need no real machine.
 """
+import argparse
 import json
 import math
 import os
@@ -20,12 +24,12 @@ import platform
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import agent_runs, hostmetrics
+from . import agent_runs, hostmetrics, limits as limits_config
 from .common import read_project
 
 SCHEMA = 1
-DEFAULT_MAX = 5
-MAX_ALLOWED = 5            # `--max` is 1..5: the limit of the sub-agents of one session (feature skill)
+DEFAULT_MAX = limits_config.DEFAULT_SUBAGENTS
+MAX_ALLOWED = limits_config.MAX_SUBAGENTS   # `--max` is 1..16: the soft limit of the sub-agents of one session (feature skill)
 STALE_MINUTES = 90         # an open run older than this is abandoned (a session died without `agent-run end`)
 LOAD_PER_CPU = 0.75        # byLoad = floor(0.75 * cpus - load1): one core per sub-agent, a quarter kept for the rest
 MEMORY_RESERVE_MIB = 3072  # kept free for the machine and the session itself
@@ -79,13 +83,20 @@ def public_runs(items):
     return [{key: value for key, value in item.items() if not key.startswith('_')} for item in items]
 
 
-def collect(root, max_agents=DEFAULT_MAX, load=read_load1, mem=read_mem_available_mib, cpus=os.cpu_count, now=_now, busy=hostmetrics.SAMPLE):
+def collect(root, max_agents=None, load=read_load1, mem=read_mem_available_mib, cpus=os.cpu_count, now=_now, busy=hostmetrics.SAMPLE,
+            limits=None):
     """The `resources` report (`schema: 1`). `load()`, `mem()`, `cpus()`, `now()` are injected sources (a `None` from `load` or
     `mem` means "no data": that limit is `null` and limits nothing). `busy` is the CPU busy fraction 0..1 used when there is no load
     average: `hostmetrics.SAMPLE` (default) takes the real sample only when `load` is the default reader (an injected `load` never
-    triggers it), `None` takes no sample (the hook of the session), a function is called."""
-    if not isinstance(max_agents, int) or isinstance(max_agents, bool) or not 1 <= max_agents <= MAX_ALLOWED:
-        raise ValueError(f'--max: liczba 1-{MAX_ALLOWED}')
+    triggers it), `None` takes no sample (the hook of the session), a function is called.
+    `max_agents=None` resolves the limit from the sources (manifest of `root`, machine config; `limits` injects them as
+    `{'manifest': raw, 'machine': raw}` and then no file is read); a number is the source `cli` and reads no file."""
+    if max_agents is not None and (not isinstance(max_agents, int) or isinstance(max_agents, bool) or not 1 <= max_agents <= MAX_ALLOWED):
+        raise ValueError(f'--max: a number 1-{MAX_ALLOWED}')
+    if limits is None and max_agents is None:
+        limits = limits_config.read_sources(root)
+    resolved = limits_config.resolve(max_agents, limits)
+    max_agents = resolved['subagents']
     count = max(1, int(cpus() or 1))
     load1 = load()
     busy_fraction = None
@@ -104,8 +115,8 @@ def collect(root, max_agents=DEFAULT_MAX, load=read_load1, mem=read_mem_availabl
     else:
         by_load = None
     by_memory = None if available is None else math.floor((available - MEMORY_RESERVE_MIB) / MEMORY_PER_AGENT_MIB)
-    limits = {'byMax': by_max, 'byLoad': by_load, 'byMemory': by_memory}
-    known = {name: value for name, value in limits.items() if value is not None}
+    by = {'byMax': by_max, 'byLoad': by_load, 'byMemory': by_memory}
+    known = {name: value for name, value in by.items() if value is not None}
     allowed = max(0, min(known.values()))
     notes = []
     if not running and allowed < 1:
@@ -123,7 +134,8 @@ def collect(root, max_agents=DEFAULT_MAX, load=read_load1, mem=read_mem_availabl
                'mem': hostmetrics.mem_source() if available is not None and mem is read_mem_available_mib else None}
     return {'schema': SCHEMA, 'host': {'os': platform.system().lower() or 'unknown', 'cpus': count, 'load1': load1, 'cpuBusy': busy_fraction,
                                        'memAvailableMiB': available, 'sources': sources},
-            'running': running, 'max': max_agents, 'allowed': allowed, 'limits': limits, 'reason': reason}
+            'running': running, 'max': max_agents, 'writers': resolved['writers'], 'limitSource': resolved['source'],
+            'warnings': resolved['warnings'], 'allowed': allowed, 'limits': by, 'reason': reason}
 
 
 def render(report):
@@ -136,11 +148,13 @@ def render(report):
         load = 'load1 n/a'
     memory = 'n/a' if host['memAvailableMiB'] is None else f"{host['memAvailableMiB']} MiB"
     lines = [f"allowed: {report['allowed']} (max {report['max']}, running {len(report['running'])})",
+             f"limit: {report['max']} ({report['limitSource']['subagents']}), writers {report['writers']} ({report['limitSource']['writers']})",
              f"host: {host['os']}, {host['cpus']} cpus, {load}, memory available {memory}",
              'limits: ' + ', '.join(f"{name}={'n/a' if value is None else value}" for name, value in report['limits'].items()),
              f"reason: {report['reason']}"]
     for item in report['running']:
         lines.append(f"running: {item['agent']} {item['role']}" + (f" step {item['step']}" if item['step'] else '') + f" since {item['startedAt']}")
+    lines.extend(f'warning: {text}' for text in report['warnings'])
     return '\n'.join(lines)
 
 
@@ -152,17 +166,30 @@ def project_root(path):
         return Path(path).resolve()
 
 
+def _max_type(text):
+    """Argparse type of `--max`: an integer 1..16 (a usage error, code 2, otherwise); no `choices`, so help and completion stay short."""
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f'an integer 1-{MAX_ALLOWED}') from None
+    if not 1 <= value <= MAX_ALLOWED:
+        raise argparse.ArgumentTypeError(f'a number 1-{MAX_ALLOWED}')
+    return value
+
+
 def cmd_resources(args):
-    report = collect(project_root(args.path), args.max)
+    root = project_root(args.path)
+    report = collect(root, args.max, limits=limits_config.read_sources(root))
     print(json.dumps(report, ensure_ascii=False) if args.json else render(report))
     return 0
 
 
 def register(subparsers):
-    parser = subparsers.add_parser('resources', help='How many more sub-agents fit now (limit 5, load and memory of the machine); read only',
+    parser = subparsers.add_parser('resources', help='How many more sub-agents fit now (soft limit, load and memory of the machine); read only',
                                    description='Report how many more sub-agents fit now: the limit of the session minus the open runs, bounded by the load and the free memory of the machine. Read only.')
     parser.add_argument('path', nargs='?', default='.', help='project directory (default: .)')
     parser.add_argument('--json', action='store_true', help='print the report as JSON')
-    parser.add_argument('--max', type=int, default=DEFAULT_MAX, choices=range(1, MAX_ALLOWED + 1), metavar='N',
-                        help=f'limit of sub-agents of one session, 1-{MAX_ALLOWED} (default {DEFAULT_MAX})')
+    parser.add_argument('--max', type=_max_type, default=None, metavar='N',
+                        help=f'limit of sub-agents of this session, 1-{MAX_ALLOWED}; without it the manifest (workflow.limits), '
+                             f'the machine config (limits) or {DEFAULT_MAX} applies')
     parser.set_defaults(func=cmd_resources)

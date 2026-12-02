@@ -524,7 +524,7 @@ class RunLineInACodeBlock(WorkflowFixture):
         self.assertEqual(len(warnings), 1, warnings)
         self.assertIn(f'run `{run}` has no `final` record', warnings[0])
         self.assertEqual(hook.returncode, 2, hook.stderr)
-        self.assertIn(f'przebieg {run}', hook.stderr)
+        self.assertIn(f'run {run}', hook.stderr)
         self.assertNotIn(other, hook.stderr)
 
     def assert_quiet(self, text, expected):
@@ -604,7 +604,7 @@ class UnlistableStoreHook(WorkflowFixture):
                     os.chmod(runs, mode)
                     done = self.fire(f'locked-{order}-{mode}')
                     self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
-                    self.assertIn('in_progress ze wszystkimi krokami', done.stderr)
+                    self.assertIn('in_progress with all steps ticked', done.stderr)
                     self.assertIn(f'{steps_name}.md', done.stderr)
                     self.assertNotIn(f'{done_name}.md', done.stderr, 'planu bez oceny hak nie zgłasza')
 

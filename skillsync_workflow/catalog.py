@@ -8,16 +8,16 @@ import sys
 import yaml
 from . import layers as _layers
 from .common import (CONDITIONAL_SKILL_ALIASES, LEGACY_WORKFLOW_SKILL, REMOVED_SKILL_ALIASES, WORKFLOW_SKILL,
-                     add_project_arguments, config_file,
-                     expand_project_skills, load_layer_project, read_yaml, redact, require_layerset, strings)
+                     add_project_arguments, config_file, read_machine_config_yaml,
+                     expand_project_skills, load_layer_project, redact, require_layerset, strings)
 from .pathfmt import posix
 
 SCOPES = ('org', 'client', 'project', 'tech', 'workflow', 'tool', 'personal')
 SCOPE_TITLES = {
-    'org': 'Organizacje', 'client': 'Klienci', 'project': 'Projektowe', 'tech': 'Technologiczne',
-    'workflow': 'Workflow', 'tool': 'Narzędzia', 'personal': 'Osobiste',
+    'org': 'Organizations', 'client': 'Clients', 'project': 'Project-specific', 'tech': 'Technology',
+    'workflow': 'Workflow', 'tool': 'Tools', 'personal': 'Personal',
 }
-UNCATALOGUED = 'Nieskatalogowane'
+UNCATALOGUED = 'Uncatalogued'
 CATALOG_PATH = 'workflow/skill-catalog.yaml'
 INDEX_PATH = 'skills/INDEX.md'
 PRUNE = {'node_modules', '.git', 'bin', 'obj', '.venv'}
@@ -94,14 +94,14 @@ def render_index(library):
             continue
         scope = entry['scope']
         if scope in ('org', 'client', 'project'):
-            subgroup = entry.get('org') or '(bez organizacji)'
+            subgroup = entry.get('org') or '(no organization)'
         elif scope == 'tech':
-            subgroup = ', '.join(entry.get('tech', [])) or '(bez technologii)'
+            subgroup = ', '.join(entry.get('tech', [])) or '(no technology)'
         else:
             subgroup = ''
         groups.setdefault(scope, {}).setdefault(subgroup, []).append(name)
-    lines = ['# Indeks skilli', '',
-             'Plik generowany: `skillsync skills index` z `workflow/skill-catalog.yaml`. Nie edytuj ręcznie.', '']
+    lines = ['# Skills index', '',
+             'Generated file: `skillsync skills index` from `workflow/skill-catalog.yaml`. Do not edit by hand.', '']
     for scope in SCOPES:
         if scope not in groups:
             continue
@@ -118,7 +118,7 @@ def render_index(library):
         lines.append('')
     missing = sorted(set(entries) - set(names))
     if missing:
-        lines += ['## Wpisy katalogu bez skilla', ''] + [f'- `{name}`' for name in missing] + ['']
+        lines += ['## Catalog entries without a skill', ''] + [f'- `{name}`' for name in missing] + ['']
     return '\n'.join(lines).rstrip('\n') + '\n'
 
 
@@ -282,7 +282,7 @@ LIST_SCHEMA = 1
 
 
 def _tags():
-    tags = read_yaml(config_file()).get('tags', {})
+    tags = read_machine_config_yaml(config_file()).get('tags', {})
     return tags if isinstance(tags, dict) else {}
 
 

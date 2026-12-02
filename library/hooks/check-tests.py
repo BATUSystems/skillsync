@@ -49,8 +49,8 @@ def main() -> int:
     output = (result.stdout + result.stderr).splitlines()
     tail = "\n".join(output[-tail_lines:])
     sys.stderr.write(
-        f"Testy nie przechodza (`{test_command}`, exit {result.returncode}). "
-        f"Ostatnie {min(tail_lines, len(output))} linii:\n{tail}\n"
+        f"Tests are failing (`{test_command}`, exit {result.returncode}). "
+        f"Last {min(tail_lines, len(output))} lines:\n{tail}\n"
     )
     return 2
 

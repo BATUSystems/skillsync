@@ -1592,7 +1592,7 @@ class HttpHostTests(HttpCase):
             with self.subTest(verbose=verbose), mock.patch.object(sys, "stderr", new=StringIO()) as err:
                 self.server.RequestHandlerClass.verbose = verbose
                 self.assertEqual(raw_get(self.port, "/api/status", "evil.example")[0], 403)
-                self.assertEqual("Host spoza listy ('evil.example')" in err.getvalue(), expect, err.getvalue())
+                self.assertEqual("Host not on the list ('evil.example')" in err.getvalue(), expect, err.getvalue())
 
 
 class HttpReadOnlyTests(HttpCase):
@@ -2265,12 +2265,14 @@ class ServeCommandTests(unittest.TestCase):
         self.assertEqual((code, answer.get("code")), (403, "consent_context"))   # kontrakt U-2: host odczytu nie jest kontekstem zgód (przed sesją)
         _, err, _graceful = stop_serve(proc)
         # kontrakt U-2-3: nazwy hostów otwierają tylko stronę; zgody nie zależą od nazwy (komunikaty nie obiecują już zgód przez --approve-host)
-        self.assertIn("dodatkowe hosty strony (--approve-host): demo.example", err)
-        self.assertIn("dodatkowe hosty strony (--read-host): viewer.example, viewer2.example", err)
-        self.assertIn("zgody nie zależą od nazwy hosta: daje je tylko zalogowana sesja z rolą approver, lokalnie albo przez TLS; "
-                      "stronę bez żadnych zgód daje --no-approvals.", err)
-        self.assertNotIn("daje zgody.", err)
-        self.assertNotIn("hosty odczytu i zgód", err)
+        self.assertIn("additional page hosts (--approve-host): demo.example", err)
+        self.assertIn("additional page hosts (--read-host): viewer.example, viewer2.example", err)
+        self.assertIn("consents do not depend on the host name: only a signed-in session with the role approver gives them, locally or through TLS; "
+                      "--no-approvals gives a page without any consents.", err)
+        host_lines = [line for line in err.splitlines() if "additional page hosts" in line]
+        self.assertEqual(len(host_lines), 2, err)
+        for line in host_lines:
+            self.assertNotIn("consent", line, "a host name opens only the page")
 
     def test_serve_rejects_host_values_with_port_brackets_slash_or_space(self) -> None:
         for flag in ("--read-host", "--approve-host"):

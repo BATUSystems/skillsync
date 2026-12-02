@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import yaml
+from . import i18n
 from .common import add_project_arguments, emit, file_lines, load_layer_project, read_project, redact, workflow_config
 from .storage import state_path
 from .pathfmt import posix
@@ -17,6 +18,22 @@ HEADER = re.compile(r'<!-- skillsync:map fingerprint=([0-9a-f]{64}) -->')
 TEST_NAMES = {'test', 'tests', '__tests__', 'spec', 'specs', 'e2e'}
 MIGRATION_NAMES = {'migration', 'migrations'}
 ENTRY_NAMES = {'package.json', 'manage.py', 'pyproject.toml', 'Cargo.toml'}
+# The map is git-ignored (only the person on this machine reads it), so its texts follow the language of the machine
+# (`i18n.effective_language`). The fingerprint holds no language: `--check` does not report a map written in another one.
+TEXTS = {
+    'pl': {'files': '{n} plików', 'commands': 'Komendy build/test', 'entry_points': 'Entry pointy i manifesty', 'tests': 'Testy',
+           'migrations': 'Migracje', 'knowledge': 'Wiedza projektu', 'title': '# Mapa repo',
+           'generated': 'Plik generowany: `skillsync map`. Nie edytuj ręcznie; odtwarzaj po zmianie drzewa lub HEAD.',
+           'project': '- projekt: {name}', 'truncated': '_(obcięto do limitu 12 KB)_',
+           'shortened': '_(drzewo skrócone do głębokości {depth}: obcięto do limitu 12 KB)_',
+           'tree': '## Drzewo (głębokość ≤ {depth}, liczba plików śledzonych)'},
+    'en': {'files': '{n} files', 'commands': 'Build/test commands', 'entry_points': 'Entry points and manifests', 'tests': 'Tests',
+           'migrations': 'Migrations', 'knowledge': 'Project knowledge', 'title': '# Repo map',
+           'generated': 'Generated file: `skillsync map`. Do not edit by hand; regenerate after a tree or HEAD change.',
+           'project': '- project: {name}', 'truncated': '_(truncated to the 12 KB limit)_',
+           'shortened': '_(tree shortened to depth {depth}: truncated to the 12 KB limit)_',
+           'tree': '## Tree (depth ≤ {depth}, tracked file counts)'},
+}
 
 
 def _git(root, *args):
@@ -73,14 +90,14 @@ def _dir_counts(files):
     return counts
 
 
-def _tree(root, files, counts, depth_limit):
-    lines = [f'- ./ — {len(files)} plików' + (f' — {_purpose(root, "", files)}' if _purpose(root, '', files) else '')]
+def _tree(root, files, counts, depth_limit, texts):
+    lines = [f'- ./ — {texts["files"].format(n=len(files))}' + (f' — {_purpose(root, "", files)}' if _purpose(root, '', files) else '')]
     for directory in sorted(counts, key=lambda path: tuple(path.split('/'))):
         depth = directory.count('/') + 1
         if depth > depth_limit:
             continue
         purpose = _purpose(root, directory, files)
-        lines.append(f'{"  " * depth}- {directory.rsplit("/", 1)[-1]}/ — {counts[directory]} plików' + (f' — {purpose}' if purpose else ''))
+        lines.append(f'{"  " * depth}- {directory.rsplit("/", 1)[-1]}/ — {texts["files"].format(n=counts[directory])}' + (f' — {purpose}' if purpose else ''))
     return lines
 
 
@@ -117,8 +134,8 @@ def _commands(root, manifest, library):
     return lines
 
 
-def _named_dirs(counts, predicate):
-    return [f'- `{d}/` — {n} plików' for d, n in sorted(counts.items()) if predicate(d.rsplit('/', 1)[-1].lower(), d)][:20]
+def _named_dirs(counts, predicate, texts):
+    return [f'- `{d}/` — {texts["files"].format(n=n)}' for d, n in sorted(counts.items()) if predicate(d.rsplit('/', 1)[-1].lower(), d)][:20]
 
 
 def build_map(root, manifest, library):
@@ -126,26 +143,27 @@ def build_map(root, manifest, library):
     counts = _dir_counts(files)
     key = fingerprint(files, head)
     name = (manifest.get('project') or {}).get('name') if isinstance(manifest.get('project'), dict) else None
+    texts = TEXTS[i18n.effective_language(manifest)[0]]
     sections = [
-        ('Komendy build/test', _commands(root, manifest, library)),
-        ('Entry pointy i manifesty', _entry_points(root, files)),
-        ('Testy', _named_dirs(counts, lambda b, d: b in TEST_NAMES or b.endswith(('tests', '.tests')))),
-        ('Migracje', _named_dirs(counts, lambda b, d: b in MIGRATION_NAMES)),
-        ('Wiedza projektu', _named_dirs(counts, lambda b, d: d.endswith(('docs/domain', 'docs/lessons')))),
+        (texts['commands'], _commands(root, manifest, library)),
+        (texts['entry_points'], _entry_points(root, files)),
+        (texts['tests'], _named_dirs(counts, lambda b, d: b in TEST_NAMES or b.endswith(('tests', '.tests')), texts)),
+        (texts['migrations'], _named_dirs(counts, lambda b, d: b in MIGRATION_NAMES, texts)),
+        (texts['knowledge'], _named_dirs(counts, lambda b, d: d.endswith(('docs/domain', 'docs/lessons')), texts)),
     ]
-    head_lines = ['# Mapa repo', f'<!-- skillsync:map fingerprint={key} -->',
+    head_lines = [texts['title'], f'<!-- skillsync:map fingerprint={key} -->',
                   f'fingerprint: `{key}` (HEAD: `{head[:12]}`)',
-                  'Plik generowany: `skillsync map`. Nie edytuj ręcznie; odtwarzaj po zmianie drzewa lub HEAD.', '',
-                  f'- projekt: {name or Path(root).name}', '']
+                  texts['generated'], '',
+                  texts['project'].format(name=name or Path(root).name), '']
     body = []
     for title, lines in sections:
         if lines:
             body += [f'## {title}', ''] + lines + ['']
     truncated = False
-    note = '\n\n_(obcięto do limitu 12 KB)_\n'
+    note = f'\n\n{texts["truncated"]}\n'
     for depth in range(MAX_DEPTH, 0, -1):
-        tail = ['_(drzewo skrócone do głębokości %d: obcięto do limitu 12 KB)_' % depth, ''] if depth < MAX_DEPTH else []
-        text = '\n'.join(head_lines + body + ['## Drzewo (głębokość ≤ %d, liczba plików śledzonych)' % depth, ''] + tail + _tree(root, files, counts, depth)) + '\n'
+        tail = [texts['shortened'].format(depth=depth), ''] if depth < MAX_DEPTH else []
+        text = '\n'.join(head_lines + body + [texts['tree'].format(depth=depth), ''] + tail + _tree(root, files, counts, depth, texts)) + '\n'
         truncated = depth < MAX_DEPTH
         if len(text.encode()) <= MAP_LIMIT:
             break

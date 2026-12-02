@@ -68,6 +68,7 @@ BASE = {
     'tests/test_skillsync_repo_hygiene.py': '',
     'tests/test_skillsync_duplicate_defs.py': '',
     'tests/test_skillsync_no_silent_return.py': '',
+    'tests/test_skillsync_language_guard.py': '',
     'tests/test_skillsync_packaging.py': '',
 }
 
@@ -168,6 +169,38 @@ class MergeModules(unittest.TestCase):
         _, found, _ = self.engine_run(base, '')
         self.assertFalse(any(reason.startswith('engine:') for reason in found.get('tests.test_skillsync_prototype_engine', [])), found)
 
+    def test_a_change_of_a_skill_selects_the_tests_that_read_the_skills_by_a_list_or_a_glob(self):
+        # these tests name no changed file (an EXPECTED dict, a glob over `*/SKILL.md`, the translation lock), so no other rule sees them
+        readers = ('test_skillsync_skill_argument_hint', 'test_skillsync_skill_frontmatter', 'test_skillsync_core_en')
+        cases = (('library/skills/feature/SKILL.md', 'edit'), ('layers/core-en/skills/feature/SKILL.md', 'edit'), ('library/skills/feature/SKILL.md', 'delete'))
+        for changed, how in cases:
+            with self.subTest(changed=changed, how=how):
+                repo = Repo(self)
+                repo.write(BASE)
+                repo.write({f'tests/{name}.py': "def test():\n    pass\n" for name in readers})
+                repo.write({changed: 'one\n'})
+                base = repo.commit('base')
+                if how == 'delete':
+                    descend(repo.dir, changed).unlink()
+                else:
+                    repo.write({changed: 'two\n'})
+                repo.commit('change')
+                code, result, err = repo.select(base)
+                self.assertEqual(code, 0, err)
+                found = modules(result)
+                for name in readers:
+                    self.assertTrue(any(reason.startswith(f'skills: {changed}') for reason in found.get('tests.' + name, [])), (name, found))
+
+    def test_a_change_outside_the_skills_leaves_the_skill_readers_out(self):
+        self.repo.write({'tests/test_skillsync_skill_argument_hint.py': "def test():\n    pass\n", 'tests/test_skillsync_core_en.py': "def test():\n    pass\n"})
+        base = self.repo.commit('readers')
+        self.repo.write({'library/agents/x.md': 'a\n'})
+        self.repo.commit('change')
+        code, result, err = self.repo.select(base)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('tests.test_skillsync_skill_argument_hint', modules(result))
+        self.assertNotIn('tests.test_skillsync_core_en', modules(result))
+
     def test_changed_status_reaches_test_through_another_module(self):
         self.repo.write({'skillsync_workflow/status.py': 'VALUE = 2\n'})
         self.repo.commit()
@@ -205,6 +238,7 @@ class MergeModules(unittest.TestCase):
         self.assertEqual(found['tests.test_skillsync_packaging'], ['guard: fixed guard set'])
         for guard in ('duplicate_defs', 'no_silent_return'):   # the guards of the test files themselves (180-A5)
             self.assertEqual(found['tests.test_skillsync_' + guard], ['guard: fixed guard set'])
+        self.assertEqual(found['tests.test_skillsync_language_guard'], ['guard: fixed guard set'])   # it scans files that it does not name
 
     def test_helper_change_selects_importers_and_path_rule(self):
         self.repo.write({'tests/helpers.py': 'X = 1\n', 'tests/test_skillsync_uses_helper.py': 'import helpers\n',

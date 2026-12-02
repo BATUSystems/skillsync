@@ -33,7 +33,7 @@ import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
 from .fsutil import isabs, rmtree_force
-from . import tools_check, tools_index
+from . import tools_check, tools_index, winacl
 from .pathfmt import posix
 
 # `common` is imported inside functions only, so that `common` can import this module (2.2a).
@@ -54,7 +54,7 @@ _LANGUAGE = re.compile(r'[a-z]{2,3}(-[a-z0-9]{2,8})*')
 _SEMVER = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 _SKIP_DIRS = {'.git', '__pycache__'}
 SEVERITIES = ('blocked', 'error', 'warning', 'info')
-CONFIG_KEYS = ('layers', 'layer_rules', 'isolation', 'leakguard', 'allow_override', 'legacy_library')
+CONFIG_KEYS = ('layers', 'layer_rules', 'isolation', 'leakguard', 'allow_override', 'legacy_library', 'language')
 
 # Merge rules (spec A, "Tabela semantyki scalania"); see `merge_rule`.
 BASE_FILE = 'instructions/_base.md'   # core-only, except that a translation layer may replace it (translation_of: core)
@@ -143,12 +143,17 @@ def default_layer_path(layer_id, system=None):
     return default_layers_dir(system) / layer_id
 
 
+COMPOSED_DERIVED_DIR = '.en'   # composites of derived sets: `composed/.en/<skill>/<hash>` (K22); `cli.COMPOSED_DERIVED_DIR` is the same name
+
+
 def composed_root(system=None):
     return cache_home(system) / 'composed'
 
 
 def config_path():
     """Machine config path: `SKILLSYNC_CONFIG` or `~/.config/skillsync/config.yaml` (`skillsync.config_path()` delegates here)."""
+    if os.environ.get('SKILLSYNC_FORBID_REAL_CONFIG') and not os.environ.get('SKILLSYNC_CONFIG'):
+        raise RuntimeError('SKILLSYNC_FORBID_REAL_CONFIG is set: reading the real machine config is forbidden; set SKILLSYNC_CONFIG to an isolated file')
     return Path(os.environ.get('SKILLSYNC_CONFIG') or (Path.home() / '.config' / 'skillsync' / 'config.yaml'))
 
 
@@ -428,6 +433,7 @@ class Layer:
     writable: bool = None
     synthetic: dict = None
     translation: bool = False   # consent of the machine config (`translation: true`), see `is_translation`
+    attached: bool = False      # translation layer attached from the core checkout (not listed in the rule): its set is a derived composite variant (C1)
 
     def __post_init__(self):
         self.path = Path(self.path)
@@ -502,7 +508,8 @@ class Layer:
     def as_json(self):
         return {'id': self.id, 'kind': self.kind, 'path': posix(self.path), 'subdir': self.subdir,
                 'version': self.version, 'writable': bool(self.writable), 'root': posix(self.root),
-                'synthetic': bool(self.synthetic), 'present': self.present, 'translation': self.is_translation}
+                'synthetic': bool(self.synthetic), 'present': self.present, 'translation': self.is_translation,
+                **({'implicit': True} if self.attached else {})}
 
     def __repr__(self):
         return f'Layer({self.id!r}, {self.kind!r}, {str(self.root)!r})'
@@ -579,6 +586,13 @@ class MachineConfig:
     feedback_targets: list = field(default_factory=list)   # [{layer, kind, organization, project}]: targets a human approved (CORE-1140-FEEDBACK)
     legacy_library: Path = None
     warnings: list = field(default_factory=list)
+
+    @property
+    def language(self):
+        """The machine key `language` (`pl` or `en`), or None when absent or unusable. Not validated by `parse_machine_config` (a bad value
+        is a warning of `i18n.machine_language`, never an error, so a typo cannot block a command)."""
+        value = self.raw.get('language') if isinstance(self.raw, dict) else None
+        return value if isinstance(value, str) and value in ('pl', 'en') else None
 
     @property
     def legacy_library_key(self):
@@ -728,7 +742,7 @@ def load_machine_config(path=None):
         return parse_machine_config({}, path, exists=False)
     try:
         raw = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    except Exception as exc:   # also ValueError, KeyError… of a bad tag or date, with the value in the message: type only
         raise LayerError(f'Machine config is not valid YAML: {path} ({type(exc).__name__})') from None
     return parse_machine_config(raw, path, exists=True)
 
@@ -1049,8 +1063,9 @@ class LayerSet:
         return dict(sorted(result.items()))
 
     def skill_new_file_owner(self, name):
-        """Layer receiving a new file of skill `name` (K4): last provider of `SKILL.md`, else personal."""
-        found = self.providers(f'skills/{name}/SKILL.md')
+        """Layer receiving a new file of skill `name` (K4): last provider of `SKILL.md`, else personal. The translation layer attached
+        from the core checkout is left out: it is read-only and no layer of the rule, so a new file is judged as without it."""
+        found = [item for item in self.providers(f'skills/{name}/SKILL.md') if not item[0].attached]
         return found[-1][0] if found else self.personal
 
     def instruction_files(self):
@@ -1284,6 +1299,166 @@ def _order_notes(layers, notes):
         notes.append(_finding('personal-not-last', 'warning', 'The personal layer should be last in `use`', personal))
 
 
+# --------------------------------------------------------------------------- attached translation layer (Z3, Q1 A)
+
+ATTACHED_ID = 'core-en'
+ATTACHED_SUBDIR = 'layers/core-en'
+ATTACHED_LANGUAGE = 'en'
+
+
+def _attached_candidate(config):
+    """The translation layer of the core checkout (`<core checkout>/layers/core-en`), or None without a core layer. The path comes only
+    from `config.layers['core']`: never from a project, a manifest or a `--layer` value. Not read or validated here."""
+    core = config.layers.get('core')
+    if core is None or core.kind != 'core':
+        return None
+    return Layer(ATTACHED_ID, 'org', core.path, ATTACHED_SUBDIR, None, None, False, translation=True, attached=True)
+
+
+def _same_path(left, right):
+    return path_case_key(os.path.abspath(str(left))) == path_case_key(os.path.abspath(str(right)))
+
+
+def _library_path_hint(config):
+    """The repair of a core entry `path: <checkout>/library` without `subdir`, else ''. The checkout is NOT taken from the parent of `path`
+    (K6: the translation comes only from the checkout the config names); the user names it. Only the existence of the sibling is looked at."""
+    core = config.layers.get('core')
+    if core is None or core.kind != 'core' or core.subdir or core.path.name != 'library' \
+            or (core.path / ATTACHED_SUBDIR).is_dir() or not (core.path.parent / ATTACHED_SUBDIR).is_dir():
+        return ''
+    return (f' (the core entry of {config.path} names the `library` directory itself; to use the translation beside it set '
+            f'`path: {core.path.parent.as_posix()}` and `subdir: library` for the layer `core`)')
+
+
+def _attached_problem(candidate, ids):
+    """Why the candidate may not be attached (a message), else None. Checked BEFORE attaching, so that an invalid layer is never
+    in a LayerSet (and cannot make `LayerGate` refuse a project): the same conditions as the `blocked` findings of `check_layers`
+    plus the declaration of a translation of the core in the language `en`."""
+    if not candidate.root.is_dir():
+        return f'there is no directory {ATTACHED_SUBDIR} in the core checkout ({candidate.path})'
+    if not candidate.root_clean:
+        return f'the path {ATTACHED_SUBDIR} in the core checkout contains a symlink/junction'
+    if candidate.meta_error:
+        return f'layer.yaml is not valid ({candidate.meta_error})'
+    meta = candidate.meta
+    if meta is None:
+        return 'it has no layer.yaml'
+    wrong = [name for name, ok in (('id', meta['id'] == ATTACHED_ID), ('kind', meta['kind'] == 'org'),
+                                    ('translation_of', meta['translation_of'] == 'core'),
+                                    ('language', meta['language'] == ATTACHED_LANGUAGE)) if not ok]
+    if wrong:
+        return (f'layer.yaml is not a translation of core with id {ATTACHED_ID} and language {ATTACHED_LANGUAGE} '
+                f'(wrong: {", ".join(wrong)})')
+    if meta['version'] is None or meta['core_min'] is None:
+        return 'layer.yaml has no version or core_min'
+    if compare_versions(meta['core_min'], generator_version()) > 0:
+        return f'it needs generator >= {meta["core_min"]}'
+    missing = [item for item in meta['requires'] if item not in ids and item != ATTACHED_ID]
+    if missing:
+        return f'it requires layers that are not active ({", ".join(missing)})'
+    return None
+
+
+def attached_translation(config, ids=(), language=None):
+    """`(Layer or None, findings)`: the translation layer attached from the core checkout when the key `language` is `en`: the key of the
+    machine (R3-3, `language=None`) or, for the file set of a file tracked in a shared repository (Z4, F4), the key of the manifest
+    (`language='en'`). `ids` are the ids of the layers
+    already in the set. None without a finding when nothing is to be attached (another language, no core, a translation or an id
+    `core-en` already in the set); a `warning` finding and None when it cannot be attached: `isolation.allowed_layers` without `core-en`
+    (K16), a directory that is missing or does not validate (K6). The layer is `writable=False` and `attached=True`."""
+    if (config.language if language is None else language) != ATTACHED_LANGUAGE:
+        return None, []
+    core, candidate = config.layers.get('core'), _attached_candidate(config)
+    if candidate is None or not core.present:
+        return None, []
+    ids = set(ids)
+    if ATTACHED_ID in ids:
+        return None, []
+
+    def warn(code, text):
+        return None, [_finding(code, 'warning', f'Translation layer {ATTACHED_ID} is not attached: {text}; skills, roles and '
+                               'instructions stay in Polish', ATTACHED_ID)]
+
+    if config.allowed_layers is not None and ATTACHED_ID not in config.allowed_layers:
+        return warn('translation-layer-not-allowed', f'{ATTACHED_ID} is not in isolation.allowed_layers{_library_path_hint(config)}')
+    problem = _attached_problem(candidate, ids)
+    if problem:
+        return warn('translation-layer-invalid', problem + _library_path_hint(config))
+    return candidate, []
+
+
+def attached_translation_root(config):
+    """Root of the attached translation layer for `managed_roots` (W7): always (any language), but only for a clean path (no link
+    between the core checkout and the root); None otherwise."""
+    candidate = _attached_candidate(config)
+    return candidate.root if candidate is not None and candidate.root_clean else None
+
+
+def rule_layers(layerset):
+    """Layers of the set the rule chooses: the project set without the translation layer attached from the machine key."""
+    return tuple(layer for layer in layerset.layers if not layer.attached)
+
+
+def _derived_layerset(layerset, layers_):
+    """`layerset` itself when `layers_` are its layers (same ids), else a copy with `layers_` and no resolution notes."""
+    if [layer.id for layer in layers_] == layerset.ids:
+        return layerset
+    return LayerSet(tuple(layers_), layerset.config, layerset.origin, layerset.project, layerset.rule, layerset.matched_path, [])
+
+
+def file_layerset(layerset, language):
+    """`(LayerSet, findings)`: the set of layers a generated file tracked in a shared repository is built from (Z4, Q3 A, L2 A): the set of the
+    rule (never the layer attached from the machine key) shaped by the manifest key `language`:
+    - None (no key): the set of the rule unchanged, also with a translation layer chosen by hand (K9e);
+    - `pl`: without every translation layer whose `language` is declared and is not `pl` (R7, O3 A);
+    - `en`: with a translation layer of the rule, else with `core-en` attached from the core checkout, with the same checks as the
+      attachment of the machine key (isolation, validation); a layer that cannot be attached is a `warning` finding, never BLOCKED.
+    A command with `--layer` and a set without a rule keep their set. The layers are the same objects as in `layerset`."""
+    if layerset.origin != 'rule':
+        return layerset, []
+    base, findings = list(rule_layers(layerset)), []
+    if language == 'pl':
+        base = [layer for layer in base if not (layer.is_translation and layer.language not in (None, 'pl'))]
+    elif language == 'en' and not any(layer.is_translation for layer in base):
+        core_at = next((index for index, layer in enumerate(base) if layer.kind == 'core'), None)
+        if core_at is not None:
+            attached = next((layer for layer in layerset.layers if layer.attached), None)
+            found = None
+            if attached is None:
+                found, findings = attached_translation(layerset.config, [layer.id for layer in base], language='en')
+            else:
+                found = attached
+            if found is not None:
+                base.insert(core_at + 1, found)
+    return _derived_layerset(layerset, base), findings
+
+
+def layerset_from_ids(config, ids, *, project=None, rule=None, matched_path=None, origin='rule', rule_ids=None):
+    """LayerSet of the layers named by `ids` (ascending precedence) from the machine `config`: the layers of the config, and `core-en` from the
+    core checkout when it is not configured (validated like the attached layer). Rebuilds the set a composite or a file was made from
+    (`push`, adoption: C2, K21). With `rule_ids` (the ids of the set of the rule) a `core-en` the rule does not name is the attached
+    one even when it is also configured. A layer that is not configured, is configured but absent on disk (a set without it would give
+    its files to another owner) or cannot be attached (also: `core-en` outside `isolation.allowed_layers`, as `attached_translation`)
+    is a LayerError (`bad-variant`); no notes."""
+    active = []
+    for item in ids:
+        layer = config.layers.get(item)
+        if item == ATTACHED_ID and (layer is None or (rule_ids is not None and item not in rule_ids)):
+            if config.allowed_layers is not None and item not in config.allowed_layers:
+                raise LayerError(f'Layer {item} cannot be rebuilt: it is not in isolation.allowed_layers', 'bad-variant')
+            candidate = _attached_candidate(config)
+            problem = _attached_problem(candidate, set(ids)) if candidate is not None else 'there is no core layer'
+            if problem:
+                raise LayerError(f'Layer {item} cannot be rebuilt: {problem}', 'bad-variant')
+            layer = candidate
+        if layer is None:
+            raise LayerError(f'Layer {item} is not configured; the set {list(ids)} cannot be rebuilt', 'bad-variant')
+        if not layer.present:
+            raise LayerError(f'Layer {item} cannot be rebuilt: it is not present at {layer.root}', 'bad-variant')
+        active.append(layer)
+    return LayerSet(tuple(active), config, origin, project, rule, matched_path, [])
+
+
 def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=None):
     """Resolve the active LayerSet.
 
@@ -1331,6 +1506,12 @@ def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=N
             active.append(layer)
         else:
             notes.append(_finding('layer-absent', 'info', f'Layer {layer.id} is not present at {layer.root}; skipped', layer.id))
+    core_at = next((index for index, layer in enumerate(active) if layer.kind == 'core'), None)
+    if core_at is not None and not any(layer.is_translation for layer in active):   # never for --layer; right after the core (Q1 A)
+        attached, found = attached_translation(config, [layer.id for layer in active])
+        notes.extend(found)
+        if attached is not None:
+            active.insert(core_at + 1, attached)
     if rule:
         _order_notes(chosen, notes)
         for other in config.rules:   # the first matching rule wins, so a later rule with the very same match never takes effect
@@ -1352,6 +1533,7 @@ def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=N
 
 def _override_set(values, config, notes, project):
     active, seen = [], set()
+    ids = [parse_layer_flag(value).id for value in values]
     for value in values:
         override = parse_layer_flag(value)
         if override.id in seen:
@@ -1363,8 +1545,17 @@ def _override_set(values, config, notes, project):
         if kind is None:
             raise LayerError(f'--layer {override.id}: kind unknown (no config entry and no layer.yaml)', 'bad-layer-flag')
         writable = known.writable if known and not known.synthetic else None
+        translation, attached = bool(known and known.translation), False
+        if override.id == ATTACHED_ID:   # the status of a translation only for the computed directory (K7): the path is compared for this id only
+            candidate = _attached_candidate(config)
+            matches = candidate is not None and _same_path(candidate.root, override.path) \
+                and _attached_problem(candidate, {item.id for item in active} | set(ids)) is None
+            configured = bool(known and known.translation and _same_path(known.root, override.path))
+            translation, attached = configured or matches, matches and not configured
+            if attached:
+                writable = False
         layer = Layer(override.id, kind, override.path, '', known.source if known else None, None, writable,
-                      translation=bool(known and known.translation))
+                      translation=translation, attached=attached)
         if layer.present:
             active.append(layer)
         else:
@@ -2153,7 +2344,8 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
     if orphans:
         root = Path(cache_dir) if cache_dir else composed_root()
         if root.is_dir():
-            for directory in sorted(root.glob('*/*.orphans')):
+            # `<skill>/<hash>.orphans` of the rule's set and `.en/<skill>/<hash>.orphans` of derived sets (C1)
+            for directory in sorted([*root.glob('*/*.orphans'), *root.glob(f'{COMPOSED_DERIVED_DIR}/*/*.orphans')]):
                 if directory.is_dir() and any(directory.iterdir()):
                     findings.append(_finding('orphans', 'warning', f'Unadopted files in {directory} (never removed '
                                              'automatically; move them to a layer or delete)'))
@@ -2306,7 +2498,7 @@ def text_set_feedback_target(text, entry):
     """Add the `feedback_targets` entry of a layer by appending; None (a rewrite of the YAML, a backup is kept) when the layer already has one."""
     try:
         data = yaml.safe_load(text) if text.strip() else {}
-    except yaml.YAMLError:
+    except Exception:
         return None
     items = data.get('feedback_targets') if isinstance(data, dict) else None
     if isinstance(items, list) and any(isinstance(item, dict) and item.get('layer') == entry['layer'] for item in items):
@@ -2467,6 +2659,63 @@ def text_append_top(text, key, value):
     return ''.join(lines) + f'{key}:\n' + _indent(dumped, '  ')
 
 
+def _inline_comment(rest):
+    """The comment (with the blanks before it) that ends `rest`, the part of a line after `key:`; '' when there is none.
+    A `#` inside a quoted value is not a comment: the part before the comment has to be valid YAML on its own."""
+    for match in re.finditer(r'[ \t]+#', rest):
+        try:
+            yaml.safe_load(rest[:match.start()])
+        except Exception:
+            continue
+        return rest[match.start():]
+    return ''
+
+
+def text_set_top_key(text, key, value):
+    """Set the top-level scalar `key: value`, present or not, keeping the comments: the comment of the key line stays, the
+    whole old value (also a list or a block) is replaced. The same value gives `text` unchanged. None when the layout is
+    uncertain (a BOM, a quoted key, `key :`, a flow document, a repeated key, a comment inside the old value that cannot
+    be carried over: after an alias or on a later line of the value): the caller rewrites the file."""
+    try:
+        data = (yaml.safe_load(text) if text.strip() else {}) or {}
+    except Exception:
+        return None
+    if not isinstance(data, dict) or isinstance(value, (dict, list)):
+        return None
+    if key in data and type(data[key]) is type(value) and data[key] == value:
+        return text
+    if text.startswith('\ufeff'):
+        return None
+    lines = text.splitlines(keepends=True)
+    _ensure_newline(lines)
+    plain = [line for line in lines if re.match(rf'^{re.escape(key)}:(\s|$)', line)]
+    if key not in data:
+        return None if plain else text_append_top(text, key, value)
+    if len(plain) != 1:
+        return None
+    start, end, _ = _top_block(lines, key)
+    last = _last_content(lines, start, end)
+    rest = lines[start].rstrip('\n')[len(key) + 1:]
+    comment = _inline_comment(rest)
+    if not comment and re.search(r'[ \t]#', rest):
+        try:
+            yaml.safe_load(rest)        # valid alone: the `#` is a part of a quoted value
+        except Exception:
+            return None                 # e.g. `*alias # c`: a comment would be lost without a word
+    value_start = rest[:len(rest) - len(comment)].strip()
+    if value_start.startswith(('|', '>')):      # a block scalar: an indented line that starts with `#` is a part of the value
+        last = max([i for i in range(start, end) if i == start or (lines[i][:1] in ' \t' and lines[i].strip())])
+        kept = []
+    else:
+        kept = []
+        for line in lines[start + 1:last + 1]:
+            if line.lstrip().startswith('#'):
+                kept.append(line)
+            elif re.search(r'[ \t]#', line):      # a comment after a part of the old value
+                return None
+    return ''.join(lines[:start] + [f'{key}: {_yaml_scalar(value)}{comment}\n'] + kept + lines[last + 1:])
+
+
 def text_rename_top_key(text, old, new):
     """Rename the top-level key `old:` to `new:` (value and comments kept); None when absent or
     when `new` already exists."""
@@ -2496,29 +2745,98 @@ def _backup_path(path):
     stamp = time.strftime('%Y%m%d-%H%M%S')
     candidate = path.with_name(f'{path.name}.bak-{stamp}')
     counter = 1
-    while candidate.exists():
+    while os.path.lexists(candidate):
         counter += 1
         candidate = path.with_name(f'{path.name}.bak-{stamp}-{counter}')
     return candidate
 
 
-def _write_atomic(path, text):
+def _acl_refused(path):
+    return LayerError(f'Cannot restrict access to the new files of the private machine config {path} (Windows ACL); '
+                      'the config was not changed. Likely cause: the volume has no access control lists (FAT/exFAT, a '
+                      'network share) or you may not change the permissions there. Move the config to a directory that '
+                      'you own on an NTFS drive (set SKILLSYNC_CONFIG) or fix the permissions of its directory, then run '
+                      'the command again.', 'config-acl')
+
+
+def _restrict_new(created, config, private, warnings, keep=None, name=None):
+    """Windows ACL of the new, still empty file `created` of the machine config, reported as `name` (the backup; default:
+    `config`, which `created` replaces). A private (or unknown) config: the user, SYSTEM and the administrators; a failure
+    refuses the write. A config that others can access: `keep` ({'source': the old config, 'kept': []}) hands its access
+    list over and `name` is added to `kept`. When that fails this file is restricted instead; when that fails too, it stays
+    with the permissions its directory gives (a warning only, the write goes on). The state is per file."""
+    name = name or config
+    if keep is not None and winacl.copy_dacl(keep['source'], created):
+        keep['kept'].append(name)
+        return
+    restricted = winacl.restrict_to_owner(created, emit=False, label=config)
+    if not restricted and private:
+        raise _acl_refused(config)
+    if restricted:
+        if keep is not None:
+            warnings.append(f'Cannot keep the old access list (Windows ACL) on {name}; this file is restricted to you, '
+                            'SYSTEM and the administrators')
+        return
+    accounts = winacl.foreign_accounts(created)
+    command = winacl.owner_only_command(name, [sid for sid, _name, _reads in accounts])
+    failed = 'keep the old access list on, nor restrict access to,' if keep is not None else 'restrict access to'
+    warnings.append(f'Cannot {failed} {name} (Windows ACL); the file has the permissions its directory gives, so other '
+                    f'users of this computer may be able to read it{_account_list(accounts)}. To restrict it, run in '
+                    f'PowerShell: {command}')
+
+
+def _account_list(accounts):
+    """`; ...` naming the `winacl.foreign_accounts` entries: those that can read, then those with other access only."""
+    text = ''
+    readers = ', '.join(name for _sid, name, reads in accounts if reads)
+    if readers:
+        text += f'; other accounts that can read it: {readers}'
+    others = ', '.join(name for _sid, name, reads in accounts if not reads)
+    if others:
+        text += f'; other accounts with access but no read right (e.g. write or change of permissions): {others}'
+    return text
+
+
+def _discard(path):
+    """Remove a temporary file or backup this module has just created; never raises. Windows refuses to delete a
+    read-only file (the mode copied from a read-only config), so the write bit is set and the removal repeated."""
+    try:
+        os.unlink(path)
+    except OSError:
+        try:
+            os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _write_atomic(path, text, *, private=False, acl=None, keep=None):
     """Atomic write (temporary file + `os.replace`); a symlinked file (e.g. dotfiles) is written at its target,
-    so the link stays."""
+    so the link stays. The options are for the machine config (`edit_config`): with `acl` (a list of warnings) the
+    temporary file gets its Windows ACL (`_restrict_new`, handed over by `os.replace`) before any data is written; a failure
+    is a warning added to the list, or with `private` a refusal to replace."""
+    from .prototype_server import retry_transient      # Windows: a short retry while another process has the file open
     if os.path.islink(path):
         path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=str(path.parent), prefix='.' + path.name + '.')
+    replaced = False
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
+            if acl is not None:
+                _restrict_new(temp, path, private, acl, keep)
             handle.write(text)
         if path.exists():
             shutil.copymode(path, temp)
-        os.replace(temp, path)
-    except BaseException:
-        if os.path.exists(temp):
-            os.unlink(temp)
-        raise
+        retry_transient(lambda: os.replace(temp, path))
+        replaced = True
+    finally:
+        if not replaced:
+            _discard(temp)
+
+
+class _NotMapping(LayerError):
+    """The edited file is valid YAML but not a mapping; the message quotes nothing from it."""
 
 
 def _edit_text(original, operations, label):
@@ -2529,11 +2847,14 @@ def _edit_text(original, operations, label):
     YAML is rewritten with `yaml.safe_dump` (comments lost; the caller keeps a backup)."""
     text = original or ''
     try:
-        data = (yaml.safe_load(text) if text.strip() else {}) or {}
-    except yaml.YAMLError as exc:
+        data = yaml.safe_load(text) if text.strip() else None
+    except Exception as exc:
         raise LayerError(f'{label} is not valid YAML ({type(exc).__name__})') from None
-    if not isinstance(data, dict):
-        raise LayerError(f'{label} must be a mapping')
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):      # also `[]`, `false` and `0`: never overwritten as if the file were empty
+        raise _NotMapping(f'{label} must be a mapping (`key: value` lines); nothing was written. Fix the file by hand '
+                          '(or empty it to start from an empty config) and run the command again')
     expected = copy.deepcopy(data)
     rewritten = False
     for function, args, mutate in operations:
@@ -2547,41 +2868,111 @@ def _edit_text(original, operations, label):
     if not rewritten:
         try:
             rewritten = yaml.safe_load(text) != expected
-        except yaml.YAMLError:
+        except Exception:
             rewritten = True
     if rewritten:
         text = yaml.safe_dump(expected, sort_keys=False, allow_unicode=True, default_flow_style=False)
     return text, expected, rewritten
 
 
-def _write_with_backup(path, original, text):
+def _write_backup(backup, data, mode, private, config, warnings, keep=None):
+    """A new file (`O_EXCL`, 0600; never through a link) with `data`, its ACL set before the data is written
+    (`_restrict_new`). The mode of the original is set at the end."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0)
+    fd = os.open(backup, flags, 0o600)
+    complete = False
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            _restrict_new(backup, config, private, warnings, keep, name=backup)
+            handle.write(data)
+        os.chmod(backup, mode)
+        complete = True
+    finally:
+        if not complete:
+            _discard(backup)
+
+
+def _write_with_backup(path, target, text):
     """Backup of the existing file (`<name>.bak-<stamp>` next to `path`; for a symlink: the target's content next
-    to the link) and an atomic write (a symlink is written at its target); returns the backup path."""
-    backup = None
-    if original is not None:
-        backup = _backup_path(path)
-        shutil.copy2(path, backup)
-    _write_atomic(path, text)
-    return backup
+    to the link) and an atomic write of `target` (the resolved `path`); returns `(backup path or None, acl warnings)`.
+
+    On Windows the write keeps the access of the old config. A private one (anything but a clear "others can access it"):
+    both new files are restricted to the owner, and a failure refuses the write. Otherwise each gets the access list of the
+    old config (or, when that fails, what `_restrict_new` says), and a warning names the files that kept it, the other
+    accounts and the commands that close the access. The new text has LF line ends; the backup keeps the bytes of the
+    original."""
+    warnings = []
+    if not os.path.exists(target):
+        _write_atomic(target, text, acl=warnings)
+        return None, warnings
+    data = target.read_bytes()
+    mode = stat.S_IMODE(os.stat(target).st_mode)
+    private = winacl.is_owner_only(target) is not False      # unknown counts as private
+    keep = {'source': target, 'kept': []} if winacl.IS_WINDOWS and not private else None
+    others = winacl.foreign_accounts(target) if keep else []
+    backup = _backup_path(path)
+    _write_backup(backup, data, mode, private, target, warnings, keep)
+    written = False
+    try:
+        _write_atomic(target, text, private=private, acl=warnings, keep=keep)
+        written = True
+    finally:
+        # The copy has no use when the config still has its old bytes (an interrupt right after `os.replace` keeps it).
+        if not written and _has_bytes(target, data):
+            _discard(backup)
+    if keep and keep['kept']:
+        warnings.append(_wide_config_warning(target, keep['kept'], others))
+    return backup, warnings
 
 
-def edit_config(path, operations, *, apply=True):
+def _wide_config_warning(config, kept, accounts):
+    """The warning about the files in `kept` (the config, its backup, or both) that have the old, wider access list."""
+    files = ' and '.join(f'the machine config {path}' if path == config else f'the backup {path} of the machine config'
+                         for path in kept)
+    named = _account_list(accounts) or '; it is not restricted to you (other accounts may have access)'
+    sids = [sid for sid, _name, _reads in accounts]
+    commands = '; '.join(winacl.owner_only_command(path, sids) for path in kept)
+    return f'The write kept the old access list (Windows ACL) on {files}{named}. To restrict, run in PowerShell: {commands}'
+
+
+def _has_bytes(path, data):
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
+
+
+def edit_config(path, operations, *, apply=True, redact_errors=False):
     """Apply `operations` [(text_function, args, mutate)] to the config text, keeping comments
-    (see `_edit_text`). Returns `{config, backup, rewritten, changed}`; written atomically after a
-    backup copy. `apply=False` (dry-run) writes nothing and adds `preview` (the new text). A result
-    equal to the current text writes nothing (no backup either)."""
+    (see `_edit_text`). Returns `{config, backup, rewritten, changed}` (and `acl_warnings` when the ACL of a written
+    file could not be set, or others can access the config and the write kept that; a report takes the result through `edit_report`); written atomically after a backup copy. `apply=False` (dry-run) writes nothing and
+    adds `preview` (the new text: the whole config, secrets included, never for a report). A result equal to the
+    current text writes nothing (no backup either). A symlinked config is resolved once and written at its target.
+    `redact_errors`: a rejected config is reported without the validator message, which can quote its values."""
     path = Path(path)
-    original = read_config_text(path)
-    text, expected, rewritten = _edit_text(original, operations, f'Machine config {path}')
-    parse_machine_config(expected, path)
+    target = Path(os.path.realpath(path))
+    if os.path.lexists(target) and not os.path.isfile(target):
+        raise LayerError(f'Machine config is not a regular file: {path}')
+    original = read_config_text(target)
+    try:
+        text, expected, rewritten = _edit_text(original, operations, f'Machine config {path}')
+        parse_machine_config(expected, path)
+    except _NotMapping:
+        raise
+    except Exception:
+        if not redact_errors:
+            raise
+        raise LayerError(f'Machine config is not valid: {path}') from None
     changed = text != (original or '')
     result = {'config': posix(path), 'backup': None, 'rewritten': rewritten, 'changed': changed}
     if not apply:
         result['preview'] = text
         return result
     if changed:
-        backup = _write_with_backup(path, original, text)
+        backup, warnings = _write_with_backup(path, target, text)
         result['backup'] = posix(backup) if backup else None
+        if warnings:
+            result['acl_warnings'] = warnings
     return result
 
 
@@ -2641,6 +3032,23 @@ def _insert_rule_op(rule, index):
             rules = data['layer_rules'] = []
         rules.insert(index, copy.deepcopy(rule))
     return (text_insert_rule, (rule, index), mutate)
+
+
+def edit_report(edited, warnings=None):
+    """The result of `edit_config` as keys of a command report: never `preview` (the whole config, secrets included),
+    `acl_warnings` appended to `warnings` (the warnings of the command, when it has any)."""
+    keys = {key: value for key, value in edited.items() if key not in ('preview', 'acl_warnings')}
+    merged = list(warnings or []) + list(edited.get('acl_warnings', []))
+    if warnings is not None or merged:
+        keys['warnings'] = merged
+    return keys
+
+
+def set_top_op(key, value):
+    """Operation for `edit_config`: set the top-level scalar `key` (added or replaced, comments kept)."""
+    def mutate(data):
+        data[key] = value
+    return (text_set_top_key, (key, value), mutate)
 
 
 def _append_top_op(key, value):
@@ -2880,7 +3288,7 @@ def _init_layer(directory, kind, layer_id, register_target):
         report['warnings'].append(f'hooks: {hooks.get("reason") or hooks["status"]}')
     if register_target and layer_id not in config.targets:
         stub = target_stub(kind, directory)
-        report.update(edit_config(config.path, [_add_target_op(layer_id, stub)]))
+        report.update(edit_report(edit_config(config.path, [_add_target_op(layer_id, stub)]), report['warnings']))
         report['target'] = stub
     elif layer_id in config.targets:
         report['warnings'].append(f'leakguard.targets.{layer_id} already exists; left unchanged')
@@ -3015,7 +3423,7 @@ def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable,
     if not any(rule for rule in config.rules if layer_id in rule['use']) and kind != 'core':
         warnings.append(f'No layer_rules entry uses {layer_id}; add one with `skillsync layers use {layer_id} --match <glob>`')
     return _report('PASS', layer=layer.as_json(), target=stub, hooks=(hooks or {}).get('hooks', []),
-                   warnings=warnings, rules_updated=rules_updated, **edited)
+                   rules_updated=rules_updated, **edit_report(edited, warnings))
 
 
 def _declared_supersedes(layer):
@@ -3105,7 +3513,8 @@ def layers_update(layer_id=None, *, ref=None):
             status = 'NOT_RUN'  # nothing was updated (e.g. only non-git checkouts)
         else:
             status = 'PASS'
-        return _report(status, layers=results, **({'superseded': superseded} if superseded else {}), **(edited or {}))
+        return _report(status, layers=results, **({'superseded': superseded} if superseded else {}),
+                       **edit_report(edited or {}))
     except (LayerError, OSError) as exc:
         return _blocked(exc)
 
@@ -3220,7 +3629,11 @@ def isolation_findings(config, system=None):
     def error(code, message, layer=None):
         findings.append(_finding(code, 'error', message, layer))
 
-    for layer in config.ordered_layers():
+    attached = attached_translation(config, config.layers)[0]   # only when it really is attached (language en, listed, valid)
+    configured = list(config.ordered_layers())
+    if attached is not None and not any(_path_key(item.root) == _path_key(attached.root) for item in configured):
+        configured.append(attached)
+    for layer in configured:
         if layer.id not in allowed:
             error('isolation-layer-not-allowed', f'Layer {layer.id} is configured but not in isolation.allowed_layers',
                   layer.id)
@@ -3356,14 +3769,14 @@ def layers_translations(project=None, *, update=False, system=None):
         if layerset.core is None:
             raise LayerError('No core layer is active', 'core-missing')
         if update:
-            for layer in found:   # all or none: a read-only layer stops the command before any lock is written
-                if not layer.writable:
+            for layer in found:   # all or none: a read-only layer stops the command before any lock is written (the attached one is skipped)
+                if not layer.writable and not layer.attached:
                     raise LayerError(f'Layer {layer.id} is read-only; its lock file cannot be updated', 'layer-readonly')
         rows = []
         for layer in found:
             row = {'layer': layer.id, 'language': layer.language,
                    'files': len(translations.translated_files(layer, layerset.core)), 'changed': []}
-            if update:
+            if update and not layer.attached:
                 row['changed'] = translations.update_lock(layer, layerset.core)[1]
             rows.append(row)
         findings = translations.conformance_findings(layerset)
@@ -3434,8 +3847,8 @@ def layers_use(layer_id, match, *, position=None):
             use = _rule_use(config, layer_id, base=list(same['use']))
             rule = {'match': globs, 'use': use}
             edited = edit_config(config.path, [_extend_rule_use_op(same['index'], use)])
-            return _report('PASS', rule=rule, index=same['index'], extended=True,
-                           warnings=[f'Added to the existing layer_rules entry {same["index"]} with this match (no second rule)'], **edited)
+            note = f'Added to the existing layer_rules entry {same["index"]} with this match (no second rule)'
+            return _report('PASS', rule=rule, index=same['index'], extended=True, **edit_report(edited, [note]))
         rule = {'match': globs, 'use': _rule_use(config, layer_id, warnings=warnings)}
         default = _default_rule(config)
         if position is None:
@@ -3447,7 +3860,7 @@ def layers_use(layer_id, match, *, position=None):
         if default is not None and index > default['index']:
             warnings.append('The rule is placed after the default rule (`**`), so it never matches')
         edited = edit_config(config.path, [_insert_rule_op(rule, index)])
-        return _report('PASS', rule=rule, index=index, warnings=warnings, **edited)
+        return _report('PASS', rule=rule, index=index, **edit_report(edited, warnings))
     except (LayerError, OSError) as exc:
         return _blocked(exc)
 
@@ -3465,7 +3878,7 @@ def layers_ensure_core_rule():
             return _report('PASS', changed=False, rules=len(config.rules), config=posix(config.path))
         rule = {'match': ['**'], 'use': [core.id]}
         edited = edit_config(config.path, [_insert_rule_op(rule, 0)])
-        return _report('PASS', rule=rule, **edited)   # `edited` carries `changed`
+        return _report('PASS', rule=rule, **edit_report(edited))   # `edited` carries `changed`
     except (LayerError, OSError) as exc:
         return _blocked(exc)
 
@@ -3531,7 +3944,7 @@ def text_set_rule_use(text, index, use):
     a missing key or an unexpected structure): the caller then rewrites the file."""
     try:
         root = yaml.compose(text)
-    except yaml.YAMLError:
+    except Exception:
         return None
     if not isinstance(root, yaml.MappingNode):
         return None
@@ -3601,7 +4014,7 @@ def migrate_config(*, sources=(), kinds=(), matches=(), apply=False):
                          'create one)', 'missing-config')
     try:
         raw = (yaml.safe_load(text) if text and text.strip() else {}) or {}
-    except yaml.YAMLError as exc:
+    except Exception as exc:
         raise LayerError(f'Machine config is not valid YAML: {path} ({type(exc).__name__})') from None
     if not isinstance(raw, dict):
         raise LayerError(f'Machine config must be a mapping: {path}')
@@ -3802,7 +4215,7 @@ def migrate_config(*, sources=(), kinds=(), matches=(), apply=False):
                 '--manifests` for project manifests')
     else:
         hint = 'Dry-run: nothing written. Rerun with --apply to write (a backup copy is kept)'
-    return _report('PASS', dry_run=not apply, changes=changes, warnings=warnings, next=hint, **edited)
+    return _report('PASS', dry_run=not apply, changes=changes, next=hint, **edit_report(edited, warnings))
 
 
 def migrate_manifest_text(text):
@@ -3889,7 +4302,7 @@ def migrate_manifests(projects=(), *, apply=False):
     if text and text.strip():
         try:
             raw = yaml.safe_load(text) or {}
-        except yaml.YAMLError as exc:
+        except Exception as exc:
             raise LayerError(f'Machine config is not valid YAML ({type(exc).__name__})') from None
     if not isinstance(raw, dict):
         raise LayerError('Machine config must be a mapping')
@@ -3971,7 +4384,8 @@ def migrate_finish(*, apply=False, system=None):
         return _report('BLOCKED', code='finish-blocked', reason='Cannot finish the migration: ' + '; '.join(reasons),
                        findings=findings)
     edited = edit_config(config.path, [_remove_top_op('legacy_library')], apply=apply)
-    report = _report('PASS', dry_run=not apply, changes=[f'legacy_library: {config.legacy_library} removed'], **edited)
+    report = _report('PASS', dry_run=not apply, changes=[f'legacy_library: {config.legacy_library} removed'],
+                     **edit_report(edited))
     if not apply:
         report['next'] = 'Dry-run: nothing written. Rerun with --apply to write (a backup copy is kept)'
     return report

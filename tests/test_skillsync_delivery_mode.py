@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from skillsync_workflow.delivery_mode import delivery_info, validate_delivery_mode  # noqa: E402
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
 
-MISSING_MODE = 'delivery.mode: brak, domyślnie pr'
+MISSING_MODE = 'delivery.mode: missing, defaults to pr'
 
 
 def check(delivery=..., **extra):

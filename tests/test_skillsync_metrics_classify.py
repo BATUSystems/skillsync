@@ -103,7 +103,7 @@ class MetricsClassify(ClassifyBase):
         self.assertEqual(runs['inc']['final_status'], 'BLOCKED')
         self.assertEqual(data['coverage']['runs'], 4)
         self.assertEqual(data['coverage']['with_causes'], 2)
-        self.assertIn('nie ustala', data['notes'])
+        self.assertIn('does not determine', data['notes'])
 
     def test_baseline_null_without_clean_runs(self):
         self.run_file('rec', rec('a', 'FAIL', 30, 'flaky'), rec('a', 'PASS', 30))

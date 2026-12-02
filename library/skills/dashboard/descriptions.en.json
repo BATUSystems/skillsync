@@ -41,7 +41,7 @@
  },
  "warning_pre_implement": {
   "title": "No pre-implement",
-  "text": "The spec has non-empty sections Kontrakty, Migracja or Dane, and the run has no pre-implement* report.\nProcedure: for a change of contract, API, data or migration the pre-implement gate goes before GO plan (act I).\nThe warning disappears when a pre-implement* file appears in .skillsync/runs/RUN/."
+  "text": "The spec has non-empty sections Contracts/Kontrakty, Migration/Migracja or Data/Dane, and the run has no pre-implement* report.\nProcedure: for a change of contract, API, data or migration the pre-implement gate goes before GO plan (act I).\nThe warning disappears when a pre-implement* file appears in .skillsync/runs/RUN/."
  },
  "stage_go_implement": {
   "title": "GO implement",

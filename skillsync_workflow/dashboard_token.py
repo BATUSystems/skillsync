@@ -63,7 +63,7 @@ SETTING_FLAGS = (("--port", "port"), ("--read-port", "read_port"), ("--approve-p
                  ("--allow-plain-login", "allow_plain_login"), ("--local-only", "local_only"), ("--trust-proxy", "trust_proxy"), ("--proxy-address", "proxy_address"),
                  ("--secure-cookies", "secure_cookies"), ("--public-url", "public_url"), ("--prototype-url", "prototype_url"),
                  ("--prototype-port", "prototype_port"), ("--page-port", "page_port"), ("--single-origin", "single_origin"), ("--host", "host"), ("--session-url", "session_url"), ("--poll", "poll"),
-                 ("--verbose", "verbose"))
+                 ("--language", "language"), ("--verbose", "verbose"))
 DEFAULT_POLL = 1.0
 LEGACY_CONSENT_PORT = 5141    # the consent socket of the earlier versions: their servers may still run beside a server of this one
 _state_lock = threading.Lock()
@@ -223,7 +223,7 @@ def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, 
         directory.mkdir(parents=True, exist_ok=True)
         if not _own_directory(directory):
             if warn:
-                warn("katalog pliku stanu jest dowiązaniem albo nie należy do użytkownika: pliku nie zapisano (`dashboard url` nie rozpozna tego serwera)")
+                warn("the state file directory is a link or not owned by the user: the file was not written (`dashboard url` will not recognise this server)")
             return None
         restricted = _restrict(directory)
         _sweep_temporaries(directory, root, port)
@@ -250,11 +250,11 @@ def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, 
         with _state_lock:
             restricted = _write_record(directory, path, record, root, port) and restricted
         if not restricted and warn:
-            warn("plik stanu serwera nie ma ograniczonego dostępu do właściciela (ACL/uprawnienia): ustaw je ręcznie")
+            warn("access to the server state file is not limited to the owner (ACL/permissions): set them by hand")
         return path
     except OSError as error:
         if warn:
-            warn(f"nie zapisano pliku stanu serwera ({error.strerror or error}); `dashboard url` nie rozpozna tego serwera")
+            warn(f"the server state file was not written ({error.strerror or error}); `dashboard url` will not recognise this server")
         return None
 
 
@@ -323,8 +323,9 @@ def _windows() -> bool:
     return os.name == "nt"
 
 
-def port_owner(port: int, healthy=None) -> str | None:
-    """Who of OUR servers holds `port` (from the state files, only live processes): `projekt <name> (odczyt|zgody|strona|jeden port|prototypy)`, else None.
+def port_owner(port: int, healthy=None, lang: str = "en") -> str | None:
+    """Who of OUR servers holds `port` (from the state files, only live processes): `project <name> (read|consents|page|single port|prototypes)`, else None.
+    `lang`: English (the default) for the `reason` of the JSON, the language of the server for its lines on stderr.
     Only the directory name of the project and the role; no pid, no command, no token."""
     try:
         names = sorted((name for name in os.listdir(state_dir()) if name.endswith(".json") and not name.startswith(".")),
@@ -342,8 +343,9 @@ def port_owner(port: int, healthy=None) -> str | None:
         if _windows() and not (isinstance(page, int) and (healthy or _healthy)(record.get("host") or "127.0.0.1", page, None)):
             continue   # Windows: a pid check says nothing about a killed server; only an answering page is named
         project = pathfmt.posix(str(record.get("root", ""))).rstrip("/").rsplit("/", 1)[-1] or "?"
-        role = {"read": "odczyt", "approve": "zgody", "page": "strona"}.get(record.get("role"), "jeden port")
-        return f"projekt {project} ({role if page == int(port) else 'prototypy'})"
+        roles = {"read": "srv.serve.ownerRead", "approve": "srv.serve.ownerConsents", "page": "srv.serve.ownerPage"}
+        role = roles.get(record.get("role"), "srv.serve.ownerSinglePort") if page == int(port) else "srv.serve.ownerPrototypes"
+        return i18n.t(lang, "srv.serve.owner", project=project, role=i18n.t(lang, role))
     return None
 
 
@@ -451,15 +453,15 @@ def _read_address(args, found: list[dict], blocked) -> int:
     from .common import emit
     readers = [item for item in found if item.get("role") in ("read", "both", "page")]
     if not readers:
-        return blocked("server_not_running", "brak działającego `dashboard serve` tego projektu z gniazdem odczytu (z zapisanym plikiem stanu)")
+        return blocked("server_not_running", "srv.url.noReader")
     if len(readers) > 1:
-        return blocked("ambiguous_server", "kilka serwerów tego projektu: podaj --port (" + ", ".join(str(item["port"]) for item in readers) + ")")
+        return blocked("ambiguous_server", "srv.url.severalPorts", ports=", ".join(str(item["port"]) for item in readers))
     chosen = readers[0]
     name = getattr(args, "host", None) or None
     if name is not None:
         allowed = set(LOOPBACK) | {chosen.get("host")} | set(chosen.get("hosts") or [])
         if name.lower() not in {str(item).lower() for item in allowed if item}:
-            return blocked("host_not_allowed", "--host: tylko loopback albo nazwa z --approve-host tego serwera")
+            return blocked("host_not_allowed", "srv.url.hostRead")
     url = read_address(chosen["port"], name or address_host(chosen.get("host") or "127.0.0.1", chosen.get("hosts") or ()))
     if args.json:
         return emit({"schema": 1, "status": "PASS", "url": url, "port": chosen["port"], "pid": chosen["pid"], "role": chosen.get("role") or "both"})
@@ -473,19 +475,17 @@ def _lan_addresses(args, found: list[dict], blocked) -> int:
     from .common import emit
     readers = [item for item in found if item.get("role") in ("read", "both", "page")]
     if not readers:
-        return blocked("server_not_running", "brak działającego `dashboard serve` tego projektu z gniazdem odczytu (z zapisanym plikiem stanu)")
+        return blocked("server_not_running", "srv.url.noReader")
     if len(readers) > 1:
-        return blocked("ambiguous_server", "kilka serwerów tego projektu: podaj --port (" + ", ".join(str(item["port"]) for item in readers) + ")")
+        return blocked("ambiguous_server", "srv.url.severalPorts", ports=", ".join(str(item["port"]) for item in readers))
     chosen = readers[0]
     bind = chosen.get("bind")
     if chosen.get("role") not in ("read", "page") or not bind or bind in LOOPBACK or str(bind).startswith("127."):
-        return blocked("read_not_exposed", "gniazdo odczytu tego serwera słucha tylko na tej maszynie (rekord bez pola bind pochodzi z serwera "
-                                          "sprzed 1.8.0: uruchom go ponownie); uruchom `dashboard serve` bez --read-bind 127.0.0.1 / "
-                                          "dashboard.local_only albo z --read-bind 0.0.0.0")
+        return blocked("read_not_exposed", "srv.url.readLocalOnly")
     from .dashboard_http import lan_addresses
     addresses = [ip for ip in (lan_addresses() if bind in ("0.0.0.0", "::", "") else [bind]) if ip and not ip.startswith("<")]
     if not addresses:
-        return blocked("read_not_exposed", "serwer słucha w sieci, ale ta maszyna nie ma adresu poza loopbackiem")
+        return blocked("read_not_exposed", "srv.url.noLanAddress")
     urls = [read_address(chosen["port"], ip) for ip in addresses]
     if args.json:
         return emit({"schema": 1, "status": "PASS", "port": chosen["port"], "pid": chosen["pid"], "role": "read", "lanUrls": urls})
@@ -718,6 +718,7 @@ class ServePlan:
         self.root = None
         self.manifest = None
         self.lang = i18n.DEFAULT_LANGUAGE
+        self.language = i18n.ServerLanguage()   # the flag and the key of the machine, read once (`plan_serve`); the manifest of the directory is the fallback
         self.flags: list[str] = []
         self.live: list[dict] = []
         self.legacy: list[dict] = []
@@ -782,16 +783,24 @@ def _legacy_servers(project, root) -> list[dict]:
     return out
 
 
-def plan_serve(args) -> ServePlan:
+def plan_serve(args, language: "i18n.ServerLanguage | None" = None) -> ServePlan:
     """Decide before anything is bound: append to a running project server, or start one (and of which `kind`). Never raises: a directory that cannot be
     read gives the plan of today (start, standalone) and the usual start reports the error; any other failure (a bug) gives the same plan and a warning on
     stderr with its text, never silently."""
     from .common import read_project
     plan = ServePlan()
+    if language is not None:   # settled once by the caller (`serve`): the plan does not read the machine config again
+        plan.language = language
+    else:
+        try:
+            plan.language = i18n.server_language(getattr(args, "language", None))
+        except ValueError:   # a bad flag is reported by the command before the plan (BLOCKED `invalid_language`); the plan of today stays
+            pass
+    plan.lang = plan.language.of(None)
     try:
         root, manifest = read_project(args.path)
         plan.root, plan.manifest = root, manifest
-        plan.lang = i18n.resolve_language(manifest)[0]
+        plan.lang = plan.language.of(manifest)
         plan.flags = settings_flags(args)
         project = dashboard_worktrees.project_identity(root)
         plan.project = project
@@ -824,8 +833,8 @@ def plan_serve(args) -> ServePlan:
             plan.race = not plan.legacy
     except Exception as error:  # noqa: BLE001 - see the docstring
         if not isinstance(error, (OSError, ValueError, yaml.YAMLError, layers.LayerError)):   # not a directory that cannot be read: say it
-            print(f"UWAGA: dashboard serve: nie można ustalić serwera projektu ({type(error).__name__}: {' '.join(str(error).split())[:300]}); "
-                  f"startuje osobny serwer tego katalogu", file=sys.stderr)
+            print(f"WARNING: dashboard serve: cannot determine the project server ({type(error).__name__}: {' '.join(str(error).split())[:300]}); "
+                  f"starting a separate server for this directory", file=sys.stderr)
         plan.mode, plan.kind = "start", "standalone"
         plan.live, plan.legacy, plan.race = [], [], False
     return plan
@@ -837,12 +846,20 @@ def _terminal_text(terminal) -> str:
     return "; " + ", ".join(f"{name}={terminal[name]}" for name in TERMINAL_VARS if terminal.get(name))
 
 
-def blocked_report(args, code: str, reason: str) -> int:
+def blocked_report(args, code: str, key: str, lang: str | None = None, /, **params) -> int:
+    """The BLOCKED answer of `dashboard url|serve|detach|stop`: `key` is a catalog key (`srv.*`) with its `params`. The JSON `reason` is
+    always English (a field for programs); the human line on stderr is in `lang` (the language of the command, a flag or the key of the
+    machine when the caller has none). `srv.blocked.raw` carries a text that is not a sentence of the catalog (an error of the system)."""
     from .common import emit
     if getattr(args, "json", False):
-        return emit({"schema": 1, "status": "BLOCKED", "code": code, "reason": reason})
-    print(f"{code}: {reason}", file=sys.stderr)
+        return emit({"schema": 1, "status": "BLOCKED", "code": code, "reason": i18n.t("en", key, **params)})
+    print(f"{code}: {i18n.t(lang or i18n.effective_language()[0], key, **params)}", file=sys.stderr)
     return 2
+
+
+def raw_text(error) -> str:
+    """One line of at most 300 characters of an error text (a system or library message, not a sentence of the catalog)."""
+    return " ".join(str(error).split())[:300]
 
 
 def _own_tab(tabs, tab_id):
@@ -878,46 +895,46 @@ def append_command(args, plan: ServePlan) -> int | None:
         return None
     ids = sorted({item["serverId"] for item in found if item.get("serverId")})
     if len(ids) != 1:
-        return blocked_report(args, "ambiguous_server", t("srv.serve.ambiguous", ports=", ".join(str(item["port"]) for item in found)))
+        return blocked_report(args, "ambiguous_server", "srv.serve.ambiguous", plan.lang, ports=", ".join(str(item["port"]) for item in found))
     server_id = ids[0]
     mine = [item for item in found if item["serverId"] == server_id]
     target = next((item for item in mine if item["approvals"]), mine[0])
     try:
         entry, code = check_tab(project, root, plan.manifest)
     except ValueError as error:
-        return blocked_report(args, "invalid_project", " ".join(str(error).split())[:300])
+        return blocked_report(args, "invalid_project", "srv.blocked.raw", plan.lang, text=raw_text(error))
     if code == "worktree_rejected":
-        return blocked_report(args, code, t("srv.serve.notWorktree"))
+        return blocked_report(args, code, "srv.serve.notWorktree", plan.lang)
     if code == "worktree_excluded":
-        return blocked_report(args, code, t("srv.serve.excluded"))
+        return blocked_report(args, code, "srv.serve.excluded", plan.lang)
     chosen_plan = None
     if getattr(args, "plan", None):
         from . import dashboard as engine
         chosen_plan = str(args.plan).replace(os.sep, "/").removeprefix("./")
         if engine.resolve_doc(root, chosen_plan) is None:
-            return blocked_report(args, "invalid_project", f"Plan {args.plan} nie istnieje albo leży poza dozwolonymi katalogami dokumentów.")
+            return blocked_report(args, "invalid_project", "srv.serve.planMissing", plan.lang, plan=args.plan)
     known = _own_tab(target["tabs"], entry.id)
     pending = known is None   # a tab the server does not list yet is not ready: wait, never print a dead address
     if pending or chosen_plan:
         if known is None and len(protected_ids(target["tabs"], pin_ids(server_id))) >= MAX_PINS:   # the same counter as the server's: nothing left to push out
-            return blocked_report(args, "tab_limit", t("srv.serve.tabLimit", max=MAX_PINS))
+            return blocked_report(args, "tab_limit", "srv.serve.tabLimit", plan.lang, max=MAX_PINS)
         try:
             write_pin(server_id, entry.id, entry.path, chosen_plan)
         except (OSError, ValueError) as error:
-            return blocked_report(args, "invalid_project", " ".join(str(error).split())[:300])
+            return blocked_report(args, "invalid_project", "srv.blocked.raw", plan.lang, text=raw_text(error))
     if pending:
         result = _wait_for_tab(project.common_dir, server_id, entry.id, REGISTRATION_WAIT_S, bool(target["approvals"]))
         if result is None or result is False:
             remove_pin(server_id, entry.id)
             if result is False:
-                return blocked_report(args, "server_not_running", t("srv.serve.serverGone"))
-            return blocked_report(args, "registration_timeout", t("srv.serve.registrationTimeout", pid=target["pid"], seconds=REGISTRATION_WAIT_S))
+                return blocked_report(args, "server_not_running", "srv.serve.serverGone", plan.lang)
+            return blocked_report(args, "registration_timeout", "srv.serve.registrationTimeout", plan.lang, pid=target["pid"], seconds=REGISTRATION_WAIT_S)
         mine = [item for item in _appendable(project.common_dir) if item.get("serverId") == server_id] or mine
         target = next((item for item in mine if item["approvals"]), mine[0])
         known = _own_tab(target["tabs"], entry.id) or _own_tab(result["tabs"], entry.id)
         if known is None:
             remove_pin(server_id, entry.id)
-            return blocked_report(args, "registration_timeout", t("srv.serve.registrationTimeout", pid=target["pid"], seconds=REGISTRATION_WAIT_S))
+            return blocked_report(args, "registration_timeout", "srv.serve.registrationTimeout", plan.lang, pid=target["pid"], seconds=REGISTRATION_WAIT_S)
     host = address_host(target.get("host") or "127.0.0.1", target.get("hosts") or ())
     url = tab_address(target["port"], entry.id, host)
     pairs = [{"id": tab["id"], "path": tab["path"], "url": tab_address(target["port"], tab["id"], host)} for tab in target["tabs"]]
@@ -959,14 +976,22 @@ def url_command(args) -> int:
     `host_not_allowed`, `read_not_exposed`."""
     from .common import emit, load_layer_project
 
-    def blocked(code: str, reason: str) -> int:
-        return blocked_report(args, code, reason)
+    lang = None   # the language of the human lines: settled below, after the manifest is read
 
+    def blocked(problem: str, key: str, /, **params) -> int:
+        return blocked_report(args, problem, key, lang, **params)
+
+    try:
+        language = i18n.server_language(getattr(args, "language", None))
+    except ValueError as error:   # a bad `--language`: the BLOCKED reason is English, the line on stderr too (no language is settled)
+        lang = "en"
+        return blocked("invalid_language", "srv.blocked.raw", text=raw_text(error))
+    lang = language.of(None)
     try:
         root, manifest, _layerset = load_layer_project(args.path, getattr(args, "layers", None))
     except Exception as error:  # noqa: BLE001 - any broken project is BLOCKED, as for the other `dashboard` commands
-        return blocked("invalid_project", " ".join(str(error).split())[:300])
-    lang = i18n.resolve_language(manifest)[0]
+        return blocked("invalid_project", "srv.blocked.raw", text=raw_text(error))
+    lang = language.of(manifest)
     wanted = getattr(args, "port", None)
     project = dashboard_worktrees.project_identity(root)
     if project is not None:
@@ -984,19 +1009,18 @@ def url_command(args) -> int:
         return _read_address(args, found, blocked)
     running = [item for item in found if item.get("approvals")]    # servers with consents (the address is the same, the BLOCKED code of a server without them is kept)
     if not running and found:
-        return blocked("approvals_disabled", "serwer tego projektu działa z --no-approvals (port " + ", ".join(str(item["port"]) for item in found)
-                       + "): nie ma zgód")
+        return blocked("approvals_disabled", "srv.url.approvalsDisabled", ports=", ".join(str(item["port"]) for item in found))
     if not running:
-        return blocked("server_not_running", "brak działającego `dashboard serve` tego projektu (z zapisanym plikiem stanu)")
+        return blocked("server_not_running", "srv.url.notRunning")
     if len({item.get("serverId") or (item["port"], item["pid"]) for item in running}) > 1:
-        return blocked("ambiguous_server", "kilka serwerów tego projektu: podaj --port (" + ", ".join(str(item["port"]) for item in running) + ")")
+        return blocked("ambiguous_server", "srv.url.severalPorts", ports=", ".join(str(item["port"]) for item in running))
     chosen = running[0]
     name = getattr(args, "host", None) or None
     if name is not None:
         # Only the loopback and the names the server was started with (`--approve-host`, kept in its state file) are accepted.
         allowed = set(LOOPBACK) | {chosen.get("host")} | set(chosen.get("hosts") or [])
         if name.lower() not in {str(item).lower() for item in allowed if item}:
-            return blocked("host_not_allowed", "--host: tylko loopback albo nazwa z --approve-host tego serwera (" + ", ".join(sorted(chosen.get("hosts") or [])) + ")")
+            return blocked("host_not_allowed", "srv.url.hostNotAllowed", hosts=", ".join(sorted(chosen.get("hosts") or [])))
     shown = name or address_host(chosen.get("host") or "127.0.0.1", chosen.get("hosts") or ())
     tabbed = chosen["schema"] == SCHEMA_TABS and chosen["kind"] == "project"
     own = None
@@ -1004,7 +1028,7 @@ def url_command(args) -> int:
         key = dashboard_worktrees.normalize_key(root)
         own = next((tab for tab in chosen["tabs"] if dashboard_worktrees.normalize_key(tab["path"]) == key), None)
         if own is None and not getattr(args, "all_tabs", False):
-            return blocked("unknown_tab", i18n.t(lang, "srv.url.unknownTab", tabs=", ".join(sorted(tab["id"] for tab in chosen["tabs"])) or "-"))
+            return blocked("unknown_tab", "srv.url.unknownTab", tabs=", ".join(sorted(tab["id"] for tab in chosen["tabs"])) or "-")
     if tabbed:
         pairs = [{"id": tab["id"], "path": tab["path"], "url": tab_address(chosen["port"], tab["id"], shown)} for tab in chosen["tabs"]]
         url = tab_address(chosen["port"], own["id"], shown) if own is not None else None

@@ -469,7 +469,7 @@ class Merge(Base):
                 before = self.stamp(project)
                 out, _ = self.sync(project, config)
                 self.assertEqual(self.stamp(project), before)
-                self.assertIn('śledzony przez git', out)
+                self.assertIn('tracked by git', out)
                 self.assertFalse(descend(project, IGNORE).exists())
                 self.assertFalse(descend(project, BACKUP).exists())
 
@@ -793,7 +793,7 @@ class AtomicWrite(Base):
         before = target.read_bytes()
         out, _ = self.sync(project)
         self.assertEqual(target.read_bytes(), before)
-        self.assertIn('śledzony przez git', out)
+        self.assertIn('tracked by git', out)
 
     @needs_os_symlinks
     def test_the_replacement_itself_checks_the_link_before_following_it(self):
@@ -994,7 +994,7 @@ class LinkEndToEnd(LinkBase):
         before = self.stamp(project)
         result = self.link(project)
         self.assertEqual(self.stamp(project), before)
-        self.assertIn('śledzony przez git', result.stdout)
+        self.assertIn('tracked by git', result.stdout)
         self.assertNotIn(TMP_LINE, self.ignore_lines(project))
 
     def test_an_old_leftover_goes_with_the_next_link_also_with_claude_false(self):

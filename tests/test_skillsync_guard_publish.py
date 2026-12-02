@@ -7,7 +7,7 @@ today. Interpretations where the spec is silent (simplest choice, listed in the 
   * no `--publish-boundary` (old entry) or `--publish-boundary off` = no publish boundary at all;
   * `--publish-boundary deny` without `--delivery` or with an unknown value = `pr` (the stricter delivery, like a missing `delivery.mode`);
   * `--base` comes once, with one branch; `link` leaves it out when neither `delivery.base` nor `origin/HEAD` gives a branch;
-  * the message names the rule with the words of the spec (`RULES`), says `granica publikacji`, and for an unresolvable target asks for `źródło:cel`;
+  * the message names the rule with the words of the spec (`RULES`), says `publish boundary`, and for an unresolvable target asks for `source:target`;
     it names the exception prefix and says that it may be added only after an explicit command of the user;
   * a block `delivery:` that is invalid because of `base` is an invalid block: delivery `pr`, the bad base is not passed.
 
@@ -46,15 +46,15 @@ IDENTITY = ('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c
 
 # The rule names, as the spec words them (D2). A refused row lists the names it accepts (one is enough: a force push on `main` in `pr` breaks two rules).
 RULES = {
-    'F': 'push wymuszony',
-    'D': 'usunięcie gałęzi chronionej',
-    'T': 'push tagów',
+    'F': 'forced push',
+    'D': 'deletion of a protected branch',
+    'T': 'push of tags',
     'M': 'merge',
-    'R': 'zapis na refy chronione',
-    'E': 'release i refy',
-    'P': 'push na gałąź chronioną',
-    'O': 'push na inną gałąź chronioną',
-    'U': 'cel nierozstrzygalny',
+    'R': 'write to protected refs',
+    'E': 'release and refs',
+    'P': 'push on a protected branch',
+    'O': 'push on another protected branch',
+    'U': 'unresolvable target',
 }
 BOTH, PR, NONE = 'both', 'pr', 'none'   # refused in both deliveries / only in `pr` / in none
 Case = namedtuple('Case', 'id point expect rules command repo pair base')
@@ -468,11 +468,11 @@ POINTS = ('cel', 'stan', 'git-c', 'opcje', 'wymuszony', 'usunięcie', 'tagi', 'm
           'zaostrzenie-stan', 'zaostrzenie-git-c', 'zaostrzenie-refy')
 
 
-RULE_LIST = re.compile(r'granica publikacji\): (.*?) \(', re.IGNORECASE)
+RULE_LIST = re.compile(r'publish boundary\): (.*?) \(', re.IGNORECASE)
 
 
 def named_rules(stderr):
-    """The rule names of the refusal: the list between `granica publikacji): ` and ` (` of the line of the refusal (review S-2/1 m3: the word
+    """The rule names of the refusal: the list between `publish boundary): ` and ` (` of the line of the refusal (review S-2/1 m3: the word
     `merge` stands in every message of the main session, in the sentence about the quote, so the whole text proves nothing)."""
     found = []
     for line in stderr.splitlines():
@@ -483,7 +483,7 @@ def named_rules(stderr):
 
 
 # a part of the hook that failed lets the command through and says so; the secrets part speaks in the JSON of `additionalContext`
-FAIL_OPEN = ('blad granicy publikacji', 'blad hooka', 'błąd blokady odczytu sekretów')
+FAIL_OPEN = ('publish boundary error', 'hook error', 'error of the block on reading secrets')
 
 
 def failed_open(done):
@@ -577,16 +577,16 @@ class HookRunner:
     def assert_refused(self, done, rules=''):
         self.assertEqual(done.returncode, 2, f'expected a refusal; stderr: {done.stderr!r}')
         text = done.stderr.lower()
-        self.assertIn('granica publikacji', text, done.stderr)
+        self.assertIn('publish boundary', text, done.stderr)
         if rules:
             named = named_rules(done.stderr)
             self.assertTrue(any(RULES[code] in named for code in rules), f'the message names none of {[RULES[c] for c in rules]}: {done.stderr!r}')
         if rules == 'U':
-            self.assertIn('źródło:cel', done.stderr, 'an unresolvable target asks for an explicit refspec')
+            self.assertIn('source:target', done.stderr, 'an unresolvable target asks for an explicit refspec')
 
     def assert_allowed(self, done):
         self.assertEqual(done.returncode, 0, f'expected a pass; stderr: {done.stderr!r}')
-        self.assertNotIn('granica publikacji', done.stderr.lower())
+        self.assertNotIn('publish boundary', done.stderr.lower())
         self.assertEqual(failed_open(done), [], f'passed because a part failed: {done.stderr!r} {done.stdout!r}')
 
     def exceptions_log(self, repo='feat'):
@@ -632,9 +632,9 @@ class TableShape(unittest.TestCase):
 
 class FailOpenCanFail(unittest.TestCase):
     def test_every_fail_open_message_is_seen(self):
-        warning = json.dumps({'hookSpecificOutput': {'additionalContext': 'Uwaga (guard-commands): błąd blokady odczytu sekretów (X)'}})
-        for stdout, stderr, mark in (('', 'guard-commands: blad granicy publikacji, komenda przepuszczona', FAIL_OPEN[0]),
-                                     ('', 'guard-commands: blad hooka, komenda przepuszczona (X)', FAIL_OPEN[1]), (warning, '', FAIL_OPEN[2])):
+        warning = json.dumps({'hookSpecificOutput': {'additionalContext': 'Warning (guard-commands): error of the block on reading secrets (X)'}})
+        for stdout, stderr, mark in (('', 'guard-commands: publish boundary error, the command was let through', FAIL_OPEN[0]),
+                                     ('', 'guard-commands: hook error, the command was let through (X)', FAIL_OPEN[1]), (warning, '', FAIL_OPEN[2])):
             self.assertEqual(failed_open(subprocess.CompletedProcess([], 0, stdout, stderr)), [mark])
         source = HOOK.read_text(encoding='utf-8')
         self.assertEqual([mark for mark in FAIL_OPEN if mark not in source], [], 'the hook prints other words now')
@@ -644,12 +644,12 @@ class RuleNamesCanFail(unittest.TestCase):
     """Review S-2/1 m3: the check of the rule name fails when the name stands only outside the list of the refusal."""
 
     def test_merge_outside_the_list_is_not_a_named_rule(self):
-        planted = ('Zablokowano (guard-commands, granica publikacji): push tagów (--tags): git push --tags\n'
-                   'Wyjątek ... Dla merge powód musi zawierać cytat.')
-        self.assertEqual(named_rules(planted), ['push tagów'])
+        planted = ('Blocked (guard-commands, publish boundary): push of tags (--tags): git push --tags\n'
+                   'Exception ... For a merge the reason must contain a quote.')
+        self.assertEqual(named_rules(planted), ['push of tags'])
         self.assertNotIn(RULES['M'], named_rules(planted))
-        self.assertEqual(named_rules('Zablokowano (guard-commands, granica publikacji): push wymuszony, push na gałąź chronioną (main): x'),
-                         ['push wymuszony', 'push na gałąź chronioną'])
+        self.assertEqual(named_rules('Blocked (guard-commands, publish boundary): forced push, push on a protected branch (main): x'),
+                         ['forced push', 'push on a protected branch'])
 
 
 class PublishTable(HookRunner, unittest.TestCase):
@@ -664,11 +664,11 @@ class PublishTable(HookRunner, unittest.TestCase):
                         self.assert_refused(done, 'O')
                         self.assertEqual(named_rules(done.stderr), [RULES['O']], done.stderr)
                         self.assertIn(EXCEPT, done.stderr, 'the main session is told about the exception')
-                        self.assertIn('cytat', done.stderr.lower(), 'the exception needs a quote of the consent')
+                        self.assertIn('quote', done.stderr.lower(), 'the exception needs a quote of the consent')
                     elif refused_in(case, delivery):
                         self.assert_refused(done, case.rules)
                         self.assertIn(EXCEPT, done.stderr, 'the main session is told about the exception')
-                        self.assertRegex(done.stderr.lower(), r'polece\w*', 'the exception only after an explicit command of the user')
+                        self.assertRegex(done.stderr.lower(), r'\bcommand of the user\b', 'the exception only after an explicit command of the user')
                     else:
                         self.assert_allowed(done)
 
@@ -786,8 +786,8 @@ class PublishException(HookRunner, unittest.TestCase):
     def test_merge_without_a_quote_says_why(self):
         done = self.hook(EXCEPT + "='scalam' gh pr merge 5", self.publish('direct'))
         self.assert_refused(done, 'M')
-        self.assertIn('cytat', done.stderr.lower(), 'the message asks for the quote of the consent of the user')
-        self.assertRegex(done.stderr.lower(), r'polece\w*')
+        self.assertIn('quote', done.stderr.lower(), 'the message asks for the quote of the consent of the user')
+        self.assertRegex(done.stderr.lower(), r'\bcommand of the user\b')
 
     def test_every_refused_row_of_the_table_passes_with_a_quoted_reason(self):
         """The prefix lifts every rule of the boundary in the main session (merge rules with a quote); the controls are the refusals of the table."""
@@ -1118,7 +1118,7 @@ class PublishDirectOtherBranch(HookRunner, unittest.TestCase):
                 self.assert_allowed(self.hook(reason + command, self.publish('pr', 'develop')))   # `pr`: as before, no quote asked
                 done = self.direct(reason + command)
                 self.assert_refused(done, 'O')
-                self.assertIn('nie zawiera cytatu', done.stderr)
+                self.assertIn('does not contain a quote', done.stderr)
 
     def test_the_exception_needs_a_quote(self):
         self.assert_refused(self.direct(EXCEPT + "='push na main' git push origin main"), 'O')

@@ -243,7 +243,7 @@ class Substitutions(unittest.TestCase):
         done = subprocess.run([sys.executable, str(HOOK), '--mode', 'off'], input=json.dumps(payload), capture_output=True, text=True, timeout=30,
                               cwd=root, env={**os.environ, 'HOME': str(root), 'USERPROFILE': str(root)})
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn('bramka push', done.stderr)
+        self.assertIn('push gate', done.stderr)
 
 
 class Classifier(unittest.TestCase):
@@ -305,7 +305,7 @@ class Protocol(unittest.TestCase):
     def test_a_refused_push_is_exit_2_with_the_way_out(self):
         done = self.run_hook('gitleaks detect --no-git | tail -3; git commit -m x; git push')
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn('bramka push', done.stderr)
+        self.assertIn('push gate', done.stderr)
         self.assertIn('&&', done.stderr)
         self.assertIn('SKILLSYNC_GUARD_EXCEPT', done.stderr)
         self.assertEqual(done.stdout, '')
@@ -318,13 +318,13 @@ class Protocol(unittest.TestCase):
         for command, tool in (('gitleaks detect --no-git && git push', 'Bash'), ('git push', 'Bash'), ('gitleaks detect | tail; git push', 'Read')):
             done = self.run_hook(command, tool=tool)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertNotIn('blad hooka', done.stderr)
+            self.assertNotIn('hook error', done.stderr)
 
     def test_the_exception_passes_and_says_nothing(self):
         done = self.run_hook(EXCEPTED)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotIn('bramka push', done.stderr)
-        self.assertNotIn('blad hooka', done.stderr)
+        self.assertNotIn('push gate', done.stderr)
+        self.assertNotIn('hook error', done.stderr)
 
 
 if __name__ == '__main__':

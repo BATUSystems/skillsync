@@ -30,16 +30,16 @@
   "second_settings_backup": null,
   "second_settings_local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ],\n    \"deny\": [\n      \"Read(./.env)\"\n    ]\n  },\n  \"env\": {\n    \"ZMIENNA\": \"wartość-ą\"\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"matcher\": \"\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo obcy-stop-ż\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo obcy-pre\"\n          }\n        ]\n      }\n    ],\n    \"Notification\": [\n      {\n        \"matcher\": \"\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo obcy-notify\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
   "second_stdout": [
-    "[warn] <PROJECT>/.claude/settings.local.json jest śledzony przez git, pomijam zapis",
-    "[warn] <PROJECT>/.claude/settings.local.json jest śledzony przez git, pomijam zapis",
-    "[warn] <PROJECT>/.claude/settings.local.json jest śledzony przez git, pomijam zapis"
+    "[warn] <PROJECT>/.claude/settings.local.json is tracked by git, skipping write",
+    "[warn] <PROJECT>/.claude/settings.local.json is tracked by git, skipping write",
+    "[warn] <PROJECT>/.claude/settings.local.json is tracked by git, skipping write"
   ],
   "settings_backup": null,
   "settings_local": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(ls:*)\"\n    ],\n    \"deny\": [\n      \"Read(./.env)\"\n    ]\n  },\n  \"env\": {\n    \"ZMIENNA\": \"wartość-ą\"\n  },\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"matcher\": \"\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo obcy-stop-ż\"\n          }\n        ]\n      }\n    ],\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo obcy-pre\"\n          }\n        ]\n      }\n    ],\n    \"Notification\": [\n      {\n        \"matcher\": \"\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"echo obcy-notify\"\n          }\n        ]\n      }\n    ]\n  }\n}\n",
   "stdout": [
-    "[warn] <PROJECT>/.claude/settings.local.json jest śledzony przez git, pomijam zapis",
-    "[warn] <PROJECT>/.claude/settings.local.json jest śledzony przez git, pomijam zapis",
-    "[warn] <PROJECT>/.claude/settings.local.json jest śledzony przez git, pomijam zapis"
+    "[warn] <PROJECT>/.claude/settings.local.json is tracked by git, skipping write",
+    "[warn] <PROJECT>/.claude/settings.local.json is tracked by git, skipping write",
+    "[warn] <PROJECT>/.claude/settings.local.json is tracked by git, skipping write"
   ],
   "top_level_keys": [
     "permissions",

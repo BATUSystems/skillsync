@@ -20,7 +20,7 @@ tracker` daje stały `reason`. Maskowanie po wartości zmiennej tu nie wystarcza
 
 **Reguła:**
 - `reason` w `BLOCKED` to stały tekst zapisany w kodzie. Dla `OSError`, błędu configu, błędu odczytu rejestru i błędu
-  zapisu używaj stałych komunikatów (np. „Błąd odczytu pliku”, „Konfiguracja maszyny jest nieczytelna”).
+  zapisu używaj stałych komunikatów (np. `File read error`, `Machine config is unreadable`).
 - Komunikat z `ValueError` wolno przekazać tylko wtedy, gdy sam jest stałym tekstem zbudowanym w kodzie. Wyjątki
   z bibliotek (`yaml`, `json`, `OSError`) nie przechodzą do wyniku.
 - Test: `reason` nie zawiera `str(base)`, ścieżki katalogu, ani fragmentu pliku. Dla każdego błędu z listy

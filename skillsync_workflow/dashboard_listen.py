@@ -124,7 +124,7 @@ def machine_section():
         raise ValueError(f'machine config {path}: cannot be read; fix it or the dashboard: setting is unknown') from None
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError:
+    except Exception:   # also ValueError, KeyError… of a bad tag or date, with the value in the message
         raise ValueError(f'machine config {path}: not valid YAML; fix it or the dashboard: setting is unknown') from None
     if data is None:
         return None

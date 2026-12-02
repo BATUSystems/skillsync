@@ -318,14 +318,27 @@ class EnglishHttp(HttpCase):
 
 
 class Keywords(unittest.TestCase):
-    def test_risky_sections_stay_polish_until_aliases(self):
+    def test_risky_sections_in_both_languages(self):
+        for heading in ('Contracts', 'Migration', 'Data'):
+            self.assertEqual(dashboard.risky_sections(f'# S\n\n## {heading}\n\nThe export API changes.\n'), [heading])
+            self.assertEqual(dashboard.risky_sections(f'# S\n\n## {heading}\n\nNot applicable.\n'), [])
+        self.assertEqual(dashboard.risky_sections('# S\n\n## Data flow\n\nA to B.\n'), [])
         self.assertEqual(dashboard.risky_sections('# S\n\n## Kontrakty\n\nThe export API changes.\n'), ['Kontrakty'])
         self.assertEqual(dashboard.risky_sections('# S\n\n## Dane\n\nNot applicable.\n'), [])
         self.assertEqual(dashboard.risky_sections('# S\n\n## Migracja\n\nnie dotyczy\n'), [])
 
-    def test_pre_implement_sections_stay_polish_until_aliases(self):
-        found = status.pre_implement_sections('# S\n\n## Kontrakty\n\nNew endpoint.\n\n## Migracja\n\nNot applicable.\n')
-        self.assertEqual(len(found), 1, found)
+    def test_pre_implement_sections_of_a_mixed_spec(self):
+        found = status.pre_implement_sections('# S\n\n## Contracts\n\nNew endpoint.\n\n## Migracja\n\nNot applicable.\n')
+        self.assertEqual(found, ['Contracts'])
+
+    def test_the_status_page_warns_about_an_english_spec(self):
+        spec = {'exists': True, 'status': 'draft', 'path': 'docs/specs/x.md'}
+        for lang in ('pl', 'en'):
+            for title, warned in (('Contracts', True), ('Data flow', False)):
+                risky = dashboard.risky_sections(f'# S\n\n## {title}\n\nA new field.\n')
+                warning = dashboard.compute_acts(spec, None, {}, [], {'risky': risky}, lang)[0]['warning']
+                expected = i18n.t(lang, 'srv.act.preImplementWarning', sections=title) if warned else None
+                self.assertEqual(warning, expected, f'{lang} {title}')
 
     def test_waiting_marker(self):
         self.assertEqual(dashboard.wait_marker('09:05 spec ready; waiting: GO plan'), 'GO plan')
@@ -412,7 +425,9 @@ class StatusKeywordsAndTexts(ProjectCase):
         self.assertEqual(english['verdict'], 'NEEDS_CHANGES')
         self.assertEqual(english['warning'], 'pre-implement: verdict NEEDS_CHANGES (.skillsync/runs/r1/pre-implement.md); '
                                              'resolve the findings before "GO implement"')
-        polish = status.pre_implement_state(self.root, SPEC_REL, plan, 'draft')
+        # K19/R6: the default language of the JSON fields is English (no machine language involved)
+        self.assertEqual(status.pre_implement_state(self.root, SPEC_REL, plan, 'draft')['warning'], english['warning'])
+        polish = status.pre_implement_state(self.root, SPEC_REL, plan, 'draft', lang='pl')
         self.assertTrue(polish['warning'].startswith('pre-implement: werdykt NEEDS_CHANGES'), polish)
         shutil.rmtree(self.root / '.skillsync')
         self.assertTrue(status.pre_implement_state(self.root, SPEC_REL, plan, 'draft', lang='en')['warning'].startswith('no pre-implement:'))
@@ -429,7 +444,7 @@ class StatusKeywordsAndTexts(ProjectCase):
 
 
 class CatalogUse(unittest.TestCase):
-    SOURCES = ('dashboard.py', 'dashboard_attach.py', 'dashboard_detach.py', 'dashboard_http.py', 'dashboard_ports.py', 'dashboard_token.py', 'status.py')   # kontrakt U-3a: dashboard_ports czyta katalog
+    SOURCES = ('dashboard.py', 'dashboard_attach.py', 'dashboard_detach.py', 'dashboard_http.py', 'dashboard_ports.py', 'dashboard_token.py', 'language_cli.py', 'status.py')   # kontrakt U-3a: dashboard_ports czyta katalog
 
     @staticmethod
     def used():

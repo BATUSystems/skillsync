@@ -40,7 +40,7 @@ def validate_delivery_mode(manifest):
     errors, warnings = [], []
     manifest = manifest if isinstance(manifest, dict) else {}
     if 'delivery' not in manifest:
-        return errors, ['delivery.mode: brak, domyślnie pr']
+        return errors, ['delivery.mode: missing, defaults to pr']
     section = manifest['delivery']
     if not isinstance(section, dict):
         return ['delivery: must be a mapping'], warnings
@@ -49,7 +49,7 @@ def validate_delivery_mode(manifest):
             warnings.append(f'delivery.{key}: unknown key (known: {", ".join(KNOWN_KEYS)})')
     mode_valid = False
     if 'mode' not in section:
-        warnings.append('delivery.mode: brak, domyślnie pr')
+        warnings.append('delivery.mode: missing, defaults to pr')
     elif section['mode'] is None:
         errors.append('delivery.mode: key present without a value (use pr or direct)')
     elif not isinstance(section['mode'], str) or section['mode'] not in MODES:
@@ -61,7 +61,7 @@ def validate_delivery_mode(manifest):
         if problem:
             errors.append(f'delivery.base: {problem}')
     elif mode_valid and section['mode'] == 'direct':
-        warnings.append('delivery.base: brak przy mode direct (CP zatrzyma się, agent zapyta o gałąź bazową)')
+        warnings.append('delivery.base: missing with mode direct (CP will stop, the agent will ask for the base branch)')
     return errors, warnings
 
 

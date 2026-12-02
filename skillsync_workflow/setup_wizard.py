@@ -1,9 +1,14 @@
 """`skillsync setup`: machine setup wizard on top of the layer commands (INST-1).
 
-Adds the core layer (tag = installed version), optionally one organisation layer (after an access check),
+Sets the language key of the machine config (`--language`, or a question in interactive mode; empty answer = nothing is
+saved), adds the core layer (tag = installed version), optionally one organisation layer (after an access check),
 makes sure a `layer_rules` entry covers the projects, installs shell completion in-process (step `completion`, never
 blocking: a failure is `skipped` plus a warning; `SKILLSYNC_NO_COMPLETION` and `--dry-run` are honoured) and runs `layers check`. Idempotent: a second run with the
 same arguments changes nothing. It only calls `layers add|use|check`; no layer logic lives here.
+
+The questions come from the catalog (`setup.*`, `data/i18n/<lang>.setup.json`) in the language of the run: `--language` >
+machine config key > the answer to the language question > English (K4, Q14). The report (step details, warnings, `next`)
+is diagnostics and stays English (Q5).
 """
 import json
 import os
@@ -13,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import __version__
+from . import __version__, i18n, language_cli
 from .fsutil import rmtree_force
 
 DEFAULT_CORE_SOURCE = 'https://github.com/BATUSystems/skillsync'
@@ -28,6 +33,9 @@ def register(subparsers):
                                    description='Set up this machine: register the core layer, optionally an organisation layer with project rules, then run a final check. '
                                                'Idempotent; writes the machine config and layer checkouts (nothing with --dry-run).')
     parser.add_argument('--yes', action='store_true', help='Never ask questions; use flags and defaults')
+    # no `choices`: an unsupported value is answered with a BLOCKED report, not with a usage error
+    parser.add_argument('--language', metavar='pl|en',
+                        help='Language of the texts a human sees, one of pl, en (written to the machine config key `language`)')
     parser.add_argument('--dry-run', action='store_true', help='Show the plan (and check access); write nothing')
     parser.add_argument('--core-source', default=DEFAULT_CORE_SOURCE, metavar='URL',
                         help='Repository of the core layer (default: %(default)s)')
@@ -68,6 +76,11 @@ class _Run:
         self.warnings = []
         self.dry = bool(args.dry_run)
         self.interactive = bool(not args.yes and sys.stdin is not None and sys.stdin.isatty())
+        self.language = i18n.NO_PROJECT_LANGUAGE   # of the questions; settled in `run_setup` and by the language question
+
+    def text(self, key, **params):
+        """A text of the wizard from the catalog, in the language of this run."""
+        return i18n.t(self.language, key, **params)
 
     def step(self, name, result, detail, **extra):
         self.steps.append({'step': name, 'result': result, 'detail': detail, **extra})
@@ -94,12 +107,21 @@ class _Run:
 def run_setup(args):
     from . import layers
     run = _Run(args)
+    flag = getattr(args, 'language', None)
+    if flag is not None and flag not in i18n.SUPPORTED_LANGUAGES:   # before the first write (the email step writes git config)
+        reason = f"--language must be one of {', '.join(i18n.SUPPORTED_LANGUAGES)} (got {i18n._safe(flag)!r})"
+        run.step('language', 'blocked', reason)
+        return _report(run, 'BLOCKED', reason=reason)
+    # flag > machine key > English (no project here); the warnings of a bad key are reported by the language step
+    run.language = i18n.effective_language(flag=flag, with_project=False)[0]
     try:
         _email_step(run)
         config = layers.load_machine_config()
     except layers.LayerError as exc:
         return _report(run, 'BLOCKED', reason=str(exc))
-    _core_step(run, layers, config)
+    _language_step(run)
+    if not run.blocked():
+        _core_step(run, layers, config)
     org_id = None
     if not run.blocked():
         config = layers.load_machine_config()
@@ -150,7 +172,7 @@ def _email_step(run):
     if email:
         run.step('author-email', 'unchanged', 'git user.email is set')
         return
-    answer = run.ask('Commit author address (git user.email)', '') if not run.dry else ''
+    answer = run.ask(run.text('setup.ask.authorEmail'), '') if not run.dry else ''
     if answer and '@' in answer:
         done = _git_global('config', '--global', 'user.email', answer)
         if done is not None and done.returncode == 0:
@@ -161,6 +183,48 @@ def _email_step(run):
                         'added, so its `authors` list is empty. Run `git config --global user.email "<address>"` and '
                         'then `skillsync layers check`; add the address under `leakguard.targets.<id>.authors` in the '
                         'machine config if needed.')
+
+
+def _language_step(run):
+    """The machine config key `language`: `--language` sets it; without a flag and a valid key an interactive run asks
+    (an empty or unsupported answer saves nothing and the wizard stays English; projects follow their manifest, default pl).
+    A supported answer is also the language of the questions that follow (also with `--dry-run`)."""
+    flag = getattr(run.args, 'language', None)
+    current, found = i18n.machine_language()
+    run.warnings.extend(found)
+    value = flag
+    if value is None:
+        if current:
+            run.step('language', 'unchanged', f'the language of this machine is already set: {current}')
+            return
+        if not run.interactive:
+            run.step('language', 'skipped', 'no language requested')
+            return
+        answer = run.ask(run.text('setup.ask.language'), '').strip().lower()
+        if answer not in i18n.SUPPORTED_LANGUAGES:
+            if answer:
+                run.warnings.append('The answer to the language question is not pl or en, so nothing was saved; '
+                                    'set it with `skillsync language set pl|en`.')
+            run.step('language', 'skipped', 'no language saved')
+            return
+        value = run.language = answer
+    if value == current:
+        run.step('language', 'unchanged', f'the language of this machine is already {value}')
+        return
+    if run.dry:
+        run.step('language', 'planned', f'would set the language of this machine to {value}')
+        return
+    from . import layers
+    try:
+        edited = language_cli.write_language(value)
+    except layers.LayerError as exc:
+        run.step('language', 'blocked', str(exc))
+        return
+    run.warnings.extend(edited.get('acl_warnings', []))
+    if edited['rewritten']:
+        run.warnings.append('The machine config was rewritten as a whole (comments may be gone; the backup keeps them).')
+    backup = f' (backup: {edited["backup"]})' if edited['backup'] else ''
+    run.step('language', 'done', f'language of this machine set to {value}{backup}')
 
 
 def _core_step(run, layers, config):
@@ -183,6 +247,7 @@ def _core_step(run, layers, config):
                 'pass an existing tag, branch or commit with --core-ref.') if report.get('code') == 'unknown-ref' else ''
         run.step('core', 'blocked', reason + hint)
         return
+    run.warnings.extend(report.get('warnings', []))
     run.step('core', 'done', f'core layer added at {ref}')
 
 
@@ -232,12 +297,12 @@ def _org_step(run, layers, config):
     org_id = run.args.org
     source = run.args.org_source
     if not org_id and run.interactive:
-        org_id = run.ask('Organisation layer id (empty = none)', '') or None
+        org_id = run.ask(run.text('setup.ask.orgId'), '') or None
     if not org_id:
         run.step('org', 'skipped', 'no organisation layer requested')
         return None   # existing organisation layers and their rules are left alone
     if not source:
-        source = run.ask(f'Repository URL of the {org_id} layer', '') or None
+        source = run.ask(run.text('setup.ask.orgSource', org=org_id), '') or None
     existing = config.layers.get(org_id)
     if existing is not None:
         if existing.kind != 'org' or (source and existing.source != source):
@@ -265,6 +330,7 @@ def _org_step(run, layers, config):
                        'machine config) and run setup again.')
         run.step('org', 'blocked', reason)
         return None
+    run.warnings.extend(report.get('warnings', []))
     run.step('org', 'done', f'organisation layer {org_id} added (read-only)')
     return org_id
 
@@ -285,6 +351,7 @@ def _rule_step(run, layers, org_id):
             run.step('rule', 'done', 'default rule `**: [core]` added')
         else:
             run.step('rule', 'unchanged', 'the config already has layer_rules')
+        run.warnings.extend(report.get('warnings', []))
         return
     globs = run.args.match
     if not globs:
@@ -294,7 +361,7 @@ def _rule_step(run, layers, org_id):
             run.step('rule', 'blocked', 'the config already has layer_rules: pass --match <glob> to say which projects '
                      f'use {org_id}')
             return
-        answer = run.ask('Project path glob for the organisation layer', '**')
+        answer = run.ask(run.text('setup.ask.ruleGlob'), '**')
         globs = [answer or '**']
     if org_id in {item for rule in config.rules for item in rule['use']} and not run.args.match:
         run.step('rule', 'unchanged', f'a layer_rules entry already uses {org_id}')
