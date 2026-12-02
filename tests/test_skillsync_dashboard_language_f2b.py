@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from layers_helpers import guard_real_state  # noqa: E402
+import tmp_paths  # noqa: E402
 from serve_start import bind_free, start_serve  # noqa: E402
 from skillsync_workflow import dashboard, dashboard_detach as detach, dashboard_http as srv, dashboard_token, i18n, status as status_core  # noqa: E402
 from tests import test_skillsync_dashboard_detach as detach_tests  # noqa: E402  (moduł, nie klasy: bez dublowania testów)
@@ -61,7 +62,7 @@ class Machine(unittest.TestCase):
         self.root = self.project('proj')
 
     def project(self, name, manifest=None, machine=None, spec=SPEC):
-        root = self.base / name
+        root = tmp_paths.child(self.base, name)
         (root / 'docs' / 'specs').mkdir(parents=True, exist_ok=True)
         (root / '.skillsync' / 'runs' / RUN).mkdir(parents=True, exist_ok=True)
         (root / '.github').mkdir(exist_ok=True)
@@ -569,7 +570,7 @@ class ConsentOverHttpBoard(Machine):
         def leaky(root, rel, action, folder, **kwargs):
             report = original(root, rel, action, folder, **kwargs)
             if i18n.machine_language()[0] == 'en':
-                path = Path(root) / rel
+                path = tmp_paths.descend(root, rel)
                 path.write_bytes(path.read_bytes().replace(b'Status: approved', b'Status: zatwierdzony'))
             return report
 

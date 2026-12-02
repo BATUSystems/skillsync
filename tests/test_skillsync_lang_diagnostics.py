@@ -1,8 +1,8 @@
 """Diagnostics of the language (CORE-2400-LANG, F3c; spec K4-K8, K17, Q8 A; plan F3c).
 
 `language-mismatch` is judged against the EFFECTIVE language of the texts (machine key beats manifest), the hint names the machine key
-`language` (never `language set`, which arrives only in F6); `manifest-language-without-layer` (doctor) warns for an explicit manifest `en`
-without an active English layer; `doctor` lists the skills that stay Polish (Q8 A); `status` repeats the mismatch best-effort; `watch` sees the
+`language` (never `language set`, which arrives only in F6); `manifest-language-without-layer` (doctor) warns for an explicit manifest `en` when the English layer cannot be attached to the files tracked in
+the repository (F4a: they get it by the manifest key, not the machine key); `doctor` lists the skills that stay Polish (Q8 A); `status` repeats the mismatch best-effort; `watch` sees the
 attached translation layer whatever the key says (K17) and the derived composites in `composed/.en`.
 Every negative assertion has a positive control in the same test (a project of the same shape that DOES warn).
 """
@@ -146,38 +146,71 @@ class MismatchAgainstEffectiveLanguageTest(DiagnosticsCase):
 
 
 class ManifestLanguageWithoutLayerTest(DiagnosticsCase):
-    CODE = 'no English translation layer is active'
+    """K6, K16 after F4a: a file tracked in the shared repository gets the translation layer by the MANIFEST key (Z4, L2 A), whatever the
+    machine key says; so `manifest-language-without-layer` is a warning only when the layer cannot be attached to such a file (no
+    `layers/core-en` in the core checkout, `isolation.allowed_layers` without `core-en`), never because the machine key is missing."""
+    CODE = 'cannot be attached to the files tracked in the repository'
 
-    def test_an_explicit_manifest_en_without_an_active_layer_warns_in_doctor(self):
+    def warns(self, name, machine, **manifest):
+        self.configure(language=machine, **manifest.pop('config', {}))
+        return self.reasons(self.doctor(self.manifest_project(name, **manifest)), self.CODE)
+
+    def test_an_explicit_manifest_en_where_the_layer_cannot_be_attached_warns_in_doctor(self):
+        self.checkout(translation=False)
+        for machine in (None, 'pl', 'en'):
+            with self.subTest(machine=machine):
+                found = self.warns(f'm-{machine}', machine, language='en')
+                self.assertEqual([(item['level'], item['path']) for item in found], [('warning', MANIFEST)], found)
+                self.assertIn('stay in Polish', found[0]['reason'])
+        # control: the same projects with a valid layers/core-en in the checkout do not warn at all
+        self.checkout()
+        for machine in (None, 'pl', 'en'):
+            with self.subTest(control=machine):
+                self.assertEqual(self.warns(f'c-{machine}', machine, language='en'), [])
+
+    def test_an_explicit_manifest_en_with_the_layer_attachable_is_quiet_for_machine_none_and_pl(self):
+        """The old contract (a warning because the machine key is not `en`) is gone: the manifest key attaches the layer to tracked files."""
         self.checkout()
         for machine in (None, 'pl'):
             with self.subTest(machine=machine):
-                self.configure(language=machine)
-                found = self.reasons(self.doctor(self.manifest_project(f'm-{machine}', language='en')), self.CODE)
-                self.assertEqual([(item['level'], item['path']) for item in found], [('warning', MANIFEST)], found)
+                self.assertEqual(self.warns(f'q-{machine}', machine, language='en'), [])
+        # positive control: the very same projects DO warn once the checkout has no layer
+        import shutil
+        shutil.rmtree(descend(self.base, 'layers/core-en'))
+        self.assertEqual(len(self.warns('q-ctl', None, language='en')), 1)
 
-    def test_no_warning_without_the_key_or_with_the_layer_active_or_for_pl(self):
+    def test_isolation_without_core_en_warns_and_with_it_does_not(self):
         self.checkout()
+        found = self.warns('i-no', None, language='en', config={'isolation': {'allowed_layers': ['core']}})
+        self.assertEqual(len(found), 1, found)
+        self.assertIn('allowed_layers', found[0]['reason'])
+        self.assertEqual(self.warns('i-yes', None, language='en', config={'isolation': {'allowed_layers': ['core', 'core-en']}}), [])
+
+    def test_no_warning_without_the_key_or_for_pl_and_the_control_warns(self):
+        self.checkout(translation=False)
         self.configure(language=None)
         control = self.reasons(self.doctor(self.manifest_project('c-en', language='en')), self.CODE)
-        self.assertEqual(len(control), 1)  # positive control: this machine does warn for en
+        self.assertEqual(len(control), 1)  # positive control: this checkout does warn for en
         self.assertEqual(self.reasons(self.doctor(self.manifest_project('c-none')), self.CODE), [])
         self.assertEqual(self.reasons(self.doctor(self.manifest_project('c-pl', language='pl')), self.CODE), [])
-        self.configure(language='en')
-        self.assertEqual(self.reasons(self.doctor(self.manifest_project('c-en2', language='en')), self.CODE), [])
+        self.configure(language='en')   # the machine key does not change the verdict for the manifest key en
+        self.assertEqual(len(self.reasons(self.doctor(self.manifest_project('c-en2', language='en')), self.CODE)), 1)
+        self.assertEqual(self.reasons(self.doctor(self.manifest_project('c-none2')), self.CODE), [])
 
-    def test_machine_en_with_a_failed_attachment_does_not_say_the_key_is_missing(self):
+    def test_machine_en_with_a_failed_attachment_names_the_cause_not_the_missing_key(self):
         self.checkout(translation=False)
         self.configure(language='en')
         found = self.reasons(self.doctor(self.manifest_project('m-fail', language='en')), self.CODE)
         self.assertEqual(len(found), 1, found)
         reason = found[0]['reason']
-        self.assertIn('is set, but the layer core-en is not attached', reason)
-        self.assertIn('translation-layer-', reason)
+        self.assertIn('Translation layer core-en is not attached', reason)   # the cause of the attachment, as in the layer-set note
+        self.assertIn('layers/core-en', reason)
         self.assertNotIn('only for the machine key', reason)
-        self.configure(language=None)   # control: without the key the text names the key
+        self.assertNotIn('is set, but the layer core-en is not attached', reason)
+        self.configure(language=None)   # the same cause without the machine key: the text never blames the missing key
         control = self.reasons(self.doctor(self.manifest_project('m-nokey', language='en')), self.CODE)
-        self.assertIn('only for the machine key `language: en`', control[0]['reason'])
+        self.assertIn('Translation layer core-en is not attached', control[0]['reason'])
+        self.assertNotIn('only for the machine key', control[0]['reason'])
 
     def test_language_mismatch_with_machine_en_and_no_layer_points_at_the_layer_not_the_key(self):
         self.checkout(translation=False)
@@ -198,13 +231,26 @@ class ManifestLanguageWithoutLayerTest(DiagnosticsCase):
         self.assertEqual([item for item in report['findings'] if self.CODE in item], [])
 
     def test_the_translation_function_codes(self):
-        self.checkout()
+        self.checkout(translation=False)
         self.configure(language=None)
         layerset = self.resolve()
         self.assertEqual([i['code'] for i in translations.manifest_language_findings(layerset, 'en')], ['manifest-language-without-layer'])
         self.assertEqual(translations.manifest_language_findings(layerset, 'pl'), [])
-        self.configure(language='en')
-        self.assertEqual(translations.manifest_language_findings(self.resolve(), 'en'), [])
+        self.assertEqual(translations.manifest_language_findings(layerset, None), [])
+        self.checkout()   # a valid layers/core-en: attachable to tracked files whatever the machine key is
+        for machine in (None, 'pl', 'en'):
+            with self.subTest(machine=machine):
+                self.configure(language=machine)
+                self.assertEqual(translations.manifest_language_findings(self.resolve(f'f-{machine}'), 'en'), [])
+
+    def test_a_set_chosen_by_hand_or_without_a_rule_gives_no_finding(self):
+        self.checkout(translation=False)
+        self.configure(language=None)
+        control = translations.manifest_language_findings(self.resolve(), 'en')
+        self.assertEqual(len(control), 1)   # positive control
+        by_hand = layers.resolve_layers(self.project('byhand'), layers=[f'core={self.base / "library"}'])   # `--layer`: the set is not the rule's (origin != rule)
+        self.assertNotEqual(by_hand.origin, 'rule')
+        self.assertEqual(translations.manifest_language_findings(by_hand, 'en'), [])
 
 
 class UntranslatedSkillsInfoTest(DiagnosticsCase):

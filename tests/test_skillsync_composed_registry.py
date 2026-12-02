@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import layers_helpers as helpers  # noqa: E402
 from layers_helpers import ComposeCase, SKILL_TEXT, needs_os_symlinks, require_os_symlinks, tree_snapshot, write  # noqa: E402
+import tmp_paths  # noqa: E402
 from skillsync_workflow import cli, layers, quality  # noqa: E402
 
 FIXTURE_DIR = Path(__file__).resolve().parent / 'fixtures' / 'composed-registry' / 'release-2.1.0'
@@ -89,9 +90,9 @@ class RegistryCase(unittest.TestCase):
         return path
 
     def link(self, skill, target, host='.github'):
-        folder = self.project / host / 'skills'
+        folder = tmp_paths.descend(self.project, f'{host}/skills')
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / skill).symlink_to(target)
+        tmp_paths.child(folder, skill).symlink_to(target)
 
     def used(self, base=None, derived=None):
         value = {}
@@ -128,8 +129,8 @@ class DerivedLayoutTests(RegistryCase):
         digest = cli.composite_hash(files)
         derived = cli.build_composite('feature', files, IDS)
         plain = cli.build_composite('feature', files)
-        self.assertEqual(derived, self.composed / '.en' / 'feature' / digest)
-        self.assertEqual(plain, self.composed / 'feature' / digest)
+        self.assertEqual(derived, tmp_paths.descend(self.composed, f'.en/feature/{digest}'))
+        self.assertEqual(plain, tmp_paths.descend(self.composed, f'feature/{digest}'))
         self.assertTrue((derived / 'SKILL.md').is_symlink() and (plain / 'SKILL.md').is_symlink())
 
     def test_registered_hashes_read_the_file_of_the_variant(self):
@@ -183,7 +184,7 @@ class Layout(RegistryCase):
         return {f'{self.project}#core,org': {'feature': HASH_O3}, f'{self.project}#core,org,core-en': {'feature': HASH_EN}}
 
     def registry(self, name='.projects.json'):
-        path = self.composed / name
+        path = tmp_paths.child(self.composed, name)
         return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
 
     def links(self, project=None):
@@ -436,7 +437,7 @@ class TwoLinksGcInvariantTests(Layout):
         alias = self.work / 'alias-composed'
         alias.symlink_to(self.composed, target_is_directory=True)
         target2 = self.composite(self.composed, '5' * 64, skill='viaalias')
-        (folder / 'viaalias').symlink_to(alias / 'viaalias' / ('5' * 64))
+        (folder / 'viaalias').symlink_to(tmp_paths.descend(alias, 'viaalias/' + '5' * 64))
         self.link_run()
         self.assertTrue(target.is_dir() and target2.is_dir())
 
@@ -552,8 +553,8 @@ class RegistryContractTests(Layout):
         names = sorted(path.name for path in self.composed.iterdir() if path.name.startswith('.projects'))
         self.assertEqual(names, ['.projects.json', '.projects.lang.json'])
         for name in names:
-            self.assertTrue((self.composed / name).read_text().endswith('\n'))
-            self.assertNotIn('\r', (self.composed / name).read_text())
+            self.assertTrue(tmp_paths.child(self.composed, name).read_text().endswith('\n'))
+            self.assertNotIn('\r', tmp_paths.child(self.composed, name).read_text())
 
 
 @needs_os_symlinks
@@ -824,7 +825,7 @@ class GuardTests(unittest.TestCase):
                   'open(tmp, "w").write(sys.argv[2])\nos.replace(tmp, d + "/.projects.lang.json")\nprint(os.getpid())\n')
         done = subprocess.run([sys.executable, '-I', '-c', script, str(composed), json.dumps(entries)], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertFalse((composed / f'.projects.lang.json.tmp-{done.stdout.strip()}').exists())
+        self.assertFalse(tmp_paths.child(composed, f'.projects.lang.json.tmp-{done.stdout.strip()}').exists())
 
     def test_the_atomic_rewrite_by_another_process_without_a_change_of_a_temporary_project_is_not_a_difference(self):
         watched, composed = self.watched()
@@ -889,7 +890,7 @@ class DerivedViewsTests(ComposeCase):
         self.cache = helpers.composed_root()
 
     def linked(self, target, name='lnk'):
-        path = self.work / name
+        path = tmp_paths.child(self.work, name)
         path.symlink_to(target, target_is_directory=True)
         return path
 

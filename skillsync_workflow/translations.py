@@ -290,20 +290,19 @@ def language_findings(layerset, language, source=None):
 
 
 def manifest_language_findings(layerset, manifest_language, machine_language=None):
-    """Warning when the manifest says `en` (an explicit key) but no translation layer in `en` is active: the files tracked in the repository stay
-    in Polish (K6, K16). The reason of a missing attached layer is in the notes of the layer set (`translation-layer-*`). `machine_language` is the
-    language the machine key sets (None without a key): at `en` the key is not what is missing, the layer was not attached."""
-    if manifest_language != 'en' or any(layer.is_translation and layer.language == 'en' for layer in layerset.layers):
+    """Warning when the manifest says `en` (an explicit key) but the files tracked in the repository cannot get a translation layer in `en`
+    (K6, K16): the set of such a file is the set of the rule with the translation layer of the rule or `core-en` attached from the core
+    checkout (Z4, L2 A), whatever the machine key says. It is missing when the checkout has no valid `layers/core-en` or
+    `isolation.allowed_layers` does not list it; those files stay in Polish. `machine_language` is kept for the callers and not used."""
+    if manifest_language != 'en' or layerset.origin != 'rule':
         return []
-    if machine_language == 'en':
-        cause = ("the machine key `language: en` is set, but the layer core-en is not attached (see the warning `translation-layer-*` of the "
-                 "layer set: it needs `layers/core-en` in the core checkout and `isolation.allowed_layers` listing it)")
-    else:
-        cause = ("core-en is attached by `link` only for the machine key `language: en`, from `layers/core-en` of the core checkout and "
-                 "when `isolation.allowed_layers` lists it")
+    fileset, found = layers.file_layerset(layerset, 'en')
+    if any(layer.is_translation and layer.language == 'en' for layer in fileset.layers):
+        return []
+    cause = found[0]['message'] if found else 'there is no core layer with a directory layers/core-en in the rule'
     return [layers._finding('manifest-language-without-layer', 'warning',
-                            f"manifest language is 'en' but no English translation layer is active, so the files tracked in the repository stay in Polish "
-                            f"({cause})", None)]
+                            f"manifest language is 'en' but the translation layer core-en cannot be attached to the files tracked in the "
+                            f"repository, so they stay in Polish ({cause})", None)]
 
 
 def untranslated_skills(layerset, skills):

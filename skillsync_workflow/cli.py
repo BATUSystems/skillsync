@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import boundary, claude_manifest, guardhook, hooksync
+from . import boundary, claude_manifest, filestate, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
 from .common import (CONDITIONAL_SKILL_ALIASES, append_missing_lines, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
                      file_lines, is_excluded)
@@ -292,6 +292,162 @@ def config_layers(config: dict):
     return layerset
 
 
+FILESTATE_KEY = "_filestate"   # `filestate.ProjectFileState` of one project, computed once before the first write (Z4)
+FILESET_KEY = "_filesets"      # {(rel, local): FileSet} cache of the sets of the generated files of one project
+GITHUB_IGNORE_ENTRIES = ["copilot-instructions.md", "skills/"]
+CODEX_IGNORE_FILES = ["config.toml", "config.toml.skillsync-backup", "skillsync-instructions.md"]
+TEXT_FILE_RELS = (".github/copilot-instructions.md", "CLAUDE.md", ".cursor/rules/base.mdc", ".cursor/rules/project.mdc",
+                  ".codex/skillsync-instructions.md")
+
+
+def manifest_language_key(manifest) -> str | None:
+    """The manifest key `language` when it is `pl` or `en`, else None (no key or an unusable one: today's rules, L2)."""
+    value = manifest.get("language") if isinstance(manifest, dict) else None
+    return value if isinstance(value, str) and value in ("pl", "en") else None
+
+
+class FileSet:
+    """The set of layers a generated text file is built from (Z4): `layerset`; `project_set` is the set of the machine (what a local file
+    gets); `state` is the git state of the file (`filestate`); `dropped` are the ids the manifest key took out of the rule's set."""
+
+    def __init__(self, layerset, project_set, state, language, dropped=()):
+        self.layerset, self.project_set, self.state, self.language, self.dropped = layerset, project_set, state, language, tuple(dropped)
+
+    @property
+    def to_git(self) -> bool:
+        return self.state in filestate.TO_GIT
+
+
+def with_file_layers(config: dict, layerset) -> dict:
+    """Copy of `config` whose LayerSet is the set of one file. The composite usage (`COMPOSITES_KEY`) stays the very same dict, so
+    `update_composites` sees the entries of every variant of the project."""
+    result = dict(config)
+    result[LAYERSET_KEY] = layerset
+    return result
+
+
+def file_variant(project_set, layerset):
+    """`variant` argument of `skill_source`/adoption for the set of a file: `[]` (the set of the rule) or the ids of a derived set.
+    The same ids give the same registry key (K22)."""
+    ids = tuple(layerset.ids)
+    return [] if ids == tuple(layer.id for layer in _layers_module().rule_layers(project_set)) else ids
+
+
+def planned_gitignore(project_dir: Path, manifest: dict, config: dict, command: str = "link") -> list:
+    """`(directory of the .gitignore, entry)` the command is about to write (W9), from the same lists the writers use."""
+    planned = []
+
+    def add(directory, entries):
+        planned.extend((directory, entry) for entry in entries)
+
+    if command == "link":
+        add(".github", GITHUB_IGNORE_ENTRIES)
+        if manifest.get("cursor"):
+            add(".cursor/rules", ["*.mdc"])
+    if claude_enabled(manifest):
+        if not handwritten_claude_md(project_dir, manifest):
+            add("", ["CLAUDE.md"])
+        if command == "link":
+            try:
+                add(".claude", claude_gitignore_entries(manifest, config))
+            except ValueError:
+                pass
+    try:
+        if codex_enabled(manifest, config):
+            add(".codex", CODEX_IGNORE_FILES)
+    except ValueError:
+        pass
+    return planned
+
+
+def state_independent(manifest, config) -> bool:
+    """True when a file "to git" gets the very same set as a local one (the set of the machine), so its git state cannot change the output."""
+    project_set = config_layers(config)
+    chosen, _found = _layers_module().file_layerset(project_set, manifest_language_key(manifest))
+    return tuple(chosen.ids) == tuple(project_set.ids)
+
+
+def prepare_file_state(project_dir: Path, manifest: dict, config: dict, command: str = "link") -> None:
+    """Git state of the generated text files, asked once before the first write of `link` or `instructions` (Z4, W9); warns when a
+    manifest `en` cannot get its translation layer (K6, K16). `config` is the config of the project (`with_layers`)."""
+    config.pop(FILESET_KEY, None)
+    if state_independent(manifest, config):
+        config.pop(FILESTATE_KEY, None)   # no file can depend on its git state, so git is not asked (F4A-8)
+    else:
+        state = filestate.ProjectFileState(project_dir, planned_gitignore(project_dir, manifest, config, command))
+        state.prepare(TEXT_FILE_RELS)
+        config[FILESTATE_KEY] = state
+    if manifest_language_key(manifest) == "en":
+        from . import translations
+        for item in translations.manifest_language_findings(config_layers(config), "en"):
+            print(f"[warn] {project_dir}: {item['message']}")
+
+
+def file_set(project_dir: Path, manifest: dict, config: dict, rel: str, local: bool = False) -> FileSet:
+    """Set of layers of the generated text file `rel` (Z4, Q3 A, L2 A): a local file (ignored, outside git, or `local`) gets the set of the
+    machine; a file "to git" (tracked, untracked, state unknown) gets the set of the rule shaped by the manifest key `language`
+    (no key: the set of the rule, as before)."""
+    cache = config.setdefault(FILESET_KEY, {}) if isinstance(config, dict) else {}
+    found = cache.get((rel, local))
+    if found is not None:
+        return found
+    project_set = config_layers(config)
+    if local:
+        state = filestate.IGNORED
+    elif config.get(FILESTATE_KEY) is None and state_independent(manifest, config):
+        state = filestate.UNKNOWN   # the output does not depend on the state: git is not asked (F4A-8)
+    else:
+        states = config.get(FILESTATE_KEY)
+        if states is None or states.project_dir != Path(project_dir):
+            states = filestate.ProjectFileState(project_dir)
+            config[FILESTATE_KEY] = states
+        state = states.state(rel)
+    language = None
+    if state in filestate.LOCAL:
+        chosen, dropped = project_set, ()
+    elif state_independent(manifest, config):
+        chosen, dropped, language = project_set, (), manifest_language_key(manifest)
+    else:
+        language = manifest_language_key(manifest)
+        chosen, _found = _layers_module().file_layerset(project_set, language)
+        dropped = [item for item in _layers_module().rule_layers(project_set) if item.id not in chosen.ids]
+        dropped = [item.id for item in dropped]
+    result = FileSet(chosen, project_set, state, language, dropped)
+    cache[(rel, local)] = result
+    return result
+
+
+def generated_text(project_dir: Path, manifest: dict, config: dict, rel: str, render, header: str = "", local: bool = False, writable=None):
+    """`(text, keep)` of the generated text file `rel`: `render(layerset, quiet)` returns its body (None = nothing to write). `keep` (R4): the
+    file is not tracked, its state may flip between runs, and it is byte for byte the output of the other set (the machine's), so it is not
+    rewritten. A tracked file that changes because the manifest key `pl` takes a translation layer out of its set changes once and is announced
+    (O3 A)."""
+    fs = file_set(project_dir, manifest, config, rel, local)
+    body = render(fs.layerset, False)
+    if body is None:
+        return None, False
+    text = header + body
+    target = project_dir / rel
+    try:
+        current = _normalized_bytes(target.read_bytes()) if target.is_file() else None
+    except OSError:
+        current = None
+    wanted = _normalized_bytes(text.encode("utf-8"))
+    if current is None or current == wanted:
+        return text, False
+    if fs.state in (filestate.UNTRACKED, filestate.UNKNOWN) and fs.layerset is not fs.project_set:
+        other = render(fs.project_set, True)
+        if other is not None and current == _normalized_bytes((header + other).encode("utf-8")):
+            return text, True
+    if fs.to_git and fs.language == "pl" and fs.dropped:
+        other = render(fs.project_set, True) if fs.layerset is not fs.project_set else None
+        caused = other is not None and current == _normalized_bytes((header + other).encode("utf-8"))
+        if caused and (writable is None or writable()):
+            print(f"[warn] {target}: the file is in the shared repository, so it is generated for the manifest language 'pl' without the "
+                  f"translation layer {', '.join(fs.dropped)}; it changes once now, check it with `git diff`")
+    return text, False
+
+
 SAFE_SKILL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
@@ -398,7 +554,7 @@ def add_gitignore_entries(gitignore_path: Path, entries: list[str], dry_run: boo
 
 
 def ensure_gitignore(github_dir: Path, dry_run: bool = False) -> None:
-    entries = ["copilot-instructions.md", "skills/"]
+    entries = list(GITHUB_IGNORE_ENTRIES)
     if not is_tracked(github_dir / ".skillsync.yaml"):   # a manifest tracked by git is not ignored (D5 B1); an existing entry stays
         entries.append(".skillsync.yaml")
     add_gitignore_entries(github_dir / ".gitignore", entries, dry_run)
@@ -456,22 +612,25 @@ def build_instructions(project_dir: Path, manifest: dict, config: dict, dry_run:
     if not template_name:
         return
 
-    layerset = config_layers(config)
     merge_list = list(instructions.get("merge") or [])
     names = merge_list + [template_name]
 
-    parts = []
-    for name in names:
-        text = read_instruction(layerset, name)
-        if text is None:
-            print(f"[warn] Missing instructions template: {missing_instruction(layerset, name)}")
-            continue
-        parts.append(text)
+    def render(layerset, quiet):
+        parts = []
+        for name in names:
+            text = read_instruction(layerset, name)
+            if text is None:
+                if not quiet:
+                    print(f"[warn] Missing instructions template: {missing_instruction(layerset, name)}")
+                continue
+            parts.append(text)
+        if not parts:
+            return None
+        return apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
 
-    if not parts:
+    content, keep = generated_text(project_dir, manifest, config, ".github/copilot-instructions.md", render)
+    if content is None or keep:
         return
-
-    content = apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
 
     target = project_dir / ".github" / "copilot-instructions.md"
     boundary.check(target)
@@ -497,12 +656,14 @@ def handwritten_claude_md(project_dir: Path, manifest: dict) -> bool:
 
 
 def claude_md_content(project_dir: Path, manifest: dict, config: dict, quiet: bool = False,
-                      ignore_handwritten: bool = False) -> str | None:
+                      ignore_handwritten: bool = False, rel: str = "CLAUDE.md", layerset=None) -> str | None:
     """Body of the generated CLAUDE.md (without header), or None when nothing is generated
-    (also handwritten CLAUDE.md, unless `ignore_handwritten`)."""
+    (also handwritten CLAUDE.md, unless `ignore_handwritten`). `layerset`: the set of the file (Z4); without it the set of `rel`
+    (`AGENTS.md` is written only when ignored, so it is always local)."""
     instructions = manifest.get("instructions") or {}
     template_name = instructions.get("template")
-    layerset = config_layers(config)
+    if layerset is None:
+        layerset = file_set(project_dir, manifest, config, rel, local=rel == "AGENTS.md").layerset
     merge_list = list(instructions.get("merge") or [])
     if not template_name and not merge_list and has_feature(manifest, config):
         merge_list = ["_base"]
@@ -543,18 +704,26 @@ def build_claude_md(project_dir: Path, manifest: dict, config: dict, dry_run: bo
     # body lives in AGENTS.md and CLAUDE.md only imports it.
     if not claude_enabled(manifest):
         return
-    content = claude_md_content(project_dir, manifest, config)
-    if content is None:
-        return
     target = project_dir / "CLAUDE.md"
     if mode == "agents":
-        content = CLAUDE_IMPORT
+        if claude_md_content(project_dir, manifest, config, rel="AGENTS.md") is None:
+            return
+        text, keep = CLAUDE_MD_HEADER + CLAUDE_IMPORT, False
+    else:
+        text, keep = generated_text(project_dir, manifest, config, "CLAUDE.md",
+                                    lambda layerset, quiet: claude_md_content(project_dir, manifest, config, quiet=quiet, layerset=layerset),
+                                    header=CLAUDE_MD_HEADER)
+        if text is None:
+            return
     boundary.check(target)
+    if keep:
+        ensure_root_gitignore(project_dir, dry_run=dry_run)
+        return
     if dry_run:
         print(f"[dry-run] Would write: {target}")
         ensure_root_gitignore(project_dir, dry_run=dry_run)
         return
-    boundary.write_text(target, CLAUDE_MD_HEADER + content)
+    boundary.write_text(target, text)
     ensure_root_gitignore(project_dir, dry_run=dry_run)
 
 
@@ -713,7 +882,7 @@ def write_agents_block(project_dir: Path, manifest: dict, config: dict, dry_run:
     if not (claude_imports or codex):
         return "inline"
     # Warnings come from build_claude_md when Claude renders; otherwise from here.
-    content = claude_md_content(project_dir, manifest, config, quiet=claude_imports, ignore_handwritten=True)
+    content = claude_md_content(project_dir, manifest, config, quiet=claude_imports, ignore_handwritten=True, rel="AGENTS.md")
     if content is None:
         return "inline"
     target = project_dir / "AGENTS.md"
@@ -894,18 +1063,25 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         names = list(instructions.get("merge") or ["_base"])
         if instructions.get("template"):
             names.append(instructions["template"])
-        parts = []
-        for name in dict.fromkeys(names):
-            text = read_instruction(layerset, name)
-            if text is not None:
-                parts.append(text)
-            else:
-                print(f"[warn] Missing instructions template: {missing_instruction(layerset, name)}")
-        if not instructions.get("template") and (project_dir / ".github" / "copilot-instructions.md").exists():
-            parts.append("Read `.github/copilot-instructions.md` for project-specific instructions.\n")
-        content = apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
-        with boundary.step():
-            write_managed_text(instruction_path, content, state, instruction_key, dry_run)
+
+        def render(file_layers, quiet):
+            parts = []
+            for name in dict.fromkeys(names):
+                text = read_instruction(file_layers, name)
+                if text is not None:
+                    parts.append(text)
+                elif not quiet:
+                    print(f"[warn] Missing instructions template: {missing_instruction(file_layers, name)}")
+            if not instructions.get("template") and (project_dir / ".github" / "copilot-instructions.md").exists():
+                parts.append("Read `.github/copilot-instructions.md` for project-specific instructions.\n")
+            return apply_variables("\n\n".join(parts).rstrip() + "\n", manifest, config)
+
+        content, keep = generated_text(project_dir, manifest, config, ".codex/skillsync-instructions.md", render,
+                                      writable=lambda: not (instruction_path.is_symlink() or instruction_path.exists() and (
+                                          instruction_key not in state or tree_hash(instruction_path) != state[instruction_key])))
+        if not keep:
+            with boundary.step():
+                write_managed_text(instruction_path, content, state, instruction_key, dry_run)
     elif instruction_key in state and instruction_path.is_file() and not instruction_path.is_symlink() and tree_hash(instruction_path) == state[instruction_key]:
         boundary.check(instruction_path, "removal")
         if not dry_run:
@@ -917,7 +1093,7 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         with boundary.step():
             update_codex_entrypoint(project_dir, enabled, dry_run)
     if enabled and not dry_run:
-        for directory, entries in ((project_dir / ".codex", ["config.toml", "config.toml.skillsync-backup", "skillsync-instructions.md"] + ["agents/" + name for name in sorted(wanted)]),
+        for directory, entries in ((project_dir / ".codex", CODEX_IGNORE_FILES + ["agents/" + name for name in sorted(wanted)]),
                                    (project_dir / ".agents", ["skills/" + name for name in skills])):
             with boundary.step():
                 boundary.make_dirs(directory)
@@ -1027,6 +1203,11 @@ def ensure_cursor_gitignore(cursor_rules_dir: Path, dry_run: bool = False) -> No
     add_gitignore_entries(cursor_rules_dir / ".gitignore", ["*.mdc"], dry_run)
 
 
+def _cursor_text(layerset, template: str, manifest: dict, config: dict) -> str | None:
+    text = read_instruction(layerset, template)
+    return None if text is None else apply_variables(text, manifest, config)
+
+
 def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False) -> None:
     cursor_config = manifest.get("cursor") or {}
     if not cursor_config:
@@ -1043,15 +1224,17 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
     # Generate base.mdc from base template (no merging - standalone file)
     base_template = rules_config.get("base")
     if base_template:
-        text = read_instruction(layerset, base_template)
-        if text is not None:
+        content, keep = generated_text(project_dir, manifest, config, ".cursor/rules/base.mdc", lambda file_layers, quiet:
+                                       _cursor_text(file_layers, base_template, manifest, config))
+        if content is not None:
             dest = cursor_rules_dir / "base.mdc"
             with boundary.step():
                 boundary.check(dest)
-                if dry_run:
+                if keep:
+                    pass
+                elif dry_run:
                     print(f"[dry-run] Would write: {dest}")
                 else:
-                    content = apply_variables(text, manifest, config)
                     boundary.write_text(dest, content)
         else:
             print(f"[warn] Missing cursor base template: {missing_instruction(layerset, base_template)}")
@@ -1059,15 +1242,17 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
     # Generate project.mdc from project template (no merging - standalone file)
     project_template = rules_config.get("project")
     if project_template:
-        text = read_instruction(layerset, project_template)
-        if text is not None:
+        content, keep = generated_text(project_dir, manifest, config, ".cursor/rules/project.mdc", lambda file_layers, quiet:
+                                       _cursor_text(file_layers, project_template, manifest, config))
+        if content is not None:
             dest = cursor_rules_dir / "project.mdc"
             with boundary.step():
                 boundary.check(dest)
-                if dry_run:
+                if keep:
+                    pass
+                elif dry_run:
                     print(f"[dry-run] Would write: {dest}")
                 else:
-                    content = apply_variables(text, manifest, config)
                     boundary.write_text(dest, content)
         else:
             print(f"[warn] Missing cursor project template: {missing_instruction(layerset, project_template)}")
@@ -3242,6 +3427,7 @@ def _link_project(manifest: dict, project_dir: Path, config: dict, dry_run: bool
     if not dry_run and uses_composed_cache(project_dir, manifest, config, skills):
         acquire_composed_lock()  # before the first write: a timeout leaves the project untouched
 
+    prepare_file_state(project_dir, manifest, config, "link")   # before the first write: the state does not depend on what `link` writes
     github_dir = project_dir / ".github"
     skills_target = github_dir / "skills"
     with boundary.step():
@@ -3777,6 +3963,7 @@ def cmd_instructions(args: argparse.Namespace) -> int:
         with boundary.project(project_dir) as ctx:
             try:
                 loaded = load_yaml(manifest)
+                prepare_file_state(project_dir, loaded, project_config, "instructions")
                 if not dry_run and uses_composed_cache(project_dir, loaded, project_config,
                                                        project_skills(loaded, project_config)):
                     acquire_composed_lock()  # before the first write, as in `link`

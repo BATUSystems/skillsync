@@ -1347,13 +1347,14 @@ def _attached_problem(candidate, ids):
     return None
 
 
-def attached_translation(config, ids=()):
-    """`(Layer or None, findings)`: the translation layer attached from the core checkout when the machine key `language` is `en`
-    (R3-3: the key of the machine, not the manifest; files tracked in a shared repository are Z4/F4). `ids` are the ids of the layers
+def attached_translation(config, ids=(), language=None):
+    """`(Layer or None, findings)`: the translation layer attached from the core checkout when the key `language` is `en`: the key of the
+    machine (R3-3, `language=None`) or, for the file set of a file tracked in a shared repository (Z4, F4), the key of the manifest
+    (`language='en'`). `ids` are the ids of the layers
     already in the set. None without a finding when nothing is to be attached (another language, no core, a translation or an id
     `core-en` already in the set); a `warning` finding and None when it cannot be attached: `isolation.allowed_layers` without `core-en`
     (K16), a directory that is missing or does not validate (K6). The layer is `writable=False` and `attached=True`."""
-    if config.language != ATTACHED_LANGUAGE:
+    if (config.language if language is None else language) != ATTACHED_LANGUAGE:
         return None, []
     core, candidate = config.layers.get('core'), _attached_candidate(config)
     if candidate is None or not core.present:
@@ -1379,6 +1380,64 @@ def attached_translation_root(config):
     between the core checkout and the root); None otherwise."""
     candidate = _attached_candidate(config)
     return candidate.root if candidate is not None and candidate.root_clean else None
+
+
+def rule_layers(layerset):
+    """Layers of the set the rule chooses: the project set without the translation layer attached from the machine key."""
+    return tuple(layer for layer in layerset.layers if not layer.attached)
+
+
+def _derived_layerset(layerset, layers_):
+    """`layerset` itself when `layers_` are its layers (same ids), else a copy with `layers_` and no resolution notes."""
+    if [layer.id for layer in layers_] == layerset.ids:
+        return layerset
+    return LayerSet(tuple(layers_), layerset.config, layerset.origin, layerset.project, layerset.rule, layerset.matched_path, [])
+
+
+def file_layerset(layerset, language):
+    """`(LayerSet, findings)`: the set of layers a generated file tracked in a shared repository is built from (Z4, Q3 A, L2 A): the set of the
+    rule (never the layer attached from the machine key) shaped by the manifest key `language`:
+    - None (no key): the set of the rule unchanged, also with a translation layer chosen by hand (K9e);
+    - `pl`: without every translation layer whose `language` is declared and is not `pl` (R7, O3 A);
+    - `en`: with a translation layer of the rule, else with `core-en` attached from the core checkout, with the same checks as the
+      attachment of the machine key (isolation, validation); a layer that cannot be attached is a `warning` finding, never BLOCKED.
+    A command with `--layer` and a set without a rule keep their set. The layers are the same objects as in `layerset`."""
+    if layerset.origin != 'rule':
+        return layerset, []
+    base, findings = list(rule_layers(layerset)), []
+    if language == 'pl':
+        base = [layer for layer in base if not (layer.is_translation and layer.language not in (None, 'pl'))]
+    elif language == 'en' and not any(layer.is_translation for layer in base):
+        core_at = next((index for index, layer in enumerate(base) if layer.kind == 'core'), None)
+        if core_at is not None:
+            attached = next((layer for layer in layerset.layers if layer.attached), None)
+            found = None
+            if attached is None:
+                found, findings = attached_translation(layerset.config, [layer.id for layer in base], language='en')
+            else:
+                found = attached
+            if found is not None:
+                base.insert(core_at + 1, found)
+    return _derived_layerset(layerset, base), findings
+
+
+def layerset_from_ids(config, ids, *, project=None, rule=None, matched_path=None, origin='rule'):
+    """LayerSet of the layers named by `ids` (ascending precedence) from the machine `config`: the layers of the config, and `core-en` from the
+    core checkout when it is not configured (validated like the attached layer). Rebuilds the set a composite or a file was made from
+    (`push`, adoption: C2, K21). A layer that is not configured or cannot be attached is a LayerError (`bad-variant`); no notes."""
+    active = []
+    for item in ids:
+        layer = config.layers.get(item)
+        if layer is None and item == ATTACHED_ID:
+            candidate = _attached_candidate(config)
+            problem = _attached_problem(candidate, set(ids)) if candidate is not None else 'there is no core layer'
+            if problem:
+                raise LayerError(f'Layer {item} cannot be rebuilt: {problem}', 'bad-variant')
+            layer = candidate
+        if layer is None:
+            raise LayerError(f'Layer {item} is not configured; the set {list(ids)} cannot be rebuilt', 'bad-variant')
+        active.append(layer)
+    return LayerSet(tuple(active), config, origin, project, rule, matched_path, [])
 
 
 def resolve_layers(project=None, *, layers=None, config=None, cwd=None, system=None):

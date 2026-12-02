@@ -215,7 +215,7 @@ class MachineConfigCase(unittest.TestCase):
         self.dir = Path(self.temp.name)
 
     def config(self, text, name="config.yaml"):
-        path = self.dir / name
+        path = tmp_paths.child(self.dir, name)
         path.write_text(text, encoding="utf-8")
         return path
 
