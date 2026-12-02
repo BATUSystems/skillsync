@@ -165,7 +165,7 @@ EXCEPTIONS = [
     *_entries(_W + 'protocol_tokens.py', '<module>', 'exact', 'protocol-token', _PARSED,
               'Przebieg:', 'Zamknięcie:', 'Werdykt:', 'Odbiór', 'Streszczenie dla człowieka', 'Kontrakty', 'Dane', 'nie dotyczy', 'Wynik', 'Krok',
               'Bramka prototypu: pominięta', 'Kryteria', 'TESTY', 'czeka na', 'kod', 'AKCEPTUJĘ', 'wszystkie', 'Porzucony:', 'Migracja',
-              '[EKSPERT]', 'Prototyp:', 'Cel', 'Wiedza', 'Ryzyka', 'prototyp', 'szkic'),
+              '[EKSPERT]', 'Prototyp:', 'Cel', 'Wiedza', 'Ryzyka', 'prototyp', 'szkic', 'Wersja i changelog'),
     *_entries(_W + 'protocol_tokens.py', '<module>', 'exact', 'protocol-token', _SKILLS,
               '[ZAŁOŻENIE]', 'Katalog:', 'Ryzyko planu:', 'Retro: sygnały', 'propozycje', 'Wprowadź', 'Odłóż', 'NIE', 'Pytania otwarte',
               'akceptacja prototypu', 'odpowiedź', 'POPRAW', 'Oddanie:', 'Terminologia domenowa', 'Wariant', 'Zostaw', 'TAK'),
@@ -830,7 +830,9 @@ def status_sentence_patterns():
 
 
 RISKY_SPEC = '# Spec\n\nStatus: draft\n\n## Contracts\n\n- `status` gets a field.\n\n## Migration\n\nNot applicable.\n'
-PLAN = '# Plan\n\nStatus: {status}\nSpec: docs/specs/s.md\nRun: R-1\n\n## Progress\n\n- [ ] F1 step\n'
+PLAN = ('# Plan\n\nStatus: {status}\nSpec: docs/specs/s.md\nRun: R-1\n\n'   # passes the format gate of "GO implement" (F1-F6)
+        '## Steps\n\n| Id | Step | Role | Files |\n|---|---|---|---|\n| F1 | step | implementer | a.py |\n\n'
+        '## TESTS\n\n- unit tests\n\n## Version and changelog\n\n- 1.0.1\n\n## Progress\n\n- [ ] F1 step\n')
 
 
 class PolishManifest:
