@@ -348,8 +348,9 @@ Clickable HTML prototypes in the project repo (`<root>/<slug>/`, default `docs/p
 
 ### Interface language (`language`)
 
-- The manifest key `language` (`pl` or `en`; no key = `pl` without a warning). It steers only the interface: the status page, the texts of the server, the `lang` attribute of the page, the tooltips and the `<title>`. The language of skills, roles and instructions does not depend on it (the layer chooses it through `layer_rules`).
-- Another value or a wrong type = `pl` and a warning in the `findings` of `skillsync status` (not an error). The status page then shows Polish.
+- The language of the texts a human reads (status page, servers, catalog messages): the flag `--language pl|en` > the key `language` of the machine config > the manifest key `language` (`pl` or `en`) > `pl`. Servers read it at start. The text fields of the JSON results are English (exceptions: `lang`, `texts` and the status sentences of `dashboard show --json`; the lines the author types are in the author's language): scripts and agents match `status` and `code`.
+- The key `language: en` of the machine config also attaches the English skills, roles and instructions (`core-en` from the core checkout; the `core` entry as `path: <checkout>` with `subdir: library`; then `skillsync link` and a restart of the servers and of `watch`). Files tracked in the repository follow the manifest key, not the machine. Before going back to an older version set `language: pl` and run `link`.
+- Another value of the key (manifest or config) or a wrong type = a warning in the `findings` of `skillsync status` (not an error); the next source applies.
 - The text catalog: `skillsync_workflow/data/i18n/<lang>.json` plus fragments `<lang>.<namespace>.json` (keys only of their own namespace; a duplicate is an error). Namespaces: `srv.` (server), `ui.` (renderer, the `texts` field of the status), `proto.` (prototypes). The parity of pl/en is kept by tests.
 - The status contract: `lang` (always) and `texts` (only for `lang` ≠ `pl`). Details: `docs/dashboard-contract.md`, the section "Język i teksty interfejsu"; the key in the manifest table: `docs/manifest.md`; the rules: `docs/domain/i18n-ui.md`.
 

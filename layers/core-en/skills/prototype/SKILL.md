@@ -209,8 +209,8 @@ is `--by` with the password from the TTY; `unaccept` is an operation of the page
 
 1. `skillsync prototype accept <project> <slug> --offer [--screen sN …]` (no TTY, no password) writes an offer to
    `.skillsync/prototype/chat-offers/<slug>.json` (outside git, valid 24 h, a new one replaces the previous one) and gives in the `line`
-   field the ready line in the language of the manifest: `ACCEPT <slug> v<N> <code>-<tag> all` or with a list of screens instead of `all`
-   (a Polish manifest prints the Polish form). A line in either language passes regardless of the language of the manifest. Show it to the user verbatim and ask them to type it in the chat of this
+   field the ready line in the language of the author's machine (the config key, without it the manifest): `ACCEPT <slug> v<N> <code>-<tag> all` or with a list of screens instead of `all`
+   (a Polish setting prints the Polish form). A line in either language passes regardless of the language setting. Show it to the user verbatim and ask them to type it in the chat of this
    session; the prototype page shows the same offer.
 2. Only the session that made the offer takes the word. When the user types in your session a message that is exactly that one
    line, pass it on unchanged:

@@ -190,6 +190,25 @@ operacyjnych i nie są pokazywane w `--help`.
 Model wykrywania, poziomy `coverage` i format wzorców: [security](security.md). Config nie zawiera nazw klientów
 w repo publicznym; tożsamości żyją w prywatnych warstwach i w `identity_dir`.
 
+## Język maszyny (`language`)
+
+```yaml
+language: en    # pl | en; klucz opcjonalny
+```
+
+Klucz najwyższego poziomu: język, w którym ta osoba czyta narzędzie i pracuje z agentem. Brak klucza: język tekstów bierze się z manifestu projektu
+(domyślnie `pl`), a warstwy z `layer_rules`. Wartość spoza `pl`/`en`, nieczytelny albo niepoprawny YAML: ostrzeżenie z nazwą pliku w `status` i `doctor`,
+klucz jest pomijany; nigdy nie blokuje komendy. Odczyt samego klucza nie wymaga prywatności pliku.
+
+**Język tekstów dla człowieka** (strona statusu, `prototype serve`, `dashboard serve`, `dashboard url|detach` na stderr i w monitach, komunikaty
+`prototype` z katalogu tekstów, serwery prototypów zakładek): flaga `--language pl|en` > klucz configu > klucz `language` manifestu > `pl`. Serwery czytają
+go raz, przy starcie; zmiana klucza działa po restarcie. Pola JSON wyników komend są po angielsku niezależnie od języka (wyjątki: [dashboard-contract](dashboard-contract.md)).
+Tokeny dopasowywane przez programy, np. prefiksy `WARNING:` i `ERROR:`, nie są tłumaczone.
+
+**Skille, role i instrukcje:** przy `language: en` `link` dołącza warstwę tłumaczenia `core-en` z checkoutu rdzenia zaraz po `core`
+([layers-authoring](layers-authoring.md#warstwa-dołączona-przez-klucz-języka)). **Pliki śledzone w repozytorium projektu** idą za kluczem manifestu, nie
+maszyny ([manifest](manifest.md)). Po zmianie klucza: `skillsync link`, potem `skillsync-ctl restart` i restart serwerów.
+
 ## Pozostałe klucze
 
 | Klucz | Typ | Znaczenie |

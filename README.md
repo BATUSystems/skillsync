@@ -99,7 +99,7 @@ reads the linked tickets, and the status page shows the project view “Mileston
 - **Estimates.** The status page shows the estimated end of the current act or step with a live countdown and compares the estimates with what happened (`dashboard metrics`); see [docs/dashboard-contract.md](docs/dashboard-contract.md).
 - **Sub-agent runs and review rounds.** `skillsync agent-run` and `skillsync review-round` log them for the status page; `skillsync resources` tells how many more sub-agents fit and `skillsync plan-fresh` whether the plan is as fresh as the checkpoints ([docs/cli.md](docs/cli.md)).
 - **Claude Code hooks.** `link` installs a command guard (permanent deletion, test wrappers, the commit boundary of sub-agents), a closure check, a session context and a plan reminder; the `hooks.*` manifest keys switch them ([docs/manifest.md](docs/manifest.md)).
-- **Interface language.** The manifest key `language` (`pl` or `en`) sets the language of the status page and the servers; the `core-en` layer provides the English skills ([docs/manifest.md](docs/manifest.md), [docs/domain/i18n-ui.md](docs/domain/i18n-ui.md)).
+- **Language.** `language: en` in the machine config switches the status page, the servers and the skills (`core-en`) to English for you; the manifest key `language` sets the language of the project and of the generated files tracked in its repository ([docs/configuration.md](docs/configuration.md), [docs/manifest.md](docs/manifest.md), Polish).
 - **Retrospective.** `skillsync retro`, `retro-scan` and `retro-decide` turn the checkpoints of a run into signals and proposals for the next ones ([docs/workflow.md](docs/workflow.md)).
 - **Change requests to a layer.** `skillsync feedback` drafts a request to the owner of a layer; the status page shows the draft and records the consent to send it ([docs/domain/feedback-channel.md](docs/domain/feedback-channel.md)).
 - **UI verification.** The `ui-verify` skill measures, compares and captures pages in a real browser and audits their accessibility ([docs/configuration.md](docs/configuration.md)).
@@ -226,7 +226,7 @@ Organization and personal layers, manifests, finishing and rollback: [docs/upgra
 
 ## Documentation
 
-Documentation (`docs/`) is in Polish; the skills and the interface of the status page are also available in English (`core-en`, `language: en`). The index of all files is in [docs/README.md](docs/README.md).
+Documentation (`docs/`) is in Polish; the skills and the interface of the status page are also available in English (`language: en` in the machine config). The index of all files is in [docs/README.md](docs/README.md).
 
 | I want to… | Read |
 |---|---|

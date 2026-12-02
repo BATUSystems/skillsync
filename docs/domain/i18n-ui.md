@@ -1,13 +1,18 @@
 ---
-title: "Język interfejsu (klucz manifestu `language`), katalog tekstów `srv.`/`ui.`, liczba mnoga i kontrakt `lang`/`texts` statusu"
+title: "Język interfejsu (flaga, klucz maszyny i klucz manifestu `language`), katalog tekstów `srv.`/`ui.`, liczba mnoga i kontrakt `lang`/`texts` statusu"
 tags: [skillsync, i18n, dashboard, manifest, catalog, plural, renderer]
 paths: ['skillsync_workflow/i18n.py', 'skillsync_workflow/data/i18n/**', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/status.py', 'skillsync_workflow/protocol_tokens.py', 'library/skills/dashboard/assets/dashboard-render.js', 'library/skills/dashboard/assets/app.js', 'library/skills/dashboard/descriptions*.json', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_gate.py', 'scripts/sync_renderer_defaults.py', 'tests/test_skillsync_i18n.py', 'tests/test_skillsync_dashboard_i18n.py', 'tests/test_skillsync_dashboard_renderer_i18n.py', 'tests/test_skillsync_dashboard_renderer_compat.py', 'tests/test_skillsync_dashboard_tokens.py', 'tests/test_skillsync_sync_renderer_defaults.py']
 source: "odczyt skillsync_workflow/i18n.py (`resolve_language` :30, `plural_category` :43, `pick_plural` :56, `fmt` :64, `_load` :73, `catalog` :90, `catalog_for_client` :95, `catalog_for_prefix` :101, `t` :106); skillsync_workflow/dashboard.py (`build_status`: `resolve_language` :2178, pole `lang` :2285, `texts` :2325-2326); skillsync_workflow/status.py (findings :573-575); skillsync_workflow/dashboard_http.py (`PROXY_REFUSED` :102, `page_with_language` :521, `descriptions_path` :546, `load_descriptions` :560, `/api/descriptions` :959-960); library/skills/dashboard/assets/dashboard-render.js (`DEFAULT_TEXTS` :43-360, `pluralCategory` :367, `pickForm` :376, `setLanguage`/`raw`/`tr` :588-606, `hostText` dla live/noConnection :615-624, eksport `t`/`lang`/`defaultTexts` :1983-2010); library/skills/dashboard/assets/app.js (`lang` na `<html>` :131-132, `/api/descriptions` :176); library/skills/dashboard/descriptions.en.json; scripts/sync_renderer_defaults.py; skillsync_workflow/protocol_tokens.py (`TOKENS`, `PL_TO_EN`); skillsync_workflow/common.py (`_SECRET_KEY_VALUE` :459-461); testy tests/test_skillsync_i18n.py, tests/test_skillsync_dashboard_i18n.py, tests/test_skillsync_dashboard_renderer_i18n.py, zamrożone kopie tests/fixtures/renderer-1.5.0, renderer-1.11.0, renderer-1.12.0"
 verified: 2026-11-22
 ---
-Reguła: interfejs projektu (strona statusu, teksty serwera, atrybut `lang` strony, dymki, `<title>`) ma język z klucza manifestu `language`. Klucz steruje **wyłącznie interfejsem**. Język skilli, ról i instrukcji nie zależy od niego: wybiera go warstwa przez `layer_rules` (`skillsync_workflow/layers.py`). Obsługiwane wartości: `pl` (domyślny) i `en`.
+Reguła: teksty dla człowieka (strona statusu, serwery, atrybut `lang` strony, dymki, `<title>`, komunikaty z katalogu) mają **język efektywny** (`i18n.effective_language`): flaga `--language` > klucz `language` configu maszyny > klucz `language` manifestu > domyślny (`pl` w projekcie). Serwer rozstrzyga flagę i klucz maszyny raz, przy starcie (`i18n.ServerLanguage`). Obsługiwane wartości: `pl` i `en`.
 
-## Klucz `language` w manifeście
+- Pola tekstowe JSON komend są po angielsku niezależnie od języka; wyjątki: `lang`, `texts` i zdania statusu `dashboard show --json` (język efektywny) oraz linie do przepisania przez autora (`specLine`, `answerLine`, linia akceptacji i oferty: klucz maszyny, potem manifest).
+- Skille, role i instrukcje: klucz maszyny `en` dołącza warstwę tłumaczenia ([layers](layers.md)); pliki śledzone w repozytorium i galeria `index.html` idą za kluczem manifestu.
+
+## Klucz `language` w manifeście i w configu maszyny
+
+- Zła wartość klucza maszyny albo nieczytelny config = ostrzeżenie (`i18n.machine_language`, nazwa pliku bez treści) i następne źródło.
 
 - Brak klucza albo `null` = `pl` bez ostrzeżenia (`resolve_language`, `i18n.py:34-36`).
 - Wartość będąca dokładnie jednym z `pl`, `en` = ta wartość.
@@ -19,7 +24,7 @@ Reguła: interfejs projektu (strona statusu, teksty serwera, atrybut `lang` stro
 - Pliki: `skillsync_workflow/data/i18n/<lang>.json` (`pl.json`, `en.json`) plus fragmenty `<lang>.<przestrzeń>.json`. Loader (`_load`) scala je w jeden płaski słownik.
 - Fragment może zawierać tylko klucze własnej przestrzeni (`<przestrzeń>.…`); klucz spoza przestrzeni albo powtórzony w innym pliku = `ValueError`. Pakiety dokładają klucze osobnym plikiem, bez konfliktów w pliku głównym.
 - Przestrzenie:
-  - `srv.` — teksty budowane przez serwer (zdania JSON-a statusu, np. `srv.status.*`, `srv.http.*`); tłumaczone po stronie serwera wg języka projektu. Nie trafiają do renderera.
+  - `srv.` — teksty budowane przez serwer (zdania JSON-a statusu, np. `srv.status.*`, `srv.http.*`); tłumaczone po stronie serwera wg języka efektywnego. Nie trafiają do renderera.
   - `ui.` — teksty renderera; `catalog_for_client` wybiera je do pola `texts` statusu.
   - `proto.` — przestrzeń dla prototypów (`catalog_for_prefix`). W tej paczce nie ma jeszcze pliku fragmentu `proto`.
 - Wartość to napis albo obiekt form liczby mnogiej. Pl ma formy `one`, `few`, `many` (wymagane) i opcjonalnie `other`; en ma `one`, `other`.
@@ -67,7 +72,7 @@ Reguła: interfejs projektu (strona statusu, teksty serwera, atrybut `lang` stro
 
 ## Czego ta funkcja nie obejmuje
 
-- Języka skilli, ról i instrukcji (osobna paczka tłumaczeń).
+- Treści tłumaczeń skilli, ról i instrukcji (warstwa `core-en`, [layers](layers.md)).
 - Własnego interfejsu wtyczek (wtyczka nadal wybiera własne teksty przez `deps.texts`).
 - Dymków parsera (segmenty `zrobione`, `w toku`, `raport`).
 - Trzeciego języka: obsługiwane są `pl` i `en`.

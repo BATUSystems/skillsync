@@ -155,6 +155,19 @@ Strażnik na katalogu, w którym edytujesz warstwę, wymaga jawnego celu: `skill
 `link` czyta checkout warstwy (`~/.local/share/skillsync/layers/<id>`), a nie katalog, w którym edytujesz. Po każdej
 zmianie: commit, `skillsync layers update moja`, potem `skillsync link <projekt>`.
 
+### Warstwa dołączona przez klucz języka
+
+Tłumaczenia rdzenia `core-en` nie trzeba podłączać ręcznie: przy `language: en` w configu maszyny `link` dołącza `layers/core-en` z checkoutu warstwy `core`
+zaraz po niej. `layers list --json` oznacza taką warstwę polem `implicit: true`. Jest tylko do odczytu, a `watch` obserwuje jej katalog.
+
+- Nie jest dołączana, gdy reguła ma już warstwę tłumaczenia, przy `--layer` i bez warstwy `core`.
+- Katalog musi leżeć wewnątrz checkoutu rdzenia, bez dowiązań po drodze, z poprawnym `layer.yaml` (`id: core-en`, `kind: org`, `translation_of: core`, `language: en`)
+  i `core_min` nie wyższym niż generator. Inaczej: ostrzeżenie `translation-layer-invalid` i skille zostają polskie. Wpis `core` w formie `path: <checkout>/library`
+  bez `subdir` nie widzi tego katalogu; ostrzeżenie podaje linię naprawy (`path: <checkout>`, `subdir: library`).
+- `isolation.allowed_layers` bez `core-en`: ostrzeżenie `translation-layer-not-allowed`.
+- Reguła z ręcznie wybraną warstwą tłumaczenia działa jak dotąd; gdy język maszyny jest inny, `doctor` i `status` zgłaszają `language-mismatch`.
+- `doctor` wymienia (poziom info) aktywne skille bez tłumaczenia; zostają po polsku.
+
 ## 5. Kilka organizacji
 
 Każda organizacja to osobna warstwa i osobna reguła `match` na jej katalog projektów. Nie łącz treści dwóch organizacji
@@ -184,7 +197,21 @@ i w warstwie personal nie. Adresy autorów commitów muszą należeć do listy c
 po `leakcheck` celu. Zapis do właściciela; nowe pliki trafiają do warstwy wskazanej przez `--to-layer` (domyślnie personal).
 Zapis do `core` wymaga `--to-layer core`.
 
-Przy wielu warstwach `push` zapisuje każdy zmieniony plik do warstwy, z której ten plik pochodzi w bieżącym zestawie warstw.
-Pliki warstwy `core` bez `--to-layer core` są pomijane z `[info]`. Warstwa z `writable: false` (także `core` z
-`--to-layer core`, bo `core` jest domyślnie tylko do odczytu) albo na odłączonym HEAD daje BLOCKED; wtedy `push` nie
-zapisuje niczego w tym projekcie.
+Przy wielu warstwach `push` zapisuje każdy zmieniony plik do warstwy, z której ten plik pochodzi **w zestawie, z którego powstał**: dla pliku generowanego
+to zestaw tego pliku ([manifest](manifest.md#język-i-pliki-śledzone)), dla pliku w kompozycie skilla zestaw zapisany w rejestrze. Pliki warstwy `core`
+bez `--to-layer core` są pomijane z `[info]`. Warstwa na odłączonym HEAD albo `core` z `--to-layer core` bez prawa zapisu daje BLOCKED; wtedy `push`
+nie zapisuje niczego w tym projekcie.
+
+`push` kończy się `[conflict]` i kodem 2, bez zapisu w projekcie, a linia `[info]` mówi, gdzie leży edycja i co zrobić:
+
+| Konflikt | Co oznacza | Naprawa |
+|---|---|---|
+| `owner layer <id> is read-only` | właściciel poza `core` jest tylko do odczytu (`writable: false`, także dołączona `core-en`) | wprowadź zmianę w warstwie ręcznie (git; `core-en` w repozytorium rdzenia) albo porzuć edycję i uruchom `link` |
+| `the layer set of the composite record cannot be rebuilt` | warstwy z wpisu nie ma w configu albo na dysku, nie wolno jej dołączyć, albo `--layer` | przywróć warstwy (bez `--layer`) i powtórz |
+| `the composite links to … outside the layer set of its record` | kompozyt powstał z większej liczby warstw, niż ma zestaw | jak wyżej |
+| `no composite record for <skill>` | dowiązany kompozyt bez wpisu w rejestrze | skopiuj zmianę do warstwy ręcznie, usuń plik, uruchom `link` |
+| `the text before SKILLSYNC:BASE-END is the preamble of the layers …` | plik wygenerowano z innego zestawu niż jego bieżący | odłóż edycję, uruchom `link`, nanieś ją ponownie |
+
+`link` w tych sytuacjach tylko ostrzega (`not adopted (…)`) i mówi, gdzie została edycja (`the edit stays in <ścieżka>`). Dwie różne edycje tego samego pliku
+warstwy w jednym `link`: zapisana zostaje pierwsza, druga dostaje ostrzeżenie `was also changed differently in another copy`. Gdy rejestru kompozytów nie da się
+odczytać, `link` ostrzega i niczego w rejestrach ani w cache nie usuwa.

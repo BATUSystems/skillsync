@@ -139,15 +139,15 @@ Pole opcjonalne `schema: 1`: lista zakładek serwera projektu (zob. „Serwer pr
 
 ## Język i teksty interfejsu
 
-- Język interfejsu projektu bierze się z klucza manifestu `language` (`pl` domyślnie, `en`; zob. [manifest](manifest.md)). Klucz nie zmienia języka skilli.
+- Język tekstów (**język efektywny**): flaga `--language` > klucz `language` configu maszyny ([configuration](configuration.md#język-maszyny-language)) > klucz `language` manifestu zakładki ([manifest](manifest.md)) > `pl`. Serwer rozstrzyga flagę i klucz maszyny raz, przy starcie.
 - Status (`dashboard show --json`, `dashboard serve`) zawsze ma pole `lang` (`pl` albo `en`). Pole `texts` jest tylko przy `lang` ≠ `pl`: to katalog `ui.*` języka (napis albo obiekt form liczby mnogiej `{one, few, many, other}` dla pl, `{one, other}` dla en). Brak `texts` = renderer używa wbudowanego polskiego.
-- Teksty `srv.*` (zdania budowane przez serwer) nie są w `texts`: trafiają do pól JSON-a już przetłumaczone (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia, błędy HTTP).
+- Teksty `srv.*` (zdania budowane przez serwer) nie są w `texts`: trafiają do pól już przetłumaczone w języku efektywnym (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia strony, `error` odpowiedzi HTTP). Pozostałe pola tekstowe wyników `--json` komend rdzenia są po angielsku; wyjątkiem są `lang`, `texts` i te zdania statusu w `dashboard show --json`.
 - Pierwszeństwo tekstów renderera: `texts` ze statusu > wbudowany polski katalog (`DEFAULT_TEXTS`). Wyjątek: `deps.texts` hosta nadpisuje tylko `live`, `liveTip` i `noConnection`; to obiekt albo funkcja `(lang) => obiekt`, wołana przy każdym odczycie z aktualnym językiem (host zmienia teksty po zmianie języka); wyjątek funkcji lub wynik inny niż obiekt = brak nadpisania. Obiekt renderera ma `t(key, params, n)` (`board.t`), `lang()` i `DashboardRenderer.defaultTexts` (polski katalog). `DEFAULT_TEXTS` jest generowany z `skillsync_workflow/data/i18n/pl.json` przez `scripts/sync_renderer_defaults.py` (`--check`: kod 1 przy rozjeździe; nie edytuj bloku ręcznie).
 - Reguły wartości `texts`: renderer wstawia je wyłącznie przez `textContent`; wartości nie zawierają `<` ani `>`; fragment w odwrotnych apostrofach to kod (`mono`); `{nazwa}` podstawiane jest raz. Wartość nie może wyglądać jak sekret dla maskowania (`common.redact`: słowo `token`, `password`, `secret` i podobne, po którym idzie `:` albo `=`), bo zostanie zamaskowana.
 - Starsze renderery (zamrożone kopie w testach) ignorują pola `lang` i `texts`; nowe pola są addytywne. Funkcji `deps.texts` nie znają zamrożone kopie (czytają `texts.live` z funkcji jako brak nadpisania): host obsługujący starsze kopie podaje obiekt.
 - Opisy dymków: `descriptions.json` (pl) i obok `descriptions.en.json` w tej samej warstwie skilla `dashboard`. `GET /api/descriptions` wybiera plik wg `lang`; brak pliku = polski `descriptions.json`. Host, który kopiuje assety skilla (np. wtyczka), musi skopiować też `descriptions.<lang>.json`, inaczej dostanie polskie dymki.
 - Strona HTML: dla `en` atrybut `<html lang="en">` i `<title>` z katalogu; `app.js` aktualizuje `lang` wg pola `lang` statusu. Nagłówek „Wczytuję status…” przed pierwszym statusem zostaje po polsku.
-- Ostrzeżenie o nieznanej wartości `language` (np. `de`) pojawia się w `findings` `skillsync status`; status JSON wtedy ma `lang: "pl"` i nie ma `texts`.
+- Ostrzeżenie o nieznanej wartości `language` (np. `de`) pojawia się w `findings` `skillsync status`; status JSON wtedy ma `lang: "pl"` i nie ma `texts` (o ile flaga ani klucz maszyny nie ustawiają innego języka).
 
 Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 
@@ -156,7 +156,7 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | Klucz | Typ | Opis |
 |---|---|---|
 | `schema` | int | wersja kontraktu, obecnie `1` |
-| `lang` | string | język tekstów interfejsu projektu: `pl` (brak klucza `language` w manifeście albo nieznana wartość) albo `en`; zdania budowane przez serwer (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia, błędy HTTP) są już w tym języku. Pole addytywne |
+| `lang` | string | język efektywny tekstów (`pl` albo `en`; flaga > klucz maszyny > manifest > `pl`); zdania budowane przez serwer (`waiting[].action`, etykiety etapów, powody zgód, ostrzeżenia, błędy HTTP) są już w tym języku. Pole addytywne |
 | `texts` | obiekt | tylko gdy `lang` ≠ `pl`: katalog tekstów renderera (klucze `ui.*`, napis albo obiekt form liczby mnogiej); brak pola = renderer używa wbudowanego polskiego |
 | `app` | obiekt | `name` (`"dashboard"`), `version` (wersja generatora, string) |
 | `project` | obiekt | `name` (nazwa katalogu projektu), `path` (ścieżka bezwzględna), `worktree` (obiekt albo `null`, niżej: „`project.worktree`”) |

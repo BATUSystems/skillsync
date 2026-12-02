@@ -368,7 +368,7 @@ Skrót; pola i kolejność odmów: [dashboard-contract.md](dashboard-contract.md
 - plan, akty, kroki i czasy podkroków, prognoza ETA, zgody (CP, READY, GO) i czekanie (także „odpowiedź eksperta”);
 - pole `agents` i sekcja biegów podumysłów oraz rund review z dziennika `agents.jsonl` (zapisują go `agent-run` i `review-round`);
 - zakładka „Testy” z wynikami `test-run` (grupy, czerwone testy, bieg w toku);
-- `project.worktree` (chip drzewa roboczego), `lang` i `texts` (język interfejsu z klucza manifestu `language: pl|en`, [manifest.md](manifest.md));
+- `project.worktree` (chip drzewa roboczego), `lang` i `texts` (język efektywny: flaga, klucz maszyny, manifest; [dashboard-contract.md](dashboard-contract.md));
 - zgody na zgłoszenia do warstw (`feedback`) i lista zgłoszeń;
 - zakładki worktree projektu (pasek na górze strony, wskaźnik „czeka” przy zakładce, `worktrees[]`) i zakładka „Historia” ze zakończonymi planami;
 - prototypy z drugiego originu tego samego serwera (port strony plus 2; `--prototype-port`, `--prototype-url`, `--single-origin`, [cli.md](cli.md)) i akcje na nich z sesją konta; czytelnik bez sesji widzi pseudonimy zamiast loginów i nazwy zamiast ścieżek ([security.md](security.md));
@@ -550,7 +550,7 @@ Porzucenie jest ręczne: `skillsync plan abandon <projekt> <plik>` albo „Porzu
 
 ## Aliasy angielskie tokenów protokołu
 
-Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsku albo po angielsku. Parsery czytają **oba języki**, a rdzeń **zapisuje po polsku**: wiersze, które tworzy sam (np. `— odpowiedź:`, `przyjęte:`), zostają polskie także w dokumencie angielskim. Jedyna lista tokenów to `skillsync_workflow/protocol_tokens.py`; uzasadnienie i reguły: [rekord domenowy](domain/protocol-tokens-aliasy.md).
+Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsku albo po angielsku. Parsery czytają **oba języki**, a rdzeń **zapisuje po polsku**: wiersze, które sam wpisuje do plików (np. `— odpowiedź:`, `przyjęte:`, `Zamknięcie:`), zostają polskie także w dokumencie angielskim. Wiersze do wklejenia albo przepisania przez autora (`specLine`, `answerLine`, linia akceptacji) idą w języku jego maszyny. Jedyna lista tokenów to `skillsync_workflow/protocol_tokens.py`; uzasadnienie i reguły: [rekord domenowy](domain/protocol-tokens-aliasy.md).
 
 | Token polski | Alias angielski | Gdzie działa |
 |---|---|---|

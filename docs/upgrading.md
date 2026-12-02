@@ -50,6 +50,64 @@ Co zrobić przed aktualizacją:
 
 Starszy generator nie ma komend `plan new` i `plan check` i niczego nie blokuje; plany z `plan new` są dla niego zwykłymi planami. Szczegóły: [cli](cli.md#plan-new-i-plan-check).
 
+### Język per maszyna
+
+Config maszyny ma nowy klucz najwyższego poziomu `language: pl|en` ([configuration](configuration.md#język-maszyny-language)). Z wartością `en` strona statusu, serwery
+i komunikaty są po angielsku, a `link` bierze angielskie skille, role i instrukcje z warstwy `core-en` z checkoutu rdzenia, bez `layers add` i `layers use`.
+Bez klucza dobór języka i warstw jest jak w 2.3.0; zmiany niżej oznaczone **(Breaking)** dotyczą także maszyn bez klucza.
+
+#### Pola JSON po angielsku (Breaking)
+
+- Pola tekstowe wyników `--json` generowane przez rdzeń (`reason`, `message`, `notice`, `findings`, `warning`, `warnings` i podobne) są po angielsku przy każdym
+  języku maszyny i manifestu. Przy manifeście `language: pl` były po polsku, m.in. odmowy `dashboard url|detach|serve`, raporty `prototype`, ostrzeżenia
+  `status`, `plan approve` i `spec approve`.
+- Wyjątki: `lang`, `texts` i zdania statusu `dashboard show --json` są w języku efektywnym; `specLine`, `answerLine`, linia akceptacji i `line` oferty czatu
+  są w języku maszyny autora (to wiersze do zapisania w specu albo wpisania w czacie).
+- Skrypty dopasowują `status` i `code`, nie treść zdań.
+- Odpowiedzi HTTP serwera (`error`) nie są wynikiem komendy: są w języku serwera.
+
+#### Konsola przy maszynie `pl`
+
+Prefiks `WARNING:` / `ERROR:` jest stałym znacznikiem dla programów i nie jest tłumaczony; treść po nim idzie w języku maszyny.
+
+#### `push`: nowe konflikty (Breaking)
+
+`push` kończy się `[conflict]` i kodem 2, bez zapisu, gdy nie da się ustalić, skąd pochodzi zmieniony plik: właściciel jest tylko do odczytu (także dołączona
+`core-en`), zestawu warstw kompozytu nie da się odtworzyć, kompozyt nie ma wpisu w rejestrze albo plik zaczyna się preambułą innego zestawu. Linia `[info]`
+pod konfliktem mówi, gdzie leży edycja i co zrobić ([layers-authoring §8](layers-authoring.md#8-przeniesienie-zmian-z-projektu-do-warstwy)).
+
+#### Pliki we wspólnym repozytorium
+
+- Plik śledzony w gicie (albo taki, który może do niego trafić) powstaje w języku klucza `language` **manifestu**, niezależnie od języka maszyny; plik ignorowany
+  ma język maszyny. Manifest bez klucza: pliki śledzone powstają z reguł warstw jak w 2.3.0.
+- Dodanie klucza `language` do manifestu zmienia pliki śledzone przy następnym `link`; usunięcie klucza przywraca poprzednie reguły. Ustal to w zespole przed włączeniem.
+- **Jednorazowa zmiana:** manifest z jawnym `language: pl` przy warstwie `core-en` wybranej ręcznie w `layer_rules`: plik śledzony zmienia się raz na polski, a `link` o tym ostrzega.
+- Zespół z różnymi wersjami rdzenia i manifestem `en`: starszy rdzeń nie zna dołączonej warstwy i wygeneruje plik po polsku, nowszy po angielsku. Zaktualizujcie
+  wszystkie maszyny albo na starszych dodajcie ręczną regułę z `core-en`.
+- Pliki, które komendy zapisują do repozytorium jako treść projektu, idą za językiem manifestu, nie maszyny: szablon `docs/README.md` z `knowledge init` wybiera `pl`
+  albo `en` z manifestu; komunikat commita prototypu i komentarz w `project.css` są po polsku. `.skillsync/map.md` (ignorowana przez git) idzie za językiem maszyny.
+
+#### Włączenie języka angielskiego na maszynie
+
+1. Checkout rdzenia w configu zapisany jako `path: <checkout>` z `subdir: library`. Starsza forma `path: <checkout>/library` bez `subdir` nie widzi `layers/core-en`:
+   `link` i `doctor` ostrzegają i podają linię naprawy, a skille zostają polskie.
+2. Gdy config ma `isolation.allowed_layers`, dopisz do listy `core-en`.
+3. Dopisz `language: en` w configu maszyny.
+4. `skillsync link` (wszystkie projekty albo `skillsync link <projekt>`).
+5. Uruchom ponownie `skillsync-ctl restart` (Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`: czytają klucz przy starcie.
+
+#### Powrót do starszej wersji po `language: en`
+
+Kolejność ma znaczenie:
+
+1. Na **nowej** wersji ustaw w configu `language: pl` i wykonaj `skillsync link` w projektach.
+2. Dopiero potem zainstaluj starszą wersję i wykonaj `skillsync link`.
+
+Bez kroku 1 starsza wersja przepina skille w `.claude` i `.github`, ale linki Codexa `.agents/skills/*` zostają na `core-en`: `link` pisze
+`[conflict] Preserving external skill symlink`, a `doctor` kończy się błędem `Foreign installed skill symlink`. Naprawa po fakcie: usuń wskazane dowiązania
+w `.agents/skills/` i wykonaj `skillsync link`. Sam klucz `language` starsza wersja ignoruje bez komunikatu (sprawdzone na 2.1.0 i 2.3.0); nie czyta i nie usuwa
+`composed/.projects.lang.json` ani katalogu `composed/.en/`.
+
 ## Przejście 2.2.0 → 2.3.0
 
 Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsync milestone …` i `skillsync dashboard attach|detach`, polami milestone'ów w `status` i na stronie statusu. **Zmiana zachowania w MINOR** (sekcja **Breaking** w `CHANGELOG.md`): zakładki worktree na stronie statusu są dołączane jawnie.

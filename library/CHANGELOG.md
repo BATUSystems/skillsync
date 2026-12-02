@@ -18,6 +18,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - **Skill `feature`, `plan-details`:** the warnings shown after a plan is approved with the status page button are in the project language; `skillsync readiness` skips `docs/plans/README.md`.
 - **Skill `bugfix`:** the format of the brief is checked by `skillsync plan check` before "GO implement" (see Breaking).
+- **Skill `skillsync`** (PL i EN): język tekstów z flagi, klucza `language` configu maszyny albo manifestu; `language: en` dołącza `core-en`; pola JSON po angielsku;
+  przed powrotem do starszej wersji `language: pl` i `link`.
+- **Skill `prototype`** (PL i EN): linia akceptacji słowem w czacie jest w języku maszyny autora.
 
 ## [2.3.0] - 2026-12-02
 

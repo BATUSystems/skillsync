@@ -99,7 +99,7 @@ plan wydań w `docs/releases.md`. Czytają je komendy `skillsync milestone list|
 - **Szacunki.** Strona statusu pokazuje szacowany koniec bieżącego aktu lub kroku z żywym odliczaniem i porównuje szacunki z tym, co się stało (`dashboard metrics`); zob. [docs/dashboard-contract.md](docs/dashboard-contract.md).
 - **Biegi podumysłów i rundy review.** `skillsync agent-run` i `skillsync review-round` zapisują je dla strony statusu; `skillsync resources` mówi, ilu podumysłów jeszcze się zmieści, a `skillsync plan-fresh`, czy plan jest tak świeży jak checkpointy ([docs/cli.md](docs/cli.md)).
 - **Hooki Claude Code.** `link` instaluje strażnika komend (trwałe usuwanie, wrappery testów, granica commitów podumysłów), kontrolę zamknięcia, kontekst sesji i przypomnienie o planie; klucze manifestu `hooks.*` je przełączają ([docs/manifest.md](docs/manifest.md)).
-- **Język interfejsu.** Klucz manifestu `language` (`pl` albo `en`) ustala język strony statusu i serwerów; warstwa `core-en` dostarcza angielskie skille ([docs/manifest.md](docs/manifest.md), [docs/domain/i18n-ui.md](docs/domain/i18n-ui.md)).
+- **Język.** `language: en` w configu maszyny przełącza dla Ciebie stronę statusu, serwery i skille (`core-en`) na angielski; klucz `language` manifestu ustala język projektu i generowanych plików śledzonych w jego repozytorium ([docs/configuration.md](docs/configuration.md), [docs/manifest.md](docs/manifest.md)).
 - **Retrospektywa.** `skillsync retro`, `retro-scan` i `retro-decide` zamieniają checkpointy przebiegu w sygnały i propozycje na kolejne przebiegi ([docs/workflow.md](docs/workflow.md)).
 - **Zgłoszenia do warstwy.** `skillsync feedback` przygotowuje zgłoszenie do właściciela warstwy; strona statusu pokazuje szkic i zapisuje zgodę na wysyłkę ([docs/domain/feedback-channel.md](docs/domain/feedback-channel.md)).
 - **Weryfikacja UI.** Skill `ui-verify` mierzy, porównuje i przechwytuje strony w prawdziwej przeglądarce oraz audytuje ich dostępność ([docs/configuration.md](docs/configuration.md)).
@@ -226,7 +226,7 @@ Warstwy organizacji i osobiste, manifesty, zakończenie i cofnięcie: [docs/upgr
 
 ## Dokumentacja
 
-Dokumentacja (`docs/`) jest po polsku; skille i interfejs strony statusu są dostępne także po angielsku (`core-en`, `language: en`). Spis wszystkich plików: [docs/README.md](docs/README.md).
+Dokumentacja (`docs/`) jest po polsku; skille i interfejs strony statusu są dostępne także po angielsku (`language: en` w configu maszyny). Spis wszystkich plików: [docs/README.md](docs/README.md).
 
 | Chcę… | Czytaj |
 |---|---|

@@ -90,6 +90,12 @@ Zasady configu:
   (kolejność decyduje o pierwszeństwie): PASS `changed: false`. Lista `use: [a, b]` jest zmieniana w tekście (komentarze poza listą zostają, w rozbitej na linie giną; CRLF → LF);
   lista blokowa, kotwica, tag i inne nietypowe układy = przepisanie pliku z kopią (jak `layers add`). Drugą, nieosiągalną regułę o tym samym `match` zgłasza
   ostrzeżenie `rule-unreachable` (`layers check`, `doctor`, `link`); nie jest błędem. Ostrzega tylko projekt, który trafia w pierwszą z tych reguł.
+- Zapis configu maszyny (`layers init|add|use|update|migrate`, `feedback trust`) zachowuje prywatność. Kopia zapasowa i plik tymczasowy dostają prawa przed danymi;
+  na Windows ACL tylko dla właściciela, SYSTEM i administratorów, także gdy stary config był czytelny dla innych. `winacl.is_owner_only` jest trójstanowe:
+  `True`, `False` albo `None` (nie da się odczytać), a `None` liczy się jak prywatny. Gdy prywatnego configu nie da się ograniczyć (wolumin bez ACL, brak
+  uprawnień), zapis kończy się `BLOCKED config-acl` i config zostaje bez zmian; wyjście to poprawa uprawnień albo `SKILLSYNC_CONFIG` w katalogu na NTFS.
+  Gdy config nie był prywatny, nieudany ACL to ostrzeżenie w `warnings`. Ścieżka configu, która istnieje i nie jest zwykłym plikiem, to błąd bez zapisu.
+- Raporty `layers migrate` i `layers migrate --finish` (także `--dry-run`) nie zawierają treści configu: planowane zmiany są w `changes`.
 - `layers use` bez reguły `**` buduje regułę na `[core]` + jedyną skonfigurowaną warstwę personal; przy kilku warstwach
   personal wypisuje ostrzeżenie z instrukcją `layers use <personal> --match '**'`.
 - `layers add` i `layers init` **nie tworzą reguły `**`**; `layers add` warstwy org albo personal wypisuje ostrzeżenie
@@ -230,8 +236,14 @@ per plik w kompozycie skilla.
 Reguła: wersja językowa rdzenia (np. angielska, `layers/core-en/` w repozytorium rdzenia) jest **warstwą `org` z `translation_of: core`** w `layer.yaml`
 (plus `language: <kod>`), ZA ZGODĄ configu maszyny: wpis warstwy `translation: true` (`skillsync layers add <id> --kind org --source … --subdir … --translation`).
 Deklaracja w `layer.yaml` jest tylko roszczeniem: warstwa, która sama się tak ogłosi bez zgody w configu, dostaje zwykły model zaufania i błąd
-`translation-not-consented` (zgoda bez deklaracji to `translation-not-declared`). Język skilli wybiera `layer_rules` (`use: [core, core-en]`), język
-interfejsu klucz manifestu `language`; `doctor` ostrzega, gdy się różnią (`language-mismatch`).
+`translation-not-consented` (zgoda bez deklaracji to `translation-not-declared`). Język skilli wybiera `layer_rules` (`use: [core, core-en]`) albo klucz
+`language: en` configu maszyny; `doctor` i `status` ostrzegają, gdy język skilli różni się od języka efektywnego tekstów (`language-mismatch`).
+
+**Warstwa dołączona** (`layers.attached_translation`): przy kluczu maszyny `en` `core-en` z `layers/core-en` checkoutu rdzenia staje w zestawie zaraz po `core`, tylko do
+odczytu, bez wpisu w `layers`. Nie powstaje przy innej warstwie tłumaczenia w zestawie ani przy `--layer`. Ścieżka pochodzi wyłącznie z wpisu `core` configu maszyny
+(nigdy z projektu); przed dołączeniem sprawdzane są katalog bez dowiązań, `layer.yaml`, `core_min` i `isolation.allowed_layers`; niespełnienie to ostrzeżenie, nie blokada.
+Zestaw pliku „do gita” (`layers.file_layerset`) wynika z reguły i klucza manifestu, nie z klucza maszyny. Kompozyty zestawów innych niż zestaw reguły leżą w
+`composed/.en/` z rejestrem `composed/.projects.lang.json`; `composed/.projects.json` zachowuje format czytany przez starsze rdzenie.
 
 Co wolno warstwie tłumaczenia bez `allow_override`: zastąpić pliki Markdown skilli (`skills/**/*.md`), ról (`agents/*.md`) i instrukcji
 (`instructions/*.md`) o TEJ SAMEJ ścieżce oraz `instructions/_base.md` (dotąd tylko rdzeń). Wszystko inne (skrypty i assety skilli, trackery, hooki,

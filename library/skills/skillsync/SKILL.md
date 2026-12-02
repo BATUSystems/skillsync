@@ -348,8 +348,9 @@ Klikalne prototypy HTML w repo projektu (`<root>/<slug>/`, domyślnie `docs/prot
 
 ### Język interfejsu (`language`)
 
-- Klucz manifestu `language` (`pl` albo `en`; brak klucza = `pl` bez ostrzeżenia). Steruje tylko interfejsem: stroną statusu, tekstami serwera, atrybutem `lang` strony, dymkami i `<title>`. Język skilli, ról i instrukcji nie zależy od niego (wybiera go warstwa przez `layer_rules`).
-- Inna wartość albo zły typ = `pl` i ostrzeżenie w `findings` `skillsync status` (nie błąd). Strona statusu pokazuje wtedy polski.
+- Język tekstów dla człowieka (strona statusu, serwery, komunikaty z katalogu): flaga `--language pl|en` > klucz `language` configu maszyny > klucz `language` manifestu (`pl` albo `en`) > `pl`. Serwery czytają go przy starcie. Pola JSON komend są po angielsku (wyjątki: `lang`, `texts` i zdania statusu `dashboard show --json`; linie do przepisania przez autora w jego języku): skrypty i agenci dopasowują `status` i `code`.
+- Klucz `language: en` w configu maszyny dołącza też angielskie skille, role i instrukcje (`core-en` z checkoutu rdzenia; wpis `core` z `path: <checkout>` i `subdir: library`; potem `skillsync link` i restart serwerów oraz `watch`). Pliki śledzone w repozytorium idą za kluczem manifestu, nie maszyny. Przed powrotem do starszej wersji ustaw `language: pl` i wykonaj `link`.
+- Inna wartość klucza (manifestu albo configu) albo zły typ = ostrzeżenie w `findings` `skillsync status` (nie błąd); działa następne źródło.
 - Katalog tekstów: `skillsync_workflow/data/i18n/<lang>.json` plus fragmenty `<lang>.<przestrzeń>.json` (klucze tylko własnej przestrzeni; duplikat = błąd). Przestrzenie: `srv.` (serwer), `ui.` (renderer, pole `texts` statusu), `proto.` (prototypy). Parytet pl/en pilnują testy.
 - Kontrakt statusu: `lang` (zawsze) i `texts` (tylko dla `lang` ≠ `pl`). Szczegóły: `docs/dashboard-contract.md`, sekcja „Język i teksty interfejsu”; klucz w tabeli manifestu: `docs/manifest.md`; reguły: `docs/domain/i18n-ui.md`.
 

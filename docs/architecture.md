@@ -38,7 +38,7 @@ Generator nie zawiera treści organizacji. Wiedzę dostarczają warstwy, a gener
 ## 2. Składanie warstw
 
 Maszyna ma listę warstw w configu ([configuration](configuration.md)). Dobór warstw dla projektu idzie po ścieżce projektu
-(`layer_rules`). Składanie tworzy jeden widok rozwiązanych plików (`LayerSet`), z którego korzystają wszystkie komendy.
+(`layer_rules`). Składanie tworzy jeden widok rozwiązanych plików (`LayerSet`), z którego korzystają wszystkie komendy. Przy `language: en` w configu maszyny do zestawu dochodzi warstwa tłumaczenia `core-en` z checkoutu rdzenia, a plik śledzony w repozytorium projektu dostaje zestaw wg klucza manifestu ([manifest](manifest.md#język-i-pliki-śledzone)).
 
 ### Kolejność i własność pliku
 
