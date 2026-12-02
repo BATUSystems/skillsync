@@ -323,8 +323,6 @@ EXCEPTIONS = [
               '## Drzewo (głębokość ≤ {depth}, liczba plików śledzonych)'),
 
     # temporary: goes away after the integration with release/2.4.0
-    *_entries(_W + 'resources.py', 'collect', 'exact', 'pending-integration', 'plan T1f (b): fixed after the integration with release/2.4.0',
-              '--max: liczba 1-{}'),
 ]
 
 
@@ -390,7 +388,7 @@ class StaticScan(unittest.TestCase):
     def test_the_temporary_exceptions_are_the_expected_ones(self):
         """A new temporary exception needs a decision: it changes this number in the review."""
         counts = {name: sum(1 for item in EXCEPTIONS if item.category == name) for name in TEMPORARY_CATEGORIES}
-        self.assertEqual(counts, {'pending-integration': 1, 'pending-T1d': 0, 'to-decide': 0})
+        self.assertEqual(counts, {'pending-integration': 0, 'pending-T1d': 0, 'to-decide': 0})
 
 
 class NegativeInjection(unittest.TestCase):

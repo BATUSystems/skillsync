@@ -448,17 +448,67 @@ class SetupLanguageTest(SetupCase):
 
 
 class CommandsWithoutTextsOfTheListTest(unittest.TestCase):
-    """K12 (R11) for `completion`, `servers` and `resources`: they have no text of the Q13 namespaces, so "flag > key >
-    English" holds because they never read a language: their output is English whatever the key says."""
+    """K12 (R11) for `completion` and `servers`: they have no text of the Q13 namespaces, so "flag > key > English" holds
+    because they never read a language: their output is English whatever the key says. `resources` does have texts for a
+    person (the limit warnings of its text output): see `TextOutputLanguageTest`."""
 
     def test_no_language_is_resolved_by_these_modules(self):
         needles = ('i18n', 'effective_language', 'machine_language', 'server_language')
-        for name in ('completion', 'completion_install', 'servers', 'resources'):
+        for name in ('completion', 'completion_install', 'servers'):
             with self.subTest(name):
                 source = (ROOT / 'skillsync_workflow' / f'{name}.py').read_text(encoding='utf-8')
                 self.assertEqual([needle for needle in needles if needle in source], [])
         control = (ROOT / 'skillsync_workflow' / 'language_cli.py').read_text(encoding='utf-8')
         self.assertIn('effective_language', control)
+
+
+class TextOutputLanguageTest(unittest.TestCase):
+    """The text output of `resources` and `plan check` follows the effective language (machine key > manifest > `pl` in a
+    project, machine key > `en` without one); their JSON stays English."""
+
+    def setUp(self):
+        import tempfile
+        temporary = tempfile.TemporaryDirectory(prefix='text-language-')
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        (self.tmp / 'project' / '.github').mkdir(parents=True)
+        (self.tmp / 'plain').mkdir()
+        self.config = self.tmp / 'config.yaml'
+        patcher = mock.patch.dict(os.environ, {'SKILLSYNC_CONFIG': str(self.config)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.manifest(None)
+
+    def manifest(self, language):
+        text = 'version: 1\nproject: {name: A/B, type: local}\n' + (f'language: {language}\n' if language else '')
+        (self.tmp / 'project' / '.github' / '.skillsync.yaml').write_text(text, encoding='utf-8')
+
+    def machine(self, language):
+        self.config.write_text(f'language: {language}\n' if language else '{}\n', encoding='utf-8')
+
+    def test_resources_text_language(self):
+        from skillsync_workflow import resources
+        cases = ((None, None, 'pl', 'en'), (None, 'en', 'en', 'en'), ('en', 'pl', 'en', 'en'), ('pl', 'en', 'pl', 'pl'))
+        for machine, manifest, in_project, without_project in cases:
+            with self.subTest(machine=machine, manifest=manifest):
+                self.machine(machine)
+                self.manifest(manifest)
+                self.assertEqual(resources.text_language(str(self.tmp / 'project')), in_project)
+                self.assertEqual(resources.text_language(str(self.tmp / 'plain')), without_project)
+
+    def test_plan_check_text_follows_the_machine_and_json_stays_english(self):
+        import argparse
+        from skillsync_workflow import status
+        asked = []
+        report = {'schema': 1, 'status': 'PASS', 'reason': '', 'plan': 'p.md', 'violations': []}
+        self.manifest('pl')
+        for machine, as_json, expected in (('en', False, 'en'), (None, False, 'pl'), ('pl', True, 'en')):
+            with self.subTest(machine=machine, json=as_json):
+                self.machine(machine)
+                with mock.patch.object(status, 'check_plan', lambda root, doc, language: asked.append(language) or report), \
+                        mock.patch.object(status, '_emit_plan_report', lambda *a: 0):
+                    status._cmd_plan_check(argparse.Namespace(path=str(self.tmp / 'project'), doc='p.md', json=as_json, layers=None))
+                self.assertEqual(asked[-1], expected)
 
 
 if __name__ == '__main__':

@@ -93,7 +93,7 @@ def collect(root, max_agents=None, load=read_load1, mem=read_mem_available_mib, 
     `{'manifest': raw, 'machine': raw}` and then no file is read); a number is the source `cli` and reads no file.
     `lang`: the language of the texts of `warnings`; English for the JSON (K19), the text output passes the language of the project."""
     if max_agents is not None and (not isinstance(max_agents, int) or isinstance(max_agents, bool) or not 1 <= max_agents <= MAX_ALLOWED):
-        raise ValueError(f'--max: liczba 1-{MAX_ALLOWED}')
+        raise ValueError(f'--max: a number 1-{MAX_ALLOWED}')
     if limits is None and max_agents is None:
         limits = limits_config.read_sources(root, lang)
     resolved = limits_config.resolve(max_agents, limits, lang)
@@ -172,19 +172,20 @@ def _max_type(text):
     try:
         value = int(text)
     except (TypeError, ValueError):
-        raise argparse.ArgumentTypeError(f'liczba całkowita 1-{MAX_ALLOWED}') from None
+        raise argparse.ArgumentTypeError(f'an integer 1-{MAX_ALLOWED}') from None
     if not 1 <= value <= MAX_ALLOWED:
-        raise argparse.ArgumentTypeError(f'liczba 1-{MAX_ALLOWED}')
+        raise argparse.ArgumentTypeError(f'a number 1-{MAX_ALLOWED}')
     return value
 
 
 def text_language(path):
-    """The language of the text output: the manifest key of the project (`pl` without a project or a usable key)."""
+    """The language of the text output, read by a person: the machine config key, else the manifest key of the project (`pl`
+    without a usable key), else `en` for a path without a project (`i18n.effective_language`)."""
     try:
         manifest = read_project(path)[1]
     except ValueError:
-        manifest = None
-    return i18n.resolve_language(manifest)[0]
+        return i18n.effective_language(with_project=False)[0]
+    return i18n.effective_language(manifest)[0]
 
 
 def cmd_resources(args):
