@@ -41,7 +41,7 @@ HOOK_SCRIPTS = ('guard-commands.py', 'check-closure.py', 'check-tests.py', 'guar
 EMPTY_TASKS = '{"version": "2.0.0", "tasks": []}\n'
 OWN_CONFIG = 'model = "own"\n'
 OWN_AGENTS = '# my own agents file\n'
-TAKE_AWAY = 'przenieś albo usuń'
+TAKE_AWAY = 'move it out or delete it'
 
 
 def base_files():

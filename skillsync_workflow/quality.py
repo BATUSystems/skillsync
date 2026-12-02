@@ -19,7 +19,7 @@ import traceback
 import uuid
 import sys
 import yaml
-from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, load_layer_project, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
+from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, load_layer_project, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
 from .pathfmt import posix
 from .protocol_tokens import RUN_LINE
 from . import protocol_tokens
@@ -997,7 +997,7 @@ def _closure_run_state(root, head):
     return f'run `{run_id}` has no `final` record'
 
 
-SUMMARY_MISSING = f'plan nie ma sekcji „## {PLAN_SUMMARY}” albo jest ona pusta (Co zmieniamy, Czego nie robimy, Ryzyka, Decyzje do podjęcia)'
+SUMMARY_MISSING = f'the plan has no `## {PLAN_SUMMARY}` section or it is empty (what changes, what is not done, risks, decisions to make)'
 
 
 def plan_summary_missing(text):
@@ -1734,10 +1734,10 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
     if plan:
         gate_warnings = []
         if phase_info['stray_ui']:
-            gate_warnings.append(f'[UI] w wierszu tabelowym poza tabelą kroków planu ({phase_info["stray_ui"]}): '
-                                 'faza nie jest rozpoznana jako [UI]')
+            gate_warnings.append(f'[UI] in a table row outside the table of plan steps ({phase_info["stray_ui"]}): '
+                                 'the phase is not recognised as [UI]')
         if ui_phases and gate is not None and gate.get('bypassed'):
-            gate_warnings.append('bramka pominięta przez właściciela')
+            gate_warnings.append('gate skipped by the owner')
         if plan_summary_missing(text):
             gate_warnings.append(SUMMARY_MISSING)
         status_warning = unknown_status_warning(text)
@@ -1753,23 +1753,41 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
     return report
 
 
-def readiness_markdown(report, plan=None, plan_sha=None, now=None):
-    """Short Markdown form of a readiness report; the first line is `Readiness: PASS|BLOCKED`."""
+def readiness_markdown(report, plan=None, plan_sha=None, now=None, language='pl'):
+    """Short Markdown form of a readiness report; the first line is `Readiness: PASS|BLOCKED`. The labels come from the catalog
+    (`readiness.*`) in `language`; the tokens `Readiness:`, `Data:` and `Plan-sha:` (read by the status page) are the same in every language."""
+    from . import i18n
+    def label(key):
+        return i18n.t(language, f'readiness.{key}')
+    def heading(key):
+        return f'## {label(key)}'
     def lines(items):
-        return [f'- {item}' for item in items] or ['- brak']
+        return [f'- {item}' for item in items] or [f'- {label("none")}']
     now = now or time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     out = [f'Readiness: {report["status"]}', f'Data: {now}']
     if plan_sha:
         out.append(f'Plan-sha: {plan_sha}')
     if report.get('reason'):
-        out += ['', '## Powód', '', ' '.join(str(report['reason']).split())[:500]]
-    out += ['', '## Ryzyko', '', str(report.get('risk', 'nieznane')), '', '## Obszary', '', *lines(report.get('areas') or [])]
+        out += ['', heading('reason'), '', ' '.join(str(report['reason']).split())[:500]]
+    out += ['', heading('risk'), '', str(report.get('risk', label('unknown'))), '', heading('areas'), '', *lines(report.get('areas') or [])]
     if plan:
-        out += ['', '## Plan', '', str(plan)]
-    out += ['', '## Uwagi', '', *lines(report.get('issues') or []), '', '## Sekcje', '', *lines(report.get('sections') or []),
-            '', '## Pliki', '', *lines(f'{item["file"]} ({"istnieje" if item["exists"] else "brak"})' for item in report.get('files', [])),
-            '', '## Notatka', '', str(report.get('note', ''))]
+        out += ['', heading('plan'), '', str(plan)]
+    out += ['', heading('issues'), '', *lines(report.get('issues') or []), '', heading('sections'), '', *lines(report.get('sections') or []),
+            '', heading('files'), '',
+            *lines(f'{item["file"]} ({label("fileExists") if item["exists"] else label("fileMissing")})' for item in report.get('files', [])),
+            '', heading('note'), '', str(report.get('note', ''))]
     return redact('\n'.join(out) + '\n')
+
+
+def _author_language(root):
+    """The language of the machine of the author for the local file `readiness.md`: the machine config key, else the manifest of the
+    project, else `pl` (`i18n.effective_language`). A manifest that cannot be read (the BLOCKED report of a broken project) counts as none."""
+    from . import i18n
+    try:
+        manifest = read_project(root)[1]
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        manifest = None
+    return i18n.effective_language(manifest)[0]
 
 
 def _plan_sha(root, plan):
@@ -1804,7 +1822,7 @@ def write_readiness_report(root, run_id, report, plan=None):
     fd, tmp = tempfile.mkstemp(prefix='.readiness.', suffix='.tmp', dir=directory)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
-            handle.write(readiness_markdown(report, plan, _plan_sha(root, plan)))
+            handle.write(readiness_markdown(report, plan, _plan_sha(root, plan), language=_author_language(root)))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, target)
@@ -1818,11 +1836,11 @@ def write_readiness_report(root, run_id, report, plan=None):
 DOCS_PATHS = ['docs/**', 'library/skills/**/*.md', 'CHANGELOG*', '**/CHANGELOG*', '**/release-notes*', '**/RELEASE-NOTES*',
               '**/RELEASE_NOTES*']
 DOCS_CHECKLIST = [
-    'Każda obietnica w docs, CHANGELOG i notatkach ma dowód (test, CI, zrzut) albo jest oznaczona jako niepotwierdzona.',
-    'Instrukcje zgadzają się z narzędziami, które je sprawdzają (check_*, walidatory, doctor): sprawdź opisaną komendę na przykładzie z logu albo wskaż jej test.',
-    'Skille i dokumenty nie przeczą sobie nawzajem (np. ceremonia a sygnały retro, ścieżki, nazwy komend i flag).',
-    'Tylko bieżący stan: bez „dawniej X”, starych aliasów i opisu stanu sprzed zmiany (historia w CHANGELOG).',
-    'Brak nazw osób, klientów i wydarzeń w publicznym rdzeniu; opis PR i notatki wydania przechodzą skillsync leakcheck --text.',
+    'Every promise in docs, CHANGELOG and notes has evidence (test, CI, screenshot) or is marked as unconfirmed.',
+    'Instructions agree with the tools that check them (check_*, validators, doctor): check the described command on an example from a log or point to its test.',
+    'Skills and documents do not contradict each other (e.g. ceremony and retro signals, paths, names of commands and flags).',
+    'Current state only: no “formerly X”, old aliases or descriptions of the state before the change (history goes to CHANGELOG).',
+    'No names of people, clients or events in the public core; the PR description and release notes pass skillsync leakcheck --text.',
 ]
 
 

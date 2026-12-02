@@ -1753,7 +1753,7 @@ class GateTests(GateCase):
     def test_plan_without_a_prototype_line_passes_with_a_note(self):
         report = self.gate()
         self.assertEqual((report['status'], report['prototypes'], report['missing'], report['acceptances']), ('PASS', [], [], []))
-        self.assertEqual(report['note'], 'plan bez linii Prototyp:')
+        self.assertEqual(report['note'], 'plan without a Prototyp: line')
         self.assertEqual(report['plan'], PLAN)
         self.assertNotIn('bypassed', report)
         with_line = self.gate([self.line('alpha')], code=1)  # control: a line makes the gate look at the prototype
@@ -1903,7 +1903,7 @@ class GateTests(GateCase):
             with self.subTest(ordinary=line):
                 report = self.gate([line])
                 self.assertEqual((report['status'], report['prototypes']), ('PASS', []), report)
-                self.assertEqual(report['note'], 'plan bez linii Prototyp:')
+                self.assertEqual(report['note'], 'plan without a Prototyp: line')
         self.assertEqual(self.gate(['Prototyp: docs/prototypes/alpha'], code=1)['status'], 'FAIL', 'control: the exact line')
 
     def html_of(self, slug, text):
@@ -1939,7 +1939,7 @@ class GateTests(GateCase):
             with self.subTest(line=line):
                 report = self.gate([line])
                 self.assertEqual((report['status'], report['prototypes']), ('PASS', []), report)
-                self.assertEqual(report['note'], 'plan bez linii Prototyp:')
+                self.assertEqual(report['note'], 'plan without a Prototyp: line')
         for line in ('- Prototyp: docs/prototypes/alpha', '- Prototype: docs/prototypes/alpha'):  # control: still blocked (the English `Prototype:` itself is an alias since I18N-ALIASES S5b)
             with self.subTest(blocked=line):
                 self.assertEqual(self.gate([line], code=2)['error'], 'invalid_prototype_line')
@@ -2040,7 +2040,7 @@ class GateTests(GateCase):
     def test_prototype_line_after_the_first_heading_is_ignored(self):
         report = self.gate([], body='## Etap 1\n' + self.line('alpha') + '\nPrototyp: ../x oraz drugi\n')
         self.assertEqual((report['status'], report['prototypes']), ('PASS', []))
-        self.assertEqual(report['note'], 'plan bez linii Prototyp:')
+        self.assertEqual(report['note'], 'plan without a Prototyp: line')
         self.assertEqual(self.gate([self.line('alpha')], code=1)['status'], 'FAIL', 'control: the same line in the header counts')
 
     def test_duplicate_lines_count_once_in_the_order_of_first_appearance(self):
@@ -2120,13 +2120,13 @@ class GatePhaseTests(GateCase):
         for body in (NO_TABLE, PLAIN_TABLE):
             with self.subTest(body=body[:12]):
                 whole = self.run_gate([], body)
-                self.assertEqual((whole['status'], whole['note']), ('PASS', 'plan bez linii Prototyp:'))
+                self.assertEqual((whole['status'], whole['note']), ('PASS', 'plan without a Prototyp: line'))
                 self.assertNotIn('phase', whole)
                 self.assertNotIn('uiPhases', whole)
                 self.assertNotIn('phases', whole)
                 self.assert_unknown_phase([], body)
         known = self.run_gate([], PLAIN_TABLE, 'F2')
-        self.assertEqual((known['status'], known['phase'], known['note']), ('PASS', 'F2', 'plan bez linii Prototyp:'))
+        self.assertEqual((known['status'], known['phase'], known['note']), ('PASS', 'F2', 'plan without a Prototyp: line'))
         self.assertNotIn('uiPhases', known)
 
     def test_row_no_ui_prototype_line_gives_the_plan_result(self):
@@ -2189,7 +2189,7 @@ class GatePhaseTests(GateCase):
                 self.assertEqual(report.get('phase'), phase)
         non_ui = self.run_gate(header, UI_TABLE, 'F2')  # exit 0 although the screens are not accepted
         self.assertEqual((non_ui['status'], non_ui['prototypes'], non_ui['missing'], non_ui['acceptances']), ('PASS', [], [], []))
-        self.assertEqual((non_ui['phase'], non_ui['note']), ('F2', 'faza bez znacznika [UI]'))
+        self.assertEqual((non_ui['phase'], non_ui['note']), ('F2', 'phase without the [UI] marker'))
         self.assertEqual((non_ui['uiPhases'], non_ui['phases']), (['F1'], ['F1', 'F2']))
         self.assert_unknown_phase(header, UI_TABLE)
         self.accept_all('alpha')  # control: accepted screens pass the [UI] phase too
@@ -2233,7 +2233,7 @@ class GatePhaseTests(GateCase):
     def test_duplicated_phase_ids_leave_the_whole_plan_behind_the_gate(self):
         body = '## Kroki\n\n| Id | Krok |\n|---|---|\n| F1 [UI] | a |\n| F1 | b |\n'
         report = self.run_gate([], body)  # no faze [UI] recognised: like a plan without a table
-        self.assertEqual(report['note'], 'plan bez linii Prototyp:')
+        self.assertEqual(report['note'], 'plan without a Prototyp: line')
         self.assertNotIn('uiPhases', report)
         self.assert_blocked(self.run_gate([], body, 'F1', code=2), 'unknown_phase')
 

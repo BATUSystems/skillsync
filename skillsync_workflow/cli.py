@@ -1816,7 +1816,7 @@ def same_as_source(dest: Path, src: "Source") -> bool:
 
 def take_away_message(dest: Path, name: str) -> str:
     return (f"[error] {dest}: not created by skillsync (no link, no copy in the state) and different from the skill {name} of the layers; "
-            "kept, not overwritten - przenieś albo usuń (move it out or delete it), then run `skillsync link` again")
+            "kept, not overwritten - move it out or delete it, then run `skillsync link` again")
 
 
 def place(src, dest: Path, method: str, state: dict, key: str, owned: bool, dry_run: bool = False) -> None:
@@ -3128,7 +3128,7 @@ def copy_closure_script(project_dir: Path, config: dict, dry_run: bool = False) 
     try:
         boundary.install_file(hook_src, dest, executable=True)
     except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+        print(f"[warn] Could not write {dest}: {error}")
         return False
     return True
 
@@ -3144,7 +3144,7 @@ def remove_closure_script(project_dir: Path, dry_run: bool = False) -> None:
         try:
             boundary.remove(dest)
         except OSError as error:
-            print(f"[warn] Nie udalo sie usunac {dest}: {error}")
+            print(f"[warn] Could not remove {dest}: {error}")
 
 
 def build_closure_hook_entry(config: dict) -> dict:
@@ -3264,7 +3264,7 @@ def copy_guard_script(project_dir: Path, config: dict, dry_run: bool = False) ->
     try:
         boundary.install_file(found[1], dest, executable=True)
     except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+        print(f"[warn] Could not write {dest}: {error}")
         return False
     return True
 
@@ -3284,7 +3284,7 @@ def copy_attribution_data(project_dir: Path, dry_run: bool = False) -> bool:
     try:
         boundary.install_file(source, dest)
     except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+        print(f"[warn] Could not write {dest}: {error}")
         return False
     return True
 
@@ -3304,7 +3304,7 @@ def copy_secret_data(project_dir: Path, dry_run: bool = False) -> bool:
     try:
         boundary.install_file(source, dest)
     except OSError as error:
-        print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+        print(f"[warn] Could not write {dest}: {error}")
         return False
     return True
 
@@ -3320,7 +3320,7 @@ def remove_guard_script(project_dir: Path, dry_run: bool = False) -> None:
             try:
                 boundary.remove(dest)
             except OSError as error:
-                print(f"[warn] Nie udalo sie usunac {dest}: {error}")
+                print(f"[warn] Could not remove {dest}: {error}")
 
 
 def copy_test_files(project_dir: Path, config: dict, dry_run: bool = False) -> bool:
@@ -3341,7 +3341,7 @@ def copy_test_files(project_dir: Path, config: dict, dry_run: bool = False) -> b
         try:
             boundary.install_file(source, dest)
         except OSError as error:
-            print(f"[warn] Nie udalo sie zapisac {dest}: {error}")
+            print(f"[warn] Could not write {dest}: {error}")
             ok = False
     return ok
 
@@ -3357,7 +3357,7 @@ def remove_test_files(project_dir: Path, dry_run: bool = False) -> None:
             try:
                 boundary.remove(dest)
             except OSError as error:
-                print(f"[warn] Nie udalo sie usunac {dest}: {error}")
+                print(f"[warn] Could not remove {dest}: {error}")
 
 
 def merge_guard_settings(project_dir: Path, manifest: dict, config: dict, want: bool, dry_run: bool = False) -> bool:
@@ -3422,7 +3422,7 @@ def merge_claude_settings(project_dir: Path, manifest: dict, config: dict, dry_r
     test_command = tests_config.get("command")
     want_hook = hooks_config.get("stop_tests") and not has_feature(manifest, config)
     if want_hook and not test_command:
-        print(f"[warn] hooks.stop_tests włączony, ale brak tests.command w manifeście: {project_dir}")
+        print(f"[warn] hooks.stop_tests is enabled but tests.command is missing from the manifest: {project_dir}")
         return
 
     settings_path = project_dir / ".claude" / "settings.json"
@@ -3432,7 +3432,7 @@ def merge_claude_settings(project_dir: Path, manifest: dict, config: dict, dry_r
         try:
             existing = json.loads(settings_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
-            print(f"[error] Nieprawidlowy JSON w {settings_path}, pomijam scalanie")
+            print(f"[error] Invalid JSON in {settings_path}, skipping merge")
             return
 
     if not isinstance(existing, dict) or not isinstance(existing.get("hooks", {}), dict):
@@ -3589,10 +3589,10 @@ def build_claude_mcp(project_dir: Path, manifest: dict, config: dict, dry_run: b
         try:
             existing = json.loads(target.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            print(f"[error] Nieprawidlowy JSON w {target}, pomijam")
+            print(f"[error] Invalid JSON in {target}, skipping")
             return
         if not isinstance(existing, dict) or not isinstance(existing.get("mcpServers", {}), dict):
-            print(f"[error] Nieoczekiwana struktura {target}, pomijam")
+            print(f"[error] Unexpected structure of {target}, skipping")
             return
 
     servers = dict(existing.get("mcpServers") or {})

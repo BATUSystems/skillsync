@@ -4278,8 +4278,8 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
                         pass
                 if not match or not valid_date or bypasses > 1:
                     note = _invisible_note(line)
-                    return _blocked('invalid_bypass_line', 'expected one line: Bramka prototypu: pominięta — <powód> '
-                                    '— <osoba>, <RRRR-MM-DD>' + (f'; got: {_show_gate_line(line)}{note}' if note else ''))
+                    return _blocked('invalid_bypass_line', 'expected one line: Bramka prototypu: pominięta — <reason> '
+                                    '— <person>, <YYYY-MM-DD>' + (f'; got: {_show_gate_line(line)}{note}' if note else ''))
                 bypass = {'reason': match.group('reason'), 'by': match.group('by'), 'date': match.group('date')}
         resolved = []
         for value in targets:
@@ -4304,7 +4304,7 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
             report['phase'] = phase
         if ui_phases and phase is not None and phase not in ui_phases and bypass is None:
             report.update({'status': 'PASS', 'prototypes': [], 'missing': [], 'acceptances': [],
-                           'note': 'faza bez znacznika [UI]'})
+                           'note': 'phase without the [UI] marker'})
             return report
     else:
         settings = _settings(repo, manifest)
@@ -4354,7 +4354,7 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
     if bypass is not None:
         report['bypassed'] = bypass
     if plan and not resolved and bypass is None:
-        report['note'] = 'plan bez linii Prototyp:'
+        report['note'] = 'plan without a Prototyp: line'
     return report
 
 
