@@ -172,6 +172,10 @@
     "category": "needs-shell"
    },
    {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_install_sh.TestStatic.test_dash_syntax",
     "category": "needs-dash"
    },
@@ -384,6 +388,10 @@
    {
     "id": "test_skillsync_completion_install.ZshRuntimeTest.test_variant_a_registers_only_and_the_compinit_below_the_block_runs_once",
     "category": "needs-shell"
+   },
+   {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_install_sh.TestStatic.test_dash_syntax",
@@ -608,6 +616,10 @@
     "category": "needs-shell"
    },
    {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
     "category": "windows-only"
    },
@@ -820,6 +832,10 @@
    {
     "id": "test_skillsync_completion_install.ZshRuntimeTest.test_variant_a_registers_only_and_the_compinit_below_the_block_runs_once",
     "category": "needs-shell"
+   },
+   {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_link_boundary.WindowsJunctionTest.test_a_junction_inside_a_copy_gets_no_write_and_no_removal",
@@ -2795,6 +2811,10 @@
     "category": "linux-only-env"
    },
    {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
     "category": "filesystem"
    },
@@ -3159,6 +3179,10 @@
    {
     "id": "test_skillsync_eight.EightContracts.test_environment_prepare_can_share_parent_resource",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
@@ -3545,6 +3569,10 @@
    {
     "id": "test_skillsync_eight.EightContracts.test_environment_prepare_can_share_parent_resource",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
@@ -3951,6 +3979,10 @@
    {
     "id": "test_skillsync_eight.EightContracts.test_environment_prepare_can_share_parent_resource",
     "category": "linux-only-env"
+   },
+   {
+    "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
