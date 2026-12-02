@@ -12,6 +12,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
 ### Breaking
 
 - **The push gate after a secret scan also refuses `||` and a negated scan.** `gitleaks detect || git push`, `gitleaks detect && true || git push`, `(gitleaks detect || :) && git push` and `! gitleaks detect && git push` used to pass although the push runs when the scan found something; now they are refused like the `;` and `|` forms. `scan || exit 1 && git push` is refused too (the safe form is `scan && git push`). The negation `!` counts for that one command only: a later `scan && git push` keeps its own gate.

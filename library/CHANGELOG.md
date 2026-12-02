@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
 ### Breaking
 
 - **Hook `guard-commands.py`, push gate after a secret scan:** `||` after a scan and a negated scan (`! gitleaks detect && git push`) no longer count as a gate; `scan || git push`, `scan && x || git push` and `! scan && git push` are refused (the gate stays `scan && git push`). The negation `!` counts for that one command only.
