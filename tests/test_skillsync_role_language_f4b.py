@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_skillsync_attached_translation as attached  # noqa: E402
 import test_skillsync_file_language_f4a as f4a  # noqa: E402
 from layers_helpers import SKILLSYNC, git, commit, composed_root, generator_version, link_mode, make_layer, needs_os_symlinks, require_os_symlinks, write  # noqa: E402
-from skillsync_workflow import cli, filestate, layers, rolestate  # noqa: E402
+from skillsync_workflow import boundary, cli, filestate, layers, rolestate  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
 ROLE, SKILL, TOML = '.claude/agents/explore.md', '.claude/skills/feature', '.codex/agents/explorer.toml'
@@ -270,6 +270,54 @@ class InstructionsWithCodexRolesTest(RoleCase):
 
 class RefreshedCopyIsSeenByGitTest(RoleCase):
     """A copy written by `link` gets its own time: new content of the same size, from a source with the time of the old one, shows in `git status`."""
+
+    def files_of(self, repo):
+        """{relative path: (bytes, mode, mtime)} of every file of the project outside `.git`."""
+        found = {}
+        for directory, names, files in os.walk(repo):
+            names[:] = [name for name in names if name != '.git']
+            for name in files:
+                path = Path(directory) / name
+                info = path.stat()
+                found[path.relative_to(repo).as_posix()] = (path.read_bytes(), info.st_mode, info.st_mtime_ns)
+        return found
+
+    def test_copy_file_writes_only_a_real_change(self):
+        stamp = 1_000_000_000
+        base = child(self.root, 'copy-file')
+        base.mkdir()
+        source, dest = descend(base, 'source'), descend(base, 'dest')
+        source.write_bytes(b'one\n')
+        boundary.copy_file(source, dest)
+        for executable in (False, True):
+            with self.subTest(executable=executable):
+                boundary.copy_file(source, dest, executable)
+                os.utime(dest, (stamp, stamp))
+                mode = dest.stat().st_mode
+                boundary.copy_file(source, dest, executable)
+                self.assertEqual((dest.stat().st_mtime, dest.stat().st_mode), (stamp, mode))   # same bytes, same mode: nothing written
+        source.write_bytes(b'two\n')
+        os.utime(source, (stamp, stamp))
+        boundary.copy_file(source, dest)
+        self.assertEqual(dest.read_bytes(), b'two\n')
+        self.assertNotEqual(dest.stat().st_mtime, stamp)   # a real change gets a fresh time, whatever the time of the source
+
+    def test_second_and_third_copy_link_change_nothing(self):
+        self.checkout()
+        self.configure(language='pl')
+        repo = self.repo('idempotent-copy', language='pl', sync={'method': 'copy'})
+        self.run_command(repo)
+        first = self.files_of(repo)
+        # Generated texts: `link` writes them each time (as before copies were involved), so only their time may differ.
+        written = {'CLAUDE.md', '.github/copilot-instructions.md', '.cursor/rules/base.mdc', '.cursor/rules/project.mdc'}
+        self.assertIn(ROLE, first)   # control: the copies are among the files compared
+        self.assertIn(f'{SKILL}/SKILL.md', first)
+        for _ in range(2):
+            self.run_command(repo)
+            again = self.files_of(repo)
+            self.assertEqual(sorted(again), sorted(first))
+            self.assertEqual([rel for rel in first if again[rel][:2] != first[rel][:2]], [])   # bytes and mode of every file
+            self.assertEqual([rel for rel in first if rel not in written and again[rel][2] != first[rel][2]], [])
 
     def test_same_size_and_source_time_still_show_as_modified(self):
         stamp = 1_000_000_000

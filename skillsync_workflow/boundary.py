@@ -282,15 +282,16 @@ def make_dirs(path) -> None:
 def copy_file(source, dest, executable: bool = False) -> None:
     """Content and mode of `source` into `dest` (writes THROUGH a link at `dest`) after `check` of `dest`; `executable` adds the x bits. A
     directory at `dest` is refused. The times of the source are NOT copied: a refreshed copy with the size and the time of the previous one
-    looks unchanged to `git status` (the stat cache of the index), so the new content could stay unnoticed."""
+    looks unchanged to `git status` (the stat cache of the index), so the new content could stay unnoticed. A file with the same bytes is
+    not rewritten (and the mode is set only when it differs), so a second `link` changes nothing."""
     check(dest)
     if os.path.isdir(dest):
         reject(f"{dest}: write refused, a directory stands where the file goes; nothing written there (move or delete it)")
-    shutil.copyfile(source, dest)
-    shutil.copymode(source, dest)
-    if executable:
-        dest = Path(dest)
-        dest.chmod(dest.stat().st_mode | 0o111)
+    if not (os.path.isfile(dest) and Path(source).read_bytes() == Path(dest).read_bytes()):   # same bytes: no write, the time stays
+        shutil.copyfile(source, dest)
+    mode = stat.S_IMODE(os.stat(source).st_mode) | (0o111 if executable else 0)
+    if stat.S_IMODE(os.stat(dest).st_mode) != mode:
+        os.chmod(dest, mode)
 
 
 def install_file(source, dest, executable: bool = False) -> None:
