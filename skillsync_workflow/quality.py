@@ -1532,7 +1532,7 @@ def doctor(root, manifest, library):
     from . import plan_fresh   # step ids the parser cannot read (CORE-1160-STEPID): its own loop, never through `plan_closure_findings`
     for plan_path, reason in plan_fresh.step_id_findings(root):
         finding('warning', plan_path, reason)
-    for plan_path, reason in plan_format_findings(root, language):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
+    for plan_path, reason in plan_format_findings(root):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
         finding('warning', plan_path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes}
 
@@ -1548,9 +1548,9 @@ def detected_areas(root, config, files):
     return areas
 
 
-def plan_format_findings(root, lang='pl'):
+def plan_format_findings(root, lang='en'):
     """`[(path, reason)]` of the `draft` plans of `docs/plans` that break a format rule F1-F6 (`status.plan_gate_violations`, `only_draft`): one entry per
-    violation, in the language of the project. Read only; a file that is too big, not UTF-8 or not a plain file is skipped."""
+    violation, in `lang` (`doctor` is a JSON result: English, K19). Read only; a file that is too big, not UTF-8 or not a plain file is skipped."""
     directory = Path(root) / 'docs' / 'plans'
     if (Path(root) / 'docs').is_symlink() or directory.is_symlink() or not directory.is_dir():
         return []
@@ -1642,8 +1642,7 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         spec, spec_text, reasons = _read_spec(root, text)
         issues.extend(reasons)
         if path.suffix == '.md' and path.name.lower() != 'readme.md' and path.parent == (Path(root).resolve() / 'docs' / 'plans'):   # CORE-2400-PLANNEW: the format gate of "GO implement"
-            from . import i18n
-            for item in plan_gate_violations(text, i18n.resolve_language(manifest)[0]):
+            for item in plan_gate_violations(text, 'en'):   # a JSON result: English (K19)
                 issues.append(f'Plan format {item["rule"]}' + (f' (line {item["line"]})' if item['line'] else '') + f': {item["message"]}')
         label = 'plan or spec' if spec else 'plan'
         for section in dict.fromkeys(required):

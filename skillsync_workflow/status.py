@@ -1028,14 +1028,30 @@ _FORMAT_SKIPPED = ('approved', 'in_progress', 'done', 'archived')   # statuses t
 
 
 class PlanFormatError(ValueError):
-    """A `draft` plan that breaks a format rule (F1-F6) is refused its "GO implement"; the text is the whole list in the project language
-    and `violations` is `[{rule, line, message}]`. `code` is the refusal code of the status page."""
+    """A `draft` plan that breaks a format rule (F1-F6) is refused its "GO implement"; the text is the whole list in the language of the
+    caller and `violations` is `[{rule, line, message}]`. `code` is the refusal code of the status page.
+    `english`: the same violations with English messages, for the JSON result of a command (K19; `json_fields`)."""
     code = 'plan_format'
 
-    def __init__(self, violations, lang='pl'):
-        self.violations = [{key: item[key] for key in ('rule', 'line', 'message')} for item in violations]
-        super().__init__(i18n.t(lang if lang in i18n.SUPPORTED_LANGUAGES else i18n.DEFAULT_LANGUAGE, 'plan.format.refused',
-                                count=len(self.violations), list=plan_violations_text(self.violations)))
+    def __init__(self, violations, lang='pl', english=None):
+        self.violations = _public_violations(violations)
+        self.english = None if english is None else _public_violations(english)
+        super().__init__(_refusal_text(lang, self.violations))
+
+    def json_fields(self):
+        """`reason` and `violations` of the JSON result: English whatever the language of the refusal (without `english`: as raised)."""
+        if self.english is None:
+            return {'reason': str(self), 'violations': self.violations}
+        return {'reason': _refusal_text('en', self.english), 'violations': self.english}
+
+
+def _public_violations(violations):
+    return [{key: item[key] for key in ('rule', 'line', 'message')} for item in violations]
+
+
+def _refusal_text(lang, violations):
+    return i18n.t(lang if lang in i18n.SUPPORTED_LANGUAGES else i18n.DEFAULT_LANGUAGE, 'plan.format.refused',
+                  count=len(violations), list=plan_violations_text(violations))
 
 
 def plan_violations_text(violations):
@@ -1135,7 +1151,7 @@ def _set_doc_status(root, name, action, folder, expect_sha, lang, before_write=N
     if folder == 'plans' and action == 'approve':
         violations = plan_gate_violations(text, lang)   # the bytes that are written below (`raw` is compared again right before the replace)
         if violations:
-            raise PlanFormatError(violations, lang)
+            raise PlanFormatError(violations, lang, english=plan_gate_violations(text, 'en'))
     if folder == 'plans' and action != 'approve':
         if action == 'abandon':
             blocker = plan_abandon_blocker(root, path.relative_to(root).as_posix(), text, path.stat().st_mtime)
@@ -1360,8 +1376,9 @@ def new_plan(root, slug, spec=None, lang='pl'):
             'spec': spec_rel, 'warnings': []}
 
 
-def check_plan(root, name, lang='pl'):
+def check_plan(root, name, lang='en'):
     """`plan check`: the violations of F1-F6 (`plan_format`) in a `docs/plans/*.md` file of the project, whatever its status. Read only.
+    `lang`: the language of the messages; English for the JSON (K19), the text output passes the language of the project.
     A file that is not such a plan (or over `MAX_PLAN_BYTES`, or not UTF-8) is a ValueError."""
     root = Path(root).resolve()
     path = _inside_project(root, _plan_file(root, name))
@@ -1435,7 +1452,7 @@ def _cmd_plan_new(args):
 def _cmd_plan_check(args):
     try:
         root, manifest = read_project(args.path)
-        report = check_plan(root, args.doc, i18n.resolve_language(manifest)[0])
+        report = check_plan(root, args.doc, 'en' if args.json else i18n.resolve_language(manifest)[0])
     except _PLAN_FILE_ERRORS as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'plan': None, 'violations': []}
     return _emit_plan_report(report, args.json, _plan_check_lines)
@@ -1472,8 +1489,9 @@ def _cmd_doc(args):
         else:
             report, code = set_doc_status(root, args.doc, args.doc_action, folder, args.expect_sha, i18n.resolve_language(manifest)[0]), 0
     except PlanFormatError as error:   # the whole list: `reason` is not cut like the other reasons
-        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(str(error)).split()), 'code': error.code,
-                        'violations': error.violations, 'root': posix(Path(args.path).expanduser().resolve())}, 2
+        fields = error.json_fields()
+        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(fields['reason']).split()), 'code': error.code,
+                        'violations': fields['violations'], 'root': posix(Path(args.path).expanduser().resolve())}, 2
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500),
                         'root': posix(Path(args.path).expanduser().resolve())}, 2
@@ -1631,12 +1649,12 @@ def _require_plan_format(root, run_id, file, lang):
     if file is None:
         found = _plans_of_run(root, run_id)
         if len(found) != 1:
-            raise ValueError(f'"GO implement" without --file needs exactly one plan with `{tokens.names("run")[0]} {run_id}` in docs/plans; found {len(found)}; '
+            raise ValueError(f'"GO implement" without --file needs exactly one plan whose run line names `{run_id}` in docs/plans; found {len(found)}; '
                              'pass --file docs/plans/<plan>.md')
         file = found[0]
     violations = plan_gate_for_file(root, file, lang)
     if violations:
-        raise PlanFormatError(violations, lang)
+        raise PlanFormatError(violations, lang, english=plan_gate_for_file(root, file, 'en'))
 
 
 class PlanStateChanged(ValueError):
@@ -1767,8 +1785,9 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
         return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': 'The write was refused right before it was made; consent not recorded', 'entry': None,
                 'code': 'write_refused'}
     except PlanFormatError as error:
-        return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(str(error)).split()), 'entry': None, 'code': error.code,
-                'violations': error.violations}
+        fields = error.json_fields()
+        return {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': ' '.join(redact(fields['reason']).split()), 'entry': None, 'code': error.code,
+                'violations': fields['violations']}
     except (OSError, ValueError, TypeError, UnicodeDecodeError) as error:
         report = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500), 'entry': None}
         if isinstance(error, PlanStateChanged):

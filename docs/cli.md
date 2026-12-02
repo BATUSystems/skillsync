@@ -422,7 +422,7 @@ Kody `retro-decide`: `PASS` 0, `BLOCKED` 2 (JSON z `reason`, bez zmian na dysku 
 
 `BLOCKED` (kod 2, nic nie zapisano): istniejący plik, zły `slug`, dowiązanie (albo junction) w miejscu `docs`, `docs/plans` lub pliku, brak speca albo zły plik speca, brak manifestu. Bez `--json` wynik to sama ścieżka nowego planu na stdout (ostrzeżenie na stderr). JSON: `{schema, status, reason, plan, run, language, spec, warnings}`; przy `BLOCKED`: `{schema, status, reason, plan: null}`.
 
-`plan check <projekt> <plik> [--json]` sprawdza plik `docs/plans/*.md` projektu (UTF-8, do 512 KiB, nie dowiązanie, nie README) w dowolnym statusie i niczego nie zapisuje. Zgłasza wszystkie naruszenia naraz, z linią (gdy jest) i sposobem poprawy, w języku projektu. Nagłówki i tabele liczą się poza blokami kodu.
+`plan check <projekt> <plik> [--json]` sprawdza plik `docs/plans/*.md` projektu (UTF-8, do 512 KiB, nie dowiązanie, nie README) w dowolnym statusie i niczego nie zapisuje. Zgłasza wszystkie naruszenia naraz, z linią (gdy jest) i sposobem poprawy: w trybie tekstowym w języku projektu, w `--json` po angielsku (jak pozostałe pola tekstowe wyników JSON). Nagłówki i tabele liczą się poza blokami kodu.
 
 | Reguła | Wymaganie |
 |---|---|
@@ -441,7 +441,7 @@ Plan `draft` (także plan bez linii `Status:` albo ze słowem spoza listy F1) ł
 
 | Droga | Odmowa |
 |---|---|
-| `plan approve` | JSON: `status: BLOCKED`, `code: plan_format`, `violations[{rule, line, message}]`, `reason` z pełną listą w języku projektu; plik, wpis zgody i ślad zamiaru bez zmian |
+| `plan approve` | JSON: `status: BLOCKED`, `code: plan_format`, `violations[{rule, line, message}]`, `reason` z pełną listą, po angielsku; plik, wpis zgody i ślad zamiaru bez zmian |
 | przycisk „GO implement” strony statusu | HTTP 409 z `code: plan_format`, `error` (pełna lista) i `violations[]`; strona pokazuje `error` w języku projektu |
 | `approvals record --word "GO implement"` | `BLOCKED` z `code: plan_format` i `violations[]`, bez wpisu w `approvals.jsonl`; z `--file` sprawdzany jest ten plik, bez niego jedyny plan z linią `Przebieg:` równą `--run` (brak takiego planu albo więcej niż jeden to `BLOCKED`); sprawdzany jest bieżący plik także wtedy, gdy `--sha` jest inne |
 | `readiness --plan` (plik z `docs/plans`) | `BLOCKED`; w `issues` pozycje `Plan format F<n> (line N): <opis>` |

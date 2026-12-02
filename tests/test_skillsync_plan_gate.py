@@ -89,12 +89,13 @@ class Approve(GateCase):
                 self.language(lang)
                 path = self.plan(BROKEN_DRAFT)
                 before = path.read_bytes()
-                expected = self.expected(BROKEN_DRAFT, lang)
+                expected = self.expected(BROKEN_DRAFT, 'en')   # a JSON result: English whatever the project language (K19)
                 self.assertEqual(rules(expected), BROKEN_RULES[1:])
                 report = self.json_cli('plan', 'approve', self.root, NAME, code=2)
                 self.assertEqual((report['status'], report['code']), ('BLOCKED', 'plan_format'))
                 self.assertEqual(report['violations'], expected)
                 self.assert_whole_list(report['reason'], expected)
+                self.assertIn('rules F1', report['reason'])
                 self.assertEqual(path.read_bytes(), before)
                 self.assertEqual(self.trail(), [])
 
@@ -166,8 +167,9 @@ class Record(GateCase):
                 self.plan(BROKEN)
                 report = self.record('--file', NAME, code=2)
                 self.assertEqual((report['status'], report['code'], report['entry']), ('BLOCKED', 'plan_format', None))
-                self.assertEqual(report['violations'], self.expected(BROKEN, lang))
+                self.assertEqual(report['violations'], self.expected(BROKEN, 'en'))   # K19
                 self.assert_whole_list(report['reason'], report['violations'])
+                self.assertIn('rules F1', report['reason'])
                 self.assertEqual(self.trail(), [])
 
     def test_a_sha_that_differs_from_the_file_still_checks_the_current_file(self):
@@ -198,6 +200,8 @@ class Record(GateCase):
         report = self.record('--sha', 'a' * 40, code=2)   # dwa plany tego samego przebiegu: też poprawne
         self.assertEqual((report['status'], report['entry']), ('BLOCKED', None))
         self.assertEqual(self.trail(), [])
+        self.assertIn('needs exactly one plan whose run line names', report['reason'])
+        self.assertNotIn('Przebieg', report['reason'])   # K19: no token of one language in the JSON
         self.assertEqual(self.record('--sha', 'a' * 40, '--file', NAME, code=0)['status'], 'PASS')   # jawny plik rozstrzyga
 
     def test_statuses_after_draft_are_not_checked_and_a_missing_or_unknown_one_is(self):
@@ -247,7 +251,7 @@ class Readiness(GateCase):
                 result = self.run_cli('readiness', self.root, '--files', 'a.py', '--plan', NAME, '--json', code=2)
                 report = json.loads(result.stdout)
                 found = [item for item in report['issues'] if item.startswith('Plan format')]
-                expected = self.expected(BROKEN, lang)
+                expected = self.expected(BROKEN, 'en')   # K19
                 self.assertEqual(report['status'], 'BLOCKED')
                 self.assertEqual(len(found), len(expected))
                 for text, item in zip(found, expected):
@@ -297,7 +301,7 @@ class Doctor(GateCase):
                 result = self.run_cli('doctor', self.root, '--json')
                 report = json.loads(result.stdout)
                 found = [item for item in report['findings'] if item['reason'].startswith('Plan format')]
-                expected = self.expected(BROKEN_DRAFT, lang)
+                expected = self.expected(BROKEN_DRAFT, 'en')   # K19
                 self.assertEqual(len(found), len(expected))
                 self.assertEqual({item['level'] for item in found}, {'warning'})
                 self.assertEqual({item['path'] for item in found}, {NAME})

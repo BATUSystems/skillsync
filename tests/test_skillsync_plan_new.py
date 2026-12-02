@@ -396,14 +396,15 @@ class Check(PlanCase):
         self.assertEqual(done.stdout.splitlines(), ['plan check: PASS', f'  plan: {NAME}'])
         self.assertEqual(self.snapshot(), before)
 
-    def test_every_violation_is_reported_in_the_project_language_with_exit_2(self):
+    def test_every_violation_is_reported_with_exit_2_json_in_english_and_text_in_the_project_language(self):
         self.write(NAME, BROKEN)
         for lang in ('pl', 'en'):
             with self.subTest(lang):
                 self.language(lang)
                 before = self.snapshot()
                 expected = [{'rule': item['rule'], 'line': item['line'], 'message': item['message']}
-                            for item in plan_format.plan_violations(BROKEN, lang)]
+                            for item in plan_format.plan_violations(BROKEN, 'en')]   # the JSON: English whatever the project language (K19)
+                shown_in_text = plan_format.plan_violations(BROKEN, lang)
                 self.assertEqual(rules(expected), ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'])
                 report = self.report('plan', 'check', self.root, NAME, code=2)
                 self.assertEqual(sorted(report), ['plan', 'reason', 'schema', 'status', 'violations'])
@@ -411,7 +412,7 @@ class Check(PlanCase):
                 self.assertIn(str(len(expected)), report['reason'])
                 lines = self.run_cli('plan', 'check', self.root, NAME, code=2).stdout.splitlines()
                 shown = [f'{NAME}:{item["line"]}: {item["rule"]} {item["message"]}' if item['line'] is not None
-                         else f'{NAME}: {item["rule"]} {item["message"]}' for item in expected]
+                         else f'{NAME}: {item["rule"]} {item["message"]}' for item in shown_in_text]
                 self.assertEqual(lines[0], 'plan check: BLOCKED')
                 self.assertEqual(lines[-len(shown):], shown)
                 self.assertEqual(self.snapshot(), before)
