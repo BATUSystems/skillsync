@@ -8,6 +8,8 @@ and the K9d test is proved by a mutation in a copy of the generator outside the 
 """
 import hashlib
 import json
+import contextlib
+import io
 import os
 import re
 import shutil
@@ -301,6 +303,24 @@ class RefreshedCopyIsSeenByGitTest(RoleCase):
         boundary.copy_file(source, dest)
         self.assertEqual(dest.read_bytes(), b'two\n')
         self.assertNotEqual(dest.stat().st_mtime, stamp)   # a real change gets a fresh time, whatever the time of the source
+
+    def test_copy_file_refuses_a_destination_that_is_the_source(self):
+        base = child(self.root, 'same-file')
+        base.mkdir()
+        source, linked = descend(base, 'source'), descend(base, 'linked')
+        source.write_bytes(b'one\n')
+        os.link(source, linked)   # a hard link needs no right to make symlinks (Windows)
+        dests = [source, linked]
+        if hasattr(os, 'symlink') and os.name != 'nt':
+            os.symlink(source, descend(base, 'symlinked'))
+            dests.append(descend(base, 'symlinked'))
+        before = (source.stat().st_mode, source.stat().st_mtime_ns)
+        for dest in dests:
+            with self.subTest(dest=dest.name), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(boundary.BoundaryError, 'same file as the source'):
+                    boundary.copy_file(source, dest, executable=True)
+            self.assertEqual((source.stat().st_mode, source.stat().st_mtime_ns), before)
+            self.assertEqual(source.read_bytes(), b'one\n')
 
     def test_second_and_third_copy_link_change_nothing(self):
         self.checkout()
