@@ -19,6 +19,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layers_helpers import needs_sh, transitional_config  # noqa: E402
 from test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
+from time_scale import scaled  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / 'library' / 'hooks' / 'guard-commands.py'
@@ -559,7 +560,7 @@ class LongBraceLists(unittest.TestCase):
             started = time.monotonic()
             self.assertIs(verdict('rm -rf ' + text), True)
             self.assertIs(verdict('rm -rf /etc ' + text), True)
-            self.assertLess(time.monotonic() - started, 60, count)
+            self.assertLess(time.monotonic() - started, scaled(60), count)
 
     def test_brace_targets_never_cut_the_list(self):
         words = guard.brace_targets('{%s,/etc/zlo}' % names(100))
