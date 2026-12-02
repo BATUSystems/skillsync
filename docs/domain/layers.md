@@ -90,11 +90,14 @@ Zasady configu:
   (kolejność decyduje o pierwszeństwie): PASS `changed: false`. Lista `use: [a, b]` jest zmieniana w tekście (komentarze poza listą zostają, w rozbitej na linie giną; CRLF → LF);
   lista blokowa, kotwica, tag i inne nietypowe układy = przepisanie pliku z kopią (jak `layers add`). Drugą, nieosiągalną regułę o tym samym `match` zgłasza
   ostrzeżenie `rule-unreachable` (`layers check`, `doctor`, `link`); nie jest błędem. Ostrzega tylko projekt, który trafia w pierwszą z tych reguł.
-- Zapis configu maszyny (`layers init|add|use|update|migrate`, `feedback trust`) zachowuje prywatność. Kopia zapasowa i plik tymczasowy dostają prawa przed danymi;
-  na Windows ACL tylko dla właściciela, SYSTEM i administratorów, także gdy stary config był czytelny dla innych. `winacl.is_owner_only` jest trójstanowe:
-  `True`, `False` albo `None` (nie da się odczytać), a `None` liczy się jak prywatny. Gdy prywatnego configu nie da się ograniczyć (wolumin bez ACL, brak
-  uprawnień), zapis kończy się `BLOCKED config-acl` i config zostaje bez zmian; wyjście to poprawa uprawnień albo `SKILLSYNC_CONFIG` w katalogu na NTFS.
-  Gdy config nie był prywatny, nieudany ACL to ostrzeżenie w `warnings`. Zapis nie wykonuje `fsync` i zamienia CRLF na LF (kopia zapasowa trzyma oryginalne bajty). Na POSIX przenoszone są tylko bity trybu, nie grupa, właściciel ani ACL; blokady przed równoległym zapisem nie ma. Ścieżka configu, która istnieje i nie jest zwykłym plikiem, to błąd bez zapisu.
+- Zapis configu maszyny (`layers init|add|use|update|migrate`, `feedback trust`, `language set`) zachowuje dostęp oryginału. Kopia zapasowa i plik tymczasowy dostają prawa przed
+  danymi. Na Windows config prywatny (także o nieznanym stanie: `winacl.is_owner_only` jest trójstanowe, `None` liczy się jak prywatny) zostaje ograniczony do właściciela,
+  SYSTEM i administratorów, a gdy się nie da (wolumin bez ACL, brak uprawnień), zapis kończy się `BLOCKED config-acl` bez zmian. Config z szerszym dostępem zachowuje
+  swoją listę dostępu; `warnings` nazywa inne konta (osobno te z prawem odczytu i te z innym dostępem) oraz pliki i podaje komendy `icacls` dla PowerShell, które go zamykają.
+  Gdy listy nie da się skopiować na plik, jest on ograniczany jak prywatny, a gdy i to zawiedzie, ma uprawnienia z katalogu, co mówi ostrzeżenie. Przy błędzie zapisu plik
+  tymczasowy i niepotrzebna kopia są usuwane. Config, który nie jest mapą (także `[]`, `false`, `0`), i ścieżka niebędąca zwykłym plikiem to `BLOCKED` bez zapisu. Zapis nie
+  wykonuje `fsync` i zamienia CRLF na LF (kopia zapasowa trzyma oryginalne bajty). Na POSIX przenoszone są tylko bity trybu, nie grupa, właściciel ani ACL; blokady przed
+  równoległym zapisem nie ma.
 - Raporty `layers migrate` i `layers migrate --finish` (także `--dry-run`) nie zawierają treści configu: planowane zmiany są w `changes`.
 - `layers use` bez reguły `**` buduje regułę na `[core]` + jedyną skonfigurowaną warstwę personal; przy kilku warstwach
   personal wypisuje ostrzeżenie z instrukcją `layers use <personal> --match '**'`.
