@@ -242,11 +242,19 @@ not the subagent's declaration. Steps waiting for tests/review remain unverified
 
 Parallelism requires independent files **and** resources (database, port, build): one write owner,
 one test process per resource, no grant = `NOT_RUN`, the tested state does not change.
-At most **5 subagents in total**, of which at most two write code at a time, in disjoint directories. Before handing out a step
-run `skillsync resources --json` and use the `allowed` field (the limit of 5 minus the running runs, the load and the memory of the
-machine; `0` = wait for a subagent to return). Right after a review PASS of a step: `[x]` with the result and the sha in the plan, `skillsync agent-run end`,
+The limit of subagents is soft and configurable; by default at most **5 subagents in total**, of which at most two write code at a time, in disjoint directories.
+Before handing out a step run `skillsync resources --json` and take from it: `max` (the effective limit of subagents in total), `writers` (how many of
+them write code at a time), `allowed` (`max` minus the running runs, the load and the memory of the machine; `0` = wait for a subagent to return) and
+`limitSource` (where the limit comes from: `cli`, `manifest`, `machine` or `default`, separately for `subagents` and `writers`). The limit is set by the keys
+`workflow.limits.subagents` and `workflow.limits.writers` in the project manifest, `limits.subagents` and `limits.writers` in the machine config, and `--max`
+for one session; precedence: `--max` > manifest > machine config > the defaults 5 and 2. The limit from `resources` applies to the Claude session; the thread limit of
+the Codex host (the Codex adapter) applies in addition. Exceeding the soft limit (more subagents than `max` or more writers than `writers`) only after asking the
+user in a choice window, with a reason (which steps, which disjoint files and resources); without an answer keep to the limit and write nothing permanently
+(manifest or machine config) without asking. Base a suggestion to raise the limit on data: `allowed` higher than `max` (the machine has room), disjoint plan steps
+ready to run in parallel, no contention for shared resources (database, port, build).
+Right after a review PASS of a step: `[x]` with the result and the sha in the plan, `skillsync agent-run end`,
 `done:`/`in progress:` in the nearest checkpoint (a step waiting for a review: `in progress: <step> (review)`). The Stop hook (`plan-fresh`) catches
-an omission but does not replace this; the `PostToolUse` hook (`additionalContext`) also reminds of free capacity and a stale plan after a sub-agent call (once per change of the plan state). The limit of 5 and the load remain a recommendation (the agent calls `resources`); the hook enforces only the freshness of the plan.
+an omission but does not replace this; the `PostToolUse` hook (`additionalContext`) also reminds of free capacity and a stale plan after a sub-agent call (once per change of the plan state). The limit and the load remain a recommendation (the agent calls `resources`); the hook enforces only the freshness of the plan.
 Keep the new files of the next phase outside the tree of sources and tests (e.g. `wip/`) until the previous phase's test tier is green, because a new file breaks someone else's build; one build at a time.
 Waiting for a long run on a shared resource (a build, a database, a runner) does not hold back the ready steps: on every return of a subagent and before waiting, check the list of steps with met dependencies and passed gates, disjoint files (also against the files the running run reads) and a different resource (static checks, selftests, and documentation only while you wait for the final run) and start them in parallel within the limit above; if there are no such steps, record that in one sentence in the progress report.
 A run of act III is at most about 90 minutes of agent work: after a full phase a commit and a checkpoint, and with a heavy context

@@ -242,11 +242,19 @@ poleceń, nie deklarację podagenta. Kroki czekające na testy/review pozostają
 
 Równoległość wymaga niezależnych plików **i** zasobów (baza, port, build): jeden właściciel zapisu,
 jeden proces testowy na zasób, brak przydziału = `NOT_RUN`, testowany stan się nie zmienia.
-Najwyżej **5 podumysłów łącznie**, w tym najwyżej dwa piszące kod naraz, w rozłącznych katalogach. Przed zleceniem kroku
-uruchom `skillsync resources --json` i bierz pole `allowed` (limit 5 pomniejszony o trwające biegi, obciążenie i pamięć
-maszyny; `0` = poczekaj na powrót podumysła). Po PASS review kroku od razu: `[x]` z wynikiem i sha w planie, `skillsync agent-run end`,
+Limit podumysłów jest miękki i konfigurowalny; domyślnie najwyżej **5 podumysłów łącznie**, w tym najwyżej dwa piszące kod naraz, w rozłącznych katalogach.
+Przed zleceniem kroku uruchom `skillsync resources --json` i bierz z niego: `max` (efektywny limit podumysłów łącznie), `writers` (ile z nich
+pisze kod naraz), `allowed` (`max` pomniejszone o trwające biegi, obciążenie i pamięć maszyny; `0` = poczekaj na powrót podumysła) i `limitSource`
+(skąd limit: `cli`, `manifest`, `machine` albo `default`, osobno dla `subagents` i `writers`). Limit ustawiają klucze `workflow.limits.subagents`
+i `workflow.limits.writers` w manifeście projektu, `limits.subagents` i `limits.writers` w configu maszyny oraz `--max` dla jednej sesji;
+pierwszeństwo: `--max` > manifest > config maszyny > domyślne 5 i 2. Limit z `resources` dotyczy sesji Claude; limit wątków hosta Codex
+(adapter Codex) obowiązuje dodatkowo. Przekroczenie limitu miękkiego (więcej podumysłów niż `max` albo więcej piszących niż `writers`) tylko po
+pytaniu użytkownika oknem wyboru, z uzasadnieniem (które kroki, jakie rozłączne pliki i zasoby); bez odpowiedzi trzymaj się limitu i niczego
+nie zapisuj trwale (manifest ani config maszyny) bez pytania. Sugestię podniesienia limitu opieraj na danych: `allowed` wyższe od `max`
+(maszyna ma zapas), rozłączne kroki planu gotowe do równoległej pracy, brak sporu o zasoby współdzielone (baza, port, build).
+Po PASS review kroku od razu: `[x]` z wynikiem i sha w planie, `skillsync agent-run end`,
 `zrobione:`/`w toku:` w najbliższym checkpointcie (krok czekający na review: `w toku: <krok> (review)`). Hak Stop (`plan-fresh`) wychwyci
-pominięcie, ale tego nie zastępuje; wolną pojemność i nieaktualność planu przypomina też po wywołaniu podumysłu (raz na zmianę stanu planu) hak `PostToolUse` (`additionalContext`). Limit 5 i obciążenie pozostają zaleceniem (`resources` woła agent); hak egzekwuje tylko aktualność planu.
+pominięcie, ale tego nie zastępuje; wolną pojemność i nieaktualność planu przypomina też po wywołaniu podumysłu (raz na zmianę stanu planu) hak `PostToolUse` (`additionalContext`). Limit i obciążenie pozostają zaleceniem (`resources` woła agent); hak egzekwuje tylko aktualność planu.
 Nowe pliki następnej fazy trzymaj poza drzewem źródeł i testów (np. `wip/`) do zielonego szczebla poprzedniej fazy, bo nowy plik psuje cudzy build; jeden build naraz.
 Czekanie na długi bieg na wspólnym zasobie (build, baza, runner) nie wstrzymuje kroków gotowych: przy każdym powrocie podumysła i przed czekaniem sprawdź listę kroków ze spełnionymi zależnościami i przejściem bramek, rozłącznymi plikami (także względem plików, które czyta trwający bieg) i innym zasobem (statyczne, selftesty, a dokumentacja tylko wtedy, gdy czekasz na bieg końcowy) i uruchom je równolegle w limicie powyżej; brak takich kroków zapisz jednym zdaniem w raporcie postępu.
 Bieg aktu III to najwyżej ok. 90 minut pracy agenta: po pełnej fazie commit i checkpoint, a przy ciężkim kontekście

@@ -32,6 +32,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Guard hook:** `guard-commands.py` refuses `prototype accept … --chat` (also `--chat=` and its prefixes) to a sub-agent, whatever every switch and `SKILLSYNC_GUARD_EXCEPT`; `--offer` passes. A guardrail against a mistake, not a security boundary; its known limits are in [docs/security.md](docs/security.md).
 - Manifest keys `hooks.guard_secrets`, `hooks.secret_files` and `hooks.secret_allow`; hook arguments `--secrets`, `--secret-file`, `--secret-allow` (an entry without them works as before); the list of patterns `skillsync_workflow/data/secret-files.json`, copied to `.claude/hooks/secret-files.json`.
 - `doctor`: state of the blocking, missing or drifted rule block, stray markers, rules that can lift the block, drift of the hook arguments and of the copied list, a project in a subdirectory of its repository.
+- **Soft limit of subagents is configurable:** manifest keys `workflow.limits.subagents` (1-16, default 5) and `workflow.limits.writers` (1 to `subagents`, default 2), the same `limits` keys in the machine config; precedence `--max` > manifest > machine config > defaults. A wrong value is a warning (`resources` and `doctor` print the same text) and the value of the lower source is used; nothing stops the work.
+- `skillsync resources --json`: new fields `writers`, `limitSource` (`cli`, `manifest`, `machine` or `default`, separately for `subagents` and `writers`) and `warnings`; the text output prints `limit: 8 (manifest), writers 2 (default)` and each `warning: …`. `plan-fresh` counts the free capacity from the same resolution.
+- `skillsync doctor`: a warning for a wrong `workflow.limits` of the manifest and `limits` of the machine config.
+- Skill `feature` (Polish and `core-en`): the limit comes from `skillsync resources --json` (`max`, `writers`, `allowed`); exceeding the soft limit only after asking the user, with a reason and without a permanent write; the Codex thread limit still applies on top.
 
 ### Changed
 
@@ -42,6 +46,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - Guard hook with every switch `off` now reads its input: invalid input gives a `blad hooka` note on stderr (exit 0) instead of silence.
 - `settings.local.json` is written atomically (temporary file `settings.local.json.skillsync-tmp-*` with the permissions of the original, then `os.replace`); `link` removes leftovers older than a minute and adds the pattern to `.claude/.gitignore`. A read-only settings file is not replaced.
 - Secret scan gate: a command made of an input redirection alone (`< file`) counts as a command of its own, so `gitleaks ... && < file; git push` is refused. The gate (and the publish boundary) also sees a `git push` inside `$(…)`, backticks (nested too), `<(…)`, arithmetic, the body of a heredoc with an unquoted delimiter, the target of a here-string or a redirection, `bash -c` and `eval`, up to 4 levels deep; deeper nesting and text after `case … pattern)` stay unseen (a safety net, not a boundary).
+- `skillsync resources --max` accepts 1-16 (was 1-5) through its own type check (exit code 2 for 0, 17, negative values and text); `--help` does not list the values.
+- `doctor`: the message about an invalid record of a lesson or domain index names the record number, the index file, the `path` of the record (cut to 120 characters) and the wrong field, e.g. `Invalid lesson record #3 (path: foo.md) in <index>: field title must be a string`. The status BLOCKED and exit code 2 are unchanged.
 
 Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.1.0 → 2.2.0".
 
@@ -49,6 +55,9 @@ Upgrading from 2.1.0: [docs/upgrading.md](docs/upgrading.md), section "Przejści
 
 - `skillsync tracker --run` with a built-in driver no longer prints a traceback that can carry the token when a server answers with a broken status line or another unreadable response: the report is `BLOCKED` with a constant message.
 
+### Tests
+
+- Tests for the limits (sources, precedence, wrong values, soft read of the machine config), the record message of `doctor`, the texts of the skill `feature` and of the documents, the list of former default MCP versions and `prototype serve` on a busy port.
 
 ## [2.1.0] - 2026-11-30
 
