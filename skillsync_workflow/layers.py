@@ -1063,8 +1063,9 @@ class LayerSet:
         return dict(sorted(result.items()))
 
     def skill_new_file_owner(self, name):
-        """Layer receiving a new file of skill `name` (K4): last provider of `SKILL.md`, else personal."""
-        found = self.providers(f'skills/{name}/SKILL.md')
+        """Layer receiving a new file of skill `name` (K4): last provider of `SKILL.md`, else personal. The translation layer attached
+        from the core checkout is left out: it is read-only and no layer of the rule, so a new file is judged as without it."""
+        found = [item for item in self.providers(f'skills/{name}/SKILL.md') if not item[0].attached]
         return found[-1][0] if found else self.personal
 
     def instruction_files(self):

@@ -186,32 +186,35 @@ def detach(root: str) -> tuple[str, bool, bool]:
 
 
 def _language(root: str) -> str:
-    """The language of the project of `root` (its main checkout), the default one when no manifest can be read."""
+    """The language of the human lines (`i18n.effective_language`): the machine key, else the manifest of the project of `root` (its main
+    checkout), else the default; also without a manifest that can be read. The JSON `reason` does not depend on it (`blocked_report`)."""
     from .common import read_project
     project = dashboard_worktrees.project_identity(root)
+    manifest = None
     for base in (project.main_path if project else None, root):
         if base:
             try:
-                return i18n.resolve_language(read_project(base)[1])[0]
+                manifest = read_project(base)[1]
+                break
             except Exception:  # noqa: BLE001 - the language of a message never decides the result
                 continue
-    return i18n.DEFAULT_LANGUAGE
+    return i18n.effective_language(manifest)[0]
 
 
 def _command(args, operation) -> int:
     from .common import emit
     root = os.path.expanduser(args.path)
-    lang = i18n.DEFAULT_LANGUAGE
+    lang = i18n.effective_language()[0]   # until the project of the directory is known
     try:
         if not os.path.isdir(root):
             raise Refused("invalid_project", "srv.attach.noDirectory")
         lang = _language(root)
         key, changed, main = operation(root)
     except Refused as refusal:
-        return dashboard_token.blocked_report(args, refusal.code, i18n.t(lang, refusal.key, **refusal.params))
+        return dashboard_token.blocked_report(args, refusal.code, refusal.key, lang, **refusal.params)
     except (OSError, ValueError) as error:
         reason = " ".join(str(getattr(error, "strerror", None) or error).split())[:300]
-        return dashboard_token.blocked_report(args, "marker_failed", i18n.t(lang, "srv.attach.writeFailed", reason=reason))
+        return dashboard_token.blocked_report(args, "marker_failed", "srv.attach.writeFailed", lang, reason=reason)
     if args.json:
         return emit({"schema": 1, "status": "PASS", "action": args.dashboard_action, "changed": changed, "main": main})
     print(i18n.t(lang, key))

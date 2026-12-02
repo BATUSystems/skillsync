@@ -44,7 +44,7 @@ Maszyna ma listę warstw w configu ([configuration](configuration.md)). Dobór w
 
 - Plik należy do warstwy, z której został rozwiązany. Późniejsza warstwa w kolejności `use` wygrywa, `core` jest pierwsza,
   `personal` ostatnia.
-- Nowy plik w skillu trafia do warstwy ostatniego dostawcy `SKILL.md`; nowy skill do `personal` (albo do wskazanej flagą warstwy).
+- Nowy plik w skillu trafia do warstwy ostatniego dostawcy `SKILL.md` (bez dołączonej warstwy tłumaczenia); nowy skill do `personal` (albo do wskazanej flagą warstwy).
 - Komenda `push` zapisuje zmianę do właściciela pliku.
 
 ### Semantyka scalania

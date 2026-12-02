@@ -2557,7 +2557,7 @@ def _foreign_link(layerset, links: dict) -> str | None:
 def plan_composite_adoption(layerset, name: str, directory: Path, writer: "LayerWriter", rels=None, shown=None) -> int:
     """Plan writes of the regular files of one composite directory of skill `name` (K4): a regular file
     where the owner's file exists (an editor's atomic save over a link) is a modification of the owner;
-    a new file goes to the last provider of `SKILL.md` (else personal, or `--to-layer`). A written file
+    a new file goes to the last provider of `SKILL.md` that is not attached (else personal, or `--to-layer`). A written file
     becomes a link to its new source again. `layerset` is the set of the variant the composite was made from (C2);
     `shown` is the path under which the project sees `directory`. A composite that links outside `layerset` was made from more
     layers than the set has (a layer absent or moved): the owner of its files is not known, nothing is planned.

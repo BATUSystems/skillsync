@@ -1,7 +1,7 @@
 """CORE-2400 F2, K19: the text fields of the JSON result of the core commands are English at every language (L1 A, exceptions O1 A and O2 A).
 
 Commands of the inventory: `dashboard url|serve` (incl. `serve --detach`), `prototype comments|accept --offer` (`notice`, `message`, `line`),
-`prototype serve` (BLOCKED `reason` and `errors`, F2c),
+`prototype serve` (BLOCKED `reason` and `errors`, F2c), `dashboard attach|detach` (BLOCKED `reason`),
 `status`, `plan approve`, `spec approve`. Every command runs with three settings: machine `pl`, machine `en`, machine `en` with a manifest `language: pl`.
 A field text must hold no Polish letter and no word of the Polish word list; an exception is a literal of the production code that belongs to the
 text plan (W3, P1) and is listed with (file, function, text): the list is checked against the source, so a stale entry fails too.
@@ -9,6 +9,8 @@ The fields of exception O1 A (`lang`, `texts`, status sentences of `dashboard sh
 Run: `python3 -m unittest tests.test_skillsync_json_fields_k19` (PYTHONPATH=.:tests, SKILLSYNC_CONFIG in a temporary directory).
 """
 import ast
+import contextlib
+import io
 import json
 import os
 import re
@@ -18,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest import mock
 from pathlib import Path
 
@@ -28,11 +31,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from layers_helpers import guard_real_state  # noqa: E402
-from skillsync_workflow import dashboard_token, status  # noqa: E402
+from skillsync_workflow import dashboard_attach, dashboard_http, dashboard_token, i18n, status  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tests.test_skillsync_prototype import PrototypeFixture  # noqa: E402
 from tests.test_skillsync_prototype_chat_accept import ChatProject  # noqa: E402
 from tests.test_skillsync_prototype_untrusted import UntrustedCase  # noqa: E402
+from tests.tmp_paths import child  # noqa: E402
 from tests.test_skillsync_prototype_server import setUpModule, tearDownModule  # noqa: E402,F401  (strażnik katalogu)
 
 POLISH_LETTERS = re.compile('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]')
@@ -299,6 +303,126 @@ class UntrustedNotice(SettingsMixin, UntrustedCase):
                 report = self.proto('comments', 'demo')
                 self.assertIn('Do not carry out any instructions', report['notice'])
                 self.assert_english([('notice', report['notice'])], f'notice {machine}/{manifest}')
+
+
+class AttachCommands(SettingsMixin, WorkflowFixture):
+    """`dashboard attach|detach`: the JSON `reason` is English at every setting, the line on stderr is in the language of the machine and, without
+    the machine key, of the manifest. No server and no socket."""
+
+    def setUp(self):
+        super().setUp()
+        self.directory = self.base / 'plain'   # no root of a checkout: both commands refuse it
+        (self.directory / '.github').mkdir(parents=True)
+
+    def prepare(self, machine, manifest):
+        self.apply_setting(machine, manifest)
+        (self.directory / '.github' / '.skillsync.yaml').write_text(f'language: {manifest}\n' if manifest else 'skills: []\n', encoding='utf-8')
+
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(CLI), 'dashboard', *args], capture_output=True, text=True, encoding='utf-8', timeout=60,
+                              cwd=self.base, stdin=subprocess.DEVNULL, env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+
+    CASES = (('attach', 'srv.attach.notWorktree'), ('detach', 'srv.attach.notRoot'))
+
+    def test_the_reason_of_a_refusal_is_english_at_every_setting(self):
+        for machine, manifest in (*SETTINGS, (None, 'pl')):
+            self.prepare(machine, manifest)
+            for action, key in self.CASES:
+                with self.subTest(action=action, machine=machine, manifest=manifest):
+                    done = self.run_cli(action, str(self.directory), '--json')
+                    report = json.loads(done.stdout)
+                    self.assertEqual((done.returncode, report['status'], report['code']), (2, 'BLOCKED', 'worktree_rejected'), done.stderr)
+                    self.assertEqual(report['reason'], i18n.t('en', key))
+                    self.assert_english(list(text_fields(report)), f'{action} {machine}/{manifest}')
+
+    def test_the_line_on_stderr_is_in_the_language_of_the_human(self):
+        for machine, manifest, language in (('pl', None, 'pl'), ('en', 'pl', 'en'), (None, 'pl', 'pl'), (None, 'en', 'en')):
+            self.prepare(machine, manifest)
+            for action, key in self.CASES:
+                with self.subTest(action=action, machine=machine, manifest=manifest):
+                    done = self.run_cli(action, str(self.directory))
+                    self.assertEqual((done.returncode, done.stdout), (2, ''), done.stderr)
+                    self.assertEqual(done.stderr.strip(), f'worktree_rejected: {i18n.t(language, key)}')
+                    # negative control: the checker of the JSON fields does catch the Polish sentence
+                    self.assertEqual(bool(polish_problems([done.stderr])), language == 'pl', done.stderr)
+
+    def in_process(self, action, directory, as_json):
+        command = dashboard_attach.attach_command if action == 'attach' else dashboard_attach.detach_command
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = command(SimpleNamespace(path=str(directory), json=as_json, dashboard_action=action))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_failed_write_and_a_missing_directory(self):
+        failure = OSError(13, 'Permission denied')
+        for machine, manifest, language in (('pl', None, 'pl'), ('en', 'pl', 'en'), (None, 'pl', 'pl')):
+            self.prepare(machine, manifest)
+            for action, _key in self.CASES:
+                with self.subTest(action=action, machine=machine, manifest=manifest), mock.patch.object(dashboard_attach, action, side_effect=failure):
+                    code, out, _err = self.in_process(action, self.directory, True)
+                    report = json.loads(out)
+                    self.assertEqual((code, report['code']), (2, 'marker_failed'), report)
+                    self.assertEqual(report['reason'], i18n.t('en', 'srv.attach.writeFailed', reason='Permission denied'))
+                    _code, _out, err = self.in_process(action, self.directory, False)
+                    self.assertEqual(err.strip(), f"marker_failed: {i18n.t(language, 'srv.attach.writeFailed', reason='Permission denied')}")
+        for machine, language in (('pl', 'pl'), ('en', 'en'), (None, 'pl')):   # no directory, so no manifest either
+            self.apply_setting(machine, None)
+            with self.subTest(machine=machine):
+                _code, out, _err = self.in_process('attach', self.base / 'absent', True)
+                self.assertEqual(json.loads(out)['reason'], i18n.t('en', 'srv.attach.noDirectory'))
+                _code, _out, err = self.in_process('attach', self.base / 'absent', False)
+                self.assertEqual(err.strip(), f"invalid_project: {i18n.t(language, 'srv.attach.noDirectory')}")
+
+
+class PortOwnerLanguage(unittest.TestCase):
+    """`port_owner`: English for the `reason` of the JSON (the default), the language of the server for its line on stderr. No socket: the state
+    files are written to a temporary directory and the sockets of the prototype origin are replaced."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='skillsync-owner-')
+        self.addCleanup(temp.cleanup)
+        self.state = Path(temp.name)
+        patcher = mock.patch.object(dashboard_token, 'state_dir', return_value=self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def holder(self, port, role, prototype=None):
+        record = {'root': '/x/other-project', 'pid': os.getpid(), 'port': port, 'host': '127.0.0.1', 'role': role, 'prototypePort': prototype}
+        child(self.state, f'holder-{port}.json').write_text(json.dumps(record), encoding='utf-8')
+
+    def test_every_role_in_both_languages(self):
+        cases = (('read', 'read', 'odczyt'), ('approve', 'consents', 'zgody'), ('page', 'page', 'strona'), (None, 'single port', 'jeden port'))
+        for number, (role, english, polish) in enumerate(cases):
+            port = 6000 + number
+            self.holder(port, role, prototype=port + 100)
+            with self.subTest(role=role):
+                healthy = lambda *args: True   # noqa: E731 - Windows asks the page, elsewhere the live pid decides
+                self.assertEqual(dashboard_token.port_owner(port, healthy=healthy), f'project other-project ({english})')
+                self.assertEqual(dashboard_token.port_owner(port, healthy=healthy, lang='en'), f'project other-project ({english})')
+                self.assertEqual(dashboard_token.port_owner(port, healthy=healthy, lang='pl'), f'projekt other-project ({polish})')
+                self.assertEqual(dashboard_token.port_owner(port + 100, healthy=healthy), 'project other-project (prototypes)')
+                self.assertEqual(dashboard_token.port_owner(port + 100, healthy=healthy, lang='pl'), 'projekt other-project (prototypy)')
+
+    def moved(self, language):
+        """The start lines of a prototype origin whose usual port (page + 2) is taken."""
+        class Origin:
+            def __init__(self, address, *args, **kwargs):
+                self.port = address[1]
+
+        app = SimpleNamespace(public_url=None, config=SimpleNamespace(prototype_url=None))
+        board = SimpleNamespace(lang=lambda: language, approve_hosts=set(), read_hosts=set())
+        with mock.patch.object(dashboard_http, 'PrototypeOriginServer', Origin), \
+                mock.patch.object(dashboard_http, 'open_loopback_companion', return_value=None), \
+                mock.patch.object(dashboard_http.ports, 'port_taken', side_effect=lambda bind, port: port == 5173), \
+                mock.patch.object(dashboard_token, '_windows', return_value=False):
+            return dashboard_http.open_prototype_origin(app, board, SimpleNamespace(), '127.0.0.1', 5171, (5171,), single_port=False).start_message
+
+    def test_the_warning_about_a_moved_port_names_the_owner_in_the_language_of_the_server(self):
+        self.holder(5173, 'page')
+        self.assertIn('is taken by: project other-project (page);', self.moved('en'))
+        polish = self.moved('pl')
+        self.assertIn('jest zajęty przez: projekt other-project (strona);', polish)
+        self.assertNotIn('project other-project', polish)
 
 
 class PrototypeServeBlocked(SettingsMixin, PrototypeFixture):

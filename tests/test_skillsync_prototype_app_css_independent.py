@@ -831,6 +831,7 @@ class LanguageTests(Fixture):
         # the JSON text is English whatever the project language (JSON_LANGUAGE), so both runs are the same
         self.assertEqual(texts[0], texts[1])
         self.assertIn(english, texts[1])
+        self.assertFalse(set('ąćęłńóśźż') & set(texts[1]), texts[1])   # no Polish text left in either run
 
     def test_the_warnings_about_the_source(self):
         self.disable()

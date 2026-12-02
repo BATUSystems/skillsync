@@ -262,6 +262,31 @@ class EditedFileTest(PushLanguageCase):
                 self.assertIn(f'{old} edited', self.read(repo, rel))
 
 
+class NewSkillFileTest(PushLanguageCase):
+    """A file no layer has, in the composite or the copy of a skill: the attached `core-en` is not its owner, so it is judged as without it."""
+
+    def test_a_new_file_of_a_core_skill_is_skipped_on_an_english_and_on_a_polish_machine(self):
+        # `pl` in symlink mode has no composite (one provider: the entry is the layer directory itself), so the control there is the copy
+        for method, language in (('symlink', 'en'), ('copy', 'en'), ('copy', 'pl')):
+            with self.subTest(method=method, machine=language):
+                self.checkout()
+                self.configure(language=language, writable=False)
+                repo = self.repo(f'new-{method}-{language}', sync={'method': method})
+                self.run_command(repo)
+                (repo / '.claude' / 'skills' / 'feature' / 'new.md').write_text('new\n', encoding='utf-8')   # through the composite link
+                before = self.layer_tree()
+                code, out = self.push(repo, '--dry-run')
+                self.assertEqual(code, 0, out)
+                lines = [line for line in out.splitlines() if 'new.md' in line]
+                self.assertTrue(lines, out)
+                for line in lines:
+                    self.assertTrue(line.startswith('[info]'), out)
+                    self.assertIn('files of the core layer core are written only with `--to-layer core`; skipped', line)
+                self.assertNotIn('[conflict]', out)
+                self.assertNotIn('Would write', out)
+                self.assertEqual(self.layer_tree(), before)
+
+
 class ForeignPreambleTest(PushLanguageCase):
     """F4C-5: a file generated from another set (translated `_base` and template) is never written over the layers of its set."""
 

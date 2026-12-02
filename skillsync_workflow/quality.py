@@ -27,6 +27,7 @@ from . import plan_closure
 from .fsutil import ensure_dir
 from .selfcmd import self_argv
 from . import layers as _layers
+from . import filestate
 from . import skill_frontmatter
 from .ceremony import ceremony_info, validate_ceremony
 from .specs import specs_findings, specs_info
@@ -1225,6 +1226,18 @@ def other_skill_reference_resolves(layerset, skills, reference):
         return False
 
 
+def installed_entry_sets(root, manifest, layerset, rels):
+    """`rel -> LayerSet` an installed skill entry is built from, as `link` chooses it (`cli.file_set`): an entry "to git" (tracked, or git could
+    not tell) has the set of the rule shaped by the manifest key `language`, every other one the set of the machine."""
+    key = manifest.get('language')
+    shared = _layers.file_layerset(layerset, key if key in ('pl', 'en') else None)[0]
+    if shared.ids == layerset.ids:
+        return lambda rel: layerset   # the state cannot change the set, so git is not asked
+    states = filestate.ProjectFileState(root)
+    states.prepare(rels)
+    return lambda rel: shared if states.state(rel) in (filestate.TRACKED, filestate.UNKNOWN) else layerset
+
+
 def role_language_message(rel, skills_language, manifest_language):
     """K18: the warning about a tracked role `link` did not create, while the skills of the project are in `skills_language`."""
     text = (f"the role {rel} is tracked in git and `skillsync link` did not create it, so `link` does not change it and it keeps the language its author "
@@ -1330,6 +1343,8 @@ def doctor(root, manifest, library):
     hosts = linkage.skill_hosts(manifest, layerset, skills)   # the same hosts and exclusions as `linkage_status` (CORE-1150-UNLINKED)
     for directory, line in linkage.summary(linkage.linkage_status(root, manifest, layerset)):   # one summary per host before the per-skill errors
         finding('error', directory, line)
+    entry_set = installed_entry_sets(root, manifest, layerset, [f'{prefix}/{name}' for _host, prefix, excluded in hosts
+                                                              for name in skills if name not in excluded])
     for name in skills:
         found = layerset.resolve(f'skills/{name}/SKILL.md')
         if not found:
@@ -1356,7 +1371,7 @@ def doctor(root, manifest, library):
                 else:
                     finding('error', linked, f'Missing installed skill; run `skillsync link {_layers._quote_arg(str(root))}`')
             elif linked.is_symlink():
-                state = skill_link_state(layerset, name, linked)
+                state = skill_link_state(entry_set(f'{prefix}/{name}'), name, linked)
                 if state == 'stale':
                     finding('error', linked, 'Installed skill symlink points to a stale composite; run `skillsync link`')
                 elif state != 'ok':
@@ -1366,7 +1381,7 @@ def doctor(root, manifest, library):
                                          f'is off, or links cannot be created); run `skillsync link {_layers._quote_arg(str(root))}`')
             elif not linked.is_dir() or any(item.is_symlink() for item in linked.rglob('*')):
                 finding('error', linked, 'Invalid installed skill copy')
-            elif _tree_hash(linked) != _files_hash(layerset.skill_files(name)):
+            elif _tree_hash(linked) != _files_hash(entry_set(f'{prefix}/{name}').skill_files(name)):
                 finding('error', linked, 'Installed skill copy differs from source (a copy edited by hand, or made before a layer changed); '
                                          f'to replace it with the current one delete this directory and run `skillsync link {_layers._quote_arg(str(root))}` '
                                          '(changes made by hand in it are lost)')

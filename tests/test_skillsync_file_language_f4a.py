@@ -7,6 +7,7 @@ Text files: `.github/copilot-instructions.md`, `CLAUDE.md`, `.cursor/rules/base.
 (`link` only for Cursor); `AGENTS.md` is always local.
 Every negative assertion has a positive control; the test of K9 itself is proved by a mutation in a copy outside the tree.
 """
+import json
 import os
 import re
 import shutil
@@ -342,6 +343,33 @@ class ManifestEnWithMachinePlTest(FileLanguageCase):
                 self.assertNotIn('cannot be attached', self.run_command(repo))
         self.configure(language='pl')   # control: the same checkout with the key `en` does warn
         self.assertIn('cannot be attached', self.run_command(self.repo('w-en', language='en')))
+
+
+class DoctorSetOfATrackedSkillTest(FileLanguageCase):
+    """`doctor` judges an installed skill with the set `link` built it from: a tracked entry by the manifest key, not by the machine."""
+
+    ENTRY = '.claude/skills/feature'
+
+    def findings(self, repo):
+        process = subprocess.run([sys.executable, str(SKILLSYNC), 'doctor', str(repo)], capture_output=True, text=True,
+                                 env=dict(os.environ), timeout=300)
+        self.assertNotIn('Traceback', process.stderr, process.stderr)
+        return [item for item in json.loads(process.stdout)['findings'] if item['path'].endswith(self.ENTRY)]
+
+    def test_a_tracked_skill_entry_is_not_foreign_on_a_machine_of_the_other_language(self):
+        for method in ('symlink', 'copy'):
+            with self.subTest(method=method):
+                self.checkout()
+                self.configure(language='pl')
+                repo = self.repo(f'doctor-{method}', language='pl', sync={'method': method})
+                self.run_command(repo)
+                self.track(repo, (self.ENTRY,))
+                self.configure(language='en')
+                self.run_command(repo)
+                self.assertEqual((repo / '.claude' / 'skills' / 'feature' / 'SKILL.md').read_text(encoding='utf-8'), attached.PL_SKILL)
+                self.assertEqual(self.findings(repo), [])
+                git(repo, 'rm', '-r', '-q', '--cached', '--', self.ENTRY)   # control: now local, so the set of the machine judges it
+                self.assertTrue(self.findings(repo))
 
 
 class UnknownOrUntrackedStateTest(FileLanguageCase):

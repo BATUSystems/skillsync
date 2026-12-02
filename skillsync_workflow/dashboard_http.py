@@ -3697,7 +3697,7 @@ def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, 
                                               url=f"http://{_url_host(bind)}:{server.port}/")
     wanted = base_port + 2
     if explicit is None and server.port != wanted and wanted in candidates:   # page + 2 was taken: say by whom, the address differs from the usual one
-        owner = dashboard_token.port_owner(wanted) or i18n.t(lang, "srv.serve.otherProcess")
+        owner = dashboard_token.port_owner(wanted, lang=lang) or i18n.t(lang, "srv.serve.otherProcess")
         server.start_message += "\n" + i18n.t(lang, "srv.serve.prototypePortMoved", wanted=wanted, owner=owner, port=server.port)
     return server
 

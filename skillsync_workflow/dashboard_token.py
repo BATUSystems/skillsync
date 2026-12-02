@@ -323,8 +323,9 @@ def _windows() -> bool:
     return os.name == "nt"
 
 
-def port_owner(port: int, healthy=None) -> str | None:
-    """Who of OUR servers holds `port` (from the state files, only live processes): `project <name> (read|consents|page|single port|prototypes)` (English: it goes into the `reason` of the JSON), else None.
+def port_owner(port: int, healthy=None, lang: str = "en") -> str | None:
+    """Who of OUR servers holds `port` (from the state files, only live processes): `project <name> (read|consents|page|single port|prototypes)`, else None.
+    `lang`: English (the default) for the `reason` of the JSON, the language of the server for its lines on stderr.
     Only the directory name of the project and the role; no pid, no command, no token."""
     try:
         names = sorted((name for name in os.listdir(state_dir()) if name.endswith(".json") and not name.startswith(".")),
@@ -342,8 +343,9 @@ def port_owner(port: int, healthy=None) -> str | None:
         if _windows() and not (isinstance(page, int) and (healthy or _healthy)(record.get("host") or "127.0.0.1", page, None)):
             continue   # Windows: a pid check says nothing about a killed server; only an answering page is named
         project = pathfmt.posix(str(record.get("root", ""))).rstrip("/").rsplit("/", 1)[-1] or "?"
-        role = {"read": "read", "approve": "consents", "page": "page"}.get(record.get("role"), "single port")
-        return f"project {project} ({role if page == int(port) else 'prototypes'})"
+        roles = {"read": "srv.serve.ownerRead", "approve": "srv.serve.ownerConsents", "page": "srv.serve.ownerPage"}
+        role = roles.get(record.get("role"), "srv.serve.ownerSinglePort") if page == int(port) else "srv.serve.ownerPrototypes"
+        return i18n.t(lang, "srv.serve.owner", project=project, role=i18n.t(lang, role))
     return None
 
 
