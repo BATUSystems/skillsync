@@ -101,7 +101,6 @@ STATUS_RANK = {'in_progress': 0, 'approved': 1, 'draft': 2, 'done': 3}  # done: 
 SPEC_DONE = {'approved', 'implemented', 'done', 'accepted'}
 SPEC_OPEN = {'draft', 'approved'}  # a spec that may not have a plan yet (act I)
 PLAN_APPROVED = {'approved', 'in_progress', 'done', 'implemented'}
-RISKY_SECTIONS = tuple(tokens.names(key)[0] for key in ('contracts', 'migration', 'data'))   # the Polish section titles (English aliases wait for the title-prefix rule)
 
 READINESS_RE = re.compile(r'^Readiness:\s*(?P<status>PASS|BLOCKED)\b', re.IGNORECASE)
 READINESS_DATE_RE = re.compile(r'^(?:Data|Date):\s*(?P<val>\S(?:.*\S)?)\s*$', re.MULTILINE)   # linear: the value ends at its last non-space
@@ -1309,13 +1308,17 @@ def prototype_writing(root, slug, now_ms=None):
 
 
 def risky_sections(text):
-    """Spec sections `## Kontrakty|Migracja|Dane` (only the Polish titles; the English ones return with the title-starts-with-alias rule of the aliases package) with content (not "nie dotyczy"/"not applicable"): pre-implement is needed before GO plan."""
+    """Titles of the spec's `##` sections naming a risk (`tokens.risk_section_title`: Kontrakty/Migracja/Dane, Contracts/Migration/Data)
+    with content (not "nie dotyczy"/"not applicable"), in document order: pre-implement is needed before GO plan."""
     found = []
-    for name in RISKY_SECTIONS:
-        match = re.search(rf'^##\s+{name}\b[^\n]*\n(?P<body>.*?)(?=^#{{1,6}}\s|\Z)', text, re.MULTILINE | re.DOTALL)
-        body = (match.group('body') if match else '').strip()
+    for heading in re.finditer(r'^##(?P<title>[^\S\n][^\n]*)\n', text, re.MULTILINE):   # linear: one required space, no second run over it
+        title = heading.group('title').strip()
+        if not tokens.risk_section_title(title):
+            continue
+        following = re.compile(r'^#{1,6}\s', re.MULTILINE).search(text, heading.end())
+        body = text[heading.end():following.start() if following else len(text)].strip()
         if body and not re.match(r'^[-*\s]*(?:nie dotyczy|not applicable)', body, re.IGNORECASE):
-            found.append(name)
+            found.append(title)
     return found
 
 

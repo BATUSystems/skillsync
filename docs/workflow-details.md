@@ -283,8 +283,8 @@ dostępu, danych albo dowodu). Dla małej lokalnej zmiany wystarcza krótki zapi
 Konwencja raportu: plik `.skillsync/runs/<run-id>/pre-implement*.md` (np. `pre-implement.md`, `pre-implement-<krok>.md`),
 którego pierwsza niepusta linia to `Werdykt: READY|NEEDS_CHANGES|BLOCKED`. Plik zapisuje orkiestrator; podumysł tylko czyta.
 
-Ostrzeżenie (nie blokada): `skillsync status` ustawia `preImplement.warning`, gdy spec ma sekcję `Kontrakty`, `Migracja`
-lub `Dane` z treścią, a w katalogu przebiegu nie ma raportu z poprawnym werdyktem; tę samą treść zwracają `plan approve`
+Ostrzeżenie (nie blokada): `skillsync status` ustawia `preImplement.warning`, gdy spec ma sekcję `Kontrakty`/`Contracts`,
+`Migracja`/`Migration` lub `Dane`/`Data` z treścią, a w katalogu przebiegu nie ma raportu z poprawnym werdyktem; tę samą treść zwracają `plan approve`
 i `spec approve` w polu `warnings`. Werdykt `NEEDS_CHANGES` albo `BLOCKED` także ostrzega: liczy się najgorszy werdykt ze wszystkich raportów w przebiegu,
 więc ostrzeżenie znika dopiero, gdy żaden raport nie ma takiego werdyktu.
 Sekcje bez treści („nie dotyczy”, `TODO`, `TBD`, `n/a`, `-`) nie wymuszają raportu.

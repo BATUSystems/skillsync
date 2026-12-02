@@ -294,7 +294,7 @@ Tokeny w drugim języku, też czytane przez parser (poza checkpointem):
 - gotowość przebiegu: `Date:` (jak `Data:`); `Readiness:` i `Plan-sha:` bez wariantu angielskiego (nazwy są wspólne);
 - decyzja retro: pozycja `what`, w której występują `TAK`/`YES` i `NIE`/`NO` (albo `P<n>`), dostaje akcję retro w obu językach.
 
-Sekcje ryzyka `Kontrakty`, `Migracja` i `Dane` parsery rdzenia czytają także po angielsku (`Contracts`, `Migration`, `Data`; sekcją ryzyka jest nagłówek, którego tytuł zaczyna się tym słowem). Ostrzeżenie `warning` aktu I (`acts[0]`) rozpoznaje tylko polskie tytuły.
+Sekcje ryzyka `Kontrakty`, `Migracja` i `Dane` parsery rdzenia czytają także po angielsku (`Contracts`, `Migration`, `Data`; sekcją ryzyka jest nagłówek, którego tytuł zaczyna się tym słowem). Ostrzeżenie `warning` aktu I (`acts[0]`) rozpoznaje te same tytuły (polskie i angielskie).
 
 ### `progress`
 
@@ -326,7 +326,7 @@ Rundę review w toku pokazuje etykieta `Review ×N` zieloną pulsującą kropką
 Stan `active` zostaje w danych także po śmierci sesji (serwer nie czyta zegara); renderer gasi tylko pulsowanie i pisze „brak aktywności od N min”, gdy przebieg jest cichy: wg `silence` (`since`, `thresholdMin`), a bez niego wg `run.lastReportAt` i tego samego progu 35 minut.
 
 Pola szczególne: `warning` (tylko akt I; ostrzeżenie o braku pre-implement przed „GO plan” przy sekcjach
-Kontrakty/Migracja/Dane), `linkWarning` (tylko akt I, opcjonalne; zdanie o przerwanym powiązaniu spec → przebieg → prototyp: brak `Przebieg:`, brak katalogu
+Kontrakty/Migracja/Dane albo Contracts/Migration/Data; zdanie wymienia tytuły nagłówków dosłownie, w kolejności dokumentu, liczą się tylko nagłówki `##`), `linkWarning` (tylko akt I, opcjonalne; zdanie o przerwanym powiązaniu spec → przebieg → prototyp: brak `Przebieg:`, brak katalogu
 przebiegu albo prototypu, którego nie ma; null przy kompletnym powiązaniu), `percent` (tylko akt III; = `progress.percent`).
 
 ### `waiting[]`

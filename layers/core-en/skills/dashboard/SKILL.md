@@ -267,8 +267,8 @@ took place, not that the loop gave PASS.
   (`stages[].key`). The tooltip: hover, keyboard focus (`aria-describedby`, `role="tooltip"`), touch = a tap
   opens and closes, Esc closes.
 - Spec review: the `spec-review*` files in the run directory.
-- A warning in the Act I tile "no pre-implement before GO plan" when the spec has non-empty sections `## Contracts`, `## Migration`
-  or `## Data` (not "not applicable"), and there is no `pre-implement*` in the run.
+- A warning in the Act I tile "no pre-implement before GO plan" when the spec has non-empty sections `## Contracts`/`## Kontrakty`,
+  `## Migration`/`## Migracja` or `## Data`/`## Dane` (not "not applicable"/"nie dotyczy"), and there is no `pre-implement*` in the run.
 - The Act I tile has no list of questions: the blocking questions and assumptions of the spec are in the "Questions" tab (group "Questions for implementation"), and the questions to the expert are shown by a toast in the banner "Questions to the expert: N open (M blocking)"
   from the `expertQuestions` field (the `docs/prototypes/<slug>/questions.json` files of all prototypes of the project, not only of the current run), with a link to
   `/_experts` or `/_experts/<slug>`; the toast has no timer and disappears when there are no open ones. Everyone sees it, also without login.

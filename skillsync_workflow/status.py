@@ -154,7 +154,6 @@ def _plan_spec(text):
     return match.group(1) if match and is_spec_path(match.group(1)) else None
 
 
-PRE_IMPLEMENT_SECTIONS = tuple(tokens.names(key)[0] for key in ('contracts', 'migration', 'data'))   # Polish titles; English aliases wait for the title-prefix rule
 PRE_IMPLEMENT_VERDICTS = ('READY', 'NEEDS_CHANGES', 'BLOCKED')  # od najlepszego do najgorszego
 _PRE_HEADING = re.compile(r'^(?P<hashes>#{1,6})[ \t]+(?P<title>(?:.*[^ \t\n])?)[ \t]*$', re.MULTILINE)   # linear
 # Pusta treść: pierwsza niepusta linia (bez znaczników) to samo „nie dotyczy” (po nim koniec linii albo . - – — : , ;), samo
@@ -185,7 +184,7 @@ def _read_text_safe(path, limit=MAX_PLAN_BYTES, root=None):
 
 
 def pre_implement_sections(spec_text):
-    """Headings (any level) naming Kontrakty, Migracja or Dane whose body is not empty and not „nie dotyczy”/TODO/TBD/n/a/-.
+    """Headings (any level) naming a risk (`tokens.risk_section_title`: Kontrakty/Migracja/Dane, Contracts/Migration/Data) whose body is not empty and not „nie dotyczy”/TODO/TBD/n/a/-.
     The body ends at the nearest heading of the same or a higher level (subsections belong to it)."""
     marks = list(_PRE_HEADING.finditer(spec_text))
     found = []

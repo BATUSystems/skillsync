@@ -61,7 +61,7 @@ Reguła: interfejs projektu (strona statusu, teksty serwera, atrybut `lang` stro
 ## Parser i tokeny
 
 - Parser stanu (`dashboard.py`, `status.py`) czyta angielskie odpowiedniki tokenów, ale nie przez jeden mechanizm. `protocol_tokens.RUN_LINE` czyta `Przebieg:` (w całym tekście) i `Run:` (tylko w nagłówku przed pierwszym `## `). Pozostałe angielskie formy są wpisane w regexy `dashboard.py`: `IN_PROGRESS_EN_RE` i `DONE_EN_RE` (kotwiczone na początku segmentu; polskie `IN_PROGRESS_RE` i `DONE_RE` zostają tylko polskie, a `_keyword_match` daje polskiemu pierwszeństwo), `WAIT_RE`, `ETA_RE`, `ETA_AT_RE`, `TRWA_RE`, `WHO_RE`, `QUESTIONS_HEADING`, `ACCEPTED_RE`, `READINESS_DATE_RE`, `RETRO_ANSWER_RE`, oraz przez `HEADER_ALIASES` (`Run:`, `Prototype:`, `Date:`, `Handoff:`). Pole `en` tokenu w `protocol_tokens.TOKENS` nie jest jeszcze czytane przez parser jako ogólna tabela aliasów.
-- Sekcje ryzyka `Kontrakty`/`Migracja`/`Dane` (`RISKY_SECTIONS` w `dashboard.py`, `PRE_IMPLEMENT_SECTIONS` w `status.py`) są czytane tylko po polsku. Angielskie `Contracts`/`Migration`/`Data` wrócą z osobną paczką aliasów.
+- Sekcje ryzyka `Kontrakty`/`Migracja`/`Dane` i `Contracts`/`Migration`/`Data` rozpoznaje `protocol_tokens.risk_section_title` (polskie słowo w dowolnym miejscu tytułu, angielskie na początku), wspólnie dla `dashboard.risky_sections` (tylko nagłówki `##`) i `status.pre_implement_sections` (dowolny poziom). Obie zwracają tytuły nagłówków dosłownie, w kolejności dokumentu.
 - Szczegółowa lista form, które parser czyta w każdym języku: [dashboard-contract](../dashboard-contract.md), sekcje „Format checkpointu” i „assumptions”.
 - Tokeny rodzaju `written` (np. `— odpowiedź:`) zapisują się po polsku; ich zapis w języku `en` nie jest częścią tej funkcji.
 
@@ -79,7 +79,7 @@ Reguła: interfejs projektu (strona statusu, teksty serwera, atrybut `lang` stro
 - `tests/test_skillsync_dashboard_i18n.py`: pola `lang`/`texts` w statusie (brak klucza = pl bez `texts`), angielskie teksty serwera (akty, zgody, błędy HTTP, odmowy hosta), liczba mnoga, każdy klucz `srv.*` użyty w kodzie jest w obu katalogach i nie ma nieużywanych.
 - `tests/test_skillsync_dashboard_renderer_i18n.py`: renderowanie scenariuszy po angielsku (bez polskich znaków w danych tłumaczonych), zgodność `DEFAULT_TEXTS` z `pl.json`, reguły liczby mnogiej w JS i Pythonie, wrogie parametry zostają tekstem.
 - `tests/test_skillsync_dashboard_renderer_compat.py`: zamrożone kopie renderera (`tests/fixtures/renderer-1.5.0`, `renderer-1.11.0`, `renderer-1.12.0`) ignorują pola `lang` i `texts`; polski renderer daje ten sam tekst co przed katalogiem; opisy dymków (`descriptions.en.json`) i glosariusz zgodne z językiem strony.
-- `tests/test_skillsync_dashboard_tokens.py`: angielskie i polskie formy tokenów parsera (`RUN_LINE`, segmenty checkpointu, `assumed:`/`przyjęte:`, `Date:`, etap `running:`/`trwa:`, retro YES/NO, wynik `Result`), oraz to, że sekcje ryzyka po angielsku jeszcze nie są aliasami.
+- `tests/test_skillsync_dashboard_tokens.py`: angielskie i polskie formy tokenów parsera (`RUN_LINE`, segmenty checkpointu, `assumed:`/`przyjęte:`, `Date:`, etap `running:`/`trwa:`, retro YES/NO, wynik `Result`), oraz sekcje ryzyka w obu językach (także spec mieszany).
 - `tests/test_skillsync_sync_renderer_defaults.py`: `scripts/sync_renderer_defaults.py` (`--check` kod 1 przy rozjeździe, `rewrite` naprawia kopię, LF, błąd przy brakujących znacznikach).
 
 Źródło wiedzy: zlecenie I18N-1 (paczka CORE-1130), stan kodu z 2026-11-22.

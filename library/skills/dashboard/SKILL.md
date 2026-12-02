@@ -267,8 +267,8 @@ była, a nie, że pętla dała PASS.
   (`stages[].key`). Dymek: najechanie, fokus z klawiatury (`aria-describedby`, `role="tooltip"`), dotyk = stuknięcie
   otwiera i zamyka, Esc zamyka.
 - Review speca: pliki `spec-review*` w katalogu przebiegu.
-- Ostrzeżenie w kafelku Aktu I „brak pre-implement przed GO plan”, gdy spec ma niepuste sekcje `## Kontrakty`, `## Migracja`
-  albo `## Dane` (nie „nie dotyczy”), a w przebiegu nie ma `pre-implement*`.
+- Ostrzeżenie w kafelku Aktu I „brak pre-implement przed GO plan”, gdy spec ma niepuste sekcje `## Kontrakty`/`## Contracts`,
+  `## Migracja`/`## Migration` albo `## Dane`/`## Data` (nie „nie dotyczy”/„not applicable”), a w przebiegu nie ma `pre-implement*`.
 - Kafelek Aktu I nie ma listy pytań: pytania blokujące i założenia ze speca są w zakładce „Pytania” (grupa „Pytania do realizacji”), a pytania do eksperta pokazuje toast w banerze „Pytania do eksperta: N otwartych (M blokujących)”
   z pola `expertQuestions` (pliki `docs/prototypes/<slug>/questions.json` wszystkich prototypów projektu, nie tylko bieżącego przebiegu), z odnośnikiem do
   `/_experts` albo `/_experts/<slug>`; toast nie ma timera i znika, gdy otwartych nie ma. Widzi go każdy, także bez logowania.

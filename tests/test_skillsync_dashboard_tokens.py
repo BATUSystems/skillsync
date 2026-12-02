@@ -2,6 +2,7 @@
 
 Para PL/EN daje ten sam wynik, przypadek mieszany też; polskie dokumenty z angielskimi słowami nie zmieniają wyniku."""
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -122,16 +123,37 @@ class SegmentTokens(unittest.TestCase):
         self.assertEqual(dashboard.risky_sections('# S\n\n## Migration notes\n\nThe export API changes.\n'), [])
         self.assertEqual(status.pre_implement_sections('# S\n\n## Migration notes\n\nThe export API changes.\n'), [])
 
-    def test_english_risk_sections_are_not_aliases_yet(self):
-        # dashboard.risky_sections: aliasy dopiero w dashboardzie (I18N-1, osobna decyzja); status.pre_implement_sections: aliasy od CORE-1130-I18N-ALIASES S4
-        # (`Contracts`, `Migration`, `Data` tylko jako początek tytułu; „Data model” NIE jest sekcją ryzyka).
-        for heading in ('Contracts', 'Migration', 'Data model'):
-            self.assertEqual(dashboard.risky_sections(f'# S\n\n## {heading}\n\nThe export API changes.\n'), [], heading)
-        for heading in ('Contracts', 'Migration'):
-            self.assertEqual(status.pre_implement_sections(f'# S\n\n## {heading}\n\nThe export API changes.\n'), [heading], heading)
-        self.assertEqual(status.pre_implement_sections('# S\n\n## Data model\n\nThe export API changes.\n'), [])
-        self.assertEqual(dashboard.risky_sections('# S\n\n## Kontrakty\n\nZmiana API.\n'), ['Kontrakty'])
-        self.assertEqual(dashboard.risky_sections('# S\n\n## Dane\n\nNot applicable.\n'), [])
+    def test_english_risk_sections_equal_the_polish_ones(self):
+        # `Contracts`, `Migration`, `Data` count only at the start of a title; „Data model” and „Data flow” are not risk sections.
+        for check in (dashboard.risky_sections, status.pre_implement_sections):
+            for heading in ('Contracts', 'Migration', 'Data', 'Kontrakty', 'Migracja', 'Dane'):
+                self.assertEqual(check(f'# S\n\n## {heading}\n\nThe export API changes.\n'), [heading], heading)
+                for empty in ('Not applicable.', 'nie dotyczy'):
+                    self.assertEqual(check(f'# S\n\n## {heading}\n\n{empty}\n'), [], f'{heading} {empty}')
+            for heading in ('Data flow', 'Data model', 'API contracts', 'Metadata', 'Goal'):
+                self.assertEqual(check(f'# S\n\n## {heading}\n\nThe export API changes.\n'), [], heading)
+
+    def test_mixed_and_english_specs(self):
+        mixed = '# S\n\n## Data flow\n\nA to B.\n\n## Kontrakty\n\nZmiana API.\n\n## Migration\n\nA backfill.\n\n## Dane\n\nnie dotyczy\n'
+        english = '# S\n\n## 1. Contracts\n\nA new field.\n\n## Migration\n\nNot applicable.\n\n## Data and storage\n\nA new table.\n'
+        for check in (dashboard.risky_sections, status.pre_implement_sections):
+            self.assertEqual(check(mixed), ['Kontrakty', 'Migration'])
+            self.assertEqual(check(english), ['1. Contracts', 'Data and storage'])
+
+    def test_every_section_of_a_kind_counts(self):
+        text = '# S\n\n## Kontrakty\n\nnie dotyczy\n\n## Contracts: API\n\nA new field.\n'
+        self.assertEqual(dashboard.risky_sections(text), ['Contracts: API'])
+
+    def test_status_page_counts_only_second_level_headings(self):
+        for heading in ('# Contracts', '### Contracts'):
+            self.assertEqual(dashboard.risky_sections(f'{heading}\n\nA new field.\n'), [], heading)
+
+    def test_long_heading_of_spaces_is_read_in_linear_time(self):
+        spaces = ' ' * 100_000
+        started = time.monotonic()
+        self.assertEqual(dashboard.risky_sections(f'# S\n\n##{spaces}'), [])   # no newline: the worst case of backtracking
+        self.assertEqual(dashboard.risky_sections(f'##{spaces}Contracts\n\nA new field.\n'), ['Contracts'])
+        self.assertLess(time.monotonic() - started, 2.0)
 
     def test_result_fallback(self):
         info = {'status': 'done', 'path': 'docs/plans/x.md'}
