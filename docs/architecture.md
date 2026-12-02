@@ -219,6 +219,7 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
 | `SessionStart` (`startup\|resume\|clear\|compact`, timeout 3 s) | `session-context.py` | `--cli <argv JSON>` | `hooks.session_context` | włączony; wyłączony |
 | `SubagentStop` | `check-subagent-report.py` | `--mode warn\|off` | `hooks.subagent_report` | `warn`; `off` |
 
+- `check-closure.py` czyta jedną zmienną środowiska, `SKILLSYNC_HOOK_BUDGET_SCALE` (liczba 1–5; zła wartość = 1), która mnoży oba terminy (`TOTAL_BUDGET`, `NUDGE_BUDGET`) i limit jednego wywołania gita. To mechanizm dla wolnych i obciążonych maszyn oraz testów: wpisy w ustawieniach mają stały `timeout` (10 s i 5 s), więc skala większa niż 1 wymaga zgodnego `timeout`. Żaden inny hak jej nie czyta; `guard-commands.py` po swoim terminie odmawia, a jej wartość nie zmienia tego terminu.
 - `hooks.subagent_commit` to argument `--subagent-commit` strażnika `guard-commands.py`. `deny` działa tylko dla podumysłów
   (wywołanie z niepustym `agent_id` w payloadzie); sesja główna nie jest dotykana. `warn` działa po wykonaniu polecenia
   (ostrzeżenie trafia do modelu razem z wynikiem), więc nie jest granicą.

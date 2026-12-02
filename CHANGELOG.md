@@ -17,11 +17,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **The push gate after a secret scan also refuses `||` and a negated scan.** `gitleaks detect || git push`, `gitleaks detect && true || git push`, `(gitleaks detect || :) && git push` and `! gitleaks detect && git push` used to pass although the push runs when the scan found something; now they are refused like the `;` and `|` forms. `scan || exit 1 && git push` is refused too (the safe form is `scan && git push`). The negation `!` counts for that one command only: a later `scan && git push` keeps its own gate.
 - **The deletion guard no longer cuts a brace list at 64 words.** `rm -rf {a0,…,a63,/etc/x}` (65 words and more) passed because the 65th word was never judged; now every word is judged (a long list is split at its first group and each piece is expanded on its own), and a list that makes more than 1024 words is refused. Commands that delete many allowed paths with a long `{…}` list are still allowed.
 
+### Added
+
+- **`SKILLSYNC_HOOK_BUDGET_SCALE` for the `check-closure.py` hook** (a number from 1 to 5; anything else is 1): it multiplies both deadlines and the time limit of one `git` call. Under a heavy load (macOS) the hook used to run out of its 7 s and 3 s, stay silent and fail a test. Nothing else reads the variable; the `guard-commands.py` guard does not (its deadline stays). The default changes nothing.
+
 ### Fixed
 
 - The two gaps above (CORE-2301-GUARDGAPS), found in the review of 2.2.0.
 - The operator after a `)` was lost, so `(scan) || git push`, `(scan); git push` and `! (scan) && git push` passed the push gate; `time ! scan`, a scan after `||` (`true || scan && git push`) and the separators `;&` and `;;&` passed too.
 - The deletion guard no longer fails open on a brace expression nested or repeated about a thousand times (the `RecursionError` let the whole command through; present since 2.1.0), and `rm` with 12 or more groups `{a,b}` no longer takes exponential time (16 groups: about a second, 20 groups: 16 seconds, 100 groups: minutes); more than 32 `{` in one word is refused.
+- Three flaky tests (CORE-2201-FLAKES): `dashboard_history` accepts both codes of the page that loses the lock to the CLI (`shaMismatch` or `statusNotAllowed`) and has a separate deterministic test of `shaMismatch`; time limits of tests that measure the speed of a process (`is_cheap` 0.25 s, the deadlines of `NudgeHook` and of the `closure` and `session-context` hook tests) go through the shared helper `tests/time_scale.py`, which stretches them by 1 to 3 on a slow or loaded machine and leaves the values for a fast one.
 
 ## [2.2.0] - 2026-12-02
 

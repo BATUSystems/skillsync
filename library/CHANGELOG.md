@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Hook `guard-commands.py`, deletion guard:** a brace list is no longer cut at 64 words; every word is judged, and a list of more than 1024 words is refused.
 - **Hook `guard-commands.py`, fixes:** the operator after a `)` counts for the group (`(scan) || git push` is refused), `time ! scan`, a scan after `||` and the separators `;&`/`;;&` count in the push gate; the deletion guard refuses a brace expression nested or repeated beyond the stack and more than 32 `{` in a word instead of failing open, and expands a long list in time proportional to the words judged.
 
+### Added
+
+- **Hook `check-closure.py`:** the optional environment variable `SKILLSYNC_HOOK_BUDGET_SCALE` (a number from 1 to 5, otherwise 1) multiplies `TOTAL_BUDGET`, `NUDGE_BUDGET` and the time limit of one `git` call. No other hook reads it.
+
 ## [2.2.0] - 2026-12-02
 
 ### Breaking

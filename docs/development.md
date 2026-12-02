@@ -195,7 +195,11 @@ Port z `free_port()` był wolny tylko w chwili próby. Serwer w wątku binduje p
 | `SKILLSYNC_PROTOTYPE_ENGINE_SKIP_FRESHNESS=1` | jawne pominięcie kontroli świeżości (gdy `V2_PATH` wskazuje inny silnik niż kopia) |
 | `SKILLSYNC_PROTOTYPE_NOW` | wstrzyknięty zegar `prototype init` (pole `created`); tylko testy |
 | `SKILLSYNC_TEST_DOC_TOPICS` | plik `tematy-dokumentow.md` dla testu tematów (opcjonalny; bez niego test czyta plik z `docs/prototype-contract/`) |
+| `SKILLSYNC_TEST_TIME_SCALE` | mnożnik 1–3 progów czasu w testach (`tests/time_scale.py`); bez zmiennej pomiar maszyny (koszt startu interpretera), poza zakresem ignorowana |
+| `SKILLSYNC_HOOK_BUDGET_SCALE` | mnożnik 1–5 terminów haka `check-closure.py` (`TOTAL_BUDGET` 7 s, `NUDGE_BUDGET` 3 s, `GIT_TIMEOUT` 1,5 s); testy `closure` ustawiają go z pomiaru maszyny; czyta go tylko ten hak, nigdy `guard-commands.py` (strażnik po terminie odmawia); zła wartość = 1 |
 | `SKILLSYNC_CONFIG` | config maszyny; w testach ustawiaj konfigurację słownikiem `config`, a nie zmienną po imporcie |
+
+**Progi czasu w testach przez pomocnika.** Limit czasu w teście (`assertLess(czas, 0.25)`, termin haka, `timeout`) pisz jako `time_scale.scaled(<wartość dla szybkiej maszyny>)` (`from time_scale import scaled`; `tests/` jest w `PYTHONPATH`). Wartość bazowa zostaje taka, jaka jest na stacji Linux; wolniejsza lub obciążona maszyna (macOS, Windows z Defenderem) dostaje mnożnik 1–3 z jednorazowego pomiaru startu interpretera. Test haka, który uruchamia `check-closure.py` jako podproces, ustawia też `SKILLSYNC_HOOK_BUDGET_SCALE` z `time_scale.hook_budget_scale()`. Skala nie zastępuje liczenia pracy zamiast zegara (lekcja `limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar`).
 
 Kompletny bieg prototypów kończy się bez skipów: wymaga Node, `SKILLSYNC_TEST_LIBRARY`, `SKILLSYNC_E2E_CHROME` i node ≥ 22 dla E2E.
 Ciężkie biegi uruchamiaj pod limitem pamięci, np. `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`.

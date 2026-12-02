@@ -9,6 +9,8 @@ verified: 2026-12-02
 
 **Przyczyna:** bazowy strażnik usuwania (`Guard.classify`) przy każdym `cd` liczył `realpath` całej rosnącej ścieżki (`a0/a1/…/aN`), czyli koszt kwadratowy: przy 400 grupach ok. 84 tys. `lstat`. Na Linuksie to 0,4 s, na Windows z Defenderem rząd wielkości więcej. Kod był sprzed pakietu; test z zegarem go ujawnił dopiero tam, gdzie `lstat` jest drogi.
 
+**Dodatek (CORE-2201-FLAKES):** gdy limit czasu musi zostać (koszt startu procesu, termin haka), przechodzi przez `tests/time_scale.py` (`scaled()`), a nie przez stałą pisaną pod stację Linux: macOS pod obciążeniem startuje proces 6–7 razy wolniej.
+
 **Reguła:**
 1. Wydajność haka przypinaj licznikiem pracy (ile razy wywołano `realpath`/`lstat`), nie samym zegarem. Test z zegarem zostaje jako siatka, ale nie jest jedynym dowodem.
 2. Cwd hooka jest zawsze ścieżką rzeczywistą, więc dla prostej ścieżki względnej sprawdzaj tylko nowe komponenty (`Guard.real_below`); dowiązanie, `..`, `:`, `\`, nazwa `~cyfra`, kończąca się kropką lub spacją i punkt reparse (junction) zawsze idą przez `realpath`.
