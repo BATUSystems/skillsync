@@ -99,6 +99,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- **Security: `push` in copy mode no longer sends content that arrived through git to a layer.** A changed role or skill file that git tracks and
+  whose version in the index is not the copy `link` made (or git cannot tell) is now `[conflict]`: exit code 2 and nothing written, where it was written
+  to the layer before. An uncommitted edit of a tracked copy and a new file in a tracked skill go to the layer as before
+  ([docs/upgrading.md](docs/upgrading.md), section "Przejście 2.3.0 → 2.4.0").
+- **A copy refreshed by `link` is seen by `git status`.** Files copied into a project no longer keep the times of their source: new content of the same
+  size with the time of the previous copy could look unchanged to git (seen on Windows).
+- **Copy mode: a role edited or replaced after `link` generated it** is no longer listed by `doctor` in the `git rm --cached` advice; the warnings say that
+  removing such a file loses its changes.
 - **`scripts/merge_modules.py` selects the tests that scan every skill.** A change under `library/skills/**` or
   `layers/core-en/skills/**` now also picks `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` and
   `test_skillsync_core_en` (rule `skills`). Before, a new skill missing from a list in one of them passed the point runs and

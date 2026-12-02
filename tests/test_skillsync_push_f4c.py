@@ -18,7 +18,7 @@ import test_skillsync_attached_translation as attached  # noqa: E402
 import test_skillsync_file_language_f4a as f4a  # noqa: E402
 import test_skillsync_role_language_f4b as f4b  # noqa: E402
 from layers_helpers import SKILLSYNC, git, generator_version, make_layer, needs_os_symlinks, tree_snapshot  # noqa: E402
-from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow import layers, rolestate  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
 COPILOT, CLAUDE, ROLE, TOML = f4a.COPILOT, f4a.CLAUDE, f4b.ROLE, f4b.TOML
@@ -260,6 +260,52 @@ class EditedFileTest(PushLanguageCase):
                     self.assertNotIn('Pushed:', out)
                     self.assertEqual(self.layer_tree(), before)
                 self.assertIn(f'{old} edited', self.read(repo, rel))
+
+
+class HandWrittenReplacedCopyTest(PushLanguageCase):
+    """Copy mode: a hand written file that arrived through git replaced a copy of `link` (the state entry stayed); `push` must not send it to a layer."""
+
+    def replaced(self, name, rel):
+        self.checkout()
+        self.configure(language='pl', writable=True)
+        repo = self.repo(name, language='pl', sync={'method': 'copy'})
+        self.run_command(repo)
+        self.track(repo, (rel,))
+        descend(repo, rel).write_text(f4b.HANDWRITTEN, encoding='utf-8')
+        self.track(repo, (rel,), 'hand written')
+        return repo
+
+    def assert_refused(self, repo, rel):
+        before = self.layer_tree()
+        for dry in (('--dry-run',), ()):
+            code, out = self.push(repo, '--to-layer', 'core', *dry)
+            self.assertEqual(code, 2, out)
+            self.assertIn(f'[conflict] {descend(repo.resolve(), rel)}', out)
+            self.assertNotIn('Would write', out)
+            self.assertNotIn('Pushed:', out)
+            self.assertEqual(self.layer_tree(), before, out)
+
+    def test_a_hand_written_role_is_not_pushed(self):
+        repo = self.replaced('hand-role', ROLE)
+        self.assert_refused(repo, ROLE)
+        self.assertEqual(rolestate.foreign_tracked_roles(repo, ['explore']), [ROLE])   # `doctor` does not call it ours afterwards
+
+    def test_a_hand_written_skill_file_is_not_pushed(self):
+        rel = f'{f4b.SKILL}/SKILL.md'
+        self.assert_refused(self.replaced('hand-skill', rel), rel)
+
+    def test_an_untracked_edited_copy_is_still_pushed(self):
+        """Positive control: the same hand written text in an ignored copy is an edit of this user and goes to the layer."""
+        for rel, owned in ((ROLE, 'agents/explore.md'), (f'{f4b.SKILL}/SKILL.md', 'skills/feature/SKILL.md')):
+            with self.subTest(file=rel):
+                self.checkout()
+                self.configure(language='pl', writable=True)
+                repo = self.repo(f'local-{len(rel)}', language='pl', sync={'method': 'copy'})
+                self.run_command(repo)
+                descend(repo, rel).write_text(f4b.HANDWRITTEN, encoding='utf-8')
+                code, out = self.push(repo, '--to-layer', 'core')
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.layer_text(owned), f4b.HANDWRITTEN)
 
 
 class NewSkillFileTest(PushLanguageCase):

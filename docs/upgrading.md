@@ -102,6 +102,11 @@ Bez klucza dobór języka i warstw jest jak w 2.3.0; zmiany niżej oznaczone **(
 `core-en`), zestawu warstw kompozytu nie da się odtworzyć, kompozyt nie ma wpisu w rejestrze albo plik zaczyna się preambułą innego zestawu. Linia `[info]`
 pod konfliktem mówi, gdzie leży edycja i co zrobić ([layers-authoring §8](layers-authoring.md#8-przeniesienie-zmian-z-projektu-do-warstwy)).
 
+W trybie kopii `[conflict]` (kod 2, bez zapisu) dostaje też zmieniony plik roli albo skilla śledzony w gicie, którego wersja w **indeksie** nie jest kopią
+zrobioną przez `link` (także gdy git nie umie tego powiedzieć): plik mógł przyjść przez `git pull` albo zostać zacommitowany ręcznie. Dotąd `push` wysyłał
+go do warstwy. Zmianę przenieś do warstwy ręcznie albo uruchom `skillsync link`, gdy ma wrócić wersja z warstwy (lokalne zmiany pliku mogą wtedy przepaść).
+Niezacommitowana edycja śledzonej kopii i nowy plik w śledzonym skillu idą do warstwy jak dotąd.
+
 #### Pliki we wspólnym repozytorium
 
 - Plik śledzony w gicie (albo taki, który może do niego trafić) powstaje w języku klucza `language` **manifestu**, niezależnie od języka maszyny; plik ignorowany
