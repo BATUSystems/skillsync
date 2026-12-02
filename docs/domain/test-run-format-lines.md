@@ -10,7 +10,7 @@ Reguła: adapter `lines` zlicza linie wyniku, które skrypt kontrolny drukuje w 
 Gramatyka wyniku (po zdjęciu ANSI i końcowych białych znaków, `\r` włącznie):
 - kotwica na kolumnę 0 i wielkość liter znacząca: tylko `PASS` i `FAIL`;
 - po słowie dokładnie jeden separator: spacje/tabulatory, albo dwukropek, myślnik, półpauza, pauza (z opcjonalnymi spacjami); reszta linii to nazwa;
-- goły `PASS` / `FAIL` jest wynikiem o nazwie `(bez nazwy)`;
+- goły `PASS` / `FAIL` jest wynikiem o nazwie `(unnamed)`;
 - nazwa złożona wyłącznie z separatora (`PASS -`) nie jest wynikiem.
 
 Nie są wynikami: `ALL PASS (…)`, `SOME FAIL (…)`, `SUMMARY …`, `PASSED`, `FAILED`, `Pass`, `pass:`, linie wcięte. `SKIP` / `PENDING` nie są rozpoznawane (poza zakresem paczki CORE-1140-T3).

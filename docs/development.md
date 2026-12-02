@@ -287,6 +287,17 @@ python3 scripts/sync_proto_i18n.py [--check]          # blok proto-i18n w skills
 `--check` nie zapisuje niczego i kończy się kodem 1 przy rozjeździe; pilnują tego testy `tests/test_skillsync_dashboard_renderer_i18n.py`
 i `tests/test_skillsync_proto_i18n.py`. Reguły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 
+### Strażnik języka: reakcja na błąd
+
+`tests/test_skillsync_language_guard.py` pilnuje, że komunikaty CLI, odmowy haków i pola tekstowe JSON nie są po polsku, także gdy polski tekst nie ma polskich liter (lista słów polskich w tym pliku). Skanuje stałe tekstowe i f-stringi w `skillsync_workflow/**/*.py`, w skrypcie `skillsync` i w `library/hooks/`, a komendy z listy uruchamia przy manifeście `pl`.
+
+Gdy strażnik zgłosi tekst:
+
+1. Napisz go po angielsku. Gdy ma być widoczny człowiekowi w języku efektywnym (strona, stderr, monit), przenieś go do katalogu `skillsync_workflow/data/i18n/` (`pl.<przestrzeń>.json` i `en.<przestrzeń>.json`).
+2. Wyjątek w liście `EXCEPTIONS` tego testu wpisuje się tylko z powodem i po przeglądzie. Nie wyciszaj testu i nie usuwaj asercji.
+
+Kategorie wyjątków (każdy wpis ma powód): `protocol-token` (token protokołu czytany przez parser), `document-parser` (regex czytający polskie dokumenty użytkownika), `quoted-token` (angielski komunikat cytujący token), `quoted-heading` (cytat nagłówka polskiego dokumentu), `control-code` (wartość sterująca raportu, np. kod bramki prototypu), `contract` (stała, której treść czyta program albo która trafia do repozytorium użytkownika), `program-line` (linia czytana przez program), `catalog-mirror` (polskie lustro katalogu, którego nie wypisuje się), `human-embedded` (osadzony tekst serwera widoczny człowiekowi), `data` (dane, np. wartości tabel), `name` (nazwa), `tool-output` (tekst zewnętrznego narzędzia). Kategorie tymczasowe (`pending-integration`, `pending-T1d`, `to-decide`) muszą zniknąć przed zamknięciem prac, których dotyczą.
+
 ## Próba na projekcie testowym
 
 Nigdy nie sprawdzaj nowego zachowania `link` najpierw na prawdziwym projekcie. Receptura z izolowanym configiem (nic nie jest zapisywane):
@@ -486,14 +497,14 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
    `skillsync doctor <projekt-testowy>` nie zgłasza `error`; ma `info` o wymaganiu 2.1.97 i o niepotwierdzonym VS Code, a przy `output_styles` także `info` o stylu `karta` (`/output-style karta`).
 3. CLI: w katalogu projektu uruchom `claude`. Zaakceptuj zaufanie do katalogu (pasek działa dopiero po nim).
 4. Nadaj nazwę sesji: `/rename pasek-proba`.
-5. Pasek ma pokazać jedną linię, np. `sesja: pasek-proba | <projekt> | <gałąź> | <tryb> | plan <slug> N/M`. Segment bez danych
+5. Pasek ma pokazać jedną linię, np. `session: pasek-proba | <projekt> | <gałąź> | <tryb> | plan <slug> N/M`. Segment bez danych
    jest pominięty. `plan` pojawia się tylko przy planie w statusie `in_progress`.
 6. Styl: wpisz `/output-style karta` (wymaga ≥ 2.1.269) i zadaj pytanie o stan pracy. Odpowiedź ma format protokołu kart
    ([multi-session](../library/skills/feature/references/multi-session.md)): pierwsza linia `date: <wynik date>`, potem
    `STATUS <paczka> <akt> <czeka-na>` albo `REPORT DONE|BLOCKED <paczka> commit=… checks=… debt=… retro=…`; dowody z komendą
    i kodem wyjścia, a niewykonane kontrole jawnie jako `NOT_RUN`. Sam plik stylu niczego nie aktywuje; wybór zapisuje się
    w `.claude/settings.local.json` jako `outputStyle`.
-7. Brak nazwy sesji (bez `/rename`): pasek nie pokazuje segmentu `sesja:`, reszta działa. To nie jest błąd. Brak paska w ogóle:
+7. Brak nazwy sesji (bez `/rename`): pasek nie pokazuje segmentu `session:`, reszta działa. To nie jest błąd. Brak paska w ogóle:
    uruchom `claude --debug` (stderr skryptu), sprawdź `skillsync doctor` i istnienie kopii skryptu. Cudzy pasek w jednym z plików
    ustawień zgłasza `doctor` z nazwą pliku.
 8. VS Code: otwórz projekt w VS Code z rozszerzeniem Claude Code. Zapisz, czy pasek się pojawił, oraz wersję rozszerzenia.
