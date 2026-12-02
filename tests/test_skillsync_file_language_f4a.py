@@ -30,6 +30,11 @@ INSTRUCTIONS_RELS = (COPILOT, CLAUDE, CODEX)   # what `skillsync instructions` w
 CHANGES_ONCE = 'it changes once now'
 
 
+def shown(rel):
+    """`rel` as the warnings write it inside the path of a file: with the separators of the system."""
+    return os.path.join(*rel.split('/'))
+
+
 def marker(rel, language):
     """The text only that language's layer puts into the file."""
     kind = {BASE_MDC: 'CB', PROJECT_MDC: 'CP'}.get(rel, 'PROJ')
@@ -215,7 +220,7 @@ class ExplicitCoreEnWithManifestPlTest(FileLanguageCase):
         first = self.run_command(repo)
         self.assert_all(repo, 'pl')
         for rel in RELS:
-            lines = [line for line in first.splitlines() if CHANGES_ONCE in line and line.startswith('[warn]') and rel in line]
+            lines = [line for line in first.splitlines() if CHANGES_ONCE in line and line.startswith('[warn]') and shown(rel) in line]
             self.assertEqual(len(lines), 1, f'{rel}: {first}')
             self.assertIn('core-en', lines[0])
             self.assertIn("'pl'", lines[0])
@@ -246,8 +251,8 @@ class ExplicitCoreEnWithManifestPlTest(FileLanguageCase):
         self.assert_language(repo, BASE_MDC, 'pl')
         for rel in (CLAUDE, PROJECT_MDC, CODEX):
             self.assert_language(repo, rel, 'en')   # ignored: the set of the rule, with core-en
-            self.assertFalse([line for line in out.splitlines() if CHANGES_ONCE in line and rel in line], rel)
-        self.assertTrue([line for line in out.splitlines() if CHANGES_ONCE in line and COPILOT in line])   # control: tracked ones are announced
+            self.assertFalse([line for line in out.splitlines() if CHANGES_ONCE in line and shown(rel) in line], rel)
+        self.assertTrue([line for line in out.splitlines() if CHANGES_ONCE in line and shown(COPILOT) in line])   # control: tracked ones are announced
 
     def test_instructions_announces_and_changes_once_too(self):
         repo = self.seeded_with_manual_core_en('o3-instr')
@@ -256,7 +261,7 @@ class ExplicitCoreEnWithManifestPlTest(FileLanguageCase):
         self.assert_all(repo, 'pl', INSTRUCTIONS_RELS)
         self.assert_all(repo, 'en', (BASE_MDC, PROJECT_MDC))   # `instructions` does not write Cursor files
         for rel in INSTRUCTIONS_RELS:
-            self.assertTrue([line for line in first.splitlines() if CHANGES_ONCE in line and rel in line], f'{rel}: {first}')
+            self.assertTrue([line for line in first.splitlines() if CHANGES_ONCE in line and shown(rel) in line], f'{rel}: {first}')
         self.commit_changes(repo, 'once')
         self.assertNotIn(CHANGES_ONCE, self.run_command(repo, 'instructions'))
         self.assertEqual(self.diff(repo, INSTRUCTIONS_RELS), '')
@@ -268,7 +273,7 @@ class ExplicitCoreEnWithManifestPlTest(FileLanguageCase):
         out = self.run_command(repo, 'link', '--dry-run')
         self.assertEqual(self.snapshot(repo, mtime=True), before)
         self.assertEqual(self.diff(repo), '')
-        self.assertTrue([line for line in out.splitlines() if CHANGES_ONCE in line and COPILOT in line], out)
+        self.assertTrue([line for line in out.splitlines() if CHANGES_ONCE in line and shown(COPILOT) in line], out)
         self.assertIn('[dry-run] Would write', out)
         self.run_command(repo)   # control: the real run does change them
         self.assert_all(repo, 'pl')
@@ -515,8 +520,8 @@ class StateOnceBeforeWritesTest(FileLanguageCase):
         self.run_command(repo)   # the machine output (English) in every file
         self.track(repo, (COPILOT,))
         out = self.run_command(repo, 'instructions', '--dry-run')
-        self.assertTrue([line for line in out.splitlines() if CHANGES_ONCE in line and COPILOT in line], out)
-        self.assertFalse([line for line in out.splitlines() if CHANGES_ONCE in line and CLAUDE in line], out)
+        self.assertTrue([line for line in out.splitlines() if CHANGES_ONCE in line and shown(COPILOT) in line], out)
+        self.assertFalse([line for line in out.splitlines() if CHANGES_ONCE in line and shown(CLAUDE) in line], out)
 
     def planned_states(self, repo, command):
         config = cli.with_layers(cli.load_config(), layers.resolve_layers(repo))
@@ -659,7 +664,7 @@ class FixesAfterReviewTest(FileLanguageCase):
     def test_the_announcement_is_kept_when_the_layer_is_the_cause(self):
         repo = self.seeded_with_manual_core_en('o3-cause')
         self.set_manifest(repo, language='pl')
-        self.assertTrue([line for line in self.run_command(repo).splitlines() if CHANGES_ONCE in line and COPILOT in line])
+        self.assertTrue([line for line in self.run_command(repo).splitlines() if CHANGES_ONCE in line and shown(COPILOT) in line])
 
     def test_a_local_codex_file_that_the_writer_refuses_is_not_announced(self):
         repo = self.seeded_with_manual_core_en('o3-conflict')
@@ -669,7 +674,7 @@ class FixesAfterReviewTest(FileLanguageCase):
         path.write_text(text.replace('PROJ-EN', 'PROJ-EN edited'), encoding='utf-8')   # hand edit: the state hash no longer matches
         out = self.run_command(repo)
         self.assertIn('[conflict]', out)
-        self.assertFalse([line for line in out.splitlines() if CHANGES_ONCE in line and CODEX in line], out)
+        self.assertFalse([line for line in out.splitlines() if CHANGES_ONCE in line and shown(CODEX) in line], out)
 
     def test_file_variant_names_do_not_shadow_file_set(self):
         import inspect

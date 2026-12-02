@@ -235,7 +235,8 @@ class SafeFilesTests(ConfigCase):
                     self.set_language()
                 self.assertNotIn(SECRET, str(caught.exception))
                 self.assertEqual((self.text(), self.backups()), (before, []))
-        self.put(f'layers: [{{id: a, kind: core, path: /x}}]\nlayer_rules: [{{match: ["*"], use: ["{SECRET}"]}}]\n')
+        absolute = json.dumps(str(self.dir / 'x'))   # absolute on every system (`/x` is not on Windows), quoted for YAML
+        self.put(f'layers: [{{id: a, kind: core, path: {absolute}}}]\nlayer_rules: [{{match: ["*"], use: ["{SECRET}"]}}]\n')
         with self.assertRaises(layers.LayerError) as caught:
             self.set_language()
         self.assertIn(SECRET, str(caught.exception), 'control: without redaction the validator quotes the value')
@@ -316,7 +317,8 @@ class AclTests(ConfigCase):
         backend.copy_codes = [5, 5]
         result = self.set_language()
         self.assertEqual((len(backend.copies), len(backend.sets), len(result['acl_warnings'])), (2, 2, 2), result)
-        for warning, path in zip(result['acl_warnings'], (result['backup'], str(self.config))):
+        # the report fields are posix, the warnings name the paths in the form of the system
+        for warning, path in zip(result['acl_warnings'], (str(Path(result['backup'])), str(self.config))):
             self.assertIn(f'nor restrict access to, {path} (Windows ACL)', warning)
             self.assertIn('permissions its directory gives', warning)
             self.assertIn(f"Set-Acl -LiteralPath '{path}'", warning)
@@ -330,7 +332,7 @@ class AclTests(ConfigCase):
                 backend = self.use(FileBackend(self.config, WIDE_ACL))
                 backend.copy_codes = list(codes)
                 result = self.set_language()
-                backup, config = result['backup'], str(self.config)
+                backup, config = str(Path(result['backup'])), str(self.config)   # as the warnings name them
                 wide, narrow = (backup, config) if wide_is_backup else (config, backup)
                 self.assertIs(winacl.is_owner_only(wide), False)
                 self.assertIs(winacl.is_owner_only(narrow), True)
