@@ -560,12 +560,12 @@ w każdym wierszu. W wierszach z `U = nie` kolumna „faza `[UI]`” nie ma zast
 
 | U | P | B | `gate` bez `--phase` | `gate --phase` faza `[UI]` | `gate --phase` faza bez `[UI]` | `gate --phase` nieznana faza | `readiness` |
 |---|---|---|---|---|---|---|---|
-| nie | nie | – | PASS (nota „plan bez linii Prototyp:”) | – | PASS, nota, `phase` | BLOCKED `unknown_phase` | bez zmian (brak bramki) |
+| nie | nie | – | PASS (nota `plan without a Prototyp: line`) | – | PASS, nota, `phase` | BLOCKED `unknown_phase` | bez zmian (brak bramki) |
 | nie | tak | – | wynik planu | – | wynik planu, `phase` | BLOCKED `unknown_phase` | BLOCKED przy FAIL |
 | tak | nie | nie | BLOCKED `ui_phase_without_prototype` | BLOCKED `ui_phase_without_prototype` | BLOCKED `ui_phase_without_prototype` | BLOCKED `unknown_phase` | BLOCKED (wpis w `issues`) |
-| tak | nie | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: bramka pominięta przez właściciela |
-| tak | tak | nie | wynik planu (FAIL, gdy brak akceptacji) | wynik planu | PASS, `note: faza bez znacznika [UI]`, pola `prototypes`, `missing`, `acceptances` puste, `phase` | BLOCKED `unknown_phase` | FAIL bramki bez wpisu w `issues`, `uiPhasesWaiting`; BLOCKED bramki jak wyżej |
-| tak | tak | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: bramka pominięta przez właściciela |
+| tak | nie | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: `gate skipped by the owner` |
+| tak | tak | nie | wynik planu (FAIL, gdy brak akceptacji) | wynik planu | PASS, `note: phase without the [UI] marker`, pola `prototypes`, `missing`, `acceptances` puste, `phase` | BLOCKED `unknown_phase` | FAIL bramki bez wpisu w `issues`, `uiPhasesWaiting`; BLOCKED bramki jak wyżej |
+| tak | tak | tak | PASS z `bypassed` | PASS z `bypassed` | PASS z `bypassed` | BLOCKED `unknown_phase` | bez blokady, `warnings`: `gate skipped by the owner` |
 
 Raport `gate` dodaje `phase` (przy `--phase`) oraz `phases` i `uiPhases` (tylko gdy plan ma fazy `[UI]`); `readiness` dodaje `uiPhases`, `nonUiPhases`,
 `uiPhasesWaiting` (tylko przy FAIL bramki) i `warnings` ([cli](cli.md)). Plan z linią `Prototyp:` bez żadnej fazy `[UI]` działa tak: cały plan

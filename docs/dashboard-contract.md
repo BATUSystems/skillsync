@@ -1018,12 +1018,12 @@ lokalnej (plany, specyfikacje, wyniki, sekrety zredagowane heurystycznie, ale wy
 albo `dashboard.local_only: true`. Adresy IPv4 maszyny (sieć tylko-IPv6 ich nie
 dostanie) są wypisane po jednym w linii, z adresem po nazwie maszyny (`http://<nazwa>.local:5140/`); nazwa maszyny (`socket.gethostname()`)
 pojawia się w komunikacie startowym. Konsola podaje, że zgody działają tylko lokalnie albo przez TLS, a sesja jest kontem `approver`.
-Gdy oba gniazda słuchają na loopbacku, konsola pisze „strona tylko na tej maszynie”. Na Windows, przy pierwszym nasłuchu na
+Gdy oba gniazda słuchają na loopbacku, konsola pisze `the page is on this machine only (listening on loopback)`. Na Windows, przy pierwszym nasłuchu na
 `0.0.0.0`, jest linia o Zaporze Windows: „Zezwól” w sieci prywatnej daje podgląd z telefonu, odmowa zostawia stronę lokalnie,
 w sieci publicznej nie zezwalaj. Na macOS zapora aplikacji może też zapytać o dostęp przy pierwszym nasłuchu.
 
-**Linie konsoli** (jedna linia na gniazdo): w trybie domyślnym `strona (odczyt dla wszystkich; zgody po zalogowaniu kontem z rolą approver, lokalnie albo przez TLS): <adres>  [nasłuch …]`;
-w trybie dwóch gniazd `odczyt (do tunelu i linków): <adres>` oraz `zgody (zaloguj się kontem z rolą approver): <adres>  [nasłuch …]`. Adres nigdy nie zawiera sekretu.
+**Linie konsoli** (jedna linia na gniazdo): w trybie domyślnym `page (everybody reads; consents after signing in with an account that has the role approver, locally or through TLS): <url>  [listening on <bind>:<port>]`;
+w trybie dwóch gniazd `read (for tunnels and links): <addr>  [listening on <bind>:<port>, no consents]` oraz `consents (sign in with an account that has the role approver): <url>  [listening on <bind>:<port>]`. Adres nigdy nie zawiera sekretu.
 
 **Start atomowy.** Oba gniazda wiązane są przed wątkami, plikami stanu i wpisami w konsoli. Błąd drugiego wiązania zamyka
 pierwsze i kończy `BLOCKED` (`nie można nasłuchiwać …; porty … muszą być wolne`, z numerem portu i właścicielem) bez śladu
@@ -1261,7 +1261,7 @@ dla gniazda zgód dodaje `role: "approve"` i `readUrl` (adres odczytu, gdy znany
 **Ślad zgody (`via`).** Zgoda z gniazda zgód trybu dwóch gniazd dopisuje do wpisu `approvals.jsonl` pole
 `via: {port, host, peer}`: port gniazda, nazwa z `Host` (do 80 znaków) i adres klienta z połączenia (do 64 znaków). Wpisy bez
 `via` (także z trybu `--port`) czyta się bez zmian; `sha == HEAD` i pozostałe warunki zgody są te same. Zgoda z adresu
-spoza loopbacku (przez TLS i zaufany proxy) daje linię w konsoli (`zgoda z sieci: <adres> (port N, Host H)`).
+spoza loopbacku (przez TLS i zaufany proxy) daje linię w konsoli (`consent from the network: <peer> (port <port>, Host <host>)`).
 
 Endpointy:
 

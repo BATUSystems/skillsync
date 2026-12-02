@@ -94,7 +94,7 @@ Zasady configu:
   na Windows ACL tylko dla właściciela, SYSTEM i administratorów, także gdy stary config był czytelny dla innych. `winacl.is_owner_only` jest trójstanowe:
   `True`, `False` albo `None` (nie da się odczytać), a `None` liczy się jak prywatny. Gdy prywatnego configu nie da się ograniczyć (wolumin bez ACL, brak
   uprawnień), zapis kończy się `BLOCKED config-acl` i config zostaje bez zmian; wyjście to poprawa uprawnień albo `SKILLSYNC_CONFIG` w katalogu na NTFS.
-  Gdy config nie był prywatny, nieudany ACL to ostrzeżenie w `warnings`. Ścieżka configu, która istnieje i nie jest zwykłym plikiem, to błąd bez zapisu.
+  Gdy config nie był prywatny, nieudany ACL to ostrzeżenie w `warnings`. Zapis nie wykonuje `fsync` i zamienia CRLF na LF (kopia zapasowa trzyma oryginalne bajty). Na POSIX przenoszone są tylko bity trybu, nie grupa, właściciel ani ACL; blokady przed równoległym zapisem nie ma. Ścieżka configu, która istnieje i nie jest zwykłym plikiem, to błąd bez zapisu.
 - Raporty `layers migrate` i `layers migrate --finish` (także `--dry-run`) nie zawierają treści configu: planowane zmiany są w `changes`.
 - `layers use` bez reguły `**` buduje regułę na `[core]` + jedyną skonfigurowaną warstwę personal; przy kilku warstwach
   personal wypisuje ostrzeżenie z instrukcją `layers use <personal> --match '**'`.

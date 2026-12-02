@@ -76,7 +76,7 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   (np. `.github`, `.github/skills`, `.claude`, `.agents/skills`) jest dowiązaniem poza projekt albo `.github/skills` nie wskazuje
   własnego katalogu; w tym projekcie nic nie jest zapisane, pozostałe projekty biegu idą dalej. **Kod 1** z linią `[error]` daje
   odmowa pojedynczego zapisu lub usunięcia (cel poza projektem albo w `.git`, ścieżka stanu z `..` lub bezwzględna) oraz wpis
-  w `.github/skills` pod nazwą skilla z listy, który nie jest nasz i różni się od źródła (zostaje: przenieś albo usuń); reszta
+  w `.github/skills` pod nazwą skilla z listy, który nie jest nasz i różni się od źródła (kept: move it out or delete it); reszta
   projektu się linkuje. Łączny kod biegu: 2 przed 1 przed 0. `skills remove --json` przy BLOCKED zwraca `status: BLOCKED`,
   a komunikaty granicy idą na stderr.
 - `pull` działa jak `layers update` i `link`: przy brudnym drzewie warstwy albo braku fast-forward ta warstwa dostaje BLOCKED
@@ -94,7 +94,7 @@ gdy stdin jest terminalem i nie podano `--yes`; inaczej nieinteraktywny (bez pyt
 | Krok | Skutek | Wynik |
 |---|---|---|
 | `author-email` | sprawdza `git config --global user.email` przed dodaniem warstw (strażnik zapisuje adres przy `layers add`) | `unchanged`, `done` (interaktywnie, po podaniu adresu), `skipped` z ostrzeżeniem |
-| `language` | po `author-email`, przed warstwami: klucz `language` configu maszyny ([niżej](#język-tekstów-language)). `--language pl\|en` zapisuje wartość. Bez flagi i bez poprawnego klucza tryb interaktywny pyta o język; pusta albo inna odpowiedź niczego nie zapisuje (kreator pozostaje angielski, projekty biorą język ze swojego manifestu, domyślnie `pl`; inna daje ostrzeżenie) | `done`, `unchanged` (klucz już jest; bez pytania), `planned` (`--dry-run`), `skipped` (nieinteraktywnie bez flagi, pusta albo inna odpowiedź), `blocked` (nieobsługiwana wartość `--language`: przed jakimkolwiek zapisem; configu nie da się zapisać) |
+| `language` | po `author-email`, przed warstwami: klucz `language` configu maszyny ([niżej](#język-tekstów-language)). `--language pl\|en` zapisuje wartość. Bez flagi i bez poprawnego klucza tryb interaktywny pyta o język; pusta albo inna odpowiedź niczego nie zapisuje (kreator pozostaje angielski, projekty biorą język ze swojego manifestu, domyślnie `pl`; inna daje ostrzeżenie). Pytania kreatora są w języku przebiegu (`--language`, klucz maszyny, odpowiedź, inaczej angielski), raport po angielsku | `done`, `unchanged` (klucz już jest; bez pytania), `planned` (`--dry-run`), `skipped` (nieinteraktywnie bez flagi, pusta albo inna odpowiedź), `blocked` (nieobsługiwana wartość `--language`: przed jakimkolwiek zapisem; configu nie da się zapisać) |
 | `core` | `layers add core --kind core --subdir library --ref <core-ref>`; domyślny ref `v<zainstalowana wersja>` | `done`, `unchanged` (warstwa jest; inny ref = ostrzeżenie, bez zmiany), `blocked` |
 | `org` | tylko przy `--org`: najpierw `git ls-remote` z `BatchMode` i limitem 30 s, potem `layers add <id> --kind org` (tylko do odczytu) | `done`, `unchanged` (ten sam id i source; bez `ls-remote`), `blocked` (brak dostępu, inny source lub rodzaj, osierocony katalog) |
 | `rule` | bez organizacji: gdy `layer_rules` jest puste, dodaje `**: [core]`; z organizacją: `layers use <id> --match …` (domyślnie `**`) | `done`, `unchanged`, `blocked`; w `--dry-run` zamiast `done` jest `planned` (także dla `core` i `org`) |
@@ -373,7 +373,7 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   | `uiPhases` | id faz `[UI]` | zawsze, gdy plan ma fazy `[UI]` |
   | `nonUiPhases` | id pozostałych faz | razem z `uiPhases` |
   | `uiPhasesWaiting` | fazy `[UI]` czekające na akceptację (równe `uiPhases`) | tylko przy FAIL bramki |
-  | `warnings` | lista napisów, nie blokuje | `[UI]` w wierszu tabelowym poza rozpoznaną tabelą kroków; „bramka pominięta przez właściciela” w planie z fazami `[UI]` |
+  | `warnings` | lista napisów, nie blokuje | `[UI]` in a table row outside the table of plan steps; `gate skipped by the owner` w planie z fazami `[UI]` |
 
 ## Przebieg i pomiar
 
@@ -680,7 +680,7 @@ Strona statusu z żywym odświeżaniem (SSE), przyciskami zgód i logowaniem kon
   `--read-bind 127.0.0.1` albo `dashboard.local_only: true`; adresy IPv4 maszyny po jednym w linii (sieć
   tylko-IPv6 ich nie dostanie) plus adres po nazwie maszyny (`http://<nazwa>.local:5140/`); nazwa maszyny w komunikacie;
   konsola podaje też, że zgody wymagają konta `approver` (lokalnie albo przez TLS). Gdy gniazdo słucha tylko na loopbacku, konsola
-  pisze, że strona jest tylko na tej maszynie. Na Windows, przy pierwszym nasłuchu na `0.0.0.0`, konsola dodaje linię o Zaporze
+  pisze `the page is on this machine only (listening on loopback)`. Na Windows, przy pierwszym nasłuchu na `0.0.0.0`, konsola dodaje linię o Zaporze
   Windows; macOS z zaporą aplikacji może też zapytać o dostęp przy pierwszym nasłuchu.
 - Start: wymagane porty (domyślnie 5140; przy `--read-port`/`--approve-port` ich numery) muszą być wolne. Przed bindem port jest sprawdzany połączeniem na loopback
   (na każdym systemie); gdy coś już odpowiada, start kończy się BLOCKED z numerem portu i właścicielem (projekt z plików stanu albo „inny proces”);

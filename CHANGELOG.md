@@ -19,10 +19,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   Polish (`reason`, `message`, `notice`, `warning`, `warnings` of `dashboard url|detach|serve`, `prototype`, `status`, `plan approve`, `spec approve`). Exceptions:
   `lang`, `texts` and the status sentences of `dashboard show --json` are in the effective language; `specLine`, `answerLine`, the acceptance line and `line` of the
   chat offer are in the language of the author's machine. Scripts must match `status` and `code`, not the text.
+  The same applies to two values of JSON fields that are not sentences: the name of a group of tests without a group is
+  `other tests` (`groups[].name` of `dashboard`), and a bare `PASS` or `FAIL` line of `test-run` gets the name `(unnamed)`
+  instead of `(bez nazwy)`.
 - **`push` refuses what it cannot attribute** (`[conflict]`, exit code 2, nothing written in the project): a read-only owner outside `core` (also the attached
   `core-en`), a composite whose layer set cannot be rebuilt or without a record, and a file that starts with the preamble of another set. `link` only warns and
   says where the edit stays.
 - **A tracked file changes once** when the manifest says `language: pl` and a translation layer was chosen by hand in `layer_rules`; `link` warns.
+- **`layers migrate --json` has no key `preview`** (also `layers migrate --finish`); the planned changes are in `changes`.
+  The key carried the whole machine config, see "Fixed".
 
 ### Added
 
@@ -40,6 +45,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`--language pl|en`** for `dashboard show|serve|url|stop` and `prototype serve`.
 - `doctor`: information about active skills without a translation and a warning about a tracked role that `link` did not create.
 - Composites of derived layer sets live in `composed/.en/` with the registry `composed/.projects.lang.json`; an older core ignores both.
+- **`skillsync language [--json]` and `skillsync language set pl|en`:** shows the language of the texts and its source, or writes
+  the machine key (comments kept, a backup next to the config, access not widened).
+- **`skillsync setup --language pl|en`:** sets the same key; without the flag and the key an interactive run asks, and an empty
+  answer writes nothing. The questions of the wizard are in the language of the run (flag, machine key, answer, else English);
+  its report (steps, warnings, `Next:`) is English.
 
 ### Changed
 
@@ -60,6 +70,26 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   in the order of the document, and `## Skąd dane` now warns.
 - Rolling back to an older core after `language: en`: set `language: pl` and run `link` first, otherwise the Codex skill links stay on `core-en`
   ([docs/upgrading.md](docs/upgrading.md)).
+- **Diagnostic lines of the CLI are English.** The `[warn]` and `[error]` lines on stderr (for example from `link`,
+  `instructions`, `doctor`, `layers`, `retro`, `winacl` and the hooks sync) and the texts of exceptions are English
+  whatever the `language` key says. Codes, exit codes and the `status`/`code` fields do not change. Scripts that match the
+  Polish text must match the code or the exit code instead.
+- **Hook refusals are English.** `guard-commands`, `guard-generated`, `session-context`, `check-closure` and `check-tests`
+  refuse in English, also the texts that had no Polish letters. Decisions, exit code 2 and the matched patterns are unchanged.
+- **The status line label is `session:`** (it was `sesja:`). The segment is still shown only when the session has a name.
+- **`readiness.md` is written in the language of the author's machine** (machine config key `language`, then the manifest,
+  then `pl`). The tokens `Readiness:`, `Data:` and `Plan-sha:` do not change. The checklists `review.core`, `review.risks`,
+  `review.prototype` and `review.ui_evidence` in `library/workflow/defaults.yaml` are English in every language;
+  `required_sections` and `risk_sections` are unchanged. The checklist of the documentation is English too.
+- **Generated files follow the rules of their target.** `.skillsync/map.md` (git-ignored) has its headings in the language of
+  the machine; `map --check` does not look at the language. `docs/README.md` from `knowledge init` is written in the language
+  of the project manifest (missing key = `pl`). The skills index template is English.
+- **Dashboard console and pages.** `dashboard serve` prints English lines (`project <root> → <url>  (Ctrl+C stops)`,
+  `WARNING: …`, `consent from the network: …`). On an `en` page the image placeholder and the task labels are English; on a `pl`
+  page they stay Polish. The console of a `pl` machine can therefore mix Polish catalog lines with English ones.
+- **Kept in Polish on purpose:** the announcement line `Serwer prototypów: <url> (Ctrl+C kończy)`, the commit subject of a
+  prototype snapshot (`prototyp <slug>: stan przed iteracją <n>`), the comment written into the project's `project.css`, and the
+  `Bramka prototypu: pominięta` token.
 
 ### Fixed
 
@@ -69,6 +99,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   failed only in CI.
 - **`layers migrate --dry-run` and `layers migrate --finish --dry-run` no longer put the whole machine config into the report** (it could hold
   `prototype.default_password`; present from 2.0.0 to 2.3.0). The key `preview` is gone; the planned changes are in `changes`.
+- **A machine config that fails to parse** (YAML tags such as `!!bool` or `!!int`, bad dates) no longer prints its values;
+  every reader reports a controlled error.
 
 ### Tests
 

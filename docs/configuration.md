@@ -198,7 +198,8 @@ language: en    # pl | en; klucz opcjonalny
 
 Klucz najwyższego poziomu: język, w którym ta osoba czyta narzędzie i pracuje z agentem. Brak klucza: język tekstów bierze się z manifestu projektu
 (domyślnie `pl`), a warstwy z `layer_rules`. Wartość spoza `pl`/`en`, nieczytelny albo niepoprawny YAML: ostrzeżenie z nazwą pliku w `status` i `doctor`,
-klucz jest pomijany; nigdy nie blokuje komendy. Odczyt samego klucza nie wymaga prywatności pliku.
+klucz jest pomijany; nigdy nie blokuje komendy. Odczyt samego klucza nie wymaga prywatności pliku. Klucz zapisuje `skillsync language set pl|en`
+(albo `setup --language`), a `skillsync language` pokazuje wynik i jego źródło ([cli](cli.md#język-tekstów-language)). Poza projektem: flaga > klucz > `en`.
 
 **Język tekstów dla człowieka** (strona statusu, `prototype serve`, `dashboard serve`, `dashboard url|detach` na stderr i w monitach, komunikaty
 `prototype` z katalogu tekstów, serwery prototypów zakładek): flaga `--language pl|en` > klucz configu > klucz `language` manifestu > `pl`. Serwery czytają

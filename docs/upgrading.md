@@ -65,10 +65,36 @@ Bez klucza dobór języka i warstw jest jak w 2.3.0; zmiany niżej oznaczone **(
   są w języku maszyny autora (to wiersze do zapisania w specu albo wpisania w czacie).
 - Skrypty dopasowują `status` i `code`, nie treść zdań.
 - Odpowiedzi HTTP serwera (`error`) nie są wynikiem komendy: są w języku serwera.
+- Wartości nie-zdaniowe: nazwa grupy testów bez grupy to `other tests` (`groups[].name` w `dashboard --json`), a goły `PASS`/`FAIL` w `test-run` ma nazwę
+  `(unnamed)`. Skrypty dopasowujące `(bez nazwy)` albo `pozostałe testy` przechodzą na te wartości.
+- `layers migrate --json` (także `--finish`) nie ma klucza `preview`: niósł cały config maszyny z `default_password`. Plan zmian jest w `changes`. Gdy agent
+  albo człowiek zapisał lub udostępnił taki raport (2.0.0–2.3.0), a config ma hasło domyślne, zmień je.
 
-#### Konsola przy maszynie `pl`
+#### Komunikaty CLI i odmowy haków po angielsku
 
-Prefiks `WARNING:` / `ERROR:` jest stałym znacznikiem dla programów i nie jest tłumaczony; treść po nim idzie w języku maszyny.
+- Linie `[warn]` i `[error]` na stderr (np. `link`, `instructions`, `doctor`, `layers`, `retro`) i teksty wyjątków są po angielsku przy każdym `language`.
+- Odmowy haków `guard-commands`, `guard-generated`, `session-context`, `check-closure` i `check-tests` są po angielsku. Decyzje, kod wyjścia 2 i wzorce
+  dopasowania bez zmian.
+- Etykieta segmentu paska statusu: `sesja:` → `session:`.
+- Skrypty nie mogą dopasowywać tych tekstów; dopasowują kod wyjścia, `status` i `code`.
+
+#### Konsola dashboard i prefiksy
+
+- Konsola `dashboard serve` pisze stałe linie kodu po angielsku (np. `project <root> → <url>  (Ctrl+C stops)`, `consent from the network: …`) i linie
+  z katalogu tekstów w języku efektywnym.
+- Prefiks `WARNING:` stałych linii kodu nie jest tłumaczony. Linie z katalogu `pl` zaczynają się od `UWAGA:`, z katalogu `en` od `WARNING:`.
+- Przy `language: pl` konsola miesza więc linie polskie z angielskimi.
+- Odmowa `dashboard url|serve|detach|stop` na stderr zaczyna się od kodu odmowy (`{code}: …`).
+- Linia `Serwer prototypów: <url> (Ctrl+C kończy)` nie jest tłumaczona: czytają ją programy do wykrycia portu.
+
+#### Raport readiness, checklisty i pliki generowane
+
+- `readiness.md` jest w języku maszyny autora: klucz `language` configu maszyny, potem manifestu, potem `pl`. Tokeny `Readiness:`, `Data:` i `Plan-sha:` są
+  takie same w obu językach.
+- Checklisty `review.core`, `review.risks`, `review.prototype` i `review.ui_evidence` w `workflow/defaults.yaml` są po angielsku; `required_sections`
+  i `risk_sections` bez zmian.
+- `.skillsync/map.md` idzie za językiem maszyny (`map --check` tego nie sprawdza), a `docs/README.md` z `skillsync knowledge init` za językiem manifestu.
+  Istniejącego `docs/README.md` komenda nie nadpisuje.
 
 #### `push`: nowe konflikty (Breaking)
 
@@ -92,7 +118,7 @@ pod konfliktem mówi, gdzie leży edycja i co zrobić ([layers-authoring §8](la
 1. Checkout rdzenia w configu zapisany jako `path: <checkout>` z `subdir: library`. Starsza forma `path: <checkout>/library` bez `subdir` nie widzi `layers/core-en`:
    `link` i `doctor` ostrzegają i podają linię naprawy, a skille zostają polskie.
 2. Gdy config ma `isolation.allowed_layers`, dopisz do listy `core-en`.
-3. Dopisz `language: en` w configu maszyny.
+3. `skillsync language set en` (zapisuje klucz w configu maszyny); przy nowej instalacji to samo robi `skillsync setup --language en`.
 4. `skillsync link` (wszystkie projekty albo `skillsync link <projekt>`).
 5. Uruchom ponownie `skillsync-ctl restart` (Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`: czytają klucz przy starcie.
 
@@ -100,7 +126,7 @@ pod konfliktem mówi, gdzie leży edycja i co zrobić ([layers-authoring §8](la
 
 Kolejność ma znaczenie:
 
-1. Na **nowej** wersji ustaw w configu `language: pl` i wykonaj `skillsync link` w projektach.
+1. Na **nowej** wersji wykonaj `skillsync language set pl`, potem `skillsync link` w projektach.
 2. Dopiero potem zainstaluj starszą wersję i wykonaj `skillsync link`.
 
 Bez kroku 1 starsza wersja przepina skille w `.claude` i `.github`, ale linki Codexa `.agents/skills/*` zostają na `core-en`: `link` pisze
