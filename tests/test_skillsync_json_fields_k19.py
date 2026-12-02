@@ -127,7 +127,9 @@ class SettingsMixin:
 
 
 RISKY_SPEC = '# Spec\n\nStatus: draft\n\n## Contracts\n\n- `status` gets a field.\n\n## Migration\n\nNot applicable.\n'
-PLAN = '# Plan\n\nStatus: {status}\nSpec: docs/specs/s.md\nRun: R-1\n\n## Progress\n\n- [ ] F1 step\n'
+PLAN = ('# Plan\n\nStatus: {status}\nSpec: docs/specs/s.md\nRun: R-1\n\n'   # passes the format gate of "GO implement" (F1-F6)
+        '## Steps\n\n| Id | Step | Role | Files |\n|---|---|---|---|\n| F1 | step | implementer | a.py |\n\n'
+        '## TESTS\n\n- unit tests\n\n## Version and changelog\n\n- 1.0.1\n\n## Progress\n\n- [ ] F1 step\n')
 
 
 class StatusAndApprove(SettingsMixin, WorkflowFixture):
@@ -161,6 +163,67 @@ class StatusAndApprove(SettingsMixin, WorkflowFixture):
                     self.assertEqual((report['status'], report['to']), ('PASS', 'approved'))
                     self.assertTrue(report['warnings'] and report['warnings'][0].startswith('no pre-implement:'), report)
                     self.assert_english(list(text_fields(report)), f'{kind} approve {machine}/{manifest}')
+
+
+BROKEN_PLAN = '# Plan\n\nStatus: draft\nRun: R-1\n\n## Goal\n\nSomething.\n'   # English on purpose: a violation may quote the plan
+
+
+class PlanGateAndLimits(SettingsMixin, WorkflowFixture):
+    """CORE-2400-K19: the commands of PLANNEW (`plan check`, the refusal of `plan approve` and of `approvals record`, `readiness`, `doctor`) and of
+    SMALL (the `limits` warnings of `resources` and `doctor`). Of `doctor` only these findings are read: its other
+    checks are outside the two packages."""
+
+    def run_cli(self, *args, code=None):
+        result = subprocess.run([sys.executable, str(CLI), *args, '--json'], capture_output=True, text=True, timeout=120, cwd=self.root)
+        self.assertNotIn('Traceback', result.stderr, result.stderr)
+        if code is not None:
+            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def prepare(self, machine, manifest):
+        self.apply_setting(machine, manifest)
+        self.write('docs/plans/p.md', BROKEN_PLAN)
+        return f'{machine}/{manifest}'
+
+    def test_plan_check_approve_and_record_refusals_are_english(self):
+        root, plan = str(self.root), 'docs/plans/p.md'
+        record = ('approvals', 'record', root, '--word', 'GO implement', '--run', 'R-1', '--source', 'cli')
+        commands = {'plan check': ('plan', 'check', root, plan), 'plan approve': ('plan', 'approve', root, plan),
+                    'record with file': (*record, '--file', plan), 'record without file': (*record[:6], 'R-none', '--source', 'cli', '--sha', 'a' * 40)}
+        for machine, manifest in SETTINGS:
+            with self.subTest(machine=machine, manifest=manifest):
+                setting = self.prepare(machine, manifest)
+                for where, args in commands.items():
+                    report = self.run_cli(*args, code=2)
+                    self.assertEqual(report['status'], 'BLOCKED', (where, report))
+                    self.assert_english(list(text_fields(report)), f'{where} {setting}')
+
+    def test_readiness_issues_of_the_plan_format_are_english(self):
+        for machine, manifest in SETTINGS:
+            with self.subTest(machine=machine, manifest=manifest):
+                setting = self.prepare(machine, manifest)
+                report = self.run_cli('readiness', str(self.root), '--files', 'a.py', '--plan', 'docs/plans/p.md', code=2)
+                found = [('issues', item) for item in report['issues'] if item.startswith('Plan format')]
+                self.assert_english(found, f'readiness {setting}')
+
+    def test_resources_and_doctor_warnings_are_english(self):
+        self.manifest['workflow'] = {**(self.manifest.get('workflow') or {}), 'limits': {'subagents': 99, 'writers': 'x', 'zzz': 1}}
+        data = yaml.safe_load(self.machine_config.read_text(encoding='utf-8')) or {}
+        data['limits'] = 'junk'
+        mode = self.machine_config.stat().st_mode & 0o777
+        self.machine_config.write_text(yaml.safe_dump(data, sort_keys=False), encoding='utf-8')
+        os.chmod(self.machine_config, mode)
+        for machine, manifest in SETTINGS:
+            with self.subTest(machine=machine, manifest=manifest):
+                setting = self.prepare(machine, manifest)
+                report = self.run_cli('resources', str(self.root), code=0)
+                self.assertEqual(len(report['warnings']), 4, report['warnings'])
+                self.assert_english(list(text_fields(report)), f'resources {setting}')
+                findings = self.run_cli('doctor', str(self.root))['findings']
+                mine = [('reason', item['reason']) for item in findings
+                        if item['reason'].startswith(('Plan format', 'manifest: workflow.limits', 'machine: limits'))]
+                self.assertTrue(any(text.startswith('Plan format') for _key, text in mine) and len(mine) > 4, mine)
+                self.assert_english(mine, f'doctor, plan format and limits {setting}')
 
 
 class DashboardCommands(SettingsMixin, WorkflowFixture):
