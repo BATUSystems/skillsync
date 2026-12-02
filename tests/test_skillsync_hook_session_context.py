@@ -7,6 +7,7 @@ SKILLSYNC_TEST_LIBRARY, so these tests are never skipped.
 """
 import json
 import importlib.util
+import math
 import os
 import re
 import stat
@@ -25,6 +26,11 @@ _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  
 from tmp_paths import child, descend  # noqa: E402
 from layers_helpers import IsolatedTestCase  # noqa: E402
 import time_scale  # noqa: E402
+
+
+def slow_seconds():
+    """How long the stand-in for the CLI or git sleeps: 8 s on a fast machine, always longer than the scaled limits of the time assertions (so the time still proves the cut)."""
+    return math.ceil(time_scale.scaled(6.5)) + 1
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / 'library' / 'hooks' / 'session-context.py'
@@ -270,14 +276,14 @@ class SessionContextHook(IsolatedTestCase):
         self.assertNotIn('Plan testowy', text)
 
     def test_slow_cli_is_cut_at_2_seconds_and_the_plan_section_is_skipped(self):
-        cli = self.stub_cli(status_json(title='Plan wolny'), delay=8)
+        cli = self.stub_cli(status_json(title='Plan wolny'), delay=slow_seconds())
         text = self.context(self.run_hook(cli=cli, timeout=25))
         self.assertLess(self.elapsed, time_scale.scaled(6.5), 'the hook waited for the slow CLI instead of cutting at 2 s')
         self.assertNotIn('Plan wolny', text)
 
     # --- one shared time budget (hook timeout 3 s) ---------------------------------------------------------------------
     def test_slow_cli_ends_the_whole_hook_within_3_seconds_with_context_without_the_plan(self):
-        text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=8), timeout=25))
+        text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=slow_seconds()), timeout=25))
         self.assertLess(self.elapsed, time_scale.scaled(3.0))
         self.assertIn('skillsync route', text)
         self.assertNotIn('Plan wolny', text)
@@ -287,10 +293,10 @@ class SessionContextHook(IsolatedTestCase):
         bin_dir = child(self.root, 'fakebin')
         bin_dir.mkdir()
         fake = child(bin_dir, 'git')
-        fake.write_text('#!/bin/sh\nexec sleep 8\n', encoding='utf-8')
+        fake.write_text('#!/bin/sh\nexec sleep %d\n' % slow_seconds(), encoding='utf-8')
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ.get('PATH', ''))
-        text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=8), timeout=25, env=env))
+        text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=slow_seconds()), timeout=25, env=env))
         self.assertLess(self.elapsed, time_scale.scaled(3.0))
         self.assertIn('skillsync route', text)
         self.assertNotIn('Plan wolny', text)

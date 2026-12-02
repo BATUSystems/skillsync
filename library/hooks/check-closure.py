@@ -28,7 +28,7 @@ import time
 
 def _budget_scale():
     """`SKILLSYNC_HOOK_BUDGET_SCALE`: a number from 1 to 5 that stretches both deadlines (slow or loaded machines, tests); anything else is 1.
-    Only this hook reads it: it never blocks, so silence after the deadline is allowed (the guards of `guard-commands.py` do not know it)."""
+    Only this hook reads it: after its deadline it stays silent (fail-open is allowed here; the guards of `guard-commands.py` do not know the variable)."""
     try:
         value = float(os.environ.get('SKILLSYNC_HOOK_BUDGET_SCALE', ''))
     except ValueError:

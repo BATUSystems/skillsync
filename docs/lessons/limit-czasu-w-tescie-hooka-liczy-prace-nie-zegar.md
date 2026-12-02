@@ -1,7 +1,7 @@
 ---
 title: "Test wydajności haka: licz pracę (wywołania realpath, lstat), nie zegar; test z zegarem zielony na Linuksie może być czerwony na Windows"
 tags: [skillsync, hooks, guard, windows, performance, tests, realpath]
-paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py']
+paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py', 'tests/time_scale.py', 'tests/test_skillsync_closure.py', 'tests/test_skillsync_guard_tests_hook.py', 'tests/test_skillsync_hook_session_context.py']
 source: "'CORE-2101-A9 K11: pomiar na wolniejszym Windows (Python 3.11): 400 grup `(cd aN; ls);` + `git status` 9,98–10,30 s przy 0,20 s po poprawce; profil cProfile na Linuksie: 470 realpath i 83 643 lstat; commit 32fdf98c'"
 verified: 2026-12-02
 ---

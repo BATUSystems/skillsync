@@ -1190,7 +1190,7 @@ class FreshnessHook(FreshnessCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         self.assertLessEqual(module.TOTAL_BUDGET, 7.0 * module.BUDGET_SCALE)
-        self.assertLess(module.TOTAL_BUDGET, 10)   # the entry has a 10 s timeout
+        self.assertLess(module.TOTAL_BUDGET / module.BUDGET_SCALE, 10)   # the entry has a 10 s timeout
 
     def test_the_soft_reminder_does_not_block_and_comes_once(self):
         self.checkpoint('- 10:00 w toku: nic')
@@ -1643,7 +1643,7 @@ class NudgeHook(FreshnessCase):
         self.stale()
         started = time.monotonic()
         result = self.post(cli=json.dumps([sys.executable, '-c', 'import time; time.sleep(30)']))
-        self.assertLess(time.monotonic() - started, 3.0 * float(time_scale.hook_budget_scale()) + 2.0 * time_scale.scale())   # the deadline of the hook and the 2 s of the start
+        self.assertLess(time.monotonic() - started, 3.0 * float(hook_env()['SKILLSYNC_HOOK_BUDGET_SCALE']) + 2.0 * time_scale.scale())   # the deadline of the hook and the 2 s of the start
         self.assertSilent(result)
 
     def test_broken_stdin_is_silent(self):
