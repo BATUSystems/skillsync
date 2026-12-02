@@ -19,7 +19,7 @@ lessons:
   - path: dobor-modulow-testow-grepem-po-dotknietych-plikach.md
     title: "Moduły testów do biegu punktowego dobieraj grepem po każdym dotkniętym pliku, nie z pamięci: ręczne listy przepuściły dashboard (fikstura) i i18n (klucze)"
     tags: [skillsync, tests, smart-test, dashboard, i18n, fixtures, ci]
-    paths: ['tests/test_skillsync_dashboard.py', 'tests/test_skillsync_i18n.py', 'tests/fixtures/dashboard/**', 'skillsync_workflow/data/i18n/*.json', 'library/skills/dashboard/assets/*']
+    paths: ['tests/test_skillsync_dashboard.py', 'tests/test_skillsync_i18n.py', 'tests/fixtures/dashboard/**', 'skillsync_workflow/data/i18n/*.json', 'library/skills/dashboard/assets/*', 'library/skills/**', 'tests/test_skillsync_skill_argument_hint.py']
   - path: walidator-planu-czyta-tym-co-strona-statusu.md
     title: "Walidator formatu planu musi czytać plan parserami strony statusu: nagłówek po `## Progress` i `## Progress notes` ukrywają kroki"
     tags: [skillsync, plan, parser, dashboard, progress, validator, format]
