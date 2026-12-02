@@ -214,6 +214,7 @@ class ServeBlockedTests(LanguageSettings, PrototypeFixture):
                 self.assertIn('contradict each other', report['reason'])
 
 
+@unittest.skipUnless(accept_module.POSIX, 'the TTY tests need a POSIX pseudo-terminal')
 class ServerErrorReasonTests(LanguageSettings, CliProject):
     """`_server_blocked`: the `reason` of a `PrototypeServerError` is built from the catalog of the engine in the process language at the raise;
     the JSON text is English whatever the machine and the manifest say."""

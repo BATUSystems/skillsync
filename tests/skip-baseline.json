@@ -3142,6 +3142,406 @@
    {
     "id": "test_skillsync_milestone_tracker.Boundaries.test_a_linked_state_directory_is_refused",
     "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_attached_translation.ManagedRootsTest.test_a_root_behind_a_link_is_not_managed",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_attached_translation.ValidationTest.test_a_symlink_on_the_path_to_the_layer",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_attached_translation.ValidationTest.test_the_layer_directory_itself_a_symlink",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_an_edit_in_the_previous_derived_composite_is_adopted_through_the_lang_registry",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_an_edit_in_the_previous_plain_composite_is_adopted_through_projects_json",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_the_entry_of_the_other_registry_does_not_answer_for_the_variant",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_two_different_edits_of_one_layer_file_are_not_written_over_each_other",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_two_equal_edits_of_one_layer_file_are_adopted_without_a_warning",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_with_layers_drops_the_file_caches_of_another_set_and_starts_its_own_composites",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.AdoptionByVariantTests.test_without_an_entry_the_previous_composite_is_unknown_and_no_layer_is_written",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.CollectionTests.test_a_live_link_protects_a_directory_missing_from_the_registry_and_a_dead_one_is_swept",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedLayoutTests.test_a_derived_set_builds_under_the_en_directory_and_the_rule_set_does_not",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedLayoutTests.test_registered_hashes_read_the_file_of_the_variant",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedViewsTests.test_a_derived_composite_that_no_longer_matches_the_layers_is_stale",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedViewsTests.test_a_link_to_a_composite_of_a_derived_set_is_ok_and_not_foreign",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedViewsTests.test_orphans_and_other_skills_under_the_derived_tree_are_foreign",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedViewsTests.test_orphans_of_both_trees_are_both_listed_and_a_wrong_depth_is_not",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.DerivedViewsTests.test_orphans_of_the_derived_tree_are_listed_and_empty_ones_are_not",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.EnglishToPolishTests.test_a_derived_link_that_is_still_in_place_keeps_its_directory_without_an_entry",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.EnglishToPolishTests.test_a_directory_shared_with_another_project_that_keeps_the_derived_set_stays",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.EnglishToPolishTests.test_the_derived_entries_and_directories_are_collected_after_the_links_moved",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.EnglishToPolishTests.test_without_any_set_the_project_leaves_both_registries",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_a_damaged_registry_is_not_overwritten_and_nothing_is_collected",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_a_failed_registry_write_collects_nothing",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_a_wrong_shape_of_used_raises_and_changes_nothing",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_an_unreadable_link_directory_skips_collection_with_a_warning",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_an_unreadable_registry_is_not_overwritten_and_nothing_is_collected",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_the_derived_directory_name_is_the_one_of_the_layers_module",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.FailClosedCollectionTests.test_the_project_being_linked_is_always_scanned_even_without_a_record",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ProducedKeyTests.test_a_layer_override_gives_the_same_key",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ProducedKeyTests.test_a_symlinked_project_path_gives_the_key_of_the_real_one",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ProducedKeyTests.test_an_unresolved_project_in_the_layerset_gives_the_same_key",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ProducedKeyTests.test_negative_a_key_of_the_unresolved_path_is_caught_by_the_registry",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_a_layer_override_never_writes_the_configured_layers_through_another_record",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_a_layer_removed_from_the_config_cannot_rebuild_the_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_a_missing_translation_directory_cannot_rebuild_the_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_a_set_that_cannot_be_rebuilt_says_how_to_repair_it_and_where_the_edit_is",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_isolation_without_core_en_cannot_rebuild_the_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_link_adopts_the_previous_derived_composite_also_after_the_machine_language_changed",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_link_with_a_set_that_cannot_be_rebuilt_warns_and_writes_no_layer",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_mutation_the_set_of_the_machine_would_write_the_english_text_into_the_polish_core",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_push_adopts_through_the_lang_registry_when_projects_json_has_no_entry",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_the_owner_comes_from_the_recorded_set_not_from_the_machine",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushDerivedRecordTests.test_without_the_override_the_same_edit_is_written_into_the_configured_layer",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_a_composite_without_a_record_and_without_an_edit_is_no_conflict",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_a_core_file_without_consent_is_info_not_a_conflict",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_a_read_only_owner_of_a_composite_file_is_a_conflict",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_a_soft_refusal_of_link_names_where_the_edit_stays",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_link_does_not_guess_the_owner_when_the_composite_links_a_layer_outside_the_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_link_with_a_read_only_owner_warns_and_keeps_the_file_in_orphans",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_link_without_a_record_warns_once_keeps_the_file_in_orphans_and_does_not_fail",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_push_adopts_an_edit_through_the_record_of_the_previous_hash",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_push_does_not_guess_the_owner_when_the_composite_links_a_layer_outside_the_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_push_without_a_record_is_a_conflict_and_writes_nothing_of_the_project",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_push_without_a_record_says_how_to_repair_it_and_where_the_edit_is",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.PushRecordTests.test_the_unrecorded_composite_of_another_project_does_not_stop_this_one",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RealLinkTests.test_a_set_equal_to_the_rule_creates_neither_the_derived_registry_nor_the_derived_directory",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RealLinkTests.test_release_210_on_the_cache_of_a_real_link_changes_nothing",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RealLinkTests.test_two_real_links_keep_the_cache_and_the_links_as_they_are",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_a_project_with_a_derived_entry_only_counts_as_registered",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_dry_run_writes_nothing_and_a_project_without_sets_creates_no_lang_file",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_projects_whose_paths_differ_only_by_a_hash_suffix_do_not_touch_each_others_entries",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_recording_without_collection_never_removes_a_directory",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_the_project_is_the_part_before_the_last_hash",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_the_registry_files_are_written_atomically_without_a_leftover",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_variant_key_has_the_documented_literal_form",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.RegistryContractTests.test_variant_key_rejects_ids_outside_the_documented_alphabet",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_a_project_with_only_derived_sets_is_not_touched_by_an_empty_release_210_link",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_a_second_project_of_this_core_is_untouched_by_release_210_linking_the_first",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_negative_a_derived_directory_beside_the_plain_ones_is_collected_by_release_210_and_the_link_dangles",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_negative_a_derived_entry_inside_projects_json_is_dropped_by_release_210",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_release_210_collection_changes_nothing_and_leaves_no_link_dangling",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_release_210_on_composites_built_and_registered_by_this_core_itself",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_release_210_reads_only_the_entries_of_the_rule_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_release_210_without_collection_changes_nothing",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_the_layout_is_the_one_the_spec_describes",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityOnFullLayoutTests.test_the_old_collector_is_active_here_so_the_untouched_result_is_a_proof",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.ReleaseCompatibilityTests.test_release_210_code_leaves_a_layout_written_by_this_core_untouched",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_a_directory_missing_from_both_registries_but_linked_from_any_host_survives",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_a_hash_of_the_derived_set_that_changed_is_collected_once_no_link_points_to_it",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_a_link_of_another_registered_project_protects_a_directory_too",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_a_relative_link_and_a_link_through_an_alias_directory_protect_as_well",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_after_each_of_two_links_all_sets_are_alive_and_nothing_is_removed",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_garbage_in_both_trees_is_still_collected_and_orphans_stay",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_composed_registry.TwoLinksGcInvariantTests.test_negative_without_the_link_scan_the_same_directories_are_collected",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_config_write.SafeFilesTests.test_a_symlinked_config_stays_a_link_and_the_backup_lies_next_to_it",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_filestate.FileStateBehindLinkTest.test_a_path_behind_a_linked_directory_does_not_spoil_the_other_paths",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_filestate.FileStateBehindLinkTest.test_a_path_behind_a_tracked_link_goes_to_git_but_is_not_called_tracked",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_filestate.FileStateBehindLinkTest.test_a_path_behind_an_ignored_link_is_ignored",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_filestate.FileStateBehindLinkTest.test_a_planned_entry_applies_to_the_link_as_git_would_apply_it",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_lang_diagnostics.WatchTest.test_a_symlink_on_the_path_to_the_attached_layer_is_not_watched",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_language_command.SetTest.test_private_config_and_backup_stay_private",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_prototype_language_f2c.ServerErrorReasonTests.test_the_reason_of_a_server_error_is_english_at_every_setting",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_prototype_accept.AcceptCliTests.test_the_password_prompt_follows_the_effective_language",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_role_language_f4b.RoleLanguageWarningTest.test_no_warning_when_skills_are_polish_or_the_role_is_not_foreign",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_role_language_f4b.SkillsInThreeHostsTest.test_the_three_hosts_share_the_composite_of_the_derived_set",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_role_language_f4b.SkillsInThreeHostsTest.test_two_sets_in_one_project_keep_both_entries",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_role_language_f4b.TrackedArtefactsFollowTheKeyTest.test_key_en_machine_pl_gives_roles_skills_and_codex_roles_in_english",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_role_language_f4b.UsesComposedCacheTest.test_a_skill_with_two_owners_only_in_the_set_of_the_key_needs_the_cache",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_role_language_f4b.UsesComposedCacheTest.test_the_lock_message_is_not_needed_for_a_machine_without_core_en",
+    "category": "no-os-symlinks"
    }
   ],
   "macos-latest/symlink": [
