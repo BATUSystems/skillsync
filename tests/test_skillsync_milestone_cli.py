@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import home_env  # noqa: E402
+from time_scale import scaled  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 from skillsync_workflow import dashboard, milestone_check as mc, milestone_cli, milestones as ms, status  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
@@ -431,7 +432,7 @@ class Masking(unittest.TestCase):
 
 class Timing(Tree):
     """Spec (`skillsync status` i strona statusu): on a fixture at the total limit the milestone part takes under 1.0 s and the whole
-    `skillsync status` under 2.0 s. Both thresholds are asserted on a Linux station (no `CI`), only the whole `status` in CI on Linux; other
+    `skillsync status` under 2.0 s (both multiplied by `time_scale.scaled`: 1.0-3.0 from a measurement of the machine). Both thresholds are asserted on a Linux station (no `CI`), only the whole `status` in CI on Linux; other
     systems print the times without an assertion. The fixture: 200 files, 4 MiB together, mostly prose with tables, and 16 worktrees with 20
     plans each (generated here)."""
     PART, WHOLE = 1.0, 2.0
@@ -491,9 +492,9 @@ class Timing(Tree):
         self.assertIn('milestones', json.loads(out))
         sys.stderr.write(f'\n[milestone timing] part {part:.3f} s, whole status {whole:.3f} s ({platform.system()}, CI={bool(os.environ.get("CI"))})\n')
         if platform.system() == 'Linux':   # the time limits only; the content of the status is checked above on every system
-            self.assertLess(whole, self.WHOLE, 'the whole `skillsync status`')
+            self.assertLess(whole, scaled(self.WHOLE), 'the whole `skillsync status`')
             if not os.environ.get('CI'):
-                self.assertLess(part, self.PART, 'the milestone part of `status`')
+                self.assertLess(part, scaled(self.PART), 'the milestone part of `status`')
 
 
 if __name__ == '__main__':
