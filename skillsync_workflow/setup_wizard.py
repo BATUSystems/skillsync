@@ -5,6 +5,10 @@ saved), adds the core layer (tag = installed version), optionally one organisati
 makes sure a `layer_rules` entry covers the projects, installs shell completion in-process (step `completion`, never
 blocking: a failure is `skipped` plus a warning; `SKILLSYNC_NO_COMPLETION` and `--dry-run` are honoured) and runs `layers check`. Idempotent: a second run with the
 same arguments changes nothing. It only calls `layers add|use|check`; no layer logic lives here.
+
+The questions come from the catalog (`setup.*`, `data/i18n/<lang>.setup.json`) in the language of the run: `--language` >
+machine config key > the answer to the language question > English (K4, Q14). The report (step details, warnings, `next`)
+is diagnostics and stays English (Q5).
 """
 import json
 import os
@@ -72,6 +76,11 @@ class _Run:
         self.warnings = []
         self.dry = bool(args.dry_run)
         self.interactive = bool(not args.yes and sys.stdin is not None and sys.stdin.isatty())
+        self.language = i18n.NO_PROJECT_LANGUAGE   # of the questions; settled in `run_setup` and by the language question
+
+    def text(self, key, **params):
+        """A text of the wizard from the catalog, in the language of this run."""
+        return i18n.t(self.language, key, **params)
 
     def step(self, name, result, detail, **extra):
         self.steps.append({'step': name, 'result': result, 'detail': detail, **extra})
@@ -103,6 +112,8 @@ def run_setup(args):
         reason = f"--language must be one of {', '.join(i18n.SUPPORTED_LANGUAGES)} (got {i18n._safe(flag)!r})"
         run.step('language', 'blocked', reason)
         return _report(run, 'BLOCKED', reason=reason)
+    # flag > machine key > English (no project here); the warnings of a bad key are reported by the language step
+    run.language = i18n.effective_language(flag=flag, with_project=False)[0]
     try:
         _email_step(run)
         config = layers.load_machine_config()
@@ -161,7 +172,7 @@ def _email_step(run):
     if email:
         run.step('author-email', 'unchanged', 'git user.email is set')
         return
-    answer = run.ask('Commit author address (git user.email)', '') if not run.dry else ''
+    answer = run.ask(run.text('setup.ask.authorEmail'), '') if not run.dry else ''
     if answer and '@' in answer:
         done = _git_global('config', '--global', 'user.email', answer)
         if done is not None and done.returncode == 0:
@@ -176,7 +187,8 @@ def _email_step(run):
 
 def _language_step(run):
     """The machine config key `language`: `--language` sets it; without a flag and a valid key an interactive run asks
-    (an empty or unsupported answer saves nothing; this wizard stays English, projects follow their manifest, default pl)."""
+    (an empty or unsupported answer saves nothing and the wizard stays English; projects follow their manifest, default pl).
+    A supported answer is also the language of the questions that follow (also with `--dry-run`)."""
     flag = getattr(run.args, 'language', None)
     current, found = i18n.machine_language()
     run.warnings.extend(found)
@@ -188,15 +200,14 @@ def _language_step(run):
         if not run.interactive:
             run.step('language', 'skipped', 'no language requested')
             return
-        answer = run.ask('Language of the texts, pl or en (empty = nothing is saved; this wizard stays English, '
-                         'projects follow their manifest (default pl))', '').strip().lower()
+        answer = run.ask(run.text('setup.ask.language'), '').strip().lower()
         if answer not in i18n.SUPPORTED_LANGUAGES:
             if answer:
                 run.warnings.append('The answer to the language question is not pl or en, so nothing was saved; '
                                     'set it with `skillsync language set pl|en`.')
             run.step('language', 'skipped', 'no language saved')
             return
-        value = answer
+        value = run.language = answer
     if value == current:
         run.step('language', 'unchanged', f'the language of this machine is already {value}')
         return
@@ -286,12 +297,12 @@ def _org_step(run, layers, config):
     org_id = run.args.org
     source = run.args.org_source
     if not org_id and run.interactive:
-        org_id = run.ask('Organisation layer id (empty = none)', '') or None
+        org_id = run.ask(run.text('setup.ask.orgId'), '') or None
     if not org_id:
         run.step('org', 'skipped', 'no organisation layer requested')
         return None   # existing organisation layers and their rules are left alone
     if not source:
-        source = run.ask(f'Repository URL of the {org_id} layer', '') or None
+        source = run.ask(run.text('setup.ask.orgSource', org=org_id), '') or None
     existing = config.layers.get(org_id)
     if existing is not None:
         if existing.kind != 'org' or (source and existing.source != source):
@@ -350,7 +361,7 @@ def _rule_step(run, layers, org_id):
             run.step('rule', 'blocked', 'the config already has layer_rules: pass --match <glob> to say which projects '
                      f'use {org_id}')
             return
-        answer = run.ask('Project path glob for the organisation layer', '**')
+        answer = run.ask(run.text('setup.ask.ruleGlob'), '**')
         globs = [answer or '**']
     if org_id in {item for rule in config.rules for item in rule['use']} and not run.args.match:
         run.step('rule', 'unchanged', f'a layer_rules entry already uses {org_id}')

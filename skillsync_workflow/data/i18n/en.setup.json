@@ -1,0 +1,7 @@
+{
+ "setup.ask.authorEmail": "Commit author address (git user.email)",
+ "setup.ask.language": "Language of the texts, pl or en (empty = nothing is saved and this wizard stays in English; projects follow their manifest, default pl)",
+ "setup.ask.orgId": "Organisation layer id (empty = none)",
+ "setup.ask.orgSource": "Repository URL of the {org} layer",
+ "setup.ask.ruleGlob": "Project path glob for the organisation layer"
+}

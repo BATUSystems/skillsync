@@ -1,0 +1,7 @@
+{
+ "setup.ask.authorEmail": "Adres e-mail autora commitów (git user.email)",
+ "setup.ask.language": "Język tekstów, pl albo en (puste = nic nie zostanie zapisane, a kreator pozostanie po angielsku; projekty biorą język ze swojego manifestu, domyślnie pl)",
+ "setup.ask.orgId": "Identyfikator warstwy organizacji (puste = brak)",
+ "setup.ask.orgSource": "Adres URL repozytorium warstwy {org}",
+ "setup.ask.ruleGlob": "Wzorzec glob ścieżek projektów dla warstwy organizacji"
+}
