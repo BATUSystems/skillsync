@@ -1581,7 +1581,7 @@ class ServeTests(V1Fixture):
                 self.assertNotIn('Traceback', result.stderr)
                 report = json.loads(result.stdout)
                 self.assertEqual(report['status'], 'BLOCKED')
-                self.assertIn('użytkowników', ' '.join(report['errors']))
+                self.assertIn('the users file is inside the served directory', ' '.join(report['errors']))   # JSON text: English (K19, L1 A)
                 self.assertIn(name, ' '.join(report['errors']))
 
     def test_missing_users_file_is_refused_with_exit_2(self):

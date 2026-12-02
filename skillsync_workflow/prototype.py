@@ -791,6 +791,15 @@ def _language_of(manifest):
     return i18n.resolve_language(manifest)[0]
 
 
+def _human_language(manifest, args=None):
+    """The language of what a human reads on the terminal (stderr lines, prompts): the flag `--language` of the command, else the key of the machine,
+    else the manifest's, else `pl` (`i18n.effective_language`). The text fields of the JSON reports do not use it (`JSON_LANGUAGE`)."""
+    try:
+        return i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]
+    except ValueError:   # a bad flag is refused by `serve_prototypes`; a prompt of another command has no flag
+        return _language_of(manifest)
+
+
 def demo_lines(instance, host, language='pl'):
     """Startup lines of `serve --demo`: that the show is public for everyone who reaches the address and that nothing can be written, the
     addresses of this machine (when listening on every interface) and how to narrow the listening."""
@@ -2940,7 +2949,7 @@ def user_command(root, args, manifest=None):
             password = None
             if gaining:   # a new approver: a password typed on a terminal (at least 14 characters) replaces the old one
                 warnings += server.approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), bool(getattr(args, 'password_prompt', False)))
-                password = _cli_password(args, _language_of(manifest))
+                password = _cli_password(args, _human_language(manifest, args))
             else:
                 warnings += server.approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), None)
             record, extra = server.set_roles(users, args.login, role_list, account=getattr(args, 'account', None), password=password,
@@ -2956,7 +2965,7 @@ def user_command(root, args, manifest=None):
                 target = users.get(server.normalize_login(args.login))
                 if target is not None and server.APPROVER in server.roles_of(target):   # an approver's password: terminal prompt only
                     server.require_approver_prompt(bool(getattr(args, 'password_prompt', False)))
-            password = _cli_password(args, _language_of(manifest))
+            password = _cli_password(args, _human_language(manifest, args))
             default = None
             if password is None:
                 default, extra = default_password()
@@ -3040,7 +3049,10 @@ def serve_prototypes(root, manifest, args, err=None):
     demo = bool(getattr(args, 'demo', False))
     if demo and args.login_to_view:
         return {'status': 'BLOCKED', 'reason': '--demo and --login-to-view contradict each other: the show has no accounts and no login'}
-    language, language_warning = i18n.resolve_language(manifest)   # the manifest key `language` (default pl)
+    try:   # flag > machine key > manifest key > pl; the live gallery follows this language, the file of `prototype index` follows the manifest (K10)
+        language, _source, language_warnings = i18n.effective_language(manifest, flag=getattr(args, 'language', None))
+    except ValueError as error:
+        return {'status': 'BLOCKED', 'reason': str(error)}
     language_kw = {} if language == 'pl' else {'language': language}   # the default language keeps the call as it was
     host = args.host if args.host is not None else (DEMO_HOST if demo else server.DEFAULT_HOST)
     source_writes = not demo and not args.no_source_writes and _in_git_worktree(settings['root'])
@@ -3054,14 +3066,16 @@ def serve_prototypes(root, manifest, args, err=None):
                                  chat_offers=repo / CHAT_OFFERS_DIR)
     try:
         instance = server.make_server(config)
-    except server.StartupError as error:
-        report = {'status': 'BLOCKED', 'reason': 'serve refused to start', 'errors': error.errors}
-        if error.warnings:
-            report['warnings'] = error.warnings
+    except server.StartupError as error:   # the errors are JSON text: English, so the checks run again under `en` (the human language set them)
+        server.set_language(JSON_LANGUAGE)
+        errors, warnings = server.startup_checks(config)
+        report = {'status': 'BLOCKED', 'reason': 'serve refused to start', 'errors': errors or error.errors}
+        if warnings or error.warnings:
+            report['warnings'] = warnings or error.warnings
         return report
     except OSError as error:
         return {'status': 'BLOCKED', 'reason': f'cannot listen on {host}:{port} ({error.strerror or error})'}
-    notes = list(settings['warnings']) + instance.app.warnings + ([language_warning] if language_warning else [])
+    notes = list(settings['warnings']) + instance.app.warnings + language_warnings
     if demo:
         notes += [_text(language, 'proto.gen.cli.demoIrrelevant', name=name)
                   for name, given in (('--users', args.users), ('--secure-cookies', args.secure_cookies), ('--trust-proxy', args.trust_proxy)) if given]
@@ -4064,7 +4078,7 @@ def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False,
     if refusal is not None:
         return refusal
     try:
-        password = getpass.getpass(_text(_language_of(manifest), 'proto.cli.promptPasswordOf', login=login))
+        password = getpass.getpass(_text(_human_language(manifest), 'proto.cli.promptPasswordOf', login=login))
     except (EOFError, KeyboardInterrupt):
         return _blocked('tty_required', 'the password was not entered')
     if not server.verify_password(password, record['password']):
@@ -5720,6 +5734,19 @@ def migrate_questions(root, manifest, dry_run=False, slug_for=None):
 
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
+def _json_language(handler):
+    """The engine builds the `message` of a `PrototypeServerError` in its process language at the moment of the raise: the BLOCKED reason of
+    the JSON is English whatever the machine and the project say, so the process language is `en` for the run and given back after it."""
+    def run(args):
+        before = server.get_language()
+        server.set_language(JSON_LANGUAGE)
+        try:
+            return handler(args)
+        finally:
+            server.set_language(before)
+    return run
+
+
 def _run(action, assets=False):
     """CLI handler. Only actions reading prototype assets (`assets=True`: init, sync, migrate) resolve
     the layers, and only without `--assets`; the rest needs just the project and its manifest."""
@@ -5741,7 +5768,7 @@ def _run(action, assets=False):
         except (OSError, ValueError, TypeError, RuntimeError, OverflowError, yaml.YAMLError, subprocess.SubprocessError) as error:
             report = {'status': 'BLOCKED', 'reason': str(error) or type(error).__name__}
         return emit(safe_report(report))
-    return handler
+    return _json_language(handler)
 
 
 def _cmd_init(args, root, manifest, layerset):
@@ -5988,6 +6015,7 @@ def register(subparsers):
     serve.add_argument('--allow-plain-login', action='store_true',
                        help='Let commenting accounts sign in over plain HTTP from the network (never an account with approver)')
     serve.add_argument('--local-only', action='store_true', help='Refuse every peer outside the loopback')
+    i18n.add_language_argument(serve)
     serve.add_argument('--no-source-writes', action='store_true', help='Never write prototype sources (restore, F2)')
     serve.add_argument('--login-to-view', action='store_true', help='Require login also to view prototypes')
     serve.add_argument('--demo', action='store_true',
@@ -6041,7 +6069,7 @@ def register(subparsers):
     login_link.add_argument('--path', dest='link_path', help='Server path to open after the login (default /; not /_api/)')
     login_link.add_argument('--port', type=int, help='Port of the server (required when several servers of the project run)')
     login_link.add_argument('--users', help=f'Users file, relative to the project (default {USERS_DEFAULT})')
-    login_link.set_defaults(func=_login_link_handler)
+    login_link.set_defaults(func=_json_language(_login_link_handler))
     iterate = actions.add_parser('iterate', description="Freeze the current version of a prototype into iterations/N/. Requires a passing 'ids --check'.",
         help='Freeze the current version to iterations/N/ (needs ids --check PASS)')
     _common(iterate)
@@ -6222,4 +6250,4 @@ def register(subparsers):
     merge.add_argument('other', nargs='?', help='The other comments.json, relative to the project')
     merge.add_argument('--driver', nargs=3, metavar=('O', 'A', 'B'), help='Git merge driver form: result = A + missing from B, written to A')
     merge.add_argument('--json', action='store_true', help='JSON output (the only format)')
-    merge.set_defaults(func=_merge_comments_handler)
+    merge.set_defaults(func=_json_language(_merge_comments_handler))

@@ -16,6 +16,7 @@ import select
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -1203,8 +1204,14 @@ class AcceptCliTests(CliProject):
     def argv(self, *args):
         return [sys.executable, str(CLI), 'prototype', 'accept', str(self.root), *args, '--json']
 
-    def env(self):
-        return {key: value for key, value in os.environ.items() if key != 'SKILLSYNC_CONFIG'}
+    def env(self, machine_language=None):
+        """Child environment with its own machine config in a temporary directory (empty, or with the key `language`): the prompt reads the
+        machine language (K15 guard), and no real config of the person running the tests may leak in."""
+        folder = tempfile.mkdtemp(prefix='accept-config-')
+        self.addCleanup(shutil.rmtree, folder, True)
+        config = Path(folder) / 'config.yaml'
+        config.write_text(f'language: {machine_language}\n' if machine_language else '', encoding='utf-8')
+        return {**os.environ, 'SKILLSYNC_CONFIG': str(config)}
 
     def run_without_tty(self, *args, stdin=None):
         """stdin z rury i brak terminala sterującego (nowa sesja)."""
@@ -1214,7 +1221,7 @@ class AcceptCliTests(CliProject):
         self.assertNotIn('Traceback', result.stderr, result.stderr)
         return result.returncode, json.loads(result.stdout), result
 
-    def run_on_tty(self, *args, password=None):
+    def run_on_tty(self, *args, password=None, machine_language=None):
         """Proces z terminalem sterującym (pty); hasło wpisane dopiero po pytaniu. Zwraca (exit, raport, tekst terminala)."""
         import fcntl
         import pty
@@ -1225,7 +1232,7 @@ class AcceptCliTests(CliProject):
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         process = subprocess.Popen(self.argv(*args), stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                   cwd=self.base, env=self.env(), start_new_session=True, preexec_fn=controlling_terminal)
+                                   cwd=self.base, env=self.env(machine_language), start_new_session=True, preexec_fn=controlling_terminal)
         os.close(slave)
         seen, sent = b'', False
         deadline = time.monotonic() + 40
@@ -1239,7 +1246,7 @@ class AcceptCliTests(CliProject):
                 except OSError:
                     break
                 seen += chunk
-                if password is not None and not sent and b'Has' in seen and seen.rstrip().endswith(b':'):
+                if password is not None and not sent and (b'Has' in seen or b'Pas' in seen) and seen.rstrip().endswith(b':'):
                     os.write(master, password.encode('utf-8') + b'\n')
                     sent = True
             stdout, stderr = process.communicate(timeout=30)
@@ -1273,6 +1280,25 @@ class AcceptCliTests(CliProject):
         # control: the same command on a terminal with the right password passes
         code, report, _ = self.run_on_tty('alpha', '--screen', 's2', '--by', 'celina@example.com', password=SECRET_PW)
         self.assertEqual((code, report['status']), (0, 'PASS'))
+
+    def test_the_password_prompt_follows_the_effective_language(self):
+        """Q13/L1 A, F2c: the prompt is a text a human reads on the terminal, so it is in the effective language: machine key > manifest key > pl.
+        (`accept` has no `--language`.) The wrong password writes nothing, so every case can use the same screen."""
+        cases = ((None, None, 'Hasło celina@example.com'), (None, 'en', 'Password for celina@example.com'),
+                 ('en', None, 'Password for celina@example.com'), ('en', 'pl', 'Password for celina@example.com'),
+                 ('pl', 'en', 'Hasło celina@example.com'), ('pl', None, 'Hasło celina@example.com'))
+        before = self.journal('alpha')
+        for machine, manifest, prompt in cases:
+            with self.subTest(machine=machine, manifest=manifest):
+                self.manifest.pop('language', None)
+                if manifest:
+                    self.manifest['language'] = manifest
+                self.save()
+                code, report, terminal = self.run_on_tty('alpha', '--screen', 's2', '--by', 'celina@example.com', password='Zle-haslo-000',
+                                                         machine_language=machine)
+                self.assertEqual((code, report['status'], report['error']), (2, 'BLOCKED', 'invalid_credentials'))
+                self.assertIn(prompt, terminal)
+                self.assertEqual(self.journal('alpha'), before)
 
     def test_closed_stdin_is_not_a_tty_either(self):
         result = subprocess.run(self.argv('alpha', '--all', '--by', 'celina@example.com'), stdin=subprocess.DEVNULL,
