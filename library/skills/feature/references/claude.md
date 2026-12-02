@@ -42,7 +42,7 @@ Podumysł, który dostał odmowę, zgłasza zmiany orkiestratorowi (sesja głów
 Ten sam hook ma granicę publikacji (`hooks.publish_boundary`, domyślnie `deny`), która obejmuje także sesję główną: odmawia pusha wymuszonego
 na gałąź chronioną, usunięcia gałęzi chronionej i pusha tagów (`git push --tags`, `git push origin <tag>`); nie przepuszcza też merge (`gh pr merge`),
 release (`gh release create`) ani zapisu na refy chronione; w dostawie `pr` także zwykłego pusha na gałąź chronioną, a cel nierozstrzygalny
-zawsze (podaj refspec `źródło:cel`). Tag, release i merge sesja główna wykonuje tylko po jawnym poleceniu użytkownika, z prefiksem
+zawsze (podaj refspec `source:target`, np. `feat:feat`). Tag, release i merge sesja główna wykonuje tylko po jawnym poleceniu użytkownika, z prefiksem
 `SKILLSYNC_GUARD_EXCEPT='<powód>'` (dla merge powód z cytatem polecenia w „…” albo "…"); podumysłom prefiks nie pomaga (`docs/security.md`, „Granica publikacji”).
 Hooki sesji (`session-context`: kontekst po startu, kompaktowaniu i `clear`; `guard-generated`: ostrzeżenie przy edycji plików generowanych; `check-subagent-report`: ostrzeżenie, gdy piszący podumysł nie zwrócił raportu) opisuje `docs/architecture.md`, sekcja „Hooki Claude Code”.
 
