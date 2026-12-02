@@ -102,7 +102,12 @@ def load_config(optional: bool = False) -> dict:
         if optional:
             return {}
         raise FileNotFoundError(f"Missing config: {path}")
-    return load_yaml(path)
+    try:
+        return load_yaml(path)
+    except OSError:
+        raise
+    except Exception as exc:   # the parser message quotes the file, which holds secrets: the type only
+        raise _layers_module().LayerError(f"Machine config is not valid YAML: {path} ({type(exc).__name__})") from None
 
 
 def discover_manifests(config: dict) -> list[Path]:

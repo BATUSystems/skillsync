@@ -33,6 +33,18 @@ def read_yaml(path):
     return data
 
 
+def read_machine_config_yaml(path):
+    """`read_yaml` for the machine config, which holds secrets: every parse or construction error (also ValueError or
+    KeyError of a bad tag or date) is a LayerError (a ValueError) that never quotes the file, neither in the message nor
+    in the printed chain."""
+    try:
+        return read_yaml(path)
+    except OSError:
+        raise
+    except Exception as exc:
+        raise _layers.LayerError(f'Machine config is not a valid YAML mapping: {path} ({type(exc).__name__})') from None
+
+
 def _read_manifest(path, manifest_file=None):
     """`(root, manifest)`; `manifest_file` (`--manifest PLIK`) replaces `<root>/.github/.skillsync.yaml`: the project
     root stays `path`, the manifest comes from a file outside it (e.g. a public core repository without a manifest)."""
@@ -679,7 +691,7 @@ def expand_project_skills(manifest, layerset):
     from .maintenance import resolve_profile_skills
     layerset = require_layerset(layerset, 'expand_project_skills')
     specs = strings(manifest.get('skills', []), 'skills') + resolve_profile_skills(manifest, layerset)
-    config = read_yaml(config_file())
+    config = read_machine_config_yaml(config_file())
     tags = config.get('tags', {})
     if not isinstance(tags, dict):
         raise ValueError('Skill tags must be a mapping')

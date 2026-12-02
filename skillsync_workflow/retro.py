@@ -886,7 +886,7 @@ def _machine_config():
     """Konfiguracja maszyny; błąd odczytu to `ValueError` ze stałym komunikatem (bez ścieżki i treści pliku)."""
     try:
         return read_yaml(Path(os.environ.get("SKILLSYNC_CONFIG") or Path.home() / ".config/skillsync/config.yaml"))
-    except (OSError, ValueError, UnicodeError, RecursionError, yaml.YAMLError):
+    except Exception:   # także ValueError/KeyError złego tagu albo daty, z wartością w komunikacie
         raise ValueError("Konfiguracja maszyny jest nieczytelna") from None
 
 

@@ -742,7 +742,7 @@ def load_machine_config(path=None):
         return parse_machine_config({}, path, exists=False)
     try:
         raw = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    except Exception as exc:   # also ValueError, KeyError… of a bad tag or date, with the value in the message: type only
         raise LayerError(f'Machine config is not valid YAML: {path} ({type(exc).__name__})') from None
     return parse_machine_config(raw, path, exists=True)
 
@@ -2497,7 +2497,7 @@ def text_set_feedback_target(text, entry):
     """Add the `feedback_targets` entry of a layer by appending; None (a rewrite of the YAML, a backup is kept) when the layer already has one."""
     try:
         data = yaml.safe_load(text) if text.strip() else {}
-    except yaml.YAMLError:
+    except Exception:
         return None
     items = data.get('feedback_targets') if isinstance(data, dict) else None
     if isinstance(items, list) and any(isinstance(item, dict) and item.get('layer') == entry['layer'] for item in items):
@@ -2664,7 +2664,7 @@ def _inline_comment(rest):
     for match in re.finditer(r'[ \t]+#', rest):
         try:
             yaml.safe_load(rest[:match.start()])
-        except (yaml.YAMLError, ValueError):
+        except Exception:
             continue
         return rest[match.start():]
     return ''
@@ -2677,7 +2677,7 @@ def text_set_top_key(text, key, value):
     be carried over: after an alias or on a later line of the value): the caller rewrites the file."""
     try:
         data = (yaml.safe_load(text) if text.strip() else {}) or {}
-    except (yaml.YAMLError, ValueError):
+    except Exception:
         return None
     if not isinstance(data, dict) or isinstance(value, (dict, list)):
         return None
@@ -2699,7 +2699,7 @@ def text_set_top_key(text, key, value):
     if not comment and re.search(r'[ \t]#', rest):
         try:
             yaml.safe_load(rest)        # valid alone: the `#` is a part of a quoted value
-        except (yaml.YAMLError, ValueError):
+        except Exception:
             return None                 # e.g. `*alias # c`: a comment would be lost without a word
     value_start = rest[:len(rest) - len(comment)].strip()
     if value_start.startswith(('|', '>')):      # a block scalar: an indented line that starts with `#` is a part of the value
@@ -2803,7 +2803,7 @@ def _edit_text(original, operations, label):
     text = original or ''
     try:
         data = (yaml.safe_load(text) if text.strip() else {}) or {}
-    except (yaml.YAMLError, ValueError) as exc:
+    except Exception as exc:
         raise LayerError(f'{label} is not valid YAML ({type(exc).__name__})') from None
     if not isinstance(data, dict):
         raise LayerError(f'{label} must be a mapping')
@@ -2820,7 +2820,7 @@ def _edit_text(original, operations, label):
     if not rewritten:
         try:
             rewritten = yaml.safe_load(text) != expected
-        except (yaml.YAMLError, ValueError):
+        except Exception:
             rewritten = True
     if rewritten:
         text = yaml.safe_dump(expected, sort_keys=False, allow_unicode=True, default_flow_style=False)
@@ -3870,7 +3870,7 @@ def text_set_rule_use(text, index, use):
     a missing key or an unexpected structure): the caller then rewrites the file."""
     try:
         root = yaml.compose(text)
-    except yaml.YAMLError:
+    except Exception:
         return None
     if not isinstance(root, yaml.MappingNode):
         return None
@@ -3940,7 +3940,7 @@ def migrate_config(*, sources=(), kinds=(), matches=(), apply=False):
                          'create one)', 'missing-config')
     try:
         raw = (yaml.safe_load(text) if text and text.strip() else {}) or {}
-    except yaml.YAMLError as exc:
+    except Exception as exc:
         raise LayerError(f'Machine config is not valid YAML: {path} ({type(exc).__name__})') from None
     if not isinstance(raw, dict):
         raise LayerError(f'Machine config must be a mapping: {path}')
@@ -4228,7 +4228,7 @@ def migrate_manifests(projects=(), *, apply=False):
     if text and text.strip():
         try:
             raw = yaml.safe_load(text) or {}
-        except yaml.YAMLError as exc:
+        except Exception as exc:
             raise LayerError(f'Machine config is not valid YAML ({type(exc).__name__})') from None
     if not isinstance(raw, dict):
         raise LayerError('Machine config must be a mapping')

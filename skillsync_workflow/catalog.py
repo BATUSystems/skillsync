@@ -8,8 +8,8 @@ import sys
 import yaml
 from . import layers as _layers
 from .common import (CONDITIONAL_SKILL_ALIASES, LEGACY_WORKFLOW_SKILL, REMOVED_SKILL_ALIASES, WORKFLOW_SKILL,
-                     add_project_arguments, config_file,
-                     expand_project_skills, load_layer_project, read_yaml, redact, require_layerset, strings)
+                     add_project_arguments, config_file, read_machine_config_yaml,
+                     expand_project_skills, load_layer_project, redact, require_layerset, strings)
 from .pathfmt import posix
 
 SCOPES = ('org', 'client', 'project', 'tech', 'workflow', 'tool', 'personal')
@@ -282,7 +282,7 @@ LIST_SCHEMA = 1
 
 
 def _tags():
-    tags = read_yaml(config_file()).get('tags', {})
+    tags = read_machine_config_yaml(config_file()).get('tags', {})
     return tags if isinstance(tags, dict) else {}
 
 

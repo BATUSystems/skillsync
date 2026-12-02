@@ -34,7 +34,7 @@ import unicodedata
 import time
 import urllib.parse
 import yaml
-from .common import append_missing_lines, contained, emit, file_lines, load_layer_project, read_project, read_yaml, require_layerset
+from .common import append_missing_lines, contained, emit, file_lines, load_layer_project, read_machine_config_yaml, read_project, require_layerset
 from .pathfmt import posix
 from . import layers as _layers
 from . import i18n
@@ -2041,8 +2041,8 @@ def default_password(environ=None):
         raise PrototypeError(problem)
     warnings.extend(server.private_file_notes(str(path)))
     try:
-        data = read_yaml(path)
-    except (yaml.YAMLError, ValueError, OSError):
+        data = read_machine_config_yaml(path)
+    except (ValueError, OSError):
         raise PrototypeError(f'Machine config {path} cannot be read as a YAML mapping') from None
     section = data.get('prototype')
     value = section.get('default_password') if isinstance(section, dict) else None
@@ -3784,8 +3784,8 @@ def _chat_acceptor(language, environ=None):
     if not path.is_file():
         return None, path, warnings, _blocked('machine_config_unreadable', f'the machine config {path} does not exist')
     try:
-        data = read_yaml(path)
-    except (yaml.YAMLError, ValueError, OSError):
+        data = read_machine_config_yaml(path)
+    except (ValueError, OSError):
         return None, path, warnings, _blocked('machine_config_unreadable', f'the machine config {path} cannot be read as a YAML mapping')
     problem = server.private_file_problem(str(path))
     if problem:
