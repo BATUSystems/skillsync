@@ -36,7 +36,7 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 Zmiany widoczne dla projektów i skryptów (żadna nie wymaga migracji; istniejących plików i commitów nic nie przepisuje):
 
-1. Manifest `language: en`: nowe commity przed iteracją prototypu, komentarz w nowym `project.css` i tytuły ekranów z `question add --screen` są po angielsku.
+1. Manifest `language: en`: nowe commity przed iteracją prototypu, komentarz w nowym `project.css` i tytuły ekranów z `question add --screen` są po angielsku. Tytuł ekranu nie zależy już od języka maszyny: przy manifeście `pl` albo bez klucza jest polski także na maszynie `language: en`.
 2. Błędy systemowe w JSON i HTTP komend `dashboard*`, `prototype*`, `status`, `plan approve`, `spec approve` mają postać `NAZWA: Description`: skrypt, który szukał tekstu błędu, przepnij na `status` i `code`.
 3. Serwer prototypów dopisuje linię `skillsync:serve url=<url>`; program wykrywający adres może czytać ją zamiast linii `Serwer prototypów: …`.
 4. `run.parseWarnings[]` ma `segmentCode`; czytaj go zamiast `segment` ([dashboard-contract](dashboard-contract.md)).
@@ -94,7 +94,7 @@ Bez klucza dobór języka i warstw jest jak w 2.3.0; zmiany niżej oznaczone **(
 - Prefiks `WARNING:` stałych linii kodu nie jest tłumaczony. Linie z katalogu `pl` zaczynają się od `UWAGA:`, z katalogu `en` od `WARNING:`.
 - Przy `language: pl` konsola miesza więc linie polskie z angielskimi.
 - Odmowa `dashboard url|serve|detach|stop` na stderr zaczyna się od kodu odmowy (`{code}: …`).
-- Linia `Serwer prototypów: <url> (Ctrl+C kończy)` nie jest tłumaczona. Programy czytają adres z następnej linii, `skillsync:serve url=<url>`.
+- Linia `Serwer prototypów: <url> (Ctrl+C kończy)` nie jest tłumaczona: czytają ją programy do wykrycia portu.
 
 #### Raport readiness, checklisty i pliki generowane
 
@@ -128,7 +128,7 @@ skillu, niezacommitowane ręczne nadpisanie kopii i plik za dowiązanym katalogi
 - Zespół z różnymi wersjami rdzenia i manifestem `en`: starszy rdzeń nie zna dołączonej warstwy i wygeneruje plik po polsku, nowszy po angielsku. Zaktualizujcie
   wszystkie maszyny albo na starszych dodajcie ręczną regułę z `core-en`.
 - Pliki, które komendy zapisują do repozytorium jako treść projektu, idą za językiem manifestu, nie maszyny: szablon `docs/README.md` z `knowledge init` wybiera `pl`
-  albo `en` z manifestu, tak samo komunikat commita prototypu, komentarz w `project.css` i tytuł ekranu z `question add --screen`. `.skillsync/map.md` (ignorowana przez git) idzie za językiem maszyny.
+  albo `en` z manifestu; komunikat commita prototypu i komentarz w `project.css` są po polsku. `.skillsync/map.md` (ignorowana przez git) idzie za językiem maszyny.
 
 #### Włączenie języka angielskiego na maszynie
 

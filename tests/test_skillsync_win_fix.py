@@ -98,6 +98,8 @@ class StandaloneServerCp1252Tests(unittest.TestCase):
             self.fail('serwer nie wypisał adresu: %s' % process.stderr.read().decode('utf-8', 'replace'))
         self.assertIn('http://127.0.0.1:', line)
         self.assertIn('Serwer prototypów', line)
+        url = line.split('Serwer prototypów: ', 1)[1].split(' ', 1)[0]
+        self.assertEqual(lines.get(timeout=30).decode('utf-8').rstrip('\r\n'), 'skillsync:serve url=' + url)
 
 
 def make_tree(base):

@@ -2,10 +2,11 @@
 
 `strerror` is the text of the operating system in its own language, so it must not reach a JSON field or an HTTP answer. `oserrors.describe`
 (and its stand-alone fallback `os_error_text` of `prototype_server.py`) builds the text instead. Every other read is listed below with a
-reason. The guard sees only `.strerror` and `getattr(…, 'strerror')`; `str(error)` is covered by the behaviour tests of `test_skillsync_oserrors`.
+reason and the number of reads, so a further read in an allowed function fails too. The guard sees only `.strerror` and `getattr(…, 'strerror')`; `str(error)` is covered by the behaviour tests of `test_skillsync_oserrors`.
 """
 import ast
 import unittest
+from collections import Counter
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'skillsync_workflow'
@@ -16,6 +17,14 @@ ALLOWED = {
     ('prototype_server.py', 'os_error_text'): 'stand-alone fallback of the formatter: only a marked own message is returned',
     ('prototype_server.py', 'activate_listening'): '`ListenRefused` keeps the original fields; its text is built by `describe`',
     ('leakguard.py', '_read_text_input'): 'outside the scope of 2.5.0 (spec Q1), listed for the roadmap',
+}
+
+# the exact number of reads of every allowed function
+READS = {
+    ('oserrors.py', 'describe'): 2,
+    ('prototype_server.py', 'os_error_text'): 2,
+    ('prototype_server.py', 'activate_listening'): 1,
+    ('leakguard.py', '_read_text_input'): 1,
 }
 
 
@@ -50,6 +59,10 @@ class StrerrorGuard(unittest.TestCase):
     def test_no_stale_exception(self):
         used = {(name, function) for name, function, _line in package_reads()}
         self.assertEqual(sorted(set(ALLOWED) - used), [])
+
+    def test_no_further_read_in_an_allowed_function(self):
+        counted = Counter((name, function) for name, function, _line in package_reads())
+        self.assertEqual({key: counted[key] for key in ALLOWED}, READS)
 
     def test_the_guard_can_fail(self):
         sample = "def f(error):\n    return error.strerror\n\n\ndef g(error):\n    return getattr(error, 'strerror', None)\n"
