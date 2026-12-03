@@ -1,7 +1,7 @@
 ---
 title: "Język interfejsu (flaga, klucz maszyny i klucz manifestu `language`), katalog tekstów `srv.`/`ui.`, liczba mnoga i kontrakt `lang`/`texts` statusu"
 tags: [skillsync, i18n, dashboard, manifest, catalog, plural, renderer]
-paths: ['skillsync_workflow/i18n.py', 'skillsync_workflow/data/i18n/**', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/status.py', 'skillsync_workflow/protocol_tokens.py', 'library/skills/dashboard/assets/dashboard-render.js', 'library/skills/dashboard/assets/app.js', 'library/skills/dashboard/descriptions*.json', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_gate.py', 'scripts/sync_renderer_defaults.py', 'tests/test_skillsync_i18n.py', 'tests/test_skillsync_dashboard_i18n.py', 'tests/test_skillsync_dashboard_renderer_i18n.py', 'tests/test_skillsync_dashboard_renderer_compat.py', 'tests/test_skillsync_dashboard_tokens.py', 'tests/test_skillsync_sync_renderer_defaults.py', 'skillsync_workflow/data/i18n/*.readiness.json', 'skillsync_workflow/dashboard_tests.py', 'library/workflow/defaults.yaml', 'tests/test_skillsync_language_guard.py']
+paths: ['skillsync_workflow/i18n.py', 'skillsync_workflow/data/i18n/**', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/status.py', 'skillsync_workflow/protocol_tokens.py', 'library/skills/dashboard/assets/dashboard-render.js', 'library/skills/dashboard/assets/app.js', 'library/skills/dashboard/descriptions*.json', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_gate.py', 'scripts/sync_renderer_defaults.py', 'tests/test_skillsync_i18n.py', 'tests/test_skillsync_dashboard_i18n.py', 'tests/test_skillsync_dashboard_renderer_i18n.py', 'tests/test_skillsync_dashboard_renderer_compat.py', 'tests/test_skillsync_dashboard_tokens.py', 'tests/test_skillsync_sync_renderer_defaults.py', 'skillsync_workflow/data/i18n/*.readiness.json', 'skillsync_workflow/dashboard_tests.py', 'library/workflow/defaults.yaml', 'tests/test_skillsync_language_guard.py', 'skillsync_workflow/oserrors.py', 'tests/test_skillsync_oserrors.py', 'tests/test_skillsync_strerror_guard.py']
 source: "odczyt skillsync_workflow/i18n.py (`resolve_language` :30, `plural_category` :43, `pick_plural` :56, `fmt` :64, `_load` :73, `catalog` :90, `catalog_for_client` :95, `catalog_for_prefix` :101, `t` :106); skillsync_workflow/dashboard.py (`build_status`: `resolve_language` :2178, pole `lang` :2285, `texts` :2325-2326); skillsync_workflow/status.py (findings :573-575); skillsync_workflow/dashboard_http.py (`PROXY_REFUSED` :102, `page_with_language` :521, `descriptions_path` :546, `load_descriptions` :560, `/api/descriptions` :959-960); library/skills/dashboard/assets/dashboard-render.js (`DEFAULT_TEXTS` :43-360, `pluralCategory` :367, `pickForm` :376, `setLanguage`/`raw`/`tr` :588-606, `hostText` dla live/noConnection :615-624, eksport `t`/`lang`/`defaultTexts` :1983-2010); library/skills/dashboard/assets/app.js (`lang` na `<html>` :131-132, `/api/descriptions` :176); library/skills/dashboard/descriptions.en.json; scripts/sync_renderer_defaults.py; skillsync_workflow/protocol_tokens.py (`TOKENS`, `PL_TO_EN`); skillsync_workflow/common.py (`_SECRET_KEY_VALUE` :459-461); testy tests/test_skillsync_i18n.py, tests/test_skillsync_dashboard_i18n.py, tests/test_skillsync_dashboard_renderer_i18n.py, zamrożone kopie tests/fixtures/renderer-1.5.0, renderer-1.11.0, renderer-1.12.0; spec CORE-2400-LANG-TEXTS (Q5 A, L1 A, O1 A, O2 A, P2, U1–U3), 2026-12-01/02"
 verified: 2026-12-02
 ---
@@ -38,8 +38,29 @@ Stałe angielskie poza katalogiem: `DOCS_CHECKLIST` (`quality.py`, pole JSON `ch
 `NO_GROUP = 'other tests'` (`dashboard_tests.py`), checklisty `review.*` i `ui_evidence` w `library/workflow/defaults.yaml`.
 Tokeny `required_sections` i `risk_sections` zostają jak są.
 
-Po polsku, bo czytają je programy albo trafiają do repozytorium użytkownika: linia `Serwer prototypów: …`, temat commita
-prototypu, komentarz w `project.css`, token `Bramka prototypu: pominięta`.
+Po polsku niezależnie od języka, bo czytają je programy: linia `Serwer prototypów: …` (bezpośrednio po niej idzie neutralna językowo
+`skillsync:serve url=<url>`) i token `Bramka prototypu: pominięta`.
+
+Treść, którą `prototype` zapisuje do repozytorium użytkownika, ma język klucza `language` **manifestu** (brak klucza = `pl`), nie maszyny:
+temat commita przed `iterate` i `restore` (`proto.repo.commitMessage`), komentarz w nowym `project.css` z `init` i `migrate`
+(`proto.repo.projectCss`) i tytuł ekranu z `question add --screen` (`proto.q.screen`). Istniejących plików i commitów nic nie przepisuje.
+Wyjątek: atrybut `<html lang>` w `index.html` z `prototype init` bierze język tego, co pisze autor (klucz maszyny, potem manifest, potem `pl`).
+
+## Błędy systemowe w JSON i HTTP
+
+Reguła: pole JSON i odpowiedź HTTP nie niosą tekstu systemu operacyjnego (`strerror` jest w języku systemu). Zamiast `error.strerror`
+i `str(error)` dla `OSError` użyj `oserrors.describe` (`skillsync_workflow/oserrors.py`, jedyna tabela opisów).
+
+- Postać: `NAZWA: Description` (np. `EADDRINUSE: Address already in use`; `WSAE*` daje nazwę `E*`), nazwa bez opisu
+  `NAZWA: operating system error`, nieznany numer `errno N: operating system error`; `winerror` inny niż `errno` dopisuje `(WinError N)`.
+- `paths=False` stoi tam, gdzie było `.strerror` (bez ścieżki: HTTP, audyt); `paths=True` tam, gdzie było `str(error)` (ze ścieżką).
+- Bez zmian przechodzą: wyjątek spoza `OSError`, `errno` równe `None`, `ssl.SSLError` i komunikat własny kodu (`oserrors.own_error`,
+  zachowuje klasę wyjątku). `socket.gaierror` i `herror` dają `name resolution failed (code N)`.
+- Skopiowany sam `prototype_server.py` (bez pakietu) nie ma tabeli: daje `NAZWA: operating system error`.
+- Zakres: `dashboard*`, `prototype*`, `status`, `plan approve`, `spec approve` i komendy z nagłówka `tests/test_skillsync_json_fields_k19.py`.
+  Inne moduły mogą jeszcze podawać `str(error)` w tekście systemu.
+- Strażnik `tests/test_skillsync_strerror_guard.py` odrzuca nowy odczyt `.strerror`; `str(error)` łapią tylko testy zachowania
+  (`tests/test_skillsync_oserrors.py`) i przegląd.
 
 Strażnik języka: `tests/test_skillsync_language_guard.py` (skan AST stałych i f-stringów, uruchomienie komend z listy, test ujemny,
 lista wyjątków z powodem). Kategorie wyjątków: `docs/development.md`, sekcja „Strażnik języka: reakcja na błąd”.
@@ -99,7 +120,7 @@ lista wyjątków z powodem). Kategorie wyjątków: `docs/development.md`, sekcja
 
 - Treści tłumaczeń skilli, ról i instrukcji (warstwa `core-en`, [layers](layers.md)).
 - Własnego interfejsu wtyczek (wtyczka nadal wybiera własne teksty przez `deps.texts`).
-- Dymków parsera (segmenty `zrobione`, `w toku`, `raport`).
+- Tekstów szablonów kopiowanych do prototypu (`library/skills/prototype/assets/repo/` i `assets/theme/default.css`): są po polsku.
 - Trzeciego języka: obsługiwane są `pl` i `en`.
 - Angielskiego `Run:` w `quality._PLAN_RUN` i `test_gate._RUN_LINE`. Oba czytają wyłącznie `Przebieg:`. Przez `test_gate.plan_for_run` idzie też `status.plan_state_for_run` (`planState` zgód CP/READY) i stan planu przebiegu. Odczyt `Run:` w tych miejscach przenosi paczka aliasów tokenów protokołu. Do jej scalenia angielski `Run:` działa w dashboardzie i w `skillsync status`, ale nie w tych dwóch miejscach ani w `planState` zgód.
 

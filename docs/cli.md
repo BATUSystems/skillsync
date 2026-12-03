@@ -81,6 +81,9 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   a komunikaty granicy idą na stderr.
 - `pull` działa jak `layers update` i `link`: przy brudnym drzewie warstwy albo braku fast-forward ta warstwa dostaje BLOCKED
   (np. `my: BLOCKED (dirty)`), pozostałe są aktualizowane, a `pull` kończy się kodem 2.
+- Błąd systemu operacyjnego w polach JSON i odpowiedziach HTTP komend `dashboard*`, `prototype*`, `status`, `plan approve` i `spec approve`
+  jest po angielsku: `NAZWA: Description` (np. `EACCES: Permission denied`), bez tekstu systemu; skrypty dopasowują `status` i `code`,
+  nie treść. Reguły i granice zakresu: [domain/i18n-ui](domain/i18n-ui.md#błędy-systemowe-w-json-i-http).
 - Szczegółowe reguły kodów komend workflow: [workflow](workflow.md).
 
 ## Konfiguracja maszyny (`setup`)
@@ -809,11 +812,20 @@ Akcje (każda: `skillsync prototype <akcja> <projekt> …`; wszystkie przyjmują
 | `resolve <projekt> <slug> <wątek> --reason done\|kept\|out_of_scope [--iteration N]` | zamknięcie wątku przez agenta |
 | `merge-comments [<projekt> <slug> <inny-plik>] \| --driver %O %A %B` | scalenie dwóch dzienników komentarzy (także jako sterownik merge gita) |
 
+Teksty zapisywane do repozytorium mają język klucza `language` manifestu (brak klucza = `pl`), nie maszyny: komunikat commita `iterate`
+i `restore` przy `prototype.commit_before_iteration` (`prototype <slug>: state before iteration <N>` dla `en`,
+`prototyp <slug>: stan przed iteracją <N>` dla `pl`), komentarz w `project.css` tworzonym przez `init` i `migrate` oraz tytuł ekranu
+z `question add --screen`.
+
 Odpowiedzi agenta, oczekiwanie i marker zapisu opisują akapity poniżej (`reply`, `wait`, `writing`); pytania do eksperta: `prototype question`.
 
 `prototype reply <projekt> <slug> <wątek> --text TEKST`: odpowiedź agenta w wątku komentarzy (autor `agent`, znaczek AI w interfejsie; to nie jest zgoda). `prototype wait <projekt> <slug> [--since ISO] [--after ID-OPERACJI] [--timeout S] [--interval S]`: czeka na nowy komentarz osoby albo na akceptację wszystkich ekranów; kod wyjścia 0 ze zdarzeniem `comment` albo `accepted`, 3 przy przekroczeniu czasu (domyślnie 1800 s, odpytywanie co 5 s); `--since` razem z `--after` to `BLOCKED` (kod 2).
 
 `prototype serve <projekt> [--layer ID=PATH] [--assets DIR] [--json] [--host ADR] [--port N] [--users PLIK] [--secure-cookies] [--trust-proxy --proxy-address ADR] [--allow-plain-login] [--local-only] [--no-source-writes] [--login-to-view] [--demo] [--language pl|en]`: serwer prototypów ze wspólnym API komentarzy (na pierwszym planie, Ctrl+C zatrzymuje). Przy starcie (poza `--demo`) przypomina o `dashboard serve`, który serwuje te same prototypy razem ze zgodami i akceptacjami. Konta z rolą `approver` nie logują się tu hasłem ani nie zmieniają go, także w sesji z linku logowania (403 `approver_login_elsewhere`). `--host`: adres nasłuchu (domyślnie `127.0.0.1`); `--port`: port (domyślnie `prototype.port` z manifestu, bez klucza 4445; `0` = dowolny wolny); `--users`: plik użytkowników względem projektu; `--secure-cookies`: ciasteczko sesji z `Secure` (samo nie czyni żądania szyfrowanym); `--trust-proxy`: zaufany proxy, wymaga `--proxy-address` (bez listy serwer nie startuje); żądanie od takiego proxy jest TLS, gdy proxy wysyła `X-Forwarded-Proto: https`, a limit logowania liczy adres z `X-Forwarded-For`; link logowania jest wtedy wyłączony; `--proxy-address ADR`: adres lub sieć zaufanego proxy (powtarzalne lub lista po przecinku); `--allow-plain-login`: konta `commenter` i `expert` logują się hasłem przez HTTP z sieci (nigdy konta z rolami `approver`, `acceptor` czy `developer`); bez tej flagi po zwykłym HTTP z sieci logowanie kończy się 403 `secure_connection_required`; `--local-only`: odrzuca każdego peera spoza loopbacku; `--no-source-writes`: serwer nigdy nie zapisuje źródeł prototypów (przywracanie ekranów); `--login-to-view`: logowanie także do oglądania. `--demo`: pokaz tylko do odczytu bez kont (bez logowania, komentarzy, wątków, akceptacji i odpowiedzi eksperta; serwer odmawia każdego zapisu, istniejące komentarze są ukryte, strony są jawne dla każdego, kto dotrze do adresu); domyślny nasłuch pokazu to `0.0.0.0` (każdy interfejs), a `--host 127.0.0.1` zawęża go do tej maszyny. `--demo` z `--login-to-view` kończy się `BLOCKED` (exit 2: pokaz nie ma kont ani logowania); `--users`, `--secure-cookies` i `--trust-proxy` przy `--demo` są ignorowane z notą. Model zagrożeń pokazu: [security](security.md#serwer-prototypów-pytania-do-eksperta). `--language` ustawia język stron serwera i komunikatów na to uruchomienie (flaga > klucz configu maszyny > manifest > `pl`).
+
+Po starcie serwer pisze `Serwer prototypów: <url> (Ctrl+C kończy)` i bezpośrednio po niej `skillsync:serve url=<url>` (`prototype serve`
+na stderr, samodzielny `prototype_server.py` na stdout). Program, który szuka adresu, czyta linię `skillsync:serve`.
+
 `list --json`: pole `acceptance` = `{screens, accepted, stale, perScreen}` (`null` przy v1 i bez `comments.json`); `perScreen` to `[{id, state}]` dla każdego ekranu w kolejności dokumentu, `state` = `accepted` | `stale` | `pending` (accepted + stale + pending = `screens`).
 
 `prototype gate <projekt> --plan <plan> [--phase <Fn>]`: bramka akceptacji prototypu. `--phase` jest dozwolone tylko z `--plan` (ze slugami: BLOCKED z JSON-em, kod wyjścia 2)

@@ -72,7 +72,7 @@ a zakres prac zmienia tylko użytkownik. Zwykła prośba o zmianę ekranu protot
    CSS i `<head>` zostają bieżące. Przerwane przywrócenie (`incomplete_restore`) dokańcza `restore … --resume`.
 9. **Commit przed iteracją (wyjątek K40).** Ten wyjątek dotyczy commitu robionego przez CLI, nie przez agenta (commity agenta regulują tryb dostarczania i słowa zgody, `instructions/_base.md`, „Tryb dostarczania”); obejmuje wyłącznie commit, który robią
    same `iterate` i `restore` z CLI przy `prototype.commit_before_iteration: true` w manifeście projektu: tylko katalog
-   `<root>/<slug>/`, stały komunikat „prototyp <slug>: stan przed iteracją N”, bez pusha i bez innych plików. Bez flagi (albo
+   `<root>/<slug>/`, stały komunikat w języku klucza `language` manifestu („prototyp <slug>: stan przed iteracją N”, a przy `en` „prototype <slug>: state before iteration N”), bez pusha i bez innych plików. Bez flagi (albo
    z `false`) `iterate` i `restore` nie commitują. Inne commity, pushe i `git add` agenta regulują tryb dostarczania i słowa zgody (`instructions/_base.md`, „Tryb dostarczania”).
    Przywrócenie z przeglądarki nigdy nie commituje, a `restore --dry-run` i `--resume` też nie.
 

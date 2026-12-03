@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Skills `skillsync`, `dashboard` and `prototype` (`references/decisions.md`), PL and EN:** texts that `prototype` writes into the repository follow the manifest
+  `language`; operating system errors in JSON read `NAME: Description`; `run.parseWarnings[]` has `segmentCode`; the prototype server also prints
+  `skillsync:serve url=<url>` (CORE-2500-LANG).
+
 ## [2.4.0] - 2026-12-02
 
 ### Breaking

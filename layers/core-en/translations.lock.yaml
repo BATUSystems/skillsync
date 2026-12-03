@@ -18,7 +18,7 @@ files:
   skills/codereview/references/diff-signals.md: c67d00330218ec36151457cae541d2fe0c564d131afa686f30e359aa122c16e3
   skills/codereview/references/summary-template.md: 633304616a287aa7f3d9079c92982c165621ca262f717c2c1d16e27648a5d76e
   skills/codereview/references/worktree.md: f53aeb1e4ed97f079508c8742c30f9dd08db1e0d49bf278d90001a54682608ef
-  skills/dashboard/SKILL.md: 7ccbda3c49ee5d982f99b3d8dcde4fd3d491411b778199c2ea5c481206c528e5
+  skills/dashboard/SKILL.md: 74296b52f5291e1bea378cfcdf264c4d04570a349cf3612ed6cf0559dcac0bcc
   skills/dispatch/SKILL.md: be462ec7003e4c6f5ee11a77b06e2d6a75092f4af04b0c0409a7320567468aca
   skills/dispatch/references/claude.md: 7b7a1ee504de634d5986cb004d415cd66eee256dc2c40dc1dc0d26cba61aa188
   skills/dispatch/references/codex.md: ace8e6ddde9021c8e398ba068e7d2b8cb64ecc1798144eacd6e71a5847931d46
@@ -71,11 +71,11 @@ files:
   skills/prototype/assets/repo/README.md: f67b4c12e13bdf1c6e514b3e5232cf7e1cfada2ae0620b2ab07bb91e340855e2
   skills/prototype/references/comments-format.md: 05c54a556a56ea282fd1eed4714df1520bb2da10c4cf544658f06423a91bdf75
   skills/prototype/references/contract.md: 50bec59a15364b7ba7993729f1895cd5fecf34802102eeaa451824d909beac92
-  skills/prototype/references/decisions.md: 0f955265f6d579f5c3126f12dae5cc91ae09fcdd54cf12806207ee244b5fd0c5
+  skills/prototype/references/decisions.md: 0ac0af4145adaefcb89156a7088d6a80e9548ba72dc92daf84407357ccc37ece
   skills/prototype/references/screen-patterns.md: b81853e573b893c8ea51e905b3d143c7f176c8816b4ead53b725aa1a2cdcaa1a
   skills/prototype/references/style.md: 39706f7d4447db70319f0ccf1d3007c133ba4bf7e9fbd453a6b897f9baffa423
   skills/prototype/references/theme-check.md: e760f081b868b1d5f971d764e23fa46d93d9c4d88370dd340e052990159514d6
-  skills/skillsync/SKILL.md: cf48b96d7fe61225226996ee5ada09bca4bbd43c3152e92f11ee3b44d884de79
+  skills/skillsync/SKILL.md: c113af87fb946920a41dddcac97822e0f78651b91cce63ae3a54ea659a9aecf1
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
   skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654
