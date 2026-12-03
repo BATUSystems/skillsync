@@ -219,9 +219,23 @@ def refusal(root, path, entry: bool = False):
 # ------------------------------------------------------------------ guarded operations
 
 
+def holds(path, data: bytes) -> bool:
+    """True when `path` itself (not a link) is a regular file with exactly these bytes."""
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != len(data):
+            return False
+        return Path(path).read_bytes() == data
+    except OSError:
+        return False   # unreadable or missing: let the write say what is wrong
+
+
 def write_text(path, content: str) -> None:
-    """Text with LF line endings (`write_text_lf`) after `check`."""
+    """Text with LF line endings (`write_text_lf`) after `check`. A regular file that already holds the same bytes is not written again (its time
+    stays, so a second `link` changes nothing); a link is written through as before."""
     check(path)
+    if holds(path, content.encode("utf-8")):
+        return
     with Path(path).open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(content)
 

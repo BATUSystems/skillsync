@@ -16,6 +16,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - `scripts/check_skips.py` accepts a log of several runs glued together (CORE-2500-SMALL): every run is checked on its own (collected tests, `skipped=` against the result lines) and the verdict covers the skips of all of them; it used to end with exit code 2. A run that does not agree with its own summary, and test results after the last complete run, end with exit code 2. This also refuses some glued logs that passed before: only the last summary was read, so skips of an earlier run without `-v` went unnoticed.
 - `skillsync dashboard --detach`: two starts in the same tick of a coarse clock (Windows) no longer end with `FileExistsError` for the log file. The time stamp in the log name always grows, and a name taken at the same moment is tried again (up to 5 names); a link put in the place of the log is still refused.
+- A second `skillsync link` no longer rewrites generated documents that already hold the same bytes (`CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/*.mdc` and other text files written by the generator): their modification time stays, so watchers, editors and tools that read file times are not woken up. Links and files with other content are written as before.
 
 ## [2.4.0] - 2026-12-02
 
