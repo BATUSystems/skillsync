@@ -657,7 +657,7 @@ class LinkTests(InProcessCase):
         self.assertEqual([(item['path'], item['missing_target']) for item in knowledge['retired']],
                          [('docs/lessons/a.md', True), ('docs/lessons/b.md', True)])
 
-    def mocked_dead_links(self):
+    def check_mocked_dead_links(self):
         """A broken link and a loop as the system calls show them (`RuntimeError` of `resolve` before Python 3.13)."""
         self.lessons(*[(name, body(50), fields) for name, fields in self.LINKED])
         self.put(f'{LESSONS}/broken.md', 'x')
@@ -682,11 +682,11 @@ class LinkTests(InProcessCase):
         self.assert_dead_links(knowledge)
 
     def test_broken_link_and_loop_mocked(self):
-        self.mocked_dead_links()
+        self.check_mocked_dead_links()
 
     def test_broken_link_and_loop(self):
         if not OS_CAN_SYMLINK:      # no file links without the privilege: the same branches through the mock, not a skip
-            self.mocked_dead_links()
+            self.check_mocked_dead_links()
             return
         self.lessons(*[(name, body(50), fields) for name, fields in self.LINKED])
         for name, target in (('broken.md', 'nowhere.md'), ('loop.md', 'loop2.md'), ('loop2.md', 'loop.md')):
