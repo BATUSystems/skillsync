@@ -259,7 +259,7 @@ zatwierdza zgoda), `pr` (`{number, url}` z linii `PR: #N (link: https://…)` lu
 | `files` | tablica | pliki `*.md` przebiegu (ścieżki względne, posortowane) |
 | `lastReportAt` | string | opcjonalne; czas modyfikacji `checkpoints.md` |
 | `inProgressFrom` | string | opcjonalne; czas checkpointu z ostatnim „w toku” |
-| `parseWarnings` | tablica | opcjonalne (brak klucza = brak ostrzeżeń); do 10 najnowszych: `{time, segment: "w toku"\|"zrobione"\|"raport", fragment (do 80 znaków), reason: "no-step-id"\|"later-id"\|"unbalanced-bracket"}` |
+| `parseWarnings` | tablica | opcjonalne (brak klucza = brak ostrzeżeń); do 10 najnowszych: `{time, segment: "w toku"\|"zrobione"\|"raport", segmentCode: "in-progress"\|"done"\|"report", fragment (do 80 znaków), reason: "no-step-id"\|"later-id"\|"unbalanced-bracket"}`; `segmentCode` i okres przejściowy `segment`: akapit „Segment wpisu `parseWarnings`” |
 
 Format checkpointu: `- HH:MM <tekst>`; segmenty `w toku: F1.2, F1.3`, `zrobione: F1.1`, `czeka: <na co>`, `eta: <operacja> do HH:MM`,
 `trwa: <klucz etapu>[, …]`. Angielskie odpowiedniki, czytane przez parser obok polskich:
@@ -277,9 +277,13 @@ Przykład angielski: `- 14:05 in progress: F1.2; eta: rendering 12 prototype scr
 
 Składnia segmentów: `;` kończy segment tylko poza nawiasami `()`, `[]`, `{}` (opis w nawiasie może zawierać `;`); linia z
 niezbalansowanym nawiasem dzieli się po każdym `;`, więc id po takim `;` może zginąć z odczytu; `parseWarnings` zgłasza zawsze to dzielenie wpisem
-`unbalanced-bracket` (segment `raport`, fragment od elementu z niezamkniętym nawiasem, raz na checkpoint), także gdy żadne id nie zginęło. Każdy element listy „w toku” i „zrobione” zaczyna się od id kroku;
+`unbalanced-bracket` (`segmentCode` `report`, `segment` `raport`, fragment od elementu z niezamkniętym nawiasem, raz na checkpoint), także gdy żadne id nie zginęło. Każdy element listy „w toku” i „zrobione” zaczyna się od id kroku;
 elementy rozdziela przecinek, a id w jednym elemencie łączą `/`, `+`, `&`, `‖`, `||`, „i” i „oraz”. Element bez id na początku
 (`no-step-id`) i id dalej w elemencie niż na początku (`later-id`) nie wchodzą do `progress.active`; zgłasza je `parseWarnings`.
+Segment wpisu `parseWarnings`: `segmentCode` to stały kod z zamkniętego zbioru (`report`, `in-progress`, `done`), niezależny od języka checkpointu i strony;
+`segment` ma obok niego dotychczasowe wartości (`raport`, `w toku`, `zrobione`). Renderer pokazuje nazwę z katalogu (`ui.parseSegment.*`) według `segmentCode`,
+a bez kodu (starszy serwer) albo przy nieznanym kodzie pokazuje `segment`. Nowi konsumenci czytają `segmentCode`. `segment` zostaje co najmniej przez 2.5.x;
+jego usunięcie będzie wpisem Breaking w CHANGELOG i podniesie `schema`.
 Id kroku (`STEP_ID`) to 1-3 wielkie litery, opcjonalny `-`, cyfry, opcjonalna litera i opcjonalny podkrok `.cyfry[litera]` (`S1`, `S2a`, `A-1`, `F1.2`); ten sam wzorzec czyta krok planu (`- [ ] <id>` w sekcji `## Progress`, a w starszych planach `## Kroki` albo `## Steps`) i checkpoint. `plan-fresh` i ostrzeżenia o id biorą `## Progress` z polami wyboru, także gdy `## Kroki` albo `## Steps` stoi wcześniej; bez takiej sekcji `Progress` czytają `## Kroki`/`## Steps`. Zapis spoza wzorca (`FT.1`, `1`, `**0.1**`) pomija `plan-fresh` i strona statusu (strona czyta tylko sekcję `## Progress`, `plan-fresh` także `## Kroki` i `## Steps`); nie są zgłaszane zwykłe zdania w polu wyboru (`- [ ] Napisać testy`) ani id z samych liter (`- [ ] A foo`). `skillsync plan-fresh` zgłasza (informacyjnie, `blocking: false`, jedno znalezisko na kod i plan z licznikiem `count` i trzema fragmentami, kod wyjścia bez zmian): `step-id-unparsed` (linia kroku planu bez czytelnego id, także gdy plan nie ma żadnego rozpoznanego kroku), `checkpoint-id-skipped` (element najnowszej linii `w toku`/`zrobione` z `no-step-id` albo `later-id`) i `checkpoint-id-unknown` (id na początku elementu, które pasuje do wzorca, ale nie jest krokiem żadnego planu `in_progress` tego przebiegu, np. `K2`, `O113`). `skillsync doctor` pokazuje je jako `warning` (jedno na kod i plan `in_progress` z `Przebieg:`; kody `checkpoint-*` przy pierwszym planie przebiegu), a `skillsync readiness <plan>` jako wpis w `warnings` (bez zmiany `status`).
 Segment `trwa:` nazywa etapy, które trwają teraz (klucz etapu bez `stage_` albo jego etykieta, np. `spec_review`, `prototyp`); liczy się
 tylko najnowszy checkpoint, a `czeka:` w tej samej linii wygrywa (sesja czeka, nie pracuje). Suffix `(kto: <rola>[ <login>])` w

@@ -459,7 +459,8 @@ NO_ITEMS = {'', '-', '—', 'nic', 'brak', 'nie', 'żadne', 'żaden', 'none', 'n
 
 
 def report_warnings(text):
-    """Pieces of the `w toku` / `zrobione` lists of one checkpoint text that the id reading skips: `[{segment, fragment, reason}]`.
+    """Pieces of the `w toku` / `zrobione` lists of one checkpoint text that the id reading skips: `[{segment, segmentCode, fragment, reason}]`.
+    `segmentCode` (`report`, `in-progress`, `done`) is the language-neutral name of `segment`; `segment` stays as it was (status contract).
     `no-step-id`: an element without a step id at its start; `later-id`: an element that starts with an id and names another one
     further on outside brackets (only the leading ids count). The skip stays (no guessing from descriptions); the warning makes it visible.
     `unbalanced-bracket` (segment `raport`): the text has an opening bracket that is never closed, so `split_segments` falls back to every `;`
@@ -470,8 +471,8 @@ def report_warnings(text):
     if unbalanced:
         opener = unclosed_bracket_start(text)   # the masking can remove brackets that were part of a secret: then the fragment starts at the beginning
         start = 0 if opener is None else max(text.rfind(sep, 0, opener) for sep in ';,:') + 1   # the element that holds the bracket
-        found.append({'segment': 'raport', 'fragment': ' '.join(text[start:].split())[:PARSE_WARNING_FRAGMENT], 'reason': 'unbalanced-bracket'})
-    for label, pattern, english in (('w toku', IN_PROGRESS_RE, IN_PROGRESS_EN_RE), ('zrobione', DONE_RE, DONE_EN_RE)):
+        found.append({'segment': 'raport', 'segmentCode': 'report', 'fragment': ' '.join(text[start:].split())[:PARSE_WARNING_FRAGMENT], 'reason': 'unbalanced-bracket'})
+    for label, code, pattern, english in (('w toku', 'in-progress', IN_PROGRESS_RE, IN_PROGRESS_EN_RE), ('zrobione', 'done', DONE_RE, DONE_EN_RE)):
         match = _keyword_match(pattern, english, text)
         if not match:
             continue
@@ -486,7 +487,7 @@ def report_warnings(text):
                 reason = 'later-id'
             else:
                 continue
-            found.append({'segment': label, 'fragment': piece[:PARSE_WARNING_FRAGMENT], 'reason': reason})
+            found.append({'segment': label, 'segmentCode': code, 'fragment': piece[:PARSE_WARNING_FRAGMENT], 'reason': reason})
     return found
 
 
