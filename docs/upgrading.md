@@ -32,6 +32,21 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.4.0 → 2.5.0
+
+Wersja 2.5.0 nie zmienia kodów wyjścia i nie wymaga zmian w projekcie. Jedna zmiana zachowania: lekcje dobrane samym tagiem są domyślnie ograniczone.
+
+### Knowledge budgets
+
+- **Limity.** `route` zwraca domyślnie co najwyżej 12 lekcji dobranych samym tagiem i 32768 B tych lekcji (`tag_lessons` i `tag_lessons_bytes` w `workflow.knowledge.budgets`). Lekcje dobrane przez `paths` zawsze zostają. Pominięte są w `lessons_omitted`, a `note` podaje ich liczbę.
+- **Klucze przywracające listę z 2.4.0.** W manifeście projektu (albo w warstwie) ustaw `workflow.knowledge.budgets.tag_lessons: 0` i `tag_lessons_bytes: 0`. Wartość 0 wyłącza limit; `record_bytes` i `bootstrap_bytes` też przyjmują 0.
+- **Ostrzeżenia `doctor`.** Nowe ostrzeżenia to: rekordy ponad budżet, suma bootstrap ponad limit, martwe globy w `paths`, pliki poza indeksem, `paths` we frontmatterze różne od indeksu, lekcje zastąpione lub wycofane, które nadal są routowane, oraz statusy w dziennikach. Nie zmieniają `status` ani kodu wyjścia.
+- **Kroki migracji** (każdy w osobnym commicie): (1) `doctor` podaje listy; (2) historia idzie do `docs/archive/<rodzaj>/`, a w rekordzie zostaje stan i odsyłacz; (3) wpis indeksu przeniesionego pliku znika razem z przeniesieniem; (4) plik bez wpisu dostaje wpis albo idzie do archiwum; (5) martwe globy i `paths` we frontmatterze są poprawiane; (6) rekordy duże z natury dostają wyjątek w `workflow.knowledge.budgets.exceptions` z powodem. Mieszany stan wersji jest bezpieczny.
+
+### Powrót do 2.4.0
+
+Nowe elementy w plikach to: `journal`, `retired` i `superseded_by` w `index.yaml`, `workflow.knowledge.budgets` w manifeście, katalog `docs/archive/` oraz `moved_to` we frontmatterze zaślepek. Wersje 2.3.0 i 2.4.0 je ignorują: na projekcie po migracji `route` zwraca te same rekordy, a `doctor` te same uwagi co przed nią (sprawdzone na Linuksie).
+
 ## Przejście 2.3.0 → 2.4.0
 
 ### Blokada „GO implement” dla planu o złym formacie (Breaking)

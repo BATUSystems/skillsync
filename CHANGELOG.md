@@ -12,6 +12,25 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-03
+
+### Breaking
+
+None.
+
+### Added
+
+- **Sizes in `route`** (CORE-2500-KNOWPRUNE): each domain record and lesson has `bytes` (content length after CRLF -> LF), and `route` returns `size: {domain, lessons, bootstrap, total, tokens_estimate}` and `lessons_omitted` (see [docs/cli.md](docs/cli.md)).
+- **Knowledge checks in `doctor`** (CORE-2500-KNOWPRUNE): a `knowledge` field in the JSON report and warnings for records over the budget, the bootstrap sum, dead globs in `paths` (not when git is absent), files in a knowledge directory without an index entry, `paths` in frontmatter that differ from the index, retired or superseded lessons, and journal statuses. The checks never change `status` or the exit code.
+- **Journal statuses** (CORE-2500-KNOWPRUNE): `doctor` checks records marked `journal: true` against one closed status list (see [docs/cli.md](docs/cli.md)).
+- **State and archive model** (CORE-2500-KNOWPRUNE): the README written by `knowledge init` describes `docs/archive/<kind>/`; archived files are not routed and not listed on the status page; the `knowledge-prune` step in the `feature` and `bugfix` skills moves history there.
+- **`checkpoint --final` warning** (CORE-2500-KNOWPRUNE): `retro-files-missing` when the run's retrospective had signals and `retro-signals.json` or `retro-decisions.json` is missing; no warning without signals; no new blocking.
+- **`test-run` advice** (CORE-2500-KNOWPRUNE): a `BLOCKED` result for `node` with exit 0 and no test counter now names the right `--format` (`node-test`, `tap`) or a reporter change; status and exit code are unchanged.
+
+### Changed
+
+- **Lessons matched only by a tag are cut by default** (CORE-2500-KNOWPRUNE): `route` returns at most 12 lessons and 32768 bytes of them; lessons matched by `paths` are never cut. Lessons over the limit go to `lessons_omitted`, and `note` says how many were omitted. To restore the 2.4.0 list, set `workflow.knowledge.budgets.tag_lessons: 0` and `tag_lessons_bytes: 0` (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.4.0 → 2.5.0").
+
 ## [2.4.0] - 2026-12-02
 
 ### Breaking

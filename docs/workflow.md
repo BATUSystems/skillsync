@@ -402,6 +402,14 @@ Kandydaci na terminy trafiają do planu, a do glosariusza tylko terminy potwierd
 i ustalona wersja są w diffie przed rundą 1 pętli końcowej `kod`. W tym repo: [domain/](domain/),
 [lessons/](lessons/).
 
+### Stan, archiwum i budżety wiedzy
+
+Rekord w indeksie opisuje stan obecny i jest routowany; historia trafia do `docs/archive/<rodzaj>/`, której `route` nie zwraca.
+Przekroczenia budżetów (`workflow.knowledge.budgets`) i martwe globy zgłasza `doctor` jako ostrzeżenia, a `route` podaje rozmiary
+i `lessons_omitted`. Krok `knowledge-prune` należy do `feature` (przed pierwszą rundą pętli końcowej) i `bugfix` (przed review, gdy
+zapisał wiedzę). Zasady i listy statusów: [knowledge.md](../library/skills/workflow/references/knowledge.md); klucze:
+[manifest.md](manifest.md); kontrole: [cli.md](cli.md).
+
 ### Katalogi wiedzy: ciąg albo lista
 
 `workflow.knowledge.domain` (ścieżka kończy się `docs/domain`) i `workflow.knowledge.lessons` (`docs/lessons`) przyjmują
@@ -580,7 +588,7 @@ Zasady czytania:
 - **Sekcja z dwiema nazwami** (np. `Summary for humans` i `Streszczenie dla człowieka`): wygrywa pierwszy nagłówek od góry, także pusty; pusty nie ustępuje drugiemu.
 - **Ryzyko w tytule angielskim.** `Contracts`, `Migration` i `Data` są sekcją ryzyka tylko na początku tytułu (po numeracji i znacznikach), a po nich jest koniec tytułu albo separator (`:`, `-`, `–`, `—`, `/`, `,`, `+`, `&`, `(`) lub ` and ` (bez względu na wielkość liter). „Data model” i „Migration of users” nie są sekcją ryzyka; „Data and migration” jest. Polski nagłówek `## Data` (słowo „data”) liczy się jako sekcja `Data`; to świadome ograniczenie.
 - **`waiting for` / `czeka na`** po `Status:` w `approve` to tylko dopisek informacyjny, czyszczony przy zatwierdzeniu. Nie jest zgodą i nie zmienia stanów zgody (`CP`, `READY`).
-- **Tokeny bez parsera w kodzie generatora** (`Katalog:`, `Oddanie:`, `Ryzyko planu:`, `Retro: sygnały`, decyzje wątku `Wprowadź`/`Wariant`/`Odłóż`/`Zostaw`) są tekstem skilli. Protokół wiadomości `TAK`/`NIE` i `POPRAW` także zostaje po polsku; alias `YES`/`NO` należy do warstwy skilli.
+- **Tokeny bez parsera w kodzie generatora** (`Katalog:`, `Oddanie:`, `Ryzyko planu:`, decyzje wątku `Wprowadź`/`Wariant`/`Odłóż`/`Zostaw`) są tekstem skilli. Nagłówek `Retro: sygnały <s>` (`Retro: signals <s>`) czyta `checkpoint --final`, gdy brakuje `retro-signals.json`. Protokół wiadomości `TAK`/`NIE` i `POPRAW` także zostaje po polsku; alias `YES`/`NO` należy do warstwy skilli.
 - **Strona statusu i serwer prototypów** czytają te same aliasy z `protocol_tokens.py`: strona statusu m.in. `Run:`, nagłówki planu po angielsku, segment `waiting:` (wartości `acceptance of prototype`, `answer`), serwer prototypów `Prototype:`, linię obejścia bramki i `[EXPERT]`. Ostrzeżenie aktu I strony statusu o sekcjach ryzyka speca także czyta obie formy (`Kontrakty`/`Contracts`, `Migracja`/`Migration`, `Dane`/`Data`), tylko w nagłówkach `##`.
 
 ## Gdzie zmieniać, co

@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-03
+
+### Added
+
+- **Krok `knowledge-prune` i model stan/archiwum** (CORE-2500-KNOWPRUNE): skille `feature`, `bugfix`, `workflow` i `skillsync` oraz rola `scribe` opisują stan wiedzy, archiwum `docs/archive/<rodzaj>/`, próg zapisu i czytanie `lessons_omitted`.
+- **Lekcje z projektu pilotażowego** (CORE-2500-KNOWPRUNE): `agent-runtime-pitfalls` (zrzuty narzędzi przeglądarki, `python -I`, MSYS), `ui-verify` (przechwytywanie żądań), `azure-devops` (szkic PR, limit opisu, JSON ASCII), referencje przeglądu (migawka łatki z plikami binarnymi).
+
+### Changed
+
+- **Opis wiedzy w skillach** (CORE-2500-KNOWPRUNE): `workflow/references/knowledge.md` i `lessons.md` opisują budżety (`workflow.knowledge.budgets`) i obcinanie lekcji z samego tagu; tłumaczenie `core-en` zgodne.
+
 ## [2.4.0] - 2026-12-02
 
 ### Breaking

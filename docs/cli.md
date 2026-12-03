@@ -363,20 +363,24 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   pliki `.md` bez wpisu w indeksie, `paths` we frontmatterze inne niż w indeksie, lekcje `retired`/`superseded_by`, statusy dzienników i martwe globy
   `paths` indeksów. Wyjątek (`exceptions[]`) tylko podnosi limit rekordu: obowiązuje większa z wartości `record_bytes` i `bytes`; przy
   `record_bytes: 0` nie ma limitu ogólnego, a limit z wyjątku działa nadal. Martwy glob to glob bez dopasowania wśród plików śledzonych przez git
-  i nieśledzonych, których git nie ignoruje (`ls-files --others --exclude-standard`); wnętrze submodułu i nieśledzonego zagnieżdżonego repozytorium
-  jest nierozstrzygnięte. Git dostaje `GIT_NO_LAZY_FETCH=1`, więc częściowy klon niczego nie pobiera.
+  i nieśledzonych, których git nie ignoruje (`ls-files --others --exclude-standard`); co uchodzi za nierozstrzygnięte albo pominięte,
+  opisuje wpis „martwe globy (decyzje)” niżej. Git dostaje `GIT_NO_LAZY_FETCH=1`, więc częściowy klon niczego nie pobiera.
 
-  Known limits:
-  - On a file system that reports no inode number (some SMB and FUSE mounts) different files can be taken for one, so unlisted and oversized records may be missed.
-  - An exception for a record of a repository that is not cloned keeps warning that it does not point to an indexed record.
-  - Unindexed `.md` files are read whole, and records are read more than once.
-  - When two exceptions name the same record, the last one wins without a warning.
-  - The bootstrap item of `knowledge.oversized` has a configuration key in `path`, not a file path.
-  - `knowledge.dead_globs[].glob` in the report is not shortened.
-  - A glob that starts with a wildcard is compared with every file of its base.
-  - Git versions without `GIT_NO_LAZY_FETCH` ignore the variable.
-  - A journal entry whose identifier follows a bracketed word or an emoji is not read.
-  - A numbered heading such as `## 1. …` with a `Status:` line is treated as a journal entry.
+  Znane ograniczenia:
+  - Na systemie plików, który nie podaje numeru i-węzła (część udziałów SMB i montowań FUSE), różne pliki mogą uchodzić za jeden, więc rekordy poza indeksem i ponad budżet mogą zostać pominięte.
+  - Wyjątek dla rekordu repozytorium, które nie jest sklonowane, stale ostrzega, że nie wskazuje rekordu z indeksu.
+  - Pliki `.md` spoza indeksu są czytane w całości, a rekordy czytane więcej niż raz.
+  - Gdy dwa wyjątki wskazują ten sam rekord, wygrywa ostatni, bez ostrzeżenia.
+  - Pozycja bootstrap w `knowledge.oversized` ma w `path` klucz konfiguracji, nie plik.
+  - `glob` w `knowledge.dead_globs` nie jest skracany.
+  - Glob zaczynający się od wieloznacznika jest porównywany z każdym plikiem swojej bazy.
+  - Wnętrze submodułu i nieśledzonego zagnieżdżonego repozytorium nie jest listowane. Glob z wieloznacznikiem, który pasuje tylko tam, wychodzi jak glob bez dopasowania: `vendor/*/a.py` jako martwy; `**/a.py` jako martwy, a przy formie listy albo wiedzy spoza repozytorium projektu jako nierozstrzygnięty.
+  - Przy pustej linii z CRLF w `.gitignore` poniżej reguły obejmującej samą zawartość katalogu (`gen/*`) glob `gen/**` bez żadnego dopasowania wychodzi jako martwy zamiast pominięty.
+  - Przy `record_bytes: 0` komunikat o niepotrzebnym wyjątku porównuje rekord z limitem z wyjątku.
+  - Frontmatter w pliku zaczynającym się od BOM nie jest czytany.
+  - Wersje gita bez `GIT_NO_LAZY_FETCH` ignorują tę zmienną.
+  - Wpis dziennika, którego identyfikator stoi za słowem w nawiasie albo za emoji, nie jest czytany.
+  - Numerowany nagłówek w rodzaju `## 1. …` z linią `Status:` jest traktowany jak wpis dziennika.
 - `doctor`, dzienniki: tylko rekordy domeny z `journal: true` w indeksie. Ostrzeżenia (po jednym na rodzaj i katalog wiedzy, z liczbą i najwyżej
   5 pozycjami `plik:linia`): status spoza listy; status końcowy nadal w routowanym rekordzie; `zastąpione:` bez identyfikatora albo z identyfikatorem,
   którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`); następcą jest identyfikator z cyfrą albo id kotwicy. Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
@@ -392,6 +396,50 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
 - `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.
 - `route` zwraca pole `ceremony {value, source: manifest|default|invalid[, error]}` (klucz manifestu `workflow.ceremony`: `full` | `demo`;
   brak klucza = `full`, `source: default`; `error` tylko przy `invalid`, wtedy `value: null`). `doctor` zgłasza błąd dla innej wartości.
+- `route`, rozmiary: każdy rekord domeny i lekcji ma `bytes` (długość treści po zamianie CRLF na LF; `null`, gdy pliku nie da się
+  odczytać; taki rekord nie wchodzi do sum i nie zmienia `status`). `size: {domain, lessons, bootstrap, total, tokens_estimate}`: sumy zwróconych
+  list, `bootstrap` to część `domain` z `load: bootstrap`, `total` = `domain` + `lessons`, `tokens_estimate` = `total // 4` (orientacyjnie).
+  `lessons_omitted: [{path, title, bytes}]` zawsze obecne, nie wchodzi do sum. `note` mówi, ile lekcji z samego tagu pominięto i którymi kluczami to wyłączyć.
+- `route`, lekcje dobrane samym tagiem: domyślnie co najwyżej `tag_lessons` (12) lekcji i `tag_lessons_bytes` (32768 B). Lekcje dobrane przez `paths`
+  nie są obcinane i nie zużywają limitów. Kolejność rankingu: więcej pasujących tematów (`len(set(topics) & set(tags))`); przy remisie lekcje projektu
+  przed lekcjami warstw (pochodzenie `route` zna jawnie); potem dalsza pozycja na dzisiejszej liście. Lekcja wchodzi, jeśli liczba przyjętych jest
+  poniżej limitu i suma bajtów z nią nie przekracza limitu bajtów; inaczej trafia do `lessons_omitted`, a następna jest sprawdzana. Lekcja większa niż limit
+  zawsze wypada. Lekcja nieczytelna z samego tagu liczy się jako 0 B, ale zajmuje miejsce w limicie liczby. Wartość 0 wyłącza swój limit; przy obu
+  równych 0 lista jak w 2.4.0. `lessons` zachowuje kolejność z 2.4.0.
+- `workflow.knowledge.budgets` (manifest, klucze opcjonalne; `context.budgets` to inna sekcja, limity kontekstu podumysłów, nie wiedzy): `bootstrap_bytes`
+  (24576), `record_bytes` (12288), `tag_lessons`, `tag_lessons_bytes`, `exceptions[]`. Liczby to całkowite nieujemne; `null` = domyślna; zły typ
+  klucza daje ostrzeżenie `doctor` i wartość domyślną tego klucza, zły typ całego `budgets` jedno ostrzeżenie i wszystkie domyślne. Komunikaty
+  nie cytują wartości. Limit 0 (`record_bytes`, `bootstrap_bytes`) wyłącza kontrolę, a limit z wyjątku działa nadal. Wyjątek bez `reason` obowiązuje
+  i daje ostrzeżenie; wyjątek na plik spoza katalogów wiedzy, nierekord albo już niepotrzebny również. Błędne wyjątki są tylko w `findings`, nie
+  w `route`. W `knowledge.oversized` wpis bootstrap ma `path` = `workflow.knowledge.domain` (klucz konfiguracji, nie plik).
+- `doctor`, pole `knowledge` (zawsze obecne, puste listy dozwolone). W `findings` po jednym ostrzeżeniu na rodzaj i katalog, z liczbą i najwyżej
+  5 pozycjami (`unresolved_globs` jest tylko w raporcie). Kształt pozycji:
+  - `oversized`: `{path, scope, bytes, limit}`; `scope` to `record` albo `bootstrap`;
+  - `unlisted` (plik `.md` bez wpisu w indeksie) i `frontmatter_paths` (`paths` we frontmatterze inne niż w indeksie): `{path}`;
+  - `retired`: `{path, retired, superseded, missing_target}`, trzy ostatnie to wartości logiczne;
+  - `dead_globs` i `unresolved_globs`: `{path, glob}`, `path` to rekord, którego dotyczy glob;
+  - `journal`: opis przy wpisie „dzienniki” wyżej.
+- `doctor`, zaślepka `moved_to` (frontmatter rekordu wiedzy): nie jest plikiem poza indeksem, gdy wskazuje istniejący plik w katalogu wiedzy albo w
+  `docs/archive/`; cel może być inną zaślepką. Zaślepka wskazująca samą siebie zostaje „poza indeksem”. Brakujący cel daje ostrzeżenie. `docs/archive/`
+  leży obok każdego katalogu wiedzy i jest dozwolonym celem.
+- `doctor`, martwe globy (decyzje): glob rekordu domeny liczony jest względem katalogu zawierającego `docs/` (`base`), tak samo glob lekcji
+  ustawionych listą; przy lekcjach ustawionych jedną ścieżką bazą jest katalog projektu. Zbiór plików to pliki śledzone i nieśledzone
+  nieignorowane z repozytorium projektu i z repozytorium obejmującego bazę (gdy baza leży poza gitem: z repozytoriów w jej bezpośrednich
+  podkatalogach), a gdy pierwszy segment globu nazywa repozytorium leżące obok bazy, także z niego. Glob bez dopasowania jest **martwy**
+  (ostrzeżenie). Nierozstrzygnięty (`unresolved_globs`) jest w trzech przypadkach: (1) pierwszy segment nie jest katalogiem w bazie ani
+  repozytorium obok niej, a `workflow.knowledge` ma formę listy albo wiedza leży poza repozytorium projektu (może chodzić o niesklonowane
+  repozytorium); (2) stały początek prowadzi do wnętrza submodułu albo nieśledzonego zagnieżdżonego repozytorium; (3) baza leży poza gitem,
+  a najgłębszy istniejący katalog globu nie należy do żadnego z wylistowanych repozytoriów. Gdy git nie może wylistować plików (zepsute
+  repozytorium, brak jakiegokolwiek repozytorium, brak gita albo odpowiedzi), zamiast werdyktu jest jedna pozycja `info` „Dead glob check
+  skipped”. Glob o stałym początku, który git ignoruje, jest pomijany: `git check-ignore -v -z --stdin` wsadem, raz dla każdego katalogu,
+  z którego trzeba pytać; liczy się tylko reguła o niepustym wzorcu, który nie zaczyna się od `!` (pusta linia z CRLF w `.gitignore` nie
+  ukrywa więc martwego globu). Gdy git odmawia jednej ze ścieżek, wsad jest dzielony, aż odmowa dotyczy tylko jej.
+- `checkpoint --final`, ostrzeżenie `retro-files-missing`: gdy retrospektywa zamykanego przebiegu miała sygnały, a w `.skillsync/runs/<id>/` brakuje
+  `retro-signals.json` albo `retro-decisions.json`. Źródło sygnałów: pierwsze dostępne z listy `signals` w `retro-signals.json` (pusta = brak),
+  nagłówka `Retro: sygnały <s>` (`Retro: signals <s>`) w `retro-review*.md` (większa od 0 = sygnały), nagłówka grupy `## correction|procedure|docs|question`
+  w `retro-facts*.md`. Bez rozstrzygnięcia (także nieczytelny plik albo dowiązany katalog) bez ostrzeżenia. Nie blokuje.
+- `test-run`, `BLOCKED` dla `node` z kodem 0 bez licznika testów i bez `--format`: powód dopisuje radę dla tego polecenia (`--format node-test` dla pliku
+  z `node:test`, `--format tap` dla zwykłego skryptu, albo zmiana reportera na `spec` lub `tap`). Status i kod wyjścia bez zmian.
 - `route` zwraca pole `specs {tracked, archive, source}` (klucz `workflow.specs`, tryb nieśledzony; `source`: `manifest`, `gitignore`, `default` albo `invalid`, przy `invalid` `tracked: null` i `error`). Wykrycie: `git check-ignore --no-index -v` dla `docs/specs/x.md` i `docs/plans/x.md`, tylko reguły z plików `.gitignore` drzewa repozytorium, także zagnieżdżonych (negacja, `.git/info/exclude` i globalny `.gitignore` się nie liczą). Projekt, który nie jest korzeniem repo, dostaje `default`. To pole nie jest listą `specs` z `status`. `doctor` zgłasza błąd dla pary `tracked: true` i reguły obu katalogów, ostrzeżenia dla `tracked: false` bez reguły, reguły tylko jednego katalogu i śledzonych plików w `docs/specs` lub `docs/plans` (z komendą `git rm --cached`; pliki zostają na dysku).
 - `spec snapshot`, ograniczenia: brak blokady współbieżnej (równoległe wywołania mogą dać fałszywy `BLOCKED`, rozwiązywany przez `--replace`); nieczytelny `docs/.saved.json` bez `--replace` nie jest ruszany, a cel z innym sha daje `BLOCKED`; `redact` nie maskuje tokenów typu `ghp_` w nazwie podanej w `--spec`.
 - `readiness --plan <plik>` przy planie z fazami `[UI]` (znacznik w tabeli kroków, [prototypes](prototypes.md#akceptacja)): FAIL bramki prototypu
