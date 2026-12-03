@@ -210,3 +210,13 @@ Krok zamknięcia, wykonywany przez `scribe` albo sesję zlecającą zgodnie z oc
 Rekord z `journal: true` (np. dziennik pytań) używa jednej zamkniętej listy statusów:
 `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo `active | superseded:<id> | closed | withdrawn | open`.
 Statusy końcowe: zastąpione, zamknięte, wycofane (`superseded`, `closed`, `withdrawn`). Wpisy końcowe przenosisz do archiwum.
+
+`doctor` czyta cztery formaty wpisu:
+
+1. nagłówek `## <id> …` albo `### <id> …` (identyfikator zawiera cyfrę) z linią `Status: <wartość>` pod nim;
+2. kotwica `<a id="<id>"></a>` na początku linii, z linią `Status: <wartość>` pod nią;
+3. wiersz tabeli z kolumną o nazwie zaczynającej się od `Status` (nie pierwszą); identyfikator w pierwszej kolumnie;
+4. linia listy `- <id> — <opis> — <wartość> …` bez wcięcia; wartość to ostatni człon po ` — `, który nie jest samym odsyłaczem.
+
+**Identyfikator w nagłówku, tabeli i liście musi zawierać cyfrę** (`Q1`, `ADR-3`); bez niej wpis nie jest czytany. Id kotwicy jest dowolne.
+Statusem jest pierwsze słowo wartości; treść przekreślona się nie liczy, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`). Bloki kodu (także wcięte 4 spacjami po pustej linii), komentarze HTML i frontmatter nie są wpisami.

@@ -221,6 +221,8 @@ EXCEPTIONS = [
     *_entries(_W + 'dashboard.py', 'register', 'quote', 'quoted-token', 'the help quotes the header token', '"Przebieg: <run-id>"'),
     *_entries(_W + 'dashboard_http.py', '<module>', 'within', 'document-parser', 'regex that highlights checkpoint phrases', '|restart sesji)'),
     *_entries(_W + 'dashboard_http.py', 'Board.light_waiting', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
+    *_entries(_W + 'knowledge_checks.py', '<module>', 'exact', 'document-parser', 'journal status a person writes in a record',
+              'otwarte', 'zamknięte', 'zastąpione'),
     *_entries(_W + 'plan_closure.py', '<module>', 'within', 'document-parser', 'regex of a placeholder in a plan', '(?:po wykonaniu|after'),
     *_entries(_W + 'plan_phases.py', '<module>', 'exact', 'document-parser', 'column name of a plan table', 'Pliki', 'Ryzyko'),
     *_entries(_W + 'tools_check.py', '<module>', 'exact', 'document-parser', 'Polish label of a tool header', 'cel'),

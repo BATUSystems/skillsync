@@ -1,14 +1,17 @@
 """Knowledge checks of `doctor` (CORE-2500-KNOWPRUNE): record sizes and budget exceptions, files missing from the index,
-`paths` of the frontmatter different from the index, retired and superseded lessons, dead globs of the index `paths`.
+`paths` of the frontmatter different from the index, retired and superseded lessons, entry statuses of the `journal: true`
+records, dead globs of the index `paths`.
 
 Narrow entry `check_knowledge`: no import of `quality`, `cli` or the dashboard. Everything is read only and advisory: only
 `warning` findings (one `info` when the glob check could not be done), never an exception for a missing or unreadable file.
 Messages name record files, positions of exceptions and dead globs of an index, never the content of a record or another
-configured value. Git is only read (`rev-parse`, `ls-files`, `check-ignore`). A glob is never an option or a pathspec of git
+configured value; of a journal only line numbers are shown. Git is only read (`rev-parse`, `ls-files`, `check-ignore`). A glob is never an option or a pathspec of git
 (paths for `check-ignore` go through stdin), but its constant segments that name existing directories or a repository next
 to the base are part of the directory given to `git -C`.
 """
 import os
+import re
+import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import yaml
@@ -25,6 +28,31 @@ SHOWN_GLOB = 120
 _WILDCARDS = frozenset('*?[')
 _GITLINK = b'160000 '   # mode of a submodule in `ls-files --stage`
 _READ_ONLY = ('--no-optional-locks', '-c', 'core.fsmonitor=false')   # `core.fsmonitor` of a repository may name a program
+
+# Journal statuses: one closed list in two languages (`superseded` is written `superseded:<id>`).
+_OPEN_STATUSES = frozenset(('aktywne', 'otwarte', 'active', 'open'))
+_CLOSED_STATUSES = frozenset(('zamknięte', 'wycofane', 'closed', 'withdrawn'))
+_SUPERSEDED = frozenset(('zastąpione', 'superseded'))
+_WORD = re.compile(r'\w+(?:-\w+)*')
+_TOKEN = re.compile(r'\w+(?:[.-]\w+)*')
+_SUCCESSOR = re.compile(r'\s*:\s*[\[(#«"„]*(\w+(?:[.-]\w+)*)')
+_SUCCESSOR_REFERENCE = re.compile('(?:' + '|'.join(sorted(_SUPERSEDED)) + ')' + _SUCCESSOR.pattern)
+_ENTRY_ID = re.compile(r'[^\W_]+(?:-[^\W_]+)*')
+_DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
+_TARGET = r'\((?:[^()]|\([^()]*\))*\)'
+_LINK = re.compile(r'!?\[([^\[\]]*)\](?:' + _TARGET + r'|\[[^\[\]]*\])')
+_ANY_LINK = re.compile(r'\[\[[^\[\]]*\]\]|' + _LINK.pattern + r'|<https?://[^<>\s]*>|https?://\S+')
+_TAG = re.compile(r'</?(?:a|b|br|code|del|em|i|ins|mark|s|span|strike|strong|sub|sup|u)\b[^<>]*>', re.IGNORECASE)
+_MARKS = re.compile(r'[*~`]+|(?<!\w)_+|(?<!_)_+(?!\w)')
+_ANCHOR = r'<a\s+(?:id|name)\s*=\s*["\']([^"\'<>]+)["\'][^<>]*>'
+_ANCHOR_ID = re.compile(_ANCHOR, re.IGNORECASE)
+_ANCHOR_LINE = re.compile(r'\s*' + _ANCHOR + r'\s*(?:</a>)?', re.IGNORECASE)
+_HEADING = re.compile(r' {0,3}(#{1,6})(?:\s+(.*))?$')
+_STATUS_LINE = re.compile(r'(?:[-+]\s+)?status\s*:(.*)$', re.IGNORECASE)
+_FENCE = re.compile(r'\s*(?:[-*+]\s+)?(`{3,}(?=[^`]*$)|~{3,})')
+_STATUS_LABEL = re.compile(r'status[^:]*:', re.IGNORECASE)
+_STRUCK = re.compile(r'~~(?:[^~]|~(?!~))+~~|<(del|s|strike)\b[^<>]*>[^<]*</\1\s*>', re.IGNORECASE)
+_OTHER_BLOCK = re.compile(r' {0,3}(?:#{1,6}(?:\s|$)|(?:[-*+]|\d{1,9}[.)])\s|>)')   # a heading, list item or quote ends a table
 
 
 def _resolved(path):
@@ -220,6 +248,223 @@ def _frontmatter_paths(records):
         seen.add(record['path'])
         path = directory.logical_path(record['path'])
         found.append((directory, path, {'path': directory.shown(path)}))
+    return found
+
+
+def _plain_markdown(text):
+    """Text without links targets, formatting tags, emphasis and strikethrough."""
+    return _MARKS.sub('', _TAG.sub('', _LINK.sub(r'\1', text))).strip()
+
+
+def _journal_lines(path):
+    """Lines of a journal record (BOM and CRLF accepted); None when it cannot be read or is not UTF-8."""
+    try:
+        text = Path(path).read_bytes().decode('utf-8-sig')
+    except _PATH_ERRORS:
+        return None
+    return unicodedata.normalize('NFC', text.replace('\r\n', '\n').replace('\r', '\n')).split('\n')
+
+
+def _prose(lines):
+    """The lines with the frontmatter, code blocks (fenced, or indented by 4 after a blank line) and HTML comments blanked
+    (nothing there is an entry). An indented line right after text continues its paragraph."""
+    start = 0
+    if lines and lines[0].rstrip() == '---':
+        start = next((number + 1 for number in range(1, len(lines)) if lines[number].rstrip() in ('---', '...')), 0)
+    result, fence, comment = [''] * start, None, False
+    blank, indented = True, False   # the previous line is blank; inside an indented code block
+    for line in lines[start:]:
+        if fence:
+            closing = line.strip()
+            if closing.startswith(fence) and not closing.strip(fence[0]):
+                fence = None
+            result.append('')
+            continue
+        if not comment:
+            if not line.strip():
+                blank = True   # an indented block goes on over blank lines
+                result.append('')
+                continue
+            margin = line[:len(line) - len(line.lstrip(' \t'))]
+            indented = len(margin.expandtabs(4)) >= 4 and (blank or indented)
+            blank = False
+            if indented:
+                result.append('')
+                continue
+        opening = None if comment else _FENCE.match(line)
+        if opening:
+            fence = opening.group(1)
+            result.append('')
+            continue
+        kept, position = [], 0
+        while position < len(line):
+            if comment:
+                end = line.find('-->', position)
+                if end < 0:
+                    break
+                comment, position = False, end + 3
+            else:
+                begin = line.find('<!--', position)
+                if begin < 0 or line.count('`', 0, begin) % 2:   # `<!--` in a code span is text
+                    kept.append(line[position:])
+                    break
+                kept.append(line[position:begin])
+                comment, position = True, begin + 4
+        result.append(''.join(kept))
+    return result
+
+
+def _cells(line):
+    """Cells of a table row; None when the line is not one."""
+    text = line.strip()
+    if '|' not in text:
+        return None
+    cells = re.split(r'(?<!\\)\|', text)
+    if text.startswith('|'):
+        cells = cells[1:]
+    if text.endswith('|') and not text.endswith('\\|'):
+        cells = cells[:-1]
+    return [cell.strip() for cell in cells]
+
+
+def _numbered_id(text):
+    """True when the first word of `text` is an identifier of letters, digits and hyphens with at least one digit."""
+    words = _plain_markdown(text).split()
+    word = words[0].strip('[]().,:;') if words else ''
+    return bool(_ENTRY_ID.fullmatch(word)) and any(char.isdigit() for char in word)
+
+
+def _table(lines, start):
+    """`(rows, end)` of the table whose header is at `start`, `rows` as `(line number, status)`; None when there is no table.
+    Rows count only with a status column that is not the first one and an identifier in the first column."""
+    header = _cells(lines[start])
+    delimiter = _cells(lines[start + 1]) if header and start + 1 < len(lines) else None
+    if not delimiter or not all(re.fullmatch(r':?-+:?', cell) for cell in delimiter):
+        return None
+    column = next((number for number, cell in enumerate(header)
+                   if _plain_markdown(cell).casefold().startswith('status')), 0)
+    rows, end = [], start + 2
+    while end < len(lines):
+        cells = None if _OTHER_BLOCK.match(lines[end]) else _cells(lines[end])
+        if cells is None:
+            break
+        if column and column < len(cells) and _numbered_id(cells[0]):
+            rows.append((end + 1, cells[column]))
+        end += 1
+    return rows, end
+
+
+def _dash_parts(text):
+    """`text` split at ` — ` outside parentheses and brackets."""
+    parts, depth, start = [], 0, 0
+    for found in re.finditer(r'[()\[\]]| — ', text):
+        if found.group() in ('(', '['):
+            depth += 1
+        elif found.group() in (')', ']'):
+            depth = max(depth - 1, 0)
+        elif not depth:
+            parts.append(text[start:found.start()])
+            start = found.end()
+    return [*parts, text[start:]]
+
+
+def _only_link(part):
+    rest, links = _ANY_LINK.subn('', part)
+    return bool(links) and not _WORD.search(rest)
+
+
+def _list_status(line):
+    """Status of a `- <id> — ... — <value>` line: the last part that is not just a link; None for another list line."""
+    if not line.startswith('- ') or ' — ' not in line:
+        return None
+    parts = _dash_parts(line[2:])
+    first = _plain_markdown(parts[0]).strip('[]')
+    if len(parts) < 3 or not _ENTRY_ID.fullmatch(first) or _DATE.fullmatch(first) or not any(c.isdigit() for c in first):
+        return None
+    return next((part for part in reversed(parts[2:]) if not _only_link(part)), None)
+
+
+def _journal_statuses(lines):
+    """`(line number, status text)` of every entry in the four formats: a `##`/`###` heading with an identifier or an
+    `<a id>` anchor followed by a `Status:` line, a table row, a list line."""
+    found, number = [], 0
+    waiting = anchored = False   # an entry without its `Status:` line yet; nothing but blank lines since its anchor
+    while number < len(lines):
+        line = lines[number]
+        table = _table(lines, number)
+        if table:
+            found.extend(table[0])
+            anchored, number = False, table[1]
+            continue
+        number += 1
+        if not line.strip():
+            continue
+        heading = _HEADING.match(line)
+        if heading:
+            level, title = len(heading.group(1)), heading.group(2) or ''
+            if level in (2, 3) and (_ANCHOR_ID.search(title) or _numbered_id(title)):
+                waiting = True
+            elif not anchored:
+                waiting = False
+            anchored = False
+            continue
+        anchor = _ANCHOR_LINE.match(line)
+        if anchor:
+            waiting = anchored = True
+            line = line[anchor.end():]
+        else:
+            anchored = False
+        status = _STATUS_LINE.match(_plain_markdown(line))
+        if status:
+            if waiting:
+                label = _STATUS_LABEL.search(line)   # the value as written: strikethrough decides in `_status_problems`
+                found.append((number, line[label.end():] if label else status.group(1)))
+                waiting = False
+            continue
+        value = _list_status(line)
+        if value is not None:
+            found.append((number, value))
+    return found
+
+
+def _status_problems(value, present):
+    """Problems of one status; `present`: the identifiers of the file outside `superseded:<id>` references.
+    Struck text is left out when a word remains without it."""
+    text = _plain_markdown(_STRUCK.sub(' ', value)).casefold()
+    if not _WORD.search(text):
+        text = _plain_markdown(value).casefold()
+    word = _WORD.search(text)
+    if word is None:   # an empty cell or a dash: no status to judge
+        return []
+    if word.group() in _OPEN_STATUSES:
+        return []
+    if word.group() in _CLOSED_STATUSES:
+        return ['final_status']
+    if word.group() not in _SUPERSEDED:
+        return ['unknown_status']
+    successor = _SUCCESSOR.match(text, word.end())
+    missing = successor is None or successor.group(1) not in present
+    return ['final_status', 'missing_successor'] if missing else ['final_status']
+
+
+def _journal(records):
+    """Problems of the entry statuses in the domain records marked `journal: true`."""
+    found, seen = [], set()
+    for kind, record, directory in records:
+        if kind != 'domain' or record.get('journal') is not True:
+            continue
+        identity = _identity(record['path'])
+        lines = None if identity in seen else _journal_lines(record['path'])
+        if lines is None:
+            continue
+        seen.add(identity)
+        anchors = {anchor.casefold() for line in lines for anchor in _ANCHOR_ID.findall(line)}
+        text = '\n'.join(_plain_markdown(line) for line in lines).casefold()
+        present = anchors | set(_TOKEN.findall(_SUCCESSOR_REFERENCE.sub(' ', text)))
+        path = directory.logical_path(record['path'])
+        for number, value in _journal_statuses(_prose(lines)):
+            found.extend((directory, path, {'path': directory.shown(path), 'line': number, 'problem': problem})
+                         for problem in _status_problems(value, present))
     return found
 
 
@@ -600,6 +845,17 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
     findings += _per_directory([item for item in retired if item[2]['missing_target']],
                                '{count} lesson(s) with `superseded_by` pointing to a missing file: {items}')
 
+    journal = _journal(routed)
+    for problem, message in (
+            ('unknown_status', '{count} journal entry(ies) with a status outside the list: {items}; use '
+                               'active|superseded:<id>|closed|withdrawn|open or the Polish values (workflow/references/knowledge.md)'),
+            ('final_status', '{count} journal entry(ies) with a final status still in a routed record: {items}; '
+                             'move them to docs/archive/'),
+            ('missing_successor', '{count} superseded journal entry(ies) without an identifier or with one that is not in the '
+                                  'file: {items}')):
+        findings += _per_directory([item for item in journal if item[2]['problem'] == problem], message,
+                                   lambda directory, path, entry: f"{directory.short(path)}:{entry['line']}")
+
     dead, unresolved, unknown, failed = _dead_globs(project, owners, glob_records, listed, coordinates)
     findings += _per_directory(dead, '{count} glob(s) in `paths` of index.yaml matching no file: {items}; fix or remove them',
                                lambda directory, path, entry: f"{directory.short(path)}: {_shown_glob(entry['glob'])}")
@@ -610,6 +866,6 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
 
     knowledge = {'oversized': oversized_entries}
     for key, found in (('unlisted', unlisted), ('frontmatter_paths', differing), ('retired', retired),
-                       ('dead_globs', dead), ('unresolved_globs', unresolved)):
+                       ('dead_globs', dead), ('unresolved_globs', unresolved), ('journal', journal)):
         knowledge[key] = [entry for _directory, _path, entry in found]
     return findings, knowledge

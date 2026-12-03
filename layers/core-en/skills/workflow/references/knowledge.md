@@ -212,3 +212,13 @@ A closing step, run by `scribe` or by the session that assigns it, according to 
 A record with `journal: true` (e.g. a question journal) uses one closed list of statuses:
 `active | superseded:<id> | closed | withdrawn | open`, or the Polish values „aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte”.
 Final statuses: superseded, closed, withdrawn („zastąpione”, „zamknięte”, „wycofane”). Final entries are moved to the archive.
+
+`doctor` reads four entry formats:
+
+1. a heading `## <id> …` or `### <id> …` (the identifier contains a digit) with a `Status: <value>` line below it;
+2. an anchor `<a id="<id>"></a>` at the start of a line, with a `Status: <value>` line below it;
+3. a table row with a column whose name starts with `Status` (not the first one); the identifier is in the first column;
+4. an unindented list line `- <id> — <description> — <value> …`; the value is the last part after ` — ` that is not just a link.
+
+**The identifier in a heading, a table and a list must contain a digit** (`Q1`, `ADR-3`); without one the entry is not read. An anchor id can be anything.
+The status is the first word of the value; struck-through text does not count when something remains without it (`~~active~~ closed` is `closed`). Code blocks (also those indented by 4 spaces after a blank line), HTML comments and frontmatter are not entries.

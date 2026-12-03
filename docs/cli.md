@@ -359,6 +359,18 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
 - Ręczna próba wyświetlania (CLI i VS Code): [development](development.md), sekcja „Ręczna próba”.
 
 - `doctor`, limity podumysłów: niepoprawne `workflow.limits` w manifeście i `limits` w configu maszyny to `warning` (ścieżka `.github/.skillsync.yaml`) z tym samym tekstem co ostrzeżenie `resources` (jedna funkcja walidacji), np. `manifest: workflow.limits.writers 20 poza zakresem 1-8`; nieczytelny YAML configu maszyny zwykle zatrzymuje `doctor` wcześniej (BLOCKED z komunikatem warstw). Status i kod wyjścia się nie zmieniają.
+- `doctor`, dzienniki: tylko rekordy domeny z `journal: true` w indeksie. Ostrzeżenia (po jednym na rodzaj i katalog wiedzy, z liczbą i najwyżej
+  5 pozycjami `plik:linia`): status spoza listy; status końcowy nadal w routowanym rekordzie; `zastąpione:` bez identyfikatora albo z identyfikatorem,
+  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`). Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
+  `active | superseded:<id> | closed | withdrawn | open`; końcowe: zastąpione, zamknięte, wycofane. Status to pierwsze słowo wartości, bez wyróżnień
+  i wielkości liter; treść przekreślona jest usuwana, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`, samo `~~aktywne~~` to `aktywne`);
+  pusta wartość nie jest oceniana. W nagłówku, tabeli i liście `<id>` musi zawierać cyfrę, inaczej wpis nie jest czytany (kotwica: dowolne id). Formaty wpisu: (1) `## <id> …` albo `### <id> …` (id z cyfrą) z linią
+  `Status: <wartość>` pod nim; (2) `<a id="<id>"></a>` na początku linii z linią `Status:` pod nią; (3) wiersz tabeli z kolumną o nazwie od `Status`
+  (nie pierwszą), id z cyfrą w pierwszej kolumnie; (4) linia `- <id> — <opis> — <wartość> …` bez wcięcia, id z cyfrą (nie data), wartość to ostatni
+  człon po ` — ` niebędący samym odsyłaczem. Tabela kończy się na pustej linii albo początku innego bloku (nagłówek, pozycja listy,
+  cytat). Bloki kodu (```` ``` ````, `~~~` i wcięte co najmniej 4 spacjami lub tabem po pustej linii), komentarze HTML i frontmatter są pomijane; plik nieczytelny albo nie-UTF-8 nie jest oceniany
+  przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`
+  albo `missing_successor`. Status i kod wyjścia bez zmian.
 - `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.
 - `route` zwraca pole `ceremony {value, source: manifest|default|invalid[, error]}` (klucz manifestu `workflow.ceremony`: `full` | `demo`;
   brak klucza = `full`, `source: default`; `error` tylko przy `invalid`, wtedy `value: null`). `doctor` zgłasza błąd dla innej wartości.

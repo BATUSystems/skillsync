@@ -47,8 +47,8 @@ NOT_RECORD = 'not pointing to an indexed record'
 UNNEEDED = 'no longer needed'
 EXCEPTION_PROBLEMS = (NO_REASON, OUTSIDE, NOT_RECORD, UNNEEDED)
 ALL_KINDS = (OVER, BOOTSTRAP, UNLISTED, FRONTMATTER, RETIRED, MISSING_TARGET, *EXCEPTION_PROBLEMS, 'workflow.knowledge.budgets')
-# lists of the report added by P2 (`dead_globs`, `unresolved_globs`: test_skillsync_doctor_globs; `journal` comes with P4)
-LISTS = ('oversized', 'unlisted', 'frontmatter_paths', 'retired')
+# lists of the report (`dead_globs`, `unresolved_globs`: test_skillsync_doctor_globs)
+LISTS = ('oversized', 'unlisted', 'frontmatter_paths', 'retired', 'journal')
 
 DOMAIN = 'project/docs/domain'
 LESSONS = 'project/docs/lessons'
