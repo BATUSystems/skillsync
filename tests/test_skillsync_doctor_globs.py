@@ -144,6 +144,23 @@ class SingleRepositoryTests(GlobCase):
         self.repository('project')
         self.assert_globs(dead=['builder/**', 'out/other/*.js', '*.nothing', '**/never.local'])
 
+    def test_a_blank_crlf_line_does_not_ignore_a_missing_directory(self):
+        # git matches the blank line of a CRLF `.gitignore` to `name/` of a directory it knows nothing about
+        self.put('project/.gitignore', '')
+        (self.root / '.gitignore').write_bytes(b'x.log\r\nbuilt/\r\n\r\nout/gen\r\n\r\n')
+        self.globs('gone/**', 'gone/', 'src/gone/deep/*.py', 'built/**', 'built/', 'built/sub/*.js', 'out/gen/*.js',
+                   'out/other/*.js', 'x.log')
+        self.repository('project', 'src/a.py')
+        probe = knowledge_checks._Git._ask(self.root, ['check-ignore', '-v', '--', './gone/'])
+        self.assertEqual(probe[0], 0, 'positive control: git itself reports the missing directory')
+        self.assert_globs(dead=['gone/**', 'gone/', 'src/gone/deep/*.py', 'out/other/*.js'])
+
+    def test_a_negated_rule_does_not_ignore(self):
+        self.put('project/.gitignore', '*.tmp\n!keep.tmp\n')
+        self.globs('keep.tmp', 'keep.tmp/**', 'other.tmp', 'other.tmp/**')
+        self.repository('project', 'src/a.py')
+        self.assert_globs(dead=['keep.tmp', 'keep.tmp/**'])
+
     def test_nested_base_with_a_file_of_the_project_outside_it(self):
         self.index('project/sub/docs/domain', 'domain', [('r.md', body(50), {'paths': [
             'lib/**', 'project/top.py', 'gone/**', 'project/gone.py']})])
@@ -408,16 +425,31 @@ class InProcessTests(GlobCase):
             dead, unresolved, findings = self.check(*hostile)
         self.assertEqual((len(dead), unresolved, len(findings)), (len(hostile), [], 1), (dead, findings))
         allowed = {('rev-parse', '--show-toplevel'), ('ls-files', '--stage', '-z'),
-                   ('ls-files', '--others', '--exclude-standard', '-z'), ('check-ignore', '-z', '--stdin')}
+                   ('ls-files', '--others', '--exclude-standard', '-z'), ('check-ignore', '-v', '-z', '--stdin')}
         asked = [data for args, data in calls if 'check-ignore' in args]
-        self.assertIn(b'./:(top)src\0', asked)   # `./`: a path of stdin is never pathspec magic
-        self.assertTrue(all(data.startswith(b'./') for data in asked), asked)
+        self.assertEqual(len(asked), 1, asked)   # one batch for one repository
+        names = asked[0].split(b'\0')[:-1]
+        self.assertIn(b'./:(top)src', names)   # `./`: a path of stdin is never pathspec magic
+        self.assertTrue(all(name.startswith(b'./') for name in names), names)
         for args, _data in calls:
             self.assertEqual(args[:3], ['--no-optional-locks', '-c', 'core.fsmonitor=false'])
             self.assertIn(tuple(args[3:]), allowed)
         self.assertFalse((self.root / 'written').exists())
         for _level, _path, reason in findings:
             reason.encode('utf-8')
+
+    def test_a_path_git_refuses_decides_only_for_itself(self):
+        self.put('project/.gitignore', 'build/\n')
+        real = knowledge_checks.run_git
+
+        def run(directory, args, data=None, **options):
+            if 'check-ignore' in args and b'./bad/' in data.split(b'\0'):
+                return 128, b'', 'fatal: pathspec is beyond a symbolic link'
+            return real(directory, args, data=data, **options)
+
+        with mock.patch.object(knowledge_checks, 'run_git', run):
+            dead, unresolved, findings = self.check('gone/**', 'bad/**', 'build/**', 'lost/**')
+        self.assertEqual((dead, unresolved), (['gone/**', 'bad/**', 'lost/**'], []), findings)
 
     def test_message_of_a_glob_is_one_bounded_line(self):
         _dead, _unresolved, findings = self.check('a\nb/**', 'c' * 500)

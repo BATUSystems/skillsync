@@ -574,6 +574,7 @@ class _Git:
         self._tops = {}
         self._tracked = {}
         self._listings = {}
+        self._ignores = {}
 
     @staticmethod
     def _ask(directory, args, data=None):
@@ -654,23 +655,48 @@ class _Git:
             tops.append(top)
         return files, gitlinks, tops, failed if repositories else [directory]
 
-    def ignored(self, directory, parts, is_directory):
-        """True when git ignores `parts` (below `directory`) or one of their parents; None when git does not answer.
-        One path per call through stdin: a path git refuses (beyond a symbolic link) then decides only for itself."""
-        for count in range(1, len(parts) + 1):
-            path = './' + '/'.join(parts[:count])   # `./`: never read as pathspec magic
-            # a pattern `name/` matches a directory that does not exist only when asked with the slash
-            for asked in (path, path + '/') if count < len(parts) or is_directory else (path,):
-                try:
-                    data = asked.encode('utf-8', 'surrogateescape') + b'\0'
-                except UnicodeError:
-                    return False
-                done = self._ask(directory, ['check-ignore', '-z', '--stdin'], data=data)
-                if done is None:
-                    return None
-                if done[0] == 0:
-                    return True
+    def ask_ignored(self, directory, paths):
+        """Asks git once about every path of `paths` (relative to `directory`) that has no answer yet. A path git refuses
+        (beyond a symbolic link) fails the whole call, so a refused batch is halved until it decides only for itself."""
+        paths = [path for path in paths if (directory, path) not in self._ignores]
+        if not paths:
+            return
+        data = b''.join(path.encode('utf-8', 'surrogateescape') + b'\0' for path in paths)
+        done = self._ask(directory, ['check-ignore', '-v', '-z', '--stdin'], data=data)
+        if done is not None and done[0] not in (0, 1) and len(paths) > 1:
+            self.ask_ignored(directory, paths[:len(paths) // 2])
+            self.ask_ignored(directory, paths[len(paths) // 2:])
+            return
+        matched = set()
+        if done is not None and done[0] == 0:
+            fields = done[1].split(b'\0')
+            # source, line, pattern, path. An empty pattern is a blank CRLF line that git matches to `name/`; `!` re-includes.
+            matched = {path for pattern, path in zip(fields[2::4], fields[3::4]) if pattern and not pattern.startswith(b'!')}
+        for path in paths:
+            self._ignores[directory, path] = None if done is None else path.encode('utf-8', 'surrogateescape') in matched
+
+    def ignored(self, directory, paths):
+        """True when git ignores one of `paths` (`_ignore_paths`); None when git does not answer."""
+        self.ask_ignored(directory, paths)
+        for path in paths:
+            answer = self._ignores[directory, path]
+            if answer is not False:
+                return answer
         return False
+
+
+def _ignore_paths(parts, is_directory):
+    """What to ask `check-ignore` about `parts` and their parents, the parents first; cut at a name that cannot be sent."""
+    paths = []
+    for count in range(1, len(parts) + 1):
+        path = './' + '/'.join(parts[:count])   # `./`: never read as pathspec magic
+        try:
+            path.encode('utf-8', 'surrogateescape')
+        except UnicodeError:
+            break
+        # a pattern `name/` matches a directory that does not exist only when asked with the slash
+        paths.extend((path, path + '/') if count < len(parts) or is_directory else (path,))
+    return paths
 
 
 class _Globs:
@@ -682,6 +708,7 @@ class _Globs:
         self.git = _Git()
         self._files = {}
         self._siblings = {}
+        self._beginnings = {}
         self._verdicts = {}
 
     def files(self, base):
@@ -719,15 +746,15 @@ class _Globs:
                                                                     for names in found)
         return self._siblings[path]
 
-    def _ignored(self, root, sibling, segments):
-        """`(answer, directory asked)`: whether git ignores the constant beginning of the glob; answer None when git does
-        not answer."""
+    def _ignore_question(self, root, sibling, segments):
+        """`(directory, paths)`: what to ask git about the constant beginning of the glob; no paths when there is nothing
+        to ask."""
         parts = _constant(segments)
         is_directory = len(parts) < len(segments)
         if parts and parts[-1] == '':   # `name/`
             parts, is_directory = parts[:-1], True
         if not parts or not all(_plain(part) for part in parts):
-            return False, root
+            return root, []
         first, inside = parts[0], self.git.top(root)[0] == 'repo'
         if _is_dir(root / first):
             directory, rest = (root, parts) if inside else (root / first, parts[1:])
@@ -738,8 +765,8 @@ class _Globs:
         else:
             directory, rest = root, parts
         if not rest or self.git.top(directory)[0] != 'repo':
-            return False, directory
-        return self.git.ignored(directory, rest, is_directory), directory
+            return directory, []
+        return directory, _ignore_paths(rest, is_directory)
 
     def _deepest_directory(self, root, segments):
         """The deepest existing directory below `root` named by the constant segments; None when the first names none."""
@@ -750,6 +777,16 @@ class _Globs:
             path = found = path / segment
         return found
 
+    def prepare(self, items):
+        """One `check-ignore` per directory for the `(base, glob)` items that `judge` will have to ask about."""
+        asked = {}
+        for base, glob in items:
+            verdict, question = self._beginning(base, glob)
+            if verdict is None:
+                asked.setdefault(question[1], {}).update(dict.fromkeys(question[2]))
+        for directory, paths in asked.items():
+            self.git.ask_ignored(directory, list(paths))
+
     def judge(self, base, glob):
         """`(verdict, failed directories)`. Verdicts: 'alive', 'dead', 'skipped' (ignored beginning), 'hidden' (the files it
         names are in no listed repository: always unresolved), 'unresolved' (its repository may be missing; the caller
@@ -759,28 +796,45 @@ class _Globs:
             self._verdicts[key] = self._judge(base, glob)
         return self._verdicts[key]
 
-    def _judge(self, base, glob):
+    def _beginning(self, base, glob):
+        """What is decided before git is asked about ignore rules: `((verdict, failed), None)`, or
+        `(None, (sibling, directory, paths))`."""
+        key = base, glob
+        if key not in self._beginnings:
+            self._beginnings[key] = self._listed(base, glob)
+        return self._beginnings[key]
+
+    def _listed(self, base, glob):
         root = base if base is not None else self.project
         files, gitlinks, tops, failed = self.files(base)
         if matches_any(files, glob):
-            return 'alive', []
+            return ('alive', []), None
         segments = glob.split('/')
         sibling = self.sibling(root, segments[0])
         if sibling:
             beside = self.sibling_files(sibling)
             if beside is None:
-                return 'unknown', [sibling]
+                return ('unknown', [sibling]), None
             if matches_any(beside[0], glob):
-                return 'alive', []
+                return ('alive', []), None
             gitlinks = gitlinks | set(beside[1])
         parts = _constant(segments)
         if any('/'.join(parts[:count]) in gitlinks for count in range(1, len(parts) + 1)):
-            return 'hidden', []
+            return ('hidden', []), None
         if sibling is False:
             failed = [*failed, root.parent / segments[0]]
         if failed:
-            return 'unknown', failed
-        ignored, asked = self._ignored(root, sibling, segments)
+            return ('unknown', failed), None
+        return None, (sibling, *self._ignore_question(root, sibling, segments))
+
+    def _judge(self, base, glob):
+        verdict, question = self._beginning(base, glob)
+        if verdict is not None:
+            return verdict
+        sibling, asked, paths = question
+        root = base if base is not None else self.project
+        tops, segments = self.files(base)[2], glob.split('/')
+        ignored = self.git.ignored(asked, paths) if paths else False
         if ignored is None:
             return 'unknown', [asked]
         if ignored:
@@ -816,6 +870,8 @@ def _dead_globs(project, owners, records, listed, coordinates):
     checked, `failed` the directories because of which they were not."""
     globs = _Globs(project, coordinates)
     dead, unresolved, unknown, failed, seen = [], [], 0, {}, set()
+    globs.prepare((base, glob) for kind, record, base in records if _owner(owners, kind, record) is not None
+                  for glob in record.get('paths', []))
     for kind, record, base in records:
         directory = _owner(owners, kind, record)
         if directory is None:
