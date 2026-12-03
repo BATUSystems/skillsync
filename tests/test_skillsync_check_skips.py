@@ -424,6 +424,24 @@ class SeveralRunsInOneLogTests(CheckSkipsBase):
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn('after the last complete run', result.stderr)
 
+    def test_an_empty_run_before_a_complete_one_is_unusable_input(self):
+        empty = '\n'.join(['', '-' * 70, 'Ran 0 tests in 0.000s', '', 'NO TESTS RAN', ''])   # the summary of Python 3.12.1+
+        result = self.check(self.glued(empty, run_log(verbose_line(A, 'ok'))), self.baseline([]))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('run 1 of 2', result.stderr)
+
+    def test_a_run_cut_before_its_summary_is_not_swallowed_by_the_next_one(self):
+        cut = '\n'.join([verbose_line(A, 'ok'), '', '-' * 70, 'Ran 3 tests in 0.100s', ''])
+        result = self.check(self.glued(cut, run_log(verbose_line(B, 'ok'))), self.baseline([]))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('no OK/FAILED summary', result.stderr)
+
+    def test_a_skip_line_without_its_test_after_the_last_run_is_unusable_input(self):
+        for tail in (f"skipped '{SYMLINKS}'\n", f"cut off name) ... skipped '{SYMLINKS}'\n"):
+            with self.subTest(tail=tail):
+                result = self.check(run_log(verbose_line(A, 'ok')) + tail, self.baseline([]))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
     def test_other_output_after_the_summary_changes_nothing(self):
         log = run_log(verbose_line(A, 'ok')) + 'OK to remove the temporary directory\nWarning: something\n'
         result = self.check(log, self.baseline([]))

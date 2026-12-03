@@ -315,6 +315,24 @@ class WriteTextSkipsIdenticalBytes(BoundaryCase):
         self.assertNotEqual(target.stat().st_mtime, self.OLD)
 
 
+class CopyOfACursorRuleStaysOurs(BoundaryCase):
+    """A per-skill rule with the right bytes is kept only when it is a file of its own: a hard link to another file is replaced as before."""
+
+    def test_a_hard_link_with_the_same_bytes_is_broken_and_the_other_file_is_left_alone(self):
+        project = self.make_project(self.manifest('copy'))
+        self.link_ok(project)
+        rule = at(project, '.cursor/rules/foo.mdc')
+        other = child(self.work, 'other.mdc')
+        other.write_bytes(rule.read_bytes())
+        os.chmod(other, 0o600)
+        mode = other.stat().st_mode
+        rule.unlink()
+        os.link(other, rule)
+        self.link_ok(project)
+        self.assertEqual(rule.stat().st_nlink, 1)
+        self.assertEqual(other.stat().st_mode, mode)
+
+
 # ---------------------------------------------------------------- D1.1: managed directories
 
 @needs_os_symlinks

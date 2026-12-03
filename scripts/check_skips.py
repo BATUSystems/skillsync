@@ -9,7 +9,7 @@ A skip outside the baseline is a FAIL: a test that quietly stopped running must 
     python scripts/check_skips.py run.log --partial     # a shard or a selected set of modules: only a count of the entries not met
     cat run1.log run2.log | python scripts/check_skips.py --partial   # several runs in one input
 
-Several runs: a run ends with the first OK/FAILED line after its "Ran N tests" line. Every run is checked on its own (collected tests, skip count against
+Several runs: a run ends with the first OK/FAILED/"NO TESTS RAN" line after its "Ran N tests" line. Every run is checked on its own (collected tests, skip count against
 its summary) and the verdict covers the skips of all of them; test results or a "Ran" line after the last complete run mean an interrupted run.
 
 Baseline: `{"baselines": {"<system>/<mode>": [{"id": ..., "category": ...}, ...] | null}, "categories": {...}}`.
@@ -36,7 +36,7 @@ SKIP_ALONE = re.compile(r'^skipped ' + REASON)
 SKIP_REST = re.compile(r'skipped ' + REASON)
 RAN = re.compile(r'^Ran (?P<count>\d+) tests? in ')
 SUMMARY_SKIPPED = re.compile(r'^(?:OK|FAILED) \(.*\bskipped=(?P<count>\d+)')
-SUMMARY = re.compile(r'^(?:OK|FAILED)\b')
+SUMMARY = re.compile(r'^(?:OK|FAILED|NO TESTS RAN)\b')
 
 
 class InputError(Exception):
@@ -83,10 +83,12 @@ def split_runs(text):
     """Return `(runs, tail)`: `runs` = the text of every complete run (up to its OK/FAILED line after "Ran N tests"), `tail` = the rest."""
     runs, lines, counted = [], [], False
     for line in text.splitlines():
-        lines.append(line)
         if RAN.match(line):
+            if counted:   # a second "Ran" before the summary of the first: that run was cut and must not be swallowed by this one
+                raise InputError(f'run {len(runs) + 1}: no OK/FAILED summary line before the next "Ran N tests" line (run interrupted?)')
             counted = True
-        elif counted and SUMMARY.match(line):
+        lines.append(line)
+        if counted and SUMMARY.match(line):
             runs.append('\n'.join(lines))
             lines, counted = [], False
     return runs, '\n'.join(lines)
@@ -97,7 +99,7 @@ def read_runs(text):
     runs, tail = split_runs(text)
     if not runs:
         runs = [text]   # no complete run: the checks below say what is missing
-    elif any(RAN.match(line) or ID_LINE.match(line) for line in tail.splitlines()):
+    elif any(RAN.match(line) or ID_LINE.match(line) or SKIP_INLINE.search(line) or SKIP_ALONE.match(line) for line in tail.splitlines()):
         raise InputError('test results after the last complete run (interrupted run?)')
     skips, total = [], 0
     for number, run in enumerate(runs, 1):

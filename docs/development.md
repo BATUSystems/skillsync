@@ -78,7 +78,7 @@ python3 -m unittest discover -s tests -p 'test_skillsync*.py' -v 2>&1 | tee run.
 python3 scripts/check_skips.py run.log --system ubuntu-latest --mode copy
 ```
 
-Wejście może zawierać kilka biegów (sklejone logi): każdy bieg kończy się linią `OK`/`FAILED` po `Ran N tests` i jest sprawdzany osobno (liczba zebranych testów większa od zera, `skipped=` zgodne z liniami), a werdykt obejmuje pominięcia ze wszystkich. Wyniki testów albo `Ran` po ostatnim pełnym biegu (urwany bieg) i każdy niezgodny bieg to kod 2. Urwany bieg bez linii `Ran`, po którym doklejono pełny, nie jest wykrywalny, jeśli nie miał pominięć.
+Wejście może zawierać kilka biegów (sklejone logi): każdy bieg kończy się linią `OK`/`FAILED`/`NO TESTS RAN` po `Ran N tests` i jest sprawdzany osobno (liczba zebranych testów większa od zera, `skipped=` zgodne z liniami), a werdykt obejmuje pominięcia ze wszystkich. Wyniki testów albo `Ran` po ostatnim pełnym biegu, drugie `Ran` przed podsumowaniem (urwany bieg) i każdy niezgodny bieg to kod 2. Urwany bieg bez linii `Ran`, po którym doklejono pełny, nie jest wykrywalny, jeśli nie miał pominięć.
 
 ### Kontrola izolacji stanu (`real_state_snapshot`)
 
