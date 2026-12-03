@@ -128,7 +128,7 @@ Tabela opiera się na wynikach CI (testy, install smoke); każde wydanie jest te
 ## Instalacja
 
 ```bash
-uv tool install git+https://github.com/BATUSystems/skillsync@v2.4.0
+uv tool install git+https://github.com/BATUSystems/skillsync@v2.5.0
 ```
 
 Sprawdź instalację:
@@ -165,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercont
 ```
 
 Z opcjami `skillsync setup`: `$s = irm <ten sam adres>`, potem `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
-Zamiast `<tag>` podaj tag wydania (np. `v2.4.0`). WSL2 z `install.sh` też działa na Windows.
+Zamiast `<tag>` podaj tag wydania (np. `v2.5.0`). WSL2 z `install.sh` też działa na Windows.
 Poniższe kroki robią to samo ręcznie.
 
 Ta ścieżka nie wymaga warstwy organizacji: wystarczy warstwa osobista i warstwa core.
@@ -184,7 +184,7 @@ sync: {method: symlink}
 
 ```bash
 # 1. Dodaj warstwę core (skille, workflow i role); należy do każdej reguły
-skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.4.0
+skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.5.0
 
 # 2. Utwórz szkielet własnej warstwy osobistej (repo git) i zacommituj go:
 #    `layers add` klonuje repo, więc szkielet musi być najpierw w commicie

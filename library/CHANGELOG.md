@@ -4,8 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-03
+
 ### Changed
 
+- **Layers `core` and `core-en` 2.5.0 need generator 2.5.0** (`core_min: 2.5.0`).
 - **Skills `skillsync`, `dashboard` and `prototype` (`references/decisions.md`), PL and EN:** texts that `prototype` writes into the repository follow the manifest
   `language`; operating system errors in JSON read `NAME: Description`; `run.parseWarnings[]` has `segmentCode`; the prototype server also prints
   `skillsync:serve url=<url>` (CORE-2500-LANG).

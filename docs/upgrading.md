@@ -40,6 +40,7 @@ Zmiany widoczne dla projektów i skryptów (żadna nie wymaga migracji; istniej�
 2. Błędy systemowe w JSON i HTTP komend `dashboard*`, `prototype*`, `status`, `plan approve`, `spec approve` mają postać `NAZWA: Description`: skrypt, który szukał tekstu błędu, przepnij na `status` i `code`.
 3. Serwer prototypów dopisuje linię `skillsync:serve url=<url>`; program wykrywający adres może czytać ją zamiast linii `Serwer prototypów: …`.
 4. `run.parseWarnings[]` ma `segmentCode`; czytaj go zamiast `segment` ([dashboard-contract](dashboard-contract.md)).
+5. Warstwy `core` i `core-en` mają `core_min: 2.5.0`: najpierw zaktualizuj generator, potem warstwy.
 
 ## Przejście 2.3.0 → 2.4.0
 
