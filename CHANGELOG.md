@@ -24,7 +24,7 @@ None.
 ### Changed
 
 - **Texts that `prototype` writes into the repository follow the manifest key `language`:** a project with `language: en` now gets an English commit subject before `iterate` and `restore` (`prototype <slug>: state before iteration <N>`) and an English comment in a new `project.css`; the screen title of `question add --screen` no longer follows the language of the machine. With `pl` or no key the commit subject and the comment are the same as before, and the screen title is now Polish also on a machine with `language: en`; existing files and commits are not rewritten. `<html lang>` written by `prototype init` still follows the machine key first (CORE-2500-LANG).
-- **Operating system errors in JSON and HTTP answers** of `dashboard*`, `prototype*`, `status`, `plan approve` and `spec approve` read `NAME: Description` (e.g. `EADDRINUSE: Address already in use`) instead of the text of the system. Scripts must match `status` and `code`, not the text; other modules are not changed. Not verified on a Polish Windows (CORE-2500-LANG).
+- **Operating system errors in JSON and HTTP answers** of `dashboard*`, `prototype*`, `status`, `plan approve` and `spec approve` read `NAME: Description` (e.g. `EADDRINUSE: Address already in use`) instead of the text of the system. Scripts must match `status` and `code`, not the text; other modules are not changed. The tests of the JSON text fields and of these errors pass on a Polish Windows (`pl-PL`) (CORE-2500-LANG).
 
 ## [2.4.0] - 2026-12-02
 
