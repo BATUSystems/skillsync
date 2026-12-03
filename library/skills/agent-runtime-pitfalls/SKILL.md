@@ -209,6 +209,14 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Dowód z testów jest ważny tylko, gdy bieg zaczął się po ostatniej zmianie kodu.**
   Porównuj godzinę startu w logu (`Start at` w Vitest, nagłówek logu) z `stat -c %y` plików
   z commita. Zmiana testu po biegu unieważnia dowód.
+- **Nieinteraktywna sesja ssh nie wczytuje pełnej konfiguracji powłoki**, więc w `PATH` może brakować katalogu z `node`
+  albo innym narzędziem (zaobserwowane na macOS). Testy, które go wymagają, pomijają się przy kodzie wyjścia 0 i bieg
+  wygląda na zielony. W tym samym poleceniu zdalnym ustaw `PATH` albo zmienną ze ścieżką narzędzia, zapisz w logu
+  `command -v`, a po biegu policz pominięcia z powodami; pominięcie z braku narzędzia to `NOT_RUN`, nie zaliczenie.
+- **Kopia z `git archive` nie jest checkoutem gita.** Strażnicy czytający gita (śledzone pliki, `.gitignore`) padają na
+  niej albo się pomijają niezależnie od zmiany. Takie moduły uruchom na checkoucie tego samego sha (lokalnie, klon albo
+  worktree) i zapisz oba logi; bez tego porównania nie przypisuj porażki ani zmianie, ani środowisku, a pominięć nie licz
+  jako zaliczenia.
 - **`element.click()` z evaluate nie dowodzi, że element da się kliknąć** — omija nakładki
   (panele, dialogi). W sprawdzeniu UI klikaj wskaźnikiem (chrome-devtools `click` po uid,
   CDP `Input.dispatchMouseEvent`), sprawdzaj `document.elementFromPoint` w miejscu kliku

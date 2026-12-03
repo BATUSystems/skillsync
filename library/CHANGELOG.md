@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skills `feature` (`SKILL.md`, `references/tests-baseline.md`, `references/spec.md`) and `agent-runtime-pitfalls`, PL and EN:** a checkpoint record
   after every result of a plan step and phase; message wording changes searched in tests by fragments too; compatibility criteria only for supported
   version pairs; pitfalls of `uv run --with`, time limits of long runs, runs over ssh on Windows and cleanup of remote logs.
+- **Skill `agent-runtime-pitfalls`, PL and EN:** a non-interactive ssh session may lack tools in `PATH` (tests skipped with exit code 0), and a copy
+  from `git archive` is not a git checkout (guards that read git fail or are skipped).
 
 ## [2.4.0] - 2026-12-02
 

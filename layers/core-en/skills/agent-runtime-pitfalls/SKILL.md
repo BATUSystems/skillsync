@@ -209,6 +209,14 @@ fitting the environment, fix it here instead of working around it.
 - **Test evidence is valid only when the run started after the last change of the code.**
   Compare the start time in the log (`Start at` in Vitest, the header of the log) with `stat -c %y` of the files
   of the commit. A change of the test after the run invalidates the evidence.
+- **A non-interactive ssh session does not load the full shell configuration**, so `PATH` may lack the directory with `node`
+  or another tool (observed on macOS). Tests that need it are skipped with exit code 0 and the run looks green.
+  In the same remote command set `PATH` or the variable with the path of the tool, save `command -v` in the log, and after
+  the run count the skips with their reasons; a skip for a missing tool is `NOT_RUN`, not a pass.
+- **A copy from `git archive` is not a git checkout.** Guards that read git (tracked files, `.gitignore`) fail on it or are
+  skipped regardless of the change. Run such modules on a checkout of the same sha (locally, a clone or a worktree) and save
+  both logs; without this comparison do not attribute the failure to the change or to the environment, and do not count the
+  skips as a pass.
 - **`element.click()` from evaluate does not prove that the element can be clicked** — it bypasses overlays
   (panels, dialogs). In a UI check click with a pointer (chrome-devtools `click` by uid,
   CDP `Input.dispatchMouseEvent`), check `document.elementFromPoint` at the place of the click
