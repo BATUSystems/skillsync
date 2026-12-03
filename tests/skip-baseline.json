@@ -66,7 +66,8 @@
   ],
   "linux-only-env": [
    "Linux ownership backend",
-   "process ownership backend on Linux only"
+   "process ownership backend on Linux only",
+   "the descriptions are those of Linux"
   ],
   "bsd-mktemp": [
    "BSD mktemp falls back"
@@ -1932,6 +1933,10 @@
     "category": "no-os-symlinks"
    },
    {
+    "id": "test_skillsync_oserrors.Describe.test_table_matches_this_system",
+    "category": "linux-only-env"
+   },
+   {
     "id": "test_skillsync_output_styles.ForeignFile.test_a_symlink_in_the_directory_never_makes_us_write_through_it",
     "category": "no-os-symlinks"
    },
@@ -3738,6 +3743,10 @@
     "category": "bsd-mktemp"
    },
    {
+    "id": "test_skillsync_oserrors.Describe.test_table_matches_this_system",
+    "category": "linux-only-env"
+   },
+   {
     "id": "test_skillsync_prototype.UnicodeSafetyTests.test_requirements_file_name_that_is_not_utf8_is_blocked",
     "category": "filesystem"
    },
@@ -4166,6 +4175,10 @@
    {
     "id": "test_skillsync_leakguard.ConfigPrePushHookTest.test_pre_push_under_a_zsh_hook_fails_closed_without_a_temporary_file",
     "category": "bsd-mktemp"
+   },
+   {
+    "id": "test_skillsync_oserrors.Describe.test_table_matches_this_system",
+    "category": "linux-only-env"
    },
    {
     "id": "test_skillsync_prototype.UnicodeSafetyTests.test_requirements_file_name_that_is_not_utf8_is_blocked",
@@ -4616,6 +4629,10 @@
    {
     "id": "test_skillsync_leakguard.ConfigPrePushHookTest.test_pre_push_under_a_zsh_hook_fails_closed_without_a_temporary_file",
     "category": "bsd-mktemp"
+   },
+   {
+    "id": "test_skillsync_oserrors.Describe.test_table_matches_this_system",
+    "category": "linux-only-env"
    },
    {
     "id": "test_skillsync_prototype.UnicodeSafetyTests.test_requirements_file_name_that_is_not_utf8_is_blocked",
@@ -5086,6 +5103,10 @@
    {
     "id": "test_skillsync_leakguard.ConfigPrePushHookTest.test_pre_push_under_a_zsh_hook_fails_closed_without_a_temporary_file",
     "category": "bsd-mktemp"
+   },
+   {
+    "id": "test_skillsync_oserrors.Describe.test_table_matches_this_system",
+    "category": "linux-only-env"
    },
    {
     "id": "test_skillsync_prototype.UnicodeSafetyTests.test_requirements_file_name_that_is_not_utf8_is_blocked",
