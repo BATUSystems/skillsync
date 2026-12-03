@@ -517,10 +517,11 @@ class TestRecorder:
     """Observer of `quality.run_validation` that records one attempt of a step (`started`, `line`, `finished`)."""
     __test__ = False   # not a test case for unittest/pytest discovery
 
-    def __init__(self, root, run_id, step, step_source, mask=False, junit=(), passthrough=False, allow_no_count=None, allow_skips=False, adapter=None):
+    def __init__(self, root, run_id, step, step_source, mask=False, junit=(), passthrough=False, allow_no_count=None, allow_skips=False, adapter=None, count_advice=None):
         self.root, self.run_id, self.step, self.step_source = Path(root), run_id, step, step_source
         self.mask, self.junit, self.passthrough = mask, list(junit), passthrough
         self.allow_no_count, self.allow_skips = allow_no_count, bool(allow_skips)
+        self.count_advice = count_advice   # appended to the reason of a BLOCKED run without a test counter (`node` without --format, K15)
         self.adapter, self.ctx = adapter, None   # the adapter of the tool (stage 2); dropped for the rest of the run when it raises
         self.writer = None
         self.path = None
@@ -687,6 +688,8 @@ class TestRecorder:
                 else evidence_reason('test', ran, skipped, False, self.allow_skips)
             if reason and self.allow_no_count and ran is None and not failed:
                 reason = None
+            if reason and ran is None and not failed and self.count_advice:
+                reason = f'{reason}; {self.count_advice}'
             if not reason and not failed and output:   # the count is known, so no allowance lifts it: specs of an interrupted Karma run never ran
                 reason = karma_unexecuted_reason(output)
             status = 'BLOCKED' if reason else 'PASS'
@@ -815,8 +818,11 @@ def _command(args):
         notice = adapter_notice(args.format, command, detect_tool(command), adapter, args.junit or [])
         if notice:
             print(notice, file=sys.stderr)
+        # only the automatic choice has a notice; without an adapter, for `node`, it says which --format or reporter gives a counter
+        advice = notice.removeprefix('test-run: ') if notice and adapter is None and detect_tool(command) == 'node' else None
         recorder = TestRecorder(root, run_id, step, source, mask=events.mask_setting(manifest), junit=args.junit or [], passthrough=True,
-                                 allow_no_count=args.allow_no_count, allow_skips=args.allow_skips, adapter=adapter)
+                                 allow_no_count=args.allow_no_count, allow_skips=args.allow_skips, adapter=adapter,
+                                 count_advice=advice)
         resolved = resolve_executable(command)
         warning = cmd_metachar_notice(resolved)
         if warning:

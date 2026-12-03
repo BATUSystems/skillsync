@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from fnmatch import fnmatchcase
 
 from .common import load_layer_project, read_project
 from . import plan_closure
@@ -34,6 +35,8 @@ OWNERS = ("instruction", "skill", "hook", "route", "test", "tool")
 PROPOSAL_OWNERS = OWNERS[:2] + ("docs",) + OWNERS[2:]
 RETRO_QUALITY_SINCE = "2026-11-05"  # od tego dnia UTC (rekord `final`) brak retrospektywy jest liczony w `retro`
 _RUN_ATTEMPT = re.compile(r"\.[0-9]+$")
+# Nagłówek grupy faktów w `retro-facts*.md` (`retro-quality.md`, „Fakty”): jego obecność oznacza, że retrospektywa miała sygnały.
+_RETRO_GROUP = re.compile(r"^## (?:correction|procedure|docs|question)[ \t]*$", re.MULTILINE)
 
 
 def run_identity(run_id):
@@ -99,6 +102,46 @@ def _retro_warnings(path, run_id, records, moment):
         return ["retro-quality-unverified: could not read the sibling run file, so the missing retrospective "
                 "is not certain"]
     return ["retro-quality-missing: run has no retro-quality PASS record before final"]
+
+
+def _facts_have_signals(path):
+    """Czy zwykły plik faktów ma nagłówek grupy. Plik nieczytelny, za duży albo niebędący zwykłym plikiem nie rozstrzyga (False)."""
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_METADATA:
+            return False
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            return _RETRO_GROUP.search(handle.read(MAX_METADATA)) is not None
+    except OSError:
+        return False
+
+
+def _retro_file_warnings(path, run_id, records):
+    """K12: ostrzeżenie, gdy retrospektywa miała sygnały, a w `.skillsync/runs/<run_id>/` brakuje `retro-signals.json` albo
+    `retro-decisions.json`. Sygnały: dowód `retro-review*.md` rekordu `retro-quality` PASS zamykanego przebiegu albo nagłówek grupy
+    w `retro-facts*.md` w jego katalogu. Gdy nic na nie nie wskazuje (także: pliki nieczytelne), ostrzeżenia nie ma. `path` to rekord
+    przebiegu z `_store_path`; treść plików nie trafia do komunikatu."""
+    folder = path.parent / run_id
+    if os.path.islink(folder):
+        return []
+    signals = any(fnmatchcase(item["path"].rsplit("/", 1)[-1], "retro-review*.md")
+                  for record in records
+                  if isinstance(record, dict) and record.get("step") == "retro-quality" and record.get("status") == "PASS"
+                  and isinstance(record.get("evidence"), list)
+                  for item in record["evidence"] if isinstance(item, dict) and isinstance(item.get("path"), str))
+    if not signals:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            names = []
+        signals = any(_facts_have_signals(folder / name) for name in names if fnmatchcase(name, "retro-facts*.md"))
+    if not signals:
+        return []
+    missing = [name for name in ("retro-signals.json", "retro-decisions.json") if not os.path.isfile(folder / name)]
+    if not missing:
+        return []
+    return [f"retro-files-missing: the retrospective of this run had signals but .skillsync/runs/{run_id}/ has no "
+            f"{' and no '.join(missing)}; write them as retro-quality.md describes"]
 
 
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"
@@ -508,6 +551,7 @@ def _checkpoint_locked(args):
     warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
     if record.get("final") is True:
         warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
+        warnings += _retro_file_warnings(path, args.run_id, data["checkpoints"])
         from . import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
         warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id)]
     _write(path, data)
