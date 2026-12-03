@@ -166,6 +166,9 @@
  "proto.page.login.tooMany": "Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.",
  "proto.page.login.tooShort": "Nowe hasło musi mieć co najmniej 10 znaków.",
  "proto.page.login.weak": "Hasło jest za słabe albo równe obecnemu.",
+ "proto.q.screen": "Ekran s{number}",
+ "proto.repo.commitMessage": "prototyp {slug}: stan przed iteracją {number}",
+ "proto.repo.projectCss": "/* Style projektu — ten plik nie jest nadpisywany przez sync ani migrate */",
  "proto.srv.acl.noHelper": "ACL Windows: brak pomocnika winacl w tej kopii serwera; plik {path} może być czytelny dla innych użytkowników tego komputera",
  "proto.srv.audit.notRegular": "audit.jsonl nie jest zwykłym plikiem",
  "proto.srv.audit.runDir": "katalog run/ {problem}",
@@ -227,6 +230,5 @@
  "proto.srv.warn.privilegedAccount": "konto {login} ({role}) do pierwszego logowania chroni tylko wspólne hasło domyślne; rozważ --password-prompt",
  "proto.srv.warn.publicRead": "prototypy i komentarze są widoczne bez logowania dla każdego, kto zna adres, i nie są maskowane (sekret wpisany w komentarz albo odpowiedź zobaczy każdy)",
  "proto.srv.writing.many": "Agent jeszcze pisze ekrany: {slugs} (do {time}). Nic nie zapisano; akceptacja wróci, gdy skończy.",
- "proto.srv.writing.one": "Agent jeszcze pisze ekrany tego prototypu (do {time}). Akceptacja wróci, gdy skończy.",
- "proto.q.screen": "Ekran s{number}"
+ "proto.srv.writing.one": "Agent jeszcze pisze ekrany tego prototypu (do {time}). Akceptacja wróci, gdy skończy."
 }

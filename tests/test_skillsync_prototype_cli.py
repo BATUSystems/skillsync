@@ -15,6 +15,9 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -697,6 +700,69 @@ class SpriteFixture(PrototypeFixture):
 
     def migrate(self, *args, code=0):
         return self.proto('migrate', 'demo', '--assets', str(self.assets), *args, code=code)
+
+
+class ProjectCssLanguageTests(SpriteFixture):
+    """CORE-2500 K2/K4: the comment of a new `project.css` takes the language of the manifest, never of the machine."""
+
+    # the bytes 2.4.0 wrote
+    POLISH = b'/* Style projektu \xe2\x80\x94 ten plik nie jest nadpisywany przez sync ani migrate */\n'
+    ENGLISH = b'/* Project styles \xe2\x80\x94 sync and migrate do not overwrite this file */\n'
+
+    def set_languages(self, manifest, machine):
+        self.manifest.pop('language', None)
+        if manifest:
+            self.manifest['language'] = manifest
+        self.save()
+        data = yaml.safe_load(self.machine_config.read_text(encoding='utf-8'))
+        data['language'] = machine
+        self.machine_config.write_text(yaml.safe_dump(data, sort_keys=False), encoding='utf-8')
+
+    def css(self, slug='demo'):
+        return (self.proto_dir(slug) / 'project.css').read_bytes()
+
+    def test_init_and_migrate_write_the_language_of_the_manifest(self):
+        for slug, manifest, machine, expected in (('a', None, 'en', self.POLISH), ('b', 'pl', 'en', self.POLISH),
+                                                  ('c', 'en', 'pl', self.ENGLISH)):
+            with self.subTest(manifest=manifest, machine=machine):
+                self.set_languages(manifest, machine)
+                self.init(slug)
+                self.assertEqual(self.css(slug), expected)
+                (self.proto_dir(slug) / 'project.css').unlink()
+                self.proto('migrate', slug, '--assets', str(self.assets))
+                self.assertEqual(self.css(slug), expected)
+
+    def test_migrate_compares_the_acceptances_with_the_bytes_it_writes(self):
+        from skillsync_workflow import prototype as generator
+        self.set_languages('en', 'pl')
+        directory = self.prepare(project_css=False)
+        with mock.patch.object(generator, '_acceptance_lost', wraps=generator._acceptance_lost) as compared:
+            report = generator.migrate_prototype(self.root, self.manifest, self.layerset(), 'demo', assets=str(self.assets))
+        self.assertEqual(report['status'], 'PASS', report)
+        self.assertEqual((directory / 'project.css').read_bytes(), self.ENGLISH)
+        self.assertEqual(compared.call_args[0][6]['project.css'], self.ENGLISH)
+
+    def assert_a_switch_keeps_the_file_and_the_acceptances(self, first, second, kept):
+        from skillsync_workflow import prototype_server as ps
+        self.set_languages(first, second)
+        directory = self.prepare(accept=False)
+        self.migrate()   # the head and the engine are current before the acceptance
+        hashes = ps.screen_hashes(str(directory))['screens']
+        accept = {'id': 'op-0001', 'type': 'accept', 'at': '2026-11-05T10:00:00.000Z', 'by': 'ala@example.pl',
+                  'payload': {'scope': 'project', 'screens': dict(hashes), 'iteration': 1, 'via': 'ui'}}
+        (directory / 'comments.json').write_text(v2_log('demo', [accept]), encoding='utf-8')
+        self.set_languages(second, first)
+        before = self.proto('list')['prototypes'][0]['acceptance']
+        self.assertEqual((before['accepted'], before['stale']), (2, 0), 'control: accepted')
+        self.assertEqual(self.migrate()['acceptance']['lost'], 0)
+        self.assertEqual(self.proto('list')['prototypes'][0]['acceptance'], before)
+        self.assertEqual((directory / 'project.css').read_bytes(), kept)
+
+    def test_a_switch_from_pl_to_en_keeps_the_polish_file_and_the_acceptances(self):
+        self.assert_a_switch_keeps_the_file_and_the_acceptances('pl', 'en', self.POLISH)
+
+    def test_a_switch_from_en_to_pl_keeps_the_english_file_and_the_acceptances(self):
+        self.assert_a_switch_keeps_the_file_and_the_acceptances('en', 'pl', self.ENGLISH)
 
 
 class SpriteMigrateTests(SpriteFixture):

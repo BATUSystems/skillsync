@@ -65,8 +65,8 @@ GENERATED_FILES = ('tokens.css', 'theme.css')
 APP_CSS = 'app-theme.css'   # generated only with `prototype.theme.app_css`: a header line, then the bytes of the application stylesheet
 APP_CSS_LINK = '<link rel="stylesheet" href="app-theme.css">'
 # `project.css` belongs to the project: `init` creates it, `sync` and `migrate` never change an existing one.
+# Its comment (`_project_css_text`) is written into the repository, so it takes the language of the manifest only.
 PROJECT_CSS = 'project.css'
-PROJECT_CSS_TEXT = '/* Style projektu — ten plik nie jest nadpisywany przez sync ani migrate */\n'
 PROJECT_CSS_LINK = '<link rel="stylesheet" href="project.css">'
 MAX_PROTOTYPE_JSON = 64 * 1024
 MAX_SCAN_BYTES = 2 * 1024 * 1024
@@ -795,6 +795,11 @@ def _typed_language(manifest):
     """The language of what the author types or pastes (the `line` of the chat offer, `specLine`, `answerLine`; O2 A): the key of the
     machine, else the manifest's, else `pl`, without a flag. The gallery and the content of the repo keep `settings['language']` (K10)."""
     return i18n.effective_language(manifest)[0]
+
+
+def _project_css_text(language):
+    """The content of a new `project.css`; `language` is the one of the manifest (`settings['language']`)."""
+    return _text(language, 'proto.repo.projectCss') + '\n'
 
 
 def _human_language(manifest, args=None):
@@ -1542,7 +1547,7 @@ def init_prototype(root, manifest, layerset, slug, requirements, title=None, ass
         for name in STATIC_FILES:
             shutil.copyfile(paths[f'repo/{name}'], staging / name)
         contents = dict(rendered)
-        contents[PROJECT_CSS] = PROJECT_CSS_TEXT
+        contents[PROJECT_CSS] = _project_css_text(settings['language'])
         contents['prototype.json'] = json.dumps(metadata, ensure_ascii=False, indent=2) + '\n'
         for name, content in contents.items():
             with open(staging / name, 'x', encoding='utf-8', newline='\n') as handle:
@@ -2786,6 +2791,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
             raise PrototypeError(f'{name}: {reason} (nothing was written)')
         engine_plan[name] = (source, current)
     create_project_css = not os.path.lexists(directory / PROJECT_CSS)
+    project_css = _project_css_text(settings['language']).encode('utf-8')   # the write and the acceptance comparison use these bytes
     locked, link_status = add_project_css_link(locked)
     if link_status == 'no_head':
         warnings.append('index.html has no <head>; project.css link not added')
@@ -2850,7 +2856,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
         record(5, 'copy_engine', target)
     if create_project_css:
         if not dry_run:
-            server.atomic_write_bytes(directory / PROJECT_CSS, PROJECT_CSS_TEXT.encode('utf-8'))
+            server.atomic_write_bytes(directory / PROJECT_CSS, project_css)
         record(5, 'create_project_css', directory / PROJECT_CSS)
     if without_script != html:
         record(5, 'remove_comments_script', directory / 'index.html')
@@ -2898,7 +2904,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
     report['result'] = 'already_migrated' if already and not changed else 'migrated'
     extra_files = dict(theme_changed)
     if create_project_css:
-        extra_files[PROJECT_CSS] = PROJECT_CSS_TEXT.encode('utf-8')
+        extra_files[PROJECT_CSS] = project_css
     report['acceptance'] = _acceptance_lost(directory, slug, hashes_before, paths, locked, warnings, extra_files or None)
     report['steps'] = steps
     report['files'] = sorted(set(changed))
@@ -3204,7 +3210,6 @@ def login_link_prototype(root, manifest, args):
 
 # ── Iterations, restore, agent operations, merge (F2) ────────────────────────
 
-COMMIT_MESSAGE = 'prototyp {slug}: stan przed iteracją {number}'
 _GIT_IN_PROGRESS = ('MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD')
 
 
@@ -3226,9 +3231,10 @@ def _git_output(process):
     return text[-600:] or f'exit {process.returncode}'
 
 
-def commit_before_iteration(repo, directory, slug, number):
+def commit_before_iteration(repo, directory, slug, number, language):
     """K40: commit of `<root>/<slug>/` before freezing iteration `number` (flag
     `prototype.commit_before_iteration`).  Returns `(sha or None, warnings)`.
+    The subject stays in the history of the repository: `language` is the one of the manifest.
 
     `git -C <project>` with a pathspec relative to the project: `status --porcelain --` detects
     changes (untracked files too), `add -A --` (`.gitignore` respected, so the prototype
@@ -3270,7 +3276,7 @@ def commit_before_iteration(repo, directory, slug, number):
     staged = _git(repo, ['diff', '--cached', '--quiet', '--', pathspec], timeout=60)
     if staged is not None and staged.returncode == 0:
         return None, []
-    message = COMMIT_MESSAGE.format(slug=slug, number=number)
+    message = _text(language, 'proto.repo.commitMessage', slug=slug, number=number)
     commit = _git(repo, ['commit', '--only', '-m', message, '--', pathspec], timeout=600)
     if commit is None or commit.returncode != 0:
         raise PrototypeError(f'git commit failed: {_git_output(commit)} (nothing frozen)')
@@ -3315,7 +3321,7 @@ def _commit_hook(settings, repo, directory, slug, warnings):
         return None
 
     def before_freeze(number):
-        sha, extra = commit_before_iteration(repo, directory, slug, number)
+        sha, extra = commit_before_iteration(repo, directory, slug, number, settings['language'])
         warnings.extend(extra)
         return sha
     return before_freeze
@@ -5030,7 +5036,7 @@ def _parse_question_ref(value):
 
 def _parse_question_screen(value, language='pl'):
     """`--screen <slug>#s<N>` -> a ref with the absolute path of the screen on the prototype server (`/<slug>/index.html#sN`): the page of the
-    experts renders it as a link to that screen; its title is a text for a human (`language`, stored with the question). Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
+    experts renders it as a link to that screen; its title is stored in `questions.json` of the repository (`language`: the one of the manifest). Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
     (`fullmatch`, so no trailing newline); anything else is refused."""
     match = re.fullmatch(r'([^#]*)#s([0-9]+)', value)
     if not match or not server.SLUG_RE.fullmatch(match.group(1)) or len(f'/{match.group(1)}/index.html#s{match.group(2)}') > server.MAX_QUESTION_REF_HREF:
@@ -5070,8 +5076,7 @@ def add_question(root, manifest, args):
     _public, public_error = public_url_of(settings)
     if public_error:
         return _question_fail('invalid_public_url', public_error, status='BLOCKED')
-    screen_language = _human_language(manifest, args)
-    refs = [_parse_question_ref(value) for value in args.ref or []] + [_parse_question_screen(value, screen_language) for value in getattr(args, 'screen', None) or []]
+    refs = [_parse_question_ref(value) for value in args.ref or []] + [_parse_question_screen(value, settings['language']) for value in getattr(args, 'screen', None) or []]
     if len(refs) > server.MAX_QUESTION_REFS:
         return _question_fail('too_many_refs', f'--ref and --screen together: at most {server.MAX_QUESTION_REFS}')
     options = _parse_question_options(args.option)
