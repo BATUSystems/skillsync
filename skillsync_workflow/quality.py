@@ -34,6 +34,7 @@ from .specs import specs_findings, specs_info
 from . import tools_route
 from . import claude_manifest
 from . import linkage
+from . import knowledge_budget
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
@@ -741,14 +742,15 @@ def _layer_lessons(layerset, kind, key):
     return selected
 
 
-def knowledge_records(root, library, kind, manifest=None):
+def knowledge_records(root, library, kind, manifest=None, layers=True):
     """`(record, base)` pairs in routing order: layer lessons, then the directories in the order of the setting
     (inside a directory the order of its `index.yaml`). `base` is the coordinate base of the record's `paths`
-    (None = the project root); a directory without `index.yaml` is skipped (its repository may not be checked out)."""
+    (None = the project root); a directory without `index.yaml` is skipped (its repository may not be checked out).
+    `layers=False` leaves out the layer lessons (`route` adds them itself to know the origin of a lesson)."""
     key = KNOWLEDGE_SOURCES[kind][0]
     place = 'domain' if kind == 'domain' else 'lessons'
     selected = []
-    if kind == 'lesson':
+    if kind == 'lesson' and layers:
         selected.extend((record, None) for record in _layer_lessons(library, kind, key))
     listed = knowledge_is_listed(root, manifest, library, place)
     for directory, base in knowledge_locations(root, manifest, library, place):
@@ -819,19 +821,31 @@ def route(root, manifest, library, files, topics, tools_all=False, tools_history
     selected = routed
     cache = {}
 
-    def relevant(record, base):
+    def by_paths(record, base):
         if base not in cache:
             cache[base] = knowledge_coordinates(Path(root).resolve(), base, files)
-        return bool(set(topics) & set(record.get('tags', [])) or any(matches(f, record.get('paths', [])) for f in cache[base]))
-    lessons = [record for record, base in knowledge_records(root, library, 'lesson', manifest) if relevant(record, base)]
-    domain = [record for record, base in knowledge_records(root, library, 'domain', manifest)
+        return any(matches(f, record.get('paths', [])) for f in cache[base])
+
+    def relevant(record, base):
+        return bool(set(topics) & set(record.get('tags', [])) or by_paths(record, base))
+    # origin of a lesson passed explicitly: layer lessons first, then every lesson of `workflow.knowledge.lessons` (CORE-2500-KNOWPRUNE)
+    lesson_records = ([(record, None, False) for record in _layer_lessons(library, 'lesson', KNOWLEDGE_SOURCES['lesson'][0])]
+                      + [(record, base, True) for record, base in knowledge_records(root, library, 'lesson', manifest, layers=False)])
+    candidates = [({**record, 'bytes': knowledge_budget.record_bytes(record['path'])}, not by_paths(record, base),
+                   len(set(topics) & set(record.get('tags', []))), project)
+                  for record, base, project in lesson_records if relevant(record, base)]
+    budgets, _ = knowledge_budget.read_budgets(config)   # problems are reported by `doctor`, `route` stays silent
+    lessons, omitted = knowledge_budget.prune_tag_lessons(candidates, budgets['tag_lessons'], budgets['tag_lessons_bytes'])
+    domain = [{**record, 'bytes': knowledge_budget.record_bytes(record['path'])}
+              for record, base in knowledge_records(root, library, 'domain', manifest)
               if record.get('load') == 'bootstrap' or 'domain' in topics or relevant(record, base)]
     return {'status': 'NOT_RUN', 'files': files, 'topics': topics, 'routes': selected, 'skipped': skipped,
-            'lessons': lessons, 'domain': domain, 'delivery': delivery_info(manifest),
+            'lessons': lessons, 'domain': domain, 'size': knowledge_budget.size_summary(domain, lessons), 'lessons_omitted': omitted,
+            'delivery': delivery_info(manifest),
             'ceremony': ceremony_info(manifest), 'specs': specs_info(root, manifest),
             **tools_route.tools_section(root, library, files, topics, everything=tools_all, history=tools_history),
             **linkage.report_fields(root, manifest, library),   # only when the skills of the manifest are not linked (CORE-1150-UNLINKED)
-            'note': 'Context selection only; instructions, lessons and domain records were not executed'}
+            'note': 'Context selection only; instructions, lessons and domain records were not executed' + knowledge_budget.omitted_note(omitted)}
 
 
 def _tree_hash(path):
