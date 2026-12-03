@@ -7,13 +7,17 @@ A skip outside the baseline is a FAIL: a test that quietly stopped running must 
     python scripts/check_skips.py run.log --system ubuntu-latest --mode copy
     python scripts/check_skips.py run.log --emit        # print the baseline entries for this run
     python scripts/check_skips.py run.log --partial     # a shard or a selected set of modules: only a count of the entries not met
+    cat run1.log run2.log | python scripts/check_skips.py --partial   # several runs in one input
+
+Several runs: a run ends with the first OK/FAILED line after its "Ran N tests" line. Every run is checked on its own (collected tests, skip count against
+its summary) and the verdict covers the skips of all of them; test results or a "Ran" line after the last complete run mean an interrupted run.
 
 Baseline: `{"baselines": {"<system>/<mode>": [{"id": ..., "category": ...}, ...] | null}, "categories": {...}}`.
 `null` = not measured yet (the first CI run on that runner): a warning and exit 0.
 Optional top-level `"environment_categories"`: categories (names from `"categories"`) whose skips depend on the machine, e.g. `needs-git-2-48`; such a skip is allowed on every key without an entry.
 
 Exit codes: 0 = within the baseline (or `null`), 1 = FAIL (skip outside the baseline or with another reason),
-2 = unusable input (bad JSON, missing key, no test results, skip count differs from the summary).
+2 = unusable input (bad JSON, missing key, no test results, skip count differs from the summary in any run, interrupted run).
 Standard library only.
 """
 import argparse
@@ -75,6 +79,42 @@ def parse_skips(text):
     return skips, ran, summary_skipped
 
 
+def split_runs(text):
+    """Return `(runs, tail)`: `runs` = the text of every complete run (up to its OK/FAILED line after "Ran N tests"), `tail` = the rest."""
+    runs, lines, counted = [], [], False
+    for line in text.splitlines():
+        lines.append(line)
+        if RAN.match(line):
+            counted = True
+        elif counted and SUMMARY.match(line):
+            runs.append('\n'.join(lines))
+            lines, counted = [], False
+    return runs, '\n'.join(lines)
+
+
+def read_runs(text):
+    """Return `(skips, tests_ran, number_of_runs)` of all runs in the input; InputError when any run cannot be judged."""
+    runs, tail = split_runs(text)
+    if not runs:
+        runs = [text]   # no complete run: the checks below say what is missing
+    elif any(RAN.match(line) or ID_LINE.match(line) for line in tail.splitlines()):
+        raise InputError('test results after the last complete run (interrupted run?)')
+    skips, total = [], 0
+    for number, run in enumerate(runs, 1):
+        where = f'run {number} of {len(runs)}: ' if len(runs) > 1 else ''
+        found, ran, summary_skipped = parse_skips(run)
+        if not ran:
+            raise InputError(f'{where}no "Ran N tests" line in the input: zero collected tests is not a result')
+        if summary_skipped is None:
+            raise InputError(f'{where}no OK/FAILED summary line in the input (run interrupted?)')
+        if summary_skipped != len(found):
+            raise InputError(f'{where}the summary says skipped={summary_skipped}, the lines show {len(found)}: the log is cut or '
+                             'a result line was not recognised')
+        skips.extend(found)
+        total += ran
+    return skips, total, len(runs)
+
+
 def load_baseline(path):
     try:
         data = json.loads(Path(path).read_text(encoding='utf-8'))
@@ -119,19 +159,13 @@ def default_mode():
 def judge(text, baseline, key, partial=False):
     """Return `(exit_code, report_lines)`. `partial`: the log covers only some test modules (a shard, a selected set), so baseline entries
     that did not skip are expected and reported as one count; a skip outside the baseline still fails."""
-    skips, ran, summary_skipped = parse_skips(text)
-    if not ran:
-        raise InputError('no "Ran N tests" line in the input: zero collected tests is not a result')
-    if summary_skipped is None:
-        raise InputError('no OK/FAILED summary line in the input (run interrupted?)')
-    if summary_skipped != len(skips):
-        raise InputError(f'the summary says skipped={summary_skipped}, the lines show {len(skips)}: the log is cut or '
-                         'a result line was not recognised')
+    skips, ran, runs = read_runs(text)
     if key not in baseline['baselines']:
         known = ', '.join(sorted(baseline['baselines'])) or 'none'
         raise InputError(f'no baseline key "{key}" (known: {known}); add it, with null if not measured yet')
     allowed = baseline['baselines'][key]
-    lines = [f'[skips] {key}: {len(skips)} skipped of {ran} tests']
+    lines = [f'[skips] {key}: {len(skips)} skipped of {ran} tests' + (f' in {runs} runs' if runs > 1 else '')]
+    skips = list(dict.fromkeys(skips))   # the same test skipped in two runs is named once
     if allowed is None:
         lines.append(f'[warn] baseline "{key}" is null (not measured yet): skips are NOT enforced. Measure with '
                      '`--emit` after the first CI run and put the list in the baseline.')
