@@ -40,7 +40,7 @@ from pathlib import Path
 
 import yaml
 
-from . import dashboard_worktrees, i18n, layers, pathfmt
+from . import dashboard_worktrees, i18n, layers, oserrors, pathfmt
 
 SCHEMA = 1
 SCHEMA_TABS = 2
@@ -254,7 +254,7 @@ def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, 
         return path
     except OSError as error:
         if warn:
-            warn(f"the server state file was not written ({error.strerror or error}); `dashboard url` will not recognise this server")
+            warn(f"the server state file was not written ({oserrors.describe(error)}); `dashboard url` will not recognise this server")
         return None
 
 
@@ -737,7 +737,7 @@ def _main_manifest(project, root, manifest):
     try:   # always read now: a running server must see a manifest that broke after its start
         return read_project(main)[1]
     except Exception as error:  # noqa: BLE001 - fail closed, one rule for the server and the command
-        raise ValueError(f"manifest of the main checkout: {' '.join(str(error).split())[:200]}") from error
+        raise ValueError(f"manifest of the main checkout: {' '.join(oserrors.describe(error, paths=True).split())[:200]}") from error
 
 
 def worktree_settings(project, root, manifest) -> dict:
@@ -859,7 +859,7 @@ def blocked_report(args, code: str, key: str, lang: str | None = None, /, **para
 
 def raw_text(error) -> str:
     """One line of at most 300 characters of an error text (a system or library message, not a sentence of the catalog)."""
-    return " ".join(str(error).split())[:300]
+    return " ".join(oserrors.describe(error, paths=True).split())[:300]
 
 
 def _own_tab(tabs, tab_id):

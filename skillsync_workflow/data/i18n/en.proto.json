@@ -164,6 +164,9 @@
  "proto.page.login.tooMany": "Too many failed attempts. Try again in {seconds} s.",
  "proto.page.login.tooShort": "The new password must be at least 10 characters long.",
  "proto.page.login.weak": "The password is too weak or equal to the current one.",
+ "proto.q.screen": "Screen s{number}",
+ "proto.repo.commitMessage": "prototype {slug}: state before iteration {number}",
+ "proto.repo.projectCss": "/* Project styles — sync and migrate do not overwrite this file */",
  "proto.srv.acl.noHelper": "Windows ACL: the winacl helper is missing in this copy of the server; the file {path} may be readable by other users of this computer",
  "proto.srv.audit.notRegular": "audit.jsonl is not a regular file",
  "proto.srv.audit.runDir": "the run/ directory {problem}",
@@ -225,6 +228,5 @@
  "proto.srv.warn.privilegedAccount": "account {login} ({role}) is protected only by the shared default password until its first login; consider --password-prompt",
  "proto.srv.warn.publicRead": "prototypes and comments are visible to anyone who knows the address, without logging in, and are not masked (a secret typed into a comment or an answer is seen by everyone)",
  "proto.srv.writing.many": "The agent is still writing screens: {slugs} (until {time}). Nothing was saved; acceptance will be available again when it finishes.",
- "proto.srv.writing.one": "The agent is still writing the screens of this prototype (until {time}). Acceptance will be available again when it finishes.",
- "proto.q.screen": "Screen s{number}"
+ "proto.srv.writing.one": "The agent is still writing the screens of this prototype (until {time}). Acceptance will be available again when it finishes."
 }

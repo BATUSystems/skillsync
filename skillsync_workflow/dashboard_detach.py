@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import dashboard_ports, dashboard_token, dashboard_worktrees, i18n, pathfmt, servers
+from . import dashboard_ports, dashboard_token, dashboard_worktrees, i18n, oserrors, pathfmt, servers
 
 READY_TIMEOUT_S = 30.0       # the wait for the page of the started server
 READY_POLL_S = 0.2
@@ -256,14 +256,14 @@ def serve_detached(args, argv=None, popen=subprocess.Popen, timeout: float = REA
         before = {_identity(item) for item in running_here(plan)}
         log_path, log = open_log(plan.root, rotate=not before)
     except OSError as error:
-        return blocked("detach_failed", "srv.detach.noLog", reason=" ".join(str(error).split())[:300])
+        return blocked("detach_failed", "srv.detach.noLog", reason=" ".join(oserrors.describe(error, paths=True).split())[:300])
     command = child_command(list(argv if argv is not None else sys.argv))
     environment = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         with log:
             child, tied = start_server(popen, command, os.name == "nt", stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=environment)
     except OSError as error:
-        return blocked("detach_failed", "srv.detach.noStart", reason=" ".join(str(error).split())[:300])
+        return blocked("detach_failed", "srv.detach.noStart", reason=" ".join(oserrors.describe(error, paths=True).split())[:300])
     windows = os.name == "nt"
 
     parent = functools.lru_cache(maxsize=None)(parent_pid)

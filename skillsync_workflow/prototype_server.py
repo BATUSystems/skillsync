@@ -64,6 +64,49 @@ try:  # Windows
 except ImportError:
     msvcrt = None
 
+try:   # English text of an OSError (`oserrors`): loaded like `winacl` below; a copy without the package gets the fallback
+    _oserrors = importlib.import_module('.oserrors', __package__) if __package__ else None
+except ImportError:
+    _oserrors = None
+
+if _oserrors is not None:
+    own_os_error = _oserrors.own_error
+    os_error_text = _oserrors.describe
+else:   # a copy without the package: no table of descriptions here, only the name of the error and `operating system error`
+    class _OwnMessage(object):
+        pass
+
+    def own_os_error(number, message, filename=None):
+        """As `oserrors.own_error`."""
+        base = type(OSError(number, message))
+        kind = type(base.__name__, (_OwnMessage, base), {})
+        return kind(number, message) if filename is None else kind(number, message, filename)
+
+    def os_error_text(error, paths=False):
+        """As `oserrors.describe`, without the descriptions."""
+        if not isinstance(error, OSError):
+            return str(error)
+        if isinstance(error, _OwnMessage):
+            return str(error.strerror) if not paths and error.strerror else str(error)
+        if type(error).__module__ == 'ssl':
+            return str(error)
+        if type(error).__name__ in ('gaierror', 'herror'):
+            return 'name resolution failed (code %s)' % error.errno
+        if error.errno is None:
+            return str(error)
+        name = errno.errorcode.get(error.errno)
+        if name and name.startswith('WSAE') and hasattr(errno, name[3:]):
+            name = name[3:]
+        text = '%s: operating system error' % name if name else 'errno %s: operating system error' % error.errno
+        winerror = getattr(error, 'winerror', None)
+        if winerror is not None and winerror != error.errno:
+            text += ' (WinError %s)' % winerror
+        if paths and error.filename is not None:
+            text += ': %r' % (error.filename,)
+            if error.filename2 is not None:
+                text += ' -> %r' % (error.filename2,)
+        return text
+
 try:   # private files on Windows (ACL). A dynamic import on purpose: this module stays stand-alone (no static import of the
     # package, see `CompatibilityTests`); copied alone, or run as a script, `__package__` is empty and the helper is absent
     _winacl = importlib.import_module('.winacl', __package__) if __package__ else None
@@ -249,6 +292,8 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.tooShort": "The new password must be at least 10 characters long.",
   "proto.page.login.weak": "The password is too weak or equal to the current one.",
   "proto.q.screen": "Screen s{number}",
+  "proto.repo.commitMessage": "prototype {slug}: state before iteration {number}",
+  "proto.repo.projectCss": "/* Project styles — sync and migrate do not overwrite this file */",
   "proto.srv.acl.noHelper": "Windows ACL: the winacl helper is missing in this copy of the server; the file {path} may be readable by other users of this computer",
   "proto.srv.audit.notRegular": "audit.jsonl is not a regular file",
   "proto.srv.audit.runDir": "the run/ directory {problem}",
@@ -481,6 +526,8 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.tooShort": "Nowe hasło musi mieć co najmniej 10 znaków.",
   "proto.page.login.weak": "Hasło jest za słabe albo równe obecnemu.",
   "proto.q.screen": "Ekran s{number}",
+  "proto.repo.commitMessage": "prototyp {slug}: stan przed iteracją {number}",
+  "proto.repo.projectCss": "/* Style projektu — ten plik nie jest nadpisywany przez sync ani migrate */",
   "proto.srv.acl.noHelper": "ACL Windows: brak pomocnika winacl w tej kopii serwera; plik {path} może być czytelny dla innych użytkowników tego komputera",
   "proto.srv.audit.notRegular": "audit.jsonl nie jest zwykłym plikiem",
   "proto.srv.audit.runDir": "katalog run/ {problem}",
@@ -4760,7 +4807,7 @@ def plan_restore(directory, fold, screen, source_number):
         current = read_raw_index(directory)
         source = read_raw_index(source_dir)
     except OSError as error:
-        raise PrototypeServerError(409, 'screen_missing', 'index.html cannot be read (%s)' % error)
+        raise PrototypeServerError(409, 'screen_missing', 'index.html cannot be read (%s)' % os_error_text(error, paths=True))
     current_spans, source_spans = section_spans(current), section_spans(source)
     current_record, current_ambiguous = _screen_records(current_spans, screen)
     source_record, source_ambiguous = _screen_records(source_spans, screen)
@@ -5249,7 +5296,7 @@ def _iterate_after_recovery(store, directory, by, before_freeze, recovery, warni
     try:
         info = collect_proto_ids(read_raw_index(directory))
     except OSError as error:
-        raise PrototypeServerError(409, 'screen_missing', 'index.html cannot be read (%s)' % error)
+        raise PrototypeServerError(409, 'screen_missing', 'index.html cannot be read (%s)' % os_error_text(error, paths=True))
     if not info['ok']:
         raise IdsCheckFailed(info, 'ids --check fails: run skillsync prototype ids --fix first')
     snapshot = store.snapshot()
@@ -6919,7 +6966,7 @@ def link_directory_problem(path):
     except FileNotFoundError:
         return 'missing'
     except OSError as error:
-        return 'cannot stat (%s)' % (error.strerror or error.__class__.__name__)
+        return 'cannot stat (%s)' % (os_error_text(error) or error.__class__.__name__)
     if stat.S_ISLNK(info.st_mode):
         return 'is a symlink'
     if not stat.S_ISDIR(info.st_mode):
@@ -6947,7 +6994,7 @@ def link_prepare_run_dir(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             _link_make_private_dir(path)
         except OSError as error:
-            return 'cannot create (%s)' % (error.strerror or error.__class__.__name__)
+            return 'cannot create (%s)' % (os_error_text(error) or error.__class__.__name__)
         problem = link_directory_problem(path)
     if problem is None:
         # The directory ignores itself in git (like a virtualenv), so no tracked/ignored setup is needed.
@@ -6977,7 +7024,7 @@ def link_login_dir(run_dir, create=False):
         except FileExistsError:
             pass
         except OSError as error:
-            raise LoginLinkError('run_dir_unsafe', tr('proto.srv.link.cannotCreate', path=path, reason=error.strerror or error))
+            raise LoginLinkError('run_dir_unsafe', tr('proto.srv.link.cannotCreate', path=path, reason=os_error_text(error)))
         problem = link_directory_problem(path)
     if problem is not None:
         raise LoginLinkError('run_dir_unsafe', tr('proto.srv.link.loginDirUnsafe', problem=problem, path=path))
@@ -7273,7 +7320,7 @@ def link_issue(run_dir, login, path, now=None, ttl=LINK_TTL_DEFAULT, instance=No
         os.rename(temporary, final)
     except OSError as error:
         _link_unlink(temporary)
-        raise LoginLinkError('run_dir_unsafe', tr('proto.srv.link.cannotWriteToken', reason=error.strerror or error.__class__.__name__))
+        raise LoginLinkError('run_dir_unsafe', tr('proto.srv.link.cannotWriteToken', reason=os_error_text(error) or error.__class__.__name__))
     return token, expires
 
 
@@ -7366,6 +7413,11 @@ def _link_audit_clipped(value):
     return value
 
 
+def _failure_text(error):
+    """The text of an OSError without a path; the class name for any other error (or an empty text)."""
+    return (os_error_text(error) if isinstance(error, OSError) else '') or error.__class__.__name__
+
+
 def link_audit_problem(run_dir, lock_timeout=None):
     """None when the audit can take a line now as far as its size goes, else the reason (it is full and cannot be set aside)."""
     path = os.path.join(run_dir, LINK_AUDIT_FILE)
@@ -7373,7 +7425,7 @@ def link_audit_problem(run_dir, lock_timeout=None):
         with FileLock(path + LOCK_SUFFIX, LOCK_TIMEOUT if lock_timeout is None else lock_timeout, 0o600):
             _link_audit_rotate(path)
     except (OSError, PrototypeServerError) as error:
-        return tr('proto.srv.audit.runDir', problem=getattr(error, 'strerror', None) or error.__class__.__name__)
+        return tr('proto.srv.audit.runDir', problem=_failure_text(error))
     return None
 
 
@@ -7408,7 +7460,7 @@ def _link_audit_line(descriptor, data, size):
         while left:
             written = os.write(descriptor, left)
             if written <= 0:
-                raise OSError(errno.EIO, 'no progress while writing the audit line')
+                raise own_os_error(errno.EIO, 'no progress while writing the audit line')
             left = left[written:]
         os.fsync(descriptor)
     except OSError:
@@ -7720,7 +7772,7 @@ class PrototypeApp(object):
             self.state_file = link_write_state(run_dir, state)
         except (OSError, UnicodeEncodeError) as error:
             self.warnings.append(tr('proto.srv.link.stateFailed', path=run_dir,
-                                    reason=getattr(error, 'strerror', None) or error.__class__.__name__))
+                                    reason=_failure_text(error)))
             return
         self.audit_dir = run_dir
         if config.trust_proxy:
@@ -7758,7 +7810,7 @@ class PrototypeApp(object):
             link_audit_append(self.link_dir, record, self.config.lock_timeout)
         except (OSError, PrototypeServerError) as error:
             self.log(tr('proto.srv.log.linkAuditFailed',
-                        reason=getattr(error, 'strerror', None) or error.__class__.__name__))
+                        reason=_failure_text(error)))
 
     def audit_event(self, event, **fields):
         """One line in `run/audit.jsonl` for a login event (never a password, a code or a token; the account is its pseudonym).
@@ -7777,7 +7829,7 @@ class PrototypeApp(object):
             link_audit_append(self.audit_dir, record, self.config.lock_timeout)
         except (OSError, PrototypeServerError) as error:
             self.audit_failures += 1   # deliberate: the event already happened (a sign-in is not undone); the failure is logged and counted
-            self.log(tr('proto.srv.log.linkAuditFailed', reason=getattr(error, 'strerror', None) or error.__class__.__name__))
+            self.log(tr('proto.srv.log.linkAuditFailed', reason=_failure_text(error)))
 
     def _refusal_allowed(self, event, source):
         """The budget of the lines of refused requests: None when this one is over it (it is counted), else how many were suppressed since
@@ -9901,11 +9953,12 @@ def serve(config, out=None, err=None):
             err.write(tr('proto.srv.cli.error', text=message) + '\n')
         return 2
     except OSError as error:
-        err.write(tr('proto.srv.cli.cannotOpen', host=config.host, port=config.port, reason=error.strerror or error) + '\n')
+        err.write(tr('proto.srv.cli.cannotOpen', host=config.host, port=config.port, reason=os_error_text(error)) + '\n')
         return 2
     for warning in server.app.warnings:
         err.write(tr('proto.cli.warning', text=warning) + '\n')
     out.write('Serwer prototypów: %s (Ctrl+C kończy)\n' % server.url)   # the announcement line is read by programs (port discovery): not translated
+    out.write('skillsync:serve url=%s\n' % server.url)   # the same announcement as a language-neutral token; the line above stays for one MINOR
     out.flush()
     try:
         server.serve_forever()

@@ -615,6 +615,9 @@
     "ui.parseReason.laterId": "id kroku nie na początku elementu",
     "ui.parseReason.noStepId": "bez id kroku na początku",
     "ui.parseReason.unbalancedBracket": "niezamknięty nawias, lista dzielona po każdym „;”",
+    "ui.parseSegment.done": "zrobione",
+    "ui.parseSegment.inProgress": "w toku",
+    "ui.parseSegment.report": "raport",
     "ui.phase.noPlan": "Brak planu ze statusem draft, approved albo in_progress w `docs/plans`. Plan pojawi się tu sam po zapisaniu pliku.",
     "ui.phase.noProgress": "Plan nie ma jeszcze sekcji `## Progress` z krokami `- [ ] S1 Tytuł`.",
     "ui.phase.runNoSpec": "Akt I: przebieg `{id}` ruszył, specyfikacja jest w przygotowaniu. Spec pojawi się tu sam po zapisaniu w `docs/specs`, a kroki po „GO plan”.",
@@ -2055,12 +2058,14 @@
     // Fragmenty checkpointów pominięte przez parser (run.parseWarnings): jedna linia, szczegóły w dymku (tylko tekst).
     const PARSE_REASON_KEY = { "no-step-id": "ui.parseReason.noStepId", "later-id": "ui.parseReason.laterId", "unbalanced-bracket": "ui.parseReason.unbalancedBracket" };
     const parseReason = (reason) => word(PARSE_REASON_KEY, reason) || String(reason ?? "");
+    const PARSE_SEGMENT_KEY = { "report": "ui.parseSegment.report", "in-progress": "ui.parseSegment.inProgress", "done": "ui.parseSegment.done" };
+    const parseSegment = (x) => word(PARSE_SEGMENT_KEY, x.segmentCode) || String(x.segment ?? "");   // no known code (older server): `segment` as sent
     function renderParseWarn(d) {
       const list = d.run && Array.isArray(d.run.parseWarnings) ? d.run.parseWarnings.filter((x) => x && typeof x === "object") : [];
       const el = ui.parseWarn;
       if (!list.length) { el.hidden = true; fill(el); return; }
       const reasons = [...new Set(list.map((x) => parseReason(x.reason)))].filter(Boolean);
-      const lines = list.map((x) => tr("ui.checkpoints.skipLine", { time: x.time ?? "", segment: x.segment ?? "", fragment: x.fragment ?? "", reason: parseReason(x.reason) }).trim());
+      const lines = list.map((x) => tr("ui.checkpoints.skipLine", { time: x.time ?? "", segment: parseSegment(x), fragment: x.fragment ?? "", reason: parseReason(x.reason) }).trim());
       el.hidden = false;
       el.setAttribute("data-count", String(list.length));
       const n = list.length;

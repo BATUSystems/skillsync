@@ -425,6 +425,7 @@
   "run.parseWarnings[].fragment",
   "run.parseWarnings[].reason",
   "run.parseWarnings[].segment",
+  "run.parseWarnings[].segmentCode",
   "run.parseWarnings[].time",
   "run.start",
   "run.startIso",

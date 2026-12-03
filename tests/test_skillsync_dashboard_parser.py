@@ -62,7 +62,17 @@ class ParseWarnings(unittest.TestCase):
         text = "w toku: F1.1 (a; b, F1.2; ryzyko: brak"
         self.assertEqual(dashboard.ids_in_progress(text), ["F1.1"])   # the fallback split still loses F1.2 ...
         self.assertEqual(dashboard.report_warnings(text),   # ... and now says so
-                         [{"segment": "raport", "fragment": "F1.1 (a; b, F1.2; ryzyko: brak", "reason": "unbalanced-bracket"}])
+                         [{"segment": "raport", "segmentCode": "report", "fragment": "F1.1 (a; b, F1.2; ryzyko: brak", "reason": "unbalanced-bracket"}])
+
+    def test_every_warning_has_a_segment_code_beside_the_unchanged_segment(self):
+        cases = (
+            ("w toku: opis; zrobione: opis", [("w toku", "in-progress"), ("zrobione", "done")]),
+            ("in progress: prose; done: prose", [("w toku", "in-progress"), ("zrobione", "done")]),   # the English keywords give the same values
+            ("czeka: GO plan (spec; plan", [("raport", "report")]),
+        )
+        for text, want in cases:
+            with self.subTest(text=text):
+                self.assertEqual([(w["segment"], w["segmentCode"]) for w in dashboard.report_warnings(text)], want)
 
     def test_unclosed_bracket_in_any_segment_and_kind_is_reported_once(self):
         for text in ("zrobione: F0.1 [a; b; w toku: F1.1", "czeka: GO plan (spec; trwa: plan", "w toku: F1.1 {x; F1.2 (y; z"):

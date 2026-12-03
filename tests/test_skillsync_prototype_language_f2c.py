@@ -161,6 +161,8 @@ class ServeLanguageTests(ServeProcess, PrototypeFixture):
                 lines, port = self.serve(flag, machine, manifest, until=HINT[language][:20])
                 self.assertEqual([line for line in lines if line.startswith('Serwer prototypów:')],
                                  [f'Serwer prototypów: http://127.0.0.1:{port}/ (Ctrl+C kończy)'])
+                at = lines.index(f'Serwer prototypów: http://127.0.0.1:{port}/ (Ctrl+C kończy)')
+                self.assertEqual(lines[at + 1], f'skillsync:serve url=http://127.0.0.1:{port}/', lines)
 
 
 class ServeBlockedTests(LanguageSettings, PrototypeFixture):

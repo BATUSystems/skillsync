@@ -73,7 +73,7 @@ and that only the user changes the scope of work. An ordinary request to change 
    CSS and `<head>` stay current. An interrupted restore (`incomplete_restore`) is finished with `restore … --resume`.
 9. **Commit before iteration (exception K40).** This exception concerns a commit made by the CLI, not by the agent (the agent's commits are governed by the delivery mode and the consent words, `instructions/_base.md`, "Delivery mode"); it covers only the commit made by
    `iterate` and `restore` themselves from the CLI with `prototype.commit_before_iteration: true` in the project manifest: only the directory
-   `<root>/<slug>/`, the fixed message „prototyp <slug>: stan przed iteracją N” (literally Polish: "prototype <slug>: state before iteration N"), no push and no other files. Without the flag (or
+   `<root>/<slug>/`, the fixed message in the language of the manifest key `language` (`prototype <slug>: state before iteration N` for `en`, „prototyp <slug>: stan przed iteracją N” for `pl` or no key), no push and no other files. Without the flag (or
    with `false`) `iterate` and `restore` do not commit. Other commits, pushes and `git add` by the agent are governed by the delivery mode and the consent words (`instructions/_base.md`, "Delivery mode").
    A restore from the browser never commits, and neither do `restore --dry-run` and `--resume`.
 

@@ -25,6 +25,8 @@ import stat
 import sys
 import threading
 
+from .oserrors import describe, own_error
+
 # Test seams: the tests switch these instead of `os.name` (pathlib breaks under a patched `os.name`).
 IS_WINDOWS = os.name == 'nt'
 _backend = None            # `user_sid`, `volume_has_acls`, `set_dacl`, `read_dacl`, `copy_dacl`, `account_name` (real: lazy)
@@ -100,7 +102,7 @@ def _restrict(path, emit, label=None):
                 return True, None
             reason = 'error code %s' % code
     except Exception as error:   # never raises: a failed ACL must not fail the write
-        reason = '%s: %s' % (type(error).__name__, error)
+        reason = '%s: %s' % (type(error).__name__, describe(error, paths=True))
     return False, warn_once(label or path, reason, emit)
 
 
@@ -270,7 +272,7 @@ class _Win32(object):
         ctypes, w = self.ctypes, self.w
         text = w.LPWSTR()
         if not self.adv.ConvertSidToStringSidW(sid_pointer, ctypes.byref(text)):
-            raise OSError(ctypes.get_last_error(), 'ConvertSidToStringSidW')
+            raise own_error(ctypes.get_last_error(), 'ConvertSidToStringSidW')
         try:
             return text.value
         finally:
@@ -282,13 +284,13 @@ class _Win32(object):
             ctypes, w = self.ctypes, self.w
             token = w.HANDLE()
             if not self.adv.OpenProcessToken(self.k32.GetCurrentProcess(), 0x8, ctypes.byref(token)):   # TOKEN_QUERY
-                raise OSError(ctypes.get_last_error(), 'OpenProcessToken')
+                raise own_error(ctypes.get_last_error(), 'OpenProcessToken')
             try:
                 need = w.DWORD()
                 self.adv.GetTokenInformation(token, 1, None, 0, ctypes.byref(need))                       # TokenUser
                 buffer = ctypes.create_string_buffer(need.value)
                 if not self.adv.GetTokenInformation(token, 1, buffer, need, ctypes.byref(need)):
-                    raise OSError(ctypes.get_last_error(), 'GetTokenInformation')
+                    raise own_error(ctypes.get_last_error(), 'GetTokenInformation')
                 self._sid = self._sid_text(ctypes.c_void_p.from_buffer(buffer).value)   # TOKEN_USER starts with the SID pointer
             finally:
                 self.k32.CloseHandle(token)
@@ -298,10 +300,10 @@ class _Win32(object):
         ctypes, w = self.ctypes, self.w
         root = ctypes.create_unicode_buffer(1024)
         if not self.k32.GetVolumePathNameW(path, root, 1024):
-            raise OSError(ctypes.get_last_error(), 'GetVolumePathNameW')
+            raise own_error(ctypes.get_last_error(), 'GetVolumePathNameW')
         flags = w.DWORD()
         if not self.k32.GetVolumeInformationW(root.value, None, 0, None, None, ctypes.byref(flags), None, 0):
-            raise OSError(ctypes.get_last_error(), 'GetVolumeInformationW')
+            raise own_error(ctypes.get_last_error(), 'GetVolumeInformationW')
         return bool(flags.value & 0x8)       # FILE_PERSISTENT_ACLS
 
     def set_dacl(self, path, sddl):
@@ -325,13 +327,13 @@ class _Win32(object):
         ctypes, w = self.ctypes, self.w
         pointer = ctypes.c_void_p()
         if not self.adv.ConvertStringSidToSidW(sid, ctypes.byref(pointer)):
-            raise OSError(ctypes.get_last_error(), 'ConvertStringSidToSidW')
+            raise own_error(ctypes.get_last_error(), 'ConvertStringSidToSidW')
         try:
             name, domain = ctypes.create_unicode_buffer(512), ctypes.create_unicode_buffer(512)
             name_size, domain_size, use = w.DWORD(512), w.DWORD(512), w.DWORD()
             if not self.adv.LookupAccountSidW(None, pointer, name, ctypes.byref(name_size), domain,
                                               ctypes.byref(domain_size), ctypes.byref(use)):
-                raise OSError(ctypes.get_last_error(), 'LookupAccountSidW')
+                raise own_error(ctypes.get_last_error(), 'LookupAccountSidW')
             return domain.value + '\\' + name.value if domain.value else name.value
         finally:
             self.k32.LocalFree(pointer)
@@ -365,19 +367,19 @@ class _Win32(object):
         descriptor, dacl = ctypes.c_void_p(), ctypes.c_void_p()
         code = self.adv.GetNamedSecurityInfoW(path, 1, 0x4, None, None, ctypes.byref(dacl), None, ctypes.byref(descriptor))
         if code != 0:
-            raise OSError(code, 'GetNamedSecurityInfoW')
+            raise own_error(code, 'GetNamedSecurityInfoW')
         try:
             if not dacl.value:
                 return None
 
             info = self._AclSizeInformation()
             if not self.adv.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info), 2):   # AclSizeInformation
-                raise OSError(ctypes.get_last_error(), 'GetAclInformation')
+                raise own_error(ctypes.get_last_error(), 'GetAclInformation')
             aces = []
             for index in range(info.AceCount):
                 ace = ctypes.c_void_p()
                 if not self.adv.GetAce(dacl, index, ctypes.byref(ace)):
-                    raise OSError(ctypes.get_last_error(), 'GetAce')
+                    raise own_error(ctypes.get_last_error(), 'GetAce')
                 address = ace.value
                 kind = ctypes.c_ubyte.from_address(address).value
                 flags = ctypes.c_ubyte.from_address(address + 1).value
