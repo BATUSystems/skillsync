@@ -385,5 +385,69 @@ class RealBaselineTests(unittest.TestCase):
         self.assertLessEqual({copy[i] for i in set(copy) - symlink}, {'needs-symlinks'})
 
 
+class SeveralRunsInOneLogTests(CheckSkipsBase):
+    """Logs of several runs glued into one file: every run is checked on its own and the report sums them; a bad run is never covered by a good one."""
+
+    def glued(self, *logs):
+        return ''.join(logs)
+
+    def test_the_skips_of_two_runs_are_judged_together(self):
+        log = self.glued(run_log(verbose_line(A, f"skipped '{SYMLINKS}'"), ran=3), run_log(verbose_line(B, f"skipped '{SYMLINKS}'"), ran=4))
+        allowed = [{'id': A, 'category': 'needs-symlinks'}, {'id': B, 'category': 'needs-symlinks'}]
+        result = self.check(log, self.baseline(allowed))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('2 skipped of 7 tests in 2 runs', result.stdout)
+
+    def test_a_skip_of_an_earlier_run_outside_the_baseline_fails(self):
+        log = self.glued(run_log(verbose_line(A, f"skipped '{SYMLINKS}'")), run_log(verbose_line(B, 'ok')))
+        result = self.check(log, self.baseline([]))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f'+ {A}', result.stdout)
+
+    def test_counts_that_cancel_out_across_runs_are_unusable_input(self):
+        log = self.glued(run_log(verbose_line(A, f"skipped '{SYMLINKS}'"), skipped=2), run_log(verbose_line(B, f"skipped '{SYMLINKS}'"), skipped=0))
+        result = self.check(log, self.baseline([]))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('run 1 of 2', result.stderr)
+
+    def test_a_run_that_collected_nothing_is_unusable_input(self):
+        log = self.glued(run_log(verbose_line(A, 'ok')), run_log(ran=0))
+        result = self.check(log, self.baseline([]))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('run 2 of 2', result.stderr)
+
+    def test_an_interrupted_run_after_a_complete_one_is_unusable_input(self):
+        complete = run_log(verbose_line(A, 'ok'))
+        for tail in (verbose_line(B, 'ok') + '\n', 'Ran 3 tests in 0.100s\n'):
+            with self.subTest(tail=tail):
+                result = self.check(self.glued(complete, tail), self.baseline([]))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('after the last complete run', result.stderr)
+
+    def test_an_empty_run_before_a_complete_one_is_unusable_input(self):
+        empty = '\n'.join(['', '-' * 70, 'Ran 0 tests in 0.000s', '', 'NO TESTS RAN', ''])   # the summary of Python 3.12.1+
+        result = self.check(self.glued(empty, run_log(verbose_line(A, 'ok'))), self.baseline([]))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('run 1 of 2', result.stderr)
+
+    def test_a_run_cut_before_its_summary_is_not_swallowed_by_the_next_one(self):
+        cut = '\n'.join([verbose_line(A, 'ok'), '', '-' * 70, 'Ran 3 tests in 0.100s', ''])
+        result = self.check(self.glued(cut, run_log(verbose_line(B, 'ok'))), self.baseline([]))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('no OK/FAILED summary', result.stderr)
+
+    def test_a_skip_line_without_its_test_after_the_last_run_is_unusable_input(self):
+        for tail in (f"skipped '{SYMLINKS}'\n", f"cut off name) ... skipped '{SYMLINKS}'\n"):
+            with self.subTest(tail=tail):
+                result = self.check(run_log(verbose_line(A, 'ok')) + tail, self.baseline([]))
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+    def test_other_output_after_the_summary_changes_nothing(self):
+        log = run_log(verbose_line(A, 'ok')) + 'OK to remove the temporary directory\nWarning: something\n'
+        result = self.check(log, self.baseline([]))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('0 skipped of 7 tests\n', result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

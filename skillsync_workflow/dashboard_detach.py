@@ -26,6 +26,7 @@ READY_TIMEOUT_S = 30.0       # the wait for the page of the started server
 READY_POLL_S = 0.2
 END_WAIT_S = 5.0             # how long a server that did not become ready gets to end gently
 KEPT_LOGS = 5                # logs of one project directory that stay (the newest)
+NAME_TRIES = 5               # names tried when another call takes the same stamp at the same moment
 TAIL_LINES = 20
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
@@ -67,6 +68,18 @@ def start_server(popen, command, windows: bool, **keywords):
     return popen(command, **keywords, **spawn_options(windows, breakaway=False)), True
 
 
+def _next_stamp(directory, prefix, names) -> int:
+    """The time stamp of a new log: now, but always after the newest log already there. A coarse clock (Windows) gives two quick calls the same
+    `time_ns()`, and the names must stay unique and sort in the order of the calls (the rotation removes the first ones). A link is not counted:
+    one put under the name of now stays in the way of `open_log`."""
+    stamps = [time.time_ns()]
+    for name in names:
+        digits = name[len(prefix):len(prefix) + 20]
+        if digits.isdigit() and not os.path.islink(directory / name):
+            stamps.append(int(digits) + 1)
+    return max(stamps)
+
+
 def open_log(root, rotate: bool = True):
     """A new log file `<state dir>/<digest of the root>-detach-<time>-<pid>.log` (0600, never through a link); older logs of the directory are removed. While a server of the directory runs (`rotate` False) nothing is removed."""
     directory = dashboard_token.state_dir()
@@ -76,13 +89,21 @@ def open_log(root, rotate: bool = True):
     dashboard_token._restrict(directory)
     prefix = f"{dashboard_token._digest(root)}-detach-"
     old = sorted(name for name in os.listdir(directory) if name.startswith(prefix) and name.endswith(".log"))
+    stamp = _next_stamp(directory, prefix, old)
     for name in old[:max(0, len(old) - (KEPT_LOGS - 1))] if rotate else ():
         try:
             os.unlink(directory / name)
         except OSError:
             pass   # a running server holds it (Windows)
-    path = directory / f"{prefix}{time.time_ns():020d}-{os.getpid()}.log"
-    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    for attempt in range(1, NAME_TRIES + 1):
+        path = directory / f"{prefix}{stamp:020d}-{os.getpid()}.log"
+        try:
+            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            break
+        except FileExistsError:
+            if os.path.islink(path) or attempt == NAME_TRIES:   # a link in the place of the log is refused at once
+                raise
+            stamp += 1
     dashboard_token._restrict(path)
     return path, os.fdopen(handle, "wb")
 

@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE.parent))
 from layers_helpers import (SKILL_TEXT, SKILLSYNC, LayersCase, commit, git, needs_os_symlinks, tree_snapshot,  # noqa: E402
                             write, yaml_text)
 from tmp_paths import child, descend  # noqa: E402
+from skillsync_workflow import boundary  # noqa: E402
 
 MANAGED_DIRS = ('.github', '.github/skills', '.github/instructions', '.claude', '.claude/skills', '.claude/agents', '.claude/hooks',
                 '.claude/output-styles', '.codex', '.codex/agents', '.agents', '.agents/skills', '.cursor', '.cursor/rules', '.vscode')
@@ -249,6 +250,87 @@ class PositiveControl(BoundaryCase):
                             '.claude/settings.local.json', '.claude/hooks/guard-commands.py', 'CLAUDE.md', 'AGENTS.md'):
                     self.assertTrue(at(project, rel).is_file(), rel)
                 self.link_ok(project)
+
+
+class SecondCopyLinkChangesNothing(BoundaryCase):
+    """Idempotence of `link` in copy mode over the WHOLE project: a second run rewrites no file (content, time, mode) and adds or removes nothing."""
+
+    def everything(self, project):
+        modes = {path.relative_to(project).as_posix(): path.lstat().st_mode for path in project.rglob('*')}
+        return tree_snapshot(project), modes
+
+    def test_a_second_link_in_copy_mode_rewrites_nothing(self):
+        for variant, data, env in (('every host', self.manifest('copy'), {}), ('stop hook', self.stop_manifest('copy'), {}),
+                                   ('symlinks switched off', self.manifest('symlink'), {'SKILLSYNC_NO_SYMLINK': '1'})):
+            with self.subTest(variant), mock.patch.dict(os.environ, env):
+                project = self.make_project(data)
+                self.link_ok(project)
+                self.assertFalse(at(project, '.claude/skills/foo').is_symlink(), 'the control: this is copy mode')
+                for path in project.rglob('*'):   # an old date: a rewrite shows however coarse the clock of the file system is
+                    if path.is_file() and not path.is_symlink():
+                        os.utime(path, (1_000_000_000, 1_000_000_000))
+                before = self.everything(project)
+                self.link_ok(project)
+                after = self.everything(project)
+                self.assertEqual(sorted(after[0]), sorted(before[0]))
+                self.assertEqual([rel for rel in before[0] if (after[0][rel], after[1][rel]) != (before[0][rel], before[1][rel])], [])
+
+
+class WriteTextSkipsIdenticalBytes(BoundaryCase):
+    """`boundary.write_text` leaves a regular file that already holds the bytes; every other target is written as before."""
+
+    OLD = 1_000_000_000
+
+    def planted(self, name, data):
+        path = child(self.work, name)
+        path.write_bytes(data)
+        os.utime(path, (self.OLD, self.OLD))
+        return path
+
+    def test_identical_bytes_are_not_written_again(self):
+        path = self.planted('same.md', 'zażółć\nline\n'.encode('utf-8'))
+        boundary.write_text(path, 'zażółć\nline\n')
+        self.assertEqual(path.stat().st_mtime, self.OLD)
+
+    def test_other_content_and_other_line_endings_are_written(self):
+        for name, data in (('other.md', b'old\n'), ('crlf.md', b'new\r\n'), ('longer.md', b'new\nmore\n'), ('undecodable.md', b'\xff\xfe')):
+            with self.subTest(name):
+                path = self.planted(name, data)
+                boundary.write_text(path, 'new\n')
+                self.assertEqual(path.read_bytes(), b'new\n')
+                self.assertNotEqual(path.stat().st_mtime, self.OLD)
+
+    def test_a_missing_file_is_created_also_when_empty(self):
+        path = child(self.work, 'empty.md')
+        boundary.write_text(path, '')
+        self.assertEqual(path.read_bytes(), b'')
+
+    @needs_os_symlinks
+    def test_a_link_is_written_through_as_before(self):
+        target = self.planted('target.md', b'same\n')
+        link = child(self.work, 'link.md')
+        os.symlink(target, link)
+        boundary.write_text(link, 'same\n')
+        self.assertTrue(link.is_symlink())
+        self.assertNotEqual(target.stat().st_mtime, self.OLD)
+
+
+class CopyOfACursorRuleStaysOurs(BoundaryCase):
+    """A per-skill rule with the right bytes is kept only when it is a file of its own: a hard link to another file is replaced as before."""
+
+    def test_a_hard_link_with_the_same_bytes_is_broken_and_the_other_file_is_left_alone(self):
+        project = self.make_project(self.manifest('copy'))
+        self.link_ok(project)
+        rule = at(project, '.cursor/rules/foo.mdc')
+        other = child(self.work, 'other.mdc')
+        other.write_bytes(rule.read_bytes())
+        os.chmod(other, 0o600)
+        mode = other.stat().st_mode
+        rule.unlink()
+        os.link(other, rule)
+        self.link_ok(project)
+        self.assertEqual(rule.stat().st_nlink, 1)
+        self.assertEqual(other.stat().st_mode, mode)
 
 
 # ---------------------------------------------------------------- D1.1: managed directories

@@ -1381,6 +1381,10 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
                     if dry_run:
                         print(f"[dry-run] Would replace: {dest}")
                         continue
+                    if ((method == "copy" or symlinks_disabled()) and boundary.holds(dest, src.read_bytes())
+                            and os.lstat(dest).st_nlink == 1 and not os.path.samefile(src, dest)):   # a hard link is replaced, as before
+                        boundary.copy_file(src, dest)   # the same bytes: no write (the time stays), only the mode is put right
+                        continue
                     boundary.remove(dest)
                 boundary.check_entry(dest, "write")
                 if dry_run:
