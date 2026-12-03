@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_skillsync_test_run import Base  # noqa: E402
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
+from tests import tmp_paths  # noqa: E402
 from skillsync_workflow import test_events as ev, test_run  # noqa: E402
 
 MISSING = 'retro-files-missing:'
@@ -31,7 +32,7 @@ class RetroFilesWarning(WorkflowFixture):
     def final(self, run='task'):
         report = self.checkpoint('closing', '.skillsync/evidence/result.log', '--final', run=run)
         self.assertEqual(report['status'], 'PASS')
-        stored = json.loads((self.root / f'.skillsync/runs/{run}.json').read_text(encoding='utf-8'))
+        stored = json.loads(tmp_paths.descend(self.root, f'.skillsync/runs/{run}.json').read_text(encoding='utf-8'))
         self.assertTrue(stored['checkpoints'][-1]['final'])
         return [w for w in report.get('warnings', []) if w.startswith(MISSING)]
 
@@ -118,7 +119,7 @@ class NodeAdvice(Base):
                 mock.patch.object(test_run, 'resolve_executable', return_value=[sys.executable, '-c', script]), \
                 contextlib.redirect_stderr(out), contextlib.redirect_stdout(io.StringIO()):
             code = test_run._command(args)
-        state = ev.read_attempt(self.root / f'.skillsync/runs/R1/tests/F1.1/{self.runs}.jsonl')
+        state = ev.read_attempt(tmp_paths.descend(self.root, f'.skillsync/runs/R1/tests/F1.1/{self.runs}.jsonl'))
         return code, state.end
 
     def blocked(self, *command, **kwargs):

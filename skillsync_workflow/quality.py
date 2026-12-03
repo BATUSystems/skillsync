@@ -1518,10 +1518,12 @@ def doctor(root, manifest, library):
                     finding('error', adapter, f'Missing enabled {name} adapter')
     knowledge_directories = [(place, directory) for place in ('domain', 'lessons')
                              for directory, _ in knowledge_locations(root, manifest, library, place)]
-    project_records = [(place, record) for place, source in (('domain', 'domain'), ('lessons', 'lesson'))
-                       for record, _ in knowledge_records(root, library, source, manifest, layers=False)]
+    glob_records = [(place, record, base) for place, source in (('domain', 'domain'), ('lessons', 'lesson'))
+                    for record, base in knowledge_records(root, library, source, manifest, layers=False)]
     knowledge_findings, knowledge_report = knowledge_checks.check_knowledge(
-        root, knowledge_directories, project_records, *knowledge_budget.read_budgets(config))
+        root, knowledge_directories, [(place, record) for place, record, _ in glob_records], *knowledge_budget.read_budgets(config),
+        glob_records=glob_records, coordinates=knowledge_coordinates,
+        listed={place for place in ('domain', 'lessons') if knowledge_is_listed(root, manifest, library, place)})
     for level, path, reason in knowledge_findings:
         finding(level, path, reason)
     for kind, records in [('Lesson', lesson_indexes(root, library, manifest)), ('Domain record', domain_indexes(root, library, manifest))]:

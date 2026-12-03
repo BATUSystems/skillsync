@@ -18,6 +18,7 @@ import errno
 import json
 import os
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -46,7 +47,7 @@ NOT_RECORD = 'not pointing to an indexed record'
 UNNEEDED = 'no longer needed'
 EXCEPTION_PROBLEMS = (NO_REASON, OUTSIDE, NOT_RECORD, UNNEEDED)
 ALL_KINDS = (OVER, BOOTSTRAP, UNLISTED, FRONTMATTER, RETIRED, MISSING_TARGET, *EXCEPTION_PROBLEMS, 'workflow.knowledge.budgets')
-# lists of the report added by P2 (`dead_globs`, `unresolved_globs` and `journal` come with P3 and P4)
+# lists of the report added by P2 (`dead_globs`, `unresolved_globs`: test_skillsync_doctor_globs; `journal` comes with P4)
 LISTS = ('oversized', 'unlisted', 'frontmatter_paths', 'retired')
 
 DOMAIN = 'project/docs/domain'
@@ -95,6 +96,30 @@ class KnowledgeDoctorCase(WorkflowFixture):
 
     def lessons(self, *records):
         self.index(LESSONS, 'lessons', records)
+
+    def isolate_git(self):
+        """No `GIT_*` of the caller, no user or system git configuration, no repository above the fixture."""
+        config = self.put('gitconfig-global', '')
+        environ = mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config), 'GIT_CONFIG_NOSYSTEM': '1',
+                                               'GIT_CEILING_DIRECTORIES': str(self.base.parent),
+                                               'XDG_CONFIG_HOME': str(self.base / 'xdg-config')})
+        environ.start()
+        self.addCleanup(environ.stop)
+        for name in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'):
+            os.environ.pop(name, None)   # `environ.stop` restores them
+
+    def git(self, directory, *args):
+        """`git` in a directory below the fixture (`''` = the fixture itself)."""
+        where = descend(self.base, directory) if directory else self.base
+        subprocess.run(['git', '-C', str(where), *args], check=True, capture_output=True, timeout=60)
+
+    def repository(self, directory, *files):
+        """A repository in `directory` with `files` and everything already there added to its index (no commit is needed)."""
+        for name in files:
+            self.put(f'{directory}/{name}', 'x')
+        descend(self.base, directory).mkdir(parents=True, exist_ok=True)
+        self.git(directory, 'init', '-q')
+        self.git(directory, 'add', '-A')
 
     def knowledge_setting(self, **settings):
         self.manifest['workflow']['knowledge'] = settings
@@ -151,6 +176,8 @@ class CleanProjectTests(KnowledgeDoctorCase):
         self.lessons(('l.md', body(12288), {'paths': ['src/**']}), ('kept.md', body(50), {'retired': False}))
         self.put(f'{DOMAIN}/README.md', 'readme')
         self.put('project/docs/archive/domain/old.md', body(20000, paths_head(['gone/**'])))
+        self.isolate_git()
+        self.repository('project', 'src/a.py', 'lib/b.py')   # the files of the globs (CORE-2500-KNOWPRUNE, P3)
         after = self.doctor()
         self.assertEqual(after['findings'], before['findings'])
         self.assertEqual(after['knowledge'], before['knowledge'])
