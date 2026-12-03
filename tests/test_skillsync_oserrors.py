@@ -6,6 +6,7 @@ and a refusal of `listen()` in a SUBPROCESS, the Polish `strerror` injected by a
 Run: `python3 -m unittest tests.test_skillsync_oserrors` (PYTHONPATH=.:tests, SKILLSYNC_CONFIG in a temporary directory). Ports of the
 subprocess tests: `SKILLSYNC_TEST_DASHBOARD_PORTS` (`first-last`, default 5180-5189) and 0.
 """
+import argparse
 import ast
 import contextlib
 import errno
@@ -34,6 +35,9 @@ from skillsync_workflow import prototype_server as ps  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tests.test_skillsync_prototype import PrototypeFixture  # noqa: E402
 from tests.test_skillsync_prototype_server import forbidden_imports, scan_forbidden  # noqa: E402
+# modules, not classes: their tests are not collected a second time
+import tests.test_skillsync_prototype_chat_accept as chat_tests  # noqa: E402
+import tests.test_skillsync_prototype_cli as cli_tests  # noqa: E402
 
 try:   # a Python built without OpenSSL has no `ssl` (the pass-through of its errors is then not testable)
     import ssl
@@ -52,6 +56,7 @@ PL_ALL = (PL_BUSY, PL_DENIED, PL_NAME)
 BUSY = 'EADDRINUSE: Address already in use'
 DENIED = 'EACCES: Permission denied'
 SECRET = os.path.abspath(os.sep + os.path.join('abs', 'secret-dir', 'file.json'))
+DENIED_AT = f'{DENIED}: {SECRET!r}'   # the variant with the path, where the old code used `str(error)`
 
 
 def denied(*filename):
@@ -228,7 +233,13 @@ print(json.dumps({'problem': problem,
 
 class SharedHelpers(Assertions):
     def test_status_message_keeps_the_path_and_masks_secrets(self):
-        self.assert_translated(status._message(denied(SECRET), 500), f'{DENIED}: ')
+        value = ''.join(('Zq7', 'Kw2', 'Xv9', 'Lm4'))   # composed at run time: no literal for a secret scanner to find
+        path = os.path.join(os.path.dirname(SECRET), ''.join(('tok', 'en=', value)))
+        text = status._message(denied(path), 500)
+        self.assert_translated(text, f'{DENIED}: ')
+        self.assertIn('secret-dir', text, 'the path stays')
+        self.assertIn('=[REDACTED]', text)
+        self.assertNotIn(value, text)
 
     def test_raw_text(self):
         self.assert_translated(dashboard_token.raw_text(denied(SECRET)), f'{DENIED}: ')
@@ -432,6 +443,175 @@ class PrototypeCommands(Assertions, PrototypeFixture):
             restricted, warning = winacl._restrict(str(self.base / 'file'), False)   # the warning of `private_notes` (`prototype serve` errors)
         self.assertFalse(restricted)
         self.assert_translated(warning)
+
+
+# ── K9: `prototype migrate`, `iterate`, `accept`, `question`, merges ─────────
+
+def command_line(*argv):
+    """`(exit code, report)` of `skillsync prototype ...` in this process: the real parser and handler, so an injected fault applies."""
+    parser = argparse.ArgumentParser()
+    prototype.register(parser.add_subparsers())
+    args = parser.parse_args(['prototype', *map(str, argv)])
+    return emitted(lambda: args.func(args))
+
+
+class MigrateCommand(Assertions, cli_tests.SpriteFixture):
+    def run_migrate(self):
+        return prototype.migrate_prototype(self.root, self.manifest, self.layerset(), 'demo', assets=str(self.assets))
+
+    def test_hashes_after_the_migration_not_computed(self):
+        self.prepare()   # two accepted screens: the comparison of the acceptances runs
+        with mock.patch.object(prototype, '_stage_for_hashes', side_effect=denied(SECRET)) as stage:
+            report = self.run_migrate()
+        stage.assert_called_once()
+        self.assertEqual(report['status'], 'PASS', report)
+        found = [item for item in report['warnings'] if item.startswith('acceptance: hashes after migration not computed')]
+        self.assertEqual(len(found), 1, report)
+        self.assert_translated(found[0], DENIED_AT)
+
+    def test_unreadable_sprite_writes_nothing(self):
+        directory = self.prepare()
+        self.library_sprite()
+        before = (directory / 'index.html').read_bytes()
+        real = prototype._read_asset
+
+        def read(path):
+            if Path(path).name == 'sprite.svg':
+                raise denied(SECRET)
+            return real(path)
+
+        with mock.patch.object(prototype, '_read_asset', side_effect=read):
+            with self.assertRaises(prototype.PrototypeError) as caught:
+                self.run_migrate()
+        self.assertTrue(str(caught.exception).startswith('sprite.svg: '), caught.exception)
+        self.assertIn('(nothing was written)', str(caught.exception))
+        self.assert_translated(str(caught.exception), DENIED_AT)
+        self.assertEqual((directory / 'index.html').read_bytes(), before)
+
+
+class IterateCommand(Assertions, PrototypeFixture):
+    def test_git_that_cannot_run_before_an_iteration(self):
+        self.init()
+        self.set_prototype({'commit_before_iteration': True})
+        root, manifest = common.read_project(str(self.root))
+        with mock.patch.object(prototype.subprocess, 'run', side_effect=denied(SECRET)):
+            report = prototype.iterate_prototype(root, manifest, 'demo')
+        self.assertEqual(report['status'], 'BLOCKED', report)
+        self.assertIn('git rev-parse: ', report['reason'])
+        self.assert_translated(report['reason'], DENIED_AT)
+
+
+class AcceptCommand(Assertions, chat_tests.ChatProject):
+    def accept(self, **kwargs):
+        root, manifest = common.read_project(str(self.root))
+        return prototype.accept_prototype(root, manifest, **kwargs)
+
+    def offered_line(self):
+        report = self.accept(slug='alpha', offer=True)
+        self.assertEqual(report['status'], 'PASS', report)
+        return report['line']
+
+    def assert_blocked(self, report, code, expected=DENIED_AT):
+        self.assertEqual((report['status'], report.get('error')), ('BLOCKED', code), report)
+        self.assert_translated(report['reason'], expected)
+
+    def assert_nothing_accepted(self):
+        self.assertEqual(self.accepts(), [])
+
+    def test_offer_file_that_cannot_be_written(self):
+        with mock.patch.object(prototype, 'atomic_write', side_effect=denied(SECRET)):
+            report = self.accept(slug='alpha', offer=True)
+        self.assert_blocked(report, 'write_failed')
+        self.assertIn('cannot be written', report['reason'])
+        self.assertFalse(self.offer_path().exists())
+
+    def test_offer_ignore_entry_that_cannot_be_added_is_a_warning(self):
+        with mock.patch.object(prototype, '_ensure_chat_offers_ignored', side_effect=denied(SECRET)):
+            report = self.accept(slug='alpha', offer=True)
+        self.assertEqual(report['status'], 'PASS', report)
+        (warning,) = [item for item in report['warnings'] if item.startswith('.gitignore: could not add')]
+        self.assert_translated(warning, DENIED_AT)
+
+    def test_chat_users_file_that_cannot_be_read(self):
+        line = self.offered_line()
+        with mock.patch.object(ps.UsersFile, 'load', side_effect=denied(SECRET)):
+            report = self.accept(chat=line)
+        self.assert_blocked(report, 'users_unreadable')
+        self.assert_nothing_accepted()
+
+    def test_chat_offer_that_cannot_be_examined(self):
+        line = self.offered_line()
+        real = os.lstat
+
+        def lstat(path, *args, **kwargs):
+            if str(path).endswith(os.path.join('chat-offers', 'alpha.json')):
+                raise denied(SECRET)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(os, 'lstat', side_effect=lstat):
+            report = self.accept(chat=line)
+        self.assert_blocked(report, 'chat_offer_missing')
+        self.assert_nothing_accepted()
+
+    def test_chat_offer_that_cannot_be_removed(self):
+        line = self.offered_line()
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if str(path).endswith(os.path.join('chat-offers', 'alpha.json')):
+                raise denied(SECRET)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(os, 'unlink', side_effect=unlink):
+            report = self.accept(chat=line)
+        self.assert_blocked(report, 'write_failed')
+        self.assertIn('cannot be removed', report['reason'])
+        self.assert_nothing_accepted()
+        self.assertTrue(self.offer_path().exists())
+
+    def test_chat_prototype_state_that_cannot_be_read(self):
+        line = self.offered_line()
+        with mock.patch.object(ps.CommentsStore, 'state', side_effect=denied(SECRET)):
+            report = self.accept(chat=line)
+        self.assert_blocked(report, 'write_failed')
+        self.assertIn('the prototype alpha cannot be read', report['reason'])
+        self.assert_nothing_accepted()
+
+    def test_chat_transaction_that_fails(self):
+        line = self.offered_line()
+        with mock.patch.object(ps.CommentsStore, 'transaction', side_effect=denied(SECRET)):
+            report = self.accept(chat=line)
+        self.assert_blocked(report, 'write_failed')
+        self.assert_nothing_accepted()
+
+    def test_terminal_transaction_that_fails(self):
+        with mock.patch.object(prototype, '_stdin_is_tty', return_value=True), \
+                mock.patch.object(prototype.getpass, 'getpass', return_value=chat_tests.SECRET_PW), \
+                mock.patch.object(ps.CommentsStore, 'transaction', side_effect=denied(SECRET)):
+            report = self.accept(slug='alpha', all_screens=True, by=chat_tests.ACCEPTOR)
+        self.assert_blocked(report, 'write_failed')
+        self.assert_nothing_accepted()
+
+
+class QuestionAndMergeCommands(Assertions, PrototypeFixture):
+    def test_question_add_with_ignore_lines_that_cannot_be_written(self):
+        self.init()
+        with mock.patch.object(prototype, '_ensure_root_lines', side_effect=denied(SECRET)):
+            code, report = command_line('question', 'add', self.root, '--slug', 'demo', '--text', 'Czy numer jest nowy?',
+                                        '--assume', 'tak', '--origin', 'docs/req.md:Q1', '--json')
+        self.assertEqual((code, report['status']), (0, 'PASS'), report)
+        (warning,) = [item for item in report['warnings'] if 'the ignore/attributes lines were not' in item]
+        self.assert_translated(warning, DENIED_AT)
+        self.assertTrue((self.protos / 'demo' / 'questions.json').is_file(), 'control: the question was written')
+
+    def test_merge_commands(self):
+        for argv, name in ((('merge-comments', '--driver', 'o', 'a', 'b'), 'merge_comments_driver'),
+                           (('question', 'merge', '--driver', 'o', 'a', 'b'), 'merge_questions_driver')):
+            with self.subTest(command=argv[0]), mock.patch.object(prototype, name, side_effect=denied(SECRET)) as merge:
+                code, report = command_line(*argv)
+                merge.assert_called_once_with('o', 'a', 'b')
+                self.assertEqual((code, report['status']), (2, 'BLOCKED'), report)
+                self.assert_translated(report['reason'], DENIED_AT)
 
 
 # ── K12: busy port, bad host and refused `listen()` in a subprocess ──────────
