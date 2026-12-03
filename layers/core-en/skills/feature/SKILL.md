@@ -266,7 +266,8 @@ Keep the new files of the next phase outside the tree of sources and tests (e.g.
 Waiting for a long run on a shared resource (a build, a database, a runner) does not hold back the ready steps: on every return of a subagent and before waiting, check the list of steps with met dependencies and passed gates, disjoint files (also against the files the running run reads) and a different resource (static checks, selftests, and documentation only while you wait for the final run) and start them in parallel within the limit above; if there are no such steps, record that in one sentence in the progress report.
 A run of act III is at most about 90 minutes of agent work: after a full phase a commit and a checkpoint, and with a heavy context
 resumption in a fresh context from the plan and checkpoints ([interruption and measurement](references/measurement.md)) instead of
-dragging one session on; `skillsync checkpoint` records at the end of a phase and `--final`, not after every small step.
+dragging one session on; `skillsync checkpoint` records after every result of a plan step and of a phase (also a failure) and
+`--final` ([interruption and measurement](references/measurement.md)); for small substeps the progress report is enough.
 Details: [resources](references/resources.md). Several **sessions** with a dispatcher:
 [multiple sessions](references/multi-session.md); when the assignment starts with `dispatch: <run-id> from
 Dyspozytor …`, read [worker mode](references/worker-mode.md). A shared task, integration,

@@ -26,6 +26,11 @@ or with the file restored) or a planted case that overturns them, with the log i
 passes even without the mechanism under test is a gap (`test-gap`), not a pass. A mutation writes
 nothing outside the temporary directory; afterwards `git status` shows no changes.
 
+When the wording of a message changes, search the tests not only for the whole old messages but also for their single words
+and fragments ("does not contain" assertions, filters by one word, patterns in helpers). A negative assertion on an old word
+then passes vacuously, and a filter returns an empty list; change it together with the message to a fragment that the mechanism
+under test really prints and that other sources do not give.
+
 ## Failures
 
 On a failure route the fix to the owner of the code/test. Adjusting a test requires

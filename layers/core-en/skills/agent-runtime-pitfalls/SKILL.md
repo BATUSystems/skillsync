@@ -105,6 +105,9 @@ fitting the environment, fix it here instead of working around it.
 - **A literal `\0` in a byte-level edit script inserts a NUL byte** into a text file saved by a byte-level script (the character sequence `\0` in the replacement text is interpreted as NUL). The file stops being text, and the diff and the tools reject it. In `str.replace`/`bytes.replace` a raw string is enough, but the replacement template of `re.sub` interprets `\0` also in a raw string (double the backslash there), and after saving look for NUL (`grep -c -P '\x00' <file>`).
 - **PowerShell: a here-string in quotes (`@"…"@`) treats the backtick as an escape character.** A backtick before the letter `t` gives TAB, before `a` BEL, and before another letter it disappears, so markdown with inline code saved this way loses the backticks or gets control characters (found only in review). Save content with backticks with the write tool or with a here-string in apostrophes (`@'…'@`), and after saving check the file for control characters.
 - **A link (junction) of `node_modules` to another checkout does not isolate the installation of dependencies.** A build script that always runs the dependency installation will install them through the link in the source directory, and when interrupted it leaves it in a partial state (`.staging`) for all sessions. In a fresh worktree install dependencies locally (or skip the install step if the script allows it); allow the link only for a directory the tools do not write to.
+- **The interpreter of `uv run --with …` is temporary.** A remembered path (e.g. `sys.executable`) disappears after
+  the command ends, and a scenario script may then give empty exit codes without an error. When the interpreter is to be
+  called later, create a lasting environment (`uv venv`, `uv pip install --python …`) and treat an empty exit code as a failure.
 
 ## Processes
 
@@ -133,6 +136,13 @@ fitting the environment, fix it here instead of working around it.
   counting processes by a pattern gives three "runs" instead of one (twice the PID of
   the wrapper, once a false alarm about three parallel runs). Give the PID from
   `pgrep -f 'venv/bin/python -m pytest'` and its cwd.
+- **Take the time limit of a long run from a measurement.** Set `timeout` to the measured time of the previous run with a margin;
+  when there is no measurement or the run does not fit in the limit of the tool, split it into parts (modules) with a separate log
+  and exit code. After a cut by the limit the rest is `NOT_RUN`.
+- **A run on Windows started from an ssh session may die after the disconnect**, also through `Start-Process`
+  (observed). Keep the session until the end of the run (`Wait-Process`) or create the process outside it
+  (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`). After 1–2 minutes check the processes and the growth of the logs;
+  the waiting ends not only on the final line of the log, but also when the processes disappear.
 
 ## Permanent deletion and the protective hook
 
@@ -143,6 +153,9 @@ fitting the environment, fix it here instead of working around it.
   against a mistake, not a prohibition: when a permanent deletion is really needed, **ask the user in the choice window** (AskUserQuestion),
   and after consent repeat the command with the prefix `SKILLSYNC_GUARD_EXCEPT='<reason and quote of the consent>' <command>`. The hook appends a line to
   `.skillsync/hook-exceptions.jsonl` (command, time, reason). You add the prefix only after consent; a subagent reports the matter to the main session. The prefix with `bash -c '…'` covers the whole inner text, so do not combine in it deletions for which there was no consent. The hook itself does not see the consent (it is a net against a mistake): do not add the prefix without it.
+- **Clean up logs on a remote machine only after a verified copy** (number of files and total size on both sides),
+  as one conditional step; in a remote zsh do not give `tar` patterns without sure matches. Case: `tar` over ssh
+  stopped on "no matches found", the copy was empty, and the next independent command removed the run directories anyway.
 
 ## Claude Code hooks: context, subagents, cost (Claude Code 2.1.318)
 

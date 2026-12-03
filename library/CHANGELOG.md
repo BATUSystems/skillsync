@@ -9,6 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skills `skillsync`, `dashboard` and `prototype` (`references/decisions.md`), PL and EN:** texts that `prototype` writes into the repository follow the manifest
   `language`; operating system errors in JSON read `NAME: Description`; `run.parseWarnings[]` has `segmentCode`; the prototype server also prints
   `skillsync:serve url=<url>` (CORE-2500-LANG).
+- **Skills `feature` (`SKILL.md`, `references/tests-baseline.md`, `references/spec.md`) and `agent-runtime-pitfalls`, PL and EN:** a checkpoint record
+  after every result of a plan step and phase; message wording changes searched in tests by fragments too; compatibility criteria only for supported
+  version pairs; pitfalls of `uv run --with`, time limits of long runs, runs over ssh on Windows and cleanup of remote logs.
 
 ## [2.4.0] - 2026-12-02
 
