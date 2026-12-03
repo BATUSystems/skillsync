@@ -41,6 +41,9 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Gdy przywrócenie zawiesi się (`cp -i`) albo skrypt zostanie przerwany, **mutant zostaje na dysku**:
   przed dalszą pracą porównaj plik z kopią (`diff -q`) lub `git diff`, nie zakładaj stanu wyjściowego.
 - **zsh: `=====` jako argument i backticki w `echo "…"`.** Napis zaczynający się od `=` (np. separator `echo =====` albo `print ======`) zsh rozwija jak `=polecenie` i kończy się błędem `not found` (zsh zdejmuje pierwsze `=`); kolejne polecenia w łańcuchu `&&` się nie wykonują. W cudzysłowie `echo "…"` backticki wokół nazwy i `$(…)` wykonują komendę zamiast wypisać tekst (opis z nazwą polecenia w backtickach odpalił to polecenie). Separator pisz jako `printf '%s\n' '-----'` albo `echo '====='` w apostrofach, a tekst z backtickami podawaj w apostrofach lub przez `cat <<'E'`.
+- **Powłoka MSYS (np. Git Bash na Windows) przepisuje argumenty wyglądające na ścieżki POSIX.** Argument zaczynający się od `/`
+  (ścieżka w API, ścieżka na zdalnym serwerze, przełącznik narzędzia) dociera do natywnego programu jako ścieżka Windows. Wyłącz konwersję
+  dla tego polecenia: `MSYS_NO_PATHCONV=1 <polecenie>` (Git Bash; w czystym MSYS2 `MSYS2_ARG_CONV_EXCL='*'`).
 
 ## Scratchpad i narzędzia sesji
 
@@ -108,6 +111,12 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Interpreter z `uv run --with …` jest tymczasowy.** Zapamiętana ścieżka (np. `sys.executable`) znika po
   zakończeniu polecenia, a skrypt scenariuszy może dać puste kody wyjścia bez błędu. Gdy interpreter ma być wołany
   później, utwórz trwałe środowisko (`uv venv`, `uv pip install --python …`) i traktuj pusty kod wyjścia jako porażkę.
+- **Zrzuty z narzędzi przeglądarki zapisuj w katalogu przebiegu.** Bez jawnej ścieżki albo ze ścieżką względną plik ląduje w katalogu
+  roboczym narzędzia, często w korzeniu repo, skąd trafia do commita albo ginie. Podawaj ścieżkę bezwzględną pod `.skillsync/runs/<run-id>/`,
+  a po sprawdzeniu zajrzyj do `git status`.
+- **`python -I` ignoruje zmienne środowiskowe `PYTHON*`, także `PYTHONIOENCODING` i `PYTHONUTF8`.** Skrypt uruchomiony w trybie izolowanym
+  wraca do kodowania systemowego i na Windows potrafi paść na `UnicodeEncodeError` mimo ustawionej zmiennej. Ustaw kodowanie w skrypcie
+  (`sys.stdout.reconfigure(encoding='utf-8')`, tak samo `sys.stderr`) albo podaj opcję `-X utf8`.
 
 ## Procesy
 

@@ -41,6 +41,9 @@ fitting the environment, fix it here instead of working around it.
   When the restore hangs (`cp -i`) or the script is interrupted, **the mutant stays on the disk**:
   before further work compare the file with the copy (`diff -q`) or `git diff`, do not assume the initial state.
 - **zsh: `=====` as an argument and backticks in `echo "…"`.** A string starting with `=` (e.g. the separator `echo =====` or `print ======`) is expanded by zsh like `=command` and ends with a `not found` error (zsh strips the first `=`); the following commands in the `&&` chain are not executed. In the quotes of `echo "…"` backticks around a name and `$(…)` execute the command instead of printing the text (a description with the name of a command in backticks started that command). Write the separator as `printf '%s\n' '-----'` or `echo '====='` in apostrophes, and pass text with backticks in apostrophes or through `cat <<'E'`.
+- **An MSYS shell (e.g. Git Bash on Windows) rewrites arguments that look like POSIX paths.** An argument starting with `/`
+  (a path in an API, a path on a remote server, a tool switch) reaches the native program as a Windows path. Turn the conversion off
+  for that command: `MSYS_NO_PATHCONV=1 <command>` (Git Bash; in plain MSYS2 `MSYS2_ARG_CONV_EXCL='*'`).
 
 ## Scratchpad and session tools
 
@@ -108,6 +111,12 @@ fitting the environment, fix it here instead of working around it.
 - **The interpreter of `uv run --with …` is temporary.** A remembered path (e.g. `sys.executable`) disappears after
   the command ends, and a scenario script may then give empty exit codes without an error. When the interpreter is to be
   called later, create a lasting environment (`uv venv`, `uv pip install --python …`) and treat an empty exit code as a failure.
+- **Save screenshots from browser tools in the run directory.** Without an explicit path or with a relative one the file lands in the working
+  directory of the tool, often the repo root, from where it gets into a commit or gets lost. Give an absolute path under `.skillsync/runs/<run-id>/`,
+  and after the check look at `git status`.
+- **`python -I` ignores the `PYTHON*` environment variables, including `PYTHONIOENCODING` and `PYTHONUTF8`.** A script run in isolated mode
+  falls back to the system encoding and on Windows can fail with `UnicodeEncodeError` despite the variable being set. Set the encoding in the script
+  (`sys.stdout.reconfigure(encoding='utf-8')`, the same for `sys.stderr`) or pass the `-X utf8` option.
 
 ## Processes
 

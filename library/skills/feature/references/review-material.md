@@ -21,3 +21,6 @@ Review kodu idzie [pętlą `kod`](review-loop.md): uwagi → poprawki odpowiedni
 która sprawdza zamknięcie uwag. Zakres diffu w rundach (pełny albo poprawki z dotkniętymi plikami) ustala pętla według
 ryzyka planu. `verifier` tylko dla punktowych twierdzeń poza pętlą (np. „linia X zmieniona”).
 Bez zmian nie powtarzaj zaliczonych sprawdzeń. Nowy zapis unieważnia odpowiednią część weryfikacji.
+
+Migawka łatki do przeglądu to `git diff HEAD --binary`: obejmuje zmiany staged i niestaged oraz treść plików binarnych. Nowych
+nieśledzonych plików nie zawiera, więc dołącz je osobno (lista i treść).

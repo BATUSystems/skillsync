@@ -408,8 +408,8 @@ The `milestone` skill is neither a companion of `feature` nor part of a profile:
 
 | Command | Result |
 |---|---|
-| `route <path> --topic testing --files <paths>` | matching instructions and indexed lessons |
-| `doctor <path>` | static validation of sources, budgets, references, adapters and plan closure (also `approved` with finished work); F1–F6 violations of `draft` plans as warnings (never an error) |
+| `route <path> --topic testing --files <paths>` | matching instructions and indexed lessons; sizes (`bytes`, `size`) and `lessons_omitted` |
+| `doctor <path>` | static validation of sources, knowledge budgets (record sizes, exceptions), dead globs, files outside the index, `paths` in the frontmatter, retired or superseded lessons, references, adapters and plan closure (also `approved` with finished work); F1–F6 violations of `draft` plans as warnings (never an error) |
 | `readiness <path> --plan <file> --risk high --files <paths> [--run-id <id>]` | readiness of the plan structure; with a `Spec:` line also of the spec from `docs/specs` (the `spec` field in the result); with `[UI]` phases the fields `uiPhases`, `nonUiPhases`, `uiPhasesWaiting`, `warnings`; with `--run-id` writes `.skillsync/runs/<id>/readiness.md` (first line `Readiness: PASS\|BLOCKED`) and returns `reportFile`; a `draft` plan from `docs/plans` that breaks F1–F6 gives `BLOCKED` with `Plan format F<n>` items |
 | `review <path> --risk high --files <paths> [--profile code\|docs\|prototype]` | core checklist + risk + UI/project; `profile` (`docs` when only documentation changes, `prototype` when the change is only in the prototype directory, otherwise `code`), `docsFiles` (with docs files the docs checklist items are appended) and `prototypeFiles` (with prototype files the list `workflow.review.prototype` is appended; layers append items to it) |
 | `validate <path> --profile quick` | an ordered check plan |
@@ -456,6 +456,7 @@ The optional `load: bootstrap` in a domain index record makes it returned on eve
 `route`, even without topics/paths; no field keeps the old matching. The only explicit value
 is `bootstrap`, other values give `doctor` FAIL. Index `docs/domain/glossary.md` this way
 and read it before interpreting a ticket; write definitions only after confirmation with the source.
+Knowledge budgets: `workflow.knowledge.budgets` in the manifest (`bootstrap_bytes` 24576, `record_bytes` 12288, `tag_lessons` 12, `tag_lessons_bytes` 32768; `0` disables the limit; `exceptions: [{path, bytes, reason}]`). Exceeding a limit and a wrong key type are `doctor` warnings, never `BLOCKED`. `route` returns lessons matched only by a tag above the limit in `lessons_omitted`, which the agent reads. The archive (`docs/archive/<kind>/`) is not part of `route`; rules: [knowledge.md](../workflow/references/knowledge.md).
 The `skillsync: link` task at `folderOpen` runs `skillsync link ${workspaceFolder}` and propagates
 the layer sources to the project (skill symlinks, copies and generated instructions and roles).
 Doctor/CLI review do not replace tests or independent review. Empty tests do not give PASS.

@@ -1,7 +1,9 @@
 """Shared local workflow configuration and report helpers."""
+from bisect import bisect_left
 import copy
 import errno
 import fnmatch
+from functools import lru_cache
 import html
 import json
 import math
@@ -9,6 +11,7 @@ import re
 import os
 from pathlib import Path, PurePosixPath
 import subprocess
+import sys
 import time
 import unicodedata
 import yaml
@@ -189,6 +192,33 @@ def workflow_config(root, manifest, layerset):
 
 def matches(path, patterns):
     return any(fnmatch.fnmatchcase(str(path), str(pattern)) or (str(pattern).startswith('**/') and fnmatch.fnmatchcase(str(path), str(pattern)[3:])) for pattern in patterns)
+
+
+_WILDCARD = re.compile(r'[*?\[]')
+
+
+@lru_cache(maxsize=4096)
+def _glob_variants(pattern):
+    """The forms of one pattern of `matches` (itself, and without a leading `**/`), compiled once:
+    `(form, match, constant beginning)`."""
+    forms = (pattern, pattern[3:]) if pattern.startswith('**/') else (pattern,)
+    return tuple((form, re.compile(fnmatch.translate(form)).match, _WILDCARD.split(form, maxsplit=1)[0]) for form in forms)
+
+
+def matches_any(sorted_names, pattern):
+    """`any(matches(name, [pattern]) for name in sorted_names)` for a long sorted list of `str`: only the names that start
+    with the constant beginning of the pattern are looked at (a pattern that starts with a wildcard looks at all)."""
+    for form, match, prefix in _glob_variants(str(pattern)):
+        start, end = bisect_left(sorted_names, prefix), len(sorted_names)
+        if prefix == form:   # no wildcard: only the name itself
+            if start < end and sorted_names[start] == form:
+                return True
+            continue
+        if prefix and prefix[-1] < chr(sys.maxunicode):
+            end = bisect_left(sorted_names, prefix[:-1] + chr(ord(prefix[-1]) + 1), start)
+        if any(map(match, sorted_names[start:end] if prefix else sorted_names)):
+            return True
+    return False
 
 
 def changed_files(root, base=None):

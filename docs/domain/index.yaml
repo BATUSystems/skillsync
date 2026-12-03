@@ -184,3 +184,7 @@ entries:
     title: 'Kontrola zakresu CSS (ui-verify css-scope): korzeń zakresu, wyjątki nazwane i granice dowodu'
     tags: [skillsync, ui-verify, css, scss, scope, overlay, exceptions, testing]
     paths: ['library/skills/ui-verify/scripts/css-scope.mjs', 'library/skills/ui-verify/scripts/lib/css-*.mjs', 'library/skills/ui-verify/references/css-scope.md', 'library/skills/ui-verify/package.json', 'tests/css_scope/**']
+  - path: knowledge-budgets-i-archiwum.md
+    title: "Budżety wiedzy routowanej (workflow.knowledge.budgets, rozmiary route, limity lekcji z tagu) i stan/archiwum (docs/archive, krok knowledge-prune)"
+    tags: [skillsync, knowledge, budgets, archive, route, doctor, docs]
+    paths: ['skillsync_workflow/knowledge_budget.py', 'skillsync_workflow/knowledge_checks.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/knowledge.py', 'library/skills/workflow/references/knowledge.md', 'tests/test_skillsync_route_budgets.py', 'tests/test_skillsync_doctor_knowledge.py']

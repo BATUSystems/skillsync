@@ -104,6 +104,28 @@ to ciąg albo lista ciągów (produkt z kilku repozytoriów): [workflow](workflo
 Klucz `workflow.review.prototype` (lista kontrolna review prototypu) nie zastępuje listy rdzenia, tylko jest do niej dopisywany z deduplikacją po treści: [layers-authoring](layers-authoring.md).
 Wyjątek od scalania: `workflow.ceremony` (`full` | `demo`), `workflow.limits` i `workflow.specs` czyta się tylko z manifestu projektu, wcześniejsze poziomy go ignorują.
 
+## Klucz `workflow.knowledge.budgets`
+
+Budżety wiedzy routowanej. Wszystkie klucze opcjonalne:
+
+```yaml
+workflow:
+  knowledge:
+    budgets:
+      bootstrap_bytes: 24576      # suma rekordów load: bootstrap (ostrzeżenie doctor)
+      record_bytes: 12288         # limit jednego rekordu domeny lub lekcji projektu
+      tag_lessons: 12             # lekcje dobrane samym tagiem: liczba (route)
+      tag_lessons_bytes: 32768    # ...i ich suma bajtów
+      exceptions:                 # rekord duży z natury; path względem korzenia projektu, z /
+        - path: docs/domain/duzy-rekord.md
+          bytes: 20000
+          reason: "opis, dlaczego rekord jest duży"
+```
+
+Liczby to całkowite nieujemne; `0` wyłącza dany limit (`tag_lessons: 0` i `tag_lessons_bytes: 0` przywracają listę lekcji z 2.4.0). Zły typ klucza
+daje ostrzeżenie `doctor` i wartość domyślną; nigdy `BLOCKED`. Wyjątek tylko podnosi limit rekordu, `..` w `path` jest dozwolone, gdy wskazuje na katalog wiedzy.
+Klucze przechodzą przez zwykłe scalanie `workflow`: mapy się łączą, a listę `exceptions` wyższy poziom (warstwa, plik projektu, manifest) zastępuje w całości. Nie myl z `context.budgets` (limity kontekstu, inna sekcja). Szczegóły: [cli.md](cli.md), sekcja `route` i `doctor`.
+
 ## Klucz `workflow.milestones.tracker.done_states`
 
 ```yaml

@@ -30,10 +30,11 @@ GIT_REDIRECTS = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
                  'GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS')   # they change `:(literal)`
 
 
-def run_git(project_dir, args, data=None, timeout=GIT_TIMEOUT):
+def run_git(project_dir, args, data=None, timeout=GIT_TIMEOUT, env_extra=None):
     """`(returncode, stdout bytes, stderr text)`; None for a git that cannot be run or does not answer in time."""
     env = {key: value for key, value in os.environ.items() if key not in GIT_REDIRECTS}
     env['LC_ALL'] = 'C'
+    env.update(env_extra or {})
     try:
         done = subprocess.run(['git', '-C', str(project_dir), *args], input=data, capture_output=True, timeout=timeout, env=env)
     except (OSError, subprocess.SubprocessError):

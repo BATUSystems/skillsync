@@ -46,7 +46,7 @@ Wiedza domenowa nie różni się między backendem a frontendem — projekt ma *
   wspólny katalog nadrzędny, w obu manifestach
   `workflow.knowledge.domain: ../docs/domain`.
 
-`paths` w rekordach i indeksie są względne do katalogu zawierającego `docs/`
+`paths` w indeksie są względne do katalogu zawierającego `docs/`
 (np. `demo-shop/Domain/**`, `shop-web/src/app/**`), więc jeden rekord obejmuje
 oba repo. Produkt z kilku repozytoriów, w którym wiedzę ma jedno z nich (repo A), wskazuje jej katalog listą:
 `workflow.knowledge.domain: [docs/domain, ../repo-a/docs/domain]`; rekord w repo A zapisuje `paths` w swoich
@@ -63,7 +63,6 @@ ani synchronizacji między maszynami.
 ---
 title: Numeracja faktur korygujących
 tags: [billing, invoices]
-paths: ['billing/**', 'invoices/**']
 source: DEMO-1234, odpowiedź użytkownika 2026-10-02
 verified: 2026-10-02
 ---
@@ -83,6 +82,9 @@ entries:
     tags: [billing, invoices]
     paths: ['billing/**']
 ```
+
+`paths` żyje tylko w indeksie. Frontmatter rekordu nie powtarza `paths`; jeśli je ma, musi być identyczne
+z indeksem (kolejność bez znaczenia). Inaczej `doctor` ostrzega, także gdy indeks nie ma `paths`.
 
 `skillsync route` zwraca pasujące rekordy ze wspólnej lokalizacji w polu `domain` (po tagach/ścieżkach;
 `--topics domain` zwraca wszystkie). Rekord z `load: bootstrap` w indeksie jest zwracany zawsze,
@@ -120,8 +122,8 @@ potwierdzeniu; nie wymagaj ponownej zgody, gdy użytkownik już wprost podał de
 Sprzeczne definicje wymagają wyjaśnienia, nie cichego nadpisania.
 
 Celuj w maksymalnie 8 KB UTF-8; przy zbliżeniu do 12 KB przenieś szczegóły do tematycznych
-rekordów domenowych, pozostawiając krótkie definicje i odsyłacze. 12 KB jest limitem procedury,
-nie automatyczną kontrolą CLI. Nie ładuj całej historii reguł do bootstrap i nie dopisuj
+rekordów domenowych, pozostawiając krótkie definicje i odsyłacze. 12 KB to limit procedury;
+`doctor` ostrzega o każdym rekordzie projektu, także glosariuszu, większym niż `record_bytes` (domyślnie 12288 B). Nie ładuj całej historii reguł do bootstrap i nie dopisuj
 glosariusza do rdzenia instrukcji. Brak nowych terminów jest poprawnym wynikiem zadania.
 
 Wartość YAML z `: ` (dwukropek i spacja) bierz w cudzysłów (`title: 'Polityka plików: limity'`); tagi to
@@ -135,7 +137,7 @@ nagłówki sprawdzisz tam parserem YAML, a pełny `doctor` w katalogu głównym 
 - Zapisuj fakty potwierdzone (kod, dane, ticket, decyzja użytkownika) ze wskazaniem źródła.
   Hipotezę oznacz jako hipotezę albo nie zapisuj. Bez sekretów i danych osobowych.
 - Najpierw aktualizuj istniejący rekord/dokument; duplikat zamiast poprawki to błąd.
-  Usuń lub popraw treść, którą zmiana zdezaktualizowała.
+  Popraw treść, którą zmiana zdezaktualizowała: stan poprawiasz w rekordzie, a historię i decyzje przenosisz do archiwum, nie kasujesz.
 - Jeden temat na rekord, krótko: reguła, uzasadnienie, wyjątki, przykład, miejsce w kodzie.
 - Domena wspólna dla kilku repo trafia do skilla w bibliotece (`push`/`link`), nie do kopii
   w każdym projekcie. Reguły bezpieczeństwa zostają również w instrukcji najbliższego obszaru.
@@ -165,7 +167,7 @@ Procedura agenta przy ostrzeżeniu `superseded` (to osobne zadanie, `feature` al
    Sekcja „Terminologia domenowa” rozdziela terminy potwierdzone do dodania/aktualizacji,
    kandydatów do wyjaśnienia i uzasadnione „brak nowych terminów”.
 2. Zlecenie dla podumysła zawiera ścieżki pasujących lekcji i rekordów domenowych (`skillsync route <projekt> --files
-   <pliki kroku>` → pola lessons/domain) oraz pasujące narzędzia (pole `tools`, [tools.md](tools.md)); podumysł czyta tylko je. Podagent raportuje „Odkrycia” (domena,
+   <pliki kroku>` → pola lessons/domain) oraz pasujące narzędzia (pole `tools`, [tools.md](tools.md)); podumysł czyta tylko je. Lekcje z `lessons_omitted` (ponad limit tagu) podaj w zleceniu tytułami, a podumysł otwiera te, które pasują ([lessons.md](lessons.md)). Podagent raportuje „Odkrycia” (domena,
    dokumentacja nieaktualna, pułapki) ze źródłem.
 3. Orkiestrator przed review zbiera odkrycia, klasyfikuje je według tabeli wyżej i przydziela zapis (domyślnie `scribe`).
    `scribe` aktualizuje glosariusz tylko dla terminów potwierdzonych ze źródłem; kandydaci
@@ -176,3 +178,46 @@ Procedura agenta przy ostrzeżeniu `superseded` (to osobne zadanie, `feature` al
    rozdzielenie kandydatów od faktów, indeks bootstrap i limit glosariusza;
    brak wymaganego zapisu bez uzasadnienia = `CHANGES_REQUIRED`.
 5. „Wynik” w planie ma podsekcję „Zdobyta wiedza” z odnośnikami do zapisanych plików.
+
+## Stan i archiwum
+
+- **Stan**: rekord w `docs/domain` albo `docs/lessons` z wpisem w indeksie; opisuje stan obecny, jest routowany i liczony w budżecie.
+- **Archiwum**: `docs/archive/<rodzaj>/` (`domain` albo `lessons`), poza katalogami wiedzy, bez wpisu w indeksie. Trzyma historię, `route` go nie zwraca.
+- **Stan tematu** to zwykły rekord w indeksie z odsyłaczem do pliku w archiwum; nie ma osobnego formatu.
+- Rekord schodzi z `route` przez przeniesienie do archiwum (wpis indeksu znika razem z plikiem; wpis bez pliku blokuje `route`). `retired: true` i `superseded_by` przy lekcji oznaczają stan, ale nie wycinają jej z wyniku.
+- `superseded_by: <ścieżka>` w indeksie lekcji to ścieżka `path` z tego samego indeksu albo ścieżka `docs/archive/...` względem katalogu zawierającego `docs/`. Nieistniejący cel daje ostrzeżenie `doctor`.
+- Przenosisz, nie kasujesz. Zaślepka po przeniesieniu: plik w starym miejscu z frontmatterem `moved_to: <ścieżka>` (wartość względna, z `/`), wskazujący istniejący plik w katalogu wiedzy albo w `docs/archive/`; ścieżka liczy się względem katalogu zawierającego `docs/` albo względem katalogu zaślepki. Zaślepka nie jest plikiem bez wpisu w indeksie; cel nieistniejący daje ostrzeżenie.
+
+## Próg zapisu i budżety
+
+- Próg zapisu: wpis powstaje tylko wtedy, gdy zmienia zachowanie przyszłego zadania. Do tego obowiązują zasady zapisu wyżej (potwierdzone, ze źródłem, najpierw aktualizacja istniejącego rekordu). Po zapisie sprawdź rozmiar.
+- `route` podaje `bytes` przy każdym rekordzie i lekcji oraz `size` z sumami: `domain`, `lessons`, `bootstrap`, `total`, `tokens_estimate` (orientacyjnie `total` // 4).
+- Budżety w manifeście: `workflow.knowledge.budgets` z kluczami `bootstrap_bytes` (domyślnie 24576), `record_bytes` (12288), `tag_lessons` (12), `tag_lessons_bytes` (32768) i `exceptions: [{path, bytes, reason}]`. Liczby są całkowite nieujemne. `0` w `bootstrap_bytes`, `record_bytes`, `tag_lessons` albo `tag_lessons_bytes` wyłącza ten limit. Wyjątek tylko podnosi limit tego jednego rekordu: obowiązuje większa z wartości `record_bytes` i `exceptions[].bytes`. Przy `record_bytes: 0` nie ma limitu ogólnego, a limit z wyjątku działa nadal (`exceptions[].bytes: 0` to wtedy limit 0, nie wyłączenie). `path` wyjątku to ścieżka pliku względem korzenia projektu, z `/`.
+- Przekroczenie to ostrzeżenie `doctor`, nie blokada. Rekord ponad `record_bytes` podziel na stan i archiwum albo dodaj wyjątek z powodem. Wyjątek bez powodu daje ostrzeżenie. Zły typ klucza daje ostrzeżenie i wartość domyślną.
+
+## Przycinanie (`knowledge-prune`)
+
+Krok zamknięcia, wykonywany przez `scribe` albo sesję zlecającą zgodnie z oceną.
+
+- Kiedy: w `feature` przed pierwszą rundą pętli końcowej, razem z dokumentacją. W `bugfix` przed review, gdy krok 5 zapisał wiedzę. Przy `ceremony: demo` brak tego kroku to dług w „Wyniku”.
+- Zakres: rekordy zapisane w przebiegu oraz rekordy zwrócone przez `route` dla plików i tematów przebiegu.
+- Działania: nowa decyzja zmienia status starej w tym samym commicie; wpisy końcowe (zastąpione, zamknięte, wycofane) idą do `docs/archive/<rodzaj>/`; rekord ponad budżet z zakresu dostaje podział na stan i archiwum albo wpis o długu.
+- Bezpieczeństwo: reguł bezpieczeństwa i decyzji właściciela nie przenosisz bez jego zgody. Wątpliwość to pytanie, nie samodzielna decyzja.
+- Dowód: w „Wyniku” rozmiar `route` dla plików przebiegu z początku przebiegu i po przycinaniu, wpisany przy zamknięciu.
+
+## Statusy wpisów dziennika
+
+Rekord z `journal: true` (np. dziennik pytań) używa jednej zamkniętej listy statusów:
+`aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo `active | superseded:<id> | closed | withdrawn | open`.
+Statusy końcowe: zastąpione, zamknięte, wycofane (`superseded`, `closed`, `withdrawn`). Wpisy końcowe przenosisz do archiwum.
+Następca po `zastąpione:` (`superseded:`) musi być w tym samym pliku: identyfikator z cyfrą albo id kotwicy; inne słowo po dwukropku to brak następcy.
+
+`doctor` czyta cztery formaty wpisu:
+
+1. nagłówek `## <id> …` albo `### <id> …` (identyfikator zawiera cyfrę) z linią `Status: <wartość>` pod nim;
+2. kotwica `<a id="<id>"></a>` na początku linii, z linią `Status: <wartość>` pod nią;
+3. wiersz tabeli z kolumną o nazwie zaczynającej się od `Status` (nie pierwszą); identyfikator w pierwszej kolumnie;
+4. linia listy `- <id> — <opis> — <wartość> …` bez wcięcia; wartość to ostatni człon po ` — `, który nie jest samym odsyłaczem. Data (`2026-01-31`) nie jest identyfikatorem listy.
+
+**Identyfikator w nagłówku, tabeli i liście musi zawierać cyfrę** (`Q1`, `ADR-3`); bez niej wpis nie jest czytany. Id kotwicy jest dowolne.
+Statusem jest pierwsze słowo wartości; treść przekreślona się nie liczy, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`). Bloki kodu (także wcięte 4 spacjami po pustej linii), komentarze HTML i frontmatter nie są wpisami.

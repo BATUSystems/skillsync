@@ -23,6 +23,7 @@ Wspólne źródło zasila Copilot, Claude i Codex. `feature` dołącza ten skill
 
 `skillsync route <projekt> --topic testing --files src/example.py` dobiera dokumenty
 pasujące lekcje oraz rekordy wiedzy domenowej projektu (`docs/domain`).
+`route` zwraca `bytes` przy rekordach i lekcjach oraz `size` z sumami; tytuły z `lessons_omitted` (lekcje z samego tagu ponad limit) czytasz przed pracą ([lessons](references/lessons.md)). Zasady archiwum, progów i przycinania: [knowledge.md](references/knowledge.md).
 Nie czytaj całego katalogu lekcji ani wiedzy na początku sesji.
 `skillsync route <projekt>` bez tematów i plików zwraca rekordy `domain` z `load: bootstrap`, które agent czyta przed interpretacją zadania.
 Doctor jest kontrolą statyczną; nie oznacza udanych testów ani niezależnego review.

@@ -6,6 +6,7 @@ import unittest
 
 import yaml
 
+from skillsync_workflow import dashboard
 from tests.test_skillsync_workflow import CLI, WorkflowFixture
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
@@ -13,6 +14,7 @@ _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  
 from tmp_paths import descend  # noqa: E402
 
 FILES = ("docs/domain/index.yaml", "docs/lessons/index.yaml", "docs/README.md")
+ARCHIVED = ("docs/archive/old.md", "docs/archive/domain/old.md", "docs/archive/lessons/old.md")
 
 
 class KnowledgeInit(WorkflowFixture):
@@ -56,6 +58,8 @@ class KnowledgeInit(WorkflowFixture):
         self.assertIn("## Wiedza projektu", text)
         self.assertIn("_(brak innych plików; dopisz je tutaj, gdy powstaną)_", text)
         self.assertNotIn("Project documentation", text)
+        self.assertIn("- `archive/<rodzaj>/` (np. `archive/domain/`, `archive/lessons/`)", text)
+        self.assertIn("nie ma wpisu w indeksie", text)
 
     def test_readme_is_polish_for_a_manifest_without_language(self):
         self.assert_polish_readme(self.readme_of(None, "en"))
@@ -69,6 +73,8 @@ class KnowledgeInit(WorkflowFixture):
         self.assertIn("## Project knowledge", text)
         self.assertIn("_(no other files; add them here when they appear)_", text)
         self.assertNotIn("Dokumentacja projektu", text)
+        self.assertIn("- `archive/<kind>/` (e.g. `archive/domain/`, `archive/lessons/`)", text)
+        self.assertIn("has no index entry", text)
 
     def test_second_run_overwrites_nothing(self):
         self.run_init()
@@ -155,6 +161,43 @@ class KnowledgeEscapeAndRoute(WorkflowFixture):
         self.assertEqual([item["title"] for item in lessons], ["Lekcja jeden"])
         self.assertTrue(lessons[0]["path"].endswith("docs/lessons/one.md"))
         self.assertEqual(self.root.parent / "docs/lessons/one.md", self.base / "docs/lessons/one.md")
+
+
+class KnowledgeArchive(WorkflowFixture):
+    """`docs/archive/` is history: neither `route` nor the status page offers it. Control: the `docs/domain` record is offered."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("docs/domain/state.md", "docs/lessons/pitfall.md", *ARCHIVED):
+            path = descend(self.root, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# Title\n\ntext\n", encoding="utf-8", newline="")
+        for name, key, record in (("docs/domain/index.yaml", "entries", "state.md"),
+                                  ("docs/lessons/index.yaml", "lessons", "pitfall.md")):
+            descend(self.root, name).write_text(yaml.safe_dump({"version": 1, key: [
+                {"path": record, "title": record, "tags": ["topic-x"], "paths": ["docs/*"]}]}), encoding="utf-8", newline="")
+
+    def test_route_does_not_return_archived_files(self):
+        files = [argument for name in ARCHIVED for argument in ("--files", name)]
+        result = subprocess.run([sys.executable, str(CLI), "route", str(self.root), "--topic", "topic-x", "--topic", "domain",
+                                 *files, "--json"], capture_output=True, text=True, timeout=20, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        offered = [item["path"] for key in ("domain", "lessons", "lessons_omitted") for item in report[key]]
+        self.assertTrue(any(path.endswith("docs/domain/state.md") for path in offered), offered)
+        self.assertTrue(any(path.endswith("docs/lessons/pitfall.md") for path in offered), offered)
+        self.assertEqual([path for path in offered if "docs/archive/" in path], [])
+
+    def test_status_page_neither_lists_nor_serves_archived_files(self):
+        status = dashboard.build_status(self.root, manifest=self.manifest, prototype_port=1, acceptance=lambda slug: None,
+                                        writing=lambda slug: None, ahead=lambda *args: {})
+        listed = [item["path"] for group in status["docs"] for item in group["items"]]
+        self.assertIn("docs/domain/state.md", listed)
+        self.assertEqual([path for path in listed if path.startswith("docs/archive/")], [])
+        self.assertIsNotNone(dashboard.resolve_doc(self.root, "docs/domain/state.md"))
+        for name in ARCHIVED:
+            with self.subTest(name=name):
+                self.assertIsNone(dashboard.resolve_doc(self.root, name))
 
 
 if __name__ == "__main__":
