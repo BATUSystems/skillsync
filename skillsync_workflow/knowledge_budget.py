@@ -30,9 +30,11 @@ def _exceptions(value, problems):
         return []
     kept = []
     for position, item in enumerate(value, 1):
+        reason = item.get('reason') if isinstance(item, dict) else None
+        reason = '' if reason is None else reason   # `reason:` without a value is a missing reason: the limit still applies
         if (isinstance(item, dict) and isinstance(item.get('path'), str) and item['path'].strip() and _count(item.get('bytes'))
-                and isinstance(item.get('reason', ''), str)):
-            kept.append({'path': item['path'], 'bytes': item['bytes'], 'reason': item.get('reason', '')})
+                and isinstance(reason, str)):
+            kept.append({'path': item['path'], 'bytes': item['bytes'], 'reason': reason, 'position': position})
         else:
             problems.append(f'{BUDGETS_KEY}.exceptions #{position} must be a mapping with a path and a non-negative integer bytes; ignored')
     return kept

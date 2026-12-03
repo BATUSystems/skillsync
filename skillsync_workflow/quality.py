@@ -35,6 +35,7 @@ from . import tools_route
 from . import claude_manifest
 from . import linkage
 from . import knowledge_budget
+from . import knowledge_checks
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
@@ -591,7 +592,6 @@ def _logical_path(project, setting):
 
 
 MAX_KNOWLEDGE_DIRECTORIES = 8
-BOOTSTRAP_WARNING_BYTES = 24576  # the default `context.max_bytes`
 KNOWLEDGE_LABELS = {'domain': ('domain', 'Domain knowledge'), 'lessons': ('lessons', 'Lessons')}
 
 
@@ -1516,12 +1516,14 @@ def doctor(root, manifest, library):
                 adapter = f'skills/{name}/references/{engine}.md'
                 if engine_enabled and not layerset.resolve(adapter):
                     finding('error', adapter, f'Missing enabled {name} adapter')
-    bootstrap = [Path(record['path']) for record in domain_indexes(root, library, manifest) if record.get('load') == 'bootstrap']
-    total = sum(path.stat().st_size for path in bootstrap if path.is_file())
-    if total > BOOTSTRAP_WARNING_BYTES:
-        owners = sorted({posix(path.parent) for path in bootstrap})
-        finding('warning', 'workflow.knowledge.domain', f'Bootstrap domain records total {total} bytes (over {BOOTSTRAP_WARNING_BYTES}): '
-                + ', '.join(owners) + '; shorten the glossaries or drop a directory from the list')
+    knowledge_directories = [(place, directory) for place in ('domain', 'lessons')
+                             for directory, _ in knowledge_locations(root, manifest, library, place)]
+    project_records = [(place, record) for place, source in (('domain', 'domain'), ('lessons', 'lesson'))
+                       for record, _ in knowledge_records(root, library, source, manifest, layers=False)]
+    knowledge_findings, knowledge_report = knowledge_checks.check_knowledge(
+        root, knowledge_directories, project_records, *knowledge_budget.read_budgets(config))
+    for level, path, reason in knowledge_findings:
+        finding(level, path, reason)
     for kind, records in [('Lesson', lesson_indexes(root, library, manifest)), ('Domain record', domain_indexes(root, library, manifest))]:
         for record in records:
             path = Path(record['path'])
@@ -1612,7 +1614,7 @@ def doctor(root, manifest, library):
         finding('warning', plan_path, reason)
     for plan_path, reason in plan_format_findings(root):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
         finding('warning', plan_path, reason)
-    return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes}
+    return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes, 'knowledge': knowledge_report}
 
 
 def detected_areas(root, config, files):
