@@ -9,7 +9,7 @@ do indeksu, nie wychodzi poza katalog. Task router czyta indeks, a następnie wy
 Nie wczytuj wszystkich lekcji i nie wpisuj całej historii do _base.md.
 Reguły graniczne pozostają w instrukcjach; dowody i doświadczenia w indeksowanych rekordach.
 
-Rekord Markdown ma YAML title, tags (lista tematów), paths (opcjonalne wzorce).
+Rekord Markdown ma YAML title, tags (lista tematów). Wzorce `paths` (opcjonalne) są tylko w indeksie; frontmatter ich nie powtarza, a gdy je ma, musi być identyczny z indeksem (inaczej ostrzega `doctor`).
 Treść (forma wykonawcza dla agentów): Objaw → Przyczyna → Reguła → Jak wykryć; dowód (log, test, commit),
 dotknięte obszary i granice aktualności. Pierwsza lekcja repo zakłada `docs/lessons/index.yaml`.
 Popraw istniejący rekord zamiast tworzyć duplikat. Reguły bezpieczeństwa muszą zostać
@@ -48,5 +48,14 @@ Tabela obejmuje typy właścicieli używane w CLI i retrospektywie: `instruction
 **Najpierw zawodzący przypadek.** Zanim zmienisz regułę albo skill po błędzie agenta, przygotuj odtwarzalny przypadek (test, kontrolę `doctor` albo scenariusz benchmarku), który przed zmianą **najpierw zawodzi**, a po niej przechodzi. Duplikaty rozpoznawaj po znaczeniu błędu, nie po brzmieniu opisu.
 Wyjątek: propozycja retrospektywy jakościowej z właścicielem `skill`, `instruction`, `docs` albo `route`, przyjęta przez „TAK P<n>” albo „TAK <run-id>/P<n>”, nie wymaga takiego przypadku ([retro-quality](../../feature/references/retro-quality.md)).
 Drobna lekcja bez odtwarzalnego przypadku trafia jako rekord z dowodem, a nie jako nowa reguła rdzenia.
+Przed zapisem sprawdź duplikat także wśród tytułów z `lessons_omitted` w `route` (lekcje ponad limit nie są w wyniku, a istnieją).
 Decyzję o kandydacie `skillsync retro` (`approved`/`rejected`, dzień, `owner`, `case`, `ref`) zapisz w `docs/retro/decisions.yaml` projektu przez `skillsync retro-decide`;
 `retro` oznacza go wtedy `decided`, a nawrót po dniu decyzji jako `recurred`.
+
+## Obcinanie z tagu i `lessons_omitted`
+
+- `route` ogranicza lekcje dopasowane tylko tagiem do `tag_lessons` (domyślnie 12) i `tag_lessons_bytes` (domyślnie 32768 B). Lekcje dopasowane przez `paths` zawsze wchodzą do wyniku.
+- Pominięte lekcje są w `lessons_omitted` (`path`, `title`, `bytes`). `note` podaje liczbę i klucze, którymi limit wyłączysz.
+- Przed pracą czytaj tytuły z `lessons_omitted` i otwieraj te, które mogą dotyczyć zmiany. Limit nie zwalnia z tej listy.
+- Klucz `tag_lessons` albo `tag_lessons_bytes` równy `0` wyłącza swój limit; gdy oba są równe `0`, lista jest jak w 2.4.0 (zasady: [knowledge.md](knowledge.md#próg-zapisu-i-budżety)).
+- Lekcję wycofaną przenieś do `docs/archive/lessons/`; `retired` i `superseded_by` w indeksie nie wycinają jej z `route`. `superseded_by: <ścieżka>` to `path` z tego samego indeksu albo ścieżka `docs/archive/...` względem katalogu z `docs/`; nieistniejący cel daje ostrzeżenie `doctor`.

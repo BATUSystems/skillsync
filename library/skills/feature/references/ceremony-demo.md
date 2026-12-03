@@ -27,7 +27,7 @@ tej sesji; agent przekazuje ją dosłownie przez `--chat`, a linia akceptacji ni
   Pętla końcowa pozostaje pełna, gdy cała zmiana należy do kategorii z sekcji „Kategoria pętli i przejścia” ([review-loop](review-loop.md#kategoria-pętli-i-przejścia)). Wszystkie trzy kategorie z tej sekcji zostają bez zmian; `demo` ich nie osłabia.
 - **Test-writer**: tylko w fazach z uprawnieniami lub izolacją danych; w pozostałych testy jednostkowe pisze `implementer` fazy.
 - **Dokumentacja**: ograniczona do changeloga i „Wyniku” planu.
-- **Odroczone**: `retro-quality` i rekordy wiedzy (`docs/domain`, `docs/lessons`) przechodzą do podsekcji „Dług (ceremony: demo)”
+- **Odroczone**: `knowledge-prune`, `retro-quality` i rekordy wiedzy (`docs/domain`, `docs/lessons`) przechodzą do podsekcji „Dług (ceremony: demo)”
   w „Wyniku” planu: lista odroczonych rekordów (temat, źródło, proponowany właściciel zapisu). Dług spłaca człowiek albo kolejny przebieg `full`.
 - **Bez zmian**: testy, ustalona wersja, rekord `--final`, zamknięcie planu i pętle według kategorii. Plan kończy się `done` z wypełnioną
   podsekcją „Dług (ceremony: demo)”. Relaksacja w regule „Done” rdzenia dotyczy wyłącznie dokumentacji ponad changelog i „Wynik”,

@@ -3,7 +3,7 @@ files:
   agents/implementer.md: 0b6afdfcd2921e1111be43bbb3b0f74da49a0587a30bb3bd1db61cda083e42ef
   agents/mechanic.md: 5579b4ce9ad6e4b9fc814bce1847814554ef355d02e996f81afe03616e90cb52
   agents/reviewer.md: df998fb8d668bb0d21b4d066a2d11a84b6d72033e1ff6e4b2e8dcef780add6f1
-  agents/scribe.md: d08271aff65b286c5c2f06315c18e69bb45e3fad5a60a64b571e9e40184f43b2
+  agents/scribe.md: ab98245f885bed0001a1c8f915becd322dbb6c857665c0e40634540507b57246
   agents/test-runner.md: 736cb927fa58629f9727f78726ec11b67a367edb66e90523aede6ba9e3d64748
   agents/test-writer.md: 9bdaea57576741fbc6149a736b00da66d31021f563bbb76f2a06e2599e8f742a
   agents/verifier.md: 3510b3a438f358bf810ac8cc9deec201a2d909e7f2ba28b152c2387aa4be4c54
@@ -11,7 +11,7 @@ files:
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
   skills/agent-runtime-pitfalls/SKILL.md: bddf2fb2362372794f53435ebb726e77dd87bfc02dee443675f7317601f93aaa
-  skills/bugfix/SKILL.md: fa608036aae3e195b240d6af8780147363c4edbf459dccb35f4fd7f2455dccea
+  skills/bugfix/SKILL.md: 44603e418d5464cda8c7ddef54dd3946f210e129e43a8204cb9996a307ce55b8
   skills/bugfix/references/oracles.md: 80b9efdd4e89a131046ded4b7fc6c0437c29f564b79b42ab51993a036d24625a
   skills/codereview/SKILL.md: 2909b91502678292e126bdcd687941e3b1571fd649168056add06b29bef1d405
   skills/codereview/references/checklist.md: cf78ca5387037d2f36a6b0ce7ec58c04b732ab9dbf5fd1bc18eaae04b5e47d37
@@ -36,8 +36,8 @@ files:
   skills/feature-explainer/references/publish-artifact.md: 468336c7bb9c5bc69d173359fc85f8ebc2b9d6aef91c80f1b9a67257a2544819
   skills/feature-explainer/references/publish-static.md: 519925fcbc04e3daa69a7924321ad1b9ab3c992e89cafa622967347198211b3a
   skills/feature-explainer/references/screenshots.md: a1882dd8938a39aa8f11d73ecc1be474893f16ee4b97624e78aa96245f0b2d19
-  skills/feature/SKILL.md: 789d46e0137eee84b670aa3e7f53ab27c888b4d0e07eeed49a6be0b7e86980aa
-  skills/feature/references/ceremony-demo.md: 9b5b668188d26d7e23d618dd2d1db8816dbd4b067e16077297d19dcd8312a3e6
+  skills/feature/SKILL.md: 9f8a769c86c0eabc6b1e06cc24902e9eae2751017f0e92090900d26d71e710a3
+  skills/feature/references/ceremony-demo.md: 2d422b3b4d51c7d94c4b4ae7c05a5a3ea67c65e5938080c8c7130465ee23210d
   skills/feature/references/claude.md: e223d9e62bd116d6542b86a550dad44e20b44059d52fb827455255f6b43122bc
   skills/feature/references/codex.md: b37b17479c2df5d40c4cd58d0c5afdc9aa83297c561133a7132e7e9014b91897
   skills/feature/references/extensions.md: 3df75f15e2f247d043418e526b531027cd9ff3491276d9e0fdfb0c863c2f1641
@@ -75,19 +75,19 @@ files:
   skills/prototype/references/screen-patterns.md: b81853e573b893c8ea51e905b3d143c7f176c8816b4ead53b725aa1a2cdcaa1a
   skills/prototype/references/style.md: 39706f7d4447db70319f0ccf1d3007c133ba4bf7e9fbd453a6b897f9baffa423
   skills/prototype/references/theme-check.md: e760f081b868b1d5f971d764e23fa46d93d9c4d88370dd340e052990159514d6
-  skills/skillsync/SKILL.md: cf48b96d7fe61225226996ee5ada09bca4bbd43c3152e92f11ee3b44d884de79
+  skills/skillsync/SKILL.md: 05ff13a8f75b2c97fee2263763f0d5512b9809d2360fb6ae0e65d5581635f6c2
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
   skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654
   skills/test-env/references/db-snapshot.md: 443ab27f04687426a1d468a0d6804a650f2f46710a89d2be8f39cc8aa8d1d571
-  skills/workflow/SKILL.md: dd8cc5429af99513ce81dcb1aa6ab70d7af4eb2e665f651aa59924087527ddb3
+  skills/workflow/SKILL.md: 9c6e76276740fd63908e2744d2afc33c3502ed5f4ec330eb32eaf63ca466d10f
   skills/workflow/references/benchmark.md: 2a098014d5b2a735f7bee4ba244a759a12e6195ae1537747d2c4cf87c35aacc3
   skills/workflow/references/configuration.md: c125e2cc062d4fcb7379915eed651941909b6d373598616bb0fabc1c4e87660a
   skills/workflow/references/contracts.md: d5d5e59718d7ef3f4deffdc334c8c45dd4ca3be74d8e1c78d976a3af7e6d2574
   skills/workflow/references/eight.md: b78cd65822c96b210cc6b07f005c30e01f270a082ad489dc3a9c0befe545e8ee
   skills/workflow/references/feedback.md: 73bd271577e4de43191992ac151178648819ea36fcd10fcfdbb55f2222e7327b
-  skills/workflow/references/knowledge.md: acdcb137bbbf12423dd6341e14c9664e7aabba4227cc7976afe0a302e50e714c
-  skills/workflow/references/lessons.md: 9ac8af675902e2b429d60db631d1ac62eb8f89eb9ab38bf967acb11d90c52697
+  skills/workflow/references/knowledge.md: c470ec5968f70650b1ca172b883330bb56e9caec8a6b6adcd39bf01c0de4c046
+  skills/workflow/references/lessons.md: 529008f0c7011fbfd899767f654c47db70f9374c4bfcf65271b8fd6ba5a94dcf
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 7da4d23c6c8c130132bdc50d7f5ab371699e4211f794be6e538665d29692c7b5
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c

@@ -406,8 +406,8 @@ Skill `milestone` nie jest towarzyszem `feature` ani częścią profilu: trafia 
 
 | Komenda | Wynik |
 |---|---|
-| `route <path> --topic testing --files <paths>` | pasujące instrukcje i indeksowane lekcje |
-| `doctor <path>` | statyczna walidacja źródeł, budżetów, referencji, adapterów i zamknięcia planów (także `approved` z ukończoną pracą); naruszenia F1–F6 planów `draft` jako ostrzeżenia (nigdy błąd) |
+| `route <path> --topic testing --files <paths>` | pasujące instrukcje i indeksowane lekcje; rozmiary (`bytes`, `size`) i `lessons_omitted` |
+| `doctor <path>` | statyczna walidacja źródeł, budżetów wiedzy (rozmiary rekordów, wyjątki), martwych globów, plików poza indeksem, `paths` we frontmatterze, lekcji wycofanych lub zastąpionych, referencji, adapterów i zamknięcia planów (także `approved` z ukończoną pracą); naruszenia F1–F6 planów `draft` jako ostrzeżenia (nigdy błąd) |
 | `readiness <path> --plan <file> --risk high --files <paths> [--run-id <id>]` | gotowość struktury planu; przy linii `Spec:` także speca z `docs/specs` (pole `spec` w wyniku); przy fazach `[UI]` pola `uiPhases`, `nonUiPhases`, `uiPhasesWaiting`, `warnings`; z `--run-id` zapisuje `.skillsync/runs/<id>/readiness.md` (pierwsza linia `Readiness: PASS\|BLOCKED`) i zwraca `reportFile`; plan `draft` z `docs/plans` łamiący F1–F6 daje `BLOCKED` z pozycjami `Plan format F<n>` |
 | `review <path> --risk high --files <paths> [--profile kod\|docs\|prototyp]` | checklista core + ryzyko + UI/project; `profile` (`docs` przy zmianie wyłącznie dokumentacji, `prototyp` przy zmianie wyłącznie w katalogu prototypu, inaczej `kod`), `docsFiles` (przy plikach docs dopisane pozycje checklisty docs) i `prototypeFiles` (przy plikach prototypu dopisana lista `workflow.review.prototype`; warstwy dopisują do niej pozycje) |
 | `validate <path> --profile quick` | uporządkowany plan kontroli |
@@ -454,6 +454,7 @@ Opcjonalne `load: bootstrap` w rekordzie indeksu domenowego powoduje zwracanie g
 `route`, także bez tematów/ścieżek; brak pola zachowuje stare dopasowanie. Jedyna jawna wartość
 to `bootstrap`, inne wartości dają `doctor` FAIL. `docs/domain/glossary.md` indeksuj w ten sposób
 i czytaj przed interpretacją ticketu; definicje zapisuj wyłącznie po potwierdzeniu ze źródłem.
+Budżety wiedzy: `workflow.knowledge.budgets` w manifeście (`bootstrap_bytes` 24576, `record_bytes` 12288, `tag_lessons` 12, `tag_lessons_bytes` 32768; `0` wyłącza limit; `exceptions: [{path, bytes, reason}]`). Przekroczenie i zły typ klucza to ostrzeżenia `doctor`, nigdy `BLOCKED`. `route` zwraca lekcje z samego tagu ponad limit w `lessons_omitted`, które agent czyta. Archiwum (`docs/archive/<rodzaj>/`) nie wchodzi do `route`; zasady: [knowledge.md](../workflow/references/knowledge.md).
 Task `skillsync: link` przy `folderOpen` wykonuje `skillsync link ${workspaceFolder}` i propaguje
 źródła warstw do projektu (symlinki skilli, kopie oraz generowane instrukcje i role).
 Doctor/CLI review nie zastępują testów ani niezależnego review. Puste testy nie dają PASS.

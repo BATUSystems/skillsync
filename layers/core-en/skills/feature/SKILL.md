@@ -154,12 +154,12 @@ Before interpreting the ticket and choosing files run `skillsync route <project>
 the `domain` records with `load: bootstrap`, including `docs/domain/glossary.md` if it is indexed.
 Without the CLI read the index from the shared domain location and the indicated bootstrap records.
 Then select context through `skillsync route <project> --topic implementation --files <paths>`.
-Read only the indicated instructions and lessons. [Planning](../workflow/references/planning.md)
+Read only the indicated instructions and lessons; from `route` read also the titles in `lessons_omitted` and open the matching ones ([lessons](../workflow/references/lessons.md)). [Planning](../workflow/references/planning.md)
 defines the format; `pre-implement` checks contract changes and high risk.
 `skillsync doctor` is a configuration check, not an application test.
 
 1. Check the project instructions, the manifest `.github/.skillsync.yaml`, the git state and the user's changes.
-   Record the base commit and the initial state (also staged/untracked); do not attribute the whole diff
+   Record the base commit, the initial state (also staged/untracked) and the `size` from `skillsync route <project> --files <run files>` (the “before” point for `knowledge-prune`); do not attribute the whole diff
    to the task. Keep the plan and large logs in files.
    Open-plans gate: before a new task review `skillsync status <project> --json` (`plans[]`, `runs[]`, `claims[]`).
    `needsHuman: closure` (`in_progress` with all steps `[x]`, or `approved` with all `[x]` and a step other than an act step) → first propose closing that plan (below); another
@@ -299,6 +299,7 @@ The glossary is to explain the project's slang briefly (target 8 KB, procedure l
 rules go to topic records. Knowledge confirmed during planning may be written already then.
 Documents are part of the diff covered by the review and cannot be skipped as “outside the code”.
 With `ceremony: demo` the documentation is the changelog and the “Result”, and `retro-quality` and the knowledge records are debt in the “Result” ([demo ceremony](references/ceremony-demo.md)).
+**Pruning knowledge (`knowledge-prune`)** is a step together with the documentation, before the first round of the final loop: the scope, the actions and the evidence (the size of `route` before and after) are in [knowledge.md](../workflow/references/knowledge.md#pruning-knowledge-prune). Do not move safety rules or the owner's decisions without the owner's consent.
 
 ## Review and completion
 
@@ -313,7 +314,7 @@ and [review/QA](../workflow/references/review.md). A missing persistence of disc
 finding. Findings → fixes → tests of the touched areas (in the final loop the final suite) → in a full loop the next
 round, which checks the closure, and in a single-round loop a fresh `verifier` for closing majors (outside the loop
 the `verifier` serves targeted claims). Documentation, changelog and the settled version
-are in the diff before round 1 of the final loop. A new write invalidates the corresponding part of the verification.
+are in the diff before round 1 of the final loop, together with the result of `knowledge-prune`. A new write invalidates the corresponding part of the verification.
 
 Documentation, changelog and version: [release.md](../workflow/references/release.md) — always complete
 the documentation and the changelog, propose a version number in act II and **ask the user which version to assign**
