@@ -56,6 +56,7 @@ from . import dashboard_worktrees
 from . import feedback
 from . import dashboard_token
 from . import i18n
+from . import oserrors
 from . import test_events
 from . import stopsignal
 from . import status as status_core
@@ -3487,11 +3488,11 @@ def open_loopback_companion(server: "Server", port: int, make) -> "Server | None
     if local is None:
         return None
     if ports.port_taken(local, port):
-        raise OSError(errno.EADDRINUSE, f"Address already in use: {local}:{port}, loopback socket beside {server.server_address[0]}")
+        raise oserrors.own_error(errno.EADDRINUSE, f"Address already in use: {local}:{port}, loopback socket beside {server.server_address[0]}")
     try:
         return make(local)
     except OSError as error:
-        raise OSError(error.errno, f"{error.strerror or error}: {local}:{port}, loopback socket beside {server.server_address[0]}") from error
+        raise oserrors.own_error(error.errno, f"{oserrors.describe(error)}: {local}:{port}, loopback socket beside {server.server_address[0]}") from error
 
 
 # --------------------------------------------------------------------------- CLI
@@ -4174,7 +4175,7 @@ def serve_command(args) -> int:
         owner = dashboard_token.port_owner(args.port)
         held = f"; port {args.port} is held by {owner}" if owner else ""
         return emit({"status": "BLOCKED", "reason": f"cannot listen on {args.host}:{args.port} "
-                                                    f"({error.strerror or error}){held}"})
+                                                    f"({oserrors.describe(error)}){held}"})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
     host, port = server.server_address[:2]
@@ -4327,7 +4328,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         wanted = "/".join(str(mode[role]["port"]) for role in (ports.ROLE_PAGE, ports.ROLE_READ, ports.ROLE_APPROVE) if mode[role])
         owner = dashboard_token.port_owner(failing) if failing else None
         who = f"; port {failing} is held by {owner}" if owner else (f"; port {failing} is taken by another process" if failing else "")
-        return emit({"status": "BLOCKED", "reason": f"cannot listen ({error.strerror or error}); ports {wanted} must be free{who}. "
+        return emit({"status": "BLOCKED", "reason": f"cannot listen ({oserrors.describe(error)}); ports {wanted} must be free{who}. "
                                                     f"Choose another: --read-bind ADDR for another address or --port N (single-port mode)."})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
         for server in [*beside.values(), *(item[1] for item in servers)]:

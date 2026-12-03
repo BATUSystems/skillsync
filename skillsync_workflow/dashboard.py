@@ -30,7 +30,7 @@ from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPRO
 from .pathfmt import posix
 from .specs import specs_info
 from . import plan_phases, dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates, test_events
-from . import feedback, i18n
+from . import feedback, i18n, oserrors
 from .layers import LayerError
 from . import protocol_tokens as tokens
 
@@ -2706,7 +2706,7 @@ def build_metrics(root, run_id, plan=None):
         store = _runs._store_path(root, run_id)
         data = _runs._read(store) if store.exists() or store.is_symlink() else None
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
-        raise MetricsBlocked(f'run records: {error}') from None
+        raise MetricsBlocked(f'run records: {oserrors.describe(error, paths=True)}') from None
     records = data['checkpoints'] if data else []
 
     chosen = _metrics_plan(root, run_id, plan)

@@ -22,6 +22,7 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 from .fsutil import isabs, rmtree_force
+from .oserrors import own_error
 
 MANAGED_DIRS = (".github", ".github/skills", ".github/instructions", ".claude", ".claude/skills", ".claude/agents", ".claude/hooks",
                 ".claude/output-styles", ".codex", ".codex/agents", ".agents", ".agents/skills", ".cursor", ".cursor/rules", ".vscode")
@@ -251,7 +252,7 @@ def replace_file(path, temporary, data: bytes) -> None:
     except FileNotFoundError:
         mode = None
     if mode is not None and not os.access(target, os.W_OK):   # a rename would go over a file the user made read-only
-        raise PermissionError(errno.EACCES, "the file is read-only", str(target))
+        raise own_error(errno.EACCES, "the file is read-only", str(target))
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     descriptor = os.open(temporary, flags, 0o666 if mode is None else 0o600)   # never wider than the original, also before `chmod`
     done = False

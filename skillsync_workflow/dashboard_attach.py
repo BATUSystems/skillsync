@@ -16,7 +16,7 @@ import os
 import stat
 import time
 
-from . import dashboard_token, dashboard_worktrees, i18n
+from . import dashboard_token, dashboard_worktrees, i18n, oserrors
 
 DIRECTORY, MARKER = dashboard_worktrees.ATTACH_MARKER
 
@@ -213,7 +213,7 @@ def _command(args, operation) -> int:
     except Refused as refusal:
         return dashboard_token.blocked_report(args, refusal.code, refusal.key, lang, **refusal.params)
     except (OSError, ValueError) as error:
-        reason = " ".join(str(getattr(error, "strerror", None) or error).split())[:300]
+        reason = " ".join(oserrors.describe(error).split())[:300]
         return dashboard_token.blocked_report(args, "marker_failed", "srv.attach.writeFailed", lang, reason=reason)
     if args.json:
         return emit({"schema": 1, "status": "PASS", "action": args.dashboard_action, "changed": changed, "main": main})

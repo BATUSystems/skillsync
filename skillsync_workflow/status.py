@@ -19,7 +19,7 @@ import yaml
 
 from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, write_all
 from .delivery_mode import delivery_info
-from . import boundary
+from . import boundary, oserrors
 from . import i18n
 from . import plan_format
 from . import protocol_tokens as tokens
@@ -112,7 +112,7 @@ def finished_work(text):
 
 def _message(error, limit):
     """Text of an error for a report: masked as a whole first, then whitespace is collapsed and the text cut."""
-    return ' '.join(redact(str(error)).split())[:limit]
+    return ' '.join(redact(oserrors.describe(error, paths=True)).split())[:limit]
 
 
 def _status_fields(text, allowed, mask=redact):

@@ -38,6 +38,7 @@ from .common import append_missing_lines, contained, emit, file_lines, load_laye
 from .pathfmt import posix
 from . import layers as _layers
 from . import i18n
+from . import oserrors
 from . import protocol_tokens
 from .lazymod import lazy_module
 server = lazy_module(f'{__package__}.prototype_server')   # imported on first use: the server is not needed to validate or list prototypes
@@ -718,7 +719,7 @@ def resolve_repo_path(root, value, label):
     except RuntimeError:
         return None, f'{label}: symbolic link loop'
     except OSError as error:
-        return None, f'{label}: {error.strerror or error}'
+        return None, f'{label}: {oserrors.describe(error)}'
 
 
 def _path_kind(path, label):
@@ -729,7 +730,7 @@ def _path_kind(path, label):
     except (FileNotFoundError, NotADirectoryError):
         return 'missing', None
     except OSError as error:
-        return None, f'{label}: {error.strerror or type(error).__name__}'
+        return None, f'{label}: {oserrors.describe(error) or type(error).__name__}'
     if stat.S_ISDIR(mode):
         return 'dir', None
     return ('file' if stat.S_ISREG(mode) else 'other'), None
@@ -1009,7 +1010,7 @@ def validate_prototype(section, root):
     try:
         settings = resolve_prototype_settings(section, root)
     except OSError as error:
-        return [f'prototype: {error.strerror or type(error).__name__}'], []
+        return [f'prototype: {oserrors.describe(error) or type(error).__name__}'], []
     except (ValueError, TypeError, RuntimeError) as error:
         return [safe_text(f'prototype: {error}')], []
     return [safe_text(item) for item in settings['errors']], [safe_text(item) for item in settings['warnings']]
@@ -1024,7 +1025,7 @@ def read_regular_bytes(path, limit):
     except FileNotFoundError:
         return None, 'missing'
     except OSError as error:
-        return None, f'unreadable ({error.strerror or error})'
+        return None, f'unreadable ({oserrors.describe(error)})'
     if stat.S_ISLNK(info.st_mode):
         return None, 'is a symbolic link'
     if not stat.S_ISREG(info.st_mode):
@@ -1035,7 +1036,7 @@ def read_regular_bytes(path, limit):
     try:
         descriptor = server.retry_transient(lambda: os.open(path, flags))   # Windows: refused while the file is being replaced
     except OSError as error:
-        return None, f'unreadable ({error.strerror or error})'
+        return None, f'unreadable ({oserrors.describe(error)})'
     with os.fdopen(descriptor, 'rb') as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode):
@@ -1236,15 +1237,16 @@ def _read_project_text(path):
 
 def _error_text(error, repo):
     """Readable error without absolute paths (OSError filenames shown relative to the project)."""
-    if isinstance(error, OSError) and error.strerror:
+    if isinstance(error, OSError) and error.errno is not None:
+        text = oserrors.describe(error)
         name = error.filename
         if name is None:
-            return error.strerror
+            return text
         try:
             shown = Path(os.fsdecode(name)).resolve().relative_to(repo).as_posix()
         except (ValueError, OSError):
             shown = Path(os.fsdecode(name)).name
-        return f'{error.strerror}: {shown}'
+        return f'{text}: {shown}'
     return str(error).replace(str(repo) + os.sep, '')
 
 
@@ -2647,7 +2649,7 @@ def _acceptance_lost(directory, slug, hashes_before, paths, final_html, warnings
         stage = _stage_for_hashes(directory, replacements, final_html)
         after = server.screen_hashes(str(stage), extra_engine_digests=old_engine)
     except OSError as error:
-        warnings.append(f'acceptance: hashes after migration not computed ({error})')
+        warnings.append(f'acceptance: hashes after migration not computed ({oserrors.describe(error, paths=True)})')
         return empty
     finally:
         if stage is not None:
@@ -2731,7 +2733,7 @@ def migrate_prototype(root, manifest, layerset, slug, dry_run=False, assets=None
             try:
                 sprite_text = _read_asset(sprite_path)
             except (OSError, UnicodeDecodeError) as error:
-                raise PrototypeError(f'sprite.svg: {error} (nothing was written)') from None
+                raise PrototypeError(f'sprite.svg: {oserrors.describe(error, paths=True)} (nothing was written)') from None
             locked, replaced, appended, status = merge_icon_sprite(locked, sprite_text)
             sprite = {'status': status, 'replaced': replaced, 'added': appended}
             if status == 'no_container':
@@ -3086,7 +3088,7 @@ def serve_prototypes(root, manifest, args, err=None):
             report['warnings'] = warnings or error.warnings
         return report
     except OSError as error:
-        return {'status': 'BLOCKED', 'reason': f'cannot listen on {host}:{port} ({error.strerror or error})'}
+        return {'status': 'BLOCKED', 'reason': f'cannot listen on {host}:{port} ({oserrors.describe(error)})'}
     notes = list(settings['warnings']) + instance.app.warnings + language_warnings
     if demo:
         notes += [_text(language, 'proto.gen.cli.demoIrrelevant', name=name)
@@ -3221,7 +3223,7 @@ def _git(repo, args, timeout=60):
     except FileNotFoundError:
         return None
     except (OSError, subprocess.SubprocessError) as error:
-        raise PrototypeError(f'git {args[0]}: {error}') from None
+        raise PrototypeError(f'git {args[0]}: {oserrors.describe(error, paths=True)}') from None
 
 
 def _git_output(process):
@@ -3503,7 +3505,7 @@ def writing_prototype(root, manifest, slug, action, ttl=None, by=None, screens=N
                 if text is not None:
                     atomic_write(gitignore, text)
             except (PrototypeError, OSError, ValueError) as error:
-                warnings.append(f'.gitignore: could not add {server.WRITING_MARKER} ({error}); keep it out of commits')
+                warnings.append(f'.gitignore: could not add {server.WRITING_MARKER} ({oserrors.describe(error, paths=True)}); keep it out of commits')
         elif action == 'done':
             server.remove_writing(str(directory))
             writing = None
@@ -3684,12 +3686,12 @@ def _write_chat_offer(repo, path, record):
         atomic_write(path, json.dumps(record, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
     except (OSError, ValueError) as error:
         raise server.OperationError(500, 'write_failed', f'the chat offer {_relative(path, repo)} cannot be written: '
-                                    f'{error or type(error).__name__}') from None
+                                    f'{oserrors.describe(error, paths=True) or type(error).__name__}') from None
 
 
 def _offer_os_blocked(error):
     """BLOCKED `write_failed` of an `OSError` of `--offer` (the screens, the lock or the state of the prototype cannot be read or written)."""
-    return _blocked('write_failed', f'the chat offer cannot be made: {error or type(error).__name__} (no offer written)')
+    return _blocked('write_failed', f'the chat offer cannot be made: {oserrors.describe(error, paths=True) or type(error).__name__} (no offer written)')
 
 
 def _offer_chat_acceptance(repo, settings, slug, screens, line_language):
@@ -3769,7 +3771,7 @@ def _offer_chat_acceptance(repo, settings, slug, screens, line_language):
     try:
         changed, warning = _ensure_chat_offers_ignored(repo, path)
     except (PrototypeError, OSError, ValueError) as error:
-        report['warnings'] = [f'.gitignore: could not add {CHAT_IGNORE_ENTRY} ({error}); keep {CHAT_OFFERS_DIR}/ out of commits']
+        report['warnings'] = [f'.gitignore: could not add {CHAT_IGNORE_ENTRY} ({oserrors.describe(error, paths=True)}); keep {CHAT_OFFERS_DIR}/ out of commits']
     else:
         if changed is not None:
             report['gitignore'] = changed
@@ -3878,7 +3880,7 @@ def _chat_account(repo, login):
         users.load(strict=True)
         record = users.get(login)
     except (server.UserError, OSError) as error:
-        return None, _blocked('users_unreadable', f'{path}: {getattr(error, "message", None) or error}')
+        return None, _blocked('users_unreadable', f'{path}: {getattr(error, "message", None) or oserrors.describe(error, paths=True)}')
     if record is None or not server.has_privileged_role(record):
         return None, _blocked('forbidden', f'prototype.chat_acceptor must be an account with the role acceptor or developer (checked in {path})')
     if record['mustChange']:
@@ -3898,7 +3900,7 @@ def _read_chat_offer(path, slug):
     except FileNotFoundError:
         raise _offer_missing(slug, 'none') from None
     except OSError as error:
-        raise _offer_missing(slug, str(error) or type(error).__name__) from None
+        raise _offer_missing(slug, oserrors.describe(error, paths=True) or type(error).__name__) from None
     if not stat.S_ISREG(info.st_mode):
         raise _offer_missing(slug, 'not a regular file')
     if info.st_size > CHAT_OFFER_MAX_BYTES:
@@ -3956,7 +3958,8 @@ def _chat_record_build(store, directory, path, slug, word, line, login):
         try:
             os.unlink(path)
         except OSError as error:
-            raise server.OperationError(500, 'write_failed', f'the chat offer cannot be removed ({error}); nothing is accepted') from None
+            raise server.OperationError(500, 'write_failed',
+                                            f'the chat offer cannot be removed ({oserrors.describe(error, paths=True)}); nothing is accepted') from None
         return partial
     return build
 
@@ -3991,7 +3994,8 @@ def _chat_accept(repo, settings, line):
     try:
         state = store.state()
     except OSError as error:
-        return _blocked('write_failed', f'the prototype {slug} cannot be read: {error or type(error).__name__} (nothing is accepted)')
+        return _blocked('write_failed',
+                        f'the prototype {slug} cannot be read: {oserrors.describe(error, paths=True) or type(error).__name__} (nothing is accepted)')
     if state == 'v1':
         return _server_blocked(server.NeedsMigration())
     login, config, warnings, refusal = _chat_acceptor(JSON_LANGUAGE)
@@ -4009,7 +4013,7 @@ def _chat_accept(repo, settings, line):
     except server.PrototypeServerError as error:
         return _server_blocked(error, **extra)
     except OSError as error:
-        return _blocked('write_failed', str(error) or type(error).__name__, **extra)
+        return _blocked('write_failed', oserrors.describe(error, paths=True) or type(error).__name__, **extra)
     operation = result.operations[0]
     report = {'status': 'PASS', 'accepted': [{'slug': slug, 'screens': sorted(operation['payload']['screens'], key=server._utf16_key)}],
               'skipped': [], 'who': login, 'via': 'chat', 'quote': line, 'offerId': operation['payload']['offerId']}
@@ -4135,7 +4139,7 @@ def accept_prototype(root, manifest, slug=None, screens=None, all_screens=False,
             if isinstance(error, server.PrototypeServerError):
                 report = _server_blocked(error)
             else:
-                report = _blocked('write_failed', str(error) or type(error).__name__)
+                report = _blocked('write_failed', oserrors.describe(error, paths=True) or type(error).__name__)
             if project:
                 if report.get('error') == 'writing_in_progress':
                     listed = [entry for entry in (_accept_marker(item, directory_of[item], store if item == name
@@ -4335,7 +4339,7 @@ def prototype_gate(root, manifest, plan=None, slugs=None, phase=None):
         except server.PrototypeServerError as error:
             return _blocked(error.code, f'{path}: {error.message}', path=path)
         except OSError as error:
-            return _blocked('prototype_unreadable', f'{path}: {error.strerror or error}', path=path)
+            return _blocked('prototype_unreadable', f'{path}: {oserrors.describe(error)}', path=path)
         state = server.acceptance_state(fold, hashes, info.get('aliases'))
         prototypes.append({'path': path, 'slug': slug, 'format': 2, 'iteration': fold['currentIteration'],
                            'screens': len(hashes)})
@@ -4960,7 +4964,7 @@ def _users_state(repo, users_value=None):
                 None, None)
     except (PrototypeError, server.UserError, OSError, ValueError, TypeError, KeyError) as error:
         return None, 'users_file_invalid', 'the users file (%s) is unusable: %s' % (
-            _relative_or_absolute(path, repo), getattr(error, 'message', None) or str(error) or type(error).__name__)
+            _relative_or_absolute(path, repo), getattr(error, 'message', None) or oserrors.describe(error, paths=True) or type(error).__name__)
 
 
 def _account_names(repo, users_value=None):
@@ -5160,7 +5164,7 @@ def add_question(root, manifest, args):
             if _ensure_root_lines(settings['root'], name, lines):
                 files.append(_relative(Path(settings['root']) / name, repo))
     except (PrototypeError, OSError, ValueError) as error:
-        warnings.append(f'{server.QUESTIONS_FILE} was written, but the ignore/attributes lines were not: {error}')
+        warnings.append(f'{server.QUESTIONS_FILE} was written, but the ignore/attributes lines were not: {oserrors.describe(error, paths=True)}')
     created = []
     for name, path in (('questions', store.path), ('lock', store.lock_path),
                        ('gitignore', Path(settings['root']) / '.gitignore'),
@@ -5778,7 +5782,7 @@ def _run(action, assets=False):
             if error.errors:
                 report['errors'] = error.errors
         except (OSError, ValueError, TypeError, RuntimeError, OverflowError, yaml.YAMLError, subprocess.SubprocessError) as error:
-            report = {'status': 'BLOCKED', 'reason': str(error) or type(error).__name__}
+            report = {'status': 'BLOCKED', 'reason': oserrors.describe(error, paths=True) or type(error).__name__}
         return emit(safe_report(report))
     return _json_language(handler)
 
@@ -5821,14 +5825,14 @@ def _login_link_handler(args):
     try:
         root, manifest = read_project(args.path)
     except Exception as error:   # noqa: BLE001 - any project problem is a coded BLOCKED here
-        report = _link_blocked('invalid_project', str(error) or type(error).__name__)
+        report = _link_blocked('invalid_project', oserrors.describe(error, paths=True) or type(error).__name__)
         return emit(safe_report(report))
     try:
         report = login_link_prototype(root, manifest, args)
     except PrototypeError as error:
         report = _link_blocked('invalid_project', str(error))
     except (OSError, ValueError, TypeError, RuntimeError, OverflowError, server.UserError, server.PrototypeServerError) as error:
-        report = _link_blocked('invalid_project', str(error) or type(error).__name__)
+        report = _link_blocked('invalid_project', oserrors.describe(error, paths=True) or type(error).__name__)
     return emit(safe_report(report))
 
 
@@ -5900,7 +5904,7 @@ def _merge_comments_handler(args):
         if error.errors:
             report['errors'] = error.errors
     except (OSError, ValueError, TypeError, RuntimeError, yaml.YAMLError) as error:
-        report = {'status': 'BLOCKED', 'reason': str(error) or type(error).__name__}
+        report = {'status': 'BLOCKED', 'reason': oserrors.describe(error, paths=True) or type(error).__name__}
     return emit(safe_report(report))
 
 
@@ -5956,7 +5960,7 @@ def _question_handler(args):
         if error.errors:
             report['errors'] = error.errors
     except (OSError, ValueError, TypeError, RuntimeError, yaml.YAMLError) as error:
-        report = {'status': 'BLOCKED', 'reason': str(error) or type(error).__name__}
+        report = {'status': 'BLOCKED', 'reason': oserrors.describe(error, paths=True) or type(error).__name__}
     return emit(safe_report(report))
 
 

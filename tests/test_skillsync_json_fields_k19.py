@@ -377,9 +377,9 @@ class AttachCommands(SettingsMixin, WorkflowFixture):
                     code, out, _err = self.in_process(action, self.directory, True)
                     report = json.loads(out)
                     self.assertEqual((code, report['code']), (2, 'marker_failed'), report)
-                    self.assertEqual(report['reason'], i18n.t('en', 'srv.attach.writeFailed', reason='Permission denied'))
+                    self.assertEqual(report['reason'], i18n.t('en', 'srv.attach.writeFailed', reason='EACCES: Permission denied'))
                     _code, _out, err = self.in_process(action, self.directory, False)
-                    self.assertEqual(err.strip(), f"marker_failed: {i18n.t(language, 'srv.attach.writeFailed', reason='Permission denied')}")
+                    self.assertEqual(err.strip(), f"marker_failed: {i18n.t(language, 'srv.attach.writeFailed', reason='EACCES: Permission denied')}")
         for machine, language in (('pl', 'pl'), ('en', 'en'), (None, 'pl')):   # no directory, so no manifest either
             self.apply_setting(machine, None)
             with self.subTest(machine=machine):

@@ -14,6 +14,7 @@ import unicodedata
 import yaml
 
 from . import layers as _layers
+from . import oserrors
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 
 
@@ -735,7 +736,7 @@ def resolve_loop_checked(path):
     isjunction = getattr(os.path, 'isjunction', None)
     for part in (resolved, *resolved.parents):
         if part.is_symlink() or (isjunction is not None and isjunction(part)):
-            raise OSError(errno.ELOOP, 'Too many levels of symbolic links', str(path))
+            raise oserrors.own_error(errno.ELOOP, 'Too many levels of symbolic links', str(path))
     return resolved
 
 
