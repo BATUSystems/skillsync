@@ -41,6 +41,9 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Gdy przywrócenie zawiesi się (`cp -i`) albo skrypt zostanie przerwany, **mutant zostaje na dysku**:
   przed dalszą pracą porównaj plik z kopią (`diff -q`) lub `git diff`, nie zakładaj stanu wyjściowego.
 - **zsh: `=====` jako argument i backticki w `echo "…"`.** Napis zaczynający się od `=` (np. separator `echo =====` albo `print ======`) zsh rozwija jak `=polecenie` i kończy się błędem `not found` (zsh zdejmuje pierwsze `=`); kolejne polecenia w łańcuchu `&&` się nie wykonują. W cudzysłowie `echo "…"` backticki wokół nazwy i `$(…)` wykonują komendę zamiast wypisać tekst (opis z nazwą polecenia w backtickach odpalił to polecenie). Separator pisz jako `printf '%s\n' '-----'` albo `echo '====='` w apostrofach, a tekst z backtickami podawaj w apostrofach lub przez `cat <<'E'`.
+- **Powłoka MSYS (np. Git Bash na Windows) przepisuje argumenty wyglądające na ścieżki POSIX.** Argument zaczynający się od `/`
+  (ścieżka w API, ścieżka na zdalnym serwerze, przełącznik narzędzia) dociera do natywnego programu jako ścieżka Windows. Wyłącz konwersję
+  dla tego polecenia: `MSYS_NO_PATHCONV=1 <polecenie>` (Git Bash; w czystym MSYS2 `MSYS2_ARG_CONV_EXCL='*'`).
 
 ## Scratchpad i narzędzia sesji
 
@@ -105,6 +108,12 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Literał `\0` w skrypcie edycji na bajtach wstawia bajt NUL** do pliku tekstowego zapisywanego skryptem na bajtach (sekwencja znaków `\0` w tekście zamiany jest interpretowana jako NUL). Plik przestaje być tekstem, a diff i narzędzia go odrzucają. W `str.replace`/`bytes.replace` wystarczy surowy napis, ale szablon zamiany `re.sub` interpretuje `\0` także w surowym napisie (tam podwajaj odwrotny ukośnik), a po zapisie szukaj NUL (`grep -c -P '\x00' <plik>`).
 - **PowerShell: here-string w cudzysłowie (`@"…"@`) traktuje backtick jako znak ucieczki.** Backtick przed literą `t` daje TAB, przed `a` BEL, a przed inną literą znika, więc markdown z inline code zapisany tą drogą traci backticki albo dostaje znaki sterujące (wykryto dopiero w review). Treść z backtickami zapisuj narzędziem do zapisu albo here-stringiem w apostrofach (`@'…'@`), a po zapisie sprawdź plik pod kątem znaków sterujących.
 - **Dowiązanie (junction) `node_modules` do innego checkoutu nie izoluje instalacji zależności.** Skrypt budowania, który zawsze uruchamia instalację zależności, zainstaluje je przez dowiązanie w katalogu źródłowym, a przerwany zostawi go w stanie częściowym (`.staging`) dla wszystkich sesji. W świeżym worktree instaluj zależności lokalnie (albo pomiń krok instalacji, jeśli skrypt na to pozwala); dowiązanie dopuszczaj tylko dla katalogu, do którego narzędzia nie zapisują.
+- **Zrzuty z narzędzi przeglądarki zapisuj w katalogu przebiegu.** Bez jawnej ścieżki albo ze ścieżką względną plik ląduje w katalogu
+  roboczym narzędzia, często w korzeniu repo, skąd trafia do commita albo ginie. Podawaj ścieżkę bezwzględną pod `.skillsync/runs/<run-id>/`,
+  a po sprawdzeniu zajrzyj do `git status`.
+- **`python -I` ignoruje zmienne środowiskowe `PYTHON*`, także `PYTHONIOENCODING` i `PYTHONUTF8`.** Skrypt uruchomiony w trybie izolowanym
+  wraca do kodowania systemowego i na Windows potrafi paść na `UnicodeEncodeError` mimo ustawionej zmiennej. Ustaw kodowanie w skrypcie
+  (`sys.stdout.reconfigure(encoding='utf-8')`, tak samo `sys.stderr`) albo podaj opcję `-X utf8`.
 
 ## Procesy
 
