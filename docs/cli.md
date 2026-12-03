@@ -359,16 +359,34 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
 - Ręczna próba wyświetlania (CLI i VS Code): [development](development.md), sekcja „Ręczna próba”.
 
 - `doctor`, limity podumysłów: niepoprawne `workflow.limits` w manifeście i `limits` w configu maszyny to `warning` (ścieżka `.github/.skillsync.yaml`) z tym samym tekstem co ostrzeżenie `resources` (jedna funkcja walidacji), np. `manifest: workflow.limits.writers 20 poza zakresem 1-8`; nieczytelny YAML configu maszyny zwykle zatrzymuje `doctor` wcześniej (BLOCKED z komunikatem warstw). Status i kod wyjścia się nie zmieniają.
+- `doctor`, wiedza (tylko odczyt i ostrzeżenia; pełne listy w polu `knowledge`): rozmiary rekordów i budżet bootstrap (`workflow.knowledge.budgets`),
+  pliki `.md` bez wpisu w indeksie, `paths` we frontmatterze inne niż w indeksie, lekcje `retired`/`superseded_by`, statusy dzienników i martwe globy
+  `paths` indeksów. Wyjątek (`exceptions[]`) tylko podnosi limit rekordu: obowiązuje większa z wartości `record_bytes` i `bytes`; przy
+  `record_bytes: 0` nie ma limitu ogólnego, a limit z wyjątku działa nadal. Martwy glob to glob bez dopasowania wśród plików śledzonych przez git
+  i nieśledzonych, których git nie ignoruje (`ls-files --others --exclude-standard`); wnętrze submodułu i nieśledzonego zagnieżdżonego repozytorium
+  jest nierozstrzygnięte. Git dostaje `GIT_NO_LAZY_FETCH=1`, więc częściowy klon niczego nie pobiera.
+
+  Known limits:
+  - On a file system that reports no inode number (some SMB and FUSE mounts) different files can be taken for one, so unlisted and oversized records may be missed.
+  - An exception for a record of a repository that is not cloned keeps warning that it does not point to an indexed record.
+  - Unindexed `.md` files are read whole, and records are read more than once.
+  - When two exceptions name the same record, the last one wins without a warning.
+  - The bootstrap item of `knowledge.oversized` has a configuration key in `path`, not a file path.
+  - `knowledge.dead_globs[].glob` in the report is not shortened.
+  - A glob that starts with a wildcard is compared with every file of its base.
+  - Git versions without `GIT_NO_LAZY_FETCH` ignore the variable.
+  - A journal entry whose identifier follows a bracketed word or an emoji is not read.
+  - A numbered heading such as `## 1. …` with a `Status:` line is treated as a journal entry.
 - `doctor`, dzienniki: tylko rekordy domeny z `journal: true` w indeksie. Ostrzeżenia (po jednym na rodzaj i katalog wiedzy, z liczbą i najwyżej
   5 pozycjami `plik:linia`): status spoza listy; status końcowy nadal w routowanym rekordzie; `zastąpione:` bez identyfikatora albo z identyfikatorem,
-  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`). Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
+  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`); następcą jest identyfikator z cyfrą albo id kotwicy. Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
   `active | superseded:<id> | closed | withdrawn | open`; końcowe: zastąpione, zamknięte, wycofane. Status to pierwsze słowo wartości, bez wyróżnień
   i wielkości liter; treść przekreślona jest usuwana, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`, samo `~~aktywne~~` to `aktywne`);
   pusta wartość nie jest oceniana. W nagłówku, tabeli i liście `<id>` musi zawierać cyfrę, inaczej wpis nie jest czytany (kotwica: dowolne id). Formaty wpisu: (1) `## <id> …` albo `### <id> …` (id z cyfrą) z linią
   `Status: <wartość>` pod nim; (2) `<a id="<id>"></a>` na początku linii z linią `Status:` pod nią; (3) wiersz tabeli z kolumną o nazwie od `Status`
   (nie pierwszą), id z cyfrą w pierwszej kolumnie; (4) linia `- <id> — <opis> — <wartość> …` bez wcięcia, id z cyfrą (nie data), wartość to ostatni
   człon po ` — ` niebędący samym odsyłaczem. Tabela kończy się na pustej linii albo początku innego bloku (nagłówek, pozycja listy,
-  cytat). Bloki kodu (```` ``` ````, `~~~` i wcięte co najmniej 4 spacjami lub tabem po pustej linii), komentarze HTML i frontmatter są pomijane; plik nieczytelny albo nie-UTF-8 nie jest oceniany
+  cytat). Bloki kodu (```` ``` ````, `~~~` i wcięte co najmniej 4 spacjami lub tabem po pustej linii), komentarze HTML i frontmatter są pomijane (`<!--` w środku linii, którego ten sam akapit nie zamyka, to zwykły tekst); plik nieczytelny albo nie-UTF-8 nie jest oceniany
   przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`
   albo `missing_successor`. Status i kod wyjścia bez zmian.
 - `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.

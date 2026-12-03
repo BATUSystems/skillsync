@@ -16,6 +16,8 @@ from skillsync_workflow import test_events as ev, test_run  # noqa: E402
 
 MISSING = 'retro-files-missing:'
 FACTS = '## procedure\n\n- [review-rounds] two rounds (source: step P1; target: none)\n'
+REVIEW = 'Retro: sygnały 2, propozycje 1\n'
+NONE = 'Retro: sygnały 0, propozycje 0\n'
 
 
 class RetroFilesWarning(WorkflowFixture):
@@ -44,7 +46,7 @@ class RetroFilesWarning(WorkflowFixture):
         for name in ('retro-review.md', 'retro-review-2.md'):
             with self.subTest(name):
                 run = name[:-3]
-                self.checkpoint('retro-quality', self.run_file(name, 'review', run=run), run=run)
+                self.checkpoint('retro-quality', self.run_file(name, REVIEW, run=run), run=run)
                 [warning] = self.final(run)
                 self.assertIn(f'.skillsync/runs/{run}/', warning)
                 self.assertIn('retro-signals.json', warning)
@@ -61,14 +63,14 @@ class RetroFilesWarning(WorkflowFixture):
         for present, absent in (('retro-signals.json', 'retro-decisions.json'), ('retro-decisions.json', 'retro-signals.json')):
             with self.subTest(present):
                 run = present[6:-5]
-                self.checkpoint('retro-quality', self.run_file('retro-review.md', run=run), run=run)
+                self.checkpoint('retro-quality', self.run_file('retro-review.md', REVIEW, run=run), run=run)
                 self.run_file(present, run=run)
                 [warning] = self.final(run)
                 self.assertIn(absent, warning)
                 self.assertNotIn(present, warning)
 
     def test_both_files_present_give_no_warning(self):
-        self.checkpoint('retro-quality', self.run_file('retro-review.md'))
+        self.checkpoint('retro-quality', self.run_file('retro-review.md', REVIEW))
         self.run_file('retro-facts.md', FACTS)
         self.run_file('retro-signals.json')
         self.run_file('retro-decisions.json')
@@ -82,7 +84,7 @@ class RetroFilesWarning(WorkflowFixture):
     def test_undecidable_cases_give_no_warning(self):
         # no retrospective file at all, no run directory
         self.assertEqual(self.final('none'), [])
-        # a review that is not evidence of a retro-quality record says nothing
+        # a review without the count in its header says nothing
         self.checkpoint('verify', self.run_file('retro-review.md', run='other'), run='other')
         self.assertEqual(self.final('other'), [])
         # the facts of another run are not read
@@ -100,8 +102,51 @@ class RetroFilesWarning(WorkflowFixture):
         self.run_file('retro-facts.md', FACTS)
         path = self.root / '.skillsync/runs/task.json'
         with mock.patch.object(runs, 'open', side_effect=PermissionError, create=True):
-            self.assertEqual(runs._retro_file_warnings(path, 'task', []), [])
-        self.assertEqual(len(runs._retro_file_warnings(path, 'task', [])), 1)   # positive control
+            self.assertEqual(runs._retro_file_warnings(path, 'task'), [])
+        self.assertEqual(len(runs._retro_file_warnings(path, 'task')), 1)   # positive control
+
+
+class RetroSignalCount(WorkflowFixture):
+    """The number of signals decides, from `retro-signals.json` or the header of the review."""
+
+    def warned(self, **files):
+        from skillsync_workflow import runs
+        self.counter = getattr(self, 'counter', 0) + 1
+        run = f'case{self.counter}'
+        for name, text in files.items():
+            stem, suffix = name.rsplit('_', 1)
+            self.write(f'.skillsync/runs/{run}/{stem.replace("_", "-")}.{suffix}', text)
+        return runs._retro_file_warnings(tmp_paths.descend(self.root, f'.skillsync/runs/{run}.json'), run)
+
+    def test_a_review_with_no_signals_gives_no_warning(self):
+        for text in (NONE, '# Retro: signals 0, proposals 0\n', 'intro\n\n**Retro: sygnały 00, propozycje 0**\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self.warned(retro_review_md=text), [])
+                self.assertEqual(self.warned(retro_review_md=text, retro_facts_md=FACTS), [])
+
+    def test_a_review_with_signals_warns_in_both_languages(self):
+        for text in (REVIEW, '## Retro: signals 1, proposals 0\r\n', '\ufeffRetro: sygnały 10, propozycje 2\n'):
+            with self.subTest(text=text):
+                self.assertEqual(len(self.warned(retro_review_md=text)), 1)
+        self.assertEqual(len(self.warned(retro_review_md=NONE, retro_review_2_md=REVIEW)), 1)
+
+    def test_a_review_without_the_count_leaves_the_facts(self):
+        self.assertEqual(self.warned(retro_review_md='# Retrospective\n'), [])
+        self.assertEqual(len(self.warned(retro_review_md='# Retrospective\n', retro_facts_md=FACTS)), 1)
+
+    def test_the_signals_file_decides_first(self):
+        self.assertEqual(self.warned(retro_signals_json='{"signals": []}', retro_review_md=REVIEW, retro_facts_md=FACTS), [])
+        [warning] = self.warned(retro_signals_json='{"signals": [{"id": "S1"}]}', retro_review_md=NONE)
+        self.assertIn('retro-decisions.json', warning)
+        for broken in ('not json', '[]', '{"signals": 0}', '[' * 100000):
+            with self.subTest(broken=broken[:20]):
+                self.assertEqual(len(self.warned(retro_signals_json=broken, retro_review_md=REVIEW)), 1)
+
+    def test_a_linked_run_directory_is_not_read(self):
+        from skillsync_workflow import runs
+        self.assertEqual(len(self.warned(retro_review_md=REVIEW)), 1)   # positive control
+        with mock.patch.object(runs.os.path, 'islink', lambda path: Path(path).name == 'case1'):
+            self.assertEqual(runs._retro_file_warnings(self.root / '.skillsync' / 'runs' / 'case1.json', 'case1'), [])
 
 
 class NodeAdvice(Base):

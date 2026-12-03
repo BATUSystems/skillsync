@@ -158,6 +158,49 @@ class StatusWordTests(JournalCase):
         self.assert_journal('- Q70 — x — active\n»- Q1 — x — superseded:Q7\n', (F, M))
 
 
+class SuccessorTests(JournalCase):
+    def test_a_word_after_the_colon_is_not_an_identifier(self):
+        self.assert_journal('- Q900 — base — active\nThe word przez, by and later are in the text.\n'
+                            '»- Q1 — x — zastąpione: przez Q99\n»- Q2 — x — superseded: by Q900\n'
+                            '»- Q3 — x — superseded:later\n', (F, M), (F, M), (F, M))
+
+    def test_an_anchor_without_a_digit_is_an_identifier(self):
+        self.assert_journal('<a id="newer"></a>\nStatus: active\n\n»- Q1 — x — superseded:newer\n', (F,))
+
+
+class CommentMarkTests(JournalCase):
+    ENTRY = '»- Q1 — x — bogus\n'
+
+    def test_a_comment_left_open_in_the_middle_of_a_line_is_text(self):
+        for text in ('Text <!-- left open\n' + self.ENTRY,
+                     'Text <!-- left open\n\n' + self.ENTRY + '\nlater -->\n',
+                     'Text <!-- left open\n' + self.ENTRY + '<!-- a real one -->\n',
+                     '<!-- closed --> text <!-- left open\n' + self.ENTRY,
+                     'Open with ``x <!--`` as in\n' + self.ENTRY + 'close with -->\n',
+                     'Open with `` ` <!-- `` as in\n' + self.ENTRY + 'close with -->\n'):
+            with self.subTest(text=text):
+                self.assert_journal(text, (U,))
+        self.assert_journal('Text `<!--` and <!-- hidden --> more\n' + self.ENTRY, (U,))
+
+    def test_real_comments_still_hide_entries(self):
+        for text in ('Text <!-- a\n- Q2 — x — bogus\nb --> end\n',
+                     '<!--\n\n- Q2 — x — bogus\n\n-->\n',
+                     'Text `code` <!-- - Q2 — x — bogus -->\n'):
+            with self.subTest(text=text):
+                self.assert_journal(text + '\n' + self.ENTRY, (U,))
+        # at the start of a line an open comment runs to the end, as in Markdown
+        self.assert_journal(self.ENTRY + '<!--\n\n- Q2 — x — bogus\n', (U,))
+
+
+class AnchorAndHeadingTests(JournalCase):
+    def test_an_anchor_above_a_heading_without_a_digit(self):
+        self.assert_journal('<a id="intro"></a>\n## Title\n»Status: bogus\n', (U,))
+        self.assert_journal('## Title\nStatus: bogus\n')   # control: the anchor makes the entry
+
+    def test_an_anchor_inside_a_heading_without_a_digit(self):
+        self.assert_journal('## <a id="intro"></a> Title\nProse.\n»Status: closed\n', (F,))
+
+
 class ListValueTests(JournalCase):
     def test_the_value_is_the_last_part_that_is_not_just_a_link(self):
         self.assert_journal(

@@ -41,6 +41,7 @@ UNLISTED = 'without an entry in index.yaml'
 FRONTMATTER = 'different from index.yaml'
 RETIRED = 'are still routed'
 MISSING_TARGET = 'pointing to a missing file'
+DEAD = 'matching no file'
 NO_REASON = 'without a reason'
 OUTSIDE = 'pointing outside the knowledge directories'
 NOT_RECORD = 'not pointing to an indexed record'
@@ -377,6 +378,30 @@ class ExceptionTests(KnowledgeDoctorCase):
         self.none(report, *EXCEPTION_PROBLEMS)
         self.assertEqual(self.listed(report, 'oversized'), [])
 
+    def test_an_exception_only_raises_the_limit(self):
+        self.exceptions(('docs/domain/big.md', 100, 'why'), record_bytes=600)   # lower than the record limit
+        report = self.doctor()
+        self.assertEqual(self.oversized(report), {})
+        self.only(report, UNNEEDED)
+        self.exceptions(('docs/domain/big.md', 100, 'why'), record_bytes=400)   # lower, and the record is over the record limit
+        report = self.doctor()
+        self.assertEqual(self.oversized(report), {'docs/domain/big.md': ('record', 500, 400)})
+        self.none(report, *EXCEPTION_PROBLEMS)
+        self.exceptions(('docs/domain/big.md', 499, 'why'), record_bytes=400)   # higher
+        self.assertEqual(self.oversized(self.doctor()), {'docs/domain/big.md': ('record', 500, 499)})
+
+    def test_the_limit_of_an_exception_works_with_the_record_limit_disabled(self):
+        for limit in (499, 0):
+            with self.subTest(limit=limit):
+                self.exceptions(('docs/domain/big.md', limit, 'why'), record_bytes=0)
+                report = self.doctor()
+                self.assertEqual(self.oversized(report), {'docs/domain/big.md': ('record', 500, limit)})
+                self.none(report, *EXCEPTION_PROBLEMS)
+        self.exceptions(('docs/domain/big.md', 500, 'why'), record_bytes=0)
+        report = self.doctor()
+        self.assertEqual(self.oversized(report), {})
+        self.only(report, UNNEEDED)
+
     def test_exception_into_a_sibling_knowledge_directory(self):
         self.index('repo-a/docs/domain', 'domain', [('far.md', body(500), {})])
         self.knowledge_setting(domain=['docs/domain', '../repo-a/docs/domain'], budgets={'record_bytes': 100, 'exceptions': [
@@ -438,13 +463,20 @@ class MessagePrivacyTests(KnowledgeDoctorCase):
             {'path': secret + '-outside/x.md', 'bytes': 1, 'reason': secret + '-reason'},
             {'path': 'docs/domain/' + secret + '-none.md', 'bytes': 1, 'reason': ''},
             {'path': secret + '-broken', 'bytes': secret + '-bytes'}]})
+        self.isolate_git()
+        self.repository('project')   # with git the dead glob path runs too
         report = self.doctor()
         # control: every kind of warning was produced
-        for needle in (OVER, BOOTSTRAP, UNLISTED, FRONTMATTER, RETIRED, MISSING_TARGET, NO_REASON, OUTSIDE, NOT_RECORD):
+        for needle in (OVER, BOOTSTRAP, UNLISTED, FRONTMATTER, RETIRED, MISSING_TARGET, NO_REASON, OUTSIDE, NOT_RECORD, DEAD):
             self.assertTrue(self.found(report, needle), (needle, report['findings']))
-        text = '\n'.join(f['path'] + ' ' + f['reason'] for f in report['findings'])
+        # a dead glob of an index is the one configured value that is named: in its own warning and list only
+        glob = secret + '-index'
+        self.assertEqual([item['glob'] for item in report['knowledge']['dead_globs']], [glob])
+        self.assertIn(glob, self.one(report, DEAD)['reason'])
+        text = '\n'.join(f['path'] + ' ' + (f['reason'].replace(glob, '') if DEAD in f['reason'] else f['reason'])
+                         for f in report['findings'])
         self.assertNotIn(secret, text)
-        self.assertNotIn(secret, str(report['knowledge']))
+        self.assertNotIn(secret, str({key: value for key, value in report['knowledge'].items() if key != 'dead_globs'}))
 
 
 class InProcessCase(KnowledgeDoctorCase):
@@ -520,6 +552,30 @@ class UnprintableNameTests(InProcessCase):
         self.assertEqual(knowledge['unlisted'], [{'path': 'docs/lessons/bad\\udcff.md'}])
         self.assertTrue(any('bad\\udcff.md' in reason for _level, _path, reason in findings), findings)
         json.dumps([knowledge, [[str(item) for item in finding] for finding in findings]], ensure_ascii=False).encode('utf-8')
+
+
+class LongNameTests(InProcessCase):
+    def test_a_name_in_a_message_is_one_bounded_printable_line(self):
+        """The name is injected into `os.walk`: not every file system can hold it."""
+        fake = 'a\nb\x1b[31m\rc' + 'n' * 300 + '.md'
+        real_walk, real_identity, real_is_file = os.walk, knowledge_checks._identity, knowledge_checks._is_file
+        lessons = self.root / 'docs' / 'lessons'
+
+        def walk(top, *args, **kwargs):
+            for base, folders, files in real_walk(top, *args, **kwargs):
+                yield base, folders, files + ([fake] if Path(base) == lessons else [])
+
+        with mock.patch.object(knowledge_checks.os, 'walk', walk), \
+                mock.patch.object(knowledge_checks, '_identity',
+                                  lambda path: (-1, -1) if Path(path).name == fake else real_identity(path)), \
+                mock.patch.object(knowledge_checks, '_is_file',
+                                  lambda path: Path(path).name == fake or real_is_file(path)):
+            findings, _knowledge = self.check()
+        [reason] = [reason for _level, _path, reason in findings if UNLISTED in reason]
+        self.assertTrue(reason.isprintable(), repr(reason))
+        self.assertIn('a?b?[31m?cnnn', reason)
+        self.assertIn('...', reason)
+        self.assertNotIn('n' * 121, reason)
 
 
 class LetterCaseTests(InProcessCase):

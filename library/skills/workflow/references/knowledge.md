@@ -192,7 +192,7 @@ Procedura agenta przy ostrzeżeniu `superseded` (to osobne zadanie, `feature` al
 
 - Próg zapisu: wpis powstaje tylko wtedy, gdy zmienia zachowanie przyszłego zadania. Do tego obowiązują zasady zapisu wyżej (potwierdzone, ze źródłem, najpierw aktualizacja istniejącego rekordu). Po zapisie sprawdź rozmiar.
 - `route` podaje `bytes` przy każdym rekordzie i lekcji oraz `size` z sumami: `domain`, `lessons`, `bootstrap`, `total`, `tokens_estimate` (orientacyjnie `total` // 4).
-- Budżety w manifeście: `workflow.knowledge.budgets` z kluczami `bootstrap_bytes` (domyślnie 24576), `record_bytes` (12288), `tag_lessons` (12), `tag_lessons_bytes` (32768) i `exceptions: [{path, bytes, reason}]`. Liczby są całkowite nieujemne. `0` w `bootstrap_bytes`, `record_bytes`, `tag_lessons` albo `tag_lessons_bytes` wyłącza ten limit. `exceptions[].bytes` to limit tego jednego rekordu, więc `0` znaczy limit 0 (rekord zawsze ponad limitem), nie wyłączenie. `path` wyjątku to ścieżka pliku względem korzenia projektu, z `/`.
+- Budżety w manifeście: `workflow.knowledge.budgets` z kluczami `bootstrap_bytes` (domyślnie 24576), `record_bytes` (12288), `tag_lessons` (12), `tag_lessons_bytes` (32768) i `exceptions: [{path, bytes, reason}]`. Liczby są całkowite nieujemne. `0` w `bootstrap_bytes`, `record_bytes`, `tag_lessons` albo `tag_lessons_bytes` wyłącza ten limit. Wyjątek tylko podnosi limit tego jednego rekordu: obowiązuje większa z wartości `record_bytes` i `exceptions[].bytes`. Przy `record_bytes: 0` nie ma limitu ogólnego, a limit z wyjątku działa nadal (`exceptions[].bytes: 0` to wtedy limit 0, nie wyłączenie). `path` wyjątku to ścieżka pliku względem korzenia projektu, z `/`.
 - Przekroczenie to ostrzeżenie `doctor`, nie blokada. Rekord ponad `record_bytes` podziel na stan i archiwum albo dodaj wyjątek z powodem. Wyjątek bez powodu daje ostrzeżenie. Zły typ klucza daje ostrzeżenie i wartość domyślną.
 
 ## Przycinanie (`knowledge-prune`)
@@ -210,13 +210,14 @@ Krok zamknięcia, wykonywany przez `scribe` albo sesję zlecającą zgodnie z oc
 Rekord z `journal: true` (np. dziennik pytań) używa jednej zamkniętej listy statusów:
 `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo `active | superseded:<id> | closed | withdrawn | open`.
 Statusy końcowe: zastąpione, zamknięte, wycofane (`superseded`, `closed`, `withdrawn`). Wpisy końcowe przenosisz do archiwum.
+Następca po `zastąpione:` (`superseded:`) musi być w tym samym pliku: identyfikator z cyfrą albo id kotwicy; inne słowo po dwukropku to brak następcy.
 
 `doctor` czyta cztery formaty wpisu:
 
 1. nagłówek `## <id> …` albo `### <id> …` (identyfikator zawiera cyfrę) z linią `Status: <wartość>` pod nim;
 2. kotwica `<a id="<id>"></a>` na początku linii, z linią `Status: <wartość>` pod nią;
 3. wiersz tabeli z kolumną o nazwie zaczynającej się od `Status` (nie pierwszą); identyfikator w pierwszej kolumnie;
-4. linia listy `- <id> — <opis> — <wartość> …` bez wcięcia; wartość to ostatni człon po ` — `, który nie jest samym odsyłaczem.
+4. linia listy `- <id> — <opis> — <wartość> …` bez wcięcia; wartość to ostatni człon po ` — `, który nie jest samym odsyłaczem. Data (`2026-01-31`) nie jest identyfikatorem listy.
 
 **Identyfikator w nagłówku, tabeli i liście musi zawierać cyfrę** (`Q1`, `ADR-3`); bez niej wpis nie jest czytany. Id kotwicy jest dowolne.
 Statusem jest pierwsze słowo wartości; treść przekreślona się nie liczy, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`). Bloki kodu (także wcięte 4 spacjami po pustej linii), komentarze HTML i frontmatter nie są wpisami.

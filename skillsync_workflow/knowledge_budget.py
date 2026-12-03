@@ -36,7 +36,8 @@ def _exceptions(value, problems):
                 and isinstance(reason, str)):
             kept.append({'path': item['path'], 'bytes': item['bytes'], 'reason': reason, 'position': position})
         else:
-            problems.append(f'{BUDGETS_KEY}.exceptions #{position} must be a mapping with a path and a non-negative integer bytes; ignored')
+            problems.append(f'{BUDGETS_KEY}.exceptions #{position} must be a mapping with a path, a non-negative integer bytes '
+                            'and a text reason; ignored')
     return kept
 
 

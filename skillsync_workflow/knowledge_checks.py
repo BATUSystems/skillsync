@@ -5,7 +5,7 @@ records, dead globs of the index `paths`.
 Narrow entry `check_knowledge`: no import of `quality`, `cli` or the dashboard. Everything is read only and advisory: only
 `warning` findings (one `info` when the glob check could not be done), never an exception for a missing or unreadable file.
 Messages name record files, positions of exceptions and dead globs of an index, never the content of a record or another
-configured value; of a journal only line numbers are shown. Git is only read (`rev-parse`, `ls-files`, `check-ignore`). A glob is never an option or a pathspec of git
+configured value; of a journal only line numbers are shown. Git is only read (`rev-parse`, `ls-files`, `check-ignore`) and never fetches (`GIT_NO_LAZY_FETCH`). A glob is never an option or a pathspec of git
 (paths for `check-ignore` go through stdin), but its constant segments that name existing directories or a repository next
 to the base are part of the directory given to `git -C`.
 """
@@ -17,17 +17,18 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import yaml
 
 from . import knowledge_budget
-from .common import matches
+from .common import matches_any
 from .filestate import run_git
 
 LISTED_ITEMS = 5
 BOOTSTRAP_OWNER = 'workflow.knowledge.domain'
 _PATH_ERRORS = (OSError, ValueError, RuntimeError)   # RuntimeError: a symlink loop in `resolve` (Python < 3.13)
 GLOBS_OWNER = 'workflow.knowledge'
-SHOWN_GLOB = 120
+SHOWN_TEXT = 120
 _WILDCARDS = frozenset('*?[')
 _GITLINK = b'160000 '   # mode of a submodule in `ls-files --stage`
 _READ_ONLY = ('--no-optional-locks', '-c', 'core.fsmonitor=false')   # `core.fsmonitor` of a repository may name a program
+_GIT_ENV = {'GIT_NO_LAZY_FETCH': '1'}   # a partial clone must not fetch: that is the network and the `core.sshCommand` of it
 
 # Journal statuses: one closed list in two languages (`superseded` is written `superseded:<id>`).
 _OPEN_STATUSES = frozenset(('aktywne', 'otwarte', 'active', 'open'))
@@ -51,6 +52,8 @@ _HEADING = re.compile(r' {0,3}(#{1,6})(?:\s+(.*))?$')
 _STATUS_LINE = re.compile(r'(?:[-+]\s+)?status\s*:(.*)$', re.IGNORECASE)
 _FENCE = re.compile(r'\s*(?:[-*+]\s+)?(`{3,}(?=[^`]*$)|~{3,})')
 _STATUS_LABEL = re.compile(r'status[^:]*:', re.IGNORECASE)
+_CODE_SPAN = re.compile(r'(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)')   # closed by a run of the same number of backticks
+_COMMENT_MARK = re.compile(r'<!--|-->')
 _STRUCK = re.compile(r'~~(?:[^~]|~(?!~))+~~|<(del|s|strike)\b[^<>]*>[^<]*</\1\s*>', re.IGNORECASE)
 _OTHER_BLOCK = re.compile(r' {0,3}(?:#{1,6}(?:\s|$)|(?:[-*+]|\d{1,9}[.)])\s|>)')   # a heading, list item or quote ends a table
 
@@ -98,6 +101,12 @@ def _relative_setting(value):
             and not PureWindowsPath(value).drive)
 
 
+def _shown_text(value):
+    """A file name or glob in a message: one line of printable text of a limited length."""
+    text = ''.join(char if char.isprintable() else '?' for char in _printable(value))
+    return text if len(text) <= SHOWN_TEXT else text[:SHOWN_TEXT] + '...'
+
+
 class _Directory:
     def __init__(self, project, kind, directory):
         self.kind = kind
@@ -120,7 +129,7 @@ class _Directory:
     def short(self, path):
         """Name used in a message: relative to the knowledge directory."""
         path = Path(path)
-        return _printable(path.relative_to(self.logical).as_posix() if path.is_relative_to(self.logical) else path.name)
+        return _shown_text(path.relative_to(self.logical).as_posix() if path.is_relative_to(self.logical) else path.name)
 
 
 def _listing(items):
@@ -168,17 +177,18 @@ def _exceptions(project, directories, records, budgets):
             continue
         limits[identity] = item['bytes']
         size = sizes[identity]
-        if size is not None and size <= min(budgets['record_bytes'] or item['bytes'], item['bytes']):
+        if size is not None and size <= (budgets['record_bytes'] or item['bytes']):
             problems['no longer needed (the record fits the record limit)'].append(position)
     return limits, problems
 
 
 def _oversized(records, limits, record_limit):
-    """Records over their limit; a `record_bytes` of 0 disables the general limit."""
+    """Records over their limit. An exception only raises the limit; a `record_bytes` of 0 disables the general limit, and
+    then the limit of an exception is the only one."""
     found, seen = [], set()
     for _kind, record, directory in records:
         identity = _identity(record['path'])
-        limit = limits.get(identity, record_limit or None)
+        limit = max(record_limit, limits[identity]) if identity in limits else record_limit or None
         size = knowledge_budget.record_bytes(record['path'])
         if identity in seen or limit is None or size is None or size <= limit:
             continue
@@ -265,15 +275,27 @@ def _journal_lines(path):
     return unicodedata.normalize('NFC', text.replace('\r\n', '\n').replace('\r', '\n')).split('\n')
 
 
+def _closed_in_paragraph(lines, number, position):
+    """True when a comment opened in the middle of a line is closed by `-->` before a blank line or another `<!--`."""
+    for index in range(number, len(lines)):
+        if index > number and not lines[index].strip():
+            break
+        mark = _COMMENT_MARK.search(lines[index], position if index == number else 0)
+        if mark:
+            return mark.group() == '-->'
+    return False
+
+
 def _prose(lines):
     """The lines with the frontmatter, code blocks (fenced, or indented by 4 after a blank line) and HTML comments blanked
-    (nothing there is an entry). An indented line right after text continues its paragraph."""
+    (nothing there is an entry). An indented line right after text continues its paragraph. `<!--` in a code span is text, and
+    so is one in the middle of a line that its paragraph does not close; at the start of a line it runs to `-->` or the end."""
     start = 0
     if lines and lines[0].rstrip() == '---':
         start = next((number + 1 for number in range(1, len(lines)) if lines[number].rstrip() in ('---', '...')), 0)
     result, fence, comment = [''] * start, None, False
     blank, indented = True, False   # the previous line is blank; inside an indented code block
-    for line in lines[start:]:
+    for number, line in enumerate(lines[start:], start):
         if fence:
             closing = line.strip()
             if closing.startswith(fence) and not closing.strip(fence[0]):
@@ -305,9 +327,14 @@ def _prose(lines):
                 comment, position = False, end + 3
             else:
                 begin = line.find('<!--', position)
-                if begin < 0 or line.count('`', 0, begin) % 2:   # `<!--` in a code span is text
+                if begin < 0:
                     kept.append(line[position:])
                     break
+                if (any(span.start() < begin < span.end() for span in _CODE_SPAN.finditer(line))
+                        or line[:begin].strip() and not _closed_in_paragraph(lines, number, begin + 4)):
+                    kept.append(line[position:begin + 4])
+                    position = begin + 4
+                    continue
                 kept.append(line[position:begin])
                 comment, position = True, begin + 4
         result.append(''.join(kept))
@@ -427,8 +454,9 @@ def _journal_statuses(lines):
     return found
 
 
-def _status_problems(value, present):
-    """Problems of one status; `present`: the identifiers of the file outside `superseded:<id>` references.
+def _status_problems(value, present, anchors):
+    """Problems of one status; `present`: the identifiers of the file outside `superseded:<id>` references. A successor is
+    one of them with a digit, or one of `anchors`: another word after the colon is not an identifier.
     Struck text is left out when a word remains without it."""
     text = _plain_markdown(_STRUCK.sub(' ', value)).casefold()
     if not _WORD.search(text):
@@ -443,7 +471,8 @@ def _status_problems(value, present):
     if word.group() not in _SUPERSEDED:
         return ['unknown_status']
     successor = _SUCCESSOR.match(text, word.end())
-    missing = successor is None or successor.group(1) not in present
+    named = successor.group(1) if successor else ''
+    missing = named not in anchors and (named not in present or not any(char.isdigit() for char in named))
     return ['final_status', 'missing_successor'] if missing else ['final_status']
 
 
@@ -464,7 +493,7 @@ def _journal(records):
         path = directory.logical_path(record['path'])
         for number, value in _journal_statuses(_prose(lines)):
             found.extend((directory, path, {'path': directory.shown(path), 'line': number, 'problem': problem})
-                         for problem in _status_problems(value, present))
+                         for problem in _status_problems(value, present, anchors))
     return found
 
 
@@ -510,8 +539,10 @@ def _is_dir(path):
 
 
 def _plain(name):
-    """True when a glob segment may name one directory entry: no wildcard, no `\\` (a UNC path on Windows), not `.` or `..`."""
-    return name not in ('', '.', '..') and not _WILDCARDS & set(name) and '\\' not in name and '\0' not in name
+    """True when a glob segment may name one directory entry: no wildcard, no `\\` (a UNC path on Windows), no drive (`C:`
+    leaves the base on Windows), not `.` or `..`."""
+    return (name not in ('', '.', '..') and not _WILDCARDS & set(name) and '\\' not in name and '\0' not in name
+            and not PureWindowsPath(name).drive)
 
 
 def _constant(segments):
@@ -537,18 +568,22 @@ def _has_git(directory):
 
 class _Git:
     """Read-only questions to git, each asked once. `run_git` drops the `GIT_*` variables naming another repository and has a
-    time limit; no hook runs for these commands."""
+    time limit; no hook runs for these commands and nothing is fetched."""
 
     def __init__(self):
         self._tops = {}
         self._tracked = {}
         self._listings = {}
 
+    @staticmethod
+    def _ask(directory, args, data=None):
+        return run_git(directory, [*_READ_ONLY, *args], data=data, env_extra=_GIT_ENV)
+
     def top(self, directory):
         """`(state, top)`: 'repo' with the top of the repository that contains `directory`, 'none' outside git, 'unknown'
         when git cannot tell (no git, a broken or foreign repository, no permission, time limit)."""
         if directory not in self._tops:
-            done = run_git(directory, [*_READ_ONLY, 'rev-parse', '--show-toplevel'])
+            done = self._ask(directory, ['rev-parse', '--show-toplevel'])
             found = ('unknown', None)
             if done is not None:
                 code, out, err = done
@@ -560,18 +595,29 @@ class _Git:
         return self._tops[directory]
 
     def tracked(self, directory):
-        """`(files, gitlinks)` of `git ls-files` below `directory`, relative to it; None when git does not answer.
-        A gitlink (submodule) is among the files too, but git does not list what is inside it."""
+        """`(files, gitlinks)` below `directory`, relative to it: what git tracks (`ls-files --stage`) and the untracked
+        files it does not ignore. None when git does not answer. A gitlink (submodule) and an untracked nested repository are
+        among the files and the gitlinks: git does not list what is inside them."""
         if directory not in self._tracked:
-            done = run_git(directory, [*_READ_ONLY, 'ls-files', '--stage', '-z'])
-            found = None
-            if done is not None and done[0] == 0:
-                entries = [(meta, name.decode('utf-8', 'surrogateescape'))
-                           for meta, _tab, name in (item.partition(b'\t') for item in done[1].split(b'\0')) if name]
-                found = ([name for _meta, name in entries],
-                         [name for meta, name in entries if meta.startswith(_GITLINK)])
-            self._tracked[directory] = found
+            self._tracked[directory] = self._list_files(directory)
         return self._tracked[directory]
+
+    def _list_files(self, directory):
+        staged = self._ask(directory, ['ls-files', '--stage', '-z'])
+        if staged is None or staged[0] != 0:
+            return None
+        others = self._ask(directory, ['ls-files', '--others', '--exclude-standard', '-z'])
+        if others is None or others[0] != 0:
+            return None
+        entries = [(meta, name.decode('utf-8', 'surrogateescape'))
+                   for meta, _tab, name in (item.partition(b'\t') for item in staged[1].split(b'\0')) if name]
+        files = [name for _meta, name in entries]
+        gitlinks = [name for meta, name in entries if meta.startswith(_GITLINK)]
+        for name in (item.decode('utf-8', 'surrogateescape') for item in others[1].split(b'\0') if item):
+            files.append(name.rstrip('/'))
+            if name.endswith('/'):
+                gitlinks.append(name.rstrip('/'))
+        return files, gitlinks
 
     def listing(self, directory):
         """`(files, gitlinks, tops, failed)`, names relative to `directory`: of its repository, or outside git of the
@@ -619,7 +665,7 @@ class _Git:
                     data = asked.encode('utf-8', 'surrogateescape') + b'\0'
                 except UnicodeError:
                     return False
-                done = run_git(directory, [*_READ_ONLY, 'check-ignore', '-z', '--stdin'], data=data)
+                done = self._ask(directory, ['check-ignore', '-z', '--stdin'], data=data)
                 if done is None:
                     return None
                 if done[0] == 0:
@@ -648,7 +694,7 @@ class _Globs:
                 files = [*below_files, *self.coordinates(self.project, base, files)]
                 gitlinks = [*below_gitlinks, *self.coordinates(self.project, base, gitlinks)]
                 tops, failed = [*tops, *below_tops], [*failed, *below_failed]
-            self._files[base] = (list(dict.fromkeys(files)), set(gitlinks), {_identity(top) for top in tops},
+            self._files[base] = (sorted(set(files)), set(gitlinks), {_identity(top) for top in tops},
                                  list(dict.fromkeys(failed)))
         return self._files[base]
 
@@ -665,10 +711,12 @@ class _Globs:
         return path
 
     def sibling_files(self, path):
-        """`(files, gitlinks)` of the repository next to the base, prefixed with its name; None when git does not answer."""
+        """`(files, gitlinks)` of the repository next to the base, prefixed with its name, the files sorted; None when git
+        does not answer."""
         if path not in self._siblings:
             found = self.git.tracked(path) if self.git.top(path)[0] == 'repo' else None
-            self._siblings[path] = None if found is None else tuple([f'{path.name}/{name}' for name in names] for names in found)
+            self._siblings[path] = None if found is None else tuple(sorted(f'{path.name}/{name}' for name in names)
+                                                                    for names in found)
         return self._siblings[path]
 
     def _ignored(self, root, sibling, segments):
@@ -714,7 +762,7 @@ class _Globs:
     def _judge(self, base, glob):
         root = base if base is not None else self.project
         files, gitlinks, tops, failed = self.files(base)
-        if any(matches(name, [glob]) for name in files):
+        if matches_any(files, glob):
             return 'alive', []
         segments = glob.split('/')
         sibling = self.sibling(root, segments[0])
@@ -722,7 +770,7 @@ class _Globs:
             beside = self.sibling_files(sibling)
             if beside is None:
                 return 'unknown', [sibling]
-            if any(matches(name, [glob]) for name in beside[0]):
+            if matches_any(beside[0], glob):
                 return 'alive', []
             gitlinks = gitlinks | set(beside[1])
         parts = _constant(segments)
@@ -754,19 +802,13 @@ class _Globs:
         return state != 'repo' or own_state != 'repo' or _identity(top) != _identity(own_top)
 
 
-def _shown_glob(glob):
-    """A glob in a message: one line of printable text of a limited length."""
-    text = ''.join(char if char.isprintable() else '?' for char in _printable(glob))
-    return text if len(text) <= SHOWN_GLOB else text[:SHOWN_GLOB] + '...'
-
-
 def _shown_directory(project, directory):
     """A directory in a message: relative to the project root with `/`, one line, also for a name that is not UTF-8."""
     try:
         text = Path(os.path.relpath(directory, project)).as_posix()
     except ValueError:   # another Windows drive
         text = Path(directory).as_posix()
-    return _shown_glob(text)
+    return _shown_text(text)
 
 
 def _dead_globs(project, owners, records, listed, coordinates):
@@ -828,7 +870,7 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
     total = sum(knowledge_budget.record_bytes(path) or 0 for path in bootstrap)
     limit = budgets['bootstrap_bytes']
     if limit and total > limit:
-        shared = sorted({_printable(path.parent.as_posix()) for path in bootstrap})
+        shared = sorted({_shown_text(path.parent.as_posix()) for path in bootstrap})
         findings.append(('warning', BOOTSTRAP_OWNER, f'Bootstrap domain records total {total} bytes (over {limit}): '
                          + ', '.join(shared) + '; shorten the glossaries or drop a directory from the list'))
         oversized_entries.append({'path': BOOTSTRAP_OWNER, 'scope': 'bootstrap', 'bytes': total, 'limit': limit})
@@ -858,7 +900,7 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
 
     dead, unresolved, unknown, failed = _dead_globs(project, owners, glob_records, listed, coordinates)
     findings += _per_directory(dead, '{count} glob(s) in `paths` of index.yaml matching no file: {items}; fix or remove them',
-                               lambda directory, path, entry: f"{directory.short(path)}: {_shown_glob(entry['glob'])}")
+                               lambda directory, path, entry: f"{directory.short(path)}: {_shown_text(entry['glob'])}")
     if unknown:
         findings.append(('info', GLOBS_OWNER, f'Dead glob check skipped for {unknown} glob(s) of the knowledge indexes: git cannot '
                          f'list the files of {_listing(failed)} (git missing, no repository, or git failed or did not answer '

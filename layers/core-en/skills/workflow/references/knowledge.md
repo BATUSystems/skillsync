@@ -194,7 +194,7 @@ The agent procedure for a `superseded` warning (it is a separate task, `feature`
 
 - Write threshold: an entry is written only when it changes how a future task behaves. The write rules above apply as well (confirmed, with a source, update the existing record first). After the write, check the size.
 - `route` gives `bytes` for every record and lesson and `size` with the totals: `domain`, `lessons`, `bootstrap`, `total`, `tokens_estimate` (approximately `total` // 4).
-- Budgets in the manifest: `workflow.knowledge.budgets` with the keys `bootstrap_bytes` (default 24576), `record_bytes` (12288), `tag_lessons` (12), `tag_lessons_bytes` (32768) and `exceptions: [{path, bytes, reason}]`. Numbers are non-negative integers. `0` in `bootstrap_bytes`, `record_bytes`, `tag_lessons` or `tag_lessons_bytes` disables that limit. `exceptions[].bytes` is the limit of that one record, so `0` means a limit of 0 (the record is always over it), not a disabled limit. The exception `path` is the file path relative to the project root, with `/`.
+- Budgets in the manifest: `workflow.knowledge.budgets` with the keys `bootstrap_bytes` (default 24576), `record_bytes` (12288), `tag_lessons` (12), `tag_lessons_bytes` (32768) and `exceptions: [{path, bytes, reason}]`. Numbers are non-negative integers. `0` in `bootstrap_bytes`, `record_bytes`, `tag_lessons` or `tag_lessons_bytes` disables that limit. An exception only raises the limit of that one record: the larger of `record_bytes` and `exceptions[].bytes` applies. With `record_bytes: 0` there is no general limit, and the limit of an exception still applies (`exceptions[].bytes: 0` then means a limit of 0, not a disabled limit). The exception `path` is the file path relative to the project root, with `/`.
 - Exceeding a limit is a `doctor` warning, not a block. Split a record above `record_bytes` into state and archive, or add an exception with a reason. An exception without a reason gives a warning. A wrong key type gives a warning and the default value.
 
 ## Pruning (`knowledge-prune`)
@@ -212,13 +212,14 @@ A closing step, run by `scribe` or by the session that assigns it, according to 
 A record with `journal: true` (e.g. a question journal) uses one closed list of statuses:
 `active | superseded:<id> | closed | withdrawn | open`, or the Polish values „aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte”.
 Final statuses: superseded, closed, withdrawn („zastąpione”, „zamknięte”, „wycofane”). Final entries are moved to the archive.
+The successor after `superseded:` („zastąpione:”) must be in the same file: an identifier with a digit, or an anchor id; any other word after the colon is a missing successor.
 
 `doctor` reads four entry formats:
 
 1. a heading `## <id> …` or `### <id> …` (the identifier contains a digit) with a `Status: <value>` line below it;
 2. an anchor `<a id="<id>"></a>` at the start of a line, with a `Status: <value>` line below it;
 3. a table row with a column whose name starts with `Status` (not the first one); the identifier is in the first column;
-4. an unindented list line `- <id> — <description> — <value> …`; the value is the last part after ` — ` that is not just a link.
+4. an unindented list line `- <id> — <description> — <value> …`; the value is the last part after ` — ` that is not just a link. A date (`2026-01-31`) is not a list identifier.
 
 **The identifier in a heading, a table and a list must contain a digit** (`Q1`, `ADR-3`); without one the entry is not read. An anchor id can be anything.
 The status is the first word of the value; struck-through text does not count when something remains without it (`~~active~~ closed` is `closed`). Code blocks (also those indented by 4 spaces after a blank line), HTML comments and frontmatter are not entries.

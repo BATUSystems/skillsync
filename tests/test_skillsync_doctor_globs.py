@@ -1,7 +1,7 @@
 """`doctor`: dead globs of the index `paths` (CORE-2500-KNOWPRUNE, P3: K4, K9).
 
-Contract (spec `docs/specs/2026-12-03-core-2500-knowprune.md`, "Kontrakty", "Martwe globy"): globs are matched with
-`common.matches` in the coordinates of `route` against `git ls-files` of the repository of the base (outside git: of its
+Contract (spec `docs/specs/2026-12-03-core-2500-knowprune.md`, "Kontrakty", "Martwe globy"): globs are matched like
+`common.matches` in the coordinates of `route` against the files git tracks and the untracked files it does not ignore, of the repository of the base (outside git: of its
 direct subrepositories), the project files and a repository lying next to the base. A glob whose constant beginning git ignores
 is skipped; a glob whose first segment is neither a directory of the base nor a repository next to it, in a knowledge directory
 outside the project repository or with the list form, is only `unresolved_globs`. Without git the check is skipped with one
@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tests.test_skillsync_doctor_knowledge import DOMAIN, LESSONS, KnowledgeDoctorCase, body  # noqa: E402
-from skillsync_workflow import knowledge_budget, knowledge_checks  # noqa: E402
+from skillsync_workflow import common, filestate, knowledge_budget, knowledge_checks  # noqa: E402
 from skillsync_workflow.quality import knowledge_coordinates  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 
@@ -110,16 +110,32 @@ class SingleRepositoryTests(GlobCase):
         self.assertNotIn('gone5/**', reason)
         self.assertIn('(+2 more)', reason)
 
-    def test_only_files_known_to_git_count_and_a_removed_directory_is_dead(self):
+    def test_untracked_files_count_and_a_removed_directory_is_dead(self):
         self.globs('old/**', 'new/**')
         self.repository('project', 'old/a.py')
+        self.assert_globs(dead=['new/**'])   # positive control: no such file yet
         self.put('project/new/b.py', 'x')   # untracked
-        self.assert_globs(dead=['new/**'])
+        self.assert_globs()
         self.git('project', 'add', '-A')
         self.assert_globs()
         shutil.rmtree(self.root / 'old')
         self.git('project', 'add', '-A')
         self.assert_globs(dead=['old/**'])
+
+    def test_an_ignored_untracked_file_does_not_keep_a_glob_alive(self):
+        self.put('project/.gitignore', '*.log\n')
+        self.globs('**/*.log', '**/*.txt')
+        self.repository('project')
+        self.put('project/new/a.log', 'x')   # ignored
+        self.put('project/new/a.txt', 'x')   # untracked, not ignored
+        self.assert_globs(dead=['**/*.log'])
+
+    def test_an_untracked_nested_repository_is_like_a_submodule(self):
+        self.globs('vendor/x/**', 'vendor/x', 'vendor/gone/**')
+        self.repository('project', 'src/a.py')
+        self.repository('project/vendor/x', 'a.py')
+        report = self.assert_globs(dead=['vendor/gone/**'], unresolved=['vendor/x/**'])
+        self.assertNotIn('vendor/x', self.dead(report))
 
     def test_ignored_constant_beginning_is_skipped(self):
         self.put('project/.gitignore', 'build/\n*.local\nout/gen\ncache*\n')
@@ -298,6 +314,65 @@ class ProjectWithoutGitTests(GlobCase):
         self.assert_globs(dead=['backend/gone/**', 'scripts/gone.sh'])
 
 
+def counted_matches():
+    """`(names asked, patcher)`: every call of a compiled pattern of `common.matches_any`."""
+    calls, real = [], common._glob_variants
+
+    def counted(match):
+        def run(name):
+            calls.append(name)
+            return match(name)
+        return run
+
+    def variants(pattern):
+        return tuple((form, counted(match), prefix) for form, match, prefix in real(pattern))
+
+    return calls, mock.patch.object(common, '_glob_variants', variants)
+
+
+class MatchesAnyTests(unittest.TestCase):
+    """`common.matches_any` answers like `common.matches` over the list and does not walk the whole list."""
+    NAMES = ['', 'a', 'a.py', 'a/b.py', 'A/b.py', 'a\nb', 'a\\b', 'a*b', '.hidden/x', 'src', 'src/', 'src/a.py', 'src/b.py',
+             'src/deep/a.py', 'srcx/a.py', 'top.py', 'x1.md', 'x[1].md', 'x[', 'x?', 'lib/[id]/p.ts', 'lib/i/p.ts',
+             'z\udcff', '\ud7ff1', '\ue000', chr(sys.maxunicode), chr(sys.maxunicode) + 'a', 'zz']
+    PATTERNS = ['', '*', '**', '?', '**/*', '**/a.py', '**/src/**', '**/**/a.py', '**/', 'a', 'a*', 'a?b', 'a\\b', 'A/*',
+                'src', 'src/', 'src*', 'src/*', 'src/**', 'src/?.py', 'src/[ab].py', 'src/[!a].py', 'x[1].md', 'x[[]1].md',
+                'x[', 'x[?]', 'lib/[id]/*', 'lib/[[]id]/*', '[', 'gone/**', 'z\udcff*', '\ud7ff*', chr(sys.maxunicode),
+                chr(sys.maxunicode) + '*', 'SRC/**', '*.py', 'src/a.py', 'zzz*']
+
+    def test_same_answer_as_matches(self):
+        lists = [sorted(self.NAMES), []] + [[name] for name in self.NAMES] + [sorted(self.NAMES[start::3]) for start in range(3)]
+        hits = 0
+        for pattern in self.PATTERNS:
+            for names in lists:
+                expected = any(common.matches(name, [pattern]) for name in names)
+                hits += expected
+                self.assertEqual(common.matches_any(names, pattern), expected, (pattern, names))
+        self.assertGreater(hits, 100)   # positive control: the set is not all dead
+
+    def test_only_the_names_of_the_constant_beginning_are_compared(self):
+        names = sorted(f'mod{number % 100:02d}/file{number:05d}.py' for number in range(20000))
+        for pattern, answer, limit in (('gone/**', False, 0), ('mod99/**', True, 1), ('mod50/gone*', False, 0),
+                                       ('mod50/*.md', False, 200), ('mod07/file00007.py', True, 0), ('zzz', False, 0)):
+            with self.subTest(pattern=pattern):
+                calls, patched = counted_matches()
+                with patched:
+                    self.assertIs(common.matches_any(names, pattern), answer)
+                self.assertLessEqual(len(calls), limit)
+        calls, patched = counted_matches()
+        with patched:
+            self.assertFalse(common.matches_any(names, '**/gone.py'))
+        # a leading wildcard looks at every name; the form without `**/` has a constant beginning
+        self.assertEqual(len(calls), len(names))
+
+    def test_a_pattern_is_compiled_once(self):
+        common._glob_variants.cache_clear()
+        with mock.patch.object(common.fnmatch, 'translate', wraps=common.fnmatch.translate) as translate:
+            for _ in range(5):
+                common.matches_any(['a', 'b'], '**/once-only*')
+        self.assertEqual([call.args[0] for call in translate.call_args_list], ['**/once-only*', 'once-only*'])
+
+
 class InProcessTests(GlobCase):
     """`check_knowledge` in the test process: what git is asked and how it fails."""
 
@@ -318,10 +393,10 @@ class InProcessTests(GlobCase):
         """`run_git` that records its calls; `answer(args)` may replace a result (`...` = ask git)."""
         calls, real = [], knowledge_checks.run_git
 
-        def run(directory, args, data=None):
+        def run(directory, args, data=None, **options):
             calls.append((args, data))
             result = ... if answer is None else answer(args)
-            return real(directory, args, data=data) if result is ... else result
+            return real(directory, args, data=data, **options) if result is ... else result
 
         return calls, mock.patch.object(knowledge_checks, 'run_git', run)
 
@@ -332,7 +407,11 @@ class InProcessTests(GlobCase):
         with patched:
             dead, unresolved, findings = self.check(*hostile)
         self.assertEqual((len(dead), unresolved, len(findings)), (len(hostile), [], 1), (dead, findings))
-        allowed = {('rev-parse', '--show-toplevel'), ('ls-files', '--stage', '-z'), ('check-ignore', '-z', '--stdin')}
+        allowed = {('rev-parse', '--show-toplevel'), ('ls-files', '--stage', '-z'),
+                   ('ls-files', '--others', '--exclude-standard', '-z'), ('check-ignore', '-z', '--stdin')}
+        asked = [data for args, data in calls if 'check-ignore' in args]
+        self.assertIn(b'./:(top)src\0', asked)   # `./`: a path of stdin is never pathspec magic
+        self.assertTrue(all(data.startswith(b'./') for data in asked), asked)
         for args, _data in calls:
             self.assertEqual(args[:3], ['--no-optional-locks', '-c', 'core.fsmonitor=false'])
             self.assertIn(tuple(args[3:]), allowed)
@@ -370,6 +449,46 @@ class InProcessTests(GlobCase):
         self.assertTrue(any(path.endswith('src') for path in asked), asked)   # positive control
         self.assertEqual([path for path in asked if 'server' in path], [])
 
+    def test_git_never_fetches_lazily(self):
+        environments, real = [], filestate.subprocess.run
+
+        def run(command, *args, **kwargs):
+            environments.append(kwargs.get('env'))
+            return real(command, *args, **kwargs)
+
+        with mock.patch.dict(os.environ, {'GIT_NO_LAZY_FETCH': '0'}), mock.patch.object(filestate.subprocess, 'run', run):
+            self.check('gone/**', 'src/**')
+        self.assertGreaterEqual(len(environments), 4)
+        self.assertEqual({env.get('GIT_NO_LAZY_FETCH') for env in environments}, {'1'})
+
+    def test_a_dead_glob_with_a_constant_beginning_looks_at_no_other_file(self):
+        for number in range(30):
+            self.put(f'project/src/f{number}.py', 'x')
+        calls, patched = counted_matches()
+        with patched:
+            dead, _unresolved, _findings = self.check('gone/**', 'src/gone*', 'zzz.py', 'src/f7*')
+        self.assertEqual(dead, ['gone/**', 'src/gone*', 'zzz.py'])
+        self.assertEqual(calls, ['src/f7.py'])
+
+    def test_a_segment_with_a_drive_is_not_looked_up(self):
+        """On Windows `base / 'C:'` leaves the base."""
+        asked, real_dir, real_git = [], knowledge_checks._is_dir, knowledge_checks._has_git
+
+        def is_dir(path):
+            asked.append(Path(path).as_posix())
+            return real_dir(path)
+
+        def has_git(path):
+            asked.append(Path(path).as_posix())
+            return real_git(path)
+
+        with mock.patch.object(knowledge_checks, '_is_dir', is_dir), mock.patch.object(knowledge_checks, '_has_git', has_git):
+            _dead, unresolved, _findings = self.check('C:/**', 'c:x/y', 'src/C:/*', 'src/gone/**', listed={'domain'})
+        self.assertIn('C:/**', unresolved)
+        self.assertIn('c:x/y', unresolved)
+        self.assertTrue(any(path.endswith('src') for path in asked), asked)   # positive control
+        self.assertEqual([path for path in asked if 'C:/' in path[3:] or path.endswith(('C:', 'c:x'))], [])
+
     def test_info_names_the_directory_without_the_error_of_git(self):
         _calls, patched = self.recorded(lambda args: (128, b'', 'fatal: private-detail') if 'ls-files' in args else ...)
         with patched:
@@ -393,7 +512,7 @@ class InProcessTests(GlobCase):
         findings[0][2].encode('utf-8')
 
     def test_file_name_that_is_not_utf8(self):
-        _calls, patched = self.recorded(lambda args: (0, b'100644 ' + b'0' * 40 + b' 0\tbad\xff/a.py\0', '') if 'ls-files' in args else ...)
+        _calls, patched = self.recorded(lambda args: (0, b'100644 ' + b'0' * 40 + b' 0\tbad\xff/a.py\0', '') if '--stage' in args else ...)
         with patched:
             dead, _unresolved, _findings = self.check('bad*/**', 'gone/**')
         self.assertEqual(dead, ['gone/**'])
