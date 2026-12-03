@@ -464,7 +464,7 @@ class HumanTexts(unittest.TestCase):
         self.assertIn('[image: x]', result['html'])
 
     def test_the_title_of_a_screen_of_a_question(self):
-        self.assertEqual(prototype._parse_question_screen('demo#s4')['title'], 'Ekran s4')
+        self.assertEqual(prototype._parse_question_screen('demo#s4', 'pl')['title'], 'Ekran s4')
         self.assertEqual(prototype._parse_question_screen('demo#s4', 'en')['title'], 'Screen s4')
 
 

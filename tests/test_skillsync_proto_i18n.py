@@ -153,6 +153,7 @@ class PagesTest(unittest.TestCase):
         prototype = (ROOT / 'skillsync_workflow' / 'prototype.py').read_text(encoding='utf-8')
         for text in (source, prototype):
             self.assertIn("'Serwer prototypów: %s (Ctrl+C kończy)\\n'", text)
+            self.assertIn("'skillsync:serve url=%s\\n'", text)
 
 
 class GoldenPolishTest(unittest.TestCase):

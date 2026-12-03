@@ -9958,6 +9958,7 @@ def serve(config, out=None, err=None):
     for warning in server.app.warnings:
         err.write(tr('proto.cli.warning', text=warning) + '\n')
     out.write('Serwer prototypów: %s (Ctrl+C kończy)\n' % server.url)   # the announcement line is read by programs (port discovery): not translated
+    out.write('skillsync:serve url=%s\n' % server.url)   # the same announcement as a language-neutral token; the line above stays for one MINOR
     out.flush()
     try:
         server.serve_forever()

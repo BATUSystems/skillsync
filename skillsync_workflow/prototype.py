@@ -3106,6 +3106,8 @@ def serve_prototypes(root, manifest, args, err=None):
         for warning in notes:
             err.write(_text(language, 'proto.cli.warning', text=warning) + '\n')
         err.write('Serwer prototypów: %s (Ctrl+C kończy)\n' % instance.url)   # the announcement line is read by programs (port discovery): not translated
+        err.write('skillsync:serve url=%s\n' % instance.url)   # the same announcement as a language-neutral token; the line above stays for one MINOR
+        err.flush()
         for line in public_address_lines(settings, language=language):
             err.write(line + '\n')
         if demo:
@@ -5038,7 +5040,7 @@ def _parse_question_ref(value):
     return ref
 
 
-def _parse_question_screen(value, language='pl'):
+def _parse_question_screen(value, language):
     """`--screen <slug>#s<N>` -> a ref with the absolute path of the screen on the prototype server (`/<slug>/index.html#sN`): the page of the
     experts renders it as a link to that screen; its title is stored in `questions.json` of the repository (`language`: the one of the manifest). Strict: the slug grammar of the server, `#s` and at least one digit, nothing else
     (`fullmatch`, so no trailing newline); anything else is refused."""
