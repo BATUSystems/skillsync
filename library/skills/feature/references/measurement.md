@@ -76,6 +76,8 @@ Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `
 Zapis samych `PASS` daje fałszywe „czysto”: narzędzie nie wykryje porażki bez rekordu.
 Checkpoint niewykonalny (brak CLI albo manifestu): `NOT_RUN` w „Wyniku” z powodem; w dispatch `REPORT BLOCKED`.
 
+Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md`.
+
 ## Pętla samodoskonalenia (przy zamknięciu, obowiązkowe)
 
 Przed `final` idzie retrospektywa jakościowa ([retro-quality](retro-quality.md)). Plan `done` wymaga wcześniej rekordu `--final` przebiegu z linii `Przebieg:`; `--final` dopisuje do planu linię `Zamknięcie:`, którą zacommituj. Hook Stop zablokuje turę raz na sesję i plan, gdy brakuje i linii, i rekordu (przy lokalnym śladzie przebiegu), a `doctor` zgłosi ostrzeżenie. `CHANGES_REQUIRED` zapisuj jako `FAIL` z kluczem z `workflow/cause-keys.yaml` (rundy `spec-review` i `plan-review` bez klucza, [pętla](review-loop.md)); `unrecorded_signals` w `retro` pokazuje pominięte. Klucz nazywa to, co review znalazło (`docs-behind-code`, `test-gap`, `state-rule-gap`, inna pozycja listy, w ostateczności `other`), nie sam fakt uwag: `review-changes-required` jest historyczny, a nowy rekord pod nim wraca jako `recurred`. Ponowny zapis kroku po poprawce: `--attempt N` z tym samym `--cause-key`, inaczej przebieg dostaje klasę `unexplained`; drugi `--final` zapisuj tylko wtedy, gdy stan po pierwszym się zmienił.
