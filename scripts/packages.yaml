@@ -1,0 +1,104 @@
+# Logical packages of `skillsync_workflow`. Read by `scripts/import_graph.py` and its tests; developer tooling only, not part of the product.
+#
+# The order of `packages` is the layering: a module may import its own package and the ones listed ABOVE it; an import of a package listed
+# below is an upward (violating) edge. `modules` are names relative to `skillsync_workflow` (`common`, `test_adapters.pytest`; the package
+# itself is `__init__`) or fnmatch patterns. Every module belongs to exactly one package: a new module needs a line here.
+# `strict`: ids of packages whose upward edges (lazy ones too) fail the script; for the others the edges are only reported.
+version: 1
+strict: []
+packages:
+  - id: kernel
+    modules:
+      - __init__          # the package itself: `__version__` is imported from many packages
+      - argtools
+      - common
+      - filestate
+      - fsutil
+      - i18n
+      - lazymod
+      - limits
+      - oserrors
+      - pathfmt
+      - protocol_tokens
+      - selfcmd
+      - skill_frontmatter
+      - storage
+  - id: security
+    modules:
+      - attribution
+      - guardhook
+      - leakguard
+      - secret_words
+      - winacl
+  - id: generator
+    modules:
+      - boundary
+      - catalog
+      - claude_manifest
+      - completion
+      - completion_install
+      - hooksync
+      - language_cli
+      - layers
+      - linkage
+      - maintenance
+      - setup_wizard
+      - tools_check
+      - tools_index
+      - tools_route
+      - translations
+  - id: workflow
+    modules:
+      - agent_runs
+      - ceremony
+      - claims
+      - delivery
+      - delivery_mode
+      - dispatch
+      - dispatch_state
+      - e2e
+      - environment
+      - feedback
+      - hostmetrics
+      - knowledge
+      - knowledge_budget
+      - knowledge_checks
+      - milestone*
+      - plan_*
+      - quality
+      - repomap
+      - resources
+      - retro
+      - retro_scan
+      - review_rounds
+      - rolestate
+      - runs
+      - selection
+      - spec_*
+      - specs
+      - status
+      - stopsignal
+      - supersedes
+      - tracker_http
+  - id: testing
+    modules:
+      - test_adapters
+      - test_adapters.*
+      - test_events
+      - test_gate
+      - test_reports
+      - test_run
+  - id: prototypes
+    modules:
+      - prototype
+      - prototype_server
+  - id: dashboard
+    modules:
+      - dashboard
+      - dashboard_*
+      - servers
+  - id: cli
+    modules:
+      - __main__
+      - cli
+      - cli_help
