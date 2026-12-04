@@ -54,8 +54,10 @@ Lekcje z biegów macierzy na maszynach zdalnych (Windows, macOS):
   wygląda jak porażka produktu.
 - **Lista modułów bez aliasów powłoki.** Listę modułów do biegu zbieraj poleceniem, którego nie podmienia alias (`command ls`, ścieżka bezwzględna albo `glob` w
   skrypcie): alias z kolorami i ikonami wstawia do listy kody sterujące, a bieg uruchamia puste albo błędne nazwy modułów.
-- **Start w tle na macOS bez `setsid`.** Standardowy macOS nie ma polecenia `setsid`; start w tle rób przez `nohup` z przekierowaniem i zapisem PID-u w pliku, a
-  w ciągu minuty sprawdź, że proces żyje i log rośnie.
+- **Start w tle na macOS bez `setsid` i bez zignorowanego SIGINT.** Standardowy macOS nie ma polecenia `setsid`, a `polecenie &` w nieinteraktywnej powłoce
+  (także `nohup … &`) zostawia SIGINT zignorowany i testy przerwań padają bez winy produktu. Trzymaj bieg w otwartej sesji ssh, a gdy musi być odłączony,
+  startuj go przez `perl` (`POSIX::setsid()`, `$SIG{INT}='DEFAULT'`, `exec`) z przekierowaniem wejścia i wyjścia oraz zapisem PID-u w pliku; w ciągu minuty
+  sprawdź, że proces żyje i log rośnie.
 - **`PYTHONUTF8=1` na Windows.** Każdy bieg testów na Windows, także punktowy i z własnego skryptu, ustawia `PYTHONUTF8=1` jak `.github/workflows/ci.yml`
   (pusta wartość działa jak brak zmiennej). Skrypt zapisuje wartość w pierwszych wierszach logu; sprawdź ją przed długim biegiem, bo bez niej czerwień
   może pochodzić ze środowiska, nie z kodu.
