@@ -12,6 +12,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Changed
+
+- **CI actions run on Node.js 24:** `actions/checkout`, `actions/setup-python`, `actions/setup-node`, `astral-sh/setup-uv` and
+  `browser-actions/setup-chrome` moved to their current releases, pinned by commit sha. Jobs, matrices, triggers and required checks
+  are unchanged. Two inputs keep the previous behaviour: `prune-cache: true` (setup-uv) and `chrome-version: latest` (setup-chrome).
+- **`ui-verify a11y`:** a page assertion that is not met adds the warning `assertion-wait` to the report: whether the wait hit its
+  limit or failed with an error, and whether the condition held right after it. Verdicts, exit codes and finding ids are unchanged.
+
 ### Added
 
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
