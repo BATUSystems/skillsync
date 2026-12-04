@@ -29,6 +29,8 @@
   const STATUS_KEY = { draft: "ui.status.draft", approved: "ui.status.approved", in_progress: "ui.status.inProgress", done: "ui.status.done", implemented: "ui.status.implemented" };
   const ACT_ICON = { spec: "i-spec", plan: "i-plan", real: "i-run" };
   const GATE_KEY = { spec: "gate_go_plan", plan: "gate_go_implement", cp: "gate_cp", ready: "gate_ready" };
+  // The sentence next to a consent that can be given: what happens after it (visible text, not only the tooltip of the button).
+  const CONSENT_EFFECT_KEY = { spec: "ui.consentEffect.spec", plan: "ui.consentEffect.plan", cp: "ui.consentEffect.cp", ready: "ui.consentEffect.ready" };
   const WAIT_SOURCE_KEY = { silence: "ui.waitSource.silence", checkpoint: "ui.waitSource.checkpoint", plan: "ui.waitSource.plan", spec: "ui.waitSource.spec", prototype: "ui.waitSource.prototype", writing: "ui.waitSource.writing", expert: "ui.waitSource.expert" };
   const LIVE_KEY = { live: "ui.live.live", polling: "ui.live.polling", down: "ui.live.down", connecting: "ui.live.connecting" };
   const LIVE_TIP_KEY = { live: "ui.liveTip.live", polling: "ui.liveTip.polling", down: "ui.liveTip.down", connecting: "ui.liveTip.connecting" };
@@ -144,6 +146,8 @@
     "ui.approve.saving": "Zapisuję…",
     "ui.approve.tip": "Zgoda jak wpisanie „{word}” w sesji — {what}",
     "ui.approve.versionOf": "{path} (wersja {sha})",
+    "ui.attention.offer": "Możesz dać zgodę „{word}”",
+    "ui.attention.title": "Wymaga Twojej uwagi",
     "ui.bar.legendReported": "{n}% zgłoszone lub w toku",
     "ui.bar.legendVerified": "{pct}% zweryfikowane, ",
     "ui.bar.tipActive": "{pct}% zaznaczone w planie; {reported}% to kroki zgłoszone w checkpointach ({pending}% zrobione, czeka na weryfikację) lub w toku ({active}%)",
@@ -185,6 +189,11 @@
     "ui.consent.target": "Gałąź docelowa",
     "ui.consent.title": "Potwierdź zgodę: {word}",
     "ui.consent.word": "Słowo",
+    "ui.consentEffect.cp": "Zapisze jednorazową zgodę: sesja wypchnie dokładnie pokazany commit na pokazany cel, bez nowego commita. Przy brudnym drzewie albo innym HEAD zapyta.",
+    "ui.consentEffect.plan": "Zatwierdzi pokazaną wersję planu i zapisze zgodę: sesja może pisać kod, po sprawdzeniu odpowiedzi o wersję, readiness i zgodności sha.",
+    "ui.consentEffect.ready": "Zapisze zgodę dla pokazanego commita: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, sesja doda komentarz końcowy i przełączy draft PR na ready. Merge i complete PR: agent nigdy bez polecenia właściciela.",
+    "ui.consentEffect.spec": "Zatwierdzi pokazaną wersję speca i zapisze zgodę: sesja może planować. Zgodę daje człowiek, sesja agenta sama nie zatwierdza.",
+    "ui.consentLine.aria": "Stany zgód",
     "ui.delivery.invalid": "tryb dostarczania: błąd",
     "ui.delivery.label": "tryb: {mode}",
     "ui.delivery.labelBase": "tryb: {mode}, baza: {base}",
@@ -1228,10 +1237,16 @@
       if (st.notice && st.visible) st.noticeTimer = later(() => { st.noticeTimer = null; st.notice = null; render(); }, st.notice.ok ? NOTICE_MS.ok : NOTICE_MS.err);
     }
     // Element banera „czeka” jest nieaktualny, gdy jego zgoda jest zapisana, a sesja już ruszyła: raportowała po zgodzie (`run.lastReportAt` to
-    // mtime całego checkpoints.md, więc to sygnał ruchu, nie treści) albo zgoda ma ponad 10 min (kafelek aktu pokazuje „zgoda dana”, a ciszę
+    // mtime całego checkpoints.md, więc to sygnał ruchu, nie treści) albo zgoda ma ponad 10 min (linia stanów zgód pokazuje „zgoda dana”, a ciszę
     // pilnuje osobny baner `silence`). Zgoda świeża i bez raportu zostaje z podpowiedzią „napisz »dalej«”. Wartość `delivery.ahead` nie jest
     // sygnałem wykonania: `pr-run` wypycha po każdym commicie, a READY nie zmienia liczby commitów.
     const CONSENT_FRESH_MS = 10 * 60000;
+    // The last sign of life of the run (ms, NaN without one): the later of `run.lastReportAt` and `silence.since`.
+    function lastSignMs(d) {
+      const times = [d && d.run && d.run.lastReportAt, d && d.silence && d.silence.since]
+        .map((v) => (typeof v === "string" ? Date.parse(v) : NaN)).filter(Number.isFinite);
+      return times.length ? Math.max(...times) : NaN;
+    }
     function waitDone(d, w) {
       const act = w.approve && ((d.approvals && d.approvals.actions) || []).find((x) => x.kind === w.approve);
       if (!act || act.state !== "after") return false;
@@ -1240,7 +1255,7 @@
         const plan = d.plan && d.plan.status;
         return (w.approve === "spec" || w.approve === "plan") && (plan === "in_progress" || plan === "done");
       }
-      const reported = d.run && d.run.lastReportAt ? Date.parse(d.run.lastReportAt) : NaN;
+      const reported = lastSignMs(d);
       if (Number.isFinite(reported) && reported > at) return true;
       return now() - at > CONSENT_FRESH_MS;
     }
@@ -1324,7 +1339,16 @@
     // The account of the session (`deps.session`) and what it means for the consents; both stay hidden for a host without sessions.
     ui.account = h("div", { class: "account", id: "account", hidden: true });
     ui.sessionBar = h("div", { class: "session-bar", id: "sessionBar", role: "status", "aria-live": "polite", hidden: true });
-    ui.waitBanner = h("div", { id: "waitBanner", class: "wait", role: "status", "aria-live": "polite", hidden: true, on: { click: mdClick } });
+    // „Wymaga Twojej uwagi”: heading, the items (waiting, consents to give, toasts; a live region) and the drafts of feedback. The host of the drafts
+    // stays in place, so a rebuild of the items does not move it (the keyboard focus and the scroll position of a draft stay).
+    ui.attnTitle = h("h2", { class: "attention-title", id: "attentionTitle", hidden: true }, labelNode("ui.attention.title"));
+    ui.attnItems = h("div", { class: "attention-items", id: "attentionItems", role: "status", "aria-live": "polite" });
+    // The section of feedback drafts exists in the DOM only while there is something to show; the live region of its result is persistent.
+    ui.fbHost = h("div", { class: "fb-host", id: "fbHost" });
+    ui.waitBanner = h("div", { id: "waitBanner", class: "wait", hidden: true, on: { click: mdClick } }, ui.attnTitle, ui.attnItems, ui.fbHost);
+    // The consents that cannot be given now (in progress, already given): one compact line of the progress view.
+    ui.consentLine = h("div", { class: "consent-line", id: "consentLine", role: "group", "aria-label": tr("ui.consentLine.aria"), hidden: true });
+    labelAttr(ui.consentLine, "aria-label", "ui.consentLine.aria");
     ui.docCount = h("span", { class: "count", id: "docCount" });
     // „Otwarte plany” w nawigacji bocznej (pod zakładkami widoków); puste = nagłówek i lista ukryte.
     ui.sideGroup = h("div", { class: "side-group", id: "sidePlansTitle", hidden: true }, labelNode("ui.side.openPlans"));
@@ -1351,8 +1375,6 @@
     labelAttr(ui["tab-questions"], "data-tip", "ui.tab.questionsTip");
     ui.result = h("section", { class: "result-box", id: "resultBox", "aria-labelledby": "resultTitle", hidden: true, on: { click: mdClick } });
     ui.glossary = h("div", { class: "glossary-box", id: "glossaryBox" });
-    // The section of feedback drafts exists in the DOM only while there is something to show; the live region of its result is persistent.
-    ui.fbHost = h("div", { class: "fb-host", id: "fbHost" });
     ui.fbCount = h("span", { class: "fb-count" });
     ui.fbList = h("div", { class: "fb-list" });
     ui.fbResult = h("div", { class: "fb-result", role: "status", "aria-live": "polite" });
@@ -1374,7 +1396,7 @@
     relabelers.push(() => { if (ui.docEmpty.parentNode === ui.docView) ui.docEmpty.textContent = docEmptyText(); });
     ui.docView = h("article", { class: "doc-view", id: "docView", "aria-live": "polite", on: { click: mdClick } }, ui.docEmpty);
     ui["view-progress"] = h("section", { id: "view-progress", role: "tabpanel", "aria-labelledby": "tab-progress" },
-      ui.msWarn, ui.acts, ui.agentsBox, ui.result, ui.fbHost, ui.glossary,
+      ui.msWarn, ui.consentLine, ui.acts, ui.agentsBox, ui.result, ui.glossary,
       h("div", { class: "work" }, ui.phases));
     // Prawy panel należy do widoku Postęp: w pozostałych widokach jest ukryty, a `.layout` dostaje `no-panel` (patrz setView).
     ui.panel = h("aside", { class: "layout-panel", id: "layoutPanel", "aria-label": tr("ui.panel.aria") },
@@ -1512,6 +1534,7 @@
           lead: plan ? `${progress.percent}% · ` : specAct || runAct ? tr("ui.docTitle.actOne") : "", title }));
       }
       renderWaiting(d);
+      renderConsentLine(d);
 
       const run = d.run || {};
       const meta = [];
@@ -1754,16 +1777,14 @@
             h("div", { class: "stages" }, stages),
             substepsBlock.call(kit, d),
             timingBlock.call(kit, d),
-            h("div", { class: "act-actions" }, approveButton(d, "cp", "act-approve"), approveButton(d, "ready", "act-approve")),
           ];
         } else {
           const docRef = a.key === "spec" ? (d.spec && d.spec.exists ? { path: d.spec.path, label: tr("ui.act.openSpec") } : null)
             : a.key === "plan" ? (d.plan ? { path: d.plan.path, label: tr("ui.act.openPlan") } : null) : null;
           const docLink = docRef ? h("button", { class: "act-doc", type: "button", "data-open-doc": docRef.path, "data-tip": tr("ui.docs.openTip", { path: docRef.path }),
             on: { click: () => openDoc(docRef.path) } }, icon("i-doc"), docRef.label) : null;
-          const approve = approveButton(d, a.key === "spec" ? "spec" : "plan", "act-approve");
           const extra = a.key === "plan" ? readinessTile.call(kit, d) : null;
-          body = [h("div", { class: "act-detail" }, a.detail || " "), actTimeLine(d, a.key), a.state === "active" ? etaLine(d, "act") : null, h("div", { class: "stages" }, stages), extra, warn, h("div", { class: "act-actions" }, docLink, approve)];
+          body = [h("div", { class: "act-detail" }, a.detail || " "), actTimeLine(d, a.key), a.state === "active" ? etaLine(d, "act") : null, h("div", { class: "stages" }, stages), extra, warn, h("div", { class: "act-actions" }, docLink)];
         }
         return h("div", { class: `act s-${a.state}${glow ? " s-active" : ""}`, "data-key": a.key },
           h("div", { class: "roman", "aria-hidden": "true" }, a.roman),
@@ -2192,6 +2213,38 @@
       return h("button", { class: `${cls}${armed ? " is-armed" : ""}`, type: "button", "data-state": "waiting", "data-approve": kind, "data-gate": kind,
         ...desc(GATE_KEY[kind], tr("ui.approve.tip", { word: a.word, what })), on: { click: () => approve(kind) } }, icon("i-check"), label);
     }
+    // The consents of the status, one per kind. A consent the server offers as `waiting` stands in the attention block (in its waiting item, else on
+    // its own); every other state (in progress, given) stands in the compact line. `approveButton` alone decides whether and how a button is drawn.
+    function consentActions(d) {
+      const ap = d.approvals;
+      const list = ap && ap.enabled && Array.isArray(ap.actions) ? ap.actions : [];
+      return list.filter((a, i) => a && Object.prototype.hasOwnProperty.call(GATE_KEY, a.kind) && list.findIndex((x) => x && x.kind === a.kind) === i);
+    }
+    // The visible text of the reason or of the version of a button (the same as its tooltip).
+    function consentDetail(button, prefix) {
+      const detail = button && button.getAttribute("data-desc-extra");
+      return detail ? h("small", { class: "consent-detail" }, prefix ? prefix + ": " : "", detail) : null;
+    }
+    function consentNotes(kind, button) {
+      if (!button) return null;
+      const effect = Object.prototype.hasOwnProperty.call(CONSENT_EFFECT_KEY, kind)
+        ? h("span", { class: "consent-effect", "data-consent-effect": kind }, tr(CONSENT_EFFECT_KEY[kind])) : null;
+      return [effect, consentDetail(button)];
+    }
+    function renderConsentLine(d) {
+      const rows = consentActions(d).filter((a) => a.state !== "waiting").map((a) => {
+        const button = approveButton(d, a.kind, "act-approve");
+        return button ? h("span", { class: "consent-state", "data-consent-state": a.kind }, button, consentDetail(button)) : null;
+      }).filter(Boolean);
+      ui.consentLine.hidden = !rows.length;
+      fill(ui.consentLine, rows);
+    }
+    // The block shows while it has an item or a draft; its heading only when something there is for the human (not for a toast of a result or of work).
+    function syncAttention() {
+      const drafts = ui.fbSection.parentNode === ui.fbHost;
+      ui.waitBanner.hidden = !ui.attnItems.childNodes.length && !drafts;
+      ui.attnTitle.hidden = !(st.needsYou || (drafts && st.fb.pending));
+    }
     // What the page shows when the human decides: the offer (sha, path, plan state) and the branch and target of the delivery.
     function consentRequest(d, a) {
       const dv = d.delivery && typeof d.delivery === "object" ? d.delivery : {};
@@ -2470,15 +2523,14 @@
     }
     // Brak raportu postępu od N min (plan in_progress, sesja nie zgłosiła „czeka:”): sesja mogła się zawiesić.
     // M2 (review): a stage that is `active` keeps its state in the data (a dead session leaves `trwa:` behind), but the pulse ends with the
-    // run's silence: `silence.since`/`thresholdMin` when the plan runs, else the last report time of the run with the same 35 minutes the server
-    // uses for `silence` (SILENCE_MIN). Returns the minutes of silence or 0.
+    // run's silence: counted from the later of `silence.since` and the last report time of the run, with `silence.thresholdMin`, without it the same
+    // 35 minutes the server uses for `silence` (SILENCE_MIN). Returns the minutes of silence or 0.
     const QUIET_DEFAULT_MIN = 35;
     function quietMinutes(d) {
       if (liveRuns(d).length) return 0;   // N16: a run of the journal that is not stale is the activity (the quiet returns after `end` or after the run goes stale)
       const sil = d && d.silence && d.silence.since ? d.silence : null;
-      const since = sil ? sil.since : d && d.run && typeof d.run.lastReportAt === "string" ? d.run.lastReportAt : null;
       const threshold = sil && Number.isFinite(sil.thresholdMin) ? sil.thresholdMin : QUIET_DEFAULT_MIN;
-      const t = since ? Date.parse(since) : NaN;
+      const t = lastSignMs(d);
       if (!Number.isFinite(t)) return 0;
       const minutes = Math.floor((now() - t) / 60000);
       return minutes >= threshold ? minutes : 0;
@@ -2777,7 +2829,7 @@
       return login ? tr("ui.wait.whoLogin", { label, login }) : tr("ui.wait.who", { label });
     }
     function renderWaiting(d) {
-      const el = ui.waitBanner;
+      const el = ui.attnItems;
       const quiet = silenceMinutes(d);
       st.silenceShown = quiet > 0;
       const items = (d.waiting || []).filter((w) => !waitDone(d, w)).concat(quiet ? [{ what: tr("ui.silence.what", { n: quiet }), short: tr("ui.silence.short", { n: quiet }), source: "silence", since: null,
@@ -2793,11 +2845,12 @@
       const qnote = questionsToast(d);
       const cnote = commentsToast(d);
       const wnote = workingToast(d);
-      if (!items.length && !note && !qnote && !cnote && !wnote) { el.hidden = true; fill(el); return; }
-      el.hidden = false;
-      const framed = frameOnScreen() && items.some((w) => w.approve)
+      const consents = consentActions(d);
+      const besideFrame = frameOnScreen() && (items.some((w) => w.approve) || (!anonymous() && consents.some((a) => a.state !== "after")));
+      const framed = besideFrame
         ? h("div", { class: "wait-item is-info", "data-frame-consents": "" }, icon("i-bell"), h("div", { class: "wait-txt" }, h("strong", null, tr("ui.proto.consentsElsewhere")))) : null;
-      fill(el, wnote, qnote, cnote, note, framed, items.map((w) => {
+      const offered = new Set();   // the kinds whose button stands in a waiting item
+      const rows = items.map((w) => {
         let link = null;
         if (w.link && w.link.kind === "doc") {
           link = h("button", { class: "wait-go", type: "button", "data-wait-doc": w.link.path, on: { click: () => openDoc(w.link.path) } }, tr("ui.wait.openDoc", { name: baseName(w.link.path) }));
@@ -2813,8 +2866,12 @@
         const docRef = w.approve === "spec" ? d.spec : w.approve === "plan" ? d.plan : null;
         const act = w.approve && ((d.approvals && d.approvals.actions) || []).find((x) => x.kind === w.approve);
         const given = Boolean(docRef && ["approved", "in_progress", "done", "implemented"].includes(docRef.status)) || Boolean(act && act.state === "after");
+        // Only a consent that can be given now carries its button here; one in progress is a button of the compact line, and here only its reason.
+        const button = !given && w.approve ? approveButton(d, w.approve, "wait-go wait-approve") : null;
+        const open = Boolean(button) && (!act || act.state === "waiting");
+        if (open) offered.add(w.approve);
         const tools = given ? wordTools(d, "dalej")
-          : [w.approve ? approveButton(d, w.approve, "wait-go wait-approve") : null, w.word ? wordTools(d, w.word) : null];
+          : [open ? button : null, w.word ? wordTools(d, w.word) : null];
         const action = given ? tr("ui.wait.givenAction", { word: w.word }) : w.action;
         const since = w.since ? tr("ui.wait.since", { since: w.since }) : "";
         const silence = w.source === "silence";
@@ -2824,9 +2881,21 @@
             silence ? h("strong", null, tr("ui.silence.title", { what: typeof w.short === "string" ? w.short : String(w.what).replace(/^(?:brak raportu|no report) /, "") }))
               : h("strong", null, w.source === "writing" ? tr("ui.wait.headWorking", { since }) : tr("ui.wait.headWaiting", { who: whoText(w) || tr("ui.wait.sessionWaiting"), since }), inl("", w.what, w.whatHtml)),
             given ? h("span", null, action) : inl("", action, w.actionHtml),
+            open ? consentNotes(w.approve, button) : consentDetail(button, act && act.word),
             h("small", null, tr("ui.wait.source", { src: word(WAIT_SOURCE_KEY, w.source) || w.source, hint: tr(silence ? "ui.wait.vanishSilence" : w.source === "writing" ? "ui.wait.vanishWriting" : "ui.wait.vanishDefault") }))),
           h("div", { class: "wait-actions" }, link, tools));
-      }));
+      });
+      // Every other consent that can be given now, also when nothing else waits.
+      const offers = consents.filter((a) => a.state === "waiting" && !offered.has(a.kind)).map((a) => {
+        const button = approveButton(d, a.kind, "wait-go wait-approve");
+        return button ? h("div", { class: "consent-offer", "data-consent-offer": a.kind },
+          icon("i-check"),
+          h("div", { class: "wait-txt" }, h("strong", null, tr("ui.attention.offer", { word: a.word })), consentNotes(a.kind, button)),
+          h("div", { class: "wait-actions" }, button)) : null;
+      }).filter(Boolean);
+      st.needsYou = Boolean(items.some((w) => w.source !== "writing") || offers.length || qnote || cnote || framed);
+      fill(el, wnote, qnote, cnote, note, framed, rows, offers);
+      syncAttention();
     }
 
     // ---------------------------------------------------------------- zakładka „Prototypy”
@@ -3316,9 +3385,12 @@
         closeFbDialog(false);
         if (ui.fbSection.parentNode) ui.fbSection.parentNode.removeChild(ui.fbSection);
         st.fb.sig = null;
+        st.fb.pending = false;
+        syncAttention();
         return;
       }
       const drafts = (Array.isArray(fb.drafts) ? fb.drafts : []).filter((x) => x && typeof x === "object");
+      st.fb.pending = drafts.some((x) => x.state === "waiting");
       const consent = fbCanConsent(d);
       const dlg = st.fb.dialog;
       if (dlg) {   // the dialog stays only for the very version that the human saw
@@ -3327,9 +3399,10 @@
       }
       // an unchanged status (the periodic refresh) does not rebuild the tiles: the keyboard focus and the scroll position of a long body stay
       const sig = JSON.stringify([L.lang, L.texts ? 1 : 0, consent, total, fb.drafts]);
-      if (sig === st.fb.sig && ui.fbSection.parentNode === ui.fbHost) return;
+      if (sig === st.fb.sig && ui.fbSection.parentNode === ui.fbHost) { syncAttention(); return; }
       st.fb.sig = sig;
       if (ui.fbSection.parentNode !== ui.fbHost) ui.fbHost.appendChild(ui.fbSection);
+      syncAttention();
       ui.fbCount.textContent = tr("ui.feedback.count", {}, total);
       const cards = drafts.map((e) => fbCard(e, d, consent));
       const older = cards.slice(FB_VISIBLE);

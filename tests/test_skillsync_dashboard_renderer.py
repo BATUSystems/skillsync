@@ -469,12 +469,18 @@ const PAGE_FROZEN = Object.freeze({
   timing: '#acts details.timing-box', timingInReal: '#acts .act[data-key="real"] details.timing-box', timingSummary: '#acts .timing-box summary', timingRow: '#acts .timing-list li',
   rowId: '.q-id', rowName: '.tt', rowTime: '.sub-t',
   etaAct: '#acts [data-eta-line="act"]', etaStep: '#phases [data-eta-line="step"]', etaCountdown: '#acts [data-eta-countdown]',
+  // consents: where the active button stands, every place of a gate button, and (null = inside the act tile) the places the buttons of an act are read from
+  approve: '#acts', gates: Object.freeze(['#acts', '#waitBanner']), actGates: null,
 });
-const PAGE_CURRENT = Object.freeze(Object.assign({}, PAGE_FROZEN, {}));
+// F3.3: the tiles carry no consent button; one that can be given stands in the attention block, any other state in the compact line.
+const PAGE_CURRENT = Object.freeze(Object.assign({}, PAGE_FROZEN, {
+  approve: '#waitBanner', gates: Object.freeze(['#consentLine', '#waitBanner']), actGates: Object.freeze({ spec: ['spec'], plan: ['plan'], real: ['cp', 'ready'] }),
+}));
 const SEL = /[\\/]renderer-1\.\d+\.\d+[\\/]/.test(rendererPath) ? PAGE_FROZEN : PAGE_CURRENT;
-const approveSel = (kind) => `${SEL.acts} button[data-approve="${kind}"]`;
-const gateSel = (kind, scope) => `${scope || SEL.acts} button[data-gate="${kind}"]`;
-const gateScopes = () => [SEL.acts, SEL.banner];
+const approveSel = (kind) => `${SEL.approve} button[data-approve="${kind}"]`;
+// without a scope: the button of the kind wherever the page keeps it (the tile of the old page, the line or the block of the current one)
+const gateSel = (kind, scope) => (scope ? [scope] : SEL.actGates ? SEL.gates : [SEL.acts]).map((s) => `${s} button[data-gate="${kind}"]`).join(', ');
+const gateScopes = () => SEL.gates;
 const waitItems = (root, state) => root.querySelectorAll(state ? `${SEL.waitItem}.${state}` : SEL.waitItem).length;
 
 function mount(json, opts) {
@@ -510,16 +516,18 @@ function summary(m) {
   const buttons = (scope) => scope.querySelectorAll('button[data-gate]').__asArray().map((b) => ({
     gate: b.getAttribute('data-gate'), state: b.getAttribute('data-state'), disabled: b.disabled, text: text(b), cls: b.getAttribute('class'),
     extra: b.getAttribute('data-desc-extra'), approveAttr: b.hasAttribute('data-approve') }));
+  const actButtons = (a) => (SEL.actGates ? (SEL.actGates[a.getAttribute('data-key')] || []).flatMap((kind) => SEL.gates.flatMap((s) => buttons(q(s)).filter((b) => b.gate === kind))) : buttons(a));
   const tags = new Set(); walk(m.root, (n) => { if (n instanceof E) tags.add(n.localName); });
   return {
     title: text(q(SEL.title)),
     docTitle: m.calls.titles[m.calls.titles.length - 1] || null,
     acts: qa(SEL.act).__asArray().map((a) => ({ key: a.getAttribute('data-key'), cls: a.getAttribute('class'), chip: text(a.querySelector(SEL.actHeadChip)),
-      chipEnd: a.querySelector(SEL.actHeadChip).classList.contains('chip-end'), buttons: buttons(a), docBtn: a.querySelector('[data-open-doc]') ? a.querySelector('[data-open-doc]').getAttribute('data-open-doc') : null })),
+      chipEnd: a.querySelector(SEL.actHeadChip).classList.contains('chip-end'), buttons: actButtons(a), docBtn: a.querySelector('[data-open-doc]') ? a.querySelector('[data-open-doc]').getAttribute('data-open-doc') : null })),
     pct: text(q(SEL.pct)),
     fills: qa(SEL.fill).__asArray().map((f) => f.style.width),
     feed: qa(SEL.feedItem).length, feedText: text(q(SEL.feed)), sidc: qa(SEL.feedStep).__asArray().map(text),
     bannerHidden: q(SEL.banner).hidden, banner: text(q(SEL.banner)), bannerButtons: buttons(q(SEL.banner)),
+    allButtons: buttons(m.root),
     phases: qa(SEL.phase).length, steps: qa(SEL.step).length,
     docCount: text(q(SEL.docCount)), docItems: qa(SEL.docItem).length,
     planMenu: qa(SEL.planMenuItem).length, planBtn: text(q(SEL.planBtnText)),
@@ -1209,7 +1217,9 @@ function summary(m) {
     ex.s160.quiet = {
       old: quietOf(new Date(nowMs - 90 * 60000).toISOString()),
       fresh: quietOf(new Date(nowMs - 5 * 60000).toISOString()),
-      silenceKey: quietOf(new Date(nowMs - 5 * 60000).toISOString(), { since: new Date(nowMs - 50 * 60000).toISOString(), thresholdMin: 30 }),
+      silenceKey: quietOf(new Date(nowMs - 90 * 60000).toISOString(), { since: new Date(nowMs - 50 * 60000).toISOString(), thresholdMin: 30 }),
+      laterReport: quietOf(new Date(nowMs - 5 * 60000).toISOString(), { since: new Date(nowMs - 50 * 60000).toISOString(), thresholdMin: 30 }),
+      laterSince: quietOf(new Date(nowMs - 90 * 60000).toISOString(), { since: new Date(nowMs - 5 * 60000).toISOString(), thresholdMin: 30 }),
     };
     const proto = (writing, eta) => withStages((d) => {
       d.acts[0].stages[1] = { key: 'stage_prototype', label: 'Prototyp', done: false, tip: 'ekrany', state: 'active', since: '10:10' };
@@ -2563,7 +2573,8 @@ class RendererNodeTests(unittest.TestCase):
                     got = modes[mode]
                     self.assertNotIn("error", got, got.get("error"))
                     self.assertEqual(got["approveCalls"], 0)  # zdarzenie click wprost (także na nieaktywnym) nie woła approve
-                    buttons = [b for a in got["acts"] for b in a["buttons"]] + got["bannerButtons"]
+                    buttons = got["allButtons"]
+                    self.assertEqual(sorted(b["gate"] for b in buttons), sorted(a["kind"] for a in actions), "each consent has exactly one place")
                     self.assertTrue(buttons)
                     for b in buttons:
                         self.assertTrue(b["disabled"], b)
@@ -2582,7 +2593,8 @@ class RendererNodeTests(unittest.TestCase):
             for mode in ("false", "absent"):
                 with self.subTest(fixture=name, viewer=mode):
                     got = modes[mode]
-                    buttons = [b for a in got["acts"] for b in a["buttons"]] + got["bannerButtons"]
+                    buttons = got["allButtons"]
+                    self.assertEqual(sorted(b["gate"] for b in buttons), sorted(a["kind"] for a in actions), "each consent has exactly one place")
                     self.assertNotIn(self.VIEWER_TEXT, [b["extra"] for b in buttons])
                     waiting_kinds = {a["kind"] for a in actions if a["state"] == "waiting"}
                     self.assertEqual(got["approveCalls"], sum(1 for b in buttons if b["gate"] in waiting_kinds))
@@ -2659,8 +2671,10 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual(q["old"]["dataState"], "active")  # the data stays `active`
         self.assertNotIn("is-quiet", q["fresh"]["cls"].split())
         self.assertIn("w trakcie", q["fresh"]["text"])
-        self.assertIn("is-quiet", q["silenceKey"]["cls"].split(), "the silence signal of the plan decides when it is present")
+        self.assertIn("is-quiet", q["silenceKey"]["cls"].split(), "the silence signal of the plan counts when it is the later sign")
         self.assertIn("brak aktywności od 50 min", q["silenceKey"]["text"])
+        self.assertNotIn("is-quiet", q["laterReport"]["cls"].split(), "a later report of the run ends the quiet")
+        self.assertNotIn("is-quiet", q["laterSince"]["cls"].split(), "a later `silence.since` ends the quiet")
 
     def test_s160_prototype_screens_bar(self) -> None:
         s = self.out["extra"]["s160"]

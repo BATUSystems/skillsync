@@ -158,11 +158,22 @@ a.chip.git-link { text-decoration: none; }
 /* Blok „Wymaga Twojej uwagi”: karty z paskiem z lewej, na górze środkowej kolumny, przycisk zgody w środku. */
 .wait { padding: .6rem 1rem 0; display: grid; gap: .4rem; }
 .attention-title { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.wait-item {
+.attention-title[hidden], .attention-items:empty { display: none; }
+.attention-items { display: grid; gap: .4rem; }
+.wait .fb-section { margin-top: 0; }
+.wait-item, .consent-offer {
   display: flex; align-items: center; gap: .65rem; padding: .5rem .85rem; border-radius: var(--radius); font-size: .875rem;
   background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--warn);
 }
 .wait-item > .ic { width: 1.05rem; height: 1.05rem; flex: none; color: var(--warn); animation: ring 2.4s ease-in-out infinite; }
+.consent-offer > .ic { width: 1.05rem; height: 1.05rem; flex: none; color: var(--accent); }
+.consent-effect, .consent-detail { overflow-wrap: anywhere; }
+/* Linia stanów zgód (w toku, dana): zwarta, nad treścią widoku Postęp. */
+.consent-line { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: 0 0 .6rem; }
+.consent-line[hidden] { display: none; }
+.consent-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
+.consent-line .act-approve { margin-top: 0; }
+.consent-line .consent-detail { color: var(--muted); font-size: .75rem; }
 .wait-txt { display: grid; gap: .05rem; min-width: 0; flex: 1; line-height: 1.35; }
 .wait-txt strong { font-size: .9rem; font-weight: 600; color: var(--text); }
 .wait-txt span { color: var(--text); font-size: .84rem; }
@@ -721,7 +732,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .side > .tabs { flex: 1 1 100%; }
   .layout > main, .layout-panel { padding-left: 16px; padding-right: 16px; }
   .wait { padding: .5rem 16px 0; }
-  .wait-item { flex-wrap: wrap; }
+  .wait-item, .consent-offer { flex-wrap: wrap; }
   .wait-go { width: 100%; justify-content: center; }
   .wait-actions { width: 100%; }
   .wait-go { white-space: normal; text-align: center; }
@@ -765,7 +776,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
    wszystko jeden pod drugim, przyciski zgód i „Otwórz dokument” pełnej szerokości */
 @container dash (max-width: 420px) {
   .top { padding: .5rem 10px; gap: .4rem; }
-  .act .roman, .wait-txt small { display: none; }
+  .act .roman, .wait-txt small:not(.consent-detail) { display: none; }   /* powód i wersja przy zgodzie zostają */
   #title { font-size: .95rem; }
   .meta { font-size: .72rem; gap: .2rem .35rem; }
   .meta .chip { font-size: .68rem; padding: .05rem .4rem; }
@@ -778,7 +789,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .tabs { padding: .2rem 10px 0; gap: 0; }
   .tabs [role="tab"] { padding: .45rem .3rem; font-size: .85rem; gap: .3rem; min-height: 2.75rem; }
   .wait { padding: .4rem 10px 0; gap: .35rem; }
-  .wait-item { padding: .45rem .55rem; gap: .45rem; }
+  .wait-item, .consent-offer { padding: .45rem .55rem; gap: .45rem; }
   .wait-txt strong { font-size: .84rem; } .wait-txt span { font-size: .78rem; }
   .wait-go, .act-approve, .act-doc { min-height: 2.75rem; justify-content: center; }   /* cel dotyku co najmniej 44 px */
   .fb-approve, .fb-confirm, .fb-cancel { min-height: 44px; }

@@ -1329,7 +1329,7 @@ SWITCH_TAIL = r"""
     storage: { get: () => null, set() {} }, mountHtml() {}, onTitle() {}, onNavigate() {}, hasApproveToken: () => true,
     scroll: { save: () => 0, restore() {}, reveal() {}, toTop: { subscribe: (cb) => { cb({ y: 0, viewport: 0 }); return () => {}; }, go() {} } } }, extra || {});
   const doc = makeDoc(); const root = doc.createElement('div'); doc.root = root;
-  const btn = () => root.querySelector('#acts button[data-approve="cp"]');
+  const btn = () => root.querySelector('#waitBanner button[data-approve="cp"]');
   const first = R.create(root, deps()); first.setDescriptions({}); first.update(base());
   const idle = { text: text(btn()), state: btn().getAttribute('data-state'), armed: first.state().armed, sprites: root.querySelectorAll('symbol').length };
   btn().click();
@@ -1339,7 +1339,7 @@ SWITCH_TAIL = r"""
   // the second renderer on the same root: skeleton in the language of the page, before any status
   const second = R.create(root, deps({ initial: { lang: 'en', texts: input.en } }));
   second.setDescriptions({});
-  const skeleton = { title: text(root.querySelector('#title')), buttons: root.querySelectorAll('#acts button[data-approve]').length };
+  const skeleton = { title: text(root.querySelector('#title')), buttons: root.querySelectorAll('button[data-approve]').length };
   second.update(Object.assign(base(), { lang: 'en', texts: input.en }));
   const again = { text: text(btn()), state: btn().getAttribute('data-state'), armed: second.state().armed, acts: root.querySelectorAll('#acts').length, sprites: root.querySelectorAll('symbol').length };
   const plain = doc.createElement('div'); doc.root = plain;
