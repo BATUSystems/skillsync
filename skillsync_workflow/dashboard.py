@@ -772,11 +772,17 @@ def carried_segments(previous, note, passed_step=None):
     """Segments of the previous checkpoint text that a new line `note` takes over (`checkpoint --note`): `w toku:`, `czeka:`, `eta:` and
     `trwa:`, each only when the note has no segment of that kind. `w toku` goes on only with step ids or as `-`; of the others the values
     of "nothing" are not carried. `zrobione:` never is (`_carried_value`). With `passed_step` (a PASS record) exactly that id leaves the
-    `w toku` list, which becomes `-` when no id is left."""
+    `w toku` list, which becomes `-` when no id is left; when the id was in that list, `eta:` is not carried either (the list changes, so
+    the old term would become an estimate of the next step)."""
     carried = []
     others = (WAIT_RE, ETA_RE, TRWA_RE)
     in_progress = (IN_PROGRESS_RE, IN_PROGRESS_EN_RE)
-    for patterns in (in_progress, *((pattern,) for pattern in others)):
+    listed = _keyword_match(*in_progress, previous)
+    if listed and not any(pattern.match(listed.string) for pattern in others) and passed_step in _lead_ids(_carried_value(listed.group('seg'))):
+        others_carried = (WAIT_RE, TRWA_RE)
+    else:
+        others_carried = others
+    for patterns in (in_progress, *((pattern,) for pattern in others_carried)):
         if any(_first_segment_match(pattern, note) for pattern in patterns):
             continue
         match = _keyword_match(*patterns, previous) if patterns is in_progress else _first_segment_match(patterns[0], previous)

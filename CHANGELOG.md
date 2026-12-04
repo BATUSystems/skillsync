@@ -25,7 +25,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   show them yet.
 - **`skillsync checkpoint --note "<text>"`** also appends the line `- HH:MM <text>` to `checkpoints.md` of the run (creating the file with
   a `RUN=` line), masked and kept to one line. It carries `w toku:`, `czeka:`, `eta:` and `trwa:` over from the last entry unless the note has
-  its own, and takes the step of a `PASS` off `w toku:`. Without `--note`, a hint on stderr says when the log is missing, unread or older
+  its own, and takes the step of a `PASS` off `w toku:` (`eta:` stays behind when that step was in the list). Without `--note`, a hint on stderr says when the log is missing, unread or older
   than 30 minutes (not with `--final`). Exit codes and the JSON answer are unchanged.
 - **`plan-fresh` reports the state of the run log** with three non-blocking findings: `checkpoints-missing` (a checkpoint record but no
   `checkpoints.md`), `checkpoints-unreadable` (the file cannot be read, or has unread lines and no entry) and `checkpoints-silent` (nothing

@@ -134,8 +134,10 @@ def note_hint(root, run_id):
     except OSError:
         problem = "is not readable (the run directory is a link)" if is_link(path.parent) else "is not readable"
     if problem:
-        print(f'skillsync: hint: .skillsync/runs/{run_id}/checkpoints.md {problem}; add --note "..." to checkpoint '
-              "to write a line for the status page", file=sys.stderr)
+        action = ('make it a readable regular file' if problem.startswith('is not readable')
+                  else 'append a line `- HH:MM ...` to it by hand')
+        print(f'skillsync: hint: .skillsync/runs/{run_id}/checkpoints.md {problem}; the checkpoint record is saved, do not repeat '
+              f'the command: {action} (--note only together with a new step record)', file=sys.stderr)
 
 
 def plan_steps(text):
@@ -255,7 +257,7 @@ def _log_state(directories, logs, records, now):
     age = now - max(stamps)
     if not logs:
         return ('checkpoints-missing', f'the run has a checkpoint record ({max(int(age // 60), 0)} min ago) but no checkpoints.md; '
-                'add --note "..." to `skillsync checkpoint`', {})
+                'append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md (`checkpoint --note` only together with a step record)', {})
     broken = next((name for text, _stamp, name in logs if text is None), None)
     if broken is not None:
         return ('checkpoints-unreadable', f'{_log_name(broken)} cannot be read (a link, not a regular file or no access); '
@@ -267,7 +269,7 @@ def _log_state(directories, logs, records, now):
                 'write `- HH:MM done: …; in progress: …`', {'count': len(unread)})
     if age > dashboard.SILENCE_MIN * 60 and not _has_live_run(directories, now):
         return ('checkpoints-silent', f'no report of the run for {int(age // 60)} min (checkpoints.md and checkpoint records) and no open '
-                'sub-agent run; add --note "..." to `skillsync checkpoint`', {})
+                f'sub-agent run; append a line `- HH:MM ...` to {_log_name(name)} (`checkpoint --note` only together with a step record)', {})
     return None
 
 

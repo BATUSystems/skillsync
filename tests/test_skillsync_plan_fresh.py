@@ -602,6 +602,8 @@ class LogMissing(LogStateCase):
         self.assertEqual([(item['code'], item['step'], item['blocking'], item['plan']) for item in found],
                          [('checkpoints-missing', '', False, PLAN)])
         self.assertIn('10 min', found[0]['detail'])
+        self.assertIn('append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md', found[0]['detail'])
+        self.assertIn('only together with a step record', found[0]['detail'])
         self.assertFalse(report['blocking'])
         self.assertEqual(set(report), {'schema', 'plans', 'findings', 'blocking', 'idle'})
         self.assertIn('info  checkpoints-missing: ', plan_fresh.render(report))
@@ -841,7 +843,8 @@ class LogStateHook(closure.FreshnessCase):
         self.record()
         text = self.post()
         self.assertIn(f'checkpoints-missing ({closure.FRESH_PLAN})', text)
-        self.assertIn('--note', text)
+        self.assertIn('append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md', text)
+        self.assertIn('`checkpoint --note` only together with a step record', text)
         self.assertNotIn('checkpoints-missing', self.post())
         self.record(age=120)   # other minutes in `detail`: the same state
         self.assertNotIn('checkpoints-missing', self.post())

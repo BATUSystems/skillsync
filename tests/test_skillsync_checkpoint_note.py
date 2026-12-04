@@ -402,6 +402,13 @@ class CarriedSegments(unittest.TestCase):
             with self.subTest(value=value, step=step):
                 self.assertEqual(dashboard.carried_segments(f'w toku: {value}', 'x', step), [expected])
 
+    def test_eta_stays_behind_only_when_the_passed_step_was_in_the_list(self):
+        previous = 'w toku: S3, S4; eta: bieg do 10:00'
+        self.assertEqual(dashboard.carried_segments(previous, 'x', 'S3'), ['w toku: S4'])
+        self.assertEqual(dashboard.carried_segments(previous, 'w toku: S4', 'S3'), [])
+        self.assertEqual(dashboard.carried_segments(previous, 'x', 'S2'), ['w toku: S3, S4', 'eta: bieg do 10:00'])
+        self.assertEqual(dashboard.carried_segments('eta: bieg do 10:00', 'x', 'S3'), ['eta: bieg do 10:00'])
+
     def test_without_a_pass_the_list_stays(self):
         self.assertEqual(dashboard.carried_segments('w toku: S3', 'x'), ['w toku: S3'])
 
@@ -432,8 +439,33 @@ class CarriedByTheCommand(NoteFixture):
     def test_a_pass_of_the_current_step_leaves_a_dash(self):
         self.previous('- 09:00 w toku: S3; eta: bieg do 10:00\n')
         self.checkpoint('--note', 'x')
-        self.assertEqual(self.newest(), 'x; w toku: -; eta: bieg do 10:00')
+        self.assertEqual(self.newest(), 'x; w toku: -')
         self.assertEqual(dashboard.ids_in_progress(self.newest()), [])
+
+    def series(self):
+        """`(eta, [(steps, state is closed)])` of the log, by the readers of the status page."""
+        start, entries = dashboard.parse_checkpoints(dashboard.read_masked(self.log))
+        timing = dashboard.build_timing(start, entries, [], [])
+        rows = dashboard.build_estimates(start, entries, 'in_progress', timing) or []
+        return (dashboard.build_eta(start, entries, 'in_progress', timing),
+                [(row['steps'], row['state'] != 'open') for row in rows])
+
+    def test_a_passed_step_leaves_no_estimate_to_the_next_step(self):
+        for note in ('zrobione: S3 abc1234; w toku: S4', 'x'):
+            with self.subTest(note):
+                self.previous('RUN=2026-01-10T09:00:00+01:00\n- 09:05 w toku: S3; eta: bieg do 10:00\n')
+                self.checkpoint('--note', note)
+                self.assertNotIn('eta:', self.newest())
+                self.assertEqual(self.series(), (None, [(['S3'], True)]))
+
+    def test_the_estimate_goes_on_when_the_list_does_not_lose_the_passed_step(self):
+        for status, step in (('PASS', 'S2'), ('FAIL', 'S3'), ('NOT_RUN', 'S3'), ('BLOCKED', 'S3')):
+            with self.subTest(status=status, step=step):
+                self.previous('RUN=2026-01-10T09:00:00+01:00\n- 09:05 w toku: S3; eta: bieg do 10:00\n')
+                self.checkpoint('--note', 'x', status=status, step=step)
+                self.assertEqual(self.newest(), 'x; w toku: S3; eta: bieg do 10:00')
+                eta, rows = self.series()
+                self.assertEqual((eta['steps'], rows), (['S3'], [(['S3'], False)]))
 
     def test_a_cleared_wait_is_not_a_wait(self):
         self.previous('- 09:00 czeka: CP\n')
@@ -465,7 +497,9 @@ class HintWithoutANote(NoteFixture):
         found = self.hint()
         self.assertEqual(len(found), 1)
         self.assertIn('is missing', found[0])
-        self.assertIn('--note', found[0])
+        self.assertIn('the checkpoint record is saved, do not repeat the command', found[0])
+        self.assertIn('append a line `- HH:MM ...` to it by hand', found[0])
+        self.assertIn('--note only together with a new step record', found[0])
         self.assertFalse(self.log.exists())
 
     def test_a_fresh_readable_log_gives_no_hint(self):
@@ -484,7 +518,10 @@ class HintWithoutANote(NoteFixture):
 
     def test_a_log_that_is_not_a_file(self):
         self.log.mkdir(parents=True)
-        self.assertIn('is not readable', self.hint()[0])
+        found = self.hint()[0]
+        self.assertIn('is not readable', found)
+        self.assertIn('make it a readable regular file', found)
+        self.assertNotIn('append a line', found)
 
     def test_no_hint_with_the_final_record_or_with_a_note(self):
         self.assertEqual(self.hint('--final'), [])

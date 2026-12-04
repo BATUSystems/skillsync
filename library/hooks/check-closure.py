@@ -423,9 +423,11 @@ def nudge_fresh_lines(data, owner):
 
 
 CHECKPOINT_HINTS = {
-    'checkpoints-missing': 'checkpoint records but no checkpoints.md: add --note "..." to `skillsync checkpoint`',
+    'checkpoints-missing': 'checkpoint records but no checkpoints.md: append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md '
+                           '(`checkpoint --note` only together with a step record)',
     'checkpoints-unreadable': 'checkpoints.md cannot be read or has no readable entry: fix the file, entries are `- HH:MM text`',
-    'checkpoints-silent': 'no report of the run for over 35 minutes: add --note "..." to `skillsync checkpoint`',
+    'checkpoints-silent': 'no report of the run for over 35 minutes: append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md '
+                          '(`checkpoint --note` only together with a step record)',
 }
 
 
