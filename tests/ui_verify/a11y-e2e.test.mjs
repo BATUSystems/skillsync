@@ -425,6 +425,8 @@ test('e2e niespelniony assert: kod 1 i assertion FAIL, nie PASS', { skip: SKIP }
   assert.equal(r.code, 1, detail(r));
   assert.equal(r.report.pages[0].assertion, 'FAIL');
   assert.equal(byRule(r.report, 'assertion-failed', 'FAIL').length, 1, JSON.stringify(r.report.pages[0].findings));
+  const why = r.report.warnings.find((w) => w.code === 'assertion-wait');
+  assert.match(why ? why.message : '', /timed out after 10000 ms; condition right after the wait: not met$/, JSON.stringify(r.report.warnings));
 });
 
 test('e2e waitFor bez elementu: kod 2 z nazwa kroku', { skip: SKIP }, () => {

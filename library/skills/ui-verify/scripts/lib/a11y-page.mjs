@@ -23,6 +23,7 @@ export class A11yPageError extends Error {
 
 export const NAV_TIMEOUT_MS = 60000;
 export const ACTION_TIMEOUT_MS = 10000;
+const RECHECK_TIMEOUT_MS = 2000;
 const SHOT_TIMEOUT_MS = 60000;
 export const MAX_POINTS_PER_ELEMENT = 2000;
 export const FOCUS_PAD_PX = 8;
@@ -1284,12 +1285,22 @@ async function validateSelectors(page, spec, config) {
   if (bad >= 0) throw new A11yPageError(`page "${spec.id}": invalid selector in ${list[bad][0]}`);
 }
 
-async function runAssertion(page, spec) {
+// A failed wait leaves its reason in `warnings`: the limit or an error, and whether the condition holds right after it. The verdict
+// does not depend on either. The re-read has its own limit, because `page.evaluate` has none and the page may be stuck.
+async function runAssertion(page, spec, warnings) {
   if (!spec.assert) return 'NONE';
+  const args = { op: 'assertOk', selector: spec.assert.selector, text: spec.assert.text };
   try {
-    await page.waitForFunction(waitScript, { op: 'assertOk', selector: spec.assert.selector, text: spec.assert.text }, { timeout: ACTION_TIMEOUT_MS });
+    await page.waitForFunction(waitScript, args, { timeout: ACTION_TIMEOUT_MS });
     return 'PASS';
-  } catch {
+  } catch (e) {
+    const reason = e && e.name === 'TimeoutError' ? `timed out after ${ACTION_TIMEOUT_MS} ms` : `failed: ${String((e && e.message) || e).split('\n')[0]}`;
+    let timer;
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, RECHECK_TIMEOUT_MS); });
+    const now = await Promise.race([Promise.resolve().then(() => page.evaluate(waitScript, args)).catch(() => undefined), limit]);
+    clearTimeout(timer);
+    const state = now === true ? 'met' : now === false ? 'not met' : 'not readable';
+    warnings.push({ code: 'assertion-wait', level: 'warning', message: `page ${spec.id}: assertion wait ${reason}; condition right after the wait: ${state}` });
     return 'FAIL';
   }
 }
@@ -1607,7 +1618,7 @@ async function runPage(env) {
   const has = (c) => spec.checks.includes(c);
   const warnings = [];
   await gotoPage(page, spec, () => validateSelectors(page, spec, config));
-  const result = { id: spec.id, url: displayUrl(spec.url, env.configDir), assertion: await runAssertion(page, spec), checks: spec.checks, findings: [], warnings };
+  const result = { id: spec.id, url: displayUrl(spec.url, env.configDir), assertion: await runAssertion(page, spec, warnings), checks: spec.checks, findings: [], warnings };
   if (result.assertion === 'FAIL') return result;
   const want = { contrast: has('contrast'), targets: has('target-size') || has('tab-order') };
   const nonText = has('non-text');
