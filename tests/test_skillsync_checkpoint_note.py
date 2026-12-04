@@ -498,7 +498,7 @@ class HintWithoutANote(NoteFixture):
         self.assertEqual(len(found), 1)
         self.assertIn('is missing', found[0])
         self.assertIn('the checkpoint record is saved, do not repeat the command', found[0])
-        self.assertIn('append a line `- HH:MM ...` to it by hand', found[0])
+        self.assertIn('create it by hand, first line `RUN=<date -Iseconds>`, then a line `- HH:MM ...`', found[0])
         self.assertIn('--note only together with a new step record', found[0])
         self.assertFalse(self.log.exists())
 
@@ -510,7 +510,10 @@ class HintWithoutANote(NoteFixture):
 
     def test_an_old_log(self):
         self.previous('- 09:00 x\n', age=31 * 60)
-        self.assertIn('older than 30 minutes', self.hint()[0])
+        found = self.hint()[0]
+        self.assertIn('older than 30 minutes', found)
+        self.assertIn('append a line `- HH:MM ...` to it by hand', found)
+        self.assertNotIn('RUN=', found)
 
     def test_a_log_with_no_line_that_is_read(self):
         self.previous('a line nobody reads\n')

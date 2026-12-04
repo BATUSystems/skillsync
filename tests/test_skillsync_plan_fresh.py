@@ -602,7 +602,7 @@ class LogMissing(LogStateCase):
         self.assertEqual([(item['code'], item['step'], item['blocking'], item['plan']) for item in found],
                          [('checkpoints-missing', '', False, PLAN)])
         self.assertIn('10 min', found[0]['detail'])
-        self.assertIn('append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md', found[0]['detail'])
+        self.assertIn('create .skillsync/runs/<id>/checkpoints.md, first line `RUN=<date -Iseconds>`', found[0]['detail'])
         self.assertIn('only together with a step record', found[0]['detail'])
         self.assertFalse(report['blocking'])
         self.assertEqual(set(report), {'schema', 'plans', 'findings', 'blocking', 'idle'})
@@ -724,6 +724,10 @@ class LogSilent(LogStateCase):
         found = self.states()
         self.assertEqual([(item['code'], item['step'], item['blocking']) for item in found], [('checkpoints-silent', '', False)])
         self.assertIn('40 min', found[0]['detail'])
+        self.assertIn(f'append a line `- HH:MM ...` to .skillsync/runs/{closure.RUN_ID}/checkpoints.md', found[0]['detail'])
+        self.assertIn('`checkpoint --note` only together with a step record', found[0]['detail'])
+        self.assertNotIn('add --note', found[0]['detail'])
+        self.assertNotIn('RUN=', found[0]['detail'])
 
     def test_the_limits_of_the_window(self):
         self.put_plan(age=24 * HOUR)
@@ -843,7 +847,7 @@ class LogStateHook(closure.FreshnessCase):
         self.record()
         text = self.post()
         self.assertIn(f'checkpoints-missing ({closure.FRESH_PLAN})', text)
-        self.assertIn('append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md', text)
+        self.assertIn('create .skillsync/runs/<id>/checkpoints.md, first line `RUN=<date -Iseconds>`', text)
         self.assertIn('`checkpoint --note` only together with a step record', text)
         self.assertNotIn('checkpoints-missing', self.post())
         self.record(age=120)   # other minutes in `detail`: the same state
@@ -884,7 +888,12 @@ class LogStateHook(closure.FreshnessCase):
     def test_silent_in_a_subagent_while_waiting_and_without_an_in_progress_plan(self):
         self.silent_log('- 10:00 w toku: A-1')
         self.assertNotIn('checkpoints-', self.post(agent_id='a1'))
-        self.assertIn('checkpoints-silent', self.post())   # the marker was not spent
+        text = self.post()
+        self.assertIn('checkpoints-silent', text)   # the marker was not spent
+        self.assertIn('append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md', text)
+        self.assertIn('`checkpoint --note` only together with a step record', text)
+        self.assertNotIn('add --note', text)
+        self.assertNotIn('RUN=', text)
         self.silent_log('- 10:00 czeka: CP')
         self.assertNotIn('checkpoints-', self.post(session='wait'))
         self.silent_log('- 10:00 w toku: A-1')

@@ -134,8 +134,12 @@ def note_hint(root, run_id):
     except OSError:
         problem = "is not readable (the run directory is a link)" if is_link(path.parent) else "is not readable"
     if problem:
-        action = ('make it a readable regular file' if problem.startswith('is not readable')
-                  else 'append a line `- HH:MM ...` to it by hand')
+        if problem == 'is missing':
+            action = 'create it by hand, first line `RUN=<date -Iseconds>`, then a line `- HH:MM ...`'
+        elif problem.startswith('is not readable'):
+            action = 'make it a readable regular file'
+        else:
+            action = 'append a line `- HH:MM ...` to it by hand'
         print(f'skillsync: hint: .skillsync/runs/{run_id}/checkpoints.md {problem}; the checkpoint record is saved, do not repeat '
               f'the command: {action} (--note only together with a new step record)', file=sys.stderr)
 
@@ -257,7 +261,8 @@ def _log_state(directories, logs, records, now):
     age = now - max(stamps)
     if not logs:
         return ('checkpoints-missing', f'the run has a checkpoint record ({max(int(age // 60), 0)} min ago) but no checkpoints.md; '
-                'append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md (`checkpoint --note` only together with a step record)', {})
+                'create .skillsync/runs/<id>/checkpoints.md, first line `RUN=<date -Iseconds>`, then a line `- HH:MM ...` '
+                '(`checkpoint --note` only together with a step record)', {})
     broken = next((name for text, _stamp, name in logs if text is None), None)
     if broken is not None:
         return ('checkpoints-unreadable', f'{_log_name(broken)} cannot be read (a link, not a regular file or no access); '
