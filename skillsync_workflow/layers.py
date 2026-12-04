@@ -37,7 +37,7 @@ from . import machine_config, tools_check, tools_index, winacl
 from .machine_config import LayerError, add_layer_argument  # noqa: F401 (the same objects under their old names)
 from .pathfmt import posix
 
-# `common` is imported inside functions only, so that `common` can import this module (2.2a).
+# `common` is imported inside functions only (the convention of this module); `common` itself does not import `layers`.
 
 SCHEMA = 1
 LAYER_SCHEMA = 1
@@ -2800,7 +2800,7 @@ def _write_atomic(path, text, *, private=False, acl=None, keep=None):
     so the link stays. The options are for the machine config (`edit_config`): with `acl` (a list of warnings) the
     temporary file gets its Windows ACL (`_restrict_new`, handed over by `os.replace`) before any data is written; a failure
     is a warning added to the list, or with `private` a refusal to replace."""
-    from .prototype_server import retry_transient      # Windows: a short retry while another process has the file open
+    from .locks import retry_transient      # Windows: a short retry while another process has the file open
     if os.path.islink(path):
         path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)

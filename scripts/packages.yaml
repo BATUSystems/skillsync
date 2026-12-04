@@ -20,6 +20,7 @@ packages:
       - i18n
       - lazymod
       - limits
+      - locks             # file locks and `retry_transient`; `prototype_server` carries a generated copy for its standalone form
       - machine_config
       - oserrors
       - pathfmt

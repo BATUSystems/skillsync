@@ -303,7 +303,7 @@ class CacheRead(Tree):
         self.assertEqual(stored['M1']['lastState'], 'open')
 
     def test_a_refusal_of_windows_during_a_replace_is_retried_and_a_lasting_one_is_reported(self):
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         self.plant(['M1'])
         real, calls = mt.read_json, []
 
@@ -313,7 +313,7 @@ class CacheRead(Tree):
                 raise PermissionError('replaced right now')
             return real(path)
 
-        with unittest.mock.patch.object(prototype_server, '_WINDOWS', True):
+        with unittest.mock.patch.object(locks, '_WINDOWS', True):
             with unittest.mock.patch.object(mt, 'read_json', once):
                 entries, problem = mt.read_cache(self.root, {'M1'})
             self.assertEqual((sorted(entries), problem, len(calls)), (['M1'], None, 3))

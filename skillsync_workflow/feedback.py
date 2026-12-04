@@ -309,7 +309,7 @@ def load_draft(store, draft_id):
 def _create_lock_file(path, seconds=None):
     """Create the lock file with `O_EXCL`. On Windows a lock file that the holder is just deleting is refused with `PermissionError`
     (not `FileExistsError`) for that instant: `retry_transient` (the shared helper) retries it briefly, a refusal that lasts is raised."""
-    from .prototype_server import retry_transient   # lazy: the module is large and the feedback commands rarely need it
+    from .locks import retry_transient   # lazy: the feedback commands rarely need it
     retry_transient(lambda: os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)), seconds)
 
 

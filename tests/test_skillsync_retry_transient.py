@@ -1,4 +1,4 @@
-"""`prototype_server.retry_transient`: the short, bounded retry of a refused open/rename/replace on Windows.
+"""`locks.retry_transient` (also `prototype_server.retry_transient`, the same object): the short, bounded retry of a refused open/rename/replace on Windows.
 
 On Windows a file that another thread has open (or is replacing) is refused with `PermissionError` for an instant: a one-time
 login token was then lost by every caller (nobody got the session) and a read of questions.json ended as a 500. The helper retries
@@ -15,6 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from skillsync_workflow import locks  # noqa: E402
 from skillsync_workflow import prototype as engine  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 from tests import test_skillsync_prototype_server as server_tests  # noqa: E402
@@ -38,7 +39,7 @@ class RetryTransient(unittest.TestCase):
                 raise refusal()
             return 'ok'
 
-        with mock.patch.object(ps, '_WINDOWS', True):
+        with mock.patch.object(locks, '_WINDOWS', True):
             self.assertEqual(ps.retry_transient(operation), 'ok')
         self.assertEqual(len(calls), 4)
 
@@ -49,14 +50,14 @@ class RetryTransient(unittest.TestCase):
             calls.append(1)
             raise refusal()
 
-        with mock.patch.object(ps, '_WINDOWS', False):
+        with mock.patch.object(locks, '_WINDOWS', False):
             with self.assertRaises(PermissionError):
                 ps.retry_transient(operation)
         self.assertEqual(len(calls), 1)
 
     def test_a_refusal_that_lasts_is_raised_within_the_bound_with_its_errno(self):
         started = time.monotonic()
-        with mock.patch.object(ps, '_WINDOWS', True):
+        with mock.patch.object(locks, '_WINDOWS', True):
             with self.assertRaises(PermissionError) as caught:   # a directory without the right: a real error stays an error
                 ps.retry_transient(lambda: (_ for _ in ()).throw(refusal()), seconds=0.1)
         elapsed = time.monotonic() - started
@@ -73,7 +74,7 @@ class RetryTransient(unittest.TestCase):
                 calls.append(1)
                 raise error
 
-            with self.subTest(error=type(error).__name__), mock.patch.object(ps, '_WINDOWS', True):
+            with self.subTest(error=type(error).__name__), mock.patch.object(locks, '_WINDOWS', True):
                 with self.assertRaises(type(error)):
                     ps.retry_transient(operation)
                 self.assertEqual(len(calls), 1)
@@ -116,7 +117,7 @@ class LinkConsumeKeepsExclusivity(unittest.TestCase):
 
         threads = [threading.Thread(target=work) for _ in range(workers)]
         # Without `flaky` nothing is patched: on Windows the real retry meets the real refusals of the system.
-        with mock.patch.object(ps, '_WINDOWS', True if flaky is not None else ps._WINDOWS), \
+        with mock.patch.object(locks, '_WINDOWS', True if flaky is not None else locks._WINDOWS), \
                 mock.patch.object(os, 'rename', flaky.wrap(os.rename) if flaky is not None else os.rename):
             for thread in threads:
                 thread.start()
@@ -137,7 +138,7 @@ class LinkConsumeKeepsExclusivity(unittest.TestCase):
 
     def test_a_refusal_that_lasts_gives_no_session_and_keeps_the_token(self):
         token, _expires = ps.link_issue(self.run_dir, 'ewa@example.test', '/demo/', instance='i1')
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), \
                 mock.patch.object(os, 'rename', side_effect=refusal()):
             self.assertIsNone(ps.link_consume(self.run_dir, token, time.time(), instance='i1'))
         self.assertIsNotNone(ps.link_consume(self.run_dir, token, time.time(), instance='i1'))   # nothing was used up
@@ -151,12 +152,12 @@ class AtomicWriteUnderTransientRefusals(unittest.TestCase):
 
     def test_the_write_side_retries_a_refused_replace(self):
         flaky = FlakyOs(every=4)
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'replace', flaky.wrap(os.replace)):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'replace', flaky.wrap(os.replace)):
             ps.atomic_write_bytes(self.path, b'{"v": 1}')
         self.assertEqual(Path(self.path).read_bytes(), b'{"v": 1}')
 
     def test_a_write_whose_replace_is_refused_for_good_fails_and_leaves_no_temporary(self):
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), \
                 mock.patch.object(os, 'replace', side_effect=refusal()):
             with self.assertRaises(PermissionError):
                 ps.atomic_write_bytes(self.path, b'x')
@@ -204,7 +205,7 @@ class StoresRetryTheRead(unittest.TestCase):
         ps.QuestionsStore(directory, clock=clock).append([ask()])
         fresh = ps.QuestionsStore(directory, clock=clock)   # no cache: the first snapshot opens the file
         flaky = FlakyOs(every=3)
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'open', flaky.wrap(os.open)):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'open', flaky.wrap(os.open)):
             snapshot = fresh.snapshot()
         self.assertTrue(snapshot.exists)
         self.assertGreaterEqual(flaky.counter, 3)   # the open was refused twice and went through
@@ -214,7 +215,7 @@ class StoresRetryTheRead(unittest.TestCase):
         clock = FakeClock(NOON)
         ps.QuestionsStore(directory, clock=clock).append([ask()])
         fresh = ps.QuestionsStore(directory, clock=clock)
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), \
                 mock.patch.object(os, 'open', side_effect=refusal()):
             with self.assertRaises(PermissionError):
                 fresh.snapshot()
@@ -223,10 +224,10 @@ class StoresRetryTheRead(unittest.TestCase):
         directory = self.tmp.name
         payload = ps.write_writing(directory, int(time.time() * 1000), 600, 'agent')
         flaky = FlakyOs(every=3)
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'open', flaky.wrap(os.open)):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'open', flaky.wrap(os.open)):
             marker = ps.read_writing(directory, int(time.time() * 1000))
         self.assertEqual((marker['by'], marker['expiresAt']), ('agent', payload['expiresAt']))
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'unlink', flaky.wrap(os.unlink)):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'unlink', flaky.wrap(os.unlink)):
             self.assertTrue(ps.remove_writing(directory))
 
 
@@ -261,14 +262,14 @@ class PrototypeReadersRetryTheRead(unittest.TestCase):
         path = self.directory / 'comments.json'
         path.write_bytes(b'{}')
         flaky = FlakyFile(os.open, path.name)
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(os, 'open', flaky):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'open', flaky):
             self.assertEqual(engine.read_regular_bytes(path, 100), (b'{}', None))
         self.assertEqual(flaky.calls, 3)
 
     def test_read_regular_bytes_reports_a_refusal_that_lasts(self):
         path = self.directory / 'comments.json'
         path.write_bytes(b'{}')
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), \
                 mock.patch.object(os, 'open', side_effect=refusal()):
             data, reason = engine.read_regular_bytes(path, 100)
         self.assertIsNone(data)
@@ -280,14 +281,14 @@ class PrototypeReadersRetryTheRead(unittest.TestCase):
     def test_has_questions_reads_through_a_refused_read(self):
         self.write_questions()
         flaky = FlakyFile(Path.read_text, ps.QUESTIONS_FILE)
-        with mock.patch.object(ps, '_WINDOWS', True), \
+        with mock.patch.object(locks, '_WINDOWS', True), \
                 mock.patch.object(Path, 'read_text', lambda path, *args, **kwargs: flaky(path, *args, **kwargs)):
             self.assertTrue(engine.has_questions(self.directory))
         self.assertEqual(flaky.calls, 3)
 
     def test_has_questions_answers_no_for_a_refusal_that_lasts_and_does_not_cache_it(self):
         self.write_questions()
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), \
                 mock.patch.object(Path, 'read_text', side_effect=refusal()):
             self.assertFalse(engine.has_questions(self.directory))
         self.assertTrue(engine.has_questions(self.directory))
@@ -302,7 +303,7 @@ class TrimmedPrototypeJsonRetriesTheOpen(unittest.TestCase):
             Path(path).write_text('{"slug": "demo", "title": "Demo"}', encoding='utf-8')
             for name in ('_public_prototype_json', '_demo_prototype_json'):
                 flaky = FlakyFile(open, 'prototype.json')
-                with self.subTest(name=name), mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
+                with self.subTest(name=name), mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
                     self.assertEqual(getattr(ps.PrototypeRequestHandler, name)(None, path), {'slug': 'demo', 'title': 'Demo'})
                     self.assertEqual(flaky.calls, 3)
 
@@ -311,7 +312,7 @@ class StaticServingRetriesTheOpen(server_tests.ServerCase):
     def test_a_file_refused_for_an_instant_is_served(self):
         Path(self.demo, 'data.txt').write_bytes(b'payload')
         flaky = FlakyFile(open, 'data.txt')
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
             response = self.client().get('/demo/data.txt')
         self.assertEqual((response.status, response.body), (200, b'payload'))
         self.assertEqual(flaky.calls, 3)
@@ -319,7 +320,7 @@ class StaticServingRetriesTheOpen(server_tests.ServerCase):
     def test_a_refusal_that_lasts_is_still_not_found(self):
         Path(self.demo, 'data.txt').write_bytes(b'payload')
         flaky = FlakyFile(open, 'data.txt', refusals=10 ** 9)
-        with mock.patch.object(ps, '_WINDOWS', True), mock.patch.object(ps, 'TRANSIENT_RETRY_SECONDS', 0.05), \
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), \
                 mock.patch.object(ps, 'open', flaky, create=True):
             self.check(self.client().get('/demo/data.txt'), 404)
         self.assertGreater(flaky.calls, 1)

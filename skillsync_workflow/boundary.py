@@ -256,7 +256,7 @@ def replace_file(path, temporary, data: bytes) -> None:
     """Atomic write of `path`: the new content goes into `temporary` (created exclusively, in the directory of the target, with the permissions of the
     original) and `os.replace` puts it in place, so an interruption leaves the original as it was. A link at `path` stays and its target is replaced.
     The link, the temporary file and the target are all checked. On a failure the temporary file of this call is removed."""
-    from .prototype_server import retry_transient   # lazy: the module is large
+    from .locks import retry_transient
     check(path)
     target = link_target(path)
     check(temporary)

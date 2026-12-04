@@ -496,7 +496,7 @@ def _announce_plan_closure(root, manifest, closure):
 def _stamp_plan_under_lock(root, run_id, head, day):
     """`stamp_plan_closure` pod blokadą zapisów planów (`.skillsync/locks/plan-status.lock`, wspólną z `plan …` i przyciskami strony).
     Zajęta albo niedostępna blokada to ostrzeżenie `plan-closure:`; rekord `final` i kod wyjścia zostają."""
-    from .status import _lock_module, plan_status_lock   # leniwie: moduł blokad ładuje serwer prototypów
+    from .status import _lock_module, plan_status_lock   # lazy: only a closing record stamps a plan
     server = _lock_module()
     try:
         with plan_status_lock(root):
