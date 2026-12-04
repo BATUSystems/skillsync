@@ -5,7 +5,9 @@ argparse error. `skillsync_cli`: a table of rows for every command that may run 
 marker of the output; both modes get the same environment and standard input.
 Isolation: cwd, environment, argv, sys.path, streams (also stdin), signal handlers, warning filters and modules loaded from outside the package are
 restored, also after an exception and an interrupt.
-Two calls in one process give the same answer as two subprocesses."""
+Two calls in one process give the same answer as two subprocesses.
+Pilot modules: every name of their `SUBPROCESS_ONLY` exists, and without the switch its calls go through the wrapper, the others stay here."""
+import importlib
 import json
 import os
 import signal
@@ -412,6 +414,58 @@ class Conformance(unittest.TestCase):
             (['leakguard', 'patterns', '--target-patterns', 'broken.yaml'], 2, 'stdout', '"status": "BLOCKED"'),
             (['leakguard', 'patterns'], 0, 'stdout', '"status": "PASS"'),
         ])
+
+
+class PilotSubprocessOnly(unittest.TestCase):
+    """`SUBPROCESS_ONLY` of a pilot module: its cases are run for real, with `subprocess.run` and `run_cli` observed."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(SUBPROCESS_SWITCH, None)
+
+    def modes(self, case_class, method, command):
+        """(wrapper starts, in-process calls) of `command` made by one case."""
+        real_run, spawned = subprocess.run, []
+
+        def spy(args, *a, **kw):
+            if list(args[:3]) == [sys.executable, str(cli_inprocess.WRAPPER), command]:
+                spawned.append(args)
+            return real_run(args, *a, **kw)
+
+        result = unittest.TestResult()
+        with mock.patch.object(subprocess, 'run', spy), mock.patch.object(cli_inprocess, 'run_cli', wraps=cli_inprocess.run_cli) as inside:
+            unittest.TestSuite([case_class(method)]).run(result)
+        self.assertEqual((result.testsRun, result.errors, result.failures, result.skipped), (1, [], [], []))
+        return len(spawned), len([call for call in inside.call_args_list if call.args[0][0] == command])
+
+    def check(self, module_name, command, in_process_case):
+        module = importlib.import_module(module_name)
+        self.assertTrue(module.SUBPROCESS_ONLY, 'at least one case of the command goes through the wrapper')
+        for name in (*module.SUBPROCESS_ONLY, in_process_case):
+            class_name, method = name.split('.')
+            self.assertTrue(method.startswith('test_') and callable(getattr(getattr(module, class_name, None), method, None)), name)
+        for name in module.SUBPROCESS_ONLY:
+            with self.subTest(name):
+                class_name, method = name.split('.')
+                spawned, inside = self.modes(getattr(module, class_name), method, command)
+                self.assertGreater(spawned, 0)
+                self.assertEqual(inside, 0)
+        self.assertNotIn(in_process_case, module.SUBPROCESS_ONLY)
+        class_name, method = in_process_case.split('.')
+        spawned, inside = self.modes(getattr(module, class_name), method, command)
+        self.assertEqual(spawned, 0)
+        self.assertGreater(inside, 0)
+
+    def test_leakcheck_text(self):
+        self.check('test_skillsync_leakcheck_text', 'leakcheck', 'TextCliTests.test_clean_file_passes_with_exit_0')
+
+    def test_attribution(self):
+        self.check('test_skillsync_attribution', 'attribution', 'UserCommandTests.test_print_managed_prints_the_object_only')
+
+    def test_limits_config(self):
+        self.check('test_skillsync_limits_config', 'resources', 'CommandLine.test_json_has_the_new_fields')
 
 
 if __name__ == '__main__':
