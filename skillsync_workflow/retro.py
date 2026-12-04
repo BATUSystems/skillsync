@@ -19,8 +19,9 @@ import unicodedata
 
 import yaml
 
-from .common import (add_project_arguments, discover_excludes, emit, is_excluded, load_layer_project, read_yaml, redact,
+from .common import (add_project_arguments, discover_excludes, emit, is_excluded, read_yaml, redact,
                      require_layerset)
+from .project_context import load_layer_project
 from . import layers as _layers
 from .pathfmt import posix
 from .protocol_tokens import bare_alternation

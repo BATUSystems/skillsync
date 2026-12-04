@@ -17,12 +17,16 @@ An edge is lazy when at least one of its imports is not a direct statement of th
 class, `try`, `if`),
 or comes from `lazy_module`. A violating edge goes from a package to one listed lower in the map; it fails the script only for a package
 listed in `strict`.
+`compat` of the map is a closed list of exceptions, each for one upward edge (`from`, `to`). An entry is honoured only when every import of
+the edge runs on use (inside the body of a function or lambda, or through `lazy_module`); an import that runs with the module, one in a
+`try`, `if` or class body included, leaves the edge violating. An honoured edge is in no violation and not part of the strongly connected
+components; the report lists it under `compat`. An entry that names no upward edge is a failure.
 Knowledge (`knowledge` of the report): the records of `docs/domain/index.yaml` and `docs/lessons/index.yaml` of the repository (no layer
 lessons) that `paths` give for ONE module file, as `route` would, without the `load: bootstrap` records. Per package: median and maximum
 of their bytes (CRLF counted as LF), the file of the maximum, the files over `knowledge.max_bytes` of the map, and the modules that no
 record names (a pattern that matches every module does not count). Report only: nothing here changes the exit code.
-Exit codes: 0 = report; 1 = a module in no package or in more than one, or a violating edge of a `strict` package (the report is still
-written); 2 = unusable input (usage, map, knowledge index, parse error, unwritable output). Standard library and PyYAML."""
+Exit codes: 0 = report; 1 = a module in no package or in more than one, a violating edge of a `strict` package, or a `compat` entry
+without an upward edge (the report is still written); 2 = unusable input (usage, map, knowledge index, parse error, unwritable output). Standard library and PyYAML."""
 import argparse
 import ast
 import fnmatch
@@ -61,8 +65,18 @@ def check_knowledge(path, item):
                          'and `max_bytes` (a positive integer)')
 
 
+def check_compat(path, compat):
+    """The optional `compat`: a list of `{from, to}` module names (as in the report), no pair twice."""
+    if not (isinstance(compat, list)
+            and all(isinstance(entry, dict) and set(entry) == {'from', 'to'} and all(isinstance(name, str) and name for name in entry.values())
+                    for entry in compat)
+            and len({(entry['from'], entry['to']) for entry in compat}) == len(compat)):
+        raise InputError(f'{path}: `compat` must be a list of mappings with the module names `from` and `to`, each pair once')
+
+
 def load_map(path):
-    """`{'strict': [ids], 'packages': [{'id': ..., 'modules': [patterns], 'knowledge': {...}}]}`; `knowledge` is optional."""
+    """`{'strict': [ids], 'compat': [{'from': ..., 'to': ...}], 'packages': [{'id': ..., 'modules': [patterns], 'knowledge': {...}}]}`;
+    `compat` and `knowledge` are optional."""
     try:
         data = yaml.safe_load(Path(path).read_text(encoding='utf-8-sig'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
@@ -86,7 +100,9 @@ def load_map(path):
     strict = data.get('strict', [])
     if not isinstance(strict, list) or not all(isinstance(name, str) and name in ids for name in strict):
         raise InputError(f'{path}: `strict` must be a list of package ids')
-    return {'strict': strict, 'packages': packages}
+    compat = data.get('compat', [])
+    check_compat(path, compat)
+    return {'strict': strict, 'compat': compat, 'packages': packages}
 
 
 def short(name):
@@ -192,13 +208,16 @@ def call_kind(call, names):
 
 
 def build_graph(repo):
-    """`{'edges': {(source, target): lazy}, 'lines': {module: n}, 'unresolved': [...]}` with dotted module names."""
+    """`{'edges': {(source, target): lazy}, 'at_import': {(source, target)}, 'lines': {module: n}, 'unresolved': [...]}` with dotted module
+    names; `at_import` holds the edges with at least one import that runs while the source module is imported."""
     modules = find_modules(repo)
-    edges, lines, unresolved = {}, {}, []
+    edges, at_import, lines, unresolved = {}, set(), {}, []
 
-    def add(source, target, lazy):
+    def add(source, target, lazy, on_use):
         if source != target:
             edges[(source, target)] = edges.get((source, target), False) or lazy
+            if not on_use:
+                at_import.add((source, target))
 
     for name, file in modules.items():
         relative = file.relative_to(repo).as_posix()
@@ -212,6 +231,9 @@ def build_graph(repo):
         dunders = {'__name__': name, '__package__': package}
         loaders = loader_names(tree)
         top_statements = {id(node) for node in tree.body}
+        bodies = [item for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+                  for item in (node.body if isinstance(node.body, list) else [node.body])]
+        in_function = {id(node) for item in bodies for node in ast.walk(item)}
         direct_calls = set()   # calls evaluated by a direct statement of the module body
         for statement in tree.body:
             if isinstance(statement, (ast.Expr, ast.Assign, ast.AnnAssign)):
@@ -221,7 +243,7 @@ def build_graph(repo):
         for node in ast.walk(tree):
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 for target in static_targets(node, package, modules):
-                    add(name, target, id(node) not in top_statements)
+                    add(name, target, id(node) not in top_statements, id(node) in in_function)
                 continue
             kind = call_kind(node, loaders) if isinstance(node, ast.Call) else None
             if kind is None:
@@ -230,10 +252,10 @@ def build_graph(repo):
             if target is not None and not inside(target):
                 continue
             if target in modules:
-                add(name, target, kind == LAZY_MODULE or id(node) not in direct_calls)
+                add(name, target, kind == LAZY_MODULE or id(node) not in direct_calls, kind == LAZY_MODULE or id(node) in in_function)
             else:
                 unresolved.append({'file': relative, 'line': node.lineno, 'expression': ast.unparse(node)})
-    return {'edges': edges, 'lines': lines, 'unresolved': sorted(unresolved, key=lambda item: (item['file'], item['line']))}
+    return {'edges': edges, 'at_import': at_import, 'lines': lines, 'unresolved': sorted(unresolved, key=lambda item: (item['file'], item['line']))}
 
 
 def components(nodes, edges):
@@ -362,13 +384,25 @@ def build_report(repo, package_map):
     packages, strict = package_map['packages'], package_map['strict']
     owner, unassigned, duplicated, unused = assign(lines, packages)
     rank = {package['id']: position for position, package in enumerate(packages)}
-    cycles = [component for component in components(lines, edges) if len(component) > 1]
+    upward = {(short(source), short(target)): (source, target) for source, target in edges
+              if source in owner and target in owner and rank[owner[target]] > rank[owner[source]]}
+    exempt, refused, stale = set(), [], []
+    for entry in package_map['compat']:
+        edge = upward.get((entry['from'], entry['to']))
+        if edge is None:
+            stale.append(entry)
+        elif edge in graph['at_import']:
+            refused.append(entry)
+        else:
+            exempt.add(edge)
+    cycles = [component for component in components(lines, [edge for edge in edges if edge not in exempt]) if len(component) > 1]
     largest = max(cycles, key=lambda item: (len(item), sum(lines[name] for name in item), sorted(item)), default=[])
     component_lines = sum(lines[name] for name in largest)
 
-    violations = [{'from': short(source), 'to': short(target), 'from_package': owner[source], 'to_package': owner[target], 'lazy': lazy}
-                  for (source, target), lazy in sorted(edges.items())
-                  if source in owner and target in owner and rank[owner[target]] > rank[owner[source]]]
+    def described(source, target):
+        return {'from': short(source), 'to': short(target), 'from_package': owner[source], 'to_package': owner[target], 'lazy': edges[(source, target)]}
+
+    violations = [described(*edge) for edge in sorted(upward.values()) if edge not in exempt]
     pairs = Counter((item['from_package'], item['to_package']) for item in violations)
 
     sizes = []
@@ -390,6 +424,9 @@ def build_report(repo, package_map):
         'violations_by_pair': [{'from_package': source, 'to_package': target, 'count': count}
                                for (source, target), count in sorted(pairs.items(), key=lambda item: (-item[1], rank[item[0][0]], rank[item[0][1]]))],
         'violations': violations,
+        'compat': [described(*edge) for edge in sorted(exempt)],
+        'refused_compat': refused,
+        'unused_compat': stale,
         'packages': sizes,
         'unresolved': graph['unresolved'],
         'strict': strict,
@@ -406,8 +443,11 @@ def problems(report):
     found = [f'module {name} is in no package: add it to {MAP_PATH}' for name in report['unassigned']]
     found += [f'module {item["module"]} is in more than one package ({", ".join(item["packages"])}): leave it in one in {MAP_PATH}'
               for item in report['duplicated']]
+    refused = {(entry['from'], entry['to']) for entry in report['refused_compat']}
     found += [f'strict package {item["from_package"]}: {item["from"]} imports {item["to"]} ({item["to_package"]})' + (' lazily' if item['lazy'] else '')
+              + ('; a compat entry covers only imports that run on use' if (item['from'], item['to']) in refused else '')
               for item in report['violations'] if item['from_package'] in report['strict']]
+    found += [f'compat entry {entry["from"]} -> {entry["to"]} matches no upward edge: remove it from {MAP_PATH}' for entry in report['unused_compat']]
     return found
 
 
@@ -419,6 +459,8 @@ def summary(report):
            f'- largest strongly connected component: {component["modules"]} modules, {component["lines"]} lines',
            f'- violating edges: {report["violation_count"]}',
            f'- strict packages: {", ".join(report["strict"]) or "none"}',
+           f'- compat edges (outside the violations and the component): {len(report["compat"])}',
+           *[f'  - {item["from"]} -> {item["to"]} ({item["from_package"]} -> {item["to_package"]})' for item in report['compat']],
            '', '| Package | Modules | Lines | In the component (modules) | In the component (lines) | Share of the component |',
            '|---|---|---|---|---|---|']
     out += [f'| {item["id"]} | {item["modules"]} | {item["lines"]} | {item["component_modules"]} | {item["component_lines"]} | {item["component_share"]:.1%} |'
