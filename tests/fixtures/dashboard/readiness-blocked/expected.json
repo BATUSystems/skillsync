@@ -325,8 +325,11 @@
     ],
     "id": "2026-01-11-demo-export",
     "lastReportAt": "2026-01-11T10:00:00+00:00",
+    "staleMinutes": null,
     "start": "2026-01-11T09:00:00Z",
-    "startIso": "2026-01-11T09:00:00+00:00"
+    "startIso": "2026-01-11T09:00:00+00:00",
+    "unloggedSteps": [],
+    "unreadableLines": 0
   },
   "schema": 1,
   "session": {

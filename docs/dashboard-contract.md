@@ -162,10 +162,10 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | `project` | obiekt | `name` (nazwa katalogu projektu), `path` (ścieżka bezwzględna), `worktree` (obiekt albo `null`, niżej: „`project.worktree`”) |
 | `generatedAt` | string | czas wygenerowania, ISO 8601 z przesunięciem strefy |
 | `version` | int | licznik zmian obserwatora (serwer: rośnie przy każdej zmianie plików); `show` zwraca `0` |
-| `lastUpdate` | string lub null | najnowsza modyfikacja pliku bieżącego planu, speca lub checkpointów; null = brak plików |
+| `lastUpdate` | string lub null | najnowsza z: modyfikacji pliku bieżącego planu, speca lub `checkpoints.md` i czasu najnowszego rekordu przebiegu („Rekordy przebiegu”); null = brak jednego i drugiego |
 | `git` | obiekt | stan repozytorium (niżej) |
 | `plans` | tablica | wszystkie plany projektu (niżej) |
-| `planAuto` | bool | `true`, gdy plan wybrano automatycznie (brak `--plan` albo nieznana ścieżka). Wybór: najniższa ranga statusu (`in_progress`, `approved`, `draft`, ostatni `done`), przy czym plan `in_progress`/`approved` z kompletem kroków `[x]` i bez katalogu przebiegu (sierota) liczy się jak `done`; w obrębie rangi pierwszeństwo ma plan z istniejącym przebiegiem i najświeższą aktywnością (`checkpoints.md`, `approvals.jsonl`, czas planu), potem data w nazwie |
+| `planAuto` | bool | `true`, gdy plan wybrano automatycznie (brak `--plan` albo nieznana ścieżka). Wybór: najniższa ranga statusu (`in_progress`, `approved`, `draft`, ostatni `done`), przy czym plan `in_progress`/`approved` z kompletem kroków `[x]` i bez katalogu przebiegu (sierota) liczy się jak `done`; w obrębie rangi pierwszeństwo ma plan z istniejącym przebiegiem i najświeższą aktywnością (`checkpoints.md`, `approvals.jsonl`, czas planu), potem data w nazwie. Plan z niezaznaczonym krokiem (albo bez kroków) ma przebieg także wtedy, gdy są tylko jego rekordy („Rekordy przebiegu”), a czas najnowszego rekordu liczy się do aktywności |
 | `mode` | string | `plan`, `spec`, `run` albo `none` (niżej) |
 | `plan` | obiekt lub null | wybrany plan |
 | `spec` | obiekt | spec bieżącego zadania (zawsze obecny) |
@@ -257,9 +257,14 @@ zatwierdza zgoda), `pr` (`{number, url}` z linii `PR: #N (link: https://…)` lu
 | `start`, `startIso` | string lub null | `RUN=` z `checkpoints.md` (surowo i znormalizowane) |
 | `checkpoints` | tablica | `{time: "HH:MM", text}`, najnowszy pierwszy |
 | `files` | tablica | pliki `*.md` przebiegu (ścieżki względne, posortowane) |
-| `lastReportAt` | string | opcjonalne; czas modyfikacji `checkpoints.md` |
+| `lastReportAt` | string | opcjonalne; czas modyfikacji `checkpoints.md` (rekordy przebiegu go nie zmieniają) |
 | `inProgressFrom` | string | opcjonalne; czas checkpointu z ostatnim „w toku” |
 | `parseWarnings` | tablica | opcjonalne (brak klucza = brak ostrzeżeń); do 10 najnowszych: `{time, segment: "w toku"\|"zrobione"\|"raport", segmentCode: "in-progress"\|"done"\|"report", fragment (do 80 znaków), reason: "no-step-id"\|"later-id"\|"unbalanced-bracket"}`; `segmentCode` i okres przejściowy `segment`: akapit „Segment wpisu `parseWarnings`” |
+| `unloggedSteps` | tablica | id kroków `[x]` wybranego planu, które mają rekord przebiegu (dowolny status), a żadna czytelna linia `checkpoints.md` nie ma ich w `zrobione:`; w kolejności planu, bez powtórek; `[]` bez takich kroków, bez planu albo bez rekordów |
+| `unreadableLines` | int | liczba linii `checkpoints.md`, których parser nie czyta (te same, co `checkpoint-line-unreadable` w `plan-fresh`); `0` bez takich linii i bez pliku |
+| `staleMinutes` | int lub null | o ile pełnych minut najnowszy rekord przebiegu jest nowszy od `checkpoints.md`; liczba tylko, gdy większa niż 35, inaczej null; null także bez pliku i bez rekordów |
+
+Trzy ostatnie pola są w `run` zawsze. `checkpoints.md` dowiązany symbolicznie albo nieczytelny liczy się jak brak pliku. Przykładowe obiekty `run` (pola puste, każde niepuste osobno, serwer bez tych pól): `tests/fixtures/dashboard_progress/`.
 
 Format checkpointu: `- HH:MM <tekst>`. Parser czyta też datę przed godziną (`RRRR-MM-DD` ze spacją albo `T`), sekundy i strefę po godzinie oraz linię bez myślnika od pierwszej kolumny; datę i sekundy pomija (dziennik z kilku dni nadal liczy się po samej godzinie), a pauzę po godzinie w takich liniach traktuje jak separator. Strefa jest częścią godziny tylko po dacie. Linia z datą albo bez myślnika zaczyna wpis wyłącznie od pierwszej kolumny i nie w zamkniętym bloku kodu ani komentarzu HTML otwartym od pierwszej kolumny (niezamknięty niczego nie ukrywa). Wcięta linia to ciąg dalszy poprzedniej. Innych niepustych linii (poza `RUN=`, nagłówkami, blokami kodu i komentarzami HTML) strona nie pokazuje; zgłasza je `plan-fresh` (`checkpoint-line-unreadable`). Segmenty `w toku: F1.2, F1.3`, `zrobione: F1.1`, `czeka: <na co>`, `eta: <operacja> do HH:MM`,
 `trwa: <klucz etapu>[, …]`. Angielskie odpowiedniki, czytane przez parser obok polskich:
@@ -300,12 +305,22 @@ Tokeny w drugim języku, też czytane przez parser (poza checkpointem):
 
 Sekcje ryzyka `Kontrakty`, `Migracja` i `Dane` parsery rdzenia czytają także po angielsku (`Contracts`, `Migration`, `Data`; sekcją ryzyka jest nagłówek, którego tytuł zaczyna się tym słowem). Ostrzeżenie `warning` aktu I (`acts[0]`) rozpoznaje te same tytuły (polskie i angielskie).
 
+#### Rekordy przebiegu
+
+Rekordy `skillsync checkpoint` z plików `.skillsync/runs/<run-id>.json` i `.skillsync/runs/<run-id>.<liczba>.json` (innych nazw strona nie czyta). Katalog przebiegu nie jest potrzebny (`run.exists` mówi tylko o katalogu), ale dowiązany `runs/<run-id>`, `runs` albo `.skillsync` ukrywa rekordy. Plik dowiązany, nie-zwykły, za duży, uszkodzony albo z wynikami `benchmark` jest pomijany bez błędu, tak jak rekord bez poprawnego `recorded_at`. O kroku decyduje jego najnowszy rekord wg `recorded_at` (czas bez strefy to UTC, czas z przyszłości jest przycinany do bieżącego). Krok rekordu i krok planu łączy identyczne id: rekord `F1` nie obejmuje `F1.1`. Na wyjście trafiają wyłącznie id kroków planu i czasy, nigdy `next` ani `cause`.
+
+Linie `checkpoints.md` nie mają własnej daty, więc „linia starsza niż rekord” oznacza czas modyfikacji całego pliku. Dopisanie dowolnej linii po rekordzie sprawia, że wszystkie wcześniejsze linie liczą się jako nowsze od niego. Przykład: po `zrobione: S3` rekord `FAIL` kroku `S3` zdejmuje zgłoszenie, a dopisana potem linia `w toku: S4` przywraca `S3` jako zgłoszony. Tak samo wcześniejsze `w toku: S3` znów wygrywa z rekordem `PASS`.
+
+Rekord z czasem z przyszłości (przestawiony zegar) po przycięciu liczy się jako „teraz” przy każdym odczycie: wygrywa z każdym plikiem zmienionym wcześniej, `silence.since` i `lastUpdate` wskazują chwilę odczytu (sygnał ciszy się wtedy nie pojawia), a `staleMinutes` to minuty od zmiany pliku do odczytu. O najnowszym rekordzie kroku decyduje czas zapisany, przed przycięciem, więc rekord z przyszłości przesłania późniejsze rekordy tego kroku, dopóki ich czas go nie przekroczy.
+
 ### `progress`
 
-`total`, `done`, `percent`, `pending` (zrobione wg checkpointu, jeszcze nie zaznaczone w planie), `pendingPercent`,
+`total`, `done`, `percent`, `pending` (liczba kroków zgłoszonych w `checkpoints.md` albo rekordem przebiegu, jeszcze nie zaznaczonych w planie), `pendingPercent`,
 `activePercent` (opcjonalne; kroki w toku liczone jako połowa kroku, różnica zaokrągleń, więc `percent` + `pendingPercent` +
 `activePercent` ≤ 100), `active` (id kroków w toku), `activeSource` (`checkpoint`, `first-unchecked` lub null), `current` (`{index, id, title}` lub
 null), `parallel` (liczba kroków w toku ponad pierwszy), `reported` (id), `phases[]`.
+
+Zgłoszone (`reported`) to niezaznaczone kroki z `zrobione:` w `checkpoints.md` albo z najnowszym rekordem `PASS` („Rekordy przebiegu”); `done` i `percent` liczą się wyłącznie z `[x]`. Rekord wygrywa z linią, gdy jego `recorded_at` jest nowszy niż czas pliku (bez pliku decydują rekordy): nowszy `PASS` zdejmuje krok z `w toku:`, a nowszy `FAIL` albo `BLOCKED` zdejmuje zgłoszenie z `zrobione:`. Krok wskazany w `w toku:` własnym id jest `active`, o ile nowszy rekord `PASS` go nie zdejmuje. Rozwinięcie fazy (`w toku: F1` to pierwszy otwarty podkrok `F1.x`) i krok domyślny (`first-unchecked`) pomijają kroki zgłoszone; gdy nic nie zostaje, `active` jest `[]`, `activeSource` i `current` są null. Krok zgłoszony nie liczy się w pasku drugi raz jako krok w toku.
 
 `phases[]`: `name`, `label` (część przed `:`), `short`, `total`, `done`, `percent`, `pending`, `pendingPercent`, `state`
 (`done`, `active`, `planned`), `steps[]`: `id`, `title`, `done`, `note`, `sha` (sha commita z notatki lub null), `index`,
@@ -360,8 +375,9 @@ Dwie pozycje powstają z plików, bez znacznika w checkpoincie:
 
 ### `silence`
 
-`{since, thresholdMin}` (czas ostatniego raportu i próg w minutach, 35), gdy plan jest `in_progress`, są raporty i sesja
-nie czeka jawnie (żaden element `waiting` ze źródłem `checkpoint` ani `expert`); w przeciwnym razie null. Minuty liczy konsument.
+`{since, thresholdMin}` (czas ostatniego raportu i próg w minutach, 35), gdy plan jest `in_progress`, jest `checkpoints.md` albo rekord przebiegu i sesja
+nie czeka jawnie (żaden element `waiting` ze źródłem `checkpoint` ani `expert`; `czeka:` w najnowszej linii wycisza także po nowszym rekordzie); w przeciwnym razie null.
+`since` to nowszy z: czasu `checkpoints.md` i najnowszego rekordu przebiegu, więc nigdy nie jest starszy niż `run.lastReportAt`. Minuty liczy konsument.
 
 Pole zostaje bez zmian także wtedy, gdy trwa bieg podumysła z dziennika `agents`: ciszę gasi **renderer** (kafelek aktywnego etapu i baner ciszy nie liczą jej, dopóki `agents.running` ma bieg niezestarzały według reguły z sekcji `agents`; w to miejsce „Trwa: <rola>, runda N, od HH:MM”). Po `end` albo po przeterminowaniu biegu cisza wraca.
 
