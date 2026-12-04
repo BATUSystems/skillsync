@@ -6751,7 +6751,8 @@ class SessionFiles(object):
         except ValueError:
             return None
         try:
-            descriptor = retry_transient(lambda: os.open(path, os.O_RDONLY | _LINK_NOFOLLOW))
+            # O_NONBLOCK: a FIFO planted under the name of a session must not hang the request (it is refused as no regular file)
+            descriptor = retry_transient(lambda: os.open(path, os.O_RDONLY | _LINK_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)))
         except OSError:
             return None
         try:
@@ -6795,30 +6796,45 @@ class SessionFiles(object):
         except OSError as error:
             raise SessionFilesError('cannot remove a session file (%s)' % os_error_text(error))
 
-    def digests(self):
-        """The digests of the session files present (at most `SESSION_FILES_SCAN_MAX` names looked at); `[]` without a usable directory."""
-        if self.problem() is not None:
-            return []
+    def scan(self):
+        """`(digests, complete)`: the digests of the session files present (at most `SESSION_FILES_SCAN_MAX` names looked at) and whether
+        every name was looked at; `([], True)` without a directory, `([], False)` for an unsafe or unreadable one."""
+        problem = self.problem()
+        if problem == 'missing':
+            return [], True
+        if problem is not None:
+            return [], False
         try:
             names = os.listdir(self.directory)
         except OSError:
-            return []
-        return [name[:-5] for name in names[:SESSION_FILES_SCAN_MAX] if _SESSION_FILE_RE.fullmatch(name)]
+            return [], False
+        return [name[:-5] for name in names[:SESSION_FILES_SCAN_MAX] if _SESSION_FILE_RE.fullmatch(name)], len(names) <= SESSION_FILES_SCAN_MAX
+
+    def digests(self):
+        """The digests of the session files present (see `scan`)."""
+        return self.scan()[0]
 
     def records(self):
         """`[(digest, record or None)]` of every session file (None = damaged or unsafe)."""
         return [(digest, self.read(digest)) for digest in self.digests()]
 
     def remove_login(self, login, keep=None):
-        """Remove every session file of `login` except the digest `keep`; returns `(removed, failed)`, both lists of digests.  A damaged
-        file names no account and stays (the sweep at the start of the page removes it).  An unsafe directory raises `SessionFilesError`."""
+        """Remove every session file of `login` except the digest `keep`; returns `(removed, failed)`, both lists of digests.  A file that
+        cannot be read names no account, so it may be one of `login`: it stays (the sweep at the start of the page removes it) and counts as
+        failed; so do the names a scan over `SESSION_FILES_SCAN_MAX` did not reach (`'(not scanned)'`).  An unsafe directory raises
+        `SessionFilesError`."""
         problem = self.problem()
         if problem == 'missing':
             return [], []
         if problem is not None:
             raise SessionFilesError('session directory %s %s' % (self.directory, problem))
-        removed, failed = [], []
-        for digest, record in self.records():
+        digests, complete = self.scan()
+        removed, failed = [], ([] if complete else ['(not scanned)'])
+        for digest in digests:
+            record = self.read(digest)
+            if record is None and os.path.lexists(self.path(digest)):
+                failed.append(digest)   # unreadable: whose it is cannot be told
+                continue
             if record is None or record['login'] != login or digest == keep:
                 continue
             try:
@@ -6853,7 +6869,8 @@ def end_account_sessions(users_path, login):
     stays or the directory is unsafe."""
     removed, failed = SessionFiles(session_files_dir(users_path)).remove_login(login)
     if failed:
-        raise SessionFilesError('%d session file(s) of the account could not be removed' % len(failed))
+        raise SessionFilesError('%d session file(s) could not be removed or read (an unreadable file may belong to the account; a start of '
+                                'the status page removes damaged files)' % len(failed))
     return len(removed)
 
 
@@ -8002,6 +8019,28 @@ class PrototypeApp(object):
             return
         self.link_dir = run_dir
 
+    def link_pending(self, query):
+        """True while `query` names a token that `redeem_link` would take now (read only: nothing is used up).  It lets a sign-in by
+        link end the old session of the browser first and refuse with 503 when that fails, without spending the token."""
+        found = LINK_QUERY_RE.fullmatch(query or '')
+        if found is None or self.link_dir is None or not LINK_TOKEN_RE.fullmatch(found.group(1)):
+            return False
+        try:
+            directory = link_login_dir(self.link_dir)
+        except LoginLinkError:
+            return False
+        data = _link_read_token_file(os.path.join(directory, link_token_hash(found.group(1)) + '.json'))
+        now = self.clock()
+        if data is None or data.get('instance') != self.instance or data['expires'] < now or data['expires'] - now > LINK_TTL_MAX:
+            return False
+        if not link_path_allowed(data['path']) or safe_next(data['path']) != data['path']:
+            return False
+        try:
+            user = self.users.get(data['login'])
+        except UserError:
+            return False
+        return user is not None and not user['mustChange']
+
     def redeem_link(self, query):
         """`(user, path)` for a valid one-time token in `query`, else None (every reason alike)."""
         found = LINK_QUERY_RE.fullmatch(query or '')
@@ -8744,6 +8783,13 @@ class SessionRoutesMixin(object):
         grant = None
         try:
             if self._link_request_allowed():
+                if old_session is not None and app.link_pending(query):
+                    # the old session ends BEFORE the token is used: a store that cannot end it refuses (503) and the link stays usable;
+                    # a token that is no link ends nothing.  A race remains: the link may be used up or expire between this look and
+                    # `redeem_link` (another request, the clock); the old session has ended then and no new one starts (302 to `/_login`),
+                    # which errs towards fewer sessions, never towards a second use of the link
+                    self._drop_old_session(old_session)
+                    old_session = None
                 grant = app.redeem_link(query)
         except OSError:
             grant = None
@@ -8752,11 +8798,20 @@ class SessionRoutesMixin(object):
             return
         user, target = grant
         if old_session is not None:
-            app.sessions.drop(old_session.token)
+            self._drop_old_session(old_session)
         session = app.sessions.create(user['login'], user['password'], via='link', kind=self._origin_kind())
         self._login = user['login']
         app.audit_account('login_link', user, source=self._source())
         self._pa_empty(302, {'Location': target, 'Set-Cookie': self._cookie(session.token, session=session)})
+
+    def _drop_old_session(self, old_session):
+        """The session a new sign-in replaces ends first; a lasting store that cannot remove its file refuses the sign-in (503, as a logout
+        does), so the browser never holds a new session while the old one goes on unseen."""
+        try:
+            self.app.sessions.drop(old_session.token)
+        except SessionFilesError as error:
+            self.app.log(tr('proto.srv.log.logoutFailed', reason=str(error)))
+            raise PrototypeServerError(503, 'logout_failed', 'the previous session could not be ended; try again')
 
     def _login_page(self, method, query):
         if method not in ('GET', 'HEAD'):
@@ -8895,7 +8950,7 @@ class SessionRoutesMixin(object):
                 raise PrototypeServerError(503, 'audit_unavailable', tr('proto.srv.login.auditUnavailable', language=self._language()))
             app.clear_approver_failures(user)
         if old_session is not None:
-            app.sessions.drop(old_session.token)   # a new token at every login (no fixation)
+            self._drop_old_session(old_session)   # a new token at every login (no fixation)
         session = app.sessions.create(user['login'], user['password'], limited=APPROVER in roles_of(user), kind=self._origin_kind())
         self._login = user['login']
         app.audit_account('login', user, source=source, connection=context)

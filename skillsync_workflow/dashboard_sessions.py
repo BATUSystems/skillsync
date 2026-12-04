@@ -16,7 +16,8 @@ prototypes never opens the page, nor the other way round), CSRF, the attributes 
 
 A file never holds the token: its name is the SHA-256 of the token; it holds the SHA-256 of the password hash, the account, the origin,
 `via`, the CSRF token, the time of creation and the digest of the parent session (a handed-over one). At most `PER_LOGIN` sessions per
-account: the oldest one goes.
+account: over the limit the oldest handed-over sessions go first, then the oldest sessions of the page (never the session just made, nor
+the page session a new handed-over one depends on).
 """
 from __future__ import annotations
 
@@ -110,16 +111,26 @@ class PersistentSessionStore(proto_engine.SessionStore):
             except proto_engine.SessionFilesError as error:
                 self._say(f"WARNING: a session was not stored ({error}): sign-in refused")
                 raise proto_engine.PrototypeServerError(503, "session_unavailable", "the session could not be stored; try again") from None
-            self._limit_login(login, keep=session.digest)
+            self._limit_login(login, keep=session.digest, parent=parent_digest)
         with self._lock:
             self._items[session.token] = session
         return session
 
-    def _limit_login(self, login: str, keep: str) -> None:
-        """Keep at most `per_login` sessions of `login`: the oldest ones go (never `keep`, the one just made)."""
-        mine = sorted(((record["created"], digest) for digest, record in self.files.records()
-                       if record is not None and record["login"] == login and digest != keep), reverse=True)
-        for _created, digest in mine[max(0, self.per_login - 1):]:
+    @staticmethod
+    def _removal_order(items):
+        """`items` of `(created, digest, record)` in the order they go over the limit: first the handed-over sessions (the origin of the
+        prototypes; a new handover makes them again), the oldest first, then the sessions of the page, the oldest first."""
+        return sorted(items, key=lambda item: (item[2]["parent"] is None, item[0], item[1]))
+
+    def _limit_login(self, login: str, keep: str, parent: str | None = None) -> None:
+        """Keep at most `per_login` sessions of `login` (`keep`, the one just made, among them and never removed): the oldest handed-over
+        sessions go first, then the oldest sessions of the page. The page session `parent` that a new handed-over one depends on counts but
+        never goes (removing it would end the new session at once)."""
+        mine = [(record["created"], digest, record) for digest, record in self.files.records()
+                if record is not None and record["login"] == login and digest != keep]
+        excess = len(mine) - (self.per_login - 1)
+        candidates = [item for item in self._removal_order(mine) if item[1] != parent]
+        for _created, digest, _record in candidates[:max(0, excess)]:
             try:
                 self.files.remove(digest)
             except proto_engine.SessionFilesError as error:
@@ -236,7 +247,7 @@ class PersistentSessionStore(proto_engine.SessionStore):
         except proto_engine.SessionFilesError as error:
             failed = [str(error)]
         if failed:
-            self._say(f"WARNING: {len(failed)} session file(s) of an account stay; they no longer match its password")
+            self._say(f"WARNING: {len(failed)} session file(s) could not be removed or read; they no longer match the password of the account")
         self._forget(lambda item: item.login == login and item.token != keep)
 
     def count(self):
@@ -271,10 +282,11 @@ class PersistentSessionStore(proto_engine.SessionStore):
                 del valid[digest]
         per_login = {}
         for digest, record in valid.items():
-            per_login.setdefault(record["login"], []).append((record["created"], digest))
+            per_login.setdefault(record["login"], []).append((record["created"], digest, record))
         keep = set()
         for items in per_login.values():
-            keep.update(digest for _created, digest in sorted(items, reverse=True)[:self.per_login])
+            ordered = self._removal_order(items)
+            keep.update(digest for _created, digest, _record in ordered[max(0, len(ordered) - self.per_login):])
         for digest, _record in records:
             if digest in keep:
                 continue

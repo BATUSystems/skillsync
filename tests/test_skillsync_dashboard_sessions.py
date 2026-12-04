@@ -25,6 +25,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,7 +151,10 @@ class DiskTests(LastingCase):
     def damaged(self) -> dict:
         """`{name: bytes}` of files a server never writes, each under the name of a token with the prefix of the project."""
         good = json.loads(self.file_of(self.made(COMMENTER).token).read_text(encoding="utf-8"))
-        variants = {"not json": b"{", "a list": b"[]", "extra key": dict(good, token="x"), "no via": {k: v for k, v in good.items() if k != "via"},
+        parent = self.made(COMMENTER).digest   # an existing page session of the same account and password: the shape alone must refuse
+        variants = {"handoff on the page, real parent": dict(good, via="handoff", parent=parent),
+                    "parent without handoff, real parent": dict(good, parent=parent),
+                    "link with a real parent": dict(good, via="link", parent=parent), "not json": b"{", "a list": b"[]", "extra key": dict(good, token="x"), "no via": {k: v for k, v in good.items() if k != "via"},
                     "unknown kind": dict(good, kind="admin"), "handoff on the page": dict(good, via="handoff", parent="a" * 64),
                     "parent without handoff": dict(good, parent="b" * 64), "short csrf": dict(good, csrf="abc"), "bool version": dict(good, v=True),
                     "huge": dict(good, login="x" * 5000)}
@@ -300,6 +304,42 @@ class EndTests(LastingCase):
         self.assertIsNotNone(self.found(tokens[-1], self.new_store())[0])
         self.assertIsNotNone(self.found(theirs.token, self.new_store())[0], "the sessions of another account stay")
 
+    def test_over_the_limit_a_handed_over_session_goes_before_a_page_session(self) -> None:
+        small = self.new_store(per_login=3)
+        page = self.made(APPROVER, small)
+        self.clock.advance(1)
+        child = self.made(APPROVER, small, via="handoff", kind="proto", parent=page)
+        self.clock.advance(1)
+        second = self.made(APPROVER, small)
+        self.clock.advance(1)
+        third = self.made(APPROVER, small)   # the fourth of the account: one goes, and it is the handed-over one, not the oldest page session
+        self.assertEqual(self.found(child.token, self.new_store(), kind="proto"), (None, None), "the handed-over session went first")
+        for session in (page, second, third):
+            self.assertIsNotNone(self.found(session.token, self.new_store())[0], "every page session stays")
+        # the sweep at the start keeps the same order: 2 page sessions + 1 handed-over over a limit of 2
+        other = self.made(OTHER)
+        self.clock.advance(1)
+        other_child = self.made(OTHER, via="handoff", kind="proto", parent=other)
+        self.clock.advance(1)
+        other_second = self.made(OTHER)
+        self.new_store(per_login=2).sweep(self.users)
+        self.assertFalse(self.file_of(other_child.token).exists(), "the sweep removes the handed-over session first")
+        self.assertTrue(self.file_of(other.token).exists(), "the oldest page session stays")
+        self.assertTrue(self.file_of(other_second.token).exists())
+        mine = [record for _digest, record in self.store.files.records() if record and record["login"] == APPROVER]
+        self.assertEqual(len(mine), 2, "the sweep keeps at most the limit of the account")
+
+    def test_over_the_limit_a_new_handover_keeps_its_page_session(self) -> None:
+        small = self.new_store(per_login=2)
+        page = self.made(COMMENTER, small)
+        self.clock.advance(1)
+        younger = self.made(COMMENTER, small)
+        self.clock.advance(1)
+        child = self.made(COMMENTER, small, via="handoff", kind="proto", parent=page)   # the oldest page session is its parent
+        self.assertIsNotNone(self.found(child.token, self.new_store(), kind="proto")[0], "the new handed-over session works")
+        self.assertIsNotNone(self.found(page.token, self.new_store())[0], "its page session stays")
+        self.assertEqual(self.found(younger.token, self.new_store()), (None, None), "another page session went instead")
+
 
 class OriginTests(LastingCase):
     def test_a_session_keeps_its_origin(self) -> None:
@@ -389,6 +429,76 @@ class CliTests(LastingCase):
         proto_cli.user_command(self.root, self.args("remove", OTHER))
         self.assertFalse(self.file_of(theirs.token).exists())
 
+    def test_logout_with_an_unreadable_file_is_no_pass(self) -> None:
+        session = self.made(COMMENTER)
+        planted = self.directory / ("c" * 64 + ".json")   # whose it is cannot be told: it may be one of the account
+        planted.write_bytes(b"{")
+        if os.name != "nt":
+            os.chmod(planted, 0o600)
+        with self.assertRaises(proto_cli.PrototypeError) as caught:
+            proto_cli.user_command(self.root, self.args("logout", COMMENTER))
+        self.assertIn("sessions_not_ended", str(caught.exception))
+        self.assertFalse(self.file_of(session.token).exists(), "the readable files of the account are removed anyway")
+        planted.unlink()
+        self.assertEqual(proto_cli.user_command(self.root, self.args("logout", COMMENTER))["status"], "PASS", "control: nothing unreadable")
+
+    def test_logout_beyond_the_scan_limit_is_no_pass(self) -> None:
+        sessions = [self.made(COMMENTER) for _ in range(3)]
+        with mock.patch.object(ps, "SESSION_FILES_SCAN_MAX", 2):   # .gitignore + 3 files: names the pass does not reach
+            with self.assertRaises(proto_cli.PrototypeError) as caught:
+                proto_cli.user_command(self.root, self.args("logout", COMMENTER))
+        self.assertIn("sessions_not_ended", str(caught.exception))
+        report = proto_cli.user_command(self.root, self.args("logout", COMMENTER))
+        self.assertEqual(report["status"], "PASS", "control: a complete scan")
+        for session in sessions:
+            self.assertFalse(self.file_of(session.token).exists())
+
+    def test_roles_with_a_new_password_end_the_sessions_and_without_one_keep_them(self) -> None:
+        session, theirs = self.made(COMMENTER), self.made(OTHER)
+        with mock.patch.object(proto_cli.getpass, "getpass", return_value="z"), mock.patch.object(sys, "stdin", _Tty()):
+            report = proto_cli.user_command(self.root, self.args("roles", COMMENTER, role=["commenter,approver"], password_prompt=True,
+                                                                 confirm_mixed_fleet=True))
+        self.assertEqual(report["status"], "PASS")
+        self.assertIn("approver", report["user"]["roles"])
+        self.assertFalse(self.file_of(session.token).exists(), "a new approver password ends the sessions of the account")
+        self.assertTrue(self.file_of(theirs.token).exists())
+        proto_cli.user_command(self.root, self.args("roles", OTHER, role=["commenter,acceptor"]))
+        self.assertTrue(self.file_of(theirs.token).exists(), "control: roles without a new password end nothing")
+
+
+class _Tty(io.StringIO):
+    """A standard input that is a terminal (the prompt of an approver's password)."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+class StandaloneCliTests(LastingCase):
+    """`prototype_server.py user passwd|remove|roles` (the engine file run on its own) ends the lasting sessions beside its users file."""
+
+    def run_cli(self, argv: list, stdin=None) -> dict:
+        out, err = io.StringIO(), io.StringIO()
+        args = ps.build_parser().parse_args(["user", *argv, "--users", str(self.users_path)])
+        code = ps.run_user_command(args, stdin=stdin or io.StringIO(""), out=out, err=err, iterations=1000)
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
+        self.assertNotIn("not all ended", err.getvalue())
+        return json.loads(out.getvalue())
+
+    def test_passwd_remove_and_roles_with_a_password_remove_the_files(self) -> None:
+        session, theirs = self.made(COMMENTER), self.made(OTHER)
+        self.run_cli(["passwd", COMMENTER, "--password-stdin"], io.StringIO("n\n"))
+        self.assertFalse(self.file_of(session.token).exists(), "passwd")
+        self.assertTrue(self.file_of(theirs.token).exists())
+        session = self.made(COMMENTER)
+        with mock.patch.object(ps, "_prompt_password", return_value="z"):
+            report = self.run_cli(["roles", COMMENTER, "--role", "commenter,approver", "--password-prompt", "--confirm-mixed-fleet"], _Tty())
+        self.assertIn("approver", report["user"]["roles"])
+        self.assertFalse(self.file_of(session.token).exists(), "roles with a new password")
+        self.run_cli(["roles", OTHER, "--role", "commenter,acceptor"])
+        self.assertTrue(self.file_of(theirs.token).exists(), "control: roles without a password end nothing")
+        self.run_cli(["remove", OTHER])
+        self.assertFalse(self.file_of(theirs.token).exists(), "remove")
+
 
 class PageServerTests(LastingCase):
     """The page of a real server (`build_proto_app` + `make_server`), two at most at once."""
@@ -454,6 +564,84 @@ class PageServerTests(LastingCase):
         self.assertEqual(self.me(port, pair)[0]["user"]["login"], COMMENTER, "the session goes on, as the answer says")
         status, _data, _headers = session_request(port, "POST", "/_api/v1/logout", {}, headers={"Cookie": pair, "X-Skillsync-CSRF": csrf})
         self.assertEqual(status, 204, "control: the logout works again")
+
+    def test_a_sign_in_whose_old_session_stays_is_refused(self) -> None:
+        _app, port, _stop = self.serve()
+        old, _csrf, _attributes = self.login(port)
+        body = {"login": COMMENTER, "password": PW[COMMENTER]}
+        with mock.patch.object(ps.os, "unlink", side_effect=PermissionError(13, "Permission denied")):
+            status, data, headers = session_request(port, "POST", "/_api/v1/login", body, headers={"Cookie": old})
+        self.assertEqual((status, data.get("error")), (503, "logout_failed"))
+        self.assertEqual(self.cookies(headers), [], "no new session while the old one goes on")
+        self.assertEqual(self.me(port, old)[0]["user"]["login"], COMMENTER, "the old session goes on, as the answer says")
+        status, _data, headers = session_request(port, "POST", "/_api/v1/login", body, headers={"Cookie": old})
+        self.assertEqual(status, 200, "control: the sign-in works again")
+        self.assertIsNone(self.me(port, old)[0]["user"], "and the old session ended")
+
+    def link_file(self, app, token: str) -> Path:
+        return Path(ps.link_login_dir(app.link_dir)) / (ps.link_token_hash(token) + ".json")
+
+    def test_a_login_link_whose_old_session_stays_is_refused_and_the_link_stays(self) -> None:
+        app, port, _stop = self.serve()
+        app.enable_login_link(SimpleNamespace(server_address=("127.0.0.1", port), port=port))
+        self.addCleanup(app.close_link)
+        self.assertIsNotNone(app.link_dir)
+        old, _csrf, _attributes = self.login(port)
+        token, _expires = ps.link_issue(app.link_dir, COMMENTER, "/", instance=app.instance)
+        with mock.patch.object(ps.os, "unlink", side_effect=PermissionError(13, "Permission denied")):
+            status, data, headers = session_request(port, "GET", "/_login/link?t=" + token, headers={"Cookie": old})
+        self.assertEqual((status, data.get("error")), (503, "logout_failed"))
+        self.assertEqual(self.cookies(headers), [])
+        self.assertTrue(self.link_file(app, token).exists(), "the link is not used up by a refused sign-in")
+        self.assertEqual(self.me(port, old)[0]["user"]["login"], COMMENTER)
+        status, _data, headers = session_request(port, "GET", "/_login/link?t=" + "A" * 43, headers={"Cookie": old})
+        self.assertEqual((status, dict(headers).get("Location")), (302, "/_login"))
+        self.assertEqual(self.me(port, old)[0]["user"]["login"], COMMENTER, "a token that is no link ends nothing")
+        status, _data, headers = session_request(port, "GET", "/_login/link?t=" + token, headers={"Cookie": old})
+        self.assertEqual((status, dict(headers).get("Location")), (302, "/"), "control: the same link works once the old session can end")
+        fresh = self.cookies(headers)[0].split(";")[0]
+        self.assertIsNone(self.me(port, old)[0]["user"], "the old session ended")
+        self.assertEqual(self.me(port, fresh)[0]["user"]["login"], COMMENTER)
+        self.assertFalse(self.link_file(app, token).exists(), "one use only")
+
+    def test_a_dead_login_link_ends_no_old_session(self) -> None:
+        app, port, _stop = self.serve()
+        app.enable_login_link(SimpleNamespace(server_address=("127.0.0.1", port), port=port))
+        self.addCleanup(app.close_link)
+        old, _csrf, _attributes = self.login(port)
+        ps.set_password(self.users, OTHER, default_password="d")   # another account: the session of COMMENTER keeps its password
+        self.assertTrue(self.users.get(OTHER)["mustChange"])
+        dead = {"expired": ps.link_issue(app.link_dir, COMMENTER, "/", now=time.time() - 3600, ttl=60, instance=app.instance)[0],
+                "another instance": ps.link_issue(app.link_dir, COMMENTER, "/", instance="another-instance")[0],
+                "account must change its password": ps.link_issue(app.link_dir, OTHER, "/", instance=app.instance)[0]}
+        for name, token in dead.items():
+            with self.subTest(name=name):
+                self.assertFalse(app.link_pending("t=" + token))
+                status, _data, headers = session_request(port, "GET", "/_login/link?t=" + token, headers={"Cookie": old})
+                self.assertEqual((status, dict(headers).get("Location")), (302, "/_login"))
+                self.assertEqual(self.me(port, old)[0]["user"]["login"], COMMENTER, "a dead link ends no session")
+        live = ps.link_issue(app.link_dir, COMMENTER, "/", instance=app.instance)[0]
+        self.assertTrue(app.link_pending("t=" + live), "control: a live link")
+
+    def test_a_handed_over_session_after_a_restart_over_http(self) -> None:
+        before, _port, stop = self.serve()
+        page = before.sessions.create(APPROVER, self.users.get(APPROVER)["password"], kind="page")
+        child = before.sessions.create(APPROVER, self.users.get(APPROVER)["password"], via="handoff", kind="proto", parent=page)
+        stop()
+        after, port, _stop = self.serve()   # a restarted server: a new app over the same files
+        origin = srv.PrototypeOriginServer(("127.0.0.1", 0), ps.PrototypeRequestHandler, after, origin_kind="proto")
+        threading.Thread(target=origin.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+
+        def close() -> None:
+            origin.shutdown()
+            origin.server_close()
+        self.addCleanup(close)
+        proto_port = origin.server_address[1]
+        data, _renewed = self.me(proto_port, f"{after.cookie_name_for(False, 'proto')}={child.token}")
+        self.assertEqual(data["user"]["login"], APPROVER, "the handed-over session outlives the restart")
+        self.assertNotIn("approver", data["user"]["roles"], "and its roles stay narrowed")
+        self.assertIsNone(self.me(port, f"{after.cookie_name_for(False, 'page')}={child.token}")[0]["user"], "never the page")
+        self.assertEqual(self.me(port, f"{after.cookie_name_for(False, 'page')}={page.token}")[0]["user"]["login"], APPROVER, "control")
 
     def test_a_password_of_one_character_on_the_page_and_never_an_empty_one(self) -> None:
         app, port, _stop = self.serve()
@@ -557,6 +745,43 @@ class MutationControlTests(unittest.TestCase):
             return (cached, users_file.get(cached.login)) if cached is not None else original(self, token, users_file, kind)
         self.check(CliTests, "test_logout_ends_every_session_of_the_account_and_only_of_it",
                    mock.patch.object(lasting.PersistentSessionStore, "lookup", memory_first))
+
+    def test_mutant_that_lets_a_stuck_old_session_fail_the_sign_in(self) -> None:
+        self.check(PageServerTests, "test_a_sign_in_whose_old_session_stays_is_refused",
+                   mock.patch.object(ps.SessionRoutesMixin, "_drop_old_session", lambda self, old: self.app.sessions.drop(old.token)))
+
+    def test_mutant_that_uses_the_link_before_the_old_session_ends(self) -> None:
+        self.check(PageServerTests, "test_a_login_link_whose_old_session_stays_is_refused_and_the_link_stays",
+                   mock.patch.object(ps.PrototypeApp, "link_pending", lambda self, query: False))
+
+    def test_mutant_whose_limit_removes_the_parent_of_a_new_handover(self) -> None:
+        original = lasting.PersistentSessionStore._limit_login
+        self.check(EndTests, "test_over_the_limit_a_new_handover_keeps_its_page_session",
+                   mock.patch.object(lasting.PersistentSessionStore, "_limit_login",
+                                     lambda self, login, keep, parent=None: original(self, login, keep)))
+
+    def test_mutant_whose_link_look_checks_only_the_file(self) -> None:
+        def any_file(self, query):
+            token = query[2:]
+            return ps._link_read_token_file(str(Path(ps.link_login_dir(self.link_dir)) / (ps.link_token_hash(token) + ".json"))) is not None
+        self.check(PageServerTests, "test_a_dead_login_link_ends_no_old_session", mock.patch.object(ps.PrototypeApp, "link_pending", any_file))
+
+    def test_mutant_that_trusts_a_partial_scan(self) -> None:
+        original = ps.SessionFiles.scan
+        self.check(CliTests, "test_logout_beyond_the_scan_limit_is_no_pass",
+                   mock.patch.object(ps.SessionFiles, "scan", lambda self: (original(self)[0], True)))
+
+    def test_mutant_that_skips_unreadable_files(self) -> None:
+        original = ps.SessionFiles.remove_login
+
+        def lenient(self, login, keep=None):   # the code before the review: an unreadable file is skipped, not counted
+            removed, failed = original(self, login, keep)
+            return removed, [item for item in failed if item == "(not scanned)" or self.read(item) is not None]
+        self.check(CliTests, "test_logout_with_an_unreadable_file_is_no_pass", mock.patch.object(ps.SessionFiles, "remove_login", lenient))
+
+    def test_mutant_whose_limit_takes_the_oldest_whatever_it_is(self) -> None:
+        self.check(EndTests, "test_over_the_limit_a_handed_over_session_goes_before_a_page_session",
+                   mock.patch.object(lasting.PersistentSessionStore, "_removal_order", staticmethod(lambda items: sorted(items, key=lambda i: (i[0], i[1])))))
 
     def test_mutant_with_the_old_minimum_of_a_password(self) -> None:
         self.check(PageServerTests, "test_a_password_of_one_character_on_the_page_and_never_an_empty_one",
