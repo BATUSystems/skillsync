@@ -342,6 +342,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Listę ścieżek do `git add` wypisuj jawnie**, a nie z filtra ani grepa po `git status`. Filtr łapie też
   nieśledzone pliki użytkownika, które leżą w drzewie obok pracy, i trafiają do commita. Przed commitem
   porównaj `git diff --cached --name-only` z listą kroku.
+- **Kopia repozytorium z `git archive`, zatwierdzana po nowym `git init`, gubi pliki śledzone mimo reguł ignore.** W źródle były
+  śledzone, w kopii `git add -A` je pomija, więc pomiar na kopii jest błędny. W jednorazowym katalogu, do którego rozpakowałeś
+  wyłącznie archiwum, użyj `git add -A -f`, potem porównaj `git ls-files` w kopii z `git ls-tree -r --name-only <sha>` w źródle
+  i wyjaśnij różnice (np. submoduły, `export-ignore`). `-f` tylko w takiej kopii, nigdy w repozytorium roboczym; kopii nie pushujesz.
 
 ## Dostęp do serwerów i uprawnienia
 

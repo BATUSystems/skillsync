@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Skills `agent-runtime-pitfalls` and `feature`, PL and EN:** a copy made with `git archive` and committed after `git init` loses files tracked despite ignore rules; a description of behaviour is written from the current code, not from intent or plan notes (CORE-2500-KNOWPRUNE retro P1, P2).
+
 ## [2.5.0] - 2026-12-04
 
 ### Added

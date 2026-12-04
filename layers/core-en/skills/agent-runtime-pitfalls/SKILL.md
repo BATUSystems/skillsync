@@ -342,6 +342,10 @@ fitting the environment, fix it here instead of working around it.
 - **List the paths for `git add` explicitly**, not from a filter or a grep on `git status`. A filter also catches the user's
   untracked files that lie in the tree next to the work, and they land in the commit. Before the commit
   compare `git diff --cached --name-only` with the list of the step.
+- **A repository copy made with `git archive` and committed after a fresh `git init` loses files that are tracked despite ignore rules.** In the
+  source they were tracked; in the copy `git add -A` skips them, so a measurement on the copy is wrong. In a disposable directory into which you
+  unpacked only the archive, use `git add -A -f`, then compare `git ls-files` in the copy with `git ls-tree -r --name-only <sha>` in the source
+  and explain the differences (e.g. submodules, `export-ignore`). `-f` only in such a copy, never in a working repository; you do not push the copy.
 
 ## Access to servers and permissions
 
