@@ -59,6 +59,7 @@ packages:
       - layers
       - linkage
       - maintenance
+      - project_context
       - setup_wizard
       - tools_check
       - tools_index

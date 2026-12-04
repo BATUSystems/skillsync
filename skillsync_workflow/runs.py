@@ -17,7 +17,8 @@ import time
 from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 
-from .common import load_layer_project, read_project
+from .common import read_project
+from .project_context import load_layer_project
 from . import plan_closure
 from . import protocol_tokens as tokens
 from . import layers as _layers

@@ -16,10 +16,18 @@ import time
 import unicodedata
 import yaml
 
-from . import layers as _layers
 from . import oserrors
-from .machine_config import add_layer_argument
+from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, secret_key_name, short_pairs  # noqa: F401 (re-exported)
+
+
+def __getattr__(name):
+    """The old names of `project_context`: they need the layer resolution of the generator, so they are looked up on use and
+    `common` itself imports nothing of it. Removed in 2.7.0; new code imports from `project_context`."""
+    if name in ('load_layer_project', 'as_layerset'):
+        from . import project_context
+        return getattr(project_context, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 def config_file():
@@ -47,7 +55,7 @@ def read_machine_config_yaml(path):
     except OSError:
         raise
     except Exception as exc:
-        raise _layers.LayerError(f'Machine config is not a valid YAML mapping: {path} ({type(exc).__name__})') from None
+        raise LayerError(f'Machine config is not a valid YAML mapping: {path} ({type(exc).__name__})') from None
 
 
 def _read_manifest(path, manifest_file=None):
@@ -80,14 +88,6 @@ def _read_manifest(path, manifest_file=None):
     return root, manifest
 
 
-def load_layer_project(path='.', layers=None, *, config=None, manifest_file=None):
-    """(root, manifest, LayerSet): layers from the machine config (`layer_rules` by the project path) or
-    the `--layer id=path` overrides. Raises `layers.LayerError` (BLOCKED) when nothing matches.
-    The manifest's own library setting is not read (`doctor` warns about it, K3)."""
-    root, manifest = _read_manifest(path, manifest_file)
-    return root, manifest, _layers.resolve_layers(root, layers=list(layers or []) or None, config=config)
-
-
 def read_project(path='.', manifest_file=None):
     """(root, manifest) without resolving layers: commands that never read a layer (`status`, `plan`,
     `claim`, `dispatch`, `checkpoint`...) do not depend on the machine config."""
@@ -105,17 +105,6 @@ def require_layerset(layerset, what='This function'):
         raise TypeError(f'{what} needs a LayerSet (resolve the layers with `load_layer_project`), '
                         f'got {type(layerset).__name__}')
     return layerset
-
-
-def as_layerset(library):
-    """`LayerSet` as is; a library `Path` as a one-layer `LayerSet` (`core` at that path, origin `path`,
-    no K12 checks). Only for the `Path` form of `skillsync:expand_skills` (generator entry script,
-    e.g. without the workflow package); workflow modules pass a resolved `LayerSet`."""
-    if isinstance(library, _layers.LayerSet):
-        return library
-    path = Path(library).expanduser().resolve()
-    config = _layers.parse_machine_config({}, config_file(), exists=False)
-    return _layers.LayerSet((_layers.Layer('core', 'core', path),), config, 'path')
 
 
 def safe_relative(name, label='path'):

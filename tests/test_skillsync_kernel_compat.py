@@ -5,7 +5,9 @@
 """
 import argparse
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import common, i18n, layers, limits, machine_config, maintenance  # noqa: E402
+from skillsync_workflow import cli, common, i18n, layers, limits, machine_config, maintenance  # noqa: E402
 
 
 class MachineConfigNames(unittest.TestCase):
@@ -99,6 +101,50 @@ class ProfileSkills(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaisesRegex(ValueError, 'Expected a safe profile/rule/revision identifier'):
                     maintenance._name(value)
+
+class ProjectContextNames(unittest.TestCase):
+    def test_the_old_names_of_common_are_the_objects_of_project_context(self):
+        from skillsync_workflow import project_context
+        from skillsync_workflow.common import as_layerset, load_layer_project
+        for name, imported in (('load_layer_project', load_layer_project), ('as_layerset', as_layerset)):
+            with self.subTest(name=name):
+                self.assertIs(getattr(common, name), getattr(project_context, name))
+                self.assertIs(imported, getattr(project_context, name))
+                self.assertEqual(imported.__module__, 'skillsync_workflow.project_context')
+                self.assertNotIn(name, vars(common), 'resolved on every read, never stored in `common`')
+
+    def test_read_project_did_not_move(self):
+        from skillsync_workflow import project_context
+        self.assertEqual(common.read_project.__module__, 'skillsync_workflow.common')
+        self.assertIn('read_project', vars(common))
+        self.assertFalse(hasattr(project_context, 'read_project'))
+
+    def test_another_missing_name_is_still_an_attribute_error(self):
+        with self.assertRaisesRegex(AttributeError, "module 'skillsync_workflow.common' has no attribute 'no_such_name'"):
+            common.no_such_name
+
+    def test_importing_common_loads_neither_layers_nor_project_context(self):
+        """A fresh process: this one has both loaded. The second half shows that the probe sees them once an old name is read."""
+        code = ('import sys\n'
+                'sys.path.insert(0, sys.argv[1])\n'
+                'import skillsync_workflow.common as common\n'
+                "names = ('skillsync_workflow.layers', 'skillsync_workflow.project_context')\n"
+                'print([name in sys.modules for name in names])\n'
+                'common.load_layer_project\n'
+                'print([name in sys.modules for name in names])\n')
+        done = subprocess.run([sys.executable, '-I', '-c', code, str(ROOT)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.splitlines(), ['[False, False]', '[True, True]'])
+
+    def test_skill_expansion_of_a_path_works_without_project_context(self):
+        """`cli.expand_skills` without the module (an entry script next to an older package) reads the directory names only."""
+        with tempfile.TemporaryDirectory(prefix='skillsync-compat-') as directory:
+            skills = Path(directory) / 'skills'
+            (skills / 'alpha').mkdir(parents=True)
+            with mock.patch.dict(sys.modules, {'skillsync_workflow.project_context': None}):
+                self.assertEqual(cli.expand_skills(['al*'], skills, {}), ['alpha'])
+                with self.assertRaisesRegex(ValueError, 'Skill profiles require the skillsync_workflow package'):
+                    cli.expand_skills([], skills, {}, {'workflow': {'skill_profiles': {'selected': ['x']}}})
 
 
 if __name__ == '__main__':

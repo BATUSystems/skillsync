@@ -7,8 +7,9 @@ import re
 import tempfile
 import uuid
 import yaml
-from .common import (_name, add_project_arguments, changed_files, emit, layer_file, load_layer_project,
+from .common import (_name, add_project_arguments, changed_files, emit, layer_file,
                      matches, read_yaml, resolve_profile_skills, strings, workflow_config)
+from .project_context import load_layer_project
 from .pathfmt import posix
 from .quality import _locks, plan_validation, run_validation
 from .storage import read_json, state_path, write_json

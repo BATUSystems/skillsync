@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import yaml
 from . import i18n
-from .common import add_project_arguments, load_layer_project, redact
+from .common import add_project_arguments, redact
+from .project_context import load_layer_project
 from .pathfmt import posix
 from .quality import knowledge_is_listed, knowledge_locations
 

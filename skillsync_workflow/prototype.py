@@ -34,7 +34,8 @@ import unicodedata
 import time
 import urllib.parse
 import yaml
-from .common import append_missing_lines, contained, emit, file_lines, load_layer_project, read_machine_config_yaml, read_project, require_layerset
+from .common import append_missing_lines, contained, emit, file_lines, read_machine_config_yaml, read_project, require_layerset
+from .project_context import load_layer_project
 from .pathfmt import posix
 from . import layers as _layers
 from . import i18n
