@@ -1,7 +1,7 @@
 ---
 title: 'Kopia manifestu w worktree sprawia, że usługa watch linkuje worktree'
 tags: [skillsync, worktree, watch, manifest, doctor, dispatch]
-paths: ['skillsync', 'skillsync-ctl', 'skillsync_workflow/quality.py']
+paths: ['skillsync-ctl', 'skillsync_workflow/quality.py']
 source: '.skillsync/runs/2026-11-03-prototype-cli (P2-prototype-cli, 2026-11-04): logs/baseline-doctor.json (73 findings) vs logs/final-doctor-1.json (5); AGENTS.md i CLAUDE.md w worktree z 00:19; decyzja Dyspozytora D9'
 verified: 2026-11-04
 ---

@@ -1,7 +1,6 @@
 ---
 title: Glosariusz domenowy Skillsync (słownik warstw, strażnika i workflow)
 tags: [terminology, skillsync, layers, leakguard, workflow, prototype]
-paths: ['skillsync', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard.py', 'skillsync_workflow/common.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py']
 source: "Spec i plan zadania (poza rdzeniem; Terminologia domenowa, K1–K15, Kontrakty); AGENTS.md (podumysły); skillsync_workflow/layers.py (`match_rule`, `LayerSet`); spec CORE-2100-MILESTONE"
 verified: 2026-12-01
 ---

@@ -51,7 +51,9 @@ GUARDS = ('test_skillsync_repo_hygiene', 'test_skillsync_packaging', 'test_skill
           # reads every source file of the product and the hooks without importing most of them: no other rule selects it
           'test_skillsync_language_guard',
           # the package map must name every module of the product: a change that only adds a module selects it by no other rule
-          'test_skillsync_import_graph')
+          'test_skillsync_import_graph',
+          # `route` of each package's sample module: a code change that moves or removes a sample selects it by no other rule
+          'test_skillsync_package_knowledge')
 # Sources of the generated `link` artefacts and the tests that run `link` through a subprocess and compare its output (a baseline, tracked links):
 # they name no product file, so the import/path/literal rules see them only by accident.
 ARTEFACT_SOURCES = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/common.py',

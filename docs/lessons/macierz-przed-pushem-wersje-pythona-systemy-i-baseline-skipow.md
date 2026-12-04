@@ -1,7 +1,7 @@
 ---
 title: "Trzy czerwone obroty CI 1.4.1: macierz przed pushem (Python 3.11, Windows 3.13, macOS, check_skips na logach wszystkich systemów)"
 tags: [skillsync, ci, windows, macos, python, tests, skips, process]
-paths: ['tests/test_skillsync_runs_rooted.py', 'tests/test_skillsync_isabs.py', 'tests/skip-baseline.json', 'scripts/check_skips.py', 'skillsync_workflow/fsutil.py', 'library/hooks/guard-commands.py']
+paths: ['tests/test_skillsync_runs_rooted.py', 'tests/test_skillsync_isabs.py', 'tests/skip-baseline.json', 'scripts/check_skips.py', 'skillsync_workflow/fsutil.py']
 source: 'wydanie 1.4.1: PR #70 (Python 3.11), run e2c0189 (Windows 3.13, isabs), run 907bd78 (macOS, kategoria skipa)'
 verified: 2026-11-15
 ---

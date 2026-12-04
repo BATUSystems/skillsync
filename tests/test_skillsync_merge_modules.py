@@ -71,6 +71,7 @@ BASE = {
     'tests/test_skillsync_language_guard.py': '',
     'tests/test_skillsync_packaging.py': '',
     'tests/test_skillsync_import_graph.py': '',
+    'tests/test_skillsync_package_knowledge.py': '',
 }
 
 
@@ -247,6 +248,7 @@ class MergeModules(unittest.TestCase):
         code, result, err = self.repo.select(self.base)
         self.assertEqual(code, 0, err)
         self.assertEqual(modules(result)['tests.test_skillsync_import_graph'], ['guard: fixed guard set'])
+        self.assertEqual(modules(result)['tests.test_skillsync_package_knowledge'], ['guard: fixed guard set'])
 
     def test_helper_change_selects_importers_and_path_rule(self):
         self.repo.write({'tests/helpers.py': 'X = 1\n', 'tests/test_skillsync_uses_helper.py': 'import helpers\n',

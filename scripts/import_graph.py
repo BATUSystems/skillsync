@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Import graph of `skillsync_workflow` against the package map (`scripts/packages.yaml`): a report of the package boundaries.
+"""Import graph of `skillsync_workflow` against the package map (`scripts/packages.yaml`): a report of the package boundaries and of
+the knowledge that routes to each package.
 
     python scripts/import_graph.py                                      # Markdown summary on stdout
     python scripts/import_graph.py --json                               # the report as JSON (`schema: 1`) on stdout
@@ -16,12 +17,17 @@ An edge is lazy when at least one of its imports is not a direct statement of th
 class, `try`, `if`),
 or comes from `lazy_module`. A violating edge goes from a package to one listed lower in the map; it fails the script only for a package
 listed in `strict`.
+Knowledge (`knowledge` of the report): the records of `docs/domain/index.yaml` and `docs/lessons/index.yaml` of the repository (no layer
+lessons) that `paths` give for ONE module file, as `route` would, without the `load: bootstrap` records. Per package: median and maximum
+of their bytes (CRLF counted as LF), the file of the maximum, the files over `knowledge.max_bytes` of the map, and the modules that no
+record names (a pattern that matches every module does not count). Report only: nothing here changes the exit code.
 Exit codes: 0 = report; 1 = a module in no package or in more than one, or a violating edge of a `strict` package (the report is still
-written); 2 = unusable input (usage, map, parse error, unwritable output). Standard library and PyYAML."""
+written); 2 = unusable input (usage, map, knowledge index, parse error, unwritable output). Standard library and PyYAML."""
 import argparse
 import ast
 import fnmatch
 import json
+import statistics
 import sys
 from collections import Counter
 from pathlib import Path
@@ -35,14 +41,28 @@ SCHEMA = 1
 MAP_VERSION = 1
 LAZY_MODULE = 'lazy_module'
 IMPORT_MODULE = 'import_module'
+KNOWLEDGE_INDEXES = (('docs/domain', 'entries'), ('docs/lessons', 'lessons'))
 
 
 class InputError(RuntimeError):
     pass
 
 
+def check_knowledge(path, item):
+    """The optional `knowledge` of a package: `sample` (a module name), `expect` (record paths) and `max_bytes` (the budget)."""
+    knowledge = item.get('knowledge')
+    if knowledge is None:
+        return
+    expect = knowledge.get('expect') if isinstance(knowledge, dict) else None
+    if not (isinstance(knowledge, dict) and isinstance(knowledge.get('sample'), str) and isinstance(expect, list) and expect
+            and all(isinstance(record, str) and record for record in expect)
+            and type(knowledge.get('max_bytes')) is int and knowledge['max_bytes'] > 0):
+        raise InputError(f'{path}: package {item["id"]}: `knowledge` needs `sample` (a module), `expect` (a nonempty list of record paths) '
+                         'and `max_bytes` (a positive integer)')
+
+
 def load_map(path):
-    """`{'strict': [ids], 'packages': [{'id': ..., 'modules': [patterns]}]}`; other keys of a package are left to their readers."""
+    """`{'strict': [ids], 'packages': [{'id': ..., 'modules': [patterns], 'knowledge': {...}}]}`; `knowledge` is optional."""
     try:
         data = yaml.safe_load(Path(path).read_text(encoding='utf-8-sig'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
@@ -61,6 +81,7 @@ def load_map(path):
             raise InputError(f'{path}: package {item["id"]}: `modules` must be a nonempty list of names or patterns')
         if item['id'] in ids:
             raise InputError(f'{path}: package id {item["id"]} is used twice')
+        check_knowledge(path, item)
         ids.append(item['id'])
     strict = data.get('strict', [])
     if not isinstance(strict, list) or not all(isinstance(name, str) and name in ids for name in strict):
@@ -273,6 +294,68 @@ def assign(modules, packages):
     return owner, unassigned, duplicated, unused
 
 
+def matches(path, patterns):
+    """The rule of `route` (`skillsync_workflow.common.matches`; copied because the analysed package is never imported, a test compares both)."""
+    return any(fnmatch.fnmatchcase(path, pattern) or (pattern.startswith('**/') and fnmatch.fnmatchcase(path, pattern[3:])) for pattern in patterns)
+
+
+def load_records(repo):
+    """The records of the repository's knowledge indexes: `{'path', 'paths', 'bootstrap', 'bytes'}`; a missing index gives none."""
+    records = []
+    for directory, key in KNOWLEDGE_INDEXES:
+        index = Path(repo) / directory / 'index.yaml'
+        if not index.exists():
+            continue
+        try:
+            data = yaml.safe_load(index.read_text(encoding='utf-8-sig'))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+            raise InputError(f'cannot read the knowledge index {directory}/index.yaml: {error}')
+        entries = data.get(key, []) if isinstance(data, dict) else None
+        if not isinstance(entries, list):
+            raise InputError(f'{directory}/index.yaml: a mapping with the list `{key}` is required')
+        for entry in entries:
+            name = entry.get('path') if isinstance(entry, dict) else None
+            patterns = entry.get('paths', []) if isinstance(entry, dict) else None
+            if not isinstance(name, str) or Path(name).is_absolute() or '..' in Path(name).parts \
+                    or not isinstance(patterns, list) or not all(isinstance(pattern, str) for pattern in patterns):
+                raise InputError(f'{directory}/index.yaml: every record needs a relative `path` and `paths` as a list of texts')
+            try:
+                size = len((Path(repo) / directory / name).read_bytes().replace(b'\r\n', b'\n'))
+            except OSError as error:
+                raise InputError(f'cannot read the record {directory}/{name}: {error}')
+            records.append({'path': f'{directory}/{name}', 'paths': patterns, 'bootstrap': entry.get('load') == 'bootstrap', 'bytes': size})
+    return records
+
+
+def knowledge_report(repo, packages, owner, lines):
+    """Bytes of knowledge per module file, budget excesses and the modules no record names, package by package."""
+    files = {name: path.relative_to(repo).as_posix() for name, path in find_modules(repo).items()}
+    records = [record for record in load_records(repo) if not record['bootstrap']]
+    general = {pattern for record in records for pattern in record['paths'] if all(matches(file, [pattern]) for file in files.values())}
+    result, covered_total = [], 0
+    for package in packages:
+        own = sorted((name for name in files if owner.get(name) == package['id']), key=files.get)
+        cost, without = {}, []
+        for name in own:
+            cost[files[name]] = sum(record['bytes'] for record in records if matches(files[name], record['paths']))
+            if not any(matches(files[name], [pattern for pattern in record['paths'] if pattern not in general]) for record in records):
+                without.append(short(name))
+        covered_total += len(own) - len(without)
+        setting = package.get('knowledge')
+        budget = setting['max_bytes'] if setting else None
+        worst = max(cost, key=cost.get, default=None)
+        largest = max(own, key=lambda name: lines[name], default=None)
+        result.append({'id': package['id'], 'modules': len(own), 'modules_with_record': len(own) - len(without),
+                       'budget': budget, 'median_bytes': int(statistics.median(cost.values())) if cost else 0,
+                       'max_bytes': cost[worst] if worst else 0, 'max_file': worst,
+                       'over_budget': [{'file': file, 'bytes': size} for file, size in cost.items() if budget is not None and size > budget],
+                       'without_record': without,
+                       'sample': setting['sample'] if setting else None,
+                       'sample_in_package': setting['sample'] in {short(name) for name in own} if setting else None,
+                       'largest_module': short(largest) if largest else None})
+    return {'modules': len(owner), 'modules_with_record': covered_total, 'packages': result}
+
+
 def build_report(repo, package_map):
     graph = build_graph(repo)
     edges, lines = graph['edges'], graph['lines']
@@ -314,6 +397,7 @@ def build_report(repo, package_map):
         'unassigned': unassigned,
         'duplicated': duplicated,
         'unused_patterns': unused,
+        'knowledge': knowledge_report(repo, packages, owner, lines),
     }
 
 
@@ -343,6 +427,20 @@ def summary(report):
     out += [f'| {item["from_package"]} | {item["to_package"]} | {item["count"]} |' for item in report['violations_by_pair']]
     out += ['', f'Unresolved dynamic imports (no edge): {len(report["unresolved"])}', '']
     out += [f'- `{item["file"]}:{item["line"]}`: `{item["expression"]}`' for item in report['unresolved']]
+    knowledge = report['knowledge']
+    out += ['', '## Knowledge per package (bytes of the records one module file routes to)', '',
+            f'Modules named by a record: {knowledge["modules_with_record"]} of {knowledge["modules"]}', '',
+            '| Package | Budget | Median | Maximum | File of the maximum | Over budget | Without a record |', '|---|---|---|---|---|---|---|']
+    out += [f'| {item["id"]} | {item["budget"] if item["budget"] is not None else "none"} | {item["median_bytes"]} | {item["max_bytes"]} | '
+            f'{item["max_file"] or "none"} | {len(item["over_budget"])} | {len(item["without_record"])} |' for item in knowledge['packages']]
+    out += ['']
+    out += [f'- over budget ({item["id"]}): `{excess["file"]}` {excess["bytes"]} > {item["budget"]}'
+            for item in knowledge['packages'] for excess in item['over_budget']]
+    out += [f'- without a record ({item["id"]}): {", ".join(item["without_record"])}' for item in knowledge['packages'] if item['without_record']]
+    out += [f'- the sample of {item["id"]} ({item["sample"]}) is not a module of the package'
+            for item in knowledge['packages'] if item['sample_in_package'] is False]
+    out += [f'- the sample of {item["id"]} ({item["sample"]}) is no longer its largest module ({item["largest_module"]})'
+            for item in knowledge['packages'] if item['sample_in_package'] and item['sample'] != item['largest_module']]
     failed = problems(report)
     if failed:
         out += ['', '### Failures', ''] + [f'- {message}' for message in failed]
