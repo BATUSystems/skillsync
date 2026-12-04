@@ -17,6 +17,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
   `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
   required, and `skillsync` does not use the module; installing and running it does not change.
+- **Package map and import graph** (CORE-2600-M0A): `scripts/packages.yaml` assigns every module of `skillsync_workflow` to one logical package, and `scripts/import_graph.py` reports the import edges between them, including lazy imports (`lazy_module`, `importlib.import_module` with a name written in the call), the upward edges between packages, the largest strongly connected component and the knowledge each package routes to. The script reads the sources with `ast` and does not import them; it is developer tooling only, so the CLI, its formats and its exit codes are unchanged. CI runs it in a separate `boundaries` job that uploads the `import-graph` artifact; the job is not a required check. The map is tested in `GUARDS`: a module in no package or in two fails the test.
+- **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
+
+### Changed
+
+- **Records of the repository's own knowledge** (`docs/domain`, `docs/lessons`): `paths` of general records now name the modules they describe, so `route` for some modules (for example `cli.py`) no longer returns records that only mention them. Such records are still returned by topic (`--topic`). The routing rules and the budgets of the manifest are unchanged.
 
 ## [2.5.0] - 2026-12-04
 

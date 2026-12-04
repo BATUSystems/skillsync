@@ -1,7 +1,7 @@
 ---
 title: Własność artefaktów generowanych w projektach
 tags: [skillsync, artifacts, ownership, link, boundary, permissions]
-paths: ['skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
+paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
 source: odczyt skillsync (place, prune_managed, write_managed_text, build_*) 2026-10-02; boundary.py, cli.py (place, prune_managed, build_claude_mcp, ensure_gitignore), tests/test_skillsync_link_boundary.py 2026-11-30; guardhook.py (find_secret_block, is_generated_rule), hooksync.py (apply_secret_rules, write_settings), tests/test_skillsync_secret_rules.py 2026-12-01
 verified: 2026-12-01
 ---

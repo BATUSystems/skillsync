@@ -16,7 +16,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-headless/` | wspólny rdzeń opakowań `claude` i zadania nieinteraktywne `claude -p` (audyt wydania, dryf dokumentacji), patrz „Zadania nieinteraktywne” |
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
-| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py` i `sync_proto_i18n.py`) |
+| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py` i `sync_proto_i18n.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
 | `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet, pusty, produkt go nie importuje; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
@@ -169,6 +169,67 @@ fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zm
 `python3 -m unittest $(python3 scripts/merge_modules.py --base <baza> --head <sha> --names)`. Analiza czyta drzewo robocze, więc checkout musi być `--head` (inaczej kod 2); diff liczony od merge-base. Usunięty lub przemianowany moduł produktu wybiera testy, które go importują albo nazywają. Zmiany samych dokumentów (`docs/`, `CHANGELOG.md`) wybierają tylko strażników, bo nie mają odwzorowania na moduły; ich treści pilnują strażnicy dokumentacji z `GUARDS`. Zestaw to dolna granica, nie zastępuje pełnego
 biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie). Szeroko
 importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
+
+### Granice pakietów (`scripts/import_graph.py`, `scripts/packages.yaml`)
+
+`scripts/packages.yaml` (`version: 1`) przypisuje każdy moduł `skillsync_workflow` do dokładnie jednego pakietu logicznego. Kolejność
+pakietów na liście to warstwy: moduł może importować swój pakiet i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca.
+Opis pojęć i stan mapy: [pakiety i mapa wiedzy](domain/pakiety-i-mapa-wiedzy.md).
+
+Uruchomienie (z korzenia repo, tylko odczyt, bez importowania badanego kodu, wymaga PyYAML):
+
+- `python3 scripts/import_graph.py` raport w Markdownie na stdout;
+- `python3 scripts/import_graph.py --json` raport JSON (`schema: 1`) na stdout;
+- `python3 scripts/import_graph.py --output graph.json --summary graph.md` oba pliki naraz (tak robi CI);
+- `--repo <katalog>` i `--map <plik>` wskazują inną kopię repo lub mapę.
+
+Kody wyjścia:
+
+- `0`: raport; krawędzie łamiące z pakietów spoza `strict` nie zmieniają kodu;
+- `1`: moduł w żadnym pakiecie albo w dwóch, albo naruszenie krawędzi z pakietu z `strict`; raport jest zapisany, a komunikaty idą na stderr;
+- `2`: błąd użycia, mapy, indeksu wiedzy, parsowania pliku albo zapisu wyjścia.
+
+Nowy moduł: dopisz jego nazwę (względną wobec `skillsync_workflow`, bez prefiksu; wzorce fnmatch) do pakietu, do którego
+należy według warstw. Brak przypisania albo drugi pakiet to czerwony `test_skillsync_import_graph` z komunikatem, co dopisać.
+Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` obejmującym ten moduł.
+
+Pola:
+
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś lista jest pusta.
+- `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
+- `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
+- `knowledge.max_bytes`: budżet bajtów rekordów jednego pliku modułu pakietu (bez bootstrapu). Tylko raport: przekroczenie
+  widać w sekcji „Knowledge per package” streszczenia (kolumna „Over budget” i wiersze „over budget”) i nie zmienia kodu wyjścia. Wartość początkowa to pomiar zaokrąglony w górę do 8 KiB.
+
+Krawędź i flaga `lazy`:
+
+- krawędź to para modułów (bez pętli na sobie), a `lazy` oznacza, że przynajmniej jeden z jej importów jest leniwy;
+- import jest leniwy, gdy nie jest bezpośrednią instrukcją ciała modułu: stoi w funkcji, lambdzie, klasie, `try` albo `if` na poziomie modułu;
+  import w `try`/`if` na górze pliku jest więc leniwy, a krawędź mająca import na górze i w funkcji jest leniwa;
+- krawędź z `lazy_module(...)` jest zawsze leniwa;
+- `importlib.import_module(...)` daje krawędź, gdy nazwa jest zapisana w wywołaniu: literał albo `__name__`/`__package__` z literalną końcówką
+  (nazwa względna wymaga argumentu `package` zapisanego tak samo).
+
+Nierozpoznane importy dynamiczne: wywołanie z nazwą ze zmiennej, albo z nazwą wewnątrz pakietu, która nie jest modułem, nie daje krawędzi
+i trafia do `unresolved` (plik, linia, wyrażenie) oraz do sekcji „Unresolved dynamic imports” streszczenia. Wywołania z nazwą spoza
+`skillsync_workflow` są pomijane. Lista nie zmienia kodu wyjścia. Dziś trzy wpisy: dispatcher `__init__.py`, `lazymod.py`
+i wykrywanie adapterów w `test_adapters/__init__.py`.
+
+Test `test_skillsync_package_knowledge` (w `GUARDS`) czerwony:
+
+1. Przeczytaj komunikat: brakujący rekord z `expect`, rekord `load: bootstrap` w `expect`, `sample` poza pakietem, budżet w raporcie
+   różny od mapy, `paths` we frontmatterze różne od indeksu albo rekord, którego jedyną ścieżką jest launcher `skillsync`.
+2. Sprawdź `skillsync route . --files skillsync_workflow/<sample>.py`: czy zwraca rekord. Jeśli nie, popraw `paths` rekordu w
+   `docs/*/index.yaml` (i we frontmatterze, bo test sprawdza zgodność). Nie usuwaj rekordu z `expect` tylko po to, by test przeszedł.
+3. Zmiana budżetu to zmiana mapy: w tym samym commicie z uzasadnieniem w opisie zmiany. Nie zmieniaj `sample` bez potrzeby.
+
+CI: zadanie `boundaries` w `.github/workflows/ci.yml` uruchamia `scripts/import_graph.py` (Ubuntu, PyYAML w wersji z workflow) i wgrywa
+artefakt `import-graph` (`import-graph.json`, `import-graph.md`) także po kodzie `1`. Streszczenie idzie do `GITHUB_STEP_SUMMARY`.
+Zadanie kończy się błędem przy kodach `1` i `2`. Nie należy do agregatu `tests` ani do wymaganych kontroli scalania: sprawdzaj to
+odczytem rulesetu (`gh api repos/<owner>/<repo>/rulesets`), nie zakładaj tego. Zadanie nie biegnie na pushu gałęzi roboczej, więc dowód z artefaktem daje draft PR.
+
+Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph` (kompletność mapy, każdy moduł w jednym pakiecie) i
+`test_skillsync_package_knowledge` (`route` dla `sample` każdego pakietu). Oba biegną przy każdym scalaniu, także gdy zmiana tylko dodaje moduł.
 
 ### Pomiary w dokumentacji
 

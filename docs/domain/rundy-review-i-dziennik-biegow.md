@@ -1,7 +1,7 @@
 ---
 title: 'Rundy review i dziennik biegów podumysłów: polecenia review-round i agent-run, numeracja z plików, pole reviewRounds'
 tags: [skillsync, review, review-round, agent-run, agents-jsonl, dashboard, status, doctor]
-paths: ['skillsync_workflow/agent_runs.py', 'skillsync_workflow/review_rounds.py', 'skillsync_workflow/status.py', 'skillsync_workflow/quality.py', 'library/skills/feature/**', 'tests/test_skillsync_agent_runs.py', 'tests/test_skillsync_review_round*.py', 'tests/test_skillsync_review_rounds_status.py']
+paths: ['skillsync_workflow/agent_runs.py', 'skillsync_workflow/review_rounds.py', 'skillsync_workflow/status.py', 'skillsync_workflow/quality.py', 'library/skills/feature/**', 'tests/test_skillsync_agent_runs.py', 'tests/test_skillsync_review_round*.py', 'tests/test_skillsync_review_rounds_status.py', 'skillsync_workflow/dashboard_agents.py']
 source: 'spec i plan CORE-1150-N16R (23.11.2026; rozpoznanie przebiegów 22–23.11: od 22.11 żadnego raportu review w przebiegach), kod i testy jak w polu paths'
 verified: 2026-11-23
 ---

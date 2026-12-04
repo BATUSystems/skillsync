@@ -3,7 +3,7 @@ lessons:
   - path: limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar.md
     title: "Test wydajności haka: licz pracę (wywołania realpath, lstat), nie zegar; test z zegarem zielony na Linuksie może być czerwony na Windows"
     tags: [skillsync, hooks, guard, windows, performance, tests, realpath]
-    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py']
+    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py', 'tests/time_scale.py', 'tests/test_skillsync_closure.py', 'tests/test_skillsync_guard_tests_hook.py', 'tests/test_skillsync_hook_session_context.py']
   - path: nowa-regula-haka-macierz-wariantow-tej-samej-klasy.md
     title: "Nowa reguła haka bezpieczeństwa: testuj bliskie warianty tej samej klasy (znana zmienna, limity, ogromne liczby), nie tylko przypadek z raportu"
     tags: [skillsync, hooks, guard, secrets, review, tests, fail-open]
@@ -39,7 +39,7 @@ lessons:
   - path: hook-stop-sprawdzaj-na-zywo.md
     title: "Stop hook sprawdzaj w prawdziwym Claude Code: testy i przeglądy nie widzą jego środowiska"
     tags: [workflow, hook, claude-code, testy]
-    paths: ['library/hooks/check-closure.py', 'skillsync', 'tests/test_skillsync_closure.py']
+    paths: ['library/hooks/check-closure.py', 'tests/test_skillsync_closure.py']
   - path: instrukcje-procesu-sprawdzaj-historia-pr.md
     title: "Instrukcja procesu zestarzała się bez sygnału: przed oparciem na niej automatu sprawdź historię PR-ów"
     tags: [workflow, proces, pr, azure, agent-flow]
@@ -51,11 +51,11 @@ lessons:
   - path: testy-node-i-mutacje-podumyslow-w-tmp.md
     title: "Wspólny /tmp psuje cudze biegi testów (prywatny TMPDIR dla każdego biegu), a test zależny od node po cichu się pomija"
     tags: [skillsync, tests, testing, agents, tmp, tmpdir, concurrency, flaky, mutation, node, nvm, prototype]
-    paths: ['tests/test_skillsync_knowledge_init.py', 'tests/test_skillsync_prototype_engine.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_restore.py', 'tests/fixtures/prototype/engine-v2/SOURCE.md']
+    paths: ['tests/test_skillsync_knowledge_init.py', 'tests/test_skillsync_prototype_engine.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_restore.py', 'tests/fixtures/prototype/engine-v2/SOURCE.md', 'tests/test_skillsync_prototype.py']
   - path: manifest-w-worktree-uruchamia-watch.md
     title: "Kopia manifestu w worktree sprawia, że usługa watch linkuje worktree"
     tags: [skillsync, worktree, watch, manifest, doctor, dispatch]
-    paths: ['skillsync', 'skillsync-ctl', 'skillsync_workflow/quality.py']
+    paths: ['skillsync-ctl', 'skillsync_workflow/quality.py']
   - path: checkpointy-obowiazkowe-i-domkniecie-kroku.md
     title: "Bez obowiązkowych checkpointów pętla samodoskonalenia jest ślepa, a błędny zapis rekordu psuje klasę przebiegu"
     tags: [skillsync, checkpoint, retro, workflow, evidence, dispatch]
@@ -191,7 +191,7 @@ lessons:
   - path: kontrola-zgodnosci-blokow-tokenow-porownuje-wartosci.md
     title: "Kontrola zgodności dwóch bloków tokenów musi porównywać wartości, nie tylko zbiór nazw"
     tags: [prototype, theme, tokens, dark-mode, check-tokens, e2e, no-js]
-    paths: ['tests/test_skillsync_prototype_library.py', 'tests/test_skillsync_prototype_e2e.py', 'tests/e2e/prototype/**', 'tests/fixtures/prototype/check-tokens/**']
+    paths: ['tests/test_skillsync_prototype_library.py', 'tests/test_skillsync_prototype_e2e.py', 'tests/e2e/prototype/**', 'tests/fixtures/prototype/check-tokens/**', 'library/skills/prototype/scripts/theme_check.py', 'tests/test_skillsync_theme_check.py']
   - path: datetime-astimezone-przepelnienie-obce-dane.md
     title: "datetime.astimezone rzuca OverflowError na krańcach zakresu: parser obcych danych mapuje go na ValueError"
     tags: [skillsync, python, datetime, retro, parsing, tests]

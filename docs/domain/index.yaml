@@ -11,7 +11,7 @@ entries:
   - path: artifact-ownership.md
     title: Własność artefaktów generowanych w projektach
     tags: [skillsync, artifacts, ownership, link, boundary, permissions]
-    paths: ['skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
+    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/boundary.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync*.py']
   - path: dispatch-pulse.md
     title: "Puls dyspozytora: żywy scenariusz 21.11 (pętla /loop, flaga na dispatch, powiadomienia), czego nie sprawdzono"
     tags: [skillsync, dispatch, pulse, loop, claude-code, disable-model-invocation]
@@ -31,19 +31,19 @@ entries:
   - path: skill-expansion.md
     title: Rozwijanie listy skilli (alias, towarzysze, tagi, profile)
     tags: [skillsync, skills, feature, expansion]
-    paths: ['skillsync', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py']
+    paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py']
   - path: config-resolution.md
     title: "Rozwiązywanie configu maszyny, warstw, katalogów danych i listy projektów"
     tags: [skillsync, configuration, layers, library]
-    paths: ['skillsync', 'skillsync_workflow/common.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
+    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
   - path: layers.md
     title: "Warstwy generatora: core, org, personal, layer.yaml, layer_rules, LayerSet, kompozyty, _base.d, kody layers check"
     tags: [skillsync, layers, configuration, composition, isolation, push, versioning]
-    paths: ['skillsync_workflow/layers.py', 'skillsync_workflow/setup_wizard.py', 'install.sh', 'skillsync', 'skillsync_workflow/common.py', 'skillsync_workflow/quality.py', 'skillsync-windows.ps1', 'tests/test_skillsync_layers*.py', 'tests/test_skillsync_setup.py', 'tests/test_skillsync_install_sh.py']
+    paths: ['skillsync_workflow/layers.py', 'skillsync_workflow/setup_wizard.py', 'install.sh', 'skillsync_workflow/common.py', 'skillsync_workflow/quality.py', 'skillsync-windows.ps1', 'tests/test_skillsync_layers*.py', 'tests/test_skillsync_setup.py', 'tests/test_skillsync_install_sh.py', 'skillsync_workflow/translations.py']
   - path: leakguard.md
     title: "Strażnik wycieków (leakguard): identity.yaml, patterns.yaml, coverage, klasy ścieżek, hooki, pełne ścieżki w raporcie (D71)"
     tags: [skillsync, leakguard, leakcheck, security, identity, coverage, hooks, privacy]
-    paths: ['skillsync_workflow/leakguard.py', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/leakguard-suffixes-pl.txt', 'skillsync_workflow/layers.py', 'skillsync', 'tests/test_skillsync_leakguard*.py']
+    paths: ['skillsync_workflow/leakguard.py', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/leakguard-suffixes-pl.txt', 'skillsync_workflow/layers.py', 'tests/test_skillsync_leakguard*.py', 'skillsync_workflow/attribution.py', 'skillsync_workflow/data/attribution-patterns.json', 'library/hooks/guard-commands.py', 'tests/test_skillsync_attribution.py']
   - path: glossary.md
     title: Glosariusz domenowy Skillsync (słownik warstw, strażnika i workflow)
     tags: [terminology, skillsync, layers, leakguard, workflow]
@@ -51,15 +51,15 @@ entries:
   - path: generated-instructions.md
     title: Instrukcje generowane (CLAUDE.md, AGENTS.md, copilot-instructions.md) i push
     tags: [skillsync, instructions, claude, codex, push]
-    paths: ['skillsync']
+    paths: ['skillsync_workflow/cli.py']
   - path: statuses-and-exit-codes.md
     title: Statusy, kody wyjścia i semantyka doctor
     tags: [skillsync, doctor, workflow, exit-codes]
-    paths: ['skillsync', 'skillsync_workflow/**']
+    paths: ['skillsync_workflow/catalog.py', 'skillsync_workflow/claims.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/cli_help.py', 'skillsync_workflow/common.py', 'skillsync_workflow/completion.py', 'skillsync_workflow/completion_install.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_detach.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/delivery.py', 'skillsync_workflow/delivery_mode.py', 'skillsync_workflow/dispatch_state.py', 'skillsync_workflow/e2e.py', 'skillsync_workflow/environment.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/knowledge.py', 'skillsync_workflow/language_cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard.py', 'skillsync_workflow/maintenance.py', 'skillsync_workflow/milestone_check.py', 'skillsync_workflow/milestone_cli.py', 'skillsync_workflow/milestone_source.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/plan_closure.py', 'skillsync_workflow/plan_format.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/repomap.py', 'skillsync_workflow/retro.py', 'skillsync_workflow/retro_scan.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/selection.py', 'skillsync_workflow/servers.py', 'skillsync_workflow/setup_wizard.py', 'skillsync_workflow/skill_frontmatter.py', 'skillsync_workflow/spec_snapshot.py', 'skillsync_workflow/status.py', 'skillsync_workflow/test_run.py', 'library/skills/prototype/scripts/theme_check.py']
   - path: state-and-runtime-dirs.md
     title: Stan lokalny (.github/.skillsync-state.json, .skillsync/)
     tags: [skillsync, state, runs, dispatch]
-    paths: ['skillsync', 'skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/milestone_tracker.py']
+    paths: ['skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/selection.py']
   - path: dispatch-manifest-section.md
     title: Sekcja dispatch manifestu
     tags: [skillsync, dispatch, manifest]
@@ -95,7 +95,7 @@ entries:
   - path: prototype-comments-server.md
     title: "Wspólne komentarze prototypów: serwer, dziennik v2, użytkownicy, iteracje, przywracanie, akceptacja i bramka"
     tags: [skillsync, prototype, comments, server, journal, users, security, glossary, iterations, restore, merge, acceptance, gate, writing]
-    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_writing*.py']
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_writing*.py', 'tests/test_skillsync_prototype_login_link.py', 'scripts/sync_proto_i18n.py', 'skillsync_workflow/data/i18n/*.proto.json', 'tests/test_skillsync_proto_i18n.py', 'tests/test_skillsync_proto_generator_i18n.py']
   - path: prototype-acceptance-word.md
     title: "Akceptacja prototypu słowem w czacie sesji: oferta, kod treści, znacznik, kto przyjmuje słowo i czym różni się od słów zgody GO/CP"
     tags: [skillsync, prototype, acceptance, consent, chat, security, terminology, gate]
@@ -115,11 +115,11 @@ entries:
   - path: test-run-rozpoznanie-narzedzia-i-liczniki-karmy.md
     title: "`test-run`: kolejność rozpoznawania narzędzia (`detect_tool`), reguła linii `Executed` Karmy, kody wyjścia i ślad przebiegu"
     tags: [skillsync, test-run, detect-tool, karma, counts, hooks, exit-codes, kody-wyjscia]
-    paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py']
+    paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
   - path: dashboard-server.md
     title: "Serwer strony statusu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2)"
     tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history]
-    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py']
+    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard_tests.py', 'tests/test_skillsync_prototype_approver.py']
   - path: run-classes.md
     title: Klasy przebiegów, final, kandydaci zmian (metrics --classify, retro)
     tags: [skillsync, workflow, retro, classify, checkpoints, runs]
@@ -131,7 +131,7 @@ entries:
   - path: expert-questions.md
     title: "Pytania do eksperta domenowego: questions.json per przebieg, fold, widoczność, limity, CLI question (migrate, purge), wiersz [EKSPERT], konta z wieloma rolami"
     tags: [skillsync, prototype, expert, questions, server, security, spec, glossary]
-    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'library/skills/feature/references/spec.md', 'tests/test_skillsync_prototype_questions*.py', 'tests/test_skillsync_prototype_question_cli.py', 'tests/test_skillsync_prototype_question_runs_cli.py', 'tests/test_skillsync_prototype_roles.py', 'tests/test_skillsync_prototype_experts_page.py', 'tests/test_skillsync_expert_skills.py']
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'library/skills/feature/references/spec.md', 'tests/test_skillsync_prototype_questions*.py', 'tests/test_skillsync_prototype_question_cli.py', 'tests/test_skillsync_prototype_question_runs_cli.py', 'tests/test_skillsync_prototype_roles.py', 'tests/test_skillsync_prototype_experts_page.py', 'tests/test_skillsync_expert_skills.py', 'tests/test_skillsync_dashboard_questions.py']
   - path: workdir.md
     title: "Katalog roboczy przebiegu (worktree, główny checkout, wybór przy GO plan, rozpoznanie na stronie statusu)"
     tags: [skillsync, dashboard, workflow, worktree, git, workdir, terminology]
@@ -147,7 +147,7 @@ entries:
   - path: rundy-review-i-dziennik-biegow.md
     title: 'Rundy review i dziennik biegów podumysłów: polecenia review-round i agent-run, numeracja z plików, pole reviewRounds'
     tags: [skillsync, review, review-round, agent-run, agents-jsonl, dashboard, status, doctor]
-    paths: ['skillsync_workflow/agent_runs.py', 'skillsync_workflow/review_rounds.py', 'skillsync_workflow/status.py', 'skillsync_workflow/quality.py', 'library/skills/feature/**', 'tests/test_skillsync_agent_runs.py', 'tests/test_skillsync_review_round*.py', 'tests/test_skillsync_review_rounds_status.py']
+    paths: ['skillsync_workflow/agent_runs.py', 'skillsync_workflow/review_rounds.py', 'skillsync_workflow/status.py', 'skillsync_workflow/quality.py', 'library/skills/feature/**', 'tests/test_skillsync_agent_runs.py', 'tests/test_skillsync_review_round*.py', 'tests/test_skillsync_review_rounds_status.py', 'skillsync_workflow/dashboard_agents.py']
   - path: szacunki-czasu-eta-i-rozbieznosc.md
     title: 'Szacunki czasu (eta:): seria szacunku, przesunięcie o czekanie na użytkownika, rozbieżność estimates[] i sygnał estimate-error'
     tags: [skillsync, eta, estimates, dashboard, timing, retro, estimate-error]
@@ -167,7 +167,7 @@ entries:
   - path: i18n-ui.md
     title: "Język interfejsu (klucz manifestu `language`), katalog tekstów `srv.`/`ui.`, liczba mnoga i kontrakt `lang`/`texts` statusu"
     tags: [skillsync, i18n, dashboard, manifest, catalog, plural, renderer]
-    paths: ['skillsync_workflow/i18n.py', 'skillsync_workflow/data/i18n/**', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'library/skills/dashboard/assets/dashboard-render.js', 'library/skills/dashboard/descriptions*.json', 'scripts/sync_renderer_defaults.py', 'tests/test_skillsync_i18n.py', 'tests/test_skillsync_dashboard_i18n.py', 'tests/test_skillsync_dashboard_renderer_i18n.py', 'skillsync_workflow/oserrors.py', 'tests/test_skillsync_oserrors.py', 'tests/test_skillsync_strerror_guard.py']
+    paths: ['skillsync_workflow/i18n.py', 'skillsync_workflow/data/i18n/**', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'library/skills/dashboard/assets/dashboard-render.js', 'library/skills/dashboard/descriptions*.json', 'scripts/sync_renderer_defaults.py', 'tests/test_skillsync_i18n.py', 'tests/test_skillsync_dashboard_i18n.py', 'tests/test_skillsync_dashboard_renderer_i18n.py', 'skillsync_workflow/oserrors.py', 'tests/test_skillsync_oserrors.py', 'tests/test_skillsync_strerror_guard.py', 'skillsync_workflow/status.py', 'skillsync_workflow/protocol_tokens.py', 'library/skills/dashboard/assets/app.js', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/dashboard_tests.py', 'tests/test_skillsync_dashboard_renderer_compat.py', 'tests/test_skillsync_dashboard_tokens.py', 'tests/test_skillsync_sync_renderer_defaults.py', 'tests/test_skillsync_language_guard.py', 'library/workflow/defaults.yaml']
   - path: ui-verify-werdykty-i-granice.md
     title: 'Weryfikacja UI (ui-verify): werdykty, kody wyjścia i granice dowodu'
     tags: [skillsync, ui-verify, verification, exit-codes, testing]
@@ -188,3 +188,7 @@ entries:
     title: "Budżety wiedzy routowanej (workflow.knowledge.budgets, rozmiary route, limity lekcji z tagu) i stan/archiwum (docs/archive, krok knowledge-prune)"
     tags: [skillsync, knowledge, budgets, archive, route, doctor, docs]
     paths: ['skillsync_workflow/knowledge_budget.py', 'skillsync_workflow/knowledge_checks.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/knowledge.py', 'library/skills/workflow/references/knowledge.md', 'tests/test_skillsync_route_budgets.py', 'tests/test_skillsync_doctor_knowledge.py']
+  - path: pakiety-i-mapa-wiedzy.md
+    title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
+    tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
+    paths: ['scripts/import_graph.py', 'scripts/packages.yaml', 'tests/test_skillsync_import_graph.py', 'tests/test_skillsync_package_knowledge.py']

@@ -1,7 +1,7 @@
 ---
 title: Stan lokalny (.github/.skillsync-state.json, .skillsync/)
 tags: [skillsync, state, runs, dispatch, dashboard, locks, audit, pins]
-paths: ['skillsync', 'skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/milestone_tracker.py']
+paths: ['skillsync_workflow/storage.py', 'skillsync_workflow/runs.py', 'skillsync_workflow/milestone_tracker.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/selection.py']
 source: odczyt skillsync:load_state/save_state/place, skillsync_workflow/storage.py, runs.py (_store_path, _slug, _write, _scan_dirs, retrospective), retro.py:_store, retro.py:_decide_proposal, retro_scan.py:retro_scan, selection.py, quality.py:log_directory 2026-11-06; dashboard_token.py (`state_dir`, `write_state`, `pins_dir`, `read_pins`, `sweep_pins`), dashboard_history.py (`_state_dir`, `_audit_append`, `change_status`), status.py (`state_subdir`, `plan_status_lock`, `set_doc_status`) 2026-11-26, milestone_tracker.py (`read_cache`, `_store`) 2026-11-30
 verified: 2026-11-30
 ---

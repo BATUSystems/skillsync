@@ -1,7 +1,7 @@
 ---
 title: 'Stop hook sprawdzaj w prawdziwym Claude Code: testy i przeglądy nie widzą jego środowiska'
 tags: [workflow, hook, claude-code, testy]
-paths: ['hooks/*', 'skillsync', 'tests/test_skillsync_closure.py']
+paths: ['library/hooks/check-closure.py', 'tests/test_skillsync_closure.py']
 source: "Próba `claude -p` w projekcie tymczasowym, konto prywatne, 2026-10-31; .skillsync/runs/2026-10-31-r2b/live/; plan zadania (poza rdzeniem)"
 verified: 2026-10-31
 ---

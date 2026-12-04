@@ -23,7 +23,7 @@ from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
 WORKFLOWS = ROOT / ".github" / "workflows"
-HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py", "ci_run_modules.py")
+HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py", "ci_run_modules.py", "import_graph.py")
 SCRIPT_RE = re.compile(r"((?:scripts|tests)/[\w.-]+\.(?:py|sh|ps1))\b(.*)")
 GLOB_RE = re.compile(r"[\w./$-]*\*[\w.*-]*")
 EXPR_RE = re.compile(r"\$\{\{.*?\}\}", re.S)
@@ -106,7 +106,7 @@ def help_text(script):
 
 def problems_job_names(ci, smoke):
     errs = []
-    for name in ("plan", "test", "tests", "install-smoke", "e2e", "release-check", "leakcheck"):
+    for name in ("plan", "test", "tests", "install-smoke", "e2e", "boundaries", "release-check", "leakcheck"):
         if name not in ci["jobs"]:
             errs.append(f"ci.yml: brak zadania {name}")
     tags = (triggers(smoke) or {}).get("push", {}).get("tags", [])
@@ -446,6 +446,28 @@ def problems_server_block(ci):
     return errs
 
 
+def problems_boundaries(ci):
+    """The import graph job: a report only (not required), the artifact and the step summary also after a failure of the script."""
+    job = ci["jobs"].get("boundaries", {})
+    errs = []
+    if "continue-on-error" in job or "continue-on-error" in str(steps_of(job)):
+        errs.append("boundaries: a violation of the map must be visible (continue-on-error)")
+    if "needs" in job:
+        errs.append("boundaries: the report does not depend on other jobs")
+    run = " ".join(str(s.get("run", "")) for s in steps_of(job))
+    for need in ("scripts/import_graph.py", "--output", "--summary", "GITHUB_STEP_SUMMARY", 'exit "$rc"'):
+        if need not in run:
+            errs.append(f"boundaries: run lacks {need}")
+    uploads = [s for s in steps_of(job) if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    if len(uploads) != 1:
+        return errs + [f"boundaries: {len(uploads)} upload steps (one expected)"]
+    if not re.fullmatch(r"[0-9a-f]{40}", uploads[0]["uses"].split("@", 1)[1]):
+        errs.append("boundaries: upload-artifact is not pinned by sha")
+    if uploads[0].get("if") != "always()" or uploads[0].get("with", {}).get("name") != "import-graph":
+        errs.append("boundaries: the artifact `import-graph` must be uploaded with `if: always()`")
+    return errs
+
+
 def problems_uses(workflows):
     errs = []
     for wname, wf in workflows.items():
@@ -527,6 +549,9 @@ class CiWorkflowTests(unittest.TestCase):
 
     def test_contracts_k9_k13(self):
         self.assertEqual(problems_contracts(self.ci, self.smoke), [])
+
+    def test_the_boundaries_job_reports_and_uploads_the_graph(self):
+        self.assertEqual(problems_boundaries(self.ci), [])
 
     def test_uses_pinned(self):
         self.assertEqual(problems_uses(self.wfs), [])
@@ -634,6 +659,22 @@ class MutationTests(unittest.TestCase):
         ci, _ = self.mut()
         ci["concurrency"]["group"] = "ci-${{ github.ref }}"
         self.assertTrue(problems_matrix(ci))
+
+    def test_boundaries_mutations(self):
+        def upload(job):
+            return next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact@"))
+
+        for name, change in {
+            "softened": lambda job: job.update({"continue-on-error": True}),
+            "no always": lambda job: upload(job).pop("if"),
+            "tag pin": lambda job: upload(job).update(uses="actions/upload-artifact@v7"),
+            "no upload": lambda job: job["steps"].remove(upload(job)),
+            "no summary": lambda job: job["steps"][-2].update(run=job["steps"][-2]["run"].replace("GITHUB_STEP_SUMMARY", "RUNNER_TEMP")),
+        }.items():
+            with self.subTest(name):
+                ci, _ = self.mut()
+                change(ci["jobs"]["boundaries"])
+                self.assertTrue(problems_boundaries(ci))
 
     def test_rename_job(self):
         ci, smoke = self.mut()

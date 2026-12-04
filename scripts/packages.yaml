@@ -1,0 +1,166 @@
+# Logical packages of `skillsync_workflow`. Read by `scripts/import_graph.py` and its tests; developer tooling only, not part of the product.
+#
+# The order of `packages` is the layering: a module may import its own package and the ones listed ABOVE it; an import of a package listed
+# below is an upward (violating) edge. `modules` are names relative to `skillsync_workflow` (`common`, `test_adapters.pytest`; the package
+# itself is `__init__`) or fnmatch patterns. Every module belongs to exactly one package: a new module needs a line here.
+# `strict`: ids of packages whose upward edges (lazy ones too) fail the script; for the others the edges are only reported.
+# `knowledge`: `sample` is the module `route` is checked with (chosen as the largest module of the package by lines), `expect` the records
+# `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
+# is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
+version: 1
+strict: []
+packages:
+  - id: kernel
+    modules:
+      - __init__          # the package itself: `__version__` is imported from many packages
+      - argtools
+      - common
+      - filestate
+      - fsutil
+      - i18n
+      - lazymod
+      - limits
+      - oserrors
+      - pathfmt
+      - protocol_tokens
+      - selfcmd
+      - skill_frontmatter
+      - storage
+    knowledge:
+      sample: common
+      max_bytes: 98304
+      expect:
+        - docs/domain/config-resolution.md
+        - docs/domain/skill-expansion.md
+        - docs/domain/layers.md
+  - id: security
+    modules:
+      - attribution
+      - guardhook
+      - leakguard
+      - secret_words
+      - winacl
+    knowledge:
+      sample: leakguard
+      max_bytes: 65536
+      expect:
+        - docs/domain/leakguard.md
+        - docs/lessons/test-prywatnosci-literal-wycieka.md
+  - id: generator
+    modules:
+      - boundary
+      - catalog
+      - claude_manifest
+      - completion
+      - completion_install
+      - hooksync
+      - language_cli
+      - layers
+      - linkage
+      - maintenance
+      - setup_wizard
+      - tools_check
+      - tools_index
+      - tools_route
+      - translations
+    knowledge:
+      sample: layers
+      max_bytes: 114688
+      expect:
+        - docs/domain/layers.md
+        - docs/domain/config-resolution.md
+        - docs/domain/leakguard.md
+        - docs/domain/tools-and-superseding.md
+  - id: workflow
+    modules:
+      - agent_runs
+      - ceremony
+      - claims
+      - delivery
+      - delivery_mode
+      - dispatch
+      - dispatch_state
+      - e2e
+      - environment
+      - feedback
+      - hostmetrics
+      - knowledge
+      - knowledge_budget
+      - knowledge_checks
+      - milestone*
+      - plan_*
+      - quality
+      - repomap
+      - resources
+      - retro
+      - retro_scan
+      - review_rounds
+      - rolestate
+      - runs
+      - selection
+      - spec_*
+      - specs
+      - status
+      - stopsignal
+      - supersedes
+      - tracker_http
+    knowledge:
+      sample: quality
+      max_bytes: 196608
+      expect:
+        - docs/domain/knowledge-budgets-i-archiwum.md
+        - docs/domain/rundy-review-i-dziennik-biegow.md
+        - docs/domain/spec-store.md
+        - docs/domain/dispatch-manifest-section.md
+        - docs/domain/statuses-and-exit-codes.md
+  - id: testing
+    modules:
+      - test_adapters
+      - test_adapters.*
+      - test_events
+      - test_gate
+      - test_reports
+      - test_run
+    knowledge:
+      sample: test_run
+      max_bytes: 57344
+      expect:
+        - docs/domain/test-run-format-lines.md
+        - docs/domain/test-run-rozpoznanie-narzedzia-i-liczniki-karmy.md
+        - docs/domain/node-test-formaty.md
+        - docs/lessons/tabela-narzedzi-dwa-interpretery-test-parytetu.md
+  - id: prototypes
+    modules:
+      - prototype
+      - prototype_server
+    knowledge:
+      sample: prototype_server
+      max_bytes: 188416
+      expect:
+        - docs/domain/prototype-comments-server.md
+        - docs/domain/prototype-acceptance-word.md
+        - docs/domain/expert-questions.md
+  - id: dashboard
+    modules:
+      - dashboard
+      - dashboard_*
+      - servers
+    knowledge:
+      sample: dashboard_http
+      max_bytes: 114688
+      expect:
+        - docs/domain/dashboard-server.md
+        - docs/domain/i18n-ui.md
+        - docs/domain/feedback-channel.md
+  - id: cli
+    modules:
+      - __main__
+      - cli
+      - cli_help
+    knowledge:
+      sample: cli
+      max_bytes: 73728
+      expect:
+        - docs/domain/artifact-ownership.md
+        - docs/domain/generated-instructions.md
+        - docs/domain/skill-expansion.md
