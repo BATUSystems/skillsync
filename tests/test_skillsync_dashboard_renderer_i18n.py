@@ -465,12 +465,12 @@ JS_TAIL = r"""
       if (more) { more.click(); await tick(); await tick(); snap += '\n' + dump(m.root); }
     }
     if (sc.act.includes('approve')) {
-      const btn = () => m.root.querySelector('#acts button[data-approve="cp"]');
+      const btn = () => m.root.querySelector(approveSel('cp'));
       btn().click(); snap += '\n' + dump(m.root) + '\n' + text(btn());
-      btn().click(); snap += '\n' + text(m.root.querySelector('#acts')); await tick(); await tick(); snap += '\n' + dump(m.root);
+      btn().click(); snap += '\n' + text(m.root.querySelector(SEL.acts)); await tick(); await tick(); snap += '\n' + dump(m.root);
       m.board.setNotice({ ok: false, word: 'CP', text: 'refused' }); snap += '\n' + dump(m.root);
       const fail = mount(resolve(sc.json), { now: sc.now, deps, actions: { approve: () => Promise.reject(new Error('x')) } });
-      const fb = () => fail.root.querySelector('#acts button[data-approve="cp"]');
+      const fb = () => fail.root.querySelector(approveSel('cp'));
       fb().click(); fb().click(); await tick(); await tick(); snap += '\n' + dump(fail.root);
       fail.board.destroy();   // the error toast holds a real 30 s timer: without this Node waits for it before it exits (the whole run took 30 s)
     }
@@ -519,7 +519,7 @@ JS_TAIL = r"""
     if (sc.act.includes('session') && !noFeedback) {
       const open = (mm, sel) => mm.root.querySelector(sel).click();
       const settle = async () => { await tick(); await tick(); await tick(); };
-      const consent = '#acts button[data-approve="cp"]';
+      const consent = approveSel('cp');
       for (const code of ['login_required', 'session_expired', 'forbidden_role', 'password_change_required', 'consent_refused', 'delivery_changed', 'tabChanged']) {
         const one = mount(resolve(sc.json), { now: sc.now, deps, actions: { approve: () => Promise.resolve({ ok: false, word: 'CP', text: 'x', code }) } });
         open(one, consent); snap += '\n' + dump(one.root); open(one, '[data-consent-confirm]'); snap += '\n' + dump(one.root); await settle(); snap += '\n' + dump(one.root);
@@ -533,7 +533,7 @@ JS_TAIL = r"""
       two.board.update(moved('feat/x', 'develop')); snap += '\n' + dump(two.root);
       two.board.update(moved(null, null)); open(two, consent); snap += '\n' + dump(two.root);
       const pr = moved('feat/x', null); pr.approvals.actions.forEach((a) => { if (a.kind === 'cp') Object.assign(a, { kind: 'ready', word: 'READY', state: 'waiting' }); });
-      two.board.update(pr); two.board.closeDialogs(); open(two, '#acts button[data-approve="ready"]'); snap += '\n' + dump(two.root);
+      two.board.update(pr); two.board.closeDialogs(); open(two, approveSel('ready')); snap += '\n' + dump(two.root);
       two.board.destroy();
       // the password window: the checks of the page, every refusal of the server, success; a refused sign-out
       const answers = ['invalid_current', 'weak_password', 'rate_limited', 'unauthorized', 'secure_connection_required', 'other', null];

@@ -454,6 +454,29 @@ function makeDoc() {
 const tick = () => new Promise((r) => setImmediate(r));
 const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : null);
 
+// ---------------------------------------------------------------------------------------------- page structure adapter
+// The ONE place for the selectors of the page STRUCTURE (acts, phases, steps, notification block) that `summary()`, the helpers below and the scenario harness of
+// `test_skillsync_dashboard_renderer_i18n` use. A new structure of the page (CORE-2700-DASH F3.2-F3.5) changes the overrides of PAGE_CURRENT only; the names and
+// the meaning of the fields of the results stay. PAGE_FROZEN describes the frozen renderers of the old structure (`tests/fixtures/renderer-1.*`) and never changes.
+const PAGE_FROZEN = Object.freeze({
+  title: '#title', meta: '#meta', foot: '#foot', docCount: '#docCount', docItem: '#docList .doc-item', planMenuItem: '#planMenu li', planBtn: '#planBtn', planBtnText: '#planBtnText', planAuto: '#planAuto',
+  banner: '#waitBanner', waitItem: '#waitBanner .wait-item', fill: '.fill', feed: '#feed', feedItem: '#feed li', feedStep: '#feed .sidc',
+  acts: '#acts', act: '#acts .act', actHeadChip: '.act-head .chip', pct: '#acts .pct', stage: '#acts .stage', realBar: '#acts .act[data-key="real"] .bar', barLegend: '#acts [data-bar-legend]', pending: '#acts .pend',
+  phases: '#phases', phase: '#phases .phase', phaseHead: '.phase-head', step: '#phases .step', stepRow: 'li.step', stepId: '.sid', stepBar: '#phases .stbar', stepDeviation: '#phases .step-dev',
+  readiness: '#acts .readiness', readinessIn: '.readiness', readinessChip: '#acts .readiness-chip', readinessFacts: '#acts .readiness-facts', readinessInPlan: '#acts .act[data-key="plan"] .readiness',
+  actsQuestions: Object.freeze(['#acts .questions', '#acts .q-head', '#acts .q-group']), actsMarkup: Object.freeze(['#acts img', '#acts b']),
+  substeps: '#acts details.substeps', substepsIn: 'details.substeps', substepsInReal: '#acts .act[data-key="real"] details.substeps', substepsSummary: '#acts .substeps summary', substepItem: '#acts .sub-list li',
+  timing: '#acts details.timing-box', timingInReal: '#acts .act[data-key="real"] details.timing-box', timingSummary: '#acts .timing-box summary', timingRow: '#acts .timing-list li',
+  rowId: '.q-id', rowName: '.tt', rowTime: '.sub-t',
+  etaAct: '#acts [data-eta-line="act"]', etaStep: '#phases [data-eta-line="step"]', etaCountdown: '#acts [data-eta-countdown]',
+});
+const PAGE_CURRENT = Object.freeze(Object.assign({}, PAGE_FROZEN, {}));
+const SEL = /[\\/]renderer-1\.\d+\.\d+[\\/]/.test(rendererPath) ? PAGE_FROZEN : PAGE_CURRENT;
+const approveSel = (kind) => `${SEL.acts} button[data-approve="${kind}"]`;
+const gateSel = (kind, scope) => `${scope || SEL.acts} button[data-gate="${kind}"]`;
+const gateScopes = () => [SEL.acts, SEL.banner];
+const waitItems = (root, state) => root.querySelectorAll(state ? `${SEL.waitItem}.${state}` : SEL.waitItem).length;
+
 function mount(json, opts) {
   opts = opts || {};
   const doc = makeDoc();
@@ -489,34 +512,34 @@ function summary(m) {
     extra: b.getAttribute('data-desc-extra'), approveAttr: b.hasAttribute('data-approve') }));
   const tags = new Set(); walk(m.root, (n) => { if (n instanceof E) tags.add(n.localName); });
   return {
-    title: text(q('#title')),
+    title: text(q(SEL.title)),
     docTitle: m.calls.titles[m.calls.titles.length - 1] || null,
-    acts: qa('#acts .act').__asArray().map((a) => ({ key: a.getAttribute('data-key'), cls: a.getAttribute('class'), chip: text(a.querySelector('.act-head .chip')),
-      chipEnd: a.querySelector('.act-head .chip').classList.contains('chip-end'), buttons: buttons(a), docBtn: a.querySelector('[data-open-doc]') ? a.querySelector('[data-open-doc]').getAttribute('data-open-doc') : null })),
-    pct: text(q('#acts .pct')),
-    fills: qa('.fill').__asArray().map((f) => f.style.width),
-    feed: qa('#feed li').length, feedText: text(q('#feed')), sidc: qa('#feed .sidc').__asArray().map(text),
-    bannerHidden: q('#waitBanner').hidden, banner: text(q('#waitBanner')), bannerButtons: buttons(q('#waitBanner')),
-    phases: qa('#phases .phase').length, steps: qa('#phases .step').length,
-    docCount: text(q('#docCount')), docItems: qa('#docList .doc-item').length,
-    planMenu: qa('#planMenu li').length, planBtn: text(q('#planBtnText')),
-    meta: text(q('#meta')), foot: text(q('#foot')), sprite: qa('symbol').length,
-    readiness: q('#acts .readiness') ? { cls: q('#acts .readiness').getAttribute('class'), chip: text(q('#acts .readiness-chip')),
-      chipDesc: q('#acts .readiness-chip').getAttribute('data-desc'), facts: text(q('#acts .readiness-facts')),
-      open: q('#acts .readiness [data-open-doc]') ? q('#acts .readiness [data-open-doc]').getAttribute('data-open-doc') : null,
-      inAct: q('#acts .act[data-key="plan"] .readiness') !== null } : null,
-    questions: q('#acts .questions') !== null || q('#acts .q-head') !== null || q('#acts .q-group') !== null,
-    qtoast: qa('#waitBanner [data-questions-toast]').__asArray().map((n) => ({ text: text(n), cls: n.getAttribute('class'), role: n.getAttribute('role'),
+    acts: qa(SEL.act).__asArray().map((a) => ({ key: a.getAttribute('data-key'), cls: a.getAttribute('class'), chip: text(a.querySelector(SEL.actHeadChip)),
+      chipEnd: a.querySelector(SEL.actHeadChip).classList.contains('chip-end'), buttons: buttons(a), docBtn: a.querySelector('[data-open-doc]') ? a.querySelector('[data-open-doc]').getAttribute('data-open-doc') : null })),
+    pct: text(q(SEL.pct)),
+    fills: qa(SEL.fill).__asArray().map((f) => f.style.width),
+    feed: qa(SEL.feedItem).length, feedText: text(q(SEL.feed)), sidc: qa(SEL.feedStep).__asArray().map(text),
+    bannerHidden: q(SEL.banner).hidden, banner: text(q(SEL.banner)), bannerButtons: buttons(q(SEL.banner)),
+    phases: qa(SEL.phase).length, steps: qa(SEL.step).length,
+    docCount: text(q(SEL.docCount)), docItems: qa(SEL.docItem).length,
+    planMenu: qa(SEL.planMenuItem).length, planBtn: text(q(SEL.planBtnText)),
+    meta: text(q(SEL.meta)), foot: text(q(SEL.foot)), sprite: qa('symbol').length,
+    readiness: q(SEL.readiness) ? { cls: q(SEL.readiness).getAttribute('class'), chip: text(q(SEL.readinessChip)),
+      chipDesc: q(SEL.readinessChip).getAttribute('data-desc'), facts: text(q(SEL.readinessFacts)),
+      open: q(`${SEL.readiness} [data-open-doc]`) ? q(`${SEL.readiness} [data-open-doc]`).getAttribute('data-open-doc') : null,
+      inAct: q(SEL.readinessInPlan) !== null } : null,
+    questions: SEL.actsQuestions.some((s) => q(s) !== null),
+    qtoast: qa(`${SEL.banner} [data-questions-toast]`).__asArray().map((n) => ({ text: text(n), cls: n.getAttribute('class'), role: n.getAttribute('role'),
       hrefs: n.querySelectorAll('a').__asArray().map((a) => a.getAttribute('href')), close: n.querySelectorAll('[data-notice-close]').length })),
-    substeps: q('#acts details.substeps') ? { inAct: q('#acts .act[data-key="real"] details.substeps') !== null, summary: text(q('#acts .substeps summary')),
-      summaryDesc: q('#acts .substeps summary').getAttribute('data-desc'), open: q('#acts details.substeps').hasAttribute('open'),
-      items: qa('#acts .sub-list li').__asArray().map((li) => ({ id: text(li.querySelector('.q-id')), t: text(li.querySelector('.sub-t')), cls: li.getAttribute('class') })) } : null,
-    timing: q('#acts details.timing-box') ? { inAct: q('#acts .act[data-key="real"] details.timing-box') !== null, summary: text(q('#acts .timing-box summary')),
-      summaryDesc: q('#acts .timing-box summary').getAttribute('data-desc'), summaryTip: q('#acts .timing-box summary').getAttribute('data-desc-extra'),
-      open: q('#acts details.timing-box').hasAttribute('open'),
-      rows: qa('#acts .timing-list li').__asArray().map((li) => ({ id: text(li.querySelector('.q-id')), name: text(li.querySelector('.tt')), t: text(li.querySelector('.sub-t')), cls: li.getAttribute('class') })) } : null,
+    substeps: q(SEL.substeps) ? { inAct: q(SEL.substepsInReal) !== null, summary: text(q(SEL.substepsSummary)),
+      summaryDesc: q(SEL.substepsSummary).getAttribute('data-desc'), open: q(SEL.substeps).hasAttribute('open'),
+      items: qa(SEL.substepItem).__asArray().map((li) => ({ id: text(li.querySelector(SEL.rowId)), t: text(li.querySelector(SEL.rowTime)), cls: li.getAttribute('class') })) } : null,
+    timing: q(SEL.timing) ? { inAct: q(SEL.timingInReal) !== null, summary: text(q(SEL.timingSummary)),
+      summaryDesc: q(SEL.timingSummary).getAttribute('data-desc'), summaryTip: q(SEL.timingSummary).getAttribute('data-desc-extra'),
+      open: q(SEL.timing).hasAttribute('open'),
+      rows: qa(SEL.timingRow).__asArray().map((li) => ({ id: text(li.querySelector(SEL.rowId)), name: text(li.querySelector(SEL.rowName)), t: text(li.querySelector(SEL.rowTime)), cls: li.getAttribute('class') })) } : null,
     copyButtons: qa('.wait-copy').length + qa('[data-copy-word]').length + qa('button').__asArray().filter((b) => /Kopiuj|Skopiowano/.test(text(b))).length,
-    planAuto: q('#planAuto') ? { hidden: q('#planAuto').hidden, text: text(q('#planAuto')), label: q('#planAuto').getAttribute('aria-label'), tip: q('#planBtn').getAttribute('data-tip'), btn: text(q('#planBtnText')) } : null,
+    planAuto: q(SEL.planAuto) ? { hidden: q(SEL.planAuto).hidden, text: text(q(SEL.planAuto)), label: q(SEL.planAuto).getAttribute('aria-label'), tip: q(SEL.planBtn).getAttribute('data-tip'), btn: text(q(SEL.planBtnText)) } : null,
     tags: [...tags].sort(),
   };
 }
@@ -535,14 +558,14 @@ function summary(m) {
     const res = [];
     for (const a of acts) {
       const m = mount(here, { now: input.now[name] });
-      const btn = () => m.root.querySelector(`#acts button[data-approve="${a.kind}"]`);
+      const btn = () => m.root.querySelector(approveSel(a.kind));
       const first = btn();
       const before = { text: text(first), disabled: first.disabled };
       first.click();
       const armed = { text: text(btn()), cls: btn().getAttribute('class'), approve: m.calls.approve.length };
       btn().click();
       await tick(); await tick();
-      res.push({ kind: a.kind, sha: a.sha, before, armed, calls: m.calls.approve, refresh: m.calls.refresh, notice: text(m.root.querySelector('#waitBanner .wait-item.is-ok')), state: m.board.state() });
+      res.push({ kind: a.kind, sha: a.sha, before, armed, calls: m.calls.approve, refresh: m.calls.refresh, notice: text(m.root.querySelector(`${SEL.waitItem}.is-ok`)), state: m.board.state() });
       m.board.destroy();
     }
     out.approve[name] = res;
@@ -561,9 +584,9 @@ function summary(m) {
       m.board.destroy();
       let calls = 0;
       for (const a of j.approvals.actions) {
-        for (const scope of ['#acts', '#waitBanner']) {
+        for (const scope of gateScopes()) {
           const c = mount(j, { now: input.now[name] });
-          const btn = () => c.root.querySelector(`${scope} button[data-gate="${a.kind}"]`);
+          const btn = () => c.root.querySelector(gateSel(a.kind, scope));
           if (btn()) { btn().dispatchEvent(new Ev('click')); if (btn()) btn().dispatchEvent(new Ev('click')); }
           await tick(); await tick();
           calls += c.calls.approve.length;
@@ -592,9 +615,9 @@ function summary(m) {
       m.board.destroy();
       let calls = 0, dialogs = 0;
       for (const a of j.approvals.actions) {
-        for (const scope of ['#acts', '#waitBanner']) {
+        for (const scope of gateScopes()) {
           const c = mount(j, { now: input.now[name], deps });
-          const btn = () => c.root.querySelector(`${scope} button[data-gate="${a.kind}"]`);
+          const btn = () => c.root.querySelector(gateSel(a.kind, scope));
           if (btn()) { btn().dispatchEvent(new Ev('click')); if (btn()) btn().dispatchEvent(new Ev('click')); }
           const confirm = c.root.querySelector('button[data-consent-confirm]');
           if (confirm) { dialogs += c.root.querySelectorAll('[data-dialog="consent"]').length; confirm.click(); }
@@ -629,9 +652,9 @@ function summary(m) {
   {
     const spec = input.fixtures['spec-act'];
     const m = mount(spec, { now: input.now['spec-act'] });
-    m.root.querySelector('#acts [data-open-doc]').click();
+    m.root.querySelector(`${SEL.acts} [data-open-doc]`).click();
     const m2 = mount(spec, { now: input.now['spec-act'], preview: true });
-    m2.root.querySelector('#acts [data-open-doc]').click();
+    m2.root.querySelector(`${SEL.acts} [data-open-doc]`).click();
     await tick(); await tick();
     out.docs = { openDoc: m.calls.openDoc, view: m.board.state().view, preview: { loadDoc: m2.calls.loadDoc, mountHtml: m2.calls.mountHtml, nav: m2.calls.nav,
       view: m2.board.state().view, docsHidden: m2.root.querySelector('#view-docs').hidden, bar: text(m2.root.querySelector('#docView .doc-bar')) } };
@@ -668,7 +691,7 @@ function summary(m) {
     const q = F['questions'];
     const off = mount(q, { now: NOW['questions'] });
     const on = mount(q, { now: NOW['questions'], deps: { canApprove: () => true } });
-    const b = () => on.root.querySelector('#acts button[data-gate="spec"]');
+    const b = () => on.root.querySelector(gateSel('spec'));
     const before = { disabled: b().disabled, approveAttr: b().hasAttribute('data-approve') };
     b().click(); b().click(); await tick(); await tick();
     const fail = mount(q, { now: NOW['questions'], deps: { canApprove: () => true, texts: { live: { live: 'Połączono' }, liveTip: { live: 'Webview' }, noConnection: 'Brak hosta' } },
@@ -677,9 +700,9 @@ function summary(m) {
     const live = { text: text(fail.root.querySelector('.live-text')), cls: fail.root.querySelector('#live').getAttribute('class'), tip: fail.root.querySelector('#live').getAttribute('data-tip') };
     fail.board.setLive('polling');
     const polling = text(fail.root.querySelector('.live-text'));
-    const fb = () => fail.root.querySelector('#acts button[data-gate="spec"]');
+    const fb = () => fail.root.querySelector(gateSel('spec'));
     fb().click(); fb().click(); await tick(); await tick();
-    ex.canApprove = { offDisabled: off.root.querySelector('#acts button[data-gate="spec"]').disabled, offFoot: text(off.root.querySelector('#foot')),
+    ex.canApprove = { offDisabled: off.root.querySelector(gateSel('spec')).disabled, offFoot: text(off.root.querySelector('#foot')),
       before, calls: on.calls.approve.length, onFoot: text(on.root.querySelector('#foot')), live, polling, failNotice: text(fail.root.querySelector('#waitBanner .is-err')) };
   }
   // m4: tylko http(s) w href.
@@ -702,7 +725,7 @@ function summary(m) {
     j.acts.find((a) => a.key === 'spec').detail = { x: 1 };
     j.progress.phases[0].steps[0].title = { y: 2 };
     j.run.checkpoints[0].time = { z: 3 };
-    try { const m = mount(j, { now: NOW['plan-in-progress'] }); ex.objects = { acts: m.root.querySelectorAll('#acts .act').length, text: text(m.root) }; }
+    try { const m = mount(j, { now: NOW['plan-in-progress'] }); ex.objects = { acts: m.root.querySelectorAll(SEL.act).length, text: text(m.root) }; }
     catch (e) { ex.objects = { error: String(e && e.stack || e) }; }
   }
   // m7: przepięte listenery.
@@ -710,8 +733,8 @@ function summary(m) {
     const j = clone(F['plan-in-progress']);
     const ph = j.progress.phases[0]; ph.state = 'done'; ph.total = Math.max(2, ph.total);
     const m = mount(j, { now: NOW['plan-in-progress'] });
-    const sec = () => m.root.querySelector('#phases .phase');
-    const head = () => sec().querySelector('.phase-head');
+    const sec = () => m.root.querySelector(SEL.phase);
+    const head = () => sec().querySelector(SEL.phaseHead);
     const s0 = { folded: sec().classList.contains('is-folded'), toggle: head().getAttribute('data-phase-toggle'), expanded: head().getAttribute('aria-expanded') };
     head().click();
     const s1 = { folded: sec().classList.contains('is-folded'), expanded: head().getAttribute('aria-expanded') };
@@ -754,7 +777,7 @@ function summary(m) {
     const j = clone(F['cp-ready']); j.approvals.here = true;
     const tm = fakeTimers();
     const m = mount(j, { now: NOW['cp-ready'], deps: { timers: tm } });
-    const b = () => m.root.querySelector('#acts button[data-approve="cp"]');
+    const b = () => m.root.querySelector(approveSel('cp'));
     b().click();
     const armed = { text: text(b()), timers: tm.q.size };
     tm.run();
@@ -795,7 +818,7 @@ function summary(m) {
   {
     const origin = { prototypeOrigin: (port) => `http://127.0.0.1:${port}` };
     const qa0 = (root, sel) => root.querySelectorAll(sel).__asArray().map((n) => text(n));
-    const toast = (d, deps) => summary(mount(d, { now: NOW['questions'], deps: deps || {} })).qtoast;
+    const qtoastSel = `${SEL.banner} [data-questions-toast]`;    const toast = (d, deps) => summary(mount(d, { now: NOW['questions'], deps: deps || {} })).qtoast;
     const j = clone(F['questions']);
     j.blockingQuestions.items[0].question = '<img src=x onerror=alert(1)>';
     j.assumptions.items[0].accepted = '<b>tak</b>';
@@ -819,13 +842,13 @@ function summary(m) {
     const tm = { q: new Map(), n: 0, set(fn, ms) { const id = ++this.n; this.q.set(id, { fn, ms }); return id; }, clear(id) { this.q.delete(id); } };
     const m = mount(clone(F['questions']), { now: NOW['questions'], deps: { timers: tm, ...origin } });
     const timersAfterMount = tm.q.size;
-    const before = qa0(m.root, '#waitBanner [data-questions-toast]');
+    const before = qa0(m.root, qtoastSel);
     m.board.update(zero);
-    ex.qtoast.lifecycle = { timersAfterMount, before, after: qa0(m.root, '#waitBanner [data-questions-toast]'), banner: text(m.root.querySelector('#waitBanner')) };
+    ex.qtoast.lifecycle = { timersAfterMount, before, after: qa0(m.root, qtoastSel), banner: text(m.root.querySelector(SEL.banner)) };
     // razem z toastem zgody oba są widoczne
     const cp = clone(F['cp-ready']); cp.approvals.here = true; cp.expertQuestions = clone(F['questions']).expertQuestions;
     const mc = mount(cp, { now: NOW['cp-ready'], deps: origin });
-    ex.qtoast.withBanner = { toast: qa0(mc.root, '#waitBanner [data-questions-toast]'), items: mc.root.querySelectorAll('#waitBanner .wait-item').length };
+    ex.qtoast.withBanner = { toast: qa0(mc.root, qtoastSel), items: waitItems(mc.root) };
   }
   // CORE-1150-ETA: szacowany koniec w kafelku aktywnego aktu i przy aktywnym kroku (nie w pasku), odliczanie w miejscu z `tick`; godzina z untilIso.
   {
@@ -835,20 +858,20 @@ function summary(m) {
     const tm = fakeTimers();
     const m = mount(clone(e), { now: () => t, deps: { timers: tm } });
     const rd = (root) => ({
-      act: root.querySelectorAll('#acts [data-eta-line="act"]').__asArray().map((n) => text(n)),
-      step: root.querySelectorAll('#phases [data-eta-line="step"]').__asArray().map((n) => text(n)),
+      act: root.querySelectorAll(SEL.etaAct).__asArray().map((n) => text(n)),
+      step: root.querySelectorAll(SEL.etaStep).__asArray().map((n) => text(n)),
       count: root.querySelectorAll('[data-eta-countdown]').__asArray().map((n) => text(n)),
-      bar: root.querySelectorAll('#waitBanner [data-eta-toast]').length });
+      bar: root.querySelectorAll(`${SEL.banner} [data-eta-toast]`).length });
     const before = rd(m.root), timersAfterMount = tm.q.size;
     m.board.tick();   // the first tick may redraw once (the count of open questions is taken); from then on the nodes stay
-    const node0 = m.root.querySelector('#acts [data-eta-countdown]');
+    const node0 = m.root.querySelector(SEL.etaCountdown);
     const aria0 = node0 ? node0.getAttribute('aria-label') : null;
     const role = node0 ? node0.getAttribute('role') : null;
-    t = until - 30 * 60000 + 2000; m.board.tick(); const node1 = m.root.querySelector('#acts [data-eta-countdown]');
-    t = until - 60000; m.board.tick(); const node2 = m.root.querySelector('#acts [data-eta-countdown]'); const minute = rd(m.root);
+    t = until - 30 * 60000 + 2000; m.board.tick(); const node1 = m.root.querySelector(SEL.etaCountdown);
+    t = until - 60000; m.board.tick(); const node2 = m.root.querySelector(SEL.etaCountdown); const minute = rd(m.root);
     t = until + 5000; m.board.tick(); const over5 = rd(m.root);
     const sameNode = node0 === node1;
-    const overCls = m.root.querySelector('#acts [data-eta-line="act"]').getAttribute('class');
+    const overCls = m.root.querySelector(SEL.etaAct).getAttribute('class');
     t = until + 17 * 60000 + 5000; m.board.tick(); const over17 = rd(m.root);
     t = until + 65 * 60000 + 5000; m.board.tick(); const over65 = rd(m.root); t = until - 30 * 60000;
     const upd = clone(e); upd.eta = Object.assign({}, e.eta, { operation: 'prototyp', until: '12:30', untilIso: '2026-01-11T12:30:00+00:00', untilOriginalIso: '2026-01-11T12:00:00+00:00', shiftSeconds: 1800 });
@@ -869,21 +892,21 @@ function summary(m) {
     const legacy = clone(e); legacy.eta = { operation: 'parsowanie fixtures', until: '11:40', untilIso: e.eta.untilIso, since: '11:10' };
     const legacyRd = rd(mount(legacy, { now: () => until - 1000 }).root);
     const shifted = clone(e); shifted.eta = Object.assign({}, e.eta, { shiftSeconds: 1800 });
-    const shiftTip = mount(shifted, { now: () => until - 1000 }).root.querySelector('#acts [data-eta-line="act"]').getAttribute('data-tip');
+    const shiftTip = mount(shifted, { now: () => until - 1000 }).root.querySelector(SEL.etaAct).getAttribute('data-tip');
     const dev = clone(e); dev.estimates = [{ steps: ['F2.1'], operation: 'a', state: 'late', adjustedErrorSeconds: 900, estimatedSeconds: 1200, actualSeconds: 2100, userWaitSeconds: 300 }];
-    const devNode = mount(dev, { now: () => until - 1000 }).root.querySelector('#phases .step-dev');
+    const devNode = mount(dev, { now: () => until - 1000 }).root.querySelector(SEL.stepDeviation);
     const devTip = devNode ? devNode.getAttribute('data-tip') : null;
-    const noIsoNode = mount(noIso, { now: () => t }).root.querySelector('#acts [data-eta-countdown]');
+    const noIsoNode = mount(noIso, { now: () => t }).root.querySelector(SEL.etaCountdown);
     const noIsoRole = noIsoNode ? noIsoNode.getAttribute('role') : 'missing';
-    const overAtMount = mount(clone(e), { now: () => until + 5000 }).root.querySelector('#acts [data-eta-line="act"]').getAttribute('class');
+    const overAtMount = mount(clone(e), { now: () => until + 5000 }).root.querySelector(SEL.etaAct).getAttribute('class');
     const hm2 = (ms) => { const x = new Date(ms); return String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
     ex.eta = { shiftTip, devTip, aria0, noIsoRole, overAtMount, clock: hm2(until), clock2: hm2(Date.parse('2026-01-11T12:30:00+00:00')), before, timersAfterMount, role, minute, over5, overCls, over17, over65, sameNode, updated, pausedRd, noWhat, afterGone, noIsoRd, noStepsRd, legacyRd,
       junk: rd(mount(junk, { now: () => t }).root), absent: rd(mount(old, { now: () => t }).root),
-      hostile: rd(hm.root), hostileTags: hm.root.querySelectorAll('#acts img').length + hm.root.querySelectorAll('#acts b').length + hm.root.querySelectorAll('#waitBanner img').length };
+      hostile: rd(hm.root), hostileTags: SEL.actsMarkup.reduce((n, s) => n + hm.root.querySelectorAll(s).length, 0) + hm.root.querySelectorAll(`${SEL.banner} img`).length };
   }
   {
     const m = mount(F['plan-in-progress'], { now: NOW['plan-in-progress'] });
-    const det = () => m.root.querySelector('details.substeps');
+    const det = () => m.root.querySelector(SEL.substepsIn);
     const closed = det().hasAttribute('open');
     det().setAttribute('open', ''); det().dispatchEvent(new Ev('toggle'));
     m.board.update(clone(F['plan-in-progress']));
@@ -892,9 +915,9 @@ function summary(m) {
     m.board.update(clone(F['plan-in-progress']));
     const closedAgain = det().hasAttribute('open');
     const r = mount(F['readiness-blocked'], { now: NOW['readiness-blocked'] });
-    r.root.querySelector('.readiness [data-open-doc]').click();
+    r.root.querySelector(`${SEL.readinessIn} [data-open-doc]`).click();
     const rp = mount(F['readiness-blocked'], { now: NOW['readiness-blocked'], preview: true });
-    rp.root.querySelector('.readiness [data-open-doc]').click();
+    rp.root.querySelector(`${SEL.readinessIn} [data-open-doc]`).click();
     await tick(); await tick();
     ex.sub = { closed, kept, closedAgain, readinessOpenDoc: r.calls.openDoc, readinessLoadDoc: rp.calls.loadDoc, readinessView: rp.board.state().view };
   }
@@ -926,15 +949,15 @@ function summary(m) {
   {
     const msTimers = () => ({ q: new Map(), n: 0, set(fn, ms) { const id = ++this.n; this.q.set(id, { fn, ms }); return id; }, clear(id) { this.q.delete(id); },
       run() { const items = [...this.q.values()]; this.q.clear(); items.forEach((x) => x.fn()); }, list() { return [...this.q.values()].map((x) => x.ms); } });
-    const banner = (m) => ({ hidden: m.root.querySelector('#waitBanner').hidden, items: m.root.querySelectorAll('#waitBanner .wait-item').length,
-      ok: m.root.querySelectorAll('#waitBanner .wait-item.is-ok').length, err: m.root.querySelectorAll('#waitBanner .wait-item.is-err').length,
-      text: text(m.root.querySelector('#waitBanner')) });
+    const banner = (m) => ({ hidden: m.root.querySelector(SEL.banner).hidden, items: waitItems(m.root),
+      ok: waitItems(m.root, 'is-ok'), err: waitItems(m.root, 'is-err'),
+      text: text(m.root.querySelector(SEL.banner)) });
     const stab = {};
     {  // (a) toast wyniku zgody: ok i błąd gasną same; odliczanie stoi, gdy karta jest w tle
       const j = clone(F['cp-ready']); j.approvals.here = true;
       const tm = msTimers();
       const m = mount(j, { now: NOW['cp-ready'], deps: { timers: tm } });
-      const b = () => m.root.querySelector('#acts button[data-approve="cp"]');
+      const b = () => m.root.querySelector(approveSel('cp'));
       b().click(); b().click(); await tick(); await tick();
       const shown = banner(m), timersWhileShown = tm.list();
       let hiddenTimers = null, backAgain = null;
@@ -946,7 +969,7 @@ function summary(m) {
       stab.notice = { shown, timersWhileShown, hiddenTimers, backAgain, after: banner(m), hasSetVisible: typeof m.board.setVisible === 'function', state: m.board.state().notice };
       const failingTm = msTimers();
       const failing = mount(j, { now: NOW['cp-ready'], deps: { timers: failingTm }, actions: { approve: () => Promise.reject(new Error('x')) } });
-      const fb = () => failing.root.querySelector('#acts button[data-approve="cp"]');
+      const fb = () => failing.root.querySelector(approveSel('cp'));
       fb().click(); fb().click(); await tick(); await tick();
       stab.errorShown = banner(failing);
       stab.errorTimers = failingTm.list();
@@ -1083,14 +1106,14 @@ function summary(m) {
       const prev = text(m.root.querySelector('#tsec-F1_2 .sub'));
       m.root.querySelector('#tsec-btn-F1_2').click();
       const closed = state(m);
-      const bars = m.root.querySelectorAll('#phases .stbar').__asArray().map((n) => ({ text: text(n), label: n.querySelector('.tbar').getAttribute('aria-label') }));
-      const link = m.root.querySelector('#phases button[data-test-step="F1.1"]');
+      const bars = m.root.querySelectorAll(SEL.stepBar).__asArray().map((n) => ({ text: text(n), label: n.querySelector('.tbar').getAttribute('aria-label') }));
+      const link = m.root.querySelector(`${SEL.phases} button[data-test-step="F1.1"]`);
       link.click();
       const afterLink = state(m);
       const nav = m.calls.nav.slice();
       m.root.querySelector('#tab-progress').click();
       const none = mount(mk(false), { now: NOW['plan-in-progress'] });
-      stab.testsTab = { initial, opened, rows, prev, closed, bars, afterLink, nav, noTests: { tabHidden: none.root.querySelector('#tab-tests').hidden, stbar: none.root.querySelectorAll('#phases .stbar').length, tab: state(none).view } };
+      stab.testsTab = { initial, opened, rows, prev, closed, bars, afterLink, nav, noTests: { tabHidden: none.root.querySelector('#tab-tests').hidden, stbar: none.root.querySelectorAll(SEL.stepBar).length, tab: state(none).view } };
     }
     {  // F2 CORE-WORKDIR: chip katalogu roboczego w nagłówku (project.worktree)
       const wd = (wt, noField, ahead, noBranch) => {
@@ -1151,7 +1174,7 @@ function summary(m) {
     const origin = { prototypeOrigin: (port) => `http://127.0.0.1:${port}` };
     const items = (d, deps) => {
       const m = mount(d, { now: NOW['questions'], deps: deps || {} });
-      return m.root.querySelectorAll('#waitBanner .wait-item').__asArray().map((n) => ({ text: text(n), cls: n.getAttribute('class'),
+      return m.root.querySelectorAll(SEL.waitItem).__asArray().map((n) => ({ text: text(n), cls: n.getAttribute('class'),
         hrefs: n.querySelectorAll('a').__asArray().map((a) => a.getAttribute('href')), expertLinks: n.querySelectorAll('[data-wait-expert]').length }));
     };
     const base = clone(F['questions']); base.waiting = []; base.expertQuestions = { open: 0, blocking: 0, runs: [] };
@@ -1170,7 +1193,7 @@ function summary(m) {
   // STATUS-160-A: stan etapu, pasek ekranów, „Czeka na”, dwa odcienie paska, parseWarnings, zgodność ze starym JSON-em.
   {
     const base = clone(F['plan-in-progress']); const nowP = NOW['plan-in-progress'];
-    const stageOf = (m, key) => m.root.querySelectorAll('#acts .stage').__asArray().filter((n) => n.getAttribute('data-desc') === key)[0] || null;
+    const stageOf = (m, key) => m.root.querySelectorAll(SEL.stage).__asArray().filter((n) => n.getAttribute('data-desc') === key)[0] || null;
     const tile = (n) => n ? { cls: n.getAttribute('class'), dot: n.querySelectorAll('.stage-dot').length, tip: n.getAttribute('data-desc-extra'), dataState: n.getAttribute('data-state'),
       screens: n.querySelector('.stage-screens') ? text(n.querySelector('.stage-screens')) : null, meter: n.querySelector('.stage-bar') ? { max: n.querySelector('.stage-bar').getAttribute('aria-valuemax'), now: n.querySelector('.stage-bar').getAttribute('aria-valuenow'), w: n.querySelector('.stage-bar .fill').style.width } : null,
       text: text(n) } : null;
@@ -1199,7 +1222,7 @@ function summary(m) {
     ex.s160.screensNoWriting = protoTile(proto(null));
     // czeka na
     const waitText = (w, extra) => { const d = clone(base); d.waiting = [Object.assign({ what: 'odpowiedź Q3', source: 'checkpoint', since: '09:50', action: 'a', link: null }, w)]; const m = mount(d, { now: nowP });
-      return text(m.root.querySelector('#waitBanner .wait-item strong')); };
+      return text(m.root.querySelector(`${SEL.waitItem} strong`)); };
     ex.s160.who = {
       label: waitText({ who: { role: 'acceptor', login: null, label: 'akceptujący' } }),
       login: waitText({ who: { role: 'expert', login: 'jan', label: 'ekspert' } }),
@@ -1208,9 +1231,9 @@ function summary(m) {
       hostile: waitText({ who: { role: 'x', login: '<b>z</b>', label: '<i>q</i>' } }),
     };
     // dwa odcienie
-    const barOf = (d) => { const m = mount(d, { now: nowP }); const b = m.root.querySelector('#acts .act[data-key="real"] .bar'); const lg = m.root.querySelector('#acts [data-bar-legend]');
+    const barOf = (d) => { const m = mount(d, { now: nowP }); const b = m.root.querySelector(SEL.realBar); const lg = m.root.querySelector(SEL.barLegend);
       return { cls: b.getAttribute('class'), valuetext: b.getAttribute('aria-valuetext'), fills: b.querySelectorAll('.fill, .fill-pending, .fill-active').__asArray().map((f) => [f.getAttribute('class'), f.style.width]),
-        legend: lg ? text(lg) : null, pend: m.root.querySelector('#acts .pend') ? text(m.root.querySelector('#acts .pend')) : null }; };
+        legend: lg ? text(lg) : null, pend: m.root.querySelector(SEL.pending) ? text(m.root.querySelector(SEL.pending)) : null }; };
     const two = withStages((d) => { d.progress.percent = 40; d.progress.pendingPercent = 10; d.progress.activePercent = 15; d.progress.pending = 1; });
     const noActive = withStages((d) => { d.progress.percent = 40; d.progress.pendingPercent = 10; delete d.progress.activePercent; });
     ex.s160.bars = { two: barOf(two), none: barOf(noActive) };
@@ -1649,9 +1672,9 @@ function summary(m) {
     plainStep.title = 'Krok zwykły'; delete plainStep.titleHtml;
     d.waiting = [{ what: 'decyzja o **zakresie**', whatHtml: 'decyzja o <strong>zakresie</strong>', source: 'checkpoint', since: null, action: 'Odpowiedz w sesji.', link: null }];
     const m = mount(d, { now: NOW[nm] });
-    const li = m.root.querySelectorAll('li.step').__asArray().filter((x) => text(x.querySelector('.sid')) === step.id)[0];
-    const liPlain = m.root.querySelectorAll('li.step').__asArray().filter((x) => text(x.querySelector('.sid')) === plainStep.id)[0];
-    const wait = m.root.querySelector('#waitBanner .wait-txt strong');
+    const li = m.root.querySelectorAll(SEL.stepRow).__asArray().filter((x) => text(x.querySelector(SEL.stepId)) === step.id)[0];
+    const liPlain = m.root.querySelectorAll(SEL.stepRow).__asArray().filter((x) => text(x.querySelector(SEL.stepId)) === plainStep.id)[0];
+    const wait = m.root.querySelector(`${SEL.banner} .wait-txt strong`);
     const noMount = mount(d, { now: NOW[nm], deps: {} });
     const q = clone(F['questions']);
     q.expertQuestions.items = [
@@ -1788,7 +1811,7 @@ function summary(m) {
       const d2 = clone(F['readiness-blocked']); d2.docs = docs(); d2.docs[2].items[0].path = d2.readiness.source;
       const m = mount(d2, { now: NOW['readiness-blocked'], preview: true });
       const before = state(m).specs;
-      m.root.querySelector('.readiness [data-open-doc]').click(); await tick(); await tick();
+      m.root.querySelector(`${SEL.readinessIn} [data-open-doc]`).click(); await tick(); await tick();
       exQ.openDoc = { before, after: state(m).specs, view: m.board.state().view };
     }
     {
