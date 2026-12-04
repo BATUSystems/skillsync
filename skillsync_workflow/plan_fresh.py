@@ -25,23 +25,105 @@ of the plan) and not older than 6 hours (the lines have only `HH:MM`, so the fil
 `agents.jsonl` (ISO with a zone) obey the same two conditions. Ids outside the steps of the plan are ignored. Plans with letter-only ids
 (`A`...`E`) stay invisible (the id grammar of the status page, `STEP_ID`). The plan and the run have to lie in the project the
 orchestrator works in: a session in a worktree without `docs/plans` finds nothing (no plan, no findings), a limit, not an error.
+
+The writing side of the same log for `checkpoint` lives here too (`append_note` of `--note`, `note_hint` without it): `runs` imports this
+module lazily and reaches the parser of the status page through it. The report of `plan-fresh` does not use them.
 """
 import json
+import os
 import re
+import stat
+import sys
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import agent_runs, dashboard, resources
+from .boundary import is_link
 from . import protocol_tokens as tokens
+from .common import append_line
+from .fsutil import ensure_dir
 
 SCHEMA = 1
 WINDOW_HOURS = 6
 MAX_PLAN_BYTES = 512 * 1024
+NOTE_HINT_AGE_S = 30 * 60   # `checkpoint` without `--note` says so when `checkpoints.md` is older than this
 BLOCKING = ('step-reported-unchecked', 'step-running-unmarked')
 STEP_ID_CODES = ('step-id-unparsed', 'checkpoint-id-skipped', 'checkpoint-id-unknown')
 DOCTOR_CODES = STEP_ID_CODES + ('checkpoint-line-unreadable',)   # the non-blocking findings `doctor` repeats
 # a commit sha inside an element of `zrobione:`: 7-40 hex characters, at least one letter a-f, word boundaries (a plain number is not a sha)
 SHA_IN_TEXT = re.compile(r'(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9A-Za-z])')
+
+
+def append_note(path, note, step, status):
+    """One `- HH:MM` line at the end of `checkpoints.md`, with the segments carried over from the last entry. Returns
+    `(written, warnings)`; a failure here is a warning, the checkpoint record is still saved."""
+    shown = f".skillsync/runs/{path.parent.name}/checkpoints.md"
+    warnings = []
+    if dashboard.unclosed_bracket_start(note) is not None:
+        warnings.append("the note has a bracket that is never closed; the status page then splits the line at every `;`")
+    try:
+        ensure_dir(path.parent)
+        # `O_NOFOLLOW` and `O_NONBLOCK` do not exist on Windows; the kind of the file was checked before
+        flags = (os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                 | getattr(os, "O_BINARY", 0))
+        fd = os.open(path, flags, 0o666)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise OSError("not a regular file")
+            if os.read(fd, 2) in (b"\xff\xfe", b"\xfe\xff"):
+                return False, warnings + [f"{shown} is UTF-16; the note was not written (save the file as UTF-8)"]
+            tail, previous = b"", ""
+            if info.st_size:
+                os.lseek(fd, max(info.st_size - 4096, 0), os.SEEK_SET)
+                tail = os.read(fd, 4096)
+                if info.st_size > dashboard.MAX_DOC_BYTES:
+                    warnings.append(f"{shown} is longer than the status page reads; nothing was carried over")
+                else:
+                    _start, items = dashboard.parse_checkpoints(dashboard.read_masked(path))
+                    previous = items[-1]["text"] if items else ""
+            carried = dashboard.carried_segments(previous, note, step if status == "PASS" else None)
+            now = datetime.now().astimezone()
+            eol = "\r\n" if b"\r\n" in tail else "\n"
+            line = f"- {now:%H:%M} " + "; ".join([note.rstrip("; "), *carried]) + eol
+            if not info.st_size:
+                line = f"RUN={now.isoformat(timespec='seconds')}{eol}{line}"
+            elif not tail.endswith((b"\n", b"\r")):
+                line = eol + line
+            append_line(fd, line.encode("utf-8", "replace"))   # the whole line or nothing: a part is cut off again
+        finally:
+            os.close(fd)
+    except OSError as error:
+        return False, warnings + [f"the note was not written to {shown} ({type(error).__name__}); the checkpoint record is saved"]
+    return True, warnings
+
+
+def note_hint(root, run_id):
+    """After a `checkpoint` without `--note`: one line on stderr when the log of the status page is missing, unread or old."""
+    path = root / ".skillsync" / "runs" / run_id / "checkpoints.md"
+    try:
+        try:
+            if is_link(path.parent):
+                raise PermissionError("linked run directory")
+            info = path.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            problem = "is missing"
+        else:
+            problem = None
+            if not stat.S_ISREG(info.st_mode):
+                problem = "is not readable"
+            elif time.time() - info.st_mtime > NOTE_HINT_AGE_S:
+                problem = "is older than 30 minutes"
+            else:
+                text = dashboard.read_masked(path)
+                if dashboard.unread_checkpoint_lines(text) and not dashboard.parse_checkpoints(text)[1]:
+                    problem = "has no line the status page reads"
+    except OSError:
+        problem = "is not readable (the run directory is a link)" if is_link(path.parent) else "is not readable"
+    if problem:
+        print(f'skillsync: hint: .skillsync/runs/{run_id}/checkpoints.md {problem}; add --note "..." to checkpoint '
+              "to write a line for the status page", file=sys.stderr)
 
 
 def plan_steps(text):

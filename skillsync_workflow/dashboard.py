@@ -254,16 +254,59 @@ def parse_progress(text, lang='pl'):
     return [phase for phase in phases if phase['steps']]
 
 
+_LOG_FENCE_RE = re.compile(r'`{3,}|~{3,}')   # at column 0 of a line of `checkpoints.md`
+
+
+def _fence_open(line):
+    """The fence (three or more backticks or tildes at column 0) that opens a block on this line, or None; a second triple of the same
+    mark on the line makes it an inline span of a log, not a fence."""
+    match = _LOG_FENCE_RE.match(line)
+    if not match or match.group()[0] * 3 in line[match.end():]:
+        return None
+    return match.group()
+
+
+def _fence_closing(line):
+    """`(mark, length)` of a line that can close a fence (only one mark, no text after it), else `('', 0)`."""
+    bare = line.rstrip()
+    match = _LOG_FENCE_RE.match(bare)
+    return (bare[0], len(bare)) if match and match.end() == len(bare) else ('', 0)
+
+
+def _comment_end(lines, index):
+    """The line with the `-->` of the HTML comment opened on line `index`, or None: another `<!--` or a fence before it means the
+    comment was never closed."""
+    for later in range(index, len(lines)):
+        line = lines[later]
+        if later > index and _fence_open(line):
+            return None
+        close, again = line.find('-->'), line.find('<!--', 4 if later == index else 0)
+        if again != -1 and (close == -1 or again < close):
+            return None
+        if close != -1:
+            return later
+    return None
+
+
 def _quoted_lines(lines):
-    """Indexes of the lines inside a CLOSED code fence or HTML comment that opens at column 0 (pasted logs). A block that is never
-    closed hides nothing: otherwise one stray mark would drop the rest of the log without a word."""
+    """Indexes of the lines inside a CLOSED code fence or HTML comment that opens at column 0 (pasted logs). A fence is closed only by
+    the same mark, at least as long as the opening one, with no text after it. A block that is never closed hides nothing: otherwise one
+    stray mark would drop the rest of the log without a word."""
+    longest = {mark: [0] * (len(lines) + 1) for mark in '`~'}   # the longest closing run from a line on: an unclosed fence is not searched for
+    for index in range(len(lines) - 1, -1, -1):
+        found, length = _fence_closing(lines[index])
+        for mark, runs_ahead in longest.items():
+            runs_ahead[index] = max(runs_ahead[index + 1], length if mark == found else 0)
     quoted, index = set(), 0
     while index < len(lines):
         line, end = lines[index], None
-        if line.startswith('```') and '```' not in line[3:]:
-            end = next((later for later in range(index + 1, len(lines)) if lines[later].startswith('```')), None)
+        fence = _fence_open(line)
+        if fence:
+            if longest[fence[0]][index + 1] >= len(fence):
+                end = next(later for later in range(index + 1, len(lines))
+                           if _fence_closing(lines[later])[0] == fence[0] and _fence_closing(lines[later])[1] >= len(fence))
         elif line.startswith('<!--'):
-            end = next((later for later in range(index, len(lines)) if '-->' in lines[later]), None)
+            end = _comment_end(lines, index)
         if end is None:
             index += 1
         else:
@@ -660,6 +703,98 @@ def ids_in_progress(text):
     """Step ids after "w toku" up to the next `;`, only items that start with an id; None when the phrase is absent."""
     match = _keyword_match(IN_PROGRESS_RE, IN_PROGRESS_EN_RE, text)
     return _lead_ids(match.group('seg')) if match else None
+
+
+_CARRY_DONE_RE = re.compile(r'(?<![\w])(?:zrobion[eya]|done\s*:)', re.IGNORECASE)   # a word that must not go on to the next line
+_DASHES = ('-', '–', '—')
+
+
+def _without_done_brackets(value):
+    """`value` (with balanced brackets) without the outermost bracket groups that name a done report."""
+    out, depth, start, last = [], 0, 0, 0
+    for index, char in enumerate(value):
+        if char in '([{':
+            if not depth:
+                start = index
+            depth += 1
+        elif char in ')]}' and depth:
+            depth -= 1
+            if not depth and _CARRY_DONE_RE.search(value[start:index + 1]):
+                out.append(value[last:start].rstrip())
+                last = index + 1
+    return ''.join(out) + value[last:]
+
+
+def _carried_value(value):
+    """The value of a segment that goes on to the next line; '' for the "nothing" values. A bracket that is never closed is cut off with
+    what follows it (it would be copied from line to line). A done report is left out, so that it does not count again: the bracket that
+    names it, else the rest of its comma element from the word on. The other elements and a `(kto: ...)` suffix stay."""
+    opener = unclosed_bracket_start(value)
+    cut = opener is not None
+    if cut:
+        value = value[:opener]
+    if _CARRY_DONE_RE.search(value):
+        who = WHO_RE.search(value)
+        suffix = value[who.start():].strip() if who and not _CARRY_DONE_RE.search(who.group()) else ''
+        value = _without_done_brackets(value[:who.start()] if suffix else value)
+        kept = []
+        for item in split_top_level(value):
+            found = _CARRY_DONE_RE.search(item)
+            if found:
+                item = item[:found.start()]
+                cut = True
+            kept.append(item.strip())
+        value = ', '.join(item for item in kept if item)
+        value = ' '.join(part for part in (value, suffix) if part) if value else ''
+    if cut:
+        value = value.rstrip(' ,;:.([{-–—|‖/+&')
+    value = value.strip()
+    return '' if value.rstrip('.').lower() in NO_ITEMS | WAIT_NONE | {'–'} else value
+
+
+def _without_step(value, step):
+    """A `w toku` list without exactly this step id (a phase or a sub-step of it stays); '' when no id is left."""
+    kept = []
+    for item in split_top_level(value):
+        lead = ID_LIST_RE.match(item)
+        ids = ID_FIND_RE.findall(lead.group('ids')) if lead else []
+        if step not in ids:
+            kept.append(item.strip())
+            continue
+        rest = [sid for sid in ids if sid != step]
+        if rest:
+            kept.append(' \u2016 '.join(rest) + item[lead.end():].rstrip())
+    left = ', '.join(item for item in kept if item)
+    return left if _lead_ids(left) else ''
+
+
+def carried_segments(previous, note, passed_step=None):
+    """Segments of the previous checkpoint text that a new line `note` takes over (`checkpoint --note`): `w toku:`, `czeka:`, `eta:` and
+    `trwa:`, each only when the note has no segment of that kind. `w toku` goes on only with step ids or as `-`; of the others the values
+    of "nothing" are not carried. `zrobione:` never is (`_carried_value`). With `passed_step` (a PASS record) exactly that id leaves the
+    `w toku` list, which becomes `-` when no id is left."""
+    carried = []
+    others = (WAIT_RE, ETA_RE, TRWA_RE)
+    in_progress = (IN_PROGRESS_RE, IN_PROGRESS_EN_RE)
+    for patterns in (in_progress, *((pattern,) for pattern in others)):
+        if any(_first_segment_match(pattern, note) for pattern in patterns):
+            continue
+        match = _keyword_match(*patterns, previous) if patterns is in_progress else _first_segment_match(patterns[0], previous)
+        if not match or (patterns is in_progress and any(pattern.match(match.string) for pattern in others)):
+            continue   # `w toku` inside a `czeka:` segment is a part of that segment
+        head = match.group(0)[:match.start('seg') - match.start()].strip().rstrip(':').rstrip()
+        value = _carried_value(match.group('seg'))
+        if patterns is in_progress:
+            if match.group('seg').strip().rstrip('.') in _DASHES:
+                value = '-'
+            elif not _lead_ids(value):
+                continue   # prose such as "the push is in progress" is no list of steps
+            elif passed_step in _lead_ids(value):
+                value = _without_step(value, passed_step) or '-'
+        elif not value:
+            continue
+        carried.append(f'{head}: {value}')
+    return carried
 
 
 def parse_iso(value):
