@@ -138,7 +138,7 @@ class ProjectContextNames(unittest.TestCase):
         self.assertEqual(done.stdout.splitlines(), ['[False, False]', '[True, True]'])
 
     def test_skill_expansion_of_a_path_works_without_project_context(self):
-        """`cli.expand_skills` without the module (an entry script next to an older package) reads the directory names only."""
+        """`cli.expand_skills` without the module (a missing module is tolerated, not an error) reads the directory names only."""
         with tempfile.TemporaryDirectory(prefix='skillsync-compat-') as directory:
             skills = Path(directory) / 'skills'
             (skills / 'alpha').mkdir(parents=True)

@@ -293,8 +293,13 @@ Zmiana `locks.py` (kolejność):
    `test_skillsync_filelock_fd`, `test_skillsync_filelock_unsupported`. Zmiana `locks.py` dobiera też `test_skillsync_prototype_server`
    i kilkanaście innych modułów (`scripts/merge_modules.py`), a `ci_plan` wybiera poziom `release`; pełny bieg przed scaleniem jest obowiązkowy.
 4. Kod blokad na Windows (`msvcrt`) i POSIX (`fcntl`) przenosi się bez zmian; zmiany w tych gałęziach sprawdza bieg na Windows.
-5. Podmieniaj nazwy w `locks` (`locks.time`, `locks._WINDOWS`, `locks.FileLock`), nie w `prototype_server`: kod blokad czyta
-   globale `locks`, więc podmiana globala `prototype_server` na kod blokad nie wpływa.
+5. Globale, które czyta kod blokad (`time`, `_WINDOWS`, `TRANSIENT_RETRY_SECONDS`, `_try_lock_fd`), podmieniaj w `locks`: podmiana
+   w `prototype_server` na kod blokad nie wpływa. `FileLock` i `retry_transient` odbiorca wiąże przy swoim imporcie (np.
+   `prototype_server`, `dashboard_history`), więc te nazwy podmieniaj w module, który ich używa, nie w `locks`.
+
+Kopia `prototype_server.py` działa samodzielnie tylko z pustym `__package__` (sam plik, uruchomiony jako skrypt). Kopia włożona do
+innego pakietu albo uruchomiona przez `python -m <pakiet>.prototype_server` wymaga obok modułu `locks`; bez niego import pada
+(celowo bez `try`, żeby nie powstała druga hierarchia wyjątków).
 
 ### Pomiary w dokumentacji
 
@@ -711,4 +716,4 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
     `tests/test_skillsync_kernel_compat.py` (`StalePatches`) zamyka listę takich nazw; nowa podmiana musi celować w nazwę, którą czyta kod.
 18. **Podmiana globala modułu serwera nie dociera do blokad.** `mock.patch.object(prototype_server, 'time')` nie wpływa na `locks`; podmieniaj
     `locks.time`. Nazwy `_WINDOWS`, `TRANSIENT_RETRY_SECONDS` i `_try_lock_fd` w module `prototype_server` nie istnieją w pakiecie (zob. „Blok generowany blokad”).
-17. **PowerShell 5 (Windows)**: skrypt pomocniczy z polskimi znakami zapisany bez BOM bywa niepoprawnie odczytany przez parser; zapisuj z BOM albo bez polskich znaków. Wyjście natywnej komendy na stderr przy `2>&1` jest pokazywane jako błąd mimo kodu wyjścia 0: oceniaj `$LASTEXITCODE`, nie tekst.
+19. **PowerShell 5 (Windows)**: skrypt pomocniczy z polskimi znakami zapisany bez BOM bywa niepoprawnie odczytany przez parser; zapisuj z BOM albo bez polskich znaków. Wyjście natywnej komendy na stderr przy `2>&1` jest pokazywane jako błąd mimo kodu wyjścia 0: oceniaj `$LASTEXITCODE`, nie tekst.

@@ -385,9 +385,17 @@ class RealRepository(unittest.TestCase):
     def test_the_only_import_of_project_context_in_common_stands_in_getattr(self):
         tree = ast.parse((ROOT / PACKAGE / 'common.py').read_text(encoding='utf-8'))
 
+        def names(item):
+            if isinstance(item, (ast.Import, ast.ImportFrom)):
+                return [getattr(item, 'module', None) or '', *(alias.name for alias in item.names)]
+            if isinstance(item, ast.Call):   # `import_module`, `lazy_module`, `__import__`: the graph counts them too
+                called = getattr(item.func, 'attr', None) or getattr(item.func, 'id', None)
+                if called in ('import_module', 'lazy_module', '__import__'):
+                    return [ast.unparse(argument) for argument in item.args]
+            return []
+
         def imports(node):
-            return [item for item in ast.walk(node) if isinstance(item, (ast.Import, ast.ImportFrom))
-                    and any('project_context' in name for name in [getattr(item, 'module', None) or '', *(alias.name for alias in item.names)])]
+            return [item for item in ast.walk(node) if any('project_context' in name for name in names(item))]
 
         getattrs = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == '__getattr__']
         self.assertEqual(len(getattrs), 1)
