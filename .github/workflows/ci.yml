@@ -7,7 +7,7 @@
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
 # Testy E2E Chrome działają tylko w zadaniu `e2e` (K11); w macierzy nie ustawiamy SKILLSYNC_E2E_CHROME,
 # więc ich skipy muszą mieścić się w bazie (kategoria e2e-chrome).
-# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow. Wyjątek: upload-artifact raportów awarii macOS przypięty po SHA.
+# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow. Wyjątek: upload-artifact (raporty awarii macOS i raport grafu importów) przypięty po SHA.
 name: ci
 
 on:
@@ -583,6 +583,39 @@ jobs:
           if grep -E '^# SKIP|# SKIP ' ui-verify-e2e.log | grep -v -E 'needs-network|needs-windows' | grep -q .; then
             echo "::error::ui-verify tests were skipped (Chrome or dependencies missing?)"; exit 1
           fi
+
+  boundaries:
+    # Report of the package boundaries (scripts/import_graph.py, scripts/packages.yaml). Not a required check and not part of `tests`:
+    # violating edges are only reported; the job fails on a module outside the map or on an edge of a `strict` package.
+    name: boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install PyYAML
+        run: python3 -m pip install "PyYAML==${PYYAML_VERSION}"
+      - name: Import graph
+        run: |
+          mkdir -p "$RUNNER_TEMP/import-graph"
+          rc=0
+          python3 scripts/import_graph.py --output "$RUNNER_TEMP/import-graph/import-graph.json" \
+            --summary "$RUNNER_TEMP/import-graph/import-graph.md" > /dev/null || rc=$?
+          if [ -f "$RUNNER_TEMP/import-graph/import-graph.md" ]; then cat "$RUNNER_TEMP/import-graph/import-graph.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$rc"
+      - name: Import graph artifact
+        # Pinned by sha (v7.0.2). Also after exit 1: the report names what failed.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: import-graph
+          path: ${{ runner.temp }}/import-graph
+          if-no-files-found: warn
+          overwrite: true
 
   release-check:
     # K12: CHANGELOG has a section for `__version__`. PR and push to main: only when the change touches `__version__`.

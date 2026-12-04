@@ -23,7 +23,7 @@ from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
 WORKFLOWS = ROOT / ".github" / "workflows"
-HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py", "ci_run_modules.py")
+HELP_SCRIPTS = ("check_skips.py", "check_wheel.py", "check_release.py", "ci_plan.py", "ci_shards.py", "ci_run_modules.py", "import_graph.py")
 SCRIPT_RE = re.compile(r"((?:scripts|tests)/[\w.-]+\.(?:py|sh|ps1))\b(.*)")
 GLOB_RE = re.compile(r"[\w./$-]*\*[\w.*-]*")
 EXPR_RE = re.compile(r"\$\{\{.*?\}\}", re.S)
@@ -106,7 +106,7 @@ def help_text(script):
 
 def problems_job_names(ci, smoke):
     errs = []
-    for name in ("plan", "test", "tests", "install-smoke", "e2e", "release-check", "leakcheck"):
+    for name in ("plan", "test", "tests", "install-smoke", "e2e", "boundaries", "release-check", "leakcheck"):
         if name not in ci["jobs"]:
             errs.append(f"ci.yml: brak zadania {name}")
     tags = (triggers(smoke) or {}).get("push", {}).get("tags", [])
