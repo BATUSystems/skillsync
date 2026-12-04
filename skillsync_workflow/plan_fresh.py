@@ -16,7 +16,7 @@ Informational, never blocking, one finding per plan and code (count + the first 
 - `checkpoint-id-skipped`: an element of the `w toku:` / `zrobione:` lists of the newest line that the id reading skips (`no-step-id`, `later-id`).
 - `checkpoint-id-unknown`: an id that leads an element of the newest line but is no step of any `in_progress` plan of the same run (abbreviations
   such as `K2` or `O113` fit the grammar and vanish silently); the ids are compared with the steps of ALL such plans of the run. A plan whose `Przebieg:` is `<id>.<package>` counts as another run (a limit).
-- `checkpoint-line-unreadable`: lines of the newest `checkpoints.md` that the parser drops (count and line numbers, no content), at any age of the file.
+- `checkpoint-line-unreadable`: lines of the newest `checkpoints.md` that the parser drops (count and line numbers, no content), at any age of the file; `doctor` repeats it, `readiness` does not.
 - `idle-capacity`: at least two `[ ]` steps of the first phase that has open steps are not in `w toku:` and `resources` allows
 at least one more sub-agent (the readiness of the steps is judged by the orchestrator: dependencies are not parsed).
 

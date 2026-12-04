@@ -163,6 +163,25 @@ class CheckpointLineShapes(unittest.TestCase):
         _, items = dashboard.parse_checkpoints('- 9:05 \u2014 zrobione: F1\n  2026-11-29 10:00 dalszy opis\n')
         self.assertEqual(items, [{'time': '09:05', 'text': '\u2014 zrobione: F1 2026-11-29 10:00 dalszy opis'}])
 
+    def test_a_zone_is_part_of_the_time_with_and_without_seconds(self):
+        for stamp in ('2026-11-29T09:11+01:00', '2026-11-29T09:11Z', '2026-11-29 09:11+0100', '2026-11-29T09:11:05Z'):
+            with self.subTest(stamp):
+                _, items = dashboard.parse_checkpoints(f'- {stamp} czeka: GO\n{stamp} czeka: GO\n')
+                self.assertEqual(items, [{'time': '09:11', 'text': 'czeka: GO'}] * 2)
+        _, items = dashboard.parse_checkpoints('- 09:10-10:00 przerwa\n')   # a range without a date is not a zone
+        self.assertEqual(items, [{'time': '09:10', 'text': '-10:00 przerwa'}])
+
+    def test_quoted_blocks_and_indented_dated_bullets_do_not_become_entries(self):
+        text = '\n'.join(['- 09:10 czeka: GO', '  - 2026-11-30 12:00 szczeg\u00f3\u0142', '```', '10:15:03 Passed', '2026-11-29 10:15:03 INFO', 'goły log',
+                          '```', '<!--', '10:20 w komentarzu', 'opis', '-->']) + '\n'
+        _, items = dashboard.parse_checkpoints(text)
+        self.assertEqual([item['time'] for item in items], ['09:10'])
+        self.assertIn('szczeg\u00f3\u0142', items[0]['text'])
+        self.assertEqual(dashboard.unread_checkpoint_lines(text), [])
+
+    def test_indented_lines_before_the_first_entry_are_unread(self):
+        self.assertEqual(dashboard.unread_checkpoint_lines('RUN=x\n  - bez godziny\n- 09:10 ok\n  dalej\n'), [2])
+
     def test_unread_lines_are_listed_by_number(self):
         text = '\n'.join(['RUN=2026-11-29T09:00:00+01:00', '# Dziennik', '', '- 09:10 w toku: F1', '  ci\u0105g dalszy',
                           'sam opis bez godziny', '- punkt bez godziny', '<!-- uwaga -->', '2026-11-29 bez godziny', '2026-11-29 09:20 ok'])
