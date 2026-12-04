@@ -23,6 +23,7 @@ Payloady:
 
 Co z tego wynika dla kodu:
 - Kontekst startowy (`session-context.py`) działa dla `startup`, `compact`, `clear`; po `resume` nie ma potwierdzenia.
+- Brak sekcji planu nie znaczy „nie ma otwartych planów”: gdy `status` nie odpowie w 2 s (na Windows przy ok. 150 planach trwa ok. 4,7 s, pomiar 4.12.2026) albo zawiedzie, hak mówi to linią „Open plans not shown”. Limitu 3 s hosta nie podnosimy, bo sesja czeka go w całości.
 - Granica `deny` dotyczy wyłącznie wywołań z niepustym `agent_id`. `warn` nie jest granicą, bo działa po poleceniu.
 - Granica podagenta to guardrail przeciw pomyłce, nie zabezpieczenie: model może ją obejść (skrypt, pipe, alias). Wzorzec Bash w `disallowedTools` nie jest zamiennikiem (usuwa całe Bash, zob. lekcję `disallowedtools-wzorzec-bash-usuwa-cale-narzedzie-podagenta`).
 

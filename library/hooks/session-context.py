@@ -9,7 +9,8 @@ the line drops together with the warnings). Over the limit the parts drop in thi
 the project name and the `route` reminder stay; the text is never cut in the middle of a word.
 
 Usage (set by `skillsync link`): session-context.py [--cli '<JSON list: argv of skillsync>']; stdin = the hook JSON (read as UTF-8).
-The CLI is run as argv + ['status', '--json'] in the project root with a limit of 2 s; no result = the plan section is skipped.
+The CLI is run as argv + ['status', '--json'] in the project root with a limit of 2 s. No result = no plan section, and one line says so
+(`status` did not finish in time, or it failed), so that the missing plan is not read as "no open plan"; this line is never dropped. Without `--cli` nothing is said.
 Nothing from `status` is copied except the project name, plan title, status and counters, needsHuman and the two numbers of `linkage.hosts.claude`
 (checked as integers; no `root`, no other paths, no `findings`). Standalone, standard library only, no network, writes nothing. Every error ends with an empty result and exit 0 (fail-open).
 """
@@ -34,6 +35,8 @@ EVENT_DAYS = 14
 EVENT_LINES = 500
 EVENT_TAIL_BYTES = 512 * 1024
 CLOSED = {'done', 'closed', 'abandoned', 'cancelled', 'canceled', 'superseded', 'rejected', 'implemented'}
+TIMED_OUT = 'did not finish in time'
+FAILED = 'failed'
 
 
 def read_stdin():
@@ -101,18 +104,21 @@ def parse_manifest(root):
 
 
 def run_status(cli, root, timeout=CLI_TIMEOUT):
-    if timeout <= 0.1:
-        return None
+    """`(status, None)`, or `(None, TIMED_OUT | FAILED)` when the CLI gave no usable answer."""
     if not (isinstance(cli, list) and cli and all(isinstance(item, str) and item for item in cli)):
-        return None
+        return None, FAILED
+    if timeout <= 0.1:
+        return None, TIMED_OUT
     try:
         done = subprocess.run(cli + ['status', '--json'], capture_output=True, timeout=timeout, cwd=root, stdin=subprocess.DEVNULL)
         if done.returncode != 0:
-            return None
+            return None, FAILED
         data = json.loads(done.stdout.decode('utf-8', 'replace'))
+    except subprocess.TimeoutExpired:
+        return None, TIMED_OUT
     except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+        return None, FAILED
+    return (data, None) if isinstance(data, dict) else (None, FAILED)
 
 
 def open_plan(status):
@@ -200,8 +206,8 @@ def link_line(status, root, windows=None):
     return f"Skills not linked for claude: {len(info['missing'])} of {info['expected']}; run: skillsync link {where}."
 
 
-def build(name, mode, plan, source, warnings, limit=LIMIT, linked=None):
-    """Drops parts in the documented order until the text fits; the name and the route reminder always stay."""
+def build(name, mode, plan, source, warnings, limit=LIMIT, linked=None, problem=None):
+    """Drops parts in the documented order until the text fits; the name, the route reminder and the notice of a missing status always stay."""
     needs = []
     if plan and isinstance(plan.get('needsHuman'), list):
         needs = [clean(item, 40) for item in plan['needsHuman'] if isinstance(item, (str, int, float)) and str(item).strip()]
@@ -221,6 +227,8 @@ def build(name, mode, plan, source, warnings, limit=LIMIT, linked=None):
             if use_needs and needs:
                 line += f'; needsHuman: {", ".join(needs)}'
             lines.append(line + '.')
+        elif problem:
+            lines.append(f'Open plans not shown: `skillsync status` {problem}. Run `skillsync status` before a new task.')
         if use_warnings and linked:
             lines.append(linked)
         lines.append(f'Before a task: skillsync route {name}.')
@@ -251,18 +259,20 @@ def main():
         return
     root = git_root(cwd, max(0.1, min(GIT_TIMEOUT, TOTAL_BUDGET - (time.monotonic() - started) - RESERVE)))
     source = payload.get('source') if isinstance(payload.get('source'), str) else ''
-    try:
-        cli_argv = json.loads(cli) if cli is not None else None
-    except ValueError:
-        cli_argv = None
-    left = TOTAL_BUDGET - (time.monotonic() - started) - RESERVE
-    status = run_status(cli_argv, root, min(CLI_TIMEOUT, left))
+    status = problem = None
+    if cli is not None:
+        try:
+            cli_argv = json.loads(cli)
+        except ValueError:
+            cli_argv = None
+        left = TOTAL_BUDGET - (time.monotonic() - started) - RESERVE
+        status, problem = run_status(cli_argv, root, min(CLI_TIMEOUT, left))
     manifest_project, mode = parse_manifest(root)
     name = None
     if status and isinstance(status.get('project'), str) and status['project'].strip():
         name = status['project']
     name = clean(name or manifest_project or os.path.basename(os.path.normpath(root)) or 'project', NAME_MAX)
-    text = build(name, clean(mode, 30) if mode else None, open_plan(status), source, count_warnings(root), linked=link_line(status, root))
+    text = build(name, clean(mode, 30) if mode else None, open_plan(status), source, count_warnings(root), linked=link_line(status, root), problem=problem)
     out = {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': text}}
     sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode('utf-8'))
 

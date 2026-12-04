@@ -29,6 +29,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   after the wait, and whether the wait hit its limit or failed with an error. Verdicts, exit codes and finding ids are unchanged.
 - **Records of the repository's own knowledge** (`docs/domain`, `docs/lessons`): `paths` of general records now name the modules they describe, so `route` for some modules (for example `cli.py`) no longer returns records that only mention them. Such records are still returned by topic (`--topic`). The routing rules and the budgets of the manifest are unchanged.
 
+### Fixed
+
+- **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
+  that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
+  large project on Windows looked as if it had no open plan. Run `skillsync link` to refresh the copy of the hook.
+
 ## [2.5.0] - 2026-12-04
 
 ### Breaking

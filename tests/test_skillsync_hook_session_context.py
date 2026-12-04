@@ -281,6 +281,34 @@ class SessionContextHook(IsolatedTestCase):
         self.assertLess(self.elapsed, time_scale.scaled(6.5), 'the hook waited for the slow CLI instead of cutting at 2 s')
         self.assertNotIn('Plan wolny', text)
 
+    # --- no plan state must be said, not left out (status slower than the limit looked like "no open plan") -------------
+    NOTICE = 'Open plans not shown'
+
+    def test_status_cut_by_the_time_limit_says_that_the_plans_are_not_shown(self):
+        text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=slow_seconds()), timeout=25))
+        self.assertIn(self.NOTICE + ': `skillsync status` did not finish in time.', text)
+        self.assertIn('Run `skillsync status` before a new task.', text)
+        self.assertNotIn('Plan wolny', text)
+
+    def test_status_that_cannot_run_or_answers_with_garbage_says_that_it_failed(self):
+        exits = child(self.root, 'exits.py')
+        exits.write_text('import sys\nsys.stdout.write("{}")\nsys.exit(2)\n', encoding='utf-8')
+        cases = {'exit code 2': json.dumps([sys.executable, str(exits)]),
+                 'not json': self.stub_cli(None, raw='not json at all'),
+                 'not an object': self.stub_cli(None, raw='[]'),
+                 'missing program': json.dumps([str(child(self.root, 'no-such-cli'))]),
+                 'broken --cli value': '{not json'}
+        for label, cli in cases.items():
+            with self.subTest(label):
+                text = self.context(self.run_hook(cli=cli))
+                self.assertIn(self.NOTICE + ': `skillsync status` failed.', text)
+                self.assertIn('skillsync route', text)
+
+    def test_no_notice_when_status_answered_or_no_cli_is_configured(self):
+        for label, cli in (('an open plan', self.stub_cli(status_json())), ('no plans', self.stub_cli(status_json(title=None))), ('no --cli', None)):
+            with self.subTest(label):
+                self.assertNotIn(self.NOTICE, self.context(self.run_hook(cli=cli)))
+
     # --- one shared time budget (hook timeout 3 s) ---------------------------------------------------------------------
     def test_slow_cli_ends_the_whole_hook_within_3_seconds_with_context_without_the_plan(self):
         text = self.context(self.run_hook(cli=self.stub_cli(status_json(title='Plan wolny'), delay=slow_seconds()), timeout=25))
