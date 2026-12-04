@@ -130,8 +130,8 @@ def parse_language_flag(value):
 
 def _machine_config_path():
     """The machine config file (`SKILLSYNC_CONFIG` or the default); the single place a test guard can hook into."""
-    from . import layers
-    return layers.config_path()
+    from . import machine_config
+    return machine_config.config_path()
 
 
 def machine_language(path=None):

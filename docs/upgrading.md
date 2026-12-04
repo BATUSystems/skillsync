@@ -32,6 +32,37 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.5.0 → 2.6.0
+
+Zmiana granic modułów rdzenia nie zmienia zachowania, formatów, kodów wyjścia ani komunikatów. Przy aktualizacji trzeba zrobić
+cztery rzeczy: zatrzymać działające procesy, zainstalować, uruchomić je ponownie i przepiąć dwa importy.
+
+1. **Przed aktualizacją zatrzymaj procesy na starym kodzie.** Na Linuksie usługę watch: `skillsync-ctl stop` w checkoucie repo.
+   Serwery: `skillsync dashboard serve` i `skillsync prototype serve`. `skillsync servers list` pokazuje działające serwery,
+   `skillsync servers stop --all` je zatrzymuje (szczegóły w [cli](cli.md), `servers`). Powód: działający proces ma w pamięci
+   moduły z 2.5.0. Gdy pliki na dysku są już z 2.6.0, proces dociąga nowe moduły i miesza je ze starymi: może wtedy paść
+   `ImportError` przy leniwym imporcie albo działać dwie różne klasy `LockTimeout` i `LayerError`, których stare `except` nie łapie.
+2. **Zainstaluj pakiet i warstwę core** (tag `v2.6.0`):
+   ```bash
+   uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.6.0
+   skillsync layers update core --ref v2.6.0
+   skillsync pull
+   ```
+   Dane (config maszyny, checkouty warstw, `.skillsync/` w projektach) nie zmieniają formatu i nie wymagają migracji.
+3. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
+   `skillsync prototype serve`. Procesy startują na nowym kodzie.
+4. **Przepnij importy przestarzałe w 2.6.0.** `common.load_layer_project` i `common.as_layerset` nadal działają, bo `common` oddaje je
+   leniwie, ale są przestarzałe i znikają w 2.7.0. Importuj je z `project_context`:
+   ```python
+   from skillsync_workflow.project_context import load_layer_project, as_layerset
+   ```
+   Test, który podmienia te nazwy w `common`, przechodzi pusto: podmieniaj je w `project_context`. Pozostałe re-eksporty zostają
+   także w 2.7.0: `layers.LayerError`, `layers.add_layer_argument`, `layers.config_path`, `maintenance.resolve_profile_skills`
+   oraz `prototype_server.FileLock`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`, `retry_transient` i `LOCK_TIMEOUT`.
+
+**Cofnięcie do 2.5.0.** Zatrzymaj procesy jak w punkcie 1, potem `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.5.0`
+i `skillsync layers update core --ref v2.5.0`, na końcu `skillsync pull` i uruchom procesy ponownie. Dane zostają bez zmian.
+
 ## Przejście 2.4.0 → 2.5.0
 
 Zmiany widoczne dla projektów i skryptów (żadna nie wymaga migracji; istniejących plików i commitów nic nie przepisuje):

@@ -7,7 +7,8 @@ import re
 import subprocess
 import yaml
 from . import i18n
-from .common import add_project_arguments, emit, file_lines, load_layer_project, read_project, redact, workflow_config
+from .common import add_project_arguments, emit, file_lines, read_project, redact, workflow_config
+from .project_context import load_layer_project
 from .storage import state_path
 from .pathfmt import posix
 

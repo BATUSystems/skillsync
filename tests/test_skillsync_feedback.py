@@ -272,29 +272,29 @@ class StoreTest(unittest.TestCase):
 
     def test_a_transient_permission_refusal_of_the_lock_file_is_retried_on_windows(self):
         from unittest import mock
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         fake, left = self._refusing_open(3)
-        with mock.patch.object(prototype_server, '_WINDOWS', True), mock.patch.object(os, 'open', fake):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'open', fake):
             with feedback.store_lock(self.store, timeout=5):
                 self.assertEqual(left[0], 0)
         self.assertFalse((self.store / '.lock').exists())
 
     def test_a_transient_permission_refusal_of_the_send_lock_is_retried_on_windows(self):
         from unittest import mock
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         self.store.mkdir(parents=True)
         fake, left = self._refusing_open(3)
-        with mock.patch.object(prototype_server, '_WINDOWS', True), mock.patch.object(os, 'open', fake):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'open', fake):
             with feedback._send_lock(self.store, 'F1'):
                 self.assertEqual(left[0], 0)
         self.assertFalse((self.store / 'F1.sending.lock').exists())
 
     def test_a_lasting_permission_refusal_is_raised_not_swallowed(self):
         from unittest import mock
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         fake, left = self._refusing_open(10 ** 6)
         started = __import__('time').monotonic()
-        with mock.patch.object(prototype_server, '_WINDOWS', True), mock.patch.object(os, 'open', fake):
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(os, 'open', fake):
             with self.assertRaises(PermissionError):
                 with feedback.store_lock(self.store, timeout=0.3):
                     pass

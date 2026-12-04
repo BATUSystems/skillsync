@@ -35,11 +35,11 @@ entries:
   - path: config-resolution.md
     title: "Rozwiązywanie configu maszyny, warstw, katalogów danych i listy projektów"
     tags: [skillsync, configuration, layers, library]
-    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
+    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
   - path: layers.md
     title: "Warstwy generatora: core, org, personal, layer.yaml, layer_rules, LayerSet, kompozyty, _base.d, kody layers check"
     tags: [skillsync, layers, configuration, composition, isolation, push, versioning]
-    paths: ['skillsync_workflow/layers.py', 'skillsync_workflow/setup_wizard.py', 'install.sh', 'skillsync_workflow/common.py', 'skillsync_workflow/quality.py', 'skillsync-windows.ps1', 'tests/test_skillsync_layers*.py', 'tests/test_skillsync_setup.py', 'tests/test_skillsync_install_sh.py', 'skillsync_workflow/translations.py']
+    paths: ['skillsync_workflow/layers.py', 'skillsync_workflow/project_context.py', 'skillsync_workflow/setup_wizard.py', 'install.sh', 'skillsync_workflow/common.py', 'skillsync_workflow/quality.py', 'skillsync-windows.ps1', 'tests/test_skillsync_layers*.py', 'tests/test_skillsync_setup.py', 'tests/test_skillsync_install_sh.py', 'skillsync_workflow/translations.py']
   - path: leakguard.md
     title: "Strażnik wycieków (leakguard): identity.yaml, patterns.yaml, coverage, klasy ścieżek, hooki, pełne ścieżki w raporcie (D71)"
     tags: [skillsync, leakguard, leakcheck, security, identity, coverage, hooks, privacy]
@@ -95,7 +95,7 @@ entries:
   - path: prototype-comments-server.md
     title: "Wspólne komentarze prototypów: serwer, dziennik v2, użytkownicy, iteracje, przywracanie, akceptacja i bramka"
     tags: [skillsync, prototype, comments, server, journal, users, security, glossary, iterations, restore, merge, acceptance, gate, writing]
-    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_writing*.py', 'tests/test_skillsync_prototype_login_link.py', 'scripts/sync_proto_i18n.py', 'skillsync_workflow/data/i18n/*.proto.json', 'tests/test_skillsync_proto_i18n.py', 'tests/test_skillsync_proto_generator_i18n.py']
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/locks.py', 'scripts/sync_proto_locks.py', 'tests/test_skillsync_proto_locks.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_restore.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_writing*.py', 'tests/test_skillsync_prototype_login_link.py', 'scripts/sync_proto_i18n.py', 'skillsync_workflow/data/i18n/*.proto.json', 'tests/test_skillsync_proto_i18n.py', 'tests/test_skillsync_proto_generator_i18n.py']
   - path: prototype-acceptance-word.md
     title: "Akceptacja prototypu słowem w czacie sesji: oferta, kod treści, znacznik, kto przyjmuje słowo i czym różni się od słów zgody GO/CP"
     tags: [skillsync, prototype, acceptance, consent, chat, security, terminology, gate]
@@ -191,4 +191,4 @@ entries:
   - path: pakiety-i-mapa-wiedzy.md
     title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
     tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
-    paths: ['scripts/import_graph.py', 'scripts/packages.yaml', 'tests/test_skillsync_import_graph.py', 'tests/test_skillsync_package_knowledge.py']
+    paths: ['scripts/import_graph.py', 'scripts/packages.yaml', 'tests/test_skillsync_import_graph.py', 'tests/test_skillsync_package_knowledge.py', 'tests/test_skillsync_kernel_compat.py']

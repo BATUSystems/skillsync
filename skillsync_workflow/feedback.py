@@ -22,7 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import delivery, layers, winacl
-from .common import WriteRefused, add_project_arguments, emit, load_layer_project, redact
+from .common import WriteRefused, add_project_arguments, emit, redact
+from .project_context import load_layer_project
 from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_jwt, has_short_pair, named_values
 
 TRUSTED, NOT_TRUSTED, CHANGED, NO_SECTION = 'trusted', 'not-trusted', 'changed', 'no-section'
@@ -308,7 +309,7 @@ def load_draft(store, draft_id):
 def _create_lock_file(path, seconds=None):
     """Create the lock file with `O_EXCL`. On Windows a lock file that the holder is just deleting is refused with `PermissionError`
     (not `FileExistsError`) for that instant: `retry_transient` (the shared helper) retries it briefly, a refusal that lasts is raised."""
-    from .prototype_server import retry_transient   # lazy: the module is large and the feedback commands rarely need it
+    from .locks import retry_transient   # lazy: the feedback commands rarely need it
     retry_transient(lambda: os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)), seconds)
 
 
@@ -408,7 +409,7 @@ def leak_scan(config, layer_id, payload, *, directory):
 # --------------------------------------------------------------------------- F-5: Azure Boards through the internal provider `azure-feedback`
 
 PROVIDER = 'azure-feedback'
-Context = namedtuple('Context', 'root manifest library')   # what `delivery.tracker` needs (`common.load_layer_project`)
+Context = namedtuple('Context', 'root manifest library')   # what `delivery.tracker` needs (`project_context.load_layer_project`)
 _TAG = re.compile(r'(?:fbk|fb)-[0-9a-f]{12}')
 CLOSED_STATES = ("'Done'", "'Closed'", "'Removed'")   # the end states of the Basic, Agile, Scrum and CMMI processes (`System.StateCategory` is not a WIQL field)
 

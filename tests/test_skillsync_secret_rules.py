@@ -634,7 +634,7 @@ class AtomicWrite(Base):
 
     def windows_replace(self, refusals):
         """`os.replace` that refuses the first `refusals` calls (None: all) like Windows does for a file in use; returns `(calls, patches)`."""
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         calls, real = [], os.replace
 
         def replace(source, destination):
@@ -642,7 +642,7 @@ class AtomicWrite(Base):
             if refusals is None or len(calls) <= refusals:
                 raise PermissionError(13, 'in use')
             return real(source, destination)
-        return calls, (mock.patch.object(prototype_server, '_WINDOWS', True), mock.patch('os.replace', side_effect=replace))
+        return calls, (mock.patch.object(locks, '_WINDOWS', True), mock.patch('os.replace', side_effect=replace))
 
     def test_on_windows_a_refused_replace_is_tried_again(self):
         project = self.project(self.ORIGINAL)
@@ -666,22 +666,22 @@ class AtomicWrite(Base):
         self.assertEqual(self.leftovers(project / '.claude'), [])
 
     def test_elsewhere_the_replace_is_tried_once(self):
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         project = self.project(self.ORIGINAL)
         calls, (_, replace) = self.windows_replace(None)
-        with mock.patch.object(prototype_server, '_WINDOWS', False), replace:
+        with mock.patch.object(locks, '_WINDOWS', False), replace:
             self.sync(project)
         self.assertEqual(len(calls), 1)
 
     @needs_mode_enforcement
     def test_a_read_only_file_is_not_waited_for(self):
-        from skillsync_workflow import prototype_server
+        from skillsync_workflow import locks
         project = self.project(self.ORIGINAL)
         os.chmod(descend(project, LOCAL), 0o400)
         self.addCleanup(os.chmod, descend(project, LOCAL), 0o600)
         calls, (windows, replace) = self.windows_replace(None)
         # only the clock of the retry is replaced: `time.sleep` itself is also called by `subprocess` while it waits for git
-        with windows, replace, mock.patch.object(prototype_server, 'time') as clock:
+        with windows, replace, mock.patch.object(locks, 'time') as clock:
             out, _ = self.sync(project)
         self.assertEqual((calls, clock.sleep.call_count), ([], 0))
         self.assertIn('[warn]', out)

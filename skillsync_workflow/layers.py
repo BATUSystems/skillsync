@@ -33,10 +33,11 @@ import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
 from .fsutil import isabs, rmtree_force
-from . import tools_check, tools_index, winacl
+from . import machine_config, tools_check, tools_index, winacl
+from .machine_config import LayerError, add_layer_argument  # noqa: F401 (the same objects under their old names)
 from .pathfmt import posix
 
-# `common` is imported inside functions only, so that `common` can import this module (2.2a).
+# `common` is imported inside functions only (the convention of this module); `common` itself does not import `layers`.
 
 SCHEMA = 1
 LAYER_SCHEMA = 1
@@ -72,15 +73,6 @@ PER_FILE_RULES = ('skill', 'instruction', 'agent', 'per-file', 'lesson-file')
 DEFAULTS_ID_LISTS = (('validation', 'checks'), ('guardrails', 'rules'))
 DEFAULTS_APPEND_LISTS = (('routing', 'rules'), ('guardrails', 'checks'), ('review', 'prototype'))
 CODEX_UNION_LISTS = (('exclude_skills',),)
-
-
-class LayerError(ValueError):
-    """Invalid layer input or configuration. `status` is the command status (BLOCKED)."""
-
-    def __init__(self, message, code='layer-error', status='BLOCKED'):
-        super().__init__(message)
-        self.code = code
-        self.status = status
 
 
 def generator_version():
@@ -151,10 +143,8 @@ def composed_root(system=None):
 
 
 def config_path():
-    """Machine config path: `SKILLSYNC_CONFIG` or `~/.config/skillsync/config.yaml` (`skillsync.config_path()` delegates here)."""
-    if os.environ.get('SKILLSYNC_FORBID_REAL_CONFIG') and not os.environ.get('SKILLSYNC_CONFIG'):
-        raise RuntimeError('SKILLSYNC_FORBID_REAL_CONFIG is set: reading the real machine config is forbidden; set SKILLSYNC_CONFIG to an isolated file')
-    return Path(os.environ.get('SKILLSYNC_CONFIG') or (Path.home() / '.config' / 'skillsync' / 'config.yaml'))
+    """`machine_config.config_path()`: a delegate and not the same object, so a patch of that name covers the readers here too."""
+    return machine_config.config_path()
 
 
 def _expand(value, label):
@@ -787,12 +777,6 @@ def parse_layer_flag(value, *, cwd=None):
     return LayerOverride(layer_id, Path(os.path.abspath(path)), synthetic)
 
 
-def add_layer_argument(parser):
-    """Shared repeatable `--layer id=path` flag (replaces the layers for one command)."""
-    parser.add_argument('--layer', dest='layers', action='append', default=[], metavar='ID=PATH',
-                        help='Use this layer instead of the configured ones (repeatable, ascending precedence; default: the layers of the machine config)')
-
-
 def layer_argv(layerset):
     """argv for own child `skillsync` processes: `['--layer', 'id=root', ...]` (K3)."""
     argv = []
@@ -959,6 +943,7 @@ def _finding(code, severity, message, layer=None):
 @dataclass(eq=False)
 class LayerSet:
     """Active layers for one command, ascending precedence (later wins)."""
+    _skillsync_layerset = True           # not a field: the marker `common.require_layerset` reads (`common.LAYERSET_MARKER`)
     layers: tuple
     config: MachineConfig
     origin: str = 'rule'                 # rule | override | all
@@ -2815,7 +2800,7 @@ def _write_atomic(path, text, *, private=False, acl=None, keep=None):
     so the link stays. The options are for the machine config (`edit_config`): with `acl` (a list of warnings) the
     temporary file gets its Windows ACL (`_restrict_new`, handed over by `os.replace`) before any data is written; a failure
     is a warning added to the list, or with `private` a refusal to replace."""
-    from .prototype_server import retry_transient      # Windows: a short retry while another process has the file open
+    from .locks import retry_transient      # Windows: a short retry while another process has the file open
     if os.path.islink(path):
         path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -10,4 +10,4 @@ Zmiana tylko jednej strony daje rozjazd: `link` instaluje inny zestaw skilli ni�
 Reguła: każdą zmianę reguł rozwijania (alias, towarzysze, tagi, wildcardy, profile) wprowadzaj w obu implementacjach i uruchom `tests/test_skillsync_dispatch.py`
 (`SharedConstantsTests`, `ExpandSkillsTests`) — pilnują zgodności stałych i wyników. Nie wprowadzaj importu pakietu na poziomie modułu w `skillsync_workflow/cli.py` tam, gdzie dziś jest ładowany tolerancyjnie.
 
-Dotknięte obszary: `skillsync_workflow/cli.py`, `skillsync_workflow/common.py`, `skillsync_workflow/maintenance.py` (profile). Granice aktualności: do czasu wydzielenia jednej wspólnej implementacji.
+Dotknięte obszary: `skillsync_workflow/cli.py`, `skillsync_workflow/common.py` (profile: `resolve_profile_skills`, re-eksport w `skillsync_workflow/maintenance.py`). Granice aktualności: do czasu wydzielenia jednej wspólnej implementacji.
