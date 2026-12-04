@@ -56,6 +56,9 @@ Lekcje z biegów macierzy na maszynach zdalnych (Windows, macOS):
   skrypcie): alias z kolorami i ikonami wstawia do listy kody sterujące, a bieg uruchamia puste albo błędne nazwy modułów.
 - **Start w tle na macOS bez `setsid`.** Standardowy macOS nie ma polecenia `setsid`; start w tle rób przez `nohup` z przekierowaniem i zapisem PID-u w pliku, a
   w ciągu minuty sprawdź, że proces żyje i log rośnie.
+- **`PYTHONUTF8=1` na Windows.** Każdy bieg testów na Windows, także punktowy i z własnego skryptu, ustawia `PYTHONUTF8=1` jak `.github/workflows/ci.yml`
+  (pusta wartość działa jak brak zmiennej). Skrypt zapisuje wartość w pierwszych wierszach logu; sprawdź ją przed długim biegiem, bo bez niej czerwień
+  może pochodzić ze środowiska, nie z kodu.
 
 Monitor CI: wyniku `gh pr checks` nie iteruj pętlą `for` po zmiennej (zsh nie dzieli zmiennej na linie, cały wynik to jeden element); używaj `gh pr checks <nr> --json name,state` (z `jq`) albo `gh pr checks <nr> | while read -r line; do …; done`.
 

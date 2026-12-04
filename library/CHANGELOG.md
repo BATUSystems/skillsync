@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Skill `feature` (`references/prepush-matrix.md`), PL and EN:** every test run on Windows, also a targeted one and one from a custom script, sets `PYTHONUTF8=1` as CI does and writes the value into the first lines of the log (CORE-2600-PROGRESSPARSE retro P1).
 - **Skill `skillsync`, PL and EN:** `plan-fresh` has the code `checkpoint-line-unreadable` (lines of `checkpoints.md` that the status page does not read); it needs the generator of this release.
 - **Skill `ui-verify` (`a11y`):** nieudana asercja strony zostawia w raporcie ostrzeżenie `assertion-wait`: limit czasu albo błąd czekania i czy warunek był spełniony zaraz po nim. Werdykty, kody wyjścia i identyfikatory znalezisk bez zmian.
 - **Skills `agent-runtime-pitfalls` and `feature`, PL and EN:** a copy made with `git archive` and committed after `git init` loses files tracked despite ignore rules; a description of behaviour is written from the current code, not from intent or plan notes (CORE-2500-KNOWPRUNE retro P1, P2).
