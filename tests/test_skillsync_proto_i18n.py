@@ -180,11 +180,23 @@ class GoldenPolishTest(unittest.TestCase):
         } else if (data.error === 'invalid_current')""" % ELSEWHERE_PASSWORD, """        if (data.error === 'invalid_current')"""),
     )
 
+    # CORE-2700-DASH F6 (S4), changed on purpose: a password has at least 1 character (`(now, before, count in the page)`)
+    CHANGED_F6 = (
+        ('<p>Konto ma hasło domyślne. Ustaw własne, żeby pracować dalej.</p>',
+         '<p>Konto ma hasło domyślne. Ustaw własne (co najmniej 10 znaków), żeby pracować dalej.</p>', 1),
+        ("'Nowe hasło nie może być puste.'", "'Nowe hasło musi mieć co najmniej 10 znaków.'", 1),
+        ('autocomplete="new-password" minlength="1" required>', 'autocomplete="new-password" minlength="10" required>', 2),
+        ('if (fresh.length < 1) {', 'if (fresh.length < 10) {', 1),
+    )
+
     def login_page_before(self):
         page = server.render_login_page('pl')
         for added, before in self.ADDED:
             self.assertEqual(page.count(added), 1, added)
             page = page.replace(added, before)
+        for now, before, count in self.CHANGED_F6:
+            self.assertEqual(page.count(now), count, now)
+            page = page.replace(now, before)
         return page.replace(self.NEW_LINE, self.OLD_LINE)
 
     GOLDEN = {
