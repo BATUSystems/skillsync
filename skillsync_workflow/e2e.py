@@ -6,7 +6,8 @@ import re
 import subprocess
 from urllib.parse import urlsplit
 import yaml
-from .common import add_project_arguments, emit, load_layer_project, redact, secret_key_name, workflow_config
+from .common import add_project_arguments, emit, redact, secret_key_name, workflow_config
+from .project_context import load_layer_project
 from .environment import checks, limit
 from .quality import _locks, run_validation
 from .runs import fingerprint

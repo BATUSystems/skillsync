@@ -11,6 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from skillsync_workflow import locks  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 
 
@@ -47,7 +48,7 @@ class FileLockDescriptor(unittest.TestCase):
             pass
 
     def test_an_interrupt_in_the_system_lock_call_does_not_leak_the_descriptor(self):
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=KeyboardInterrupt):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 with ps.FileLock(self.path, 1, 0o600):
                     self.fail('the lock must not be taken')
@@ -69,7 +70,7 @@ class FileLockDescriptor(unittest.TestCase):
 
     def test_an_interrupt_while_waiting_does_not_leak_it(self):
         busy = BlockingIOError(errno.EWOULDBLOCK, 'busy')
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=busy), mock.patch.object(ps.time, 'sleep', side_effect=KeyboardInterrupt):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=busy), mock.patch.object(ps.time, 'sleep', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 with ps.FileLock(self.path, 5, 0o600):
                     self.fail('the lock must not be taken')
@@ -77,15 +78,15 @@ class FileLockDescriptor(unittest.TestCase):
 
     def test_a_timeout_and_an_unsupported_file_system_close_the_descriptor_once(self):
         busy = BlockingIOError(errno.EWOULDBLOCK, 'busy')
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=busy):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=busy):
             with self.assertRaises(ps.LockTimeout):
                 with ps.FileLock(self.path, 0.05, 0o600):
                     pass
         self.assert_discarded_once()
         self.opened.clear()
         self.closed.clear()
-        unsupported = OSError(next(iter(ps._LOCK_UNSUPPORTED_ERRNOS)), 'unsupported')
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=unsupported):
+        unsupported = OSError(next(iter(locks._LOCK_UNSUPPORTED_ERRNOS)), 'unsupported')
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=unsupported):
             with self.assertRaises(ps.LockUnavailable):
                 with ps.FileLock(self.path, 0.5, 0o600):
                     pass
@@ -93,9 +94,9 @@ class FileLockDescriptor(unittest.TestCase):
 
     def test_a_second_interrupt_inside_the_discard_still_closes_the_descriptor(self):
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-        with mock.patch.object(ps, '_unlock_fd', side_effect=KeyboardInterrupt):
+        with mock.patch.object(locks, '_unlock_fd', side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
-                ps._discard_fd(fd)
+                locks._discard_fd(fd)
         self.assertEqual(self.closed.count(fd), 1)
 
     def test_a_file_unlinked_under_the_waiter_closes_the_old_descriptor_once_and_locks_the_new_file(self):

@@ -14,6 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
+from skillsync_workflow import locks  # noqa: E402
 from skillsync_workflow import prototype_server as server  # noqa: E402
 from skillsync_workflow import quality, status  # noqa: E402
 from tests.test_skillsync_dashboard import FIXTURES, DashboardFixture, git_commit_all, normalized  # noqa: E402
@@ -308,7 +309,7 @@ class RecordLock(RecordFixture):
                 errors.append(repr(error))
 
         # a fresh thread lock per instance: the threads no longer serialise on it, so the system lock and the inode check decide
-        with mock.patch.object(server, '_process_lock', side_effect=lambda path: threading.Lock()):
+        with mock.patch.object(locks, '_process_lock', side_effect=lambda path: threading.Lock()):
             threads = [threading.Thread(target=work) for _ in range(8)]
             for thread in threads:
                 thread.start()
@@ -320,7 +321,7 @@ class RecordLock(RecordFixture):
     @unittest.skipIf(os.name == 'nt', 'Windows nie pozwala usunąć ani podmienić otwartego pliku')
     def test_a_lock_file_replaced_between_open_and_flock_is_locked_again_on_the_new_file(self):
         lock = self.log.parent / 'approvals.jsonl.lock'
-        real, calls = server._try_lock_fd, []
+        real, calls = locks._try_lock_fd, []
 
         def replace_then_lock(fd):
             if not calls:  # the first writer unlinks and recreates the file after we opened it, before our flock
@@ -329,7 +330,7 @@ class RecordLock(RecordFixture):
             calls.append(fd)
             return real(fd)
 
-        with mock.patch.object(server, '_try_lock_fd', side_effect=replace_then_lock):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=replace_then_lock):
             held = server.FileLock(str(lock), 5, 0o600, unlink=True)
             held.__enter__()
             try:
@@ -394,7 +395,7 @@ class RecordLockSystem(RecordFixture):
 
     def test_a_file_system_without_locks_is_blocked_with_a_clear_reason(self):
         import errno
-        with mock.patch.object(server, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'Operation not supported')):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'Operation not supported')):
             started = time.monotonic()
             report = self.record()
         self.assertEqual(report['status'], 'BLOCKED')
@@ -405,7 +406,7 @@ class RecordLockSystem(RecordFixture):
 
     def test_contention_errors_still_wait_for_the_timeout(self):
         import errno
-        with mock.patch.object(server, '_try_lock_fd', side_effect=OSError(errno.EAGAIN, 'busy')), \
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.EAGAIN, 'busy')), \
                 mock.patch.object(status, 'APPROVAL_LOCK_TIMEOUT', 0.2):
             report = self.record()
         self.assertEqual(report['status'], 'BLOCKED')

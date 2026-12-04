@@ -16,9 +16,18 @@ import time
 import unicodedata
 import yaml
 
-from . import layers as _layers
 from . import oserrors
+from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, secret_key_name, short_pairs  # noqa: F401 (re-exported)
+
+
+def __getattr__(name):
+    """The old names of `project_context`: they need the layer resolution of the generator, so they are looked up on use and
+    `common` itself imports nothing of it. Removed in 2.7.0; new code imports from `project_context`."""
+    if name in ('load_layer_project', 'as_layerset'):
+        from . import project_context
+        return getattr(project_context, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 def config_file():
@@ -46,7 +55,7 @@ def read_machine_config_yaml(path):
     except OSError:
         raise
     except Exception as exc:
-        raise _layers.LayerError(f'Machine config is not a valid YAML mapping: {path} ({type(exc).__name__})') from None
+        raise LayerError(f'Machine config is not a valid YAML mapping: {path} ({type(exc).__name__})') from None
 
 
 def _read_manifest(path, manifest_file=None):
@@ -79,37 +88,23 @@ def _read_manifest(path, manifest_file=None):
     return root, manifest
 
 
-def load_layer_project(path='.', layers=None, *, config=None, manifest_file=None):
-    """(root, manifest, LayerSet): layers from the machine config (`layer_rules` by the project path) or
-    the `--layer id=path` overrides. Raises `layers.LayerError` (BLOCKED) when nothing matches.
-    The manifest's own library setting is not read (`doctor` warns about it, K3)."""
-    root, manifest = _read_manifest(path, manifest_file)
-    return root, manifest, _layers.resolve_layers(root, layers=list(layers or []) or None, config=config)
-
-
 def read_project(path='.', manifest_file=None):
     """(root, manifest) without resolving layers: commands that never read a layer (`status`, `plan`,
     `claim`, `dispatch`, `checkpoint`...) do not depend on the machine config."""
     return _read_manifest(path, manifest_file)
 
 
+# Class attribute of `layers.LayerSet`, read from the TYPE and only when it is `True`: the kernel recognises a LayerSet without
+# importing the generator, and a mock (which answers every attribute of an instance) does not pass.
+LAYERSET_MARKER = '_skillsync_layerset'
+
+
 def require_layerset(layerset, what='This function'):
     """The `LayerSet` itself; anything else (e.g. a library `Path`) is a TypeError (K1)."""
-    if not isinstance(layerset, _layers.LayerSet):
+    if getattr(type(layerset), LAYERSET_MARKER, False) is not True:
         raise TypeError(f'{what} needs a LayerSet (resolve the layers with `load_layer_project`), '
                         f'got {type(layerset).__name__}')
     return layerset
-
-
-def as_layerset(library):
-    """`LayerSet` as is; a library `Path` as a one-layer `LayerSet` (`core` at that path, origin `path`,
-    no K12 checks). Only for the `Path` form of `skillsync:expand_skills` (generator entry script,
-    e.g. without the workflow package); workflow modules pass a resolved `LayerSet`."""
-    if isinstance(library, _layers.LayerSet):
-        return library
-    path = Path(library).expanduser().resolve()
-    config = _layers.parse_machine_config({}, config_file(), exists=False)
-    return _layers.LayerSet((_layers.Layer('core', 'core', path),), config, 'path')
 
 
 def safe_relative(name, label='path'):
@@ -246,7 +241,7 @@ def emit(report, json_output=False):
 
 def add_project_arguments(parser):
     parser.add_argument('path', nargs='?', default='.', help='Project directory (default: .)')
-    _layers.add_layer_argument(parser)
+    add_layer_argument(parser)
     parser.add_argument('--json', action='store_true', help='Accepted for symmetry; the report is always JSON')
 
 
@@ -716,10 +711,40 @@ def conditional_skill_alias(name, available):
 RENAMED_ROLE_ALIASES = {'Explore': 'explore'}
 
 
+def _name(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}', value) or '..' in value:
+        raise ValueError('Expected a safe profile/rule/revision identifier')
+    return value
+
+
+def resolve_profile_skills(manifest, library, root=None):
+    """Skills of the selected profiles (merged from `workflow/skill-profiles.yaml` + `.d/` of all layers).
+    `library`: `LayerSet` (`skillsync:expand_skills` wraps its `Path` form with `as_layerset` first)."""
+    layerset = require_layerset(library, 'resolve_profile_skills')
+    config = workflow_config(Path(root or '.'), manifest, layerset).get('skill_profiles', {})
+    selected = strings(config.get('selected', []), 'skill_profiles.selected')
+    if not selected:
+        return []
+    catalog = layerset.merged_file('workflow/skill-profiles.yaml').data
+    if catalog.get('version') != 1 or not isinstance(catalog.get('profiles'), dict):
+        raise ValueError('Missing or invalid skill profile catalog')
+    result = []
+    for name in selected:
+        _name(name)
+        if name not in catalog['profiles']:
+            raise ValueError('Unknown skill profile: ' + name)
+        for skill in strings(catalog['profiles'][name], 'profile skills'):
+            _name(skill)
+            if not layerset.providers(f'skills/{skill}/SKILL.md'):
+                raise ValueError('Profile references missing skill: ' + skill)
+            if skill not in result:
+                result.append(skill)
+    return result
+
+
 def expand_project_skills(manifest, layerset):
     """Expanded skill list (mirror of `skillsync:expand_skills`) for a `LayerSet`.
     Skills = union of `skills/<n>/SKILL.md` across the layers."""
-    from .maintenance import resolve_profile_skills
     layerset = require_layerset(layerset, 'expand_project_skills')
     specs = strings(manifest.get('skills', []), 'skills') + resolve_profile_skills(manifest, layerset)
     config = read_machine_config_yaml(config_file())

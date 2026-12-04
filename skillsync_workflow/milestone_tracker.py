@@ -154,7 +154,7 @@ def _load(source):
     try:
         return load()
     except PermissionError:
-        from .prototype_server import retry_transient   # lazy: the module is large and `status` rarely needs it
+        from .locks import retry_transient   # lazy: `status` rarely needs it
         return retry_transient(load)   # a refusal that lasts is raised again
 
 
@@ -331,7 +331,7 @@ def _configuration(provider: str) -> dict:
 def _store(source, updates: list, final: list | None) -> dict:
     """Merges the reads into the cache under its lock and returns the stored entries by milestone id. ValueError or OSError: nothing is
     written."""
-    from .prototype_server import FileLock, LockTimeout, retry_transient
+    from .locks import FileLock, LockTimeout, retry_transient
     path = state_path(source, CACHE_NAME, create=True)
     try:
         with FileLock(str(state_path(source, LOCK_NAME, create=True)), LOCK_TIMEOUT, 0o600, unlink=True):

@@ -11,7 +11,8 @@ import subprocess
 import yaml
 
 from .layers import LayerError, is_link
-from .common import add_project_arguments, emit, layer_file, load_layer_project, read_yaml, redact, secret_key_name, workflow_config
+from .common import add_project_arguments, emit, layer_file, read_yaml, redact, secret_key_name, workflow_config
+from .project_context import load_layer_project
 from .quality import plan_validation, run_validation, _reap_after_termination
 from .runs import fingerprint
 from .storage import read_json

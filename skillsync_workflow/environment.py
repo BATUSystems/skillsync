@@ -12,7 +12,8 @@ import time
 import uuid
 from urllib.parse import urlsplit
 import yaml
-from .common import add_project_arguments, contained, emit, load_layer_project, redact, strings, validate_workflow, workflow_config
+from .common import add_project_arguments, contained, emit, redact, strings, validate_workflow, workflow_config
+from .project_context import load_layer_project
 from .quality import _locks, plan_validation, run_validation, _reap_after_termination
 from .selfcmd import self_argv
 from .storage import digest, read_json, state_path, write_json

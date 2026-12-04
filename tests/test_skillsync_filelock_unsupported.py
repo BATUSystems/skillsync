@@ -15,6 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from skillsync_workflow import locks  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 
 
@@ -29,7 +30,7 @@ class FileLockClassificationTests(unittest.TestCase):
             code = getattr(errno, name, None)
             if code is None:
                 continue
-            with self.subTest(errno=name), mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(code, name)):
+            with self.subTest(errno=name), mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(code, name)):
                 started = time.monotonic()
                 with self.assertRaises(ps.LockUnavailable) as caught:
                     ps.FileLock(self.path, 5).__enter__()
@@ -38,7 +39,7 @@ class FileLockClassificationTests(unittest.TestCase):
         self.assertTrue(issubclass(ps.LockUnavailable, ps.LockTimeout), 'handlers of LockTimeout keep working')
 
     def test_enolck_is_retried_for_half_of_the_timeout_then_reported(self):
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(errno.ENOLCK, 'no locks')):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.ENOLCK, 'no locks')):
             started = time.monotonic()
             with self.assertRaises(ps.LockUnavailable):
                 ps.FileLock(self.path, 1.0).__enter__()
@@ -47,21 +48,21 @@ class FileLockClassificationTests(unittest.TestCase):
         self.assertLess(elapsed, 0.95)
 
     def test_einval_stays_contention_like_before(self):
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(errno.EINVAL, 'bad argument')):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.EINVAL, 'bad argument')):
             with self.assertRaises(ps.LockTimeout) as caught:
                 ps.FileLock(self.path, 0.15).__enter__()
             self.assertNotIsInstance(caught.exception, ps.LockUnavailable)
 
     def test_contention_errnos_wait_and_time_out(self):
         for name in ('EAGAIN', 'EACCES', 'EDEADLK', 'EWOULDBLOCK'):
-            with self.subTest(errno=name), mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(getattr(errno, name), name)):
+            with self.subTest(errno=name), mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(getattr(errno, name), name)):
                 with self.assertRaises(ps.LockTimeout) as caught:
                     ps.FileLock(self.path, 0.15).__enter__()
                 self.assertNotIsInstance(caught.exception, ps.LockUnavailable)
                 self.assertEqual(caught.exception.code, 'lock_timeout')
 
     def test_the_thread_lock_is_released_after_a_failure(self):
-        with mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'x')):
+        with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'x')):
             with self.assertRaises(ps.LockUnavailable):
                 ps.FileLock(self.path, 1).__enter__()
         with ps.FileLock(self.path, 1):  # the same path is usable right after
@@ -80,7 +81,7 @@ class QuestionsStoreSharesThePrimitiveTests(unittest.TestCase):
     def test_the_questions_store_reports_an_unsupported_lock_clearly(self):
         with tempfile.TemporaryDirectory(prefix='filelock-q-') as directory:
             store = ps.QuestionsStore(directory)
-            with mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'x')):
+            with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'x')):
                 started = time.monotonic()
                 with self.assertRaises(ps.LockUnavailable):
                     with store.lock():
@@ -91,7 +92,7 @@ class QuestionsStoreSharesThePrimitiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='filelock-c-') as directory:
             os.makedirs(os.path.join(directory, 'demo'))
             lock = ps.FileLock(os.path.join(directory, 'demo', 'comments.json.lock'), 1)
-            with mock.patch.object(ps, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'x')):
+            with mock.patch.object(locks, '_try_lock_fd', side_effect=OSError(errno.ENOTSUP, 'x')):
                 with self.assertRaises(ps.LockTimeout) as caught:
                     lock.__enter__()
                 self.assertEqual(caught.exception.status, 503)
@@ -119,7 +120,7 @@ class WaiterFollowsAnUnlinkedLockFileTests(unittest.TestCase):
             result['exists'] = os.path.exists(self.path)
             lock.__exit__(None, None, None)
 
-        with mock.patch.object(ps, '_process_lock', side_effect=lambda path: threading.Lock()):
+        with mock.patch.object(locks, '_process_lock', side_effect=lambda path: threading.Lock()):
             holder = ps.FileLock(self.path, 10)
             holder.__enter__()  # the sweeper holds the lock ...
             thread = threading.Thread(target=waiter)
@@ -164,7 +165,7 @@ class WaiterFollowsAnUnlinkedLockFileTests(unittest.TestCase):
                     time.sleep(0.3)
                 return real(lock, *exc)
 
-            with mock.patch.object(ps, '_process_lock', side_effect=lambda path: threading.Lock()), \
+            with mock.patch.object(locks, '_process_lock', side_effect=lambda path: threading.Lock()), \
                     mock.patch.object(ps.FileLock, '__exit__', exit_with_a_waiter):
                 self.assertTrue(store.sweep_orphan_lock())
             result['thread'].join(10)
@@ -196,7 +197,7 @@ class WaiterEntersAfterReleaseTests(unittest.TestCase):
                 entered.set()
                 finished.set()
 
-        with mock.patch.object(ps, '_process_lock', side_effect=lambda path: threading.Lock()):
+        with mock.patch.object(locks, '_process_lock', side_effect=lambda path: threading.Lock()):
             holder = ps.FileLock(self.path, 20, unlink=unlink)
             holder.__enter__()
             thread = threading.Thread(target=waiter)
@@ -225,7 +226,7 @@ class OpenRefusedForAnInstantTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix='filelock-')
         self.addCleanup(self.tmp.cleanup)
         self.path = os.path.join(self.tmp.name, 'x.lock')
-        patch = mock.patch.object(ps, '_WINDOWS', True)
+        patch = mock.patch.object(locks, '_WINDOWS', True)
         patch.start()
         self.addCleanup(patch.stop)
         self.real_open = os.open
@@ -261,7 +262,7 @@ class OpenRefusedForAnInstantTests(unittest.TestCase):
                     self.fail('the lock must not be taken')
         elapsed = time.monotonic() - started
         self.assertGreater(len(calls), 3, 'it was retried')
-        self.assertLess(elapsed, ps.TRANSIENT_RETRY_SECONDS + 1.0, 'not for the whole lock timeout')
+        self.assertLess(elapsed, locks.TRANSIENT_RETRY_SECONDS + 1.0, 'not for the whole lock timeout')
 
     # Guard of the timeout: the retry budget is cut to what is left of the lock timeout (0.1 s here), so a short timeout is
     # never stretched to TRANSIENT_RETRY_SECONDS; the 0.5 s limit is the retry budget itself (the timing is wall clock: a

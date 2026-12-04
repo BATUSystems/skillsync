@@ -18,6 +18,7 @@ i stan mapy; liczby mierzy skrypt, nie ten plik.
   raport. Źródło: `scripts/import_graph.py` (`knowledge_report`).
 - **Krawędź łamiąca:** import modułu z pakietu, który na liście mapy stoi niżej niż importujący; raport, błąd tylko dla `strict`.
   Źródło: `scripts/import_graph.py` (`violations`).
+- **Wyjątek zgodności (`compat`):** zamknięta lista pojedynczych krawędzi w górę, honorowana tylko wtedy, gdy każdy import krawędzi wykonuje się dopiero przy użyciu (w funkcji, lambdzie albo przez `lazy_module`); wpis bez krawędzi to błąd. Nie wyłącza kontroli: import na poziomie modułu zostaje naruszeniem. Źródło: `scripts/packages.yaml`, `scripts/import_graph.py` (`check_compat`, `compat`, `refused_compat`, `unused_compat`).
 
 ## Pakiety i warstwy
 
@@ -26,7 +27,7 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 
 | Pakiet | Moduły (przykład) | Rola |
 |---|---|---|
-| `kernel` | `common`, `storage`, `i18n`, `__init__` | wspólne narzędzia, `__version__` |
+| `kernel` | `common`, `locks`, `machine_config`, `secret_words`, `i18n`, `limits`, `storage`, `__init__` | wspólne narzędzia, blokady plików, ścieżka configu maszyny, `__version__`; nie importuje wyższych pakietów |
 | `security` | `leakguard`, `attribution`, `guardhook`, `winacl` | strażnik wycieków, atrybucje, hooki |
 | `generator` | `layers`, `linkage`, `catalog`, `setup_wizard` | warstwy, `link`, katalog skilli |
 | `workflow` | `quality`, `status`, `spec_*`, `plan_*`, `runs`, `dispatch` | `route`, `doctor`, statusy, przebiegi |
@@ -35,7 +36,9 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `dashboard` | `dashboard_*`, `servers` | strona statusu i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
-Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) jest dziś pusta.
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel`. Jądro nie ma krawędzi w górę
+poza jedną, leniwą, w wyjątku `compat` (`common` → `project_context`, do 2.7.0). Zasady i kroki przy zmianie jądra:
+[development](../development.md#jądro-bez-zależności-w-górę-strict-kernel).
 
 ## Przypisanie modułu
 
