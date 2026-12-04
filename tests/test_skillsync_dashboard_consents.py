@@ -49,7 +49,7 @@ TAIL = r"""
   {
     const m = mount(copy(input.cases.mixed), { now: input.now });
     const kids = (el) => el.childNodes.filter((n) => n instanceof E).map((n) => n.getAttribute('id'));
-    out.structure = { block: kids(q(m, '#waitBanner')), progress: kids(q(m, '#view-progress')).slice(0, 3), mainFirst: kids(q(m, 'main.layout-main'))[0],
+    out.structure = { block: kids(q(m, '#waitBanner')), progress: kids(q(m, '#view-progress')).slice(0, 4), mainFirst: kids(q(m, 'main.layout-main'))[0],
       live: q(m, '#attentionItems').getAttribute('aria-live'), lineAria: q(m, '#consentLine').getAttribute('aria-label') };
     m.board.setView('docs');
     out.otherView = view(m);
@@ -261,7 +261,7 @@ class ConsentPlaces(unittest.TestCase):
         s = self.out["structure"]
         self.assertEqual(s["block"], ["attentionTitle", "attentionItems", "fbHost"])
         self.assertEqual(s["mainFirst"], "waitBanner")
-        self.assertEqual(s["progress"][1:], ["consentLine", "acts"])
+        self.assertEqual(s["progress"][1:], ["stageBar", "consentLine", "acts"])   # the line of consents stands under the stage bar
         self.assertEqual((s["live"], s["lineAria"]), ("polite", "Stany zgód"))
         self.assertEqual([o["kind"] for o in self.out["otherView"]["offers"]], ["cp"])
 

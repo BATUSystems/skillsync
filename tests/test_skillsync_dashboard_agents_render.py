@@ -349,8 +349,8 @@ class AgentsRenderer(unittest.TestCase):
         self.assertEqual(sec["box"]["rows"], 5)
         first, stale, third, done, missing = sec["rows"]
         self.assertIn("reviewer · runda 2 · krok F2.1 · od 11:40 · koniec ok. 15:05", first["text"])
-        self.assertIn("ETA przesunięte ×2", first["text"])
-        self.assertIn("przekroczono ETA o 10 min", first["text"])
+        self.assertIn("termin przesunięty ×2", first["text"])
+        self.assertIn("po terminie o 10 min", first["text"])
         self.assertIn("is-over", first["cls"].split())
         self.assertIn("is-stale", stale["cls"].split())
         self.assertIn("nie zakończono", stale["text"])
@@ -360,7 +360,7 @@ class AgentsRenderer(unittest.TestCase):
         self.assertEqual(sec["bars"][0]["now"], "100", "past its deadline: full")
         bar = sec["bars"][1]
         self.assertEqual((bar["role"], bar["now"]), ("progressbar", "17"), "5 of 30 minutes")
-        self.assertEqual(bar["valuetext"], "17% czasu do ETA", "a text equivalent of the bar")
+        self.assertEqual(bar["valuetext"], "17% czasu do terminu", "a text equivalent of the bar")
         self.assertIn("test-runner", bar["label"])
         self.assertEqual(sec["reports"], [".skillsync/runs/2026-01-10-demo-feature/pre-implement.md"], "a link only for a file of the run")
         self.assertIn("Pominięto starsze: 1", sec["closedText"], "the finished runs omitted count only when the finished runs are shown")
@@ -417,7 +417,7 @@ class AgentsRenderer(unittest.TestCase):
     def test_the_clock_alone_refreshes_the_section(self):
         got = self.out["clockRefresh"]
         self.assertNotIn("przekroczono", got["before"])
-        self.assertIn("przekroczono ETA o 15 min", got["after"])
+        self.assertIn("po terminie o 15 min", got["after"])
 
     def test_values_are_text_and_an_unusable_field_gives_no_section(self):
         self.assertIn("<img src=x onerror=alert(1)>", self.out["hostile"]["text"])
@@ -437,7 +437,7 @@ class AgentsRendererReviewFixes(AgentsRenderer):
         self.assertTrue(got["sameSummary"])
         self.assertEqual((got["before"], got["after"]), ("17", "37"), "5 of 30 minutes, then 11 of 30")
         self.assertEqual(got["width"], "37%")
-        self.assertEqual(got["valuetext"], "37% czasu do ETA")
+        self.assertEqual(got["valuetext"], "37% czasu do terminu")
 
     def test_the_working_toast_appears_when_the_silence_crosses_the_threshold_and_not_on_a_bad_time(self):
         self.assertFalse(self.out["toastAtThreshold"]["before"])
@@ -461,13 +461,13 @@ class AgentsRendererUfix(AgentsRenderer):
         for row in self.out["overInPlace"]:
             self.assertTrue(row["sameSummary"], row)
             self.assertTrue(row["sameReport"], "the focused report button is not rebuilt every minute")
-        self.assertEqual([r["note"] for r in self.out["overInPlace"]], ["przekroczono ETA o 2 min", "przekroczono ETA o 3 min", "przekroczono ETA o 4 min",
-                                                                       "przekroczono ETA o 10 min"])
+        self.assertEqual([r["note"] for r in self.out["overInPlace"]], ["po terminie o 2 min", "po terminie o 3 min", "po terminie o 4 min",
+                                                                       "po terminie o 10 min"])
 
     def test_crossing_the_deadline_changes_the_state_once(self):
         got = self.out["overCrossing"]
         self.assertIsNone(got["before"])
-        self.assertEqual(got["after"], "przekroczono ETA o 2 min")
+        self.assertEqual(got["after"], "po terminie o 2 min")
         self.assertIn("is-over", got["cls"].split())
 
     def test_only_a_click_on_the_summary_is_the_choice_of_the_user(self):

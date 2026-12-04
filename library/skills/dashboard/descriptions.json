@@ -1,14 +1,14 @@
 {
  "act_spec": {
-  "title": "Akt I · Spec",
+  "title": "Spec",
   "text": "Orkiestrator pisze szkielet i projekt speca z pytaniami Q, podumysł reviewer prowadzi pętlę spec, a zgodę GO plan daje człowiek.\nWynik: spec bez pytań Q, przy GO plan status approved, obok szkic planu.\nStrona: akt zrobiony, gdy Status speca w docs/specs/<spec>.md to approved lub implemented."
  },
  "act_plan": {
-  "title": "Akt II · Plan",
+  "title": "Plan",
   "text": "Orkiestrator pisze plan (cel, kryteria, kroki z rolą, TESTY, dokumentacja, wersja) i pyta o wersję; podumysł reviewer prowadzi pętlę plan przy plan-large, ryzyku high albo prośbie, a zgodę GO implement daje człowiek.\nWynik: plan draft (czeka na GO implement) po readiness.\nStrona: akt zrobiony, gdy Status planu w docs/plans/<plan>.md to approved, in_progress lub done."
  },
  "act_real": {
-  "title": "Akt III · Realizacja",
+  "title": "Realizacja",
   "text": "Orkiestrator realizuje fazy planu: podumysły implementer i test-writer piszą kod i testy, reviewer robi pętlę kod, a zamknięcie wykonuje sesja główna.\nWynik: kod, testy, dokumentacja, changelog i ustalona wersja w commitach po fazach.\nStrona: procent to liczba `- [x]` w ## Progress planu; akt zrobiony, gdy Status planu to done."
  },
  "stage_spec_draft": {
@@ -101,7 +101,7 @@
  },
  "agents_box": {
   "title": "Biegi podumysłów",
-  "text": "Trwające i zakończone biegi podumysłów oraz rundy review, z dziennika .skillsync/runs/<run>/agents.jsonl (zapisuje go skillsync agent-run albo review-round).\nWiersz: rola, runda, krok, start, termin; pasek pokazuje upływ czasu do terminu, po terminie „przekroczono ETA”.\nDomyślnie widać tylko trwające biegi; zakończone rozwija przycisk „pokaż zakończone”, a raport zakończonego biegu otwiera kliknięcie jego nazwy.\nBieg bez końca po 45 minutach od startu albo 15 minutach po terminie uchodzi za nieukończony (liczy przeglądarka)."
+  "text": "Trwające i zakończone biegi podumysłów oraz rundy review, z dziennika .skillsync/runs/<run>/agents.jsonl (zapisuje go skillsync agent-run albo review-round).\nWiersz: rola, runda, krok, start, termin; pasek pokazuje upływ czasu do terminu, po terminie dopisek „po terminie o N”.\nDomyślnie widać tylko trwające biegi; zakończone rozwija przycisk „pokaż zakończone”, a raport zakończonego biegu otwiera kliknięcie jego nazwy.\nBieg bez końca po 45 minutach od startu albo 15 minutach po terminie uchodzi za nieukończony (liczy przeglądarka)."
  },
  "checkpoints": {
   "title": "Ostatnie checkpointy",

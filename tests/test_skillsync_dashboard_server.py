@@ -2304,7 +2304,7 @@ class DescriptionsByLanguageTests(HttpCase):
             got = json.load(r)
         want = json.loads((DESCRIPTIONS.parent / "descriptions.en.json").read_text(encoding="utf-8"))
         self.assertEqual(got, want)
-        self.assertEqual(got["act_real"]["title"], "Act III · Implementation")
+        self.assertEqual(got["act_real"]["title"], "Implementation")
         self.assertNotEqual(got, json.loads(DESCRIPTIONS.read_text(encoding="utf-8")))
 
     def test_english_project_without_the_english_file_falls_back_to_polish(self) -> None:

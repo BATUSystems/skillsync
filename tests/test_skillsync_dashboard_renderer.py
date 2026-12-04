@@ -475,6 +475,8 @@ const PAGE_FROZEN = Object.freeze({
 // F3.3: the tiles carry no consent button; one that can be given stands in the attention block, any other state in the compact line.
 const PAGE_CURRENT = Object.freeze(Object.assign({}, PAGE_FROZEN, {
   approve: '#waitBanner', gates: Object.freeze(['#consentLine', '#waitBanner']), actGates: Object.freeze({ spec: ['spec'], plan: ['plan'], real: ['cp', 'ready'] }),
+  // F3.4: the tiles are the checklists of the stages; the bar of the plan stands in the progress row under them.
+  realBar: '#acts .progress-row .bar',
 }));
 const SEL = /[\\/]renderer-1\.\d+\.\d+[\\/]/.test(rendererPath) ? PAGE_FROZEN : PAGE_CURRENT;
 const approveSel = (kind) => `${SEL.approve} button[data-approve="${kind}"]`;
@@ -1873,7 +1875,7 @@ def expected_title(d: dict) -> str:
         return re.sub(r"^Plan:\s*", "", plan["title"], flags=re.I)
     if d.get("mode") == "spec" and spec.get("exists"):
         return re.sub(r"^Spec:\s*", "", spec.get("title") or spec["path"], flags=re.I)
-    return "Akt I: specyfikacja w przygotowaniu" if d.get("mode") == "run" else "Brak planu w realizacji"
+    return "Specyfikacja w przygotowaniu" if d.get("mode") == "run" else "Brak planu w realizacji"
 
 
 def fixture_files() -> dict[str, dict]:
@@ -2931,7 +2933,8 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual(r["rangeExplicit"]["text"], r["range"]["text"])
         # the default view: the range with an approximate clock time, marked as approximate in the row itself
         self.assertIn("orientacyjnie:", r["range"]["text"])
-        self.assertIn("Rząd wielkości, nie obietnica.", r["range"]["text"])
+        self.assertIn("(rząd wielkości, nie obietnica).", r["range"]["text"])
+        self.assertEqual(len(re.findall(r"[.!?](?: |$)", r["range"]["text"].replace("ok. ", "ok "))), 1, "one sentence beside the bar")
         self.assertEqual(r["range"]["cls"], "forecast")
         self.assertIn("Prognoza", r["range"]["text"])
         self.assertIn("ok. 50 min–1 h 55 min pracy", r["range"]["text"])

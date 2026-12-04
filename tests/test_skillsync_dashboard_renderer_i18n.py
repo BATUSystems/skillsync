@@ -542,7 +542,7 @@ JS_TAIL = r"""
       open(pw, '#account button[data-session="password"]');
       const field = (n, v) => { pw.root.querySelector('input[data-pw="' + n + '"]').value = v; };
       const save = async () => { open(pw, '[data-pw-save]'); await settle(); snap += '\n' + dump(pw.root); };
-      field('current', 'a'); field('next', 'short'); field('repeat', 'short'); await save();
+      field('current', 'a'); field('next', ''); field('repeat', ''); await save();
       field('next', 'long-enough-value-1'); field('repeat', 'long-enough-value-2'); await save();
       field('current', 'long-enough-value-1'); field('repeat', 'long-enough-value-1'); await save();
       field('current', 'a'); for (let i = 0; i < 7; i++) await save();

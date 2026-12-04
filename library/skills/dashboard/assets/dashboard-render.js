@@ -27,7 +27,6 @@
   const STATE_KEY = { done: "ui.state.done", active: "ui.state.active", planned: "ui.state.planned" };
   const STEP_KEY = { done: "ui.step.done", active: "ui.step.active", planned: "ui.step.planned", reported: "ui.step.reported" };
   const STATUS_KEY = { draft: "ui.status.draft", approved: "ui.status.approved", in_progress: "ui.status.inProgress", done: "ui.status.done", implemented: "ui.status.implemented" };
-  const ACT_ICON = { spec: "i-spec", plan: "i-plan", real: "i-run" };
   const GATE_KEY = { spec: "gate_go_plan", plan: "gate_go_implement", cp: "gate_cp", ready: "gate_ready" };
   // The sentence next to a consent that can be given: what happens after it (visible text, not only the tooltip of the button).
   const CONSENT_EFFECT_KEY = { spec: "ui.consentEffect.spec", plan: "ui.consentEffect.plan", cp: "ui.consentEffect.cp", ready: "ui.consentEffect.ready" };
@@ -44,7 +43,7 @@
     delivery_changed: "ui.consent.err.deliveryChanged", tabChanged: "ui.consent.err.tabChanged" };
   const PASSWORD_ERR_KEY = { invalid_current: "ui.session.pwInvalidCurrent", weak_password: "ui.session.pwShort", rate_limited: "ui.session.pwLimited",
     busy: "ui.session.pwLimited", unauthorized: "ui.session.expired", secure_connection_required: "ui.session.needsTls" };
-  const PASSWORD_MIN = 10, PASSWORD_MIN_APPROVER = 14;
+  const PASSWORD_MIN = 1;   // the minimum of a host whose session does not say one (the server sends `passwordMin`)
   // Zakładka „Prototypy”: ramka prototypu nie dostaje okien, nawigacji karty ani pobrań; odmowy akcji na prototypie mające tekst w katalogu.
   const PROTO_SANDBOX = "allow-scripts allow-same-origin allow-forms";
   const PROTO_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -107,20 +106,19 @@
   const DEFAULT_TEXTS = {
     "ui.act.openPlan": "Otwórz plan",
     "ui.act.openSpec": "Otwórz specyfikację",
-    "ui.act.title": "Akt {roman}",
     "ui.agents.count": "w toku: {n}",
     "ui.agents.hideDone": "ukryj zakończone",
     "ui.agents.omitted": "Pominięto starsze: {n}",
-    "ui.agents.over": "przekroczono ETA o {over}",
+    "ui.agents.over": "po terminie o {over}",
     "ui.agents.progressAria": "Upływ czasu biegu: {role}",
-    "ui.agents.progressText": "{pct}% czasu do ETA",
+    "ui.agents.progressText": "{pct}% czasu do terminu",
     "ui.agents.recent": "Zakończone",
     "ui.agents.reportTip": "Otwórz raport {name}",
     "ui.agents.round": "runda {n}",
     "ui.agents.roundOn": "runda {round} trwa od {since}",
     "ui.agents.roundOnNoRound": "runda trwa od {since}",
     "ui.agents.roundStale": "runda nie zakończona",
-    "ui.agents.shifted": "ETA przesunięte ×{n}",
+    "ui.agents.shifted": "termin przesunięty ×{n}",
     "ui.agents.showDone": "pokaż zakończone ({n})",
     "ui.agents.since": "od {since}",
     "ui.agents.stale": "nie zakończono",
@@ -207,7 +205,7 @@
     "ui.doc.refreshed": "odświeżono",
     "ui.doc.retry": "Spróbuj ponownie",
     "ui.doc.truncated": "obcięty do 2 MB",
-    "ui.docTitle.actOne": "Akt I · ",
+    "ui.docTitle.actOne": "Spec · ",
     "ui.docTitle.full": "{wait}{lead}{title} — status",
     "ui.docTitle.waiting": "⏳ Czeka · ",
     "ui.docs.changed": "zmieniony {time}",
@@ -221,7 +219,7 @@
     "ui.dur.min": "{n} min",
     "ui.eta.devTip": "szacunek {est}, było {act}, czekanie na użytkownika {wait}",
     "ui.eta.left": "zostało {t}",
-    "ui.eta.over": "{op}: przekroczono ETA o {over}",
+    "ui.eta.over": "{op}: po terminie o {over}",
     "ui.eta.overBy": "przekroczono o {t}",
     "ui.eta.paused": "wstrzymane: czeka na {what}",
     "ui.eta.pausedUser": "wstrzymane: czeka na użytkownika",
@@ -272,7 +270,7 @@
     "ui.foot.readOnly": "tylko odczyt",
     "ui.foot.status": "{mode} · odświeżono {time}",
     "ui.forecast.basis": "zostało {left}, tempo z {gaps} między zakończonymi",
-    "ui.forecast.end": "koniec ok. {from}–{to}",
+    "ui.forecast.end": "w tym tempie koniec ok. {from}–{to}",
     "ui.forecast.fewMoments": "zakończone kroki w zbyt mało różnych momentach ({have}, potrzeba co najmniej {need}): kroki zgłoszone jednym checkpointem to jedna obserwacja",
     "ui.forecast.gaps": { "few": "{n} odstępów", "many": "{n} odstępów", "one": "{n} odstępu" },
     "ui.forecast.label": "Prognoza:",
@@ -282,7 +280,7 @@
     "ui.forecast.pausedTail": "; wstrzymane: sesja czeka na człowieka",
     "ui.forecast.perStep": "ok. {dur}",
     "ui.forecast.perStepLess": "mniej niż minuta",
-    "ui.forecast.range": "orientacyjnie: do końca kroków ok. {range} pracy ({basis}), bez czekania na zgody; {end}. Rząd wielkości, nie obietnica.",
+    "ui.forecast.range": "orientacyjnie: do końca kroków ok. {range} pracy ({basis}), bez czekania na zgody; {end} (rząd wielkości, nie obietnica).",
     "ui.forecast.samplesSteps": { "few": "{n} zakończonych kroków", "many": "{n} zakończonych kroków", "one": "{n} zakończonego kroku" },
     "ui.forecast.stepsLeft": { "few": "{n} kroki", "many": "{n} kroków", "one": "{n} krok" },
     "ui.forecast.tempo": "orientacyjnie, tempo: {unit} pracy na krok, z {samples}; zostało {left}{tail}",
@@ -403,7 +401,7 @@
     "ui.meta.planStatusTip": "Status planu (nagłówek Status:)",
     "ui.meta.runIdTip": "Identyfikator przebiegu (.skillsync/runs/{id})",
     "ui.meta.runStartTip": "Czas od startu przebiegu (RUN= w checkpoints.md, start {time})",
-    "ui.meta.specNoPlanTip": "Akt I: spec bez planu (plan powstaje przy „GO plan”); status speca",
+    "ui.meta.specNoPlanTip": "Spec bez planu (plan powstaje przy „GO plan”); status speca",
     "ui.ms.allDepsDone": "wszystkie zależności zakończone",
     "ui.ms.back": "Milestone’y",
     "ui.ms.beforeClosure": "przed zamknięciem",
@@ -631,8 +629,8 @@
     "ui.parseSegment.report": "raport",
     "ui.phase.noPlan": "Brak planu ze statusem draft, approved albo in_progress w `docs/plans`. Plan pojawi się tu sam po zapisaniu pliku.",
     "ui.phase.noProgress": "Plan nie ma jeszcze sekcji `## Progress` z krokami `- [ ] S1 Tytuł`.",
-    "ui.phase.runNoSpec": "Akt I: przebieg `{id}` ruszył, specyfikacja jest w przygotowaniu. Spec pojawi się tu sam po zapisaniu w `docs/specs`, a kroki po „GO plan”.",
-    "ui.phase.specNoPlan": "Akt I: spec `{path}` ({status}) nie ma jeszcze planu. Kroki pojawią się tu same, gdy po „GO plan” powstanie plan w `docs/plans`.",
+    "ui.phase.runNoSpec": "Przebieg `{id}` ruszył, specyfikacja jest w przygotowaniu. Spec pojawi się tu sam po zapisaniu w `docs/specs`, a kroki po „GO plan”.",
+    "ui.phase.specNoPlan": "Spec `{path}` ({status}) nie ma jeszcze planu. Kroki pojawią się tu same, gdy po „GO plan” powstanie plan w `docs/plans`.",
     "ui.phase.substeps": "{done}/{total} podkroków",
     "ui.plan.autoAria": "Plan wybrany automatycznie; inny plan wybierzesz z listy",
     "ui.plan.autoBadge": "wybrany automatycznie",
@@ -641,8 +639,8 @@
     "ui.plan.pathAuto": "Plan: {path} (wybrany automatycznie; inny wybierzesz z listy)",
     "ui.plan.pathManual": "Plan: {path} (wybrany ręcznie)",
     "ui.plan.pickTip": "Wybierz plan (domyślnie: bieżący w realizacji)",
-    "ui.plan.runAct": "przebieg (akt I)",
-    "ui.plan.specAct": "{name} (akt I)",
+    "ui.plan.runAct": "przebieg (spec)",
+    "ui.plan.specAct": "{name} (spec)",
     "ui.pr.tip": "Pull request z linii PR: planu",
     "ui.progress.aria": "Postęp realizacji",
     "ui.progress.currentTip": "Teraz wykonywane: {ids}, {index}. pozycja z {total} w planie ({source})",
@@ -773,11 +771,11 @@
     "ui.session.pwInvalidCurrent": "Obecne hasło jest błędne.",
     "ui.session.pwLimited": "Za dużo prób. Spróbuj ponownie za chwilę.",
     "ui.session.pwMismatch": "Powtórzone hasło jest inne.",
-    "ui.session.pwNew": "Nowe hasło (co najmniej {min} znaków)",
+    "ui.session.pwNew": { "few": "Nowe hasło (co najmniej {min} znaki)", "many": "Nowe hasło (co najmniej {min} znaków)", "one": "Nowe hasło (co najmniej {min} znak)" },
     "ui.session.pwRepeat": "Powtórz nowe hasło",
     "ui.session.pwSame": "Nowe hasło musi różnić się od obecnego.",
     "ui.session.pwSave": "Zapisz hasło",
-    "ui.session.pwShort": "Nowe hasło jest za krótkie (co najmniej {min} znaków).",
+    "ui.session.pwShort": { "few": "Nowe hasło jest za krótkie (co najmniej {min} znaki).", "many": "Nowe hasło jest za krótkie (co najmniej {min} znaków).", "one": "Nowe hasło jest za krótkie (co najmniej {min} znak)." },
     "ui.session.pwTitle": "Zmiana hasła",
     "ui.session.singleOrigin": "Tryb --single-origin: zgody ze strony są wyłączone, bo skrypt prototypu działa na tym samym originie i mógłby odczytać hasło. Zgodę daje CLI albo słowo wpisane w sesji agenta; pełną ochronę daje serwer bez `--single-origin`.",
     "ui.side.aria": "Widoki i plany",
@@ -794,6 +792,7 @@
     "ui.stage.quietSr": "(brak aktywności od {n} min)",
     "ui.stage.quietTip": "brak aktywności od {n} min (ostatni raport), etap oznaczony jako trwający",
     "ui.stage.quietTipSince": "brak aktywności od {n} min (ostatni raport), etap oznaczony jako trwający od {since}",
+    "ui.stagebar.aria": "Etapy przebiegu",
     "ui.state.active": "w trakcie",
     "ui.state.done": "zrealizowany",
     "ui.state.planned": "zaplanowany",
@@ -811,8 +810,8 @@
     "ui.tab.docs": "Dokumenty",
     "ui.tab.docsTip": "Spec, plan i pliki przebiegu (klawisz D)",
     "ui.tab.progress": "Postęp",
-    "ui.tab.progressTip": "Akty, postęp i checkpointy (klawisz P)",
-    "ui.tab.progressTipPlain": "Akty, postęp i checkpointy",
+    "ui.tab.progressTip": "Etapy, postęp i checkpointy (klawisz P)",
+    "ui.tab.progressTipPlain": "Etapy, postęp i checkpointy",
     "ui.tab.prototypes": "Prototypy",
     "ui.tab.prototypesTip": "Prototypy projektu: akceptacje, wątki, bramka planu (klawisz P)",
     "ui.tab.questions": "Pytania",
@@ -875,7 +874,7 @@
     "ui.timing.windowUnknown": "(okno nieznane: brak zgody i kolejnego checkpointu)",
     "ui.title.loading": "Wczytuję status…",
     "ui.title.noPlan": "Brak planu w realizacji",
-    "ui.title.specPreparing": "Akt I: specyfikacja w przygotowaniu",
+    "ui.title.specPreparing": "Specyfikacja w przygotowaniu",
     "ui.toTop.aria": "Wróć na górę strony",
     "ui.toTop.tip": "Na górę",
     "ui.toast.approved": "Zgoda „{word}” zapisana",
@@ -1224,7 +1223,7 @@
     const st = {
       data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
       sideSig: null, sideFocus: null, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
-      testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, silenceShown: false, silenceMin: 0, agentsOpen: null, agentsShowDone: false, agentsSig: "", descFor: null, descPinned: false, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
+      testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", descFor: null, descPinned: false, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
     };
     const later = (fn, ms) => { const t = timers.set(() => { st.timers.delete(t); if (!st.destroyed) fn(); }, ms); st.timers.add(t); return t; };
     const cancel = (t) => { if (t) { timers.clear(t); st.timers.delete(t); } };
@@ -1382,8 +1381,14 @@
       h("div", { class: "fb-head" }, h("h2", { id: "fbTitle" }, icon("i-flag"), labelNode("ui.feedback.title")), ui.fbCount),
       ui.fbList, ui.fbResult);
     ui.qItems = h("div", { class: "q-block", id: "qItems", on: { click: mdClick } });
-    ui.acts = h("div", { class: "acts", id: "acts", on: { click: mdClick } },
-      h("div", { class: "act skeleton" }), h("div", { class: "act skeleton" }), h("div", { class: "act skeleton wide" }));
+    // Pasek etapów: jedna linia przycisków (po jednym na etap), stałe węzły, więc fokus klawiatury zostaje przy odświeżeniu. Pod nim w `#acts` lista kontrolna
+    // etapu (panel `#stage-<klucz>`, rozwija go przycisk) i wiersz postępu realizacji.
+    ui.stagebar = h("ol", { class: "stagebar", id: "stageBar", "aria-label": tr("ui.stagebar.aria"), hidden: true });
+    labelAttr(ui.stagebar, "aria-label", "ui.stagebar.aria");
+    ui.stageItems = {};
+    ui.acts = h("div", { class: "acts", id: "acts", on: { click: mdClick,
+      focusin: (e) => { st.actsFocus = focusId(e.target); }, focusout: () => { st.actsFocus = null; } } },
+      h("div", { class: "act skeleton" }));
     ui.agentsBox = h("section", { class: "agents-box", id: "agentsBox", "data-agents": "", hidden: true, "aria-labelledby": "agentsTitle", on: { click: mdClick } });
     ui.phases = h("div", { class: "phases", id: "phases", on: { click: mdClick } });
     ui.feed = h("ol", { class: "feed", id: "feed", on: { click: mdClick } });
@@ -1396,7 +1401,7 @@
     relabelers.push(() => { if (ui.docEmpty.parentNode === ui.docView) ui.docEmpty.textContent = docEmptyText(); });
     ui.docView = h("article", { class: "doc-view", id: "docView", "aria-live": "polite", on: { click: mdClick } }, ui.docEmpty);
     ui["view-progress"] = h("section", { id: "view-progress", role: "tabpanel", "aria-labelledby": "tab-progress" },
-      ui.msWarn, ui.consentLine, ui.acts, ui.agentsBox, ui.result, ui.glossary,
+      ui.msWarn, ui.stagebar, ui.consentLine, ui.acts, ui.agentsBox, ui.result, ui.glossary,
       h("div", { class: "work" }, ui.phases));
     // Prawy panel należy do widoku Postęp: w pozostałych widokach jest ukryty, a `.layout` dostaje `no-panel` (patrz setView).
     ui.panel = h("aside", { class: "layout-panel", id: "layoutPanel", "aria-label": tr("ui.panel.aria") },
@@ -1663,7 +1668,7 @@
           time: new Date(d.generatedAt).toLocaleTimeString(L.locale) })));
     }
 
-    // ---------------------------------------------------------------- akty
+    // ---------------------------------------------------------------- etapy (pasek, listy kontrolne) i wiersz postępu
     // Kafelek etapu: `state` (done/active/planned) i `since` są opcjonalne; bez `state` stan wynika z `done` (jak dotąd). Etap „Prototyp”
     // (`stage_prototype`) przy aktywnym znaczniku zapisu pokazuje „N z M ekranów” (bez M: „N ekranów”) i szacowany koniec z `eta`.
     function stageTile(d, s, fills) {
@@ -1748,52 +1753,103 @@
       text = tr("ui.forecast.range", { range, basis, end });
       return h("div", { class: "forecast" + (f.paused ? " is-paused" : ""), "data-forecast": f.paused ? "paused" : "range", ...desc("forecast", tip) }, h("span", { class: "lbl" }, tr("ui.forecast.label")), " " + text);
     }
+    // Tożsamość kontrolki listy kontrolnej między przerysowaniami (bez klas: te zmieniają się ze stanem).
+    function focusId(el) {
+      if (!el || typeof el.getAttribute !== "function") return null;
+      const act = typeof el.closest === "function" ? el.closest("[data-key]") : null;
+      return JSON.stringify([act ? act.getAttribute("data-key") : "", el.localName, el.getAttribute("data-desc"), el.getAttribute("data-open-doc"),
+        el.localName === "summary" && el.parentNode ? el.parentNode.getAttribute("class") : null]);
+    }
+    // Etap rozwinięty bez wyboru człowieka: trwający (także z żywą rundą review), a gdy żaden nie trwa, pierwszy niezrobiony. Zrobione są zwinięte.
+    function openStages(d, acts) {
+      const busy = (a) => a.state === "active" || (a.stages || []).some((s) => { const r = reviewRunFor(d, s.key); return Boolean(r) && !r.stale; });
+      const first = acts.some(busy) ? null : acts.find((a) => a.state !== "done");
+      return acts.map((a) => (Object.prototype.hasOwnProperty.call(st.stageOpen, a.key) ? st.stageOpen[a.key] === true : busy(a) || a === first));
+    }
+    function stageItem(key) {
+      if (!ui.stageItems[key]) {
+        const button = h("button", { type: "button", class: "stagebar-item", "data-stage": key, "aria-controls": "stage-" + key, on: { click: () => {
+          const panel = ui.acts.querySelector(`#stage-${CSS_ID(key)}`);
+          if (!panel) return;
+          const open = panel.hidden;
+          st.stageOpen[key] = open;
+          panel.hidden = !open;
+          button.setAttribute("aria-expanded", String(open));
+        } } });
+        ui.stageItems[key] = { li: h("li", null, button), button };
+      }
+      return ui.stageItems[key];
+    }
+    function renderStageBar(acts, open) {
+      const items = acts.map((a, i) => {
+        const item = stageItem(a.key);
+        item.li.setAttribute("class", a.state === "done" ? "is-done" : a.state === "active" ? "is-now" : "is-planned");
+        item.button.setAttribute("aria-expanded", String(open[i]));
+        fill(item.button, a.state === "done" ? icon("i-check") : a.state === "active" ? h("span", { class: "stagebar-dot", "aria-hidden": "true" }) : null,
+          h("span", { class: "stagebar-name" }, a.name), h("span", { class: "sr-only" }, " " + (word(STATE_KEY, a.state) ?? "")));
+        return item.li;
+      });
+      const sig = acts.map((a) => a.key).join("|");
+      if (sig !== st.stageSig) { st.stageSig = sig; fill(ui.stagebar, items); }   // the same buttons stay in the page: an insert again would drop the focus
+      ui.stagebar.hidden = !items.length;
+    }
+    // Wiersz postępu: licznik, pasek i jedno zdanie prognozy; pod nim legenda, bieżący krok i szacowany koniec operacji.
+    function progressRow(d, a, fills) {
+      const p = d.progress || {};
+      const cur = p.current;
+      const barCls = a.state === "done" ? "is-done" : a.state === "active" ? "is-active" : "";
+      return h("div", { class: "progress-block" },
+        h("div", { class: "progress-row" },
+          h("strong", { class: "progress-count big" },
+            h("span", { class: "pct" }, `${a.state === "done" && p.percent < 100 ? "✓ " : ""}${p.percent}%`),
+            p.pendingPercent ? h("span", { class: "pend", "data-tip": tr("ui.progress.pendingTip", { ids: (p.reported || []).join(", ") }) }, tr("ui.progress.pendingLabel", { n: p.pendingPercent })) : null,
+            h("span", { class: "of", "data-tip": tr("ui.progress.doneTip") }, tr("ui.progress.of", { done: p.done, total: p.total }))),
+          bar(p.percent, p.pendingPercent, barCls, tr("ui.progress.aria"), fills, p.activePercent),
+          forecastLine(d)),
+        legend(p),
+        cur ? h("div", { class: "now", "data-tip": tr("ui.progress.currentTip", { ids: (p.active || []).join(", "), index: cur.index, total: p.total, source: tr(p.activeSource === "checkpoint" ? "ui.progress.fromCheckpoint" : "ui.progress.firstUnchecked") }) },
+          h("span", { class: "dot-live" }), h("span", { class: "txt" }, tr("ui.progress.now") + " ", mono(cur.id), " ", inl("", cur.title ?? "", cur.titleHtml)),
+          p.parallel ? h("span", { class: "par" }, tr("ui.progress.parallel", { n: p.parallel })) : null)
+          : h("div", { class: "act-detail" }, a.detail || ""),
+        a.state === "active" ? etaLine(d, "act") : null);
+    }
+    function stagePanel(d, a, open, fills) {
+      const stages = h("div", { class: "stages" }, (a.stages || []).map((s) => stageTile(d, s, fills)));
+      let body;
+      if (a.key === "real") {
+        body = [stages, substepsBlock.call(kit, d), timingBlock.call(kit, d)];
+      } else {
+        const docRef = a.key === "spec" ? (d.spec && d.spec.exists ? { path: d.spec.path, label: tr("ui.act.openSpec") } : null)
+          : a.key === "plan" ? (d.plan ? { path: d.plan.path, label: tr("ui.act.openPlan") } : null) : null;
+        const docLink = docRef ? h("button", { class: "act-doc", type: "button", "data-open-doc": docRef.path, "data-tip": tr("ui.docs.openTip", { path: docRef.path }),
+          on: { click: () => openDoc(docRef.path) } }, icon("i-doc"), docRef.label) : null;
+        const extra = a.key === "plan" ? readinessTile.call(kit, d) : null;
+        body = [h("div", { class: "act-detail" }, a.detail || " "), actTimeLine(d, a.key), a.state === "active" ? etaLine(d, "act") : null, stages, extra, h("div", { class: "act-actions" }, docLink)];
+      }
+      return h("div", { class: `act checklist s-${a.state}`, id: "stage-" + a.key, "data-key": a.key, hidden: !open },
+        h("div", { class: "act-head", ...desc("act_" + a.key) },
+          h("span", { class: "act-name" }, a.name),
+          h("span", { class: `chip s-${a.state} chip-end` }, word(STATE_KEY, a.state))),
+        body);
+    }
     function renderActs(d) {
       const acts = d.acts || [];
-      const anyActive = acts.some((a) => a.state === "active");
+      const plan = (d.plan && d.plan.path) || null;
+      if (plan !== st.stagePlan) { st.stagePlan = plan; st.stageOpen = {}; }   // the choice of the open stages belongs to one plan
+      const open = openStages(d, acts);
       const fills = [];
-      fill(ui.acts, acts.map((a) => {
-        const glow = a.state === "active" || (!anyActive && a.key === "real" && a.state === "done");
-        const stages = (a.stages || []).map((s) => stageTile(d, s, fills));
-        const warn = a.warning ? h("div", { class: "act-warn", ...desc("warning_pre_implement", a.warning) }, "⚠ " + a.warning) : null;
-        let body;
-        if (a.key === "real") {
-          const p = d.progress || {};
-          const cur = p.current;
-          const barCls = a.state === "done" ? "is-done" : a.state === "active" ? "is-active" : "";
-          body = [
-            h("div", { class: "big" },
-              h("span", { class: "pct" }, `${a.state === "done" && p.percent < 100 ? "✓ " : ""}${p.percent}%`),
-              p.pendingPercent ? h("span", { class: "pend", "data-tip": tr("ui.progress.pendingTip", { ids: (p.reported || []).join(", ") }) }, tr("ui.progress.pendingLabel", { n: p.pendingPercent })) : null,
-              h("span", { class: "of", "data-tip": tr("ui.progress.doneTip") }, tr("ui.progress.of", { done: p.done, total: p.total }))),
-            bar(p.percent, p.pendingPercent, barCls, tr("ui.progress.aria"), fills, p.activePercent),
-            legend(p),
-            cur ? h("div", { class: "now", "data-tip": tr("ui.progress.currentTip", { ids: (p.active || []).join(", "), index: cur.index, total: p.total, source: tr(p.activeSource === "checkpoint" ? "ui.progress.fromCheckpoint" : "ui.progress.firstUnchecked") }) },
-              h("span", { class: "dot-live" }), h("span", { class: "txt" }, tr("ui.progress.now") + " ", mono(cur.id), " ", inl("", cur.title ?? "", cur.titleHtml)),
-              p.parallel ? h("span", { class: "par" }, tr("ui.progress.parallel", { n: p.parallel })) : null)
-              : h("div", { class: "act-detail" }, a.detail || ""),
-            a.state === "active" ? etaLine(d, "act") : null,
-            forecastLine(d),
-            h("div", { class: "stages" }, stages),
-            substepsBlock.call(kit, d),
-            timingBlock.call(kit, d),
-          ];
-        } else {
-          const docRef = a.key === "spec" ? (d.spec && d.spec.exists ? { path: d.spec.path, label: tr("ui.act.openSpec") } : null)
-            : a.key === "plan" ? (d.plan ? { path: d.plan.path, label: tr("ui.act.openPlan") } : null) : null;
-          const docLink = docRef ? h("button", { class: "act-doc", type: "button", "data-open-doc": docRef.path, "data-tip": tr("ui.docs.openTip", { path: docRef.path }),
-            on: { click: () => openDoc(docRef.path) } }, icon("i-doc"), docRef.label) : null;
-          const extra = a.key === "plan" ? readinessTile.call(kit, d) : null;
-          body = [h("div", { class: "act-detail" }, a.detail || " "), actTimeLine(d, a.key), a.state === "active" ? etaLine(d, "act") : null, h("div", { class: "stages" }, stages), extra, warn, h("div", { class: "act-actions" }, docLink)];
-        }
-        return h("div", { class: `act s-${a.state}${glow ? " s-active" : ""}`, "data-key": a.key },
-          h("div", { class: "roman", "aria-hidden": "true" }, a.roman),
-          h("div", { class: "act-head", ...desc("act_" + a.key) },
-            h("div", { class: "act-icon" }, icon(ACT_ICON[a.key])),
-            h("div", { class: "act-name" }, h("small", null, tr("ui.act.title", { roman: a.roman })), a.name),
-            h("span", { class: `chip s-${a.state} chip-end` }, word(STATE_KEY, a.state))),
-          body);
-      }));
+      renderStageBar(acts, open);
+      const focused = st.actsFocus;   // read before the rebuild: removing the focused control reports a lost focus
+      const real = acts.find((a) => a.key === "real");
+      fill(ui.acts,
+        // a warning of a stage stays in sight also when its list is folded
+        acts.filter((a) => a.warning).map((a) => h("div", { class: "act-warn", "data-act-warn": a.key, ...desc("warning_pre_implement", a.warning) }, "⚠ " + a.warning)),
+        acts.map((a, i) => stagePanel(d, a, open[i], fills)),
+        real ? progressRow(d, real, fills) : null);
+      if (focused) {
+        const again = Array.prototype.find.call(ui.acts.querySelectorAll("[data-desc], [data-open-doc], summary"), (el) => focusId(el) === focused);
+        if (again && typeof again.focus === "function") { st.actsFocus = focused; again.focus({ preventScroll: true }); }
+      }
       animateBars(fills);
     }
 
@@ -2462,13 +2518,13 @@
       const s = sessionInfo();
       if (st.password || st.consent || st.protoDialog || !s || s.state !== "user" || typeof actions.changePassword !== "function") return;
       if (st.protoFrame) { closeProtoFrame(); render(); }   // no password field beside a frame a prototype script draws in
-      // The server knows the stored account (a login-link session does not show `approver` among its roles); a host without that fact falls back to the roles.
-      const min = Number.isInteger(s.passwordMin) && s.passwordMin > 0 ? s.passwordMin : s.approver || roleList(s).includes("approver") ? PASSWORD_MIN_APPROVER : PASSWORD_MIN;
+      // The minimum is the one of the server; the same for every account.
+      const min = Number.isInteger(s.passwordMin) && s.passwordMin > 0 ? s.passwordMin : PASSWORD_MIN;
       const p = { node: null, inputs: [], sending: false };
       const field = (name, key, autocomplete) => {
         const input = h("input", { type: "password", id: "pw-" + name, name, autocomplete, "data-pw": name });
         p.inputs.push(input);
-        return [h("label", { for: "pw-" + name }, tr(key, { min })), input];
+        return [h("label", { for: "pw-" + name }, tr(key, { min }, min)), input];
       };
       const fields = [field("current", "ui.session.pwCurrent", "current-password"), field("next", "ui.session.pwNew", "new-password"),
         field("repeat", "ui.session.pwRepeat", "new-password")];
@@ -2480,7 +2536,7 @@
         if (p.sending || st.password !== p) return;
         const [current, next, repeat] = p.inputs.map((input) => String(input.value || ""));
         const problem = Array.from(next).length < min ? "ui.session.pwShort" : next !== repeat ? "ui.session.pwMismatch" : next === current ? "ui.session.pwSame" : null;
-        if (problem) { error.textContent = tr(problem, { min }); return; }
+        if (problem) { error.textContent = tr(problem, { min }, min); return; }
         p.sending = true; error.textContent = "";
         fbSetDisabled(save, true); fbSetDisabled(cancelBtn, true);
         let res = null;
@@ -2489,7 +2545,7 @@
         p.sending = false;
         if (res && res.ok === true) { closePassword(); setNoticeState({ ok: true, word: "", title: tr("ui.session.pwChanged"), text: "" }); render(); return; }
         fbSetDisabled(save, false); fbSetDisabled(cancelBtn, false);
-        error.textContent = !res ? noConnection() : Object.prototype.hasOwnProperty.call(PASSWORD_ERR_KEY, res.code) ? tr(PASSWORD_ERR_KEY[res.code], { min }) : tr("ui.session.pwFailed");
+        error.textContent = !res ? noConnection() : Object.prototype.hasOwnProperty.call(PASSWORD_ERR_KEY, res.code) ? tr(PASSWORD_ERR_KEY[res.code], { min }, min) : tr("ui.session.pwFailed");
       };
       save.addEventListener("click", submit);
       cancelBtn.addEventListener("click", close);

@@ -357,7 +357,10 @@ class ConsentPageTests(PageCase):
 def pw_short_text(minimum: int) -> str:
     """The refusal of a too short new password as the page words it (the catalogue of the page, `ui.session.pwShort`)."""
     catalogue = json.loads((Path(__file__).resolve().parents[1] / "skillsync_workflow" / "data" / "i18n" / "pl.json").read_text(encoding="utf-8"))
-    return catalogue["ui.session.pwShort"].replace("{min}", str(minimum))
+    forms = catalogue["ui.session.pwShort"]
+    last = minimum % 10
+    form = "one" if minimum == 1 else "few" if 2 <= last <= 4 and not 12 <= minimum % 100 <= 14 else "many"
+    return forms[form].replace("{min}", str(minimum))
 
 
 class AccountPageTests(PageCase):

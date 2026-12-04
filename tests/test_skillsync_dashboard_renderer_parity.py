@@ -7,7 +7,7 @@ shows must be on the page of the current renderer. Data, not labels of the inter
 - value tokens: every token with a digit on the old page (numbers, percents, clocks, durations, sha, step ids, dated names), in the marked and the unmarked input.
 
 Where a datum stands on a page:
-- visible: a text node outside a `hidden` element. A tab panel (`view-*`), the menu of the plans and the panel of commits are `hidden` only until a click, so they
+- visible: a text node outside a `hidden` element. A tab panel (`view-*`), the checklist of a stage (`stage-*`, opened by its button of the stage bar), the menu of the plans and the panel of commits are `hidden` only until a click, so they
   count (`DISCLOSED`); a closed `<details>` counts too. Screen-reader-only text (`sr-only`) and `aria-label` do not count.
 - tip: `data-tip`, `title`, `data-desc-extra` (the bubble) and an SVG `<title>`.
 
@@ -37,7 +37,7 @@ STRICT_VISIBLE_ONLY = False
 # Replaces the `dump` of the scenario harness: one line per piece, `V\x01text` (visible) or `T\x01text` (tip). `input.mutate` plants a defect for the
 # negative controls: the datum `needle` is removed, its element is hidden, or its text is moved to a `title`.
 PAGE_JS = r"""
-  const DISCLOSED = (el) => /^view-/.test(el.getAttribute('id') || '') || ['planMenu', 'commitsPanel'].includes(el.getAttribute('id'));
+  const DISCLOSED = (el) => /^(view|stage)-/.test(el.getAttribute('id') || '') || ['planMenu', 'commitsPanel'].includes(el.getAttribute('id'));
   const TIPS = ['data-tip', 'title', 'data-desc-extra'];
   const plant = (root, mutate) => {
     const hits = [];

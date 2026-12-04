@@ -1,14 +1,14 @@
 {
  "act_spec": {
-  "title": "Act I · Spec",
+  "title": "Spec",
   "text": "The orchestrator writes the skeleton and the draft of the spec with Q questions, the reviewer subagent runs the spec loop, and the GO plan approval is given by a human.\nResult: a spec without Q questions, with status approved at GO plan, and a plan draft next to it.\nPage: the act is done when the Status of the spec in docs/specs/NAME.md is approved or implemented."
  },
  "act_plan": {
-  "title": "Act II · Plan",
+  "title": "Plan",
   "text": "The orchestrator writes the plan (goal, criteria, steps with a role, TESTS, documentation, version) and asks about the version; the reviewer subagent runs the plan loop for plan-large, risk high or on request, and the GO implement approval is given by a human.\nResult: a draft plan (waiting for GO implement) after readiness.\nPage: the act is done when the Status of the plan in docs/plans/NAME.md is approved, in_progress or done."
  },
  "act_real": {
-  "title": "Act III · Implementation",
+  "title": "Implementation",
   "text": "The orchestrator carries out the plan phases: the implementer and test-writer subagents write code and tests, the reviewer runs the code loop, and the closure is done by the main session.\nResult: code, tests, documentation, changelog and the agreed version in per-phase commits.\nPage: the percentage is the number of `- [x]` in ## Progress of the plan; the act is done when the Status of the plan is done."
  },
  "stage_spec_draft": {
@@ -101,7 +101,7 @@
  },
  "agents_box": {
   "title": "Sub-mind runs",
-  "text": "Running and finished runs of sub-minds and review rounds, from the journal .skillsync/runs/RUN/agents.jsonl (written by skillsync agent-run or review-round).\nRow: role, round, step, start, deadline; the bar shows the time elapsed towards the deadline, after it the row says the ETA was exceeded.\nOnly running runs are shown by default; the button \"show finished\" opens the finished ones, and a click on the name of a finished run opens its report.\nA run without an end 45 minutes after its start or 15 minutes after its deadline counts as not finished (the browser counts it)."
+  "text": "Running and finished runs of sub-minds and review rounds, from the journal .skillsync/runs/RUN/agents.jsonl (written by skillsync agent-run or review-round).\nRow: role, round, step, start, deadline; the bar shows the time elapsed towards the deadline, after it the row says by how much the end time has passed.\nOnly running runs are shown by default; the button \"show finished\" opens the finished ones, and a click on the name of a finished run opens its report.\nA run without an end 45 minutes after its start or 15 minutes after its deadline counts as not finished (the browser counts it)."
  },
  "checkpoints": {
   "title": "Latest checkpoints",
