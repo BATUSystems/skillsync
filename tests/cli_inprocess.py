@@ -25,6 +25,7 @@ Not isolated: the package keeps module state in some places. The modules run by 
 stack that unwinds itself; `cli.py` itself keeps state of `link`/`push` (`_WARNED_NO_SYMLINK` warns once per process, `_composed_lock`...), so check it
 before another command runs here. The standard descriptors are not redirected: a child process of the command that does not capture its output or get
 `input` uses those of the test process. `tempfile` keeps the first temporary directory it has seen, whatever `TMPDIR` the call gives.
+In process `PYTHONWARNINGS` and `-W` do not apply: the warning filters are always the default ones.
 NOT for tests that need a process boundary: a command that can hang (a FIFO, a lock) needs a timeout that only a subprocess gives; signals sent to the
 command, the exit code of the interpreter itself, and tests of the entry point (`skillsync`, `python -m skillsync_workflow`) stay subprocesses."""
 import faulthandler
@@ -63,7 +64,7 @@ def _restore_modules(before, roots):
     """Drops the modules that the call imported from `roots` (the working directory and the paths it put on `sys.path`). The standard library, the
     installed packages and the package itself stay loaded: dropping `http.server` would give the next import a second copy of it."""
     for name in list(sys.modules):
-        if name in before:
+        if name in before or name == PACKAGE or name.startswith(PACKAGE + '.'):
             continue
         origin = getattr(sys.modules[name], '__file__', None)
         if origin and any(os.path.abspath(origin).startswith(root + os.sep) for root in roots):

@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import warnings
 from pathlib import Path
@@ -21,6 +22,7 @@ from unittest import mock
 
 import cli_inprocess
 from cli_inprocess import IN_PROCESS_COMMANDS, SUBPROCESS_SWITCH, run_cli, skillsync_cli
+from tmp_paths import descend
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'skillsync'
@@ -133,6 +135,20 @@ class Isolation(unittest.TestCase):
             run_cli(['x'], cwd=tmp)
         self.assertNotIn('cli_probe_module', sys.modules)
 
+
+    def test_a_module_of_the_package_stays_even_when_the_working_directory_is_the_repository(self):
+        names = ('skillsync_workflow.cli_probe_inner', 'skillsync_workflow_probe_neighbour')   # of the package; only the same beginning
+        for name in names:
+            self.addCleanup(sys.modules.pop, name, None)
+
+        def load():
+            for name in names:   # stand-ins for a first import: no second copy of a real module is made
+                module = types.ModuleType(name)
+                module.__file__ = str(ROOT / (name.replace('.', '/') + '.py'))
+                sys.modules[name] = module
+        self.fake_main(load)
+        run_cli(['x'], cwd=ROOT)
+        self.assertEqual([name in sys.modules for name in names], [True, False])
 
     def test_a_standard_library_module_imported_by_the_call_stays_loaded(self):
         import skillsync_workflow.cli as cli
@@ -320,7 +336,7 @@ class Conformance(unittest.TestCase):
         self.inputs = ['--identity', 'identity.yaml', '--targets-json', 'targets.json', '--target', 'mine']
 
     def write(self, name, text):
-        path = self.root / name
+        path = descend(self.root, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8')
 
@@ -390,7 +406,6 @@ class Conformance(unittest.TestCase):
         self.same(['attribution'], 1, 'stdout', '[error]')
 
     def test_resources(self):
-        self.write('machine.yaml', 'limits: [unclosed\n')
         self.rows([
             (['resources', '--max', '0'], 2, 'stderr', 'a number 1-'),
             (['resources', '--no-such-flag'], 2, 'stderr', 'unrecognized arguments'),
@@ -398,15 +413,23 @@ class Conformance(unittest.TestCase):
 
     def test_resources_report_apart_from_the_readings_of_the_machine(self):
         """Load and free memory change between two calls, so only the fields that come from the configuration are compared."""
-        self.write('machine.yaml', 'limits: {subagents: 7}\n')
-        reports = []
-        for subprocess_only in (False, True):
-            done = skillsync_cli(['resources', '--json'], cwd=self.root, env=self.env, subprocess_only=subprocess_only)
-            self.assertEqual((done.returncode, done.stderr), (0, ''))
-            report = json.loads(done.stdout)
-            reports.append({key: report[key] for key in ('schema', 'running', 'max', 'writers', 'limitSource', 'warnings')})
-        self.assertEqual(reports[0], reports[1])
-        self.assertEqual(reports[0]['max'], 7)
+        def report(config):
+            """The fields of the report for this machine config, the same in both modes."""
+            self.write('machine.yaml', config)
+            reports = []
+            for subprocess_only in (False, True):
+                done = skillsync_cli(['resources', '--json'], cwd=self.root, env=self.env, subprocess_only=subprocess_only)
+                self.assertEqual((done.returncode, done.stderr), (0, ''))
+                data = json.loads(done.stdout)
+                reports.append({key: data[key] for key in ('schema', 'running', 'max', 'writers', 'limitSource', 'warnings')})
+            self.assertEqual(reports[0], reports[1])
+            return reports[0]
+
+        valid = report('limits: {subagents: 7}\n')
+        self.assertEqual((valid['max'], valid['warnings']), (7, []))
+        broken = report('limits: [unclosed\n')
+        self.assertNotEqual(broken['max'], 7)
+        self.assertTrue(broken['warnings'], broken)
 
     def test_leakguard(self):
         self.rows([
