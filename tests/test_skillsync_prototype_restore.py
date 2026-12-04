@@ -18,6 +18,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -994,6 +996,32 @@ class CommitBeforeIterationTests(RestoreFixture):
         self.assertEqual(report['commit'], self.head())
         self.assertEqual(self.git('log', '-1', '--format=%s'), 'prototyp demo: stan przed iteracją %d' % report['frozen'])
         self.assertEqual(self.ops('iteration')[-1]['payload']['commit'], report['commit'])
+
+    def set_languages(self, manifest, machine):
+        """The `language` key of the manifest (None = no key) and of the machine config."""
+        self.manifest.pop('language', None)
+        if manifest:
+            self.manifest['language'] = manifest
+        self.flag()
+        data = yaml.safe_load(self.machine_config.read_text(encoding='utf-8'))
+        data['language'] = machine
+        self.machine_config.write_text(yaml.safe_dump(data, sort_keys=False), encoding='utf-8')
+
+    def test_the_subject_takes_the_language_of_the_manifest_not_of_the_machine(self):
+        """CORE-2500 K1: before `iterate` and before `restore`; `pl` and no key give the subject of 2.4.0."""
+        polish, english = 'prototyp demo: stan przed iteracją %d', 'prototype demo: state before iteration %d'
+        number = 0
+        for manifest, machine, subject in ((None, 'en', polish), ('pl', 'en', polish), ('en', 'pl', english)):
+            with self.subTest(manifest=manifest, machine=machine):
+                self.set_languages(manifest, machine)
+                self.write_page(page(S2_V1, S3_V2) + '<!-- %d -->\n' % number)
+                number = self.iterate()['iteration']
+                self.assertEqual(self.git('log', '-1', '--format=%s'), subject % number)
+                self.write_page(page(S2_V2) + '<!-- %d -->\n' % number)
+                report = self.restore(source=number)
+                number = report['frozen']
+                self.assertEqual(report['commit'], self.head())
+                self.assertEqual(self.git('log', '-1', '--format=%s'), subject % number)
 
     def test_an_unchanged_restore_never_commits(self):
         """D27 with K40: `unchanged` ends before the commit, so the uncommitted freeze 1 stays uncommitted."""

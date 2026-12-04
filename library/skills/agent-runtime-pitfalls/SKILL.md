@@ -41,6 +41,9 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Gdy przywrócenie zawiesi się (`cp -i`) albo skrypt zostanie przerwany, **mutant zostaje na dysku**:
   przed dalszą pracą porównaj plik z kopią (`diff -q`) lub `git diff`, nie zakładaj stanu wyjściowego.
 - **zsh: `=====` jako argument i backticki w `echo "…"`.** Napis zaczynający się od `=` (np. separator `echo =====` albo `print ======`) zsh rozwija jak `=polecenie` i kończy się błędem `not found` (zsh zdejmuje pierwsze `=`); kolejne polecenia w łańcuchu `&&` się nie wykonują. W cudzysłowie `echo "…"` backticki wokół nazwy i `$(…)` wykonują komendę zamiast wypisać tekst (opis z nazwą polecenia w backtickach odpalił to polecenie). Separator pisz jako `printf '%s\n' '-----'` albo `echo '====='` w apostrofach, a tekst z backtickami podawaj w apostrofach lub przez `cat <<'E'`.
+- **Powłoka MSYS (np. Git Bash na Windows) przepisuje argumenty wyglądające na ścieżki POSIX.** Argument zaczynający się od `/`
+  (ścieżka w API, ścieżka na zdalnym serwerze, przełącznik narzędzia) dociera do natywnego programu jako ścieżka Windows. Wyłącz konwersję
+  dla tego polecenia: `MSYS_NO_PATHCONV=1 <polecenie>` (Git Bash; w czystym MSYS2 `MSYS2_ARG_CONV_EXCL='*'`).
 
 ## Scratchpad i narzędzia sesji
 
@@ -105,6 +108,15 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Literał `\0` w skrypcie edycji na bajtach wstawia bajt NUL** do pliku tekstowego zapisywanego skryptem na bajtach (sekwencja znaków `\0` w tekście zamiany jest interpretowana jako NUL). Plik przestaje być tekstem, a diff i narzędzia go odrzucają. W `str.replace`/`bytes.replace` wystarczy surowy napis, ale szablon zamiany `re.sub` interpretuje `\0` także w surowym napisie (tam podwajaj odwrotny ukośnik), a po zapisie szukaj NUL (`grep -c -P '\x00' <plik>`).
 - **PowerShell: here-string w cudzysłowie (`@"…"@`) traktuje backtick jako znak ucieczki.** Backtick przed literą `t` daje TAB, przed `a` BEL, a przed inną literą znika, więc markdown z inline code zapisany tą drogą traci backticki albo dostaje znaki sterujące (wykryto dopiero w review). Treść z backtickami zapisuj narzędziem do zapisu albo here-stringiem w apostrofach (`@'…'@`), a po zapisie sprawdź plik pod kątem znaków sterujących.
 - **Dowiązanie (junction) `node_modules` do innego checkoutu nie izoluje instalacji zależności.** Skrypt budowania, który zawsze uruchamia instalację zależności, zainstaluje je przez dowiązanie w katalogu źródłowym, a przerwany zostawi go w stanie częściowym (`.staging`) dla wszystkich sesji. W świeżym worktree instaluj zależności lokalnie (albo pomiń krok instalacji, jeśli skrypt na to pozwala); dowiązanie dopuszczaj tylko dla katalogu, do którego narzędzia nie zapisują.
+- **Interpreter z `uv run --with …` jest tymczasowy.** Zapamiętana ścieżka (np. `sys.executable`) znika po
+  zakończeniu polecenia, a skrypt scenariuszy może dać puste kody wyjścia bez błędu. Gdy interpreter ma być wołany
+  później, utwórz trwałe środowisko (`uv venv`, `uv pip install --python …`) i traktuj pusty kod wyjścia jako porażkę.
+- **Zrzuty z narzędzi przeglądarki zapisuj w katalogu przebiegu.** Bez jawnej ścieżki albo ze ścieżką względną plik ląduje w katalogu
+  roboczym narzędzia, często w korzeniu repo, skąd trafia do commita albo ginie. Podawaj ścieżkę bezwzględną pod `.skillsync/runs/<run-id>/`,
+  a po sprawdzeniu zajrzyj do `git status`.
+- **`python -I` ignoruje zmienne środowiskowe `PYTHON*`, także `PYTHONIOENCODING` i `PYTHONUTF8`.** Skrypt uruchomiony w trybie izolowanym
+  wraca do kodowania systemowego i na Windows potrafi paść na `UnicodeEncodeError` mimo ustawionej zmiennej. Ustaw kodowanie w skrypcie
+  (`sys.stdout.reconfigure(encoding='utf-8')`, tak samo `sys.stderr`) albo podaj opcję `-X utf8`.
 
 ## Procesy
 
@@ -133,6 +145,13 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   liczenie procesów wzorcem daje trzy „biegi” zamiast jednego (dwa razy PID
   wrappera, raz fałszywy alarm o trzech równoległych biegach). Podawaj PID z
   `pgrep -f 'venv/bin/python -m pytest'` i jego cwd.
+- **Limit czasu długiego biegu bierz z pomiaru.** `timeout` ustaw na zmierzony czas poprzedniego biegu z zapasem;
+  gdy pomiaru nie ma albo bieg nie mieści się w limicie narzędzia, podziel go na części (moduły) z osobnym logiem
+  i kodem wyjścia. Po ucięciu limitem reszta jest `NOT_RUN`.
+- **Bieg na Windows uruchomiony z sesji ssh może zginąć po rozłączeniu**, także przez `Start-Process`
+  (zaobserwowane). Trzymaj sesję do końca biegu (`Wait-Process`) albo utwórz proces poza nią
+  (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`). Po 1–2 minutach sprawdź procesy i przyrost logów;
+  czekanie kończy się nie tylko na linii końcowej logu, ale też gdy procesy znikną.
 
 ## Trwałe usuwanie i hook ochronny
 
@@ -143,6 +162,9 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   przeciw pomyłce, nie zakaz: gdy trwałe usunięcie jest naprawdę potrzebne, **zapytaj użytkownika w oknie wyboru** (AskUserQuestion),
   a po zgodzie powtórz komendę z prefiksem `SKILLSYNC_GUARD_EXCEPT='<powód i cytat zgody>' <komenda>`. Hook dopisze wiersz do
   `.skillsync/hook-exceptions.jsonl` (komenda, czas, powód). Prefiks dopisujesz tylko po zgodzie; podumysł zgłasza sprawę sesji głównej. Prefiks przy `bash -c '…'` obejmuje cały wewnętrzny tekst, więc nie łącz w nim usunięć, na które zgody nie było. Hook sam nie widzi zgody (to siatka przeciw pomyłce): nie dopisuj prefiksu bez niej.
+- **Logi na maszynie zdalnej sprzątaj tylko po zweryfikowanej kopii** (liczba plików i suma rozmiarów po obu stronach),
+  jako jeden warunkowy krok; w zdalnym zsh nie dawaj `tar` wzorców bez pewnych dopasowań. Przypadek: `tar` przez ssh
+  przerwał się na „no matches found”, kopia była pusta, a następne niezależne polecenie i tak usunęło katalogi biegu.
 
 ## Hooki Claude Code: kontekst, podagenci, koszt (Claude Code 2.1.318)
 
@@ -196,6 +218,14 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Dowód z testów jest ważny tylko, gdy bieg zaczął się po ostatniej zmianie kodu.**
   Porównuj godzinę startu w logu (`Start at` w Vitest, nagłówek logu) z `stat -c %y` plików
   z commita. Zmiana testu po biegu unieważnia dowód.
+- **Nieinteraktywna sesja ssh nie wczytuje pełnej konfiguracji powłoki**, więc w `PATH` może brakować katalogu z `node`
+  albo innym narzędziem (zaobserwowane na macOS). Testy, które go wymagają, pomijają się przy kodzie wyjścia 0 i bieg
+  wygląda na zielony. W tym samym poleceniu zdalnym ustaw `PATH` albo zmienną ze ścieżką narzędzia, zapisz w logu
+  `command -v`, a po biegu policz pominięcia z powodami; pominięcie z braku narzędzia to `NOT_RUN`, nie zaliczenie.
+- **Kopia z `git archive` nie jest checkoutem gita.** Strażnicy czytający gita (śledzone pliki, `.gitignore`) padają na
+  niej albo się pomijają niezależnie od zmiany. Takie moduły uruchom na checkoucie tego samego sha (lokalnie, klon albo
+  worktree) i zapisz oba logi; bez tego porównania nie przypisuj porażki ani zmianie, ani środowisku, a pominięć nie licz
+  jako zaliczenia.
 - **`element.click()` z evaluate nie dowodzi, że element da się kliknąć** — omija nakładki
   (panele, dialogi). W sprawdzeniu UI klikaj wskaźnikiem (chrome-devtools `click` po uid,
   CDP `Input.dispatchMouseEvent`), sprawdzaj `document.elementFromPoint` w miejscu kliku

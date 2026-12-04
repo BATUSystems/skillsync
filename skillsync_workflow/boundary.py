@@ -22,6 +22,7 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 from .fsutil import isabs, rmtree_force
+from .oserrors import own_error
 
 MANAGED_DIRS = (".github", ".github/skills", ".github/instructions", ".claude", ".claude/skills", ".claude/agents", ".claude/hooks",
                 ".claude/output-styles", ".codex", ".codex/agents", ".agents", ".agents/skills", ".cursor", ".cursor/rules", ".vscode")
@@ -219,9 +220,23 @@ def refusal(root, path, entry: bool = False):
 # ------------------------------------------------------------------ guarded operations
 
 
+def holds(path, data: bytes) -> bool:
+    """True when `path` itself (not a link) is a regular file with exactly these bytes."""
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != len(data):
+            return False
+        return Path(path).read_bytes() == data
+    except OSError:
+        return False   # unreadable or missing: let the write say what is wrong
+
+
 def write_text(path, content: str) -> None:
-    """Text with LF line endings (`write_text_lf`) after `check`."""
+    """Text with LF line endings (`write_text_lf`) after `check`. A regular file that already holds the same bytes is not written again (its time
+    stays, so a second `link` changes nothing); a link is written through as before."""
     check(path)
+    if holds(path, content.encode("utf-8")):
+        return
     with Path(path).open("w", encoding="utf-8", newline="\n") as handle:
         handle.write(content)
 
@@ -251,7 +266,7 @@ def replace_file(path, temporary, data: bytes) -> None:
     except FileNotFoundError:
         mode = None
     if mode is not None and not os.access(target, os.W_OK):   # a rename would go over a file the user made read-only
-        raise PermissionError(errno.EACCES, "the file is read-only", str(target))
+        raise own_error(errno.EACCES, "the file is read-only", str(target))
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     descriptor = os.open(temporary, flags, 0o666 if mode is None else 0o600)   # never wider than the original, also before `chmod`
     done = False

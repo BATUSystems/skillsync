@@ -163,9 +163,9 @@ def scenarios():
             {"what": "x", "source": "unknown-source", "since": None, "action": "f"}]
         data["expertQuestions"].update({"open": 2, "blocking": 1, "runs": [{"slug": "demo", "url": "/_experts/demo", "open": 2, "addressees": ["ann", "bob"]}]})
         data["session"] = {"url": "https://example.test/session"}
-        data["run"]["parseWarnings"] = [{"time": "10:03", "segment": "report", "fragment": "F1.1 (a; b", "reason": "unbalanced-bracket"},
-                                         {"time": "10:04", "segment": "report", "fragment": "x", "reason": "no-step-id"},
-                                         {"time": "10:05", "segment": "report", "fragment": "y", "reason": "later-id"}, {"time": "", "segment": "", "fragment": "z", "reason": "odd"}]
+        data["run"]["parseWarnings"] = [{"time": "10:03", "segment": "raport", "segmentCode": "report", "fragment": "F1.1 (a; b", "reason": "unbalanced-bracket"},
+                                         {"time": "10:04", "segment": "w toku", "segmentCode": "in-progress", "fragment": "x", "reason": "no-step-id"},
+                                         {"time": "10:05", "segment": "zrobione", "segmentCode": "done", "fragment": "y", "reason": "later-id"}, {"time": "", "segment": "", "fragment": "z", "reason": "odd"}]
     add("prototype-writing-waiting", "plan-in-progress", prototype, now_minutes=60)
 
 
@@ -896,6 +896,30 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
         self.assertTrue(out["flip"][2].startswith("Documents"), out["flip"][2])
         self.assertEqual(out["flip"][3:], ["Spec, plan and run files (key D)", "No connection to the status server.", "en"])
         self.assertEqual(out["flipBack"], ["Postęp", "Brak połączenia z serwerem statusu.", "pl"])
+
+
+@SKIP
+class ParseWarningSegmentLanguage(unittest.TestCase):
+    """`run.parseWarnings[].segmentCode`: the English page names the segment itself; without a known code it shows `segment` as the server sent it."""
+
+    def test_segment_by_code_and_the_fallback_to_the_sent_value(self):
+        data = clone(fixture_files()["plan-in-progress"])
+        rows = [("10:01", "raport", "report"), ("10:02", "w toku", "in-progress"), ("10:03", "zrobione", "done"),
+                ("10:04", "w toku", None), ("10:05", "zrobione", "from-the-future")]
+        data["run"]["parseWarnings"] = [{"time": time, "segment": segment, "fragment": "f", "reason": "later-id", **({"segmentCode": code} if code else {})}
+                                        for time, segment, code in rows]
+        data.update({"lang": "en", "texts": ui_catalog("en")})
+        tail = r"""
+(async () => {
+  const m = mount(input.data, { now: input.nowMs });
+  const tip = m.root.querySelector('#parseWarn [data-desc]').getAttribute('data-desc-extra');
+  process.stdout.write(JSON.stringify({ tip, violations }));
+})().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
+"""
+        out = run_node(HEAD + tail, {"fixtures": {}, "now": {}, "data": data, "nowMs": ms(data["generatedAt"])})
+        self.assertEqual(out["violations"], [])
+        self.assertEqual([line.split(": \"")[0] for line in out["tip"].split("\n")],
+                         ["10:01 report", "10:02 in progress", "10:03 done", "10:04 w toku", "10:05 zrobione"])
 
 
 @SKIP

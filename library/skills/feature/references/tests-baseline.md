@@ -25,6 +25,11 @@ albo z przywróceniem pliku) lub podłożony przypadek, który je wywraca, z log
 przechodzi także bez badanego mechanizmu, to luka (`test-gap`), nie zaliczenie. Mutacja nie zapisuje
 niczego poza katalogiem tymczasowym; po niej `git status` bez zmian.
 
+Przy zmianie brzmienia komunikatu szukaj w testach nie tylko całych starych komunikatów, ale też ich pojedynczych słów
+i fragmentów (asercje „nie zawiera”, filtry po jednym słowie, wzorce w pomocnikach). Asercja negatywna na starym słowie
+przechodzi wtedy pusto, a filtr zwraca pustą listę; zmień ją razem z komunikatem na fragment, który badany mechanizm
+naprawdę wypisuje i którego nie dają inne źródła.
+
 ## Porażki
 
 Przy porażce kieruj poprawkę do właściciela kodu/testu. Dostosowanie testu wymaga

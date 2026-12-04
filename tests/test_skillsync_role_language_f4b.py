@@ -328,16 +328,13 @@ class RefreshedCopyIsSeenByGitTest(RoleCase):
         repo = self.repo('idempotent-copy', language='pl', sync={'method': 'copy'})
         self.run_command(repo)
         first = self.files_of(repo)
-        # Generated texts: `link` writes them each time (as before copies were involved), so only their time may differ.
-        written = {'CLAUDE.md', '.github/copilot-instructions.md', '.cursor/rules/base.mdc', '.cursor/rules/project.mdc'}
         self.assertIn(ROLE, first)   # control: the copies are among the files compared
         self.assertIn(f'{SKILL}/SKILL.md', first)
         for _ in range(2):
             self.run_command(repo)
             again = self.files_of(repo)
             self.assertEqual(sorted(again), sorted(first))
-            self.assertEqual([rel for rel in first if again[rel][:2] != first[rel][:2]], [])   # bytes and mode of every file
-            self.assertEqual([rel for rel in first if rel not in written and again[rel][2] != first[rel][2]], [])
+            self.assertEqual([rel for rel in first if again[rel] != first[rel]], [])   # bytes, mode and time of every file
 
     def test_same_size_and_source_time_still_show_as_modified(self):
         stamp = 1_000_000_000

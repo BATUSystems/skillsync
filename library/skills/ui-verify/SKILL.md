@@ -62,6 +62,10 @@ konfiguracji. `--diff-out` zapisuje pod bieżącym katalogiem. W `measure`, `pix
 7. Progi (`maxPct`, `--max-pct`), tolerancje i odstępstwa (`deviations`) zmienia człowiek. Odstępstwo
    wymaga `reason`; walidacja odrzuca je bez niego.
 
+Przechwytywanie żądań we własnych testach Playwright: glob w `page.route` jest dopasowywany do całego adresu, więc wzorzec kończący się
+na ścieżce nie dopasuje żądania z częścią zapytania (`?…`) i żądanie idzie do prawdziwego serwera. Dla takich adresów użyj wyrażenia
+regularnego albo funkcji dostającej `URL` i sprawdź, że przechwycenie faktycznie zadziałało (licznik albo asercja na podstawionej odpowiedzi).
+
 ## Kontrola zakresu CSS (`css-scope`)
 
 Używaj, gdy arkusz nakładki (overlay) ma tylko dodawać reguły pod jednym korzeniem klasy i nie może

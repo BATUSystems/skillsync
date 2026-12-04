@@ -12,6 +12,35 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-04
+
+### Breaking
+
+None.
+
+### Added
+
+- `run.parseWarnings[]` has `segmentCode` (`report`, `in-progress`, `done`) and the status page shows the segment name in its own language. `segment` keeps its values and stays at least through 2.5.x; removing it will be a Breaking entry and raise `schema` (CORE-2500-LANG).
+- The prototype server prints `skillsync:serve url=<url>` right after the Polish announcement line (`prototype serve`: stderr; stand-alone `prototype_server.py`: stdout). The old line is unchanged (CORE-2500-LANG).
+- **Sizes in `route`** (CORE-2500-KNOWPRUNE): each domain record and lesson has `bytes` (content length after CRLF -> LF), and `route` returns `size: {domain, lessons, bootstrap, total, tokens_estimate}` and `lessons_omitted` (see [docs/cli.md](docs/cli.md)).
+- **Knowledge checks in `doctor`** (CORE-2500-KNOWPRUNE): a `knowledge` field in the JSON report and warnings for records over the budget, the bootstrap sum, dead globs in `paths` (not when git is absent), files in a knowledge directory without an index entry, `paths` in frontmatter that differ from the index, retired or superseded lessons, and journal statuses. The checks never change `status` or the exit code.
+- **Journal statuses** (CORE-2500-KNOWPRUNE): `doctor` checks records marked `journal: true` against one closed status list (see [docs/cli.md](docs/cli.md)).
+- **State and archive model** (CORE-2500-KNOWPRUNE): the README written by `knowledge init` describes `docs/archive/<kind>/`; archived files are not routed and not listed on the status page; the `knowledge-prune` step in the `feature` and `bugfix` skills moves history there.
+- **`checkpoint --final` warning** (CORE-2500-KNOWPRUNE): `retro-files-missing` when the run's retrospective had signals and `retro-signals.json` or `retro-decisions.json` is missing; no warning without signals; no new blocking.
+- **`test-run` advice** (CORE-2500-KNOWPRUNE): a `BLOCKED` result for `node` with exit 0 and no test counter now names the right `--format` (`node-test`, `tap`) or a reporter change; status and exit code are unchanged.
+
+### Changed
+
+- **Texts that `prototype` writes into the repository follow the manifest key `language`:** a project with `language: en` now gets an English commit subject before `iterate` and `restore` (`prototype <slug>: state before iteration <N>`) and an English comment in a new `project.css`; the screen title of `question add --screen` no longer follows the language of the machine. With `pl` or no key the commit subject and the comment are the same as before, and the screen title is now Polish also on a machine with `language: en`; existing files and commits are not rewritten. `<html lang>` written by `prototype init` still follows the machine key first (CORE-2500-LANG).
+- **Operating system errors in JSON and HTTP answers** of `dashboard*`, `prototype*`, `status`, `plan approve` and `spec approve` read `NAME: Description` (e.g. `EADDRINUSE: Address already in use`) instead of the text of the system. Scripts must match `status` and `code`, not the text; other modules are not changed. The tests of the JSON text fields and of these errors pass on a Polish Windows (`pl-PL`) (CORE-2500-LANG).
+- **Lessons matched only by a tag are cut by default** (CORE-2500-KNOWPRUNE): `route` returns at most 12 lessons and 32768 bytes of them; lessons matched by `paths` are never cut. Lessons over the limit go to `lessons_omitted`, and `note` says how many were omitted. To restore the 2.4.0 list, set `workflow.knowledge.budgets.tag_lessons: 0` and `tag_lessons_bytes: 0` (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.4.0 → 2.5.0").
+
+### Fixed
+
+- `scripts/check_skips.py` accepts a log of several runs glued together (CORE-2500-SMALL): every run is checked on its own (collected tests, `skipped=` against the result lines) and the verdict covers the skips of all of them; it used to end with exit code 2. A run that does not agree with its own summary, and test results after the last complete run, end with exit code 2. This also refuses some glued logs that passed before: only the last summary was read, so skips of an earlier run without `-v` went unnoticed.
+- Log files of `skillsync dashboard --detach`: two logs opened by one process in the same tick of a coarse clock (Windows) no longer end with `FileExistsError`. The time stamp in the log name always grows, and a name taken at the same moment is tried again (up to 5 names); a link put in the place of the log is still refused.
+- A second `skillsync link` no longer rewrites generated documents that already hold the same bytes (`CLAUDE.md`, `.github/copilot-instructions.md`, `.cursor/rules/base.mdc` and `project.mdc`, other text files written by the generator, and in copy mode the per-skill `.cursor/rules/*.mdc`): their modification time stays, so watchers, editors and tools that read file times are not woken up. Links and files with other content are written as before.
+
 ## [2.4.0] - 2026-12-02
 
 ### Breaking

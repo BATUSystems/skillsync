@@ -1223,6 +1223,11 @@ function summary(m) {
       unbalanced: warnOf([{ time: '10:03', segment: 'raport', fragment: 'F1.1 (a; b, F1.2; ryzyko: brak', reason: 'unbalanced-bracket' }]),
       unknown: warnOf([{ time: '10:04', segment: 'raport', fragment: 'x', reason: 'reason-from-the-future' }]),
       none: warnOf(undefined), empty: warnOf([]),
+      // `segmentCode` names the segment from the catalogue; without a code (older server) or with an unknown one `segment` is shown as sent
+      coded: warnOf([{ time: '10:05', segment: 'sent-1', segmentCode: 'report', fragment: 'a', reason: 'later-id' }, { time: '10:06', segment: 'sent-2', segmentCode: 'in-progress', fragment: 'b', reason: 'later-id' },
+        { time: '10:07', segment: 'sent-3', segmentCode: 'done', fragment: 'c', reason: 'later-id' }]),
+      noCode: warnOf([{ time: '10:08', segment: 'sent-4', fragment: 'd', reason: 'later-id' }]),
+      oddCode: warnOf([{ time: '10:09', segment: 'sent-5', segmentCode: 'from-the-future', fragment: 'e', reason: 'later-id' }, { time: '10:10', segment: 'sent-6', segmentCode: 'toString', fragment: 'f', reason: 'later-id' }]),
     };
     // zgodność: fixture sprzed zmian (bez nowych kluczy) renderuje się bez wyjątku i bez nowych elementów
     ex.s160.legacy = {};
@@ -2856,6 +2861,15 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual(w["unknown"]["text"], "1 fragment raportu pominięto (reason-from-the-future)")   # a reason this renderer does not know is shown as sent
         self.assertIn("(reason-from-the-future)", w["unknown"]["tip"])
 
+    def test_s160_parse_warning_segment_is_named_by_its_code_and_falls_back_to_the_sent_value(self) -> None:
+        w = self.out["extra"]["s160"]["warn"]
+        for line in ("10:05 raport: „a”", "10:06 w toku: „b”", "10:07 zrobione: „c”"):
+            self.assertIn(line, w["coded"]["tip"])
+        self.assertNotIn("sent-", w["coded"]["tip"])
+        self.assertIn("10:08 sent-4: „d”", w["noCode"]["tip"])
+        self.assertIn("10:09 sent-5: „e”", w["oddCode"]["tip"])
+        self.assertIn("10:10 sent-6: „f”", w["oddCode"]["tip"])
+
     def test_s160_legacy_json_renders_without_new_elements(self) -> None:
         legacy = self.out["extra"]["s160"]["legacy"]
         self.assertEqual(set(legacy), set(self.fixtures))
@@ -3187,7 +3201,7 @@ class OldRendererOnNewJson(unittest.TestCase):
         fixtures = fixture_files()
         # a status with the reason of 161-E (`unbalanced-bracket`) that the frozen renderer does not know: it must render, not throw
         warned = json.loads(json.dumps(next(iter(fixtures.values()))))
-        warned["run"] = {**(warned.get("run") or {}), "parseWarnings": [{"time": "10:03", "segment": "raport", "fragment": "F1.1 (a; b, F1.2", "reason": "unbalanced-bracket"}]}
+        warned["run"] = {**(warned.get("run") or {}), "parseWarnings": [{"time": "10:03", "segment": "raport", "segmentCode": "report", "fragment": "F1.1 (a; b, F1.2", "reason": "unbalanced-bracket"}]}
         fixtures["with-unbalanced-bracket-warning"] = warned
         # 170-A: `delivery.commits` / `commitsMore` of an unpushed branch: the frozen renderer keeps its plain badge and ignores the list
         listed = json.loads(json.dumps(next(iter(fixtures.values()))))

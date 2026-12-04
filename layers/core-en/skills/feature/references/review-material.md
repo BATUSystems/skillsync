@@ -21,3 +21,6 @@ Code review goes through the [`code` loop](review-loop.md): findings → fixes b
 which checks the closure of findings. The diff scope in rounds (full or the fixes with touched files) is set by the loop according to
 plan risk. `verifier` only for targeted claims outside the loop (e.g. "line X changed").
 Without changes do not repeat passed checks. A new write invalidates the corresponding part of the verification.
+
+The patch snapshot for review is `git diff HEAD --binary`: it covers staged and unstaged changes and the content of binary files. It does
+not contain new untracked files, so attach them separately (list and content).

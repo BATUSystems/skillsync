@@ -154,12 +154,12 @@ Przed interpretacją ticketu i wyborem plików uruchom `skillsync route <projekt
 rekordy `domain` z `load: bootstrap`, w tym `docs/domain/glossary.md`, jeśli jest zindeksowany.
 Bez CLI odczytaj indeks ze wspólnej lokalizacji domeny i wskazane rekordy bootstrap.
 Potem dobierz kontekst przez `skillsync route <projekt> --topic implementation --files <ścieżki>`.
-Czytaj tylko wskazane instrukcje i lekcje. [Planowanie](../workflow/references/planning.md)
+Czytaj tylko wskazane instrukcje i lekcje; z `route` czytaj też tytuły z `lessons_omitted` i otwórz te, które pasują ([lessons](../workflow/references/lessons.md)). [Planowanie](../workflow/references/planning.md)
 określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
 `skillsync doctor` jest kontrolą konfiguracji, nie testem aplikacji.
 
 1. Sprawdź instrukcje projektu, manifest `.github/.skillsync.yaml`, stan git i zmiany użytkownika.
-   Zapisz bazowy commit i stan początkowy (także staged/untracked); nie przypisuj całego diffu
+   Zapisz bazowy commit, stan początkowy (także staged/untracked) i `size` z `skillsync route <projekt> --files <pliki przebiegu>` (punkt „przed” dla `knowledge-prune`); nie przypisuj całego diffu
    zadaniu. Plan i duże logi trzymaj w plikach.
    Bramka otwartych planów: przed nowym zadaniem przejrzyj `skillsync status <projekt> --json` (`plans[]`, `runs[]`, `claims[]`).
    `needsHuman: closure` (`in_progress` ze wszystkimi krokami `[x]`, albo `approved` z kompletem `[x]` i krokiem spoza aktów `akt I`/`akt II`) → najpierw zaproponuj zamknięcie tego planu (niżej); inny
@@ -266,7 +266,8 @@ Nowe pliki następnej fazy trzymaj poza drzewem źródeł i testów (np. `wip/`)
 Czekanie na długi bieg na wspólnym zasobie (build, baza, runner) nie wstrzymuje kroków gotowych: przy każdym powrocie podumysła i przed czekaniem sprawdź listę kroków ze spełnionymi zależnościami i przejściem bramek, rozłącznymi plikami (także względem plików, które czyta trwający bieg) i innym zasobem (statyczne, selftesty, a dokumentacja tylko wtedy, gdy czekasz na bieg końcowy) i uruchom je równolegle w limicie powyżej; brak takich kroków zapisz jednym zdaniem w raporcie postępu.
 Bieg aktu III to najwyżej ok. 90 minut pracy agenta: po pełnej fazie commit i checkpoint, a przy ciężkim kontekście
 wznowienie w świeżym kontekście z planu i checkpointów ([przerwanie i pomiar](references/measurement.md)) zamiast
-ciągnięcia jednej sesji; rekordy `skillsync checkpoint` na koniec fazy i `--final`, nie po każdym drobnym kroku.
+ciągnięcia jednej sesji; rekordy `skillsync checkpoint` po każdym wyniku kroku planu i fazy (także porażce) oraz
+`--final` ([przerwanie i pomiar](references/measurement.md)); drobnym podkrokom wystarcza raport postępu.
 Szczegóły: [zasoby](references/resources.md). Kilka **sesji** z dyspozytorem:
 [wiele sesji](references/multi-session.md); gdy zlecenie zaczyna się od `dispatch: <run-id> from
 Dyspozytor …`, przeczytaj [tryb roboczy](references/worker-mode.md). Współdzielone zadanie, integracja,
@@ -299,6 +300,7 @@ Glosariusz ma krótko wyjaśniać slang projektu (cel 8 KB, limit procedury 12 K
 reguły trafiają do rekordów tematycznych. Wiedzę potwierdzoną w planowaniu można zapisać już wtedy.
 Dokumenty są częścią diffu objętego review i nie mogą być pomijane jako „poza kodem”.
 Przy `ceremony: demo` dokumentacja to changelog i „Wynik”, a `retro-quality` i rekordy wiedzy to dług w „Wyniku” ([ceremonia demo](references/ceremony-demo.md)).
+**Przycinanie wiedzy (`knowledge-prune`)** to krok razem z dokumentacją, przed pierwszą rundą pętli końcowej: zakres, działania i dowód (rozmiar `route` przed i po) są w [knowledge.md](../workflow/references/knowledge.md#przycinanie-knowledge-prune). Nie przenosisz reguł bezpieczeństwa ani decyzji właściciela bez jego zgody.
 
 ## Review i zakończenie
 
@@ -313,7 +315,7 @@ i [review/QA](../workflow/references/review.md). Brak utrwalenia odkryć lub dok
 blokująca. Uwagi → poprawki → testy dotkniętych obszarów (w pętli końcowej zestaw końcowy) → w pętli pełnej kolejna
 runda, która sprawdza zamknięcie, a w pętli jednorundowej świeży `verifier` dla zamknięcia majorów (poza pętlą
 `verifier` służy do punktowych twierdzeń). Dokumentacja, changelog i ustalona wersja
-są w diffie przed rundą 1 pętli końcowej. Nowy zapis unieważnia odpowiednią część weryfikacji.
+są w diffie przed rundą 1 pętli końcowej, razem z wynikiem `knowledge-prune`. Nowy zapis unieważnia odpowiednią część weryfikacji.
 
 Dokumentacja, changelog i wersja: [release.md](../workflow/references/release.md) — zawsze uzupełnij
 dokumentację i changelog, zaproponuj numer wersji w akcie II i **zapytaj użytkownika, jaką wersję nadać**

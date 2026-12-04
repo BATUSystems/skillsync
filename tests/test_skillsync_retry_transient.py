@@ -272,7 +272,7 @@ class PrototypeReadersRetryTheRead(unittest.TestCase):
                 mock.patch.object(os, 'open', side_effect=refusal()):
             data, reason = engine.read_regular_bytes(path, 100)
         self.assertIsNone(data)
-        self.assertEqual(reason, 'unreadable (Access is denied)')
+        self.assertEqual(reason, 'unreadable (EACCES: Permission denied (WinError 5))')   # English text of `oserrors`, never the system's `strerror`
 
     def write_questions(self):
         (self.directory / ps.QUESTIONS_FILE).write_text('{"operations": [{"type": "ask", "questionId": "qn-aaaaaa"}]}', encoding='utf-8')

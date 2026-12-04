@@ -27,7 +27,7 @@ of this session; the agent passes it on verbatim with `--chat`, and the acceptan
   The final loop remains full when the whole change belongs to a category from the section “Loop category and transitions” ([review-loop](review-loop.md#loop-category-and-transitions)). All three categories from that section stay unchanged; `demo` does not weaken them.
 - **Test-writer**: only in phases with permissions or data isolation; in the others the unit tests are written by the phase `implementer`.
 - **Documentation**: limited to the changelog and the “Result” of the plan.
-- **Deferred**: `retro-quality` and the knowledge records (`docs/domain`, `docs/lessons`) move to the subsection “Debt (ceremony: demo)”
+- **Deferred**: `knowledge-prune`, `retro-quality` and the knowledge records (`docs/domain`, `docs/lessons`) move to the subsection “Debt (ceremony: demo)”
   in the “Result” of the plan: a list of deferred records (topic, source, proposed owner of the write). The debt is repaid by a human or the next `full` run.
 - **Unchanged**: tests, the settled version, the `--final` record, closing the plan and loops according to category. The plan ends with `done` with the
   subsection “Debt (ceremony: demo)” filled in. The relaxation in the “Done” rule of the core applies only to documentation beyond the changelog and the “Result”,

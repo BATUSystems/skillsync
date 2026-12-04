@@ -83,6 +83,13 @@ Wskazówki:
   repo może wymuszać strategię polityką brancha.
 - Ręczne dokończenie: `az repos pr update --id <PR_ID> --status completed` (gdy polityki są spełnione).
   Nie używaj nieistniejących flag; w razie wątpliwości `az repos pr update --help`.
+- Aktualizacja PR przez REST (`PATCH`) bez pola stanu szkicu (`isDraft`) zdejmuje szkic. Zmieniając PR w szkicu, podawaj `"isDraft": true`
+  i po zmianie sprawdź stan (`az repos pr show --id <PR_ID> --query isDraft`).
+- Opis PR ma limit 4000 znaków. Policz długość przed wysłaniem; dłuższą treść daj do komentarza albo pliku w repo.
+- Tytuł, opis i komentarze z polskimi znakami wysyłaj jako JSON w samym ASCII (znaki jako sekwencje `\uXXXX`, w Pythonie domyślne
+  `json.dumps`) z pliku, np. `az rest --method patch --url "<URL>?api-version=7.1" --resource 499b84ac-1321-427f-aa17-267ca6975798
+  --body @pr.json` (`--resource` to stały identyfikator Azure DevOps; `az rest` korzysta z `az login`, nie z PAT). Tekst w argumencie
+  polecenia zależy od strony kodowej powłoki i potrafi dojść zniekształcony.
 
 ## Pipeline'y
 

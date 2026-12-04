@@ -393,7 +393,7 @@ class ParseWarningsTests(ProjectCase):
         self.assertEqual(fixture, [("10:25", "no-step-id", "szczebel 3 S1 na migawce"), ("10:25", "no-step-id", "baseline")])
         run.write_text(run.read_text(encoding="utf-8") + "- 23:50 w toku: implementer: S4, S3b (a; b)\n", encoding="utf-8")
         found = self.board.status()["run"]["parseWarnings"]
-        self.assertEqual([(w["time"], w["segment"], w["reason"]) for w in found][0], ("23:50", "w toku", "no-step-id"))
+        self.assertEqual([(w["time"], w["segment"], w["segmentCode"], w["reason"]) for w in found][0], ("23:50", "w toku", "in-progress", "no-step-id"))
         self.assertEqual(len(found), 3)
         self.assertEqual(self.board.status()["progress"]["active"], ["S3b"])
 

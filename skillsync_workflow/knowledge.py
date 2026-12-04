@@ -18,6 +18,7 @@ Mapa dla ludzi i agentów. Plik utworzony przez `skillsync knowledge init`; po u
 
 - `domain/` — reguły biznesowe i wiedza domenowa zweryfikowana w kodzie lub danych (indeks: `domain/index.yaml`). Czytaj przed zmianą logiki biznesowej.
 - `lessons/` — pułapki techniczne w formie Objaw → Przyczyna → Reguła → Jak wykryć (indeks: `lessons/index.yaml`). Czytają je przede wszystkim podumysły przed implementacją i review.
+- `archive/<rodzaj>/` (np. `archive/domain/`, `archive/lessons/`) — historia przeniesiona z wiedzy. W rekordzie zostaje stan i odsyłacz; plik w archiwum nie ma wpisu w indeksie, więc `route` go nie zwraca.
 - Zasady zapisu i format rekordów: skill `workflow`, `references/knowledge.md` oraz `references/lessons.md`. Nowy rekord wymaga wpisu w indeksie.
 - `skillsync route <projekt> --files ...` zwraca rekordy pasujące do zmienianych plików.
 
@@ -32,6 +33,7 @@ A map for people and agents. Created by `skillsync knowledge init`; once created
 
 - `domain/` — business rules and domain knowledge verified in code or data (index: `domain/index.yaml`). Read it before changing business logic.
 - `lessons/` — technical pitfalls in the form Symptom → Cause → Rule → How to detect (index: `lessons/index.yaml`). Read mainly by subagents before implementation and review.
+- `archive/<kind>/` (e.g. `archive/domain/`, `archive/lessons/`) — history moved out of the knowledge. The record keeps the current state and a link; an archived file has no index entry, so `route` does not return it.
 - Writing rules and record format: skill `workflow`, `references/knowledge.md` and `references/lessons.md`. A new record needs an index entry.
 - `skillsync route <project> --files ...` returns the records matching the changed files.
 

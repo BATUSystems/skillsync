@@ -39,7 +39,7 @@ lessons:
   - path: hook-stop-sprawdzaj-na-zywo.md
     title: "Stop hook sprawdzaj w prawdziwym Claude Code: testy i przeglądy nie widzą jego środowiska"
     tags: [workflow, hook, claude-code, testy]
-    paths: ['hooks/*', 'skillsync', 'tests/test_skillsync_closure.py']
+    paths: ['library/hooks/check-closure.py', 'skillsync', 'tests/test_skillsync_closure.py']
   - path: instrukcje-procesu-sprawdzaj-historia-pr.md
     title: "Instrukcja procesu zestarzała się bez sygnału: przed oparciem na niej automatu sprawdź historię PR-ów"
     tags: [workflow, proces, pr, azure, agent-flow]
@@ -444,3 +444,7 @@ lessons:
     title: "Zapis przez os.replace omija bit tylko do odczytu i gubi ACL oraz twarde dowiązania, a kontrola granicy musi poprzedzać rozwiązanie dowiązania"
     tags: [skillsync, atomic-write, permissions, symlink, boundary, windows]
     paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_secret_rules.py', 'tests/test_skillsync_link_boundary.py']
+  - path: time-ns-w-nazwie-pliku-na-windows.md
+    title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
+    tags: [skillsync, python, windows, time, files, o_excl]
+    paths: ['skillsync_workflow/dashboard_detach.py', 'tests/test_skillsync_dashboard_detach.py']

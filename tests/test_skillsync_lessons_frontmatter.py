@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 LESSONS = Path(__file__).resolve().parents[1] / 'docs' / 'lessons'
-REQUIRED = ('title', 'tags', 'paths')
+REQUIRED = ('title', 'tags')   # `paths` mają jedno źródło: indeks; we frontmatterze są opcjonalne (CORE-2500-KNOWPRUNE)
 
 
 def frontmatter(path):
@@ -40,6 +40,8 @@ class LessonFrontmatterTests(unittest.TestCase):
             if not isinstance(metadata.get('title'), str) or not metadata.get('title'):
                 problems.append(f'{path.name}: title nie jest niepustym tekstem')
             for key in ('tags', 'paths'):
+                if key == 'paths' and key not in metadata:
+                    continue
                 value = metadata.get(key)
                 if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
                     problems.append(f'{path.name}: {key} nie jest listą niepustych tekstów')

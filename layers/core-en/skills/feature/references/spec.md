@@ -95,6 +95,8 @@ Check the types, format and availability of the data the change consumes from an
 
 Check the effect of the change on older versions and other clients, given in a `Q` question, its options or in `Contracts`, by running that version. Mark a conclusion drawn from reading the code alone as unverified in the question and name the criterion with the test that will confirm it.
 
+Write a criterion of compatibility with a specific older version only after checking that this pair is supported (minimums and version constraints in the released artifacts, e.g. `core_min` of a layer) and that the expected result can be achieved on it; for an unsupported pair write "not applicable" with the reason. When a new release comes out before the start of the work, check it again before "GO implement".
+
 Leave the headings `Contracts`, `Migration` and `Risks` verbatim, each with its content directly below it (no subheading right underneath):
 `skillsync readiness` ends a section at the nearest heading of any level and matches a substring of the heading, case-insensitively.
 Do not leave the words `TODO` or `TBD` in the spec text, because they block `readiness`.

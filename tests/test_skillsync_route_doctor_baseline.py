@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
 
-LEGACY_KEYS = {'status', 'files', 'topics', 'routes', 'skipped', 'lessons', 'domain', 'delivery', 'ceremony', 'note'}
+LEGACY_KEYS = {'status', 'files', 'topics', 'routes', 'skipped', 'lessons', 'domain', 'size', 'lessons_omitted', 'delivery', 'ceremony', 'note'}
 
 
 def legacy(report):

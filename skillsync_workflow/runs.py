@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
+from fnmatch import fnmatchcase
 
 from .common import load_layer_project, read_project
 from . import plan_closure
@@ -34,6 +35,11 @@ OWNERS = ("instruction", "skill", "hook", "route", "test", "tool")
 PROPOSAL_OWNERS = OWNERS[:2] + ("docs",) + OWNERS[2:]
 RETRO_QUALITY_SINCE = "2026-11-05"  # od tego dnia UTC (rekord `final`) brak retrospektywy jest liczony w `retro`
 _RUN_ATTEMPT = re.compile(r"\.[0-9]+$")
+# Nagłówek grupy faktów w `retro-facts*.md` (`retro-quality.md`, „Fakty”): bez liczby sygnałów z oceny oznacza, że były sygnały.
+_RETRO_GROUP = re.compile(r"^## (?:correction|procedure|docs|question)[ \t]*$", re.MULTILINE)
+# Nagłówek raportu oceny `retro-review*.md` z liczbą sygnałów (`retro-quality.md`, „Ocena”), w obu językach.
+_RETRO_COUNT = re.compile(r"^[#* \t]*(?:" + "|".join(re.escape(text) for text in (tokens.TOKENS["retro_signals"].pl,
+                          tokens.TOKENS["retro_signals"].en)) + r")[ \t]+([0-9]+)", re.MULTILINE)
 
 
 def run_identity(run_id):
@@ -99,6 +105,55 @@ def _retro_warnings(path, run_id, records, moment):
         return ["retro-quality-unverified: could not read the sibling run file, so the missing retrospective "
                 "is not certain"]
     return ["retro-quality-missing: run has no retro-quality PASS record before final"]
+
+
+def _retro_text(path):
+    """Treść zwykłego pliku retrospektywy; None dla braku, dowiązania, pliku za dużego, nieczytelnego i nie-zwykłego."""
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_METADATA:
+            return None
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            return handle.read(MAX_METADATA)
+    except OSError:
+        return None
+
+
+def _retro_had_signals(folder):
+    """Czy retrospektywa w `folder` miała sygnały. Rozstrzyga pierwsze dostępne źródło: lista `signals` w `retro-signals.json`;
+    liczba z nagłówka raportów `retro-review*.md` (`Retro: sygnały <s>`); nagłówek grupy w `retro-facts*.md`. Nic z tego: False."""
+    try:
+        listed = json.loads(_retro_text(folder / "retro-signals.json") or "")["signals"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        listed = None
+    if isinstance(listed, list):
+        return bool(listed)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return False
+
+    def texts(pattern):
+        return [_retro_text(folder / name) or "" for name in names if fnmatchcase(name, pattern)]
+
+    counts = [found.group(1).strip("0") for found in map(_RETRO_COUNT.search, texts("retro-review*.md")) if found]
+    if counts:
+        return any(counts)
+    return any(_RETRO_GROUP.search(text) for text in texts("retro-facts*.md"))
+
+
+def _retro_file_warnings(path, run_id):
+    """K12: ostrzeżenie, gdy retrospektywa miała sygnały (`_retro_had_signals`), a w `.skillsync/runs/<run_id>/` brakuje
+    `retro-signals.json` albo `retro-decisions.json`. Gdy nie da się tego rozstrzygnąć, ostrzeżenia nie ma. `path` to rekord
+    przebiegu z `_store_path`; treść plików nie trafia do komunikatu."""
+    folder = path.parent / run_id
+    if os.path.islink(folder):
+        return []
+    missing = [name for name in ("retro-signals.json", "retro-decisions.json") if not os.path.isfile(folder / name)]
+    if not missing or not _retro_had_signals(folder):
+        return []
+    return [f"retro-files-missing: the retrospective of this run had signals but .skillsync/runs/{run_id}/ has no "
+            f"{' and no '.join(missing)}; write them as retro-quality.md describes"]
 
 
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}"
@@ -508,6 +563,7 @@ def _checkpoint_locked(args):
     warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
     if record.get("final") is True:
         warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
+        warnings += _retro_file_warnings(path, args.run_id)
         from . import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
         warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id)]
     _write(path, data)

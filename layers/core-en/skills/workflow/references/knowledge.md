@@ -46,7 +46,7 @@ Domain knowledge does not differ between backend and frontend — a project has 
   a shared parent directory, in both manifests
   `workflow.knowledge.domain: ../docs/domain`.
 
-`paths` in records and in the index are relative to the directory containing `docs/`
+`paths` in the index are relative to the directory containing `docs/`
 (e.g. `demo-shop/Domain/**`, `shop-web/src/app/**`), so one record covers
 both repos. A product made of several repositories, where one of them holds the knowledge (repo A), points to its directory with a list:
 `workflow.knowledge.domain: [docs/domain, ../repo-a/docs/domain]`; a record in repo A writes `paths` in its own
@@ -63,7 +63,6 @@ and no synchronization between machines.
 ---
 title: Numbering of correcting invoices
 tags: [billing, invoices]
-paths: ['billing/**', 'invoices/**']
 source: DEMO-1234, user answer 2026-10-02
 verified: 2026-10-02
 ---
@@ -83,6 +82,9 @@ entries:
     tags: [billing, invoices]
     paths: ['billing/**']
 ```
+
+`paths` lives only in the index. A record's frontmatter does not repeat `paths`; if it has them, they must be identical
+to the index (order does not matter). Otherwise `doctor` warns, also when the index has no `paths`.
 
 `skillsync route` returns the matching records from the shared location in the `domain` field (by tags/paths;
 `--topics domain` returns all of them). A record with `load: bootstrap` in the index is always returned,
@@ -120,8 +122,8 @@ confirmation; do not require consent again when the user has already given the d
 Conflicting definitions require clarification, not a silent overwrite.
 
 Aim for at most 8 KB UTF-8; when approaching 12 KB move details to topical
-domain records, leaving short definitions and pointers. 12 KB is a limit of the procedure,
-not an automatic CLI check. Do not load the whole history of rules into bootstrap and do not append
+domain records, leaving short definitions and pointers. 12 KB is a limit of the procedure;
+`doctor` warns about every project record, the glossary included, larger than `record_bytes` (default 12288 B). Do not load the whole history of rules into bootstrap and do not append
 the glossary to the instruction core. No new terms is a valid outcome of a task.
 
 Take a YAML value with `: ` (colon and space) in quotes (`title: 'File policy: limits'`); tags are
@@ -135,7 +137,7 @@ check the headers there with a YAML parser, and run the full `doctor` in the rep
 - Record confirmed facts (code, data, ticket, user decision) with the source indicated.
   Mark a hypothesis as a hypothesis or do not record it. No secrets and no personal data.
 - First update an existing record/document; a duplicate instead of a correction is an error.
-  Remove or correct content that the change made outdated.
+  Correct the content that the change made outdated: the state is fixed in the record, while history and decisions are moved to the archive, not deleted.
 - One topic per record, briefly: rule, rationale, exceptions, example, place in the code.
 - Domain shared by several repos goes to a skill in the library (`push`/`link`), not to a copy
   in every project. Security rules also stay in the instruction of the nearest area.
@@ -167,7 +169,7 @@ The agent procedure for a `superseded` warning (it is a separate task, `feature`
    The “Domain terminology” section separates confirmed terms to add/update,
    candidates to clarify and a justified “no new terms”.
 2. A brief for a subagent contains the paths of the matching lessons and domain records (`skillsync route <project> --files
-   <step files>` → fields lessons/domain) and the matching tools (field `tools`, [tools.md](tools.md)); the subagent reads only those. The subagent reports “Discoveries” (domain,
+   <step files>` → fields lessons/domain) and the matching tools (field `tools`, [tools.md](tools.md)); the subagent reads only those. Lessons omitted by the limit (`lessons_omitted`) go into the brief by title, and the subagent opens the matching ones ([lessons.md](lessons.md)). The subagent reports “Discoveries” (domain,
    outdated documentation, pitfalls) with the source.
 3. Before review the orchestrator collects the discoveries, classifies them by the table above and assigns the write (by default `scribe`).
    `scribe` updates the glossary only for terms confirmed with a source; candidates
@@ -178,3 +180,46 @@ The agent procedure for a `superseded` warning (it is a separate task, `feature`
    separating candidates from facts, the bootstrap index and the glossary limit;
    a missing required write without a justification = `CHANGES_REQUIRED`.
 5. The “Result” in the plan has a “Knowledge gained” subsection with links to the written files.
+
+## State and archive
+
+- **State**: a record in `docs/domain` or `docs/lessons` with an index entry; it describes the current state, is routed and counts against the budget.
+- **Archive**: `docs/archive/<kind>/` (`domain` or `lessons`), outside the knowledge directories, with no index entry. It keeps the history; `route` does not return it.
+- **State of a topic** is an ordinary index record with a link to a file in the archive; it has no separate format.
+- A record leaves `route` by being moved to the archive (the index entry disappears together with the file; an entry without a file blocks `route`). `retired: true` and `superseded_by` on a lesson mark its state, but do not remove it from the result.
+- `superseded_by: <path>` in a lesson's index entry is a `path` from the same index, or a `docs/archive/...` path relative to the directory containing `docs/`. A missing target gives a `doctor` warning.
+- You move, you do not delete. A stub after a move: a file at the old place with frontmatter `moved_to: <path>` (a relative value, with `/`) pointing to an existing file in a knowledge directory or in `docs/archive/`; the path counts from the directory containing `docs/` or from the stub's directory. A stub is not a file without an index entry; a missing target gives a warning.
+
+## Write threshold and budgets
+
+- Write threshold: an entry is written only when it changes how a future task behaves. The write rules above apply as well (confirmed, with a source, update the existing record first). After the write, check the size.
+- `route` gives `bytes` for every record and lesson and `size` with the totals: `domain`, `lessons`, `bootstrap`, `total`, `tokens_estimate` (approximately `total` // 4).
+- Budgets in the manifest: `workflow.knowledge.budgets` with the keys `bootstrap_bytes` (default 24576), `record_bytes` (12288), `tag_lessons` (12), `tag_lessons_bytes` (32768) and `exceptions: [{path, bytes, reason}]`. Numbers are non-negative integers. `0` in `bootstrap_bytes`, `record_bytes`, `tag_lessons` or `tag_lessons_bytes` disables that limit. An exception only raises the limit of that one record: the larger of `record_bytes` and `exceptions[].bytes` applies. With `record_bytes: 0` there is no general limit, and the limit of an exception still applies (`exceptions[].bytes: 0` then means a limit of 0, not a disabled limit). The exception `path` is the file path relative to the project root, with `/`.
+- Exceeding a limit is a `doctor` warning, not a block. Split a record above `record_bytes` into state and archive, or add an exception with a reason. An exception without a reason gives a warning. A wrong key type gives a warning and the default value.
+
+## Pruning (`knowledge-prune`)
+
+A closing step, run by `scribe` or by the session that assigns it, according to judgment.
+
+- When: in `feature`, before the first round of the final loop, together with the documentation. In `bugfix`, before review, when step 5 wrote knowledge. With `ceremony: demo` a missing step is debt in the “Result”.
+- Scope: the records written in the run and the records returned by `route` for the run's files and topics.
+- Actions: a new decision changes the status of the old one in the same commit; final entries (superseded, closed, withdrawn) go to `docs/archive/<kind>/`; a record above budget in scope is split into state and archive, or gets a debt entry.
+- Safety: do not move safety rules or the owner's decisions without the owner's consent. A doubt is a question, not an independent decision.
+- Evidence: in the “Result”, the size of `route` for the run's files from the start of the run (the “before” point, taken at the run's start) and after pruning, recorded at closure.
+
+## Journal statuses
+
+A record with `journal: true` (e.g. a question journal) uses one closed list of statuses:
+`active | superseded:<id> | closed | withdrawn | open`, or the Polish values „aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte”.
+Final statuses: superseded, closed, withdrawn („zastąpione”, „zamknięte”, „wycofane”). Final entries are moved to the archive.
+The successor after `superseded:` („zastąpione:”) must be in the same file: an identifier with a digit, or an anchor id; any other word after the colon is a missing successor.
+
+`doctor` reads four entry formats:
+
+1. a heading `## <id> …` or `### <id> …` (the identifier contains a digit) with a `Status: <value>` line below it;
+2. an anchor `<a id="<id>"></a>` at the start of a line, with a `Status: <value>` line below it;
+3. a table row with a column whose name starts with `Status` (not the first one); the identifier is in the first column;
+4. an unindented list line `- <id> — <description> — <value> …`; the value is the last part after ` — ` that is not just a link. A date (`2026-01-31`) is not a list identifier.
+
+**The identifier in a heading, a table and a list must contain a digit** (`Q1`, `ADR-3`); without one the entry is not read. An anchor id can be anything.
+The status is the first word of the value; struck-through text does not count when something remains without it (`~~active~~ closed` is `closed`). Code blocks (also those indented by 4 spaces after a blank line), HTML comments and frontmatter are not entries.

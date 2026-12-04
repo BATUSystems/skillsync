@@ -375,6 +375,38 @@ class LogTests(MachineCase):
         self.assertTrue(other.exists() and state.exists())
         self.assertEqual(len(self.logs()), detach.KEPT_LOGS + 1)
 
+    def named(self, stamp):
+        return dashboard_token.state_dir() / f"{dashboard_token._digest(self.project)}-detach-{stamp:020d}-{os.getpid()}.log"
+
+    def test_a_clock_that_does_not_move_still_gives_new_names_in_the_order_of_the_calls(self):
+        with mock.patch.object(detach.time, "time_ns", lambda: 7):
+            made = [self.open() for _ in range(detach.KEPT_LOGS + 3)]
+        self.assertEqual(made, sorted(set(made)))
+        self.assertEqual([path for path in made if path.exists()], made[-detach.KEPT_LOGS:])
+
+    def taken_after_the_listing(self, count):
+        """Files that take the names of the stamps 7.. after `open_log` listed the directory (another call at the same moment)."""
+        dashboard_token.state_dir().mkdir(parents=True, exist_ok=True)
+
+        def listing(_directory):
+            for stamp in range(7, 7 + count):
+                write(self.named(stamp), "other\n")
+            return []
+
+        return mock.patch.object(detach.os, "listdir", listing)
+
+    def test_a_name_taken_between_the_listing_and_the_open_is_passed_by_and_kept(self):
+        with mock.patch.object(detach.time, "time_ns", lambda: 7), self.taken_after_the_listing(detach.NAME_TRIES - 1):
+            path = self.open()
+        self.assertEqual(path, self.named(7 + detach.NAME_TRIES - 1))
+        self.assertEqual(self.named(7).read_text(encoding="utf-8"), "other\n")
+
+    def test_the_tries_are_limited_when_every_name_is_taken(self):
+        with mock.patch.object(detach.time, "time_ns", lambda: 7), self.taken_after_the_listing(detach.NAME_TRIES):
+            with self.assertRaises(FileExistsError):
+                detach.open_log(self.project)
+        self.assertFalse(self.named(7 + detach.NAME_TRIES).exists())
+
     @unittest.skipIf(WINDOWS, POSIX_LINKS)
     def test_a_link_in_the_place_of_the_log_is_refused_and_its_target_is_not_written(self):
         victim = write(self.tmp / "victim.txt", "keep\n")

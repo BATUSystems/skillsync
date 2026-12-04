@@ -23,6 +23,7 @@ A shared source feeds Copilot, Claude and Codex. `feature` attaches this skill a
 
 `skillsync route <project> --topic testing --files src/example.py` selects documents,
 matching lessons and the project's domain knowledge records (`docs/domain`).
+`route` gives `bytes` for records and lessons and `size` with the totals; read the titles from `lessons_omitted` (lessons matched only by a tag above the limit) before the work ([lessons](references/lessons.md)). Rules for the archive, thresholds and pruning: [knowledge.md](references/knowledge.md).
 Do not read the whole lessons or knowledge directory at the start of a session.
 `skillsync route <project>` without topics and files returns the `domain` records with `load: bootstrap`, which the agent reads before interpreting the task.
 Doctor is a static check; it does not mean the tests passed or an independent review took place.

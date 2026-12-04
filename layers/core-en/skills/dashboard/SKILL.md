@@ -279,7 +279,7 @@ took place, not that the loop gave PASS.
   the "Prototype" stage, with a valid write marker, shows "N of M screens" with a bar (without `screensPlanned`: "N screens") and the estimated end from `eta`.
 - The waiting banner with `waiting[].who` writes "Waiting for: <label> (login)" (a `writing` entry stays "Session working"); no `who` = "The session is waiting for you".
 - The Act III progress bar with `progress.activePercent` > 0 has two shades (dark = verified, light = reported and in progress) and the caption
-  "N% verified, M% reported or in progress"; `run.parseWarnings` gives one line "N report fragments skipped" above the checkpoints (details in the tooltip).
+  "N% verified, M% reported or in progress"; `run.parseWarnings` gives one line "N report fragments skipped" above the checkpoints (details in the tooltip; the segment name in the language of the page by `segmentCode`, without it or for an unknown code `segment`).
   The absence of each of these fields gives the appearance as before.
 
 ## The "Tests" tab

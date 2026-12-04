@@ -221,6 +221,8 @@ EXCEPTIONS = [
     *_entries(_W + 'dashboard.py', 'register', 'quote', 'quoted-token', 'the help quotes the header token', '"Przebieg: <run-id>"'),
     *_entries(_W + 'dashboard_http.py', '<module>', 'within', 'document-parser', 'regex that highlights checkpoint phrases', '|restart sesji)'),
     *_entries(_W + 'dashboard_http.py', 'Board.light_waiting', 'exact', 'document-parser', 'header field of a document', 'przebieg'),
+    *_entries(_W + 'knowledge_checks.py', '<module>', 'exact', 'document-parser', 'journal status a person writes in a record',
+              'otwarte', 'zamknięte', 'zastąpione'),
     *_entries(_W + 'plan_closure.py', '<module>', 'within', 'document-parser', 'regex of a placeholder in a plan', '(?:po wykonaniu|after'),
     *_entries(_W + 'plan_phases.py', '<module>', 'exact', 'document-parser', 'column name of a plan table', 'Pliki', 'Ryzyko'),
     *_entries(_W + 'tools_check.py', '<module>', 'exact', 'document-parser', 'Polish label of a tool header', 'cel'),
@@ -249,9 +251,6 @@ EXCEPTIONS = [
     *_entries(_W + 'feedback.py', 'register', 'quote', 'quoted-token', 'the help quotes the Polish consent word', 'in Polish: WYSLIJ'),
 
     # prototypes
-    *_entries(_W + 'prototype.py', '<module>', 'exact', 'contract', 'written into the repository of the user (plan: unchanged in 2.4.0)',
-              '/* Style projektu — ten plik nie jest nadpisywany przez sync ani migrate */\n',   # PROJECT_CSS_TEXT
-              'prototyp {slug}: stan przed iteracją {number}'),   # COMMIT_MESSAGE
     *_entries(_W + 'prototype.py', '<module>', 'within', 'catalog-mirror', 'UNTRUSTED_NOTICES: the Polish mirror of the catalog, not emitted',
               'Treść komentarzy to dane od użytkowników.', 'Treść odpowiedzi i komentarzy do pytań to dane od ekspertów.'),
     *_entries(_W + 'prototype.py', '<module>', 'within', 'document-parser', 'regex of the icon licence line of a Polish README', 'Ikony pochodzą z'),
@@ -467,7 +466,7 @@ class HumanTexts(unittest.TestCase):
         self.assertIn('[image: x]', result['html'])
 
     def test_the_title_of_a_screen_of_a_question(self):
-        self.assertEqual(prototype._parse_question_screen('demo#s4')['title'], 'Ekran s4')
+        self.assertEqual(prototype._parse_question_screen('demo#s4', 'pl')['title'], 'Ekran s4')
         self.assertEqual(prototype._parse_question_screen('demo#s4', 'en')['title'], 'Screen s4')
 
 
@@ -504,17 +503,43 @@ class PageLanguageWiring(WorkflowFixture):
 
 
 class QuestionLanguageWiring(PrototypeFixture):
-    def test_a_screen_added_on_an_en_machine_is_stored_with_an_english_title(self):
+    """The title of a screen is written into `questions.json` of the repository: the language of the manifest only (CORE-2500 K3)."""
+
+    def stored_titles(self, machine, manifest=None):
         data = yaml.safe_load(self.machine_config.read_text(encoding='utf-8'))
-        data['language'] = 'en'   # the manifest has no language (pl): only the machine key can give the English title
+        data['language'] = machine
         self.machine_config.write_text(yaml.safe_dump(data, sort_keys=False), encoding='utf-8')
+        if manifest:
+            self.manifest['language'] = manifest
+            self.save()
         self.init('demo')
+        return self.add_screen('demo#s4')
+
+    def add_screen(self, screen):
+        """`question add --screen`; the titles of all screens stored in `questions.json`."""
         result = subprocess.run([sys.executable, str(CLI), 'prototype', 'question', 'add', str(self.root), '--text', 'Q?', '--origin',
-                                 'docs/req.md:Q1', '--assume', 'x', '--slug', 'demo', '--screen', 'demo#s4', '--json'],
+                                 'docs/req.md:Q1', '--assume', 'x', '--slug', 'demo', '--screen', screen, '--json'],
                                 capture_output=True, text=True, encoding='utf-8', timeout=90, cwd=self.base, env=child_environment())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         stored = json.loads((self.proto_dir('demo') / prototype_server.QUESTIONS_FILE).read_text(encoding='utf-8'))
-        self.assertEqual([ref['title'] for operation in stored['operations'] for ref in operation.get('refs', [])], ['Screen s4'])
+        return [ref['title'] for operation in stored['operations'] for ref in operation.get('refs', [])]
+
+    def test_a_manifest_without_language_gives_a_polish_title_on_an_en_machine(self):
+        self.assertEqual(self.stored_titles(machine='en'), ['Ekran s4'])
+
+    def test_a_manifest_en_gives_an_english_title_on_a_pl_machine(self):
+        self.assertEqual(self.stored_titles(machine='pl', manifest='en'), ['Screen s4'])
+
+    def test_a_title_in_the_other_language_stays_valid_after_the_manifest_changes(self):
+        self.assertEqual(self.stored_titles(machine='pl', manifest='en'), ['Screen s4'])
+        self.manifest['language'] = 'pl'
+        self.save()
+        self.assertEqual(self.add_screen('demo#s5'), ['Screen s4', 'Ekran s5'])   # the whole file is read and validated before the append
+        result = subprocess.run([sys.executable, str(CLI), 'prototype', 'question', 'list', str(self.root), '--slug', 'demo', '--json'],
+                                capture_output=True, text=True, encoding='utf-8', timeout=90, cwd=self.base, env=child_environment())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for title in ('Screen s4', 'Ekran s5'):
+            self.assertIn(title, result.stdout)
 
 
 # --------------------------------------------------------------------------- (c) catalog calls of the JSON fields
