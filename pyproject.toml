@@ -19,6 +19,8 @@ path = "skillsync_workflow/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 include = ["skillsync_workflow", "skillsync", "pyproject.toml", "README.md", "LICENSE"]
+# the native module (rust/) is a separate package; without this its pyproject.toml matches "pyproject.toml" above
+exclude = ["/rust"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["skillsync_workflow"]

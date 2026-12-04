@@ -17,3 +17,7 @@ AGENTS.md.skillsync-backup
 /docs/releases.md
 skillsync_workflow/data/i18n/.proto.lock
 skillsync_workflow/data/i18n/.*.proto.json.tmp
+
+# wyniki budowania modułu natywnego (rust/)
+rust/target/
+rust/dist/

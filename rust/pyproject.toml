@@ -1,0 +1,10 @@
+[build-system]
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "skillsync-native"
+requires-python = ">=3.11"
+license = "MIT"
+classifiers = ["Private :: Do Not Upload", "Programming Language :: Rust"]
+dynamic = ["version"]
