@@ -299,6 +299,8 @@ a wiedzę wspólną kilku repo w skillu biblioteki. Format: [knowledge.md](../wo
 Glosariusz ma krótko wyjaśniać slang projektu (cel 8 KB, limit procedury 12 KB), a szczegółowe
 reguły trafiają do rekordów tematycznych. Wiedzę potwierdzoną w planowaniu można zapisać już wtedy.
 Dokumenty są częścią diffu objętego review i nie mogą być pomijane jako „poza kodem”.
+Opis zachowania, także wynikającego z decyzji projektowej, piszesz z kodu na bieżącym stanie, nie z zamiaru, speca ani notatek planu:
+zlecenie zapisu podaje `plik:linia` albo test dla takich twierdzeń, a po zmianie tego kodu sprawdzasz opis ponownie przed review.
 Przy `ceremony: demo` dokumentacja to changelog i „Wynik”, a `retro-quality` i rekordy wiedzy to dług w „Wyniku” ([ceremonia demo](references/ceremony-demo.md)).
 **Przycinanie wiedzy (`knowledge-prune`)** to krok razem z dokumentacją, przed pierwszą rundą pętli końcowej: zakres, działania i dowód (rozmiar `route` przed i po) są w [knowledge.md](../workflow/references/knowledge.md#przycinanie-knowledge-prune). Nie przenosisz reguł bezpieczeństwa ani decyzji właściciela bez jego zgody.
 

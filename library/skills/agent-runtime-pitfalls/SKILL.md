@@ -87,6 +87,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Skryptom testowym przekazuj `PYTHON=/usr/bin/python3` (Linux; najpierw sprawdź, czy ten
   Python ma potrzebne moduły). Maszyna główna użytkownika ma PyYAML także w pyenv 3.11.8, ale
   ten Python nie ma modułu `ssl`, więc `pip` nie pobierze z sieci; na innych maszynach nadal sprawdzaj.
+- **Aktywne środowisko wirtualne zmienia interpreter wybrany po numerze wersji.** `python3.11` z PATH może wtedy być
+  interpreterem ze środowiska, np. zbudowanym bez `ssl`: test się pomija i bieg trzeba powtórzyć. Przed biegiem testów
+  podaj interpreter pełną ścieżką i zapisz w logu wynik `<python> -c 'import sys, ssl, yaml; print(sys.executable, sys.version)'`
+  (błąd importu = zmień interpreter przed biegiem); pominięcie z braku modułu to `NOT_RUN`, nie zaliczenie.
 - **`skillsync` uruchamiaj bezpośrednio** (shim uv ma własny interpreter, aktywny `.venv`
   projektu mu nie przeszkadza); nie wywołuj go przez `/usr/bin/python3`: przy instalacji uv
   systemowy Python nie widzi pakietu i kończy na
@@ -342,6 +346,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Listę ścieżek do `git add` wypisuj jawnie**, a nie z filtra ani grepa po `git status`. Filtr łapie też
   nieśledzone pliki użytkownika, które leżą w drzewie obok pracy, i trafiają do commita. Przed commitem
   porównaj `git diff --cached --name-only` z listą kroku.
+- **Kopia repozytorium z `git archive`, zatwierdzana po nowym `git init`, gubi pliki śledzone mimo reguł ignore.** W źródle były
+  śledzone, w kopii `git add -A` je pomija, więc pomiar na kopii jest błędny. W jednorazowym katalogu, do którego rozpakowałeś
+  wyłącznie archiwum, użyj `git add -A -f`, potem porównaj `git ls-files` w kopii z `git ls-tree -r --name-only <sha>` w źródle
+  i wyjaśnij różnice (np. submoduły, `export-ignore`). `-f` tylko w takiej kopii, nigdy w repozytorium roboczym; kopii nie pushujesz.
 
 ## Dostęp do serwerów i uprawnienia
 

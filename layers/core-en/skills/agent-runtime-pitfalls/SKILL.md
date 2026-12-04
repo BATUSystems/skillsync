@@ -87,6 +87,10 @@ fitting the environment, fix it here instead of working around it.
   Pass `PYTHON=/usr/bin/python3` to test scripts (Linux; first check that this
   Python has the needed modules). The user's main machine has PyYAML also in pyenv 3.11.8, but
   that Python has no `ssl` module, so `pip` will not download from the network; on other machines keep checking.
+- **An active virtual environment changes the interpreter chosen by version number.** `python3.11` from PATH can then be the
+  interpreter of the environment, e.g. one built without `ssl`: a test is skipped and the run has to be repeated. Before a test run
+  give the interpreter by its full path and write to the log the result of `<python> -c 'import sys, ssl, yaml; print(sys.executable, sys.version)'`
+  (an import error = change the interpreter before the run); a skip because of a missing module is `NOT_RUN`, not a pass.
 - **Run `skillsync` directly** (the uv shim has its own interpreter, the project's active `.venv`
   does not interfere with it); do not call it through `/usr/bin/python3`: with a uv installation
   the system Python does not see the package and ends with
@@ -342,6 +346,10 @@ fitting the environment, fix it here instead of working around it.
 - **List the paths for `git add` explicitly**, not from a filter or a grep on `git status`. A filter also catches the user's
   untracked files that lie in the tree next to the work, and they land in the commit. Before the commit
   compare `git diff --cached --name-only` with the list of the step.
+- **A repository copy made with `git archive` and committed after a fresh `git init` loses files that are tracked despite ignore rules.** In the
+  source they were tracked; in the copy `git add -A` skips them, so a measurement on the copy is wrong. In a disposable directory into which you
+  unpacked only the archive, use `git add -A -f`, then compare `git ls-files` in the copy with `git ls-tree -r --name-only <sha>` in the source
+  and explain the differences (e.g. submodules, `export-ignore`). `-f` only in such a copy, never in a working repository; you do not push the copy.
 
 ## Access to servers and permissions
 
