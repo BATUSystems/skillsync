@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skills `agent-runtime-pitfalls` and `feature`, PL and EN:** a copy made with `git archive` and committed after `git init` loses files tracked despite ignore rules; a description of behaviour is written from the current code, not from intent or plan notes (CORE-2500-KNOWPRUNE retro P1, P2).
 - **Skills `agent-runtime-pitfalls` and `feature` (`references/prepush-matrix.md`), PL and EN:** an active virtual environment changes the interpreter chosen by version number; modules given by name are run through `scripts/ci_run_modules.py` (CORE-2500-INTEGR retro P1, P2).
 - **Skill `feature` (`references/measurement.md`), PL and EN:** an estimate is realistic in both directions, without a reserve; a run with finished series in `estimates[]` starts the next similar estimate from their actual time (CORE-2600-M0A retro P1).
+- **Skill `feature` (`references/measurement.md`), PL and EN:** in a project without `.github/.skillsync.yaml` in the working directory, `checkpoint` takes `--manifest`, while `test-run` and `dashboard metrics` end with `BLOCKED`; the step then runs its tests directly with a log as evidence and records the estimates as `NOT_RUN` (CORE-2100-THEME retro P1).
 
 ## [2.5.0] - 2026-12-04
 
