@@ -13,6 +13,11 @@ The report "one line per substep": after every substep `Fn.k` append one line (t
 whichever comes first. This line fills the existing format `- HH:MM done: …` (the substep and the result or sha in `done`), and does not replace it.
 The report does not replace the `skillsync checkpoint` record (below) nor the reverse.
 
+With the record of a step append the line in the same command: `skillsync checkpoint … --note "done: F1.2 (<sha>); in progress: F1.3"`
+(the tool gives the time and the format; `done:` with the sha you write yourself). `in progress:`, `waiting:`, `eta:` and `running:` are
+carried over from the last line when the note has none of its own, so write their end explicitly: `waiting: -`, `eta: -`, `running: -`.
+Lines without a record (every 30 minutes, `eta:` before an operation) you append to the file yourself; do not save a record only to add a line.
+
 ## Report segment syntax
 
 The segment keywords are literal and stay as written: `done:` (done), `in progress:` (in progress), `risk:` (risk), `waiting:` (waiting), `running:` (stage in progress), `who:` (who).
@@ -62,7 +67,7 @@ Run a review round with `skillsync review-round start|freeze` (see the [review l
 ## Checkpoint after every result (mandatory)
 
 The record is written by the orchestrator, not in parallel, after every step result, also `FAIL`, `BLOCKED` and `NOT_RUN`:
-`skillsync checkpoint <project> --run-id <id> --step <step> --status <status> --evidence <file> --next <description>`.
+`skillsync checkpoint <project> --run-id <id> --step <step> --status <status> --evidence <file> --next <description> [--note <report line>]`.
 
 - `<project>` (project): the directory you work in; in dispatch the package worktree.
 - `--run-id`: the plan slug; in dispatch `<run>.<package>`, and on a retry in a new worktree `<run>.<package>.2`.
@@ -78,7 +83,7 @@ The record is written by the orchestrator, not in parallel, after every step res
 Recording only `PASS` gives a false "clean": the tool does not detect a failure without a record.
 A checkpoint that cannot be made (no CLI or manifest): `NOT_RUN` in the "Result" with a reason; in dispatch `REPORT BLOCKED`.
 
-Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` accepts `--manifest <file>`, while `test-run` and `dashboard metrics` do not have this option and end with `BLOCKED`. In that case run the tests of the step directly, with the log as evidence (a `[T]` step is closed with `checkpoint --no-tests <reason>`), record the estimates in the "Result" as `NOT_RUN` with a reason, and add the deviation to `checkpoints.md`.
+Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` accepts `--manifest <file>`, while `test-run` and `dashboard metrics` do not have this option and end with `BLOCKED`. In that case run the tests of the step directly, with the log as evidence (a `[T]` step is closed with `checkpoint --no-tests <reason>`), record the estimates in the "Result" as `NOT_RUN` with a reason, and add the deviation to `checkpoints.md` (`checkpoint --note`).
 
 ## Self-improvement loop (at closing, mandatory)
 

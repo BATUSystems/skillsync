@@ -260,7 +260,7 @@ pytaniu użytkownika oknem wyboru, z uzasadnieniem (które kroki, jakie rozłąc
 nie zapisuj trwale (manifest ani config maszyny) bez pytania. Sugestię podniesienia limitu opieraj na danych: `allowed` wyższe od `max`
 (maszyna ma zapas), rozłączne kroki planu gotowe do równoległej pracy, brak sporu o zasoby współdzielone (baza, port, build).
 Po PASS review kroku od razu: `[x]` z wynikiem i sha w planie, `skillsync agent-run end`,
-`zrobione:`/`w toku:` w najbliższym checkpointcie (krok czekający na review: `w toku: <krok> (review)`). Hak Stop (`plan-fresh`) wychwyci
+`zrobione:`/`w toku:` w najbliższym checkpointcie (`checkpoint --note`; krok czekający na review: `w toku: <krok> (review)`). Hak Stop (`plan-fresh`) wychwyci
 pominięcie, ale tego nie zastępuje; wolną pojemność i nieaktualność planu przypomina też po wywołaniu podumysłu (raz na zmianę stanu planu) hak `PostToolUse` (`additionalContext`). Limit i obciążenie pozostają zaleceniem (`resources` woła agent); hak egzekwuje tylko aktualność planu.
 Nowe pliki następnej fazy trzymaj poza drzewem źródeł i testów (np. `wip/`) do zielonego szczebla poprzedniej fazy, bo nowy plik psuje cudzy build; jeden build naraz.
 Czekanie na długi bieg na wspólnym zasobie (build, baza, runner) nie wstrzymuje kroków gotowych: przy każdym powrocie podumysła i przed czekaniem sprawdź listę kroków ze spełnionymi zależnościami i przejściem bramek, rozłącznymi plikami (także względem plików, które czyta trwający bieg) i innym zasobem (statyczne, selftesty, a dokumentacja tylko wtedy, gdy czekasz na bieg końcowy) i uruchom je równolegle w limicie powyżej; brak takich kroków zapisz jednym zdaniem w raporcie postępu.
@@ -284,7 +284,7 @@ usuwaj testów dla zielonego wyniku. Po 3 nieudanych cyklach tej samej usterki z
 (`blocked`) z dowodami i potrzebną decyzją. Format raportu runnera, baseline i stare porażki:
 [testy i baseline](references/tests-baseline.md). Po każdym wyniku kroku, także porażce, zapisz checkpoint:
 [pomiar](references/measurement.md). Raport postępu (`checkpoints.md`) dopisuj po każdym kroku albo co 30 minut, co nastąpi
-pierwsze (agent sprawdza godzinę sam, bo nie ma zegara).
+pierwsze (agent sprawdza godzinę sam, bo nie ma zegara); linię przy rekordzie kroku dopisuje `checkpoint --note`.
 
 ## Dokumentacja i wiedza (obowiązkowe)
 

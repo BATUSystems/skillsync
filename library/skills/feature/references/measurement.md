@@ -13,6 +13,11 @@ Raport „jedna linia na podkrok”: po każdym podkroku `Fn.k` dopisz jedną li
 co nastąpi pierwsze. Ta linia wypełnia istniejący format `- HH:MM zrobione: …` (podkrok i wynik albo sha w `zrobione`), a nie zastępuje go.
 Raport nie zastępuje rekordu `skillsync checkpoint` (niżej) ani odwrotnie.
 
+Przy rekordzie kroku linię dopisz tym samym poleceniem: `skillsync checkpoint … --note "zrobione: F1.2 (<sha>); w toku: F1.3"`
+(godzinę i format daje narzędzie; `zrobione:` z sha podajesz sam). `w toku:`, `czeka:`, `eta:` i `trwa:` przechodzą z ostatniej
+linii, gdy nota nie ma własnych, więc ich koniec zapisz jawnie: `czeka: -`, `eta: -`, `trwa: -`. Linie bez rekordu (co 30 minut,
+`eta:` przed operacją) dopisujesz do pliku sam; nie zapisuj rekordu tylko po to, żeby dopisać linię.
+
 ## Składnia segmentów raportu
 
 - Segmenty rozdziela `;`, ale `;` wewnątrz nawiasów `()`, `[]`, `{}` nie kończy segmentu (opis kroku w nawiasie może go zawierać).
@@ -60,7 +65,7 @@ Rundę review prowadź `skillsync review-round start|freeze` (zob. [pętla przeg
 ## Checkpoint po każdym wyniku (obowiązkowe)
 
 Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `FAIL`, `BLOCKED` i `NOT_RUN`:
-`skillsync checkpoint <projekt> --run-id <id> --step <krok> --status <status> --evidence <plik> --next <opis>`.
+`skillsync checkpoint <projekt> --run-id <id> --step <krok> --status <status> --evidence <plik> --next <opis> [--note <linia raportu>]`.
 
 - `<projekt>`: katalog, w którym pracujesz; w dispatch worktree paczki.
 - `--run-id`: slug planu; w dispatch `<run>.<paczka>`, a przy ponowieniu w nowym worktree `<run>.<paczka>.2`.
@@ -76,7 +81,7 @@ Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `
 Zapis samych `PASS` daje fałszywe „czysto”: narzędzie nie wykryje porażki bez rekordu.
 Checkpoint niewykonalny (brak CLI albo manifestu): `NOT_RUN` w „Wyniku” z powodem; w dispatch `REPORT BLOCKED`.
 
-Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md`.
+Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md` (`checkpoint --note`).
 
 ## Pętla samodoskonalenia (przy zamknięciu, obowiązkowe)
 
