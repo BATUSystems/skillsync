@@ -1,17 +1,24 @@
-"""180-K: `tests/cli_inprocess.run_cli` answers like the real `skillsync` wrapper and leaves the test process as it found it.
+"""180-K, CORE-2600-M0D: `tests/cli_inprocess` answers like the real `skillsync` wrapper and leaves the test process as it found it.
 
-Parity: the same arguments give the same return code, stdout and stderr in this process and in a subprocess (version, a BLOCKED answer, an argparse error).
-Isolation: cwd, environment, argv, sys.path, streams, signal handlers and modules loaded from outside the package are restored, also after an exception.
-The product keeps no state between calls: two calls in one process give the same answer as two subprocesses (the guard of the claim in `cli_inprocess`)."""
+Parity: the same arguments give the same return code, stdout and stderr in this process and in a subprocess. `run_cli`: version, a BLOCKED answer, an
+argparse error. `skillsync_cli`: a table of rows for every command that may run in process (`IN_PROCESS_COMMANDS`), each with the expected code and a
+marker of the output; both modes get the same environment and standard input.
+Isolation: cwd, environment, argv, sys.path, streams (also stdin), signal handlers, warning filters and modules loaded from outside the package are
+restored, also after an exception and an interrupt.
+Two calls in one process give the same answer as two subprocesses."""
+import json
 import os
 import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
+from unittest import mock
 
-from cli_inprocess import run_cli
+import cli_inprocess
+from cli_inprocess import IN_PROCESS_COMMANDS, SUBPROCESS_SWITCH, run_cli, skillsync_cli
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / 'skillsync'
@@ -52,8 +59,15 @@ class Parity(unittest.TestCase):
 
 class Isolation(unittest.TestCase):
     def snapshot(self):
-        return (os.getcwd(), dict(os.environ), list(sys.argv), list(sys.path), sys.stdout, sys.stderr,
-                {n: signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM)})
+        return (os.getcwd(), dict(os.environ), list(sys.argv), list(sys.path), sys.stdin, sys.stdout, sys.stderr,
+                {n: signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM)}, list(warnings.filters))
+
+    def fake_main(self, function):
+        """Replaces `cli.main` for the rest of the test."""
+        import skillsync_workflow.cli as cli
+        patcher = mock.patch.object(cli, 'main', function)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_everything_is_restored_after_a_call(self):
         before = self.snapshot()
@@ -155,6 +169,249 @@ class Isolation(unittest.TestCase):
     def test_the_package_stays_loaded(self):
         run_cli(['--version'])
         self.assertIn('skillsync_workflow.cli', sys.modules)
+
+    def test_input_is_the_standard_input_of_the_call_as_text_and_bytes(self):
+        seen = []
+        before = self.snapshot()
+        self.fake_main(lambda: seen.append(sys.stdin.read()))
+        run_cli(['x'], input='zażółć\ngęślą 日本\n')
+        self.fake_main(lambda: seen.append(sys.stdin.buffer.read()))
+        run_cli(['x'], input='zażółć\n')
+        run_cli(['x'])
+        self.assertEqual(seen, ['zażółć\ngęślą 日本\n', 'zażółć\n'.encode('utf-8'), b''])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_stdin_is_restored_after_an_exception_and_an_interrupt(self):
+        original = sys.stdin
+        self.addCleanup(setattr, sys, 'stdin', original)
+        for error in (RuntimeError('boom'), SystemExit(4), KeyboardInterrupt()):
+            def fail(error=error):
+                sys.stdin.read()
+                raise error
+            self.fake_main(fail)
+            try:
+                run_cli(['x'], input='text')
+            except KeyboardInterrupt:
+                pass
+            self.assertIs(sys.stdin, original, repr(error))
+
+    def test_replace_env_gives_exactly_the_given_environment(self):
+        seen = {}
+        before = self.snapshot()
+        self.fake_main(lambda: seen.update(os.environ))
+        run_cli(['x'], env={'SKILLSYNC_ONLY_KEY': 'o'}, replace_env=True)
+        self.assertEqual(seen, {'SKILLSYNC_ONLY_KEY': 'o'})
+        self.assertEqual(self.snapshot(), before)
+
+    def test_warnings_are_filtered_like_in_a_new_interpreter(self):
+        def warn():
+            warnings.warn('hidden-in-a-child', DeprecationWarning)
+            warnings.warn('shown-in-a-child', UserWarning)
+        self.fake_main(warn)
+        with warnings.catch_warnings():
+            warnings.simplefilter('always')   # what a test runner may set
+            before = list(warnings.filters)
+            result = run_cli(['x'])
+            self.assertEqual(warnings.filters, before)
+        self.assertIn('shown-in-a-child', result.stderr)
+        self.assertNotIn('hidden-in-a-child', result.stderr)
+
+
+class Modes(unittest.TestCase):
+    """`skillsync_cli`: which mode runs, and that both get the same arguments."""
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(SUBPROCESS_SWITCH, None)
+        self.completed = subprocess.CompletedProcess([], 7, b'out\n', b'err\n')
+
+    def watch(self, argv, **kw):
+        """(result, mock of `subprocess.run`, mock of `run_cli`) of one call with both replaced."""
+        with mock.patch.object(cli_inprocess.subprocess, 'run', return_value=self.completed) as child_run, \
+                mock.patch.object(cli_inprocess, 'run_cli', return_value=self.completed) as inside:
+            result = skillsync_cli(argv, **kw)
+        return result, child_run, inside
+
+    def test_the_default_is_this_process(self):
+        _, child_run, inside = self.watch(['leakcheck', '--help'])
+        self.assertEqual((child_run.call_count, inside.call_count), (0, 1))
+
+    def test_subprocess_only_goes_through_the_wrapper_with_the_same_interpreter(self):
+        result, child_run, inside = self.watch(['leakcheck', Path('p')], subprocess_only=True, input='ż', cwd='somewhere', timeout=5)
+        self.assertEqual((child_run.call_count, inside.call_count), (1, 0))
+        self.assertEqual(child_run.call_args.args[0], [sys.executable, str(ROOT / 'skillsync'), 'leakcheck', 'p'])
+        kw = child_run.call_args.kwargs
+        self.assertEqual((kw['input'], kw['cwd'], kw['timeout']), ('ż'.encode('utf-8'), 'somewhere', 5))
+        self.assertEqual((result.args, result.returncode, result.stdout, result.stderr), (['skillsync', 'leakcheck', 'p'], 7, 'out\n', 'err\n'))
+
+    def test_the_switch_forces_a_subprocess_and_only_the_value_1(self):
+        for value, expected in (('1', (1, 0)), ('0', (0, 1)), ('', (0, 1))):
+            os.environ[SUBPROCESS_SWITCH] = value
+            _, child_run, inside = self.watch(['leakcheck'])
+            self.assertEqual((child_run.call_count, inside.call_count), expected, repr(value))
+        os.environ[SUBPROCESS_SWITCH] = '1'   # a replaced environment of the call does not turn the switch off
+        _, child_run, inside = self.watch(['leakcheck'], env={})
+        self.assertEqual((child_run.call_count, inside.call_count), (1, 0))
+
+    def test_a_subprocess_without_input_has_an_empty_standard_input_and_a_limit(self):
+        _, child_run, _ = self.watch(['leakcheck'], subprocess_only=True)
+        self.assertEqual((child_run.call_args.kwargs['input'], child_run.call_args.kwargs['timeout']), (b'', cli_inprocess.HANG_LIMIT_S))
+
+    def test_both_modes_get_the_same_environment(self):
+        os.environ.update({'SKILLSYNC_PARENT_KEY': 'p', 'COLUMNS': '200', 'PYTHONIOENCODING': 'latin-1'})
+        inherited = {**os.environ, **cli_inprocess.CHILD_SETTINGS}
+        given = {'SKILLSYNC_GIVEN_KEY': 'g', 'COLUMNS': '200', 'SKILLSYNC_PATH_VALUE': Path('p')}
+        replaced = {'SKILLSYNC_GIVEN_KEY': 'g', 'SKILLSYNC_PATH_VALUE': 'p', **cli_inprocess.CHILD_SETTINGS}
+        import skillsync_workflow.cli as cli
+        for env, expected in ((None, inherited), (given, replaced)):
+            seen = {}
+            with mock.patch.object(cli, 'main', lambda: seen.update(os.environ)):
+                skillsync_cli(['leakcheck'], env=env)
+            _, child_run, _ = self.watch(['leakcheck'], env=env, subprocess_only=True)
+            passed = child_run.call_args.kwargs['env']
+            self.assertEqual(passed, expected)
+            # Windows: `os.environ` holds the names in upper case
+            self.assertEqual({os.path.normcase(k).upper() if os.name == 'nt' else k: v for k, v in passed.items()}, seen)
+
+    def test_a_command_outside_the_list_is_refused_in_process(self):
+        for argv in (['doctor'], ['link', '--dry-run'], ['--version'], ['--help'], []):
+            with mock.patch.object(cli_inprocess, 'run_cli') as inside, self.assertRaises(ValueError, msg=argv):
+                skillsync_cli(argv)
+            self.assertEqual(inside.call_count, 0, argv)
+
+    def test_a_command_outside_the_list_may_run_as_a_subprocess(self):
+        result = skillsync_cli(['--version'], subprocess_only=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('skillsync ', result.stdout)
+
+    def test_a_subprocess_that_does_not_return_in_time_raises(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            skillsync_cli(['leakcheck', '--help'], subprocess_only=True, timeout=0.001)
+
+    def test_crlf_is_undone_only_on_windows(self):
+        self.assertEqual(cli_inprocess._decode(b'a\r\nb\r\r\nc\rd\n', windows=True), 'a\nb\r\nc\rd\n')
+        self.assertEqual(cli_inprocess._decode(b'a\r\nb\n', windows=False), 'a\r\nb\n')
+        self.assertEqual(cli_inprocess._decode(b'\xff'), '\ufffd')
+
+
+class Conformance(unittest.TestCase):
+    """The same code, stdout and stderr in both modes for every command of `IN_PROCESS_COMMANDS`. All names are synthetic and composed at runtime."""
+
+    TERM = 'Żół' + 'wik'
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(SUBPROCESS_SWITCH, None)   # the first call of `same` must stay in this process
+        tmp = tempfile.TemporaryDirectory(prefix='cli-parity-')
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.env = {**os.environ, 'HOME': str(self.root), 'USERPROFILE': str(self.root), 'SKILLSYNC_CONFIG': str(self.root / 'machine.yaml')}
+        self.write('identity.yaml', json.dumps({'schema': 1, 'layer': 'other', 'terms': [{'term': self.TERM, 'kind': 'org'}]}, ensure_ascii=False))
+        self.write('targets.json', json.dumps({'mine': {'scope': 'public', 'kind': 'core'}, 'other': {'scope': 'private'}}))
+        self.write('clean.md', 'czysty opis: zażółć gęślą jaźń\n')
+        self.write('foreign.md', 'klient %s\n' % self.TERM)
+        self.write('broken.yaml', 'schema: [unclosed\n')
+        self.inputs = ['--identity', 'identity.yaml', '--targets-json', 'targets.json', '--target', 'mine']
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def same(self, argv, code, stream, marker, input=None):
+        real = subprocess.run
+        spawned = []
+
+        def spy(args, *a, **kw):
+            if args[:2] == [sys.executable, str(cli_inprocess.WRAPPER)]:
+                spawned.append(args)
+            return real(args, *a, **kw)
+
+        with mock.patch.object(subprocess, 'run', spy):
+            inside = skillsync_cli(argv, cwd=self.root, env=self.env, input=input)
+            self.assertEqual(spawned, [], 'the first call must stay in this process')
+            outside = skillsync_cli(argv, cwd=self.root, env=self.env, input=input, subprocess_only=True)
+            self.assertEqual(len(spawned), 1, 'the second call must be a subprocess')
+        self.assertEqual((inside.args, inside.returncode, inside.stdout, inside.stderr),
+                         (outside.args, outside.returncode, outside.stdout, outside.stderr))
+        self.assertEqual(inside.returncode, code, inside.stdout + inside.stderr)
+        self.assertIn(marker, getattr(inside, stream))
+        return inside
+
+    def rows(self, rows):
+        for row in rows:
+            with self.subTest(argv=row[0], input=row[4:]):
+                self.same(*row)
+
+    def test_every_command_of_the_list_is_registered(self):
+        self.assertEqual(IN_PROCESS_COMMANDS, ('leakcheck', 'attribution', 'resources', 'leakguard'))
+        for command in IN_PROCESS_COMMANDS:
+            with self.subTest(command):
+                self.same([command, '--help'], 0, 'stdout', f'usage: skillsync {command}')
+
+    def test_leakcheck(self):
+        self.rows([
+            (['leakcheck', '--no-such-flag'], 2, 'stderr', 'unrecognized arguments'),
+            (['leakcheck', '--text', 'foreign.md', *self.inputs], 1, 'stderr', 'identity-org'),
+            (['leakcheck', '--text', 'clean.md', *self.inputs], 0, 'stdout', 'leakcheck: PASS'),
+            (['leakcheck', '--text', 'żadnego-pliku.md', *self.inputs], 2, 'stderr', 'Not a file: żadnego-pliku.md'),
+        ])
+
+    def test_leakcheck_of_standard_input_with_non_ascii_text(self):
+        argv = ['leakcheck', '--stdin', *self.inputs]
+        self.rows([
+            (argv, 1, 'stderr', '<stdin> 2:', 'zażółć 日本\nklient %s\n' % self.TERM),   # the term is found only if the bytes arrive as UTF-8
+            (argv, 0, 'stdout', 'leakcheck: PASS', 'zażółć gęślą jaźń — 日本\n'),
+            (argv, 2, 'stderr', 'The text is empty'),   # without `input` the standard input is empty
+        ])
+
+    def test_leakcheck_of_a_repository_with_git_as_a_child_process(self):
+        for command in (['git', 'init', '-q'], ['git', 'add', 'foreign.md']):
+            subprocess.run(command, cwd=self.root, env=self.env, check=True, capture_output=True, timeout=60)
+        self.same(['leakcheck', '--staged', *self.inputs], 1, 'stderr', 'foreign.md')
+
+    def test_attribution(self):
+        settings = '.claude/settings.json'
+        self.rows([
+            (['attribution', '--no-such-flag'], 2, 'stderr', 'unrecognized arguments'),
+            (['attribution', '--print-managed'], 0, 'stderr', 'managed settings file'),
+            (['attribution'], 1, 'stdout', 'AI attribution on or unset'),
+            (['attribution', '--user', '--dry-run'], 0, 'stdout', '[dry-run] Would update'),
+        ])
+        self.write(settings, json.dumps({'attribution': {'commit': '', 'pr': ''}}))
+        self.same(['attribution'], 0, 'stdout', 'AI attribution off')
+        self.write(settings, '{broken')
+        self.same(['attribution'], 1, 'stdout', '[error]')
+
+    def test_resources(self):
+        self.write('machine.yaml', 'limits: [unclosed\n')
+        self.rows([
+            (['resources', '--max', '0'], 2, 'stderr', 'a number 1-'),
+            (['resources', '--no-such-flag'], 2, 'stderr', 'unrecognized arguments'),
+        ])
+
+    def test_resources_report_apart_from_the_readings_of_the_machine(self):
+        """Load and free memory change between two calls, so only the fields that come from the configuration are compared."""
+        self.write('machine.yaml', 'limits: {subagents: 7}\n')
+        reports = []
+        for subprocess_only in (False, True):
+            done = skillsync_cli(['resources', '--json'], cwd=self.root, env=self.env, subprocess_only=subprocess_only)
+            self.assertEqual((done.returncode, done.stderr), (0, ''))
+            report = json.loads(done.stdout)
+            reports.append({key: report[key] for key in ('schema', 'running', 'max', 'writers', 'limitSource', 'warnings')})
+        self.assertEqual(reports[0], reports[1])
+        self.assertEqual(reports[0]['max'], 7)
+
+    def test_leakguard(self):
+        self.rows([
+            (['leakguard', 'no-such-action'], 2, 'stderr', 'invalid choice'),
+            (['leakguard', 'patterns', '--target-patterns', 'broken.yaml'], 2, 'stdout', '"status": "BLOCKED"'),
+            (['leakguard', 'patterns'], 0, 'stdout', '"status": "PASS"'),
+        ])
 
 
 if __name__ == '__main__':
