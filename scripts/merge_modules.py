@@ -49,7 +49,9 @@ GUARDS = ('test_skillsync_repo_hygiene', 'test_skillsync_packaging', 'test_skill
           'test_skillsync_line_ends_checkers', 'test_skillsync_measurements', 'test_skillsync_ci_workflows',
           'test_skillsync_duplicate_defs', 'test_skillsync_no_silent_return',
           # reads every source file of the product and the hooks without importing most of them: no other rule selects it
-          'test_skillsync_language_guard')
+          'test_skillsync_language_guard',
+          # scans every Python source for an import of the optional native module: no other rule selects it for most of them
+          'test_skillsync_native_scaffold')
 # Sources of the generated `link` artefacts and the tests that run `link` through a subprocess and compare its output (a baseline, tracked links):
 # they name no product file, so the import/path/literal rules see them only by accident.
 ARTEFACT_SOURCES = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/common.py',

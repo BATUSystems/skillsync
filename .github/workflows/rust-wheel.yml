@@ -64,7 +64,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/venv-a"
           if [ "$RUNNER_OS" = Windows ]; then py="$RUNNER_TEMP/venv-a/Scripts/python.exe"; else py="$RUNNER_TEMP/venv-a/bin/python"; fi
           "$py" -m pip install "${wheels[0]}"
-          "$py" -I -c 'import sys, skillsync_native; print(sys.version, skillsync_native.__file__)'
+          "$py" -I -c 'import sys, skillsync_native; assert sys.version_info[:2] == (3, 11); print(sys.version, skillsync_native.__file__)'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

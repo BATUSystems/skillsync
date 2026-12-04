@@ -1,11 +1,13 @@
 """The native module scaffold (`rust/`): nothing depends on it, and its workflow only builds a wheel.
 
 Static checks, no Rust and no wheel needed. `problems_*` functions return a list of errors; the mutation tests show that
-each check can fail. When the product starts to use the module, the import check changes together with the Python fallback.
+the main checks can fail. The import check does not follow a module name passed through a variable. When the product starts
+to use the module, the import check changes together with the Python fallback.
 """
 import ast
 import copy
 import re
+import shutil
 import sys
 import tomllib
 import unittest
@@ -29,9 +31,14 @@ RUST = ROOT / 'rust'
 PATHS = ['rust/**', '.github/workflows/rust-wheel.yml']
 SYSTEMS = ['ubuntu-latest', 'windows-latest', 'macos-latest']
 ALLOWED_USES = {'actions/checkout@v4', 'actions/setup-python@v5', 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'}
-FORBIDDEN_TEXT = ('secrets.', 'pull_request_target', 'workflow_dispatch', 'maturin publish', 'maturin upload', 'cargo publish', 'twine',
+FORBIDDEN_TEXT = ('secrets.', 'pull_request_target', 'workflow_dispatch', 'maturin publish', 'maturin upload', 'cargo publish', 'uv publish', 'twine',
                   'gh release', 'id-token', 'rulesets')
 RUST_COMMAND = re.compile(r'\b(?:rustup|rustc|cargo|maturin)\b')
+# what the job has to do; without these a green job would prove nothing
+REQUIRED_COMMANDS = ('rustup toolchain install', 'cargo fmt --check', 'cargo clippy --locked -- -D warnings',
+                     'maturin build --release --locked', 'import sys, skillsync_native', 'assert sys.version_info[:2] == (3, 11)',
+                     'assert sys.version_info[:2] == (3, 13)')
+UPLOAD = {'name': 'rust-wheel-${{ matrix.os }}', 'path': 'rust/dist/*.whl', 'if-no-files-found': 'error', 'retention-days': 7}
 
 
 def python_sources(root=ROOT):
@@ -89,6 +96,9 @@ def problems_workflow(wf, text):
     if wf.get('permissions') != {'contents': 'read'}:
         errs.append(f'permissions: {wf.get("permissions")}')
     errs.extend(f'forbidden text: {word}' for word in FORBIDDEN_TEXT if word in text)
+    # the parsed document has no comments: any other way of reaching the secrets context is caught here
+    if re.search(r'\bsecrets\b', yaml.safe_dump(wf)):
+        errs.append('secrets are referenced')
     jobs = wf.get('jobs', {})
     if list(jobs) != ['wheel']:
         errs.append(f'jobs: {list(jobs)}')
@@ -97,6 +107,15 @@ def problems_workflow(wf, text):
             errs.append(f'{name}: job permissions or environment')
         if job.get('strategy', {}).get('matrix') != {'os': SYSTEMS}:
             errs.append(f'{name}: matrix {job.get("strategy", {}).get("matrix")}')
+        if job.get('runs-on') != '${{ matrix.os }}':
+            errs.append(f'{name}: runs-on {job.get("runs-on")}')
+        if any({'if', 'continue-on-error'} & set(part) for part in [job, *job.get('steps', [])]):
+            errs.append(f'{name}: a condition or continue-on-error can hide a failure')
+        runs = '\n'.join(step.get('run', '') for step in job.get('steps', []))
+        errs.extend(f'{name}: missing command: {command}' for command in REQUIRED_COMMANDS if command not in runs)
+        uploads = [step.get('with') for step in job.get('steps', []) if step.get('uses', '').startswith('actions/upload-artifact@')]
+        if uploads != [UPLOAD]:
+            errs.append(f'{name}: upload {uploads}')
         if job.get('timeout-minutes') != 20:
             errs.append(f'{name}: timeout {job.get("timeout-minutes")}')
         for step in job.get('steps', []):
@@ -175,13 +194,10 @@ class WorkflowTests(unittest.TestCase):
         required = toml(RUST / 'pyproject.toml')['build-system']['requires']
         self.assertEqual(re.findall(r'maturin==[0-9.]+', text), required)
 
+    @unittest.skipUnless(shutil.which('bash'), 'brak bash w PATH: nie można uruchomić bash -n')
     def test_embedded_bash_syntax(self):
-        # a hosted system without bash cannot run `bash -n`; the check then passes vacuously instead of adding a skip
-        import shutil
         wf, _text = load_workflow()
-        bash = shutil.which('bash')
-        if bash and sys.platform != 'win32':
-            self.assertEqual(problems_bash_syntax({'rust-wheel.yml': wf}, bash), [])
+        self.assertEqual(problems_bash_syntax({'rust-wheel.yml': wf}, shutil.which('bash')), [])
 
     def test_the_workflow_checks_can_fail(self):
         wf, text = load_workflow()
@@ -197,6 +213,14 @@ class WorkflowTests(unittest.TestCase):
             'new action': lambda w: steps(w).append({'uses': 'pypa/gh-action-pypi-publish@v1'}),
             'credentials kept': lambda w: steps(w)[0]['with'].pop('persist-credentials'),
             'cargo at the root': lambda w: steps(w).append({'name': 'x', 'run': 'cargo build'}),
+            'one runner': lambda w: w['jobs']['wheel'].update({'runs-on': 'ubuntu-latest'}),
+            'ignored failure': lambda w: steps(w)[3].update({'continue-on-error': True}),
+            'skipped job': lambda w: w['jobs']['wheel'].update({'if': False}),
+            'no lint': lambda w: steps(w)[3].update(run='cargo fmt --check'),
+            'build without the lock': lambda w: steps(w)[4].update(run=steps(w)[4]['run'].replace(' --locked', '')),
+            'no upload': lambda w: steps(w).pop(),
+            'longer retention': lambda w: steps(w)[-1]['with'].update({'retention-days': 90}),
+            'secrets in env': lambda w: w['jobs']['wheel'].update(env={'ALL': '${{ toJSON(secrets) }}'}),
         }
         for name, mutate in mutations.items():
             with self.subTest(mutation=name):

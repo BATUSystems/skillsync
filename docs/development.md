@@ -44,12 +44,13 @@ Narzędzia (instalacje w katalogu użytkownika):
 
 | System | Linker i narzędzia systemowe | Rust | Stan opisu |
 |---|---|---|---|
-| Linux | `gcc` albo `clang` z pakietów dystrybucji | `rustup` z pakietu dystrybucji albo ze strony rustup.rs | budowa i import sprawdzone lokalnie |
+| Linux | `gcc` albo `clang` z pakietów dystrybucji | `rustup` ≥ 1.28 z pakietu dystrybucji albo ze strony rustup.rs | budowa i import sprawdzone lokalnie |
 | macOS | `xcode-select --install` | `rustup` ze strony rustup.rs | niesprawdzone lokalnie; build sprawdza CI |
 | Windows | Visual Studio Build Tools z „Desktop development with C++” | `rustup-init.exe` ze strony rustup.rs, toolchain MSVC | niesprawdzone lokalnie; build sprawdza CI |
 
 Wersję toolchaina przypina `rust/rust-toolchain.toml`, a `rustup` czyta ten plik tylko od katalogu bieżącego w górę, więc
-polecenia uruchamiaj w `rust/`. `maturin` instaluje się w wersji z `rust/pyproject.toml`, tu w osobnym venv:
+polecenia uruchamiaj w `rust/` (`rustup toolchain install` bez nazwy wersji wymaga rustup ≥ 1.28). `maturin` instaluje się
+w wersji z `rust/pyproject.toml`, tu w osobnym venv. Blok dla bash (Linux, macOS):
 
 ```bash
 cd rust
@@ -61,7 +62,8 @@ python3 -m venv /tmp/native && /tmp/native/bin/pip install dist/*.whl
 /tmp/native/bin/python -I -c 'import skillsync_native'
 ```
 
-Na Windows w venv jest `Scripts\` zamiast `bin/`. `rust/target/` i `rust/dist/` są ignorowane przez git.
+Na Windows ten sam blok jest przeznaczony dla Git Bash (niesprawdzone lokalnie), z `python` zamiast `python3`, `Scripts/`
+zamiast `bin/` w venv i katalogami venv pod `$TEMP` zamiast `/tmp`. `rust/target/` i `rust/dist/` są ignorowane przez git.
 
 Reguły: `Cargo.lock` jest śledzony, a build idzie z `--locked`; zmiana wersji PyO3, maturina lub toolchaina to jawny commit
 (`tests/test_skillsync_native_scaffold.py` trzyma wartości). Gdy produkt zacznie używać modułu, import musi mieć zapasową
