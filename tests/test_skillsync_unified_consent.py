@@ -66,19 +66,18 @@ class CliAccountTests(UnifiedCase):
     def users_file(self) -> Path:
         return self.project / ".skillsync" / "prototype" / "users.json"
 
-    def test_approver_needs_confirmation_terminal_and_a_long_password(self) -> None:
+    def test_approver_needs_confirmation_terminal_and_a_non_empty_password(self) -> None:
         base = ["prototype", "user", "add", str(self.project), APPROVER, "--roles", "approver"]
         piped = self.cli_with_stdin(APPROVER_PASSWORD, *base, "--password-stdin", "--confirm-mixed-fleet", *LAYER)
         self.assertEqual(piped.returncode, 2, piped.stdout + piped.stderr)
         code, out, shown = self.cli_on_terminal(APPROVER_PASSWORD, *base, "--password-prompt", *LAYER)
         self.assertEqual(code, 2, out + shown)
         self.assertIn("confirm_required", out)
-        short = APPROVER_PASSWORD[:13]
-        code, out, shown = self.user_add_approver(self.project, APPROVER, short)
+        code, out, shown = self.user_add_approver(self.project, APPROVER, "")   # F6 (S4): the only too short password is the empty one
         self.assertEqual(code, 2, out + shown)
-        self.assertIn("14", out)
+        self.assertIn("weak_password", out)
         self.assertFalse(self.users_file().exists(), "a refused command created the users file")
-        # the control of the three refusals: 14 characters, a terminal and the confirmation
+        # the control of the three refusals: a password that is not empty, a terminal and the confirmation
         code, out, shown = self.user_add_approver(self.project, APPROVER, APPROVER_PASSWORD[:14], account=APPROVER_ACCOUNT)
         self.assertEqual(code, 0, out + shown)
         stored = self.users_file().read_text(encoding="utf-8")
@@ -186,7 +185,8 @@ class ConsentFlowTests(ConsentCase):
         self.assertEqual(reply.status, 200, reply.text)
         attributes = [item.strip() for item in reply.set_cookie.split(";")]
         self.assertRegex(attributes[0], r"^skillsync_page_[0-9a-f]{8}=[0-9a-f]{8}\.[A-Za-z0-9_-]{43}$")
-        self.assertEqual(attributes[1:], ["HttpOnly", "SameSite=Strict", "Path=/", f"Max-Age={12 * 3600}"])   # local HTTP: no `Secure`
+        # F6 (S1/S2): a lasting session, the cookie lives as long as browsers allow (400 days) and is renewed at every look; local HTTP: no `Secure`
+        self.assertEqual(attributes[1:], ["HttpOnly", "SameSite=Strict", "Path=/", f"Max-Age={400 * 24 * 3600}"])
         self.assertEqual(reply.header("Cache-Control").split(",")[0], "no-cache")
         self.assertNotIn(browser.token, reply.text)
         self.assertIn("approver", browser.status()["session"]["roles"])
@@ -448,7 +448,7 @@ class SessionLifecycleTests(ConsentCase):
         browser, other = self.signed_in(server), self.signed_in(server)
         old = browser.clone()
         body = self.go_plan_body(browser)
-        short = browser.change_password(APPROVER_PASSWORD, APPROVER_NEW_PASSWORD[:13])
+        short = browser.change_password(APPROVER_PASSWORD, "")   # F6 (S4): the only too short password is the empty one
         self.assertEqual((short.status, short.data.get("error")), (400, "weak_password"), short.text)
         wrong = browser.change_password(APPROVER_NEW_PASSWORD, APPROVER_NEW_PASSWORD)
         self.assertEqual((wrong.status, wrong.data.get("error")), (403, "invalid_current"), wrong.text)
@@ -494,7 +494,9 @@ class SessionLifecycleTests(ConsentCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assert_session_dead(browser, body)
 
-    def test_restart_forgets_every_session_and_keeps_the_trail(self) -> None:
+    def test_restart_keeps_the_session_and_the_trail(self) -> None:
+        """F6 (S2): the session lives on disk beside the users file and the cookie name is the same for the project, so a restart signs no one out;
+        a forged token under the same name is still nothing, and a logout after the restart ends the session for good."""
         self.session_waits_for("CP")
         server = self.serve()
         browser = self.signed_in(server)
@@ -506,7 +508,7 @@ class SessionLifecycleTests(ConsentCase):
         self.assertEqual(server.proc.returncode, 0, server.log())
 
         again = self.serve(port=server.port)
-        self.assertNotEqual(again.browser().get("/healthz").data["serverId"], first_instance)
+        self.assertNotEqual(again.browser().get("/healthz").data["serverId"], first_instance, "control: another process")
         self.assertEqual(self.rows(RUN2_ID), trail)
         self.assertEqual(self.wait("GO plan", "--run", RUN2_ID)[0], 0)
         self.plan_waits_for_go_implement()
@@ -514,16 +516,18 @@ class SessionLifecycleTests(ConsentCase):
         self.assertEqual((offer["state"], offer["path"]), ("waiting", PLAN2), offer)
         next_body = {"kind": "plan", "path": PLAN2, "sha": offer["sha"]}
         before = self.snapshot()
-        # the old cookie carries the name of the old instance: for the new server it is no cookie at all
-        self.assert_refused(browser.post("/api/approve", next_body), 401, "login_required")
         fresh = self.signed_in(again)
-        old_name, new_name = browser.cookie.split("=")[0], fresh.cookie.split("=")[0]
-        self.assertNotEqual(old_name, new_name)
-        renamed = browser.clone()
-        renamed.cookie = f"{new_name}={browser.token}"   # the old token under the new name: refused by the instance of the token
-        self.assert_refused(renamed.post("/api/approve", next_body), 401, "session_expired")
+        self.assertEqual(browser.cookie.split("=")[0], fresh.cookie.split("=")[0], "one cookie name per project, not per process")
+        forged = browser.clone()
+        forged.cookie = browser.cookie.split(".")[0] + "." + "A" * 43   # the prefix of the project with a token that was never issued
+        self.assert_refused(forged.post("/api/approve", next_body), 401, "session_expired")
         self.assertEqual(self.snapshot(), before)
-        self.assertEqual(fresh.post("/api/approve", next_body).status, 200)
+        self.assertEqual(browser.post("/api/approve", next_body).status, 200, "the session of the first process consents after the restart")
+        self.assertEqual(browser.post("/_api/v1/logout", {}).status, 204)
+        again.stop()
+        self.serve(port=server.port)   # the same port: `browser` and `fresh` talk to the third process
+        self.assertIsNone(browser.get("/_api/v1/session").data.get("user"), "a logout is not undone by a restart")
+        self.assertEqual(fresh.get("/_api/v1/session").data["user"]["login"], APPROVER, "control: the other session of the account lives on")
 
 
 class NoTokenTests(ConsentCase):

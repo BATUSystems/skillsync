@@ -270,7 +270,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.badCredentials": "Wrong e-mail address or password.",
   "proto.page.login.changeFailed": "Could not change the password.",
   "proto.page.login.changeHeading": "Set your own password",
-  "proto.page.login.changeIntro": "The account has a default password. Set your own (at least 10 characters) to continue.",
+  "proto.page.login.changeIntro": "The account has a default password. Set your own to continue.",
   "proto.page.login.changeSubmit": "Change password",
   "proto.page.login.current": "Current password",
   "proto.page.login.email": "E-mail address",
@@ -289,7 +289,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.submit": "Sign in",
   "proto.page.login.title": "Sign in · prototypes",
   "proto.page.login.tooMany": "Too many failed attempts. Try again in {seconds} s.",
-  "proto.page.login.tooShort": "The new password must be at least 10 characters long.",
+  "proto.page.login.tooShort": "The new password must not be empty.",
   "proto.page.login.weak": "The password is too weak or equal to the current one.",
   "proto.q.screen": "Screen s{number}",
   "proto.repo.commitMessage": "prototype {slug}: state before iteration {number}",
@@ -325,6 +325,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.log.httpError": "HTTP error {code}",
   "proto.srv.log.internalError": "internal error:",
   "proto.srv.log.linkAuditFailed": "warning: the audit of a link session was not saved ({reason})",
+  "proto.srv.log.logoutFailed": "warning: a logout failed, the session goes on ({reason})",
   "proto.srv.log.noUsersFile": "warning: the users file {path} is missing: no account works until it is restored",
   "proto.srv.log.restoreNote": "warning: prototype {slug}: {note}",
   "proto.srv.login.auditUnavailable": "Signing in an approver is on hold: the audit log is unavailable.",
@@ -348,7 +349,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.start.usersMissing": "the users file is missing: {path} (create it with: user add)",
   "proto.srv.start.v1Prototype": "v1 prototype, run migrate: {slug}",
   "proto.srv.start.weakAccounts": "accounts of approvers, developers and experts with the default password (mustChange): {logins}",
-  "proto.srv.user.approverPrompt": "an approver account takes its password from a terminal prompt (--password-prompt, at least {minimum} characters; not from standard input or the default password)",
+  "proto.srv.user.approverPrompt": "an approver account takes its password from a terminal prompt (--password-prompt, not empty; not from standard input or the default password)",
   "proto.srv.warn.expertPublic": "accounts with the expert role exist, but the server runs without --login-to-view: expert questions need a session, while prototypes and comments are open to everyone; start the server with --login-to-view",
   "proto.srv.warn.legacyQuestions": "expert questions are in the old file {root}/questions.json: the server shows them read-only; run skillsync prototype question migrate (the questions move to {root}/{slug}/questions.json)",
   "proto.srv.warn.plainLogin": "--allow-plain-login: commenting accounts sign in over plain HTTP from the network; their passwords can be read on the way",
@@ -504,7 +505,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.badCredentials": "Nieprawidłowy adres e-mail lub hasło.",
   "proto.page.login.changeFailed": "Nie udało się zmienić hasła.",
   "proto.page.login.changeHeading": "Ustaw własne hasło",
-  "proto.page.login.changeIntro": "Konto ma hasło domyślne. Ustaw własne (co najmniej 10 znaków), żeby pracować dalej.",
+  "proto.page.login.changeIntro": "Konto ma hasło domyślne. Ustaw własne, żeby pracować dalej.",
   "proto.page.login.changeSubmit": "Zmień hasło",
   "proto.page.login.current": "Obecne hasło",
   "proto.page.login.email": "Adres e-mail",
@@ -523,7 +524,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.submit": "Zaloguj",
   "proto.page.login.title": "Logowanie · prototypy",
   "proto.page.login.tooMany": "Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.",
-  "proto.page.login.tooShort": "Nowe hasło musi mieć co najmniej 10 znaków.",
+  "proto.page.login.tooShort": "Nowe hasło nie może być puste.",
   "proto.page.login.weak": "Hasło jest za słabe albo równe obecnemu.",
   "proto.q.screen": "Ekran s{number}",
   "proto.repo.commitMessage": "prototyp {slug}: stan przed iteracją {number}",
@@ -559,6 +560,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.log.httpError": "błąd HTTP {code}",
   "proto.srv.log.internalError": "błąd wewnętrzny:",
   "proto.srv.log.linkAuditFailed": "ostrzeżenie: audyt sesji z linku nie zapisany ({reason})",
+  "proto.srv.log.logoutFailed": "ostrzeżenie: wylogowanie nie powiodło się, sesja trwa ({reason})",
   "proto.srv.log.noUsersFile": "ostrzeżenie: brak pliku użytkowników {path}: żadne konto nie działa do jego przywrócenia",
   "proto.srv.log.restoreNote": "ostrzeżenie: prototyp {slug}: {note}",
   "proto.srv.login.auditUnavailable": "Logowanie zatwierdzającego jest wstrzymane: dziennik audytu jest niedostępny.",
@@ -582,7 +584,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.start.usersMissing": "brak pliku użytkowników: {path} (utwórz go: user add)",
   "proto.srv.start.v1Prototype": "prototyp v1, uruchom migrate: {slug}",
   "proto.srv.start.weakAccounts": "konta akceptujących, programistów i ekspertów z hasłem domyślnym (mustChange): {logins}",
-  "proto.srv.user.approverPrompt": "konto approver bierze hasło z terminala (--password-prompt, co najmniej {minimum} znaków; nie ze standardowego wejścia ani z hasła domyślnego)",
+  "proto.srv.user.approverPrompt": "konto approver bierze hasło z terminala (--password-prompt, niepuste; nie ze standardowego wejścia ani z hasła domyślnego)",
   "proto.srv.warn.expertPublic": "istnieją konta z rolą expert, a serwer działa bez --login-to-view: pytania do eksperta wymagają sesji, ale prototypy i komentarze są dla każdego; uruchom serwer z --login-to-view",
   "proto.srv.warn.legacyQuestions": "pytania do eksperta są w starym pliku {root}/questions.json: serwer pokazuje je tylko do odczytu; uruchom skillsync prototype question migrate (pytania trafią do {root}/{slug}/questions.json)",
   "proto.srv.warn.plainLogin": "--allow-plain-login: konta komentujące logują się po zwykłym HTTP z sieci; ich hasła można odczytać po drodze",
@@ -854,12 +856,12 @@ WARN_FILE_BYTES = 10 * 1024 * 1024
 MAX_FILE_BYTES = 20 * 1024 * 1024
 DEFAULT_ITERATIONS = 600000
 SALT_BYTES = 16
-MIN_PASSWORD = 10
-SESSION_IDLE = 12 * 3600
+MIN_PASSWORD = 1                      # a password is never empty; no other rule on its length or its characters (the users file is shared)
+SESSION_IDLE = 12 * 3600              # the in-memory sessions (`prototype serve`, `dashboard serve --single-origin`)
 SESSION_MAX = 7 * 24 * 3600
 APPROVER_SESSION_IDLE = 2 * 3600      # a session carrying `approver`: idle limit, counted from the last write
 APPROVER_SESSION_MAX = 12 * 3600      # ... and the absolute limit
-MIN_PASSWORD_APPROVER = 14
+MIN_PASSWORD_APPROVER = MIN_PASSWORD  # no separate minimum for `approver` (its password still comes from a terminal prompt)
 PBKDF2_PARALLEL = 4                   # simultaneous password verifications (more = 503 with Retry-After)
 APPROVER_ALERT_FAILURES = 3           # failed logins on one approver account within the rate window that raise an alert
 PLAIN_LOGIN_ROLES = frozenset(('commenter', 'expert'))   # accounts that may sign in over plain HTTP from the network (`--allow-plain-login`)
@@ -6370,7 +6372,7 @@ def set_password(users_file, login, password=None, default_password=None, via_pr
 
 def set_roles(users_file, login, roles, account=None, password=None, via_prompt=False):
     """Replace the role set of an existing account (`user roles`); recomputes `role`/`roles` (D16).  Granting `approver`
-    to an account that lacked it needs `password` (typed on a terminal, at least 14 characters) that replaces the old one, so every session
+    to an account that lacked it needs `password` (typed on a terminal, not empty) that replaces the old one, so every session
     of the account ends; the account still has to change it at its first sign-in (`mustChange`).  `account` sets the pseudonym."""
     login = normalize_login(login)
     role_list = normalize_role_list(None, list(roles) if roles else [])
@@ -6656,6 +6658,203 @@ class SessionStore(object):
     def count(self):
         with self._lock:
             return len(self._items)
+
+
+# ── Session files (the lasting sessions of the status page) ──────────────────
+#
+# The engine itself keeps its sessions in memory (`SessionStore`).  The status page (`dashboard_sessions.PersistentSessionStore`) keeps
+# them on disk, one file per session, beside the users file: `<directory of users.json>/sessions/<sha256 of the token>.json`.  The layer
+# lives here because the CLI of the accounts (`prototype user passwd|remove|roles|logout`) ends the sessions of an account too, and that
+# module may import this one but not the page.  A file never holds the token: its name is the SHA-256 of the token, and it holds the
+# SHA-256 of the password hash the session was made with.
+
+SESSION_FILES_DIR = 'sessions'
+SESSION_FILE_VERSION = 1
+SESSION_FILE_MAX = 4096            # bytes of one session file; a larger one is no session
+SESSION_FILES_SCAN_MAX = 20000     # names looked at by one pass over the directory (the rest waits for the next one)
+SESSION_STALE_TEMP = 3600          # seconds after which a leftover temporary file of an interrupted write is removed
+_SESSION_FILE_RE = re.compile(r'[0-9a-f]{64}\.json')
+_SESSION_DIGEST_RE = re.compile(r'[0-9a-f]{64}')
+_SESSION_CSRF_RE = re.compile(r'[A-Za-z0-9_-]{32,128}')
+_SESSION_KEYS = frozenset(('v', 'login', 'ref', 'kind', 'via', 'csrf', 'created', 'parent'))
+
+
+class SessionFilesError(Exception):
+    """The session directory cannot be used, or a session file could not be written or removed."""
+
+
+def session_files_dir(users_path):
+    """The session directory of a users file: `<its directory>/sessions`."""
+    return os.path.join(os.path.dirname(os.path.abspath(os.fspath(users_path))), SESSION_FILES_DIR)
+
+
+def session_digest(value):
+    """SHA-256 hex of a token or of a password hash (the only form of either that reaches the disk)."""
+    return hashlib.sha256(value.encode('utf-8')).hexdigest()
+
+
+def session_record_ok(data):
+    """True for a session record of the exact shape (strict: an unknown or missing key, a wrong type or a combination the server never
+    writes is no session)."""
+    if not isinstance(data, dict) or set(data) != _SESSION_KEYS or isinstance(data['v'], bool) or data['v'] != SESSION_FILE_VERSION:
+        return False
+    login, ref, kind, via, csrf, created, parent = (data['login'], data['ref'], data['kind'], data['via'], data['csrf'], data['created'],
+                                                    data['parent'])
+    if not isinstance(login, str) or not login or len(login) > 320:
+        return False
+    if not isinstance(ref, str) or not _SESSION_DIGEST_RE.fullmatch(ref):
+        return False
+    if kind not in ('page', 'proto') or via not in (None, 'link', 'handoff'):
+        return False
+    if not isinstance(csrf, str) or not _SESSION_CSRF_RE.fullmatch(csrf):
+        return False
+    if isinstance(created, bool) or not isinstance(created, (int, float)) or not math.isfinite(created):
+        return False
+    if parent is not None and (not isinstance(parent, str) or not _SESSION_DIGEST_RE.fullmatch(parent)):
+        return False
+    # a handed-over session lives on the origin of the prototypes and always depends on a page session; nothing else has a parent
+    if (via == 'handoff') != (parent is not None) or (via == 'handoff' and kind != 'proto'):
+        return False
+    return True
+
+
+class SessionFiles(object):
+    """The directory of the session files: private (0700, owned by the user, not a symlink; an inheriting user-only ACL on Windows),
+    ignored by git through its own `.gitignore`.  Reads are strict and fail closed: a missing, unsafe or damaged directory or file is no
+    session (never an error of the request).  Writes are atomic (temporary file, fsync, rename) and private (0600)."""
+
+    def __init__(self, directory):
+        self.directory = os.path.abspath(os.fspath(directory))
+
+    def path(self, digest):
+        if not isinstance(digest, str) or not _SESSION_DIGEST_RE.fullmatch(digest):
+            raise ValueError('not a session digest')
+        return os.path.join(self.directory, digest + '.json')
+
+    def problem(self):
+        """None for a usable directory, `'missing'`, or a short description of what is wrong with it."""
+        return link_directory_problem(self.directory)
+
+    def ensure(self):
+        """Create the directory when absent; raises `SessionFilesError` when it is not private."""
+        problem = link_prepare_run_dir(self.directory)
+        if problem is not None:
+            raise SessionFilesError('session directory %s %s' % (self.directory, problem))
+        _private_existing(self.directory)
+
+    def read(self, digest):
+        """The record of one session, or None (no such file, an unsafe directory or file, a damaged record)."""
+        if self.problem() is not None:
+            return None
+        try:
+            path = self.path(digest)
+        except ValueError:
+            return None
+        try:
+            descriptor = retry_transient(lambda: os.open(path, os.O_RDONLY | _LINK_NOFOLLOW))
+        except OSError:
+            return None
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > SESSION_FILE_MAX:
+                return None
+            if _LINK_POSIX and (info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1):
+                return None
+            data = strict_json_loads(os.read(descriptor, SESSION_FILE_MAX + 1).decode('utf-8'))
+        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+            return None
+        finally:
+            os.close(descriptor)
+        return dict(data) if session_record_ok(data) else None
+
+    def write(self, digest, record):
+        """Store one record (atomic, 0600); raises `SessionFilesError`."""
+        if not session_record_ok(record):
+            raise SessionFilesError('refusing to write a session record of a wrong shape')
+        try:
+            self.ensure()
+            _link_write_private(self.path(digest), (json.dumps(record, ensure_ascii=False, sort_keys=True) + '\n').encode('utf-8'))
+        except (OSError, ValueError) as error:
+            raise SessionFilesError('cannot write a session file (%s)' % (os_error_text(error) if isinstance(error, OSError) else error))
+
+    def remove(self, digest):
+        """Remove one session file; an absent one is removed already.  Raises `SessionFilesError` when the file stays."""
+        try:
+            path = self.path(digest)
+        except ValueError:
+            return
+        problem = self.problem()
+        if problem == 'missing':
+            return
+        if problem is not None:
+            raise SessionFilesError('session directory %s %s' % (self.directory, problem))
+        try:
+            retry_transient(lambda: os.unlink(path))
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise SessionFilesError('cannot remove a session file (%s)' % os_error_text(error))
+
+    def digests(self):
+        """The digests of the session files present (at most `SESSION_FILES_SCAN_MAX` names looked at); `[]` without a usable directory."""
+        if self.problem() is not None:
+            return []
+        try:
+            names = os.listdir(self.directory)
+        except OSError:
+            return []
+        return [name[:-5] for name in names[:SESSION_FILES_SCAN_MAX] if _SESSION_FILE_RE.fullmatch(name)]
+
+    def records(self):
+        """`[(digest, record or None)]` of every session file (None = damaged or unsafe)."""
+        return [(digest, self.read(digest)) for digest in self.digests()]
+
+    def remove_login(self, login, keep=None):
+        """Remove every session file of `login` except the digest `keep`; returns `(removed, failed)`, both lists of digests.  A damaged
+        file names no account and stays (the sweep at the start of the page removes it).  An unsafe directory raises `SessionFilesError`."""
+        problem = self.problem()
+        if problem == 'missing':
+            return [], []
+        if problem is not None:
+            raise SessionFilesError('session directory %s %s' % (self.directory, problem))
+        removed, failed = [], []
+        for digest, record in self.records():
+            if record is None or record['login'] != login or digest == keep:
+                continue
+            try:
+                self.remove(digest)
+                removed.append(digest)
+            except SessionFilesError:
+                failed.append(digest)
+        return removed, failed
+
+    def sweep_temporary(self, now):
+        """Remove leftover temporary files of interrupted writes (older than `SESSION_STALE_TEMP`)."""
+        if self.problem() is not None:
+            return
+        try:
+            names = os.listdir(self.directory)
+        except OSError:
+            return
+        for name in names[:SESSION_FILES_SCAN_MAX]:
+            if not (name.startswith('.') and name.endswith('.tmp')):
+                continue
+            path = os.path.join(self.directory, name)
+            try:
+                if now - os.lstat(path).st_mtime > SESSION_STALE_TEMP:
+                    os.unlink(path)
+            except OSError:
+                pass
+
+
+def end_account_sessions(users_path, login):
+    """The CLI of the accounts: remove every lasting session of `login` kept beside `users_path` (`prototype user passwd|remove|roles|
+    logout`; a running status page refuses them at its next request).  Returns the number removed; raises `SessionFilesError` when a file
+    stays or the directory is unsafe."""
+    removed, failed = SessionFiles(session_files_dir(users_path)).remove_login(login)
+    if failed:
+        raise SessionFilesError('%d session file(s) of the account could not be removed' % len(failed))
+    return len(removed)
 
 
 class HandoffStore(object):
@@ -8869,11 +9068,14 @@ class SessionRoutesMixin(object):
         app = self.app
         if path == _API_PREFIX + '/session':
             self._require_method(method, ('GET', 'HEAD'))
+            # a lasting session (the store says so) gets its cookie again at every look: browsers cap the life of a cookie (about 400 days)
+            renew = ({'Set-Cookie': self._cookie(session.token, session=session)}
+                     if session is not None and user is not None and getattr(app.sessions, 'renews_cookie', False) else None)
             self._pa_json(200, {
                 'user': app.user_payload(user, session) if user is not None else None,
                 'csrf': session.csrf if session is not None else None,
                 'server': self._session_server(session, user),
-            })
+            }, renew)
             return True
         if path == _API_PREFIX + '/login':
             self._require_method(method, ('POST',))
@@ -8884,7 +9086,11 @@ class SessionRoutesMixin(object):
             self._post_checks(session, user, allow_must_change=True, read_body=False, body_seconds=LOGIN_BODY_SECONDS)
             app.sessions.drop_children(session)   # the sessions handed over to the origin of the prototypes end with this one
             app.handoffs.drop_session(session)
-            app.sessions.drop(session.token)
+            try:
+                app.sessions.drop(session.token)
+            except SessionFilesError as error:   # a lasting session whose file stays: not logged out, and the answer says so (never 204)
+                app.log(tr('proto.srv.log.logoutFailed', reason=str(error)))
+                raise PrototypeServerError(503, 'logout_failed', 'the session could not be ended; try again')
             self._login = session.login
             app.audit_account('logout', app.users.get(session.login) or user, source=self._source())   # the record: a narrowed view has no `approver`
             self._pa_empty(204, {'Set-Cookie': self._cookie('', expire=True)})
@@ -10031,9 +10237,9 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline
 <input id="current" name="current" type="password" autocomplete="current-password">
 </div>
 <label for="new">@{new}</label>
-<input id="new" name="new" type="password" autocomplete="new-password" minlength="10" required>
+<input id="new" name="new" type="password" autocomplete="new-password" minlength="1" required>
 <label for="repeat">@{repeat}</label>
-<input id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="10" required>
+<input id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="1" required>
 <button type="submit">@{changeSubmit}</button>
 <div class="error" id="change-error" role="alert"></div>
 </form>
@@ -10096,7 +10302,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline
     show('change-error', '');
     var current = state.current !== null ? state.current : document.getElementById('current').value;
     var fresh = document.getElementById('new').value;
-    if (fresh.length < 10) { show('change-error', @js{tooShort}); return; }
+    if (fresh.length < 1) { show('change-error', @js{tooShort}); return; }
     if (fresh !== document.getElementById('repeat').value) { show('change-error', @js{mismatch}); return; }
     if (fresh === current) { show('change-error', @js{same}); return; }
     post('/_api/v1/password', { current: current, 'new': fresh }, state.csrf).then(function (response) {
@@ -10921,6 +11127,16 @@ def _users_for_cli(path, iterations, must_exist):
     return users, warnings
 
 
+def _session_cleanup(users, login):
+    """The lasting sessions of the status page kept beside this users file end with a new password or a removed account (a file restored
+    from its `.bak` must not bring them back); `[warning]` when a file stays (the password changed already, so the command still passes)."""
+    try:
+        end_account_sessions(users.path, normalize_login(login))
+    except SessionFilesError as error:
+        return ['sessions of %s not all ended: %s' % (normalize_login(login), error)]
+    return []
+
+
 def run_user_command(args, stdin=None, out=None, err=None, iterations=DEFAULT_ITERATIONS):
     """`user add|passwd|remove|list|import`; returns the exit code (0 PASS, 2 BLOCKED)."""
     stdin = stdin or sys.stdin
@@ -10950,7 +11166,7 @@ def run_user_command(args, stdin=None, out=None, err=None, iterations=DEFAULT_IT
                 gate = approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), None)
             record, extra = set_roles(users, args.login, role_list, account=getattr(args, 'account', None), password=password,
                                       via_prompt=bool(getattr(args, 'password_prompt', False)))
-            extra = gate + extra
+            extra = gate + extra + (_session_cleanup(users, args.login) if password is not None else [])
             result = {'status': 'PASS', 'action': 'roles', 'user': record}
         elif action == 'passwd':
             target = users.get(normalize_login(args.login))
@@ -10959,9 +11175,11 @@ def run_user_command(args, stdin=None, out=None, err=None, iterations=DEFAULT_IT
             password, default = _password_args(args, stdin)
             record, extra = set_password(users, args.login, password=password, default_password=default,
                                          via_prompt=bool(getattr(args, 'password_prompt', False)))
+            extra = extra + _session_cleanup(users, args.login)
             result = {'status': 'PASS', 'action': 'passwd', 'user': record}
         elif action == 'remove':
-            record, extra = remove_user(users, args.login), []
+            record = remove_user(users, args.login)
+            extra = _session_cleanup(users, args.login)
             result = {'status': 'PASS', 'action': 'remove', 'user': record}
         elif action == 'list':
             extra = []

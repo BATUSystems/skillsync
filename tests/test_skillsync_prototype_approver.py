@@ -183,17 +183,17 @@ class ApproverRoleTests(ApproverCase):
         self.assertEqual(both.op('demo', 'delete', 'th-1').status, 403)
 
     def test_granting_approver_keeps_the_other_roles_and_forces_a_password_change(self):
-        # kontrakt U-1c (W2): nadanie approvera wymaga hasła (>= 14) wpisanego w terminalu; bez niego odmowa
+        # kontrakt U-1c (W2): nadanie approvera wymaga hasła (niepustego, F6) wpisanego w terminalu; bez niego odmowa
         granted = ''.join(['Nowe', '-Haslo-', 'Approvera-', '14'])
         record, _ = ps.set_roles(self.users, COM, ['commenter', 'approver'], password=granted, via_prompt=True)   # kontrakt U-1d
         self.assertEqual(set(record['roles']), {'commenter', 'approver'})
-        self.assertTrue(record['mustChange'], 'decyzja U-1a: nowe hasło (min. 14) przed pierwszym użyciem')
+        self.assertTrue(record['mustChange'], 'decyzja U-1a: nowe hasło przed pierwszym użyciem')
         record, _ = ps.set_roles(self.users, ACC, ['acceptor'])    # kontrola: bez approver mustChange się nie zmienia
         self.assertFalse(record['mustChange'])
 
 
 class ApproverPasswordPromptTests(ApproverCase):
-    """Kontrakt U-1c (W2): hasło approvera tylko z promptu terminala (>= 14), nigdy domyślne, ze stdin ani z flagi."""
+    """Kontrakt U-1c (W2): hasło approvera tylko z promptu terminala (niepuste, F6), nigdy domyślne, ze stdin ani z flagi."""
 
     def args(self, action, login, **kw):
         values = dict(user_command=action, login=login, role=None, name=None, account=None, users=self.users_path,
@@ -247,8 +247,8 @@ class ApproverPasswordPromptTests(ApproverCase):
             ps.set_roles(self.users, COM, ['commenter', 'approver'], password=granted)
         self.assertEqual(caught.exception.code, 'approver_password_prompt_required')
         self.assertEqual(set(ps.roles_of(self.users.get(COM))), {'commenter'})
-        with self.assertRaises(ps.UserError) as caught:
-            ps.set_roles(self.users, COM, ['commenter', 'approver'], password='x' * 13, via_prompt=True)
+        with self.assertRaises(ps.UserError) as caught:   # F6 (S4): only an empty password is too short
+            ps.set_roles(self.users, COM, ['commenter', 'approver'], password='', via_prompt=True)
         self.assertEqual(caught.exception.code, 'weak_password')
         self.start()
         old_session = self.client(COM)
@@ -292,9 +292,13 @@ class ApproverPasswordPromptTests(ApproverCase):
         with self.terminal(typed + '-3'):
             self.run_user(self.args('passwd', APP, password_prompt=True))
         self.assertTrue(ps.verify_password(typed + '-3', self.users.get(APP)['password']))
-        with self.terminal('krotkie'):             # prompt też podlega minimum 14
+        with self.terminal(''):                    # F6 (S4): the prompt follows the same minimum: an empty password is refused
             with self.assertRaises(Exception):
                 self.run_user(self.args('passwd', APP, password_prompt=True))
+        self.assertTrue(ps.verify_password(typed + '-3', self.users.get(APP)['password']), 'the refused prompt changed nothing')
+        with self.terminal('k'):                   # ... and one character is enough
+            self.run_user(self.args('passwd', APP, password_prompt=True))
+        self.assertTrue(ps.verify_password('k', self.users.get(APP)['password']))
 
 
 _ORIGINALS = {name: getattr(ps, name) for name in ('add_user', 'set_password', 'set_roles')}
@@ -329,7 +333,7 @@ class ViaPromptMutationTests(unittest.TestCase):
         self._check(ApproverPasswordPromptTests, 'test_roles_grant_replaces_the_old_password_and_keeps_must_change')
 
     def test_mutant_passwd_accepts_a_non_prompt_approver_password(self):
-        self._check(PasswordLengthTests, 'test_passwd_cli_requires_14_for_an_approver_account')
+        self._check(PasswordLengthTests, 'test_passwd_cli_requires_a_prompt_and_a_non_empty_password_for_an_approver_account')
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -402,33 +406,42 @@ class AccountTests(ApproverCase):
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# Długość hasła: approver 14, pozostali 10
+# Długość hasła (F6, S4): co najmniej 1 znak dla każdego konta, bez osobnego progu approvera
 # ═════════════════════════════════════════════════════════════════════════════
 
 class PasswordLengthTests(ApproverCase):
     def test_constants(self):
-        self.assertEqual((ps.MIN_PASSWORD, ps.MIN_PASSWORD_APPROVER), (10, 14))
+        self.assertEqual((ps.MIN_PASSWORD, ps.MIN_PASSWORD_APPROVER), (1, 1))
 
-    def test_add_user_requires_14_for_approver_and_10_for_the_rest(self):
+    def test_add_user_refuses_only_an_empty_password_for_approver_and_the_rest(self):
         with self.assertRaises(ps.UserError) as caught:
-            ps.add_user(self.users, 'a1@example.com', roles=['approver'], password='x' * 13, via_prompt=True)   # kontrakt U-1d: minimum liczone po sprawdzeniu promptu
+            ps.add_user(self.users, 'a1@example.com', roles=['approver'], password='', via_prompt=True)   # kontrakt U-1d: minimum liczone po sprawdzeniu promptu
         self.assertEqual(caught.exception.code, 'weak_password')
-        ps.add_user(self.users, 'a2@example.com', roles=['approver'], password='x' * 14, via_prompt=True)
-        with self.assertRaises(ps.UserError):
-            ps.add_user(self.users, 'c1@example.com', role='commenter', password='x' * 9)
-        ps.add_user(self.users, 'c2@example.com', role='commenter', password='x' * 10)
-        with self.assertRaises(ps.UserError):                     # approver wraz z innymi rolami też 14
-            ps.add_user(self.users, 'a3@example.com', roles=['approver', 'acceptor'], password='x' * 13, via_prompt=True)
-
-    def test_passwd_cli_requires_14_for_an_approver_account(self):
+        self.assertIsNone(self.users.get('a1@example.com'))
+        ps.add_user(self.users, 'a2@example.com', roles=['approver'], password='x', via_prompt=True)
         with self.assertRaises(ps.UserError) as caught:
-            ps.set_password(self.users, APP, password='y' * 13, via_prompt=True)
+            ps.add_user(self.users, 'c1@example.com', role='commenter', password='')
+        self.assertEqual(caught.exception.code, 'weak_password')
+        ps.add_user(self.users, 'c2@example.com', role='commenter', password='x')
+        with self.assertRaises(ps.UserError):                     # approver wraz z innymi rolami: ta sama reguła
+            ps.add_user(self.users, 'a3@example.com', roles=['approver', 'acceptor'], password='', via_prompt=True)
+        ps.add_user(self.users, 'a4@example.com', roles=['approver', 'acceptor'], password='z', via_prompt=True)
+        with self.assertRaises(ps.UserError) as caught:           # the prompt is still required for an approver, however short the password
+            ps.add_user(self.users, 'a5@example.com', roles=['approver'], password='x')
+        self.assertEqual(caught.exception.code, 'approver_password_prompt_required')
+
+    def test_passwd_cli_requires_a_prompt_and_a_non_empty_password_for_an_approver_account(self):
+        with self.assertRaises(ps.UserError) as caught:
+            ps.set_password(self.users, APP, password='', via_prompt=True)
         self.assertEqual(caught.exception.code, 'weak_password')
         with self.assertRaises(ps.UserError) as caught:   # kontrakt U-1d: bez promptu odmowa wyprzedza weak_password
-            ps.set_password(self.users, APP, password='y' * 14)
+            ps.set_password(self.users, APP, password='y')
         self.assertEqual(caught.exception.code, 'approver_password_prompt_required')
-        ps.set_password(self.users, APP, password='y' * 14, via_prompt=True)
-        ps.set_password(self.users, COM, password='y' * 10)
+        self.assertTrue(ps.verify_password(PW[APP], self.users.get(APP)['password']), 'the refusals changed nothing')
+        ps.set_password(self.users, APP, password='y', via_prompt=True)
+        with self.assertRaises(ps.UserError):
+            ps.set_password(self.users, COM, password='')
+        ps.set_password(self.users, COM, password='y')
 
     def change(self, client, current, new):
         return client.post('/_api/v1/password', {'current': current, 'new': new})
@@ -436,13 +449,13 @@ class PasswordLengthTests(ApproverCase):
     def test_password_change_through_the_api_follows_the_same_minimum(self):
         self.start()
         approver = self.client(APP)
-        response = self.change(approver, PW[APP], 'n' * 13)
+        response = self.change(approver, PW[APP], '')
         self.assertEqual((response.status, response.json['error']), (400, 'weak_password'))
-        self.assertEqual(self.change(approver, PW[APP], 'n' * 14).status, 204)
+        self.assertEqual(self.change(approver, PW[APP], 'n').status, 204)
         commenter = self.client(COM)
-        self.assertEqual(self.change(commenter, PW[COM], 'n' * 9).status, 400)
-        self.assertEqual(self.change(commenter, PW[COM], 'n' * 10).status, 204)
-        self.assertEqual(self.attempt(APP, 'n' * 14, ip=None).status, 200, 'nowe hasło działa')
+        self.assertEqual(self.change(commenter, PW[COM], '').status, 400)
+        self.assertEqual(self.change(commenter, PW[COM], 'm').status, 204)
+        self.assertEqual(self.attempt(APP, 'n', ip=None).status, 200, 'nowe hasło działa')
 
 
 # ═════════════════════════════════════════════════════════════════════════════

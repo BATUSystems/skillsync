@@ -51,6 +51,7 @@ from . import dashboard as engine
 from . import dashboard_history
 from . import dashboard_listen
 from . import dashboard_ports as ports
+from . import dashboard_sessions
 from . import dashboard_tests
 from . import dashboard_worktrees
 from . import feedback
@@ -3528,7 +3529,8 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     """The `PrototypeApp` of the page origin: accounts from `.skillsync/prototype/users.json` of the project, `origin_kind='page'` (the only
     origin where an account with `approver` signs in) and the options of the serve command (`--allow-plain-login`, `--local-only`,
     `--trust-proxy` with `--proxy-address`, `--secure-cookies`, `--public-url`, `--prototype-url`; an option the command does not have counts
-    as off). One app for every socket of the server. A missing users file or prototype directory is no error here (anonymous read works
+    as off). One app for every socket of the server. Its sessions last (`dashboard_sessions`: on disk beside the users file, no expiry, one
+    identifier per project); with `--single-origin` they are the in-memory sessions of the engine. A missing users file or prototype directory is no error here (anonymous read works
     without accounts); a refused configuration (no list of proxies for `--trust-proxy`, a damaged or duplicated users file) raises `ValueError`."""
     from . import prototype as proto_cli   # the command module imports this one lazily; here too, at the moment of use
     repo = Path(root).resolve()
@@ -3540,6 +3542,9 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     except proto_cli.PrototypeError as error:
         raise ValueError(str(error)) from error
     users = proto_cli.users_file_path(repo, None)
+    # the lasting sessions (not with `--single-origin`: there the sessions and their limits stay those of the engine, in memory): one store
+    # and one identifier per project, so one sign-in works on every server and port of the status page of this project
+    session_files = None if single else proto_engine.SessionFiles(proto_engine.session_files_dir(users))
     language_kw = {} if board.lang() == i18n.DEFAULT_LANGUAGE else {"language": board.lang()}
     # with `--single-origin` there is no second origin: the app is the prototype origin (no `approver` sign-in, no handover) on the page socket
     config = proto_engine.ServerConfig(
@@ -3550,6 +3555,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
         login_to_view=False, source_writes=False, recover=False, language=board.lang(), log=sys.stderr, runtime_dir=proto_engine.link_run_dir_of(repo),
         redact_anonymous=True,   # the reading is open to the network: a request without a session gets pseudonyms and a white list of fields
         chat_offers=repo / proto_cli.CHAT_OFFERS_DIR,   # the page of a prototype shows its chat acceptance offer to a session (never to an anonymous reader)
+        server_id=None if session_files is None else dashboard_sessions.project_server_id(session_files.directory),
         gallery=lambda: proto_cli.gallery_html(settings["root"], repo, clock=config.clock, public=True, **language_kw))
     public = proto_engine._clean_origin(getattr(args, "public_url", None))
     for flag, given, cleaned in (("--public-url", getattr(args, "public_url", None), public),
@@ -3568,6 +3574,9 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     if config.allow_plain_login:
         log("WARNING: " + proto_engine.tr("proto.srv.warn.plainLogin"))
     app = proto_engine.PrototypeApp(config)
+    if session_files is not None:
+        app.sessions = dashboard_sessions.PersistentSessionStore(session_files, app.server_id, clock=config.clock, log=log)
+        app.sessions.sweep(app.users)
     app.public_url = public
     app.single_origin = single   # the engine then records and undoes no acceptance (`PrototypeApp.refuse_single_origin`)
     if single:

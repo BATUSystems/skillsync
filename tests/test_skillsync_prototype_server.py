@@ -1007,7 +1007,7 @@ class PasswordHashTests(unittest.TestCase):
 
     def test_default_iteration_constant_is_600000_and_salt_16(self):
         self.assertEqual(ps.DEFAULT_ITERATIONS, 600000)
-        self.assertEqual(ps.MIN_PASSWORD, 10)
+        self.assertEqual(ps.MIN_PASSWORD, 1)   # F6 (S4): a password is never empty, no other rule
 
 
 class UsersFileCliTests(UsersCase):
@@ -1037,13 +1037,14 @@ class UsersFileCliTests(UsersCase):
                                stdin='Dobre-Haslo-123\n')  # kontrola
         self.assertEqual(out['status'], 'PASS')
 
-    def test_password_shorter_than_10_is_blocked_10_is_accepted(self):
+    def test_an_empty_password_is_blocked_one_character_is_accepted(self):
         code, out, _ = self.cli(['user', 'add', 'a@example.com', '--users', self.users_path, '--password-stdin'],
-                                stdin='dziewiec-9\n'[:9] + '\n')
+                                stdin='\n')
         self.assertEqual(code, 2, out)
         self.assertFalse(os.path.exists(self.users_path))
         self.cli_json(['user', 'add', 'a@example.com', '--users', self.users_path, '--password-stdin'],
-                      stdin='1234567890\n')
+                      stdin='1\n')
+        self.assertTrue(ps.verify_password('1', self.stored()['users'][0]['password']))
 
     def test_default_password_sets_must_change_and_is_never_printed(self):
         code, out, err = self.cli(['user', 'add', 'nowy@example.com', '--users', self.users_path,
@@ -2082,7 +2083,7 @@ class MustChangeTests(ServerCase):
         self.assertNotEqual(response.json.get('error'), 'password_change_required')
 
     def test_weak_or_unchanged_password_is_400_and_leaves_must_change(self):
-        for new in ('', 'krotkie', '123456789', DEFAULT_PW):
+        for new in ('', DEFAULT_PW):   # F6 (S4): empty, or the current one; a short password is no longer weak
             with self.subTest(new=new):
                 self.check(self.must.post('/_api/v1/password', {'current': DEFAULT_PW, 'new': new}), 400, 'weak_password')
         self.assertTrue(self.must.get('/_api/v1/session').json['user']['mustChange'])
@@ -2092,9 +2093,9 @@ class MustChangeTests(ServerCase):
                    'invalid_current')
         self.assertTrue(self.must.get('/_api/v1/session').json['user']['mustChange'])
 
-    def test_exactly_10_characters_is_accepted(self):
-        self.check(self.must.post('/_api/v1/password', {'current': DEFAULT_PW, 'new': '1234567890'}), 204)
-        self.assertTrue(ps.verify_password('1234567890', ps.UsersFile(self.users_path).get(MUST)['password']))
+    def test_one_character_is_accepted(self):
+        self.check(self.must.post('/_api/v1/password', {'current': DEFAULT_PW, 'new': '1'}), 204)
+        self.assertTrue(ps.verify_password('1', ps.UsersFile(self.users_path).get(MUST)['password']))
 
     def test_password_change_unlocks_writes_and_expires_other_sessions(self):
         second = Client(self.server)

@@ -1497,6 +1497,27 @@ class UserTests(PrototypeFixture):
         report = self.user('passwd', 'a@example.pl')
         self.assertTrue(report['user']['mustChange'])
 
+    def test_logout_ends_the_sessions_of_the_status_page_of_one_account(self):
+        """CORE-2700-DASH F6: `prototype user logout` removes the lasting sessions of the account (the next request of a running page is
+        refused), keeps those of other accounts and the password; an unknown account is BLOCKED like in `passwd` and `remove`."""
+        from skillsync_workflow import dashboard_sessions as lasting
+        from skillsync_workflow import prototype_server as engine
+        self.user('add', 'a@example.pl', '--password-stdin', stdin='a\n')   # one character is a password (S4)
+        self.user('add', 'b@example.pl', '--password-stdin', stdin='b\n')
+        files = engine.SessionFiles(engine.session_files_dir(self.users))
+        store = lasting.PersistentSessionStore(files, lasting.project_server_id(files.directory))
+        accounts = engine.UsersFile(str(self.users))
+        mine = [store.create('a@example.pl', accounts.get('a@example.pl')['password'], kind='page') for _ in range(2)]
+        theirs = store.create('b@example.pl', accounts.get('b@example.pl')['password'], kind='page')
+        report = self.user('logout', 'a@example.pl')
+        self.assertEqual((report['sessions_ended'], report['user']['login']), (2, 'a@example.pl'))
+        for session in mine:
+            self.assertEqual(store.lookup(session.token, accounts, 'page'), (None, None))
+        self.assertIsNotNone(store.lookup(theirs.token, accounts, 'page')[0], 'the sessions of another account stay')
+        self.assertTrue(engine.verify_password('a', accounts.get('a@example.pl')['password']), 'the password is unchanged')
+        refused = self.user('logout', 'nikt@example.pl', code=2)
+        self.assertIn('user_not_found', refused['reason'])
+
     def test_login_must_be_an_e_mail_address(self):
         report = self.user('add', 'nie-adres', code=2)
         self.assertIn('invalid_login', report['reason'])
