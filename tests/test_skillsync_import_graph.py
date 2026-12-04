@@ -269,6 +269,15 @@ class RealRepository(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), self.report)
 
+    def test_the_kernel_owns_the_machine_config_and_the_secret_words(self):
+        """CORE-2600-M0B: `common`, `i18n` and `limits` reach neither the profiles nor the machine config path through the generator.
+        The edge `common` -> `layers` is the only upward one the kernel may still have."""
+        kernel = self.package_map['packages'][0]
+        self.assertEqual(kernel['id'], 'kernel')
+        self.assertLessEqual({'machine_config', 'secret_words'}, set(kernel['modules']))
+        upward = {(item['from'], item['to']) for item in self.report['violations'] if item['from_package'] == 'kernel'}
+        self.assertLessEqual(upward, {('common', 'layers')})
+
     def test_a_module_taken_out_of_the_real_map_fails(self):
         data = copy.deepcopy(self.package_map)
         data['version'] = 1

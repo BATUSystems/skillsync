@@ -7,17 +7,11 @@ import re
 import tempfile
 import uuid
 import yaml
-from .common import (add_project_arguments, changed_files, emit, layer_file, load_layer_project,
-                     matches, read_yaml, strings, workflow_config)
+from .common import (_name, add_project_arguments, changed_files, emit, layer_file, load_layer_project,
+                     matches, read_yaml, resolve_profile_skills, strings, workflow_config)
 from .pathfmt import posix
 from .quality import _locks, plan_validation, run_validation
 from .storage import read_json, state_path, write_json
-
-
-def _name(value):
-    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,79}', value) or '..' in value:
-        raise ValueError('Expected a safe profile/rule/revision identifier')
-    return value
 
 
 def _local(root, name):
@@ -45,32 +39,6 @@ def _changed_path(root, name):
             raise ValueError('Workflow artifact symlinks are forbidden')
     path = path.joinpath(*parts[-1:])
     return path, path.is_symlink()
-
-
-def resolve_profile_skills(manifest, library, root=None):
-    """Skills of the selected profiles (merged from `workflow/skill-profiles.yaml` + `.d/` of all layers).
-    `library`: `LayerSet` (`skillsync:expand_skills` wraps its `Path` form with `as_layerset` first)."""
-    from .common import require_layerset
-    layerset = require_layerset(library, 'resolve_profile_skills')
-    config = workflow_config(Path(root or '.'), manifest, layerset).get('skill_profiles', {})
-    selected = strings(config.get('selected', []), 'skill_profiles.selected')
-    if not selected:
-        return []
-    catalog = layerset.merged_file('workflow/skill-profiles.yaml').data
-    if catalog.get('version') != 1 or not isinstance(catalog.get('profiles'), dict):
-        raise ValueError('Missing or invalid skill profile catalog')
-    result = []
-    for name in selected:
-        _name(name)
-        if name not in catalog['profiles']:
-            raise ValueError('Unknown skill profile: ' + name)
-        for skill in strings(catalog['profiles'][name], 'profile skills'):
-            _name(skill)
-            if not layerset.providers(f'skills/{skill}/SKILL.md'):
-                raise ValueError('Profile references missing skill: ' + skill)
-            if skill not in result:
-                result.append(skill)
-    return result
 
 
 def profiles(root, manifest, library):

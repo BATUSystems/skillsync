@@ -717,13 +717,15 @@ class Expansion(LayersCase):
                 unittest.mock.patch.dict(skillsync.expand_skills.__globals__, {'WORKFLOW_COMPANIONS': companions}):
             self.assertTrue(self.pulled_in())
         from skillsync_workflow import maintenance
-        original = maintenance.resolve_profile_skills
+        original = workflow_common.resolve_profile_skills
 
         def with_milestone(manifest, library):
             found = original(manifest, library)
             return found + ['milestone'] if found else found
 
-        with unittest.mock.patch.object(maintenance, 'resolve_profile_skills', with_milestone):
+        # `expand_project_skills` reads the name of `common`, `cli.py:expand_skills` the one `maintenance` imports from there: both are replaced
+        with unittest.mock.patch.object(workflow_common, 'resolve_profile_skills', with_milestone), \
+                unittest.mock.patch.object(maintenance, 'resolve_profile_skills', with_milestone):
             self.assertTrue(self.pulled_in())
 
     def test_the_translation_of_the_skill_is_complete(self):

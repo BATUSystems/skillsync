@@ -20,9 +20,11 @@ packages:
       - i18n
       - lazymod
       - limits
+      - machine_config
       - oserrors
       - pathfmt
       - protocol_tokens
+      - secret_words      # imports only `re`; `common.redact` needs its rules
       - selfcmd
       - skill_frontmatter
       - storage
@@ -38,7 +40,6 @@ packages:
       - attribution
       - guardhook
       - leakguard
-      - secret_words
       - winacl
     knowledge:
       sample: leakguard
