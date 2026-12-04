@@ -188,6 +188,7 @@ A step added after "GO implement" (a decision during the run, a scope extension 
 With risk `high` (also a change of concurrency or of the order of writes) it passes the `pre-implement` gate of that step (`pre-implement-<step>.md`) before the code, and its own `code` loop after the code.
 
 Set `Exec` once, at planning: `inline` (the main session), `dispatch[:tier]` (a separate subagent for each step), `group:<id>[:tier]` (one subagent for a series of steps). No value means `inline`. `tier` is the model class: `cheap` for a fully specified step, `standard`, `capable` for a hard step; the host adapter translates the class into a model, and do not declare a model whose availability is not confirmed.
+Plan steps that change the same file as `inline` or one `group:<id>`, not as separate `dispatch` steps. When you change `Exec` during execution (for example `dispatch` to `inline`), correct the table row and write the reason before the code of that step; the independent review stays.
 
 The section `## Progress` is mandatory, parsed by tools and stands at the end of the plan (no level 2 heading follows it, so `## Result` stands above it); its template:
 ```markdown
