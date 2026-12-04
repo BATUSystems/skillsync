@@ -56,7 +56,9 @@ SILENCE_MIN = 35  # progress report after every step or every 30 min; 35 min of 
 STEP_ID = r'[A-Z]{1,3}-?\d+[a-z]?(?:\.\d+[a-z]?)?'  # S1, S2a, A-1 and phase sub-steps F1.2
 STEP_RE = re.compile(rf'^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<id>{STEP_ID})(?![\w-])\s*(?P<rest>.*)$')
 HEADER_RE = re.compile(r'^(?P<key>[^\s:#|>*`-][^:|]{0,40}):\s+(?P<val>\S(?:.*\S)?)\s*$')   # linear: no lazy value before trailing spaces
-CHECKPOINT_RE = re.compile(r'^\s*[-*]\s+(?P<time>\d{1,2}:\d{2})\b\s*(?P<text>.*)$')
+# `- HH:MM text`; also read: a date before the time, seconds and a zone after it, and a line without the bullet from column 0.
+CHECKPOINT_RE = re.compile(r'^(?:(?P<bullet>\s*[-*]\s+))?(?P<date>\d{4}-\d{2}-\d{2}[ T])?(?P<time>\d{1,2}:\d{2})'
+                           r'(?::\d{2}(?:Z|[+-]\d{2}:?\d{2})?)?\b\s*(?P<text>.*)$')
 IN_PROGRESS_RE = re.compile(r'w\s+toku\s*:?\s*(?P<seg>.*)', re.IGNORECASE)   # a segment of `split_segments`: `;` inside brackets is part of it
 DONE_RE = re.compile(r'(?<![\w])zrobion[eya]\s*:?\s*(?P<seg>.*)', re.IGNORECASE)
 # English keywords: only at the start of a segment and with the colon (prose has "review done: 0", "plugin in progress:"); the Polish ones win everywhere.
@@ -251,7 +253,7 @@ def parse_progress(text, lang='pl'):
 
 
 def parse_checkpoints(text):
-    """`RUN=<iso>` and `- HH:MM text` lines (indented lines continue the previous one)."""
+    """`RUN=<iso>` and `- HH:MM text` lines (indented lines continue the previous one; the shapes: `CHECKPOINT_RE`)."""
     run_start, items = None, []
     for line in file_lines(text):
         stripped = line.strip()
@@ -261,10 +263,20 @@ def parse_checkpoints(text):
         match = CHECKPOINT_RE.match(line)
         if match:
             hours, minutes = match.group('time').split(':')
-            items.append({'time': f'{int(hours):02d}:{minutes}', 'text': match.group('text').strip()})   # contract: HH:MM
+            body = match.group('text').strip()
+            if match.group('date') or not match.group('bullet'):
+                body = body.lstrip('\u2014\u2013').lstrip()   # `09:15 — text`: the dash only separates; the documented shape stays as it was
+            items.append({'time': f'{int(hours):02d}:{minutes}', 'text': body})   # contract: HH:MM
         elif items and stripped and line[:1] in (' ', '\t'):
             items[-1]['text'] += ' ' + stripped
     return run_start, items
+
+
+def unread_checkpoint_lines(text):
+    """Numbers (from 1) of the lines of `checkpoints.md` that `parse_checkpoints` drops: neither a time line, `RUN=`, an indented
+    continuation, a heading nor a comment. Their content is nowhere on the status page, so somebody has to say it."""
+    return [number for number, line in enumerate(file_lines(text), 1)
+            if line.strip() and line[:1] not in (' ', '\t') and not line.startswith(('RUN=', '#', '<!--')) and not CHECKPOINT_RE.match(line)]
 
 
 def wait_marker(text):

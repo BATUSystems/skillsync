@@ -29,6 +29,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   after the wait, and whether the wait hit its limit or failed with an error. Verdicts, exit codes and finding ids are unchanged.
 - **Records of the repository's own knowledge** (`docs/domain`, `docs/lessons`): `paths` of general records now name the modules they describe, so `route` for some modules (for example `cli.py`) no longer returns records that only mention them. Such records are still returned by topic (`--topic`). The routing rules and the budgets of the manifest are unchanged.
 
+### Fixed
+
+- **Run log of the status page:** a line of `checkpoints.md` with a date before the time, with seconds, or without the bullet is
+  now read; before, it vanished without a word and a run could show no progress at all. `plan-fresh` and `doctor` now report the
+  lines that are still not read (`checkpoint-line-unreadable`, not blocking). Lines that were ignored before now count, so
+  `plan-fresh` may report a step that was reported done and never checked.
+
 ## [2.5.0] - 2026-12-04
 
 ### Breaking

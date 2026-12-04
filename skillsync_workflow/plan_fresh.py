@@ -16,6 +16,7 @@ Informational, never blocking, one finding per plan and code (count + the first 
 - `checkpoint-id-skipped`: an element of the `w toku:` / `zrobione:` lists of the newest line that the id reading skips (`no-step-id`, `later-id`).
 - `checkpoint-id-unknown`: an id that leads an element of the newest line but is no step of any `in_progress` plan of the same run (abbreviations
   such as `K2` or `O113` fit the grammar and vanish silently); the ids are compared with the steps of ALL such plans of the run. A plan whose `Przebieg:` is `<id>.<package>` counts as another run (a limit).
+- `checkpoint-line-unreadable`: lines of the newest `checkpoints.md` that the parser drops (count and line numbers, no content), at any age of the file.
 - `idle-capacity`: at least two `[ ]` steps of the first phase that has open steps are not in `w toku:` and `resources` allows
 at least one more sub-agent (the readiness of the steps is judged by the orchestrator: dependencies are not parsed).
 
@@ -38,6 +39,7 @@ WINDOW_HOURS = 6
 MAX_PLAN_BYTES = 512 * 1024
 BLOCKING = ('step-reported-unchecked', 'step-running-unmarked')
 STEP_ID_CODES = ('step-id-unparsed', 'checkpoint-id-skipped', 'checkpoint-id-unknown')
+DOCTOR_CODES = STEP_ID_CODES + ('checkpoint-line-unreadable',)   # the non-blocking findings `doctor` repeats
 # a commit sha inside an element of `zrobione:`: 7-40 hex characters, at least one letter a-f, word boundaries (a plain number is not a sha)
 SHA_IN_TEXT = re.compile(r'(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9A-Za-z])')
 
@@ -137,6 +139,7 @@ def analyze(root, now=None, allowed=None):
         entries.append((path, plan_mtime, run.group(1), steps, dashboard.plan_step_gaps(text)))
         run_steps.setdefault(run.group(1), set()).update(item['id'] for item in steps)
     reported_runs = set()   # the findings about the newest checkpoint line belong to the run: they are given once, with the first plan of it
+    checked_runs = set()
     for path, plan_mtime, run_id, steps, gaps in entries:
         by_id = {item['id']: item for item in steps}
         label = f'docs/plans/{path.name}'
@@ -152,6 +155,14 @@ def analyze(root, now=None, allowed=None):
             return moment >= int(plan_mtime) and stamp - moment <= limit
 
         checkpoints, ck_mtime = _newest_checkpoints(directories)
+        if checkpoints is not None and run_id not in checked_runs:   # any age: the page ignores these lines for as long as they are there
+            checked_runs.add(run_id)
+            unread = dashboard.unread_checkpoint_lines(checkpoints)
+            if unread:
+                numbers = [f'line {number}' for number in unread]
+                findings.append(_aggregate('checkpoint-line-unreadable', label, numbers, numbers,
+                                           'write `- HH:MM done: …; in progress: …`',
+                                           f'{len(unread)} line(s) of checkpoints.md of the run are not read'))
         newest = None
         if checkpoints is not None and fresh(ck_mtime):
             _, items = dashboard.parse_checkpoints(checkpoints)
@@ -228,10 +239,10 @@ def _checkpoint_id_findings(label, newest, plan_ids):
 
 
 def step_id_findings(root):
-    """`[(plan path, reason)]` of the step id warnings (the three non-blocking codes), for `doctor`. Read only; never raises (fail-open)."""
+    """`[(plan path, reason)]` of the non-blocking warnings of `DOCTOR_CODES`, for `doctor`. Read only; never raises (fail-open)."""
     try:
         return [(item['plan'], f"{item['code']} {item['step']}: {item['detail']}")
-                for item in analyze(root, allowed=0)['findings'] if item['code'] in STEP_ID_CODES]
+                for item in analyze(root, allowed=0)['findings'] if item['code'] in DOCTOR_CODES]
     except Exception:   # noqa: BLE001 - a diagnostic never breaks `doctor`
         return []
 

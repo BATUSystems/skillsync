@@ -142,6 +142,33 @@ class ParseWarnings(unittest.TestCase):
         self.assertEqual(dashboard.checkpoint_warnings([{"time": "09:00", "text": "w toku: F1.1"}]), [])
 
 
+class CheckpointLineShapes(unittest.TestCase):
+    """CORE-2600-PROGRESSPARSE: agents write the date before the time or leave the bullet out; such lines vanished without a word."""
+
+    READ = ('- 09:10 w toku: F1.1',
+            '- 2026-11-29 09:11 w toku: F1.1',
+            '* 2026-11-29 09:12:33 w toku: F1.1',
+            '- 2026-11-29T09:13:00+01:00 w toku: F1.1',
+            '2026-11-29 09:14 w toku: F1.1',
+            '2026-11-29 09:15:59 \u2014 w toku: F1.1',
+            '09:16 w toku: F1.1',
+            '- 2026-11-29 09:17 \u2013 w toku: F1.1')
+
+    def test_every_measured_shape_is_read_with_the_time_and_the_text(self):
+        _, items = dashboard.parse_checkpoints('\n'.join(self.READ) + '\n')
+        self.assertEqual([item['time'] for item in items], [f'09:{minute}' for minute in range(10, 18)])
+        self.assertEqual({item['text'] for item in items}, {'w toku: F1.1'})
+
+    def test_the_documented_shape_keeps_its_text_and_indented_lines_continue_it(self):
+        _, items = dashboard.parse_checkpoints('- 9:05 \u2014 zrobione: F1\n  2026-11-29 10:00 dalszy opis\n')
+        self.assertEqual(items, [{'time': '09:05', 'text': '\u2014 zrobione: F1 2026-11-29 10:00 dalszy opis'}])
+
+    def test_unread_lines_are_listed_by_number(self):
+        text = '\n'.join(['RUN=2026-11-29T09:00:00+01:00', '# Dziennik', '', '- 09:10 w toku: F1', '  ci\u0105g dalszy',
+                          'sam opis bez godziny', '- punkt bez godziny', '<!-- uwaga -->', '2026-11-29 bez godziny', '2026-11-29 09:20 ok'])
+        self.assertEqual(dashboard.unread_checkpoint_lines(text + '\n'), [6, 7, 9])
+
+
 class CrLfCheckpoints(unittest.TestCase):
     def test_windows_line_endings_give_the_same_result_as_lf(self):
         lf = "RUN=2026-11-15T09:00:00+01:00\n- 09:10 " + REPORTED + "\n- 09:20 w toku: F1.1 ‖ F1.2; eta: bieg do 10:00\n"
