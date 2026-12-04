@@ -50,7 +50,10 @@ the first line may omit `eta:` (from the second one repeat `eta:` with the same 
 it is then not taken out of the error of the estimate). An estimate without steps (spec, plan, review) disappears at `waiting:`. At `done:` of a step that exceeded the estimate
 by more than 10 minutes add one line of the discrepancy ("estimate 40 min, took 65 min, waiting for the user 15 min"); `skillsync dashboard metrics` counts the same series
 (`estimates[]`) and the retrospective uses their numbers ([retro-quality](retro-quality.md), trigger 8).
-The estimate should be honest, not optimistic: better to give a later time and finish earlier.
+The estimate should be realistic in both directions, without a reserve "just in case": a deadline far too late is also an error
+(thresholds: [retro-quality](retro-quality.md), trigger 8). When `estimates[]` of the run already has finished series of similar
+operations, start from their actual time: after a series that ended far before its deadline shorten the next similar estimate,
+after a late one lengthen it.
 
 ## Long runs of sub-agents: `agent-run` and `review-round`
 
