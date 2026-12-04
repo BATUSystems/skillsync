@@ -293,21 +293,42 @@ class SessionContextHook(IsolatedTestCase):
     def test_status_that_cannot_run_or_answers_with_garbage_says_that_it_failed(self):
         exits = child(self.root, 'exits.py')
         exits.write_text('import sys\nsys.stdout.write("{}")\nsys.exit(2)\n', encoding='utf-8')
-        cases = {'exit code 2': json.dumps([sys.executable, str(exits)]),
-                 'not json': self.stub_cli(None, raw='not json at all'),
-                 'not an object': self.stub_cli(None, raw='[]'),
-                 'missing program': json.dumps([str(child(self.root, 'no-such-cli'))]),
-                 'broken --cli value': '{not json'}
+        # factories: every `stub_cli` call rewrites the same script, so a stub is built right before the run that uses it
+        cases = {'exit code 2': lambda: json.dumps([sys.executable, str(exits)]),
+                 'not json': lambda: self.stub_cli(None, raw='not json at all'),
+                 'not an object': lambda: self.stub_cli(None, raw='[]'),
+                 'missing program': lambda: json.dumps([str(child(self.root, 'no-such-cli'))]),
+                 'broken --cli value': lambda: '{not json'}
         for label, cli in cases.items():
             with self.subTest(label):
-                text = self.context(self.run_hook(cli=cli))
+                text = self.context(self.run_hook(cli=cli()))
                 self.assertIn(self.NOTICE + ': `skillsync status` failed.', text)
                 self.assertIn('skillsync route', text)
 
     def test_no_notice_when_status_answered_or_no_cli_is_configured(self):
-        for label, cli in (('an open plan', self.stub_cli(status_json())), ('no plans', self.stub_cli(status_json(title=None))), ('no --cli', None)):
+        cases = (('an open plan', lambda: self.stub_cli(status_json()), 'Open plan ('),
+                 ('no plans', lambda: self.stub_cli(status_json(title=None)), 'Before a task'),
+                 ('no --cli', lambda: None, 'Before a task'))
+        for label, cli, expected in cases:
             with self.subTest(label):
-                self.assertNotIn(self.NOTICE, self.context(self.run_hook(cli=cli)))
+                text = self.context(self.run_hook(cli=cli()))
+                self.assertIn(expected, text)
+                self.assertNotIn(self.NOTICE, text)
+
+    def test_the_notice_is_never_among_the_parts_dropped_for_the_length_limit(self):
+        spec = importlib.util.spec_from_file_location('session_context_under_test', str(HOOK))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        full = module.build('proj-x', 'direct', None, 'compact', 7, problem=module.FAILED)
+        shortest = None
+        for limit in range(len(full), 0, -1):
+            text = module.build('proj-x', 'direct', None, 'compact', 7, limit=limit, problem=module.FAILED)
+            if 'Before a task: skillsync route proj-x.' not in text:
+                break  # only the word cut remains
+            self.assertIn(self.NOTICE, text)
+            shortest = text
+        self.assertNotIn('subagent-report', shortest)
+        self.assertNotIn('After compaction', shortest)
 
     # --- one shared time budget (hook timeout 3 s) ---------------------------------------------------------------------
     def test_slow_cli_ends_the_whole_hook_within_3_seconds_with_context_without_the_plan(self):

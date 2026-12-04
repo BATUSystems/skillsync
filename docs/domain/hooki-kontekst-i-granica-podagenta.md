@@ -2,8 +2,8 @@
 title: 'Hooki Claude Code: co faktycznie dociera do modelu, kiedy i z jakim payloadem; granica commitu podagenta'
 tags: [skillsync, claude-code, hooks, session-context, subagents, guard, commit-boundary]
 paths: ['library/hooks/**', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/guardhook.py', 'tests/test_skillsync_hook*.py', 'tests/test_skillsync_hooksync.py']
-source: 'Pomiar F0 i próba na żywo F7 przebiegu 2026-11-21-claude-3 (.skillsync/runs/2026-11-21-claude-3/F0.md, F7.md), Claude Code 2.1.318, haiku, konto prywatne, tymczasowy HOME i repo; PostToolUse: próba na żywo 24.11.2026 (Dyspozytor) i dokumentacja hooków'
-verified: 2026-11-24
+source: 'Pomiar F0 i próba na żywo F7 przebiegu 2026-11-21-claude-3 (.skillsync/runs/2026-11-21-claude-3/F0.md, F7.md), Claude Code 2.1.318, haiku, konto prywatne, tymczasowy HOME i repo; PostToolUse: próba na żywo 24.11.2026 (Dyspozytor) i dokumentacja hooków; czas `status` na Windows: pomiar 4.12.2026 na laptopie z Windows (przebieg 2026-12-04-core-2600-hookstatus, 147 planów, hak 3/3 bez sekcji planu przy `status` 4,74 s)'
+verified: 2026-12-04
 ---
 Reguła: hook daje modelowi tylko to, co zwróci w `hookSpecificOutput.additionalContext` (albo stderr przy `deny`), i tylko w chwili, którą określa jego zdarzenie. Nie ma innego kanału kontekstu z hooka.
 
