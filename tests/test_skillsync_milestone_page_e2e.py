@@ -402,7 +402,7 @@ const selected = (s) => (s.tabs.find((t) => t.selected) || {}).id;
 const must = async (p, expr, what, timeout = 10000) => { const r = await p.waitFor(expr, timeout); if (!r.ok) throw new Error('nie doczekano: ' + what); return r; };
 async function open(p, path = '/') {
   await p.go(ctx.page + path, 700);
-  await must(p, `!!document.querySelector('#app nav.tabs [role=tab]')`, 'widok strony');
+  await must(p, `!!document.querySelector('#app nav.side .tabs [role=tab]')`, 'widok strony');
   await sleep(500);
 }
 async function openView(p, path = '/?tab=milestones') {

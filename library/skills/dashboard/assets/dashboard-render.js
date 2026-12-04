@@ -150,6 +150,7 @@
     "ui.bar.tipPending": "{pct}% zaznaczone w planie + {pending}% zrobione wg checkpointu (czeka na weryfikację)",
     "ui.bar.valueTextActive": "{pct}% zweryfikowane, {reported}% zgłoszone lub w toku",
     "ui.bar.valueTextPending": "{pct}%, plus {pending}% do weryfikacji",
+    "ui.brand.name": "Kokpit",
     "ui.checkpoints.empty": "Brak checkpointów — pojawią się, gdy przebieg zapisze `checkpoints.md`.",
     "ui.checkpoints.skipLine": "{time} {segment}: „{fragment}” ({reason})",
     "ui.checkpoints.skipped": { "few": "{n} fragmenty raportu pominięto", "many": "{n} fragmentów raportu pominięto", "one": "{n} fragment raportu pominięto" },
@@ -612,6 +613,7 @@
     "ui.noConnection": "Brak połączenia z serwerem statusu.",
     "ui.noData": "brak danych",
     "ui.page.title": "Status przebiegu",
+    "ui.panel.aria": "Ostatnie zdarzenia",
     "ui.parseReason.laterId": "id kroku nie na początku elementu",
     "ui.parseReason.noStepId": "bez id kroku na początku",
     "ui.parseReason.unbalancedBracket": "niezamknięty nawias, lista dzielona po każdym „;”",
@@ -769,6 +771,8 @@
     "ui.session.pwShort": "Nowe hasło jest za krótkie (co najmniej {min} znaków).",
     "ui.session.pwTitle": "Zmiana hasła",
     "ui.session.singleOrigin": "Tryb --single-origin: zgody ze strony są wyłączone, bo skrypt prototypu działa na tym samym originie i mógłby odczytać hasło. Zgodę daje CLI albo słowo wpisane w sesji agenta; pełną ochronę daje serwer bez `--single-origin`.",
+    "ui.side.aria": "Widoki i plany",
+    "ui.side.openPlans": "Otwarte plany",
     "ui.silence.action": "Raport postępu powinien być po każdym kroku albo co 30 minut. Sesja mogła się zawiesić albo długo pracuje bez raportu: zajrzyj do sesji.",
     "ui.silence.short": "od {n} min",
     "ui.silence.title": "Brak raportu postępu: {what}",
@@ -1210,7 +1214,7 @@
 
     const st = {
       data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
-      armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
+      sideSig: null, sideFocus: null, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
       testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, silenceShown: false, silenceMin: 0, agentsOpen: null, agentsShowDone: false, agentsSig: "", descFor: null, descPinned: false, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
     };
     const later = (fn, ms) => { const t = timers.set(() => { st.timers.delete(t); if (!st.destroyed) fn(); }, ms); st.timers.add(t); return t; };
@@ -1322,6 +1326,10 @@
     ui.sessionBar = h("div", { class: "session-bar", id: "sessionBar", role: "status", "aria-live": "polite", hidden: true });
     ui.waitBanner = h("div", { id: "waitBanner", class: "wait", role: "status", "aria-live": "polite", hidden: true, on: { click: mdClick } });
     ui.docCount = h("span", { class: "count", id: "docCount" });
+    // „Otwarte plany” w nawigacji bocznej (pod zakładkami widoków); puste = nagłówek i lista ukryte.
+    ui.sideGroup = h("div", { class: "side-group", id: "sidePlansTitle", hidden: true }, labelNode("ui.side.openPlans"));
+    ui.sidePlans = h("ul", { class: "side-plans", id: "sidePlans", "aria-labelledby": "sidePlansTitle", hidden: true,
+      on: { focusin: (e) => { st.sideFocus = e.target && typeof e.target.getAttribute === "function" ? e.target.getAttribute("data-side-plan") : null; }, focusout: () => { st.sideFocus = null; } } });
     ui["tab-progress"] = h("button", { role: "tab", id: "tab-progress", "aria-controls": "view-progress", "aria-selected": "true",
       "data-tip": tr("ui.tab.progressTip"), on: { click: () => setView("progress") } },
       svg("svg", { class: "ic" }, svg("use", { href: "#i-run" })), labelNode("ui.tab.progress"));
@@ -1367,10 +1375,13 @@
     ui.docView = h("article", { class: "doc-view", id: "docView", "aria-live": "polite", on: { click: mdClick } }, ui.docEmpty);
     ui["view-progress"] = h("section", { id: "view-progress", role: "tabpanel", "aria-labelledby": "tab-progress" },
       ui.msWarn, ui.acts, ui.agentsBox, ui.result, ui.fbHost, ui.glossary,
-      h("div", { class: "work" }, ui.phases,
-        h("aside", { class: "feed-box", "aria-labelledby": "feedTitle" },
-          h("h2", { id: "feedTitle", "data-desc": "checkpoints", tabindex: "0" }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flag" })), labelNode("ui.feed.title")),
-          ui.parseWarn, ui.feed)));
+      h("div", { class: "work" }, ui.phases));
+    // Prawy panel należy do widoku Postęp: w pozostałych widokach jest ukryty, a `.layout` dostaje `no-panel` (patrz setView).
+    ui.panel = h("aside", { class: "layout-panel", id: "layoutPanel", "aria-label": tr("ui.panel.aria") },
+      h("aside", { class: "feed-box", "aria-labelledby": "feedTitle" },
+        h("h2", { id: "feedTitle", "data-desc": "checkpoints", tabindex: "0" }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flag" })), labelNode("ui.feed.title")),
+        ui.parseWarn, ui.feed));
+    labelAttr(ui.panel, "aria-label", "ui.panel.aria");
     ui["view-tests"] = h("section", { id: "view-tests", role: "tabpanel", "aria-labelledby": "tab-tests", hidden: true }, ui.tests);
     ui["view-docs"] = h("section", { id: "view-docs", role: "tabpanel", "aria-labelledby": "tab-docs", hidden: true },
       h("div", { class: "docs" }, ui.docList, ui.docView));
@@ -1417,18 +1428,21 @@
 
     // Wrapper z container-type: układ zależy od szerokości kolumny hosta (app.css, @container), nie okna. Dymek zostaje poza nim
     // (inline-size containment tworzy blok zawierający dla position: fixed).
+    ui.tabs = h("div", { class: "tabs", role: "tablist", "aria-label": tr("ui.tabs.aria"), on: { keydown: tabKey } }, ui["tab-progress"], ui["tab-docs"], ui["tab-tests"], ui["tab-questions"]);
+    ui.side = h("nav", { class: "side", "aria-label": tr("ui.side.aria") }, ui.tabs, ui.sideGroup, ui.sidePlans);
+    ui.main = h("main", { class: "layout-main" }, ui.waitBanner, ui["view-progress"], ui["view-docs"], ui["view-tests"], ui["view-questions"]);
+    ui.layout = h("div", { class: "layout" }, ui.side, ui.main, ui.panel);
     root.appendChild(h("div", { class: "dash-wrap" }, h("header", { class: "top" },
       h("div", { class: "brand" },
-        h("div", { class: "logo", "aria-hidden": "true" }, svg("svg", null, svg("use", { href: "#i-run" }))),
+        h("strong", { class: "brand-name" }, labelNode("ui.brand.name")),
         h("div", { class: "brand-text" }, ui.title, ui.meta)),
       h("div", { class: "top-right" }, ui.themeBtn || null, ui.live, h("div", { class: "plan-pick" }, ui.planBtn, ui.planMenu), ui.account)),
       ui.sessionBar,
-      ui.waitBanner,
-      ui.tabs = h("nav", { class: "tabs", role: "tablist", "aria-label": tr("ui.tabs.aria"), on: { keydown: tabKey } }, ui["tab-progress"], ui["tab-tests"], ui["tab-docs"], ui["tab-questions"]),
-      ui.main = h("main", null, ui["view-progress"], ui["view-tests"], ui["view-docs"], ui["view-questions"]),
+      ui.layout,
       ui.foot));
     root.appendChild(ui.descTip);
     labelAttr(ui.tabs, "aria-label", "ui.tabs.aria");
+    labelAttr(ui.side, "aria-label", "ui.side.aria");
     if (ui.toTop) root.appendChild(ui.toTop);   // poza .dash-wrap: containment tworzy blok zawierający dla position: fixed
 
     // ---------------------------------------------------------------- dymki opisów (descriptions.json)
@@ -1605,6 +1619,7 @@
         ? tr(autoPick ? "ui.plan.pathAuto" : "ui.plan.pathManual", { path: plan.path })
         : tr("ui.plan.pickTip"));
       renderPlanMenu();
+      renderSidePlans(d);
       renderActs(d);
       renderAgents(d);
       renderPhases(d);
@@ -2074,15 +2089,37 @@
     }
 
     // ---------------------------------------------------------------- wybór planu
+    function pickPlan(path) {
+      storage.set("plan", path);
+      st.prev = null;
+      toggleMenu(false);
+      if (typeof actions.selectPlan === "function") actions.selectPlan(path);
+    }
+    // Otwarte plany (szkic, zatwierdzony, w realizacji) z tego samego `plans[]` co menu nagłówka. Lista powstaje od nowa tylko po zmianie treści;
+    // przycisk z fokusem klawiatury dostaje go z powrotem (po ścieżce planu).
+    const OPEN_PLAN = ["draft", "approved", "in_progress"];
+    function renderSidePlans(d) {
+      const cur = d.plan && d.plan.path;
+      const rows = (Array.isArray(d.plans) ? d.plans : []).filter((p) => p && typeof p.path === "string" && OPEN_PLAN.includes(p.status)).reverse();
+      const sig = JSON.stringify([L.lang, L.texts ? 1 : 0, cur || null, rows.map((p) => [p.path, p.title, p.status])]);
+      if (sig === st.sideSig) return;
+      st.sideSig = sig;
+      const focused = st.sideFocus;   // read before the rebuild: removing the focused button reports a lost focus
+      let again = null;
+      fill(ui.sidePlans, rows.map((p) => {
+        const button = h("button", { type: "button", class: "side-plan", "data-side-plan": p.path, "aria-current": p.path === cur ? "true" : null, on: { click: () => pickPlan(p.path) } },
+          h("span", { class: "side-plan-name" }, String(p.title || p.path).replace(/^Plan:\s*/i, "")),
+          h("span", { class: "side-plan-state" }, word(STATUS_KEY, p.status) || p.status));
+        if (p.path === focused) again = button;
+        return h("li", null, button);
+      }));
+      ui.sideGroup.hidden = ui.sidePlans.hidden = !rows.length;
+      if (again && typeof again.focus === "function") { st.sideFocus = focused; again.focus({ preventScroll: true }); }
+    }
     function renderPlanMenu() {
       const d = st.data;
       const cur = d.plan && d.plan.path;
-      const pick = (path) => () => {
-        storage.set("plan", path);
-        st.prev = null;
-        toggleMenu(false);
-        if (typeof actions.selectPlan === "function") actions.selectPlan(path);
-      };
+      const pick = (path) => () => pickPlan(path);
       fill(ui.planMenu,
         h("li", { role: "option", "data-plan": "", "aria-selected": String(d.planAuto), on: { click: pick(null) } },
           h("span", null, tr("ui.plan.autoRow")), h("span", { class: "sub" }, "in_progress → approved → draft")),
@@ -3543,7 +3580,7 @@
     }
 
     // ---------------------------------------------------------------- zakładki, motyw, klawisze
-    const VIEWS = ["progress", "tests", "docs", "questions", "prototypes"];
+    const VIEWS = ["progress", "docs", "tests", "questions", "prototypes"];   // the order of the tabs on the page
     const views = () => VIEWS.filter((v) => ui["tab-" + v]);   // the tab of the prototypes exists only once there is one to show
     function setView(view, push = true) {
       st.view = view;
@@ -3552,19 +3589,22 @@
         ui["view-" + v].hidden = v !== view;
         ui["tab-" + v].setAttribute("aria-selected", String(v === view));
       });
+      ui.panel.hidden = view !== "progress";
+      ui.layout.setAttribute("class", view === "progress" ? "layout" : "layout no-panel");
       if (view !== "prototypes" && st.protoFrame) { closeProtoFrame(); render(); }   // a frame lives only on the screen of its tab; the consents come back
       if (view === "docs" && st.doc) loadDoc(st.doc);
       if (push) navigate(view === "docs" && st.doc ? "docs:" + st.doc : view === "tests" && st.testsStep ? "tests:" + st.testsStep : view);
       toTopSync();
     }
-    // Strzałki w liście zakładek (WAI-ARIA): lewo/prawo, Home/End przechodzą po widocznych zakładkach i je włączają.
+    // Strzałki w liście zakładek (WAI-ARIA): lewo/prawo i góra/dół (zakładki stoją w kolumnie albo w wierszu, zależnie od szerokości hosta, której renderer
+    // nie zna), Home/End przechodzą po widocznych zakładkach i je włączają.
     function tabKey(e) {
-      const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
-      if (!keys.includes(e.key)) return;
+      const keys = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"];
+      if (!keys.includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
       const tabs = views().filter((v) => !ui["tab-" + v].hidden);
       const cur = tabs.indexOf(st.view);
       const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1
-        : (Math.max(cur, 0) + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        : (Math.max(cur, 0) + (e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1) + tabs.length) % tabs.length;
       e.preventDefault();
       setView(tabs[next]);
       if (typeof ui["tab-" + tabs[next]].focus === "function") ui["tab-" + tabs[next]].focus();

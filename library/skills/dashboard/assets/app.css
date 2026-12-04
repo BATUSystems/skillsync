@@ -52,12 +52,11 @@ body {
   margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans);
   font-size: .875rem; line-height: 1.45; min-height: 100vh; display: flex; flex-direction: column;
 }
-/* Korzeń renderera (dashboard-render.js) nie tworzy własnego pudełka: nagłówek, zakładki, main i stopka są elementami flex body. */
+/* Korzeń renderera (dashboard-render.js) nie tworzy własnego pudełka: nagłówek, pas sesji, `.layout` i stopka są elementami flex body. */
 .dashboard-root { display: contents; }
 /* Układ zależy od szerokości kolumny hosta (strona albo webview), nie okna: progi to @container (1100/640/500/420 px).
    Wrapper tworzy kontener inline-size; dymek .desc-tip jest jego sąsiadem, bo containment psuje position: fixed.
-   Wiersz z zawijaniem: nagłówek, banery i stopka zajmują całą szerokość, a nawigacja boczna staje obok `main` tylko w szerokim hoście
-   (kontener nie może pytać sam o siebie, więc progi zmieniają jego dzieci). */
+   Nagłówek, pas sesji, `.layout` i stopka zajmują całą szerokość; kontener nie może pytać sam o siebie, więc progi zmieniają jego dzieci. */
 .dash-wrap { container: dash / inline-size; flex: 1 1 auto; min-width: 0; display: flex; flex-flow: row wrap; align-content: flex-start; }
 .dash-wrap > * { flex: 1 1 100%; min-width: 0; }
 .sprite { position: absolute; }
@@ -72,11 +71,6 @@ button { font: inherit; color: inherit; }
   position: sticky; top: var(--wt-h, 0px); z-index: 20;
 }
 .brand { display: flex; align-items: center; gap: .7rem; min-width: 0; flex: 1 1 auto; }
-.logo {
-  width: 1.75rem; height: 1.75rem; border-radius: 6px; display: grid; place-items: center; flex: none;
-  background: var(--accent); color: var(--on-accent);
-}
-.logo svg { width: 1.05rem; height: 1.05rem; }
 .brand-name { color: var(--accent); font-size: 1rem; font-weight: 700; padding-right: .7rem; border-right: 1px solid var(--line); }
 /* jedna linia: tytuł, a obok (albo pod nim, gdy brak miejsca) drugorzędne metadane */
 .brand-text { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .8rem; }
@@ -161,7 +155,7 @@ a.chip.git-link { text-decoration: none; }
 
 /* ---------- baner „sesja czeka na Ciebie” (trwały do kolejnego checkpointu) */
 .wait[hidden] { display: none; }
-/* Blok „Wymaga Twojej uwagi”: karty z paskiem z lewej, na samej górze (nad zakładkami i treścią), przycisk zgody w środku. */
+/* Blok „Wymaga Twojej uwagi”: karty z paskiem z lewej, na górze środkowej kolumny, przycisk zgody w środku. */
 .wait { padding: .6rem 1rem 0; display: grid; gap: .4rem; }
 .attention-title { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .wait-item {
@@ -214,7 +208,7 @@ button[data-desc], [data-desc][role="button"] { cursor: pointer; }
 }
 @keyframes ring { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(14deg); } 85% { transform: rotate(-12deg); } 92% { transform: rotate(6deg); } }
 
-/* ---------- zakładki (widoki); w szerokim hoście stoją jako nawigacja boczna, patrz niżej */
+/* ---------- zakładki (widoki) w nawigacji `.side`; w szerokim hoście stoją w kolumnie, patrz niżej */
 .tabs { display: flex; flex-wrap: wrap; gap: .2rem; padding: .35rem 1rem 0; border-bottom: 1px solid var(--line); background: var(--panel); }
 .tabs [role="tab"] {
   border: 0; background: none; padding: .35rem .75rem; cursor: pointer; font-weight: 500; color: var(--muted);
@@ -500,7 +494,7 @@ button.agent-link:hover, button.agent-link:focus-visible { text-decoration: unde
 .big .pend { font-size: .95rem; font-weight: 600; color: var(--done); white-space: nowrap; }
 
 /* ---------- fazy i kroki */
-.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem); gap: .75rem; align-items: start; }
+.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-items: start; }
 /* 180-G: the grid of phases is spaced from what lies above it (the glossary and the result box have a top margin only) by the same gap as the cards inside it */
 .work { margin-top: .75rem; }
 .phases { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: .75rem; min-width: 0; }
@@ -680,17 +674,9 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
 .dlg-error { margin: 0 0 .6rem; color: var(--bad); font-size: .85rem; }
 .dlg-error:empty { display: none; }
 .wh-why { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; }
-/* ---------- szeroki host (ponad 1100 px): zakładki jako nawigacja boczna obok `main`; `.layout` w trzech kolumnach */
+/* ---------- szeroki host (ponad 1100 px): `.layout` w trzech kolumnach, zakładki i otwarte plany jako nawigacja boczna */
 @container dash (min-width: 1101px) {
-  .dash-wrap > .tabs {
-    flex: 0 0 11rem; align-self: stretch; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 2px;
-    padding: .6rem .5rem; border-bottom: 0; border-right: 1px solid var(--line);
-  }
-  .dash-wrap > .tabs [role="tab"] { width: 100%; text-align: left; border-bottom: 0; border-radius: 6px; padding: .35rem .6rem; }
-  .dash-wrap > .tabs [aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
-  .dash-wrap > .tabs .count { margin-left: auto; }
-  .dash-wrap > .tabs [data-tip]:hover::after, .dash-wrap > .tabs [data-tip]:focus-visible::after { left: 0; transform: none; }
-  .dash-wrap > main { flex: 1 1 0; min-height: calc(100vh - 8rem); }
+  .layout > main { min-height: calc(100vh - 8rem); }
   .layout { grid-template-columns: 13rem minmax(0, 1fr) 21rem; padding-right: .75rem; }
   .layout.no-panel { grid-template-columns: 13rem minmax(0, 1fr); }   /* widok bez prawego panelu (dokumenty, testy, pytania) */
   .layout > main { padding: .75rem 0; }
@@ -719,7 +705,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .plan-pick { flex: 1; min-width: 0; }
   .plan-pick .btn { width: 100%; max-width: none; justify-content: space-between; }
   .menu { left: 0; right: 0; min-width: 0; max-width: none; }
-  .tabs { position: sticky; top: var(--wt-h, 0px); z-index: 20; }
+  .side-plans { max-height: 6.5rem; overflow-y: auto; }   /* długa lista planów nie spycha bloku uwagi */
 }
 /* telefon: jedna kolumna, Realizacja na górze, zwarte kafelki Spec/Plan, nic nie wystaje poza ekran */
 @container dash (max-width: 640px) {
@@ -728,11 +714,11 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .has-to-top .commits-panel { bottom: calc(max(16px, env(safe-area-inset-bottom)) + max(2.75rem, 44px) + .75rem); }
   .top { padding: .55rem 16px; gap: .5rem; }
   .brand { align-items: flex-start; }
-  .logo { width: 1.6rem; height: 1.6rem; }
   #title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .tabs { padding: .3rem 16px 0; }
   .tabs [role="tab"] { flex: 1; justify-content: center; padding: .45rem .4rem; }
   .side { padding: .3rem 16px; }
+  .side > .tabs { flex: 1 1 100%; }
   .layout > main, .layout-panel { padding-left: 16px; padding-right: 16px; }
   .wait { padding: .5rem 16px 0; }
   .wait-item { flex-wrap: wrap; }
@@ -779,7 +765,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
    wszystko jeden pod drugim, przyciski zgód i „Otwórz dokument” pełnej szerokości */
 @container dash (max-width: 420px) {
   .top { padding: .5rem 10px; gap: .4rem; }
-  .logo, .act .roman, .wait-txt small { display: none; }
+  .act .roman, .wait-txt small { display: none; }
   #title { font-size: .95rem; }
   .meta { font-size: .72rem; gap: .2rem .35rem; }
   .meta .chip { font-size: .68rem; padding: .05rem .4rem; }
