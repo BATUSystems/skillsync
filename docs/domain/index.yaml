@@ -188,3 +188,7 @@ entries:
     title: "Budżety wiedzy routowanej (workflow.knowledge.budgets, rozmiary route, limity lekcji z tagu) i stan/archiwum (docs/archive, krok knowledge-prune)"
     tags: [skillsync, knowledge, budgets, archive, route, doctor, docs]
     paths: ['skillsync_workflow/knowledge_budget.py', 'skillsync_workflow/knowledge_checks.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/knowledge.py', 'library/skills/workflow/references/knowledge.md', 'tests/test_skillsync_route_budgets.py', 'tests/test_skillsync_doctor_knowledge.py']
+  - path: pakiety-i-mapa-wiedzy.md
+    title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
+    tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
+    paths: ['scripts/import_graph.py', 'scripts/packages.yaml', 'tests/test_skillsync_import_graph.py', 'tests/test_skillsync_package_knowledge.py']

@@ -126,6 +126,10 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
   `docs/**`, `README`, `LICENSE`, `NOTICE`). Atrybucje nie są blokowane.
 - **Źródło:** spec A, K8 i D40, 2026-11-05.
 
+## Granice kodu
+
+Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca: [pakiety](pakiety-i-mapa-wiedzy.md).
+
 ## Instalacja
 
 ### instalator (install.sh)
