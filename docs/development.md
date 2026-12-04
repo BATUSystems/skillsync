@@ -149,7 +149,7 @@ Uruchomienie (z korzenia repo, tylko odczyt, bez importowania badanego kodu, wym
 
 Kody wyjścia:
 
-- `0`: raport; krawędzie łamiące nie zmieniają kodu;
+- `0`: raport; krawędzie łamiące z pakietów spoza `strict` nie zmieniają kodu;
 - `1`: moduł w żadnym pakiecie albo w dwóch, albo naruszenie krawędzi z pakietu z `strict`; raport jest zapisany, a komunikaty idą na stderr;
 - `2`: błąd użycia, mapy, indeksu wiedzy, parsowania pliku albo zapisu wyjścia.
 
@@ -159,11 +159,11 @@ Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` 
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź w górę z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś lista jest pusta.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś lista jest pusta.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
 - `knowledge.max_bytes`: budżet bajtów rekordów jednego pliku modułu pakietu (bez bootstrapu). Tylko raport: przekroczenie
-  pojawia się w sekcji „Over budget” streszczenia i nie zmienia kodu wyjścia. Wartość początkowa to pomiar zaokrąglony w górę do 8 KiB.
+  widać w sekcji „Knowledge per package” streszczenia (kolumna „Over budget” i wiersze „over budget”) i nie zmienia kodu wyjścia. Wartość początkowa to pomiar zaokrąglony w górę do 8 KiB.
 
 Krawędź i flaga `lazy`:
 
@@ -181,7 +181,8 @@ i wykrywanie adapterów w `test_adapters/__init__.py`.
 
 Test `test_skillsync_package_knowledge` (w `GUARDS`) czerwony:
 
-1. Przeczytaj komunikat: brakujący rekord z `expect`, budżet różny od mapy albo `sample` poza pakietem.
+1. Przeczytaj komunikat: brakujący rekord z `expect`, rekord `load: bootstrap` w `expect`, `sample` poza pakietem, budżet w raporcie
+   różny od mapy, `paths` we frontmatterze różne od indeksu albo rekord, którego jedyną ścieżką jest launcher `skillsync`.
 2. Sprawdź `skillsync route . --files skillsync_workflow/<sample>.py`: czy zwraca rekord. Jeśli nie, popraw `paths` rekordu w
    `docs/*/index.yaml` (i we frontmatterze, bo test sprawdza zgodność). Nie usuwaj rekordu z `expect` tylko po to, by test przeszedł.
 3. Zmiana budżetu to zmiana mapy: w tym samym commicie z uzasadnieniem w opisie zmiany. Nie zmieniaj `sample` bez potrzeby.

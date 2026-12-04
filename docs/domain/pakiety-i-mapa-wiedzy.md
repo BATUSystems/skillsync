@@ -35,7 +35,7 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `dashboard` | `dashboard_*`, `servers` | strona statusu i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
-Lista `strict` w mapie (pakiety, których krawędzie w górę kończą skrypt kodem 1) jest dziś pusta.
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) jest dziś pusta.
 
 ## Przypisanie modułu
 
@@ -46,7 +46,7 @@ bez pakietu albo w dwóch to błąd testu `test_skillsync_import_graph` (kod 1),
 
 Każdy pakiet ma blok `knowledge`: `sample` (moduł, na którym test wywołuje `route --files`, największy moduł pakietu wg linii), `expect`
 (rekordy, które musi zwrócić), `max_bytes` (budżet). Test `test_skillsync_package_knowledge` sprawdza, że `expect` jest w wyniku `route`,
-że raport czyta budżet z mapy i że żaden `expect` nie jest rekordem `load: bootstrap` (ten wraca zawsze, więc nic nie sprawdza).
+że `sample` należy do pakietu, że raport czyta budżet z mapy (przekroczenia nie sprawdza) i że żaden `expect` nie jest rekordem `load: bootstrap` (ten wraca zawsze, więc nic nie sprawdza).
 
 Budżet to maksimum bajtów rekordów `docs/domain` i `docs/lessons` (bez bootstrapu), które `route` zwraca dla jednego modułu pakietu.
 Mierzy się maksimum per pakiet, nie medianę: budżet musi pokryć najgorszy moduł, bo to on wyznacza koszt agenta. Wartość początkowa to
@@ -63,7 +63,7 @@ Aktualne `sample`, `expect` i `max_bytes` są w `scripts/packages.yaml`; maksima
 - Przypisanie `paths` na konkretny moduł jest właściwe, gdy rekord opisuje ten moduł (reguły, kody wyjścia, format).
 - Zawężenie globu (z `skillsync_workflow/**` na konkretne moduły) robi się po odczycie rekordu i kodu; zawężenie ukrywa rekord
   przy zmianie innego pliku, więc każdy taki rekord musi być w `expect` swojego pakietu, jeśli pakiet go wymaga.
-- `paths` we frontmatterze i w indeksie muszą być takie same (test `test_frontmatter_paths_equal_the_index`).
+- Jeśli frontmatter rekordu ma `paths`, muszą być takie same jak w indeksie (test `test_frontmatter_paths_equal_the_index`).
 
 ## Rekordy o pakietach
 

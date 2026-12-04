@@ -586,7 +586,7 @@ jobs:
 
   boundaries:
     # Report of the package boundaries (scripts/import_graph.py, scripts/packages.yaml). Not a required check and not part of `tests`:
-    # violating edges are only reported; the job fails on a module outside the map, on an edge of a `strict` package (exit 1)
+    # violating edges are only reported; the job fails on a module outside the map or in two packages, on an edge of a `strict` package (exit 1)
     # or on unusable input such as a broken map or knowledge index (exit 2).
     name: boundaries
     runs-on: ubuntu-latest

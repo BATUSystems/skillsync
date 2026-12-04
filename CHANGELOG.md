@@ -15,7 +15,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Added
 
 - **Package map and import graph** (CORE-2600-M0A): `scripts/packages.yaml` assigns every module of `skillsync_workflow` to one logical package, and `scripts/import_graph.py` reports the import edges between them, including lazy imports (`lazy_module`, `importlib.import_module` with a name written in the call), the upward edges between packages, the largest strongly connected component and the knowledge each package routes to. The script reads the sources with `ast` and does not import them; it is developer tooling only, so the CLI, its formats and its exit codes are unchanged. CI runs it in a separate `boundaries` job that uploads the `import-graph` artifact; the job is not a required check. The map is tested in `GUARDS`: a module in no package or in two fails the test.
-- **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks them.
+- **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
 
 ### Changed
 
