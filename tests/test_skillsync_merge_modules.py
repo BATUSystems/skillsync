@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 import sys as _sys_tmp_paths  # noqa: E402
@@ -18,6 +19,8 @@ from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 SCRIPT = ROOT / 'scripts' / 'merge_modules.py'
+_sys_tmp_paths.path.insert(0, str(ROOT / 'scripts'))
+import merge_modules  # noqa: E402
 
 
 def run_git(repo, *args):
@@ -94,7 +97,8 @@ class MergeModules(unittest.TestCase):
     def test_generator_or_library_change_selects_the_tests_that_compare_the_link_artefacts(self):
         """180-O: these tests run `skillsync link` through a subprocess and name no product file, so only this rule selects them."""
         for changed in ('library/hooks/guard-commands.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/selfcmd.py',
-                        'library/skills/x/SKILL.md', 'library/instructions/_base.md'):
+                        'library/skills/x/SKILL.md', 'library/instructions/_base.md',
+                        'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py'):
             with self.subTest(changed=changed):
                 repo = Repo(self)
                 repo.write(BASE)
@@ -212,6 +216,43 @@ class MergeModules(unittest.TestCase):
         reason = found['tests.test_skillsync_ide_contract'][0]
         self.assertTrue(reason.startswith('import:') and 'skillsync_workflow.cli' in reason and reason.endswith('skillsync_workflow.status'), reason)
         self.assertNotIn('tests.test_skillsync_unrelated', found)
+
+    def dynamic_selection(self, call):
+        """The modules selected by a change of `locks.py` that only `server.py` loads, with `call`."""
+        repo = Repo(self)
+        repo.write(BASE)
+        repo.write({'skillsync_workflow/locks.py': 'X = 1\n',
+                    'skillsync_workflow/server.py': f"import importlib\nNAME = '.locks'\nif __package__:\n    _locks = {call}\n",
+                    'tests/test_skillsync_server.py': 'from skillsync_workflow import server\n'})
+        base = repo.commit('a dynamic load')
+        repo.write({'skillsync_workflow/locks.py': 'X = 2\n'})
+        repo.commit()
+        code, result, err = repo.select(base)
+        self.assertEqual(code, 0, err)
+        return modules(result)
+
+    def test_a_written_import_module_of_a_sibling_is_a_dependency(self):
+        for call in ("importlib.import_module('.locks', __package__)", "importlib.import_module('.locks', package=__package__)"):
+            with self.subTest(call=call):
+                found = self.dynamic_selection(call)
+                self.assertEqual(found.get('tests.test_skillsync_server'),
+                                 ['import: tests.test_skillsync_server -> skillsync_workflow.server -> skillsync_workflow.locks'])
+                self.assertNotIn('tests.test_skillsync_unrelated', found)
+
+    def test_a_name_or_a_package_from_a_variable_is_no_dependency(self):
+        for call in ('importlib.import_module(NAME, __package__)', "importlib.import_module('.locks', NAME)",
+                     "importlib.import_module(f'.{NAME}', __package__)", "importlib.import_module('.locks')"):
+            with self.subTest(call=call):
+                self.assertNotIn('tests.test_skillsync_server', self.dynamic_selection(call))
+
+    def test_the_prototype_server_tests_follow_the_modules_the_server_loads_dynamically(self):
+        """The real checkout, a change of `locks.py` alone: `prototype_server` has no static import of the package, so only the written
+        `import_module` call reaches it."""
+        with mock.patch.object(merge_modules, 'changed_files', return_value={'skillsync_workflow/locks.py': 'M'}), \
+                mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
+            found = modules(merge_modules.select(ROOT, 'base', 'head'))
+        self.assertIn('import: tests.test_skillsync_prototype_server -> skillsync_workflow.prototype_server -> skillsync_workflow.locks',
+                      found.get('tests.test_skillsync_prototype_server', []))
 
     def test_new_output_field_selects_test_reading_expected_fixtures(self):
         self.repo.write({'skillsync_workflow/delivery.py': "def out():\n    return {'mode': 'pr', 'commits': []}\n"})

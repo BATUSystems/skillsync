@@ -4,11 +4,16 @@
 # below is an upward (violating) edge. `modules` are names relative to `skillsync_workflow` (`common`, `test_adapters.pytest`; the package
 # itself is `__init__`) or fnmatch patterns. Every module belongs to exactly one package: a new module needs a line here.
 # `strict`: ids of packages whose upward edges (lazy ones too) fail the script; for the others the edges are only reported.
+# `compat`: the closed list of exceptions, one upward edge each (`from`, `to` as module names). Honoured only while every import of the edge
+# runs on use (in a function, or `lazy_module`); the edge is then no violation and not part of the component, and is listed apart. An entry
+# without an edge fails the script. A test pins the list: a new entry is a decision, not an edit of this file.
 # `knowledge`: `sample` is the module `route` is checked with (chosen as the largest module of the package by lines), `expect` the records
 # `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
-strict: []
+strict: [kernel]
+compat:
+  - {from: common, to: project_context}   # `common.__getattr__`: the old names `load_layer_project` and `as_layerset`; goes in 2.7.0
 packages:
   - id: kernel
     modules:
