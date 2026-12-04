@@ -188,6 +188,7 @@ Krok dopisany po „GO implement” (decyzja w trakcie przebiegu, rozszerzenie z
 Przy ryzyku `high` (także zmiana współbieżności lub kolejności zapisów) przed kodem przechodzi bramkę `pre-implement` tego kroku (`pre-implement-<krok>.md`), a po kodzie własną pętlę `kod`.
 
 `Exec` ustalaj raz, przy planowaniu: `inline` (sesja główna), `dispatch[:tier]` (osobny podumysł na każdy krok), `group:<id>[:tier]` (jeden podumysł na serię kroków). Brak wartości znaczy `inline`. `tier` to klasa modelu: `cheap` dla kroku w pełni wyspecyfikowanego, `standard`, `capable` dla kroku trudnego; klasę na model tłumaczy adapter hosta, a modelu, którego dostępności nie potwierdzono, nie deklaruj.
+Kroki zmieniające ten sam plik planuj jako `inline` albo jedną `group:<id>`, nie osobne `dispatch`. Gdy w trakcie wykonania zmieniasz `Exec` (np. `dispatch` na `inline`), przed kodem kroku popraw wiersz tabeli i dopisz powód; niezależne review zostaje.
 
 Sekcja `## Progress` jest obowiązkowa, parsowana przez narzędzia i stoi na końcu planu (po niej nie ma nagłówków poziomu 2, więc `## Wynik` stoi nad nią); jej wzór:
 ```markdown
