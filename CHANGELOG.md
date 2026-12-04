@@ -32,6 +32,17 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`ui-verify a11y`:** a page assertion that is not met adds the warning `assertion-wait` to the report: whether the condition held right
   after the wait, and whether the wait hit its limit or failed with an error. Verdicts, exit codes and finding ids are unchanged.
 - **Records of the repository's own knowledge** (`docs/domain`, `docs/lessons`): `paths` of general records now name the modules they describe, so `route` for some modules (for example `cli.py`) no longer returns records that only mention them. Such records are still returned by topic (`--topic`). The routing rules and the budgets of the manifest are unchanged.
+- **Core module boundaries** (CORE-2600-M0B): the kernel no longer imports the modules above it. The configuration path and the layer
+  error and flag move to the new kernel module `machine_config`, the file locks and `retry_transient` to `locks` (the standalone
+  prototype server keeps a generated copy of the lock code), and loading a project with its layers to the new module `project_context`.
+  `scripts/packages.yaml` marks the kernel as `strict`, with one closed `compat` exception that `scripts/import_graph.py` checks.
+  Behaviour, formats, CLI, exit codes and messages are unchanged.
+- **Deprecated imports from `common`:** `common.load_layer_project` and `common.as_layerset` still work through a lazy lookup, but are
+  deprecated and removed in 2.7.0; import them from `skillsync_workflow.project_context`. Other re-exports (for example
+  `layers.config_path`, `maintenance.resolve_profile_skills` and the lock names of `prototype_server`) stay.
+- **Stop running services before updating:** stop `skillsync-ctl` (watch), `skillsync dashboard serve` and `skillsync prototype serve`
+  before installing this version, and start them again afterwards. A process that keeps the old modules in memory can mix them with the
+  new ones (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.5.0 → 2.6.0").
 - **Status page: progress and activity from checkpoint records.** The records `.skillsync/runs/<run-id>.json` and `<run-id>.<n>.json` are
   read, also without a run directory: a step whose newest record is `PASS` and is not checked is shown as reported, a newer `FAIL` or
   `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the

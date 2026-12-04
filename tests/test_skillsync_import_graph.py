@@ -1,11 +1,14 @@
 """`scripts/import_graph.py` and `scripts/packages.yaml`: the package map and the report of the package boundaries.
 
-The hard failures (a module in no package or in two, a violating edge of a `strict` package, unusable input) are shown on a small fake
-package in a temporary directory; the last class checks that the real map covers every module of the real package. The number of
-violating edges and the size of the largest component of the real code are a report, so no test pins them.
+The hard failures (a module in no package or in two, a violating edge of a `strict` package, a `compat` entry without an edge, unusable
+input) are shown on a small fake package in a temporary directory. The last two classes check the real map on the real package (every
+module is in it, the kernel is strict, the list of `compat` exceptions is closed) and on a mutated copy of it. The size of the largest
+component is a report; the number of violating edges has only a ceiling.
 """
+import ast
 import copy
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,8 +31,15 @@ def run_script(*args):
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding='utf-8', timeout=120)
 
 
-def package_map(low=('__init__', 'low*'), high=('high*',), strict=()):
-    return {'version': 1, 'strict': list(strict), 'packages': [{'id': 'base', 'modules': list(low)}, {'id': 'top', 'modules': list(high)}]}
+def package_map(low=('__init__', 'low*'), high=('high*',), strict=(), compat=None):
+    data = {'version': 1, 'strict': list(strict), 'packages': [{'id': 'base', 'modules': list(low)}, {'id': 'top', 'modules': list(high)}]}
+    if compat is not None:
+        data['compat'] = [{'from': source, 'to': target} for source, target in compat]
+    return data
+
+
+IN_A_FUNCTION = 'def use():\n    from . import high\n'
+UPWARD = {'from': 'low', 'to': 'high', 'from_package': 'base', 'to_package': 'top', 'lazy': True}
 
 
 class FakeRepo(unittest.TestCase):
@@ -186,6 +196,85 @@ class Boundaries(FakeRepo):
         self.assertIn('- `skillsync_workflow/high.py:4`: `importlib.import_module(name)`', text)
 
 
+class Compat(FakeRepo):
+    """`compat`: the closed exceptions for an upward edge made only by imports that run on use."""
+
+    def mapping(self, compat=(('low', 'high'),)):
+        return package_map(strict=('base',), compat=compat)
+
+    def test_a_deferred_edge_is_listed_apart_and_is_in_no_violation_and_no_component(self):
+        self.write({'low.py': IN_A_FUNCTION, 'high.py': 'from . import low\n'})
+        done = self.cli(self.mapping(), '--json')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        report = json.loads(done.stdout)
+        self.assertEqual(report['compat'], [UPWARD])
+        self.assertEqual((report['violations'], report['violation_count'], report['strict_violation_count'], report['violations_by_pair']), ([], 0, 0, []))
+        self.assertEqual(report['unused_compat'], [])
+        self.assertEqual(report['largest_component'], {'modules': 0, 'lines': 0, 'names': []})
+        self.assertEqual((report['edges'], report['lazy_edges']), (2, 1))   # still an edge of the graph
+
+    def test_lazy_module_is_deferred_too(self):
+        self.write({'low.py': "from .lazymod import lazy_module\nhigh = lazy_module(f'{__package__}.high')\n", 'lazymod.py': '', 'high.py': ''})
+        report = self.report(package_map(low=('__init__', 'low', 'lazymod'), strict=('base',), compat=(('low', 'high'),)))
+        self.assertEqual((report['violations'], report['compat']), ([], [UPWARD]))
+
+    def test_the_summary_lists_the_exceptions(self):
+        self.write({'low.py': IN_A_FUNCTION, 'high.py': ''})
+        done = self.cli(self.mapping())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('- compat edges (outside the violations and the component): 1', done.stdout)
+        self.assertIn('  - low -> high (base -> top)', done.stdout)
+
+    def test_an_import_that_runs_with_the_module_is_not_covered(self):
+        forms = {'a statement of the module': 'from . import high\n',
+                 'try': 'try:\n    from . import high\nexcept ImportError:\n    pass\n',
+                 'if': 'if True:\n    from . import high\n',
+                 'a class body': 'class Box:\n    from . import high\n',
+                 'import_module': "import importlib\nhigh = importlib.import_module('.high', __package__)\n",
+                 'also in a function': 'from . import high\n' + IN_A_FUNCTION,
+                 'a function first': IN_A_FUNCTION + 'if True:\n    from . import high\n'}
+        for form, text in forms.items():
+            with self.subTest(form=form):
+                self.write({'low.py': text, 'high.py': 'from . import low\n'})
+                done = self.cli(self.mapping(), '--json')
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                report = json.loads(done.stdout)
+                self.assertEqual((report['violation_count'], report['strict_violation_count'], report['compat']), (1, 1, []))
+                self.assertEqual(report['largest_component']['names'], ['high', 'low'])
+                self.assertIn('strict package base: low imports high (top)', done.stderr)
+                self.assertIn('a compat entry covers only imports that run on use', done.stderr)
+                self.assertNotIn('matches no upward edge', done.stderr)
+
+    def test_an_exception_covers_its_own_pair_only(self):
+        self.write({'low.py': 'def use():\n    from . import high, high_two\n', 'high.py': '', 'high_two.py': ''})
+        done = self.cli(self.mapping(), '--json')
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual([(item['from'], item['to']) for item in json.loads(done.stdout)['violations']], [('low', 'high_two')])
+
+    def test_an_entry_without_an_upward_edge_is_exit_1_in_a_strict_package_or_not(self):
+        cases = {'no import': {'low.py': '', 'high.py': ''},
+                 'no such module': {'low.py': IN_A_FUNCTION, 'high.py': ''},
+                 'a downward edge': {'low.py': '', 'high.py': 'def use():\n    from . import low\n'}}
+        entries = {'no import': ('low', 'high'), 'no such module': ('low', 'gone'), 'a downward edge': ('high', 'low')}
+        for case, modules in cases.items():
+            with self.subTest(case=case):
+                self.write(modules)
+                source, target = entries[case]
+                done = self.cli(package_map(compat=(entries[case],)), '--json')
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertEqual(json.loads(done.stdout)['unused_compat'], [{'from': source, 'to': target}])
+                self.assertIn(f'compat entry {source} -> {target} matches no upward edge', done.stderr)
+
+    def test_a_malformed_list_is_exit_2(self):
+        self.write({'low.py': '', 'high.py': ''})
+        for value in ({'low': 'high'}, ['low'], [{'from': 'low'}], [{'from': 'low', 'to': ''}], [{'from': 'low', 'to': 'high', 'why': 'x'}],
+                      [{'from': 'low', 'to': 'high'}] * 2):
+            with self.subTest(value=value):
+                done = self.cli({**package_map(), 'compat': value})
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn('`compat`', done.stderr)
+
+
 class Edges(FakeRepo):
     def test_static_forms_and_which_of_them_are_lazy(self):
         self.write({'low.py': 'VALUE = 1\n', 'low_b.py': '', 'low_c.py': '', 'low_d.py': '', 'low_e.py': '', 'sub/__init__.py': 'from .. import low\n',
@@ -269,6 +358,50 @@ class RealRepository(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), self.report)
 
+    def test_the_kernel_owns_the_machine_config_and_the_secret_words(self):
+        """CORE-2600-M0B: `common`, `i18n` and `limits` reach neither the profiles nor the machine config path through the generator.
+        The lazy edge `common` -> `project_context` (the old names) is the only upward one the kernel has, and it is an exception."""
+        kernel = self.package_map['packages'][0]
+        self.assertEqual(kernel['id'], 'kernel')
+        self.assertLessEqual({'machine_config', 'secret_words'}, set(kernel['modules']))
+        upward = {(item['from'], item['to']) for item in self.report['violations'] if item['from_package'] == 'kernel'}
+        self.assertEqual(upward, set())
+        self.assertEqual([(item['from'], item['to'], item['lazy']) for item in self.report['compat']], [('common', 'project_context', True)])
+
+    def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. The one entry goes in 2.7.0."""
+        self.assertEqual(self.package_map['strict'], ['kernel'])
+        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}])
+        self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
+
+    def test_no_kernel_module_is_in_the_largest_component(self):
+        kernel = self.report['packages'][0]
+        self.assertEqual((kernel['id'], kernel['component_modules']), ('kernel', 0))
+        self.assertGreater(self.report['largest_component']['modules'], 0)   # the check above is about a component that exists
+
+    def test_the_upward_edges_stay_at_most_26(self):
+        self.assertLessEqual(self.report['violation_count'], 26)
+
+    def test_the_only_import_of_project_context_in_common_stands_in_getattr(self):
+        tree = ast.parse((ROOT / PACKAGE / 'common.py').read_text(encoding='utf-8'))
+
+        def names(item):
+            if isinstance(item, (ast.Import, ast.ImportFrom)):
+                return [getattr(item, 'module', None) or '', *(alias.name for alias in item.names)]
+            if isinstance(item, ast.Call):   # `import_module`, `lazy_module`, `__import__`: the graph counts them too
+                called = getattr(item.func, 'attr', None) or getattr(item.func, 'id', None)
+                if called in ('import_module', 'lazy_module', '__import__'):
+                    return [ast.unparse(argument) for argument in item.args]
+            return []
+
+        def imports(node):
+            return [item for item in ast.walk(node) if any('project_context' in name for name in names(item))]
+
+        getattrs = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == '__getattr__']
+        self.assertEqual(len(getattrs), 1)
+        self.assertEqual(len(imports(tree)), 1)
+        self.assertEqual(imports(getattrs[0]), imports(tree))
+
     def test_a_module_taken_out_of_the_real_map_fails(self):
         data = copy.deepcopy(self.package_map)
         data['version'] = 1
@@ -279,6 +412,64 @@ class RealRepository(unittest.TestCase):
             done = run_script('--map', str(map_file))
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn('module common is in no package', done.stderr)
+
+
+class MutatedCopy(unittest.TestCase):
+    """The real package, map and knowledge records in a temporary directory, with one change each."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix='skillsync-graph-')
+        self.addCleanup(directory.cleanup)
+        self.repo = Path(directory.name)
+        for name in (PACKAGE, 'docs/domain', 'docs/lessons'):
+            shutil.copytree(ROOT / name, descend(self.repo, name), ignore=shutil.ignore_patterns('__pycache__'))
+        descend(self.repo, 'scripts').mkdir()
+        shutil.copyfile(ROOT / 'scripts' / 'packages.yaml', descend(self.repo, 'scripts/packages.yaml'))
+
+    def run_copy(self):
+        return run_script('--repo', str(self.repo), '--json')
+
+    def module(self, name):
+        return descend(self.repo, f'{PACKAGE}/{name}.py')
+
+    def append(self, name, text):
+        with self.module(name).open('a', encoding='utf-8') as handle:
+            handle.write(text)
+
+    def failed(self, *messages):
+        done = self.run_copy()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        for message in messages:
+            self.assertIn(message, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_the_copy_itself_passes(self):
+        done = self.run_copy()
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_an_upward_import_in_a_kernel_module_fails(self):
+        self.append('fsutil', '\nfrom . import layers\n')
+        self.failed('strict package kernel: fsutil imports layers (generator)')
+
+    def test_a_lazy_upward_import_in_a_kernel_module_fails(self):
+        self.append('fsutil', '\n\ndef _mutation():\n    from . import layers\n')
+        self.failed('strict package kernel: fsutil imports layers (generator) lazily')
+
+    def test_project_context_imported_with_common_fails(self):
+        original = self.module('common').read_text(encoding='utf-8')
+        for form, text in (('plain', '\nfrom . import project_context\n'),
+                           ('try', '\ntry:\n    from . import project_context\nexcept ImportError:\n    pass\n')):
+            with self.subTest(form=form):
+                self.module('common').write_text(original + text, encoding='utf-8')
+                report = self.failed('strict package kernel: common imports project_context (generator)')
+                self.assertEqual(report['compat'], [])
+
+    def test_an_exception_whose_edge_is_gone_fails(self):
+        text = self.module('common').read_text(encoding='utf-8')
+        line = '        from . import project_context\n'
+        self.assertEqual(text.count(line), 1)
+        self.module('common').write_text(text.replace(line, '        project_context = None\n'), encoding='utf-8')
+        self.failed('compat entry common -> project_context matches no upward edge')
 
 
 if __name__ == '__main__':

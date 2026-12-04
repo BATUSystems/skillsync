@@ -4,7 +4,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from .common import emit, load_layer_project, matches, project_file, workflow_config
+from .common import emit, matches, project_file, workflow_config
+from .project_context import load_layer_project
 from .layers import add_layer_argument
 from .fsutil import ensure_dir
 from .quality import plan_validation, run_validation

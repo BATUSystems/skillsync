@@ -195,7 +195,7 @@ def notice(command, path_argument, argv, environ=None):
         root = _project_root(path_argument)
         if root is None or _declared_skills_present(root) is not False:
             return None
-        from .common import load_layer_project
+        from .project_context import load_layer_project
         _root, manifest, layerset = load_layer_project(root)
         text = note(linkage_status(root, manifest, layerset))
     except Exception:   # noqa: BLE001 - a hint on stderr must never break or slow a command that works

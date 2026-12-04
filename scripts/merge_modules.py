@@ -9,7 +9,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
   changed      the test file itself is added or modified;
   import       the test imports (statically, `import`/`from`, absolute or relative, also inside functions) a changed module
                of the product (`skillsync_workflow`), of `scripts/` or a changed helper in `tests/`, directly or through
-               other modules (reverse closure over the import graph);
+               other modules (reverse closure over the import graph); `importlib.import_module('.x', __package__)` written with a literal
+               name counts as an import (the standalone prototype server loads its siblings so);
   path         a string in the test names a changed file (`skillsync_workflow/status.py`, or `status.py` next to
                `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess;
   literal      a string literal on an added or removed line of a changed product file (messages: at least 12 characters and
@@ -22,8 +23,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                such as `expected`, or its directory unless the directory name is generic: GENERIC_DIRS);
   expected     any file of `skillsync_workflow/` changed and the test reads `expected*` fixtures (their content mirrors the product output);
   unparsable   the test file does not parse - selected for safety;
-  artefact     a file that feeds the artefacts `skillsync link` generates changed (ARTEFACT_SOURCES: the generator `cli.py`/`layers.py`/`guardhook.py` and the helpers
-               it uses for file bytes and the task command, the library hooks, instructions, skills, agents): the tests that run `link` through
+  artefact     a file that feeds the artefacts `skillsync link` generates changed (ARTEFACT_SOURCES: the generator `cli.py`/`layers.py`/`guardhook.py`, the modules
+               on the path of `link` (`machine_config`, `locks`, `project_context`) and the helpers it uses for file bytes and the task command, the library hooks, instructions, skills, agents): the tests that run `link` through
                a subprocess and compare its output (ARTEFACT_TESTS: a baseline, tracked links) name no product file, so no other rule sees them;
   engine       the engine of the prototypes or its copy in the fixtures changed (ENGINE_SOURCES): the test that compares the copy with the library source
                (ENGINE_TESTS); it only compares when `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` is set, so selecting it without the variable prints a warning on stderr;
@@ -31,8 +32,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                (SKILL_TESTS), name no changed file, so no other rule sees them;
   guard        the fixed guard set (GUARDS below), always.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
-Deleted or renamed product modules select the tests that import or name them. Limits: dynamic imports and commands named only by a string (`skillsync status`) are not seen except through the `path`,
-`literal` and `expected` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
+Deleted or renamed product modules select the tests that import or name them. Limits: other dynamic imports (a name or package from a variable, an absolute name) and commands named only by a string
+(`skillsync status`) are not seen except through the `path`, `literal` and `expected` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
 the full suite before a release.
 Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision). Standard library only."""
 import argparse
@@ -59,7 +60,8 @@ GUARDS = ('test_skillsync_repo_hygiene', 'test_skillsync_packaging', 'test_skill
 # Sources of the generated `link` artefacts and the tests that run `link` through a subprocess and compare its output (a baseline, tracked links):
 # they name no product file, so the import/path/literal rules see them only by accident.
 ARTEFACT_SOURCES = ('skillsync_workflow/cli.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/common.py',
-                    'skillsync_workflow/selfcmd.py', 'skillsync_workflow/fsutil.py', 'skillsync_workflow/pathfmt.py', 'library/hooks/',
+                    'skillsync_workflow/selfcmd.py', 'skillsync_workflow/fsutil.py', 'skillsync_workflow/pathfmt.py', 'skillsync_workflow/machine_config.py',
+                    'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py', 'library/hooks/',
                     'library/instructions/', 'library/skills/', 'library/agents/')
 ARTEFACT_TESTS = ('test_skillsync_layers_equivalence', 'test_skillsync_worktree_links')
 # The engine of the prototypes: its copy in the fixtures must equal the library source, and the freshness test compares them only when it is told where the source is.
@@ -142,6 +144,19 @@ def internal_modules(repo):
     return found
 
 
+def sibling_load(node):
+    """`x` of a call written `importlib.import_module('.x', __package__)`, else None (a name or package from a variable gives nothing)."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'import_module'
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == 'importlib' and node.args):
+        return None
+    name = node.args[0]
+    package = node.args[1] if len(node.args) > 1 else next((item.value for item in node.keywords if item.arg == 'package'), None)
+    if not (isinstance(name, ast.Constant) and isinstance(name.value, str) and isinstance(package, ast.Name) and package.id == '__package__'):
+        return None
+    tail = name.value[1:]
+    return tail if name.value.startswith('.') and tail and not tail.startswith('.') else None
+
+
 def imports_of(tree, own, modules, is_package=False):
     """`(resolved, raw)`: internal modules imported by a parsed file and every dotted name it mentions
     (own = its dotted name, for relative imports; is_package = the file is an `__init__.py`)."""
@@ -161,6 +176,8 @@ def imports_of(tree, own, modules, is_package=False):
             if base:
                 names.add(base)
             names.update((base + '.' + alias.name) if base else alias.name for alias in node.names)
+        elif package and sibling_load(node):
+            names.add(package + '.' + sibling_load(node))
     expanded = set()
     for name in names:  # `import a.b.c` also runs a and a.b
         parts = name.split('.')

@@ -9,7 +9,8 @@ import yaml
 from . import layers as _layers
 from .common import (CONDITIONAL_SKILL_ALIASES, LEGACY_WORKFLOW_SKILL, REMOVED_SKILL_ALIASES, WORKFLOW_SKILL,
                      add_project_arguments, config_file, read_machine_config_yaml,
-                     expand_project_skills, load_layer_project, redact, require_layerset, strings)
+                     expand_project_skills, redact, require_layerset, resolve_profile_skills, strings)
+from .project_context import load_layer_project
 from .pathfmt import posix
 
 SCOPES = ('org', 'client', 'project', 'tech', 'workflow', 'tool', 'personal')
@@ -316,7 +317,6 @@ def _skill_references(library, name):
 
 def skills_list(root, manifest, library, statuses=SKILL_STATUSES):
     """Read-only per-project skill view: membership from expand_project_skills, metadata from the library catalog."""
-    from .maintenance import resolve_profile_skills
     wanted = tuple(statuses)
     if not wanted or any(item not in SKILL_STATUSES for item in wanted):
         raise ValueError('status must be a comma list of: ' + ', '.join(SKILL_STATUSES))

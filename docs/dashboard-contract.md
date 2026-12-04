@@ -47,7 +47,7 @@ projektu lub przebiegu). Raport komend zapisujących i `metrics --json` to JSON 
   `BLOCKED`.
 - `--expect-plan-state <status>` (tylko `CP`/`READY`; `draft`, `approved`, `in_progress`, `done` albo `archived`): zapis odczytuje status planu przebiegu pod tą samą blokadą pliku, co zapis, porównuje go z podanym przed testem duplikatu i odmawia (kod `2`, `status: BLOCKED`, dodatkowe pole raportu `code: plan_state_changed`, nic nie zapisane), gdy status jest inny albo nieznany (brak planu z `Przebieg:`, brak linii `Status:`, status spoza listy, plan ponad limit rozmiaru). Komunikat: `approvals record: plan state changed (expected <X>, current <Y>); consent not recorded`, `<Y>` = `unknown` przy nieznanym. Zapisany wpis ma `planState` równy podanemu. Wartość spoza listy, flaga ze słowem GO i flaga razem z jawnym `plan_state` (API) to zwykłe `BLOCKED` bez `code`. Odmowa z powodu rozmiaru pliku albo zajętej blokady poprzedza porównanie i też nie ma `code`. Serwer wywołuje tę samą funkcję (`expect_plan_state`), zob. `POST /api/approve`.
 - Blokada: blokada systemowa na pliku `approvals.jsonl.lock` w katalogu przebiegu (`fcntl.flock` na POSIX,
-  `msvcrt.locking` na Windows), ta sama implementacja (`prototype_server.FileLock`) co blokady pliku pytań, komentarzy
+  `msvcrt.locking` na Windows), ta sama implementacja (`locks.FileLock`; `prototype_server.FileLock` to ten sam obiekt) co blokady pliku pytań, komentarzy
   i użytkowników serwera prototypów. Nie ma pojęcia „porzuconej” blokady ani jej przejmowania: o zajętości decyduje
   jądro, a zakończenie procesu (także awaria) zwalnia blokadę. Plik `.lock` jest tymczasowy: zapis usuwa go jeszcze
   pod blokadą, a kolejny pisarz sprawdza po `flock`, że ścieżka nadal wskazuje plik, który zablokował (inaczej

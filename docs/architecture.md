@@ -11,6 +11,10 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/` | pakiet generatora: polecenia (`cli.py`: synchronizacja `link`, `instructions`, `push`, `pull`, `watch`, warstwy `layers`, strażnik `leakcheck`, `leakguard`) i komendy workflow (`doctor`, `route`, `validate`, `smart-test`, `checkpoint`, `prototype` i inne); punkt wejścia pakietu `skillsync` i `python -m skillsync_workflow` |
 | `skillsync` | wrapper w korzeniu repo: uruchamia pakiet z checkoutu |
 | `skillsync_workflow/selfcmd.py` | `self_argv()`: polecenie, którym Skillsync wywołuje sam siebie w zapisywanych artefaktach (`[python, <checkout>/skillsync]` albo `[python, -P, -m, skillsync_workflow]`) |
+| `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`); `load_layer_project` i `as_layerset` oddaje leniwie przez `__getattr__` (przestarzałe, do 2.7.0) |
+| `skillsync_workflow/machine_config.py` | jądro: ścieżka configu maszyny (`config_path`, strażnik `SKILLSYNC_FORBID_REAL_CONFIG`), `LayerError` i wspólna flaga `--layer` (`add_layer_argument`); tylko biblioteka standardowa |
+| `skillsync_workflow/locks.py` | jądro: `FileLock`, `retry_transient`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`; tylko biblioteka standardowa, składnia Pythona 3.8; źródło bloku, który serwer prototypów ma w kopii samodzielnej ([development](development.md#blok-generowany-blokad)) |
+| `skillsync_workflow/project_context.py` | generator: projekt z jego warstwami, `load_layer_project` (manifest + `LayerSet`) i `as_layerset` |
 | `skillsync_workflow/dashboard.py` | stan projektu jako kontrakt JSON `schema: 1` (`dashboard show`, `dashboard metrics`) i polecenia `dashboard`; tylko odczyt, bez zapisu zgód; kontrakt: [dashboard-contract](dashboard-contract.md) |
 | `skillsync_workflow/plan_format.py`, `data/plan-template.{pl,en}.md` | reguły formatu planu F1–F6 jako czysta funkcja (tekst → lista naruszeń, na tych samych parserach co strona statusu) i szablony `plan new`; komendy [plan new i plan check](cli.md#plan-new-i-plan-check) |
 | `skillsync_workflow/status.py` | raport `status`, tworzenie i kontrola planu (`plan new`, `plan check`), zmiana linii `Status:` (`plan`/`spec approve`) i zgody: `approvals wait` oraz `approvals record`, którego jedyny zapis `status.record_approval` woła też serwer dashboardu |
@@ -28,6 +32,20 @@ i kto jest jego właścicielem.
 | usługa watch | ciągła synchronizacja po zmianach w warstwach; szczegóły usługi per system: [installation](installation.md) |
 | `skillsync-ctl` | sterowanie usługą watch na Linuksie (`start`, `stop`, `restart`, `enable`, `disable`, `status`, `logs`); dostępne tylko w checkoucie repo |
 | `skillsync-windows.ps1` | pomocniczy skrypt dla Windows: uruchamia `skillsync link` przez wrapper z checkoutu, więc warstwy obsługuje sam generator; dostępny tylko w checkoucie repo |
+
+### Granice modułów
+
+Moduły `skillsync_workflow` są przypisane do pakietów logicznych w `scripts/packages.yaml`, od góry: `kernel` (jądro), `security`,
+`generator`, `workflow`, `testing`, `prototypes`, `dashboard`, `cli`. Moduł importuje swój pakiet i pakiety wyżej na tej liście;
+import niżej to krawędź łamiąca, którą raportuje `scripts/import_graph.py`.
+
+- Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
+  (kod `1` przy krawędzi). Jedyny wyjątek to wpis `compat` w mapie: `common` → `project_context`, odroczony import w `common.__getattr__`.
+- Moduł `prototype_server.py` nie jest w jądrze: jest samodzielny (Python 3.8, sama biblioteka standardowa, działa po skopiowaniu
+  jednego pliku). Blokady bierze z `locks.py` w pakiecie, a w kopii samodzielnej z bloku wygenerowanego z `locks.py`.
+- Stan łącza logowania (`link_*`) i `WRITING_MARKER` zostają w `prototype_server.py`; `layers`, `boundary`, `feedback`,
+  `milestone_tracker`, `status` (przez `_lock_module`) i `test_events` biorą blokady z `locks`, nie z serwera prototypów.
+- Zasady i kroki przy zmianie jądra: [development](development.md#jądro-bez-zależności-w-górę-strict-kernel).
 
 Pełną listę komend (m.in. `agent-run`, `review-round`, `resources`, `plan-fresh`, `feedback`, `test-run`, `completion`) opisuje [cli](cli.md).
 
@@ -298,6 +316,8 @@ Oba klucze są opt-in (domyślnie `false`). Bez nich `link` nie zapisuje ani nie
 
 Komenda `prototype` tworzy klikalne prototypy HTML w repo projektu. Serwer wspólnych komentarzy jest samodzielnym modułem
 bez zależności od PyYAML i bez importów z generatora. Kierunek zależności: moduł prototypów korzysta z serwera, nigdy odwrotnie.
+Blokady plików serwer bierze z jądra (`locks.py`), gdy działa w pakiecie; jako pojedynczy plik ma ich kopię w bloku generowanym
+(`scripts/sync_proto_locks.py`, test równości). Szczegóły: [development](development.md#blok-generowany-blokad).
 Ten sam serwer obsługuje pytania do eksperta: klasa `QuestionsStore` (dziennik `<root>/<slug>/questions.json`, jeden na przebieg, ta sama blokada
 pliku i zapis atomowy co `comments.json`; `PrototypeApp.questions_store(slug)` daje magazyn przebiegu), trasy `/_api/v1/questions*` i
 `/_api/v1/prototypes/<slug>/questions*`, strona `/_experts` i `/_experts/<slug>`; po stronie generatora `prototype question …` (`prototype.py`)

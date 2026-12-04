@@ -15,7 +15,7 @@ from pathlib import Path
 
 import yaml
 
-from . import i18n
+from . import i18n, machine_config
 from .common import read_yaml
 
 DEFAULT_SUBAGENTS = 5
@@ -32,9 +32,8 @@ def _is_int(value):
 
 
 def _config_file():
-    """The machine config path of the rest of the generator (`layers.config_path`): one place that a guard of the tests can hook into."""
-    from . import layers   # lazy: `resources` and the hooks do not need the layers module to be imported
-    return layers.config_path()
+    """The machine config path of the rest of the generator (`machine_config.config_path`): one place that a guard of the tests can hook into."""
+    return machine_config.config_path()
 
 
 def check_level(raw, label, lang='en'):

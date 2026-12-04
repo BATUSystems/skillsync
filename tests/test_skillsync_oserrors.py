@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from skillsync_workflow import common, dashboard, dashboard_attach, dashboard_detach, dashboard_http, dashboard_token  # noqa: E402
-from skillsync_workflow import prototype, status, winacl  # noqa: E402
+from skillsync_workflow import project_context, prototype, status, winacl  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tests.test_skillsync_prototype import PrototypeFixture  # noqa: E402
@@ -294,8 +294,9 @@ class DashboardCommands(Assertions, WorkflowFixture):
         return SimpleNamespace(path=str(self.root), json=True, **extra)
 
     def test_url(self):
-        with mock.patch.object(common, 'load_layer_project', side_effect=denied(SECRET)):
+        with mock.patch.object(project_context, 'load_layer_project', side_effect=denied(SECRET)) as load:
             code, report = emitted(lambda: dashboard_token.url_command(self.args(language=None, port=None, host=None, layers=None)))
+        load.assert_called_once()
         self.assertEqual((code, report['code']), (2, 'invalid_project'), report)
         self.assert_translated(report['reason'])
 

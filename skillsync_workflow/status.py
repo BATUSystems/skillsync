@@ -1637,11 +1637,11 @@ def _head_sha(root):
 
 
 def _lock_module():
-    """The prototype server module (imported on first use: ~0.3 s, and only a consent write needs it). Its `FileLock` is
-    the one system lock (`flock`; `msvcrt.locking` on Windows) shared with the questions store, comments and users files;
-    importing it opens no port, reads no configuration and changes no signal handler."""
-    from . import prototype_server
-    return prototype_server
+    """The module of the file locks (`locks`, imported on first use: only a consent or plan status write needs it). Its `FileLock`
+    is the one system lock (`flock`; `msvcrt.locking` on Windows) shared with the prototype server (questions store, comments and
+    users files); importing it opens no port, reads no configuration and changes no signal handler."""
+    from . import locks
+    return locks
 
 
 def _approval_entries(path):
