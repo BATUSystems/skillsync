@@ -27,6 +27,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   a `RUN=` line), masked and kept to one line. It carries `w toku:`, `czeka:`, `eta:` and `trwa:` over from the last entry unless the note has
   its own, and takes the step of a `PASS` off `w toku:`. Without `--note`, a hint on stderr says when the log is missing, unread or older
   than 30 minutes (not with `--final`). Exit codes and the JSON answer are unchanged.
+- **`plan-fresh` reports the state of the run log** with three non-blocking findings: `checkpoints-missing` (a checkpoint record but no
+  `checkpoints.md`), `checkpoints-unreadable` (the file cannot be read, or has unread lines and no entry) and `checkpoints-silent` (nothing
+  for more than 35 minutes and no open sub-agent run younger than 90 minutes). They need an `in_progress` plan with an open step and activity within 6 hours, and
+  are silent while the session waits for a human. The `PostToolUse` reminder of `check-closure.py` adds them once per session, code and
+  plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
 
 ### Changed
 

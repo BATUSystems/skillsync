@@ -20,6 +20,17 @@ Informational, never blocking, one finding per plan and code (count + the first 
 - `idle-capacity`: at least two `[ ]` steps of the first phase that has open steps are not in `w toku:` and `resources` allows
 at least one more sub-agent (the readiness of the steps is judged by the orchestrator: dependencies are not parsed).
 
+The state of the log itself (never blocking, `step` is '', once per run id; not repeated by `doctor`). They need an `in_progress` plan with an
+open `[ ]` step and evidence of activity (a checkpoint record `<run-id>.json`/`<run-id>.<n>.json` or a `checkpoints.md`) not older than 6 hours:
+- `checkpoints-missing`: the run has a record, but no run directory (`<id>`, `<id>.<package>`) has a `checkpoints.md`.
+- `checkpoints-unreadable`: a `checkpoints.md` exists and cannot be read (a link, not a regular file, `OSError`), or the newest one has
+  unread lines and not a single entry (`RUN=` and headings alone are not that).
+- `checkpoints-silent`: the file is readable, the newer of (file, record) is more than 35 minutes old (`dashboard.SILENCE_MIN`) and no run
+  directory has an open `agent-run` younger than `resources.STALE_MINUTES`.
+All three are silent while the session waits for a human, by the rule of the status page (`dashboard.waiting_items`): `czeka:` in the newest
+checkpoint line, `Status: ... czeka na` of the plan or its spec, open blocking questions to an expert. Record files of a package
+(`<id>.<package>.json`) are not read.
+
 Window: a line of `checkpoints.md` counts when the file is newer than the plan file (the orchestrator saw the state after the last edit
 of the plan) and not older than 6 hours (the lines have only `HH:MM`, so the file time stands in for the date). The events of
 `agents.jsonl` (ISO with a zone) obey the same two conditions. Ids outside the steps of the plan are ignored. Plans with letter-only ids
@@ -51,6 +62,7 @@ NOTE_HINT_AGE_S = 30 * 60   # `checkpoint` without `--note` says so when `checkp
 BLOCKING = ('step-reported-unchecked', 'step-running-unmarked')
 STEP_ID_CODES = ('step-id-unparsed', 'checkpoint-id-skipped', 'checkpoint-id-unknown')
 DOCTOR_CODES = STEP_ID_CODES + ('checkpoint-line-unreadable',)   # the non-blocking findings `doctor` repeats
+# `checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent` (see above) are for the reminder of the hook only, not in `DOCTOR_CODES`
 # a commit sha inside an element of `zrobione:`: 7-40 hex characters, at least one letter a-f, word boundaries (a plain number is not a sha)
 SHA_IN_TEXT = re.compile(r'(?<![0-9A-Za-z])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9A-Za-z])')
 
@@ -190,20 +202,112 @@ def _run_directories(root, run_id):
             if (item.name == run_id or item.name.startswith(run_id + '.')) and item.is_dir() and not item.is_symlink()]
 
 
-def _newest_checkpoints(directories):
-    """`(text, mtime)` of the `checkpoints.md` with the newest mtime of the directories, or `(None, None)`."""
-    best = (None, None)
+def _run_logs(directories):
+    """`[(text, mtime, directory name)]` of the `checkpoints.md` of the directories that have one. `text` None: it exists and cannot be read
+    (a link, not a regular file, `OSError`); `mtime` is None when even its `lstat` fails."""
+    logs = []
     for directory in directories:
         path = directory / 'checkpoints.md'
+        text = stamp = None
         try:
-            if path.is_symlink() or not path.is_file():
-                continue
-            stamp = path.stat().st_mtime
-            if best[1] is None or stamp > best[1]:
-                best = (dashboard.read_text(path), stamp)
-        except OSError:
+            info = path.lstat()
+            stamp = info.st_mtime
+            if stat.S_ISREG(info.st_mode):
+                text = dashboard.read_text(path)
+        except (FileNotFoundError, NotADirectoryError):
             continue
-    return best
+        except OSError:
+            pass
+        logs.append((text, stamp, directory.name))
+    return logs
+
+
+def _newest_checkpoints(logs):
+    """`(text, mtime, directory name)` of the readable log of `_run_logs` with the newest mtime, or three times None."""
+    return max((item for item in logs if item[0] is not None), key=lambda item: item[1], default=(None, None, None))
+
+
+def _log_name(directory_name):
+    """The path of a log for a `detail`: the name of the run directory comes from the disk, so only the characters of a run id stay."""
+    return f".skillsync/runs/{re.sub(r'[^A-Za-z0-9_.-]', '?', directory_name)[:80]}/checkpoints.md"
+
+
+def _has_live_run(directories, now):
+    """Is there an open `agent-run` that is not abandoned (younger than `resources.STALE_MINUTES`)."""
+    for directory in directories:
+        try:
+            opened = agent_runs.open_runs(agent_runs.read_events(directory))
+        except (OSError, ValueError):
+            continue
+        for item in opened.values():
+            started = dashboard.parse_iso(item.get('t')) if isinstance(item.get('t'), str) else None
+            if started is not None and now - started.timestamp() <= resources.STALE_MINUTES * 60:
+                return True
+    return False
+
+
+def _log_state(directories, logs, records, now):
+    """`(code, detail, extra fields)` of the log of one run (see the module description), or None. The detail quotes no line of the log."""
+    recorded = dashboard.newest_record(records)
+    stamps = [stamp for stamp in [recorded, *(item[1] for item in logs)] if stamp is not None]
+    if not stamps or now - max(stamps) > WINDOW_HOURS * 3600:
+        return None
+    age = now - max(stamps)
+    if not logs:
+        return ('checkpoints-missing', f'the run has a checkpoint record ({max(int(age // 60), 0)} min ago) but no checkpoints.md; '
+                'add --note "..." to `skillsync checkpoint`', {})
+    broken = next((name for text, _stamp, name in logs if text is None), None)
+    if broken is not None:
+        return ('checkpoints-unreadable', f'{_log_name(broken)} cannot be read (a link, not a regular file or no access); '
+                'make it a readable regular file', {})
+    text, _stamp, name = _newest_checkpoints(logs)
+    unread = dashboard.unread_checkpoint_lines(text)
+    if unread and not dashboard.parse_checkpoints(text)[1]:
+        return ('checkpoints-unreadable', f'{_log_name(name)} has {len(unread)} unread line(s) and no entry; '
+                'write `- HH:MM done: …; in progress: …`', {'count': len(unread)})
+    if age > dashboard.SILENCE_MIN * 60 and not _has_live_run(directories, now):
+        return ('checkpoints-silent', f'no report of the run for {int(age // 60)} min (checkpoints.md and checkpoint records) and no open '
+                'sub-agent run; add --note "..." to `skillsync checkpoint`', {})
+    return None
+
+
+def _waits_for_human(root, plan_text, logs, expert):
+    """Does the status page say that the session waits for a human (`dashboard.waiting_items`)."""
+    status, status_text = dashboard.doc_status(plan_text)
+    _title, fields = dashboard.parse_header(plan_text)
+    spec = None
+    path = dashboard.resolve_doc(root, dashboard.first_token(fields.get('spec')))
+    if path is not None:
+        try:
+            spec_status, spec_status_text = dashboard.doc_status(dashboard.read_text(path, dashboard.HEADER_BYTES))
+            spec = {'status': spec_status, 'statusText': spec_status_text}
+        except OSError:
+            pass
+    text = _newest_checkpoints(logs)[0]
+    items = dashboard.parse_checkpoints(text)[1] if text is not None else []
+    return bool(dashboard.waiting_items({'checkpoints': items[-1:]}, spec, {'status': status, 'statusText': status_text}, None,
+                                        expert=expert))
+
+
+def _log_state_findings(root, open_plans, now):
+    """At most one finding about the log per run id; `open_plans`: `{run id: [(label, plan text)]}` of the `in_progress` plans with an open step."""
+    found, listed, expert = [], None, None
+    for run_id, plans in open_plans.items():
+        try:
+            listed = listed or dashboard.record_files(root)
+            directories = _run_directories(root, run_id)
+            logs = _run_logs(directories)
+            state = _log_state(directories, logs, dashboard.run_records(root, run_id, listed), now)
+            if state is None:
+                continue
+            expert = expert if expert is not None else dashboard.build_expert_questions(root)
+            if any(_waits_for_human(root, text, logs, expert) for _label, text in plans):
+                continue
+        except Exception:   # noqa: BLE001 - this reminder never costs the other findings of `analyze`
+            continue
+        code, detail, extra = state
+        found.append({'code': code, 'plan': plans[0][0], 'step': '', 'blocking': False, 'detail': detail, **extra})
+    return found
 
 
 def analyze(root, now=None, allowed=None):
@@ -211,7 +315,7 @@ def analyze(root, now=None, allowed=None):
     stamp = datetime.now().astimezone().timestamp() if now is None else now
     findings, idle, plans = [], {'allowed': None, 'steps': [], 'plan': None}, []
     limit = timedelta(hours=WINDOW_HOURS).total_seconds()
-    entries, run_steps = [], {}
+    entries, run_steps, open_plans = [], {}, {}
     for path, text, plan_mtime in _plans(root):
         status, _ = dashboard.doc_status(text)
         run = tokens.RUN_LINE.search(text[:4000])
@@ -219,6 +323,8 @@ def analyze(root, now=None, allowed=None):
             continue
         steps = plan_steps(text)
         entries.append((path, plan_mtime, run.group(1), steps, dashboard.plan_step_gaps(text)))
+        if any(not item['done'] for item in steps):
+            open_plans.setdefault(run.group(1), []).append((f'docs/plans/{path.name}', text))
         run_steps.setdefault(run.group(1), set()).update(item['id'] for item in steps)
     reported_runs = set()   # the findings about the newest checkpoint line belong to the run: they are given once, with the first plan of it
     checked_runs = set()
@@ -236,7 +342,7 @@ def analyze(root, now=None, allowed=None):
         def fresh(moment):
             return moment >= int(plan_mtime) and stamp - moment <= limit
 
-        checkpoints, ck_mtime = _newest_checkpoints(directories)
+        checkpoints, ck_mtime, _directory = _newest_checkpoints(_run_logs(directories))
         if checkpoints is not None and run_id not in checked_runs:   # any age: the page ignores these lines for as long as they are there
             checked_runs.add(run_id)
             unread = dashboard.unread_checkpoint_lines(checkpoints)
@@ -288,6 +394,7 @@ def analyze(root, now=None, allowed=None):
                         idle = {'allowed': free, 'steps': candidates, 'plan': label}
                         findings.append({'code': 'idle-capacity', 'plan': label, 'step': ', '.join(candidates), 'blocking': False,
                                          'detail': f'free capacity: {free} sub-agents; check whether the steps {", ".join(candidates)} can run in parallel'})
+    findings.extend(_log_state_findings(root, open_plans, stamp))
     return {'schema': SCHEMA, 'plans': plans, 'findings': findings, 'blocking': any(item['blocking'] for item in findings), 'idle': idle}
 
 
@@ -332,7 +439,8 @@ def step_id_findings(root):
 def render(report):
     if not report['findings']:
         return 'plan-fresh: no findings'
-    return '\n'.join(f"{'BLOCK' if item['blocking'] else 'info '} {item['code']} {item['step']}: {item['detail']}" for item in report['findings'])
+    return '\n'.join(f"{'BLOCK' if item['blocking'] else 'info '} {' '.join(filter(None, (item['code'], item['step'])))}: {item['detail']}"
+                     for item in report['findings'])
 
 
 def plan_findings(root):

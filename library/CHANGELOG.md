@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Hook `check-closure.py` (`PostToolUse`):** the reminder also says when the log of a run is missing, unreadable or silent (`checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent` of `plan-fresh`), once per session, code and plan; the `Stop` hook does not use them. It needs the generator of this release and `skillsync link`.
 - **Skill `feature` (`references/plan-details.md`), PL and EN:** steps that change the same file are planned as `inline` or one `group:<id>`; a change of `Exec` during execution is written into the step row, with the reason, before its code; the independent review stays (CORE-2700-AGENTNET retro P1).
 - **Skill `feature` (`references/prepush-matrix.md`), PL and EN:** every test run on Windows, also a targeted one and one from a custom script, sets `PYTHONUTF8=1` as CI does and writes the value into the first lines of the log (CORE-2600-PROGRESSPARSE retro P1).
 - **Skill `skillsync`, PL and EN:** `plan-fresh` has the code `checkpoint-line-unreadable` (lines of `checkpoints.md` that the status page does not read); it needs the generator of this release.

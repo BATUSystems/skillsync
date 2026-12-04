@@ -15,7 +15,11 @@ nieparsowalny wynik = pominiecie. Caly hook (git i CLI) ma wspolny termin monoto
 Kanal widoczny dla modelu: to samo zdarzenie `PostToolUse` (wpis z matcherem `Agent|Task`, timeout 5 s, termin NUDGE_BUDGET 3 s; rozpoznane po
 `hook_event_name` ze stdin) wypisuje na stdout jeden JSON `hookSpecificOutput.additionalContext` z tym samym przypomnieniem o wolnej pojemnosci i
 liniami o nieaktualnosci planu. Raz na (sesje, odcisk) w osobnej przestrzeni znacznikow (`nudge-`), nigdy exit 2; cisza bez planu, w podagencie
-(`agent_id` w stdin), przy bledzie, bez `--cli` i po terminie."""
+(`agent_id` w stdin), przy bledzie, bez `--cli` i po terminie.
+
+Do tego samego JSON trafiaja stany dziennika przebiegu (`checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent`; w `plan-fresh`
+`blocking: false`): jedna linia na znalezisko, raz na (sesje, kod, plan), bez tresci linii dziennika (co najwyzej ich liczba). Czekanie na
+czlowieka wycisza je juz `plan-fresh`; hak Stop ich nie czyta, wiec nigdy nie blokuja."""
 import datetime
 import hashlib
 import json
@@ -418,6 +422,25 @@ def nudge_fresh_lines(data, owner):
     return lines
 
 
+CHECKPOINT_HINTS = {
+    'checkpoints-missing': 'checkpoint records but no checkpoints.md: add --note "..." to `skillsync checkpoint`',
+    'checkpoints-unreadable': 'checkpoints.md cannot be read or has no readable entry: fix the file, entries are `- HH:MM text`',
+    'checkpoints-silent': 'no report of the run for over 35 minutes: add --note "..." to `skillsync checkpoint`',
+}
+
+
+def nudge_checkpoint_lines(data, owner):
+    """Linie o stanie dziennika przebiegu (nieblokujace): raz na (sesje, kod, plan); z danych tylko kod, plan i liczba linii."""
+    lines = []
+    for item in data['findings']:
+        code, plan, count = item.get('code'), str(item.get('plan', '')), item.get('count')
+        if len(lines) >= 8 or not isinstance(code, str) or code not in CHECKPOINT_HINTS or not unseen(owner, [('nudge-checkpoints', code, plan)]):
+            continue
+        counted = f' [{count} unread line(s)]' if isinstance(count, int) and not isinstance(count, bool) else ''
+        lines.append(f'run log: {code} ({clean_text(plan, 80)}){counted}: {CHECKPOINT_HINTS[code]}')
+    return lines
+
+
 def freshness_lines(data, owner):
     """Blokujace linie planu nieaktualnego (raz na odcisk listy w sesji); pusta lista = nie blokujemy."""
     blocking = [item for item in data['findings'] if item.get('blocking') is True and item.get('code') in HINTS]
@@ -449,7 +472,7 @@ def nudge(payload, top, owner):
     data = plan_fresh(top, owner)
     if data is None:
         return 0
-    lines = nudge_fresh_lines(data, owner)
+    lines = nudge_fresh_lines(data, owner) + nudge_checkpoint_lines(data, owner)
     note = idle_note(data, owner, 'nudge-')
     if note:
         lines.insert(0, note)
