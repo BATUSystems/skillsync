@@ -17,6 +17,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
 | `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py` i `sync_proto_i18n.py`) |
+| `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet, pusty, produkt go nie importuje; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
 | `docs/` | dokumentacja użytkownika (ta strona i pozostałe) |
@@ -32,6 +33,41 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
   Po przeniesieniu checkoutu uruchom `skillsync link` w projektach.
 
 Instalacja deweloperska: `uv tool install -e .`. Jeśli `~/.local/bin/skillsync` jest już dowiązaniem, usuń je przed instalacją (inaczej uv odmówi nadpisania), potem sprawdź `which skillsync`.
+
+## Moduł natywny (`rust/`)
+
+`rust/` to osobny pakiet `skillsync-native` z modułem `skillsync_native` (PyO3, abi3 od Pythona 3.11). Moduł jest pusty: sprawdza
+tor budowania przed przeniesieniem pierwszych funkcji do Rusta. Pakiet `skillsync` go nie importuje, nie zależy od niego
+i nie zabiera go do sdist ani koła; do pracy nad generatorem i do testów Rust nie jest potrzebny.
+
+Narzędzia (instalacje w katalogu użytkownika):
+
+| System | Linker i narzędzia systemowe | Rust | Stan opisu |
+|---|---|---|---|
+| Linux | `gcc` albo `clang` z pakietów dystrybucji | `rustup` ≥ 1.28 z pakietu dystrybucji albo ze strony rustup.rs | budowa i import sprawdzone lokalnie |
+| macOS | `xcode-select --install` | `rustup` ze strony rustup.rs | niesprawdzone lokalnie; build sprawdza CI |
+| Windows | Visual Studio Build Tools z „Desktop development with C++” | `rustup-init.exe` ze strony rustup.rs, toolchain MSVC | niesprawdzone lokalnie; build sprawdza CI |
+
+Wersję toolchaina przypina `rust/rust-toolchain.toml`, a `rustup` czyta ten plik tylko od katalogu bieżącego w górę, więc
+polecenia uruchamiaj w `rust/` (`rustup toolchain install` bez nazwy wersji wymaga rustup ≥ 1.28). `maturin` instaluje się
+w wersji z `rust/pyproject.toml`, tu w osobnym venv. Blok dla bash (Linux, macOS):
+
+```bash
+cd rust
+rustup toolchain install                       # wersja z rust-toolchain.toml
+cargo fmt --check && cargo clippy --locked -- -D warnings
+python3 -m venv /tmp/maturin && /tmp/maturin/bin/pip install maturin==1.16.0
+/tmp/maturin/bin/maturin build --release --locked -i python3 --out dist
+python3 -m venv /tmp/native && /tmp/native/bin/pip install dist/*.whl
+/tmp/native/bin/python -I -c 'import skillsync_native'
+```
+
+Na Windows ten sam blok jest przeznaczony dla Git Bash (niesprawdzone lokalnie), z `python` zamiast `python3`, `Scripts/`
+zamiast `bin/` w venv i katalogami venv pod `$TEMP` zamiast `/tmp`. `rust/target/` i `rust/dist/` są ignorowane przez git.
+
+Reguły: `Cargo.lock` jest śledzony, a build idzie z `--locked`; zmiana wersji PyO3, maturina lub toolchaina to jawny commit
+(`tests/test_skillsync_native_scaffold.py` trzyma wartości). Gdy produkt zacznie używać modułu, import musi mieć zapasową
+implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontrola braku importu w tym teście.
 
 ## Testy
 
@@ -272,6 +308,13 @@ Współbieżność: nowy push do PR-a anuluje jego trwające biegi, ale biegi `m
 Wymuszenie przeglądu całego zestawu w PR (poziom `release`): etykieta `ci:full` (dodanie etykiety uruchamia CI ponownie), gałąź o nazwie `release/*` albo ręczny start `workflow_dispatch` na gałęzi. Przed wydaniem zestaw pełny musi przejść (PR wydania idzie z `release/*`). Zestaw `selected` to dolna granica
 (zob. „Zestaw modułów przy scalaniu”): nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy; to, co przepuści, łapie bieg `full` po scaleniu do `main` i nocny.
 Lokalna próba decyzji: `python3 scripts/ci_plan.py --event pull_request --head-ref x --changed docs/cli.md` (bez gita), z gitem: `--base <sha> --head HEAD`. Podział na shardy: `python3 scripts/ci_shards.py --shards 4 --check`.
+
+Workflow `rust-wheel` (`.github/workflows/rust-wheel.yml`) buduje koło modułu natywnego na `ubuntu-latest`, `windows-latest`
+i `macos-latest`: przypięty toolchain, `cargo fmt` i `clippy`, `maturin build`, import tego samego koła na Pythonie 3.11 i 3.13,
+koło jako artefakt na 7 dni. Uruchamia się przy zmianie `rust/**` albo własnego pliku (PR, push do `main`) i na tagu `v*`
+(tagi nie przechodzą przez filtr ścieżek). Nie publikuje, nie dokłada plików do wydania, ma tylko `contents: read` i **nie
+jest wymaganym checkiem**, więc jego czerwony wynik nie blokuje scalenia: trzeba go przeczytać. Sam push gałęzi roboczej go
+nie uruchamia. W `ci` zmiana w `rust/` daje poziom `release` (ścieżka spoza analizy modułów).
 
 Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sprawdza CHANGELOG względem tagu i instalację z tagu na trzech systemach (`uv tool install` z gita, `install.sh` przez `curl | sh`, na Windows `install.ps1` udokumentowaną jedną linią i formą z argumentami). Jego kroków nie da się sprawdzić przed tagiem.
 

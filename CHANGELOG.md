@@ -12,6 +12,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Added
+
+- For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
+  `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
+  required, and `skillsync` does not use the module; installing and running it does not change.
+
 ## [2.5.0] - 2026-12-04
 
 ### Breaking

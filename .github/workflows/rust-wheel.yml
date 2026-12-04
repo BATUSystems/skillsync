@@ -1,0 +1,85 @@
+# Builds the wheel of the optional native module (rust/) and imports it. It only builds: nothing is published, no release asset
+# is attached, and the jobs are not a required check. It runs when rust/ or this file changes and on a version tag (GitHub does
+# not evaluate path filters for tags). The product does not use the module. Guarded by tests/test_skillsync_native_scaffold.py.
+name: rust-wheel
+
+on:
+  pull_request:
+    paths: ['rust/**', '.github/workflows/rust-wheel.yml']
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['rust/**', '.github/workflows/rust-wheel.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-wheel-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  wheel:
+    name: rust-wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pinned toolchain (rust-toolchain.toml)
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          expected=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          actual=$(rustc --version)
+          echo "expected: $expected; actual: $actual"
+          case "$actual" in "rustc $expected "*) ;; *) echo "::error::the pinned toolchain is not active"; exit 1 ;; esac
+      - name: Format and lint
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked -- -D warnings
+      - name: Build the wheel
+        working-directory: rust
+        run: |
+          python -m pip install maturin==1.16.0
+          maturin build --release --locked -i python --out dist
+      - name: Import on Python 3.11
+        working-directory: rust
+        run: |
+          wheels=(dist/*.whl)
+          [ "${#wheels[@]}" = 1 ]
+          case "${wheels[0]}" in *cp311-abi3*) ;; *) echo "::error::not an abi3 wheel: ${wheels[0]}"; exit 1 ;; esac
+          python -m venv "$RUNNER_TEMP/venv-a"
+          if [ "$RUNNER_OS" = Windows ]; then py="$RUNNER_TEMP/venv-a/Scripts/python.exe"; else py="$RUNNER_TEMP/venv-a/bin/python"; fi
+          "$py" -m pip install "${wheels[0]}"
+          "$py" -I -c 'import sys, skillsync_native; assert sys.version_info[:2] == (3, 11); print(sys.version, skillsync_native.__file__)'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Import the same wheel on Python 3.13
+        working-directory: rust
+        run: |
+          wheels=(dist/*.whl)
+          python -m venv "$RUNNER_TEMP/venv-b"
+          if [ "$RUNNER_OS" = Windows ]; then py="$RUNNER_TEMP/venv-b/Scripts/python.exe"; else py="$RUNNER_TEMP/venv-b/bin/python"; fi
+          "$py" -m pip install "${wheels[0]}"
+          "$py" -I -c 'import sys, skillsync_native; assert sys.version_info[:2] == (3, 13); print(sys.version, skillsync_native.__file__)'
+      # Pinned by sha (v7.0.2), like in ci.yml.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-wheel-${{ matrix.os }}
+          path: rust/dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
