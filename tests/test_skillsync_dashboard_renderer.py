@@ -477,6 +477,8 @@ const PAGE_CURRENT = Object.freeze(Object.assign({}, PAGE_FROZEN, {
   approve: '#waitBanner', gates: Object.freeze(['#consentLine', '#waitBanner']), actGates: Object.freeze({ spec: ['spec'], plan: ['plan'], real: ['cp', 'ready'] }),
   // F3.4: the tiles are the checklists of the stages; the bar of the plan stands in the progress row under them.
   realBar: '#acts .progress-row .bar',
+  // F3.5: the tooltip of a step is on the button of its row (the old page keeps it on the row itself).
+  stepTipOf: '.step-btn',
 }));
 const SEL = /[\\/]renderer-1\.\d+\.\d+[\\/]/.test(rendererPath) ? PAGE_FROZEN : PAGE_CURRENT;
 const approveSel = (kind) => `${SEL.approve} button[data-approve="${kind}"]`;
@@ -1303,7 +1305,7 @@ function summary(m) {
       return { hidden: box.hidden, head: m.root.querySelector('[data-result-head]') ? m.root.querySelector('[data-result-head]').textContent : null,
         rest: m.root.querySelector('[data-result-rest]') ? m.root.querySelector('[data-result-rest]').textContent : null, details: m.root.querySelectorAll('#resultBox details').length,
         summary: m.root.querySelector('#resultBox summary') ? text(m.root.querySelector('#resultBox summary')) : null,
-        path: m.root.querySelector('.result-path') ? text(m.root.querySelector('.result-path')) : null, inProgress: m.root.querySelector('#view-progress #resultBox') !== null,
+        path: m.root.querySelector('.result-path') ? text(m.root.querySelector('.result-path')) : null, inProgress: m.root.querySelector('.layout-panel #resultBox') !== null && m.root.querySelector('.layout-panel #resultFold').hidden === m.root.querySelector('#resultBox').hidden,
         glossary: g ? { n: m.root.querySelectorAll('.glossary [data-glossary]').length, keys: m.root.querySelectorAll('.glossary [data-glossary]').__asArray().map((x) => x.getAttribute('data-glossary')),
           summary: text(g.querySelector('summary')), open: g.hasAttribute('open'), first: text(m.root.querySelector('.glossary [data-glossary]')) } : null, b: tags.includes('b') }; };
     s5.result = { long: resOf({ text: longText, path: 'docs/plans/x.md' }), short: resOf({ text: '- a\n- b', path: 'docs/plans/x.md' }), none: resOf(null), absent: resOf(undefined),
@@ -1705,7 +1707,7 @@ function summary(m) {
       feedPlain: text(mfeed.root.querySelectorAll('#feed li')[1].querySelectorAll('span')[1]),
       mounted: m.calls.mountHtml,
       stepTitleNode: li ? li.querySelector('.tt').localName : null, stepTitleText: li ? text(li.querySelector('.tt')) : null,
-      stepTip: li ? li.getAttribute('data-desc-extra') : null,
+      stepTip: li ? (SEL.stepTipOf ? li.querySelector(SEL.stepTipOf) : li).getAttribute('data-desc-extra') : null,
       plainStepText: liPlain ? text(liPlain.querySelector('.tt')) : null,
       waitText: text(wait), waitStrong: wait ? wait.childNodes.map((c) => (c instanceof E ? c.localName : 't')) : null,
       questionMounted: mq.calls.mountHtml.filter((h) => h.indexOf('Czy') === 0),

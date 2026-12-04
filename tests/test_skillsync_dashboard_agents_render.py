@@ -185,9 +185,13 @@ TAIL = r"""
     const ended = withAgents(plan, { running: [], recent: [run({ endedAt: iso(-1), seconds: 600, result: 'PASS' })] });
     const open = (m) => !!m.root.querySelector('#agentsBox details').hasAttribute('open');
     const a = mount(running, { now: base });
-    a.root.querySelector('#agentsBox details').dispatchEvent(new Ev('toggle'));   // what a browser queues for the `open` of the render
+    a.root.querySelector('#agentsBox details').setAttribute('open', '');
+    a.root.querySelector('#agentsBox details').dispatchEvent(new Ev('toggle'));   // a toggle event without a click on the summary
     a.board.update(ended);
     const b = mount(running, { now: base });
+    b.root.querySelector('#agentsBox summary').dispatchEvent(new Ev('click'));   // the user opens it (folded until then)
+    b.board.update(running);
+    res.openedThenClosed = open(b);
     b.root.querySelector('#agentsBox summary').dispatchEvent(new Ev('click'));   // the user closes it (the click comes before the default action: `open` is still set)
     b.board.update(running);
     const bClosed = open(b);
@@ -344,7 +348,8 @@ class AgentsRenderer(unittest.TestCase):
     def test_the_section_rows_bar_and_notes(self):
         sec = self.out["section"]
         self.assertFalse(sec["box"]["hidden"])
-        self.assertTrue(sec["box"]["open"], "open while something runs")
+        self.assertFalse(sec["box"]["open"], "folded until the user opens it (CORE-2700-DASH W3)")
+        self.assertIn("w toku: ", sec["box"]["text"], "the folded summary says how many run")
         self.assertEqual(sec["tag"], "ul")
         self.assertEqual(sec["box"]["rows"], 5)
         first, stale, third, done, missing = sec["rows"]
@@ -473,6 +478,7 @@ class AgentsRendererUfix(AgentsRenderer):
     def test_only_a_click_on_the_summary_is_the_choice_of_the_user(self):
         got = self.out["userChoice"]
         self.assertFalse(got["toggleIsNoChoice"], "the toggle event of the render does not pin the section open")
+        self.assertTrue(self.out["openedThenClosed"], "opened by the click and kept by an update")
         self.assertFalse(got["closedByUserStaysClosed"])
         self.assertTrue(got["openedByUserStaysOpen"])
 

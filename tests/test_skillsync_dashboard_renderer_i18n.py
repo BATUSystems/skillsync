@@ -80,6 +80,9 @@ def run_node(source, payload, timeout=180):
 # ---------------------------------------------------------------------------------------------------------- scenarios
 # CORE-2100: the keys of `ui.ms.*` that the page of a tab (`create`) draws: the package of a plan, the findings without the milestone view and the sentence under
 # the group of the milestone documents. Every other `ui.ms.*` key is of the view `createMilestoneView` (`test_skillsync_milestone_page` reaches each in English).
+# Keys the current renderer no longer asks for, kept because a server sends its `texts` to whatever renderer a host carries: a copy of an older renderer
+# (here: 1.13.0 up to 2.6.x, tile „Akt I”) would fall back to its built-in Polish text on an English page. key -> the parameters that renderer passes.
+COMPAT_KEYS = {"ui.act.title": ("roman",)}
 PAGE_MS_KEYS = frozenset({"ui.ms.planLink", "ui.ms.planChip", "ui.ms.unverifiedTitle", "ui.ms.findingTitle", "ui.ms.docsOther"})
 
 
@@ -443,6 +446,11 @@ JS_TAIL = r"""
     if (sc.act.includes('docs-fail')) actions.loadDoc = () => Promise.reject(new Error('disk gone'));
     const m = mount(json, { now: sc.now, deps, preview: sc.preview, actions, theme: true });
     let snap = dump(m.root) + '\n' + m.calls.titles.join('\n');
+    // CORE-2700-DASH F3.5: the details of every step are on the page after a click on its row (a frozen renderer has no such button: no click)
+    for (let i = 0, n = m.root.querySelectorAll('.step-btn').length; i < n; i++) {
+      m.root.querySelectorAll('.step-btn')[i].click();
+      snap += '\n' + dump(m.root.querySelector('#stepDetail'));
+    }
     if (sc.act.includes('live')) {
       for (const mode of ['live', 'polling', 'down', 'connecting']) { m.board.setLive(mode); snap += '\nLIVE:' + mode + '|' + text(m.root.querySelector('.live-text')) + '|' + m.root.querySelector('#live').getAttribute('data-tip'); }
       snap += '\nHTTP:' + m.board.t('ui.httpError', { status: 502 });
@@ -675,9 +683,19 @@ class EnglishRenderer(unittest.TestCase):
         # `ui.ms.*` other than `PAGE_MS_KEYS` are the texts of the milestone view (`createMilestoneView`, CORE-2100): `test_skillsync_milestone_page` reaches every one in
         # English; the keys of `PAGE_MS_KEYS` are drawn by the page of a tab, so the scenarios here must reach them (`milestone_scenarios`)
         view = {key for key in self.en if key.startswith("ui.ms.")} - PAGE_MS_KEYS
-        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} if not key.startswith(("ui.wt.", "ui.history.")))
+        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} - set(COMPAT_KEYS) if not key.startswith(("ui.wt.", "ui.history.")))
         self.assertEqual(unused, [], "keys not reached by any scenario (add a scenario that shows them)")
         self.assertEqual(sorted(used - set(self.en)), [], "the renderer asked for a key that the catalog does not have")
+
+    def test_a_compatibility_key_is_only_for_an_older_renderer(self):
+        """Every key of `COMPAT_KEYS` is exempt from the rule above only while it fits: the current renderer does not ask for it, and both catalogs carry it
+        with the parameters of the older renderer that does (English without Polish characters)."""
+        for key, params in COMPAT_KEYS.items():
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.out["used"], "the current renderer asks for it: remove it from COMPAT_KEYS")
+                for catalog in (self.en, self.pl):
+                    self.assertEqual(sorted(re.findall(r"\{(\w+)\}", catalog[key])), sorted(params))
+                self.assertNotRegex(self.en[key], POLISH)
 
     def test_the_source_of_an_acceptance_by_a_word_in_the_chat_is_shown(self):
         """CORE-2101-ACCEPTWORD (spec p. 10, AK7): a screen accepted by a word in the chat (`acceptedVia: chat`) names the chat beside the person;
@@ -871,7 +889,7 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
   closing.progress.phases[1].steps.push({ done: false, id: 'F9.1', index: 6, note: '', sha: null, state: 'planned', title: 'Closure of the plan' },
     { done: false, id: 'F9.2', index: 7, note: '', sha: null, state: 'planned', title: 'Zamknięcie planu' }, { done: false, id: 'F9.3', index: 8, note: '', sha: null, state: 'planned', title: 'Enclosure' });
   const cm = mount(closing, { now: input.nowMs });
-  out.closure = cm.root.querySelectorAll('.step[data-desc="closure"]').length;
+  out.closure = cm.root.querySelectorAll('.step .step-btn[data-desc="closure"]').length;
   out.violations = violations;
   process.stdout.write(JSON.stringify(out));
 })().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });

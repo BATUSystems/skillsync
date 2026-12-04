@@ -107,8 +107,8 @@ class Shell(unittest.TestCase):
         self.assertEqual(shape["side"], ["div.tabs", "div.side-group", "ul.side-plans"])
         self.assertEqual(shape["mainFirst"], "waitBanner")
         self.assertTrue(shape["tablist"] and shape["feedInPanel"])
-        self.assertEqual((shape["brandText"], shape["sideAria"], shape["panelAria"]), ("Kokpit", "Widoki i plany", "Ostatnie zdarzenia"))
-        self.assertEqual(self.out["en"], {"brand": "Cockpit", "group": "Open plans", "side": "Views and plans", "panel": "Recent events"})
+        self.assertEqual((shape["brandText"], shape["sideAria"], shape["panelAria"]), ("Kokpit", "Widoki i plany", "Szczegóły i zdarzenia"))
+        self.assertEqual(self.out["en"], {"brand": "Cockpit", "group": "Open plans", "side": "Views and plans", "panel": "Details and events"})
 
     def test_the_panel_belongs_to_the_progress_view(self):
         views = self.out["views"]

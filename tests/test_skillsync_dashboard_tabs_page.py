@@ -466,7 +466,7 @@ if (!sc.noArchive) ctx.DashboardRenderer.createArchiveView = (el, deps) => { ctx
 if (!sc.noBar) ctx.DashboardRenderer.createTabBar = (el, deps) => { ctx.barDeps = deps; return { update: (m) => { log.models.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 if (sc.milestones || sc.oldMilestones) roots.wmilestones = { ownerDocument: {}, id: 'wmilestones', hidden: true, setAttribute() {}, removeAttribute() {} };
 if (sc.milestones) {   // the project item: its own root and a fake view of the milestones (`oldMilestones`: the root of a new page, a renderer without the view)
-  ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update() {}, relabel() {} }; };
+  ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update(m) { (log.ms = log.ms || []).push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 }
 vm.createContext(ctx);
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
