@@ -87,6 +87,10 @@ fitting the environment, fix it here instead of working around it.
   Pass `PYTHON=/usr/bin/python3` to test scripts (Linux; first check that this
   Python has the needed modules). The user's main machine has PyYAML also in pyenv 3.11.8, but
   that Python has no `ssl` module, so `pip` will not download from the network; on other machines keep checking.
+- **An active virtual environment changes the interpreter chosen by version number.** `python3.11` from PATH can then be the
+  interpreter of the environment, e.g. one built without `ssl`: a test is skipped and the run has to be repeated. Before a test run
+  give the interpreter by its full path and write to the log the result of `<python> -c 'import sys, ssl, yaml; print(sys.executable, sys.version)'`
+  (an import error = change the interpreter before the run); a skip because of a missing module is `NOT_RUN`, not a pass.
 - **Run `skillsync` directly** (the uv shim has its own interpreter, the project's active `.venv`
   does not interfere with it); do not call it through `/usr/bin/python3`: with a uv installation
   the system Python does not see the package and ends with

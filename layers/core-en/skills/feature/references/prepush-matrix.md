@@ -40,6 +40,8 @@ Scope: the Windows and macOS machines are shared between projects, so the **full
 
 Rules for runs: stop test processes **only by your own PID** (or your own process group or `systemd-run` scope), never by a name pattern (`pkill -f`): on a shared station you would kill someone else's run. Parallel runs on one machine (e.g. Windows 3.11, 3.12 and 3.13 at once) get disjoint slices of test server ports (`SKILLSYNC_TEST_DASHBOARD_PORTS=<from>-<to>`), otherwise modules with a server give `WinError 10048` (port in use), which is not a product failure.
 
+Run modules given by name (also in your own driver) with `PYTHONPATH=tests <python> scripts/ci_run_modules.py <modules>`, not with `python -m unittest <names>`: a module that raises `unittest.SkipTest` at import then ends the whole process with a traceback and rc=1. The runner turns it into one skipped test, like `discover`, and writes the log in the `-v` format.
+
 ## Runs on a remote machine
 
 Lessons from matrix runs on remote machines (Windows, macOS):
@@ -60,6 +62,6 @@ CI monitor: do not iterate the `gh pr checks` result with a `for` loop over a va
 After a heavy run on a shared resource (station, remote machine) check that the lock (`flock`, lease file) and the test processes are gone (`pgrep` by the recorded PIDs, `fuser`/`lsof` on the lock file, no listening ports from the pool), instead of trusting the run's declaration: only that releases the resource.
 
 Helper scripts live in the operations repo `skillsync-ops` (`tools/win-shard/`): `prepush.sh` (the Windows matrix and `check_skips` from one command),
-`runlike.sh`/`runlike.ps1` (Windows, an environment like the runner), `skips_union.py` and `apply_windows_baseline.py` (baseline from CI logs); the core has only
-`scripts/check_skips.py`. The step report lists
+`runlike.sh`/`runlike.ps1` (Windows, an environment like the runner), `skips_union.py` and `apply_windows_baseline.py` (baseline from CI logs); the core has
+`scripts/check_skips.py` and `scripts/ci_run_modules.py`. The step report lists
 the combinations with the result (PASS/FAIL/NOT_RUN), interpreter versions and commands.

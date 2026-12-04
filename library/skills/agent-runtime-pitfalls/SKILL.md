@@ -87,6 +87,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Skryptom testowym przekazuj `PYTHON=/usr/bin/python3` (Linux; najpierw sprawdź, czy ten
   Python ma potrzebne moduły). Maszyna główna użytkownika ma PyYAML także w pyenv 3.11.8, ale
   ten Python nie ma modułu `ssl`, więc `pip` nie pobierze z sieci; na innych maszynach nadal sprawdzaj.
+- **Aktywne środowisko wirtualne zmienia interpreter wybrany po numerze wersji.** `python3.11` z PATH może wtedy być
+  interpreterem ze środowiska, np. zbudowanym bez `ssl`: test się pomija i bieg trzeba powtórzyć. Przed biegiem testów
+  podaj interpreter pełną ścieżką i zapisz w logu wynik `<python> -c 'import sys, ssl, yaml; print(sys.executable, sys.version)'`
+  (błąd importu = zmień interpreter przed biegiem); pominięcie z braku modułu to `NOT_RUN`, nie zaliczenie.
 - **`skillsync` uruchamiaj bezpośrednio** (shim uv ma własny interpreter, aktywny `.venv`
   projektu mu nie przeszkadza); nie wywołuj go przez `/usr/bin/python3`: przy instalacji uv
   systemowy Python nie widzi pakietu i kończy na
