@@ -16,7 +16,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-headless/` | wspólny rdzeń opakowań `claude` i zadania nieinteraktywne `claude -p` (audyt wydania, dryf dokumentacji), patrz „Zadania nieinteraktywne” |
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
-| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py` i `sync_proto_i18n.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
+| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py`, `sync_proto_i18n.py` i `sync_proto_locks.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
 | `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet, pusty, produkt go nie importuje; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
@@ -165,7 +165,7 @@ jest kompletny). Opis i reguły: `docs/domain/layers.md`, „Warstwa tłumaczeni
 przy scalaniu, z uzasadnieniem na moduł. Reguły: zmieniony test; test importujący zmieniony moduł produktu, skryptu lub pomocnika
 `tests/` (statycznie, bezpośrednio albo przez inne moduły); test nazywający zmieniony plik w napisie (uruchamia kod podprocesem);
 literał komunikatu (min. 12 znaków i spacja, więc identyfikatory, ścieżki i przedrostki modułów się nie liczą; skutek uboczny: jednowyrazowe kody wyniku, np. `plan_not_found`, i komunikaty pocięte przez placeholdery na kawałki poniżej 12 znaków nie są wykrywane) z dodanego lub usuniętego wiersza zmienionego pliku produktu w teście albo w fiksturze `*.json` nazwanej w teście; zmieniona
-fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zmiana plików, z których `link` generuje artefakty (`ARTEFACT_SOURCES`: generator `cli.py`, `layers.py`, `guardhook.py`, `common.py`, `selfcmd.py`, `fsutil.py`, `pathfmt.py`, `library/hooks|instructions|skills|agents`) dobiera testy, które uruchamiają `link` podprocesem i porównują jego wynik (`ARTEFACT_TESTS`: baseline w `layers_equivalence`, śledzone linki w `worktree_links`), bo nie nazywają żadnego pliku produktu; zmiana silnika prototypów (`library/skills/prototype/assets/repo/prototype.js`) albo jego kopii w `tests/fixtures/prototype/engine-v2/` dobiera `test_skillsync_prototype_engine` (reguła `engine`), który porównuje kopię ze źródłem tylko przy ustawionym `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` (bez niego test świeżości się pomija), więc przy takim wyborze skrypt ostrzega na stderr; zmiana pliku skilla biblioteki albo jego przekładu (`SKILL_SOURCES`: `library/skills/`, `layers/core-en/skills/`) dobiera `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` i `test_skillsync_core_en` (`SKILL_TESTS`, reguła `skills`), bo przeglądają wszystkie skille, częściowo po zamkniętych listach, i nie nazywają zmienionego pliku; stały zestaw strażników (`GUARDS` w skrypcie). Przykład uruchomienia:
+fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zmiana plików, z których `link` generuje artefakty (`ARTEFACT_SOURCES`: generator `cli.py`, `layers.py`, `guardhook.py`, `common.py`, `selfcmd.py`, `fsutil.py`, `pathfmt.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks|instructions|skills|agents`) dobiera testy, które uruchamiają `link` podprocesem i porównują jego wynik (`ARTEFACT_TESTS`: baseline w `layers_equivalence`, śledzone linki w `worktree_links`), bo nie nazywają żadnego pliku produktu; zmiana silnika prototypów (`library/skills/prototype/assets/repo/prototype.js`) albo jego kopii w `tests/fixtures/prototype/engine-v2/` dobiera `test_skillsync_prototype_engine` (reguła `engine`), który porównuje kopię ze źródłem tylko przy ustawionym `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` (bez niego test świeżości się pomija), więc przy takim wyborze skrypt ostrzega na stderr; zmiana pliku skilla biblioteki albo jego przekładu (`SKILL_SOURCES`: `library/skills/`, `layers/core-en/skills/`) dobiera `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` i `test_skillsync_core_en` (`SKILL_TESTS`, reguła `skills`), bo przeglądają wszystkie skille, częściowo po zamkniętych listach, i nie nazywają zmienionego pliku; stały zestaw strażników (`GUARDS` w skrypcie). Przykład uruchomienia:
 `python3 -m unittest $(python3 scripts/merge_modules.py --base <baza> --head <sha> --names)`. Analiza czyta drzewo robocze, więc checkout musi być `--head` (inaczej kod 2); diff liczony od merge-base. Usunięty lub przemianowany moduł produktu wybiera testy, które go importują albo nazywają. Zmiany samych dokumentów (`docs/`, `CHANGELOG.md`) wybierają tylko strażników, bo nie mają odwzorowania na moduły; ich treści pilnują strażnicy dokumentacji z `GUARDS`. Zestaw to dolna granica, nie zastępuje pełnego
 biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie). Szeroko
 importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
@@ -186,8 +186,8 @@ Uruchomienie (z korzenia repo, tylko odczyt, bez importowania badanego kodu, wym
 Kody wyjścia:
 
 - `0`: raport; krawędzie łamiące z pakietów spoza `strict` nie zmieniają kodu;
-- `1`: moduł w żadnym pakiecie albo w dwóch, albo naruszenie krawędzi z pakietu z `strict`; raport jest zapisany, a komunikaty idą na stderr;
-- `2`: błąd użycia, mapy, indeksu wiedzy, parsowania pliku albo zapisu wyjścia.
+- `1`: moduł w żadnym pakiecie albo w dwóch, naruszenie krawędzi z pakietu z `strict` albo wpis `compat` bez krawędzi w górę; raport jest zapisany, a komunikaty idą na stderr;
+- `2`: błąd użycia, mapy (w tym zły kształt wpisu `compat`), indeksu wiedzy, parsowania pliku albo zapisu wyjścia.
 
 Nowy moduł: dopisz jego nazwę (względną wobec `skillsync_workflow`, bez prefiksu; wzorce fnmatch) do pakietu, do którego
 należy według warstw. Brak przypisania albo drugi pakiet to czerwony `test_skillsync_import_graph` z komunikatem, co dopisać.
@@ -195,7 +195,8 @@ Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` 
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś lista jest pusta.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel]`, zob. „Jądro bez zależności w górę”.
+- `compat`: zamknięta lista wyjątków, po jednym na krawędź w górę; zob. „Wyjątki zgodności (`compat`)”.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
 - `knowledge.max_bytes`: budżet bajtów rekordów jednego pliku modułu pakietu (bez bootstrapu). Tylko raport: przekroczenie
@@ -230,6 +231,70 @@ odczytem rulesetu (`gh api repos/<owner>/<repo>/rulesets`), nie zakładaj tego. 
 
 Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph` (kompletność mapy, każdy moduł w jednym pakiecie) i
 `test_skillsync_package_knowledge` (`route` dla `sample` każdego pakietu). Oba biegną przy każdym scalaniu, także gdy zmiana tylko dodaje moduł.
+
+### Jądro bez zależności w górę (`strict: [kernel]`)
+
+Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
+`limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
+`storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie, poza wpisem `compat`.
+
+- Kontrola: `python3 scripts/import_graph.py` kończy się kodem `1`, gdy jądro ma krawędź w górę (także leniwą). Testy
+  `tests/test_skillsync_import_graph.py` mutują kopię repo: import wyższego pakietu w module jądra oraz import
+  `project_context` na poziomie modułu `common` muszą dać kod `1`. Importu z nazwą zapisaną w zmiennej graf nie widzi.
+- Raport JSON (`schema: 1`) pokazuje jądro poza silnie spójną składową: wyjątki `compat` nie wchodzą do składowej.
+- Nowy moduł jądra: dopisz go do `kernel` w mapie i importuj tylko z jądra i ze standardowej biblioteki. Jeśli moduł potrzebuje
+  generatora albo warstw, nie jest jądrem: zostaje wyżej, a potrzebną część przenieś do jądra (tak jest z `machine_config`:
+  `LayerError`, `config_path` i `add_layer_argument` bez `layers`).
+- Zmiana nazwy albo przeniesienie modułu jądra: przepnij importy w tym samym commicie i sprawdź, że `import_graph.py` kończy się kodem `0`.
+
+### Wyjątki zgodności (`compat`)
+
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis,
+`common` → `project_context`, dla `common.__getattr__` (nazwy `load_layer_project` i `as_layerset`); wyjątek znika w 2.7.0 razem z re-eksportem.
+
+- **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
+  Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
+- **Odrzucony** (`refused_compat`), gdy import wykonuje się przy imporcie modułu: na poziomie modułu, także w `try`, `if`
+  albo w ciele klasy. Krawędź zostaje naruszeniem, więc w `strict` skrypt kończy się kodem `1`.
+- **Błąd** (kod `1`, `unused_compat`), gdy wpis nie odpowiada żadnej krawędzi w górę. Zła postać wpisu albo para podana dwa razy
+  to błąd wejścia (kod `2`).
+- Nowy wpis nie jest zwykłą edycją mapy: nagłówek pliku mówi, że test przypina listę i nowy wpis to decyzja, którą trzeba
+  zmienić w teście.
+
+### Blok generowany blokad
+
+`skillsync_workflow/locks.py` jest źródłem blokad (`FileLock`, `retry_transient`, `LockTimeout`, `LockUnavailable`,
+`PrototypeServerError`, `LOCK_TIMEOUT`, `TRANSIENT_RETRY_SECONDS` i prywatne pomocniki). Kod między znacznikami
+`# BEGIN SHARED prototype-server` a `# END SHARED prototype-server` jest jednocześnie blokiem w `prototype_server.py`.
+
+Samodzielna kopia `prototype_server.py` (bez pakietu) nie może importować `locks`, więc `prototype_server.py` ma dwie gałęzie:
+
+- `if __package__:` importuje sześć nazw z `locks` przez `importlib.import_module('.locks', __package__)`, bez `try`:
+  `PrototypeServerError`, `LockTimeout`, `LockUnavailable`, `FileLock`, `retry_transient`, `LOCK_TIMEOUT`;
+- `else:` zawiera blok między `# BEGIN GENERATED proto-locks` a `# END GENERATED proto-locks` (wcięty, z nagłówkiem „Generated from …”).
+
+W module pakietowym nie istnieją `TRANSIENT_RETRY_SECONDS`, `_WINDOWS`, `_try_lock_fd`, `_unlock_fd`, `_process_lock` ani `_discard_fd`:
+podmiana którejkolwiek z nich w teście pada na `AttributeError`, nie przechodzi po cichu. Test `StalePatches` w
+`tests/test_skillsync_kernel_compat.py` pilnuje listy takich nazw.
+
+Zasady:
+
+- Nie edytuj bloku ręcznie. `python3 scripts/sync_proto_locks.py` przepisuje blok z `locks.py`; `--check` tylko porównuje
+  (kod `0`: aktualny, `1`: nieaktualny, `2`: złe znaczniki albo import z `locks.py`, którego serwer nie ma przed blokiem).
+- Test `tests/test_skillsync_proto_locks.py` sprawdza równość bloku z `locks.py` (pada, gdy zmieni się tylko jedna strona),
+  kopię samodzielną uruchamianą przez `python3 -I` (blokuje plik i ponawia operację) i to, że `locks.py` parsuje się jako Python 3.8
+  z samą biblioteką standardową.
+
+Zmiana `locks.py` (kolejność):
+
+1. Zmień kod między znacznikami `SHARED` w `locks.py`. Nowy import w `locks.py` dopisz też w `prototype_server.py` przed blokiem.
+2. `python3 scripts/sync_proto_locks.py`, potem `python3 scripts/sync_proto_locks.py --check` (kod `0`).
+3. Uruchom testy modułowe: `test_skillsync_proto_locks`, `test_skillsync_kernel_compat`, `test_skillsync_retry_transient`,
+   `test_skillsync_filelock_fd`, `test_skillsync_filelock_unsupported`. Zmiana `locks.py` dobiera też `test_skillsync_prototype_server`
+   i kilkanaście innych modułów (`scripts/merge_modules.py`), a `ci_plan` wybiera poziom `release`; pełny bieg przed scaleniem jest obowiązkowy.
+4. Kod blokad na Windows (`msvcrt`) i POSIX (`fcntl`) przenosi się bez zmian; zmiany w tych gałęziach sprawdza bieg na Windows.
+5. Podmieniaj nazwy w `locks` (`locks.time`, `locks._WINDOWS`, `locks.FileLock`), nie w `prototype_server`: kod blokad czyta
+   globale `locks`, więc podmiana globala `prototype_server` na kod blokad nie wpływa.
 
 ### Pomiary w dokumentacji
 
@@ -388,6 +453,7 @@ Dwa miejsca trzymają wygenerowane kopie katalogu i nie edytuje się ich ręczni
 ```bash
 python3 scripts/sync_renderer_defaults.py [--check]   # blok DEFAULT_TEXTS w library/skills/dashboard/assets/dashboard-render.js (z pl.json)
 python3 scripts/sync_proto_i18n.py [--check]          # blok proto-i18n w skillsync_workflow/prototype_server.py (z <język>.proto.json)
+python3 scripts/sync_proto_locks.py [--check]         # blok GENERATED proto-locks w skillsync_workflow/prototype_server.py (z skillsync_workflow/locks.py)
 ```
 
 `--check` nie zapisuje niczego i kończy się kodem 1 przy rozjeździe; pilnują tego testy `tests/test_skillsync_dashboard_renderer_i18n.py`
@@ -636,7 +702,13 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
 11. **`list`** w kolumnie opisu drukuje `---` (pierwsza linia `SKILL.md`).
 12. **`checkpoint`** po awarii procesu może zostawić katalog `<run-id>.lock`; usuń go ręcznie po sprawdzeniu, że nic nie zapisuje.
 13. **`smart-test`** wymaga, by projekt był korzeniem repo git; ścieżki wspólne i niezmapowane dają fallback do wszystkich testów (zamierzone).
-14. **`SKILLSYNC_CONFIG`** jest czytane przy każdym użyciu (`cli.config_path()` → `layers.config_path()`), nie przy imporcie; test może ustawić je w fixture po zaimportowaniu `cli`.
+14. **`SKILLSYNC_CONFIG`** jest czytane przy każdym użyciu (`cli.config_path()` → `layers.config_path()` → `machine_config.config_path()`), nie przy imporcie; test może ustawić je w fixture po zaimportowaniu `cli`. Strażnik realnego configu to `machine_config.config_path`: jedna podmiana obejmuje wszystkie odczyty.
 15. **Zapis `tasks.json` przez generator** przepisuje plik jako czysty JSON (usuwa komentarze i CRLF); kopia zapasowa jest nadpisywana przy kolejnym odświeżeniu.
 16. **Biegi na maszynach zdalnych** (Windows, macOS): logi kopiowane przyrostowo, sprawdzenie śmierci drzewa procesów po PID-ach przed usunięciem katalogów, jedna pula portów na proces, lista modułów bez aliasów powłoki, start w tle na macOS bez `setsid`: reguły w `library/skills/feature/references/prepush-matrix.md` (sekcja „Biegi na maszynie zdalnej”).
+17. **Podmiana starej nazwy nie działa po przeniesieniu.** Kod czyta nazwę z modułu, który ją definiuje: `project_context.load_layer_project`
+    i `project_context.as_layerset` (nie `common`, które oddaje je tylko leniwie), `locks.FileLock` i `locks.retry_transient`
+    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy przechodzi pusto, więc
+    `tests/test_skillsync_kernel_compat.py` (`StalePatches`) zamyka listę takich nazw; nowa podmiana musi celować w nazwę, którą czyta kod.
+18. **Podmiana globala modułu serwera nie dociera do blokad.** `mock.patch.object(prototype_server, 'time')` nie wpływa na `locks`; podmieniaj
+    `locks.time`. Nazwy `_WINDOWS`, `TRANSIENT_RETRY_SECONDS` i `_try_lock_fd` w module `prototype_server` nie istnieją w pakiecie (zob. „Blok generowany blokad”).
 17. **PowerShell 5 (Windows)**: skrypt pomocniczy z polskimi znakami zapisany bez BOM bywa niepoprawnie odczytany przez parser; zapisuj z BOM albo bez polskich znaków. Wyjście natywnej komendy na stderr przy `2>&1` jest pokazywane jako błąd mimo kodu wyjścia 0: oceniaj `$LASTEXITCODE`, nie tekst.

@@ -299,7 +299,7 @@ lessons:
   - path: windows-odczyt-pliku-podmienianego-atomowo.md
     title: "Windows: odczyt pliku podmienianego przez os.replace dostaje chwilową odmowę; każdy czytelnik idzie przez retry_transient, także w testach"
     tags: [skillsync, python, windows, atomic-write, concurrency, prototype, tests]
-    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_retry_transient.py', 'tests/test_skillsync_unified_prototype_actions.py']
+    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/locks.py', 'tests/test_skillsync_retry_transient.py', 'tests/test_skillsync_unified_prototype_actions.py']
   - path: windows-asercje-sciezek-crlf-uchwyty.md
     title: "Windows w asercjach testów: separator w kluczach i str(Path), krótka nazwa 8.3, CRLF z print potomka i otwarty uchwyt blokujący sprzątanie"
     tags: [skillsync, tests, windows, paths, crlf, tempdir]
