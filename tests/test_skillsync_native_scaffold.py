@@ -30,7 +30,8 @@ WORKFLOW = ROOT / '.github' / 'workflows' / 'rust-wheel.yml'
 RUST = ROOT / 'rust'
 PATHS = ['rust/**', '.github/workflows/rust-wheel.yml']
 SYSTEMS = ['ubuntu-latest', 'windows-latest', 'macos-latest']
-ALLOWED_USES = {'actions/checkout@v4', 'actions/setup-python@v5', 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'}
+ALLOWED_USES = {'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
+                'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'}
 FORBIDDEN_TEXT = ('secrets.', 'pull_request_target', 'workflow_dispatch', 'maturin publish', 'maturin upload', 'cargo publish', 'uv publish', 'twine',
                   'gh release', 'id-token', 'rulesets')
 RUST_COMMAND = re.compile(r'\b(?:rustup|rustc|cargo|maturin)\b')

@@ -425,6 +425,20 @@ test('e2e niespelniony assert: kod 1 i assertion FAIL, nie PASS', { skip: SKIP }
   assert.equal(r.code, 1, detail(r));
   assert.equal(r.report.pages[0].assertion, 'FAIL');
   assert.equal(byRule(r.report, 'assertion-failed', 'FAIL').length, 1, JSON.stringify(r.report.pages[0].findings));
+  const why = r.report.warnings.find((w) => w.code === 'assertion-wait');
+  assert.match(why ? why.message : '', /condition right after it: not met; the wait timed out after 10000 ms$/, JSON.stringify(r.report.warnings));
+});
+
+test('e2e assert rzucajacy blad w stronie: FAIL, a ostrzezenie niesie blad i nieodczytany stan', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'broken.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>broken</title></head><body><main><p id="who">x</p></main>'
+    + '<script>Object.defineProperty(Node.prototype, "textContent", { get() { throw new Error("broken getter"); } });</script></body></html>');
+  fs.writeFileSync(path.join(dir, 'broken.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'broken', url: 'broken.html', checks: ['console'], assert: { selector: '#who', text: 'x' } }] }));
+  const r = audit('broken.config.json', { dir });
+  assert.equal(r.code, 1, detail(r));
+  assert.equal(r.report.pages[0].assertion, 'FAIL');
+  const why = r.report.warnings.find((w) => w.code === 'assertion-wait');
+  assert.match(why ? why.message : '', /condition right after it: not readable; the wait failed: .*broken getter/, JSON.stringify(r.report.warnings));
 });
 
 test('e2e waitFor bez elementu: kod 2 z nazwa kroku', { skip: SKIP }, () => {
