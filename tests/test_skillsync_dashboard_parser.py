@@ -179,6 +179,18 @@ class CheckpointLineShapes(unittest.TestCase):
         self.assertIn('szczeg\u00f3\u0142', items[0]['text'])
         self.assertEqual(dashboard.unread_checkpoint_lines(text), [])
 
+    def test_an_unclosed_or_inline_block_hides_nothing(self):
+        for opener in ('```', '<!--', '```x``` w logu', '  ``` wci\u0119ty'):
+            with self.subTest(opener):
+                text = f'- 09:10 w toku: F1\n{opener}\n- 2026-11-29 09:20 w toku: F2\n  czeka: GO\n'
+                _, items = dashboard.parse_checkpoints(text)
+                self.assertEqual([item['time'] for item in items], ['09:10', '09:20'])
+                self.assertEqual(items[1]['text'], 'w toku: F2 czeka: GO')
+
+    def test_indented_continuations_stay_as_before_also_around_closed_blocks(self):
+        _, items = dashboard.parse_checkpoints('- 09:10 opis\n```\nlog\n```\n  czeka: GO\n')
+        self.assertEqual(items, [{'time': '09:10', 'text': 'opis czeka: GO'}])
+
     def test_indented_lines_before_the_first_entry_are_unread(self):
         self.assertEqual(dashboard.unread_checkpoint_lines('RUN=x\n  - bez godziny\n- 09:10 ok\n  dalej\n'), [2])
 

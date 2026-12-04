@@ -252,31 +252,41 @@ def parse_progress(text, lang='pl'):
     return [phase for phase in phases if phase['steps']]
 
 
+def _quoted_lines(lines):
+    """Indexes of the lines inside a CLOSED code fence or HTML comment that opens at column 0 (pasted logs). A block that is never
+    closed hides nothing: otherwise one stray mark would drop the rest of the log without a word."""
+    quoted, index = set(), 0
+    while index < len(lines):
+        line, end = lines[index], None
+        if line.startswith('```') and '```' not in line[3:]:
+            end = next((later for later in range(index + 1, len(lines)) if lines[later].startswith('```')), None)
+        elif line.startswith('<!--'):
+            end = next((later for later in range(index, len(lines)) if '-->' in lines[later]), None)
+        if end is None:
+            index += 1
+        else:
+            quoted.update(range(index, end + 1))
+            index = end + 1
+    return quoted
+
+
 def _checkpoint_lines(text):
-    """`(number, line, match, quoted)` of the lines of `checkpoints.md`. `quoted` is a line inside a code fence or a many-line HTML
-    comment (pasted logs): there only the documented `- HH:MM` shape is still an entry, and nothing is reported as unread. A dated line
-    or a line without the bullet starts an entry only from column 0."""
-    fence = comment = False
-    for number, line in enumerate(file_lines(text), 1):
-        stripped = line.strip()
-        fence_mark = not comment and stripped.startswith('```')
-        quoted = fence or comment or fence_mark
-        if fence_mark:
-            fence = not fence
-        elif not fence and not comment and stripped.startswith('<!--'):
-            quoted, comment = True, '-->' not in stripped
-        elif comment and '-->' in stripped:
-            comment = False
-        match = CHECKPOINT_RE.match(line)
+    """`(number, line, match, quoted)` of the lines of `checkpoints.md`. In a quoted block (`_quoted_lines`) only the documented
+    `- HH:MM` shape is still an entry, and nothing is reported as unread. A dated line or a line without the bullet starts an entry
+    only from column 0."""
+    lines = file_lines(text)
+    inside = _quoted_lines(lines)
+    for index, line in enumerate(lines):
+        quoted, match = index in inside, CHECKPOINT_RE.match(line)
         if match and (match.group('date') or not match.group('bullet')) and (quoted or line[:1] in (' ', '\t')):
             match = None
-        yield number, line, match, quoted
+        yield index + 1, line, match, quoted
 
 
 def parse_checkpoints(text):
     """`RUN=<iso>` and `- HH:MM text` lines (indented lines continue the previous one; the other shapes: `_checkpoint_lines`)."""
     run_start, items = None, []
-    for _number, line, match, quoted in _checkpoint_lines(text):
+    for _number, line, match, _quoted in _checkpoint_lines(text):
         stripped = line.strip()
         if stripped.startswith('RUN='):
             run_start = stripped[4:].strip()
@@ -287,7 +297,7 @@ def parse_checkpoints(text):
             if match.group('date') or not match.group('bullet'):
                 body = body.lstrip('\u2014\u2013').lstrip()   # `09:15 — text`: the dash only separates; the documented shape stays as it was
             items.append({'time': f'{int(hours):02d}:{minutes}', 'text': body})   # contract: HH:MM
-        elif items and stripped and not quoted and line[:1] in (' ', '\t'):
+        elif items and stripped and line[:1] in (' ', '\t'):
             items[-1]['text'] += ' ' + stripped
     return run_start, items
 
