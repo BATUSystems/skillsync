@@ -1285,8 +1285,9 @@ async function validateSelectors(page, spec, config) {
   if (bad >= 0) throw new A11yPageError(`page "${spec.id}": invalid selector in ${list[bad][0]}`);
 }
 
-// A failed wait leaves its reason in `warnings`: the limit or an error, and whether the condition holds right after it. The verdict
-// does not depend on either. The re-read has its own limit, because `page.evaluate` has none and the page may be stuck.
+// A failed wait leaves in `warnings` whether the condition holds right after it, then the reason: the limit or an error. The state
+// comes first so that the length limit of a message cuts the reason only. The verdict does not depend on either. The re-read has its
+// own limit, because `page.evaluate` has none and the page may be stuck.
 async function runAssertion(page, spec, warnings) {
   if (!spec.assert) return 'NONE';
   const args = { op: 'assertOk', selector: spec.assert.selector, text: spec.assert.text };
@@ -1294,13 +1295,13 @@ async function runAssertion(page, spec, warnings) {
     await page.waitForFunction(waitScript, args, { timeout: ACTION_TIMEOUT_MS });
     return 'PASS';
   } catch (e) {
-    const reason = e && e.name === 'TimeoutError' ? `timed out after ${ACTION_TIMEOUT_MS} ms` : `failed: ${String((e && e.message) || e).split('\n')[0]}`;
+    const reason = e && e.name === 'TimeoutError' ? `timed out after ${ACTION_TIMEOUT_MS} ms` : `failed: ${redactUrlQueries(String((e && e.message) || e).split('\n')[0])}`;
     let timer;
     const limit = new Promise((resolve) => { timer = setTimeout(resolve, RECHECK_TIMEOUT_MS); });
     const now = await Promise.race([Promise.resolve().then(() => page.evaluate(waitScript, args)).catch(() => undefined), limit]);
     clearTimeout(timer);
     const state = now === true ? 'met' : now === false ? 'not met' : 'not readable';
-    warnings.push({ code: 'assertion-wait', level: 'warning', message: `page ${spec.id}: assertion wait ${reason}; condition right after the wait: ${state}` });
+    warnings.push({ code: 'assertion-wait', level: 'warning', message: `page ${spec.id}: assertion wait, condition right after it: ${state}; the wait ${reason}` });
     return 'FAIL';
   }
 }

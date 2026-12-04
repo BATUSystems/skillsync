@@ -14,6 +14,7 @@ import {
 } from '../../library/skills/ui-verify/scripts/lib/a11y-page.mjs';
 import { assembleReport } from '../../library/skills/ui-verify/scripts/a11y.mjs';
 import { createMasker } from '../../library/skills/ui-verify/scripts/lib/out.mjs';
+import { buildReport } from '../../library/skills/ui-verify/scripts/lib/a11y-report.mjs';
 import { A11yLoginError, runLoginSteps } from '../../library/skills/ui-verify/scripts/lib/a11y-login.mjs';
 import { measureSample } from '../../library/skills/ui-verify/scripts/lib/a11y-contrast.mjs';
 import { validateA11yConfig } from '../../library/skills/ui-verify/scripts/lib/a11y-config.mjs';
@@ -479,12 +480,20 @@ test('adapter: nieudana asercja zostawia ostrzezenie z powodem (limit czasu albo
     return result.warnings.filter((w) => w.code === 'assertion-wait');
   };
   const timeout = Object.assign(new Error('page.waitForFunction: Timeout 10000ms exceeded.'), { name: 'TimeoutError' });
-  assert.deepEqual(await run(timeout, { assertOk: () => true }), [{ code: 'assertion-wait', level: 'warning', message: 'page home: assertion wait timed out after 10000 ms; condition right after the wait: met' }]);
+  assert.deepEqual(await run(timeout, { assertOk: () => true }), [{ code: 'assertion-wait', level: 'warning', message: 'page home: assertion wait, condition right after it: met; the wait timed out after 10000 ms' }]);
   const broken = new Error('page.waitForFunction: Execution context was destroyed\nCall log: secret details');
   const [w] = await run(broken, { assertOk: () => false });
-  assert.equal(w.message, 'page home: assertion wait failed: page.waitForFunction: Execution context was destroyed; condition right after the wait: not met');
+  assert.equal(w.message, 'page home: assertion wait, condition right after it: not met; the wait failed: page.waitForFunction: Execution context was destroyed');
   const [unreadable] = await run(timeout, {});
-  assert.match(unreadable.message, /condition right after the wait: not readable$/);
+  assert.match(unreadable.message, /condition right after it: not readable;/);
+  const [stuck] = await run(timeout, { assertOk: () => new Promise(() => {}) }); // the re-read never settles: its own limit ends it
+  assert.match(stuck.message, /condition right after it: not readable;/);
+  const secret = ['fake', 'secret', String(process.pid), 'zzzz'].join('-');
+  const [leaky] = await run(new Error(`boom ${secret} at http://app.test/x?token=abc123 ${'long '.repeat(100)}`), { assertOk: () => true });
+  assert.ok(!leaky.message.includes('abc123'), 'URL query redacted before the report');
+  const report = buildReport({ masker: createMasker({ secrets: [secret] }), warnings: [leaky], pages: [] });
+  assert.ok(!JSON.stringify(report).includes(secret), 'masked in the report');
+  assert.match(report.warnings[0].message, /condition right after it: met;/, 'the state survives the length limit');
   const ok = fakeBrowser({ ops: { validate: () => [true] }, shot: () => WHITE });
   const passed = await createA11yRunner({ browser: ok.browser, imaging, config: makeEnv({ checks: ['console'] }), configDir: CONFIG_DIR }).auditPage(makeEnv({ checks: ['console'] }).pages[0]);
   assert.deepEqual(passed.warnings.filter((x) => x.code === 'assertion-wait'), []);
