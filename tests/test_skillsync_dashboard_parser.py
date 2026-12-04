@@ -142,6 +142,64 @@ class ParseWarnings(unittest.TestCase):
         self.assertEqual(dashboard.checkpoint_warnings([{"time": "09:00", "text": "w toku: F1.1"}]), [])
 
 
+class CheckpointLineShapes(unittest.TestCase):
+    """CORE-2600-PROGRESSPARSE: agents write the date before the time or leave the bullet out; such lines vanished without a word."""
+
+    READ = ('- 09:10 w toku: F1.1',
+            '- 2026-11-29 09:11 w toku: F1.1',
+            '* 2026-11-29 09:12:33 w toku: F1.1',
+            '- 2026-11-29T09:13:00+01:00 w toku: F1.1',
+            '2026-11-29 09:14 w toku: F1.1',
+            '2026-11-29 09:15:59 \u2014 w toku: F1.1',
+            '09:16 w toku: F1.1',
+            '- 2026-11-29 09:17 \u2013 w toku: F1.1')
+
+    def test_every_measured_shape_is_read_with_the_time_and_the_text(self):
+        _, items = dashboard.parse_checkpoints('\n'.join(self.READ) + '\n')
+        self.assertEqual([item['time'] for item in items], [f'09:{minute}' for minute in range(10, 18)])
+        self.assertEqual({item['text'] for item in items}, {'w toku: F1.1'})
+
+    def test_the_documented_shape_keeps_its_text_and_indented_lines_continue_it(self):
+        _, items = dashboard.parse_checkpoints('- 9:05 \u2014 zrobione: F1\n  2026-11-29 10:00 dalszy opis\n')
+        self.assertEqual(items, [{'time': '09:05', 'text': '\u2014 zrobione: F1 2026-11-29 10:00 dalszy opis'}])
+
+    def test_a_zone_is_part_of_the_time_with_and_without_seconds(self):
+        for stamp in ('2026-11-29T09:11+01:00', '2026-11-29T09:11Z', '2026-11-29 09:11+0100', '2026-11-29T09:11:05Z'):
+            with self.subTest(stamp):
+                _, items = dashboard.parse_checkpoints(f'- {stamp} czeka: GO\n{stamp} czeka: GO\n')
+                self.assertEqual(items, [{'time': '09:11', 'text': 'czeka: GO'}] * 2)
+        _, items = dashboard.parse_checkpoints('- 09:10-10:00 przerwa\n')   # a range without a date is not a zone
+        self.assertEqual(items, [{'time': '09:10', 'text': '-10:00 przerwa'}])
+
+    def test_quoted_blocks_and_indented_dated_bullets_do_not_become_entries(self):
+        text = '\n'.join(['- 09:10 czeka: GO', '  - 2026-11-30 12:00 szczeg\u00f3\u0142', '```', '10:15:03 Passed', '2026-11-29 10:15:03 INFO', 'goły log',
+                          '```', '<!--', '10:20 w komentarzu', 'opis', '-->']) + '\n'
+        _, items = dashboard.parse_checkpoints(text)
+        self.assertEqual([item['time'] for item in items], ['09:10'])
+        self.assertIn('szczeg\u00f3\u0142', items[0]['text'])
+        self.assertEqual(dashboard.unread_checkpoint_lines(text), [])
+
+    def test_an_unclosed_or_inline_block_hides_nothing(self):
+        for opener in ('```', '<!--', '```x``` w logu', '  ``` wci\u0119ty'):
+            with self.subTest(opener):
+                text = f'- 09:10 w toku: F1\n{opener}\n- 2026-11-29 09:20 w toku: F2\n  czeka: GO\n'
+                _, items = dashboard.parse_checkpoints(text)
+                self.assertEqual([item['time'] for item in items], ['09:10', '09:20'])
+                self.assertEqual(items[1]['text'], 'w toku: F2 czeka: GO')
+
+    def test_indented_continuations_stay_as_before_also_around_closed_blocks(self):
+        _, items = dashboard.parse_checkpoints('- 09:10 opis\n```\nlog\n```\n  czeka: GO\n')
+        self.assertEqual(items, [{'time': '09:10', 'text': 'opis czeka: GO'}])
+
+    def test_indented_lines_before_the_first_entry_are_unread(self):
+        self.assertEqual(dashboard.unread_checkpoint_lines('RUN=x\n  - bez godziny\n- 09:10 ok\n  dalej\n'), [2])
+
+    def test_unread_lines_are_listed_by_number(self):
+        text = '\n'.join(['RUN=2026-11-29T09:00:00+01:00', '# Dziennik', '', '- 09:10 w toku: F1', '  ci\u0105g dalszy',
+                          'sam opis bez godziny', '- punkt bez godziny', '<!-- uwaga -->', '2026-11-29 bez godziny', '2026-11-29 09:20 ok'])
+        self.assertEqual(dashboard.unread_checkpoint_lines(text + '\n'), [6, 7, 9])
+
+
 class CrLfCheckpoints(unittest.TestCase):
     def test_windows_line_endings_give_the_same_result_as_lf(self):
         lf = "RUN=2026-11-15T09:00:00+01:00\n- 09:10 " + REPORTED + "\n- 09:20 w toku: F1.1 ‖ F1.2; eta: bieg do 10:00\n"

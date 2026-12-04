@@ -34,6 +34,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
   that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
   large project on Windows looked as if it had no open plan. Run `skillsync link` to refresh the copy of the hook.
+- **Run log of the status page:** a line of `checkpoints.md` with a date before the time, with seconds, or without the bullet is
+  now read; before, it vanished without a word and a run could show no progress at all. `plan-fresh` and `doctor` now report, for
+  plans in progress, the lines that are still not read (`checkpoint-line-unreadable`, not blocking). Dates are not used: a log
+  over several days is still counted by the time of day. Lines that were ignored before now count, so
+  `plan-fresh` may report a step that was reported done and never checked.
 
 ## [2.5.0] - 2026-12-04
 
