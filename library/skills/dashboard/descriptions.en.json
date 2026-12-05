@@ -1,15 +1,15 @@
 {
  "act_spec": {
   "title": "Spec",
-  "text": "The orchestrator writes the skeleton and the draft of the spec with Q questions, the reviewer subagent runs the spec loop, and the GO plan approval is given by a human.\nResult: a spec without Q questions, with status approved at GO plan, and a plan draft next to it.\nPage: the act is done when the Status of the spec in docs/specs/NAME.md is approved or implemented."
+  "text": "The orchestrator writes the skeleton and the draft of the spec with Q questions, the reviewer subagent runs the spec loop, and the GO plan approval is given by a human.\nResult: a spec without Q questions, with status approved at GO plan, and a plan draft next to it.\nPage: the stage is done when the Status of the spec in docs/specs/NAME.md is approved or implemented."
  },
  "act_plan": {
   "title": "Plan",
-  "text": "The orchestrator writes the plan (goal, criteria, steps with a role, TESTS, documentation, version) and asks about the version; the reviewer subagent runs the plan loop for plan-large, risk high or on request, and the GO implement approval is given by a human.\nResult: a draft plan (waiting for GO implement) after readiness.\nPage: the act is done when the Status of the plan in docs/plans/NAME.md is approved, in_progress or done."
+  "text": "The orchestrator writes the plan (goal, criteria, steps with a role, TESTS, documentation, version) and asks about the version; the reviewer subagent runs the plan loop for plan-large, risk high or on request, and the GO implement approval is given by a human.\nResult: a draft plan (waiting for GO implement) after readiness.\nPage: the stage is done when the Status of the plan in docs/plans/NAME.md is approved, in_progress or done."
  },
  "act_real": {
   "title": "Implementation",
-  "text": "The orchestrator carries out the plan phases: the implementer and test-writer subagents write code and tests, the reviewer runs the code loop, and the closure is done by the main session.\nResult: code, tests, documentation, changelog and the agreed version in per-phase commits.\nPage: the percentage is the number of `- [x]` in ## Progress of the plan; the act is done when the Status of the plan is done."
+  "text": "The orchestrator carries out the plan phases: the implementer and test-writer subagents write code and tests, the reviewer runs the code loop, and the closure is done by the main session.\nResult: code, tests, documentation, changelog and the agreed version in per-phase commits.\nPage: the percentage is the number of `- [x]` in ## Progress of the plan; the stage is done when the Status of the plan is done."
  },
  "stage_spec_draft": {
   "title": "Draft",
@@ -41,11 +41,11 @@
  },
  "warning_pre_implement": {
   "title": "No pre-implement",
-  "text": "The spec has non-empty sections Contracts/Kontrakty, Migration/Migracja or Data/Dane, and the run has no pre-implement* report.\nProcedure: for a change of contract, API, data or migration the pre-implement gate goes before GO plan (act I).\nThe warning disappears when a pre-implement* file appears in .skillsync/runs/RUN/."
+  "text": "The spec has non-empty sections Contracts/Kontrakty, Migration/Migracja or Data/Dane, and the run has no pre-implement* report.\nProcedure: for a change of contract, API, data or migration the pre-implement gate goes before GO plan (the Spec stage).\nThe warning disappears when a pre-implement* file appears in .skillsync/runs/RUN/."
  },
  "stage_go_implement": {
   "title": "GO implement",
-  "text": "A human gives the GO implement approval with the button or `skillsync plan approve`, after the answer about the version and readiness; the session moves to act III.\nResult: plan approved, then in_progress.\nPage: the stage is done when the Status of the plan is in_progress or done."
+  "text": "A human gives the GO implement approval with the button or `skillsync plan approve`, after the answer about the version and readiness; the session moves to implementation.\nResult: plan approved, then in_progress.\nPage: the stage is done when the Status of the plan is in_progress or done."
  },
  "stage_readiness": {
   "title": "Readiness",
@@ -61,11 +61,11 @@
  },
  "gate_go_plan": {
   "title": "GO plan button",
-  "text": "A human approval: the button of the page (a signed-in approver account) approves the shown version of the spec through the page server and records the consent; a human types `skillsync spec approve` when not using the page. The agent session never approves by itself.\nResult: a spec with status approved.\nState: hidden before the act, inactive while the act is going on (\"waiting for...\"), active when the session is waiting, inactive with the time after the approval."
+  "text": "A human approval: the button of the page (a signed-in approver account) approves the shown version of the spec through the page server and records the consent; a human types `skillsync spec approve` when not using the page. The agent session never approves by itself.\nResult: a spec with status approved.\nState: hidden before the stage, inactive while the stage is going on (\"waiting for...\"), active when the session is waiting, inactive with the time after the approval."
  },
  "gate_go_implement": {
   "title": "GO implement button",
-  "text": "A human approval: the button of the page (a signed-in approver account) approves the shown version of the plan through the page server and records the consent; a human types `skillsync plan approve` when not using the page. The agent session never approves by itself.\nBefore act III starts, the session checks the answer about the version, readiness and the sha match.\nResult: plan approved, and after the start in_progress."
+  "text": "A human approval: the button of the page (a signed-in approver account) approves the shown version of the plan through the page server and records the consent; a human types `skillsync plan approve` when not using the page. The agent session never approves by itself.\nBefore implementation starts, the session checks the answer about the version, readiness and the sha match.\nResult: plan approved, and after the start in_progress."
  },
  "gate_cp": {
   "title": "CP button",
@@ -89,14 +89,14 @@
  },
  "closure": {
   "title": "Run closure",
-  "text": "The last Progress step is done by the main session: the Result, retro-quality, checkpoint --final, Status done of the plan and implemented of the spec, a commit.\nResult: a closed run, before the state becomes waiting for READY or CP.\nPage: done when the Status of the plan is done; a plan with only [x] and status in_progress or approved (with a step other than an act step) means needsHuman: closure."
+  "text": "The last Progress step is done by the main session: the Result, retro-quality, checkpoint --final, Status done of the plan and implemented of the spec, a commit.\nResult: a closed run, before the state becomes waiting for READY or CP.\nPage: done when the Status of the plan is done; a plan with only [x] and status in_progress or approved (with a step other than a stage step) means needsHuman: closure."
  },
  "banner_wait": {
-  "title": "Banner: the session is waiting for you",
-  "text": "The session writes `czeka: WHAT` at every STOP (GO plan, GO implement, CP, READY, questions, prototype acceptance).\nThe banner reads the `czeka:` segment from the newest line of checkpoints.md or `(czeka na ...)` in the Status line of the plan or spec.\nIt disappears when the next report line has no `czeka:`."
+  "title": "The session is waiting for you",
+  "text": "The session writes `czeka: WHAT` at every STOP (GO plan, GO implement, CP, READY, questions, prototype acceptance).\nThe page reads the `czeka:` segment from the newest line of checkpoints.md or `(czeka na ...)` in the Status line of the plan or spec.\nIt disappears when the next report line has no `czeka:`."
  },
  "banner_silence": {
-  "title": "Banner: no progress report",
+  "title": "No progress report",
   "text": "Plan in_progress, no `czeka:` and over 35 minutes since the last progress write (checkpoints.md or a run record).\nRule for the main session: a report after every substep or every 30 minutes, whichever comes first.\nIt disappears after the next line of checkpoints.md or run record; the minutes are counted by the browser."
  },
  "agents_box": {
@@ -133,7 +133,7 @@
  },
  "legend_result": {
   "title": "Result",
-  "text": "The \"Wynik\" (Result) section of the plan: what was actually done after the work ended, with the checks and the deviations. The page shows it under the acts."
+  "text": "The \"Wynik\" (Result) section of the plan: what was actually done after the work ended, with the checks and the deviations. The page shows it beside the list of steps."
  },
  "legend_debt": {
   "title": "Debt",
@@ -152,8 +152,8 @@
   "text": "This is a FORECAST, not a measurement, and an approximate one: from the pace of the current run (gaps between step completions without waiting windows; steps completed together share a gap) a range of work to the end of the steps is computed (quartiles x number of steps) and an end time counted from the moment the page was refreshed.\nIt does not account for the size of steps or waiting for people. Repeated on real runs: the range hits reality in every second case on average, and in some runs not at all; it is an order of magnitude, not a promise. From 4 completed steps with a time; without data there is a reason instead of a number. The host may choose the \"pace\" view (just the pace per step).\nPage: the forecast field (separate from eta, which is the agent's declaration)."
  },
  "measure_act": {
-  "title": "Act time (measurement)",
-  "text": "The time that elapsed: from the start of the run to the \"GO plan\" approval (act I) and from it to \"GO implement\" (act II), minus the windows of waiting for a human. Computed from the checkpoints and the approvals file; when the approval is not in the file, the time is unknown, not guessed.\nPage: timing.acts."
+  "title": "Stage time (measurement)",
+  "text": "The time that elapsed: from the start of the run to the \"GO plan\" approval (Spec) and from it to \"GO implement\" (Plan), minus the windows of waiting for a human. Computed from the checkpoints and the approvals file; when the approval is not in the file, the time is unknown, not guessed.\nPage: timing.acts."
  },
  "workdir_chip": {
   "title": "Working directory",

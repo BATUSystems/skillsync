@@ -819,7 +819,7 @@ class ApprovalTests(ProjectCase):
         st = self.states(self.PLAN2)
         self.assertEqual(st["spec"][0], "after")
         self.assertEqual(st["plan"][0], "running")
-        self.assertIn("koniec aktu II", st["plan"][1])
+        self.assertIn("koniec planowania", st["plan"][1])
         self.spec_act("draft (czeka na GO implement)", spec_status="approved")
         self.assertEqual(self.states(self.PLAN2)["plan"], ("waiting", None))
         self.spec_act("draft (czeka na GO implement)")

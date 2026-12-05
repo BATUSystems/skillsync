@@ -33,6 +33,8 @@ TAIL = r"""
   out.bar = { items: kids(q(m, '#stageBar')).map((li) => [li.getAttribute('class'), text(li.querySelector('.stagebar-name')), text(li.querySelector('.sr-only'))]),
     hidden: q(m, '#stageBar').hidden, aria: q(m, '#stageBar').getAttribute('aria-label'), tags: all(m, '#stageBar button').map((b) => b.getAttribute('type')) };
   out.start = state(m);
+  const bare = data(); bare.progress.phases = [];   // with no list of steps the checklist is the content of the stage
+  const b = mount(bare, { now: input.now }); out.startWithoutSteps = panels(b).filter((p) => !p[2]).map((p) => p[0]); b.board.destroy();
   const row = q(m, '#acts .progress-row');
   out.row = { kids: kids(row).map((n) => n.getAttribute('class').split(' ')[0]), count: text(row.querySelector('.progress-count')), forecast: text(row.querySelector('[data-forecast]')),
     last: kids(q(m, '#acts')).slice(-1)[0].getAttribute('class'), inPanels: all(m, '#acts .act .bar').filter((b) => !/stage-bar/.test(b.getAttribute('class'))).length };
@@ -143,16 +145,18 @@ class Stages(unittest.TestCase):
             self.assertNotIn(gone, css)
 
     def test_the_current_stage_is_open_and_the_finished_ones_are_folded(self):
-        self.assertEqual(self.out["start"], {"panels": [["spec", "stage-spec", True], ["plan", "stage-plan", True], ["real", "stage-real", False]],
-                                             "expanded": [["spec", "false", "stage-spec"], ["plan", "false", "stage-plan"], ["real", "true", "stage-real"]]})
+        # The implementation with a list of steps on the page is the exception: the list is its content, so the checklist starts folded.
+        self.assertEqual(self.out["start"], {"panels": [["spec", "stage-spec", True], ["plan", "stage-plan", True], ["real", "stage-real", True]],
+                                             "expanded": [["spec", "false", "stage-spec"], ["plan", "false", "stage-plan"], ["real", "false", "stage-real"]]})
+        self.assertEqual(self.out["startWithoutSteps"], ["real"])
         self.assertEqual(self.out["defaults"], {"spec": ["spec"], "waiting": ["plan"], "done": [], "none": ["spec"]})
-        self.assertEqual(self.out["liveRound"], ["spec", "real"], "a live round of review opens its finished stage")
+        self.assertEqual(self.out["liveRound"], ["spec"], "a live round of review opens its finished stage")
         self.assertRegex(CSS.read_text(encoding="utf-8"), r"\.act\[hidden\][^{]*\{ display: none; \}")
 
     def test_the_choice_survives_an_update_and_belongs_to_the_plan(self):
-        want = [["spec", "stage-spec", False], ["plan", "stage-plan", True], ["real", "stage-real", True]]
+        want = [["spec", "stage-spec", False], ["plan", "stage-plan", True], ["real", "stage-real", False]]
         self.assertEqual(self.out["toggled"]["panels"], want)
-        self.assertEqual([e[1] for e in self.out["toggled"]["expanded"]], ["true", "false", "false"])
+        self.assertEqual([e[1] for e in self.out["toggled"]["expanded"]], ["true", "false", "true"])
         self.assertEqual((self.out["afterUpdate"]["panels"], self.out["afterUpdate"]["expanded"]), (want, self.out["toggled"]["expanded"]))
         self.assertTrue(self.out["afterUpdate"]["sameButton"], "the buttons of the bar are not rebuilt, so the focus stays on them")
         self.assertEqual(self.out["foldedAgain"], ["spec", "stage-spec", True])

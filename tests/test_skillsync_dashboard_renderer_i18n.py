@@ -463,6 +463,9 @@ JS_TAIL = r"""
       m.root.querySelectorAll('.step-btn')[i].click();
       snap += '\n' + dump(m.root.querySelector('#stepDetail'));
     }
+    // CORE-2700-DASH F8a: the unfolded list of open plans has its own text on the button (a frozen renderer has no such button)
+    const side = m.root.querySelector('#sideMore');
+    if (side && !side.hidden) { side.click(); snap += '\n' + text(side); side.click(); }
     if (sc.act.includes('live')) {
       for (const mode of ['live', 'polling', 'down', 'connecting']) { m.board.setLive(mode); snap += '\nLIVE:' + mode + '|' + text(m.root.querySelector('.live-text')) + '|' + text(m.root.querySelector('#liveNote')); }
       snap += '\nHTTP:' + m.board.t('ui.httpError', { status: 502 });

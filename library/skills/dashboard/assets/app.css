@@ -63,6 +63,11 @@ body {
 .ic { width: 1.05em; height: 1.05em; vertical-align: -0.16em; flex: none; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+summary { min-height: 24px; }   /* cel kliknięcia co najmniej 24 px (WCAG 2.5.8) */
+/* link „Przejdź do treści”: widoczny dopiero z fokusem klawiatury */
+.skip-link { position: absolute; left: -999rem; z-index: 60; padding: .35rem .75rem; background: var(--panel); color: var(--accent); border: 1px solid var(--line); border-radius: 6px; font-weight: 600; }
+.skip-link:focus { left: .5rem; }
+.dash-wrap > .skip-link { flex: none; }
 
 /* ---------- nagłówek */
 .top {
@@ -72,15 +77,18 @@ button { font: inherit; color: inherit; }
 }
 .brand { display: flex; align-items: center; gap: .7rem; min-width: 0; flex: 1 1 auto; }
 .brand-name { color: var(--accent); font-size: 1rem; font-weight: 700; padding-right: .7rem; border-right: 1px solid var(--line); }
-/* jedna linia: tytuł, a obok (albo pod nim, gdy brak miejsca) drugorzędne metadane */
+/* jedna linia: tytuł, a obok (albo pod nim, gdy brak miejsca) najważniejsze metadane; reszta pod „Szczegóły” */
 .brand-text { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .8rem; }
+/* drugorzędne metadane stoją w tym samym miejscu listy, pokazuje je przycisk „Szczegóły” */
+.meta:not(.is-open) [data-more] { display: none; }
+.meta-toggle { min-height: 24px; padding: 0 .35rem; border: 0; border-radius: 6px; background: none; color: var(--accent); cursor: pointer; font-size: .8rem; text-decoration: underline; text-underline-offset: .2em; }
 h1 { font-size: 1rem; font-weight: 600; margin: 0; max-width: 100%; line-height: 1.3; overflow-wrap: anywhere; }
 /* Informacje zamiast podpowiedzi po najechaniu: przygaszona linia przy elemencie i rozwijany opis; tekst zawsze się zawija. */
 .note { display: block; color: var(--muted); font-size: .74rem; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; white-space: normal; }
 .meta .note { display: inline; }
 .chip .note, .stage .note, .wait-go .note { color: inherit; }
-details.about { margin-top: .3rem; font-size: .76rem; font-weight: 400; color: var(--muted); }
-details.about > summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
+details.about, details.fold-more { margin-top: .3rem; font-size: .76rem; font-weight: 400; color: var(--muted); }
+details.about > summary, details.fold-more > summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
 details.about p { margin: .25rem 0 0; white-space: pre-line; overflow-wrap: anywhere; }
 .login-blocked { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .2rem; }
 ul.timing-windows { list-style: none; margin: .3rem 0 0; padding: 0; }
@@ -116,7 +124,7 @@ a.chip.git-link { text-decoration: none; }
 .chip.s-active { background: var(--accent-soft); color: var(--accent); }
 .chip.s-planned { background: var(--planned-soft); color: var(--planned); }
 .chip.s-warn { background: var(--warn-soft); color: var(--warn); }
-.chip.ahead-btn { border: 0; font: inherit; cursor: pointer; }
+.chip.ahead-btn { border: 0; font: inherit; cursor: pointer; min-height: 24px; }
 .chip.ahead-btn:hover { filter: brightness(.96); }
 .chip.ahead-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .commits-wrap { position: relative; }
@@ -155,21 +163,33 @@ a.chip.git-link { text-decoration: none; }
   padding: .25rem .7rem; border-radius: 6px; cursor: pointer; max-width: 22rem; font-size: .875rem;
 }
 .btn span { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.plan-pick .btn { max-width: 30rem; line-height: 1.2; }
 .btn:hover { border-color: var(--accent); }
 .plan-pick { position: relative; }
 .menu {
   position: absolute; right: 0; top: calc(100% + .4rem); z-index: 30; list-style: none; margin: 0; padding: .35rem;
-  min-width: 26rem; max-width: 80vw; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  min-width: 26rem; max-width: 80vw; max-height: min(70vh, 32rem); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .menu li { padding: .5rem .6rem; border-radius: 8px; cursor: pointer; display: flex; gap: .6rem; align-items: center; justify-content: space-between; font-size: .9rem; }
 .menu li:hover { background: var(--accent-soft); }
-.menu li[aria-selected="true"] { font-weight: 700; }
+.menu li[aria-selected="true"] { font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.menu li:focus-visible { outline-offset: -2px; background: var(--accent-soft); }
+.menu[hidden] { display: none; }
 .menu .sub { color: var(--muted); font-size: .78rem; font-family: var(--mono); }
 
 /* ---------- baner „sesja czeka na Ciebie” (trwały do kolejnego checkpointu) */
 .wait[hidden] { display: none; }
 /* Blok „Wymaga Twojej uwagi”: karty z paskiem z lewej, na górze środkowej kolumny, przycisk zgody w środku. */
 .wait { padding: .6rem 1rem 0; display: grid; gap: .4rem; }
+.wait-txt .consent-effect, .wait-txt .consent-detail { font-size: .76rem; line-height: 1.3; }
+.wait-txt .consent-detail { color: var(--muted); }
+.wait-more > .about, .wait-more > small { display: block; margin-top: .2rem; }
+.wait-txt :is(details.about, details.fold-more) { margin-top: 0; }
+/* wersja zgody i „skąd to wiadomo” w jednej linii */
+.wait-item > .wait-txt { display: block; }
+.wait-item > .wait-txt > :is(strong, span) { display: block; }
+.wait-item > .wait-txt > .wait-more { display: inline-block; margin-left: .6rem; vertical-align: top; }
+.wait-item > .wait-txt > .wait-more[open] { display: block; margin-left: 0; }
 .attention-title { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .attention-title[hidden], .attention-items:empty { display: none; }
 .attention-items { display: grid; gap: .4rem; }
@@ -182,7 +202,7 @@ a.chip.git-link { text-decoration: none; }
 .consent-offer > .ic { width: 1.05rem; height: 1.05rem; flex: none; color: var(--accent); }
 .consent-effect, .consent-detail { overflow-wrap: anywhere; }
 /* Linia stanów zgód (w toku, dana): zwarta, nad treścią widoku Postęp. */
-.consent-line { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: 0 0 .6rem; }
+.consent-line { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: 0 0 .45rem; }
 .consent-line[hidden] { display: none; }
 .consent-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
 .consent-line .act-approve { margin-top: 0; }
@@ -242,7 +262,7 @@ main { padding: .75rem 1rem; min-width: 0; }
 .layout-panel { display: flex; flex-direction: column; gap: .75rem; min-width: 0; padding: 0 1rem .75rem; }
 .side { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; min-width: 0; padding: .35rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .side .tabs { padding: 0; border: 0; background: none; }
-.side-group { margin: 0 .2rem 0 .6rem; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.side-group { margin: 0 .2rem 0 .6rem; line-height: 1.45; font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .side-plans { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .15rem; min-width: 0; }
 .side-plans li { min-width: 0; max-width: 100%; }
 .side-plan {
@@ -250,12 +270,20 @@ main { padding: .75rem 1rem; min-width: 0; }
   padding: .3rem .6rem; border: 0; border-radius: 6px; background: none;
 }
 .side-plan:hover { background: var(--panel-2); }
-.side-plan[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.side-plan[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.side-plan-name code, .side-plan-name .mono { overflow-wrap: anywhere; }
+.side-plans li[hidden] { display: none; }
+.side-more { min-height: 24px; padding: .2rem .6rem; border: 0; border-radius: 6px; background: none; color: var(--accent); cursor: pointer; font-size: .8rem; text-decoration: underline; text-underline-offset: .2em; text-align: left; }
+.side-more[hidden], .side-more.is-narrow-only { display: none; }
 .side-plan-name { min-width: 0; overflow-wrap: anywhere; }
 .side-plan-state { flex: none; font-size: .75rem; font-weight: 500; color: var(--muted); }
 
 /* ---------- środek: pasek etapów, postęp, ostrzeżenie o nieaktualnym postępie */
-.stagebar { list-style: none; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+/* pasek etapów i linia stanów zgód stoją w jednej linii, gdy się mieszczą */
+#view-progress:not([hidden]) { display: flex; flex-flow: row wrap; align-items: center; column-gap: 1.2rem; }
+#view-progress > * { flex: 0 0 100%; min-width: 0; }
+#view-progress > .stagebar, #view-progress > .consent-line { flex: 0 1 auto; }
+.stagebar { list-style: none; margin: 0 0 .45rem; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .stagebar li { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; }
 .stagebar li + li::before { content: "\2192"; color: var(--muted); }
 .stagebar-item {
@@ -267,29 +295,43 @@ main { padding: .75rem 1rem; min-width: 0; }
 .stagebar .is-now .stagebar-item { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .stagebar-item[aria-expanded="true"] { border-color: currentColor; }
 .stagebar-dot { width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; flex: none; }
-.progress-block { margin: .6rem 0 0; }
+.progress-block { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1.2rem; }
+.progress-block > * { flex: 1 1 100%; min-width: 0; }
+.progress-block > .now, .progress-block > .progress-more:not([open]) { flex: 0 1 auto; }
+.progress-row .big .pct { font-size: 1.1rem; }
+.progress-row .big { gap: .4rem; }
+/* prognoza w nowym układzie: jedno zdanie obok paska, bez ramki; sposób liczenia zwinięty w tej samej linii */
+.progress-row > .forecast { padding: 0; border: 0; }
+.progress-row .forecast-about { display: inline-block; vertical-align: top; margin: 0 0 0 .5rem; font-style: normal; }
+.progress-block .now { margin-top: .15rem; }
+.progress-block > .progress-more { margin-top: .1rem; }
 .progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
-.progress-row > .bar { flex: 1 1 10rem; min-width: 8rem; margin: 0; }
-.progress-row > .forecast { flex: 1 1 20rem; min-width: 0; margin: 0; }
+.progress-row > .bar { flex: 1 1 8rem; min-width: 8rem; margin: 0; }
+.progress-row > .forecast { flex: 3 1 22rem; min-width: 0; margin: 0; }
 .progress-count { font-weight: 600; font-variant-numeric: tabular-nums; }
-.stale-warn { display: flex; align-items: flex-start; gap: .5rem; margin: .6rem 0; padding: .35rem .75rem; border-radius: 6px; background: var(--warn-soft); color: var(--text); border-left: 3px solid var(--warn); overflow-wrap: anywhere; }
+.stale-warn { display: flex; align-items: flex-start; gap: .5rem; margin: .4rem 0; padding: .35rem .75rem; border-radius: 6px; background: var(--warn-soft); color: var(--text); border-left: 3px solid var(--warn); overflow-wrap: anywhere; }
 .stale-warn[hidden] { display: none; }
 .stale-warn .ic { width: 1em; height: 1em; margin-top: .2rem; flex: none; color: var(--warn); }
 .stale-warn-body { min-width: 0; }
-.stale-warn ul { margin: .15rem 0 0; padding-left: 1.1rem; }
+/* jedna linia, gdy się mieści: tytuł i części rozdzielone kropką */
+.stale-warn ul { display: inline; margin: 0 0 0 .4rem; padding: 0; list-style: none; }
+.stale-warn li { display: inline; }
+.stale-warn li + li::before { content: " · "; }
 
 /* ---------- lista kroków nowego układu: jedna karta, nagłówki faz i wiersze-przyciski */
 .phases.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .phases.is-list .phase { border: 0; border-radius: 0; padding: 0; box-shadow: none; }
-.phases.is-list .phase-head { padding: .2rem .75rem; background: var(--panel-2); align-items: center; }
+.phases.is-list .phase-head { padding: .2rem .75rem; background: var(--panel-2); align-items: center; min-height: 24px; }
+.phases.is-list .phase-head:focus-visible { outline-offset: -2px; }
+.phases.is-list .phase > .bar-note { padding: 0 .75rem; }
 .phases.is-list .steps { gap: 0; }
-.phases.is-list .step { display: block; padding: 0; border-radius: 0; border-bottom: 1px solid var(--line); }
+.phases.is-list .step { display: block; line-height: 1.35; padding: 0; border-radius: 0; border-bottom: 1px solid var(--line); }
 .phases.is-list .phase > .bar { height: 2px; margin: 0; border-radius: 0; }
 .phases.is-list > details.about { margin: 0; padding: .35rem .75rem; }
 /* wiersz kroku: przycisk wyboru (znacznik i id) rozciąga swój obszar kliknięcia na cały wiersz; odnośniki w tytule leżą nad nim, testy są pod wierszem */
 .step-row {
   position: relative; display: grid; grid-template-columns: 1.1rem 3.2rem minmax(0, 1fr) auto auto; gap: .6rem; align-items: baseline;
-  padding: .15rem .75rem;
+  padding: .1rem .75rem;
 }
 .step-btn { grid-column: span 2; display: grid; grid-template-columns: 1.1rem 3.2rem; gap: .6rem; align-items: baseline; text-align: left; cursor: pointer; padding: 0; border: 0; background: none; }
 .step-btn::after { content: ""; position: absolute; inset: 0; }
@@ -332,7 +374,7 @@ main { padding: .75rem 1rem; min-width: 0; }
 .layout-panel[hidden], .layout-panel .step-detail[hidden], .stagebar[hidden], .act[hidden], .side-plans[hidden] { display: none; }
 
 /* ---------- listy kontrolne etapów (`#acts`): panel etapu rozwija przycisk paska */
-.acts { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: .75rem; }
+.acts { display: grid; grid-template-columns: minmax(0, 1fr); gap: .45rem; margin-bottom: .45rem; }
 .act {
   min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: .5rem .75rem;
@@ -688,6 +730,11 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
 .dlg-error { margin: 0 0 .6rem; color: var(--bad); font-size: .85rem; }
 .dlg-error:empty { display: none; }
 .wh-why { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; }
+/* węższy nagłówek: przycisk wyboru planu bez plakietki „wybrany automatycznie” (zostaje dla czytnika i w stopce), żeby metadane zmieściły się w jednej linii */
+@container dash (max-width: 1500px) {
+  .plan-pick .btn { max-width: 17rem; }
+  .plan-pick .plan-auto { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* ---------- szeroki host (ponad 1100 px): `.layout` w trzech kolumnach, zakładki i otwarte plany jako nawigacja boczna */
 @container dash (min-width: 1101px) {
   .layout > main { min-height: calc(100vh - 8rem); }
@@ -697,9 +744,10 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .side { flex-direction: column; flex-wrap: nowrap; align-items: stretch; align-self: stretch; padding: .6rem .5rem; border-bottom: 0; border-right: 1px solid var(--line); }
   .side .tabs { flex-direction: column; align-items: stretch; gap: 2px; }
   .side .tabs [role="tab"] { text-align: left; border-bottom: 0; border-radius: 6px; padding: .35rem .6rem; }
-  .side .tabs [aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+  .side .tabs [aria-selected="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
   .side .tabs .count { margin-left: auto; }
   .side-group { margin: .8rem .6rem .2rem; }
+  .side-more { align-self: flex-start; }
   .side-plans { flex-direction: column; flex-wrap: nowrap; }
   .layout-panel { position: sticky; top: calc(var(--wt-h, 0px) + 3.5rem); align-self: start; max-height: calc(100vh - 4rem); overflow: auto; padding: .75rem 0; }
   .layout-panel .step-detail { display: block; }
@@ -716,14 +764,17 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .plan-pick { flex: 1; min-width: 0; }
   .plan-pick .btn { width: 100%; max-width: none; justify-content: space-between; }
   .menu { left: 0; right: 0; min-width: 0; max-width: none; }
-  .side-plans { max-height: 6.5rem; overflow-y: auto; }   /* długa lista planów nie spycha bloku uwagi */
+  /* długa lista planów nie spycha bloku uwagi: zwinięta pokazuje tylko wybrany plan, rozwinięta przewija się we własnej ramce */
+  .side-plans:not(.is-all) li:not(.is-first) { display: none; }
+  .side-plans.is-all { max-height: 40vh; overflow-y: auto; }
+  .side-more.is-narrow-only { display: inline-block; }
 }
 /* telefon: jedna kolumna, mniejsze odstępy, nic nie wystaje poza ekran */
 @container dash (max-width: 640px) {
   .commits-panel { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; min-width: 0; max-width: none; max-height: 60vh; }
   /* z przyciskiem „na górę” (170-B) arkusz kończy się nad nim: dolny margines = dolny odstęp przycisku + jego wysokość + odstęp */
   .has-to-top .commits-panel { bottom: calc(max(16px, env(safe-area-inset-bottom)) + max(2.75rem, 44px) + .75rem); }
-  .top { padding: .55rem 16px; gap: .5rem; }
+  .top { padding: .4rem 16px; gap: .35rem; }
   .brand { align-items: flex-start; }
   #title { white-space: normal; }
   .tabs { padding: .3rem 16px 0; }
@@ -772,7 +823,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   .meta .chip { font-size: .68rem; padding: .05rem .4rem; }
   .workdir { max-width: 12rem; }
   .top-right { gap: .4rem; }
-  .account { flex: 1 1 100%; justify-content: flex-end; }
+  .account { flex: 1 1 100%; justify-content: flex-end; gap: .3rem; }
   .account-name { flex: 1 1 8rem; min-width: 0; max-width: 100%; }
   .account [data-session] { flex: none; }
   .live { padding: .25rem .5rem; }
@@ -971,6 +1022,7 @@ button.tab-att.is-on { border-color: var(--accent); color: var(--accent); }
 /* ---- pozycja projektu „Milestone’y” (CORE-2100, createMilestoneView): tylko tokeny motywu, oba motywy; stan zawsze słowem, nie samym kolorem */
 .wt-tab-proj .wt-name { font-weight: 600; }
 .ms-root { display: block; container: ms / inline-size; padding: .8rem clamp(10px, 2vw, 1rem) 2rem; color: var(--text); }
+.ms-root[hidden] { display: none; }
 .ms-heading { margin: 0 0 .4rem; font-size: 1.1rem; }
 .ms-source { margin: 0 0 .7rem; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .ms-strong { font-weight: 600; }

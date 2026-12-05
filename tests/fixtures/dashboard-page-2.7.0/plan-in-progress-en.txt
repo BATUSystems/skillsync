@@ -1,5 +1,7 @@
 div.dashboard-root.has-to-top
   div.dash-wrap
+    button.skip-link type="button"
+      "Skip to the content"
     header.top
       div.brand
         strong.brand-name
@@ -8,7 +10,7 @@ div.dashboard-root.has-to-top
           h1#title
             "demo feature"
           div#meta.meta
-            span.m
+            span.m data-more=""
               svg.ic aria-hidden="true"
                 use href="#i-flag"
               span.mono
@@ -16,17 +18,17 @@ div.dashboard-root.has-to-top
             span.m
               span.chip.s-active
                 "in progress"
-            span.m
+            span.m data-more=""
               svg.ic aria-hidden="true"
                 use href="#i-clock"
               span#elapsed.mono
                 "51:00:00"
-            span.m
+            span.m data-more=""
               svg.ic aria-hidden="true"
                 use href="#i-sync"
               span#ago data-iso="2026-01-11T10:00:00+00:00"
                 "10:00"
-            span.m
+            span.m data-more=""
               span.chip.s-planned.delivery-mode data-delivery="direct"
                 "mode: direct, base: main"
               small.note.delivery-note
@@ -34,6 +36,8 @@ div.dashboard-root.has-to-top
             span.m
               a.chip.s-active.git-link href="https://example.com/demo/pull/12" rel="noopener" target="_blank"
                 "PR #12"
+            button#metaMore.meta-toggle aria-controls="meta" aria-expanded="false" type="button"
+              "Details"
       div.top-right
         button#themeBtn.btn.theme-btn aria-keyshortcuts="T" aria-label="Switch the light/dark theme" aria-pressed="false" type="button"
           svg.ic.i-moon aria-hidden="true"
@@ -45,7 +49,7 @@ div.dashboard-root.has-to-top
           span.live-text
             "Connecting…"
         div.plan-pick
-          button#planBtn.btn aria-expanded="false" aria-haspopup="listbox"
+          button#planBtn.btn aria-controls="planMenu" aria-expanded="false" aria-haspopup="listbox" type="button"
             svg.ic
               use href="#i-plan"
             span#planBtnText
@@ -54,13 +58,13 @@ div.dashboard-root.has-to-top
               "chosen automatically"
             svg.ic.chev
               use href="#i-chev"
-          ul#planMenu.menu hidden="" role="listbox"
-            li aria-selected="true" data-plan="" role="option"
+          ul#planMenu.menu aria-label="Plans" hidden="" role="listbox"
+            li aria-selected="true" data-plan="" role="option" tabindex="-1"
               span
                 "Automatic: the current plan"
               span.sub
                 "in_progress → approved → draft"
-            li aria-selected="false" data-plan="docs/plans/2026-01-10-demo-feature.md" role="option"
+            li aria-selected="false" data-plan="docs/plans/2026-01-10-demo-feature.md" role="option" tabindex="-1"
               span
                 span
                   "demo feature"
@@ -95,16 +99,18 @@ div.dashboard-root.has-to-top
             "Questions "
             span#qCount.count
               "1"
-        div#sidePlansTitle.side-group
+        h2#sidePlansTitle.side-group
           "Open plans"
         ul#sidePlans.side-plans aria-labelledby="sidePlansTitle"
-          li
+          li.is-first
             button.side-plan aria-current="true" data-side-plan="docs/plans/2026-01-10-demo-feature.md" type="button"
               span.side-plan-name
                 "demo feature"
               span.side-plan-state
                 "in progress"
-      main.layout-main
+        button#sideMore.side-more.is-narrow-only aria-controls="sidePlans" aria-expanded="false" hidden="" type="button"
+          "Show all (1)"
+      main.layout-main tabindex="-1"
         div#waitBanner.wait
           h2#attentionTitle.attention-title
             "Needs your attention"
@@ -119,13 +125,16 @@ div.dashboard-root.has-to-top
                     "odpowiedź Q3"
                 span
                   "Odpowiedz w sesji na pytania (odpowiedź Q3)."
-                small
-                  "Source: the \"waiting:\" marker in the last checkpoint. The banner will go away when the session starts."
-                details.about data-about="banner_wait"
+                details.fold-more.wait-more data-fold="wait_more"
                   summary
-                    "Banner: the session is waiting for you"
-                  p
-                    "The session writes `czeka: WHAT` at every STOP (GO plan, GO implement, CP, READY, questions, prototype acceptance).\nThe banner reads the `czeka:` segment from the newest line of checkpoints.md or `(czeka na ...)` in the Status line of the plan or spec.\nIt disappears when the next report line has no `czeka:`."
+                    "Where this comes from"
+                  small
+                    "Source: the \"waiting:\" marker in the last checkpoint. The item will go away when the session starts."
+                  details.about data-about="banner_wait"
+                    summary
+                      "The session is waiting for you"
+                    p
+                      "The session writes `czeka: WHAT` at every STOP (GO plan, GO implement, CP, READY, questions, prototype acceptance).\nThe page reads the `czeka:` segment from the newest line of checkpoints.md or `(czeka na ...)` in the Status line of the plan or spec.\nIt disappears when the next report line has no `czeka:`."
               div.wait-actions
                 button.wait-go data-wait-doc="docs/specs/2026-01-10-demo-feature.md" type="button"
                   "Open 2026-01-10-demo-feature.md"
@@ -150,7 +159,7 @@ div.dashboard-root.has-to-top
                 span.sr-only
                   " completed"
             li.is-now
-              button.stagebar-item aria-controls="stage-real" aria-expanded="true" data-stage="real" type="button"
+              button.stagebar-item aria-controls="stage-real" aria-expanded="false" data-stage="real" type="button"
                 span.stagebar-dot aria-hidden="true"
                 span.stagebar-name
                   "Realizacja"
@@ -193,9 +202,9 @@ div.dashboard-root.has-to-top
                   "Measured from the checkpoints and the approvals file: from 09:00 to 08:30, minus the waiting windows. This is a measurement, not a forecast."
                 details.about data-about="measure_act"
                   summary
-                    "Act time (measurement)"
+                    "Stage time (measurement)"
                   p
-                    "The time that elapsed: from the start of the run to the \"GO plan\" approval (act I) and from it to \"GO implement\" (act II), minus the windows of waiting for a human. Computed from the checkpoints and the approvals file; when the approval is not in the file, the time is unknown, not guessed.\nPage: timing.acts."
+                    "The time that elapsed: from the start of the run to the \"GO plan\" approval (Spec) and from it to \"GO implement\" (Plan), minus the windows of waiting for a human. Computed from the checkpoints and the approvals file; when the approval is not in the file, the time is unknown, not guessed.\nPage: timing.acts."
               div.stages
                 span.stage.is-done data-stage-key="stage_spec_draft" data-state="done"
                   svg.ic aria-hidden="true"
@@ -239,7 +248,7 @@ div.dashboard-root.has-to-top
                 summary
                   "Spec"
                 p
-                  "The orchestrator writes the skeleton and the draft of the spec with Q questions, the reviewer subagent runs the spec loop, and the GO plan approval is given by a human.\nResult: a spec without Q questions, with status approved at GO plan, and a plan draft next to it.\nPage: the act is done when the Status of the spec in docs/specs/NAME.md is approved or implemented."
+                  "The orchestrator writes the skeleton and the draft of the spec with Q questions, the reviewer subagent runs the spec loop, and the GO plan approval is given by a human.\nResult: a spec without Q questions, with status approved at GO plan, and a plan draft next to it.\nPage: the stage is done when the Status of the spec in docs/specs/NAME.md is approved or implemented."
             div#stage-plan.act.checklist.s-done data-key="plan" hidden=""
               div.act-head
                 span.act-name
@@ -256,9 +265,9 @@ div.dashboard-root.has-to-top
                   "Measured from the checkpoints and the approvals file: from 08:30 to 08:45, minus the waiting windows. This is a measurement, not a forecast."
                 details.about data-about="measure_act"
                   summary
-                    "Act time (measurement)"
+                    "Stage time (measurement)"
                   p
-                    "The time that elapsed: from the start of the run to the \"GO plan\" approval (act I) and from it to \"GO implement\" (act II), minus the windows of waiting for a human. Computed from the checkpoints and the approvals file; when the approval is not in the file, the time is unknown, not guessed.\nPage: timing.acts."
+                    "The time that elapsed: from the start of the run to the \"GO plan\" approval (Spec) and from it to \"GO implement\" (Plan), minus the windows of waiting for a human. Computed from the checkpoints and the approvals file; when the approval is not in the file, the time is unknown, not guessed.\nPage: timing.acts."
               div.stages
                 span.stage.is-done data-stage-key="stage_plan" data-state="done"
                   svg.ic aria-hidden="true"
@@ -301,7 +310,7 @@ div.dashboard-root.has-to-top
                     summary
                       "GO implement"
                     p
-                      "A human gives the GO implement approval with the button or `skillsync plan approve`, after the answer about the version and readiness; the session moves to act III.\nResult: plan approved, then in_progress.\nPage: the stage is done when the Status of the plan is in_progress or done."
+                      "A human gives the GO implement approval with the button or `skillsync plan approve`, after the answer about the version and readiness; the session moves to implementation.\nResult: plan approved, then in_progress.\nPage: the stage is done when the Status of the plan is in_progress or done."
               div.readiness.is-pass
                 span.stage.readiness-chip
                   svg.ic aria-hidden="true"
@@ -337,8 +346,8 @@ div.dashboard-root.has-to-top
                 summary
                   "Plan"
                 p
-                  "The orchestrator writes the plan (goal, criteria, steps with a role, TESTS, documentation, version) and asks about the version; the reviewer subagent runs the plan loop for plan-large, risk high or on request, and the GO implement approval is given by a human.\nResult: a draft plan (waiting for GO implement) after readiness.\nPage: the act is done when the Status of the plan in docs/plans/NAME.md is approved, in_progress or done."
-            div#stage-real.act.checklist.s-active data-key="real"
+                  "The orchestrator writes the plan (goal, criteria, steps with a role, TESTS, documentation, version) and asks about the version; the reviewer subagent runs the plan loop for plan-large, risk high or on request, and the GO implement approval is given by a human.\nResult: a draft plan (waiting for GO implement) after readiness.\nPage: the stage is done when the Status of the plan in docs/plans/NAME.md is approved, in_progress or done."
+            div#stage-real.act.checklist.s-active data-key="real" hidden=""
               div.act-head
                 span.act-name
                   "Realizacja"
@@ -362,7 +371,7 @@ div.dashboard-root.has-to-top
                     summary
                       "Run closure"
                     p
-                      "The last Progress step is done by the main session: the Result, retro-quality, checkpoint --final, Status done of the plan and implemented of the spec, a commit.\nResult: a closed run, before the state becomes waiting for READY or CP.\nPage: done when the Status of the plan is done; a plan with only [x] and status in_progress or approved (with a step other than an act step) means needsHuman: closure."
+                      "The last Progress step is done by the main session: the Result, retro-quality, checkpoint --final, Status done of the plan and implemented of the spec, a commit.\nResult: a closed run, before the state becomes waiting for READY or CP.\nPage: done when the Status of the plan is done; a plan with only [x] and status in_progress or approved (with a step other than a stage step) means needsHuman: closure."
               details.substeps
                 summary
                   "Substeps and time (5)"
@@ -437,7 +446,7 @@ div.dashboard-root.has-to-top
                 summary
                   "Implementation"
                 p
-                  "The orchestrator carries out the plan phases: the implementer and test-writer subagents write code and tests, the reviewer runs the code loop, and the closure is done by the main session.\nResult: code, tests, documentation, changelog and the agreed version in per-phase commits.\nPage: the percentage is the number of `- [x]` in ## Progress of the plan; the act is done when the Status of the plan is done."
+                  "The orchestrator carries out the plan phases: the implementer and test-writer subagents write code and tests, the reviewer runs the code loop, and the closure is done by the main session.\nResult: code, tests, documentation, changelog and the agreed version in per-phase commits.\nPage: the percentage is the number of `- [x]` in ## Progress of the plan; the stage is done when the Status of the plan is done."
             div.progress-block
               div.progress-row
                 strong.progress-count.big
@@ -459,13 +468,6 @@ div.dashboard-root.has-to-top
                       "A forecast, not a measurement: the first and third quartile of the work per step (from the gaps between finished steps, without waiting) × the steps left; the end time = the moment the page was refreshed + this range. It ignores the size of the steps and waiting for people. Approximate: a replay on real runs showed that this is an order of magnitude, not a promise."
                     p
                       "This is a FORECAST, not a measurement, and an approximate one: from the pace of the current run (gaps between step completions without waiting windows; steps completed together share a gap) a range of work to the end of the steps is computed (quartiles x number of steps) and an end time counted from the moment the page was refreshed.\nIt does not account for the size of steps or waiting for people. Repeated on real runs: the range hits reality in every second case on average, and in some runs not at all; it is an order of magnitude, not a promise. From 4 completed steps with a time; without data there is a reason instead of a number. The host may choose the \"pace\" view (just the pace per step).\nPage: the forecast field (separate from eta, which is the agent's declaration)."
-              div.bar-legend data-bar-legend=""
-                span.sw.sw-dark aria-hidden="true"
-                "40% verified, "
-                span.sw.sw-light aria-hidden="true"
-                "10% reported or in progress"
-              small.note.bar-note
-                "40% ticked in the plan; 10% are steps reported in checkpoints.md or run records (0% done, waiting for verification) or in progress (10%)"
               div.now
                 span.dot-live
                 span.txt
@@ -475,19 +477,30 @@ div.dashboard-root.has-to-top
                   " "
                   span
                     "Test struktury"
+              details.fold-more.progress-more data-fold="progress_more"
+                summary
+                  "How to read the progress"
+                div.bar-legend data-bar-legend=""
+                  span.sw.sw-dark aria-hidden="true"
+                  "40% verified, "
+                  span.sw.sw-light aria-hidden="true"
+                  "10% reported or in progress"
+                small.note.bar-note
+                  "40% ticked in the plan; 10% are steps reported in checkpoints.md or run records (0% done, waiting for verification) or in progress (10%)"
                 small.note.now-note
                   "Being done now: F1.3, item 3 of 5 in the plan (from the last \"in progress\" checkpoint)"
           div#staleWarn.stale-warn hidden="" role="status"
           div#phases.phases.is-list
             section.phase.s-active
-              div.phase-head
-                div
-                  div.lbl
-                    "Faza 1"
-                  div.nm
-                    "Kontrakt"
-                span.n
-                  "2/3"
+              div.phase-h aria-level="2" role="heading"
+                div.phase-head
+                  div
+                    div.lbl
+                      "Faza 1"
+                    div.nm
+                      "Kontrakt"
+                  span.n
+                    "2/3"
               div.bar.thin aria-label="Kontrakt" aria-valuemax="100" aria-valuemin="0" aria-valuenow="67" role="progressbar"
                 div.fill data-w="67" {width: 67%}
               ul.steps
@@ -552,14 +565,15 @@ div.dashboard-root.has-to-top
                         p
                           "A unit of reporting in a phase (e.g. code, a test level and a commit, integration tests, review and fixes, a phase checkpoint), carried out by the main session with subagents.\nResult: ticking `- [x]` with the commit sha or a result.\nPage: an item `- [x]` in ## Progress of the plan; a progress report after every substep or every 30 minutes."
             section.phase.s-planned
-              div.phase-head
-                div
-                  div.lbl
-                    "Faza 2"
-                  div.nm
-                    "Silnik"
-                span.n
-                  "0/2"
+              div.phase-h aria-level="2" role="heading"
+                div.phase-head
+                  div
+                    div.lbl
+                      "Faza 2"
+                    div.nm
+                      "Silnik"
+                  span.n
+                    "0/2"
               div.bar.thin aria-label="Silnik" aria-valuemax="100" aria-valuemin="0" aria-valuenow="0" role="progressbar"
                 div.fill data-w="0" {width: 0%}
               ul.steps

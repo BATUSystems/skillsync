@@ -101,10 +101,10 @@ class Shell(unittest.TestCase):
     def test_the_skeleton(self):
         shape = self.out["shape"]
         self.assertEqual(self.out["violations"], [])
-        self.assertEqual(shape["wrap"], ["header.top", "div.session-bar", "div.layout", "footer.foot"])
+        self.assertEqual(shape["wrap"], ["button.skip-link", "header.top", "div.session-bar", "div.layout", "footer.foot"])
         self.assertEqual(shape["brand"], ["strong.brand-name", "div.brand-text"])
         self.assertEqual(shape["layout"], ["nav.side", "main.layout-main", "aside.layout-panel"])
-        self.assertEqual(shape["side"], ["div.tabs", "div.side-group", "ul.side-plans"])
+        self.assertEqual(shape["side"], ["div.tabs", "h2.side-group", "ul.side-plans", "button.side-more"])
         self.assertEqual(shape["mainFirst"], "waitBanner")
         self.assertTrue(shape["tablist"] and shape["feedInPanel"])
         self.assertEqual((shape["brandText"], shape["sideAria"], shape["panelAria"]), ("Kokpit", "Widoki i plany", "Szczegóły i zdarzenia"))
