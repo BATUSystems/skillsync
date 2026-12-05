@@ -41,7 +41,7 @@ Moduły `skillsync_workflow` są przypisane do pakietów logicznych w `scripts/p
 import niżej to krawędź łamiąca, którą raportuje `scripts/import_graph.py`.
 
 Pakiet `testing` ma fizyczny podkatalog `skillsync_workflow/testing/` i twardą granicę (`strict` w `scripts/packages.yaml`).
-Jedyny wyjątek to wpis `compat` `testing.test_run` → `dashboard` (leniwy import czytników `checkpoints.md`), obowiązujący do 2.7.0.
+Pakiet nie ma wyjątków `compat`: czytniki `checkpoints.md` (`checkpoint_log.py`) leżą w jądrze, więc `test-run` nie sięga do strony statusu.
 
 - Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
   (kod `1` przy krawędzi). Jedyny wyjątek to wpis `compat` w mapie: `common` → `project_context`, odroczony import w `common.__getattr__`.
