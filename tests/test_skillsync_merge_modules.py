@@ -4,6 +4,7 @@ The three regressions that motivated it are rebuilt as small synthetic repos (no
 asserted literally by a test that never imports the module, a changed `status.py` reached by a test only through other modules,
 and a new output field mirrored by `expected*.json` fixtures read by a test without any import of the product.
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -421,6 +422,347 @@ class MergeModules(unittest.TestCase):
         done = subprocess.run([sys.executable, str(SCRIPT), '--repo', str(self.repo.dir), '--base', self.base, '--head', 'HEAD', '--names'], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0)
         self.assertIn('tests.test_skillsync_repo_hygiene', done.stdout.split())
+
+
+# Narrowing of the `import` rule by the map of loaded modules (`tests/runtime-map.json`).
+
+MAP_PATH = 'tests/runtime-map.json'
+PKG = 'skillsync_workflow'
+CLI, STATUS, COMMON, OTHER = (PKG + '.' + name for name in ('cli', 'status', 'common', 'other'))
+CLI_USER = 'tests.test_skillsync_cli_user'
+CLI_SOURCE = 'def run():\n    from . import status\n    return status\n'
+STATUS_SOURCE = 'from . import common\nVALUE = 1\n'
+STATUS_CHANGED = {'skillsync_workflow/status.py': 'from . import common\nVALUE = 2\n'}
+NARROW_BASE = {
+    'skillsync_workflow/__init__.py': '__version__ = "1.0.0"\n',
+    'skillsync_workflow/cli.py': CLI_SOURCE,
+    'skillsync_workflow/status.py': STATUS_SOURCE,
+    'skillsync_workflow/common.py': 'X = 1\n',
+    'skillsync_workflow/other.py': 'X = 1\n',
+    'tests/__init__.py': '',
+    'tests/test_skillsync_cli_user.py': 'from skillsync_workflow import cli\n',
+}
+# the static imports at the time of the recording
+EDGES = {PKG: [], CLI: [PKG, STATUS], STATUS: [PKG, COMMON], COMMON: [], OTHER: []}
+# what the run of `CLI_USER` really loaded: `status` is imported inside a function that the test never calls
+LOADS = [PKG, CLI]
+
+
+def lf_sha(path):
+    return hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
+class NarrowingCase(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(self)
+        self.repo.write(NARROW_BASE)
+
+    def entry(self, test=CLI_USER, loads=LOADS, helpers=()):
+        return {'sha': lf_sha(descend(self.repo.dir, test.replace('.', '/') + '.py')),
+                'helpers': {name: lf_sha(descend(self.repo.dir, name)) for name in helpers}, 'loads': list(loads)}
+
+    def map_text(self, tests=None, edges=None, **top):
+        data = {'version': 1, 'recordedAt': '2026-12-05', 'commit': '0' * 40, 'systems': ['linux'],
+                'edges': EDGES if edges is None else edges, 'tests': {CLI_USER: self.entry()} if tests is None else tests}
+        data.update(top)
+        return json.dumps(data, indent=1, sort_keys=True) + '\n'
+
+    def record(self, tests=None, edges=None, **top):
+        self.repo.write({MAP_PATH: self.map_text(tests, edges, **top)})
+
+    def change(self, files=None, delete=()):
+        base = self.repo.commit('base')
+        for name in delete:
+            descend(self.repo.dir, name).unlink()
+        self.repo.write(files or {})
+        self.repo.commit('change')
+        return base
+
+    def selection(self, base, *extra):
+        code, result, err = self.repo.select(base, 'HEAD', *extra)
+        self.assertEqual(code, 0, err)
+        return result
+
+    def assert_dropped(self, result, test=CLI_USER):
+        self.assertIn('narrowed', result)
+        items = [item for item in result['narrowed'] if item['module'] == test]
+        self.assertEqual(items, [{'module': test, 'dropped': True, 'why': 'not-loaded'}])
+        self.assertNotIn(test, modules(result))
+
+    def assert_kept(self, result, why, test=CLI_USER):
+        found = modules(result)
+        self.assertIn(test, found)
+        self.assertTrue(all(reason.startswith('import:') for reason in found[test]), found[test])   # the scenario isolates the narrowed rule
+        self.assertIn('narrowed', result)
+        items = [item for item in result['narrowed'] if item['module'] == test]
+        self.assertEqual(len(items), 1, result['narrowed'])
+        self.assertIs(items[0]['dropped'], False)
+        self.assertIn(items[0]['why'], (why,) if isinstance(why, str) else why)
+
+
+class NarrowingByLoads(NarrowingCase):
+    def test_a_test_that_loaded_no_changed_module_is_dropped(self):
+        self.record()
+        self.assert_dropped(self.selection(self.change(STATUS_CHANGED)))
+
+    def test_a_changed_module_in_the_loads_keeps_the_test(self):
+        for loads, files in ((LOADS, {'skillsync_workflow/cli.py': CLI_SOURCE + 'X = 1\n'}), (LOADS + [STATUS], STATUS_CHANGED)):
+            with self.subTest(loads=loads):
+                self.setUp()
+                self.record({CLI_USER: self.entry(loads=loads)})
+                self.assert_kept(self.selection(self.change(files)), 'loads-changed')
+
+    def test_a_deleted_module_in_the_loads_keeps_the_test(self):
+        self.repo.write({'skillsync_workflow/gone.py': 'X = 1\n'})   # loaded at run time only, no static import names it
+        self.record({CLI_USER: self.entry(loads=LOADS + [PKG + '.gone'])})
+        base = self.change(STATUS_CHANGED, delete=('skillsync_workflow/gone.py',))
+        self.assert_kept(self.selection(base), 'loads-changed')
+
+    def test_each_test_is_judged_by_its_own_loads(self):
+        self.repo.write({'tests/test_skillsync_status_user.py': 'from skillsync_workflow import status\n'})
+        status_user = 'tests.test_skillsync_status_user'
+        self.record({CLI_USER: self.entry(), status_user: self.entry(status_user, [PKG, STATUS, COMMON])})
+        result = self.selection(self.change(STATUS_CHANGED))
+        self.assert_dropped(result)
+        self.assert_kept(result, 'loads-changed', status_user)
+
+    def test_a_product_module_reached_through_a_helper_can_be_dropped(self):
+        self.repo.write({'tests/helper_a.py': 'import helper_b\n', 'tests/helper_b.py': 'from skillsync_workflow import cli\n',
+                         'tests/test_skillsync_cli_user.py': 'import helper_a\n'})
+        self.record({CLI_USER: self.entry(helpers=('tests/helper_a.py', 'tests/helper_b.py'))})
+        self.assert_dropped(self.selection(self.change(STATUS_CHANGED)))
+
+    def test_crlf_files_match_the_hashes_of_their_lf_content(self):
+        self.repo.write({'tests/helper_a.py': 'from skillsync_workflow import cli\n', 'tests/test_skillsync_cli_user.py': 'import helper_a\n'})
+        self.record({CLI_USER: self.entry(helpers=('tests/helper_a.py',))})
+        (self.repo.dir / 'tests/helper_a.py').write_bytes(b'from skillsync_workflow import cli\r\n')
+        (self.repo.dir / 'tests/test_skillsync_cli_user.py').write_bytes(b'import helper_a\r\n')
+        self.assert_dropped(self.selection(self.change(STATUS_CHANGED)))
+
+    def test_a_version_only_change_of_the_package_init_does_not_stop_the_narrowing(self):
+        self.record()
+        files = dict(STATUS_CHANGED, **{'skillsync_workflow/__init__.py': '__version__ = "1.0.1"\n'})
+        self.assert_dropped(self.selection(self.change(files)))
+
+
+class NarrowingByNewEdges(NarrowingCase):
+    # `other` is the only change of the range; the import that leads to it appears after the recording, before the base
+
+    def after_recording(self, files, edges=None):
+        self.record(edges=edges)
+        self.repo.write(files)
+        return self.change({'skillsync_workflow/other.py': 'X = 2\n'})
+
+    def test_a_new_import_of_a_loaded_module_widens_the_entry(self):
+        cases = {'at the top': 'from . import other\n' + CLI_SOURCE,
+                 'inside a function': CLI_SOURCE + '\n\ndef late():\n    from . import other\n    return other\n',
+                 'literal import_module': "import importlib\n" + CLI_SOURCE + "\n\ndef late():\n    return importlib.import_module('.other', __package__)\n"}
+        for name, source in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.assert_kept(self.selection(self.after_recording({'skillsync_workflow/cli.py': source})), 'loads-changed')
+
+    def test_a_new_import_added_in_the_range_itself_widens_the_entry(self):
+        self.record()
+        base = self.change({'skillsync_workflow/cli.py': 'from . import common\n' + CLI_SOURCE, 'skillsync_workflow/common.py': 'X = 2\n'})
+        self.assert_kept(self.selection(base), 'loads-changed')
+
+    def test_a_new_target_brings_everything_it_imports_also_by_recorded_edges(self):
+        self.repo.write({'skillsync_workflow/middle.py': 'from . import deeper\n', 'skillsync_workflow/deeper.py': 'from . import other\n'})
+        edges = dict(EDGES, **{PKG + '.middle': [PKG, PKG + '.deeper'], PKG + '.deeper': [PKG, OTHER]})
+        base = self.after_recording({'skillsync_workflow/cli.py': 'from . import middle\n' + CLI_SOURCE}, edges)
+        self.assert_kept(self.selection(base), 'loads-changed')
+
+    def test_a_new_target_unknown_to_the_map_is_followed(self):
+        base = self.after_recording({'skillsync_workflow/cli.py': 'from . import fresh\n' + CLI_SOURCE, 'skillsync_workflow/fresh.py': 'from . import other\n'})
+        self.assert_kept(self.selection(base), 'loads-changed')
+
+    def test_a_new_import_of_a_module_that_was_not_loaded_widens_nothing(self):
+        base = self.after_recording({'skillsync_workflow/status.py': 'from . import common, other\nVALUE = 1\n'})
+        self.assert_dropped(self.selection(base))
+
+
+class NarrowingNeedsData(NarrowingCase):
+    # missing or doubtful data keeps today's selection and the output says why
+
+    def test_no_map(self):
+        self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'no-map')
+
+    def test_unreadable_map(self):
+        for content, why in ((b'{"version": 1, ', 'unreadable-map'), (b'\xff\xfe\x00', 'unreadable-map'), (b'[]\n', ('unreadable-map', 'version'))):
+            with self.subTest(content=content):
+                self.setUp()
+                (self.repo.dir / MAP_PATH).write_bytes(content)
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), why)
+
+    def test_unknown_version(self):
+        for version in (2, '1', None):
+            with self.subTest(version=version):
+                self.setUp()
+                self.record(version=version)
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'version')
+
+    def test_no_entry_for_the_test(self):
+        self.record({})
+        self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'no-entry')
+
+    def test_an_entry_without_loads(self):
+        for loads in ([], None):
+            with self.subTest(loads=loads):
+                self.setUp()
+                entry = self.entry()
+                if loads is None:
+                    del entry['loads']
+                else:
+                    entry['loads'] = loads
+                self.record({CLI_USER: entry})
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'empty-entry')
+
+    def test_the_test_file_differs_from_the_recorded_one(self):
+        self.record()
+        self.repo.write({'tests/test_skillsync_cli_user.py': 'from skillsync_workflow import cli\nZ = 1\n'})   # before the base
+        self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'test-changed')
+
+    def test_a_helper_differs_from_the_recorded_one(self):
+        helpers = ('tests/helper_a.py', 'tests/helper_b.py')
+        files = {'tests/helper_a.py': 'import helper_b\n', 'tests/helper_b.py': 'from skillsync_workflow import cli\n',
+                 'tests/test_skillsync_cli_user.py': 'import helper_a\n'}
+        cases = {'direct': ('tests/helper_a.py', 'import helper_b\nZ = 1\n', helpers),
+                 'transitive': ('tests/helper_b.py', 'from skillsync_workflow import cli\nZ = 1\n', helpers),
+                 'reached but never recorded': (None, None, helpers[:1])}
+        for name, (path, text, recorded) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.repo.write(files)
+                self.record({CLI_USER: self.entry(helpers=recorded)})
+                if path:
+                    self.repo.write({path: text})   # before the base
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'helper-changed')
+
+    def test_a_map_changed_in_the_range(self):
+        for how in ('modified', 'added'):
+            with self.subTest(how=how):
+                self.setUp()
+                if how == 'modified':
+                    self.record()
+                    new = self.map_text(recordedAt='2026-12-06')
+                else:
+                    new = self.map_text()
+                base = self.change(dict(STATUS_CHANGED, **{MAP_PATH: new}))
+                self.assert_kept(self.selection(base), 'map-changed')
+
+    def test_a_map_deleted_in_the_range(self):
+        self.record()
+        base = self.change(STATUS_CHANGED, delete=(MAP_PATH,))
+        self.assert_kept(self.selection(base), ('no-map', 'map-changed'))
+
+    def test_a_changed_script_reached_by_the_test(self):
+        self.repo.write({'scripts/tool.py': 'X = 1\n', 'tests/test_skillsync_cli_user.py': 'import scripts.tool\nfrom skillsync_workflow import cli\n'})
+        self.record()
+        base = self.change(dict(STATUS_CHANGED, **{'scripts/tool.py': 'X = 2\n'}))
+        self.assert_kept(self.selection(base), 'outside-product')
+
+    def test_a_helper_changed_in_the_range(self):
+        # with the recorded hash of the old content both codes are true; with the hash of the new content only the range tells
+        for hash_of, why in (('old', ('outside-product', 'helper-changed')), ('new', 'outside-product')):
+            with self.subTest(hash_of=hash_of):
+                self.setUp()
+                self.repo.write({'tests/helper_a.py': 'from skillsync_workflow import cli\nZ = 2\n', 'tests/test_skillsync_cli_user.py': 'import helper_a\n'})
+                new = self.entry(helpers=('tests/helper_a.py',))
+                self.repo.write({'tests/helper_a.py': 'from skillsync_workflow import cli\nZ = 1\n'})
+                self.record({CLI_USER: new if hash_of == 'new' else self.entry(helpers=('tests/helper_a.py',))})
+                base = self.change({'tests/helper_a.py': 'from skillsync_workflow import cli\nZ = 2\n'})
+                self.assert_kept(self.selection(base), why)
+
+    def test_another_test_module_imported_by_the_test_and_changed(self):
+        self.repo.write({'tests/test_skillsync_shared.py': 'Z = 1\n',
+                         'tests/test_skillsync_cli_user.py': 'import test_skillsync_shared\nfrom skillsync_workflow import cli\n'})
+        self.record()
+        base = self.change(dict(STATUS_CHANGED, **{'tests/test_skillsync_shared.py': 'Z = 2\n'}))
+        self.assert_kept(self.selection(base), 'outside-product')
+
+    def test_an_import_of_a_deleted_module(self):
+        self.record()
+        base = self.change(delete=('skillsync_workflow/status.py',))
+        result = self.selection(base)
+        self.assertTrue(any('imports deleted' in reason for reason in modules(result).get(CLI_USER, [])), result)
+        # `status` is not in the loads, so only the deleted import keeps the test
+        self.assert_kept(result, 'deleted-import')
+
+    def test_a_change_of_the_package_init_beyond_the_version(self):
+        for source in ('__version__ = "1.0.0"\nVALUE = 2\n', '__version__ = "1.0.1"\nVALUE = 2\n'):
+            with self.subTest(source=source):
+                self.setUp()
+                self.record({CLI_USER: self.entry(loads=[CLI])})   # the package is not in the loads: the rule alone keeps the test
+                base = self.change(dict(STATUS_CHANGED, **{'skillsync_workflow/__init__.py': source}))
+                self.assert_kept(self.selection(base), 'init-changed')
+
+
+class NarrowingLeavesOtherRules(NarrowingCase):
+    def mixed_range(self):
+        imports = 'from skillsync_workflow import cli\n'
+        tests = {'test_skillsync_path_too': imports + "P = 'skillsync_workflow/status.py'\n",
+                 'test_skillsync_literal_too': imports + "M = 'Missing installed skill'\n",
+                 'test_skillsync_fixture_too': imports + "F = 'answer.json'\n",
+                 'test_skillsync_expected_too': imports + "E = 'expected'\n",
+                 'test_skillsync_changed_too': imports + 'Z = 2\n',
+                 'test_skillsync_version_too': imports + 'from skillsync_workflow import __version__\n',
+                 'test_skillsync_repo_hygiene': imports,
+                 'test_skillsync_layers_equivalence': imports,
+                 'test_skillsync_unrelated': 'Z = 1\n'}
+        self.repo.write({f'tests/{name}.py': text for name, text in tests.items()})
+        self.repo.write({'skillsync_workflow/status.py': STATUS_SOURCE + "MESSAGE = 'Missing installed skill'\n", 'tests/fixtures/x/answer.json': '{}\n'})
+        # every test has a valid entry that loads no changed module, so only the other rules protect it
+        self.record({f'tests.{name}': self.entry(f'tests.{name}') for name in [*tests, 'test_skillsync_cli_user']})
+        self.repo.write({'tests/test_skillsync_changed_too.py': imports + 'Z = 1\n'})
+        return self.change({'tests/test_skillsync_changed_too.py': tests['test_skillsync_changed_too'],
+                            'skillsync_workflow/status.py': STATUS_SOURCE + "MESSAGE = 'Missing installed skill: run link'\n",
+                            'skillsync_workflow/common.py': 'X = 2\n',
+                            'skillsync_workflow/__init__.py': '__version__ = "1.0.1"\n',
+                            'tests/fixtures/x/answer.json': '{"a": 1}\n'})
+
+    def test_only_modules_whose_one_rule_is_import_can_leave_the_set(self):
+        base = self.mixed_range()
+        full = modules(self.selection(base, '--no-map'))
+        result = self.selection(base)
+        narrow = modules(result)
+        import_only = {name for name, reasons in full.items() if all(reason.startswith('import:') for reason in reasons)}
+        self.assertEqual(import_only, {CLI_USER}, full)   # the scenario: every other module has one more rule
+        for name, rule in (('path_too', 'path'), ('literal_too', 'literal'), ('fixture_too', 'fixture'), ('expected_too', 'expected'), ('changed_too', 'changed'),
+                           ('version_too', 'version'), ('repo_hygiene', 'guard'), ('layers_equivalence', 'artefact')):
+            found = full['tests.test_skillsync_' + name]
+            self.assertTrue(any(reason.startswith(rule + ':') for reason in found), (name, found))
+            if rule != 'changed':   # a changed test file never gets the `import` reason
+                self.assertTrue(any(reason.startswith('import:') for reason in found), (name, found))
+        self.assertEqual(set(full) - set(narrow), {CLI_USER})
+        self.assertEqual(narrow, {name: reasons for name, reasons in full.items() if name != CLI_USER})   # a subset, with the same reasons
+        self.assertEqual(result.get('narrowed'), [{'module': CLI_USER, 'dropped': True, 'why': 'not-loaded'}])
+
+    def test_no_map_flag_gives_the_selection_without_a_map(self):
+        self.record()
+        base = self.change(STATUS_CHANGED)
+        result = self.selection(base, '--no-map')
+        self.assertEqual(list(modules(result)), [CLI_USER])
+        self.assertFalse(any(item['dropped'] for item in result.get('narrowed', [])), result)
+        self.assert_dropped(self.selection(base))
+
+    def test_the_names_and_text_outputs_follow_the_narrowing(self):
+        self.record()
+        base = self.change(STATUS_CHANGED)
+        command = [sys.executable, str(SCRIPT), '--repo', str(self.repo.dir), '--base', base, '--head', 'HEAD']
+        for extra in (['--names'], []):
+            with self.subTest(extra=extra):
+                without = subprocess.run(command + extra + ['--no-map'], capture_output=True, text=True)
+                self.assertEqual(without.returncode, 0, without.stderr)
+                self.assertIn(CLI_USER, without.stdout)
+                done = subprocess.run(command + extra, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn(CLI_USER, [line.strip() for line in done.stdout.splitlines()])
+
+    def test_narrowed_is_empty_when_no_module_depends_on_the_import_rule_alone(self):
+        self.record()
+        result = self.selection(self.change({'docs/x.md': 'x\n'}))
+        self.assertEqual(result.get('narrowed'), [])
 
 
 if __name__ == '__main__':

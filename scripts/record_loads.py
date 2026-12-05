@@ -19,9 +19,7 @@ ended it with a code other than 0 or a timeout; shards of one system are several
 The checkout must have no uncommitted Python file (the map describes a commit) and `--out` must lie outside it.
 Exit codes: 0 = written (a failing test module does not change it), 2 = unusable input. Standard library only."""
 import argparse
-import ast
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -37,10 +35,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import merge_modules  # noqa: E402
 
-PACKAGE = 'skillsync_workflow'
-TEST_PREFIX = 'test_skillsync'
+PACKAGE = merge_modules.PACKAGE
+TEST_PREFIX = merge_modules.TEST_PREFIX
 DEPENDENCIES = ('yaml',)
-FORMAT_VERSION = 1
 DEFAULT_TIMEOUT = 900
 LOADED_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)+')
 HOOK_NAME = '_skillsync_record_hook'
@@ -96,11 +93,6 @@ except BaseException:
 
 class Unusable(RuntimeError):
     pass
-
-
-def lf_sha(path):
-    """SHA-256 of the file with CRLF read as LF: the same on a checkout of every system."""
-    return hashlib.sha256(Path(path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
 
 
 def system_name():
@@ -310,34 +302,6 @@ def run(args):
     return 0
 
 
-def parse_trees(repo, modules):
-    """`{dotted name: imported internal modules}` of every file that parses."""
-    imports = {}
-    for name, path in modules.items():
-        try:
-            tree = ast.parse((repo / path).read_text(encoding='utf-8-sig', errors='replace'), filename=path)
-        except (SyntaxError, ValueError, OSError):
-            continue
-        imports[name] = merge_modules.imports_of(tree, name, modules, path.endswith('__init__.py'))[0]
-    return imports
-
-
-def is_product(path):
-    return path.startswith(PACKAGE + '/')
-
-
-def reached_helpers(start, imports, modules):
-    """Files under tests/ (test modules themselves excluded) that `start` imports, directly or not."""
-    seen, queue = {start}, [start]
-    while queue:
-        for target in imports.get(queue.pop(), ()):
-            if target not in seen:
-                seen.add(target)
-                queue.append(target)
-    paths = (modules[name] for name in seen if name != start)
-    return sorted(path for path in paths if path.startswith('tests/') and not Path(path).name.startswith(TEST_PREFIX))
-
-
 def build_map(repo, directories):
     commit = checkout_commit(repo)
     runs = []
@@ -369,19 +333,19 @@ def build_map(repo, directories):
                 loads.setdefault(module, set()).update(trace.read_text(encoding='utf-8', errors='replace').split('\n'))
 
     modules = merge_modules.internal_modules(repo)
-    imports = parse_trees(repo, modules)
-    product = {name for name, path in modules.items() if is_product(path)}
+    imports = merge_modules.parse_imports(repo, modules)[0]
+    product = {name for name, path in modules.items() if merge_modules.is_product(path)}
     tests = {}
     for name, path in modules.items():
-        if not (path.startswith('tests/') and Path(path).name.startswith(TEST_PREFIX)):
+        if not merge_modules.is_test_module(path):
             continue
         if name in failed or name not in imports or passed.get(name, set()) != set(systems):
             continue
-        helpers = reached_helpers(name, imports, modules)
-        tests[name] = {'sha': lf_sha(repo / path), 'helpers': {helper: lf_sha(repo / helper) for helper in helpers},
+        helpers = merge_modules.reached_helpers(name, imports, modules)
+        tests[name] = {'sha': merge_modules.lf_sha(repo / path), 'helpers': {helper: merge_modules.lf_sha(repo / helper) for helper in helpers},
                        'loads': sorted(value for value in loads.get(name, ()) if LOADED_NAME.fullmatch(value) and value in product)}
-    edges = {name: sorted((imports.get(name, set()) & product) - {name}) for name in sorted(product)}
-    return {'version': FORMAT_VERSION, 'recordedAt': max(info['recordedAt'] for _, info, _ in runs), 'commit': commit,
+    edges = merge_modules.product_edges(imports, modules)
+    return {'version': merge_modules.MAP_VERSION, 'recordedAt': max(info['recordedAt'] for _, info, _ in runs), 'commit': commit,
             'systems': systems, 'edges': edges, 'tests': tests}
 
 

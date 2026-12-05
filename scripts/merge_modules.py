@@ -3,6 +3,7 @@
 
     python scripts/merge_modules.py --base release/1.8.0 --head fix/x            # one module per line + reason
     python scripts/merge_modules.py --base 6b6f8df --head HEAD --json            # machine-readable
+    python scripts/merge_modules.py --base 6b6f8df --head HEAD --no-map          # without the narrowing by tests/runtime-map.json
     python -m unittest $(python scripts/merge_modules.py --base B --head H --names)
 
 Rules (a module is selected when at least one holds; every hit is listed as its reason):
@@ -10,7 +11,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
   import       the test imports (statically, `import`/`from`, absolute or relative, also inside functions) a changed module
                of the product (`skillsync_workflow`), of `scripts/` or a changed helper in `tests/`, directly or through
                other modules (reverse closure over the import graph); `importlib.import_module('.x', __package__)` written with a literal
-               name counts as an import (the standalone prototype server loads its siblings so);
+               name counts as an import (the standalone prototype server loads its siblings so). This rule alone is narrowed by the map of loaded
+               modules, see "Narrowing" below;
   path         a string in the test names a changed file (`skillsync_workflow/status.py`, or `status.py` next to
                `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess;
   literal      a string literal on an added or removed line of a changed product file (messages: at least 12 characters and
@@ -31,6 +33,26 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
   skills       a file of a library skill or of its translation changed (SKILL_SOURCES): the tests that scan every skill, some with closed lists of names
                (SKILL_TESTS), name no changed file, so no other rule sees them;
   guard        the fixed guard set (GUARDS below), always.
+Narrowing: a module whose only rule is `import` is dropped when `tests/runtime-map.json` (written by `scripts/record_loads.py merge` from real runs)
+shows that it loads no changed or deleted module of `skillsync_workflow`: neither in its recorded `loads`, nor through import edges that are not among
+the recorded `edges` (a new edge of a loaded module, then everything behind its target). Missing or doubtful data keeps the module. `--json` lists
+every such module in `narrowed` as `{module, dropped, why}`; the first code that holds wins:
+  no-map          there is no map, or `--no-map` was given (the way back to the selection without a map: nothing is dropped);
+  map-changed     the map itself is added, modified or deleted in the range;
+  unreadable-map  the map is not readable JSON of the expected shape;
+  version         its `version` is not the number this script reads;
+  init-changed    `skillsync_workflow/__init__.py` changed beyond `__version__`;
+  no-entry        the map has no entry for the test;
+  empty-entry     the entry has no usable `loads`;
+  deleted-import  something the test reaches imports a deleted module;
+  outside-product the test reaches a changed file outside `skillsync_workflow` (a helper, another test module, a script, also by a bare name), or
+                  a script whose imports lead to a changed module (the map holds nothing about the imports of scripts);
+  test-changed    the test file differs from the recorded one;
+  helper-changed  a helper in `tests/` differs from the recorded one or is not recorded; for an imported test module, its own entry holds the hash;
+  loads-changed   a changed or deleted module is loaded, may be loaded through a new edge, or a module on the way does not parse;
+  not-loaded      none of the above: dropped.
+Hashes are SHA-256 of the content with CRLF read as LF. The map sees only what the recording ran: a loaded module that now calls an import it already
+had (but did not run then) adds no edge; the full tier is the net for that.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
 Deleted or renamed product modules select the tests that import or name them. Limits: other dynamic imports (a name or package from a variable, an absolute name) and commands named only by a string
 (`skillsync status`) are not seen except through the `path`, `literal` and `expected` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
@@ -38,6 +60,7 @@ the full suite before a release.
 Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision). Standard library only."""
 import argparse
 import ast
+import hashlib
 import json
 import os
 import re
@@ -71,7 +94,13 @@ ENGINE_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE'
 # Tests that scan every skill of the library: they name no changed skill, so no other rule sees them.
 SKILL_SOURCES = ('library/skills/', 'layers/core-en/skills/')
 SKILL_TESTS = ('test_skillsync_skill_argument_hint', 'test_skillsync_skill_frontmatter', 'test_skillsync_core_en')
-PRODUCT_DIRS = ('skillsync_workflow', 'scripts', 'tests')
+PACKAGE = 'skillsync_workflow'
+PRODUCT_DIRS = (PACKAGE, 'scripts', 'tests')
+TEST_PREFIX = 'test_skillsync'
+# The map of loaded modules, its format version (written by record_loads.py) and the shape of a module name in it.
+MAP_PATH = 'tests/runtime-map.json'
+MAP_VERSION = 1
+MAP_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)*')
 VERSION_FILE = 'skillsync_workflow/__init__.py'
 VERSION_LINE = re.compile(r'^\s*__version__\s*=')
 # Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
@@ -195,6 +224,168 @@ def imports_of(tree, own, modules, is_package=False):
     return resolved, expanded
 
 
+def lf_sha(path):
+    """SHA-256 of the file with CRLF read as LF: the same on a checkout of every system."""
+    return hashlib.sha256(Path(path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
+def is_product(path):
+    return path.startswith(PACKAGE + '/')
+
+
+def is_test_module(path):
+    return path.startswith('tests/') and Path(path).name.startswith(TEST_PREFIX)
+
+
+def parse_tree(repo, path):
+    """The parsed file, or None when it cannot be read or parsed."""
+    try:
+        return ast.parse((Path(repo) / path).read_text(encoding='utf-8-sig', errors='replace'), filename=path)
+    except (SyntaxError, ValueError, OSError):
+        return None
+
+
+def parse_imports(repo, modules, parsed=None):
+    """`(imports, raw imports)` by dotted name of every file that parses; `parsed` holds trees already built (None = does not parse)."""
+    parsed = parsed or {}
+    imports, raw_imports = {}, {}
+    for name, path in modules.items():
+        tree = parsed[name] if name in parsed else parse_tree(repo, path)
+        if tree is not None:
+            imports[name], raw_imports[name] = imports_of(tree, name, modules, path.endswith('__init__.py'))
+    return imports, raw_imports
+
+
+def static_reach(start, imports):
+    """`start` and every internal module it imports, directly or not."""
+    seen, queue = {start}, [start]
+    while queue:
+        for target in imports.get(queue.pop(), ()):
+            if target not in seen:
+                seen.add(target)
+                queue.append(target)
+    return seen
+
+
+def reached_helpers(start, imports, modules):
+    """Files under tests/ (test modules themselves excluded) that `start` imports, directly or not."""
+    paths = (modules[name] for name in static_reach(start, imports) if name != start)
+    return sorted(path for path in paths if path.startswith('tests/') and not Path(path).name.startswith(TEST_PREFIX))
+
+
+def product_edges(imports, modules):
+    """`{module of the product: sorted modules of the product it imports}`."""
+    product = {name for name, path in modules.items() if is_product(path)}
+    return {name: sorted((imports.get(name, set()) & product) - {name}) for name in sorted(product)}
+
+
+def names_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def load_map(repo):
+    """`(map, None)`, or `(None, why)` when it cannot be used; a map of any content never raises."""
+    path = Path(repo) / MAP_PATH
+    if not os.path.lexists(path):
+        return None, 'no-map'
+    if not path.is_file():
+        return None, 'unreadable-map'
+    try:
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError, RecursionError):
+        return None, 'unreadable-map'
+    if not isinstance(data, dict):
+        return None, 'unreadable-map'
+    version = data.get('version')
+    if type(version) is not int or version != MAP_VERSION:   # `true` and `1.0` compare equal to 1
+        return None, 'version'
+    edges = data.get('edges')
+    if not (isinstance(edges, dict) and all(names_list(targets) for targets in edges.values()) and isinstance(data.get('tests'), dict)):
+        return None, 'unreadable-map'
+    return data, None
+
+
+def with_parents(name):
+    """Importing `a.b.c` runs `a` and `a.b` too."""
+    parts = name.split('.')
+    return ['.'.join(parts[:i]) for i in range(1, len(parts) + 1)]
+
+
+def may_load(loads, recorded, current):
+    """The recorded loads and what they may load now: a target of an edge that is new since the recording, with everything it imports
+    (it was not loaded then, so its recorded edges count as well as the current ones)."""
+    found = {part for name in loads for part in with_parents(name)}
+    queue = []
+
+    def follow(targets):
+        for target in targets:
+            for part in with_parents(target):
+                if part not in found:
+                    found.add(part)
+                    queue.append(part)
+
+    for name in sorted(found):
+        follow(set(current.get(name, ())) - set(recorded.get(name, ())))
+    while queue:
+        name = queue.pop()
+        follow(set(current.get(name, ())) | set(recorded.get(name, ())))
+    return found
+
+
+def same_content(repo, path, recorded):
+    try:
+        return recorded == lf_sha(Path(repo) / path)
+    except OSError:
+        return False
+
+
+def keep_reason(name, data, repo, modules, imports, raw_imports, edges, changed, changed_loadable, deleted_modules):
+    """Why a test selected only by `import` stays; None = the map shows that it loads nothing that changed."""
+    entry = data['tests'].get(name)
+    if not isinstance(entry, dict):
+        return 'no-entry'
+    loads = entry.get('loads')
+    if not (names_list(loads) and loads and all(MAP_NAME.fullmatch(value) for value in loads)):
+        return 'empty-entry'
+    # the whole static reach, not the one chain named in the reason; scripts imported by a bare name (sys.path) belong to it
+    reach, queue = set(), [name]
+    while queue:
+        current = queue.pop()
+        if current not in reach:
+            reach.add(current)
+            queue.extend(imports.get(current, ()))
+            queue.extend('scripts.' + raw for raw in raw_imports.get(current, ()) if 'scripts.' + raw in modules)
+    if any(raw_imports.get(reached, set()) & deleted_modules for reached in reach):
+        return 'deleted-import'
+    others = sorted(reached for reached in reach - {name} if not is_product(modules[reached]))
+    for reached in others:
+        if modules[reached] in changed:
+            return 'outside-product'
+        if modules[reached].startswith('scripts/') and static_reach(reached, imports) & changed_loadable:
+            return 'outside-product'
+    path = modules[name]
+    if not same_content(repo, path, entry.get('sha')):
+        return 'test-changed'
+    helpers = entry.get('helpers')
+    if not isinstance(helpers, dict):
+        return 'helper-changed'
+    known = set(modules.values())
+    if any(helper not in helpers for helper in reached_helpers(name, imports, modules)):
+        return 'helper-changed'
+    # only files of the checkout are read: a recorded path that is no longer one of them is a change
+    if any(helper not in known or not same_content(repo, helper, recorded) for helper, recorded in helpers.items()):
+        return 'helper-changed'
+    for reached in others:
+        if is_test_module(modules[reached]):
+            other = data['tests'].get(reached)
+            if not (isinstance(other, dict) and same_content(repo, modules[reached], other.get('sha'))):
+                return 'helper-changed'
+    loaded = may_load(loads, data['edges'], edges)
+    if loaded & changed_loadable or any(module in modules and module not in imports for module in loaded):
+        return 'loads-changed'
+    return None
+
+
 def string_constants(tree):
     values = []
     for node in ast.walk(tree):
@@ -203,12 +394,12 @@ def string_constants(tree):
     return values
 
 
-def select(repo, base, head):
+def select(repo, base, head, use_map=True):
     repo = Path(repo)
     changed = changed_files(repo, base, head)
     modules = internal_modules(repo)
     by_path = {path: name for name, path in modules.items()}
-    tests = {name: path for name, path in modules.items() if Path(path).name.startswith('test_skillsync') and path.startswith('tests/')}
+    tests = {name: path for name, path in modules.items() if is_test_module(path)}
     reasons = {}
 
     def add(test, text):
@@ -226,24 +417,12 @@ def select(repo, base, head):
     changed_fixtures = sorted(path for path in changed if path.startswith('tests/') and not path.endswith('.py'))
     literals = diff_literals(repo, base, head, changed_product)
 
-    parsed, constants, imports, raw_imports = {}, {}, {}, {}
+    parsed, constants = {}, {}
     for name, path in tests.items():
-        try:
-            tree = ast.parse((repo / path).read_text(encoding='utf-8-sig', errors='replace'), filename=path)
-        except (SyntaxError, ValueError, OSError):
-            parsed[name] = None
-            continue
-        parsed[name] = tree
-        constants[name] = string_constants(tree)
-    for name, path in modules.items():
-        tree = parsed.get(name)
-        if tree is None and name not in parsed:
-            try:
-                tree = ast.parse((repo / path).read_text(encoding='utf-8-sig', errors='replace'), filename=path)
-            except (SyntaxError, ValueError, OSError):
-                tree = None
-        if tree is not None:
-            imports[name], raw_imports[name] = imports_of(tree, name, modules, path.endswith('__init__.py'))
+        parsed[name] = parse_tree(repo, path)
+        if parsed[name] is not None:
+            constants[name] = string_constants(parsed[name])
+    imports, raw_imports = parse_imports(repo, modules, parsed)
 
     # reverse closure: module -> the changed module it depends on (first found), with the chain for the reason
     def chain_to_changed(start):
@@ -342,8 +521,28 @@ def select(repo, base, head):
     for guard in GUARDS:
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')
+
+    # narrowing of the `import` rule: last, so every other rule has had its say
+    if not use_map:
+        data, no_data = None, 'no-map'
+    elif MAP_PATH in changed:
+        data, no_data = None, 'map-changed'
+    else:
+        data, no_data = load_map(repo)
+    if data is not None and VERSION_FILE in changed and not version_bump:
+        no_data = 'init-changed'
+    edges = product_edges(imports, modules)
+    changed_loadable = {dotted(path) for path in changed_py | deleted_py if is_product(path)}
+    narrowed = []
+    for name in sorted(reasons):
+        if not all(reason.startswith('import:') for reason in reasons[name]):
+            continue
+        why = no_data or keep_reason(name, data, repo, modules, imports, raw_imports, edges, changed, changed_loadable, deleted_modules)
+        narrowed.append({'module': name, 'dropped': why is None, 'why': why or 'not-loaded'})
+        if why is None:
+            del reasons[name]
     return {'base': base, 'head': head, 'changedFiles': len(changed),
-            'modules': [{'module': name, 'reasons': reasons[name]} for name in sorted(reasons)]}
+            'modules': [{'module': name, 'reasons': reasons[name]} for name in sorted(reasons)], 'narrowed': narrowed}
 
 
 def main(argv=None):
@@ -353,13 +552,14 @@ def main(argv=None):
     parser.add_argument('--repo', default='.', help='repository root (default: current directory)')
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--names', action='store_true', help='only dotted module names (for `python -m unittest`), one per line')
+    parser.add_argument('--no-map', action='store_true', help=f'do not narrow the `import` rule by {MAP_PATH}')
     args = parser.parse_args(argv)
     try:
         head = git(args.repo, 'rev-parse', '--verify', '--end-of-options', args.head + '^{commit}').strip()
         current = git(args.repo, 'rev-parse', 'HEAD').strip()
         if head != current:
             raise GitError(f'the checkout is {current[:10]}, not --head {args.head} ({head[:10]}): the analysis reads the working tree, check out the merged tree first')
-        result = select(args.repo, args.base, args.head)
+        result = select(args.repo, args.base, args.head, use_map=not args.no_map)
     except GitError as error:
         print(f'merge_modules: {error}', file=sys.stderr)
         return 2

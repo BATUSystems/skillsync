@@ -73,6 +73,10 @@ class DecideTests(unittest.TestCase):
                      'skillsync_workflow/machine_config.py', 'skillsync_workflow/locks.py', 'skillsync_workflow/project_context.py'):
             self.assertEqual(self.tier(['docs/a.md', path]), 'release', path)
 
+    def test_the_map_of_loaded_modules_forces_the_release_matrix(self):
+        # it narrows the module selection, so the selection must not judge its own new input
+        self.assertEqual(self.tier(['skillsync_workflow/status.py', 'tests/runtime-map.json']), 'release')
+
     def test_a_path_the_module_selection_cannot_see_forces_release(self):
         # package data, library, layers, launchers, shell scripts and non-Markdown files under docs/: merge_modules reads only Python files and tests/
         for path in ('skillsync_workflow/data/i18n/pl.json', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/attribution-patterns.json',
