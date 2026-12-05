@@ -311,8 +311,8 @@ def _written_by_a_linked_worktree(directory, parts, is_dir, branches):
     out branches per `.git` directory for one snapshot.
     Limit: a worktree with a checked out branch removed or pruned, or left switched or detached at the second snapshot (a rebase still in
     progress too), or a worktree added for a branch that already existed, still fails the guard, and so does a change of `config`
-    (`worktree add` with tracking, `push -u`). A switch or rebase finished between the snapshots and the removal of a worktree with a
-    detached `HEAD` are not seen as such."""
+    (`worktree add` with tracking, `push -u`). A switch and the switch back, or a rebase started and finished, between the snapshots is not
+    seen as such, and neither is the removal of a worktree with a detached `HEAD`."""
     if '.git' not in parts[:-1]:
         return False
     at = parts.index('.git')
