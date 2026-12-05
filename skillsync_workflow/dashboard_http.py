@@ -817,6 +817,18 @@ def _entries(folder) -> list:
         return []
 
 
+def _is_folder(entry, follow_symlinks: bool = True) -> bool:
+    try:
+        return entry.is_dir(follow_symlinks=follow_symlinks)
+    except OSError:
+        return False
+
+
+def _named(entries, suffix: str) -> list[str]:
+    """The paths of the entries whose name ends with `suffix` (the case as the file system of the platform compares it, like `Path.glob`)."""
+    return [entry.path for entry in entries if os.path.normcase(entry.name).endswith(suffix)]
+
+
 def _stamp(path) -> tuple | None:
     """`(mtime_ns, size, inode)` from `os.stat`, never from a listing (on Windows an entry of a listing has no inode and may be old for a file
     that is being appended to); None for a file that is not there."""
@@ -908,84 +920,106 @@ class Board:
         return self._own_paths() + self._milestone_paths()
 
     def _own_paths(self) -> list[Path]:
-        paths: list[Path] = [self.root / MANIFEST]
-        for d in engine.DOC_DIRS:
-            base = self.root / d
-            paths.append(base)
-            paths.extend(base.glob("*.md"))
-        runs = self.root / RUNS_DIR
-        paths.append(runs)
-        if runs.is_dir():
-            paths.extend(runs.glob("*.json"))   # the checkpoint records `<run-id>.json`, `<run-id>.<n>.json`: one overwritten in place leaves the mtime of the folder
-            for run in runs.iterdir():
-                if run.is_dir():
-                    paths.append(run)
-                    paths.extend(run.glob("*.md"))
-                    paths.append(run / RUN_APPROVALS)
-                    paths.append(run / "agents.jsonl")   # the journal of sub-mind runs and review rounds (N16): a new line refreshes the page
-                    tests = run / "tests"   # the event files of the test runs (180-A): a new line refreshes the page
-                    if tests.is_dir() and not tests.is_symlink():
-                        paths.append(tests)
-                        for step in list(tests.iterdir())[:200]:
-                            if step.is_dir() and not step.is_symlink():
-                                paths.append(step)
-                                paths.extend(sorted((f for f in step.glob("*.jsonl") if f.stem.isascii() and f.stem.isdecimal()), key=lambda f: int(f.stem))[-10:])
-        protos = self.root / engine.PROTOTYPES_DIR
-        if protos.is_dir():
-            paths.extend(protos.glob("*/prototype.json"))
-            paths.extend(protos.glob("*/comments.json"))
-            paths.extend(protos.glob("*/questions.json"))
-            paths.extend(protos.glob("*/.writing.json"))
-            paths.extend(protos.glob("*/index.html"))   # the hashes of the screens: an accepted screen may go stale
+        """`_own_files` as paths, with the files of a run that are looked for before they exist."""
+        return [Path(path) for path in self._own_files(missing=True)[0]]
+
+    def _own_files(self, missing: bool = False) -> tuple[list[str], list[str]]:
+        """`(files of this tab, slugs of the prototypes with a writing marker)`. Each folder is listed once, and a listing gives names and kinds only:
+        what a file looks like comes from `os.stat` (`signature`). `missing`: also the journal and the consents of a run that has none yet (a
+        listing already says that there is nothing to stat). Strings, not `Path`: this runs every tick."""
+        join = os.path.join
+        root = os.fspath(self.root)
+
+        def under(rel: str) -> str:
+            return join(root, *rel.split("/"))
+
+        files = [under(MANIFEST)]
+        for folder in engine.DOC_DIRS:
+            base = under(folder)
+            files.append(base)
+            files.extend(_named(_entries(base), ".md"))
+        runs = under(RUNS_DIR)
+        files.append(runs)
+        for run in _entries(runs):
+            if not _is_folder(run):
+                if os.path.normcase(run.name).endswith(".json"):   # the checkpoint records `<run-id>.json`, `<run-id>.<n>.json`: one
+                    files.append(run.path)                          # overwritten in place leaves the mtime of the folder
+                continue
+            inside = _entries(run.path)
+            files.append(run.path)
+            files.extend(_named(inside, ".md"))
+            present = {os.path.normcase(entry.name): entry for entry in inside}
+            # the consents; the journal of sub-mind runs and review rounds (N16): a new line refreshes the page
+            files.extend(join(run.path, name) for name in (RUN_APPROVALS, "agents.jsonl") if missing or name in present)
+            tests = present.get("tests")   # the event files of the test runs (180-A): a new line refreshes the page
+            if tests is None or not _is_folder(tests, follow_symlinks=False):
+                continue
+            files.append(tests.path)
+            for step in _entries(tests.path)[:200]:
+                if _is_folder(step, follow_symlinks=False):
+                    files.append(step.path)
+                    logs = [(int(entry.name[:-6]), entry.path) for entry in _entries(step.path)
+                            if os.path.normcase(entry.name).endswith(".jsonl") and entry.name[:-6].isascii() and entry.name[:-6].isdecimal()]
+                    files.extend(path for _number, path in sorted(logs, key=lambda log_file: log_file[0])[-10:])
+        writing = []
+        for prototype in _entries(under(engine.PROTOTYPES_DIR)):
+            if not _is_folder(prototype):
+                continue
+            found = {os.path.normcase(entry.name): entry.path for entry in _entries(prototype.path)}
+            # `index.html`: the hashes of the screens, an accepted screen may go stale
+            files.extend(found[name] for name in ("prototype.json", "comments.json", "questions.json", ".writing.json", "index.html") if name in found)
+            if ".writing.json" in found:
+                writing.append(prototype.name)
         # `specs.tracked` (`specs_info`, `git check-ignore`): the rules of the tree, and `info/exclude`, whose match of a parent folder hides them
-        paths.extend(self.root / name for name in IGNORE_FILES)
-        paths.extend(self._layer_files())
-        paths.extend(self._feedback_paths())
-        git, common = self._git_dirs()
-        paths.extend([git / "HEAD", common / "info" / "exclude"])
-        branch = self._branch(git)
+        files.extend(under(name) for name in IGNORE_FILES)
+        files.extend(self._layer_files())
+        files.extend(map(os.fspath, self._feedback_paths()))
+        git, common = (os.fspath(path) for path in self._git_dirs())
+        files.extend((join(git, "HEAD"), join(common, "info", "exclude")))
+        branch = self._branch(Path(git))
         if branch:
-            paths.append(common / "refs/heads" / branch)
-        paths.extend(self._remote_files(common))
+            files.append(join(common, "refs", "heads", *branch.split("/")))
+        files.extend(self._remote_files(common))
         # also while they do not exist, and past the limit of the walk
         for name in {branch, self._delivery_base(), "HEAD", "main", "master"} - {None}:
-            paths.append(common / "refs/remotes/origin" / name)
-        return list(dict.fromkeys(paths))
+            files.append(join(common, "refs", "remotes", "origin", *name.split("/")))
+        return list(dict.fromkeys(files)), writing
 
     REMOTE_REFS_LIMIT = 2000   # loose refs under `refs/remotes/origin` (a clone packs them; a fetch writes only the ones it moved)
 
-    def _remote_files(self, common: Path) -> list[Path]:
+    def _remote_files(self, common) -> list[str]:
         """What a push or a fetch changes, and the origin of the links: `config`, `packed-refs` and every loose ref of origin. Every one of them,
         not only the branch and the base: "CP" may deliver to another branch (`Oddanie:`), and a branch that origin does not have counts its commits
         against all of them (`git_ahead`)."""
-        paths = [common / "config", common / "packed-refs"]
-        folders = [common / "refs/remotes/origin"]
+        common = os.fspath(common)
+        files = [os.path.join(common, "config"), os.path.join(common, "packed-refs")]
+        folders = [os.path.join(common, "refs", "remotes", "origin")]
         left = self.REMOTE_REFS_LIMIT
         while folders and left > 0:
             for entry in _entries(folders.pop()):
-                if entry.is_dir(follow_symlinks=False):
-                    folders.append(Path(entry.path))
+                if _is_folder(entry, follow_symlinks=False):
+                    folders.append(entry.path)
                 elif left > 0:
-                    paths.append(Path(entry.path))
+                    files.append(entry.path)
                     left -= 1
-        return paths
+        return files
 
     def _delivery_base(self) -> str | None:
         """`delivery.base`, the manifest parsed only when its file changed (a tick must not parse YAML)."""
-        stamp = _stamp(os.path.join(self.root, MANIFEST))
+        stamp = _stamp(os.path.join(self.root, *MANIFEST.split("/")))
         if self._base_watch is None or self._base_watch[0] != stamp:
             self._base_watch = (stamp, engine.read_delivery(self.manifest()).get("base"))
         return self._base_watch[1]
 
-    def _layer_files(self) -> list[Path]:
+    def _layer_files(self) -> list[str]:
         """The machine config and `layer.yaml` of every layer it names: the `feedback` of the status reads them (the trusted targets of the machine,
         the `feedback:` section of a layer). The config is parsed only when its file changed; no process is started (unlike `load_layer_project`)."""
         path = layer_config_path()
         key = (str(path), _stamp(path))
         if self._layer_watch is None or self._layer_watch[0] != key:
-            files = [Path(path)]
+            files = [str(path)]
             try:
-                files.extend(layer.root / LAYER_FILE for layer in load_machine_config(path).layers.values())
+                files.extend(os.path.join(layer.root, LAYER_FILE) for layer in load_machine_config(path).layers.values())
             except (LayerError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, yaml.YAMLError):
                 pass
             self._layer_watch = (key, files)
@@ -1164,19 +1198,20 @@ class Board:
         return json.loads(frozen)
 
     def signature(self) -> tuple:
+        """`(path, mtime_ns, size, inode)` of the files of `_own_files` that exist, the validity of the writing markers and the milestones."""
+        files, writing = self._own_files()
         sig = []
-        for p in self._own_paths():
+        stat_of = os.stat
+        for path in files:
             try:
-                st = p.stat()
-                sig.append((str(p), st.st_mtime_ns, st.st_size))
+                info = stat_of(path)   # never `DirEntry.stat`: on Windows it has no inode and may be old for a file that is being appended to
             except OSError:
                 continue
+            sig.append((path, info.st_mtime_ns, info.st_size, info.st_ino))
         # A writing marker expires without any file change: its validity is part of the signature, so the page refreshes then too.
-        protos = self.root / engine.PROTOTYPES_DIR
-        if protos.is_dir():
-            for marker in protos.glob("*/.writing.json"):
-                valid = engine.prototype_writing(self.root, marker.parent.name) is not None
-                sig.append((f"writing:{marker.parent.name}", int(valid), 0))
+        for slug in writing:
+            valid = engine.prototype_writing(self.root, slug) is not None
+            sig.append((f"writing:{slug}", int(valid), 0))
         milestones = self._milestone_signature()
         if milestones:   # one entry: the files of the source and of the worktrees (a project without them: the signature of 2.1.x)
             sig.append(("\x00milestones", 0, milestones))
@@ -1244,7 +1279,7 @@ class Board:
 
     def ahead(self, branch: str | None, head: str | None) -> dict:
         """`git_ahead` kept in memory until the branch/HEAD or what a push or a fetch writes changes, or for AHEAD_CACHE_S seconds."""
-        remote = tuple((str(path), _stamp(path)) for path in self._remote_files(self._git_dirs()[1]))   # before git runs: a change meanwhile is seen by the next call
+        remote = tuple((path, _stamp(path)) for path in self._remote_files(self._git_dirs()[1]))   # before git runs: a change meanwhile is seen by the next call
         key = (branch, head, remote)
         cached_key, ts, value = self._ahead
         if key != cached_key or time.time() - ts > AHEAD_CACHE_S:

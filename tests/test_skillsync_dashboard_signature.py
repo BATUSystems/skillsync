@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -164,6 +165,65 @@ class EverySourceMovesTheSignature(Project):
             self.write(rel, "{}")
         watched = {path.name for path in board.watched_paths()}
         self.assertFalse(watched & {"users.json", "one.json", "sessions", "notes.txt"}, watched)
+
+
+class CostOfTheSignature(Project):
+    """F7.2: a folder is listed once, a file is statted once, nothing that a listing shows as absent is statted, no process is started."""
+
+    RUNS = 20
+
+    def setUp(self) -> None:
+        super().setUp()
+        for number in range(self.RUNS):
+            self.write(f".skillsync/runs/2026-02-01-r{number:02d}/checkpoints.md", "- 10:00 x\n")
+
+    def test_one_listing_of_a_folder_and_one_stat_of_a_file(self) -> None:
+        board = self.board()
+        board.signature()   # the manifest and the machine config are parsed once
+        listed, statted = [], []
+        real_scandir, real_stat = os.scandir, os.stat
+
+        def scandir(path=".", *args, **kwargs):
+            listed.append(os.fspath(path))
+            return real_scandir(path, *args, **kwargs)
+
+        def stat(path, *args, **kwargs):
+            statted.append(os.fspath(path))
+            return real_stat(path, *args, **kwargs)
+
+        refuse = AssertionError("not part of the signature")
+        with mock.patch.object(os, "scandir", scandir), mock.patch.object(os, "stat", stat), \
+                mock.patch.object(Path, "glob", side_effect=refuse), mock.patch.object(Path, "iterdir", side_effect=refuse), \
+                mock.patch.object(subprocess, "Popen", side_effect=refuse), mock.patch.object(os, "system", side_effect=refuse):
+            signature = board.signature()
+        files = {row[0] for row in signature if not row[0].startswith(("writing:", "\x00"))}
+        self.assertEqual(len(listed), len(set(listed)), "a folder is listed once")
+        again = [path for path in files if statted.count(path) > 1]
+        # `.git`, the manifest and the machine config are also asked what they are
+        self.assertLessEqual(len(again), 6, again)
+        absent = [path for path in statted if os.path.basename(path) in ("agents.jsonl", "approvals.jsonl")
+                  and "2026-02-01-r" in path]
+        self.assertEqual(absent, [], "the listing of a run already says that it has no journal and no consents")
+        self.assertLessEqual(len(statted), len(files) + 30, "nothing like a stat per candidate name")
+
+    def test_the_rows_carry_the_inode(self) -> None:
+        board = self.board()
+        plan = os.path.join(board.root, "docs", "plans", "p.md")
+        info = os.stat(plan)
+        self.assertIn((plan, info.st_mtime_ns, info.st_size, info.st_ino), board.signature())
+
+    def test_a_file_replaced_with_the_same_size_and_time_is_a_change(self) -> None:
+        board = self.board()
+        plan = descend(self.root, "docs/plans/p.md")
+        before = plan.stat()
+        other = descend(self.root, "p.new")   # outside the watched folder: on tmpfs the size of a folder counts its entries
+        other.write_bytes(plan.read_bytes().upper())
+        os.utime(other, ns=(before.st_atime_ns, before.st_mtime_ns))
+        folder = plan.parent.stat()
+        board.check_once()
+        os.replace(other, plan)
+        os.utime(plan.parent, ns=(folder.st_atime_ns, folder.st_mtime_ns))
+        self.assertTrue(board.check_once())
 
 
 class AheadAfterAPushOrFetch(Project):
