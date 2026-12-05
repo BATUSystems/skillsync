@@ -1280,5 +1280,75 @@ class DataFilesOfTheCheckout(unittest.TestCase):
         self.assertTrue(set(found) - guards)
 
 
+OTHER_REPO = {
+    'library/skills/board/assets/index.html': 'x\n',
+    'library/skills/other/assets/index.html': 'x\n',
+    'library/skills/board/assets/board-render.js': 'x\n',
+    'library/hooks/guard-x.py': 'X = 1\n',
+    'library/workflow/rules.yaml': 'a: 1\n',
+    'install.sh': 'x\n',
+    'tool': 'x\n',
+    '.gitignore': 'x\n',
+    'docs/table.json': '{}\n',
+    'README.md': 'x\n',
+    'tests/__init__.py': '',
+    'tests/assets.py': "HOOK = 'guard-x.py'\n",
+    'tests/test_skillsync_full.py': "P = 'library/workflow/rules.yaml'\n",
+    'tests/test_skillsync_unique.py': "P = 'board-render.js'\n",
+    'tests/test_skillsync_helper.py': 'import assets\n',
+    'tests/test_skillsync_parts.py': "P = ('library', 'skills', 'board', 'assets', 'index.html')\n",
+    'tests/test_skillsync_tail.py': "P = 'board/assets/index.html'\n",
+    'tests/test_skillsync_bare.py': "P = ('assets/index.html', 'index.html', 'tool', '.gitignore', 'docs/table.json', 'README.md')\n",
+    'tests/test_skillsync_install.py': "P = 'install.sh'\n",
+    'tests/test_skillsync_lookalike.py': "P = 'my-install.sh'\n",
+}
+
+
+class FilesOutsideThePackage(unittest.TestCase):
+    """Installers, wrappers and files of the library: the tests that name them, by a strict match."""
+
+    def selected(self, change=None, delete=()):
+        repo = Repo(self)
+        repo.write(OTHER_REPO)
+        base = repo.commit('base')
+        for name in delete:
+            descend(repo.dir, name).unlink()
+        repo.write(change or {})
+        repo.commit('change')
+        code, result, err = repo.select(base)
+        self.assertEqual(code, 0, err)
+        return {name.removeprefix('tests.test_skillsync_') for name, reasons in modules(result).items()
+                if any(reason.startswith('path:') for reason in reasons)}
+
+    def test_each_strict_way_of_naming_a_file(self):
+        for file, expected in (('library/workflow/rules.yaml', {'full'}),
+                               ('library/skills/board/assets/board-render.js', {'unique'}),
+                               ('library/hooks/guard-x.py', {'helper'}),
+                               ('library/skills/board/assets/index.html', {'parts', 'tail'}),
+                               ('install.sh', {'install'})):
+            with self.subTest(file):
+                self.assertEqual(self.selected({file: 'changed\n'}), expected)
+
+    def test_a_deleted_file_selects_the_same_tests(self):
+        self.assertEqual(self.selected(delete=('library/skills/board/assets/board-render.js',)), {'unique'})
+
+    def test_generic_names_documents_and_markdown_select_nothing(self):
+        for file in ('tool', '.gitignore', 'docs/table.json', 'README.md', 'library/skills/other/assets/index.html'):
+            with self.subTest(file):
+                self.assertEqual(self.selected({file: 'changed\n'}), set())
+
+
+class FilesOutsideThePackageOfTheCheckout(unittest.TestCase):
+    def test_the_tests_naming_a_file_are_selected(self):
+        for file, test in (('library/skills/dashboard/assets/dashboard-render.js', 'dashboard_a11y'),
+                           ('library/hooks/guard-commands.py', 'guard_hook'),
+                           ('library/workflow/defaults.yaml', 'ceremony'),
+                           ('install.sh', 'install_ps1')):
+            with self.subTest(file), mock.patch.object(merge_modules, 'changed_files', return_value={file: 'M'}), \
+                    mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
+                found = modules(merge_modules.select(ROOT, 'base', 'head'))
+                self.assertIn(f'path: names {file}', found.get('tests.test_skillsync_' + test, []))
+
+
 if __name__ == '__main__':
     unittest.main()

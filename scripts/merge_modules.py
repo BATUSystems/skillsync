@@ -85,6 +85,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 GUARDS = ('test_skillsync_repo_hygiene', 'test_skillsync_packaging', 'test_skillsync_check_skips',
@@ -135,6 +136,8 @@ VERSION_LINE = re.compile(r'^\s*__version__\s*=')
 # Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
 GENERIC_DIRS = ('tests', 'fixtures', 'fixture', 'data', 'docs', 'expected', 'library', 'scripts', 'assets')
 MIN_LITERAL = 12
+# directories that say nothing about which file of that name is meant
+GENERIC_FOLDERS = GENERIC_DIRS + (PACKAGE, 'repo', 'hooks', 'references', 'workflow', 'workflows', '.github')
 # the suffixes of data files that a name written as an f-string may end with
 DATA_SUFFIX = re.compile(r'\.(json|md|ya?ml|txt)$')
 STRING = re.compile(r"""(?P<q>'|")(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
@@ -348,6 +351,28 @@ def names_data(path, values):
     name, folder = Path(path).name, data_folder(path)
     whole = re.compile(r'(?<![\w.-])' + re.escape(name) + r'(?![\w-])')
     return any(whole.search(value) or (folder and (value == folder or value.replace('\\', '/').endswith('data/' + folder))) for value in values)
+
+
+def is_other_file(path):
+    """A file that no rule reads as code or data of the package: installers, wrappers, workflows, the library. Markdown, `docs/`, `tests/` and
+    the Python of the product and of `scripts/` have rules of their own."""
+    return not (path.startswith(('tests/', 'docs/', PACKAGE + '/')) or path.endswith('.md') or (path.startswith('scripts/') and path.endswith('.py')))
+
+
+def names_file(path, values, unique):
+    """True when the strings of a test name the file strictly: its whole path (with a `/`), or - for a name with an extension or a hyphen -
+    its name together with the nearest ancestor directory that is not generic, or its name alone when no other file of the repository has it."""
+    values = {value.replace('\\', '/') for value in values}
+    if '/' in path and any(path in value for value in values):
+        return True
+    *folders, name = path.split('/')
+    if not ('.' in name[1:] or '-' in name):
+        return False   # `skillsync`, `.gitignore`: a name that is a word of its own matches half of the suite
+    folder = next((part for part in reversed(folders) if part not in GENERIC_FOLDERS), None)
+    if folder and ((name in values and folder in values)
+                   or any(('/' + path).endswith('/' + value) and folder in value.split('/')[:-1] and value.endswith('/' + name) for value in values)):
+        return True
+    return unique and any(value == name or value.endswith('/' + name) for value in values)
 
 
 def reached_helpers(start, imports, modules):
@@ -724,21 +749,31 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
                 add('tests.' + name, f'skills: {skill_hits[0]} changed, this test scans every skill of the library')
     # a data file of the package: the tests that import a module which reads it, themselves or through a helper (no transitive closure, the
     # catalog loader is loaded by most of the suite), and the tests that name it
-    if data_changed:
-        own = {name: own_files(name, imports, modules) for name in tests}
+    other_changed = sorted(path for path in changed if is_other_file(path))
+    if data_changed or other_changed:
+        # the test with its helpers under tests/, and the strings of all of them
         by_file = {path: name for name, path in modules.items()}
-        for path in data_changed:
-            readers = data_readers(path, modules, parsed)
+        own = {name: [by_file[file] for file in own_files(name, imports, modules)] for name in tests}
+        for helper in {helper for helpers in own.values() for helper in helpers}:
+            if helper not in constants and parsed.get(helper) is not None:
+                constants[helper] = string_constants(parsed[helper])
+        said = {name: [value for helper in own[name] for value in constants.get(helper, ())] for name in tests}
+    for path in data_changed:
+        readers = data_readers(path, modules, parsed)
+        for name in tests:
+            imported = sorted(set().union(*(imports.get(helper, set()) for helper in own[name])) & readers)
+            if imported:
+                add(name, f'data: {path} is read by {", ".join(imported)}')
+            if names_data(path, said[name]):
+                add(name, f'data: names {path}')
+    if other_changed:
+        listed = [file for file in git(repo, 'ls-files', '-z').split('\0') if file and not file.startswith(('tests/', 'docs/'))]
+        count = Counter(file.rsplit('/', 1)[-1] for file in listed)
+        for path in other_changed:
+            unique = count[path.rsplit('/', 1)[-1]] <= 1   # 0: the file is deleted
             for name in tests:
-                helpers = [by_file[file] for file in own[name]]
-                imported = sorted(set().union(*(imports.get(helper, set()) for helper in helpers)) & readers)
-                if imported:
-                    add(name, f'data: {path} is read by {", ".join(imported)}')
-                for helper in helpers:
-                    if helper != name and parsed.get(helper) is not None and helper not in constants:
-                        constants[helper] = string_constants(parsed[helper])
-                if any(names_data(path, constants.get(helper, ())) for helper in helpers):
-                    add(name, f'data: names {path}')
+                if names_file(path, said[name], unique):
+                    add(name, f'path: names {path}')
     for guard in GUARDS:
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')
