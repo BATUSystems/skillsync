@@ -285,7 +285,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.offline": "No connection to the server.",
   "proto.page.login.password": "Password",
   "proto.page.login.passwordElsewhere": "The password of this account is changed on the Cockpit (skillsync dashboard serve), not here.",
-  "proto.page.login.passwordFirst": "This account has to change its password first: change it on the Cockpit (skillsync dashboard serve without --single-origin) or with skillsync prototype user passwd <project> <e-mail> --password-prompt.",
+  "proto.page.login.passwordFirst": "This account has to change its password first: change it on the Cockpit (skillsync dashboard serve without --single-origin) or with skillsync prototype user passwd PROJECT E-MAIL --password-prompt.",
   "proto.page.login.repeat": "Repeat the new password",
   "proto.page.login.same": "The new password must differ from the current one.",
   "proto.page.login.submit": "Sign in",
@@ -524,7 +524,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.offline": "Brak połączenia z serwerem.",
   "proto.page.login.password": "Hasło",
   "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.",
-  "proto.page.login.passwordFirst": "To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd <projekt> <e-mail> --password-prompt.",
+  "proto.page.login.passwordFirst": "To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd PROJEKT E-MAIL --password-prompt.",
   "proto.page.login.repeat": "Powtórz nowe hasło",
   "proto.page.login.same": "Nowe hasło musi różnić się od obecnego.",
   "proto.page.login.submit": "Zaloguj",
@@ -8992,7 +8992,7 @@ class SessionRoutesMixin(object):
         if account['mustChange'] and self._password_elsewhere(account):
             return PrototypeServerError(403, 'approver_login_elsewhere',
                                         'this account has a password to change: change it on the Cockpit (skillsync dashboard serve without '
-                                        '--single-origin) or with skillsync prototype user passwd <project> <e-mail> --password-prompt',
+                                        '--single-origin) or with skillsync prototype user passwd PROJECT E-MAIL --password-prompt',
                                         {'passwordChangeRequired': True}), 'approver_must_change'
         return None
 
