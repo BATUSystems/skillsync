@@ -789,5 +789,81 @@ class ResolvedPaths(CacheCase):
         self.assertTrue(0 < len(dashboard._RESOLVE_CACHE) <= 4, len(dashboard._RESOLVE_CACHE))
 
 
+class OneResolutionPerStatus(CacheCase):
+    """CORE-2800-DASH-C2: one `build_status` resolves every document path at most once, and keeps nothing for the next call."""
+
+    def setUp(self):
+        super().setUp()
+        dashboard._RESOLVE_CACHE.clear()
+        self.addCleanup(dashboard._RESOLVE_CACHE.clear)
+        self.outside = Path(tempfile.mkdtemp(prefix='doc-outside-'))
+        self.addCleanup(shutil.rmtree, self.outside, True)
+        (self.outside / 'a.md').write_text(document('Outside'), encoding='utf-8')
+        self.write('docs/plans/p.md', '# Plan one\n\nStatus: in_progress\nSpec: docs/specs/s.md\n'
+                   f'Przebieg: {RUN_ID}\n\n## Progress\n\n- [ ] E1 step\n')
+        self.write('docs/design/elsewhere.md', document('Spec outside docs/specs'))
+        self.write('docs/plans/other.md', '# Plan two\n\nStatus: done\nSpec: docs/design/elsewhere.md\n')
+        self.write(f'.skillsync/runs/{RUN_ID}/readiness.md', '# Readiness\n\nStatus: READY\n')
+
+    def status(self, plan=None):
+        report = dashboard.build_status(self.root, plan, manifest={}, lang='pl')
+        report.pop('generatedAt')
+        return report
+
+    def without_memory(self, plan=None):
+        with mock.patch.object(dashboard, '_resolve_for_one_call', lambda: dashboard.resolve_doc):
+            return self.status(plan)
+
+    def counted(self, plan=None):
+        real, calls = dashboard.resolve_doc, []
+
+        def counting(root, rel):
+            calls.append(rel)
+            return real(root, rel)
+
+        with mock.patch.object(dashboard, 'resolve_doc', counting):
+            report = self.status(plan)
+        return calls, report
+
+    def listed(self, report):
+        return ({row['path'] for row in report['plans']}, {item['path'] for group in report['docs'] for item in group['items']})
+
+    def test_every_path_is_resolved_at_most_once(self):
+        for plan in (None, 'docs/plans/p.md', 'docs/plans/other.md'):
+            with self.subTest(plan=plan):
+                calls, report = self.counted(plan)
+                self.assertEqual(sorted(rel for rel in set(calls) if calls.count(rel) > 1), [])
+                paths = self.listed(report)[1]
+                self.assertIn('docs/domain/d.md', paths, 'control: the documents are listed')
+                self.assertLessEqual(paths, set(calls), 'control: every listed document went through the resolution')
+                self.assertIn('docs/design/elsewhere.md' if plan == 'docs/plans/other.md' else 'docs/specs/s.md', calls)
+
+    def test_the_report_is_the_one_without_the_memory(self):
+        for plan in (None, 'docs/plans/p.md', 'docs/plans/other.md'):
+            with self.subTest(plan=plan):
+                self.assertEqual(self.status(plan), self.without_memory(plan))
+
+    @needs_os_symlinks
+    def test_links_out_of_the_project_are_listed_nowhere(self):
+        os.symlink(self.outside / 'a.md', self.root / 'docs/plans/out.md')
+        os.symlink(self.outside / 'a.md', self.root / 'docs/design/out.md')
+        report = self.status()
+        plans, docs = self.listed(report)
+        self.assertEqual({'docs/plans/out.md', 'docs/design/out.md'} & (plans | docs), set())
+        self.assertEqual(report, self.without_memory())
+
+    @needs_os_symlinks
+    def test_nothing_survives_the_call(self):
+        for rel in ('docs/plans/other.md', 'docs/design/a.md'):
+            with self.subTest(rel=rel):
+                plans, docs = self.listed(self.status())
+                self.assertIn(rel, plans | docs)
+                path = descend(self.root, rel)
+                path.unlink()
+                os.symlink(self.outside / 'a.md', path)
+                plans, docs = self.listed(self.status())
+                self.assertNotIn(rel, plans | docs)
+
+
 if __name__ == '__main__':
     unittest.main()

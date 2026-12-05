@@ -804,6 +804,18 @@ def resolve_doc(root, rel):
     return target
 
 
+def _resolve_for_one_call():
+    """`resolve_doc` that answers each relative path once. For ONE status of ONE root: the caller drops it with the call."""
+    answers = {}
+
+    def resolve(root, rel):
+        if rel not in answers:
+            answers[rel] = resolve_doc(root, rel)
+        return answers[rel]
+
+    return resolve
+
+
 def _mtime(path):
     try:
         return path.stat().st_mtime
@@ -894,12 +906,13 @@ def _milestone_line(text):
         return None
 
 
-def list_plans(root):
+def list_plans(root, resolve=None):
+    resolve = resolve or resolve_doc
     plans, listed = [], None   # `listed`: `record_files`, one listing a call and only when an incomplete open plan asks
     mark = _secrets_mark()
     for path in sorted((root / 'docs/plans').glob('*.md')):
         rel = _posix_rel(root, path)
-        if rel is None or resolve_doc(root, rel) is None:
+        if rel is None or resolve(root, rel) is None:
             continue
         content = _plan_content(path, mark)
         if content is None:
@@ -928,11 +941,12 @@ def list_plans(root):
     return plans
 
 
-def list_specs(root):
+def list_specs(root, resolve=None):
+    resolve = resolve or resolve_doc
     specs, mark = [], _secrets_mark()
     for path in sorted((root / 'docs/specs').glob('*.md')):
         rel = _posix_rel(root, path)
-        if rel is None or resolve_doc(root, rel) is None:
+        if rel is None or resolve(root, rel) is None:
             continue
         header = _spec_header(path, mark)
         if header is None:
@@ -2379,14 +2393,14 @@ def build_timing(run_start, checkpoints, approvals, phases):
                        'unknownSteps': unknown_steps_total, 'complete': not unknown_windows and not unknown_steps_total}}
 
 
-def read_readiness(root, run_id, run_exists):
+def read_readiness(root, run_id, run_exists, resolve=None):
     """`readiness {status, date, planSha, source}` from `.skillsync/runs/<run-id>/readiness.md` (produced by
     `skillsync readiness --run-id`); no file = all null; an unrecognized first line = status null, source set."""
     out = {'status': None, 'date': None, 'planSha': None, 'source': None}
     if not run_exists:
         return out
     rel = f'{RUNS_DIR}/{run_id}/{READINESS_FILE}'
-    path = resolve_doc(root, rel)
+    path = (resolve or resolve_doc)(root, rel)
     if path is None:
         return out
     try:
@@ -2583,8 +2597,8 @@ def _doc_content(path, mark):
 
 
 def doc_item(root, rel, resolve=None, mark=None):
-    """The row of one document of the browser, or None. The path is resolved (allowlist, links) at every call; only the content of the
-    header is kept (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
+    """The row of one document of the browser, or None. The path is resolved (allowlist, links) by `resolve` (default: `resolve_doc`
+    at every call; `build_status`: once a call); only the content of the header is kept between calls (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
     path = (resolve or resolve_doc)(root, rel)
     if not path:
         return None
@@ -2595,13 +2609,13 @@ def doc_item(root, rel, resolve=None, mark=None):
     return {'path': rel, 'title': title or path.stem, 'status': status, 'mtime': _iso(mtime)}
 
 
-def doc_groups(root, current, run_files, run_id, lang='pl'):
+def doc_groups(root, current, run_files, run_id, lang='pl', resolve=None):
     groups, mark = [], _secrets_mark()
-    task = [item for item in (doc_item(root, rel, mark=mark) for rel in current if rel) if item]
+    task = [item for item in (doc_item(root, rel, resolve, mark) for rel in current if rel) if item]
     if task:
         groups.append({'key': 'task', 'label': i18n.t(lang, 'srv.docs.task'), 'items': task})
     if run_files:
-        items = [item for item in (doc_item(root, rel, mark=mark) for rel in run_files) if item]
+        items = [item for item in (doc_item(root, rel, resolve, mark) for rel in run_files) if item]
         if items:
             groups.append({'key': 'run', 'label': i18n.t(lang, 'srv.docs.run', id=run_id), 'items': items})
     for directory in DOC_DIRS:
@@ -2609,7 +2623,7 @@ def doc_groups(root, current, run_files, run_id, lang='pl'):
         for path in sorted((root / directory).glob('*.md'), key=lambda item: item.name, reverse=True):
             rel = _posix_rel(root, path)
             if rel and rel not in current:
-                item = doc_item(root, rel, mark=mark)
+                item = doc_item(root, rel, resolve, mark)
                 if item:
                     items.append(item)
         if items:
@@ -2667,13 +2681,14 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         _, manifest = read_project(root)
     if lang is None:
         lang, _language_warning = i18n.resolve_language(manifest)   # `skillsync status` reports the warning; the page keeps `pl`
-    plans = list_plans(root)
+    resolve = _resolve_for_one_call()   # the lists and the document browser ask for the same files
+    plans = list_plans(root, resolve)
     requested = _normal_plan_rel(plan)
     chosen = next((row for row in plans if row['path'] == requested), None) if requested else None
     auto = chosen is None
     if chosen is None:
         chosen = choose_plan(plans)
-    specs = list_specs(root) if auto else []
+    specs = list_specs(root, resolve) if auto else []
     spec_act = choose_spec_act(plans, specs, chosen) if auto else None
     run_act = choose_run_act(root, plans, specs, chosen) if auto and not spec_act else None
     if spec_act or run_act:
@@ -2693,7 +2708,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
                      'mtime': _iso(_mtime(plan_path)), 'fileSha': file_sha(plan_path)}
 
     spec_rel = spec_act['path'] if spec_act else first_token(fields.get('spec'))
-    spec_path = resolve_doc(root, spec_rel) if spec_rel else None
+    spec_path = resolve(root, spec_rel) if spec_rel else None
     spec = {'path': spec_rel, 'exists': spec_path is not None, 'sha': first_token(fields.get('spec-sha')),
             'prototype': first_token(fields.get('prototyp')), 'preparing': bool(run_act)}
     spec_text, spec_fields = '', {}
@@ -2720,7 +2735,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
     if directory is not None:
         run['exists'] = True
         run['files'] = sorted(rel for rel in (f'{RUNS_DIR}/{run_id}/{item.name}' for item in directory.glob('*.md'))
-                              if resolve_doc(root, rel))
+                              if resolve(root, rel))
         checkpoints = directory / 'checkpoints.md'
         log_text = None
         if checkpoints.is_file() and not checkpoints.is_symlink():
@@ -2826,8 +2841,8 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         'prototype': {'slug': slug, 'port': prototype_port, 'up': bool(slug) and bool(prototype_up and prototype_up()),
                       'writing': writing_state, **({'commentsAfterAcceptance': current_after} if current_after and current_after.get('count') else {})},
         'prototypes': prototypes,
-        'docs': doc_groups(root, [rel for rel in current_docs if rel], run['files'], run_id, lang),
-        'readiness': read_readiness(root, run_id, run['exists']),
+        'docs': doc_groups(root, [rel for rel in current_docs if rel], run['files'], run_id, lang, resolve),
+        'readiness': read_readiness(root, run_id, run['exists'], resolve),
         'assumptions': {'count': len(assumptions), 'items': assumptions},
         'blockingQuestions': {'count': len(blocking), 'items': blocking},
         'expertQuestions': {**expert_questions, 'current': current_questions},
