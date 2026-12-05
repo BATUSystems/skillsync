@@ -6,14 +6,14 @@
 
 `run` builds a venv under `--out` (`system_site_packages`; dependencies such as `yaml` come from the interpreter that runs this script) with a
 `.pth` hook: a `sys.meta_path` finder that writes down every import of `skillsync_workflow.*`, one file per process under
-`<out>/trace/<test module>/` (processes sharing a file tear its lines). The venv's script directory is put first on PATH, so a subprocess that
+`<out>/trace/<test module>/` (processes sharing a file tear its lines); a load that cannot be written leaves a `*.lost` marker instead. The venv's script directory is put first on PATH, so a subprocess that
 starts `python` by name is recorded too. Each module runs as `python -m unittest tests.<name>` (cwd = checkout, PYTHONPATH = checkout/tests,
 the rest of the environment is inherited), output in `<out>/logs/<name>.log`, a result per module in `<out>/results.jsonl`, commit and system in
 `<out>/run.json`. A second run into the same directory skips the modules that have a result (resume) and is refused on another commit or system.
 Default modules: every `tests/test_skillsync*.py`; `--shard i/n` takes every n-th one starting at the i-th. One run per `--out` at a time.
 
 `merge` unions the loads of the recordings. A test module gets an entry only when every recorded system has a result for it and no input
-ended it with a code other than 0 or a timeout; shards of one system are several inputs. Not seen by the recording: another interpreter
+ended it with a code other than 0 or a timeout, lacks its `trace/` directory or holds a `*.lost` marker for it; shards of one system are several inputs. Not seen by the recording: another interpreter
 (a copy, a wheel, `-S`), a file loaded by path (`spec_from_file_location`, a script run directly).
 
 The checkout must have no uncommitted Python file (the map describes a commit) and `--out` must lie outside it.
@@ -42,6 +42,7 @@ DEFAULT_TIMEOUT = 900
 LOADED_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)+')
 HOOK_NAME = '_skillsync_record_hook'
 PROBE = '_probe'
+LOST = '.lost'  # marker of a load the hook could not write
 # The hook runs in every Python process of the venv. It binds the os functions at start (a test may patch them), imports nothing new,
 # reads the label once (a process left behind keeps the label of the module that started it) and never raises.
 HOOK = '''\
@@ -65,6 +66,14 @@ def _install():
     folder = join(_TRACE, label)
     state = {{'pid': None, 'path': None}}
 
+    def lost():  # a load could not be written: the module must not count as recorded
+        for path in (join(folder, str(getpid()) + {lost!r}), folder + {lost!r}):
+            try:
+                closer(opener(path, flags, 0o644))
+                return
+            except BaseException:
+                pass
+
     class Recorder:
         def find_spec(self, name, path=None, target=None):
             try:
@@ -74,11 +83,13 @@ def _install():
                         state['pid'], state['path'] = pid, join(folder, str(pid) + '-' + urandom(6).hex() + '.txt')
                     handle = opener(state['path'], flags, 0o644)
                     try:
-                        writer(handle, (name + chr(10)).encode('utf-8'))
+                        line = (name + chr(10)).encode('utf-8')
+                        if writer(handle, line) != len(line):
+                            lost()
                     finally:
                         closer(handle)
             except BaseException:
-                pass
+                lost()
             return None
 
     sys.meta_path.insert(0, Recorder())
@@ -190,7 +201,7 @@ def build_venv(out):
     scripts = home / ('Scripts' if os.name == 'nt' else 'bin')
     python = scripts / ('python.exe' if os.name == 'nt' else 'python')
     site = Path(probe(python, 'import sysconfig; print(sysconfig.get_paths()["purelib"])').strip())
-    (site / (HOOK_NAME + '.py')).write_bytes(HOOK.format(trace=str(out / 'trace'), label=str(out / 'label'), package=PACKAGE).encode('utf-8'))
+    (site / (HOOK_NAME + '.py')).write_bytes(HOOK.format(trace=str(out / 'trace'), label=str(out / 'label'), package=PACKAGE, lost=LOST).encode('utf-8'))
     lines = []
     if sys.prefix != sys.base_prefix:  # `system_site_packages` reaches the base installation, not the venv this script runs in
         lines = sorted({sysconfig.get_paths()[key] for key in ('purelib', 'platlib')})
@@ -289,6 +300,7 @@ def run(args):
     for position, name in enumerate(pending, 1):
         folder = out / 'trace' / name
         shutil.rmtree(folder, ignore_errors=True)  # what an interrupted attempt left
+        (out / 'trace' / (name + LOST)).unlink(missing_ok=True)
         folder.mkdir()
         (out / 'label').write_bytes(name.encode('utf-8'))
         started = time.monotonic()
@@ -329,7 +341,11 @@ def build_map(repo, directories):
                 failed.add(module)
         failed.update(set(info['modules']) - finished)
         for module in finished:
-            for trace in sorted((directory / 'trace' / module.rsplit('.', 1)[-1]).glob('*.txt')):
+            folder = directory / 'trace' / module.rsplit('.', 1)[-1]
+            # no directory, or a load that could not be written: what the module loads is not known, so it counts as unfinished
+            if not folder.is_dir() or folder.with_name(folder.name + LOST).exists() or any(folder.glob('*' + LOST)):
+                failed.add(module)
+            for trace in sorted(folder.glob('*.txt')):
                 loads.setdefault(module, set()).update(trace.read_text(encoding='utf-8', errors='replace').split('\n'))
 
     modules = merge_modules.internal_modules(repo)
@@ -344,7 +360,7 @@ def build_map(repo, directories):
         helpers = merge_modules.reached_helpers(name, imports, modules)
         tests[name] = {'sha': merge_modules.lf_sha(repo / path), 'helpers': {helper: merge_modules.lf_sha(repo / helper) for helper in helpers},
                        'loads': sorted(value for value in loads.get(name, ()) if LOADED_NAME.fullmatch(value) and value in product)}
-    edges = merge_modules.product_edges(imports, modules)
+    edges = merge_modules.product_edges(repo, imports, modules)
     return {'version': merge_modules.MAP_VERSION, 'recordedAt': max(info['recordedAt'] for _, info, _ in runs), 'commit': commit,
             'systems': systems, 'edges': edges, 'tests': tests}
 

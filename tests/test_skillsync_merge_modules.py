@@ -765,5 +765,98 @@ class NarrowingLeavesOtherRules(NarrowingCase):
         self.assertEqual(result.get('narrowed'), [])
 
 
+class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
+    def setup_test(self, source, helpers=(), files=None):
+        self.repo.write(dict(files or {}, **{'tests/test_skillsync_cli_user.py': 'from skillsync_workflow import cli\n' + source}))
+        self.record({CLI_USER: self.entry(helpers=helpers)})
+
+    def test_a_test_that_reads_the_sources_is_kept(self):
+        sources = {'glob': "P = ROOT / 'skillsync_workflow'\nF = P.rglob('*.py')\n",
+                   'pattern': "F = ROOT.glob('skillsync_workflow/*.py')\n",
+                   'parse': "import ast\nT = ast.parse((ROOT / 'x/skillsync_workflow/' ).read_text())\n",
+                   'package file': "import skillsync_workflow\nimport os\nF = os.listdir(os.path.dirname(skillsync_workflow.__file__))\n"}
+        for name, source in sources.items():
+            with self.subTest(name):
+                self.setUp()
+                self.setup_test(source)
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'reads-sources')
+
+    def test_a_helper_that_reads_the_sources_keeps_the_test(self):
+        self.setup_test('import grep\n', ('tests/grep.py',), {'tests/grep.py': "def scan(root):\n    return (root / 'skillsync_workflow').glob('*.py')\n"})
+        self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'reads-sources')
+
+    def test_naming_the_package_or_listing_files_alone_does_not_keep(self):
+        for source in ("N = 'skillsync_workflow'\n", "F = ROOT.glob('*.md')\n", "N = 'skillsync_workflow/other.py'\nF = ROOT.glob('*.md')\n"):
+            with self.subTest(source):
+                self.setUp()
+                self.setup_test(source)
+                self.assert_dropped(self.selection(self.change(STATUS_CHANGED)))
+
+    def test_a_new_written_loader_call_widens_the_entry(self):
+        calls = {'lazy package': "X = lazy_module(f'{__package__}.other')\n",
+                 'lazy absolute': "X = lazy_module('skillsync_workflow.other')\n",
+                 'importlib absolute': "import importlib\nX = importlib.import_module('skillsync_workflow.other')\n",
+                 'name f-string': "from importlib import import_module\ndef late():\n    return import_module(f'{__name__}.x') or import_module(__package__ + '.other')\n",
+                 'bare alias': "from importlib import import_module as load\ndef late():\n    return load('.other', __package__)\n"}
+        for name, source in calls.items():
+            with self.subTest(name):
+                self.setUp()
+                self.record()
+                self.repo.write({'skillsync_workflow/cli.py': CLI_SOURCE + source})
+                self.assert_kept(self.selection(self.change({'skillsync_workflow/other.py': 'X = 2\n', **STATUS_CHANGED})), 'loads-changed')
+
+    def test_the_edges_cover_every_edge_of_the_import_graph_of_the_product(self):
+        import import_graph
+        modules_here = merge_modules.internal_modules(ROOT)
+        edges = merge_modules.product_edges(ROOT, merge_modules.parse_imports(ROOT, modules_here)[0], modules_here)
+        missing = [(source, target) for source, target in import_graph.build_graph(ROOT)['edges'] if target not in edges.get(source, ())]
+        self.assertEqual(missing, [])
+
+    def test_a_loader_call_does_not_start_the_import_rule(self):
+        self.repo.write({'skillsync_workflow/cli.py': CLI_SOURCE + "X = lazy_module('skillsync_workflow.other')\n"})
+        result = self.selection(self.change({'skillsync_workflow/other.py': 'X = 2\n'}), '--no-map')
+        self.assertNotIn(CLI_USER, modules(result))
+
+    def test_a_script_imported_by_a_bare_name(self):
+        self.setup_test('import tool\n', files={'scripts/tool.py': 'X = 1\n'})
+        self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{'scripts/tool.py': 'X = 2\n'}))), 'outside-product')
+
+    def test_a_script_that_leads_to_a_changed_module(self):
+        for source in ('from skillsync_workflow import status\n', "X = lazy_module('skillsync_workflow.status')\n"):
+            with self.subTest(source):
+                self.setUp()
+                self.setup_test('import tool\n', files={'scripts/tool.py': source})
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'outside-product')
+
+    def test_a_changed_file_named_by_a_string(self):
+        for changed in ('scripts/tool.py', 'tests/fixtures/x/stub.py'):
+            for where in ('test', 'helper'):
+                with self.subTest(changed=changed, where=where):
+                    self.setUp()
+                    line = f"RUN = 'run {Path(changed).name}'\n"
+                    if where == 'test':
+                        self.setup_test(line, files={changed: 'X = 1\n'})
+                    else:
+                        self.setup_test('import named\n', ('tests/named.py',), {changed: 'X = 1\n', 'tests/named.py': line})
+                    self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{changed: 'X = 2\n'}))), 'outside-product')
+
+    def test_a_changed_module_unknown_to_the_map_stops_the_narrowing(self):
+        self.repo.write({'skillsync_workflow/moved.py': 'X = 1\n'})
+        self.record()
+        self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{'skillsync_workflow/moved.py': 'X = 2\n'}))), 'loads-changed')
+
+    def test_a_module_on_the_way_that_does_not_parse(self):
+        for name in ('skillsync_workflow/broken.py', 'tests/broken.py'):
+            with self.subTest(name):
+                self.setUp()
+                helper = name.startswith('tests/')
+                self.repo.write({name: 'def (\n'})
+                if helper:
+                    self.setup_test('import broken\n', (name,))
+                else:
+                    self.record({CLI_USER: self.entry(loads=LOADS + [PKG + '.broken'])}, dict(EDGES, **{PKG + '.broken': []}))
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'loads-changed')
+
+
 if __name__ == '__main__':
     unittest.main()

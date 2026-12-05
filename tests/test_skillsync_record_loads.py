@@ -96,9 +96,10 @@ class Fixture(unittest.TestCase):
         descend(out, 'run.json').write_text(json.dumps(run), encoding='utf-8')
         lines = [json.dumps({'module': 'tests.' + test, 'rc': code, 'timedOut': code is None}) for test, code in results.items()]
         descend(out, 'results.jsonl').write_text(''.join(line + '\n' for line in lines), encoding='utf-8')
+        for test in results:   # `run` makes the directory of every module it starts
+            descend(out, 'trace/' + test).mkdir()
         for test, names in (loads or {}).items():
             folder = descend(out, 'trace/' + test)
-            folder.mkdir()
             descend(folder, '1-a.txt').write_text(''.join(value + '\n' for value in names), encoding='utf-8')
         return out
 
@@ -142,6 +143,32 @@ class RunTests(Fixture):
         self.assertEqual(done.returncode, 2, done.stdout)
         self.assertIn('commit', done.stderr)
         self.assertEqual(len(self.results(out)), 2)
+
+    def test_resume_after_a_torn_result_line_runs_that_module_again(self):
+        out, done = self.record('rec', 'test_skillsync_inproc')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with descend(out, 'results.jsonl').open('ab') as handle:
+            handle.write(b'{"module": "tests.test_skillsync_fail", "rc"')   # the run was interrupted in the middle of the line
+        descend(out, 'trace/test_skillsync_fail.lost').write_bytes(b'')
+        out, done = self.record('rec', 'test_skillsync_inproc', 'test_skillsync_fail')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('1 already finished', done.stdout)
+        found = record_loads.read_results(out)
+        self.assertEqual([item['module'] for item in found], ['tests.test_skillsync_inproc', 'tests.test_skillsync_fail'])
+        self.assertFalse(descend(out, 'trace/test_skillsync_fail.lost').exists(), 'the marker of the interrupted attempt is gone')
+
+    def test_a_load_that_cannot_be_written_leaves_a_marker_and_never_raises(self):
+        for failure in ('raise OSError("full")', 'return 1'):
+            with self.subTest(failure):
+                out = descend(self.base, 'hook' + str(len(failure)))
+                descend(out, 'trace/mod').mkdir(parents=True)
+                descend(out, 'label').write_bytes(b'mod')
+                hook = record_loads.HOOK.format(trace=str(descend(out, 'trace')), label=str(descend(out, 'label')),
+                                                package='skillsync_workflow', lost=record_loads.LOST)
+                code = f'import os\ndef broken(*args):\n    {failure}\nos.write = broken\nexec({hook!r}, {{}})\nimport skillsync_workflow.alpha\n'
+                done = subprocess.run([sys.executable, '-c', code], cwd=self.repo, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertTrue(list(descend(out, 'trace/mod').glob('*' + record_loads.LOST)))
 
     def test_shards_split_the_modules_and_merge_back(self):
         first, done = self.record('first', '--shard', '1/2')
@@ -208,6 +235,17 @@ class MergeTests(Fixture):
             self.assertEqual(done.returncode, 2, done.stdout)
             self.assertIn(message, done.stderr)
             self.assertFalse(target.exists())
+
+    def test_a_missing_trace_directory_or_a_lost_load_gives_no_entry(self):
+        for how in ('no directory', 'marker inside', 'marker beside'):
+            with self.subTest(how):
+                out = self.recording(how.replace(' ', '-'), 'linux', {'test_skillsync_inproc': 0, 'test_skillsync_sub': 0})
+                if how == 'no directory':
+                    descend(out, 'trace/test_skillsync_sub').rmdir()
+                else:
+                    name = 'trace/test_skillsync_sub/7.lost' if how == 'marker inside' else 'trace/test_skillsync_sub.lost'
+                    descend(out, name).write_bytes(b'')
+                self.assertEqual(sorted(self.merged(out)['tests']), ['tests.test_skillsync_inproc'])
 
     def test_hashes_ignore_crlf(self):
         text = FILES['tests/test_skillsync_inproc.py']
