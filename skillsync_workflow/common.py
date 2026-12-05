@@ -5,6 +5,7 @@ import errno
 import fnmatch
 from functools import lru_cache
 import html
+import io
 import json
 import math
 import re
@@ -35,10 +36,70 @@ def config_file():
     return Path(os.environ.get('SKILLSYNC_CONFIG') or str(Path.home() / '.config/skillsync/config.yaml'))
 
 
+# libyaml (`CSafeLoader`) composes nodes by C recursion without a limit: deeply nested input kills the process (measured: segfault),
+# where the pure loader raises RecursionError. A text goes to libyaml only when `_yaml_depth_bound` of it is at most this; at this depth
+# libyaml needs under 400 KiB of stack (the smallest default among the supported systems is that of a macOS secondary thread, 512 KiB).
+# Known difference: from a depth of about 490 the pure loader already raises RecursionError and libyaml still returns the value. A limit
+# below that would send ordinary large files with many flow lists to the pure loader (the bound counts every bracket of a text).
+YAML_C_DEPTH_LIMIT = 1000
+_YAML_BREAKS = re.compile('\r\n|[\r\n\x85\u2028\u2029]')
+_YAML_INDICATOR = re.compile('[-?:](?=[ \t\x00]|$)')
+_YAML_READ_ALIKE = re.compile(r'[|>][-+0-9]*#|!(?=[\s,\[\]{}\x00]|\Z)')
+
+
+def _yaml_depth_bound(text):
+    """Upper bound of the collection nesting of the YAML `text`, without parsing it.
+
+    Flow: every level needs a `[` or `{`; a `[` can open two (`[a: ...]` is a mapping inside the sequence). Block: a line holds at most two
+    collections per column of its indentation (a mapping and a sequence at the column of its key) and opens further ones only with an
+    indicator `-`, `?` or `:` followed by a blank or the line end, wherever it stands in the line. Quotes and comments are not looked at,
+    so the result can only be too high."""
+    block = 0
+    for line in _YAML_BREAKS.split(text):
+        rest = line.lstrip(' \t\ufeff')
+        block = max(block, 2 * (len(line) - len(rest)) + len(_YAML_INDICATOR.findall(rest)))
+    return 2 * text.count('[') + text.count('{') + block + 2
+
+
+def _libyaml_reads_alike(text):
+    """False when `text` has something libyaml reads differently from the pure loader (or may), or may nest too deeply for libyaml."""
+    return ('\t' not in text                                   # libyaml takes tabs the pure scanner rejects
+            and text.find('\ufeff', 1) < 0                     # a BOM after the first character: skipped by libyaml, content for the pure loader
+            and _YAML_READ_ALIKE.search(text) is None           # `|#`, `>#` and the lone tag `!`
+            and not ('?' in text and ('[' in text or '{' in text))  # `?` in a flow collection ends a plain scalar only for the pure loader
+            and _yaml_depth_bound(text) <= YAML_C_DEPTH_LIMIT)
+
+
+def load_yaml(stream):
+    """`yaml.safe_load` (str, bytes or file object) that parses with libyaml when PyYAML has it. The pure loader reads bytes, every text
+    that `_libyaml_reads_alike` rejects and, again, every text on which libyaml raised anything: errors are those of `safe_load`, and
+    what only the pure loader accepts keeps its value. `SKILLSYNC_YAML_PURE` (any value but empty and `0`) forces the pure loader.
+    The one YAML reader of the product."""
+    name = None
+    if hasattr(stream, 'read'):
+        name = getattr(stream, 'name', '<file>')
+        stream = stream.read()
+
+    def source():
+        if name is None:
+            return stream
+        copy_of_file = io.StringIO(stream) if isinstance(stream, str) else io.BytesIO(stream)
+        copy_of_file.name = name  # the file named by the error marks
+        return copy_of_file
+
+    libyaml = None if os.environ.get('SKILLSYNC_YAML_PURE', '') not in ('', '0') else getattr(yaml, 'CSafeLoader', None)
+    if libyaml is not None and isinstance(stream, str) and _libyaml_reads_alike(stream):
+        try:
+            return yaml.load(source(), Loader=libyaml)
+        except Exception:  # noqa: BLE001 - also UnicodeEncodeError, RecursionError…: the pure loader decides, outside this handler
+            pass
+    return yaml.load(source(), Loader=yaml.SafeLoader)
+
+
 def read_yaml(path):
     if not Path(path).exists():
         return {}
-    data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+    data = load_yaml(Path(path).read_text(encoding='utf-8'))
     if data is None:
         data = {}
     if not isinstance(data, dict):

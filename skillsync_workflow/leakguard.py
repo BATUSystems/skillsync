@@ -26,7 +26,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from . import attribution
-from .common import exit_code, redact
+from .common import exit_code, load_yaml, redact
 from .selfcmd import self_argv
 from .pathfmt import posix
 
@@ -247,7 +247,7 @@ def _read_yaml(path, what):
     if not path.is_file():
         raise LeakguardError(f'{what} not found: {path}')
     try:
-        return yaml.safe_load(path.read_text(encoding='utf-8'))
+        return load_yaml(path.read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise LeakguardError(f'{what} is unreadable: {path} ({type(exc).__name__})') from None
 
@@ -300,7 +300,7 @@ def load_target_patterns(path, matcher=None):
 
 def _valid_patterns_text(text, broad_check):
     try:
-        patterns = parse_patterns(yaml.safe_load(text), 'scan')
+        patterns = parse_patterns(load_yaml(text), 'scan')
         if broad_check:
             validate_target_additions(patterns)
     except (LeakguardError, yaml.YAMLError):

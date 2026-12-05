@@ -47,6 +47,8 @@ Kształt JSON komend: [Schematy JSON](#schematy-json). Kody wyjścia: [Kody wyj�
   `retro-scan`, `language` (bez `set`), `map --check`, `plan check`, `doctor`, `leakcheck`, `dashboard show|metrics|url`, `layers list|check`.
 - Wynik komend workflow to JSON na stdout (wcięty). Wyjątek: `checkpoint`, `resume`, `metrics`, `benchmark` drukują jedną
   linię, a `--json` włącza wcięcia. Sekrety są maskowane.
+- YAML czyta `libyaml`, gdy PyYAML go ma, a tam, gdzie mógłby różnić się od czystego loadera, czysty loader; zmienna
+  `SKILLSYNC_YAML_PURE=1` (niepusta wartość inna niż `0`) wymusza czysty loader w każdym odczycie.
 - Statusy: `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN`. Plan albo brak konfiguracji daje `NOT_RUN` lub `BLOCKED`; to nie jest
   dowód, że aplikacja działa.
 - Każda komenda, podkomenda i flaga ma tekst `help` w `--help`, a każda komenda liściowa i grupa ma `description`. Każda

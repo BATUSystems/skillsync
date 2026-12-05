@@ -17,7 +17,7 @@ from pathlib import Path
 import yaml
 
 from . import i18n, layers
-from .common import exit_code, redact
+from .common import exit_code, load_yaml, redact
 
 SCHEMA = 1
 KEY = 'language'
@@ -56,7 +56,7 @@ def _manifest(root):
         return None, []
     path = root / '.github' / '.skillsync.yaml'
     try:
-        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+        data = load_yaml(path.read_text(encoding='utf-8'))
     except Exception:   # any read or parse error; the message could quote the file
         return None, [f'project manifest {path}: cannot be read; its key language is ignored']
     if data is not None and not isinstance(data, dict):
