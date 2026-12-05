@@ -285,6 +285,10 @@ class MergeModules(unittest.TestCase):
         found = self.bare_script_selection({'scripts/tool.py': 'X = 1\n', 'tests/test_skillsync_tool.py': 'import tool\n'},
                                            delete=('scripts/tool.py',))
         self.assertEqual(found.get('tests.test_skillsync_tool'), ['import: tests.test_skillsync_tool imports deleted tool'])
+        self.setUp()   # the same through another script
+        found = self.bare_script_selection({'scripts/tool.py': 'X = 1\n', 'scripts/outer.py': 'import tool\n',
+                                            'tests/test_skillsync_tool.py': 'import outer\n'}, delete=('scripts/tool.py',))
+        self.assertEqual(found.get('tests.test_skillsync_tool'), ['import: tests.test_skillsync_tool -> scripts.outer imports deleted tool'])
 
     def test_a_bare_name_that_is_both_a_helper_and_a_script_depends_on_both(self):
         files = {'tests/shared.py': 'X = 1\n', 'scripts/shared.py': 'X = 1\n', 'tests/test_skillsync_shared.py': 'import shared\n'}
@@ -295,11 +299,15 @@ class MergeModules(unittest.TestCase):
                 self.assertEqual(found.get('tests.test_skillsync_shared'), [f'import: tests.test_skillsync_shared -> {module}'])
 
     def test_a_bare_name_of_a_product_module_is_no_dependency(self):
-        found = self.bare_script_selection({'tests/test_skillsync_tool.py': 'import status\n'}, {'skillsync_workflow/status.py': 'VALUE = 2\n'})
-        self.assertNotIn('tests.test_skillsync_tool', found)
+        for name, change, delete in (('changed', {'skillsync_workflow/status.py': 'VALUE = 2\n'}, ()), ('deleted', None, ('skillsync_workflow/status.py',))):
+            with self.subTest(name):
+                self.setUp()
+                found = self.bare_script_selection({'tests/test_skillsync_tool.py': 'import status\n'}, change, delete)
+                self.assertNotIn('tests.test_skillsync_tool', found)
 
     def test_the_real_tests_follow_the_scripts_they_import(self):
-        """The real checkout, one script changed at a time: these tests import it by a bare name and no other rule selects them."""
+        """The real checkout, one script changed at a time: these tests import it by a bare name,
+        directly or through another script, so the `import` rule must name them."""
         for script, test in (('check_release', 'install_ps1'), ('check_skips', 'ci_run_modules'), ('check_wheel', 'adapter_contract'),
                              ('import_graph', 'merge_modules'), ('merge_modules', 'platform_sensitive')):
             with self.subTest(script), mock.patch.object(merge_modules, 'changed_files', return_value={f'scripts/{script}.py': 'M'}), \
@@ -918,6 +926,11 @@ class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
                 self.setUp()
                 self.setup_test(source, files=dict(extra, **{'scripts/tool.py': 'X = 1\n'}))
                 self.assert_kept(self.selection(self.change({'scripts/tool.py': 'X = 2\n'})), 'outside-product')
+
+    def test_a_dotted_bare_name_under_scripts_keeps_the_test(self):
+        """`import pkg.tool` of a package under `scripts/` starts no `import` edge, but the narrowing still counts it as reached."""
+        self.setup_test('import pkg.tool\n', files={'scripts/pkg/tool.py': 'X = 1\n'})
+        self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{'scripts/pkg/tool.py': 'X = 2\n'}))), 'outside-product')
 
     def test_a_script_that_leads_to_a_changed_module(self):
         for source in ('from skillsync_workflow import status\n', "X = lazy_module('skillsync_workflow.status')\n"):
