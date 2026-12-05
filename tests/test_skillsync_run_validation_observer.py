@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import quality, test_events as ev, test_run  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_events as ev, test_run  # noqa: E402
 from test_skillsync_test_run import project  # noqa: E402
 
 PASSING = "print('Ran 2 tests in 0.01s'); print('OK')"

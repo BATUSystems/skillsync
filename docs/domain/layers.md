@@ -1,7 +1,6 @@
 ---
 title: "Warstwy generatora: core, org, personal, layer.yaml, layer_rules, LayerSet, kompozyty, _base.d, kody layers check"
 tags: [skillsync, layers, configuration, composition, isolation, push, versioning]
-paths: ['skillsync_workflow/layers.py', 'skillsync', 'skillsync_workflow/common.py', 'skillsync_workflow/quality.py', 'skillsync-windows.ps1', 'tests/test_skillsync_layers*.py']
 source: "spec zadania (poza rdzeniem) (Terminologia, K1–K15, Kontrakty, Migracja); fakty z kodu skillsync_workflow/layers.py (match_rule, LayerSet, check_layers, migrate_config, _check_bridge, parse_layer_flag, isolation_findings), potwierdzone 2026-11-06; plan zadania (poza rdzeniem), sekcja Wynik (krok 2.1–2.4)"
 verified: 2026-11-22
 ---
@@ -396,3 +395,7 @@ Kody `hook-missing` (error) i `orphans` (warning) są zgłaszane tylko przez `la
 
 Gdzie w kodzie: `skillsync_workflow/layers.py`: `match_rule`, `LayerSet`, `check_layers`, `_check_bridge`,
 `migrate_config`, `parse_layer_flag`, `isolation_findings`; `skillsync` (wspólna flaga `--layer`, `LayerWriter.refusal`).
+Ładowanie projektu z warstwami (`load_layer_project`: manifest + `LayerSet`; `as_layerset`: ścieżka biblioteki jako jedna warstwa)
+jest w `skillsync_workflow/project_context.py`. Jądro (`common`) nie importuje `layers` ani `project_context` przy imporcie: stare
+nazwy `common.load_layer_project` i `common.as_layerset` oddaje leniwie do 2.7.0. Flaga `--layer` i `LayerError` są w `machine_config.py`
+(`layers` re-eksportuje je jako te same obiekty).

@@ -974,7 +974,8 @@ def url_command(args) -> int:
     the project, also a standalone one or one of schema 1 (`/`). BLOCKED codes:
     `invalid_project`, `server_not_running`, `approvals_disabled`, `ambiguous_server`, `unknown_tab` (the directory has no tab on that server),
     `host_not_allowed`, `read_not_exposed`."""
-    from .common import emit, load_layer_project
+    from .common import emit
+    from .project_context import load_layer_project
 
     lang = None   # the language of the human lines: settled below, after the manifest is read
 

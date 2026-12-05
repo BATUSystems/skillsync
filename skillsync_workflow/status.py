@@ -401,7 +401,7 @@ def plan_text_needs_human(status, text):
 def _tests_waived(root, text, status=None):
     """`['tests']` while the plan is open and a test step was closed with `checkpoint --no-tests <reason>`: a decision for a human at the closing
     (180-A); a `done` or `archived` plan no longer asks."""
-    from . import test_gate
+    from .testing import test_gate
     if status in ('done', 'archived'):
         return []
     run = test_gate.run_of_plan(text)
@@ -1097,7 +1097,7 @@ def plan_gate_for_file(root, name, lang='pl'):
 
 def _plans_of_run(root, run_id):
     """`[relative path]` of every `docs/plans/*.md` whose `Przebieg:` line names the run (the reading of `test_gate.plan_for_run`, all of them)."""
-    from . import test_gate   # lazy, like `plan_state_for_run`
+    from .testing import test_gate   # lazy, like `plan_state_for_run`
     directory = Path(root) / 'docs' / 'plans'
     if (Path(root) / 'docs').is_symlink() or directory.is_symlink() or not directory.is_dir():
         return []
@@ -1616,7 +1616,7 @@ def _approval_run_dir(root, run_id):
 
 def plan_state_for_run(root, run_id):
     """Status of the plan whose `Przebieg:` line names the run (`test_gate.plan_for_run`), or None without such a plan or with an unknown status."""
-    from . import test_gate  # lazy: test_gate does not import this module, but the consent writer is rarely the first user
+    from .testing import test_gate  # lazy: test_gate does not import this module, but the consent writer is rarely the first user
     try:
         found = test_gate.plan_for_run(root, run_id)
     except (OSError, ValueError):
@@ -1637,11 +1637,11 @@ def _head_sha(root):
 
 
 def _lock_module():
-    """The prototype server module (imported on first use: ~0.3 s, and only a consent write needs it). Its `FileLock` is
-    the one system lock (`flock`; `msvcrt.locking` on Windows) shared with the questions store, comments and users files;
-    importing it opens no port, reads no configuration and changes no signal handler."""
-    from . import prototype_server
-    return prototype_server
+    """The module of the file locks (`locks`, imported on first use: only a consent or plan status write needs it). Its `FileLock`
+    is the one system lock (`flock`; `msvcrt.locking` on Windows) shared with the prototype server (questions store, comments and
+    users files); importing it opens no port, reads no configuration and changes no signal handler."""
+    from . import locks
+    return locks
 
 
 def _approval_entries(path):

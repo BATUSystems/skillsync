@@ -290,6 +290,45 @@ def _refreshed_by_read_only_git(path, relative=None):
     return '.git' in parts[:-1] and (path.name.endswith('.lock') or path.name == 'gc.pid')
 
 
+def _linked_branches(git_dir):
+    """Branches checked out in the linked worktrees of the repository with this `.git` directory."""
+    branches = set()
+    for head in git_dir.glob('worktrees/*/HEAD'):
+        try:
+            text = head.read_text(encoding='utf-8').strip()
+        except (OSError, ValueError):
+            continue
+        if text.startswith('ref: refs/heads/'):
+            branches.add(text[len('ref: refs/heads/'):])
+    return branches
+
+
+def _written_by_a_linked_worktree(directory, parts, is_dir, branches):
+    """True for what the work of another session in a linked worktree of a watched clone writes into the `.git` of that clone
+    (REALSTATE-GIT): `worktrees/`, `objects/`, the refs and logs of the branches checked out there, and directory entries. `HEAD`,
+    `config`, `packed-refs`, `hooks/`, the refs and logs of every other branch and the layer files stay compared, so a commit, a
+    new branch or a configuration change made in the clone by the test under guard is still seen. `branches` caches the checked
+    out branches per `.git` directory for one snapshot.
+    Limit: a worktree with a checked out branch removed or pruned, or left switched or detached at the second snapshot (a rebase still in
+    progress too), or a worktree added for a branch that already existed, still fails the guard, and so does a change of `config`
+    (`worktree add` with tracking, `push -u`). A switch and the switch back, or a rebase started and finished, between the snapshots is not
+    seen as such, and neither is the removal of a worktree with a detached `HEAD`."""
+    if '.git' not in parts[:-1]:
+        return False
+    at = parts.index('.git')
+    inner = parts[at + 1:]
+    if is_dir or inner[0] in ('worktrees', 'objects'):
+        return True
+    ref = inner[1:] if inner[0] == 'logs' else inner
+    if len(ref) < 3 or ref[0] != 'refs' or ref[1] not in ('heads', 'remotes'):
+        return False
+    name = '/'.join(ref[2 if ref[1] == 'heads' else 3:])
+    git_dir = directory.joinpath(*parts[:at + 1])
+    if git_dir not in branches:
+        branches[git_dir] = _linked_branches(git_dir)
+    return name in branches[git_dir]
+
+
 # The composite cache (`composed`, on Windows `cache/composed`) is rewritten by the `skillsync link` of ANY other session while a test
 # runs: the mtime of the DIRECTORIES in it and the registry `.projects.json` change without a write of the test under guard. The
 # snapshot therefore leaves out the metadata of those directories (a new or removed directory and every file stay visible) and compares
@@ -346,6 +385,7 @@ def real_state_snapshot():
     files that read-only git commands of other processes refresh (`_refreshed_by_read_only_git`). A value is `(kind, size, mtime_ns)`, `('dir', None, None)` for a directory of the composite cache (metadata left out) or `('entry', json)` for a registry entry of a project below the temporary directory (the registry file itself is not listed);
     `real_state_difference` turns two snapshots into readable lines."""
     snapshot = _StateSnapshot()
+    branches = {}
     for directory in REAL_STATE_DIRS:
         if not directory.exists():
             snapshot[str(directory)] = None
@@ -368,11 +408,10 @@ def real_state_snapshot():
                 continue
             link = _link_target(path, stat)
             is_dir = stat_module.S_ISDIR(stat.st_mode) and link is None
-            if is_dir and ('.git' in relative.parts):
-                # `git status`/`git fetch` create and rename lock and temporary files inside `.git` (`index.lock`, `objects`,
-                # `refs/remotes`), which moves the mtime and size of those DIRECTORIES; a real write still shows up as a
-                # changed or new file (a ref, an object, a layer file), so inside `.git` only files are compared
-                entries[relative.as_posix()] = ('dir', 0, 0)
+            if _written_by_a_linked_worktree(directory, relative.parts, is_dir, branches):
+                continue
+            if is_dir and relative.parts[-1] == '.git':
+                entries[relative.as_posix()] = ('dir', 0, 0)   # the repository itself: its appearance counts, not its metadata
                 continue
             if is_dir and inside is not None:
                 entries[relative.as_posix()] = ('dir', None, None)   # metadata of the composite cache directories: see above

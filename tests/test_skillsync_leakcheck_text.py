@@ -4,7 +4,6 @@ All names that the guard must catch are SYNTHETIC and composed at runtime (no re
 Every test runs in a temporary directory; nothing outside it is touched.
 """
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,7 +13,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from cli_module import SKILLSYNC_PATH  # noqa: E402
+import cli_module  # noqa: E402,F401  (puts the repository root on sys.path)
+from cli_inprocess import skillsync_cli  # noqa: E402
 from skillsync_workflow import leakguard  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
@@ -25,6 +25,8 @@ CLIENT = 'Brenk' + 'or'              # client organisation term (synthetic)
 NICK = 'Skrz' + 'at'                 # owner nick (synthetic)
 EVENT = 'Ha' + 'ckfest'              # event name (synthetic)
 TARGETS = {'mine': {'scope': 'public', 'kind': 'core'}, 'other': {'scope': 'private'}}
+# `Class.test` of the cases whose commands go through the wrapper `skillsync` (the others run in the test process, see `cli_inprocess`)
+SUBPROCESS_ONLY = ('TextCliTests.test_stdin_is_scanned_and_labelled',)
 
 
 class TextCase(unittest.TestCase):
@@ -47,10 +49,13 @@ class TextCase(unittest.TestCase):
         return leakguard.leakcheck(str(self.root), mode='text', texts=texts, target='mine', targets=TARGETS,
                                    identity_files=[self.identity], **kwargs)
 
+    def skillsync(self, argv, cwd=None, stdin=None):
+        case = '.'.join(self.id().rsplit('.', 2)[-2:])
+        return skillsync_cli(argv, cwd=cwd, input=stdin, timeout=60, subprocess_only=case in SUBPROCESS_ONLY)
+
     def cli(self, *args, stdin=None):
-        argv = [sys.executable, str(SKILLSYNC_PATH), 'leakcheck', *args, '--identity', str(self.identity),
-                '--targets-json', str(self.targets), '--target', 'mine']
-        return subprocess.run(argv, input=stdin, capture_output=True, text=True, cwd=str(self.root), timeout=60)
+        argv = ['leakcheck', *args, '--identity', str(self.identity), '--targets-json', str(self.targets), '--target', 'mine']
+        return self.skillsync(argv, cwd=str(self.root), stdin=stdin)
 
 
 class TextApiTests(TextCase):
@@ -176,9 +181,9 @@ class TextCliTests(TextCase):
         targets = self.root / 'targets-partial.json'
         targets.write_text(json.dumps(partial), encoding='utf-8')
         path = self.write('pr.md', 'czysty opis\n')
-        argv = [sys.executable, str(SKILLSYNC_PATH), 'leakcheck', '--text', str(path), '--identity', str(self.identity),
+        argv = ['leakcheck', '--text', str(path), '--identity', str(self.identity),
                 '--targets-json', str(targets), '--target', 'mine', '--require', 'full']
-        done = subprocess.run(argv, capture_output=True, text=True, cwd=str(self.root), timeout=60)
+        done = self.skillsync(argv, cwd=str(self.root))
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assertEqual(self.cli('--text', str(path), '--require', 'full').returncode, 0)   # pełne pokrycie: PASS
 
@@ -186,13 +191,13 @@ class TextCliTests(TextCase):
         """Cel wynika z `--target` (albo katalogu bieżącego), nie z miejsca publikacji: własne terminy celu przechodzą."""
         path = self.write('pr.md', 'klient %s\n' % CLIENT)
         self.assertEqual(self.cli('--text', str(path)).returncode, 1)                   # cel `mine`: terminy `other` są obce
-        argv = [sys.executable, str(SKILLSYNC_PATH), 'leakcheck', '--text', str(path), '--identity', str(self.identity),
+        argv = ['leakcheck', '--text', str(path), '--identity', str(self.identity),
                 '--targets-json', str(self.targets), '--target', 'other']
-        wrong = subprocess.run(argv, capture_output=True, text=True, cwd=str(self.root), timeout=60)
+        wrong = self.skillsync(argv, cwd=str(self.root))
         self.assertEqual(wrong.returncode, 0, wrong.stdout + wrong.stderr)               # zły cel: własne terminy nie są obce
 
     def test_the_text_is_never_an_argument_of_the_command(self):
-        done = subprocess.run([sys.executable, str(SKILLSYNC_PATH), 'leakcheck', '--help'], capture_output=True, text=True, timeout=60)
+        done = self.skillsync(['leakcheck', '--help'])
         self.assertIn('--text FILE', done.stdout)
         self.assertIn('--stdin', done.stdout)
 

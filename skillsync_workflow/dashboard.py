@@ -29,7 +29,8 @@ from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPRO
                      git_blob_sha, plan_state_for_run, valid_branch_name)
 from .pathfmt import posix
 from .specs import specs_info
-from . import plan_phases, dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates, test_events
+from . import plan_phases, dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates
+from .testing import test_events
 from . import feedback, i18n, oserrors
 from .layers import LayerError
 from . import protocol_tokens as tokens
@@ -56,7 +57,9 @@ SILENCE_MIN = 35  # progress report after every step or every 30 min; 35 min of 
 STEP_ID = r'[A-Z]{1,3}-?\d+[a-z]?(?:\.\d+[a-z]?)?'  # S1, S2a, A-1 and phase sub-steps F1.2
 STEP_RE = re.compile(rf'^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<id>{STEP_ID})(?![\w-])\s*(?P<rest>.*)$')
 HEADER_RE = re.compile(r'^(?P<key>[^\s:#|>*`-][^:|]{0,40}):\s+(?P<val>\S(?:.*\S)?)\s*$')   # linear: no lazy value before trailing spaces
-CHECKPOINT_RE = re.compile(r'^\s*[-*]\s+(?P<time>\d{1,2}:\d{2})\b\s*(?P<text>.*)$')
+# `- HH:MM text`; also read: a date before the time, seconds, a zone after a dated time, and a line without the bullet from column 0.
+CHECKPOINT_RE = re.compile(r'^(?:(?P<bullet>\s*[-*]\s+))?(?P<date>\d{4}-\d{2}-\d{2}[ T])?(?P<time>\d{1,2}:\d{2})'
+                           r'(?::\d{2})?(?(date)(?:Z|[+-]\d{2}:?\d{2})?)\b\s*(?P<text>.*)$')
 IN_PROGRESS_RE = re.compile(r'w\s+toku\s*:?\s*(?P<seg>.*)', re.IGNORECASE)   # a segment of `split_segments`: `;` inside brackets is part of it
 DONE_RE = re.compile(r'(?<![\w])zrobion[eya]\s*:?\s*(?P<seg>.*)', re.IGNORECASE)
 # English keywords: only at the start of a segment and with the colon (prose has "review done: 0", "plugin in progress:"); the Polish ones win everywhere.
@@ -250,21 +253,66 @@ def parse_progress(text, lang='pl'):
     return [phase for phase in phases if phase['steps']]
 
 
+def _quoted_lines(lines):
+    """Indexes of the lines inside a CLOSED code fence or HTML comment that opens at column 0 (pasted logs). A block that is never
+    closed hides nothing: otherwise one stray mark would drop the rest of the log without a word."""
+    quoted, index = set(), 0
+    while index < len(lines):
+        line, end = lines[index], None
+        if line.startswith('```') and '```' not in line[3:]:
+            end = next((later for later in range(index + 1, len(lines)) if lines[later].startswith('```')), None)
+        elif line.startswith('<!--'):
+            end = next((later for later in range(index, len(lines)) if '-->' in lines[later]), None)
+        if end is None:
+            index += 1
+        else:
+            quoted.update(range(index, end + 1))
+            index = end + 1
+    return quoted
+
+
+def _checkpoint_lines(text):
+    """`(number, line, match, quoted)` of the lines of `checkpoints.md`. In a quoted block (`_quoted_lines`) only the documented
+    `- HH:MM` shape is still an entry, and nothing is reported as unread. A dated line or a line without the bullet starts an entry
+    only from column 0."""
+    lines = file_lines(text)
+    inside = _quoted_lines(lines)
+    for index, line in enumerate(lines):
+        quoted, match = index in inside, CHECKPOINT_RE.match(line)
+        if match and (match.group('date') or not match.group('bullet')) and (quoted or line[:1] in (' ', '\t')):
+            match = None
+        yield index + 1, line, match, quoted
+
+
 def parse_checkpoints(text):
-    """`RUN=<iso>` and `- HH:MM text` lines (indented lines continue the previous one)."""
+    """`RUN=<iso>` and `- HH:MM text` lines (indented lines continue the previous one; the other shapes: `_checkpoint_lines`)."""
     run_start, items = None, []
-    for line in file_lines(text):
+    for _number, line, match, _quoted in _checkpoint_lines(text):
         stripped = line.strip()
         if stripped.startswith('RUN='):
             run_start = stripped[4:].strip()
             continue
-        match = CHECKPOINT_RE.match(line)
         if match:
             hours, minutes = match.group('time').split(':')
-            items.append({'time': f'{int(hours):02d}:{minutes}', 'text': match.group('text').strip()})   # contract: HH:MM
+            body = match.group('text').strip()
+            if match.group('date') or not match.group('bullet'):
+                body = body.lstrip('\u2014\u2013').lstrip()   # `09:15 — text`: the dash only separates; the documented shape stays as it was
+            items.append({'time': f'{int(hours):02d}:{minutes}', 'text': body})   # contract: HH:MM
         elif items and stripped and line[:1] in (' ', '\t'):
             items[-1]['text'] += ' ' + stripped
     return run_start, items
+
+
+def unread_checkpoint_lines(text):
+    """Numbers (from 1) of the lines of `checkpoints.md` that `parse_checkpoints` drops: neither an entry, `RUN=`, a continuation of an
+    entry, a heading nor quoted text. Their content is nowhere on the status page, so somebody has to say it."""
+    unread, started = [], False
+    for number, line, match, quoted in _checkpoint_lines(text):
+        if match:
+            started = True
+        elif line.strip() and not quoted and not line.startswith(('RUN=', '#')) and not (started and line[:1] in (' ', '\t')):
+            unread.append(number)
+    return unread
 
 
 def wait_marker(text):

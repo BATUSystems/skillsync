@@ -10,7 +10,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 
-from skillsync_workflow import quality, test_adapters, test_events, test_run  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_events, test_run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
@@ -198,8 +199,8 @@ class LineRule(unittest.TestCase):
 
 class Purity(unittest.TestCase):
     def test_the_shared_module_imports_alone(self):
-        code = ('import sys; sys.path.insert(0, %r); import skillsync_workflow.test_adapters.karma_line as m; '
-                'bad = [n for n in ("skillsync_workflow.quality", "skillsync_workflow.test_run", "skillsync_workflow.test_adapters.karma") if n in sys.modules]; '
+        code = ('import sys; sys.path.insert(0, %r); import skillsync_workflow.testing.test_adapters.karma_line as m; '
+                'bad = [n for n in ("skillsync_workflow.quality", "skillsync_workflow.testing.test_run", "skillsync_workflow.testing.test_adapters.karma") if n in sys.modules]; '
                 'sys.exit(1 if bad else 0)') % str(ROOT)
         done = subprocess.run([sys.executable, '-I', '-c', code], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)

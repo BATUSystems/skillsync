@@ -16,7 +16,7 @@ verified: 2026-11-05
 - Granica: `user --password-prompt` (`prototype.py:1737`) i `serve --password-prompt` (`prototype_server.py:5086`) nie mają tego sprawdzenia (stan kodu z 2026-11-05); zmiana tam to osobna decyzja.
 
 **Jak wykryć:**
-- `grep -n "getpass" skillsync_workflow/*.py`: każde wywołanie w komendzie wymagającej terminala ma wcześniej `isatty`.
+- `grep -rn "getpass" skillsync_workflow/ --include='*.py'`: każde wywołanie w komendzie wymagającej terminala ma wcześniej `isatty`.
 - `grep -n "/dev/tty" /usr/lib/python3*/getpass.py` (stdlib tej maszyny): potwierdza otwieranie `/dev/tty` przed stdin.
 - Ręcznie: `echo haslo | python3 ./skillsync prototype accept <projekt> <slug> --screen s1 --by <login>` musi dać `BLOCKED` `tty_required` (exit 2) bez pytania o hasło.
 

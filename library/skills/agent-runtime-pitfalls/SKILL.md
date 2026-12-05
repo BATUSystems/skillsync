@@ -87,6 +87,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   Skryptom testowym przekazuj `PYTHON=/usr/bin/python3` (Linux; najpierw sprawdź, czy ten
   Python ma potrzebne moduły). Maszyna główna użytkownika ma PyYAML także w pyenv 3.11.8, ale
   ten Python nie ma modułu `ssl`, więc `pip` nie pobierze z sieci; na innych maszynach nadal sprawdzaj.
+- **Aktywne środowisko wirtualne zmienia interpreter wybrany po numerze wersji.** `python3.11` z PATH może wtedy być
+  interpreterem ze środowiska, np. zbudowanym bez `ssl`: test się pomija i bieg trzeba powtórzyć. Przed biegiem testów
+  podaj interpreter pełną ścieżką i zapisz w logu wynik `<python> -c 'import sys, ssl, yaml; print(sys.executable, sys.version)'`
+  (błąd importu = zmień interpreter przed biegiem); pominięcie z braku modułu to `NOT_RUN`, nie zaliczenie.
 - **`skillsync` uruchamiaj bezpośrednio** (shim uv ma własny interpreter, aktywny `.venv`
   projektu mu nie przeszkadza); nie wywołuj go przez `/usr/bin/python3`: przy instalacji uv
   systemowy Python nie widzi pakietu i kończy na
@@ -152,6 +156,14 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   (zaobserwowane). Trzymaj sesję do końca biegu (`Wait-Process`) albo utwórz proces poza nią
   (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`). Po 1–2 minutach sprawdź procesy i przyrost logów;
   czekanie kończy się nie tylko na linii końcowej logu, ale też gdy procesy znikną.
+- **Pętla czekająca na koniec zdalnego biegu nie może zależeć od kodu sprawdzenia znikającego artefaktu.** Po zwolnieniu
+  zasobu pliki biegu znikają, polecenie przez ssh kończy się kodem 1 i pętla `until ssh …` nie wychodzi, więc zwolnienie
+  zasobu się spóźnia. Zdalne polecenie ma kończyć się kodem 0 i wypisywać stan słowem (trwa, koniec, brak artefaktu);
+  pętla wychodzi przy końcu i przy braku artefaktu, błąd ssh (kod 255) zgłasza po kilku próbach i ma górny limit czasu.
+  Brak artefaktu bez logu z kodem wyjścia to nie zaliczenie.
+- **Limit `perl -e 'alarm …; exec …'` przed `uv run` może nie przerwać biegu** (zaobserwowane na macOS: bieg trwał po
+  upływie limitu). Limit sprawdź najpierw krótką próbą (kilka sekund i `sleep` w tym samym łańcuchu poleceń); gdy nie
+  działa, użyj nadzorcy, który po czasie kończy całą grupę procesów, i potwierdź po PID-ach, że nic nie zostało.
 
 ## Trwałe usuwanie i hook ochronny
 
@@ -342,6 +354,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **Listę ścieżek do `git add` wypisuj jawnie**, a nie z filtra ani grepa po `git status`. Filtr łapie też
   nieśledzone pliki użytkownika, które leżą w drzewie obok pracy, i trafiają do commita. Przed commitem
   porównaj `git diff --cached --name-only` z listą kroku.
+- **Kopia repozytorium z `git archive`, zatwierdzana po nowym `git init`, gubi pliki śledzone mimo reguł ignore.** W źródle były
+  śledzone, w kopii `git add -A` je pomija, więc pomiar na kopii jest błędny. W jednorazowym katalogu, do którego rozpakowałeś
+  wyłącznie archiwum, użyj `git add -A -f`, potem porównaj `git ls-files` w kopii z `git ls-tree -r --name-only <sha>` w źródle
+  i wyjaśnij różnice (np. submoduły, `export-ignore`). `-f` tylko w takiej kopii, nigdy w repozytorium roboczym; kopii nie pushujesz.
 
 ## Dostęp do serwerów i uprawnienia
 

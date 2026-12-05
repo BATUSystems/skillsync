@@ -1,7 +1,7 @@
 ---
 title: 'Spec i plan poza gitem: tryb nieśledzony (`tracked: false`), migawka, archiwum speców i odbiór planu'
 tags: [skillsync, workflow, specs, snapshot, archive, git, approvals, closure]
-paths: ['skillsync_workflow/specs.py', 'skillsync_workflow/spec_snapshot.py', 'skillsync_workflow/status.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/retro.py', 'library/hooks/check-closure.py', 'library/skills/feature/references/spec-store.md', 'tests/test_skillsync_specs*.py', 'tests/test_skillsync_spec_snapshot.py', 'tests/test_skillsync_repo_hygiene.py', 'tests/test_skillsync_closure.py']
+paths: ['skillsync_workflow/specs.py', 'skillsync_workflow/spec_snapshot.py', 'skillsync_workflow/status.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_gate.py', 'skillsync_workflow/retro.py', 'library/hooks/check-closure.py', 'library/skills/feature/references/spec-store.md', 'tests/test_skillsync_specs*.py', 'tests/test_skillsync_spec_snapshot.py', 'tests/test_skillsync_repo_hygiene.py', 'tests/test_skillsync_closure.py']
 source: "spec poza publicznym rdzeniem, sekcje Ustalenia, Kontrakty, Ryzyka, Migracja; skillsync_workflow/specs.py (`specs_info`, `specs_findings`), spec_snapshot.py (`snapshot`, `check`, `_checkout_kind`), status.py (`record_approval`, `plan_state_for_run`, `acceptance_pending`); tests/test_skillsync_repo_hygiene.py:42-45"
 verified: 2026-11-19
 ---

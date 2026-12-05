@@ -13,7 +13,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from .common import redact
-from . import test_events as events
+from .testing import test_events as events
 
 SHOWN_ATTEMPTS = 5
 MAX_INLINE_TESTS = 100

@@ -18,7 +18,7 @@ from . import Adapter, register
 MAX_LINE = 2000
 MAX_SEEN = 50000
 MAX_DEPTH = 50          # nested groups kept on the stack (and in the name of a group); deeper `# Subtest` lines are not tracked, their results are read as leaves of the last group kept
-MAX_NAME = 300          # the same cut as the id of an emit (`test_events.MAX_NAME`): a longer key of `seen` would only cost memory
+MAX_NAME = 300          # the same cut as the id of an emit (`MAX_NAME` of the event writer): a longer key of `seen` would only cost memory
 BLOCK_LIMIT = 200       # lines of a YAML block read without its `...`
 COMMENTS_KEPT = 30      # comments before a result line (the error of a file that did not load is among them)
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')

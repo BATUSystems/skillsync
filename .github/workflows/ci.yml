@@ -7,7 +7,7 @@
 # Skipy testów są sprawdzane według tests/skip-baseline.json (klucz <system>/<tryb>) przez scripts/check_skips.py.
 # Testy E2E Chrome działają tylko w zadaniu `e2e` (K11); w macierzy nie ustawiamy SKILLSYNC_E2E_CHROME,
 # więc ich skipy muszą mieścić się w bazie (kategoria e2e-chrome).
-# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow. Wyjątek: upload-artifact raportów awarii macOS przypięty po SHA.
+# Akcje są przypięte tagiem głównym (@v4/@v5), nie SHA: świadomy kompromis; przegląd wersji przy każdej aktualizacji workflow. Wyjątek: upload-artifact (raporty awarii macOS i raport grafu importów) przypięty po SHA.
 name: ci
 
 on:
@@ -46,17 +46,18 @@ jobs:
       reason: ${{ steps.plan.outputs.reason }}
       matrix: ${{ steps.plan.outputs.matrix }}
       modules: ${{ steps.plan.outputs.modules }}
+      modules_narrowed: ${{ steps.plan.outputs.modules_narrowed }}
     env:
       EVENT_NAME: ${{ github.event_name }}
       HEAD_REF: ${{ github.head_ref }}
       PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Tier, matrix and modules
@@ -95,16 +96,17 @@ jobs:
       # Biblioteka leży w repozytorium rdzenia (plan B); brak katalogu to błąd kroku "Require the library".
       SKILLSYNC_TEST_LIBRARY: ${{ github.workspace }}/library
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - uses: actions/setup-node@v4
+          prune-cache: true  # as the previous major version did by default
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Install the package (checkout form, with PyYAML) and the build backend (packaging test)
@@ -154,7 +156,8 @@ jobs:
         # PYTHONPATH=tests reproduces what `unittest discover -s tests` does (the helpers of tests/ import as top-level modules).
         env:
           PYTHONPATH: ${{ github.workspace }}/tests
-          PLAN_MODULES: ${{ needs.plan.outputs.modules }}
+          # A cell of a system the map of loaded modules was recorded on (`narrow` in the matrix) runs the narrowed list.
+          PLAN_MODULES: ${{ matrix.narrow && needs.plan.outputs.modules_narrowed || needs.plan.outputs.modules }}
           SHARDS: ${{ matrix.shards }}
           SHARD_INDEX: ${{ matrix.index }}
           PYTHONFAULTHANDLER: '1'
@@ -237,15 +240,16 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          prune-cache: true  # as the previous major version did by default
       - name: Build the wheel
         run: uv build
       - name: Wheel contents (K1)
@@ -512,20 +516,23 @@ jobs:
       SKILLSYNC_TEST_NODE: node
       SKILLSYNC_TEST_LIBRARY: ${{ github.workspace }}/library
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - uses: actions/setup-node@v4
+          prune-cache: true  # as the previous major version did by default
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: browser-actions/setup-chrome@v1
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
+        with:
+          chrome-version: latest  # as the previous major version did by default
       - name: Install the package (checkout form, with PyYAML)
         run: uv pip install --system -e .
       - name: Require the library
@@ -584,6 +591,40 @@ jobs:
             echo "::error::ui-verify tests were skipped (Chrome or dependencies missing?)"; exit 1
           fi
 
+  boundaries:
+    # Report of the package boundaries (scripts/import_graph.py, scripts/packages.yaml). Not a required check and not part of `tests`:
+    # violating edges are only reported; the job fails on a module outside the map or in two packages, on an edge of a `strict` package (exit 1)
+    # or on unusable input such as a broken map or knowledge index (exit 2).
+    name: boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install PyYAML
+        run: python3 -m pip install "PyYAML==${PYYAML_VERSION}"
+      - name: Import graph
+        run: |
+          mkdir -p "$RUNNER_TEMP/import-graph"
+          rc=0
+          python3 scripts/import_graph.py --output "$RUNNER_TEMP/import-graph/import-graph.json" \
+            --summary "$RUNNER_TEMP/import-graph/import-graph.md" > /dev/null || rc=$?
+          if [ -f "$RUNNER_TEMP/import-graph/import-graph.md" ]; then cat "$RUNNER_TEMP/import-graph/import-graph.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$rc"
+      - name: Import graph artifact
+        # Pinned by sha (v7.0.2). Also after exit 1: the report names what failed.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: import-graph
+          path: ${{ runner.temp }}/import-graph
+          if-no-files-found: warn
+          overwrite: true
+
   release-check:
     # K12: CHANGELOG has a section for `__version__`. PR and push to main: only when the change touches `__version__`.
     name: release-check
@@ -592,11 +633,11 @@ jobs:
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: check_release.py
@@ -617,11 +658,11 @@ jobs:
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Install PyYAML

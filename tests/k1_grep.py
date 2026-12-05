@@ -2,7 +2,7 @@
 """Control grep of K1 (spec A): no module reads the old single library outside the allowlist.
 
 Regex of the spec: `\\[["']library["']\\]|get\\(\\s*["']library|sync\\.library|--library`, over the generator
-`skillsync_workflow/*.py` (the body of the CLI is `skillsync_workflow/cli.py`; the root `skillsync` is a thin wrapper). Every hit `file:line` is mapped (with `ast`) to the
+`skillsync_workflow/**/*.py` (the body of the CLI is `skillsync_workflow/cli.py`; the root `skillsync` is a thin wrapper). Every hit `file:line` is mapped (with `ast`) to the
 innermost enclosing function/class (`Class.method`; `<module>` outside any definition) and checked against
 the allowlist `file:qualname-glob` from the plan (TESTY, "Grep K1"). Comments and strings count: a message
 naming the old key must avoid the literal or have its function allowlisted.
@@ -17,6 +17,10 @@ import json
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from package_sources import package_files  # noqa: E402
 
 PATTERN = re.compile(r"""\[["']library["']\]|get\(\s*["']library|sync\.library|--library""")
 
@@ -33,8 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def sources(root):
     root = Path(root)
-    files = sorted((root / 'skillsync_workflow').glob('*.py'))
-    return [path for path in files if path.is_file()]
+    return [path for path in package_files(root / 'skillsync_workflow') if path.is_file()]
 
 
 def _definitions(tree):
@@ -93,7 +96,7 @@ def main(argv=None):
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
-        if not any(path.name == 'cli.py' for path in sources(args.root)):
+        if not (Path(args.root) / 'skillsync_workflow' / 'cli.py').is_file():
             raise OSError(f'no skillsync_workflow/cli.py under {args.root}')
         hits = scan(args.root)
     except (OSError, SyntaxError, UnicodeDecodeError) as error:

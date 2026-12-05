@@ -555,10 +555,10 @@ def expand_skills(specs: list[str], source, tags: dict, manifest: dict | None = 
     `source`: LayerSet or the `skills` directory of one library (`Path`, wrapped by `as_layerset` as a
     one-layer LayerSet without K12 checks; without the workflow package only directory names are read)."""
     try:
-        from skillsync_workflow.common import as_layerset
-        from skillsync_workflow.maintenance import resolve_profile_skills
+        from skillsync_workflow.common import resolve_profile_skills
+        from skillsync_workflow.project_context import as_layerset
     except ModuleNotFoundError as error:
-        if error.name not in ("skillsync_workflow", "skillsync_workflow.common", "skillsync_workflow.maintenance"):
+        if error.name not in ("skillsync_workflow", "skillsync_workflow.common", "skillsync_workflow.project_context"):
             raise
         if manifest is not None and manifest.get("workflow", {}).get("skill_profiles", {}).get("selected"):
             raise ValueError("Skill profiles require the skillsync_workflow package") from None
@@ -4832,7 +4832,7 @@ def cmd_skills_remove(args) -> int:
     if args.skill not in skills_list:
         try:
             from skillsync_workflow.catalog import skills_list as catalog_skills
-            from skillsync_workflow.common import load_layer_project
+            from skillsync_workflow.project_context import load_layer_project
             root, loaded, layerset = load_layer_project(str(project_path), layer_overrides(args))
             row = next((item for item in catalog_skills(root, loaded, layerset)["skills"] if item["name"] == args.skill), None)
         except (ValueError, OSError, yaml.YAMLError):
@@ -5086,7 +5086,7 @@ def main() -> None:
     head, tail = argv, None
     if argv and argv[0] == "test-run":
         try:
-            from skillsync_workflow.test_run import split_command
+            from skillsync_workflow.testing.test_run import split_command
         except ModuleNotFoundError:
             pass
         else:

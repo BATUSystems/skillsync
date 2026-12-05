@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-05
+
+### Changed
+
+- **Layers `core` and `core-en` 2.6.0 need generator 2.6.0** (`core_min: 2.6.0`).
+- **Skills `agent-runtime-pitfalls` and `feature` (`references/prepush-matrix.md`), PL and EN:** a loop waiting for a remote run must not depend on the exit code of a check of a disappearing file; a `perl alarm` limit in front of `uv run` may not stop the run; a background start on macOS goes through `perl` with the default SIGINT instead of `nohup … &`.
+- **Skill `feature` (`references/prepush-matrix.md`), PL and EN:** every test run on Windows, also a targeted one and one from a custom script, sets `PYTHONUTF8=1` as CI does and writes the value into the first lines of the log (CORE-2600-PROGRESSPARSE retro P1).
+- **Skill `skillsync`, PL and EN:** `plan-fresh` has the code `checkpoint-line-unreadable` (lines of `checkpoints.md` that the status page does not read); it needs the generator of this release.
+- **Skill `ui-verify` (`a11y`):** a page assertion that is not met leaves the warning `assertion-wait` in the report: whether the wait hit its limit or failed with an error, and whether the condition held right after it. Verdicts, exit codes and finding ids are unchanged.
+- **Skills `agent-runtime-pitfalls` and `feature`, PL and EN:** a copy made with `git archive` and committed after `git init` loses files tracked despite ignore rules; a description of behaviour is written from the current code, not from intent or plan notes (CORE-2500-KNOWPRUNE retro P1, P2).
+- **Skills `agent-runtime-pitfalls` and `feature` (`references/prepush-matrix.md`), PL and EN:** an active virtual environment changes the interpreter chosen by version number; modules given by name are run through `scripts/ci_run_modules.py` (CORE-2500-INTEGR retro P1, P2).
+- **Skill `feature` (`references/measurement.md`), PL and EN:** an estimate is realistic in both directions, without a reserve; a run with finished series in `estimates[]` starts the next similar estimate from their actual time (CORE-2600-M0A retro P1).
+- **Skill `feature` (`references/measurement.md`), PL and EN:** in a project without `.github/.skillsync.yaml` in the working directory, `checkpoint` takes `--manifest`, while `test-run` and `dashboard metrics` end with `BLOCKED`; the step then runs its tests directly with a log as evidence and records the estimates as `NOT_RUN` (CORE-2100-THEME retro P1).
+
 ## [2.5.0] - 2026-12-04
 
 ### Added

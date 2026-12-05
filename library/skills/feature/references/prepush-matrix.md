@@ -40,6 +40,8 @@ Zakres: maszyny Windows i macOS są wspólne dla projektów, więc **pełna maci
 
 Zasady biegów: procesy testów zatrzymujesz **wyłącznie po własnym PID** (albo własnej grupie procesów lub scope `systemd-run`), nigdy po wzorcu nazwy (`pkill -f`): na wspólnej stacji zabijesz cudzy bieg. Równoległe biegi na jednej maszynie (np. Windows 3.11, 3.12 i 3.13 naraz) dostają rozłączne plasterki portów testowych serwerów (`SKILLSYNC_TEST_DASHBOARD_PORTS=<od>-<do>`), inaczej moduły z serwerem dają `WinError 10048` (zajęty port), co nie jest porażką produktu.
 
+Moduły po nazwie (także we własnym sterowniku) uruchamiaj przez `PYTHONPATH=tests <python> scripts/ci_run_modules.py <moduły>`, nie przez `python -m unittest <nazwy>`: moduł zgłaszający `unittest.SkipTest` przy imporcie kończy wtedy cały proces tracebackiem i rc=1. Runner zamienia go w jeden pominięty test, jak `discover`, i pisze log w formacie `-v`.
+
 ## Biegi na maszynie zdalnej
 
 Lekcje z biegów macierzy na maszynach zdalnych (Windows, macOS):
@@ -52,14 +54,19 @@ Lekcje z biegów macierzy na maszynach zdalnych (Windows, macOS):
   wygląda jak porażka produktu.
 - **Lista modułów bez aliasów powłoki.** Listę modułów do biegu zbieraj poleceniem, którego nie podmienia alias (`command ls`, ścieżka bezwzględna albo `glob` w
   skrypcie): alias z kolorami i ikonami wstawia do listy kody sterujące, a bieg uruchamia puste albo błędne nazwy modułów.
-- **Start w tle na macOS bez `setsid`.** Standardowy macOS nie ma polecenia `setsid`; start w tle rób przez `nohup` z przekierowaniem i zapisem PID-u w pliku, a
-  w ciągu minuty sprawdź, że proces żyje i log rośnie.
+- **Start w tle na macOS bez `setsid` i bez zignorowanego SIGINT.** Standardowy macOS nie ma polecenia `setsid`, a `polecenie &` w nieinteraktywnej powłoce
+  (także `nohup … &`) zostawia SIGINT zignorowany i testy przerwań padają bez winy produktu. Trzymaj bieg w otwartej sesji ssh, a gdy musi być odłączony,
+  startuj go przez `perl` (`POSIX::setsid()`, `$SIG{INT}='DEFAULT'`, `exec`) z przekierowaniem wejścia i wyjścia oraz zapisem PID-u w pliku; w ciągu minuty
+  sprawdź, że proces żyje i log rośnie.
+- **`PYTHONUTF8=1` na Windows.** Każdy bieg testów na Windows, także punktowy i z własnego skryptu, ustawia `PYTHONUTF8=1` jak `.github/workflows/ci.yml`
+  (pusta wartość działa jak brak zmiennej). Skrypt zapisuje wartość w pierwszych wierszach logu; sprawdź ją przed długim biegiem, bo bez niej czerwień
+  może pochodzić ze środowiska, nie z kodu.
 
 Monitor CI: wyniku `gh pr checks` nie iteruj pętlą `for` po zmiennej (zsh nie dzieli zmiennej na linie, cały wynik to jeden element); używaj `gh pr checks <nr> --json name,state` (z `jq`) albo `gh pr checks <nr> | while read -r line; do …; done`.
 
 Po ciężkim biegu na zasobie współdzielonym (stacja, maszyna zdalna) sprawdź, że blokada (`flock`, plik lease) i procesy testowe zniknęły (`pgrep` po zapisanych PID-ach, `fuser`/`lsof` na pliku blokady, brak nasłuchujących portów z puli), zamiast ufać deklaracji biegu: dopiero to zwalnia zasób.
 
 Skrypty pomocnicze leżą w repo operacyjnym `skillsync-ops` (`tools/win-shard/`): `prepush.sh` (macierz Windows i `check_skips` z jednej komendy),
-`runlike.sh`/`runlike.ps1` (Windows, środowisko jak runner), `skips_union.py` i `apply_windows_baseline.py` (baseline z logów CI); w rdzeniu jest tylko
-`scripts/check_skips.py`. Raport kroku wymienia
+`runlike.sh`/`runlike.ps1` (Windows, środowisko jak runner), `skips_union.py` i `apply_windows_baseline.py` (baseline z logów CI); w rdzeniu są
+`scripts/check_skips.py` i `scripts/ci_run_modules.py`. Raport kroku wymienia
 kombinacje z wynikiem (PASS/FAIL/NOT_RUN), wersje interpreterów i komendy.

@@ -12,6 +12,64 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-05
+
+### Breaking
+
+None.
+
+### Added
+
+- For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
+  `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
+  required, and `skillsync` does not use the module; installing and running it does not change.
+- **Package map and import graph** (CORE-2600-M0A): `scripts/packages.yaml` assigns every module of `skillsync_workflow` to one logical package, and `scripts/import_graph.py` reports the import edges between them, including lazy imports (`lazy_module`, `importlib.import_module` with a name written in the call), the upward edges between packages, the largest strongly connected component and the knowledge each package routes to. The script reads the sources with `ast` and does not import them; it is developer tooling only, so the CLI, its formats and its exit codes are unchanged. CI runs it in a separate `boundaries` job that uploads the `import-graph` artifact; the job is not a required check. The map is tested in `GUARDS`: a module in no package or in two fails the test.
+- **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
+- For developers: **narrower test selection before a merge.** `tests/runtime-map.json` records which `skillsync_workflow` modules each test
+  module that passed the recording really loads (`scripts/record_loads.py`), and `scripts/merge_modules.py` uses it to drop a test that only the `import` rule selected
+  and that loads nothing changed. The map narrows only on the systems it was recorded on (`--system`, `--no-map`); missing or doubtful data
+  keeps the test. In the `selected` CI tier the cells of those systems run the narrowed list, and a change of the map runs the `release` tier.
+  `merge_modules.py` also computes the selection faster. The product is unchanged.
+- For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
+
+### Changed
+
+- **Layers `core` and `core-en` 2.6.0 need generator 2.6.0** (`core_min: 2.6.0`).
+- **CI actions run on Node.js 24:** `actions/checkout`, `actions/setup-python`, `actions/setup-node`, `astral-sh/setup-uv` and
+  `browser-actions/setup-chrome` moved to their current releases, pinned by commit sha. Jobs, matrices, triggers and required checks
+  are unchanged. Two inputs keep the previous behaviour: `prune-cache: true` (setup-uv) and `chrome-version: latest` (setup-chrome).
+- **`ui-verify a11y`:** a page assertion that is not met adds the warning `assertion-wait` to the report: whether the condition held right
+  after the wait, and whether the wait hit its limit or failed with an error. Verdicts, exit codes and finding ids are unchanged.
+- **Records of the repository's own knowledge** (`docs/domain`, `docs/lessons`): `paths` of general records now name the modules they describe, so `route` for some modules (for example `cli.py`) no longer returns records that only mention them. Such records are still returned by topic (`--topic`). The routing rules and the budgets of the manifest are unchanged.
+- **Core module boundaries** (CORE-2600-M0B): the kernel no longer imports the modules above it. The configuration path and the layer
+  error and flag move to the new kernel module `machine_config`, the file locks and `retry_transient` to `locks` (the standalone
+  prototype server keeps a generated copy of the lock code), and loading a project with its layers to the new module `project_context`.
+  `scripts/packages.yaml` marks the kernel as `strict`, with one closed `compat` exception that `scripts/import_graph.py` checks.
+  Behaviour, formats, CLI, exit codes and messages are unchanged.
+- **Deprecated imports from `common`:** `common.load_layer_project` and `common.as_layerset` still work through a lazy lookup, but are
+  deprecated and removed in 2.7.0; import them from `skillsync_workflow.project_context`. Other re-exports (for example
+  `layers.config_path`, `maintenance.resolve_profile_skills` and the lock names of `prototype_server`) stay.
+- **Stop running services before updating:** stop `skillsync-ctl` (watch), `skillsync dashboard serve` and `skillsync prototype serve`
+  before installing this version, and start them again afterwards. A process that keeps the old modules in memory can mix them with the
+  new ones (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.5.0 → 2.6.0").
+- **Test tooling in its own package** (CORE-2600-M1): `test_run`, `test_gate`, `test_events`, `test_reports` and `test_adapters/`
+  now live in the subpackage `skillsync_workflow/testing/`. The package has a strict boundary: its only upward import is the named
+  `compat` exception `testing.test_run` → `dashboard` (lazy import of the checkpoint readers), removed in 2.7.0. The old names
+  (`skillsync_workflow.test_run`, `skillsync_workflow.test_gate`, `skillsync_workflow.test_events`, `skillsync_workflow.test_reports`,
+  `skillsync_workflow.test_adapters` and its modules) keep working through 2.6.x and 2.7.x and are the same module objects as the new
+  names; they are removed in 2.8.0 at the earliest. Behaviour, CLI, formats and exit codes are unchanged.
+
+### Fixed
+
+- **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
+  that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
+  large project on Windows looked as if it had no open plan. Run `skillsync link` to refresh the copy of the hook.
+- **Run log of the status page:** a line of `checkpoints.md` with a date before the time, with seconds, or without the bullet is
+  now read; before, it vanished without a word and a run could show no progress at all. `plan-fresh` and `doctor` now report, for
+  plans in progress, the lines that are still not read (`checkpoint-line-unreadable`, not blocking). Dates are not used: a log
+  over several days is still counted by the time of day. Lines that were ignored before now count, so
+  `plan-fresh` may report a step that was reported done and never checked.
+
 ## [2.5.0] - 2026-12-04
 
 ### Breaking

@@ -299,6 +299,8 @@ and knowledge shared by several repos in a library skill. Format: [knowledge.md]
 The glossary is to explain the project's slang briefly (target 8 KB, procedure limit 12 KB), and the detailed
 rules go to topic records. Knowledge confirmed during planning may be written already then.
 Documents are part of the diff covered by the review and cannot be skipped as “outside the code”.
+A description of behaviour, also of behaviour that follows from a design decision, is written from the code in its current state, not from an
+intention, a spec or plan notes: the write assignment gives `file:line` or a test for such claims, and after that code changes you check the description again before the review.
 With `ceremony: demo` the documentation is the changelog and the “Result”, and `retro-quality` and the knowledge records are debt in the “Result” ([demo ceremony](references/ceremony-demo.md)).
 **Pruning knowledge (`knowledge-prune`)** is a step together with the documentation, before the first round of the final loop: the scope, the actions and the evidence (the size of `route` before and after) are in [knowledge.md](../workflow/references/knowledge.md#pruning-knowledge-prune). Do not move safety rules or the owner's decisions without the owner's consent.
 

@@ -396,9 +396,11 @@ class MutationProvesTheTestOfK9dTest(RoleCase):
 class CloneWithoutStateTest(RoleCase):
     """W11: a fresh clone has the tracked roles and no `.github/.skillsync-state.json`; `link` must not take over or rewrite a role it did not place."""
 
-    def clone(self, repo, name):
+    def clone(self, repo, name, *, symlinks):
+        """A clone with `core.symlinks` set explicitly (and kept in the clone), so the machine setting does not decide how a tracked link
+        is checked out (Git for Windows ships with it off)."""
         target = child(self.root, name)
-        git(self.root, 'clone', '-q', str(repo), str(target))
+        git(self.root, 'clone', '-q', '-c', f'core.symlinks={str(symlinks).lower()}', str(repo), str(target))
         git(target, 'config', 'user.email', 'dev@example.test')
         git(target, 'config', 'user.name', 'Dev')
         return target
@@ -410,7 +412,7 @@ class CloneWithoutStateTest(RoleCase):
                 repo = self.seeded_roles(f'w11-{method}', 'pl', language='pl', sync={'method': method})
                 git(repo, 'add', '-f', '.github/.skillsync.yaml')
                 commit(repo, 'manifest')
-                clone = self.clone(repo, f'clone-{method}')
+                clone = self.clone(repo, f'clone-{method}', symlinks=True)
                 self.assertFalse(at(clone, '.github/.skillsync-state.json').exists())   # control: no state in a clone
                 before = {rel: self.seen(clone, rel) for rel in (ROLE, TOML)}
                 self.configure(language='en')
@@ -418,6 +420,27 @@ class CloneWithoutStateTest(RoleCase):
                 self.assertEqual(self.status(clone, (ROLE, TOML)), '', out)
                 self.assertEqual({rel: self.seen(clone, rel) for rel in (ROLE, TOML)}, before)
                 self.assertEqual(self.words(clone, ROLE).count('BODY-PL'), 1)
+
+    @needs_os_symlinks
+    @link_mode('symlink')  # the tracked role has to be a link in the index
+    def test_link_on_a_clone_restores_a_tracked_role_link_that_git_checked_out_as_a_file(self):
+        self.checkout()
+        repo = self.seeded_roles('w11-placeholder', 'pl', language='pl', sync={'method': 'symlink'})
+        git(repo, 'add', '-f', '.github/.skillsync.yaml')
+        commit(repo, 'manifest')
+        clone = self.clone(repo, 'clone-placeholder', symlinks=False)
+        role = at(clone, ROLE)
+        self.assertTrue(git(clone, 'ls-files', '-s', '--', ROLE).stdout.startswith('120000 '))   # control: tracked as a link
+        self.assertFalse(role.is_symlink())                                                      # control: checked out as a file
+        target = role.read_text(encoding='utf-8')
+        toml = self.seen(clone, TOML)
+        self.configure(language='en')
+        out = self.run_command(clone)
+        self.assertTrue(role.is_symlink(), out)
+        self.assertEqual(os.path.normcase(os.path.realpath(role)), os.path.normcase(os.path.realpath(target)), out)
+        self.assertEqual(self.status(clone, (ROLE, TOML)), '', out)
+        self.assertEqual(self.seen(clone, TOML), toml)
+        self.assertEqual(self.words(clone, ROLE).count('BODY-PL'), 1)
 
     def test_a_hand_written_tracked_role_survives_link_in_every_language_setup(self):
         for machine, key in (('en', 'pl'), ('en', None), ('pl', None), ('pl', 'en')):

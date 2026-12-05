@@ -18,7 +18,8 @@ import time
 
 import yaml
 
-from .common import add_project_arguments, emit, load_layer_project
+from .common import add_project_arguments, emit
+from .project_context import load_layer_project
 from . import layers as _layers
 from . import retro as _retro
 from .retro import (FULL_SHA, REPOS, _ATTEMPT_SUFFIX, _CAUSE_KEY, _cause_keys, _discover, _git_env, _identity, _json_error,

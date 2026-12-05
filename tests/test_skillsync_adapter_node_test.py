@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay, replay_fixture, load, chunks_from_text, stream_text  # noqa: E402
 
-from skillsync_workflow import test_adapters, test_run  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ADAPTER_FILE = Path(test_adapters.__file__).parent / 'node_test.py'
@@ -106,14 +106,14 @@ class Registration(unittest.TestCase):
                 self.assertFalse(adapter.hint(argv, True))
 
     def test_the_module_only_reads_text_and_emits(self):
-        self.assertTrue(ADAPTER_FILE.is_file(), 'skillsync_workflow/test_adapters/node_test.py')
+        self.assertTrue(ADAPTER_FILE.is_file(), 'skillsync_workflow/testing/test_adapters/node_test.py')
         self.assertEqual(ar.audit(ADAPTER_FILE), [])
 
     def test_the_module_imports_in_a_fresh_interpreter_without_an_import_cycle(self):
         """`unwrap_command` lives in `test_run`, which imports `test_adapters`: `node_test` must import it lazily (inside `accepts`)."""
-        for module in ('skillsync_workflow.test_adapters.node_test', 'skillsync_workflow.test_adapters', 'skillsync_workflow.test_run'):
+        for module in ('skillsync_workflow.testing.test_adapters.node_test', 'skillsync_workflow.testing.test_adapters', 'skillsync_workflow.testing.test_run'):
             with self.subTest(first=module):
-                done = subprocess.run([sys.executable, '-c', f'import {module}; import skillsync_workflow.test_run as r, skillsync_workflow.test_adapters as a; a.discover(); assert "node-test" in a.REGISTRY'],
+                done = subprocess.run([sys.executable, '-c', f'import {module}; import skillsync_workflow.testing.test_run as r, skillsync_workflow.testing.test_adapters as a; a.discover(); assert "node-test" in a.REGISTRY'],
                                       capture_output=True, text=True, cwd=str(ROOT), timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -345,7 +345,7 @@ class Recognition(unittest.TestCase):
         self.assertEqual(msg_of(loaded, 'sub/c.test'), 'Error: log')
 
     def test_the_spec_parser_keeps_a_bounded_table_of_names(self):
-        from skillsync_workflow.test_adapters import node_test
+        from skillsync_workflow.testing.test_adapters import node_test
         old = node_test.MAX_SEEN
         node_test.MAX_SEEN = 3
         try:

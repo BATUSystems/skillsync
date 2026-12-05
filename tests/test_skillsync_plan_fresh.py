@@ -489,6 +489,40 @@ class StepIdWarnings(FreshCase):
         self.assertEqual(plan_fresh.step_id_findings(self.project / 'no-such-dir'), [])
 
 
+class UnreadableLines(FreshCase):
+    CODE = 'checkpoint-line-unreadable'
+
+    def found(self):
+        return [item for item in self.analyze()['findings'] if item['code'] == self.CODE]
+
+    def test_unread_lines_are_reported_by_number_without_their_content_and_do_not_block(self):
+        self.put_plan()
+        self.checkpoint('- 10:00 w toku: A-1', 'tajemniczy opis bez godziny', '- drugi bez godziny')
+        report = self.analyze()
+        found = self.found()
+        self.assertEqual(len(found), 1)
+        self.assertFalse(found[0]['blocking'])
+        self.assertFalse(report['blocking'])
+        self.assertEqual(found[0]['count'], 2)
+        self.assertIn('line 3', found[0]['detail'])
+        self.assertIn('line 4', found[0]['detail'])
+        self.assertNotIn('tajemniczy', json.dumps(found))
+
+    def test_an_old_file_is_reported_too_and_doctor_gets_it(self):
+        self.put_plan()
+        self.checkpoint('opis bez godziny', age=48 * HOUR)
+        self.assertEqual(len(self.found()), 1)
+        self.assertIn(self.CODE, plan_fresh.step_id_findings(self.project)[0][1])
+
+    def test_a_readable_file_and_a_finished_plan_give_nothing(self):
+        self.put_plan()
+        self.checkpoint('- 2026-11-29 10:00 w toku: A-1', '2026-11-29 10:05:00 \u2014 w toku: A-1')
+        self.assertEqual(self.found(), [])
+        self.put_plan(plan_text(status='done'))
+        self.checkpoint('opis bez godziny')
+        self.assertEqual(self.found(), [])
+
+
 class CommandLine(FreshCase):
     def test_json_and_exit_zero_with_findings(self):
         path = self.put_plan(age=3600)

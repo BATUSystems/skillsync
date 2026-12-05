@@ -2425,6 +2425,10 @@
     "category": "no-mode-enforcement"
    },
    {
+    "id": "test_skillsync_role_language_f4b.CloneWithoutStateTest.test_link_on_a_clone_restores_a_tracked_role_link_that_git_checked_out_as_a_file",
+    "category": "no-os-symlinks"
+   },
+   {
     "id": "test_skillsync_secret_rules.AtomicWrite.test_a_leftover_link_goes_as_an_entry_and_its_target_stays",
     "category": "no-os-symlinks"
    },

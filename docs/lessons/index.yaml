@@ -3,7 +3,7 @@ lessons:
   - path: limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar.md
     title: "Test wydajności haka: licz pracę (wywołania realpath, lstat), nie zegar; test z zegarem zielony na Linuksie może być czerwony na Windows"
     tags: [skillsync, hooks, guard, windows, performance, tests, realpath]
-    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py']
+    paths: ['library/hooks/guard-commands.py', 'tests/test_skillsync_guard_publish.py', 'tests/time_scale.py', 'tests/test_skillsync_closure.py', 'tests/test_skillsync_guard_tests_hook.py', 'tests/test_skillsync_hook_session_context.py']
   - path: nowa-regula-haka-macierz-wariantow-tej-samej-klasy.md
     title: "Nowa reguła haka bezpieczeństwa: testuj bliskie warianty tej samej klasy (znana zmienna, limity, ogromne liczby), nie tylko przypadek z raportu"
     tags: [skillsync, hooks, guard, secrets, review, tests, fail-open]
@@ -31,7 +31,7 @@ lessons:
   - path: adapter-linii-kotwica-kolumna-0-i-kod-0-z-fail-to-blocked.md
     title: "Adapter linii wyniku musi kotwiczyć na kolumnie 0 i odrzucać podsumowania; skrypt z kodem 0 i linią FAIL to BLOCKED, nie PASS"
     tags: [skillsync, test-run, adapters, lines, evidence, exit-codes, scripts]
-    paths: ['skillsync_workflow/test_adapters/lines.py', 'skillsync_workflow/test_run.py', 'tests/test_skillsync_adapter_lines.py']
+    paths: ['skillsync_workflow/testing/test_adapters/lines.py', 'skillsync_workflow/testing/test_run.py', 'tests/test_skillsync_adapter_lines.py']
   - path: regula-stanu-przejdz-konsumentow-i-stany.md
     title: "Nowa reguła stanu w instrukcjach: przejdź wszystkich konsumentów i stany, których reguła nie przewiduje"
     tags: [workflow, instrukcje, plan, review]
@@ -39,7 +39,7 @@ lessons:
   - path: hook-stop-sprawdzaj-na-zywo.md
     title: "Stop hook sprawdzaj w prawdziwym Claude Code: testy i przeglądy nie widzą jego środowiska"
     tags: [workflow, hook, claude-code, testy]
-    paths: ['library/hooks/check-closure.py', 'skillsync', 'tests/test_skillsync_closure.py']
+    paths: ['library/hooks/check-closure.py', 'tests/test_skillsync_closure.py']
   - path: instrukcje-procesu-sprawdzaj-historia-pr.md
     title: "Instrukcja procesu zestarzała się bez sygnału: przed oparciem na niej automatu sprawdź historię PR-ów"
     tags: [workflow, proces, pr, azure, agent-flow]
@@ -51,11 +51,11 @@ lessons:
   - path: testy-node-i-mutacje-podumyslow-w-tmp.md
     title: "Wspólny /tmp psuje cudze biegi testów (prywatny TMPDIR dla każdego biegu), a test zależny od node po cichu się pomija"
     tags: [skillsync, tests, testing, agents, tmp, tmpdir, concurrency, flaky, mutation, node, nvm, prototype]
-    paths: ['tests/test_skillsync_knowledge_init.py', 'tests/test_skillsync_prototype_engine.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_restore.py', 'tests/fixtures/prototype/engine-v2/SOURCE.md']
+    paths: ['tests/test_skillsync_knowledge_init.py', 'tests/test_skillsync_prototype_engine.py', 'tests/test_skillsync_prototype_server.py', 'tests/test_skillsync_prototype_accept.py', 'tests/test_skillsync_prototype_restore.py', 'tests/fixtures/prototype/engine-v2/SOURCE.md', 'tests/test_skillsync_prototype.py']
   - path: manifest-w-worktree-uruchamia-watch.md
     title: "Kopia manifestu w worktree sprawia, że usługa watch linkuje worktree"
     tags: [skillsync, worktree, watch, manifest, doctor, dispatch]
-    paths: ['skillsync', 'skillsync-ctl', 'skillsync_workflow/quality.py']
+    paths: ['skillsync-ctl', 'skillsync_workflow/quality.py']
   - path: checkpointy-obowiazkowe-i-domkniecie-kroku.md
     title: "Bez obowiązkowych checkpointów pętla samodoskonalenia jest ślepa, a błędny zapis rekordu psuje klasę przebiegu"
     tags: [skillsync, checkpoint, retro, workflow, evidence, dispatch]
@@ -191,7 +191,7 @@ lessons:
   - path: kontrola-zgodnosci-blokow-tokenow-porownuje-wartosci.md
     title: "Kontrola zgodności dwóch bloków tokenów musi porównywać wartości, nie tylko zbiór nazw"
     tags: [prototype, theme, tokens, dark-mode, check-tokens, e2e, no-js]
-    paths: ['tests/test_skillsync_prototype_library.py', 'tests/test_skillsync_prototype_e2e.py', 'tests/e2e/prototype/**', 'tests/fixtures/prototype/check-tokens/**']
+    paths: ['tests/test_skillsync_prototype_library.py', 'tests/test_skillsync_prototype_e2e.py', 'tests/e2e/prototype/**', 'tests/fixtures/prototype/check-tokens/**', 'library/skills/prototype/scripts/theme_check.py', 'tests/test_skillsync_theme_check.py']
   - path: datetime-astimezone-przepelnienie-obce-dane.md
     title: "datetime.astimezone rzuca OverflowError na krańcach zakresu: parser obcych danych mapuje go na ValueError"
     tags: [skillsync, python, datetime, retro, parsing, tests]
@@ -295,15 +295,15 @@ lessons:
   - path: stan-globalny-miedzy-modulami-testow-rejestr-przy-imporcie.md
     title: "Stan globalny między modułami testów w jednym procesie: atrapa rejestrowana przy imporcie jest zielona punktowo, a czerwona w pełnym biegu"
     tags: [skillsync, tests, unittest, registry, isolation, test-adapters]
-    paths: ['tests/test_skillsync_test_adapters.py', 'skillsync_workflow/test_adapters/__init__.py', 'tests/test_skillsync_adapter_contract.py']
+    paths: ['tests/test_skillsync_test_adapters.py', 'skillsync_workflow/testing/test_adapters/__init__.py', 'tests/test_skillsync_adapter_contract.py']
   - path: windows-odczyt-pliku-podmienianego-atomowo.md
     title: "Windows: odczyt pliku podmienianego przez os.replace dostaje chwilową odmowę; każdy czytelnik idzie przez retry_transient, także w testach"
     tags: [skillsync, python, windows, atomic-write, concurrency, prototype, tests]
-    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_retry_transient.py', 'tests/test_skillsync_unified_prototype_actions.py']
+    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/locks.py', 'tests/test_skillsync_retry_transient.py', 'tests/test_skillsync_unified_prototype_actions.py']
   - path: windows-asercje-sciezek-crlf-uchwyty.md
     title: "Windows w asercjach testów: separator w kluczach i str(Path), krótka nazwa 8.3, CRLF z print potomka i otwarty uchwyt blokujący sprzątanie"
     tags: [skillsync, tests, windows, paths, crlf, tempdir]
-    paths: ['tests/adapter_replay.py', 'tests/tmp_paths.py', 'tests/test_skillsync_adapter_web_counts.py', 'skillsync_workflow/test_events.py']
+    paths: ['tests/adapter_replay.py', 'tests/tmp_paths.py', 'tests/test_skillsync_adapter_web_counts.py', 'skillsync_workflow/testing/test_events.py']
   - path: git-bash-windows-backslash-i-sciezki-dyskow.md
     title: "Git Bash na Windows: niecytowany backslash znika, a /c/... to dysk: narzędzie czytające polecenie powłoki musi czytać je jak powłoka"
     tags: [skillsync, windows, git-bash, shell, hooks, parsing]
@@ -327,11 +327,11 @@ lessons:
   - path: liczniki-z-regex-kontra-zdarzenia-adaptera-jedno-zrodlo-wyniku.md
     title: "Liczniki biegu z wyrażeń regularnych kontra zdarzenia adaptera: jedno źródło prawdy dla wyniku, bo zielony bieg bywał BLOCKED"
     tags: [skillsync, test-run, adapters, counts, junit, evidence, karma]
-    paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/test_events.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_adapters/karma_line.py', 'tests/test_skillsync_adapter_web_counts.py']
+    paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_events.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'tests/test_skillsync_adapter_web_counts.py']
   - path: tabela-narzedzi-dwa-interpretery-test-parytetu.md
     title: "Tabela narzędzi testowych ma dwa interpretery (pakiet i samodzielny hak): zmiana kolejności lub pola wymaga testu parytetu i zgodności wstecznej"
     tags: [skillsync, test-run, hooks, guard-tests, detect-tool, parity, compatibility]
-    paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
+    paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
   - path: regula-procedury-sprzeczna-ze-straznikiem-repo.md
     title: "Reguła procedury sprzeczna ze strażnikiem repozytorium: przed wpisaniem kroku do procedury sprawdź strażników testów higieny"
     tags: [skillsync, workflow, procedura, git, hygiene, specs, commit]
@@ -351,11 +351,11 @@ lessons:
   - path: straznik-tmp-wrogie-nazwy-i-obiekty-git-w-testach.md
     title: "Test z celowo wrogimi nazwami łamie strażnika ścieżek tmp dopiero w pełnym biegu; obiekty git poza bazą wymagają alternatywy"
     tags: [skillsync, tests, tmp-path-guard, git, alternates, test-gate]
-    paths: ['tests/test_skillsync_tmp_path_guard.py', 'tests/test_skillsync_test_gate.py', 'skillsync_workflow/test_gate.py', 'docs/development.md']
+    paths: ['tests/test_skillsync_tmp_path_guard.py', 'tests/test_skillsync_test_gate.py', 'skillsync_workflow/testing/test_gate.py', 'docs/development.md']
   - path: zielony-kod-przy-poleceniu-bez-adaptera-ukrywa-porazki.md
     title: "Kod wyjścia 0 przy poleceniu bez adaptera nie dowodzi testów: podsumowanie porażek Playwrighta, Vitesta i Jesta było niewidoczne"
     tags: [skillsync, test-run, evidence, exit-codes, regex, playwright, vitest, jest]
-    paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/test_adapters/playwright.py', 'skillsync_workflow/test_adapters/vitest.py', 'tests/test_skillsync_test_run_hardening.py']
+    paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/playwright.py', 'skillsync_workflow/testing/test_adapters/vitest.py', 'tests/test_skillsync_test_run_hardening.py']
   - path: disallowedtools-wzorzec-bash-usuwa-cale-narzedzie-podagenta.md
     title: "Wzorzec Bash w disallowedTools podagenta usuwa cały Bash, a maxTurns liczy odpowiedzi modelu, nie wywołania narzędzi"
     tags: [skillsync, claude-code, role, podagenci, maxturns, disallowedtools]
@@ -375,7 +375,7 @@ lessons:
   - path: tokeny-protokolu-jedno-zrodlo.md
     title: "Tokeny protokołu mają jedno źródło (protocol_tokens.py); samodzielny hook trzyma kopię pilnowaną testem"
     tags: [skillsync, protocol, tokens, parser, hooks, i18n, tests]
-    paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/status.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py']
+    paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_gate.py', 'skillsync_workflow/status.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py']
   - path: alias-sekcji-ryzyka-tylko-na-poczatku-tytulu.md
     title: "Angielski alias sekcji ryzyka łapie słowo tylko na początku tytułu: „Data model” nie jest sekcją Data"
     tags: [skillsync, protocol, pre-implement, regex, aliases, risk]
@@ -448,3 +448,11 @@ lessons:
     title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
     tags: [skillsync, python, windows, time, files, o_excl]
     paths: ['skillsync_workflow/dashboard_detach.py', 'tests/test_skillsync_dashboard_detach.py']
+  - path: przeniesienie-modulu-do-podpakietu-alias-i-slepe-narzedzia.md
+    title: "Przenosiny modułu do podpakietu: płaski glob ślepnie, narzędzia statyczne nie widzą aliasu, a alias ładuje cel w find_spec"
+    tags: [skillsync, python, imports, packages, refactor, tests, threads]
+    paths: ['skillsync_workflow/__init__.py', 'skillsync_workflow/testing/**', 'scripts/packages.yaml', 'scripts/import_graph.py', 'scripts/merge_modules.py', 'tests/package_sources.py', 'tests/test_skillsync_testing_aliases.py']
+  - path: mapa-ladowan-zysk-i-slepe-plamy.md
+    title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
+    tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
+    paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']

@@ -38,7 +38,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from skillsync_workflow import dashboard_history, dashboard_token, feedback, i18n, test_events  # noqa: E402
+from skillsync_workflow import dashboard_history, dashboard_token, feedback, i18n  # noqa: E402
+from skillsync_workflow.testing import test_events  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 import tests.test_skillsync_dashboard_attach as attach  # noqa: E402  (the module, not its test classes: they must not run twice)

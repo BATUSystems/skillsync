@@ -19,7 +19,8 @@ import traceback
 import uuid
 import sys
 import yaml
-from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, load_layer_project, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
+from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
+from .project_context import load_layer_project
 from .pathfmt import posix
 from .protocol_tokens import RUN_LINE
 from . import protocol_tokens
@@ -179,7 +180,7 @@ def _test_counts(output, tool=None):
     block = _vstest_summary(output) if tool == 'vstest' else None
     if block:
         run, skipped = block['passed'], block['skipped']
-    from .test_adapters import karma_line   # lazy: the shared reader of the Karma `Executed N of M` line (executed lines do not count the skipped ones)
+    from .testing.test_adapters import karma_line   # lazy: the shared reader of the Karma `Executed N of M` line (executed lines do not count the skipped ones)
     karma = karma_line.read_output(output)
     if karma:
         run, skipped = karma['executed'], karma['skipped']
@@ -390,7 +391,7 @@ def evidence_reason(kind, tests_run, tests_skipped, has_success_pattern=False, a
 
 def karma_unexecuted_reason(output):
     """Why a clean exit of Karma output is not evidence: specs that neither ran nor were skipped (`Executed 3 of 11 DISCONNECTED`), or None."""
-    from .test_adapters import karma_line
+    from .testing.test_adapters import karma_line
     totals = karma_line.read_output(output)
     if totals and totals['unexecuted'] > 0:
         return f"Karma executed {totals['executed']} of {totals['total']} specs"
@@ -442,7 +443,7 @@ def run_validation(root, checks, *, log_dir=None, observer=None):
                 with os.fdopen(fd, 'w', encoding='utf-8') as handle:
                     handle.write(_redact(output))
                 result.update(exit_code=code, log=posix(log))
-                from .test_run import detect_tool   # lazy: `test_run` imports this module
+                from .testing.test_run import detect_tool   # lazy: `test_run` imports this module
                 result['tests_run'], result['tests_skipped'] = _test_counts(output, detect_tool(check.get('argv') or check.get('command')))
                 if timeout:
                     result['reason'] = 'Timeout; process group terminated'
@@ -1108,7 +1109,7 @@ def plan_closure_findings(root, agentflow=False):
         if state == 'open' or state == 'bad-line' and plan_closure.run_evidence(root, run_id) == 'open':
             found.append((label, f'Plan is done but run `{run_id}` has no `final` record; '
                                  'close it with `skillsync checkpoint --final` and run `skillsync retro`'))
-    from . import test_gate   # 180-A: a test step ([T]) checked without a passing `test-run`
+    from .testing import test_gate   # 180-A: a test step ([T]) checked without a passing `test-run`
     found += test_gate.plan_findings(root)
     from . import plan_fresh   # CORE-1150: a plan that is stale against the checkpoints and the log of runs (hosts without hooks see it here)
     found += plan_fresh.plan_findings(root)
@@ -1489,7 +1490,7 @@ def doctor(root, manifest, library):
         finding(level, path, reason)
     if claude_manifest.output_styles(manifest):   # K6: an optional style is available (never a warning; nothing at all without the key)
         finding('info', '.claude/output-styles/karta.md', 'output style available: karta (select it with /output-style karta; optional)')
-    from . import test_gate   # 180-A: unmasked test results in the run files, a reporter hint
+    from .testing import test_gate   # 180-A: unmasked test results in the run files, a reporter hint
     for path, reason in test_gate.doctor_findings(root):
         finding('warning', path, reason)
     tracked = tracked_generated_files(root)

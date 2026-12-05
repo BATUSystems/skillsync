@@ -1,9 +1,9 @@
 ---
 title: Rozwijanie listy skilli (alias, towarzysze, tagi, profile)
 tags: [skillsync, skills, feature, expansion]
-paths: ['skillsync', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py']
+paths: ['skillsync_workflow/cli.py', 'skillsync_workflow/common.py', 'skillsync_workflow/maintenance.py']
 source: odczyt skillsync:expand_skills i skillsync_workflow/common.py:expand_project_skills; tests/test_skillsync_dispatch.py, skill-profiles.yaml 2026-10-21; skillsync_workflow/common.py:283-294 (alias warunkowy) 2026-11-11
-verified: 2026-11-11
+verified: 2026-12-04
 ---
 Reguła: `manifest.skills` jest rozwijane do jednej listy wspólnej dla wszystkich hostów (Copilot, Claude, Codex, Cursor): nazwy, `@tag` (z `config.tags`), wildcardy `*`/`?`, skille profili,
 alias `agentflow` → `feature` (gdy `feature` istnieje w bibliotece) i — gdy lista zawiera `feature` lub `agentflow` — towarzysze `WORKFLOW_COMPANIONS`
@@ -20,4 +20,4 @@ Wyjątki i przykłady:
 - Alias warunkowy `status-board` → `dashboard` (`common.py:CONDITIONAL_SKILL_ALIASES`, `conditional_skill_alias`): wpis rozwija się do `dashboard` tylko wtedy, gdy żadna warstwa nie ma skilla `status-board`, a `dashboard` jest dostępny; warstwa, która nadal dostarcza `status-board`, zachowuje go wraz z linkami. Jedna logika w `common.py`, używana przez `cli.py:expand_skills` i `expand_project_skills`.
 - `doctor` ostrzega o `agentflow` w `skills:` (przestarzałe), ale nadal go akceptuje.
 
-Gdzie w kodzie: `skillsync:expand_skills`, `skillsync:has_feature`, `skillsync_workflow/common.py:expand_project_skills`, `skillsync_workflow/maintenance.py:resolve_profile_skills`.
+Gdzie w kodzie: `skillsync:expand_skills`, `skillsync:has_feature`, `skillsync_workflow/common.py:expand_project_skills`, `skillsync_workflow/common.py:resolve_profile_skills` (definicja; `skillsync_workflow/maintenance.py` importuje ją i `_name` z `common` i trzyma te nazwy jako trwały re-eksport). `expand_project_skills` i `resolve_profile_skills` leżą w `common`; `cli.expand_skills` i `catalog` biorą `resolve_profile_skills` z `common`.

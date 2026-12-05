@@ -13,8 +13,9 @@ from adapter_harness import ROOT, run_adapter, tests_of  # noqa: E402
 
 import subprocess  # noqa: E402
 
-from skillsync_workflow import quality, test_adapters, test_events as ev, test_run  # noqa: E402
-from skillsync_workflow.test_adapters import Adapter, register  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_events as ev, test_run  # noqa: E402
+from skillsync_workflow.testing.test_adapters import Adapter, register  # noqa: E402
 
 CLI = ROOT / 'skillsync'
 
@@ -103,7 +104,7 @@ class Harness(unittest.TestCase):
 
 
 CLI_ADAPTER = '''
-from skillsync_workflow.test_adapters import Adapter, register
+from skillsync_workflow.testing.test_adapters import Adapter, register
 
 
 @register

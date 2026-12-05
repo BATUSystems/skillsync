@@ -11,6 +11,10 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/` | pakiet generatora: polecenia (`cli.py`: synchronizacja `link`, `instructions`, `push`, `pull`, `watch`, warstwy `layers`, strażnik `leakcheck`, `leakguard`) i komendy workflow (`doctor`, `route`, `validate`, `smart-test`, `checkpoint`, `prototype` i inne); punkt wejścia pakietu `skillsync` i `python -m skillsync_workflow` |
 | `skillsync` | wrapper w korzeniu repo: uruchamia pakiet z checkoutu |
 | `skillsync_workflow/selfcmd.py` | `self_argv()`: polecenie, którym Skillsync wywołuje sam siebie w zapisywanych artefaktach (`[python, <checkout>/skillsync]` albo `[python, -P, -m, skillsync_workflow]`) |
+| `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`); `load_layer_project` i `as_layerset` oddaje leniwie przez `__getattr__` (przestarzałe, do 2.7.0) |
+| `skillsync_workflow/machine_config.py` | jądro: ścieżka configu maszyny (`config_path`, strażnik `SKILLSYNC_FORBID_REAL_CONFIG`), `LayerError` i wspólna flaga `--layer` (`add_layer_argument`); tylko biblioteka standardowa |
+| `skillsync_workflow/locks.py` | jądro: `FileLock`, `retry_transient`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`; tylko biblioteka standardowa, składnia Pythona 3.8; źródło bloku, który serwer prototypów ma w kopii samodzielnej ([development](development.md#blok-generowany-blokad)) |
+| `skillsync_workflow/project_context.py` | generator: projekt z jego warstwami, `load_layer_project` (manifest + `LayerSet`) i `as_layerset` |
 | `skillsync_workflow/dashboard.py` | stan projektu jako kontrakt JSON `schema: 1` (`dashboard show`, `dashboard metrics`) i polecenia `dashboard`; tylko odczyt, bez zapisu zgód; kontrakt: [dashboard-contract](dashboard-contract.md) |
 | `skillsync_workflow/plan_format.py`, `data/plan-template.{pl,en}.md` | reguły formatu planu F1–F6 jako czysta funkcja (tekst → lista naruszeń, na tych samych parserach co strona statusu) i szablony `plan new`; komendy [plan new i plan check](cli.md#plan-new-i-plan-check) |
 | `skillsync_workflow/status.py` | raport `status`, tworzenie i kontrola planu (`plan new`, `plan check`), zmiana linii `Status:` (`plan`/`spec approve`) i zgody: `approvals wait` oraz `approvals record`, którego jedyny zapis `status.record_approval` woła też serwer dashboardu |
@@ -24,16 +28,37 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/milestone_cli.py` | `skillsync milestone list\|graph\|show\|check\|tracker` oraz pola milestone'ów w `status`, `dashboard show` i na stronie statusu (`milestoneSource`, `milestones`, `releases`, `milestoneFindings`); tylko odczyt poza `tracker --run` |
 | `skillsync_workflow/milestone_tracker.py` | `milestone tracker`: odczyt zgłoszeń tylko wbudowanymi sterownikami (`tracker_http`, operacja `read`), `done_states` z manifestu checkoutu źródłowego, rozjazd i pamięć odczytu `.skillsync/milestone-tracker.json`; jedyna komenda milestone'ów z siecią i zapisem (`--run`) |
 | `skillsync_workflow/dashboard_history.py` | zakładka „Historia” strony statusu: lista planów `done` i `archived` wszystkich zakładek projektu oraz archiwizacja i przywracanie (blokada pliku, audyt `plan-status.jsonl`) |
+| `skillsync_workflow/testing/` | pakiet `testing` (podkatalog, od 2.6.0): `test_run.py` (`test-run`, rejestrator zdarzeń), `test_gate.py` (bramka testów, `work_tree_id`), `test_events.py` (zdarzenia biegu), `test_reports.py` (raporty), `test_adapters/` (adaptery narzędzi testowych; opis: [test-adapters](test-adapters.md)); nazwy `skillsync_workflow.test_*` działają jako aliasy do 2.7.x włącznie, usunięcie najwcześniej w 2.8.0 |
 | warstwy | repo z układem `skills/`, `instructions/`, `agents/`, `workflow/` i plikiem `layer.yaml`; patrz [layers-authoring](layers-authoring.md) |
 | usługa watch | ciągła synchronizacja po zmianach w warstwach; szczegóły usługi per system: [installation](installation.md) |
 | `skillsync-ctl` | sterowanie usługą watch na Linuksie (`start`, `stop`, `restart`, `enable`, `disable`, `status`, `logs`); dostępne tylko w checkoucie repo |
 | `skillsync-windows.ps1` | pomocniczy skrypt dla Windows: uruchamia `skillsync link` przez wrapper z checkoutu, więc warstwy obsługuje sam generator; dostępny tylko w checkoucie repo |
+
+### Granice modułów
+
+Moduły `skillsync_workflow` są przypisane do pakietów logicznych w `scripts/packages.yaml`, od góry: `kernel` (jądro), `security`,
+`generator`, `workflow`, `testing`, `prototypes`, `dashboard`, `cli`. Moduł importuje swój pakiet i pakiety wyżej na tej liście;
+import niżej to krawędź łamiąca, którą raportuje `scripts/import_graph.py`.
+
+Pakiet `testing` ma fizyczny podkatalog `skillsync_workflow/testing/` i twardą granicę (`strict` w `scripts/packages.yaml`).
+Jedyny wyjątek to wpis `compat` `testing.test_run` → `dashboard` (leniwy import czytników `checkpoints.md`), obowiązujący do 2.7.0.
+
+- Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
+  (kod `1` przy krawędzi). Jedyny wyjątek to wpis `compat` w mapie: `common` → `project_context`, odroczony import w `common.__getattr__`.
+- Moduł `prototype_server.py` nie jest w jądrze: jest samodzielny (Python 3.8, sama biblioteka standardowa, działa po skopiowaniu
+  jednego pliku). Blokady bierze z `locks.py` w pakiecie, a w kopii samodzielnej z bloku wygenerowanego z `locks.py`.
+- Stan łącza logowania (`link_*`) i `WRITING_MARKER` zostają w `prototype_server.py`; `layers`, `boundary`, `feedback`,
+  `milestone_tracker`, `status` (przez `_lock_module`) i `testing.test_events` biorą blokady z `locks`, nie z serwera prototypów.
+- Zasady i kroki przy zmianie jądra: [development](development.md#jądro-bez-zależności-w-górę-strict).
 
 Pełną listę komend (m.in. `agent-run`, `review-round`, `resources`, `plan-fresh`, `feedback`, `test-run`, `completion`) opisuje [cli](cli.md).
 
 Zainstalowany pakiet zawiera wyłącznie `skillsync_workflow`; `skillsync-ctl` i `skillsync-windows.ps1` zostają skryptami checkoutu.
 
 Generator nie zawiera treści organizacji. Wiedzę dostarczają warstwy, a generator je składa.
+
+Osobno w `rust/` leży opcjonalny, pusty moduł natywny `skillsync_native`; generator go nie importuje i działa bez niego
+([rozwój](development.md#moduł-natywny-rust)).
 
 ## 2. Składanie warstw
 
@@ -180,7 +205,7 @@ Stan w `.skillsync/` zapisuje się przez kontrolowane ścieżki: bez dowiązań 
 Spec i plan ignorowane przez git zmieniają wynik kilku konsumentów gita. Tryb nie zmienia odczytu plików przez `dashboard` i `status` (czytają drzewo robocze bez gita). Zmiany dotyczą:
 - hook zamknięcia `library/hooks/check-closure.py`: lista planów z `git status --ignored` (wpisy `!!`); bez reguły zachowanie bez zmian;
 - odbiór planu (`status.acceptance_pending`): przy `tracked: false` zamknięcie zgody zależy od `planState` wpisu, nie od `git show` ani `git log`; przy `tracked: true` odbiór rozstrzyga git; przycisk `CP`/`READY` porównuje wpis z `planState` ze statusem planu niezależnie od gita. Wpis `done` zamyka odbiór przy `tracked: false` tylko wtedy, gdy jego sha jest commitem repozytorium (`_commit_exists`);
-- bramka testów (`test_gate.py`, `work_tree_id`): reguła w `.gitignore` wyłącza spec i plan z identyfikatora drzewa; `TREE_EXCLUDES` bez zmian;
+- bramka testów (`testing/test_gate.py`, `work_tree_id`): reguła w `.gitignore` wyłącza spec i plan z identyfikatora drzewa; `TREE_EXCLUDES` bez zmian;
 - polecenia z `--exclude-standard` (`runs.py`, `selection.py`, `common.py`, `leakguard.py`, `quality.py`): edycja speca i planu nie unieważnia odcisku wznowienia ani nie wymusza testów przy `Stop`; to zamierzone w trybie nieśledzonym;
 - `doctor`: błędy i ostrzeżenia dla `workflow.specs` i śledzonych plików w `docs/specs` lub `docs/plans`.
 
@@ -239,7 +264,7 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
   Granice rozpoznawania: [security](security.md#akceptacja-prototypu-słowem).
 - `session-context.py` wstrzykuje do kontekstu do 2000 znaków (projekt, `delivery.mode`, plan z `skillsync status`,
   liczba ostrzeżeń `subagent-report`, jedna linia, gdy `status` zgłasza niezlinkowane skille claude: `linkage_status` w `skillsync_workflow/linkage.py`,
-  ta sama funkcja zasila zbiorczy błąd `doctor`, pola `route` i `status` oraz wiersz na stderr; hak instaluje `link`, więc świeży klon go nie ma). Limit czasu CLI: 2 s; brak wyniku = pominięta sekcja.
+  ta sama funkcja zasila zbiorczy błąd `doctor`, pola `route` i `status` oraz wiersz na stderr; hak instaluje `link`, więc świeży klon go nie ma). Limit czasu CLI: 2 s (cały hak: 3 s). Bez wyniku nie ma sekcji planu, a jedna linia to mówi (`did not finish in time` albo `failed`) i każe uruchomić `skillsync status`; limit znaków tej linii nie usuwa. Bez `--cli` hak nic o planie nie mówi.
 - `guard-generated.py` rozpoznaje pliki generowane tylko jawnymi regułami (wzorce `.claude/agents|skills`, `.agents`,
   `.codex`, `.github/copilot-instructions.md`, `.github/skills|agents`, dowiązania do warstwy, blok Codex w `AGENTS.md`,
   `CLAUDE.md` z markerem `SKILLSYNC:BASE-END`, nagłówek „Generated by skillsync”).
@@ -295,6 +320,8 @@ Oba klucze są opt-in (domyślnie `false`). Bez nich `link` nie zapisuje ani nie
 
 Komenda `prototype` tworzy klikalne prototypy HTML w repo projektu. Serwer wspólnych komentarzy jest samodzielnym modułem
 bez zależności od PyYAML i bez importów z generatora. Kierunek zależności: moduł prototypów korzysta z serwera, nigdy odwrotnie.
+Blokady plików serwer bierze z jądra (`locks.py`), gdy działa w pakiecie; jako pojedynczy plik ma ich kopię w bloku generowanym
+(`scripts/sync_proto_locks.py`, test równości). Szczegóły: [development](development.md#blok-generowany-blokad).
 Ten sam serwer obsługuje pytania do eksperta: klasa `QuestionsStore` (dziennik `<root>/<slug>/questions.json`, jeden na przebieg, ta sama blokada
 pliku i zapis atomowy co `comments.json`; `PrototypeApp.questions_store(slug)` daje magazyn przebiegu), trasy `/_api/v1/questions*` i
 `/_api/v1/prototypes/<slug>/questions*`, strona `/_experts` i `/_experts/<slug>`; po stronie generatora `prototype question …` (`prototype.py`)

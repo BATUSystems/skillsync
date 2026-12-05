@@ -18,8 +18,9 @@ from adapter_replay import replay, replay_fixture  # noqa: E402
 from tmp_paths import child  # noqa: E402
 from test_skillsync_test_run import Base, CLI  # noqa: E402
 
-from skillsync_workflow import quality, test_adapters, test_reports, test_run  # noqa: E402
-from skillsync_workflow.test_adapters.dotnet import expand_cmd, program_name, vstest_command, vstest_info, vstest_options  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_reports, test_run  # noqa: E402
+from skillsync_workflow.testing.test_adapters.dotnet import expand_cmd, program_name, vstest_command, vstest_info, vstest_options  # noqa: E402
 
 FIXTURES = ar.FIXTURES
 NOCOLLECT = lambda argv, timeout=30: None   # noqa: E731

@@ -1,9 +1,9 @@
 ---
 title: "Rozwiązywanie configu maszyny, warstw, katalogów danych i listy projektów"
 tags: [skillsync, configuration, layers, library]
-paths: ['skillsync', 'skillsync_workflow/common.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
-source: "skillsync_workflow/layers.py: `config_path` (SKILLSYNC_CONFIG), `parse_machine_config` (klucze leakguard, nieznany klucz); skillsync_workflow/common.py (`workflow_config`); skillsync_workflow/prototype.py (zasoby z `LayerSet.skill_files`); spec zadania (poza rdzeniem) (K3, K11, Kontrakty „Config maszyny”, „Katalogi”); fakty F-G03 (katalogi per system); plan zadania (poza rdzeniem) (Wynik 2.3, 2.4)"
-verified: 2026-11-06
+paths: ['skillsync_workflow/common.py', 'skillsync_workflow/machine_config.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/prototype.py', 'skillsync-windows.ps1']
+source: "skillsync_workflow/machine_config.py: `config_path` (SKILLSYNC_CONFIG, strażnik SKILLSYNC_FORBID_REAL_CONFIG; `layers.config_path` deleguje tutaj); skillsync_workflow/layers.py: `parse_machine_config` (klucze leakguard, nieznany klucz); skillsync_workflow/common.py (`workflow_config`); skillsync_workflow/prototype.py (zasoby z `LayerSet.skill_files`); spec zadania (poza rdzeniem) (K3, K11, Kontrakty „Config maszyny”, „Katalogi”); fakty F-G03 (katalogi per system); plan zadania (poza rdzeniem) (Wynik 2.3, 2.4)"
+verified: 2026-12-04
 ---
 Reguła:
 - Config maszyny: `SKILLSYNC_CONFIG` (pusty = nieustawiony, jak w `config_path`; także w `prototype user`), inaczej `~/.config/skillsync/config.yaml`
@@ -81,6 +81,6 @@ komunikatu ani wyniku JSON; błąd składni YAML configu zastępuje komunikat og
 Config jest per maszyna (ścieżki, interpreter, warstwy), manifest per projekt. Jedyna ścieżka wyboru warstw to config
 maszyny i `layer_rules`; manifest nie może wskazać organizacji, bo repo projektu nie decyduje o swojej warstwie.
 
-Gdzie w kodzie: `skillsync_workflow/layers.py`: `config_path` (`SKILLSYNC_CONFIG`), `parse_machine_config` (klucze `leakguard`,
+Gdzie w kodzie: `skillsync_workflow/machine_config.py`: `config_path` (`SKILLSYNC_CONFIG`, strażnik `SKILLSYNC_FORBID_REAL_CONFIG`); `layers.config_path` i `cli.config_path` tylko delegują do niej. `skillsync_workflow/layers.py`: `parse_machine_config` (klucze `leakguard`,
 nieznany klucz = ostrzeżenie), `skillsync_workflow/common.py:workflow_config`, `skillsync_workflow/prototype.py:default_password`,
 `skillsync-windows.ps1` (czyta `SKILLSYNC_CONFIG`; config bez `layers` = exit 2 z instrukcją migracji).

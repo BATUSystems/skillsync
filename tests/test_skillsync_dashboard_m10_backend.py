@@ -2,7 +2,7 @@
 logi z limitem, ukryta (wykluczona) zakladka startowa.
 
 Wszystko na plikach w katalogu tymczasowym; stan Skillsync (`XDG_DATA_HOME`) przekierowany do niego. Atrapy bledow Windows: `PermissionError` z `os.replace`
-i `prototype_server._WINDOWS = True` (na Linuksie `retry_transient` inaczej nie ponawia)."""
+i `locks._WINDOWS = True` (na Linuksie `retry_transient` inaczej nie ponawia)."""
 from __future__ import annotations
 
 import builtins
@@ -27,7 +27,7 @@ from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import dashboard_token as token  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
-from skillsync_workflow import prototype_server  # noqa: E402
+from skillsync_workflow import locks  # noqa: E402
 from layers_helpers import home_env  # noqa: E402
 from tmp_paths import child  # noqa: E402
 
@@ -174,21 +174,21 @@ class WindowsRetries(Tmp):
         self.assertIsNotNone(path)
         replace, state = self.flaky_replace(2)
         tabs.append({"id": "b" * 12, "path": str(root / "w"), "token": "u" * 8})
-        with mock.patch.object(prototype_server, "_WINDOWS", True), mock.patch.object(os, "replace", replace):
+        with mock.patch.object(locks, "_WINDOWS", True), mock.patch.object(os, "replace", replace):
             self.assertTrue(token.refresh_tabs(root, 5181, tabs, pid=os.getpid()))
         self.assertEqual(state["calls"], 3)
         self.assertEqual([tab["id"] for tab in json.loads(path.read_text(encoding="utf-8"))["tabs"]], ["main", "b" * 12])
 
     def test_the_pin_is_replaced_after_two_refusals(self) -> None:
         replace, state = self.flaky_replace(2)
-        with mock.patch.object(prototype_server, "_WINDOWS", True), mock.patch.object(os, "replace", replace):
+        with mock.patch.object(locks, "_WINDOWS", True), mock.patch.object(os, "replace", replace):
             target = token.write_pin("c" * 16, "d" * 12, self.tmp / "x")
         self.assertEqual(state["calls"], 3)
         self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["path"], str(self.tmp / "x"))
 
     def test_a_refusal_that_lasts_is_raised_for_the_pin(self) -> None:
         replace, _state = self.flaky_replace(10 ** 6)
-        with mock.patch.object(prototype_server, "_WINDOWS", True), mock.patch.object(prototype_server, "TRANSIENT_RETRY_SECONDS", 0.05), \
+        with mock.patch.object(locks, "_WINDOWS", True), mock.patch.object(locks, "TRANSIENT_RETRY_SECONDS", 0.05), \
                 mock.patch.object(os, "replace", replace), self.assertRaises(PermissionError):
             token.write_pin("c" * 16, "d" * 12, self.tmp / "x")
 

@@ -239,8 +239,8 @@ EXCEPTIONS = [
     *_entries(_W + 'spec_snapshot.py', '_sources', 'quote', 'quoted-token', 'the message quotes the header token', 'Przebieg:'),
     *_entries(_W + 'status.py', '_progress', 'within', 'document-parser', 'regex of the steps section', '(?:Kroki|Steps)'),
     *_entries(_W + 'status.py', '<module>', 'within', 'document-parser', 'regex of an empty section', '(?:nie[ \\t]+dotyczy|not[ \\t]+applicable)'),
-    *_entries(_W + 'test_gate.py', 'run_of_plan', 'exact', 'quoted-token', 'the name of the header token in an error', 'Przebieg'),
-    *_entries(_W + 'test_run.py', 'register', 'quote', 'quoted-token', 'the help quotes the checkpoint segment', '"w toku"'),
+    *_entries(_W + 'testing/test_gate.py', 'run_of_plan', 'exact', 'quoted-token', 'the name of the header token in an error', 'Przebieg'),
+    *_entries(_W + 'testing/test_run.py', 'register', 'quote', 'quoted-token', 'the help quotes the checkpoint segment', '"w toku"'),
     *_entries(_W + 'plan_fresh.py', 'analyze', 'quote', 'quoted-token', 'checkpoint segments the person writes', '`zrobione:`', '`w toku:`'),
     *_entries(_W + 'plan_fresh.py', 'plan_findings', 'quote', 'quoted-token', 'checkpoint segment the person writes', '`w toku: <step> (review)`'),
     *_entries(_W + 'quality.py', 'plan_closure_findings', 'quote', 'quoted-token', 'the message quotes the header token', '`Przebieg:`'),
@@ -279,9 +279,9 @@ EXCEPTIONS = [
               'available: karta'),
     *_entries(_W + 'quality.py', '<module>', 'within', 'tool-output', 'regex of the summary of `dotnet test` in Polish',
               '(?:Total tests|\\S+ liczba test', '(?:Failed|Zako\\S+ niepowodzeniem)'),
-    *_entries(_W + 'test_adapters/dotnet.py', '<module>', 'exact', 'tool-output', 'outcome word of a localised `dotnet test`',
+    *_entries(_W + 'testing/test_adapters/dotnet.py', '<module>', 'exact', 'tool-output', 'outcome word of a localised `dotnet test`',
               'zakończone powodzeniem', 'zakończone niepowodzeniem', 'pominięto', 'pominięte'),
-    *_entries(_W + 'test_adapters/dotnet.py', '<module>', 'within', 'tool-output', 'regex of the output of a localised `dotnet test`',
+    *_entries(_W + 'testing/test_adapters/dotnet.py', '<module>', 'within', 'tool-output', 'regex of the output of a localised `dotnet test`',
               '(Error Message|Komunikat o błędzie)', '(Stack Trace|Ślad stosu|', '(Results File|Plik wynikowy):',
               '(Standard Output Messages|Standardowe komunikaty wyjściowe):?$'),
     *_entries(_W + 'leakguard.py', '<module>', 'exact', 'data', 'name of a path class (value of the rules and of the report)', 'instrukcje', 'inne'),
@@ -364,7 +364,7 @@ class StaticScan(unittest.TestCase):
 
     def test_the_scope_holds_the_core_the_script_and_the_hooks(self):
         names = {path.relative_to(ROOT).as_posix() for path in source_files()}
-        for name in ('skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/test_adapters/dotnet.py', 'library/hooks/guard-commands.py'):
+        for name in ('skillsync', 'skillsync_workflow/cli.py', 'skillsync_workflow/testing/test_adapters/dotnet.py', 'library/hooks/guard-commands.py'):
             self.assertIn(name, names)
 
     def test_no_polish_constant_outside_the_exceptions(self):

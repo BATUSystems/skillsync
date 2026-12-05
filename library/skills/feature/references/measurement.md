@@ -48,7 +48,10 @@ być bez `eta:` (od drugiej powtarzaj `eta:` z tym samym terminem), strona przes
 wyjęte z błędu szacunku). Szacunek bez kroków (spec, plan, review) znika z `czeka:`. Przy `zrobione:` kroku, który przekroczył szacunek o ponad 10 minut,
 dopisz jedną linię rozbieżności („szacunek 40 min, było 65 min, czekanie na użytkownika 15 min”); `skillsync dashboard metrics` liczy te same serie
 (`estimates[]`), a retrospektywa używa ich liczb ([retro-quality](retro-quality.md), wyzwalacz 8).
-Szacunek ma być uczciwy, nie optymistyczny: lepiej podać późniejszą godzinę i skończyć wcześniej.
+Szacunek ma być realny w obie strony, bez zapasu „na wszelki wypadek”: termin dużo za późny też jest błędem
+(progi: [retro-quality](retro-quality.md), wyzwalacz 8). Gdy `estimates[]` przebiegu ma już zakończone serie podobnych
+operacji, wyjdź od ich czasu rzeczywistego: po serii skończonej dużo przed terminem skróć następny podobny szacunek,
+po spóźnionej go wydłuż.
 
 ## Długie biegi podumysłów: `agent-run` i `review-round`
 
@@ -72,6 +75,8 @@ Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `
 
 Zapis samych `PASS` daje fałszywe „czysto”: narzędzie nie wykryje porażki bez rekordu.
 Checkpoint niewykonalny (brak CLI albo manifestu): `NOT_RUN` w „Wyniku” z powodem; w dispatch `REPORT BLOCKED`.
+
+Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md`.
 
 ## Pętla samodoskonalenia (przy zamknięciu, obowiązkowe)
 

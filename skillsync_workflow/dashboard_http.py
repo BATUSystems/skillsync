@@ -57,11 +57,12 @@ from . import feedback
 from . import dashboard_token
 from . import i18n
 from . import oserrors
-from . import test_events
+from .testing import test_events
 from . import stopsignal
 from . import status as status_core
-from .common import (WriteRefused, address_spans, emit, file_lines, is_html_field, load_layer_project, read_project, redact,
+from .common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,
                      visible_html_text)
+from .project_context import load_layer_project
 from .layers import LayerError
 from . import prototype_server as proto_engine
 from .prototype_server import LingeringCloseMixin, PrototypeServerError, SessionRoutesMixin

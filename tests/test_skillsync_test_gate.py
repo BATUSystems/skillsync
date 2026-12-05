@@ -11,7 +11,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import plan_phases, test_gate  # noqa: E402
+from skillsync_workflow import plan_phases  # noqa: E402
+from skillsync_workflow.testing import test_gate  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402

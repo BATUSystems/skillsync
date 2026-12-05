@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from cli_inprocess import skillsync_cli  # noqa: E402
 from layers_helpers import commit_file  # noqa: E402
 from skillsync_workflow import attribution, leakguard  # noqa: E402
 from layers_helpers import SKILL_TEXT  # noqa: E402
@@ -27,6 +28,8 @@ TRAILER = 'Co-Auth' + 'ored-By: Cla' + 'ude Sonnet 5.5 <' + ADDR + '>'
 CURSOR = 'Made ' + 'with Cur' + 'sor'
 SESSION = 'Cla' + 'ude-Ses' + 'sion: https://example.invalid/s/1'
 HUMAN = 'Co-Authored-By: Jan Kowalski <jan' + '@' + 'example.com>'
+# `Class.test` of the cases whose `attribution` calls go through the wrapper `skillsync` (the others run in the test process, see `cli_inprocess`)
+SUBPROCESS_ONLY = ('UserCommandTests.test_status_without_flags_writes_nothing',)
 SAMPLES = {
     'attr-claude-footer': FOOTER,
     'attr-ai-tool-footer': 'Gener' + 'ated by Cop' + 'ilot',
@@ -115,8 +118,6 @@ class RuleTests(unittest.TestCase):
 
 class UserCommandTests(unittest.TestCase):
     """`skillsync attribution`: explicit, opt-in write into the user settings; nothing else is touched."""
-    CLI = Path(__file__).resolve().parent.parent / 'skillsync'
-
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix='attr-home-'))
         self.addCleanup(shutil.rmtree, self.home, True)
@@ -124,7 +125,8 @@ class UserCommandTests(unittest.TestCase):
 
     def run_cli(self, *args):
         env = {**os.environ, 'HOME': str(self.home), 'USERPROFILE': str(self.home)}
-        return subprocess.run([sys.executable, str(self.CLI), 'attribution', *args], capture_output=True, text=True, timeout=30, env=env)
+        case = '.'.join(self.id().rsplit('.', 2)[-2:])
+        return skillsync_cli(['attribution', *args], env=env, timeout=30, subprocess_only=case in SUBPROCESS_ONLY)
 
     def test_status_without_flags_writes_nothing(self):
         result = self.run_cli()

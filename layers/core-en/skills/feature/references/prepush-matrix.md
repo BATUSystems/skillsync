@@ -40,6 +40,8 @@ Scope: the Windows and macOS machines are shared between projects, so the **full
 
 Rules for runs: stop test processes **only by your own PID** (or your own process group or `systemd-run` scope), never by a name pattern (`pkill -f`): on a shared station you would kill someone else's run. Parallel runs on one machine (e.g. Windows 3.11, 3.12 and 3.13 at once) get disjoint slices of test server ports (`SKILLSYNC_TEST_DASHBOARD_PORTS=<from>-<to>`), otherwise modules with a server give `WinError 10048` (port in use), which is not a product failure.
 
+Run modules given by name (also in your own driver) with `PYTHONPATH=tests <python> scripts/ci_run_modules.py <modules>`, not with `python -m unittest <names>`: a module that raises `unittest.SkipTest` at import then ends the whole process with a traceback and rc=1. The runner turns it into one skipped test, like `discover`, and writes the log in the `-v` format.
+
 ## Runs on a remote machine
 
 Lessons from matrix runs on remote machines (Windows, macOS):
@@ -52,14 +54,19 @@ Lessons from matrix runs on remote machines (Windows, macOS):
   looks like a product failure.
 - **A module list without shell aliases.** Collect the list of modules for a run with a command that an alias does not replace (`command ls`, an absolute path or a `glob` in a
   script): an alias with colors and icons inserts control codes into the list, and the run launches empty or wrong module names.
-- **Background start on macOS without `setsid`.** Standard macOS has no `setsid` command; start in the background with `nohup` with redirection and the PID written to a file, and
-  within a minute check that the process is alive and the log is growing.
+- **Background start on macOS without `setsid` and without an ignored SIGINT.** Standard macOS has no `setsid` command, and `command &` in a non-interactive shell
+  (also `nohup … &`) leaves SIGINT ignored, so the interrupt tests fail through no fault of the product. Keep the run in an open ssh session, and when it has to be
+  detached, start it through `perl` (`POSIX::setsid()`, `$SIG{INT}='DEFAULT'`, `exec`) with input and output redirected and the PID written to a file; within a
+  minute check that the process is alive and the log is growing.
+- **`PYTHONUTF8=1` on Windows.** Every test run on Windows, also a targeted one and one from your own script, sets `PYTHONUTF8=1` as `.github/workflows/ci.yml` does
+  (an empty value works like a missing variable). The script writes the value into the first lines of the log; check it before a long run, because without it a red
+  result may come from the environment, not from the code.
 
 CI monitor: do not iterate the `gh pr checks` result with a `for` loop over a variable (zsh does not split a variable into lines, the whole result is one element); use `gh pr checks <nr> --json name,state` (with `jq`) or `gh pr checks <nr> | while read -r line; do …; done`.
 
 After a heavy run on a shared resource (station, remote machine) check that the lock (`flock`, lease file) and the test processes are gone (`pgrep` by the recorded PIDs, `fuser`/`lsof` on the lock file, no listening ports from the pool), instead of trusting the run's declaration: only that releases the resource.
 
 Helper scripts live in the operations repo `skillsync-ops` (`tools/win-shard/`): `prepush.sh` (the Windows matrix and `check_skips` from one command),
-`runlike.sh`/`runlike.ps1` (Windows, an environment like the runner), `skips_union.py` and `apply_windows_baseline.py` (baseline from CI logs); the core has only
-`scripts/check_skips.py`. The step report lists
+`runlike.sh`/`runlike.ps1` (Windows, an environment like the runner), `skips_union.py` and `apply_windows_baseline.py` (baseline from CI logs); the core has
+`scripts/check_skips.py` and `scripts/ci_run_modules.py`. The step report lists
 the combinations with the result (PASS/FAIL/NOT_RUN), interpreter versions and commands.

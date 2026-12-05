@@ -50,7 +50,10 @@ the first line may omit `eta:` (from the second one repeat `eta:` with the same 
 it is then not taken out of the error of the estimate). An estimate without steps (spec, plan, review) disappears at `waiting:`. At `done:` of a step that exceeded the estimate
 by more than 10 minutes add one line of the discrepancy ("estimate 40 min, took 65 min, waiting for the user 15 min"); `skillsync dashboard metrics` counts the same series
 (`estimates[]`) and the retrospective uses their numbers ([retro-quality](retro-quality.md), trigger 8).
-The estimate should be honest, not optimistic: better to give a later time and finish earlier.
+The estimate should be realistic in both directions, without a reserve "just in case": a deadline far too late is also an error
+(thresholds: [retro-quality](retro-quality.md), trigger 8). When `estimates[]` of the run already has finished series of similar
+operations, start from their actual time: after a series that ended far before its deadline shorten the next similar estimate,
+after a late one lengthen it.
 
 ## Long runs of sub-agents: `agent-run` and `review-round`
 
@@ -74,6 +77,8 @@ The record is written by the orchestrator, not in parallel, after every step res
 
 Recording only `PASS` gives a false "clean": the tool does not detect a failure without a record.
 A checkpoint that cannot be made (no CLI or manifest): `NOT_RUN` in the "Result" with a reason; in dispatch `REPORT BLOCKED`.
+
+Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` accepts `--manifest <file>`, while `test-run` and `dashboard metrics` do not have this option and end with `BLOCKED`. In that case run the tests of the step directly, with the log as evidence (a `[T]` step is closed with `checkpoint --no-tests <reason>`), record the estimates in the "Result" as `NOT_RUN` with a reason, and add the deviation to `checkpoints.md`.
 
 ## Self-improvement loop (at closing, mandatory)
 

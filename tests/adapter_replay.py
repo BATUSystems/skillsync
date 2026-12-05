@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 FIXTURES = ROOT / 'tests' / 'fixtures' / 'test-runs'
 
-from skillsync_workflow import test_adapters  # noqa: E402
+from skillsync_workflow.testing import test_adapters  # noqa: E402
 
 
 class Recorder:
@@ -131,7 +131,7 @@ def audit(module_file):
 def replay_to_files(adapter_name, chunks, argv=None, tool=None, exit_code=0, reports=(), collect=None):
     """Like `replay`, but through the real event writer in a temporary run directory; returns `(events, tree)` where `tree` lists every file created."""
     import tempfile
-    from skillsync_workflow import test_events as ev
+    from skillsync_workflow.testing import test_events as ev
     with tempfile.TemporaryDirectory(prefix='adapter-replay-') as tmp:
         root = Path(tmp)
         path, _ = ev.new_attempt(root, 'R1', 'F1.1')
