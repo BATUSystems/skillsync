@@ -256,6 +256,58 @@ class MergeModules(unittest.TestCase):
         self.assertIn('import: tests.test_skillsync_prototype_server -> skillsync_workflow.prototype_server -> skillsync_workflow.locks',
                       found.get('tests.test_skillsync_prototype_server', []))
 
+    def bare_script_selection(self, files, change=None, delete=()):
+        self.repo.write(files)
+        base = self.repo.commit('scripts')
+        for name in delete:
+            descend(self.repo.dir, name).unlink()
+        self.repo.write(change or {})
+        self.repo.commit('change')
+        code, result, err = self.repo.select(base)
+        self.assertEqual(code, 0, err)
+        return modules(result)
+
+    def test_a_script_imported_by_a_bare_name_is_a_dependency(self):
+        """The tests put `scripts/` on `sys.path` and write `import <script>`: also inside a function, with `from`, and through another script."""
+        cases = {'top': ({}, 'import tool\n', 'tool'), 'function': ({}, 'def test():\n    import tool\n', 'tool'),
+                 'from': ({}, 'from tool import X\n', 'tool'),
+                 'through a script': ({'scripts/outer.py': 'import tool\n'}, 'import outer\n', 'outer -> scripts.tool')}
+        for name, (extra, source, trail) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                found = self.bare_script_selection(dict(extra, **{'scripts/tool.py': 'X = 1\n', 'tests/test_skillsync_tool.py': source}),
+                                                   {'scripts/tool.py': 'X = 2\n'})
+                chain = trail if name == 'through a script' else 'tool'
+                self.assertEqual(found.get('tests.test_skillsync_tool'), [f'import: tests.test_skillsync_tool -> scripts.{chain}'])
+                self.assertNotIn('tests.test_skillsync_unrelated', found)
+
+    def test_a_deleted_script_imported_by_a_bare_name_selects_the_test(self):
+        found = self.bare_script_selection({'scripts/tool.py': 'X = 1\n', 'tests/test_skillsync_tool.py': 'import tool\n'},
+                                           delete=('scripts/tool.py',))
+        self.assertEqual(found.get('tests.test_skillsync_tool'), ['import: tests.test_skillsync_tool imports deleted tool'])
+
+    def test_a_bare_name_that_is_both_a_helper_and_a_script_depends_on_both(self):
+        files = {'tests/shared.py': 'X = 1\n', 'scripts/shared.py': 'X = 1\n', 'tests/test_skillsync_shared.py': 'import shared\n'}
+        for changed, module in (('tests/shared.py', 'tests.shared'), ('scripts/shared.py', 'scripts.shared')):
+            with self.subTest(changed):
+                self.setUp()
+                found = self.bare_script_selection(files, {changed: 'X = 2\n'})
+                self.assertEqual(found.get('tests.test_skillsync_shared'), [f'import: tests.test_skillsync_shared -> {module}'])
+
+    def test_a_bare_name_of_a_product_module_is_no_dependency(self):
+        found = self.bare_script_selection({'tests/test_skillsync_tool.py': 'import status\n'}, {'skillsync_workflow/status.py': 'VALUE = 2\n'})
+        self.assertNotIn('tests.test_skillsync_tool', found)
+
+    def test_the_real_tests_follow_the_scripts_they_import(self):
+        """The real checkout, one script changed at a time: these tests import it by a bare name and no other rule selects them."""
+        for script, test in (('check_release', 'install_ps1'), ('check_skips', 'ci_run_modules'), ('check_wheel', 'adapter_contract'),
+                             ('import_graph', 'merge_modules'), ('merge_modules', 'platform_sensitive')):
+            with self.subTest(script), mock.patch.object(merge_modules, 'changed_files', return_value={f'scripts/{script}.py': 'M'}), \
+                    mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
+                found = modules(merge_modules.select(ROOT, 'base', 'head'))
+                reasons = found.get('tests.test_skillsync_' + test, [])
+                self.assertTrue(any(r.startswith('import:') and script in r for r in reasons), reasons)
+
     def test_new_output_field_selects_test_reading_expected_fixtures(self):
         self.repo.write({'skillsync_workflow/delivery.py': "def out():\n    return {'mode': 'pr', 'commits': []}\n"})
         self.repo.commit()
@@ -858,6 +910,14 @@ class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
     def test_a_script_imported_by_a_bare_name(self):
         self.setup_test('import tool\n', files={'scripts/tool.py': 'X = 1\n'})
         self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{'scripts/tool.py': 'X = 2\n'}))), 'outside-product')
+
+    def test_a_test_selected_only_for_a_script_is_kept(self):
+        """The map records no script: a change of a script alone, imported by a bare name directly or through another script, drops nothing."""
+        for name, extra, source in (('direct', {}, 'import tool\n'), ('through a script', {'scripts/outer.py': 'import tool\n'}, 'import outer\n')):
+            with self.subTest(name):
+                self.setUp()
+                self.setup_test(source, files=dict(extra, **{'scripts/tool.py': 'X = 1\n'}))
+                self.assert_kept(self.selection(self.change({'scripts/tool.py': 'X = 2\n'})), 'outside-product')
 
     def test_a_script_that_leads_to_a_changed_module(self):
         for source in ('from skillsync_workflow import status\n', "X = lazy_module('skillsync_workflow.status')\n"):

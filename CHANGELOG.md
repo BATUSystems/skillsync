@@ -69,6 +69,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
 - **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
   that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
   large project on Windows looked as if it had no open plan. Run `skillsync link` to refresh the copy of the hook.
