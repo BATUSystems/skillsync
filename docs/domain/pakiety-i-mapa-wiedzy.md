@@ -2,7 +2,7 @@
 title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet"
 tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
 source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-05 (po M1)"
-verified: 2026-12-04
+verified: 2026-12-05
 ---
 # Pakiety rdzenia, mapa wiedzy i budżety per pakiet
 

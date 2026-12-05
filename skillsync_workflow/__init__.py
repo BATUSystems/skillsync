@@ -28,18 +28,26 @@ class _OldNames:
         return f"{__name__}.testing.{rest}"
 
     def find_spec(self, fullname, path=None, target=None):
-        if self.new_name(fullname) is None:
+        """The target loads here, before the empty module of the old name appears in `sys.modules` (another thread would take that one
+        and miss its names). A missing target gives None, so the old name is missing like any other."""
+        new = self.new_name(fullname)
+        if new is None:
             return None
+        from importlib import import_module
         from importlib.machinery import ModuleSpec
-        return ModuleSpec(fullname, self)
+        try:
+            module = import_module(new)
+        except ModuleNotFoundError as error:
+            if error.name != new:   # the module exists and one of ITS imports is missing
+                raise
+            return None
+        return ModuleSpec(fullname, self, loader_state=module)
 
     def create_module(self, spec):
         return None   # an empty module of the old name, replaced below: returning the target here would overwrite its `__spec__`
 
     def exec_module(self, module):
-        from importlib import import_module
-        old = module.__name__
-        sys.modules[old] = import_module(self.new_name(old))
+        sys.modules[module.__name__] = module.__spec__.loader_state
 
 
 sys.meta_path.insert(0, _OldNames())

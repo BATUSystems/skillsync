@@ -119,7 +119,10 @@ class SameModule(Interpreter):
         for name in (MOVED_PACKAGE, f'{MOVED_PACKAGE}.tap'):
             for old_first in (True, False):
                 with self.subTest(name=name, old_first=old_first):
-                    self.run_code(identity_code(name, old_first) + 'assert "testing" in first.__file__, first.__file__\n', root=root)
+                    inside = (f'from pathlib import Path\n'
+                              f'home = Path({str(root / PACKAGE / "testing" / MOVED_PACKAGE)!r}).resolve()\n'
+                              f'assert home in Path(first.__file__).resolve().parents, first.__file__\n')
+                    self.run_code(identity_code(name, old_first) + inside, root=root)
 
     def test_a_patch_through_the_old_name_is_seen_through_the_new_one(self):
         self.run_code('from unittest import mock\n'
@@ -153,6 +156,36 @@ class SameModule(Interpreter):
                       '    except ModuleNotFoundError:\n'
                       '        continue\n'
                       '    raise AssertionError(name)\n')
+
+    def test_a_lookup_of_a_missing_old_name_says_that_it_is_missing(self):
+        self.run_code('import importlib.util\n'
+                      'name = "skillsync_workflow.test_adapters.nosuch"\n'
+                      'assert importlib.util.find_spec(name) is None\n'
+                      'try:\n'
+                      '    importlib.import_module(name)\n'
+                      'except ModuleNotFoundError as error:\n'
+                      '    assert error.name == name, error.name\n'
+                      'else:\n'
+                      '    raise AssertionError(name)\n')
+
+    def test_a_second_thread_never_sees_the_empty_module_of_the_old_name(self):
+        """The target loads before the old name appears in `sys.modules`: a thread that imports meanwhile waits and gets the names."""
+        root = self.copy_of_the_package({'skillsync_workflow/testing/test_adapters/zz_slow.py': 'import time\ntime.sleep(1)\nREADY = True\n'})
+        self.run_code('import threading, time\n'
+                      'import skillsync_workflow.testing.test_adapters\n'
+                      'failed = []\n'
+                      'def use():\n'
+                      '    try:\n'
+                      '        from skillsync_workflow.test_adapters.zz_slow import READY\n'
+                      '    except Exception as error:\n'
+                      '        failed.append(repr(error))\n'
+                      'threads = [threading.Thread(target=use), threading.Thread(target=use)]\n'
+                      'threads[0].start()\n'
+                      'time.sleep(0.3)\n'
+                      'threads[1].start()\n'
+                      'for thread in threads:\n'
+                      '    thread.join()\n'
+                      'assert failed == [], failed\n', root=root)
 
     def test_importing_the_package_loads_nothing_of_testing(self):
         self.run_code('import sys\nimport skillsync_workflow\n'

@@ -225,7 +225,7 @@ Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` 
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel]`, zob. „Jądro bez zależności w górę”.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, testing]`, zob. „Jądro bez zależności w górę”.
 - `compat`: zamknięta lista wyjątków, po jednym na krawędź w górę; zob. „Wyjątki zgodności (`compat`)”.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
@@ -243,8 +243,8 @@ Krawędź i flaga `lazy`:
 
 Nierozpoznane importy dynamiczne: wywołanie z nazwą ze zmiennej, albo z nazwą wewnątrz pakietu, która nie jest modułem, nie daje krawędzi
 i trafia do `unresolved` (plik, linia, wyrażenie) oraz do sekcji „Unresolved dynamic imports” streszczenia. Wywołania z nazwą spoza
-`skillsync_workflow` są pomijane. Lista nie zmienia kodu wyjścia. Dziś trzy wpisy: dispatcher `__init__.py`, `lazymod.py`
-i wykrywanie adapterów w `testing/test_adapters/__init__.py`.
+`skillsync_workflow` są pomijane. Lista nie zmienia kodu wyjścia. Dziś cztery wpisy: w `__init__.py` dispatcher
+i alias starych nazw, `lazymod.py` oraz wykrywanie adapterów w `testing/test_adapters/__init__.py`.
 
 Test `test_skillsync_package_knowledge` (w `GUARDS`) czerwony:
 
@@ -279,8 +279,9 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `co
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis,
-`common` → `project_context`, dla `common.__getattr__` (nazwy `load_layer_project` i `as_layerset`); wyjątek znika w 2.7.0 razem z re-eksportem.
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: dwa wpisy.
+`common` → `project_context`, dla `common.__getattr__` (nazwy `load_layer_project` i `as_layerset`), znika w 2.7.0 razem z re-eksportem.
+`testing.test_run` → `dashboard`, dla leniwych czytników `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`), znika w 2.7.0 (M1-CPLINES).
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.

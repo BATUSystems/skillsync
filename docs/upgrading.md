@@ -61,7 +61,7 @@ cztery rzeczy: zatrzymać działające procesy, zainstalować, uruchomić je pon
    oraz `prototype_server.FileLock`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`, `retry_transient` i `LOCK_TIMEOUT`.
 5. **Stare nazwy modułów testów działają do 2.7.x włącznie.** Moduły `test_run`, `test_gate`, `test_events`, `test_reports` i
    `test_adapters` leżą w `skillsync_workflow/testing/`. Import ze starą nazwą (`skillsync_workflow.test_run` itd.) daje ten sam
-   obiekt co nowa nazwa (`skillsync_workflow.testing.test_run`). Stare nazwy zostaną usunięte najwcześniej w 2.8.0, więc od 2.8.0
+   obiekt co nowa nazwa (`skillsync_workflow.testing.test_run`). Stare nazwy zostaną usunięte najwcześniej w 2.8.0, więc przed przejściem na 2.8.0
    skrypty i własne narzędzia trzeba przepiąć na `skillsync_workflow.testing`. Ten punkt nie wymaga działania przed
    aktualizacją do 2.6.0.
 
