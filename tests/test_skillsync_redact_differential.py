@@ -5,6 +5,7 @@ copy from before the speed-up (`perfpy_reference`), plus the contract of `common
 
 Keys, values and addresses are composed at run time: no literal that looks like a secret stands in this file.
 """
+import contextvars
 import os
 import random
 import sys
@@ -281,6 +282,14 @@ class SieveMutantsAreSeen(unittest.TestCase):
             with self.subTest(mutant=name):
                 self.assertGreater(self.differences(lambda text, secrets, change=change: sieved(text, secrets, **change)), 0)
 
+    def test_the_patterns_behind_the_sieves_are_the_ones_the_sieves_were_written_for(self):
+        """A sieve states what every match of its pattern holds. A changed pattern fails here: check its sieve in `common._mask_text`,
+        extend the corpus, then change the reference."""
+        for name in ('URL_CREDENTIALS', 'AUTHORIZATION', 'BEARER', 'SECRET_KEY_VALUE'):
+            with self.subTest(pattern=name):
+                product, frozen = getattr(common, '_' + name), getattr(reference, name)
+                self.assertEqual((product.pattern, product.flags), (frozen.pattern, frozen.flags))
+
     def test_the_comparison_of_the_product_fails_when_a_substitution_of_the_reference_is_weakened(self):
         """The product against a weakened reference: each of the four substitutions (and the short pairs) is seen by the comparison."""
         never = mock.Mock(sub=lambda replacement, text: text)
@@ -294,7 +303,6 @@ class SieveMutantsAreSeen(unittest.TestCase):
             self.assertTrue(any(common._mask_text(text, []) != reference.mask_text(text, []) for text, _ in self.expected))
 
 
-@unittest.skipUnless(hasattr(common, 'secrets_scope'), 'common.secrets_scope does not exist yet (CORE-2700-PERFPY P4)')
 class SecretsScopeTest(unittest.TestCase):
     """Contract of `common.secrets_scope()`: `redact` uses the environment secrets read at entry; everything else reads them fresh."""
 
@@ -378,6 +386,39 @@ class SecretsScopeTest(unittest.TestCase):
             thread.join(30)
             self.assertFalse(self.masked(self.LATE))
         self.assertEqual((errors, results), ([], ['a [REDACTED] b']))
+
+    def test_a_thread_that_inherits_the_context_reads_fresh(self):
+        """What `-X thread_inherit_context` and the free-threaded build do by themselves, done here by hand."""
+        results = []
+        with common.secrets_scope():
+            self.set_late()
+            context = contextvars.copy_context()
+            thread = threading.Thread(target=context.run, args=(lambda: results.append(common.redact(f'a {self.LATE} b')),))
+            thread.start()
+            thread.join(30)
+        self.assertEqual(results, ['a [REDACTED] b'])
+
+    def test_a_context_copied_inside_reads_fresh_after_the_exit(self):
+        with common.secrets_scope():
+            context = contextvars.copy_context()
+        self.set_late()
+        self.assertEqual(context.run(common.redact, f'a {self.LATE} b'), 'a [REDACTED] b')
+
+    def test_the_outer_scope_goes_on_after_the_inner_one(self):
+        with common.secrets_scope():
+            self.set_late()
+            with common.secrets_scope():
+                self.assertTrue(self.masked(self.LATE))
+            self.assertFalse(self.masked(self.LATE))
+
+    def test_scopes_closed_out_of_order_do_not_stay_open(self):
+        first, second = common.secrets_scope(), common.secrets_scope()
+        first.__enter__()
+        second.__enter__()
+        first.__exit__(None, None, None)
+        second.__exit__(None, None, None)
+        self.set_late()
+        self.assertTrue(self.masked(self.LATE))
 
     def test_pattern_masking_works_inside(self):
         with common.secrets_scope():

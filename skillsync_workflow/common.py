@@ -1,5 +1,8 @@
 """Shared local workflow configuration and report helpers."""
+from _thread import get_ident
 from bisect import bisect_left
+from contextlib import contextmanager
+from contextvars import ContextVar
 import copy
 import errno
 import fnmatch
@@ -518,7 +521,7 @@ _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so), with the variants for Windows line ends; read at each `redact` call."""
+    """The secrets of the environment (8+ characters, a name that says so), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
     found = []
     for name, secret in os.environ.items():
         if (len(secret) >= SECRET_MIN_LENGTH and environment_name(name) and name.upper() != 'PWD'   # the working directory
@@ -599,12 +602,34 @@ class WriteRefused(Exception):
     """A `before_write` callback of a writer said no, under the lock of the write: nothing was written."""
 
 
+# `[thread, secrets]` of the open `secrets_scope`, or None. The thread is kept because a Python that lets a new thread inherit the context of
+# its parent (`-X thread_inherit_context`, the default of the free-threaded build) must not hand the old list to it.
+_SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
+
+
+@contextmanager
+def secrets_scope():
+    """`redact` inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
+    once and ends; never around a long running process (a server), which must mask a secret set while it runs, and never around a `yield` or
+    an `await`. The list is dropped at the exit, so a copy of the context kept from inside reads the environment again."""
+    scope = [get_ident(), _environment_secrets()]
+    token = _SECRETS_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        scope[1] = None
+        _SECRETS_SCOPE.reset(token)
+
+
 def redact(value, _key=False):
     """Masks secrets in strings. A secret from the environment is substituted only when it has 8+ characters, in keys and
     in text alike (D6): a short value (the Windows runner has one equal to `root`) must not rename structural keys or
     ordinary words. Pattern-based masking (URL credentials, `Authorization`, `password=`...) has no length floor.
-    The environment is read once per call, not once per string (a tree of thousands of strings, the `tests` of the status)."""
-    return _redact(value, _environment_secrets())
+    The environment is read once per call, not once per string (a tree of thousands of strings, the `tests` of the status); inside
+    `secrets_scope` it is not read again."""
+    scope = _SECRETS_SCOPE.get()
+    secrets = scope[1] if scope is not None and scope[0] == get_ident() else None
+    return _redact(value, _environment_secrets() if secrets is None else secrets)
 
 
 def write_all(fd, data):
@@ -714,12 +739,26 @@ def _without_format_characters(text):
 
 
 def _mask_text(text, secrets):
+    """Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
+
+    The words of the sieves are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`.
+    No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` does not give `i` for them. The sieves read the
+    text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
+    The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
     for secret in secrets:
         text = text.replace(secret, '[REDACTED]')
-    text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
-    text = _AUTHORIZATION.sub(r'\1[REDACTED]', text)
-    text = _BEARER.sub(r'\1[REDACTED]', text)
-    return _mask_short_pairs(_SECRET_KEY_VALUE.sub(_mask_value, text))
+    if '://' in text and '@' in text:
+        text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
+    folded = text.casefold()   # needed by the `Bearer` sieve also without a delimiter
+    delimited = ':' in text or '=' in text
+    if delimited and 'author' in folded:
+        text = _AUTHORIZATION.sub(r'\1[REDACTED]', text)
+    if 'bearer' in folded:
+        text = _BEARER.sub(r'\1[REDACTED]', text)
+    # every key of `_SECRET_KEY_VALUE` holds one of these words (a new key there needs its word here)
+    if delimited and ('passw' in folded or 'token' in folded or 'secret' in folded or 'key' in folded):
+        text = _SECRET_KEY_VALUE.sub(_mask_value, text)
+    return _mask_short_pairs(text)
 
 
 def _mask_short_pairs(text):
