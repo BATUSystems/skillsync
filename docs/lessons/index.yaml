@@ -448,3 +448,7 @@ lessons:
     title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
     tags: [skillsync, python, windows, time, files, o_excl]
     paths: ['skillsync_workflow/dashboard_detach.py', 'tests/test_skillsync_dashboard_detach.py']
+  - path: mapa-ladowan-zysk-i-slepe-plamy.md
+    title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
+    tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
+    paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
