@@ -14,6 +14,7 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`); `load_layer_project` i `as_layerset` oddaje leniwie przez `__getattr__` (przestarzałe, do 2.7.0) |
 | `skillsync_workflow/machine_config.py` | jądro: ścieżka configu maszyny (`config_path`, strażnik `SKILLSYNC_FORBID_REAL_CONFIG`), `LayerError` i wspólna flaga `--layer` (`add_layer_argument`); tylko biblioteka standardowa |
 | `skillsync_workflow/locks.py` | jądro: `FileLock`, `retry_transient`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`; tylko biblioteka standardowa, składnia Pythona 3.8; źródło bloku, który serwer prototypów ma w kopii samodzielnej ([development](development.md#blok-generowany-blokad)) |
+| `skillsync_workflow/checkpoint_log.py` | jądro: czytniki dziennika `checkpoints.md` (wpisy, niewczytane linie, id kroków); używają ich `test-run` i strona statusu |
 | `skillsync_workflow/project_context.py` | generator: projekt z jego warstwami, `load_layer_project` (manifest + `LayerSet`) i `as_layerset` |
 | `skillsync_workflow/dashboard.py` | stan projektu jako kontrakt JSON `schema: 1` (`dashboard show`, `dashboard metrics`) i polecenia `dashboard`; tylko odczyt, bez zapisu zgód; kontrakt: [dashboard-contract](dashboard-contract.md) |
 | `skillsync_workflow/plan_format.py`, `data/plan-template.{pl,en}.md` | reguły formatu planu F1–F6 jako czysta funkcja (tekst → lista naruszeń, na tych samych parserach co strona statusu) i szablony `plan new`; komendy [plan new i plan check](cli.md#plan-new-i-plan-check) |
@@ -41,7 +42,7 @@ Moduły `skillsync_workflow` są przypisane do pakietów logicznych w `scripts/p
 import niżej to krawędź łamiąca, którą raportuje `scripts/import_graph.py`.
 
 Pakiet `testing` ma fizyczny podkatalog `skillsync_workflow/testing/` i twardą granicę (`strict` w `scripts/packages.yaml`).
-Jedyny wyjątek to wpis `compat` `testing.test_run` → `dashboard` (leniwy import czytników `checkpoints.md`), obowiązujący do 2.7.0.
+Pakiet nie ma wyjątków `compat`: czytniki `checkpoints.md` (`checkpoint_log.py`) leżą w jądrze, więc `test-run` nie sięga do strony statusu.
 
 - Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
   (kod `1` przy krawędzi). Jedyny wyjątek to wpis `compat` w mapie: `common` → `project_context`, odroczony import w `common.__getattr__`.

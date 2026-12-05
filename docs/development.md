@@ -267,7 +267,7 @@ Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph
 
 ### Jądro bez zależności w górę (`strict`)
 
-Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
+Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
 `limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
 `storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie, poza wpisem `compat`.
 
@@ -282,9 +282,8 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `co
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: dwa wpisy.
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis.
 `common` → `project_context`, dla `common.__getattr__` (nazwy `load_layer_project` i `as_layerset`), znika w 2.7.0 razem z re-eksportem.
-`testing.test_run` → `dashboard`, dla leniwych czytników `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`), znika w 2.7.0 (M1-CPLINES).
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.

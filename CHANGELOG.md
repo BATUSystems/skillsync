@@ -22,6 +22,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Added
 
+- For developers: the readers of `checkpoints.md` moved from the status page module to the kernel module
+  `skillsync_workflow/checkpoint_log.py`, so `test-run` no longer loads the status page and the exception from the package
+  boundaries is gone. The old names in `dashboard` keep working; behaviour is unchanged.
 - **`test-run --manifest <file>`**: `test-run` (also with `--import`) takes the project manifest from outside the repository, as `checkpoint` does. Before, a project without `.github/.skillsync.yaml` ended with `BLOCKED: Missing manifest`.
 - **`checkpoint` warns `tests-gate-not-applied`** when a `PASS` is recorded in a run that no readable plan in `docs/plans` names: the gate of the `[T]` steps checks nothing there and used to say nothing. A warning only; the exit code and the stored record are unchanged. Runs without a plan get the line at every `PASS`.
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a

@@ -191,8 +191,10 @@ EXCEPTIONS = [
               'value of `run.parseWarnings[].segment`, part of the status contract (docs/dashboard-contract.md)', 'raport', 'w toku', 'zrobione'),
 
     # readers of documents written by people, in Polish or in English
+    *_entries(_W + 'checkpoint_log.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
+              'w\\s+toku\\s*:?', '\\s+(?:i|oraz)\\s+'),
     *_entries(_W + 'dashboard.py', '<module>', 'within', 'document-parser', 'regex of the checkpoint, plan or spec lines',
-              'w\\s+toku\\s*:?', '\\s+(?:i|oraz)\\s+', '(?:czeka|waiting)\\s*:', '(?:trwa|running|ongoing)',
+              '(?:czeka|waiting)\\s*:', '(?:trwa|running|ongoing)',
               '(?:kto|who)\\s*:', '(?:czeka\\s+na|waiting\\s+for)', '(?:Pytania otwarte|Open questions)', 'przyj[eę]te|assumed',
               '(?P<name>Progress|Kroki|Steps)'),
     *_entries(_W + 'dashboard.py', '<module>', 'exact', 'document-parser', 'value a person writes in a checkpoint, a table or `(kto: ...)`',

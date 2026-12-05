@@ -25,6 +25,7 @@ import time
 import weakref
 from pathlib import Path
 
+from ..checkpoint_log import ids_in_progress, parse_checkpoints
 from ..common import read_project
 from ..fsutil import isabs
 from ..quality import _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
@@ -412,7 +413,6 @@ def resolve_step(root, run_id, explicit):
     are in progress (the caller must pass `--step`: parallel sub-minds, no guessing); else `(None, 'none')`."""
     if explicit:
         return _slug(explicit, '--step'), 'flag'
-    from ..dashboard import ids_in_progress, parse_checkpoints   # local: the status page module is a heavy import
     path = Path(root) / '.skillsync' / 'runs' / run_id / 'checkpoints.md'
     try:
         if path.is_symlink() or not path.is_file():
