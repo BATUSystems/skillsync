@@ -65,7 +65,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Changed
 
 - **Faster `leakcheck` and masking:** the rules of the secret scanner are chosen once per file and a line is searched before its matches are
-  listed; each masking pattern runs only when the text holds what its matches need; `status` and `dashboard show` read the environment secrets once per run (a running status page server reads them at every request, as before).
+  listed; each masking pattern runs only when the text holds what its matches need; `status` and `dashboard show` read the environment secrets once per run (a running Cockpit server reads them at every request, as before).
   Findings, masked text, formats and exit codes are unchanged.
 - **YAML is read with libyaml** when PyYAML has it; wherever libyaml could read a text differently, and after any libyaml error, the pure
   loader reads it, so values and error messages stay as before. `SKILLSYNC_YAML_PURE=1` forces the pure loader everywhere. One known

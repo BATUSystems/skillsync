@@ -295,6 +295,15 @@ class OpenPlanIsCheap(Fixture):
         self.assertIsNone(common._SECRETS_SCOPE.get())
 
 
+class ActStepsNeedNoCockpit(unittest.TestCase):
+    def test_a_finished_plan_is_judged_without_loading_the_dashboard_module(self):
+        code = ('import sys; from skillsync_workflow import status; '
+                "done = status.finished_work('## Progress\\n- [x] F1 akt I: spec\\n- [x] F2 code\\n'); "
+                "print(done, 'skillsync_workflow.dashboard' in sys.modules)")
+        result = subprocess.run([sys.executable, '-c', code], cwd=str(CLI.parent), capture_output=True, text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stdout.split()), (0, ['True', 'False']), result.stderr)
+
+
 class ClosedStatuses(unittest.TestCase):
     def test_the_command_and_the_hook_agree_on_the_closed_plan_statuses(self):
         self.assertEqual(set(status.CLOSED_PLAN_STATUSES), load_hook().CLOSED & set(status.PLAN_STATUSES))

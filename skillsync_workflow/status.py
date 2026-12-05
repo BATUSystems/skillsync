@@ -88,8 +88,8 @@ def _progress(text):
 @functools.lru_cache(maxsize=None)
 def _act_step():
     """A Progress item (without `**`, trimmed) that describes act I or II of the pipeline, not the work of the plan. The step id is the
-    grammar of the status page (imported late: `dashboard` imports this module)."""
-    from .dashboard import STEP_ID
+    grammar of the run log, kept in the kernel."""
+    from .checkpoint_log import STEP_ID
     return re.compile(rf'^(?:(?:{STEP_ID})(?:[ \t]*[:.—–-])?[ \t]+)?(?i:akt|act)[ \t]+I{{1,2}}(?=$|[ \t]*[:(])|^A-I{{1,2}}(?=$|[ \t:(])')
 
 
