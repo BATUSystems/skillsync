@@ -25,8 +25,6 @@ from skillsync_workflow.common import YAML_C_DEPTH_LIMIT, _yaml_depth_bound, loa
 
 HAS_LIBYAML = hasattr(yaml, 'CSafeLoader')
 SKIPPED_DIRS = {'.git', '.skillsync', 'node_modules', '__pycache__', '.venv'}
-# Files that still call `yaml.safe_load` themselves: they are converted after the dashboard branch is merged.
-NOT_YET_CONVERTED = ('dashboard_listen.py',)
 
 
 def canon(value, seen):
@@ -438,8 +436,6 @@ class OneReaderTests(unittest.TestCase):
     def test_no_product_module_calls_safe_load_itself(self):
         found = []
         for path in sorted((ROOT / 'skillsync_workflow').rglob('*.py')):
-            if any(path.match(pattern) for pattern in NOT_YET_CONVERTED):
-                continue
             for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
                 name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
                 imported = [alias.name for alias in node.names] if isinstance(node, ast.ImportFrom) and node.module == 'yaml' else []

@@ -24,7 +24,7 @@ import time
 import yaml
 
 from . import __version__
-from .common import _environment_secrets, add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
+from .common import _environment_secrets, add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact, secrets_scope
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -3186,16 +3186,17 @@ def build_metrics(root, run_id, plan=None):
 # --------------------------------------------------------------------------- CLI
 
 def _cmd_show(args):
-    manifest_for_mask = {}
-    try:
-        root, manifest = read_project(args.path)
-        manifest_for_mask = manifest
-        lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
-        report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
-    return code
+    with secrets_scope():   # one command that ends; the server calls `build_status` and `finalize_show` itself and reads the environment fresh
+        manifest_for_mask = {}
+        try:
+            root, manifest = read_project(args.path)
+            manifest_for_mask = manifest
+            lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
+            report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
+        print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
+        return code
 
 
 def _cmd_metrics(args):

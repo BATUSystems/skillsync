@@ -3,8 +3,9 @@
 `--open-plan` (CORE-2700-PERFPY, K5/D4/D5) answers with the first open plan only: what the hook takes from it must equal what it takes from
 the full report (differential cases), it starts no process outside `linkage`, reads no specs, FRD files or claims and one run record.
 The hook falls back to the full `status` with an older CLI. Both forms read the environment secrets once per call
-(`common.secrets_scope`) and close the scope also after an error."""
+(`common.secrets_scope`) and close the scope also after an error. `dashboard show` does the same; the server never opens the scope."""
 import argparse
+import ast
 import contextlib
 import importlib.util
 import io
@@ -20,7 +21,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow import common, milestone_cli, milestone_source, status  # noqa: E402
+from skillsync_workflow import common, dashboard, milestone_cli, milestone_source, status  # noqa: E402
 from skillsync_workflow.testing import test_gate  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
@@ -434,6 +435,70 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             with self.assertRaises(RuntimeError):
                 self.run_status()
         self.assertIsNone(common._SECRETS_SCOPE.get())
+
+
+class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
+    """`dashboard show` is one command and opens the scope; the server never does, so a secret set while it runs is masked."""
+
+    def setUp(self):
+        super().setUp()
+        self.secret = '-'.join(('value', 'of', 'the', 'environment', 'secret'))
+        environ = mock.patch.dict(os.environ, {'DEPLOY_TOKEN': self.secret})
+        environ.start()
+        self.addCleanup(environ.stop)
+        self.write('docs/plans/2026-01-01-x.md', f'# Plan {self.secret}\n\nStatus: draft\n')
+
+    counted_reads = StatusReadsTheEnvironmentSecretsOnce.counted_reads
+
+    def show(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = dashboard._cmd_show(SimpleNamespace(path=str(self.root), plan=None, language=None))
+        return code, out.getvalue()
+
+    def test_one_read_per_call_and_no_open_scope_after_the_return(self):
+        with self.counted_reads() as spy:
+            for call in (1, 2):
+                code, text = self.show()
+                self.assertEqual(code, 0, text)
+                self.assertEqual(spy.call_count, call)
+                self.assertIsNone(common._SECRETS_SCOPE.get())
+        self.assertIn('[REDACTED]', text)
+        self.assertNotIn(self.secret, text)
+
+    def test_a_blocked_report_and_an_unexpected_error_close_the_scope(self):
+        with mock.patch.object(dashboard, 'build_status', side_effect=ValueError(self.secret)):
+            code, text = self.show()
+        self.assertEqual((code, json.loads(text)['status']), (2, 'BLOCKED'), text)
+        self.assertNotIn(self.secret, text)
+        self.assertIsNone(common._SECRETS_SCOPE.get())
+        with mock.patch.object(dashboard, 'build_status', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self.show()
+        self.assertIsNone(common._SECRETS_SCOPE.get())
+
+    def test_the_kept_row_of_a_document_follows_a_change_of_the_environment(self):
+        later = '-'.join(('value', 'set', 'while', 'the', 'server', 'runs'))
+        self.write('docs/plans/2026-01-02-y.md', f'# Plan {later}\n\nStatus: draft\n')
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.dict(dashboard._DOC_CACHE, clear=True):
+            self.assertEqual(self.show()[0], 0)   # a `show` earlier in the same process leaves no scope behind
+            before = dashboard.doc_item(self.root, 'docs/plans/2026-01-02-y.md')
+            self.assertIn(later, before['title'])
+            self.assertTrue(dashboard._DOC_CACHE, 'the row is kept, so the second read has something to invalidate')
+            os.environ['LATER_TOKEN'] = later   # restored by the `patch.dict` of `setUp`
+            after = dashboard.doc_item(self.root, 'docs/plans/2026-01-02-y.md')
+        self.assertNotIn(later, after['title'])
+        self.assertIn('[REDACTED]', after['title'])
+
+    def test_only_the_show_command_of_the_dashboard_opens_the_scope(self):
+        opened = []
+        for path in sorted((CLI.parent / 'skillsync_workflow').glob('dashboard*.py')):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            for function in ast.walk(tree):
+                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    opened.extend((path.name, function.name) for node in ast.walk(function)
+                                  if isinstance(node, ast.Name) and node.id == 'secrets_scope')
+        self.assertEqual(opened, [('dashboard.py', '_cmd_show')])
 
 
 if __name__ == '__main__':
