@@ -14,6 +14,7 @@ version: 1
 strict: [kernel]
 compat:
   - {from: common, to: project_context}   # `common.__getattr__`: the old names `load_layer_project` and `as_layerset`; goes in 2.7.0
+  - {from: test_run, to: dashboard}       # lazy readers of `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`); goes in 2.7.0 (M1-CPLINES)
 packages:
   - id: kernel
     modules:

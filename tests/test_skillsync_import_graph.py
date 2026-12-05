@@ -366,12 +366,15 @@ class RealRepository(unittest.TestCase):
         self.assertLessEqual({'machine_config', 'secret_words'}, set(kernel['modules']))
         upward = {(item['from'], item['to']) for item in self.report['violations'] if item['from_package'] == 'kernel'}
         self.assertEqual(upward, set())
-        self.assertEqual([(item['from'], item['to'], item['lazy']) for item in self.report['compat']], [('common', 'project_context', True)])
+        self.assertEqual([(item['from'], item['to'], item['lazy']) for item in self.report['compat'] if item['from_package'] == 'kernel'],
+                         [('common', 'project_context', True)])
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
-        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. The one entry goes in 2.7.0."""
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. Both entries go in 2.7.0."""
         self.assertEqual(self.package_map['strict'], ['kernel'])
-        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}])
+        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}, {'from': 'test_run', 'to': 'dashboard'}])
+        self.assertEqual(sorted((item['from'], item['to'], item['lazy']) for item in self.report['compat']),
+                         [('common', 'project_context', True), ('test_run', 'dashboard', True)])
         self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -462,7 +465,7 @@ class MutatedCopy(unittest.TestCase):
             with self.subTest(form=form):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)')
-                self.assertEqual(report['compat'], [])
+                self.assertEqual([item['from'] for item in report['compat']], ['test_run'])   # no exception for the import with `common`
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         text = self.module('common').read_text(encoding='utf-8')
