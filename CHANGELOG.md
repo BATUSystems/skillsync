@@ -21,8 +21,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
 - **Status page data: where the log and the records disagree.** `run` of the status JSON always has `unloggedSteps` (checked steps with a
   checkpoint record that no `zrobione:`/`done:` line names), `unreadableLines` (lines of `checkpoints.md` that are not read) and
-  `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page does not
-  show them yet.
+  `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page shows them
+  in its warning about outdated progress (see below).
+- **Status page: Cockpit.** The status page of `skillsync dashboard` is called Cockpit in English and Kokpit in Polish. The command, paths, state files and JSON keys are unchanged. The new layout has the open plans in a side navigation, a stage bar, the phases of the plan with their steps, and a panel with the details of the chosen step. The checklist of the "Realizacja" (Implementation) stage starts folded when the plan has a list of steps.
+- **Status page: warning about outdated progress.** A warning bar shows when the checkpoint log is behind the newest run record, when a step is checked without a line in the log, or when lines of the log cannot be read.
+- **Status page: keyboard and accessibility.** The view tabs form a tab list. The list of plans is a listbox: the arrow keys, Home and End move between plans, Enter or Space chooses one, Escape closes it. The texts of the warning and of the silence line are keys of the renderer catalogue (`ui.staleWarn.*`, `ui.silence.*`, `ui.waitSource.silence`), so a host can translate them.
+- **Status page: renderer contract for hosts.** A host with its own CSS has to take the rules for the new classes and ids: `.skip-link`, `.meta-toggle` (`#metaMore`), `[data-more]` with `.meta.is-open`, `.side-more` (`#sideMore`), `.is-first`, `.is-all`, `.is-narrow-only`, `details.fold-more[data-fold]` (`.progress-more`, `.wait-more`) and `.phase-h`. New catalogue keys: `ui.meta.more`, `ui.plan.menuAria`, `ui.progress.help`, `ui.side.showAll`, `ui.side.showLess`, `ui.skip`, `ui.wait.more`. The list is in the `dashboard` skill.
 
 ### Changed
 
@@ -48,6 +52,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the
   records. A reported step is no longer taken as the default active step, so the progress bar does not count it twice. A
   `checkpoints.md` that cannot be read counts as missing instead of failing the page.
+- **Status page: no hover hints.** The hover hints and the "Pojęcia" (glossary) section are removed from the page. The same information stays in the visible text and in the documentation.
+- **Status page: lasting sessions (security change).** Sessions of the status page no longer expire with time or idleness, the `approver` ones included. They are files in the `sessions/` directory beside the users file, survive a restart and work on every server and port of the same project. They end on logout, password change, account removal and `skillsync prototype user logout`; at most 50 sessions per account. Sessions of `prototype serve` and of `dashboard serve --single-origin` stay in memory with the former limits (12 h idle, 7 days; `approver` 2 h without a write, 12 h). The accepted risk is described in [docs/security.md](docs/security.md), section "Trwałe sesje strony statusu".
+- **Status page: password minimum is 1 character (security change).** A new password must have at least one character, also for an account with `approver` (it was 10, and 14 for `approver`). The sign-in rules and the hashing are unchanged. The accepted risk is described in [docs/security.md](docs/security.md).
+- **New command `skillsync prototype user logout`:** it ends every session of the status page of an account without changing its password.
+- **Renderer option `skipUnchanged`** for hosts: when `true`, an update that changes nothing on the page is not drawn again. The status page sets it; a host without it draws every update as before.
+- **Status page: lighter refresh.** The observer computes the file signature only for the tabs somebody watches (an SSE client, or a request in the last 30 seconds); the first request after a break checks the files itself. The signature also reads the inode and the change time, which catches a file rewritten in place with its modification time restored. Documents, plans, specs and checkpoint records are cached per file within a size limit, so an unchanged file is not read again, and identical updates are not drawn again.
 
 ### Fixed
 
@@ -67,6 +77,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Status page, worktrees in the mode `auto`:** the content of plans and specs of a worktree was compared with the main checkout
   by hashes kept under path, size and modification time, so after such a replacement a worktree with changed files could stay
   hidden for as long as the server ran. The hashes are now kept like the rows above (the same Windows limit).
+- **Status page: login fields.** The input fields of the sign-in form have a visible border in both light and dark themes (`--field-border`).
 
 ## [2.5.0] - 2026-12-04
 

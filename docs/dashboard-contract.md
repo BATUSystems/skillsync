@@ -161,7 +161,7 @@ Szczegóły i granice: [domain/i18n-ui](domain/i18n-ui.md).
 | `app` | obiekt | `name` (`"dashboard"`), `version` (wersja generatora, string) |
 | `project` | obiekt | `name` (nazwa katalogu projektu), `path` (ścieżka bezwzględna), `worktree` (obiekt albo `null`, niżej: „`project.worktree`”) |
 | `generatedAt` | string | czas wygenerowania, ISO 8601 z przesunięciem strefy |
-| `version` | int | licznik zmian obserwatora (serwer: rośnie przy każdej zmianie plików); `show` zwraca `0` |
+| `version` | int | licznik zmian obserwatora (serwer: rośnie przy każdej zmianie plików wykrytej przez obserwator); zakładka bez klientów SSE i bez zapytania w ostatnich 30 s nie jest sprawdzana, więc jej `version` rośnie dopiero przy następnym zapytaniu; `show` zwraca `0` |
 | `lastUpdate` | string lub null | najnowsza z: modyfikacji pliku bieżącego planu, speca lub `checkpoints.md` i czasu najnowszego rekordu przebiegu („Rekordy przebiegu”); null = brak jednego i drugiego |
 | `git` | obiekt | stan repozytorium (niżej) |
 | `plans` | tablica | wszystkie plany projektu (niżej) |
@@ -893,6 +893,13 @@ znacznikami `.skillsync/no-dashboard` i `.skillsync/dashboard-attach` (w checkou
 pola. Listę katalogów obserwator czyta z plików `gitdir` (bez gita) i odświeża co 30 s. Zakładki jednego źródła dzielą jedno przejście `stat`
 w tym samym przebiegu obserwatora (wynik młodszy niż 0,5 s, zrobiony przez inną zakładkę).
 
+## Świeżość danych i ograniczenia
+
+- **Świeżość.** Serwer sprawdza pliki tylko tych zakładek, które ktoś ogląda: klient strumienia `/events` albo zapytanie w ostatnich 30 s. Zapytanie po przerwie sprawdza pliki, zanim odpowie. Zmiana pliku widoczna w `/api/status` i w `version` pojawia się więc od razu, gdy ktoś patrzy, a bez klienta dopiero przy następnym zapytaniu.
+- **Pytania: „N s temu”.** Wiek w „N s temu” liczy renderer przy rysowaniu. Przy `skipUnchanged` identycznego stanu nie rysuje się ponownie, a klucz rysowania zawiera tylko minutę zegara, więc wiek na zakładce Pytania może się spóźniać do minuty. Nagłówek (`#ago`) odświeża się co sekundę.
+- **Windows.** `st_ctime` to tam czas utworzenia. Przepisanie pliku w miejscu z tym samym rozmiarem i przywróconym `mtime` (np. `cp -p`) oraz zmiana ACL nie unieważniają pamięci: tytułu i statusu na liście dokumentów, wyboru planu i speca, postępu z rekordów przebiegu, wierszy „Historii” i sha treści planów worktree w trybie `auto`. Zob. [domain/dashboard-server.md](domain/dashboard-server.md).
+- **Opcja renderera `skipUnchanged`** (domyślnie wyłączona; strona statusu ją włącza): `deps.skipUnchanged === true` nie rysuje ponownie aktualizacji, która niczego nie zmienia na stronie. Podpis porównuje status bez pól `generatedAt` i `version`, sesję, `canApprove` i minutę zegara. Każdy `render()` oraz każda zmiana stanu strony bez `render()` kasuje podpis, więc następna aktualizacja rysuje się w całości. Host bez tej opcji dostaje rysowanie każdej aktualizacji jak dotąd.
+
 ## Metryki przebiegu (`dashboard metrics`)
 
 `skillsync dashboard metrics <projekt> <run-id> [--json] [--plan <rel>]` liczy ogólne metryki jednego przebiegu (bez
@@ -1198,8 +1205,8 @@ Zgody nie mają tokenu. Zgodę wyraża zalogowana sesja konta z rolą `approver`
 - **Role kont:** `commenter`, `acceptor`, `developer`, `expert` i `approver` (pole `roles` w `users.json`). Opcjonalne pole `account` to pseudonim konta (unikalny, `[a-z0-9._-]`, do 40 znaków). Sesja z linku logowania (`login-link`) albo przekazania nigdy nie niesie `approver`, `acceptor` ani `developer`.
 - **Trasy sesji** (na stronie statusu i na gniazdach z sesją): `GET /_login` (formularz; parametr `next` akceptuje tylko lokalną ścieżkę zaczynającą się od jednego `/`), `GET /_login/link?t=…` (tylko gdy serwer ma przygotowany link logowania), `GET /_api/v1/session`, `POST /_api/v1/login`, `POST /_api/v1/logout`, `POST /_api/v1/password`, `POST /_api/v1/handoff`.
 - **Ciasteczko sesji:** `[__Host-]skillsync_<page|proto>_<identyfikator serwera>`, `HttpOnly`, `SameSite=Strict`, `Path=/`; prefiks `__Host-` przy `Secure` (za TLS). Stare ciasteczka nie są czytane: każdy loguje się ponownie.
-- **Czas sesji:** zwykła sesja wygasa po 12 h bez aktywności i najpóźniej po 7 dniach. Sesja `approver` wygasa po 2 h bez zapisu (zapis z poprawnym CSRF odnawia ją, z wyjątkiem wydania kodu przekazania `POST /_api/v1/handoff`, które bezczynności nie przedłuża) i najpóźniej po 12 h. Zmiana hasła kończy wszystkie sesje konta.
-- **Hasła:** co najmniej 10 znaków (zwykłe konto), co najmniej 14 (konto z `approver`). Hasło `approver` ustawia się w terminalu (`--password-prompt`).
+- **Czas sesji:** sesja strony statusu (`dashboard serve`) nie wygasa z czasu ani z bezczynności, także sesja `approver`; jest plikiem w `<katalog pliku kont>/sessions/`, przeżywa restart i działa na każdym serwerze i porcie strony projektu. Kończą ją wylogowanie, zmiana hasła, usunięcie konta i `skillsync prototype user logout`; najwyżej 50 sesji na konto. Limity bezczynności (zwykła sesja: 12 h bez aktywności, najwyżej 7 dni; `approver`: 2 h bez zapisu, zapis z poprawnym CSRF odnawia, z wyjątkiem wydania kodu przekazania `POST /_api/v1/handoff`, najwyżej 12 h) dotyczą sesji w pamięci: `prototype serve` i `dashboard serve --single-origin`. Zmiana hasła kończy wszystkie sesje konta.
+- **Hasła:** co najmniej 1 znak, także dla konta z `approver` (puste hasło jest odrzucane; te same reguły w CLI i na stronie). Hasło `approver` ustawia się w terminalu (`--password-prompt`). Ryzyko przyjęte przez właściciela: `docs/security.md`, „Trwałe sesje strony statusu”.
 - **Limity i odmowy logowania:** licznik per konto i źródło zwraca 429 z `Retry-After`; równoległe sprawdzenia haseł są ograniczone (ponad limit: 503 `busy` z `Retry-After`); po kolejnych nieudanych logowaniach na konto `approver` pojawia się alarm.
 - **Logowanie przez zwykły HTTP z sieci:** tylko `commenter` i `expert` (z `--allow-plain-login`); konto z `approver` nigdy.
 - **Przekazanie sesji** (`/_handoff`): z origin strony do origin prototypów. `POST /_api/v1/handoff` wydaje jednorazowy kod tylko zalogowanej sesji, związany z nonce ciasteczkiem origin prototypów (`/_handoff/begin`, limit 20 na źródło na minutę, 429 powyżej). Wydanie kodu nie przedłuża bezczynności sesji `approver`.
