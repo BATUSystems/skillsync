@@ -8,6 +8,7 @@ import os
 import sys
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import test_skillsync_closure as closure  # noqa: E402
 from layers_helpers import ComposeCase  # noqa: E402
 from skillsync_workflow import plan_fresh  # noqa: E402
 
@@ -560,6 +562,343 @@ class NoCpuSample(FreshCase):
             report = plan_fresh.analyze(self.project, now=self.now)
         self.assertEqual(report['idle']['allowed'], 2)
         self.assertIsNone(collect.call_args.kwargs['busy'])   # the 0.5 s Windows sample belongs to `resources` only
+
+
+
+# CORE-2700-PROGRESS (P4): the state of the log of the run (`checkpoints-missing|unreadable|silent`), never blocking
+MINUTE = 60
+STATE_CODES = ('checkpoints-missing', 'checkpoints-unreadable', 'checkpoints-silent')
+
+
+def record_json(run, moment, steps=('A-1',)):
+    at = datetime.fromtimestamp(moment).astimezone().isoformat()
+    return json.dumps({'schema_version': 1, 'run_id': run, 'checkpoints': [
+        {'step': step, 'status': 'PASS', 'evidence': [{'path': 'docs/x.md', 'sha256': 'b' * 64}], 'next': 'n', 'recorded_at': at,
+         'fingerprint': {'head': None, 'digest': 'a' * 64}, 'duration_seconds': None, 'cost': None, 'attempt': 1, 'cause': None,
+         'provenance': 'operator-recorded'} for step in steps]})
+
+
+class LogStateCase(FreshCase):
+    def record(self, age=60, name=f'{RUN}.json', run=RUN):
+        directory = self.project / '.skillsync' / 'runs'
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / name).write_text(record_json(run, self.now - age), encoding='utf-8')
+
+    def states(self):
+        return [item for item in self.analyze()['findings'] if item['code'] in STATE_CODES]
+
+    def state(self):
+        return [item['code'] for item in self.states()]
+
+
+class LogMissing(LogStateCase):
+    def test_a_record_without_a_log_is_one_non_blocking_finding_per_run(self):
+        self.put_plan()
+        second = self.project / 'docs/plans/2026-11-24-second.md'
+        second.write_text(plan_text(), encoding='utf-8')
+        self.record(age=10 * MINUTE + 30)
+        report = self.analyze()
+        found = self.states()
+        self.assertEqual([(item['code'], item['step'], item['blocking'], item['plan']) for item in found],
+                         [('checkpoints-missing', '', False, PLAN)])
+        self.assertIn('10 min', found[0]['detail'])
+        self.assertIn('create .skillsync/runs/<id>/checkpoints.md, first line `RUN=<date -Iseconds>`', found[0]['detail'])
+        self.assertIn('only together with a step record', found[0]['detail'])
+        self.assertFalse(report['blocking'])
+        self.assertEqual(set(report), {'schema', 'plans', 'findings', 'blocking', 'idle'})
+        self.assertIn('info  checkpoints-missing: ', plan_fresh.render(report))
+
+    def test_a_log_in_any_directory_of_the_run_is_enough(self):
+        self.put_plan()
+        self.record()
+        self.checkpoint('- 10:00 w toku: A-1', name=f'{RUN}.pack')
+        self.assertEqual(self.state(), [])
+
+    def test_no_evidence_of_activity_gives_nothing(self):
+        self.put_plan()
+        self.run_dir()
+        self.assertEqual(self.state(), [])
+        self.record(age=7 * HOUR)
+        self.assertEqual(self.state(), [])
+        (self.project / '.skillsync/runs' / f'{RUN}.json').unlink()
+        self.record(name=f'{RUN}.pack.json', run=f'{RUN}.pack')   # package records are out of scope
+        self.assertEqual(self.state(), [])
+
+    def test_only_an_in_progress_plan_with_an_open_step(self):
+        self.record()
+        for text in (plan_text(status='done'), plan_text(status='approved'), plan_text(('[x] A-1 jeden',))):
+            with self.subTest(text=text):
+                self.put_plan(text)
+                self.assertEqual(self.state(), [])
+
+
+class LogUnreadable(LogStateCase):
+    def test_unread_lines_and_no_entry(self):
+        self.put_plan()
+        self.checkpoint('tajemniczy opis', '- drugi bez godziny')
+        found = self.states()
+        self.assertEqual([(item['code'], item['count'], item['blocking']) for item in found], [('checkpoints-unreadable', 2, False)])
+        self.assertNotIn('tajemniczy', json.dumps(found))
+        self.assertIn('checkpoint-line-unreadable', [item['code'] for item in self.analyze()['findings']])   # unchanged
+
+    def test_a_header_alone_or_a_partly_read_file_is_not_unreadable(self):
+        self.put_plan()
+        self.checkpoint('# Dziennik')
+        self.assertEqual(self.state(), [])
+        self.checkpoint('opis bez godziny', '- 10:00 w toku: A-1')
+        self.assertEqual(self.state(), [])
+
+    def test_something_that_is_not_a_regular_file(self):
+        self.put_plan()
+        self.record()
+        (self.run_dir() / 'checkpoints.md').mkdir()
+        self.assertEqual(self.state(), ['checkpoints-unreadable'])
+
+    def test_a_link_is_unreadable_not_missing(self):
+        self.put_plan()
+        self.record()
+        target = self.project / 'elsewhere.md'
+        target.write_text('- 10:00 w toku: A-1\n', encoding='utf-8')
+        try:
+            (self.run_dir() / 'checkpoints.md').symlink_to(target)
+        except OSError:
+            self.skipTest('no right to make symlinks')
+        self.assertEqual(self.state(), ['checkpoints-unreadable'])
+
+    def test_a_read_error_is_unreadable_not_missing(self):
+        self.put_plan()
+        self.record()
+        self.checkpoint('- 10:00 w toku: A-1')
+        real = plan_fresh.dashboard.read_text
+
+        def refuse(path, *args):
+            if Path(path).name == 'checkpoints.md':
+                raise PermissionError('denied')
+            return real(path, *args)
+
+        with mock.patch.object(plan_fresh.dashboard, 'read_text', refuse):
+            self.assertEqual(self.state(), ['checkpoints-unreadable'])
+
+
+    def test_one_good_and_one_unreadable_directory_name_the_unreadable_one(self):
+        self.put_plan()
+        self.checkpoint('- 10:00 w toku: A-1')
+        (self.run_dir(f'{RUN}.pack') / 'checkpoints.md').mkdir()
+        found = self.states()
+        self.assertEqual([item['code'] for item in found], ['checkpoints-unreadable'])
+        self.assertIn(f'.skillsync/runs/{RUN}.pack/checkpoints.md', found[0]['detail'])
+
+    def test_the_directory_name_in_the_detail_is_cleaned(self):
+        self.put_plan()
+        self.checkpoint('opis bez godziny', name=f'{RUN}.zły katalog')
+        detail = self.states()[0]['detail']
+        self.assertIn(f'.skillsync/runs/{RUN}.z?y?katalog/checkpoints.md', detail)
+
+
+class LogStateFailure(LogStateCase):
+    def test_an_unexpected_error_of_the_log_state_keeps_the_other_findings(self):
+        self.put_plan()
+        self.checkpoint(f'- 10:00 zrobione: A-1 ({SHA})')
+        for name in ('_log_state', '_waits_for_human'):
+            with self.subTest(name=name):
+                self.record(age=50 * MINUTE)
+                if name == '_waits_for_human':
+                    (self.run_dir() / 'checkpoints.md').write_text(f'- 10:00 zrobione: A-1 ({SHA})\n', encoding='utf-8')
+                    os.utime(self.run_dir() / 'checkpoints.md', (self.now - 40 * MINUTE,) * 2)
+                    os.utime(self.project / PLAN, (self.now - 2 * HOUR,) * 2)
+                with mock.patch.object(plan_fresh, name, side_effect=TypeError('boom')) as broken:
+                    report = self.analyze()
+                broken.assert_called()
+                self.assertEqual(self.codes(report), [('step-reported-unchecked', 'A-1')])
+                self.assertTrue(report['blocking'])
+                self.assertEqual([item['code'] for item in report['findings'] if item['code'] in STATE_CODES], [])
+
+
+class LogSilent(LogStateCase):
+    def old_log(self, age=40 * MINUTE, line='- 10:00 w toku: A-1'):
+        self.checkpoint(line, age=age)
+
+    def test_more_than_35_minutes_without_a_report(self):
+        self.put_plan()
+        self.old_log()
+        found = self.states()
+        self.assertEqual([(item['code'], item['step'], item['blocking']) for item in found], [('checkpoints-silent', '', False)])
+        self.assertIn('40 min', found[0]['detail'])
+        self.assertIn(f'append a line `- HH:MM ...` to .skillsync/runs/{closure.RUN_ID}/checkpoints.md', found[0]['detail'])
+        self.assertIn('`checkpoint --note` only together with a step record', found[0]['detail'])
+        self.assertNotIn('add --note', found[0]['detail'])
+        self.assertNotIn('RUN=', found[0]['detail'])
+
+    def test_the_limits_of_the_window(self):
+        self.put_plan(age=24 * HOUR)
+        for age, expected in ((34 * MINUTE, []), (36 * MINUTE, ['checkpoints-silent']), (7 * HOUR, [])):
+            with self.subTest(age=age):
+                self.old_log(age=age)
+                self.assertEqual(self.state(), expected)
+
+    def test_a_newer_record_is_a_report_and_an_old_one_is_not(self):
+        self.put_plan()
+        self.old_log()
+        self.record(age=5 * MINUTE)
+        self.assertEqual(self.state(), [])
+        self.record(age=50 * MINUTE)
+        self.assertEqual(self.state(), ['checkpoints-silent'])
+
+    def test_an_open_run_silences_it_until_it_is_abandoned(self):
+        self.put_plan()
+        self.old_log()
+        for kind in ('run', 'review'):
+            agent = self.start(kind=kind, role='reviewer' if kind == 'review' else 'implementer')
+            with self.subTest(kind=kind):
+                self.assertEqual(self.state(), [])
+            self.agent('end', '--agent', agent, '--result', 'NOT_RUN')
+        self.assertEqual(self.state(), ['checkpoints-silent'])
+        started = datetime.fromtimestamp(self.now - 100 * MINUTE).astimezone().isoformat(timespec='seconds')
+        with open(self.run_dir() / 'agents.jsonl', 'a', encoding='utf-8') as handle:
+            handle.write(json.dumps({'v': 1, 't': started, 'ev': 'start', 'agent': 'a-9', 'role': 'implementer', 'kind': 'run'}) + '\n')
+        self.assertEqual(self.state(), ['checkpoints-silent'])
+
+
+    def test_an_open_run_in_a_package_directory_silences_it(self):
+        self.put_plan()
+        self.old_log()
+        self.assertEqual(self.state(), ['checkpoints-silent'])
+        self.start(name=f'{RUN}.pack')
+        self.assertEqual(self.state(), [])
+
+
+class LogStateWaiting(LogStateCase):
+    def test_czeka_in_the_newest_line(self):
+        self.put_plan()
+        self.checkpoint('- 10:00 czeka: CP', age=40 * MINUTE)
+        self.assertEqual(self.state(), [])
+        self.record(age=38 * MINUTE)   # a newer record does not take the wait away
+        self.assertEqual(self.state(), [])
+        for lines in (('- 10:00 czeka: CP', '- 10:05 w toku: A-1'), ('- 10:00 czeka: -',)):
+            with self.subTest(lines=lines):
+                self.checkpoint(*lines, age=40 * MINUTE)
+                self.assertEqual(self.state(), ['checkpoints-silent'])
+
+    def test_a_waiting_second_plan_of_the_run_silences_it(self):
+        self.put_plan()
+        self.record()
+        second = self.project / 'docs/plans/2026-11-24-second.md'
+        for status, expected in (('in_progress', ['checkpoints-missing']), ('in_progress (czeka na CP)', [])):
+            with self.subTest(status=status):
+                second.write_text(plan_text(status=status), encoding='utf-8')
+                self.assertEqual(self.state(), expected)
+
+    def test_status_of_the_plan_or_of_its_spec(self):
+        self.record()
+        self.put_plan(plan_text(status='in_progress (czeka na CP)'))
+        self.assertEqual(self.state(), [])
+        spec = self.project / 'docs/specs/s.md'
+        spec.parent.mkdir(parents=True, exist_ok=True)
+        self.put_plan(plan_text().replace('Status: in_progress', 'Status: in_progress\nSpec: docs/specs/s.md'))
+        for status, expected in (('approved (czeka na odbiór)', []), ('approved (czeka na GO plan)', ['checkpoints-missing']),
+                                 ('approved', ['checkpoints-missing'])):
+            with self.subTest(status=status):
+                spec.write_text(f'# S\n\nStatus: {status}\n', encoding='utf-8')
+                self.assertEqual(self.state(), expected)
+
+    def test_a_blocking_question_to_an_expert(self):
+        self.put_plan()
+        self.record()
+        directory = self.project / 'docs/prototypes/demo'
+        directory.mkdir(parents=True)
+        (directory / 'prototype.json').write_text('{}', encoding='utf-8')
+        for blocking, expected in ((False, ['checkpoints-missing']), (True, [])):
+            with self.subTest(blocking=blocking):
+                ask = {'id': 'o1', 'type': 'ask', 'questionId': 'qn-000001', 'at': '2026-01-11T09:00:00Z', 'by': 'agent',
+                       'text': 'q', 'blocking': blocking}
+                (directory / 'questions.json').write_text(json.dumps({'questionsFormat': 1, 'operations': [ask]}), encoding='utf-8')
+                self.assertEqual(self.state(), expected)
+
+    def test_doctor_does_not_repeat_the_new_codes(self):
+        self.put_plan()
+        self.record()
+        self.assertEqual(self.state(), ['checkpoints-missing'])
+        self.assertEqual(plan_fresh.step_id_findings(self.project), [])
+        self.assertEqual(plan_fresh.plan_findings(self.project), [])
+
+
+@closure.needs_hook
+class LogStateHook(closure.FreshnessCase):
+    POST = {'hook_event_name': 'PostToolUse', 'tool_name': 'Agent'}
+
+    def record(self, age=60):
+        directory = self.root / '.skillsync' / 'runs'
+        directory.mkdir(parents=True, exist_ok=True)
+        run = closure.RUN_ID
+        (directory / f'{run}.json').write_text(record_json(run, time.time() - age), encoding='utf-8')
+
+    def post(self, session='s1', **payload):
+        result = self.fire(session=session, payload={**self.POST, **payload})
+        self.assertEqual((result.returncode, result.stderr), (0, ''), result.stdout + result.stderr)
+        return json.loads(result.stdout)['hookSpecificOutput']['additionalContext'] if result.stdout else ''
+
+    def silent_log(self, *lines, age=40 * MINUTE):
+        self.checkpoint(*lines)
+        path = self.root / '.skillsync' / 'runs' / closure.RUN_ID / 'checkpoints.md'
+        os.utime(path, (time.time() - age,) * 2)
+        os.utime(self.root / closure.FRESH_PLAN, (time.time() - 2 * HOUR,) * 2)
+
+    def test_once_per_session_code_and_plan(self):
+        self.record()
+        text = self.post()
+        self.assertIn(f'checkpoints-missing ({closure.FRESH_PLAN})', text)
+        self.assertIn('create .skillsync/runs/<id>/checkpoints.md, first line `RUN=<date -Iseconds>`', text)
+        self.assertIn('`checkpoint --note` only together with a step record', text)
+        self.assertNotIn('checkpoints-missing', self.post())
+        self.record(age=120)   # other minutes in `detail`: the same state
+        self.assertNotIn('checkpoints-missing', self.post())
+        self.assertIn('checkpoints-missing', self.post(session='s2'))
+
+    def test_the_record_of_the_real_checkpoint_command(self):
+        self.write('.skillsync/evidence/result.log', 'ok\n')
+        done = self.cli('checkpoint', '--run-id', closure.RUN_ID, '--step', 'A-1', '--status', 'PASS', '--next', 'n',
+                        '--evidence', '.skillsync/evidence/result.log')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('checkpoints-missing', self.post())
+
+    def test_another_state_is_said_again_and_no_line_is_quoted(self):
+        self.record()
+        self.assertIn('checkpoints-missing', self.post())
+        self.checkpoint('tajemniczy opis', '- drugi bez godziny')
+        text = self.post()
+        self.assertIn('checkpoints-unreadable', text)
+        self.assertIn('[2 unread line(s)]', text)
+        self.assertNotIn('tajemniczy', text)
+        self.assertNotIn('drugi', text)
+
+    def test_the_stop_hook_never_blocks_or_speaks_about_them(self):
+        def silent():
+            (self.root / '.skillsync' / 'runs' / f'{closure.RUN_ID}.json').unlink()   # a fresh record is a report
+            self.silent_log('- 10:00 w toku: A-1')
+
+        for code, prepare in (('checkpoints-missing', self.record), ('checkpoints-unreadable', lambda: self.silent_log('opis bez godziny')),
+                              ('checkpoints-silent', silent)):
+            with self.subTest(code=code):
+                prepare()
+                result = self.fire(session=f'stop-{code}')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn('checkpoints-', result.stderr + result.stdout)
+                self.assertIn(code, self.post(session=f'post-{code}'))   # the state was there when Stop ran
+
+    def test_silent_in_a_subagent_while_waiting_and_without_an_in_progress_plan(self):
+        self.silent_log('- 10:00 w toku: A-1')
+        self.assertNotIn('checkpoints-', self.post(agent_id='a1'))
+        text = self.post()
+        self.assertIn('checkpoints-silent', text)   # the marker was not spent
+        self.assertIn('append a line `- HH:MM ...` to .skillsync/runs/<id>/checkpoints.md', text)
+        self.assertIn('`checkpoint --note` only together with a step record', text)
+        self.assertNotIn('add --note', text)
+        self.assertNotIn('RUN=', text)
+        self.silent_log('- 10:00 czeka: CP')
+        self.assertNotIn('checkpoints-', self.post(session='wait'))
+        self.silent_log('- 10:00 w toku: A-1')
+        self.write(closure.FRESH_PLAN, closure.fresh_plan_text(status='done'))
+        self.assertNotIn('checkpoints-', self.post(session='done'))
 
 
 if __name__ == '__main__':

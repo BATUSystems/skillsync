@@ -1,7 +1,7 @@
 ---
 title: 'Test z celowo wrogimi nazwami łamie strażnika ścieżek tmp dopiero w pełnym biegu; obiekty git poza bazą wymagają alternatywy'
 tags: [skillsync, tests, tmp-path-guard, git, alternates, test-gate]
-paths: ['tests/test_skillsync_tmp_path_guard.py', 'tests/test_skillsync_test_gate.py', 'skillsync_workflow/test_gate.py', 'docs/development.md']
+paths: ['tests/test_skillsync_tmp_path_guard.py', 'tests/test_skillsync_test_gate.py', 'skillsync_workflow/testing/test_gate.py', 'docs/development.md']
 source: "pełny bieg Linux na b5c1024 (7340 testów, 1 FAIL tmp_path_guard.test_strict na test_gate.py), poprawka 8461e43; test_gate.work_tree_id z GIT_OBJECT_DIRECTORY"
 verified: 2026-11-21
 ---

@@ -15,7 +15,7 @@ Windows kończy sprawdzany proces (kod wyjścia 0).
 sprawdzenie PID i polegaj na innym dowodzie (w login-link: `instance` zwrócone przez żywy serwer pod adresem).
 
 **Jak wykryć:**
-- `grep -n "os.kill" skillsync_workflow/*.py`: każde użycie z sygnałem 0 musi być za bramką `os.name != 'nt'`.
+- `grep -rn "os.kill" skillsync_workflow/ --include='*.py'`: każde użycie z sygnałem 0 musi być za bramką `os.name != 'nt'`.
   Wzorzec poprawny: `prototype_server.py:link_pid_alive` (na nt zwraca True).
 - Test z podmienionym `_LINK_POSIX = False`: funkcja nie woła `os.kill`
   (`tests/test_skillsync_prototype_login_link.py`).

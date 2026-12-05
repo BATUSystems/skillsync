@@ -1,7 +1,7 @@
 ---
 title: 'Kod wyjścia 0 przy poleceniu bez adaptera nie dowodzi testów: podsumowanie porażek Playwrighta, Vitesta i Jesta było niewidoczne'
 tags: [skillsync, test-run, evidence, exit-codes, regex, playwright, vitest, jest]
-paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/test_adapters/playwright.py', 'skillsync_workflow/test_adapters/vitest.py', 'tests/test_skillsync_test_run_hardening.py']
+paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_adapters/playwright.py', 'skillsync_workflow/testing/test_adapters/vitest.py', 'tests/test_skillsync_test_run_hardening.py']
 source: 'odtworzenie 20.11 na atrapie (projekt tymczasowy, `./skillsync test-run`, wyjście w stylu Playwrighta `  1 failed` / `  5 passed (3s)` przy kodzie 0: PASS, counts 5, failed 0, source regex); kod `_hidden_failures` (przed poprawką: tylko unittest i pytest); testy HiddenFailures w tests/test_skillsync_test_run_hardening.py'
 verified: 2026-11-20
 ---
@@ -21,6 +21,6 @@ verified: 2026-11-20
 - Mutacja: wzorzec bez zakotwiczenia (goły `(\d+) failed`) musi zaczerwienić przypadki negatywne; bez tego test nie chroni przed fałszywym `BLOCKED`.
 - Ręcznie na atrapie: w projekcie tymczasowym z `skillsync checkpoint` polecenie drukujące `  1 failed` i kończące się kodem 0 daje `BLOCKED` i kod wyjścia 2. Rekord `end` z `source: regex` i statusem `PASS` przy wyjściu z `N failed` to sygnał, że reguła nie objęła narzędzia.
 
-**Dowód:** kod `skillsync_workflow/test_run.py` (`_hidden_failures`, ok. linii 59–86); wzorce `test_adapters/playwright.py` (`SUMMARY`) i `test_adapters/vitest.py` (`TESTS`, `SUMMARY_PART`); testy `HiddenFailures`.
+**Dowód:** kod `skillsync_workflow/testing/test_run.py` (`_hidden_failures`, ok. linii 59–86); wzorce `testing/test_adapters/playwright.py` (`SUMMARY`) i `testing/test_adapters/vitest.py` (`TESTS`, `SUMMARY_PART`); testy `HiddenFailures`.
 
 **Granice aktualności:** od wydania z wpisem Breaking „ukryte niepowodzenia” w `CHANGELOG.md` (sekcja `[Unreleased]`). Przy zmianie wzorców Playwrighta, Vitesta lub Jesta sprawdź test z pkt „Jak wykryć”.

@@ -180,7 +180,7 @@ An item disappears when its reason disappears.
   ```
 
   Values: `GO plan`, `GO implement`, `akceptacja prototypu <slug>` (prototype acceptance), `odpowiedź Q1–Qn` (answer to Q1–Qn), `CP`, `READY`, `YES/NO <run-id>/P<n>`
-  (another value = a generic message). The newest checkpoint without `waiting:` (or with `waiting: —`) removes the item, i.e. "the session has resumed".
+  (another value = a generic message). The newest checkpoint without `waiting:` (or with `waiting: —`) (with `--note`: `-`) removes the item, i.e. "the session has resumed".
   A loose "waiting for …" in the text is not a marker.
 - **Facts from files** (without a marker): `Status: draft (waiting for GO implement)` of the plan or `… (waiting for GO plan)` of the spec;
   a prototype with unaccepted screens before the plan enters execution (acceptance as in `skillsync prototype list`).
@@ -190,7 +190,7 @@ An item disappears when its reason disappears.
 
 A sentence for instructions/prompts (consistent with the "done / in progress / risk" format): *"When you stop at a decision of
 a human, append to the checkpoint a segment `waiting: <GO plan|GO implement|akceptacja prototypu <slug>|odpowiedź Q1–Qn|CP|READY|YES/NO <run-id>/P<n>>`;
-write the next checkpoint after resuming without `waiting:`."*
+write the next checkpoint after resuming without `waiting:` (with `--note`: `-`)."*
 
 ### Estimated end (`eta`)
 

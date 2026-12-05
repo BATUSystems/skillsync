@@ -1,0 +1,15 @@
+---
+title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
+tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
+paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
+---
+Dowód: przebieg CORE-2600-M0E (5.12). Po nagraniu na Linuksie i macOS zmiana samego `dashboard` wybiera 209 modułów zamiast 316, ale zmiana
+`common` 319 zamiast 331 i `layers` 317 zamiast 331: te moduły ładuje prawie każdy test. Dwa moduły E2E skończyły się kodem 0, a testy
+pominęły z braku przeglądarki (11/11 i 14/20), więc ich wpisy udawałyby, że nie ładują nic z tego, co ładują przy pełnym biegu.
+
+Reguła: krótszego biegu po zmianie rdzenia szukaj w podziale zależności, nie w mapie. Przy każdym nagraniu przejrzyj pominięcia i usuń wpisy
+modułów pominiętych z braku narzędzia (kod 0 nie dowodzi, że test się wykonał). Mapa zebrana na jednym systemie nie mówi nic o innym,
+dlatego zawęża tylko dla systemów z pola `systems`.
+
+Dotknięte obszary: dobór testów przed scaleniem, CI `selected`, procedura wydania. Pokrewna:
+[dobór modułów grepem](dobor-modulow-testow-grepem-po-dotknietych-plikach.md). Granice aktualności: do zmiany sposobu nagrywania.

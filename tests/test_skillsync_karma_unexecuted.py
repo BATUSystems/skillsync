@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from skillsync_workflow import quality, test_events, test_run  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_events, test_run  # noqa: E402
 
 LABEL = 'Chrome (Linux)'
 REASON = 'Karma executed 3 of 11 specs'

@@ -26,7 +26,7 @@ Kody wyjścia kontroli: PASS i NOT_RUN = 0, FAIL = 1, BLOCKED = 2.
 Te same kontrole uruchamia CI (`.github/workflows/ci.yml`) na Linuksie, macOS i Windows:
 
 ```bash
-python3 -m py_compile skillsync skillsync_workflow/*.py
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
 bash -n skillsync-ctl && bash -n scripts/smoke.sh
 python3 tests/k1_grep.py
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'

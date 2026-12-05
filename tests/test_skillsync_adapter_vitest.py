@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay_fixture, replay, load, chunks_from_text, rechunk  # noqa: E402
 
-from skillsync_workflow import test_adapters, test_reports  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_reports  # noqa: E402
 
 ADAPTER_FILE = Path(test_adapters.__file__).parent / 'vitest.py'
 M, S = 'tests/math.test.js::math > ', 'tests/second.test.js::'
@@ -148,7 +148,7 @@ class Hostile(unittest.TestCase):
         self.assertEqual(states(recorder), {'a.test.js::ok': 'passed'})
 
     def test_the_seen_table_is_bounded(self):
-        from skillsync_workflow.test_adapters import vitest
+        from skillsync_workflow.testing.test_adapters import vitest
         lines = ''.join(f' ✓ f.test.js > t{i} 1ms\n' for i in range(vitest.MAX_SEEN + 50))
         recorder = replay('vitest', chunks_from_text(lines, size=65536), tool='vitest')[0]
         self.assertLessEqual(len(recorder.emitted()), vitest.MAX_SEEN)

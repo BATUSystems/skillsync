@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay_fixture, replay, load, chunks_from_text, rechunk, stream_text  # noqa: E402
 
-from skillsync_workflow import test_adapters, test_reports  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_reports  # noqa: E402
 
 ADAPTER_FILE = Path(test_adapters.__file__).parent / 'pytest.py'
 NOCOLLECT = lambda argv, timeout=30: None   # noqa: E731
@@ -204,7 +204,7 @@ class Interleaving(unittest.TestCase):
 
 class Layouts(unittest.TestCase):
     def test_to_id_nested_classes_directories_and_parameters(self):
-        from skillsync_workflow.test_adapters import pytest as adapter
+        from skillsync_workflow.testing.test_adapters import pytest as adapter
         cases = {'a/b/test_x.py::A::B::test_y[p::q]': ('a.b.test_x.A.B::test_y[p::q]', 'test_y[p::q]', 'a.b.test_x.A.B'),
                  'test_x.py::test_y': ('test_x::test_y', 'test_y', 'test_x'), 'tests\\sub\\test_x.py::T::t[a\\b]': ('tests.sub.test_x.T::t[a\\b]', 't[a\\b]', 'tests.sub.test_x.T')}
         for node, want in cases.items():

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from skillsync_workflow import test_reports as tr
+from skillsync_workflow.testing import test_reports as tr
 
 FIX = Path(__file__).parent / 'fixtures' / 'test-runs'
 

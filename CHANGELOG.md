@@ -35,9 +35,27 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Status page: warning about outdated progress.** A warning bar shows when the checkpoint log is behind the newest run record, when a step is checked without a line in the log, or when lines of the log cannot be read.
 - **Status page: keyboard and accessibility.** The view tabs form a tab list. The list of plans is a listbox: the arrow keys, Home and End move between plans, Enter or Space chooses one, Escape closes it. The texts of the warning and of the silence line are keys of the renderer catalogue (`ui.staleWarn.*`, `ui.silence.*`, `ui.waitSource.silence`), so a host can translate them.
 - **Status page: renderer contract for hosts.** A host with its own CSS has to take the rules for the new classes and ids: `.skip-link`, `.meta-toggle` (`#metaMore`), `[data-more]` with `.meta.is-open`, `.side-more` (`#sideMore`), `.is-first`, `.is-all`, `.is-narrow-only`, `details.fold-more[data-fold]` (`.progress-more`, `.wait-more`) and `.phase-h`. New catalogue keys: `ui.meta.more`, `ui.plan.menuAria`, `ui.progress.help`, `ui.side.showAll`, `ui.side.showLess`, `ui.skip`, `ui.wait.more`. The list is in the `dashboard` skill.
+- **`skillsync checkpoint --note "<text>"`** also appends the line `- HH:MM <text>` to `checkpoints.md` of the run (creating the file with
+  a `RUN=` line), masked and kept to one line. It carries `w toku:`, `czeka:`, `eta:` and `trwa:` over from the last entry unless the note has
+  its own, and takes the step of a `PASS` off `w toku:` (`eta:` stays behind when that step was in the list). Without `--note`, a hint on stderr says when the log is missing, unread or older
+  than 30 minutes (not with `--final`). Exit codes and the JSON answer are unchanged.
+- **`plan-fresh` reports the state of the run log** with three non-blocking findings: `checkpoints-missing` (a checkpoint record but no
+  `checkpoints.md`), `checkpoints-unreadable` (the file cannot be read, or has unread lines and no entry) and `checkpoints-silent` (nothing
+  for more than 35 minutes and no open sub-agent run younger than 90 minutes). They need an `in_progress` plan with an open step and activity within 6 hours, and
+  are silent while the session waits for a human. The `PostToolUse` reminder of `check-closure.py` adds them once per session, code and
+  plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
+- For developers: **narrower test selection before a merge.** `tests/runtime-map.json` records which `skillsync_workflow` modules each test
+  module that passed the recording really loads (`scripts/record_loads.py`), and `scripts/merge_modules.py` uses it to drop a test that only the `import` rule selected
+  and that loads nothing changed. The map narrows only on the systems it was recorded on (`--system`, `--no-map`); missing or doubtful data
+  keeps the test. In the `selected` CI tier the cells of those systems run the narrowed list, and a change of the map runs the `release` tier.
+  `merge_modules.py` also computes the selection faster. The product is unchanged.
+- For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
 
 ### Changed
 
+- **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
+  long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
+  nothing, so its lines are read or counted as unread.
 - **CI actions run on Node.js 24:** `actions/checkout`, `actions/setup-python`, `actions/setup-node`, `astral-sh/setup-uv` and
   `browser-actions/setup-chrome` moved to their current releases, pinned by commit sha. Jobs, matrices, triggers and required checks
   are unchanged. Two inputs keep the previous behaviour: `prune-cache: true` (setup-uv) and `chrome-version: latest` (setup-chrome).
@@ -69,9 +87,17 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Faster status answer:** the resolved paths of documents are kept while no entry on the way changed, and finding the main checkout
   starts no `git` process for a plain checkout (a linked worktree asks git as before). The answers are unchanged. The open document of the
   status page no longer draws a late answer for another document, and a repeated load error keeps the focus on the retry button.
+- **Test tooling in its own package** (CORE-2600-M1): `test_run`, `test_gate`, `test_events`, `test_reports` and `test_adapters/`
+  now live in the subpackage `skillsync_workflow/testing/`. The package has a strict boundary: its only upward import is the named
+  `compat` exception `testing.test_run` → `dashboard` (lazy import of the checkpoint readers), removed in 2.7.0. The old names
+  (`skillsync_workflow.test_run`, `skillsync_workflow.test_gate`, `skillsync_workflow.test_events`, `skillsync_workflow.test_reports`,
+  `skillsync_workflow.test_adapters` and its modules) keep working through 2.6.x and 2.7.x and are the same module objects as the new
+  names; they are removed in 2.8.0 at the earliest. Behaviour, CLI, formats and exit codes are unchanged.
 
 ### Fixed
 
+- For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
+- For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
 - **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
   that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
   large project on Windows looked as if it had no open plan. Run `skillsync link` to refresh the copy of the hook.

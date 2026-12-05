@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay  # noqa: E402,F401
 
-from skillsync_workflow import test_adapters, test_run  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_run  # noqa: E402
 
 DIRECT = (
     (['vitest', 'run', '--reporter=verbose'], 'vitest'), (['./node_modules/.bin/vitest', 'run'], 'vitest'), (['playwright', 'test'], 'playwright'),

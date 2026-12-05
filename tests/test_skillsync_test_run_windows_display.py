@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import test_run  # noqa: E402
+from skillsync_workflow.testing import test_run  # noqa: E402
 from test_skillsync_test_run import Base  # noqa: E402
 
 RESOLVED = 'C:\\tools\\npx.CMD'

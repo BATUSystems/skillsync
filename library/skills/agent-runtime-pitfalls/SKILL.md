@@ -156,6 +156,14 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   (zaobserwowane). Trzymaj sesję do końca biegu (`Wait-Process`) albo utwórz proces poza nią
   (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`). Po 1–2 minutach sprawdź procesy i przyrost logów;
   czekanie kończy się nie tylko na linii końcowej logu, ale też gdy procesy znikną.
+- **Pętla czekająca na koniec zdalnego biegu nie może zależeć od kodu sprawdzenia znikającego artefaktu.** Po zwolnieniu
+  zasobu pliki biegu znikają, polecenie przez ssh kończy się kodem 1 i pętla `until ssh …` nie wychodzi, więc zwolnienie
+  zasobu się spóźnia. Zdalne polecenie ma kończyć się kodem 0 i wypisywać stan słowem (trwa, koniec, brak artefaktu);
+  pętla wychodzi przy końcu i przy braku artefaktu, błąd ssh (kod 255) zgłasza po kilku próbach i ma górny limit czasu.
+  Brak artefaktu bez logu z kodem wyjścia to nie zaliczenie.
+- **Limit `perl -e 'alarm …; exec …'` przed `uv run` może nie przerwać biegu** (zaobserwowane na macOS: bieg trwał po
+  upływie limitu). Limit sprawdź najpierw krótką próbą (kilka sekund i `sleep` w tym samym łańcuchu poleceń); gdy nie
+  działa, użyj nadzorcy, który po czasie kończy całą grupę procesów, i potwierdź po PID-ach, że nic nie zostało.
 
 ## Trwałe usuwanie i hook ochronny
 

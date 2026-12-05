@@ -14,10 +14,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 
 from .common import read_project
+from .boundary import is_link
 from .project_context import load_layer_project
 from . import plan_closure
 from . import protocol_tokens as tokens
@@ -30,6 +31,7 @@ from .fsutil import ensure_dir
 STATUSES = ("PASS", "FAIL", "BLOCKED", "NOT_RUN")
 MAX_RECORDS = 1000
 MAX_METADATA = 2 * 1024 * 1024
+MAX_NOTE = 2000
 # One source of the owners of a fix: the owner of a failure record (`checkpoint --owner`, `OWNERS`) and of a proposal of the retrospective
 # (`PROPOSAL_OWNERS`) differ only by `docs`, which a proposal may name and a failure record may not. A new owner is added here, once.
 OWNERS = ("instruction", "skill", "hook", "route", "test", "tool")
@@ -381,10 +383,15 @@ def _read(path):
     return data
 
 
-def _write(path, data):
+def _payload(data):
     payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)
     if len(payload.encode()) > MAX_METADATA:
         raise ValueError("Metadata limit exceeded")
+    return payload
+
+
+def _write(path, data):
+    payload = _payload(data)
     ensure_dir(path.parent)
     temporary = None
     try:
@@ -467,6 +474,43 @@ def _sources(root, layers=None, manifest_file=None):
     return digest.hexdigest()
 
 
+def _note_text(note):
+    """The note of `--note` as one masked line; BLOCKED when it is empty or over the limit."""
+    if len(note) > MAX_NOTE:
+        raise ValueError(f"--note exceeds the limit of {MAX_NOTE} characters")
+    # NUL is dropped first: the readers drop it, so a secret split by it must not be glued together after the masking
+    text = _redact(re.sub(r"[\r\n]+", " ", _redact(note.replace("\x00", "")))).strip()
+    if not text.strip("; "):
+        raise ValueError("--note is empty")
+    return text
+
+
+def _note_path(root, run_id):
+    """`.skillsync/runs/<run-id>/checkpoints.md`; BLOCKED when the directory or the file is a link or of another kind."""
+    path = root / ".skillsync" / "runs" / run_id / "checkpoints.md"
+    for item, expected in ((path.parent, stat.S_ISDIR), (path, stat.S_ISREG)):
+        try:
+            mode = item.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if is_link(item) or not expected(mode):   # a junction too: on Windows `lstat` calls it a directory
+            raise ValueError(f"--note: {item.relative_to(root).as_posix()} is a link or not a "
+                             f"{'directory' if expected is stat.S_ISDIR else 'regular file'}; nothing was written")
+    return path
+
+
+def _after_note(moment, path):
+    """The time of the record written after the note: strictly after the time of the file, also with a coarse clock (a record wins over
+    the lines only when it is newer than the file). A file far in the future is left alone."""
+    try:
+        written = path.stat().st_mtime
+    except OSError:
+        return moment
+    if not 0 <= written - moment.timestamp() < 2:
+        return moment
+    return datetime.fromtimestamp(written, timezone.utc) + timedelta(milliseconds=1)
+
+
 def checkpoint(args):
     root, _ = read_project(args.path, getattr(args, "manifest", None))
     path = _store_path(Path(root).resolve(), args.run_id)
@@ -530,7 +574,7 @@ def _checkpoint_locked(args):
     if args.status == "PASS" and not evidence:
         raise ValueError("PASS requires a file with real evidence; a declaration alone is not enough")
     if args.status == "PASS":   # the gate of the test steps (180-A): a `[T]` step needs the events file of a passing `skillsync test-run`
-        from . import test_gate
+        from .testing import test_gate
         step_id = _slug(args.step, "--step")
         if step_id in test_gate.test_steps_of_run(root, args.run_id) and not getattr(args, "no_tests", None):
             problem = test_gate.evidence_problem(root, args.run_id, step_id, [item["path"] for item in evidence])
@@ -538,6 +582,11 @@ def _checkpoint_locked(args):
                 raise ValueError(problem)
     if len(args.next) > 2000 or len(args.cause or "") > 500:
         raise ValueError("Description exceeds the metadata limit")
+    note = getattr(args, "note", None)
+    note_path = None
+    if note is not None:
+        note = _note_text(note)
+        note_path = _note_path(root, args.run_id)
     record = {"step": _slug(args.step, "--step"), "status": args.status, "evidence": evidence,
               "next": _redact(args.next), "fingerprint": fingerprint(root), "sources_digest": _sources(root, getattr(args, "layers", None), getattr(args, "manifest", None)),
               "recorded_at": datetime.now(timezone.utc).isoformat(),
@@ -561,13 +610,37 @@ def _checkpoint_locked(args):
         raise ValueError("Cost unit must be a three-letter currency code")
     data.update({"run_id": args.run_id, "project": posix(root)})
     data["checkpoints"].append(record)
-    warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
-    if record.get("final") is True:
-        warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
-        warnings += _retro_file_warnings(path, args.run_id)
-        from . import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
-        warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id)]
-    _write(path, data)
+    written = False
+    if note is not None:
+        # every check first (the size of the record file too), then the line, then the time of the record: it is newer than the log
+        record["recorded_at"] = "9999-12-31T23:59:59.999999+00:00"   # the longest form, only for the size check
+        _payload(data)
+        from . import plan_fresh   # lazy: it reads the log with the parser of the status page, a heavy import
+        written, note_warnings = plan_fresh.append_note(note_path, note, record["step"], record["status"])
+        moment = datetime.now(timezone.utc)
+        record["recorded_at"] = (_after_note(moment, note_path) if written else moment).isoformat()
+        for item in evidence if written else ():   # evidence that is the log itself: the hash of the file with the new line
+            target = root / item["path"]
+            try:
+                if os.path.samefile(target, note_path):
+                    item["sha256"] = _hash_file(target)
+            except OSError:
+                pass
+        for warning in note_warnings:
+            print(f"skillsync: warning: {warning}", file=sys.stderr)
+    try:
+        warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
+        if record.get("final") is True:
+            warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
+            warnings += _retro_file_warnings(path, args.run_id)
+            from .testing import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
+            warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id)]
+        _write(path, data)
+    except Exception:
+        if written:
+            print(f"skillsync: warning: the line was appended to .skillsync/runs/{args.run_id}/checkpoints.md but the checkpoint "
+                  "record was not saved", file=sys.stderr)
+        raise
     result = {"status": args.status, "checkpoint": posix(path), "record": record}
     if record.get("final") is True:   # po zapisie rekordu: `fingerprint` opisuje stan sprzed zmiany planu, a błąd planu niczego nie cofa
         closure, closure_warnings = _stamp_plan_under_lock(root, args.run_id, record["fingerprint"]["head"], record["recorded_at"][:10])
@@ -577,6 +650,9 @@ def _checkpoint_locked(args):
     if warnings:
         result["warnings"] = warnings
     _emit(args, result)
+    if note is None and not record.get("final"):
+        from . import plan_fresh   # lazy, as above
+        plan_fresh.note_hint(root, args.run_id)
     return 0
 
 
@@ -1023,6 +1099,10 @@ def register(subparsers):
             parser.add_argument("--status", required=True, choices=STATUSES, help="Result of the step (PASS needs --evidence)")
             parser.add_argument("--evidence", nargs="+", action="extend", help="paths of evidence files inside the project (not a descriptive text)")
             parser.add_argument("--next", required=True, help="Next action to take (up to 2000 characters)")
+            parser.add_argument("--note", metavar="TEXT", help="Also append the line `- HH:MM TEXT` to .skillsync/runs/<run-id>/checkpoints.md (the log of the "
+                                "status page; up to 2000 characters, secrets masked). The `in progress:`, `waiting:`, `eta:` and `running:` segments of the "
+                                "last line (in either language) are carried over unless TEXT has its own; a PASS takes --step off the in-progress list; "
+                                "a done report is never added")
             parser.add_argument("--no-tests", metavar="REASON", help="close a test step ([T]) WITHOUT a run of its tests; the reason is recorded and shown as a decision for a human")
             parser.add_argument("--duration", type=float, help="Duration of the step in seconds (default: not recorded)")
             parser.add_argument("--cost", type=float, help="Cost of the step in the --cost-unit currency (default: not recorded)")

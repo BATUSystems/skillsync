@@ -1,8 +1,8 @@
 ---
 title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet"
 tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
-source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-04"
-verified: 2026-12-04
+source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-05 (po M1)"
+verified: 2026-12-05
 ---
 # Pakiety rdzenia, mapa wiedzy i budżety per pakiet
 
@@ -31,18 +31,19 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `security` | `leakguard`, `attribution`, `guardhook`, `winacl` | strażnik wycieków, atrybucje, hooki |
 | `generator` | `layers`, `linkage`, `catalog`, `setup_wizard` | warstwy, `link`, katalog skilli |
 | `workflow` | `quality`, `status`, `spec_*`, `plan_*`, `runs`, `dispatch` | `route`, `doctor`, statusy, przebiegi |
-| `testing` | `test_run`, `test_gate`, `test_adapters.*` | `test-run` i adaptery narzędzi testowych |
+| `testing` | `testing.test_run`, `testing.test_gate`, `testing.test_events`, `testing.test_reports`, `testing.test_adapters.*` (fizycznie `skillsync_workflow/testing/`) | `test-run`, bramka testów i adaptery narzędzi testowych |
 | `prototypes` | `prototype`, `prototype_server` | prototypy i serwer komentarzy |
 | `dashboard` | `dashboard_*`, `servers` | strona statusu i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
-Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel`. Jądro nie ma krawędzi w górę
-poza jedną, leniwą, w wyjątku `compat` (`common` → `project_context`, do 2.7.0). Zasady i kroki przy zmianie jądra:
-[development](../development.md#jądro-bez-zależności-w-górę-strict-kernel).
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę
+poza jedną, leniwą, w wyjątku `compat` (`common` → `project_context`, do 2.7.0). Pakiet `testing` ma jeden wyjątek `compat`
+(`testing.test_run` → `dashboard`, leniwy import czytników `checkpoints.md`, do 2.7.0). Zasady i kroki przy zmianie jądra:
+[development](../development.md#jądro-bez-zależności-w-górę-strict).
 
 ## Przypisanie modułu
 
-Każdy moduł należy do dokładnie jednego pakietu. Wzorce są fnmatch (np. `dashboard_*`, `test_adapters.*`, `milestone*`). Moduł
+Każdy moduł należy do dokładnie jednego pakietu. Wzorce są fnmatch (np. `dashboard_*`, `testing.*`, `milestone*`); pakiet `testing` to `testing` i `testing.*`. Moduł
 bez pakietu albo w dwóch to błąd testu `test_skillsync_import_graph` (kod 1), który działa też, gdy PR tylko dodaje moduł.
 
 ## Mapa wiedzy pakietu

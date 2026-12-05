@@ -54,8 +54,10 @@ Lessons from matrix runs on remote machines (Windows, macOS):
   looks like a product failure.
 - **A module list without shell aliases.** Collect the list of modules for a run with a command that an alias does not replace (`command ls`, an absolute path or a `glob` in a
   script): an alias with colors and icons inserts control codes into the list, and the run launches empty or wrong module names.
-- **Background start on macOS without `setsid`.** Standard macOS has no `setsid` command; start in the background with `nohup` with redirection and the PID written to a file, and
-  within a minute check that the process is alive and the log is growing.
+- **Background start on macOS without `setsid` and without an ignored SIGINT.** Standard macOS has no `setsid` command, and `command &` in a non-interactive shell
+  (also `nohup … &`) leaves SIGINT ignored, so the interrupt tests fail through no fault of the product. Keep the run in an open ssh session, and when it has to be
+  detached, start it through `perl` (`POSIX::setsid()`, `$SIG{INT}='DEFAULT'`, `exec`) with input and output redirected and the PID written to a file; within a
+  minute check that the process is alive and the log is growing.
 - **`PYTHONUTF8=1` on Windows.** Every test run on Windows, also a targeted one and one from your own script, sets `PYTHONUTF8=1` as `.github/workflows/ci.yml` does
   (an empty value works like a missing variable). The script writes the value into the first lines of the log; check it before a long run, because without it a red
   result may come from the environment, not from the code.

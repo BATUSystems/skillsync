@@ -154,7 +154,7 @@ LOCK_NAMES = ('PrototypeServerError', 'LockTimeout', 'LockUnavailable', 'FileLoc
 # Read only by the moved `FileLock` and `retry_transient`: not re-exported, so a patch of the old place fails loudly.
 LOCK_PRIVATE_NAMES = ('_WINDOWS', 'TRANSIENT_RETRY_SECONDS', '_try_lock_fd', '_unlock_fd', '_process_lock', '_discard_fd',
                       '_PROCESS_LOCKS', '_PROCESS_LOCKS_GUARD', '_LOCK_UNSUPPORTED_ERRNOS', '_LOCK_MAYBE_UNSUPPORTED_ERRNOS')
-LOCK_RECEIVERS = ('boundary', 'layers', 'feedback', 'milestone_tracker', 'status', 'test_events')
+LOCK_RECEIVERS = ('boundary', 'layers', 'feedback', 'milestone_tracker', 'status', 'testing/test_events')
 
 
 def _locks():
@@ -209,7 +209,7 @@ class LockNames(unittest.TestCase):
                 tree = ast.parse((ROOT / 'skillsync_workflow' / f'{name}.py').read_text(encoding='utf-8'))
                 sources = set()
                 for node in ast.walk(tree):
-                    if isinstance(node, ast.ImportFrom) and node.level == 1:
+                    if isinstance(node, ast.ImportFrom) and node.level:   # a module of a subpackage uses `..`
                         sources.update([node.module] if node.module else [alias.name for alias in node.names])
                 self.assertNotIn('prototype_server', sources)
                 self.assertIn('locks', sources)

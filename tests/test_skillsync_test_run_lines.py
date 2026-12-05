@@ -9,7 +9,7 @@ import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay  # noqa: E402
 from test_skillsync_test_run import Base  # noqa: E402
 
-from skillsync_workflow import test_adapters  # noqa: E402
+from skillsync_workflow.testing import test_adapters  # noqa: E402
 
 
 def lines_script(*rows, code=0):

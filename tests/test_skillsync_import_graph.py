@@ -366,12 +366,15 @@ class RealRepository(unittest.TestCase):
         self.assertLessEqual({'machine_config', 'secret_words'}, set(kernel['modules']))
         upward = {(item['from'], item['to']) for item in self.report['violations'] if item['from_package'] == 'kernel'}
         self.assertEqual(upward, set())
-        self.assertEqual([(item['from'], item['to'], item['lazy']) for item in self.report['compat']], [('common', 'project_context', True)])
+        self.assertEqual([(item['from'], item['to'], item['lazy']) for item in self.report['compat'] if item['from_package'] == 'kernel'],
+                         [('common', 'project_context', True)])
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
-        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. The one entry goes in 2.7.0."""
-        self.assertEqual(self.package_map['strict'], ['kernel'])
-        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}])
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. Both entries go in 2.7.0."""
+        self.assertEqual(self.package_map['strict'], ['kernel', 'testing'])
+        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}, {'from': 'testing.test_run', 'to': 'dashboard'}])
+        self.assertEqual(sorted((item['from'], item['to'], item['lazy']) for item in self.report['compat']),
+                         [('common', 'project_context', True), ('testing.test_run', 'dashboard', True)])
         self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -380,7 +383,14 @@ class RealRepository(unittest.TestCase):
         self.assertGreater(self.report['largest_component']['modules'], 0)   # the check above is about a component that exists
 
     def test_the_upward_edges_stay_at_most_26(self):
-        self.assertLessEqual(self.report['violation_count'], 26)
+        # the ceiling is 25; the name keeps the id of the test comparable between runs
+        self.assertLessEqual(self.report['violation_count'], 25)
+
+    def test_testing_is_the_subpackage_and_nothing_else(self):
+        testing = next(package for package in self.package_map['packages'] if package['id'] == 'testing')
+        self.assertEqual(testing['modules'], ['testing', 'testing.*'])
+        files = list((ROOT / PACKAGE / 'testing').rglob('*.py'))
+        self.assertEqual(next(item['modules'] for item in self.report['packages'] if item['id'] == 'testing'), len(files))
 
     def test_the_only_import_of_project_context_in_common_stands_in_getattr(self):
         tree = ast.parse((ROOT / PACKAGE / 'common.py').read_text(encoding='utf-8'))
@@ -462,7 +472,19 @@ class MutatedCopy(unittest.TestCase):
             with self.subTest(form=form):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)')
-                self.assertEqual(report['compat'], [])
+                self.assertEqual([item['from'] for item in report['compat']], ['testing.test_run'])   # no exception for the import with `common`
+
+    def test_an_upward_import_in_a_module_of_testing_fails(self):
+        original = self.module('testing/test_gate').read_text(encoding='utf-8')
+        for form, text, lazily in (('plain', '\nfrom .. import dashboard\n', ''),
+                                   ('in a function', '\n\ndef _mutation():\n    from .. import dashboard\n', ' lazily')):
+            with self.subTest(form=form):
+                self.module('testing/test_gate').write_text(original + text, encoding='utf-8')
+                self.failed(f'strict package testing: testing.test_gate imports dashboard (dashboard){lazily}')
+
+    def test_the_exception_of_testing_covers_its_own_pair_only(self):
+        self.append('testing/test_run', '\n\ndef _mutation():\n    from .. import prototype\n')
+        self.failed('strict package testing: testing.test_run imports prototype (prototypes) lazily')
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         text = self.module('common').read_text(encoding='utf-8')

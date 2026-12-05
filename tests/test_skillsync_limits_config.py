@@ -4,6 +4,7 @@ Precedence `--max` > manifest > machine config > 5 and 2; wrong values are warni
 machine config is read softly (never breaks `link`, `resources`, `doctor`); `doctor` prints the same texts as `resources`.
 """
 import json
+import os
 import re
 import sys
 import unittest
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from cli_inprocess import skillsync_cli  # noqa: E402
 from layers_helpers import SKILL_TEXT, ComposeCase  # noqa: E402
 from skillsync_workflow import i18n, limits, machine_config, resources  # noqa: E402
 
@@ -24,9 +26,19 @@ CORE = {
     'instructions/proj.md': '# Project template\n',
     'skills/alpha/SKILL.md': SKILL_TEXT.format('alpha'),
 }
+# `Class.test` of the cases whose `resources` calls go through the wrapper `skillsync` (the others run in the test process, see `cli_inprocess`)
+SUBPROCESS_ONLY = ('CommandLine.test_text_output_shows_the_source_and_the_warnings',)
 
 
 class LimitsCase(ComposeCase):
+    def cli(self, *args, cwd=None, env=None):
+        """`resources` through `skillsync_cli`; every other command as in `LayersCase.cli`."""
+        if args[:1] != ('resources',):
+            return super().cli(*args, cwd=cwd, env=env)
+        case = '.'.join(self.id().rsplit('.', 2)[-2:])
+        return skillsync_cli(args, cwd=str(cwd or self.work), env={**os.environ, **(env or {})}, timeout=300,
+                             subprocess_only=case in SUBPROCESS_ONLY)
+
     def with_limits(self, name='p', manifest=None, machine=None, **config):
         """Project whose manifest has `workflow.limits` = `manifest` and a machine config with `limits` = `machine`."""
         extra = {'workflow': {'limits': manifest}} if manifest is not None else {}

@@ -344,7 +344,7 @@ class BareNames(unittest.TestCase):
 class NoRawLiteralsGuard(unittest.TestCase):
     """K1: parsery nie noszą własnych literałów tokenów protokołu; jedynym źródłem jest `protocol_tokens`."""
 
-    FILES = ('quality', 'status', 'retro', 'plan_phases', 'test_gate', 'common', 'prototype')
+    FILES = ('quality', 'status', 'retro', 'plan_phases', 'testing/test_gate', 'common', 'prototype')
     LITERAL = re.compile(r'Przebieg:|Werdykt|Verdict|\bRun:|^(?:Krok|Step)$|[\'"](?:Krok|Step)[\'"]')
     # (plik, fragment literału): jawne i uzasadnione wyjątki; wszystkie to komunikaty/opisy dla człowieka, nie wzorce parsera.
     ALLOWED = (
