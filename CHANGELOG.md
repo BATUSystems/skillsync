@@ -32,6 +32,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   for more than 35 minutes and no open sub-agent run younger than 90 minutes). They need an `in_progress` plan with an open step and activity within 6 hours, and
   are silent while the session waits for a human. The `PostToolUse` reminder of `check-closure.py` adds them once per session, code and
   plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
+- For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
 
 ### Changed
 

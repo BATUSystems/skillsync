@@ -156,6 +156,13 @@ fitting the environment, fix it here instead of working around it.
   (observed). Keep the session until the end of the run (`Wait-Process`) or create the process outside it
   (`Invoke-CimMethod -ClassName Win32_Process -MethodName Create`). After 1–2 minutes check the processes and the growth of the logs;
   the waiting ends not only on the final line of the log, but also when the processes disappear.
+- **A loop waiting for the end of a remote run must not depend on the exit code of a check of a disappearing artifact.** After the resource is released the
+  files of the run disappear, the command over ssh ends with code 1 and an `until ssh …` loop never ends, so the release of the resource is late. The remote
+  command must end with code 0 and print the state as a word (running, finished, no artifact); the loop ends on finished and on no artifact, reports an ssh
+  error (code 255) after a few attempts and has an upper time limit. A missing artifact without a log with an exit code is not a pass.
+- **A `perl -e 'alarm …; exec …'` limit in front of `uv run` may not stop the run** (observed on macOS: the run went on after the limit). Check the limit
+  first with a short probe (a few seconds and `sleep` in the same chain of commands); when it does not work, use a supervisor that ends the whole process
+  group after the time, and confirm by PIDs that nothing is left.
 
 ## Permanent deletion and the protective hook
 
