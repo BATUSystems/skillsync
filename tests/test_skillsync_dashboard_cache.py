@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from skillsync_workflow import dashboard  # noqa: E402
-from test_skillsync_dashboard_server import PLAN, RUN, SPEC, ProjectCase  # noqa: E402
+from layers_helpers import needs_os_symlinks  # noqa: E402
+from test_skillsync_dashboard_server import PLAN, RUN, ProjectCase  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 
 RUN_ID = '2026-01-10-demo'
@@ -151,6 +152,24 @@ class SameAnswer(CacheCase):
                 self.assertEqual(status(mask), warm)
 
 
+class LinksAfterTheWarmUp(CacheCase):
+    @needs_os_symlinks
+    def test_a_file_replaced_by_a_link_out_of_the_project_leaves_the_list(self):
+        outside = Path(tempfile.mkdtemp(prefix='doc-cache-outside-')).resolve()
+        self.addCleanup(shutil.rmtree, outside, True)
+        target = outside / 'other.md'
+        target.write_text(document('Outside'), encoding='utf-8')
+        self.assertIn(DOC, self.items())
+        self.assertEqual(self.reads(), [])
+        path = descend(self.root, 'docs/design') / 'a.md'
+        path.unlink()
+        os.symlink(target, path)
+        found = self.items()
+        self.assertNotIn(DOC, found)
+        self.assertNotIn('Outside', [item['title'] for item in found.values()])
+        self.assertIsNone(dashboard.doc_item(self.root, DOC))
+
+
 class EveryInputOfTheKey(CacheCase):
     def title(self):
         return self.items()[DOC]['title']
@@ -238,6 +257,33 @@ class EveryInputOfTheKey(CacheCase):
             self.assertEqual(len(self.reads()), 5)
             self.assertEqual(len(self.reads()), 5)
         self.assertEqual(dashboard._DOC_CACHE, {})
+
+    def test_the_age_is_taken_before_the_read(self):
+        """A pause between `stat` and the end of the read must not make a file just written look settled."""
+        clock = [time.time_ns()]
+        real = dashboard.read_masked
+
+        def paused(path, *args):
+            text = real(path, *args)
+            clock[0] += 10_000_000_000
+            return text
+
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+            self.write(DOC, document('Alpha'), ns=clock[0])
+            clock[0] = time.time_ns()
+            with mock.patch.object(dashboard.time, 'time_ns', lambda: clock[0]), mock.patch.object(dashboard, 'read_masked', paused):
+                self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
+        self.assertEqual(dashboard._DOC_CACHE, {})
+
+    def test_a_file_with_a_time_of_the_future_is_not_kept(self):
+        """The modification time counts too: here only it is not settled (the change time is 10 s old for the patched clock)."""
+        later = time.time_ns() + 3_600_000_000_000
+        self.write(DOC, document('Alpha'), ns=later)
+        now = time.time_ns() + 10_000_000_000
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(dashboard.time, 'time_ns', lambda: now):
+            self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
+            self.assertEqual(dashboard._DOC_CACHE, {})
+            self.assertEqual(self.reads(lambda: dashboard.doc_item(self.root, DOC)), ['a.md'])
 
     def test_the_settle_window_ends(self):
         with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
@@ -337,19 +383,30 @@ class ConsentsReadTheFiles(ProjectCase):
         self.assertEqual(code, 200, body)
         self.assertEqual({item['path']: item['status'] for group in self.board.status()['docs'] for item in group['items']}[rel], 'approved')
 
+    def trail(self):
+        path = self.root / RUN / 'approvals.jsonl'
+        return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines()] if path.exists() else []
+
     def test_cp_follows_a_head_and_a_plan_changed_after_the_warm_up(self):
         plan = self.root / PLAN
         plan.write_text(re.sub(r'(?m)^Status:.*$', 'Status: done', plan.read_text(encoding='utf-8'), count=1), encoding='utf-8')
         run_id = RUN.rsplit('/', 1)[-1]
         shown = self.offer('cp', PLAN)
         self.assertEqual((shown['path'], shown['state']), (run_id, 'waiting'))
+        self.assertIn(str(plan.resolve()), dashboard._DOC_CACHE, 'the cache is warm for the plan of the offer')
+        # the plan changes after the warm-up, with the same size and mtime: the offer of CP goes with its status
+        self.keep_stat_change(PLAN, lambda data: data.replace(b'Status: done', b'Status: idle', 1))
+        code, body = self.board.approve('cp', run_id, shown['sha'], PLAN)
+        self.assertEqual((code, body.get('code')), (409, 'notPossible'), body)
+        self.assertEqual(self.trail(), [])
+        self.keep_stat_change(PLAN, lambda data: data.replace(b'Status: idle', b'Status: done', 1))
         (self.root / '.git/refs/heads/feature/demo').write_text('def5678abc1234\n', encoding='utf-8')
         code, body = self.board.approve('cp', run_id, shown['sha'], PLAN)
         self.assertEqual((code, body.get('code')), (409, 'headChanged'), body)
-        self.assertFalse((self.root / RUN / 'approvals.jsonl').exists())
+        self.assertEqual(self.trail(), [])
         code, body = self.board.approve('cp', run_id, 'def5678abc1234', PLAN)
         self.assertEqual(code, 200, body)
-        self.assertTrue((self.root / SPEC).is_file())
+        self.assertEqual([(entry['word'], entry['sha'], entry['planState']) for entry in self.trail()], [('CP', 'def5678abc1234', 'done')])
 
 
 if __name__ == '__main__':

@@ -2525,7 +2525,9 @@ def _doc_content(path, mark):
     """`(mtime, title, status)` of a document header; None when unreadable. Title and status are read, masked and parsed once per
     (path, device, inode, mtime_ns, ctime_ns, size, environment secrets, header limit). `stat` comes BEFORE the read, so a change during
     the read leaves the key of the old file and is read again; the answer is kept only for a settled file (`DOC_SETTLE_NS`) and when the
-    secrets are the same after the read. Only the immutable pair is kept; an exception keeps nothing."""
+    secrets are the same after the read. The age is measured at a time taken BEFORE `stat`: a pause during the read never makes a file
+    settled. Only the immutable pair is kept; an exception keeps nothing."""
+    now = time.time_ns()
     try:
         info = os.stat(path)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
     except OSError:
@@ -2540,7 +2542,7 @@ def _doc_content(path, mark):
     except OSError:
         return None
     content = (parse_header(text)[0], doc_status(text)[0])
-    if time.time_ns() - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
+    if now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
         _cache_put(_DOC_CACHE, key, (stamp, content), DOC_CACHE_MAX)
     return (info.st_mtime, *content)
 
