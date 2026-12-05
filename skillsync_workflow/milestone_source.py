@@ -26,7 +26,7 @@ from . import milestone_check as mc
 from . import milestones as ms
 from . import plan_closure
 from . import protocol_tokens as tokens
-from .common import _environment_secrets, _redact, decode_text, file_lines, read_yaml
+from .common import _redact, decode_text, file_lines, masking_secrets, read_yaml
 from .delivery_mode import delivery_info
 
 PLANS_PARTS = ('docs', 'plans')
@@ -428,7 +428,7 @@ class _Memo(dict):
 
     def __init__(self) -> None:
         super().__init__()
-        self.secrets = _environment_secrets()
+        self.secrets = masking_secrets()
 
 
 def _header_of(path: str, memo: _Memo) -> _Header:

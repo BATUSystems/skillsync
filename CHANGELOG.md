@@ -36,6 +36,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   boundaries is gone. The old names in `dashboard` keep working; behaviour is unchanged.
 - **`test-run --manifest <file>`**: `test-run` (also with `--import`) takes the project manifest from outside the repository, as `checkpoint` does. Before, a project without `.github/.skillsync.yaml` ended with `BLOCKED: Missing manifest`.
 - **`checkpoint` warns `tests-gate-not-applied`** when a `PASS` is recorded in a run that no readable plan in `docs/plans` names: the gate of the `[T]` steps checks nothing there and used to say nothing. A warning only; the exit code and the stored record are unchanged. Runs without a plan get the line at every `PASS`.
+- **`skillsync status --open-plan`:** a narrow report for the session start hook: `{schema, status, project, plans}` with at most one
+  plan (the newest that is neither `done` nor `archived`) plus `linkage` as in the full report. It reads no specs, FRD files or claims. The
+  hook asks for it and falls back to the full `status` with an older CLI, so a project with many plans shows its open plan again
+  (run `skillsync link` to get the new hook).
 - **Cockpit data: where the log and the records disagree.** `run` of the status JSON always has `unloggedSteps` (checked steps with a
   checkpoint record that no `zrobione:`/`done:` line names), `unreadableLines` (lines of `checkpoints.md` that are not read) and
   `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page shows them
@@ -60,6 +64,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Faster `leakcheck` and masking:** the rules of the secret scanner are chosen once per file and a line is searched before its matches are
+  listed; each masking pattern runs only when the text holds what its matches need; `status` and `dashboard show` read the environment secrets once per run (a running Cockpit server reads them at every request, as before).
+  Findings, masked text, formats and exit codes are unchanged.
+- **YAML is read with libyaml** when PyYAML has it; wherever libyaml could read a text differently, and after any libyaml error, the pure
+  loader reads it, so values and error messages stay as before. `SKILLSYNC_YAML_PURE=1` forces the pure loader everywhere. One known
+  difference: for collections nested about 490 to 1000 levels deep, which used to fail with a recursion error, the value is now returned.
 - **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
   long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
   nothing, so its lines are read or counted as unread.
@@ -79,6 +89,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- Masking now hides the password of an address whose scheme is written with capital letters (`HTTPS://user:password@host`); before,
+  only `http://` and `https://` in small letters were masked.
+- The session start hook no longer shows a plan with the status `archived` as the open plan: such a plan is closed, like a `done` one
+  (run `skillsync link` to get the new hook).
 - **Prototype, mobile view of a screen with several frames**: "Mobile" changed only the first frame and the other frames stayed
   in desktop. Every frame of the screen now gets its own mobile view, in its place. The switch still changes its own screen only.
   Existing prototypes get the fix with the new engine: `skillsync prototype migrate`.

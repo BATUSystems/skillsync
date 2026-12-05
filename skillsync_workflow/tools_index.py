@@ -25,7 +25,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-import yaml
+from .common import load_yaml
 
 SCHEMA = 1
 MAX_FILE_BYTES = 256 * 1024   # 500 records of a realistic size fit; a bigger file costs seconds of pure-Python YAML parsing
@@ -117,7 +117,7 @@ def parse_index(text, source='tools/index.yaml'):
     """`(records, errors)` of the text of an index file: the valid records in file order and one message per problem (a bad record is skipped; a
     duplicate id keeps the first; a file that is not a schema 1 mapping gives no records and one message). Never raises."""
     try:
-        data = yaml.safe_load(text)
+        data = load_yaml(text)
     except Exception:   # not only YAMLError: a bad date, a bad tag or a deep nesting (RecursionError) raise other types; the reader never raises
         return [], [f'{source}: not valid YAML']
     if data is None:

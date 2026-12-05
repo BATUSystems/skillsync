@@ -19,7 +19,7 @@ import unicodedata
 
 import yaml
 
-from .common import (add_project_arguments, discover_excludes, emit, is_excluded, read_yaml, redact,
+from .common import (add_project_arguments, discover_excludes, emit, is_excluded, load_yaml, read_yaml, redact,
                      require_layerset)
 from .project_context import load_layer_project
 from . import layers as _layers
@@ -178,7 +178,7 @@ def _cause_keys_file(path):
     try:
         if not stat.S_ISREG(path.stat().st_mode) or path.stat().st_size > MAX_CAUSE_KEYS_BYTES:
             return None
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = load_yaml(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError, yaml.YAMLError):
         return None
     if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
@@ -305,7 +305,7 @@ def _parse_proposals(items):
 def _parse_registry_full(text):
     """Rejestr z opcjonalną sekcją `proposals:`:
     (wpisy kandydatów, {cause_key: (decyzja, data, fixed)}, propozycje); błąd to `ValueError`."""
-    data = yaml.safe_load(text)
+    data = load_yaml(text)
     if (not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1
             or set(data) - {"version", "decisions", "proposals"}):
         raise ValueError
@@ -407,7 +407,7 @@ def _parse_registry_doc(text):
     """Jak `_parse_registry_full`, plus surowa sekcja `proposals:` do zachowania przy zapisie:
     (wpisy, decyzje, propozycje, czy sekcja jest, jej surowa wartość)."""
     items, found, proposals = _parse_registry_full(text)
-    data = yaml.safe_load(text)
+    data = load_yaml(text)
     return items, found, proposals, "proposals" in data, data.get("proposals")
 
 

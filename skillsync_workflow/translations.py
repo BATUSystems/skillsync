@@ -27,6 +27,7 @@ from pathlib import Path
 import yaml
 
 from . import layers
+from .common import load_yaml
 
 LOCK_FILE = 'translations.lock.yaml'
 LOCK_SCHEMA = 1
@@ -85,7 +86,7 @@ def frontmatter(text):
     for index in range(1, len(lines)):
         if lines[index].strip() == '---':
             try:
-                data = yaml.safe_load('\n'.join(lines[1:index]))
+                data = load_yaml('\n'.join(lines[1:index]))
             except yaml.YAMLError:
                 return None
             return data if isinstance(data, dict) else None
@@ -104,7 +105,7 @@ def read_lock(layer):
     if not path.is_file():
         return None, None
     try:
-        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+        data = load_yaml(path.read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         return None, f'{LOCK_FILE} cannot be read: {exc}'
     if not isinstance(data, dict) or data.get('schema') != LOCK_SCHEMA or not isinstance(data.get('files'), dict):
@@ -125,7 +126,7 @@ def translated_files(layer, core):
 def base_budget(core):
     """`context.base_max_bytes` of the core defaults (8192 when unreadable): the same budget as for the core `_base.md`."""
     try:
-        data = yaml.safe_load((core.root / 'workflow/defaults.yaml').read_text(encoding='utf-8')) or {}
+        data = load_yaml((core.root / 'workflow/defaults.yaml').read_text(encoding='utf-8')) or {}
         value = data['context']['base_max_bytes']
         return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 8192
     except (OSError, UnicodeDecodeError, yaml.YAMLError, KeyError, TypeError):

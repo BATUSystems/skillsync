@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 
-from .common import read_project
+from .common import load_yaml, read_project
 from .boundary import is_link
 from .project_context import load_layer_project
 from . import plan_closure
@@ -918,7 +918,7 @@ def _suite(path):
     path = Path(path)
     if path.stat().st_size > MAX_METADATA:
         raise ValueError("Suite exceeds the size limit")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = load_yaml(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("cases"), list) or not data["cases"]:
         raise ValueError("Suite requires a non-empty cases list")
     if len(data["cases"]) > 100:

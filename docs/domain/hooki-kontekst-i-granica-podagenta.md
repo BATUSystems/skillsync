@@ -1,9 +1,9 @@
 ---
 title: 'Hooki Claude Code: co faktycznie dociera do modelu, kiedy i z jakim payloadem; granica commitu podagenta'
 tags: [skillsync, claude-code, hooks, session-context, subagents, guard, commit-boundary]
-paths: ['library/hooks/**', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/guardhook.py', 'tests/test_skillsync_hook*.py', 'tests/test_skillsync_hooksync.py']
-source: 'Pomiar F0 i próba na żywo F7 przebiegu 2026-11-21-claude-3 (.skillsync/runs/2026-11-21-claude-3/F0.md, F7.md), Claude Code 2.1.318, haiku, konto prywatne, tymczasowy HOME i repo; PostToolUse: próba na żywo 24.11.2026 (Dyspozytor) i dokumentacja hooków; czas `status` na Windows: pomiar 4.12.2026 na laptopie z Windows (przebieg 2026-12-04-core-2600-hookstatus, 147 planów, hak 3/3 bez sekcji planu przy `status` 4,74 s)'
-verified: 2026-12-04
+paths: ['library/hooks/**', 'skillsync_workflow/hooksync.py', 'skillsync_workflow/guardhook.py', 'skillsync_workflow/status.py', 'tests/test_skillsync_hook*.py', 'tests/test_skillsync_hooksync.py', 'tests/test_skillsync_status_open_plan.py']
+source: 'Pomiar F0 i próba na żywo F7 przebiegu 2026-11-21-claude-3 (.skillsync/runs/2026-11-21-claude-3/F0.md, F7.md), Claude Code 2.1.318, haiku, konto prywatne, tymczasowy HOME i repo; PostToolUse: próba na żywo 24.11.2026 (Dyspozytor) i dokumentacja hooków; czas `status` na Windows: pomiar 4.12.2026 na laptopie z Windows (przebieg 2026-12-04-core-2600-hookstatus, 147 planów, hak 3/3 bez sekcji planu przy `status` 4,74 s); kod `library/hooks/session-context.py` (`run_status`, `open_plan`) i `skillsync_workflow/status.py` (`open_plan_report`), przegląd 5.12.2026 bez uruchomienia testów'
+verified: 2026-12-05
 ---
 Reguła: hook daje modelowi tylko to, co zwróci w `hookSpecificOutput.additionalContext` (albo stderr przy `deny`), i tylko w chwili, którą określa jego zdarzenie. Nie ma innego kanału kontekstu z hooka.
 
@@ -23,7 +23,13 @@ Payloady:
 
 Co z tego wynika dla kodu:
 - Kontekst startowy (`session-context.py`) działa dla `startup`, `compact`, `clear`; po `resume` nie ma potwierdzenia.
-- Brak sekcji planu nie znaczy „nie ma otwartych planów”: gdy `status` nie odpowie w 2 s (na Windows przy ok. 150 planach trwa ok. 4,7 s, pomiar 4.12.2026) albo zawiedzie, hak mówi to linią „Open plans not shown”. Limitu 3 s hosta nie podnosimy, bo sesja czeka go w całości.
+- Brak sekcji planu nie znaczy „nie ma otwartych planów”: gdy CLI nie odpowie w 2 s albo zawiedzie, hak mówi to linią „Open plans not shown”. Pomiar 4.12.2026 dotyczy pełnego `status` (147 planów, 4,74 s na Windows). Limitu 3 s hosta nie podnosimy, bo sesja czeka go w całości.
+
+Hak startu sesji i plan (`library/hooks/session-context.py`):
+- Pyta `skillsync status --open-plan --json` w katalogu projektu, z limitem 2 s na wywołanie i całym budżetem haka. Starszy CLI, który odrzuca nieznaną opcję (kod 2, pusty stdout), dostaje `status --json` w tym, co zostało z budżetu. Timeout, błąd albo wynik, który nie jest obiektem JSON, daje brak sekcji planu i linię „Open plans not shown”.
+- Wybór planu robi CLI: pierwszy od najnowszego po nazwie plik `docs/plans/*.md`, który nie jest `done` ani `archived`. Zbiór słów zamkniętych w haku (`CLOSED`) jest szerszy niż w CLI (`CLOSED_PLAN_STATUSES`: `done`, `archived`); `archived` jest zamknięty w obu miejscach, więc zarchiwizowany plan nie jest pokazywany jako otwarty.
+- Z odpowiedzi hak bierze tylko nazwę projektu, tytuł (jako dane), `status`, `statusText`, liczniki kroków, `needsHuman` oraz dwie liczby `linkage.hosts.claude` (sprawdzane jako liczby całkowite). Ścieżek, `root` i `findings` nie kopiuje.
+- `status --open-plan` nie czyta speców, FRD, claimów ani `approvals.jsonl`; szczegóły: [cli](../cli.md) (`status --open-plan`).
 - Granica `deny` dotyczy wyłącznie wywołań z niepustym `agent_id`. `warn` nie jest granicą, bo działa po poleceniu.
 - Granica podagenta to guardrail przeciw pomyłce, nie zabezpieczenie: model może ją obejść (skrypt, pipe, alias). Wzorzec Bash w `disallowedTools` nie jest zamiennikiem (usuwa całe Bash, zob. lekcję `disallowedtools-wzorzec-bash-usuwa-cale-narzedzie-podagenta`).
 
@@ -31,4 +37,4 @@ Wyjątki i uwagi:
 - `SKILLSYNC_GUARD_EXCEPT` nie omija granicy podagenta.
 - Kontrola zawartości kontekstu wymaga próby na żywo, nie samego testu JSON.
 
-Gdzie w kodzie: `library/hooks/session-context.py` (`build`, `parse_manifest`), `library/hooks/check-subagent-report.py` (`REPORT_LINE`, `ROLES`), `library/hooks/guard-generated.py` (`classify`), `library/hooks/guard-commands.py` (`subagent_violation`, `--subagent-commit`), `skillsync_workflow/hooksync.py` (`merge_entry`, `SPECS`, `resolve`).
+Gdzie w kodzie: `library/hooks/session-context.py` (`build`, `parse_manifest`, `run_status`, `open_plan`), `skillsync_workflow/status.py` (`open_plan_report`, `_open_plans`), `library/hooks/check-subagent-report.py` (`REPORT_LINE`, `ROLES`), `library/hooks/guard-generated.py` (`classify`), `library/hooks/guard-commands.py` (`subagent_violation`, `--subagent-commit`), `skillsync_workflow/hooksync.py` (`merge_entry`, `SPECS`, `resolve`).

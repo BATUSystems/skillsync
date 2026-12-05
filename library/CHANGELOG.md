@@ -19,6 +19,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Skills `dashboard` and `prototype`, PL and EN:** sessions of the Cockpit do not expire with time, and a new password only has
   to be non-empty and different from the current one; the texts of the password forms of the prototype pages say so. An existing prototype
   gets these texts with `skillsync prototype migrate <project> <slug>`.
+- **Hook `session-context.py` (`SessionStart`):** it asks `skillsync status --open-plan` and falls back to the full `status` with an older
+  CLI, and a plan with the status `archived` is no longer shown as the open plan. Run `skillsync link` to get the new hook.
+- **Skill `skillsync`, PL and EN:** the command table has `skillsync status <path> --open-plan --json`, the narrow report of that hook.
 - **Skills `workflow` (`references/test-run.md`), `feature` (`references/measurement.md`) and `skillsync` (`SKILL.md`), PL and EN:** `test-run` accepts `--manifest <file>`, so the workaround for a project without a manifest in the working directory is left only for `dashboard metrics`; the warning `tests-gate-not-applied` of `checkpoint` is described. They need the generator of this release.
 - **Skill `workflow` (`references/test-run.md`), PL and EN:** do not commit in a test copy (a separate clone or a copy on a second machine); carry a fix found during a run over to the run's working directory, commit it there and repeat the affected tests.
 - **Skills `skillsync` and `feature` (`SKILL.md`, `references/measurement.md`, `references/worker-mode.md`), PL and EN:** the report line that goes with a checkpoint record is written with `skillsync checkpoint --note` (carried segments, `waiting: -`/`eta: -` end them; `eta:` is not carried after the `PASS` of a step of the previous `in progress:`); `skillsync` names the new `plan-fresh` codes about the run log. They need the generator of this release.

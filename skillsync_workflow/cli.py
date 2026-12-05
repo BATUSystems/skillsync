@@ -19,6 +19,7 @@ from . import boundary, claude_manifest, filestate, guardhook, hooksync
 from .fsutil import ensure_utf8_streams, isabs, rmtree_force
 from .common import (CONDITIONAL_SKILL_ALIASES, append_missing_lines, checked_out_link, conditional_skill_alias, detect_eol, discover_excludes,
                      file_lines, is_excluded)
+from .common import load_yaml as parse_yaml
 
 STATE_FILE = Path(".github") / ".skillsync-state.json"
 BASE_PREAMBLE_END_MARKER = "<!-- SKILLSYNC:BASE-END -->"
@@ -78,7 +79,7 @@ def load_yaml(path: Path) -> dict:
     if not path.exists():
         return {}
     with path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle) or {}
+        data = parse_yaml(handle) or {}
     return data
 
 
@@ -1114,7 +1115,7 @@ def build_codex(project_dir: Path, manifest: dict, config: dict, dry_run: bool =
         parts = source.read_text(encoding="utf-8").split("---", 2)
         if len(parts) != 3 or parts[0].strip():
             raise ValueError(f"Missing role YAML frontmatter: {source}")
-        metadata, body = yaml.safe_load(parts[1]), parts[2].strip()
+        metadata, body = parse_yaml(parts[1]), parts[2].strip()
         settings["description"] = metadata["description"]
         settings["developer_instructions"] = body
         allowed = {"name", "description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"}

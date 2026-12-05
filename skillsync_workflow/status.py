@@ -17,7 +17,7 @@ import time
 import unicodedata
 import yaml
 
-from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, write_all
+from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, secrets_scope, write_all
 from .delivery_mode import delivery_info
 from . import boundary, oserrors
 from . import i18n
@@ -30,6 +30,7 @@ from .pathfmt import posix
 
 SCHEMA = 1
 PLAN_STATUSES = ('draft', 'approved', 'in_progress', 'done', 'archived')
+CLOSED_PLAN_STATUSES = ('done', 'archived')   # `status --open-plan` passes these by; `CLOSED` of the session start hook holds the same plan words
 SPEC_STATUSES = ('draft', 'approved', 'implemented', 'superseded')
 MAX_PLANS = 200
 MAX_DOCS = 200
@@ -87,8 +88,8 @@ def _progress(text):
 @functools.lru_cache(maxsize=None)
 def _act_step():
     """A Progress item (without `**`, trimmed) that describes act I or II of the pipeline, not the work of the plan. The step id is the
-    grammar of the status page (imported late: `dashboard` imports this module)."""
-    from .dashboard import STEP_ID
+    grammar of the run log, kept in the kernel."""
+    from .checkpoint_log import STEP_ID
     return re.compile(rf'^(?:(?:{STEP_ID})(?:[ \t]*[:.—–-])?[ \t]+)?(?i:akt|act)[ \t]+I{{1,2}}(?=$|[ \t]*[:(])|^A-I{{1,2}}(?=$|[ \t:(])')
 
 
@@ -581,24 +582,42 @@ def plan_abandon_blocker(root, rel, text, mtime, times=None, now=None):
     return idle_plan_blocker(root, rel, run, mtime, times, now)
 
 
-def plan_record(root, path, context=None):
-    text = decode_text(path.read_bytes(), strict=True)   # invalid UTF-8 stays an error for the caller (a finding, no row), as `read_text(encoding='utf-8')` was
+def _plan_files(root):
+    """The files of `docs/plans` a report looks at: the newest `MAX_PLANS` names (cut before any filter); [] without a plain directory."""
+    directory = root / 'docs' / 'plans'
+    if directory.is_symlink() or not directory.is_dir():
+        return []
+    return sorted(directory.glob('*.md'), reverse=True)[:MAX_PLANS]
+
+
+def _plan_head(path, text):
+    """`title`, `status`, `statusText` and `steps` of a plan."""
     status, status_text = _status_fields(text, PLAN_STATUSES)
     title = _TITLE.search(text)
-    steps = _progress(text)
+    return {'title': title.group(1) if title else path.stem, 'status': status, 'statusText': status_text, 'steps': _progress(text)}
+
+
+def _plan_needs(root, text, status, context, rel):
+    """`needsHuman` of the plan `rel`; the acceptance word is looked for only with a `context`, and only for a `done` plan."""
+    return (plan_text_needs_human(status, text) + (['acceptance'] if acceptance_pending(status, text, context, rel) else [])
+            + _tests_waived(root, text, status))
+
+
+def plan_record(root, path, context=None):
+    text = decode_text(path.read_bytes(), strict=True)   # invalid UTF-8 stays an error for the caller (a finding, no row), as `read_text(encoding='utf-8')` was
+    head = _plan_head(path, text)
+    status = head['status']
     pr = _PR.search(text)
     ticket = _TICKET.search(text)
-    needs = plan_text_needs_human(status, text)
     spec = _plan_spec(text)
     pre = pre_implement_state(root, spec, text, status, 'en') if spec else None
     gap = _review_gap(root, text, status, spec, context) if context is not None else {}
     rel = path.relative_to(root).as_posix()
     abandoned = status == 'approved' and plan_abandon_blocker(root, rel, text, path.stat().st_mtime, (context or {}).get('changes')) is None
     milestone = _milestone_link(rel, text, status, context)
-    return {'path': rel, 'title': title.group(1) if title else path.stem, 'status': status,
-            'statusText': status_text, 'steps': steps, 'pr': {'number': int(pr.group(1)), 'link': pr.group(2)} if pr else None,
+    return {'path': rel, **head, 'pr': {'number': int(pr.group(1)), 'link': pr.group(2)} if pr else None,
             'ticket': {'key': ticket.group(1), 'link': ticket.group(2)} if ticket else None, 'spec': spec,
-            'needsHuman': needs + (['acceptance'] if acceptance_pending(status, text, context, path.relative_to(root).as_posix()) else []) + _tests_waived(root, text, status),
+            'needsHuman': _plan_needs(root, text, status, context, rel),
             'updated': _iso(path.stat().st_mtime),
             'preImplement': pre, 'summary': plan_summary(text), **gap,
             **({'closure': plan_closure.closure_verdict(root, text)} if status == 'done' else {}),
@@ -708,11 +727,8 @@ def review_gap_paths(root):
 
 
 def _plans(root, findings, context=None):
-    directory = root / 'docs' / 'plans'
-    if directory.is_symlink() or not directory.is_dir():
-        return []
     rows = []
-    for path in sorted(directory.glob('*.md'), reverse=True)[:MAX_PLANS]:
+    for path in _plan_files(root):
         if path.is_symlink() or path.name.lower() == 'readme.md':
             continue
         try:
@@ -899,11 +915,42 @@ def _claims(root, findings):
     return rows
 
 
+def _project_name(root, manifest):
+    project = manifest.get('project', {})
+    name = project.get('name') if isinstance(project, dict) else None
+    return name or f'{root.parent.name}/{root.name}'
+
+
+def _open_plans(root):
+    """[the first plan, newest name first, that is neither closed nor skipped by `_plans`], else []. Reads the plan files up to that one
+    and, for that one only, the run record behind the `tests` mark. No context: `acceptance` is a mark of `done` plans, which are closed."""
+    for path in _plan_files(root):
+        if path.is_symlink() or path.name.lower() == 'readme.md':   # outside `try`, as in `_plans`: an error here blocks both reports
+            continue
+        try:
+            if path.stat().st_size > MAX_PLAN_BYTES:
+                continue
+            text = decode_text(path.read_bytes(), strict=True)
+            if _status_fields(text, PLAN_STATUSES)[0] in CLOSED_PLAN_STATUSES:
+                continue
+            head = _plan_head(path, text)   # the steps are counted for the chosen plan only
+            rel = path.relative_to(root).as_posix()
+            return [{'path': rel, **head, 'needsHuman': _plan_needs(root, text, head['status'], None, rel)}]
+        except (OSError, UnicodeDecodeError):
+            continue
+    return []
+
+
+def open_plan_report(root, manifest):
+    """The report of `status --open-plan`, the question of the session start hook: the project name and at most one plan. `linkage` is
+    added by the command, as for the full report; nothing else of the full report is read."""
+    root = Path(root).resolve()
+    return {'schema': SCHEMA, 'status': 'PASS', 'project': _project_name(root, manifest), 'plans': _open_plans(root)}
+
+
 def project_status(root, manifest):
     root = Path(root).resolve()
     findings = []
-    project = manifest.get('project', {})
-    name = project.get('name') if isinstance(project, dict) else None
     approvals = read_approvals(root, findings)
     from .specs import specs_info  # lazy: only an entry with `planState: done` needs it (git calls)
     lang, language_warning = i18n.resolve_language(manifest)
@@ -912,7 +959,7 @@ def project_status(root, manifest):
     findings.extend(i18n.machine_language()[1])   # a bad key `language` of the machine config (K3): a warning, never an error
     context = {'lang': lang, 'mode': delivery_info(manifest)['mode'], 'approvals': approvals, 'runs': _run_ids(root), 'root': root, 'changes': PlanChangeTimes(root),
                'tracked': lambda: specs_info(root, manifest)['tracked']}
-    report = {'schema': SCHEMA, 'status': 'PASS', 'project': name or f'{root.parent.name}/{root.name}', 'root': posix(root),
+    report = {'schema': SCHEMA, 'status': 'PASS', 'project': _project_name(root, manifest), 'root': posix(root),
               'plans': _plans(root, findings, context), 'specs': _specs(root, findings), 'frds': _frds(root, findings), 'runs': _runs(root, findings), 'claims': _claims(root, findings),
               'approvals': approvals, 'findings': findings}
     report.update(_milestone_fields(root, context, findings))   # additive; nothing without milestone files and without `Milestone:` lines (K9)
@@ -943,15 +990,19 @@ def _language_findings(root, manifest):
 
 
 def _cmd_status(args):
-    try:
-        root, manifest = read_project(args.path)
-        report, code = project_status(root, manifest), 0
-        report['findings'].extend(_language_findings(root, manifest))
-        report.update(_linkage_fields(root, manifest))
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(masked_report(report), ensure_ascii=False, indent=2))
-    return code
+    with secrets_scope():   # one run and exit: the environment secrets are read once, not once per masked string
+        try:
+            root, manifest = read_project(args.path)
+            if getattr(args, 'open_plan', False):
+                report, code = open_plan_report(root, manifest), 0
+            else:
+                report, code = project_status(root, manifest), 0
+                report['findings'].extend(_language_findings(root, manifest))
+            report.update(_linkage_fields(root, manifest))
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
+        print(json.dumps(masked_report(report), ensure_ascii=False, indent=2))
+        return code
 
 
 # `unarchive` of a plan with the `Porzucony:` line goes back to `approved` (`plan_status_transition` with the text of the plan).
@@ -1831,6 +1882,8 @@ def register(subparsers):
     parser = subparsers.add_parser('status', help='Read-only project status: plans, runs, claims (JSON)',
                                    description='Print the status of the project as JSON: plans, specs, runs, claims and consents. Read only.')
     add_project_arguments(parser)
+    parser.add_argument('--open-plan', action='store_true',
+                        help='Only the first plan that is neither done nor archived, the project name and unlinked skills (for the session start hook)')
     parser.set_defaults(func=_cmd_status)
     approvals = subparsers.add_parser('approvals', help='Consents from the Cockpit (.skillsync/runs/<run-id>/approvals.jsonl)',
                                       description='Read or write the consents given on the Cockpit, kept in .skillsync/runs/<run-id>/approvals.jsonl: wait for a consent or record one.')

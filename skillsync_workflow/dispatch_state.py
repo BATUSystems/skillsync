@@ -14,7 +14,7 @@ import stat
 import time
 import yaml
 
-from .common import add_project_arguments, exit_code, read_project, redact
+from .common import add_project_arguments, exit_code, load_yaml, read_project, redact
 from .dispatch import MAX_PULSE_INTERVAL_MINUTES
 from .pathfmt import posix
 
@@ -364,7 +364,7 @@ def _dispatch_entry(root, path, index, claims, findings, now, cache):
     try:
         if stat_result.st_size > MAX_FILE_BYTES:
             raise _Oversized(stat_result.st_size)
-        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+        data = load_yaml(path.read_text(encoding='utf-8'))
         if not isinstance(data, dict):
             raise ValueError('shape')
         reader = _Reader(label, findings)

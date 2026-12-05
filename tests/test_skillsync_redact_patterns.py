@@ -147,5 +147,14 @@ class CutWhole(unittest.TestCase):
         self.assertEqual(cut_whole(text, text.index("anna") + 6), f"{self.ADDRESS} oraz")
 
 
+class UrlCredentials(unittest.TestCase):
+    """MASK-CASE: the credentials of an address are masked whatever the case of the scheme."""
+
+    def test_every_case_of_the_scheme(self) -> None:
+        for scheme in ("http", "https", "HTTP", "HTTPS", "Https", "hTTp"):
+            with self.subTest(scheme=scheme):
+                address = scheme + "://" + "user" + ":" + VALUE + "@" + "example.org/x"   # joined at run time: leak guard
+                self.assertEqual(redact(f"see {address} now"), f"see {scheme}://[REDACTED]@example.org/x now")
+
 if __name__ == "__main__":
     unittest.main()

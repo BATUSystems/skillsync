@@ -8,7 +8,7 @@ import sys
 import yaml
 from . import layers as _layers
 from .common import (CONDITIONAL_SKILL_ALIASES, LEGACY_WORKFLOW_SKILL, REMOVED_SKILL_ALIASES, WORKFLOW_SKILL,
-                     add_project_arguments, config_file, read_machine_config_yaml,
+                     add_project_arguments, config_file, load_yaml, read_machine_config_yaml,
                      expand_project_skills, redact, require_layerset, resolve_profile_skills, strings)
 from .project_context import load_layer_project
 from .pathfmt import posix
@@ -64,7 +64,7 @@ def skill_description(library, name):
     path = found[1]
     try:
         text = path.read_text(encoding='utf-8')
-        metadata = yaml.safe_load(text.split('---', 2)[1]) if text.startswith('---\n') else {}
+        metadata = load_yaml(text.split('---', 2)[1]) if text.startswith('---\n') else {}
     except (OSError, yaml.YAMLError, IndexError):
         return ''
     description = metadata.get('description') if isinstance(metadata, dict) else ''
