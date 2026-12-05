@@ -180,7 +180,7 @@ Znika, gdy zniknie powód.
   ```
 
   Wartości: `GO plan`, `GO implement`, `akceptacja prototypu <slug>`, `odpowiedź Q1–Qn`, `CP`, `READY`, `TAK/NIE <run-id>/P<n>`
-  (inna wartość = ogólny komunikat). Najnowszy checkpoint bez `czeka:` (albo `czeka: —`) zdejmuje baner, czyli „sesja ruszyła”.
+  (inna wartość = ogólny komunikat). Najnowszy checkpoint bez `czeka:` (albo `czeka: —`) (przy `--note`: `-`) zdejmuje baner, czyli „sesja ruszyła”.
   Luźne „czeka na …” w treści nie jest znacznikiem.
 - **Fakty z plików** (bez znacznika): `Status: draft (czeka na GO implement)` planu albo `… (czeka na GO plan)` speca;
   prototyp z niezaakceptowanymi ekranami, zanim plan wejdzie w realizację (akceptacja jak w `skillsync prototype list`).
@@ -190,7 +190,7 @@ Znika, gdy zniknie powód.
 
 Zdanie do instrukcji/promptów (zgodne z formatem „zrobione / w toku / ryzyko”): *„Gdy zatrzymujesz się na decyzji
 człowieka, dopisz do checkpointu segment `czeka: <GO plan|GO implement|akceptacja prototypu <slug>|odpowiedź Q1–Qn|CP|READY|TAK/NIE <run-id>/P<n>>`;
-następny checkpoint po wznowieniu pisz już bez `czeka:`.”*
+następny checkpoint po wznowieniu pisz już bez `czeka:` (przy `--note`: `-`).”*
 
 ### Szacowany koniec (`eta`)
 

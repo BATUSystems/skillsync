@@ -13,6 +13,12 @@ Raport „jedna linia na podkrok”: po każdym podkroku `Fn.k` dopisz jedną li
 co nastąpi pierwsze. Ta linia wypełnia istniejący format `- HH:MM zrobione: …` (podkrok i wynik albo sha w `zrobione`), a nie zastępuje go.
 Raport nie zastępuje rekordu `skillsync checkpoint` (niżej) ani odwrotnie.
 
+Przy rekordzie kroku linię dopisz tym samym poleceniem: `skillsync checkpoint … --note "zrobione: F1.2 (<sha>); w toku: F1.3; eta: <następna operacja> do HH:MM"`
+(albo `eta: -`): po `PASS` kroku z `w toku:` stare `eta:` nie przechodzi, więc szacunek następnego kroku istnieje tylko wtedy, gdy poda go nota
+(godzinę i format daje narzędzie; `zrobione:` z sha podajesz sam). `w toku:`, `czeka:`, `eta:` i `trwa:` przechodzą z ostatniej
+linii, gdy nota nie ma własnych (wyjątek: `eta:`, gdy zaliczony krok, `PASS`, był w poprzednim `w toku:`), więc ich koniec zapisz jawnie: `czeka: -`, `eta: -`, `trwa: -`. Linie bez rekordu (co 30 minut,
+`eta:` przed operacją) dopisujesz do pliku sam; nie zapisuj rekordu tylko po to, żeby dopisać linię.
+
 ## Składnia segmentów raportu
 
 - Segmenty rozdziela `;`, ale `;` wewnątrz nawiasów `()`, `[]`, `{}` nie kończy segmentu (opis kroku w nawiasie może go zawierać).
@@ -24,7 +30,7 @@ Raport nie zastępuje rekordu `skillsync checkpoint` (niżej) ani odwrotnie.
   Rundy zapisuj jako `(R1)` albo `runda 1`, a skróty O/K/S tylko w nawiasach (`F1.2 (K2)`): goły `review R1` to element bez id, a `K2` na początku nie jest krokiem planu.
   Id kroku to 1-3 wielkie litery, opcjonalny `-` i cyfry (`FT1` albo `FT-1`, nie `FT.1`); o zapisach, których parser nie rozpozna, ostrzegają `plan-fresh`, `doctor` i `readiness`.
 - `trwa: <etap>[, <etap>]` mówi, który etap trwa teraz (np. `spec_review`, `prototyp`, `plan`); strona czyta tylko najnowszą linię, więc
-  powtarzaj segment w każdej linii, dopóki etap trwa, i pomiń go w pierwszej linii po jego końcu. `czeka:` w tej samej linii wygrywa.
+  powtarzaj segment w każdej linii, dopóki etap trwa, i pomiń go w pierwszej linii po jego końcu (przy `--note`: `-`). `czeka:` w tej samej linii wygrywa.
 - `czeka: <co> (kto: <rola>[ <login>])` nazywa adresata (`akceptujący`, `programista`, `ekspert`, `komentujący`, `agent`, `odbiór`);
   strona pisze „Czeka na: <rola>”. Bez sufiksu rolę wybiera źródło pozycji.
 
@@ -42,7 +48,7 @@ potrzebujesz, i dopisz linię raportu z segmentem `eta: <operacja> do HH:MM`; go
 Strona statusu pokazuje „<operacja>: koniec ok. 15:10” z odliczaniem w kafelku aktywnego aktu i przy aktywnym kroku, a po terminie „przekroczono o N min”,
 więc człowiek nie musi pytać „jak idzie?”. Dopóki operacja trwa, KAŻDA linia raportu (także ta wymagana co 30 minut albo po podkroku)
 powtarza `eta:` z tym samym tekstem operacji; inny tekst albo inne kroki w „w toku” to dla strony NOWA operacja (nowy szacunek, własne rozliczenie).
-Gdy operacja przekroczy ETA, NIE zatrzymuj pracy: w najbliższym raporcie podaj nowy termin. Po zakończeniu operacji następna linia raportu jest bez `eta:`
+Gdy operacja przekroczy ETA, NIE zatrzymuj pracy: w najbliższym raporcie podaj nowy termin. Po zakończeniu operacji następna linia raportu jest bez `eta:` (przy `--note`: `-`)
 (szacunek znika; `eta: -` kończy go jawnie). Szacunek z krokami (`w toku: F1.2; eta: …`) przechodzi przez linie z `czeka:`: po reakcji użytkownika pierwsza linia może
 być bez `eta:` (od drugiej powtarzaj `eta:` z tym samym terminem), strona przesuwa termin o czas czekania na użytkownika (czekanie na CI, LEASE i inne zasoby zapisuj `czeka: … (kto: agent)`: wtedy nie jest
 wyjęte z błędu szacunku). Szacunek bez kroków (spec, plan, review) znika z `czeka:`. Przy `zrobione:` kroku, który przekroczył szacunek o ponad 10 minut,
@@ -60,7 +66,7 @@ Rundę review prowadź `skillsync review-round start|freeze` (zob. [pętla przeg
 ## Checkpoint po każdym wyniku (obowiązkowe)
 
 Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `FAIL`, `BLOCKED` i `NOT_RUN`:
-`skillsync checkpoint <projekt> --run-id <id> --step <krok> --status <status> --evidence <plik> --next <opis>`.
+`skillsync checkpoint <projekt> --run-id <id> --step <krok> --status <status> --evidence <plik> --next <opis> [--note <linia raportu>]`.
 
 - `<projekt>`: katalog, w którym pracujesz; w dispatch worktree paczki.
 - `--run-id`: slug planu; w dispatch `<run>.<paczka>`, a przy ponowieniu w nowym worktree `<run>.<paczka>.2`.
@@ -76,7 +82,7 @@ Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `
 Zapis samych `PASS` daje fałszywe „czysto”: narzędzie nie wykryje porażki bez rekordu.
 Checkpoint niewykonalny (brak CLI albo manifestu): `NOT_RUN` w „Wyniku” z powodem; w dispatch `REPORT BLOCKED`.
 
-Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md`.
+Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md` (`checkpoint --note` przy rekordzie kroku).
 
 ## Pętla samodoskonalenia (przy zamknięciu, obowiązkowe)
 

@@ -23,9 +23,21 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   checkpoint record that no `zrobione:`/`done:` line names), `unreadableLines` (lines of `checkpoints.md` that are not read) and
   `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page does not
   show them yet.
+- **`skillsync checkpoint --note "<text>"`** also appends the line `- HH:MM <text>` to `checkpoints.md` of the run (creating the file with
+  a `RUN=` line), masked and kept to one line. It carries `w toku:`, `czeka:`, `eta:` and `trwa:` over from the last entry unless the note has
+  its own, and takes the step of a `PASS` off `w toku:` (`eta:` stays behind when that step was in the list). Without `--note`, a hint on stderr says when the log is missing, unread or older
+  than 30 minutes (not with `--final`). Exit codes and the JSON answer are unchanged.
+- **`plan-fresh` reports the state of the run log** with three non-blocking findings: `checkpoints-missing` (a checkpoint record but no
+  `checkpoints.md`), `checkpoints-unreadable` (the file cannot be read, or has unread lines and no entry) and `checkpoints-silent` (nothing
+  for more than 35 minutes and no open sub-agent run younger than 90 minutes). They need an `in_progress` plan with an open step and activity within 6 hours, and
+  are silent while the session waits for a human. The `PostToolUse` reminder of `check-closure.py` adds them once per session, code and
+  plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
 
 ### Changed
 
+- **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
+  long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
+  nothing, so its lines are read or counted as unread.
 - **CI actions run on Node.js 24:** `actions/checkout`, `actions/setup-python`, `actions/setup-node`, `astral-sh/setup-uv` and
   `browser-actions/setup-chrome` moved to their current releases, pinned by commit sha. Jobs, matrices, triggers and required checks
   are unchanged. Two inputs keep the previous behaviour: `prune-cache: true` (setup-uv) and `chrome-version: latest` (setup-chrome).
