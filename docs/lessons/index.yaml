@@ -456,3 +456,7 @@ lessons:
     title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
     tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
     paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
+  - path: nazwa-po-ls-files-to-pathspec.md
+    title: "Argument `git ls-files -- <nazwa>` to pathspec, nie nazwa: odpowiedź może dotyczyć innego wpisu indeksu"
+    tags: [skillsync, git, pathspec, link, removal]
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_link_check.py']
