@@ -75,7 +75,7 @@ implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontro
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'      # pełny zestaw
 python3 -m unittest tests/test_skillsync_dispatch.py               # jeden plik
 python3 -m unittest tests.test_skillsync_dispatch.ExpandSkillsTests # jedna klasa
-python3 -m py_compile skillsync skillsync_workflow/*.py             # składnia Pythona
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
 bash -n skillsync-ctl                                               # składnia skryptu
 ```
 
@@ -244,7 +244,7 @@ Krawędź i flaga `lazy`:
 Nierozpoznane importy dynamiczne: wywołanie z nazwą ze zmiennej, albo z nazwą wewnątrz pakietu, która nie jest modułem, nie daje krawędzi
 i trafia do `unresolved` (plik, linia, wyrażenie) oraz do sekcji „Unresolved dynamic imports” streszczenia. Wywołania z nazwą spoza
 `skillsync_workflow` są pomijane. Lista nie zmienia kodu wyjścia. Dziś trzy wpisy: dispatcher `__init__.py`, `lazymod.py`
-i wykrywanie adapterów w `test_adapters/__init__.py`.
+i wykrywanie adapterów w `testing/test_adapters/__init__.py`.
 
 Test `test_skillsync_package_knowledge` (w `GUARDS`) czerwony:
 
@@ -573,7 +573,7 @@ Zakres obsługi Windows to tryb kopii, CLI, `link` i `doctor` (bez usługi, bez 
 - **Rozwijanie skilli ma dwie implementacje** (`skillsync_workflow/cli.py:expand_skills` i `skillsync_workflow/common.py:expand_project_skills`) oraz zduplikowane stałe. Zmieniaj obie; `tests/test_skillsync_dispatch.py` pilnuje zgodności.
   `skillsync_workflow/cli.py` importuje inne moduły pakietu tolerancyjnie, wewnątrz funkcji (`except ModuleNotFoundError`,
   np. `_layers_module`, `expand_skills`); nowy import z pakietu w `cli.py` rób według tego wzorca, nie na poziomie modułu.
-- **Reguła importów (czas startu CLI):** `skillsync --version` i komendy z `cli.py` nie mogą ładować modułów poleceń workflow, a komenda workflow ładuje tylko swój moduł (`cli.main` najpierw czyta pierwszy argument, potem importuje: `--help`, `completion`, `setup` (instaluje completion w procesie) i nieznana komenda budują pełne drzewo, a błąd parsera uzupełnia drzewo przed wypisaniem listy komend). Ciężkie moduły (`prototype_server`, `dashboard`, `test_run`, `quality`, `http.server`, `http.client`) importuj lokalnie w funkcji, która ich używa, albo przez `skillsync_workflow/lazymod.py:lazy_module` (stały `server.` w `prototype.py`; odczyt, zapis i `mock.patch.object` przechodzą do prawdziwego modułu). Stałej z ciężkiego modułu nie używaj na poziomie modułu (kopia z testem równości, jak `MAX_COMMENTS_READ`). Test, który podmienia nazwę przez `mock.patch("skillsync_workflow.<moduł>.<nazwa>")`, wymaga, by nazwa była nazwą modułu, więc przy przenoszeniu importu do funkcji sprawdź testy (`grep`). Pomiar: `python3 -X importtime skillsync --version`; strażnik: `tests/test_skillsync_import_budget.py` (zbiór modułów, nie czas).
+- **Reguła importów (czas startu CLI):** `skillsync --version` i komendy z `cli.py` nie mogą ładować modułów poleceń workflow, a komenda workflow ładuje tylko swój moduł (`cli.main` najpierw czyta pierwszy argument, potem importuje: `--help`, `completion`, `setup` (instaluje completion w procesie) i nieznana komenda budują pełne drzewo, a błąd parsera uzupełnia drzewo przed wypisaniem listy komend). Ciężkie moduły (`prototype_server`, `dashboard`, `testing.test_run`, `quality`, `http.server`, `http.client`) importuj lokalnie w funkcji, która ich używa, albo przez `skillsync_workflow/lazymod.py:lazy_module` (stały `server.` w `prototype.py`; odczyt, zapis i `mock.patch.object` przechodzą do prawdziwego modułu). Stałej z ciężkiego modułu nie używaj na poziomie modułu (kopia z testem równości, jak `MAX_COMMENTS_READ`). Test, który podmienia nazwę przez `mock.patch("skillsync_workflow.<moduł>.<nazwa>")`, wymaga, by nazwa była nazwą modułu, więc przy przenoszeniu importu do funkcji sprawdź testy (`grep`). Pomiar: `python3 -X importtime skillsync --version`; strażnik: `tests/test_skillsync_import_budget.py` (zbiór modułów, nie czas).
 - **Nowa komenda workflow:** moduł w `skillsync_workflow/` z `register(subparsers)` i handlerem zwracającym kod wyjścia (`emit(report)`); wpis w tabeli `COMMAND_MODULES` w `skillsync_workflow/__init__.py` (moduł, jego komendy, kolejność z `--help`; tabelę porównuje `tests/test_skillsync_import_budget.py` z tym, co moduł rejestruje); `help` komendy, jej flag i `description` (grupy także) po angielsku, w ASCII; wpis w `EXIT_CLASS` w `skillsync_workflow/cli_help.py` (klasę kodu potwierdź w handlerze, nie z pamięci); testy; opis w [cli](cli.md) (wiersz w spisie i sekcja).
 - **Komenda synchronizacji:** parser w `skillsync_workflow/cli.py:main` i funkcja `cmd_*` w tym samym pliku; `help` każdej flagi i `help` komendy, wpis w `EXIT_CLASS` (`cli_help.py`), wiersz w spisie i sekcja w [cli](cli.md).
 
@@ -613,7 +613,7 @@ python3 -m unittest discover -s tests -p test_skillsync_cli_help_guard.py
 ## Kontrola przed commitem
 
 ```bash
-python3 -m py_compile skillsync skillsync_workflow/*.py
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
 bash -n skillsync-ctl
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'
 ```

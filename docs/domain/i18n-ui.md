@@ -122,7 +122,7 @@ lista wyjątków z powodem). Kategorie wyjątków: `docs/development.md`, sekcja
 - Własnego interfejsu wtyczek (wtyczka nadal wybiera własne teksty przez `deps.texts`).
 - Tekstów szablonów kopiowanych do prototypu (`library/skills/prototype/assets/repo/` i `assets/theme/default.css`): są po polsku.
 - Trzeciego języka: obsługiwane są `pl` i `en`.
-- Angielskiego `Run:` w `quality._PLAN_RUN` i `test_gate._RUN_LINE`. Oba czytają wyłącznie `Przebieg:`. Przez `test_gate.plan_for_run` idzie też `status.plan_state_for_run` (`planState` zgód CP/READY) i stan planu przebiegu. Odczyt `Run:` w tych miejscach przenosi paczka aliasów tokenów protokołu. Do jej scalenia angielski `Run:` działa w dashboardzie i w `skillsync status`, ale nie w tych dwóch miejscach ani w `planState` zgód.
+- Angielskiego `Run:` w `quality._PLAN_RUN` i `testing.test_gate._RUN_LINE`. Oba czytają wyłącznie `Przebieg:`. Przez `testing.test_gate.plan_for_run` idzie też `status.plan_state_for_run` (`planState` zgód CP/READY) i stan planu przebiegu. Odczyt `Run:` w tych miejscach przenosi paczka aliasów tokenów protokołu. Do jej scalenia angielski `Run:` działa w dashboardzie i w `skillsync status`, ale nie w tych dwóch miejscach ani w `planState` zgód.
 
 ## Testy
 

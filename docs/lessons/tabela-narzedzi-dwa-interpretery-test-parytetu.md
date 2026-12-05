@@ -2,7 +2,7 @@
 title: "Tabela narzędzi testowych ma dwa interpretery (pakiet i samodzielny hak): zmiana kolejności lub pola wymaga testu parytetu i zgodności wstecznej"
 tags: [skillsync, test-run, hooks, guard-tests, detect-tool, parity, compatibility]
 paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
-source: 'odczyt skillsync_workflow/test_run.py (`detect_tool`, `unwrap_command`) i library/hooks/guard-tests.py (`tool_of`, `program_target`, `classify`); prace nad rozpoznawaniem narzędzia w `test-run` i haku'
+source: 'odczyt skillsync_workflow/testing/test_run.py (`detect_tool`, `unwrap_command`) i library/hooks/guard-tests.py (`tool_of`, `program_target`, `classify`); prace nad rozpoznawaniem narzędzia w `test-run` i haku'
 verified: 2026-11-19
 ---
 **Objaw:** to samo polecenie (np. `python -W error -m unittest tests`, `python3.12 -m pytest`) mogło dostać inne narzędzie w `test-run` (`detect_tool`) niż w klasyfikacji haka `guard-tests` (`program_tool`), a słowo modułu `unittest` szukane w całym poleceniu dawało zły adapter (`go test ./unittest`).
