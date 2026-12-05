@@ -3456,13 +3456,13 @@ class PresentationModeSourceTests(unittest.TestCase):
 
 
 # Decyzja „tylko ostrzeżenie i dokumentacja” (1.6.1): okienko komentarza i pole odpowiedzi w wątku mówią, że treść jest widoczna dla innych
-# i nie jest maskowana. Zmiana tylko w JS silnika. Arkusze silnika są przypięte sumami: `prototype.css` do bieżącego wydania (1.9.0: układ okien
-# logowania), `components.css` i `screens.css` do 1.6.0 (bez zmian). Wchodzą do wzoru skrótu ekranu NIETYKALNE `components.css` i `screens.css`
+# i nie jest maskowana. Zmiana tylko w JS silnika. Arkusze silnika są przypięte sumami: `prototype.css` do bieżącego wydania (2.7.0: ramki w widoku
+# mobile), `components.css` i `screens.css` do 1.6.0 (bez zmian). Wchodzą do wzoru skrótu ekranu NIETYKALNE `components.css` i `screens.css`
 # (to arkusze ekranów); `prototype.css` (otoczka silnika) ze skrótu wypada i akceptacje po jego zmianie zostają ważne przez `aliases`
 # (dowód: `EngineAssetsAndAcceptanceTests` w test_skillsync_prototype_restore). Przy celowej zmianie arkusza zaktualizuj sumę i sprawdź
 # pole `acceptance` wyniku `migrate`.
 ENGINE_CSS_SHA256 = {
-    'prototype.css': 'f7fd124c5ab6224cc6ef86c15bd378f6127b2c6f8960e3e3976479ab9ab5f8c7',   # 1.9.0
+    'prototype.css': '4efbcfd50b424de567409c92a0d9da3ba464d9eda4f6ca6453efe897a4e7c449',   # 2.7.0 (odstęp ramki w widoku mobile)
     'components.css': '4ee53e98f567f655c484579aa36a19815e895ea9a1f6d68b1518879b15b54b7a',  # 1.6.0
     'screens.css': 'ff17022f2eaf6d874d6b196ad87853b60c95f2a568b70767b1579607a9b96cb5',     # 1.6.0
 }
