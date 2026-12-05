@@ -11,7 +11,7 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/` | pakiet generatora: polecenia (`cli.py`: synchronizacja `link`, `instructions`, `push`, `pull`, `watch`, warstwy `layers`, strażnik `leakcheck`, `leakguard`) i komendy workflow (`doctor`, `route`, `validate`, `smart-test`, `checkpoint`, `prototype` i inne); punkt wejścia pakietu `skillsync` i `python -m skillsync_workflow` |
 | `skillsync` | wrapper w korzeniu repo: uruchamia pakiet z checkoutu |
 | `skillsync_workflow/selfcmd.py` | `self_argv()`: polecenie, którym Skillsync wywołuje sam siebie w zapisywanych artefaktach (`[python, <checkout>/skillsync]` albo `[python, -P, -m, skillsync_workflow]`) |
-| `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`); `load_layer_project` i `as_layerset` oddaje leniwie przez `__getattr__` (przestarzałe, do 2.7.0) |
+| `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`) |
 | `skillsync_workflow/machine_config.py` | jądro: ścieżka configu maszyny (`config_path`, strażnik `SKILLSYNC_FORBID_REAL_CONFIG`), `LayerError` i wspólna flaga `--layer` (`add_layer_argument`); tylko biblioteka standardowa |
 | `skillsync_workflow/locks.py` | jądro: `FileLock`, `retry_transient`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`; tylko biblioteka standardowa, składnia Pythona 3.8; źródło bloku, który serwer prototypów ma w kopii samodzielnej ([development](development.md#blok-generowany-blokad)) |
 | `skillsync_workflow/checkpoint_log.py` | jądro: czytniki dziennika `checkpoints.md` (wpisy, niewczytane linie, id kroków); używają ich `test-run` i strona statusu |
@@ -45,7 +45,7 @@ Pakiet `testing` ma fizyczny podkatalog `skillsync_workflow/testing/` i twardą 
 Pakiet nie ma wyjątków `compat`: czytniki `checkpoints.md` (`checkpoint_log.py`) leżą w jądrze, więc `test-run` nie sięga do strony statusu.
 
 - Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
-  (kod `1` przy krawędzi). Jedyny wyjątek to wpis `compat` w mapie: `common` → `project_context`, odroczony import w `common.__getattr__`.
+  (kod `1` przy krawędzi). Lista wyjątków `compat` w mapie jest pusta.
 - Moduł `prototype_server.py` nie jest w jądrze: jest samodzielny (Python 3.8, sama biblioteka standardowa, działa po skopiowaniu
   jednego pliku). Blokady bierze z `locks.py` w pakiecie, a w kopii samodzielnej z bloku wygenerowanego z `locks.py`.
 - Stan łącza logowania (`link_*`) i `WRITING_MARKER` zostają w `prototype_server.py`; `layers`, `boundary`, `feedback`,
