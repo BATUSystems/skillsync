@@ -28,8 +28,8 @@ class _OldNames:
         return f"{__name__}.testing.{rest}"
 
     def find_spec(self, fullname, path=None, target=None):
-        """The target loads here, before the empty module of the old name appears in `sys.modules` (another thread would take that one
-        and miss its names). A missing target gives None, so the old name is missing like any other."""
+        """The target loads here, before the empty module of the old name appears in `sys.modules`: a thread that imports while the
+        target loads would take that one and miss its names. A missing target gives None, so the old name is missing like any other."""
         new = self.new_name(fullname)
         if new is None:
             return None

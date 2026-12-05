@@ -262,7 +262,7 @@ odczytem rulesetu (`gh api repos/<owner>/<repo>/rulesets`), nie zakładaj tego. 
 Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph` (kompletność mapy, każdy moduł w jednym pakiecie) i
 `test_skillsync_package_knowledge` (`route` dla `sample` każdego pakietu). Oba biegną przy każdym scalaniu, także gdy zmiana tylko dodaje moduł.
 
-### Jądro bez zależności w górę (`strict: [kernel]`)
+### Jądro bez zależności w górę (`strict`)
 
 Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
 `limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
