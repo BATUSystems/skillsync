@@ -25,7 +25,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skillsync_workflow import protocol_tokens, quality, status, test_gate  # noqa: E402
+from skillsync_workflow import protocol_tokens, quality, status  # noqa: E402
+from skillsync_workflow.testing import test_gate  # noqa: E402
 from skillsync_workflow.protocol_tokens import RUN_LINE  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent

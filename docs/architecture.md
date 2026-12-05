@@ -28,6 +28,7 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/milestone_cli.py` | `skillsync milestone list\|graph\|show\|check\|tracker` oraz pola milestone'ów w `status`, `dashboard show` i na stronie statusu (`milestoneSource`, `milestones`, `releases`, `milestoneFindings`); tylko odczyt poza `tracker --run` |
 | `skillsync_workflow/milestone_tracker.py` | `milestone tracker`: odczyt zgłoszeń tylko wbudowanymi sterownikami (`tracker_http`, operacja `read`), `done_states` z manifestu checkoutu źródłowego, rozjazd i pamięć odczytu `.skillsync/milestone-tracker.json`; jedyna komenda milestone'ów z siecią i zapisem (`--run`) |
 | `skillsync_workflow/dashboard_history.py` | zakładka „Historia” strony statusu: lista planów `done` i `archived` wszystkich zakładek projektu oraz archiwizacja i przywracanie (blokada pliku, audyt `plan-status.jsonl`) |
+| `skillsync_workflow/testing/` | pakiet `testing` (podkatalog, od 2.6.0): `test_run.py` (`test-run`, rejestrator zdarzeń), `test_gate.py` (bramka testów, `work_tree_id`), `test_events.py` (zdarzenia biegu), `test_reports.py` (raporty), `test_adapters/` (adaptery narzędzi testowych; opis: [test-adapters](test-adapters.md)); nazwy `skillsync_workflow.test_*` działają jako aliasy do 2.7.x włącznie, usunięcie najwcześniej w 2.8.0 |
 | warstwy | repo z układem `skills/`, `instructions/`, `agents/`, `workflow/` i plikiem `layer.yaml`; patrz [layers-authoring](layers-authoring.md) |
 | usługa watch | ciągła synchronizacja po zmianach w warstwach; szczegóły usługi per system: [installation](installation.md) |
 | `skillsync-ctl` | sterowanie usługą watch na Linuksie (`start`, `stop`, `restart`, `enable`, `disable`, `status`, `logs`); dostępne tylko w checkoucie repo |
@@ -39,13 +40,16 @@ Moduły `skillsync_workflow` są przypisane do pakietów logicznych w `scripts/p
 `generator`, `workflow`, `testing`, `prototypes`, `dashboard`, `cli`. Moduł importuje swój pakiet i pakiety wyżej na tej liście;
 import niżej to krawędź łamiąca, którą raportuje `scripts/import_graph.py`.
 
+Pakiet `testing` ma fizyczny podkatalog `skillsync_workflow/testing/` i twardą granicę (`strict` w `scripts/packages.yaml`).
+Jedyny wyjątek to wpis `compat` `testing.test_run` → `dashboard` (leniwy import czytników `checkpoints.md`), obowiązujący do 2.7.0.
+
 - Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
   (kod `1` przy krawędzi). Jedyny wyjątek to wpis `compat` w mapie: `common` → `project_context`, odroczony import w `common.__getattr__`.
 - Moduł `prototype_server.py` nie jest w jądrze: jest samodzielny (Python 3.8, sama biblioteka standardowa, działa po skopiowaniu
   jednego pliku). Blokady bierze z `locks.py` w pakiecie, a w kopii samodzielnej z bloku wygenerowanego z `locks.py`.
 - Stan łącza logowania (`link_*`) i `WRITING_MARKER` zostają w `prototype_server.py`; `layers`, `boundary`, `feedback`,
-  `milestone_tracker`, `status` (przez `_lock_module`) i `test_events` biorą blokady z `locks`, nie z serwera prototypów.
-- Zasady i kroki przy zmianie jądra: [development](development.md#jądro-bez-zależności-w-górę-strict-kernel).
+  `milestone_tracker`, `status` (przez `_lock_module`) i `testing.test_events` biorą blokady z `locks`, nie z serwera prototypów.
+- Zasady i kroki przy zmianie jądra: [development](development.md#jądro-bez-zależności-w-górę-strict).
 
 Pełną listę komend (m.in. `agent-run`, `review-round`, `resources`, `plan-fresh`, `feedback`, `test-run`, `completion`) opisuje [cli](cli.md).
 
@@ -201,7 +205,7 @@ Stan w `.skillsync/` zapisuje się przez kontrolowane ścieżki: bez dowiązań 
 Spec i plan ignorowane przez git zmieniają wynik kilku konsumentów gita. Tryb nie zmienia odczytu plików przez `dashboard` i `status` (czytają drzewo robocze bez gita). Zmiany dotyczą:
 - hook zamknięcia `library/hooks/check-closure.py`: lista planów z `git status --ignored` (wpisy `!!`); bez reguły zachowanie bez zmian;
 - odbiór planu (`status.acceptance_pending`): przy `tracked: false` zamknięcie zgody zależy od `planState` wpisu, nie od `git show` ani `git log`; przy `tracked: true` odbiór rozstrzyga git; przycisk `CP`/`READY` porównuje wpis z `planState` ze statusem planu niezależnie od gita. Wpis `done` zamyka odbiór przy `tracked: false` tylko wtedy, gdy jego sha jest commitem repozytorium (`_commit_exists`);
-- bramka testów (`test_gate.py`, `work_tree_id`): reguła w `.gitignore` wyłącza spec i plan z identyfikatora drzewa; `TREE_EXCLUDES` bez zmian;
+- bramka testów (`testing/test_gate.py`, `work_tree_id`): reguła w `.gitignore` wyłącza spec i plan z identyfikatora drzewa; `TREE_EXCLUDES` bez zmian;
 - polecenia z `--exclude-standard` (`runs.py`, `selection.py`, `common.py`, `leakguard.py`, `quality.py`): edycja speca i planu nie unieważnia odcisku wznowienia ani nie wymusza testów przy `Stop`; to zamierzone w trybie nieśledzonym;
 - `doctor`: błędy i ostrzeżenia dla `workflow.specs` i śledzonych plików w `docs/specs` lub `docs/plans`.
 

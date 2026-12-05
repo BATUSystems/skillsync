@@ -66,6 +66,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the
   records. A reported step is no longer taken as the default active step, so the progress bar does not count it twice. A
   `checkpoints.md` that cannot be read counts as missing instead of failing the page.
+- **Test tooling in its own package** (CORE-2600-M1): `test_run`, `test_gate`, `test_events`, `test_reports` and `test_adapters/`
+  now live in the subpackage `skillsync_workflow/testing/`. The package has a strict boundary: its only upward import is the named
+  `compat` exception `testing.test_run` → `dashboard` (lazy import of the checkpoint readers), removed in 2.7.0. The old names
+  (`skillsync_workflow.test_run`, `skillsync_workflow.test_gate`, `skillsync_workflow.test_events`, `skillsync_workflow.test_reports`,
+  `skillsync_workflow.test_adapters` and its modules) keep working through 2.6.x and 2.7.x and are the same module objects as the new
+  names; they are removed in 2.8.0 at the earliest. Behaviour, CLI, formats and exit codes are unchanged.
 
 ### Fixed
 

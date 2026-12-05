@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 
-from skillsync_workflow import test_adapters  # noqa: E402
+from skillsync_workflow.testing import test_adapters  # noqa: E402
 
 
 def setUpModule():
@@ -86,7 +86,7 @@ class Backslashes(unittest.TestCase):
 
     def test_a_junit_report_with_backslashes_gives_the_same_ids_and_groups_as_the_slashes(self):
         import tempfile
-        from skillsync_workflow import test_events, test_reports
+        from skillsync_workflow.testing import test_events, test_reports
         xml = '<testsuites><testsuite name="s"><testcase classname="e2e%sa.spec.ts" name="first"/></testsuite></testsuites>'
         seen = []
         for sep in ('\\', '/'):

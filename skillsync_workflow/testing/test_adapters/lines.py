@@ -19,7 +19,7 @@ from . import Adapter, register
 
 MAX_LINE = 2000
 MAX_SEEN = 50000
-MAX_NAME = 300          # the same cut as the id of an emit (`test_events.MAX_NAME`)
+MAX_NAME = 300          # the same cut as the id of an emit (`MAX_NAME` of the event writer)
 MAX_DETAIL_LINES = 10
 MAX_DETAIL_CHARS = 500
 ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')

@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import test_run  # noqa: E402
+from skillsync_workflow.testing import test_run  # noqa: E402
 
 
 def main():

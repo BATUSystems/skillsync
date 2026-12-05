@@ -20,7 +20,8 @@ import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tmp_paths import child  # noqa: E402
 from layers_helpers import guard_real_state, home_env  # noqa: E402
-from skillsync_workflow import quality, test_events as ev, test_run  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_events as ev, test_run  # noqa: E402
 
 CLI = ROOT / 'skillsync'
 PASSING = "print('Ran 2 tests in 0.01s'); print('OK')"
@@ -475,7 +476,7 @@ class InterruptedRecorder(Base):
     """Review F5-1 m3 (K7 "killed"): `TestRecorder` with the adapter `tap` / `node-test` and a process that has no exit code (SIGTERM, timeout)."""
 
     def finish(self, fmt, argv, text, result):
-        from skillsync_workflow import test_adapters
+        from skillsync_workflow.testing import test_adapters
         test_adapters.discover()
         adapter = test_adapters.resolve(fmt, argv, test_run.detect_tool(argv))
         recorder = test_run.TestRecorder(self.root, 'R1', 'F1.1', 'flag', adapter=adapter)

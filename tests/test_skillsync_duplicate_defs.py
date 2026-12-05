@@ -1,6 +1,6 @@
 """Strażnik zdublowanych definicji najwyższego poziomu w kodzie rdzenia.
 
-Żaden plik `.py` w `skillsync_workflow/`, `scripts/` ani sam `skillsync` nie ma dwóch definicji najwyższego poziomu o tej samej nazwie:
+Żaden plik `.py` w `skillsync_workflow/` (z podkatalogami), `scripts/` ani sam `skillsync` nie ma dwóch definicji najwyższego poziomu o tej samej nazwie:
 funkcji, klasy ani stałej pisanej wielkimi literami. Druga definicja po cichu przesłania pierwszą, więc zdublowany blok (np. po scaleniu
 gałęzi, w której ten sam kod został dodany w dwóch miejscach) działa „dobrze”, a zostaje martwym duplikatem i pułapką na kolejne scalenia.
 Warianty zależne od systemu leżą pod `if`/`try` (nie na najwyższym poziomie), więc tego nie dotyczą.
@@ -8,10 +8,14 @@ Uruchamianie: `python3 -m unittest discover -s tests -p test_skillsync_duplicate
 """
 import ast
 import collections
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tests'))
+
+from package_sources import package_files  # noqa: E402
 
 # Celowe redefinicje: `{ścieżka względem repo: {nazwa, ...}}`, każda z komentarzem, dlaczego. Pusta, dopóki żadna nie jest potrzebna.
 ALLOWED: dict[str, set[str]] = {}
@@ -33,7 +37,7 @@ def top_level_duplicates(source: str, filename: str = '<string>') -> dict[str, l
 
 
 def core_files() -> list[Path]:
-    files = sorted((ROOT / 'skillsync_workflow').glob('*.py')) + sorted((ROOT / 'scripts').glob('*.py'))
+    files = package_files() + sorted((ROOT / 'scripts').glob('*.py'))
     entry = ROOT / 'skillsync'
     if entry.is_file():
         files.append(entry)

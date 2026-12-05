@@ -6,7 +6,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .common import decode_text
+from ..common import decode_text
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_TESTS = 100_000

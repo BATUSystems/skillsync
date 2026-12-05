@@ -11,4 +11,4 @@ verified: 2026-11-04
 
 **Reguła:** w kodzie wielowątkowym nie odczytuj umask przez `os.umask(0)`. `prototype_server.current_umask()` czyta wartość z `/proc/self/status`, a gdy jej brak, używa wartości zapamiętanej przy imporcie. Tryb nowego pliku ustawiaj jawnie `chmod`, istniejący zachowuj.
 
-**Jak wykryć:** `grep -n "umask(0)" skillsync_workflow/*.py` (`prototype_server.py` robi to tylko jako zapas bez `/proc`, jednorazowo przy imporcie; `prototype.py` w każdym zapisie, ale bez wątków); testy `AtomicWriteTests` i `FirstWrite…world_readable` w `tests/test_skillsync_prototype_server.py`.
+**Jak wykryć:** `grep -rn "umask(0)" skillsync_workflow/ --include='*.py'` (`prototype_server.py` robi to tylko jako zapas bez `/proc`, jednorazowo przy imporcie; `prototype.py` w każdym zapisie, ale bez wątków); testy `AtomicWriteTests` i `FirstWrite…world_readable` w `tests/test_skillsync_prototype_server.py`.

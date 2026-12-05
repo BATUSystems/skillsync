@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard_tests as dt, test_events as ev, test_gate, test_run  # noqa: E402
+from skillsync_workflow import dashboard_tests as dt  # noqa: E402
+from skillsync_workflow.testing import test_events as ev, test_gate, test_run  # noqa: E402
 from test_skillsync_test_gate import PLAN  # noqa: E402
 from test_skillsync_test_run import Base, PASSING  # noqa: E402
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402

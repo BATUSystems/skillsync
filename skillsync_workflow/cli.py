@@ -5086,7 +5086,7 @@ def main() -> None:
     head, tail = argv, None
     if argv and argv[0] == "test-run":
         try:
-            from skillsync_workflow.test_run import split_command
+            from skillsync_workflow.testing.test_run import split_command
         except ModuleNotFoundError:
             pass
         else:

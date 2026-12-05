@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import test_adapters, test_events as ev  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_events as ev  # noqa: E402
 
 
 def run_adapter(name, out_lines=(), err_lines=(), exit_code=0, reports=(), argv=None, cwd=None):

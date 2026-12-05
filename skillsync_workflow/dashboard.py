@@ -30,7 +30,8 @@ from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPRO
                      git_blob_sha, plan_state_for_run, valid_branch_name)
 from .pathfmt import posix
 from .specs import specs_info
-from . import plan_phases, dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates, test_events
+from . import plan_phases, dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates
+from .testing import test_events
 from . import feedback, i18n, oserrors
 from .layers import LayerError
 from . import protocol_tokens as tokens

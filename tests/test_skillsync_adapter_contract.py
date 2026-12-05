@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow import quality, test_adapters, test_run  # noqa: E402
+from skillsync_workflow import quality  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_run  # noqa: E402
 from test_skillsync_test_run import Base, PASSING  # noqa: E402
 
 TABLE = (
@@ -112,7 +113,7 @@ class DetectToolTable(unittest.TestCase):
 class Reachability(unittest.TestCase):
     def test_no_test_double_stays_registered_between_modules(self):
         test_adapters.discover()
-        foreign = sorted(name for name, cls in test_adapters.REGISTRY.items() if not cls.__module__.startswith('skillsync_workflow.test_adapters.'))
+        foreign = sorted(name for name, cls in test_adapters.REGISTRY.items() if not cls.__module__.startswith('skillsync_workflow.testing.test_adapters.'))
         self.assertEqual(foreign, [], 'a module registered an adapter at import or did not take it back: other modules of the same process see it')
 
     def test_a_test_double_registered_by_another_module_is_ignored(self):
@@ -127,7 +128,7 @@ class Reachability(unittest.TestCase):
         product = [name for name, cls in test_adapters.REGISTRY.items() if cls.__module__.startswith('skillsync_workflow')]
         self.assertTrue({'pytest', 'unittest', 'dotnet'} <= set(product), product)   # the filter below must not hide the adapters of the product
         for name, cls in sorted(test_adapters.REGISTRY.items()):
-            if not cls.__module__.startswith('skillsync_workflow.test_adapters.'):
+            if not cls.__module__.startswith('skillsync_workflow.testing.test_adapters.'):
                 continue   # the adapters SHIPPED in the package; a test double registered by another module in the same process is not the subject
             with self.subTest(adapter=name):
                 # an `explicit_only` adapter (`tap`, chosen by `--format tap` only) has no tools on purpose: `auto` never reaches it by the tool

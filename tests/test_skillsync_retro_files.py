@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_skillsync_test_run import Base  # noqa: E402
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
 from tests import tmp_paths  # noqa: E402
-from skillsync_workflow import test_events as ev, test_run  # noqa: E402
+from skillsync_workflow.testing import test_events as ev, test_run  # noqa: E402
 
 MISSING = 'retro-files-missing:'
 FACTS = '## procedure\n\n- [review-rounds] two rounds (source: step P1; target: none)\n'

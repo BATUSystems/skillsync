@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import test_run  # noqa: E402
+from skillsync_workflow.testing import test_run  # noqa: E402
 
 HOOK = ROOT / 'library' / 'hooks' / 'guard-tests.py'
 TABLE_FILE = ROOT / 'skillsync_workflow' / 'data' / 'test_tools.json'
@@ -220,7 +220,7 @@ class Vstest(unittest.TestCase):
                 self.assertEqual(G.unwrap(words, TABLE), test_run.unwrap_command(words))
 
     def test_the_one_quoted_word_of_cmd_is_split_like_the_core_does(self):
-        from skillsync_workflow.test_adapters.dotnet import expand_cmd
+        from skillsync_workflow.testing.test_adapters.dotnet import expand_cmd
         for words in self.WORDS + [['cmd', '/x', 'a b'], ['cmd'], [], ['cmd', '/c', 'one'], ['powershell', '-c', 'vstest.console.exe a.dll']]:
             with self.subTest(words=words):
                 self.assertEqual(G.expand_cmd(words), expand_cmd(words))
@@ -244,7 +244,7 @@ class Vstest(unittest.TestCase):
         self.assertIn('vstest', G.RULES)
         self.assertIn('vstest', G.EXAMPLES)
         self.assertLessEqual({'logger', 'resultsdirectory', 'tests', 'testcasefilter'}, G.VALUED['vstest'])
-        from skillsync_workflow.test_adapters.dotnet import VSTEST_VALUED
+        from skillsync_workflow.testing.test_adapters.dotnet import VSTEST_VALUED
         self.assertEqual(G.VALUED['vstest'], set(VSTEST_VALUED))   # the mirror of the core keeps the same valued options
 
     def test_a_value_in_the_next_word_does_not_hide_a_selection_or_a_listing(self):

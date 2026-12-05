@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay_fixture, replay, load, chunks_from_text, rechunk  # noqa: E402
 
-from skillsync_workflow import test_adapters, test_reports  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_reports  # noqa: E402
 
 ADAPTER_FILE = Path(test_adapters.__file__).parent / 'karma.py'
 
@@ -29,7 +29,7 @@ class Registration(unittest.TestCase):
                 self.assertEqual(adapter.env(), {})
 
     def test_auto_selects_through_the_tool_of_the_command(self):
-        from skillsync_workflow import test_run
+        from skillsync_workflow.testing import test_run
         self.assertEqual(test_run.detect_tool(['karma', 'start']), 'karma')
         self.assertEqual(test_adapters.resolve('auto', ['karma', 'start'], test_run.detect_tool(['karma', 'start'])).name, 'karma')
         self.assertEqual(test_adapters.resolve('karma', ['npx', 'karma', 'start'], 'npx').name, 'karma')   # `--format karma` works under any wrapper
@@ -118,7 +118,7 @@ class Hostile(unittest.TestCase):
                 self.assertEqual(len(replay('karma', chunks_from_text(text, size=777), tool='karma')[0].calls), 0)
 
     def test_the_number_of_browsers_is_bounded(self):
-        from skillsync_workflow.test_adapters import karma
+        from skillsync_workflow.testing.test_adapters import karma
         text = ''.join(f'B{i} (Linux {i}): Executed 1 of 2 SUCCESS (0 secs / 0 secs)\n' for i in range(karma.MAX_BROWSERS + 30))
         series = counts(replay('karma', chunks_from_text(text, size=65536), tool='karma')[0])
         self.assertEqual(series[-1]['total'], 2 * karma.MAX_BROWSERS)

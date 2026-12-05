@@ -574,7 +574,7 @@ def _checkpoint_locked(args):
     if args.status == "PASS" and not evidence:
         raise ValueError("PASS requires a file with real evidence; a declaration alone is not enough")
     if args.status == "PASS":   # the gate of the test steps (180-A): a `[T]` step needs the events file of a passing `skillsync test-run`
-        from . import test_gate
+        from .testing import test_gate
         step_id = _slug(args.step, "--step")
         if step_id in test_gate.test_steps_of_run(root, args.run_id) and not getattr(args, "no_tests", None):
             problem = test_gate.evidence_problem(root, args.run_id, step_id, [item["path"] for item in evidence])
@@ -633,7 +633,7 @@ def _checkpoint_locked(args):
         if record.get("final") is True:
             warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
             warnings += _retro_file_warnings(path, args.run_id)
-            from . import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
+            from .testing import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
             warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id)]
         _write(path, data)
     except Exception:

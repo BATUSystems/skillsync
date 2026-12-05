@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay_fixture, replay, load, chunks_from_text, rechunk, stream_text  # noqa: E402
 
-from skillsync_workflow import test_adapters, test_reports  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_reports  # noqa: E402
 
 ADAPTER_FILE = Path(test_adapters.__file__).parent / 'dotnet.py'
 NOCOLLECT = lambda argv, timeout=30: None   # noqa: E731

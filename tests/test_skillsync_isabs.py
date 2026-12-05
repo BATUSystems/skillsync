@@ -14,7 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
 
+from package_sources import package_files, relative_name  # noqa: E402
 from skillsync_workflow import cli, fsutil, layers  # noqa: E402
 
 
@@ -103,13 +105,13 @@ class Sites(unittest.TestCase):
         and the `which` result (selfcmd),  (it adds its own `startswith(('/', '\\'))`). Anywhere else a new call would bring the Python 3.13 meaning back."""
         allowed = {'fsutil.py': 1, 'leakguard.py': 2, 'environment.py': 1, 'selfcmd.py': 1, 'prototype.py': 1}
         found = {}
-        for path in sorted((ROOT / 'skillsync_workflow').glob('*.py')):
+        for path in package_files():
             tree = ast.parse(path.read_text(encoding='utf-8'))
             count = sum(1 for node in ast.walk(tree)
                         if isinstance(node, ast.Attribute) and node.attr == 'isabs'
                         and isinstance(node.value, ast.Attribute) and node.value.attr == 'path')
             if count:
-                found[path.name] = count
+                found[relative_name(path)] = count
         self.assertEqual(found, allowed, 'use `fsutil.isabs` (Windows + Python 3.13: `os.path.isabs("/x")` is False)')
 
 
