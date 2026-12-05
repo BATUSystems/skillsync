@@ -1,7 +1,7 @@
 """Dashboard engine: the project status page as a JSON contract (`schema: 1`, `docs/dashboard-contract.md`).
 
 `build_status(root, plan=None)` reads (never writes) plans `docs/plans/*.md`, specs, `.skillsync/runs/<run-id>/`
-(`checkpoints.md`, `approvals.jsonl`, `readiness.md`), prototypes and `.git` of the project and returns the dictionary the
+(`checkpoints.md`, `approvals.jsonl`, `readiness.md`), the checkpoint records `.skillsync/runs/<run-id>.json`, prototypes and `.git` of the project and returns the dictionary the
 status page renders. `skillsync dashboard show` prints it; `dashboard serve` (`dashboard_http.py`) serves it live. Shared
 parsers come from `status.py` (status line, git blob sha, approval entry rules); phases and `Fn.k` sub-steps of `## Progress` are the dashboard's own extension (contract section
 "Zgodność z `skillsync status`")."""
@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import posixpath
 import re
+import stat
 import subprocess
 import threading
 import time
@@ -94,6 +95,7 @@ SHA_RE = re.compile(r'^[0-9a-f]{7,40}$')
 # whole id) and `/` is not allowed; `..` inside an id (`a..b`) is not excluded. Use `fullmatch`/`run_dir`: `$` of `match`
 # also accepts a trailing newline.
 RUN_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$')
+RECORD_ATTEMPT_RE = re.compile(r'(?P<run>.+)\.[0-9]+')   # the stem of `<run-id>.<number>.json` (the records of a repeated run)
 REF_NAME_RE = re.compile(r'^(?!-)[\w.][\w./-]{0,120}$')
 PLAN_PR_RE = re.compile(r'^PR:\s*#(?P<num>\d+)\s*\(link:\s*(?P<url>https://[^\s)]+)\)\s*$', re.MULTILINE)
 APPROVE_KINDS = {'spec': 'GO plan', 'plan': 'GO implement', 'cp': 'CP', 'ready': 'READY'}
@@ -804,6 +806,7 @@ def file_sha(path):
 PLAN_CACHE_MAX = 4096   # one entry per plan/spec path (16 tabs x ~250 files fit); at the limit the oldest quarter goes, never the whole cache
 _PLAN_CACHE: dict = {}
 _SPEC_CACHE: dict = {}
+_RECORD_CACHE: dict = {}
 _PLAN_CACHE_LOCK = threading.Lock()
 
 
@@ -821,7 +824,8 @@ def _plan_content(path):
     every change of the project and on every poll, and a plan is read whole to count its steps. None when unreadable.
     `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
     (`dashboard_http.waiting_signature` reads the spec at index 2).
-    Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory on every call."""
+    Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
+    call."""
     try:
         info = path.stat()
     except OSError:
@@ -859,7 +863,7 @@ def _milestone_line(text):
 
 
 def list_plans(root):
-    plans = []
+    plans, listed = [], None   # `listed`: `record_files`, one listing a call and only when an incomplete open plan asks
     for path in sorted((root / 'docs/plans').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
@@ -875,6 +879,11 @@ def list_plans(root):
             alive = True
             activity = max([activity] + [stamp for stamp in (_mtime(directory / name) for name in ('checkpoints.md', 'approvals.jsonl'))
                                          if stamp])
+        if run and not complete and STATUS_RANK.get(status, STATUS_RANK['done']) < STATUS_RANK['done']:
+            listed = listed or record_files(root)
+            newest = newest_record(run_records(root, run, listed))
+            if newest is not None:
+                alive, activity = True, max(activity, newest)
         row = {'path': rel, 'title': title or path.stem, 'status': status,
                'spec': spec, 'run': run, 'mtime': mtime,
                'complete': complete, 'runAlive': alive, 'activity': activity}
@@ -930,8 +939,8 @@ def _plan_rank(plan):
 
 def choose_plan(plans):
     """The plan being worked on: lowest rank (`in_progress`, `approved`, `draft`, last `done`; an orphan counts as `done`),
-    then a plan with an existing run first, then the freshest activity (run `checkpoints.md`/`approvals.jsonl`, plan mtime),
-    then the dated name and mtime (the run and the activity count only for the open ranks, never for `done` or an orphan)."""
+    then a plan with an existing run first (its directory, or for an incomplete plan its records), then the freshest activity
+    (run `checkpoints.md`/`approvals.jsonl`, the records of an incomplete plan, plan mtime), then the dated name and mtime (the run and the activity count only for the open ranks, never for `done` or an orphan)."""
     candidates = [plan for plan in plans if plan['status'] in STATUS_RANK]
     if not candidates:
         return None
@@ -973,6 +982,106 @@ def run_dir(root, run_id):
         return None
     path = runs / run_id
     return path if path.is_dir() and not path.is_symlink() else None
+
+
+def record_files(root):
+    """`(runs, {run id: [file names]})` of the checkpoint record files `<run-id>.json` and `<run-id>.<number>.json` from ONE listing of
+    `.skillsync/runs`; `(None, {})` without a safe directory (`runs_root`)."""
+    runs = runs_root(root)
+    if runs is None:
+        return None, {}
+    try:
+        names = sorted(os.listdir(runs))
+    except OSError:
+        return runs, {}
+    index = {}
+    for name in names:
+        if not name.endswith('.json'):
+            continue
+        stem = name[:-len('.json')]
+        index.setdefault(stem, []).append(name)
+        attempt = RECORD_ATTEMPT_RE.fullmatch(stem)
+        if attempt:
+            index.setdefault(attempt.group('run'), []).append(name)
+    return runs, index
+
+
+def _record_file(path):
+    """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, mtime_ns, size) and closed at
+    once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink, anything but a regular file, a file over the
+    limit, a damaged file and a benchmark file give {}; a record without a usable `recorded_at` is left out."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return {}
+    if not stat.S_ISREG(info.st_mode):
+        return {}
+    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    with _PLAN_CACHE_LOCK:
+        hit = _RECORD_CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    from . import runs as _runs  # lazy: the record reader is needed only for a project that has record files
+    found = {}
+    try:
+        data = _runs._read(path)
+        for record in [] if 'benchmark' in data else data['checkpoints']:
+            moment = _runs._recorded_at(record)
+            if moment is None:
+                continue
+            at, step = moment.timestamp(), record['step']
+            if step not in found or at >= found[step][0]:
+                found[step] = (at, record['status'])
+    except OSError:
+        return {}   # not cached: a file that cannot be read now is read again at the next call
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
+        found = {}
+    _cache_put(_RECORD_CACHE, key, (stamp, found))
+    return found
+
+
+def run_records(root, run_id, listed=None):
+    """`{step: (time, status)}` of the newest record of every step of the run, over all its record files; the run directory is not needed,
+    but a symlinked one hides the records. A time from the future is cut to now. `listed`: a `record_files` result to reuse."""
+    if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+        return {}
+    runs, index = listed or record_files(root)
+    if runs is None or (runs / run_id).is_symlink():
+        return {}
+    latest = {}
+    for name in index.get(run_id, ()):
+        for step, found in _record_file(runs / name).items():
+            if step not in latest or found[0] >= latest[step][0]:
+                latest[step] = found
+    now = time.time()
+    return {step: (min(at, now), status) for step, (at, status) in latest.items()}
+
+
+def newest_record(records):
+    """The time of the newest record of `run_records`, or None."""
+    return max((at for at, _status in records.values()), default=None)
+
+
+def _record_iso(timestamp):
+    """`_iso` of a time that may come from a record: a date at the edge of the range has no local form, then None."""
+    try:
+        return _iso(timestamp)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def apply_records(records, file_time, in_progress, reported):
+    """`(in_progress, reported)` of the checkpoint lines corrected by `records` (`run_records`, only of steps of the plan). A record wins
+    over the lines when it is newer than the file (`file_time` None = no file): `PASS` takes the step off `in progress`, `FAIL` or
+    `BLOCKED` takes its reported mark away. A step whose newest record is `PASS` is reported."""
+    newer = {sid for sid, (at, _status) in records.items() if file_time is None or at > file_time}
+    passed = [sid for sid, (_at, status) in records.items() if status == 'PASS']
+    withdrawn = {sid for sid in newer if records[sid][1] in FAILED_STATUSES}
+    reported = [sid for sid in reported if sid not in withdrawn]
+    reported += [sid for sid in passed if sid not in reported]
+    if in_progress is not None:
+        in_progress = [sid for sid in in_progress if not (sid in newer and sid in passed)]
+    return in_progress, reported
 
 
 def choose_run_act(root, plans, specs, chosen):
@@ -1952,18 +2061,18 @@ def build_progress(phases, in_progress, plan_status, reported=None):
     steps = [step for phase in phases for step in phase['steps']]
     known = {step['id'] for step in steps if not step['done']}
     active = [sid for sid in (in_progress or []) if sid in known]
-    # "w toku: F1" on a plan with sub-steps F1.1…F1.k = the first unchecked sub-step of that phase
+    # a step picked by the engine (not named by its id) is never a reported one: it would be counted twice in the bar
+    unclaimed = [step['id'] for step in steps if not step['done'] and step['id'] not in set(reported or [])]
+    # "w toku: F1" on a plan with sub-steps F1.1…F1.k = the first unchecked, not reported sub-step of that phase
     for sid in in_progress or []:
         if sid not in known:
-            first = next((step['id'] for step in steps if not step['done'] and step['id'].startswith(sid + '.')), None)
+            first = next((step for step in unclaimed if step.startswith(sid + '.')), None)
             if first and first not in active:
                 active.append(first)
     reported_set = {sid for sid in (reported or []) if sid in known and sid not in active}
     source = 'checkpoint' if active else None
-    if not active and plan_status == 'in_progress':
-        first = next((step for step in steps if not step['done']), None)
-        if first:
-            active, source = [first['id']], 'first-unchecked'
+    if not active and plan_status == 'in_progress' and unclaimed:
+        active, source = [unclaimed[0]], 'first-unchecked'
     index, current, out_phases = 0, None, []
     for phase in phases:
         phase_steps = []
@@ -2547,8 +2656,9 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
 
     run_id = (run_act if run_act else spec_run_id(root, spec_rel, spec_fields) if spec_act and spec_path
               else first_token(fields.get('przebieg')))
-    run = {'id': run_id, 'exists': False, 'start': None, 'checkpoints': [], 'files': []}
-    in_progress, reported, chronological = None, [], []
+    run = {'id': run_id, 'exists': False, 'start': None, 'checkpoints': [], 'files': [],
+           'unloggedSteps': [], 'unreadableLines': 0, 'staleMinutes': None}
+    in_progress, reported, chronological, log_time = None, [], [], None
     last_change = [_mtime(root / chosen['path']) if chosen else None, _mtime(spec_path) if spec_path else None]
     directory = run_dir(root, run_id)
     if directory is not None:
@@ -2556,12 +2666,19 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         run['files'] = sorted(rel for rel in (f'{RUNS_DIR}/{run_id}/{item.name}' for item in directory.glob('*.md'))
                               if resolve_doc(root, rel))
         checkpoints = directory / 'checkpoints.md'
+        log_text = None
         if checkpoints.is_file() and not checkpoints.is_symlink():
-            start, chronological = parse_checkpoints(read_masked(checkpoints))
+            try:
+                log_text, log_time = read_masked(checkpoints), _mtime(checkpoints)
+            except OSError:   # a log that cannot be read counts as no log
+                pass
+        if log_text is not None:
+            start, chronological = parse_checkpoints(log_text)
             run['start'] = start
             run['checkpoints'] = list(reversed(chronological))
-            last_change.append(_mtime(checkpoints))
-            run['lastReportAt'] = _iso(_mtime(checkpoints))
+            run['unreadableLines'] = len(unread_checkpoint_lines(log_text))
+            last_change.append(log_time)
+            run['lastReportAt'] = _iso(log_time)
             warnings = checkpoint_warnings(chronological)
             if warnings:
                 run['parseWarnings'] = warnings
@@ -2573,6 +2690,20 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
                     in_progress = ids
                     run['inProgressFrom'] = item['time']
                     break
+    records = run_records(root, run_id)
+    newest = newest_record(records)
+    last_change.append(newest)
+    if newest is not None and log_time is not None:
+        minutes = int((newest - log_time) // 60)
+        run['staleMinutes'] = minutes if minutes > SILENCE_MIN else None
+    steps = [step for phase in phases for step in phase['steps']]
+    run['unloggedSteps'] = list(dict.fromkeys(step['id'] for step in steps
+                                              if step['done'] and step['id'] in records and step['id'] not in reported))
+    planned = {step['id'] for step in steps}
+    in_progress, reported = apply_records({sid: found for sid, found in records.items() if sid in planned}, log_time,
+                                          in_progress, reported)
+    # the last report of any kind: the log or a record
+    active_at = _record_iso(max((at for at in (log_time, newest) if at is not None), default=None))
     start_dt = parse_iso(run['start'])
     run['startIso'] = start_dt.isoformat() if start_dt else None
 
@@ -2613,7 +2744,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         'project': {'name': root.name, 'path': posix(root), 'worktree': read_worktree(root)},
         'generatedAt': datetime.now().astimezone().isoformat(timespec='seconds'),
         'version': version,
-        'lastUpdate': _iso(max((stamp for stamp in last_change if stamp), default=None)),
+        'lastUpdate': _record_iso(max((stamp for stamp in last_change if stamp), default=None)),
         'git': git_info,
         'plans': [{key: value for key, value in row.items() if key not in PLAN_ROW_INTERNAL} for row in plans],
         'planAuto': auto,
@@ -2627,8 +2758,8 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         'waiting': waiting,
         'eta': build_eta(run['start'], chronological, plan_info['status'] if plan_info else None, timing),
         # Report silence: the consumer counts the minutes (no events arrive when nothing changes).
-        'silence': ({'since': run.get('lastReportAt'), 'thresholdMin': SILENCE_MIN}
-                    if plan_info and plan_info.get('status') == 'in_progress' and run.get('lastReportAt')
+        'silence': ({'since': active_at, 'thresholdMin': SILENCE_MIN}
+                    if plan_info and plan_info.get('status') == 'in_progress' and active_at
                     and not any(item.get('source') in ('checkpoint', 'expert') for item in waiting) else None),
         'approvals': approvals_state(root, spec, plan_info, delivery_state, run_id, git_info['headFull'],
                                      run_approvals(root, run_id), waiting, approvals,
