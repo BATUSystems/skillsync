@@ -49,7 +49,7 @@ Jedyny wyjątek to wpis `compat` `testing.test_run` → `dashboard` (leniwy impo
   jednego pliku). Blokady bierze z `locks.py` w pakiecie, a w kopii samodzielnej z bloku wygenerowanego z `locks.py`.
 - Stan łącza logowania (`link_*`) i `WRITING_MARKER` zostają w `prototype_server.py`; `layers`, `boundary`, `feedback`,
   `milestone_tracker`, `status` (przez `_lock_module`) i `testing.test_events` biorą blokady z `locks`, nie z serwera prototypów.
-- Zasady i kroki przy zmianie jądra: [development](development.md#jądro-bez-zależności-w-górę-strict-kernel).
+- Zasady i kroki przy zmianie jądra: [development](development.md#jądro-bez-zależności-w-górę-strict).
 
 Pełną listę komend (m.in. `agent-run`, `review-round`, `resources`, `plan-fresh`, `feedback`, `test-run`, `completion`) opisuje [cli](cli.md).
 

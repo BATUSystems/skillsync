@@ -39,7 +39,7 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę
 poza jedną, leniwą, w wyjątku `compat` (`common` → `project_context`, do 2.7.0). Pakiet `testing` ma jeden wyjątek `compat`
 (`testing.test_run` → `dashboard`, leniwy import czytników `checkpoints.md`, do 2.7.0). Zasady i kroki przy zmianie jądra:
-[development](../development.md#jądro-bez-zależności-w-górę-strict-kernel).
+[development](../development.md#jądro-bez-zależności-w-górę-strict).
 
 ## Przypisanie modułu
 
