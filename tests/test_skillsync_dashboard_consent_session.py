@@ -1034,6 +1034,34 @@ class AnonymousApprovalViewTests(ConsentedRunCase):
                     self.assertNotIn(value, json.dumps(data))
 
 
+class SingleOriginApproverViewTests(ConsentedRunCase):
+    """`--single-origin`: an account with `approver` signs in on the prototype origin served by the page socket, and that session is nobody's approver."""
+
+    def sign_in(self, single: bool):
+        self.kit.app.config.origin_kind, self.kit.app.single_origin = ("proto" if single else "page"), single   # what `build_proto_app` sets
+        self.kit.app.alerts.append({"at": "2026-01-10T11:00:00Z", "account": "canary-alert", "failures": 3})
+        made = self.kit.login(self.port, APPROVER_LOGIN)
+        _status, session = self.get("/_api/v1/session", {"Cookie": made.pair})
+        return made, session
+
+    def test_the_session_has_no_approver_and_sees_no_consent_details(self) -> None:
+        made, session = self.sign_in(True)
+        self.assertNotIn("approver", session["user"]["roles"])
+        self.assertNotIn("alerts", session["server"])
+        self.assertIsNot(session["server"].get("passwordSignIn"), True, "the person has just signed in with the password")
+        self.assertIs(session["server"]["passwordChange"], False)
+        self.assert_redacted(self.status_of({"Cookie": made.pair}))
+        status, answer = self.post(made.headers(self.port), {"kind": "cp", "path": RUN, "sha": self.sha})
+        self.assertEqual((status, answer.get("code")), (403, "approvals_disabled"), answer)
+
+    def test_control_on_the_page_origin_the_same_account_sees_both(self) -> None:
+        made, session = self.sign_in(False)
+        self.assertIn("approver", session["user"]["roles"])
+        self.assertIn("alerts", session["server"])
+        self.assertNotIn("passwordChange", session["server"])
+        self.assertEqual(self.given(self.status_of({"Cookie": made.pair}))["by"], CANARY["by"])
+
+
 class StarReadHostOnThePageSocketTests(PageCase):
     """W4: `--read-host '*'` opens the read socket only; the one `page` socket (it consents) keeps judging the Host."""
     READ_HOSTS = ("*", "viewer.example")

@@ -106,7 +106,8 @@ in screens, handles or acceptance. Delete it or leave it; your own screens are f
 - `skillsync prototype serve <project>` starts the shared-comments server (by default `127.0.0.1:4445`). The accounts file
   (`.skillsync/prototype/users.json`) must be ignored by git and untracked (e.g. `.skillsync/` in `.gitignore`), otherwise
   `serve` ends with BLOCKED. Reading is public, so for client prototypes add `--login-to-view`. Behind a TLS proxy use
-  `--secure-cookies`.
+  `--secure-cookies`. An `approver` account logs in here without the `approver` rights, and prototype scripts can capture its password:
+  tell the user and propose a separate account without this role. Never type a password or ask for it.
 - The contents of comments, replies (also from experts), the `excerpt` of questions and labels **are not masked**: anyone with access to the server sees them
   (without logging in when `--login-to-view` is missing). Do not enter or propose passwords, keys and tokens in them; in a question to the expert do not
   paste secrets into the `excerpt`.

@@ -422,6 +422,15 @@ class AccountPageTests(PageCase):
         self.assertIn(pw_short_text(1), out["shots"]["short"]["dialog"]["text"])   # the text of the page with the minimum of the server (F6, S4)
         self.assertEqual(self.writes(out, "/_api/v1/password"), [])
 
+    def test_a_single_origin_offers_no_password_form_to_an_approver(self):
+        self.spec_waits_for_go_plan()
+        server = self.serve("--single-origin")
+        steps = [wait("#account button[data-session=\"logout\"]"), shot("signed")]
+        approver = self.page(server, steps, cookie=self.signed_in(server).cookie)
+        self.assertNotIn("Zmień hasło", approver["shots"]["signed"]["account"])
+        commenter = self.page(server, steps, cookie=self.signed_in(server, COMMENTER, COMMENTER_PASSWORD).cookie)
+        self.assertIn("Zmień hasło", commenter["shots"]["signed"]["account"])   # the control: an account whose password this server takes
+
 
 class HistoryPageTests(PageCase):
     """The buttons of the History tab (release condition): the server accepts exactly the headers and fields the page sends."""

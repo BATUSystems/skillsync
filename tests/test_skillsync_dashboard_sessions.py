@@ -691,6 +691,14 @@ class PageServerTests(LastingCase):
         self.assertFalse(self.file_of(session.token).exists(), "nothing on disk")
         self.assertEqual(one.sessions.max_age(session), ps.SESSION_MAX)
 
+    def test_single_origin_warns_at_start_that_approver_passwords_can_be_captured(self) -> None:
+        warning = ps.tr("proto.srv.start.approverElsewhere", language=self.board.lang())
+        with mock.patch.object(srv, "log") as logged:
+            srv.build_proto_app(self.root, {}, self.board, SimpleNamespace())
+            self.assertNotIn(warning, " ".join(call.args[0] for call in logged.call_args_list), "control: a server with its own page origin")
+            srv.build_proto_app(self.root, {}, self.board, SimpleNamespace(single_origin=True))
+        self.assertIn("WARNING: " + warning, [call.args[0] for call in logged.call_args_list])
+
 
 def _run(case, name: str) -> unittest.TestResult:
     return unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(unittest.TestSuite([case(name)]))

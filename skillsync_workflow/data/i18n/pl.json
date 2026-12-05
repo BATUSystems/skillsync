@@ -213,7 +213,7 @@
   "srv.serve.sameOrigin": "--prototype-url / --public-url: origin prototypów {origin} jest originem strony; muszą być różne (jeden origin tylko z --single-origin).",
   "srv.serve.serverGone": "Serwer projektu przestał działać w trakcie dopisywania zakładki.",
   "srv.serve.serverSettings": "UWAGA: obowiązują ustawienia działającego serwera (porty, nasłuch, zgody); to polecenie ich nie zmienia.",
-  "srv.serve.singleOrigin": "UWAGA: --single-origin: prototypy na originie strony, bez izolacji. Zgody ze strony wyłączone, konta z rolą approver się nie logują.",
+  "srv.serve.singleOrigin": "UWAGA: --single-origin: prototypy na originie strony, bez izolacji. Zgody ze strony wyłączone i żadna sesja nie ma uprawnień approver.",
   "srv.serve.singleOriginFlags": "--single-origin nie łączy się z: {flags}.",
   "srv.serve.standaloneNext": "UWAGA: serwer projektu już działa (port {port}, PID {pid}), a podano flagi ustawień ({flags}): startuje osobny serwer (standalone), do którego nie dopisują się inne katalogi. Bez tych flag `skillsync dashboard serve` dopisze zakładkę do serwera projektu.",
   "srv.serve.mainManifest": "UWAGA: nie można odczytać manifestu głównego katalogu projektu ({reason}): serwer startuje jako osobny (standalone), z jedną zakładką. Napraw sekcję `dashboard:` albo manifest głównego katalogu.",

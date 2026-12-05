@@ -1012,11 +1012,12 @@ class HandedSessionTests(Base):
         self.assertEqual(sorted(narrowed['roles']), ['expert'])
         self.assertEqual(sorted(user['roles']), ['acceptor', 'approver', 'developer', 'expert'], 'rekord w pliku zostaje pełny')
         for via in ('link', 'handoff'):
-            fake = SimpleNamespace(via=via)
+            fake = SimpleNamespace(via=via, kind='proto')
             self.assertEqual(env.app.effective_roles(user, fake), ['expert'], via)
             only = env.app.users.get('acc@example.com')
             self.assertEqual(env.app.effective_roles(only, fake), ['commenter'], 'pusty zestaw = commenter (%s)' % via)
-        self.assertEqual(sorted(env.app.effective_roles(user, SimpleNamespace(via=None))), ['acceptor', 'approver', 'developer', 'expert'])
+        self.assertEqual(sorted(env.app.effective_roles(user, SimpleNamespace(via=None, kind='page'))), ['acceptor', 'approver', 'developer', 'expert'])
+        self.assertEqual(sorted(env.app.effective_roles(user, SimpleNamespace(via=None, kind='proto'))), ['acceptor', 'developer', 'expert'])
 
     def test_proto_origin_refuses_login_and_password_when_page_is_configured(self):
         env = self.env()

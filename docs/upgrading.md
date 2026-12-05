@@ -51,6 +51,15 @@ Zmiany niezgodne dotyczą Kokpitu (sesje, hasła, kontrakt dla hostów) i dwóch
 4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
    `skillsync prototype serve`, jeśli ich używasz. Sesje Claude Code uruchom od nowa, bo haki czytają przy starcie.
 
+### Konto `approver` loguje się do makiet (zmiana bezpieczeństwa)
+
+`prototype serve` i `dashboard serve --single-origin` przyjmują hasło konta z rolą `approver`. Sesja nie ma uprawnień `approver`,
+ale skrypty prototypów mogą przechwycić wpisane hasło, a nim da się dać zgody na Kokpicie. Jeśli nie chcesz tego ryzyka, trzymaj
+`approver` na osobnym koncie i nie wpisuj jego hasła na makietach. Po aktualizacji uruchom serwery od nowa; konto z hasłem do
+zmiany najpierw ustawia je na Kokpicie albo przez `skillsync prototype user passwd <projekt> <e-mail> --password-prompt`. Przed aktualizacją przeczytaj
+[security](security.md#hasło-approver-na-originie-makiet-przyjęte-ryzyko). Po cofnięciu aktualizacji zmień hasła kont `approver`, które wpisywano na makietach, i zakończ ich sesje
+(`skillsync prototype user logout <projekt> <e-mail>`).
+
 ### Sesje Kokpitu nie wygasają
 
 Sesja `dashboard serve`, także konta z rolą `approver`, nie kończy się już z czasem ani z bezczynności i przeżywa restart
@@ -480,7 +489,7 @@ potem szczegóły, tabela losu flag i kolejność kroków.
 | 3 | `dashboard serve --allow-proxy-headers` nie startuje; `--trust-proxy` bez listy proxy nie startuje (także w `prototype serve`) | serwer za odwrotnym proxy | zamień na `--trust-proxy --proxy-address ADRES` (proxy z TLS) |
 | 4 | `--approve-bind` i `--approve-host` bez portów są BLOCKED | skrypty i usługi uruchamiające stronę | usuń te flagi albo podaj `--approve-port M` (tryb dwóch gniazd); nasłuch i nazwy strony ustawiają `--read-bind` i `--read-host` |
 | 5 | Nowe sesje: inne ciasteczko (`SameSite=Strict`), zmiana hasła kończy sesje, sesja z `login-link` bez ról `approver`/`acceptor`/`developer`, hasło po HTTP z sieci nie działa (403 `secure_connection_required`), chyba że `--allow-plain-login`, które wpuszcza tylko konta `commenter` i `expert` | wszyscy użytkownicy serwera prototypów i strony | zaloguj się ponownie; do akceptacji i akcji deweloperskich loguj się hasłem, nie linkiem; z sieci użyj TLS: proxy z `--trust-proxy --proxy-address ADR`, które dodaje `X-Forwarded-For` i `X-Forwarded-Proto: https`, albo tunelu |
-| 6 | Konto z rolą `approver`: hasło od 14 znaków, wpisywane w terminalu (`--password-prompt`); logowanie tylko na origin Kokpitu | zakładający konta | nadaj rolę poleceniem z `--password-prompt --confirm-mixed-fleet`; wszystkie maszyny używające tego pliku kont podnieś do 2.0.0 (starszy rdzeń odrzuci plik) |
+| 6 | Konto z rolą `approver`: hasło od 14 znaków, wpisywane w terminalu (`--password-prompt`); logowanie tylko na origin Kokpitu (od 2.7.0 także na originie prototypów, bez uprawnień `approver`: [Przejście 2.6.0 → 2.7.0](#przejście-260--270)) | zakładający konta | nadaj rolę poleceniem z `--password-prompt --confirm-mixed-fleet`; wszystkie maszyny używające tego pliku kont podnieś do 2.0.0 (starszy rdzeń odrzuci plik) |
 | 7 | Nowa definicja planu „porzuconego” i akcja `abandon` w `GET /api/history` (pole `restoreTo`) | hosty rysujące Historię; plany `approved` bez postępu | host traktuje nieznaną akcję jak brak akcji; plan, który ma zostać, wznów albo odznacz w nim krok (szczegóły niżej) |
 | 8 | Parametr operacji `delivery` o nazwie `pat` albo `pwd` (także członem nazwy: `github_pat`, w camelCase: `githubPat`) jest odrzucany | konfiguracje operacji `delivery` z takimi parametrami | usuń parametr z operacji; poświadczenie przekaż zmienną środowiskową |
 | 9 | `dashboard serve --prototype-port` to teraz port drugiego originu serwera strony, a nie port zewnętrznego serwera prototypów do sprawdzania; porty zakazane (w tym 4445) i 5141 są odrzucane, a `prototype.port` manifestu nie steruje zakładką startową | skrypty z `--prototype-port 4445` albo z portem działającego `prototype serve` | usuń flagę (domyślnie port strony plus 2) albo podaj wolny port spoza listy zakazanych; osobnego `prototype serve` obok strony nie potrzeba |
@@ -497,7 +506,7 @@ Co się zmienia:
 - **Jeden domyślny port: 5140.** `dashboard serve` bez flag portów otwiera jedno gniazdo strony (każdy interfejs; odczyt dla wszystkich, zgody przez sesję `approver`). Port 5141 nie jest już używany. Serwer starszej wersji zajmujący 5140 albo 5141 blokuje start (`legacy_server`): zatrzymaj go przed uruchomieniem nowego.
 - **Ponowne logowanie.** Sesje mają nową nazwę ciasteczka (zawiera rodzaj źródła i identyfikator serwera), `SameSite=Strict`, a każdy użytkownik loguje się ponownie na stronie. Zmiana hasła kończy wszystkie sesje konta.
 - **Konto `approver`:** hasło co najmniej 14 znaków, wpisywane w terminalu (`--password-prompt`). Bez tej flagi polecenie nadania roli kończy się błędem. Nadanie roli zmienia format pliku kont, więc starszy serwer lub rdzeń odrzuci cały plik: polecenie wymaga `--confirm-mixed-fleet`, a wycofanie to usunięcie roli.
-- **Sesja `approver`** wygasa po 2 h bez zapisu i najpóźniej po 12 h. Logowanie działa tylko na origin Kokpitu (nie w `prototype serve` ani w samodzielnym pliku). Tam konto `approver` nie zmienia też hasła.
+- **Sesja `approver`** wygasa po 2 h bez zapisu i najpóźniej po 12 h. Logowanie działa tylko na origin Kokpitu (nie w `prototype serve` ani w samodzielnym pliku). Tam konto `approver` nie zmienia też hasła. Od 2.7.0 konto loguje się także na originie prototypów, ale bez uprawnień `approver` ([Przejście 2.6.0 → 2.7.0](#przejście-260--270)).
 - **Zgoda `CP` i `READY` niesie `branch`, `target`, `mode` i `base`** (`delivery.base`) z ekranu. Gdy wartości się zmieniły, zgoda jest odrzucana (409 `delivery_changed`); brak któregokolwiek klucza w ciele to 400 (wartość może być `null`). Serwer z więcej niż jedną zakładką worktree odrzuca zgodę bez pola `tab` (400).
 - **Audyt:** każda zgoda trafia do `.skillsync/prototype/run/audit.jsonl` (konto, źródło, słowo, ścieżka, sha); odmowy też, ale powtarzane są składane i ograniczane na źródło (`suppressed`). Zgoda, której wiersza audytu nie da się zapisać, nie jest zapisana (503 `audit_unavailable`).
 - **Wpisy `approvals.jsonl`** dostają pola `by`, `role` i `session`. Anonimowy czytelnik `/api/status` widzi tylko `word`, `at`, `sha`, `source`, `target` i `planState`.

@@ -3112,8 +3112,8 @@ def register(subparsers):
     serve.add_argument('--page-port', type=int, default=None, metavar='N',
                        help=f'port of the one socket of the default mode (range {PORT_MIN}-{PORT_MAX}, default 5140); not with --port, --read-port, --approve-port')
     serve.add_argument('--single-origin', action='store_true',
-                       help='serve the prototypes on the origin of the page (opt-in, no isolation): consents from the page are off, accounts with approver '
-                            'cannot sign in, a red banner stays on the page; not with --allow-remote-approvals, --prototype-port, --prototype-url')
+                       help='serve the prototypes on the origin of the page (opt-in, no isolation): consents from the page are off and no session has the approver '
+                            'rights (accounts with approver can still sign in; prototype scripts can capture the password), a red banner stays on the page; not with --allow-remote-approvals, --prototype-port, --prototype-url')
     serve.add_argument('--host', default=None,
                        help='listen address: with --port N (single-port mode, default 127.0.0.1; other devices also need --approve-host or --read-host); '
                             'with --read-port it moves the READ socket only (consents: --approve-bind). Without any port flag it is refused (see --read-bind)')
