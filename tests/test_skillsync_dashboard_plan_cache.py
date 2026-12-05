@@ -24,6 +24,10 @@ class PlanCache(unittest.TestCase):
     def setUp(self):
         dashboard._PLAN_CACHE.clear()
         self.addCleanup(dashboard._PLAN_CACHE.clear)
+        # the plans of a test are written just now: without this nothing would be kept (`test_skillsync_dashboard_cache` has the window)
+        settled = mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0)
+        settled.start()
+        self.addCleanup(settled.stop)
         self.root = Path(tempfile.mkdtemp(prefix='plan-cache-'))
         self.addCleanup(shutil.rmtree, self.root, True)
         (self.root / 'docs/plans').mkdir(parents=True)

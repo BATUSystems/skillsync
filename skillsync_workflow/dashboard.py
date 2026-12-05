@@ -821,18 +821,28 @@ def _cache_put(cache, key, value, limit=None):
         cache[key] = value
 
 
-def _plan_content(path):
-    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
-    every change of the project and on every poll, and a plan is read whole to count its steps. None when unreadable.
+def _kept_stamp(stamp, now, info, mark=None):
+    """The stamp to keep with a parsed file: `stamp` for a settled one (`DOC_SETTLE_NS`, the age at `now`, taken BEFORE `stat`) read with the
+    secrets of `mark` still there, else None. An entry with None is never a hit; its content stays for `Board.waiting_signature`."""
+    settled = now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS
+    return stamp if settled and (mark is None or _secrets_mark() == mark) else None
+
+
+def _plan_content(path, mark=None):
+    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per key of `_doc_content` (path, `_doc_stamp`,
+    environment secrets `mark`; a file written a moment ago is parsed at every call): `build_status` runs on every change of the project and
+    on every poll, and a plan is read whole to count its steps. None when unreadable.
     `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
     (`dashboard_http.waiting_signature` reads the spec at index 2).
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
     call."""
+    now = time.time_ns()
     try:
-        info = path.stat()
+        info = os.stat(path)
     except OSError:
         return None
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    mark = _secrets_mark() if mark is None else mark
+    key, stamp = str(path), (_doc_stamp(info), mark)
     with _PLAN_CACHE_LOCK:
         hit = _PLAN_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -848,7 +858,7 @@ def _plan_content(path):
         steps = []
     content = (title, doc_status(text)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
                bool(steps) and all(step['done'] for step in steps), _milestone_line(text))
-    _cache_put(_PLAN_CACHE, key, (stamp, content))
+    _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content))
     return content
 
 
@@ -866,11 +876,12 @@ def _milestone_line(text):
 
 def list_plans(root):
     plans, listed = [], None   # `listed`: `record_files`, one listing a call and only when an incomplete open plan asks
+    mark = _secrets_mark()
     for path in sorted((root / 'docs/plans').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
             continue
-        content = _plan_content(path)
+        content = _plan_content(path, mark)
         if content is None:
             continue
         title, status, spec, run, complete, milestone = content
@@ -898,25 +909,27 @@ def list_plans(root):
 
 
 def list_specs(root):
-    specs = []
+    specs, mark = [], _secrets_mark()
     for path in sorted((root / 'docs/specs').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
             continue
-        header = _spec_header(path)
+        header = _spec_header(path, mark)
         if header is None:
             continue
         specs.append({'path': rel, 'title': header[0] or path.stem, 'status': header[1], 'mtime': _mtime(path) or 0})
     return specs
 
 
-def _spec_header(path):
-    """(title, status) of a spec header, parsed once per (path, mtime_ns, size) like `_plan_content`; None when unreadable."""
+def _spec_header(path, mark=None):
+    """(title, status) of a spec header, parsed once per key like `_plan_content`; None when unreadable."""
+    now = time.time_ns()
     try:
-        info = path.stat()
+        info = os.stat(path)
     except OSError:
         return None
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    mark = _secrets_mark() if mark is None else mark
+    key, stamp = str(path), (_doc_stamp(info), mark)
     with _PLAN_CACHE_LOCK:
         hit = _SPEC_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -926,7 +939,7 @@ def _spec_header(path):
     except OSError:
         return None
     header = (parse_header(text)[0], doc_status(text)[0])
-    _cache_put(_SPEC_CACHE, key, (stamp, header))
+    _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header))
     return header
 
 
@@ -1009,16 +1022,18 @@ def record_files(root):
 
 
 def _record_file(path):
-    """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, mtime_ns, size) and closed at
-    once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink, anything but a regular file, a file over the
-    limit, a damaged file and a benchmark file give {}; a record without a usable `recorded_at` is left out."""
+    """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, `_doc_stamp`; a file written a
+    moment ago at every call) and closed at once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink,
+    anything but a regular file, a file over the limit, a damaged file and a benchmark file give {}; a record without a usable
+    `recorded_at` is left out."""
+    now = time.time_ns()
     try:
         info = path.lstat()
     except OSError:
         return {}
     if not stat.S_ISREG(info.st_mode):
         return {}
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    key, stamp = str(path), _doc_stamp(info)
     with _PLAN_CACHE_LOCK:
         hit = _RECORD_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -1038,7 +1053,7 @@ def _record_file(path):
         return {}   # not cached: a file that cannot be read now is read again at the next call
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
         found = {}
-    _cache_put(_RECORD_CACHE, key, (stamp, found))
+    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, info), found))
     return found
 
 
