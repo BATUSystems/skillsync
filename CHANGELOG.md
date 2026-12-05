@@ -40,8 +40,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - For developers: **the test selection before a merge also takes tests from the map of loaded modules.** A test whose recorded
   `loads` hold a changed or deleted module is selected (reason `loads`), also when it runs the CLI in a subprocess and no other rule
   sees it; this works on every system and only adds. Names recorded before the move to `testing` are translated, `--json` has the new
-  field `widening`, and the tranche lists of `platform_sensitive.py` get the same additions. One core module adds up to about 27 test
-  modules to a selection. The product is unchanged.
+  field `widening`, and the tranche lists of `platform_sensitive.py` get the same additions. In the measured cases one changed module adds
+  1 to 27 test modules to a selection. The product is unchanged.
 - For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
 
 ### Changed
