@@ -11,7 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from skillsync_workflow import test_events as ev  # noqa: E402
+from skillsync_workflow.testing import test_events as ev  # noqa: E402
 
 
 def fake_secret():

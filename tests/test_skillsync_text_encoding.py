@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-PACKAGE = Path(__file__).resolve().parents[1] / "skillsync_workflow"
+from package_sources import package_files, relative_name  # noqa: E402
 
 
 def calls_without_encoding(source):
@@ -27,8 +27,8 @@ def calls_without_encoding(source):
 class ExplicitEncodingTests(unittest.TestCase):
     def test_every_read_text_and_write_text_names_its_encoding(self):
         offenders = []
-        for path in sorted(PACKAGE.glob("*.py")):
-            offenders += [f"{path.name}:{line}" for line in calls_without_encoding(path.read_text(encoding="utf-8"))]
+        for path in package_files():
+            offenders += [f"{relative_name(path)}:{line}" for line in calls_without_encoding(path.read_text(encoding="utf-8"))]
         self.assertEqual(offenders, [])
 
     def test_the_guard_still_catches_a_real_path_call_without_an_encoding(self):

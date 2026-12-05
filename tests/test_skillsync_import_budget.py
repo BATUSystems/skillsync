@@ -18,11 +18,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
 import skillsync_workflow  # noqa: E402
+from package_sources import module_name, package_files  # noqa: E402
 
 HEAVY = ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard", "skillsync_workflow.dashboard_tests",
-         "skillsync_workflow.test_run", "skillsync_workflow.test_events", "skillsync_workflow.quality",
+         "skillsync_workflow.testing.test_run", "skillsync_workflow.testing.test_events", "skillsync_workflow.quality",
          "skillsync_workflow.prototype", "skillsync_workflow.runs", "http.server", "http.client")
 
 PROBE = r'''
@@ -76,7 +78,7 @@ class ImportBudgetTests(unittest.TestCase):
 
     def test_validate_does_not_import_the_prototype_engine_or_http(self):
         self.assert_not_loaded(["route", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.prototype",
-                                                      "skillsync_workflow.dashboard", "skillsync_workflow.test_run", "http.server", "http.client"))
+                                                      "skillsync_workflow.dashboard", "skillsync_workflow.testing.test_run", "http.server", "http.client"))
         self.assert_not_loaded(["test-run", "--help"], ("skillsync_workflow.prototype_server", "skillsync_workflow.dashboard",
                                                          "skillsync_workflow.prototype", "http.server"))
 
@@ -134,11 +136,11 @@ class ImportBudgetTests(unittest.TestCase):
     def test_every_module_with_register_is_in_the_table(self):
         known = {name for name, _commands in skillsync_workflow.COMMAND_MODULES}
         found = set()
-        for path in (ROOT / "skillsync_workflow").glob("*.py"):
+        for path in package_files():
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in tree.body:
                 if isinstance(node, ast.FunctionDef) and node.name == "register" and node.args.args and node.args.args[0].arg == "subparsers":
-                    found.add(path.stem)
+                    found.add(module_name(path))
         called_by_a_parent = set()   # modules whose register() is called by another module, not by the command table
         self.assertEqual(sorted(found - known - called_by_a_parent), [])
         self.assertEqual(sorted(known - found), [])

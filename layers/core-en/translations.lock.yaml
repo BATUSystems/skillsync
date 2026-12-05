@@ -7,7 +7,7 @@ files:
   agents/test-runner.md: 736cb927fa58629f9727f78726ec11b67a367edb66e90523aede6ba9e3d64748
   agents/test-writer.md: 9bdaea57576741fbc6149a736b00da66d31021f563bbb76f2a06e2599e8f742a
   agents/verifier.md: 3510b3a438f358bf810ac8cc9deec201a2d909e7f2ba28b152c2387aa4be4c54
-  instructions/BATUSystems-Skillsync.md: 316d1513ae7fab3f733113183a40c5f75ffbc46fd6a9ed36fcf1c127137218b7
+  instructions/BATUSystems-Skillsync.md: d1d024dbeb28d84344e99bcb22923e5deedf8e7d19cc308c33e001c58c281450
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
   skills/agent-runtime-pitfalls/SKILL.md: 9f625200caa0785b44b0f15b1cc447c97594c0275cf786c69cc4683ce90f15d0
@@ -91,6 +91,6 @@ files:
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 7da4d23c6c8c130132bdc50d7f5ab371699e4211f794be6e538665d29692c7b5
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: 538756433cf324303d7e4d876fb72383f981f5cf08d82e1333b09d85125a0048
+  skills/workflow/references/test-run.md: 62f91f4f826309a78623dd4ece126d6b7b11654a1b8898febeba06b53ee987e2
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1

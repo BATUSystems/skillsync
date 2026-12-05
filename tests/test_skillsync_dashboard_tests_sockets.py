@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from layers_helpers import guard_real_state, home_env  # noqa: E402
 
 from serve_start import start_serve_ports  # noqa: E402
-from skillsync_workflow import test_events as ev  # noqa: E402
+from skillsync_workflow.testing import test_events as ev  # noqa: E402
 from test_skillsync_dashboard_server import free_port, make_project  # noqa: E402
 
 CLI = ROOT / "skillsync"

@@ -13,6 +13,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
+
+from package_sources import package_files, relative_name  # noqa: E402
 
 PATH_KEY = re.compile(r'^(path|paths|root|project|config|manifest|directory|dir|file|log|report|index|recorded|scenario|'
                       r'launchers|composed_root|checkout|backup|library|repo|checkpoint|targets|worktree)$')
@@ -68,14 +71,15 @@ def _values(tree):
 class ReportPathFields(unittest.TestCase):
     def test_no_report_path_field_is_a_native_str(self):
         found = []
-        for source in sorted((ROOT / 'skillsync_workflow').glob('*.py')):
+        for source in package_files():
+            name = relative_name(source)
             tree = ast.parse(source.read_text(encoding='utf-8'), filename=str(source))
             for key, value, line in _values(tree):
                 if not PATH_KEY.match(key) or not _is_native_call(value):
                     continue
-                if (source.name, key) in NATIVE_ALLOWED:
+                if (name, key) in NATIVE_ALLOWED:
                     continue
-                found.append(f'{source.name}:{line} {key}')
+                found.append(f'{name}:{line} {key}')
         self.assertEqual(found, [], 'path fields of reports must use pathfmt.posix (see NATIVE_ALLOWED for exceptions)')
 
     def test_the_guard_sees_a_native_field(self):

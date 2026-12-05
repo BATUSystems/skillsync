@@ -57,7 +57,7 @@ from . import feedback
 from . import dashboard_token
 from . import i18n
 from . import oserrors
-from . import test_events
+from .testing import test_events
 from . import stopsignal
 from . import status as status_core
 from .common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,

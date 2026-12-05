@@ -18,8 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from .plan_phases import parse_test_steps
-from .protocol_tokens import RUN_LINE
+from ..plan_phases import parse_test_steps
+from ..protocol_tokens import RUN_LINE
 from . import test_events as events
 
 _RUN_LINE = RUN_LINE
