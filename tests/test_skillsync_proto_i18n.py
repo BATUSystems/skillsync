@@ -167,11 +167,11 @@ class GoldenPolishTest(unittest.TestCase):
     ELSEWHERE_LOGIN = 'Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.'
     ELSEWHERE_PASSWORD = 'Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.'
     # CORE-2700-APPROVER-PROTO: an approver with a password still to change is told where to change it
-    PASSWORD_FIRST = 'To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd <projekt> <e-mail> --password-prompt.'
+    PASSWORD_FIRST = 'To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd PROJEKT E-MAIL --password-prompt.'
     ADDED = (
         ("""        } else if (data.passwordChangeRequired) {
           show('login-error', '%s');
-""" % PASSWORD_FIRST.replace('<', '\\x3c'), ''),   # the page writes `<` of a text in a script as \x3c
+""" % PASSWORD_FIRST, ''),
         ("""    if (data && data.user && data.user.mustChange) {
       if (data.server && data.server.passwordChange === false) { show('login-error', '%s'); return; }
       state.csrf = data.csrf; stepTwo(false);
