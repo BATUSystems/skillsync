@@ -60,6 +60,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **YAML is read with libyaml** when PyYAML has it; wherever libyaml could read a text differently, and after any libyaml error, the pure
+  loader reads it, so values and error messages stay as before. `SKILLSYNC_YAML_PURE=1` forces the pure loader everywhere. One known
+  difference: for collections nested about 490 to 1000 levels deep, which used to fail with a recursion error, the value is now returned.
 - **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
   long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
   nothing, so its lines are read or counted as unread.
