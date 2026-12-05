@@ -1241,16 +1241,44 @@ class DataFiles(unittest.TestCase):
         self.assertEqual(self.selected({'skillsync_workflow/reader.py': "TABLE = 'table.json'  # same\n", 'README.md': 'x\n'}), {})
 
 
+_TREES, _IMPORTS, _STRINGS = {}, {}, {}
+
+
+def real_selection(files):
+    """`select` on the real tree with the list of changes replaced in memory. The trees, their imports and their strings are read once
+    per test run: reading the checkout is most of the time of a selection."""
+    parse, imports_of, string_constants = merge_modules.parse_tree, merge_modules.imports_of, merge_modules.string_constants
+
+    def strings(tree):   # the trees stay in `_TREES`, so their ids stay theirs
+        if id(tree) not in _STRINGS:
+            _STRINGS[id(tree)] = string_constants(tree)
+        return _STRINGS[id(tree)]
+
+    def parsed(repo, path):
+        key = (str(repo), path)
+        if key not in _TREES:
+            _TREES[key] = parse(repo, path)
+        return _TREES[key]
+
+    def imported(tree, own, modules, is_package=False):
+        if own not in _IMPORTS:
+            _IMPORTS[own] = imports_of(tree, own, modules, is_package)
+        return _IMPORTS[own]
+
+    with mock.patch.object(merge_modules, 'changed_files', return_value={file: 'M' for file in files}), \
+            mock.patch.object(merge_modules, 'diff_literals', return_value=set()), \
+            mock.patch.object(merge_modules, 'parse_tree', parsed), mock.patch.object(merge_modules, 'imports_of', imported), \
+            mock.patch.object(merge_modules, 'string_constants', strings):
+        return modules(merge_modules.select(ROOT, 'base', 'head'))
+
+
 class DataFilesOfTheCheckout(unittest.TestCase):
     """The real tree, the list of changes replaced in memory."""
 
     CATALOG_TESTS = ('i18n', 'proto_i18n', 'dashboard_i18n')
 
     def selected(self, *files):
-        with mock.patch.object(merge_modules, 'changed_files', return_value={file: 'M' for file in files}), \
-                mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
-            found = modules(merge_modules.select(ROOT, 'base', 'head'))
-        return {name.removeprefix('tests.test_skillsync_'): reasons for name, reasons in found.items()}
+        return {name.removeprefix('tests.test_skillsync_'): reasons for name, reasons in real_selection(files).items()}
 
     def assert_data(self, found, names):
         for name in names:
@@ -1338,15 +1366,41 @@ class FilesOutsideThePackage(unittest.TestCase):
                 self.assertEqual(self.selected({file: 'changed\n'}), set())
 
 
+CATALOGS = 'skillsync_workflow/data/i18n/'
+# Three merges that changed catalogs together with code, by their lists of changed files (no history is needed: CI may have a shallow clone).
+# `1cc26c4a..7043bd3d` and `40b15a29..5b188c87` (the approver account of the prototypes) and the commit `9e05fc70` (its follow-up).
+CASE_DATA = {'1cc26c4a..7043bd3d': ('en.json', 'en.proto.json', 'pl.json', 'pl.proto.json'),
+             '40b15a29..5b188c87': ('en.proto.json', 'pl.proto.json'),
+             '9e05fc70': ('en.proto.json', 'pl.proto.json')}
+APPROVER_CODE = ('skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/prototype_server.py',
+                 'library/skills/prototype/assets/repo/prototype.js', 'tests/fixtures/prototype/engine-v2/prototype.js',
+                 'tests/test_skillsync_proto_i18n.py', 'tests/test_skillsync_prototype_engine.py')
+CASE_OTHER = {'1cc26c4a..7043bd3d': APPROVER_CODE + ('library/skills/dashboard/assets/app.js', 'library/skills/dashboard/assets/dashboard-render.js',
+                                                    'tests/test_skillsync_dashboard_sessions.py'),
+              '40b15a29..5b188c87': APPROVER_CODE + ('tests/test_skillsync_prototype_approver.py',),
+              '9e05fc70': ('library/skills/prototype/assets/repo/prototype.js', 'skillsync_workflow/prototype_server.py',
+                           'tests/fixtures/prototype/engine-v2/prototype.js', 'tests/test_skillsync_proto_i18n.py',
+                           'tests/test_skillsync_prototype_engine.py')}
+
+
+class CatalogCases(unittest.TestCase):
+    def test_the_catalogs_alone_and_the_whole_change_select_the_catalog_guard(self):
+        for case, catalogs in CASE_DATA.items():
+            data = tuple(CATALOGS + name for name in catalogs)
+            for what, files in (('catalogs alone', data), ('whole change', data + CASE_OTHER[case])):
+                with self.subTest(case=case, what=what):
+                    reasons = real_selection(files).get('tests.test_skillsync_i18n', [])
+                    self.assertTrue(any(reason.startswith('data:') for reason in reasons), reasons)
+
+
 class FilesOutsideThePackageOfTheCheckout(unittest.TestCase):
     def test_the_tests_naming_a_file_are_selected(self):
         for file, test in (('library/skills/dashboard/assets/dashboard-render.js', 'dashboard_a11y'),
                            ('library/hooks/guard-commands.py', 'guard_hook'),
                            ('library/workflow/defaults.yaml', 'ceremony'),
                            ('install.sh', 'install_ps1')):
-            with self.subTest(file), mock.patch.object(merge_modules, 'changed_files', return_value={file: 'M'}), \
-                    mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
-                found = modules(merge_modules.select(ROOT, 'base', 'head'))
+            with self.subTest(file):
+                found = real_selection((file,))
                 self.assertIn(f'path: names {file}', found.get('tests.test_skillsync_' + test, []))
 
 
