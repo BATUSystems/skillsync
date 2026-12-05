@@ -7,6 +7,7 @@ import copy
 import errno
 import fnmatch
 from functools import lru_cache
+import hashlib
 import html
 import io
 import json
@@ -14,6 +15,7 @@ import math
 import re
 import os
 from pathlib import Path, PurePosixPath
+import stat
 import subprocess
 import sys
 import time
@@ -325,27 +327,92 @@ def contained(root, path):
     raise ValueError(f'Path escapes project: {path}')
 
 
+SMALL_LINK = 4096   # a link that git wrote as text is a tiny file
+
+
+def _link_candidate(path):
+    """A small regular file that is not a link: the only kind of file that can be a link written as text. May raise OSError."""
+    return not path.is_symlink() and path.is_file() and path.stat().st_size <= SMALL_LINK
+
+
+def _small_bytes(path):
+    """Bytes of the regular file `path`, or None: not a regular file any more, or longer than SMALL_LINK. Never waits on a FIFO.
+    May raise OSError and ValueError."""
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))   # binary: the blob is of the bytes
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return None
+        with os.fdopen(descriptor, 'rb', closefd=False) as handle:
+            data = handle.read(SMALL_LINK + 1)
+    finally:
+        os.close(descriptor)
+    return None if len(data) > SMALL_LINK else data
+
+
+def _written_link(path, fields):
+    """True when the index entry `fields` (mode, object id, stage) is a link at stage 0 and the bytes of `path` are exactly its blob. The
+    blob id is computed here, like `git hash-object --no-filters`: SHA-1 or SHA-256 by the length of the id of the index. False on any doubt."""
+    if len(fields) != 3 or fields[0] != b'120000' or fields[2] != b'0':
+        return False
+    algorithm = {40: 'sha1', 64: 'sha256'}.get(len(fields[1]))
+    if algorithm is None:
+        return False
+    try:
+        data = _small_bytes(path)
+        if data is None:
+            return False
+        digest = hashlib.new(algorithm, b'blob %d\0' % len(data), usedforsecurity=False)   # an object name, not a protection
+    except (OSError, ValueError):
+        return False
+    digest.update(data)
+    return digest.hexdigest().encode('ascii') == fields[1]
+
+
 def checked_out_link(path):
     """True when `path` is a small regular FILE that git tracks as a symlink (mode 120000) AND whose bytes are exactly the blob of the index: git did
     not recreate the link and wrote its target as text (`core.symlinks` off, a Windows checkout or worktree without the right to create links).
-    A file that differs from the blob (the user replaced the tracked link with an own file) is not one. `link` replaces such a file and `doctor`
-    names the repair. Only for a small regular file: one `git ls-files -s`, and one `git hash-object --no-filters` when git tracks it as a link;
-    False outside git and on any error (the file stays)."""
+    A file that differs from the blob (the user replaced the tracked link with an own file) is not one. `link` replaces such a file, so this
+    answer may remove it, and `doctor` names the repair. Only for a small regular file: one `git ls-files -s`; False outside git and on any error
+    (the file stays)."""
     path = Path(path)
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+        if not _link_candidate(path):
             return False
         process = subprocess.run(['git', '-C', str(path.parent), 'ls-files', '-s', '--', path.name], capture_output=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         return False
-    fields = process.stdout.split(b'\t', 1)[0].split()
-    if process.returncode or len(fields) != 3 or fields[0] != b'120000' or fields[2] != b'0':
+    if process.returncode:
         return False
+    return _written_link(path, process.stdout.split(b'\t', 1)[0].split())
+
+
+def checked_out_links(directory, names):
+    """The names of `names` in `directory` that are links written as text, asked with ONE `git ls-files` for all of them and none when no file
+    can be one. The names are matched EXACTLY, stricter than the pathspec of `checked_out_link`. For reports only: a removal asks
+    `checked_out_link` for its file. An empty set outside git and on any error."""
+    directory = Path(directory)
+    wanted = {}
+    for name in names:
+        try:
+            if _link_candidate(directory / name):
+                wanted[os.fsencode(name)] = name
+        except OSError:
+            continue
+    if not wanted:
+        return set()
     try:
-        same = subprocess.run(['git', '-C', str(path.parent), 'hash-object', '--no-filters', '--', path.name], capture_output=True, timeout=10, check=False)
+        process = subprocess.run(['git', '-C', str(directory), 'ls-files', '-s', '-z'], capture_output=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return same.returncode == 0 and same.stdout.strip() == fields[1]
+        return set()
+    if process.returncode:
+        return set()
+    found = set()
+    for record in process.stdout.split(b'\0'):
+        meta, _tab, entry = record.partition(b'\t')
+        name = wanted.get(entry)
+        if name is not None and _written_link(directory / name, meta.split()):
+            found.add(name)
+    return found
 
 
 def normalize_files(root, files):

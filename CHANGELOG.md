@@ -12,6 +12,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Changed
+
+- **Fewer git processes for the link check.** `status`, `route` and the session start hook ask one `git ls-files` per host directory
+  instead of two calls per file; `doctor` asks two per host directory. `link` still asks one per file in the way, without
+  `git hash-object` (the blob id is computed in process). A linked worktree asks one `git rev-parse` instead of two. Differences: when
+  `git hash-object` would have failed or timed out, the answer now comes from the bytes of the file instead of being "not a link"; the
+  reports match the file name exactly in the index, not as a git pathspec, so `status` and `route` now also see links written as text
+  whose names are outside ASCII.
+
 ## [2.7.0] - 2026-12-05
 
 ### Breaking

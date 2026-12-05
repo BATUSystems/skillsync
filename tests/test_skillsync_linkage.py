@@ -1,9 +1,12 @@
 """`linkage_status`, its summary and the summary error of `doctor` (CORE-1150-UNLINKED): are the skills of the manifest linked?"""
+import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -12,7 +15,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow import linkage  # noqa: E402
+from skillsync_workflow import linkage, status  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
@@ -141,10 +144,10 @@ class LinkageTests(ProjectBase):
         layerset = self.layerset()   # resolving the layers is not what is measured
         real = subprocess.run
         calls = []
-        with mock.patch.object(linkage.subprocess, 'run', side_effect=lambda *a, **k: (calls.append(a), real(*a, **k))[1]):
+        with mock.patch.object(subprocess, 'run', side_effect=lambda *a, **k: (calls.append(a[0][3:]), real(*a, **k))[1]):
             result = linkage.linkage_status(self.root, self.manifest, layerset)
         self.assertEqual(result['state'], 'linked')
-        self.assertLessEqual(len(calls), 2)   # one `git ls-files -s` per host; no `checked_out_link` for files git does not track as links
+        self.assertEqual(calls, [['ls-files', '-s', '-z']] * 2)   # one per host, none per file
 
     def test_route_and_status_carry_the_fields_only_when_something_is_not_linked(self):
         for command in ('route', 'status'):
@@ -272,6 +275,132 @@ class NoticeTests(ProjectBase):
 def report_code(case):
     result = case.cli('doctor')
     return result.returncode
+
+
+
+class CallCounts(ProjectBase):
+    """The exact git processes of the link check (LINKAGE-GIT) with three hosts, in a plain checkout and in a linked worktree."""
+    HOSTS = ('.github/skills', '.claude/skills', '.agents/skills')
+    SKILLS = ('alpha', 'beta', 'gamma')
+
+    def setUp(self):
+        super().setUp()
+        write_skill(self.library, 'gamma')
+        self.manifest['skills'] = list(self.SKILLS)
+        self.manifest['codex'] = {'enabled': True}
+        self.save()
+
+    def git(self, cwd, *args, data=None):
+        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', *args],
+                              cwd=cwd, input=data, capture_output=True, check=True).stdout.decode().strip()
+
+    def put(self, tree, state):
+        for host in self.HOSTS:
+            for name in self.SKILLS:
+                path = child(descend(tree, host), name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if state == 'linked':
+                    path.mkdir(exist_ok=True)
+                    child(path, 'SKILL.md').write_text('x', encoding='utf-8')
+                else:
+                    path.write_bytes(b'../../somewhere/' + name.encode())
+
+    def trees(self, state):
+        """(plain checkout, linked worktree) in the state `linked`, `small` (own tracked files) or `text` (links written as text)."""
+        self.git(self.root, 'init', '-q')
+        self.git(self.root, 'config', 'core.symlinks', 'false')
+        self.git(self.root, 'config', 'core.autocrlf', 'false')
+        self.git(self.root, 'add', '-f', '.github/.skillsync.yaml')
+        if state != 'linked':
+            self.put(self.root, state)
+            for host in self.HOSTS:
+                for name in self.SKILLS:
+                    blob = self.git(self.root, 'hash-object', '-w', '--no-filters', f'{host}/{name}')
+                    mode = '120000' if state == 'text' else '100644'
+                    self.git(self.root, 'update-index', '--add', '--cacheinfo', f'{mode},{blob},{host}/{name}')
+        self.git(self.root, 'commit', '-qm', 'x')
+        tree = self.base / 'linked-tree'
+        self.git(self.root, 'worktree', 'add', '-q', '--detach', str(tree))
+        if state == 'linked':
+            self.put(self.root, state)
+            self.put(tree, state)
+        return self.root, tree
+
+    def calls(self, action):
+        real, seen = subprocess.run, []
+
+        def spy(args, *more, **named):
+            if args[0] == 'git':
+                words = args[3:] if args[1] == '-C' else args[1:]
+                seen.append(words[0])
+            return real(args, *more, **named)
+        with mock.patch.object(subprocess, 'run', side_effect=spy):
+            result = action()
+        return result, seen
+
+    def fields(self, tree):
+        return status._linkage_fields(tree, self.manifest)
+
+    def expect(self, state, listed, missing):
+        checkout, worktree = self.trees(state)
+        for tree, extra in ((checkout, []), (worktree, ['rev-parse'])):
+            result, seen = self.calls(lambda: self.fields(tree))
+            self.assertEqual(sorted(seen), sorted(extra + ['ls-files'] * listed), tree.name)
+            hosts = result.get('linkage', {}).get('hosts', {})
+            self.assertEqual(sum(len(info['missing']) for info in hosts.values()), missing, tree.name)
+
+    def test_linked_skills(self):
+        self.expect('linked', 0, 0)
+
+    def test_own_small_files(self):
+        self.expect('small', 3, 0)
+
+    def test_links_written_as_text(self):
+        self.expect('text', 3, 9)
+
+    def doctor(self, tree):
+        out = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['skillsync', 'doctor', str(tree)]), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            try:
+                runpy.run_path(str(CLI), run_name='__main__')
+            except SystemExit:
+                pass
+        return json.loads(out.getvalue())
+
+    def doctor_link_calls(self, state, listed, replaced):
+        """`doctor` asks `ls-files` once per host for the summary and once for its own findings, and never `hash-object`."""
+        checkout, _tree = self.trees(state)
+        real, seen = subprocess.run, []
+
+        def spy(args, *more, **named):
+            if args[0] == 'git' and ('hash-object' in args or ('ls-files' in args and '-s' in args)):
+                seen.append(list(args[3:]))
+            return real(args, *more, **named)
+        with mock.patch.object(subprocess, 'run', side_effect=spy):
+            report = self.doctor(checkout)
+        self.assertEqual(seen, [['ls-files', '-s', '-z']] * listed)
+        found = [item for item in report['findings'] if 'git tracks it as a link but did not recreate it' in item['reason']]
+        self.assertEqual(len(found), replaced)
+
+    def test_doctor_asks_nothing_for_linked_skills(self):
+        self.doctor_link_calls('linked', 0, 0)
+
+    def test_doctor_asks_once_per_host_and_check_for_own_files(self):
+        self.doctor_link_calls('small', 6, 0)
+
+    def test_doctor_asks_once_per_host_and_check_for_links_written_as_text(self):
+        self.doctor_link_calls('text', 6, 9)
+
+    def test_doctor_tells_apart_a_text_link_an_own_file_and_a_missing_skill(self):
+        checkout, _tree = self.trees('text')
+        (checkout / '.claude/skills/beta').write_bytes(b'my own file')
+        (checkout / '.claude/skills/gamma').unlink()
+        report = self.doctor(checkout)
+        prefix = checkout.resolve().as_posix() + '/.claude/skills/'
+        reasons = {item['path'][len(prefix):]: item['reason'].split(';')[0].split(':')[0]
+                   for item in report['findings'] if item['level'] == 'error' and str(item['path']).startswith(prefix)}
+        self.assertEqual(reasons, {'alpha': 'A regular file stands where the skill link should be',
+                                   'beta': 'Invalid installed skill copy', 'gamma': 'Missing installed skill'})
 
 
 if __name__ == '__main__':
