@@ -210,6 +210,69 @@ const focused = (m) => (m.doc.focused ? m.doc.focused.getAttribute('data-plan') 
   out.escapeFrom = { outside: escape(() => q(m, '#planBtn')), inside: escape(() => q(m, '#meta #elapsed')) };
   m.board.destroy();
 }
+// ---- a redraw keeps the keyboard focus on the controls of the header facts and of the footer
+{
+  const base = () => {
+    const d = data();
+    d.git = Object.assign({}, d.git, { branch: 'feat/x', branchUrl: 'https://example.test/tree/x', branchPushed: true });
+    d.delivery = Object.assign({}, d.delivery, { mode: 'direct', ahead: 1, commits: [{ sha: 'abc1234', subject: 'x' }] });
+    d.project = Object.assign({}, d.project, { worktree: { kind: 'worktree', name: 'x', path: '/tmp/x' } });
+    d.plan = Object.assign({}, d.plan, { pr: { number: 7, url: 'https://example.test/pr/7' } });
+    d.plans = d.plans.map((p) => (p.path === d.plan.path ? Object.assign({}, p, { milestone: 'M1/P2' }) : p));
+    d.milestones = [];
+    return d;
+  };
+  const open = () => {
+    const m = mount(base(), { now: input.now, actions: { openMilestone: () => {} } });
+    m.board.setDescriptions({ workdir_chip: { title: 'Katalog', text: 'Opis' } });
+    return m;
+  };
+  let run = 0;
+  // an update that changes the status, so the page is drawn again; the fake DOM then has no focus unless the renderer gives it
+  const update = (m, change) => {
+    m.doc.focused = null;
+    const next = base(); run += 1; next.run = Object.assign({}, next.run, { id: 'r' + run });
+    if (change) change(next);
+    m.board.update(next);
+  };
+  const controls = { badge: '#commitsBtn', link: '#meta a.git-link', pr: '#meta a.chip.git-link', milestone: '#meta .ms-plan-link',
+    foot: '#foot details.about summary' };
+  out.kept = {};
+  for (const [name, selector] of Object.entries(controls)) {
+    const m = open();
+    const before = q(m, selector);
+    before.dispatchEvent(new Ev('focusin'));
+    const seen = [];
+    for (let i = 0; i < 2; i += 1) {   // the second redraw comes without another focusin: the fake DOM sends none for focus()
+      const old = q(m, selector);
+      update(m);
+      seen.push({ rebuilt: q(m, selector) !== old, focused: m.doc.focused === q(m, selector) });
+    }
+    out.kept[name] = seen;
+    m.board.destroy();
+  }
+  out.left = {};
+  for (const [name, selector] of Object.entries(controls)) {
+    const m = open();
+    const el = q(m, selector);
+    el.dispatchEvent(new Ev('focusin'));
+    el.dispatchEvent(new Ev('focusout'));
+    update(m);
+    out.left[name] = m.doc.focused ? m.doc.focused.localName : null;
+    m.board.destroy();
+  }
+  {
+    const m = open();
+    q(m, '#commitsBtn').dispatchEvent(new Ev('focusin'));
+    update(m, (d) => { d.delivery.ahead = 0; d.delivery.commits = []; });
+    const gone = { there: q(m, '#commitsBtn') !== null, focused: m.doc.focused ? m.doc.focused.localName : null };
+    update(m);
+    gone.back = q(m, '#commitsBtn') !== null;
+    gone.after = m.doc.focused ? m.doc.focused.localName : null;
+    out.gone = gone;
+    m.board.destroy();
+  }
+}
 out.violations = violations;
 process.stdout.write(JSON.stringify(out));
 """
@@ -295,6 +358,19 @@ class ThePageWithoutItsDefects(unittest.TestCase):
                 self.assertEqual((seen["rows"], seen["hidden"]), (count, True))
                 self.assertEqual(display_of(css, seen["classes"], hidden=True), "none", "no rule of a narrow host beats `hidden`")
         self.assertEqual(display_of(css, ["side-more", "is-narrow-only"], hidden=False), "inline-block", "control: a narrow host shows it")
+
+    def test_a_redraw_keeps_the_focus_in_the_header_facts_and_the_footer(self) -> None:
+        for part in ("badge", "link", "pr", "milestone", "foot"):
+            with self.subTest(part=part):
+                self.assertEqual(self.out["kept"][part], [{"rebuilt": True, "focused": True}] * 2, "two redraws in a row")
+
+    def test_a_redraw_does_not_take_the_focus_to_a_control_the_user_has_left(self) -> None:
+        for part in ("badge", "link", "pr", "milestone", "foot"):
+            with self.subTest(part=part):
+                self.assertIsNone(self.out["left"][part])
+
+    def test_a_control_that_is_gone_does_not_get_the_focus_when_it_comes_back(self) -> None:
+        self.assertEqual(self.out["gone"], {"there": False, "focused": None, "back": True, "after": None})
 
     def test_every_item_of_attention_has_its_own_fold(self) -> None:
         waits = self.out["waits"]
@@ -383,7 +459,8 @@ class TheStylesWithoutTheDefects(unittest.TestCase):
             self.declares(selector, "min-height: 24px")
 
     def test_u10_the_selected_entry_has_a_bar_besides_its_tint(self) -> None:
-        for selector in ('.side-plan[aria-current="true"]', '.side .tabs [aria-selected="true"]', '.menu li[aria-selected="true"]'):
+        for selector in ('.side-plan[aria-current="true"]', '.side .tabs [aria-selected="true"]', '.menu li[aria-selected="true"]',
+                         '.doc-item[aria-current="true"]'):
             self.declares(selector, "box-shadow: inset 3px 0 0 var(--accent)")
 
     def test_u5_the_secondary_facts_are_hidden_until_asked_for(self) -> None:
