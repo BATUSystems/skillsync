@@ -210,6 +210,21 @@ class Cases(Synthetic):
         self.assertIn({'module': 'tests.test_skillsync_stop', 'dropped': True, 'why': 'not-loaded'}, merged['narrowed'])
         self.assertIn('tests.test_skillsync_stop', self.result()['modules'])
 
+    def test_the_module_list_takes_the_tests_the_map_adds(self):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        self.addCleanup(sys.path.remove, str(ROOT / 'scripts'))
+        import merge_modules
+        self.write({merge_modules.MAP_PATH: json.dumps({
+            'version': 1, 'systems': [merge_modules.system_name()], 'edges': {},
+            'tests': {'tests.test_skillsync_plain': {'loads': ['skillsync_workflow.stopsignal']}}})})
+        self.base = self.commit('map')
+        self.write({'skillsync_workflow/stopsignal.py': 'import signal\n\n\ndef stop():\n    return None\n'})
+        self.commit()
+        result = self.result()
+        self.assertIn('tests.test_skillsync_plain', result['modules'])
+        self.assertEqual(result['moduleReasons']['tests.test_skillsync_plain'],
+                         [f'loads: {merge_modules.MAP_PATH} records skillsync_workflow.stopsignal'])
+
     def test_powershell_file_and_unusable_input(self):
         self.write({'tools/run.ps1': 'Write-Host x\n'})
         self.commit()

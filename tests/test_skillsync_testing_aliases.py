@@ -3,7 +3,8 @@
 The modules live in `skillsync_workflow.testing`; the old names stay for 2.6.x and 2.7.x and give the SAME module object
 (`skillsync_workflow/__init__.py`). Every identity case runs in a fresh interpreter, so that "old first" and "new first" are real orders.
 The static tools (`merge_modules`, `import_graph`, the "not loaded" assertions) do not see the alias, so no other file of the product, the
-scripts or the tests may use an old name: this file is the one exception.
+scripts or the tests may use an old name: this file is the one exception. `merge_modules` translates old names only in the widening by the map of loaded
+modules (rule `loads`); its table holds the last components alone.
 """
 import ast
 import os
