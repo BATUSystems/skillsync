@@ -154,16 +154,16 @@ def commit_ops():
     lines = list(PATTERN_LINES.values()) + list(ALLOW_LINES.values()) + TRICKY
     ops = []
     for index, line in enumerate(lines):
-        sha = f'{index:040x}'
+        sha = f'{index:012x}' + '0' * 28   # the first 12 characters are the location
         fields = [('author-name', line, False), ('author-email', MAIL, True), ('committer-name', f'{CLIENT} Dev', False),
                   ('committer-email', f'dev{AT}{CLIENT.lower()}.org', True)]
         ops.append(op('commit', sha, fields, f'subject\n\n{line}\n{TRAILER}Bot <bot{AT}corp.test>\n', 'message'))
         ops.append(op('commit', sha, [('tagger-name', line, False), ('tagger-email', line, True)], line, 'message', kind='tag'))
         ops.append(op('line', line, 'filename', 'instrukcje', f'@tag:{sha[:12]}', f'@tag:{sha[:12]}', 'tag-name'))
         # the same line as the value of an e-mail header and as an ordinary value, in both orders
-        ops.append(op('line', line, 'commit', 'atrybucje', 'p', 'p', 'plain'))
-        ops.append(op('line', line, 'commit', 'atrybucje', 'p', 'p', 'header', header_email=True))
-        ops.append(op('line', line, 'commit', 'atrybucje', 'p', 'p', 'plain-again'))
+        ops.append(op('line', line, 'commit', 'atrybucje', f'p{index}', f'p{index}', 'plain'))
+        ops.append(op('line', line, 'commit', 'atrybucje', f'p{index}', f'p{index}', 'header', header_email=True))
+        ops.append(op('line', line, 'commit', 'atrybucje', f'p{index}', f'p{index}', 'plain-again'))
     return ops
 
 
@@ -208,7 +208,7 @@ def random_ops(seed=2700, files=250):
             name = rng.choice(PATHS) + line().replace('\\', '-')
             ops.append(op('filename', name, name))
         if rng.random() < 0.2:
-            ops.append(op('commit', f'{number:040x}', [('author-name', line(), False), ('author-email', line(), True)], content, 'message'))
+            ops.append(op('commit', f'{number:012x}' + '0' * 28, [('author-name', line(), False), ('author-email', line(), True)], content, 'message'))
     return ops
 
 

@@ -778,16 +778,29 @@ class _Scanner:
         self.trailer_allow = {address.lower() for address in trailer_allow}
         self.findings = set()
         self.skip_categories = frozenset()
+        self._selected = (None, ())
+
+    def _rules(self, surface, cls, rel):
+        """The patterns for the lines of one file (or one commit field set), chosen once: the choice is kept for the last
+        `(surface, class, path)` only. `patterns` and `skip_categories` must be set before the first line is scanned.
+        What depends on the single call (`header_email`, `exempt`) is applied by `line`, not here."""
+        key = (surface, cls, rel)
+        if self._selected[0] != key:
+            self._selected = (key, tuple(rule for rule in self.patterns.patterns
+                                         if rule.category not in self.skip_categories and rule.applies(surface, cls, rel)))
+        return self._selected[1]
 
     def line(self, text, surface, cls, rel, path, location, exempt=False, header_email=False):
         hits = []
         if not exempt:
-            for rule in self.patterns.patterns:
-                if rule.category in self.skip_categories or (header_email and rule.category == 'email'):
+            for rule in self._rules(surface, cls, rel):
+                if header_email and rule.category == 'email':
                     continue
-                if rule.applies(surface, cls, rel):
-                    hits.extend((m.start(), m.end(), rule.category) for m in rule.compiled.finditer(text)
-                                if m.end() > m.start())
+                # `search` is a cheap gate for the common line without a hit; the hits themselves are still all of `finditer`
+                # (the first match may be empty or not the only one).
+                if rule.compiled.search(text) is None:
+                    continue
+                hits.extend((m.start(), m.end(), rule.category) for m in rule.compiled.finditer(text) if m.end() > m.start())
         for start, end, term in self.matcher.find(text):
             if not term_allowed(term, self.target, self.target_kind, cls):
                 hits.append((start, end, 'identity-' + term.kind, True))
