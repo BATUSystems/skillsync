@@ -64,7 +64,8 @@ from . import status as status_core
 from .common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,
                      visible_html_text)
 from .project_context import load_layer_project
-from .layers import LayerError
+from .layers import LAYER_FILE, LayerError, load_machine_config
+from .layers import config_path as layer_config_path
 from . import prototype_server as proto_engine
 from .prototype_server import LingeringCloseMixin, PrototypeServerError, SessionRoutesMixin
 
@@ -803,6 +804,41 @@ _MS_SIG_LOCK = threading.Lock()
 _MS_SIGS: dict = {}   # (source, worktree checkouts) -> (time, token of the board that made it, signature): `Board._milestone_signature`
 
 
+# the ignore files of the tree that `specs_info` may match (probes `docs/specs/x.md`, `docs/plans/x.md`)
+IGNORE_FILES = (".gitignore", "docs/.gitignore", "docs/specs/.gitignore", "docs/plans/.gitignore")
+
+
+def _entries(folder) -> list:
+    """The entries of one listing; [] for a folder that is missing or cannot be read."""
+    try:
+        with os.scandir(folder) as scan:
+            return list(scan)
+    except OSError:
+        return []
+
+
+def _is_folder(entry, follow_symlinks: bool = True) -> bool:
+    try:
+        return entry.is_dir(follow_symlinks=follow_symlinks)
+    except OSError:
+        return False
+
+
+def _named(entries, suffix: str) -> list[str]:
+    """The paths of the entries whose name ends with `suffix` (the case as the file system of the platform compares it, like `Path.glob`)."""
+    return [entry.path for entry in entries if os.path.normcase(entry.name).endswith(suffix)]
+
+
+def _stamp(path) -> tuple | None:
+    """`(mtime_ns, size, inode)` from `os.stat`, never from a listing (on Windows an entry of a listing has no inode and may be old for a file
+    that is being appended to); None for a file that is not there."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size, info.st_ino
+
+
 class Board:
     """Server state: project, file watcher and the version counter for SSE. The status itself is `build_status`."""
 
@@ -822,6 +858,8 @@ class Board:
         self._manifest = manifest
         self._approve_lock = threading.Lock()
         self._ahead: tuple[tuple, float, dict] = ((), 0.0, {})
+        self._base_watch: tuple | None = None    # (stamp of the manifest, `delivery.base`) of `_delivery_base`
+        self._layer_watch: tuple | None = None   # (config path and its stamp, files) of `_layer_files`
         self.approve_hosts = LOOPBACK_HOSTS | {h.strip().lower() for h in approve_hosts if h.strip()}
         # Host names of viewers through a tunnel or a proxy (`--read-host`): the page answers under them. Whether a request may CONSENT is decided
         # by its session and by where it comes from (locally or through TLS), never by the Host name.
@@ -848,6 +886,8 @@ class Board:
         self.clock = time.monotonic   # the clock of `touch`; the registry gives its boards the clock of the observer (one clock for "asked for" and "watched")
         self.last_request: float | None = None   # `clock()` of the last request that asked for this tab (`touch`)
         self.next_check = 0.0   # the observer checks this board's signature when its clock passes this
+        self._check_lock = threading.Lock()   # one `check_once` at a time (the observer, the requests, the writes): an older signature never replaces a newer one
+        self._catch_up_lock = threading.Lock()   # the first requests after a break wait for one look (`catch_up`)
         self.probe_prototype = probe_prototype   # False: the manifest of the tab names no `prototype.port`, so there is no prototype to look for
         self._store: tuple[float, Path] | None = None
         self._proto = (0.0, False)
@@ -856,6 +896,7 @@ class Board:
         self._ms_fields: tuple | None = None   # (key, time, fields) of `milestone_fields`: computed once per change of the watched files, not per request
         self._ms_watch: tuple | None = None    # (time, source, worktree checkouts) of `_milestone_watch`
         self._ms_token = object()   # who made a shared signature of the milestones (`_milestone_signature`)
+        self._checked: float | None = self.clock()   # `clock()` at the start of the last completed look at the files
         self._sig = self.signature()
 
     def manifest(self) -> dict:
@@ -877,49 +918,134 @@ class Board:
         """A request asked for this tab: the observer keeps its signature fresh for `WATCH_GRACE_S` seconds."""
         self.last_request = self.clock() if now is None else now
 
+    CATCH_UP_S = 2.0   # `catch_up` trusts a look at the files this young (or three polls: a watched board is never looked at less often)
+
+    def catch_up(self) -> None:
+        """Before a request of this tab is answered: nobody looks at the files of a tab that nobody watches (`Observer.watched`), so after a break
+        look now. The answer, the `hello` of a new stream and what is kept per `version` (`milestone_fields`) then belong to the files of this
+        moment. A look that fails is logged and does not fail the request."""
+        def young() -> bool:
+            return self._checked is not None and 0 <= self.clock() - self._checked < max(3 * self.poll, self.CATCH_UP_S)
+
+        if young():
+            return
+        with self._catch_up_lock:
+            if young():
+                return
+            try:
+                self.check_once()
+            except Exception as exc:  # noqa: BLE001 - the page is built from the files anyway
+                log(f"observer: {exc!r}")
+
     def watched_paths(self) -> list[Path]:
         """Every file the watcher looks at: those of this tab and those of the milestones (`_milestone_paths`, statted by `_milestone_signature`)."""
         return self._own_paths() + self._milestone_paths()
 
     def _own_paths(self) -> list[Path]:
-        paths: list[Path] = [self.root / MANIFEST]
-        for d in engine.DOC_DIRS:
-            base = self.root / d
-            paths.append(base)
-            paths.extend(base.glob("*.md"))
-        runs = self.root / RUNS_DIR
-        paths.append(runs)
-        if runs.is_dir():
-            for run in runs.iterdir():
-                if run.is_dir():
-                    paths.append(run)
-                    paths.extend(run.glob("*.md"))
-                    paths.append(run / RUN_APPROVALS)
-                    paths.append(run / "agents.jsonl")   # the journal of sub-mind runs and review rounds (N16): a new line refreshes the page
-                    tests = run / "tests"   # the event files of the test runs (180-A): a new line refreshes the page
-                    if tests.is_dir() and not tests.is_symlink():
-                        paths.append(tests)
-                        for step in list(tests.iterdir())[:200]:
-                            if step.is_dir() and not step.is_symlink():
-                                paths.append(step)
-                                paths.extend(sorted((f for f in step.glob("*.jsonl") if f.stem.isascii() and f.stem.isdecimal()), key=lambda f: int(f.stem))[-10:])
-        protos = self.root / engine.PROTOTYPES_DIR
-        if protos.is_dir():
-            paths.extend(protos.glob("*/prototype.json"))
-            paths.extend(protos.glob("*/comments.json"))
-            paths.extend(protos.glob("*/questions.json"))
-            paths.extend(protos.glob("*/.writing.json"))
-        paths.extend(self._feedback_paths())
-        git, common = self._git_dirs()
-        paths.extend([git / "HEAD", common / "packed-refs"])
-        branch = self._branch(git)
+        """`_own_files` as paths, with the files of a run that are looked for before they exist."""
+        return [Path(path) for path in self._own_files(missing=True)[0]]
+
+    def _own_files(self, missing: bool = False) -> tuple[list[str], list[str]]:
+        """`(files of this tab, slugs of the prototypes with a writing marker)`. Each folder is listed once, and a listing gives names and kinds only:
+        what a file looks like comes from `os.stat` (`signature`). `missing`: also the journal and the consents of a run that has none yet (a
+        listing already says that there is nothing to stat). Strings, not `Path`: this runs every tick."""
+        join = os.path.join
+        root = os.fspath(self.root)
+
+        def under(rel: str) -> str:
+            return join(root, *rel.split("/"))
+
+        files = [under(MANIFEST)]
+        for folder in engine.DOC_DIRS:
+            base = under(folder)
+            files.append(base)
+            files.extend(_named(_entries(base), ".md"))
+        runs = under(RUNS_DIR)
+        files.append(runs)
+        for run in _entries(runs):
+            if not _is_folder(run):
+                if os.path.normcase(run.name).endswith(".json"):   # the checkpoint records `<run-id>.json`, `<run-id>.<n>.json`: one
+                    files.append(run.path)                          # overwritten in place leaves the mtime of the folder
+                continue
+            inside = _entries(run.path)
+            files.append(run.path)
+            files.extend(_named(inside, ".md"))
+            present = {os.path.normcase(entry.name): entry for entry in inside}
+            # the consents; the journal of sub-mind runs and review rounds (N16): a new line refreshes the page
+            files.extend(join(run.path, name) for name in (RUN_APPROVALS, "agents.jsonl") if missing or name in present)
+            tests = present.get("tests")   # the event files of the test runs (180-A): a new line refreshes the page
+            if tests is None or not _is_folder(tests, follow_symlinks=False):
+                continue
+            files.append(tests.path)
+            for step in _entries(tests.path)[:200]:
+                if _is_folder(step, follow_symlinks=False):
+                    files.append(step.path)
+                    logs = [(int(entry.name[:-6]), entry.path) for entry in _entries(step.path)
+                            if os.path.normcase(entry.name).endswith(".jsonl") and entry.name[:-6].isascii() and entry.name[:-6].isdecimal()]
+                    files.extend(path for _number, path in sorted(logs, key=lambda log_file: log_file[0])[-10:])
+        writing = []
+        for prototype in _entries(under(engine.PROTOTYPES_DIR)):
+            if not _is_folder(prototype):
+                continue
+            found = {os.path.normcase(entry.name): entry.path for entry in _entries(prototype.path)}
+            # `index.html`: the hashes of the screens, an accepted screen may go stale
+            files.extend(found[name] for name in ("prototype.json", "comments.json", "questions.json", ".writing.json", "index.html") if name in found)
+            if ".writing.json" in found:
+                writing.append(prototype.name)
+        # `specs.tracked` (`specs_info`, `git check-ignore`): the rules of the tree, and `info/exclude`, whose match of a parent folder hides them
+        files.extend(under(name) for name in IGNORE_FILES)
+        files.extend(self._layer_files())
+        files.extend(map(os.fspath, self._feedback_paths()))
+        git, common = (os.fspath(path) for path in self._git_dirs())
+        files.extend((join(git, "HEAD"), join(common, "info", "exclude")))
+        branch = self._branch(Path(git))
         if branch:
-            paths.append(common / "refs/heads" / branch)
-        # Push and fetch change origin refs: the count of commits to push (CP) refreshes without project file changes.
-        base = engine.read_delivery(self.manifest()).get("base")
-        for name in {branch, base, "HEAD", "main", "master"} - {None}:
-            paths.append(common / "refs/remotes/origin" / name)
-        return paths
+            files.append(join(common, "refs", "heads", *branch.split("/")))
+        files.extend(self._remote_files(common))
+        # also while they do not exist, and past the limit of the walk
+        for name in {branch, self._delivery_base(), "HEAD", "main", "master"} - {None}:
+            files.append(join(common, "refs", "remotes", "origin", *name.split("/")))
+        return list(dict.fromkeys(files)), writing
+
+    REMOTE_REFS_LIMIT = 2000   # loose refs under `refs/remotes/origin` (a clone packs them; a fetch writes only the ones it moved)
+
+    def _remote_files(self, common) -> list[str]:
+        """What a push or a fetch changes, and the origin of the links: `config`, `packed-refs` and every loose ref of origin. Every one of them,
+        not only the branch and the base: "CP" may deliver to another branch (`Oddanie:`), and a branch that origin does not have counts its commits
+        against all of them (`git_ahead`)."""
+        common = os.fspath(common)
+        files = [os.path.join(common, "config"), os.path.join(common, "packed-refs")]
+        folders = [os.path.join(common, "refs", "remotes", "origin")]
+        left = self.REMOTE_REFS_LIMIT
+        while folders and left > 0:
+            for entry in _entries(folders.pop()):
+                if _is_folder(entry, follow_symlinks=False):
+                    folders.append(entry.path)
+                elif left > 0:
+                    files.append(entry.path)
+                    left -= 1
+        return files
+
+    def _delivery_base(self) -> str | None:
+        """`delivery.base`, the manifest parsed only when its file changed (a tick must not parse YAML)."""
+        stamp = _stamp(os.path.join(self.root, *MANIFEST.split("/")))
+        if self._base_watch is None or self._base_watch[0] != stamp:
+            self._base_watch = (stamp, engine.read_delivery(self.manifest()).get("base"))
+        return self._base_watch[1]
+
+    def _layer_files(self) -> list[str]:
+        """The machine config and `layer.yaml` of every layer it names: the `feedback` of the status reads them (the trusted targets of the machine,
+        the `feedback:` section of a layer). The config is parsed only when its file changed; no process is started (unlike `load_layer_project`)."""
+        path = layer_config_path()
+        key = (str(path), _stamp(path))
+        if self._layer_watch is None or self._layer_watch[0] != key:
+            files = [str(path)]
+            try:
+                files.extend(os.path.join(layer.root, LAYER_FILE) for layer in load_machine_config(path).layers.values())
+            except (LayerError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, yaml.YAMLError):
+                pass
+            self._layer_watch = (key, files)
+        return self._layer_watch[1]
 
     def _git_dirs(self) -> tuple[Path, Path]:
         """`(git dir, common dir)` of the checkout from `.git` files (`engine.git_locations`): for a linked worktree `.git` is a FILE naming its own git
@@ -1094,34 +1220,38 @@ class Board:
         return json.loads(frozen)
 
     def signature(self) -> tuple:
+        """`(path, mtime_ns, size, inode)` of the files of `_own_files` that exist, the validity of the writing markers and the milestones."""
+        files, writing = self._own_files()
         sig = []
-        for p in self._own_paths():
+        stat_of = os.stat
+        for path in files:
             try:
-                st = p.stat()
-                sig.append((str(p), st.st_mtime_ns, st.st_size))
+                info = stat_of(path)   # never `DirEntry.stat`: on Windows it has no inode and may be old for a file that is being appended to
             except OSError:
                 continue
+            sig.append((path, info.st_mtime_ns, info.st_size, info.st_ino))
         # A writing marker expires without any file change: its validity is part of the signature, so the page refreshes then too.
-        protos = self.root / engine.PROTOTYPES_DIR
-        if protos.is_dir():
-            for marker in protos.glob("*/.writing.json"):
-                valid = engine.prototype_writing(self.root, marker.parent.name) is not None
-                sig.append((f"writing:{marker.parent.name}", int(valid), 0))
+        for slug in writing:
+            valid = engine.prototype_writing(self.root, slug) is not None
+            sig.append((f"writing:{slug}", int(valid), 0))
         milestones = self._milestone_signature()
         if milestones:   # one entry: the files of the source and of the worktrees (a project without them: the signature of 2.1.x)
             sig.append(("\x00milestones", 0, milestones))
         return tuple(sorted(sig))
 
     def check_once(self) -> bool:
-        sig = self.signature()
-        if sig == self._sig:
-            return False
-        self._sig = sig
-        with self.cond:
-            self.version += 1
-            self.changed_at = time.time()
-            self.cond.notify_all()
-        return True
+        with self._check_lock:
+            began = self.clock()
+            sig = self.signature()
+            changed = sig != self._sig
+            if changed:
+                self._sig = sig
+                with self.cond:
+                    self.version += 1
+                    self.changed_at = time.time()
+                    self.cond.notify_all()
+            self._checked = began   # last: whoever finds the look young finds its `version` too
+        return changed
 
     def watch_loop(self) -> None:
         while not self.stop.wait(self.poll):
@@ -1173,8 +1303,9 @@ class Board:
         return table[key]
 
     def ahead(self, branch: str | None, head: str | None) -> dict:
-        """`git_ahead` kept in memory until the branch/HEAD changes or for AHEAD_CACHE_S seconds."""
-        key = (branch, head)
+        """`git_ahead` kept in memory until the branch/HEAD or what a push or a fetch writes changes, or for AHEAD_CACHE_S seconds."""
+        remote = tuple((path, _stamp(path)) for path in self._remote_files(self._git_dirs()[1]))   # before git runs: a change meanwhile is seen by the next call
+        key = (branch, head, remote)
         cached_key, ts, value = self._ahead
         if key != cached_key or time.time() - ts > AHEAD_CACHE_S:
             value = engine.git_ahead(self.root, branch)
@@ -2796,6 +2927,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return None
         if board is not None:
             board.touch()   # asked for: the observer keeps the signature of this tab fresh for a while
+            board.catch_up()
         return board
 
     def do_GET(self) -> None:  # noqa: N802
@@ -3885,9 +4017,9 @@ class Observer:
     - pins: one `scandir` of the pin directory (`PinWatcher.poll`); a changed directory is read and the new tabs appear at once;
     - the list of the project (every `REGISTRY_INTERVAL` seconds, project servers only): `discover` with the exclusion, `inactive_days` and `mode`
       of the MAIN manifest, then `TabRegistry.reconcile` (new worktrees become tabs, a vanished one goes after two refreshes); the pins are read in full then too;
-    - the signature of the boards: only of a WATCHED board (a client of its SSE, a request for it in the last `WATCH_GRACE_S` seconds, or the only tab of
-      the server: then nothing is saved), each at the `poll` of the board; a changed signature is a `change` event of that tab. The other tabs have
-      the light summary the refresh keeps (`worktrees[]`: HEAD, last activity).
+    - the signature of the boards: only of a WATCHED board (a client of its SSE or a request for it in the last `WATCH_GRACE_S` seconds; a server
+      nobody looks at computes none, and the next request does it itself, `Board.catch_up`), each at the `poll` of the board; a changed signature is a
+      `change` event of that tab. The other tabs have the light summary the refresh keeps (`worktrees[]`: HEAD, last activity).
 
     No tick starts a process: HEAD and the refs come from `.git` files (`Board.watched_paths` through `git_locations`), the feedback store from `commondir`
     (`Board._feedback_store`), the list from `<commondir>/worktrees`. An error never ends the thread (logged once a minute); the thread ends with `stop`.
@@ -3946,8 +4078,8 @@ class Observer:
 
     # --- one pass
     def watched(self, board: "Board", now: float) -> bool:
-        """Does anybody look at this board: a stream of its SSE, a request in the last `WATCH_GRACE_S` seconds, or it is the only tab."""
-        if board.sse_local > 0 or len(self.registry.ids()) <= 1:
+        """Does anybody look at this board: a stream of its SSE or a request in the last `WATCH_GRACE_S` seconds."""
+        if board.sse_local > 0:
             return True
         return board.last_request is not None and now - board.last_request < self.WATCH_GRACE_S
 
