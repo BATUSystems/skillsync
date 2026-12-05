@@ -316,24 +316,15 @@ def checked_out_link(path):
     """True when `path` is a small regular FILE that git tracks as a symlink (mode 120000) AND whose bytes are exactly the blob of the index: git did
     not recreate the link and wrote its target as text (`core.symlinks` off, a Windows checkout or worktree without the right to create links).
     A file that differs from the blob (the user replaced the tracked link with an own file) is not one. `link` replaces such a file, so this
-    answer may remove it, and `doctor` names the repair. Only for a small regular file: one `git ls-files -s`; False outside git and on any error
-    (the file stays)."""
+    answer may remove it, and `doctor` names the repair. The same rule as `checked_out_links`, for one file."""
     path = Path(path)
-    try:
-        if not _link_candidate(path):
-            return False
-        process = subprocess.run(['git', '-C', str(path.parent), 'ls-files', '-s', '--', path.name], capture_output=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    if process.returncode:
-        return False
-    return _written_link(path, process.stdout.split(b'\t', 1)[0].split())
+    return path.name in checked_out_links(path.parent, [path.name])
 
 
 def checked_out_links(directory, names):
-    """The names of `names` in `directory` that are links written as text, asked with ONE `git ls-files` for all of them and none when no file
-    can be one. The names are matched EXACTLY, stricter than the pathspec of `checked_out_link`. For reports only: a removal asks
-    `checked_out_link` for its file. An empty set outside git and on any error."""
+    """The names of `names` in `directory` that are links written as text (see `checked_out_link`), asked with ONE `git ls-files` for all of
+    them and none when no file can be one. The names are matched EXACTLY with the index entries, byte for byte: a name is never a pathspec
+    (`note[1]` is not the link `note1`). An empty set outside git and on any error (the files stay)."""
     directory = Path(directory)
     wanted = {}
     for name in names:
