@@ -60,6 +60,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Fewer git processes for the link check** (`status`, `route`, the session start hook, `doctor`, `link`): one `git ls-files` per host
+  directory instead of two calls per file, the blob id computed in process, and one `git rev-parse` in a linked worktree. One difference:
+  when `git hash-object` would have failed or timed out, the answer now comes from the bytes of the file instead of being "not a link".
 - **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
   long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
   nothing, so its lines are read or counted as unread.
