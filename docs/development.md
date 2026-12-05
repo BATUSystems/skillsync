@@ -147,20 +147,21 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
 `<ścieżka>: <przed> -> <po>` (`brak` = nie istniało; reszta jako `i N innych`), więc zaczynasz od nazwy pliku, nie od zrzutu słowników.
 
 - Porównywane są rozmiar i czas modyfikacji każdego pliku, a katalogi razem z nimi, z wyjątkami: pliki odświeżane przez `git` tylko do odczytu
-  (`FETCH_HEAD`, `.git/index`, `*.lock` w `.git`) i **metadane katalogów pod `composed`** (`cache/composed` na Windows) razem z potomkami:
+  (`FETCH_HEAD`, `.git/index`, `*.lock` i `gc.pid` w `.git`) i **metadane katalogów pod `composed`** (`cache/composed` na Windows) razem z potomkami:
   nowy i usunięty katalog oraz każdy plik w nich nadal są widoczne, sam czas i rozmiar katalogu nie.
 - W `.git` obserwowanych klonów pomijane są też: `worktrees/`, `objects/`, wpisy katalogów oraz refy i logi gałęzi (lokalnych i śledzących)
   wyciągniętych w dołączonych worktree, więc commit innej sesji w worktree warstwy nie czerwieni testu. `HEAD`, `config`, `packed-refs`,
   `hooks/`, pozostałe refy i logi oraz pliki warstwy są porównywane. Nie widać więc, gdy sam test na prawdziwym klonie doda worktree
-  (odłączony albo na nowej gałęzi bez śledzenia), zapisze ref gałęzi wyciągniętej w worktree, wykona `worktree prune` lub `lock` albo pisze
-  w `objects/`. Porażka nadal możliwa, gdy w trakcie testu worktree zostanie usunięty, dodany na istniejącej gałęzi, przełączony albo
-  odłączony (także rebase), oraz gdy `worktree add` lub `push -u` zmieni `config`.
+  (odłączony albo na nowej gałęzi bez śledzenia), zapisze ref gałęzi wyciągniętej w worktree, usunie lub przytnie (`prune`) worktree
+  z odłączonym `HEAD`, wykona `worktree lock` albo pisze w `objects/`. Porażka nadal możliwa, gdy w trakcie testu worktree z wyciągniętą
+  gałęzią zostanie usunięty lub przycięty, worktree zostanie dodany na istniejącej gałęzi, przełączony albo odłączony (także rebase),
+  gdy `worktree add` lub `push -u` zmieni `config` oraz przy każdej zmianie porównywanego pliku (np. nowy tag, `fetch` refa innej gałęzi).
 - Rejestr `composed/.projects.json` jest porównywany **tylko we wpisach projektów spod katalogu tymczasowego** (`tempfile.gettempdir()`
   z chwili importu, po `resolve`); plik tymczasowy rejestru (`.projects.json.tmp-*`) jest pomijany, zły JSON liczy się jako pusty rejestr.
   Rejestr jest rozpoznawany po miejscu pod `REAL_STATE_DIRS`, nie przez `composed_root()`, bo cleanup biegnie przy podstawionym środowisku.
 - Powód: `skillsync link` dowolnej innej sesji przepisuje rejestr i zmienia czas katalogu `composed`, co nie jest wyciekiem testu.
 - Cena: kontrola nie wykryje przejściowego zapisu pliku w katalogu pod `composed` (utworzony i usunięty, zmienia tylko czas katalogu) ani testu,
-  który linkuje PRAWDZIWY projekt spoza katalogu tymczasowego (zmiana jego wpisu w rejestrze). Nie wykryje też usunięcia i odtworzenia pustego katalogu pod `composed`. Zapisy poza `composed` i każdy plik (z wyjątkiem pliku rejestru i `.projects.json.tmp-*`) są wykrywane.
+  który linkuje PRAWDZIWY projekt spoza katalogu tymczasowego (zmiana jego wpisu w rejestrze). Nie wykryje też usunięcia i odtworzenia pustego katalogu pod `composed`. Pozostałe zapisy plików są wykrywane, poza wyjątkami opisanymi w tej sekcji.
 - **Serwer spoza biegu testów (tylko Linux).** Rekord `dashboard/<skrót>-<port>.json` wypada z porównania, gdy jednocześnie: proces z `pid`
   żyje i nie jest testem ani jego potomkiem (łańcuch PPID w `/proc`), ma czytelne, niepuste środowisko bez znacznika `SKILLSYNC_TEST_RUN`
   (ustawia go import `layers_helpers`, a dziedziczy go też serwer odłączony od testu) i serwuje `root` spoza katalogu tymczasowego.
