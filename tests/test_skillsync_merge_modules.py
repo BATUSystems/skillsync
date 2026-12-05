@@ -1227,6 +1227,16 @@ class DataFiles(unittest.TestCase):
     def test_an_added_data_file_selects_by_its_folder(self):
         self.assertEqual(set(self.selected({'skillsync_workflow/data/words/en.json': '{}\n'})), {'words'})
 
+    def test_a_new_text_of_a_data_file_quoted_by_a_test_is_found_by_literal(self):
+        repo = Repo(self)
+        repo.write(dict(DATA_REPO, **{'tests/test_skillsync_quote.py': "TEXT = 'Run the link again'\n"}))
+        base = repo.commit('base')
+        repo.write({'skillsync_workflow/data/words/pl.json': '{"a": "Run the link again"}\n'})
+        repo.commit('change')
+        code, result, err = repo.select(base)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(modules(result).get('tests.test_skillsync_quote'), ['literal: "Run the link again"'])
+
     def test_python_and_markdown_outside_the_package_start_no_data_rule(self):
         self.assertEqual(self.selected({'skillsync_workflow/reader.py': "TABLE = 'table.json'  # same\n", 'README.md': 'x\n'}), {})
 

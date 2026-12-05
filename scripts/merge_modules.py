@@ -166,7 +166,7 @@ def changed_files(repo, base, head):
 
 
 def diff_literals(repo, base, head, paths):
-    """Static parts of string literals on added or removed lines of the given Python files."""
+    """Static parts of quoted strings on added or removed lines of the given Python and data files."""
     found = set()
     for path in paths:
         text = git(repo, 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}', '--', path)
@@ -618,7 +618,8 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
     # deleted product files count too: tests that named or imported them break at the merge
     changed_product = sorted(path for path in changed_py | deleted_py if path.startswith(('skillsync_workflow/', 'scripts/')))
     changed_fixtures = sorted(path for path in changed if path.startswith('tests/') and not path.endswith('.py'))
-    literals = diff_literals(repo, base, head, changed_product)
+    data_changed = sorted(path for path in changed if is_data(path))
+    literals = diff_literals(repo, base, head, changed_product + data_changed)
 
     parsed, constants = {}, {}
     for name, path in tests.items():
@@ -723,7 +724,6 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
                 add('tests.' + name, f'skills: {skill_hits[0]} changed, this test scans every skill of the library')
     # a data file of the package: the tests that import a module which reads it, themselves or through a helper (no transitive closure, the
     # catalog loader is loaded by most of the suite), and the tests that name it
-    data_changed = sorted(path for path in changed if is_data(path))
     if data_changed:
         own = {name: own_files(name, imports, modules) for name in tests}
         by_file = {path: name for name, path in modules.items()}
