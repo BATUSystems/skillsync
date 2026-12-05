@@ -4,6 +4,7 @@ The three regressions that motivated it are rebuilt as small synthetic repos (no
 asserted literally by a test that never imports the module, a changed `status.py` reached by a test only through other modules,
 and a new output field mirrored by `expected*.json` fixtures read by a test without any import of the product.
 """
+import ast
 import hashlib
 import json
 import os
@@ -811,6 +812,17 @@ class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
         edges = merge_modules.product_edges(ROOT, merge_modules.parse_imports(ROOT, modules_here)[0], modules_here)
         missing = [(source, target) for source, target in import_graph.build_graph(ROOT)['edges'] if target not in edges.get(source, ())]
         self.assertEqual(missing, [])
+
+    def test_the_known_scanners_of_the_product_sources_are_recognised(self):
+        # `reads-sources` depends on the shape of the test code (the package path and a reader in one file, or in an own helper): moving
+        # either away would switch the protection off without a word, so the scanners that must never be narrowed are listed here
+        modules_here = merge_modules.internal_modules(ROOT)
+        imports = merge_modules.parse_imports(ROOT, modules_here)[0]
+        for name in ('isabs', 'selfcmd', 'layers_consumers', 'kernel_compat', 'dashboard_tests'):
+            with self.subTest(name):
+                files = merge_modules.own_files('tests.test_skillsync_' + name, imports, modules_here)
+                texts = [descend(ROOT, path).read_text(encoding='utf-8-sig') for path in files]
+                self.assertTrue(any(merge_modules.reads_sources(ast.parse(text), text) for text in texts), files)
 
     def test_a_loader_call_does_not_start_the_import_rule(self):
         self.repo.write({'skillsync_workflow/cli.py': CLI_SOURCE + "X = lazy_module('skillsync_workflow.other')\n"})
