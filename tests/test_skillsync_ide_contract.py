@@ -58,12 +58,12 @@ class IdeContract(WorkflowFixture):
         return {row['name']: row for row in report['skills']}
 
     def test_skills_list_membership_matches_the_authoritative_expansion(self):
-        from skillsync_workflow import common
+        from skillsync_workflow import common, project_context
         report = self.run_cli('skills', 'list', self.root, '--json')
         self.assertEqual((report['schema'], report['status'], report['project']), (1, 'PASS', 'Org/proj'))
         members = {row['name'] for row in report['skills'] if row['status'] in ('active', 'companion')}
         with patch.dict(os.environ, {'SKILLSYNC_CONFIG': self.env['SKILLSYNC_CONFIG']}):
-            _root, _manifest, layerset = common.load_layer_project(self.root)
+            _root, _manifest, layerset = project_context.load_layer_project(self.root)
             expected = set(common.expand_project_skills(self.manifest, layerset))
         self.assertEqual(members, expected)
 

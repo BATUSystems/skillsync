@@ -32,6 +32,17 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.6.0 → 2.7.0
+
+Z rdzenia znikają dwie przestarzałe nazwy zapowiedziane w 2.6.0. Dotyczy to tylko własnego kodu w Pythonie, który importuje
+moduły rdzenia; komendy, formaty i kody wyjścia nie zależą od tej zmiany.
+
+- `common.load_layer_project` i `common.as_layerset` już nie istnieją. Importuj je z nowego miejsca:
+  ```python
+  from skillsync_workflow.project_context import load_layer_project, as_layerset
+  ```
+  Stary import kończy się `ImportError`, a odczyt `common.<nazwa>` błędem `AttributeError`.
+
 ## Przejście 2.5.0 → 2.6.0
 
 Zmiana granic modułów rdzenia nie zmienia zachowania, formatów, kodów wyjścia ani komunikatów. Przy aktualizacji trzeba zrobić
@@ -48,6 +59,7 @@ cztery rzeczy: zatrzymać działające procesy, zainstalować, uruchomić je pon
    skillsync layers update core --ref v2.6.0
    skillsync pull
    ```
+   Warstwy `core` i `core-en` mają `core_min: 2.6.0`: najpierw zaktualizuj generator, potem warstwy.
    Dane (config maszyny, checkouty warstw, `.skillsync/` w projektach) nie zmieniają formatu i nie wymagają migracji.
 3. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
    `skillsync prototype serve`. Procesy startują na nowym kodzie.

@@ -25,6 +25,7 @@ import time
 import weakref
 from pathlib import Path
 
+from ..checkpoint_log import ids_in_progress, parse_checkpoints
 from ..common import read_project
 from ..fsutil import isabs
 from ..quality import _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
@@ -412,7 +413,6 @@ def resolve_step(root, run_id, explicit):
     are in progress (the caller must pass `--step`: parallel sub-minds, no guessing); else `(None, 'none')`."""
     if explicit:
         return _slug(explicit, '--step'), 'flag'
-    from ..dashboard import ids_in_progress, parse_checkpoints   # local: the status page module is a heavy import
     path = Path(root) / '.skillsync' / 'runs' / run_id / 'checkpoints.md'
     try:
         if path.is_symlink() or not path.is_file():
@@ -786,7 +786,7 @@ class _Interruptible:
 def _command(args):
     if getattr(args, 'import_file', None):
         try:
-            root, _ = read_project(args.path)
+            root, _ = read_project(args.path, getattr(args, 'manifest', None))
             run_id, problem = resolve_run(root, args.run)
             if problem or not args.step:
                 if problem and args.run:
@@ -873,6 +873,8 @@ def register(subparsers):
                     'that exited 0 without proof of passing tests gives 2). Writes the events under '
                     '.skillsync/runs/<run-id>/. With --import it only stores an events file made on another machine.')
     parser.add_argument('path', help='project directory (use . for the current one)')
+    parser.add_argument('--manifest', metavar='FILE',
+                        help='project manifest outside the repository (e.g. a public core without .github/.skillsync.yaml); the project root stays <path>')
     parser.add_argument('--run', help='run id (a directory .skillsync/runs/<id>/ or a record <id>.json must exist); default: the only run of the project')
     parser.add_argument('--step', help='plan step id (default: the only step "w toku" in the checkpoints)')
     parser.add_argument('--junit', action='append', help='JUnit XML or TRX report file or directory written by the command (default places: dotnet, Maven, Gradle)')

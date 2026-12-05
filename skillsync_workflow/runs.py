@@ -630,6 +630,10 @@ def _checkpoint_locked(args):
             print(f"skillsync: warning: {warning}", file=sys.stderr)
     try:
         warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
+        if args.status == "PASS":   # said at every PASS (the closing included): without a plan the gate above checked nothing
+            from .testing import test_gate
+            reason = test_gate.unapplied_reason(root, args.run_id)
+            warnings += [reason] if reason else []
         if record.get("final") is True:
             warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
             warnings += _retro_file_warnings(path, args.run_id)

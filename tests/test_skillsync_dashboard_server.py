@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
-from skillsync_workflow.common import as_layerset  # noqa: E402
+from skillsync_workflow.project_context import as_layerset  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 from layers_helpers import guard_real_state, needs_os_symlinks  # noqa: E402

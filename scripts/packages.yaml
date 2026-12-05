@@ -12,14 +12,13 @@
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
 strict: [kernel, testing]
-compat:
-  - {from: common, to: project_context}   # `common.__getattr__`: the old names `load_layer_project` and `as_layerset`; goes in 2.7.0
-  - {from: testing.test_run, to: dashboard}   # lazy readers of `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`); goes in 2.7.0 (M1-CPLINES)
+compat: []
 packages:
   - id: kernel
     modules:
       - __init__          # the package itself: `__version__` is imported from many packages
       - argtools
+      - checkpoint_log    # imports `re` and `common`; the readers of `checkpoints.md` for `test-run` and the status page
       - common
       - filestate
       - fsutil

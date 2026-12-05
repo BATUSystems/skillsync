@@ -91,7 +91,7 @@ class WorkflowFixture(unittest.TestCase):
 
     def layerset(self):
         """The `LayerSet` the CLI resolves for the fixture project (in-process calls of workflow modules, K1)."""
-        from skillsync_workflow.common import load_layer_project
+        from skillsync_workflow.project_context import load_layer_project
         return load_layer_project(self.root)[2]
 
     def write(self, name, content):

@@ -134,6 +134,13 @@ def plan_for_run(root, run_id):
     return None
 
 
+def unapplied_reason(root, run_id):
+    """Why the gate of the test steps does nothing for this run (no readable plan names it), or None. A warning, never a refusal."""
+    if plan_for_run(root, run_id):
+        return None
+    return f'tests-gate-not-applied: no readable plan in docs/plans names run {run_id}, so [T] steps are not checked'
+
+
 def test_steps_of_run(root, run_id):
     found = plan_for_run(root, run_id)
     return parse_test_steps(found[1]) if found else []

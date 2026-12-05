@@ -211,18 +211,24 @@ class PlanTests(unittest.TestCase):
         # a pull request without a base sha at all (the event carries none) is unknown as well
         self.assertEqual(ci_plan.plan('pull_request', 'fix/x', set(), '', 'HEAD', directory)['tier'], 'release')
 
-    def mapped_repo(self, systems):
-        """A change of `status` where the map shows that the test of `status` does not load it; returns the plan."""
+    def mapped_repo(self, systems, subprocess_test=False):
+        """A change of `status` where the map shows that the test of `status` does not load it; returns the plan.
+        `subprocess_test`: also a test that neither imports nor names anything, whose entry in the map holds `status`."""
         directory, git = self.git_repo()
         files = {'skillsync_workflow/__init__.py': '', 'skillsync_workflow/status.py': 'X = 1\n',
                  'tests/test_skillsync_status.py': 'from skillsync_workflow import status\n', 'tests/test_skillsync_repo_hygiene.py': ''}
+        if subprocess_test:
+            files['tests/test_skillsync_sub.py'] = 'import subprocess\n'
         self.write(directory, files)
         if systems is not None:
             sha = hashlib.sha256(files['tests/test_skillsync_status.py'].encode()).hexdigest()
             entry = {'sha': sha, 'helpers': {}, 'loads': ['skillsync_workflow']}
+            tests = {'tests.test_skillsync_status': entry}
+            if subprocess_test:
+                tests['tests.test_skillsync_sub'] = {'loads': ['skillsync_workflow.status']}
             self.write(directory, {ci_plan.merge_modules.MAP_PATH: json.dumps({
                 'version': 1, 'systems': systems, 'edges': {'skillsync_workflow': [], 'skillsync_workflow.status': []},
-                'tests': {'tests.test_skillsync_status': entry}})})
+                'tests': tests})})
         git('add', '-A'); git('commit', '-q', '-m', 'base')
         base = git('rev-parse', 'HEAD')
         self.write(directory, {'skillsync_workflow/status.py': 'X = 2\n'})
@@ -241,6 +247,16 @@ class PlanTests(unittest.TestCase):
                 self.assertIn('test_skillsync_status', result['modules'])          # what an unmapped system runs
                 self.assertNotIn('test_skillsync_status', result['modulesNarrowed'])
                 self.assertIn('test_skillsync_repo_hygiene', result['modulesNarrowed'])
+
+    def test_every_cell_gets_the_modules_the_map_adds(self):
+        for systems, cells in ((['linux'], {'ubuntu-latest'}), (['darwin', 'linux'], {'ubuntu-latest', 'macos-latest'}),
+                               (['windows'], {'windows-latest'})):
+            with self.subTest(systems=systems):
+                result = self.mapped_repo(systems, subprocess_test=True)
+                self.assertEqual(self.narrow_systems(result), cells)
+                self.assertIn('test_skillsync_sub', result['modules'])
+                self.assertIn('test_skillsync_sub', result['modulesNarrowed'])
+                self.assertNotIn('test_skillsync_status', result['modulesNarrowed'])
 
     def test_the_shards_of_a_cell_follow_its_own_list(self):
         original = ci_plan.SELECTED_SPLIT

@@ -96,8 +96,7 @@ class CheckpointContracts(PlanOfRun, WorkflowFixture):
         self.assertFalse(report['stale'])
 
     def record(self, step, status, evidence, *extra):
-        if '--final' in extra:
-            self.plan_for('task')
+        self.plan_for('task')   # every PASS of a run without a plan warns that the gate of the test steps is not applied
         self.write(f'.skillsync/evidence/{evidence}.log', evidence)
         return self.report('checkpoint', '--run-id', 'task', '--step', step, '--status', status, '--next', 'n',
                            '--evidence', f'.skillsync/evidence/{evidence}.log', *extra)
@@ -295,8 +294,7 @@ class RetroQualityWarnings(PlanOfRun, WorkflowFixture):
         self.init_git()
 
     def rec(self, run, step, status='PASS', *extra, code=0):
-        if '--final' in extra:
-            self.plan_for(run)
+        self.plan_for(run)   # every PASS of a run without a plan warns that the gate of the test steps is not applied
         name = f'{run}-{step}-{status}'
         self.write(f'.skillsync/evidence/{name}.log', name)
         return self.report('checkpoint', '--run-id', run, '--step', step, '--status', status, '--next', 'n',
@@ -542,11 +540,11 @@ class PlanClosureStamp(WorkflowFixture):
         self.assertEqual(len(head), 40)
         return head
 
-    def assert_skipped(self, report, path=None):
+    def assert_skipped(self, report, path=None, gate=False):
+        """`gate`: no readable plan names the run, so the gate of the test steps says so as well."""
         self.assertEqual(report['status'], 'PASS')
         found = report.get('warnings', [])
-        self.assertEqual(len(found), 1, found)
-        self.assertTrue(found[0].startswith('plan-closure:'), found)
+        self.assertEqual(sorted(item.split(':', 1)[0] for item in found), ['plan-closure'] + (['tests-gate-not-applied'] if gate else []), found)
         self.assertEqual(report['planClosure'], {'path': path, 'action': 'none'})
         self.assertIs(self.records()[-1]['final'], True, 'rekord final ma być zapisany mimo problemu z planem')
 
@@ -650,7 +648,7 @@ class PlanClosureStamp(WorkflowFixture):
         path = self.put(text)
         report, _ = self.final()
         self.assertEqual(report['planClosure']['action'], 'none')
-        self.assertEqual([w.split(':', 1)[0] for w in report['warnings']], ['plan-closure'])
+        self.assertEqual(sorted(w.split(':', 1)[0] for w in report['warnings']), ['plan-closure', 'tests-gate-not-applied'])
         self.assertEqual(path.read_bytes(), text.encode('utf-8'))
 
     def test_author_sentences_after_the_token_are_not_removed(self):
@@ -760,14 +758,14 @@ class PlanClosureStamp(WorkflowFixture):
 
     def test_no_plan_is_a_warning_and_nothing_is_created(self):
         report, _ = self.final()
-        self.assert_skipped(report)
-        self.assertIn('task', report['warnings'][0])
+        self.assert_skipped(report, gate=True)
+        self.assertIn('task', next(w for w in report['warnings'] if w.startswith('plan-closure:')))
         self.assertFalse((self.root / 'docs').exists())
 
     def test_the_plan_warning_is_added_to_the_other_final_warnings(self):
         report = self.report('checkpoint', *self.args('closing'))
         kinds = sorted(item.split(':', 1)[0] for item in report['warnings'])
-        self.assertEqual(kinds, ['plan-closure', 'retro-quality-missing'])
+        self.assertEqual(kinds, ['plan-closure', 'retro-quality-missing', 'tests-gate-not-applied'])
 
     def test_two_plans_of_the_run_are_both_left_alone(self):
         first = self.put(self.text())
@@ -809,7 +807,7 @@ class PlanClosureStamp(WorkflowFixture):
         link = self.root / self.PLAN
         link.symlink_to(target)
         report, _ = self.final()
-        self.assert_skipped(report, self.PLAN)
+        self.assert_skipped(report, self.PLAN, gate=True)
         self.assertTrue(link.is_symlink())
         self.assertEqual(target.read_bytes(), self.text().encode('utf-8'))
 
@@ -821,7 +819,7 @@ class PlanClosureStamp(WorkflowFixture):
         (self.root / 'docs').mkdir()
         (self.root / 'docs/plans').symlink_to(outside, target_is_directory=True)
         report, _ = self.final()
-        self.assert_skipped(report)
+        self.assert_skipped(report, gate=True)
         self.assertEqual((outside / 'p.md').read_bytes(), self.text().encode('utf-8'))
 
     def test_a_repository_without_head_gives_a_warning_and_no_line(self):
