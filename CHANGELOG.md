@@ -79,6 +79,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- **Prototype, mobile view of a screen with several frames**: „Mobile” changed only the first frame and the other frames stayed
+  in desktop. Every frame of the screen now gets its own mobile view, in its place. The switch still changes its own screen only.
+  Existing prototypes get the fix with the new engine: `skillsync prototype migrate`.
 - For developers: the counts of folded refusals of the status page audit belong to the server instance. A second server in the same
   process could take over the count of an earlier one, which made a test fail from time to time. `dashboard serve` runs one such server in a
   process and was not affected.

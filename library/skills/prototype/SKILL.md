@@ -120,7 +120,8 @@ w ekranach, uchwytach ani akceptacji. Usuń go albo zostaw; własne ekrany to ko
 ## Widok makiety: desktop i mobile
 
 - Ekran z ramką ma widok desktop (pełna szerokość) albo mobile (ramka 375 px). Przełącznik „Desktop” / „Mobile” w nagłówku
-  ekranu zmienia widok tylko tego ekranu. Po załadowaniu strony każdy ekran jest w desktop; pasek i menu „⋯” nie mają grupy „Widok”.
+  ekranu zmienia widok tylko tego ekranu, we wszystkich jego ramkach naraz (każda ramka dostaje własny iframe mobile). Po załadowaniu
+  strony każdy ekran jest w desktop; pasek i menu „⋯” nie mają grupy „Widok”.
 - Mobile to iframe widoku z tym samym `index.html`, więc media queries makiety działają jak na telefonie. Makieta z `100vh`
   dostaje wysokość początkową ramki; w widoku mobile unikaj wysokości zależnej od okna (zob. `references/style.md`).
 - Komentarz utworzony w widoku mobile ma znacznik `view: "mobile"`; pinezka jest widoczna tylko w swoim widoku. Panel „Wątki”

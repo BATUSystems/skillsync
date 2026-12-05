@@ -31,7 +31,7 @@ stay on the „Pokaż odrzucone” (Show rejected) list.
 ## Desktop / mobile view
 
 The „Desktop” / „Mobile” switch in the header of a framed screen changes the view of that screen only; after the page loads, every screen
-is in Desktop. The mobile view shows the screen frame in an iframe 375 px wide, so the
+is in Desktop. The mobile view shows each frame of the screen in its own iframe 375 px wide, so the
 mock-up's media queries work. A comment gets the view in which it was created, and its pin is visible only in that view; the
 „Wątki” (Threads) panel has a badge and a view filter. Acceptance of a screen covers both views.
 
