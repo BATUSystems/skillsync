@@ -412,6 +412,8 @@ class SecretsScopeTest(unittest.TestCase):
             self.assertFalse(self.masked(self.LATE))
 
     def test_scopes_closed_out_of_order_do_not_stay_open(self):
+        # the out-of-order exit leaves the closed (dead) scope of `first` in the variable; put it back for the tests of the same process
+        self.addCleanup(common._SECRETS_SCOPE.reset, common._SECRETS_SCOPE.set(None))
         first, second = common.secrets_scope(), common.secrets_scope()
         first.__enter__()
         second.__enter__()
