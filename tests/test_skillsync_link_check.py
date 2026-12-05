@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -222,6 +223,8 @@ class SameAnswer(LinkCheck):
         self.index('skills/Alpha', TARGET)
         (self.host / 'alpha').write_bytes(TARGET)
         expected = reference(self.host / 'alpha')   # a case-insensitive file system and `core.ignorecase` decide
+        if sys.platform.startswith('linux'):
+            self.assertFalse(expected)
         self.check(self.host / 'alpha', expected, batch=False)
 
     def test_git_dir_in_the_environment(self):
@@ -241,7 +244,7 @@ class SameAnswer(LinkCheck):
         for name in ('a[1]', 'a*'):
             path = self.host / name
             path.write_bytes(TARGET)
-            self.check(path, reference(path), batch=False)
+            self.check(path, True, batch=False)
         path = self.host / ':x'
         path.write_bytes(TARGET)
         self.check(path, reference(path), batch=False)
@@ -259,6 +262,20 @@ class SameAnswer(LinkCheck):
 
 
 class Reading(LinkCheck):
+    @needs_fifo
+    def test_a_file_that_became_a_fifo_after_the_size_check_neither_blocks_nor_counts(self):
+        """The read itself refuses what is not a regular file: a FIFO reads as empty, and the empty blob is in the index."""
+        self.index('skills/alpha', b'')
+        os.mkfifo(self.host / 'alpha')
+        answers = []
+        with mock.patch.object(common, '_link_candidate', return_value=True):
+            worker = threading.Thread(target=lambda: answers.extend([common.checked_out_link(self.host / 'alpha'),
+                                                                    common.checked_out_links(self.host, ['alpha'])]), daemon=True)
+            worker.start()
+            worker.join(20)
+        self.assertFalse(worker.is_alive(), 'the read waits for a writer of the FIFO')
+        self.assertEqual(answers, [False, set()])
+
     def test_a_file_that_grew_after_the_size_check_is_not_a_link(self):
         path = self.link_as_text(content=b'x' * 4096, disk=b'x' * 4096 + b'more')
         with mock.patch.object(common, '_link_candidate', return_value=True):

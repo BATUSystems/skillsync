@@ -283,10 +283,13 @@ def _small_bytes(path):
     """Bytes of the regular file `path`, or None: not a regular file any more, or longer than SMALL_LINK. Never waits on a FIFO.
     May raise OSError and ValueError."""
     descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0))   # binary: the blob is of the bytes
-    with os.fdopen(descriptor, 'rb') as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             return None
-        data = handle.read(SMALL_LINK + 1)
+        with os.fdopen(descriptor, 'rb', closefd=False) as handle:
+            data = handle.read(SMALL_LINK + 1)
+    finally:
+        os.close(descriptor)
     return None if len(data) > SMALL_LINK else data
 
 

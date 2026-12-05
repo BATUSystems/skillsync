@@ -367,20 +367,29 @@ class CallCounts(ProjectBase):
                 pass
         return json.loads(out.getvalue())
 
-    def test_doctor_lists_every_host_once_per_check(self):
-        for state, listed in (('text', 6),):
-            checkout, _tree = self.trees(state)
-            real, seen = subprocess.run, []
+    def doctor_link_calls(self, state, listed, replaced):
+        """`doctor` asks `ls-files` once per host for the summary and once for its own findings, and never `hash-object`."""
+        checkout, _tree = self.trees(state)
+        real, seen = subprocess.run, []
 
-            def spy(args, *more, **named):
-                if args[0] == 'git' and ('hash-object' in args or ('ls-files' in args and '-s' in args)):
-                    seen.append([word for word in args[3:]])
-                return real(args, *more, **named)
-            with mock.patch.object(subprocess, 'run', side_effect=spy):
-                report = self.doctor(checkout)
-            self.assertEqual(seen, [['ls-files', '-s', '-z']] * listed, state)
-            replaced = [item for item in report['findings'] if 'git tracks it as a link but did not recreate it' in item['reason']]
-            self.assertEqual(len(replaced), 9)
+        def spy(args, *more, **named):
+            if args[0] == 'git' and ('hash-object' in args or ('ls-files' in args and '-s' in args)):
+                seen.append(list(args[3:]))
+            return real(args, *more, **named)
+        with mock.patch.object(subprocess, 'run', side_effect=spy):
+            report = self.doctor(checkout)
+        self.assertEqual(seen, [['ls-files', '-s', '-z']] * listed)
+        found = [item for item in report['findings'] if 'git tracks it as a link but did not recreate it' in item['reason']]
+        self.assertEqual(len(found), replaced)
+
+    def test_doctor_asks_nothing_for_linked_skills(self):
+        self.doctor_link_calls('linked', 0, 0)
+
+    def test_doctor_asks_once_per_host_and_check_for_own_files(self):
+        self.doctor_link_calls('small', 6, 0)
+
+    def test_doctor_asks_once_per_host_and_check_for_links_written_as_text(self):
+        self.doctor_link_calls('text', 6, 9)
 
     def test_doctor_tells_apart_a_text_link_an_own_file_and_a_missing_skill(self):
         checkout, _tree = self.trees('text')

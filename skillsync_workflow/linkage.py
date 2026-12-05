@@ -1,10 +1,10 @@
 """Are the skills of the manifest linked into the host directories of a project (CORE-1150-UNLINKED)?
 
 One cheap answer for `doctor` (one summary error per host), `route`, `status` and the session start hook: only `exists` / `is_symlink` and, for
-the small regular files of a host, one `git ls-files` and a read of at most 4 KB each (`common.checked_out_links`); never a read of a skill folder.
-What counts as "not linked": a missing path, a
-dangling symlink, and a regular file that git tracks as a link and did not recreate (a Windows checkout). A stale or foreign symlink, and a copy
-(also one that differs from its source) count as linked: whether they are CURRENT is the business of `doctor`."""
+the small regular files of a host, one `git ls-files` and a read of at most 4 KB each (`common.checked_out_links`); never a read of a skill
+folder. What counts as "not linked": a missing path, a dangling symlink, and a regular file that git tracks as a link and did not recreate
+(a Windows checkout). A stale or foreign symlink, and a copy (also one that differs from its source) count as linked: whether they are
+CURRENT is the business of `doctor`."""
 import os
 import re
 import sys
