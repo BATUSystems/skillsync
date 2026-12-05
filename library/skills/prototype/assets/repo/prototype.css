@@ -823,9 +823,11 @@ html.proto-embed-view { height: 100%; overflow: hidden; }
 .proto-embed-view .doc-head,
 .proto-embed-view .screen-nav,
 .proto-embed-view .screen:not(.is-embed-target),
-.proto-embed-view .screen > :not(.frame),
+.proto-embed-view .screen > :not(.frame):not(:has(.frame)),
 .proto-embed-view .frame-bar { display: none !important; }
 .proto-embed-view .screen.is-embed-target { display: flow-root; max-width: none; margin: 0; padding: 0; border: 0; }
+/* Druga i dalsze ramki ekranu mają na stronie odstęp od poprzedniej; w iframe jest tylko jedna, więc bez odstępu. */
+.proto-embed-view .screen.is-embed-target .frame { margin-top: 0; }
 /* Okno aplikacji ma w iframe wysokość według treści (stała wysokość z screens.css zostaje wysokością minimalną), bez przewijania w środku. */
 .proto-embed-view .app { height: auto; min-height: 40rem; }
 .proto-embed-view .app.app-tall { min-height: 52rem; }

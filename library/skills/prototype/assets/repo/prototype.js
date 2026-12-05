@@ -3711,21 +3711,25 @@
 
   // ── 13j2. UI: widok makiety (przełączniki, iframe widoku mobile) i instancja osadzona ────────────────────────────
   //
-  // Strona (ViewsUi) trzyma widok każdego ekranu (przełącznik przy ekranie; domyślnie desktop), wstawia do `.frame` iframe widoku mobile i obsługuje wiadomości z niego.
-  // Instancja osadzona (EmbedUi, `?embed=view#view-sN`) renderuje jeden ekran, rysuje pinezki z listy od strony i zgłasza kliknięcia;
-  // dane i zapisy ma wyłącznie strona.
+  // Strona (ViewsUi) trzyma widok każdego ekranu (przełącznik przy ekranie; domyślnie desktop), wstawia do każdej `.frame` ekranu
+  // osobny iframe widoku mobile i obsługuje wiadomości z nich.
+  // Instancja osadzona (EmbedUi, `?embed=view#view-sN`, kolejne ramki `#view-sN~2`) renderuje jedną ramkę ekranu, rysuje pinezki
+  // z listy od strony i zgłasza kliknięcia; dane i zapisy ma wyłącznie strona.
 
   const EMBED_VIEW_PREFIX = 'view-';      // przedrostek fragmentu adresu iframe widoku (patrz `frameUrl`)
   const VIEW_PLACEHOLDER_HEIGHT = 667;   // wysokość iframe do pierwszego pomiaru treści (makieta ze 100vh zostaje przy niej)
   const VIEW_LOAD_LIMIT = 5000;          // ms od rozpoczęcia ładowania do uznania iframe za niegotowy
+  const FRAME_MARK = '~';                // oddziela we fragmencie adresu numer ramki (od drugiej) od id ekranu
+  // Ramki ekranu w kolejności dokumentu, bez zagnieżdżonych; strona i instancja osadzona numerują je tą samą funkcją.
+  const framesOf = (section) => (section ? Array.prototype.filter.call(section.querySelectorAll('.frame'),
+    (frame) => !frame.parentElement.closest('.frame')) : []);
 
   const ViewsUi = (() => {
     const state = { local: emptyMap() };
-    const hosts = new Map();       // id ekranu -> { sid, iframe, host, ready, timer, watcher, threads }
+    const hosts = new Map();       // ramka -> { sid, frame, iframe, host, ready, timer, watcher, threads }
     let selected = null;           // wątek wskazany z panelu (podświetlenie pinezki w iframe)
 
     const sectionOf = (sid) => (typeof sid === 'string' && sid ? document.getElementById(sid) : null);
-    const frameOf = (sid) => { const section = sectionOf(sid); return section ? section.querySelector('.frame') : null; };
     const locals = new Map();   // id ekranu -> grupa przycisków przy ekranie (tylko ekrany z ramką i nagłówkiem)
     const effective = (sid) => Views.effective(state.local[sid], locals.has(sid));
     // Pinezka wątku jest na stronie tylko wtedy, gdy wątek i ekran są w widoku desktop.
@@ -3735,7 +3739,8 @@
     // przeglądarce przewinąć go do widoku, a w ramce tego samego pochodzenia przewinięcie obejmuje też stronę nadrzędną
     // (skok strony przy ładowaniu ramki, także leniwym, np. po zmniejszeniu układu przy otwarciu panelu). Instancja osadzona
     // przyjmuje oba zapisy (`#view-sN` i dawne `#sN`).
-    const frameUrl = (sid) => String(location.href).split('#')[0].split('?')[0] + '?embed=view#' + EMBED_VIEW_PREFIX + sid;
+    const frameUrl = (sid, index) => String(location.href).split('#')[0].split('?')[0] + '?embed=view#' + EMBED_VIEW_PREFIX + sid
+      + (index > 0 ? FRAME_MARK + (index + 1) : '');
     const post = (entry, name, fields) => {
       const target = entry.iframe.contentWindow;
       if (target) target.postMessage(Views.composeMessage(name, fields), Views.targetOrigin(location.protocol, location.origin));
@@ -3780,37 +3785,36 @@
     };
     const fail = (entry) => {
       stopTimer(entry);
-      if (entry.ready || hosts.get(entry.sid) !== entry) return;
+      if (entry.ready || hosts.get(entry.frame) !== entry) return;
       console.error('skillsync-prototype: nie udało się wczytać widoku mobile (ekran ' + entry.sid + ')');
       entry.iframe.remove();
       const retry = Dom.make('button', { type: 'button', class: 'btn btn-outline btn-sm', text: 'Spróbuj ponownie' });
-      retry.addEventListener('click', () => { release(entry.sid); mount(entry.sid); });
+      retry.addEventListener('click', () => { drop(entry); mount(entry.sid); });
       entry.host.appendChild(Dom.make('div', { class: 'anno-view-error', role: 'alert' }, [
         Dom.make('p', { text: 'Nie udało się wczytać widoku mobile' }), retry]));
     };
 
-    const mount = (sid) => {
-      const frame = frameOf(sid);
-      if (!frame || hosts.has(sid)) return;
-      const iframe = Dom.make('iframe', { src: frameUrl(sid), title: 'Widok mobile: ' + Model.screenName(sid), loading: 'lazy',
+    const mountFrame = (sid, frame, index, count) => {
+      if (hosts.has(frame)) return;
+      const title = 'Widok mobile: ' + Model.screenName(sid) + (count > 1 ? ' (ramka ' + (index + 1) + ' z ' + count + ')' : '');
+      const iframe = Dom.make('iframe', { src: frameUrl(sid, index), title: title, loading: 'lazy',
         'data-proto-view': 'mobile', 'data-screen': sid });
       iframe.style.height = VIEW_PLACEHOLDER_HEIGHT + 'px';
       const host = Dom.make('div', { class: 'anno-view-host' }, [iframe]);
-      const entry = { sid: sid, iframe: iframe, host: host, ready: false, timer: null, watcher: null, threads: '' };
-      hosts.set(sid, entry);
+      const entry = { sid: sid, frame: frame, iframe: iframe, host: host, ready: false, timer: null, watcher: null, threads: '' };
+      hosts.set(frame, entry);
       frame.setAttribute('data-proto-view-on', 'mobile');
       frame.appendChild(host);
       arm(entry);
     };
-    const release = (sid) => {
-      const entry = hosts.get(sid);
-      if (!entry) return;
+    const mount = (sid) => framesOf(sectionOf(sid)).forEach((frame, index, all) => mountFrame(sid, frame, index, all.length));
+    const drop = (entry) => {
       stopTimer(entry);
       entry.host.remove();
-      hosts.delete(sid);
-      const frame = frameOf(sid);
-      if (frame) frame.removeAttribute('data-proto-view-on');
+      hosts.delete(entry.frame);
+      entry.frame.removeAttribute('data-proto-view-on');
     };
+    const release = (sid) => Array.from(hosts.values()).forEach((entry) => { if (entry.sid === sid) drop(entry); });
 
     // ----- przełączniki -----
 
@@ -3913,19 +3917,22 @@
       const screens = Array.prototype.slice.call(document.querySelectorAll('section.screen[id]'));
       const raw = String(location.hash || '').slice(1);
       const wanted = raw.indexOf(EMBED_VIEW_PREFIX) === 0 ? raw.slice(EMBED_VIEW_PREFIX.length) : raw;   // także dawne `#sN`
-      const target = screens.find((section) => section.id === raw) || screens.find((section) => section.id === wanted) || screens[0] || null;   // dokładne dopasowanie ma pierwszeństwo
+      const numbered = wanted.split(FRAME_MARK);
+      const exact = screens.find((section) => section.id === raw) || screens.find((section) => section.id === wanted);   // dokładne dopasowanie ma pierwszeństwo
+      const target = exact || screens.find((section) => section.id === numbered[0]) || screens[0] || null;
+      const frames = framesOf(target);
+      const frame = (!exact && frames[Number(numbered[1]) - 1]) || frames[0] || null;
       screens.forEach((section) => section.classList.toggle('is-embed-target', section === target));
       state.section = target;
       state.sid = target ? target.id : '';
-      isolateFrame(target);
+      isolateFrame(frame);
     };
 
-    // Dokument iframe pokazuje wyłącznie `.frame` wybranego ekranu: rodzeństwo każdego przodka ramki (pasek, spis ekranów,
-    // nagłówek dokumentu i ekranu, notatki, inne ekrany, stopki autora) dostaje `data-embed-hide` (CSS: display: none).
+    // Dokument iframe pokazuje wyłącznie jedną ramkę wybranego ekranu: rodzeństwo każdego przodka ramki (pasek, spis ekranów,
+    // nagłówek dokumentu i ekranu, notatki, pozostałe ramki, inne ekrany, stopki autora) dostaje `data-embed-hide` (CSS: display: none).
     const KEEP_TAGS = /^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/;
-    const isolateFrame = (section) => {
+    const isolateFrame = (frame) => {
       Array.prototype.forEach.call(document.querySelectorAll('[data-embed-hide]'), (node) => node.removeAttribute('data-embed-hide'));
-      const frame = section ? section.querySelector('.frame') : null;
       let node = frame;
       while (node && node !== document.documentElement) {
         const parent = node.parentNode;

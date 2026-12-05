@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
-import { SLUG, TITLE, REQUIREMENTS_PATH, REQUIREMENTS, PROJECT_CSS, SCREENS, NAV } from './widok/fixture.mjs';
+import { SLUG, TITLE, REQUIREMENTS_PATH, REQUIREMENTS, PROJECT_CSS, SCREENS, NAV, MULTI_SLUG, MULTI_SCREEN } from './widok/fixture.mjs';
 
 // ---------------------------------------------------------------- Haki UI (słownik C, punkt „Widok makiety”)
 const btnIn = (scope, label) => `[...((${scope})?.querySelectorAll('button') || [])].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
@@ -922,5 +922,80 @@ add('V-24', 'Ładowanie iframe widoku nie przewija strony (fragment adresu ramki
   const embedOk = targets['#view-s2'] === 's2' && targets['#s2'] === 's2';
   return { ok: res.every((r) => r.loaded && r.srcOk && Math.abs(r.scrollDelta) <= 2) && embedOk, cells: res, embedTargets: targets };
 }, { timeout: 120000 });
+
+// ---------------------------------------------------------------- PROTO-MOBILE: ekran z kilkoma ramkami
+const multiFrames = `[...document.querySelectorAll('#s6 .frame')]`;
+const multiIframe = (k) => `${multiFrames}[${k}]?.querySelector('iframe[data-proto-view="mobile"]')`;
+const inMulti = (k, body) => `(() => { const f = ${multiIframe(k)}; const d = f && f.contentDocument; if (!d || d.readyState !== 'complete') return { noDoc: true }; return (${body})(d, f); })()`;
+// Co widać w iframe ramki k: ile ramek, które przyciski stanów, które pinezki, czy treść mieści się bez przewijania.
+const multiInside = (k) => inMulti(k, `(d, f) => { const vis = (e) => e.getClientRects().length > 0;
+  return { frames: [...d.querySelectorAll('section.screen .frame')].filter(vis).length,
+    states: [1, 2, 3].filter((n) => { const e = d.querySelector('[data-proto-id="s6-k' + n + '"]'); return !!e && vis(e); }),
+    pins: [...d.querySelectorAll('button.anno-pin')].filter(vis).map((x) => x.textContent.trim()).sort(),
+    top: Math.round([...d.querySelectorAll('section.screen .frame')].filter(vis)[0]?.getBoundingClientRect().top ?? -1),
+    width: d.documentElement.clientWidth, overflow: d.documentElement.scrollHeight - Math.round(f.getBoundingClientRect().height) }; }`);
+async function multiReady(p, k) {
+  const exists = await p.evaluate(`!!(${multiIframe(k)})`);
+  if (!exists) return false;
+  await p.evaluate(`${multiFrames}[${k}].scrollIntoView({ block: 'center', behavior: 'instant' }); true`);
+  const ready = await p.waitFor(`(() => { const f = ${multiIframe(k)}; const d = f && f.contentDocument; return !!d && d.readyState === 'complete' && Math.round(f.getBoundingClientRect().height) !== ${PLACEHOLDER_H} && f.getBoundingClientRect().height > 20; })()`, 9000);
+  await sleep(300);
+  return ready.ok;
+}
+async function buildMulti(ctx) {
+  const init = await proto(ctx.ws, 'init', MULTI_SLUG, '--requirements', REQUIREMENTS_PATH, '--title', TITLE);
+  if (init.code !== 0) throw new Error('init: ' + (init.err || init.out).slice(0, 300));
+  const marker = '<!-- Kolejne ekrany wstawiaj tutaj';
+  const html = ctx.ws.read(MULTI_SLUG);
+  if (!html.includes(marker)) throw new Error('szablon init: brak znacznika ekranów');
+  writeFileSync(ctx.ws.file(MULTI_SLUG), html.replace(marker, MULTI_SCREEN + '\n  ' + marker));
+  writeFileSync(ctx.ws.file(MULTI_SLUG, 'project.css'), readFileSync(ctx.ws.file(MULTI_SLUG, 'project.css'), 'utf8') + PROJECT_CSS);
+  const fix = await proto(ctx.ws, 'ids', MULTI_SLUG, '--fix');
+  if (fix.code !== 0) throw new Error('ids --fix: ' + (fix.err || fix.out).slice(0, 300));
+}
+
+add('V-25', 'Ekran z kilkoma ramkami: „Mobile” daje każdej ramce własny podgląd z jej treścią, podpisy i notatka zostają; komentarz i pinezka działają w trzeciej ramce; „Desktop” przywraca', async (ctx) => {
+  await buildMulti(ctx);
+  const views = await matrix({ ...ctx }, async (p, m) => {
+    await p.go(`${ctx.base}/${MULTI_SLUG}/#s6`);
+    await p.domClick(H.localBtn('s6', 'Mobile'), 'Mobile s6');
+    const inside = [];
+    for (let k = 0; k < 3; k += 1) inside.push((await multiReady(p, k)) ? await p.evaluate(multiInside(k)) : null);
+    const page = await p.evaluate(`(() => { const vis = (e) => e.getClientRects().length > 0; const s = document.getElementById('s6');
+      return { iframes: s.querySelectorAll('iframe[data-proto-view="mobile"]').length, captions: [...s.querySelectorAll('.frame-caption')].filter(vis).length,
+        notes: [...s.querySelectorAll(':scope > .notes')].filter(vis).length, other: document.querySelectorAll('#s1 iframe').length }; })()`);
+    await p.domClick(H.localBtn('s6', 'Desktop'), 'Desktop s6');
+    const back = await p.evaluate(`(() => { const s = document.getElementById('s6'); return { iframes: s.querySelectorAll('iframe').length,
+      buttons: [...s.querySelectorAll('.frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length }; })()`);
+    const each = inside.every((x, k) => !!x && x.frames === 1 && x.states.join() === String(k + 1) && x.width <= 375 && x.overflow <= 1 && Math.abs(x.top) <= 1);
+    const ok = each && page.iframes === 3 && page.captions === 2 && page.notes === 1 && page.other === 0 && back.iframes === 0 && back.buttons === 3;
+    return { ok, inside, page, back };
+  }, { themes: [false] });
+  const p = await openPage(ctx.c, ctx.base, { width: 1440, dark: false, who: 'anna', slug: MULTI_SLUG, hash: '#s6' });
+  try {
+    await p.domClick(H.localBtn('s6', 'Mobile'), 'Mobile s6');
+    const ready = await multiReady(p, 2);
+    let saved = { element: false, screen: false };
+    if (ready) {
+      await commentMode(p, true);
+      const point = await p.evaluate(inMulti(2, `(d, f) => { const el = d.querySelector('[data-proto-id="s6-k3"]'); if (!el) return null;
+        const at = () => { const b = el.getBoundingClientRect(); const fb = f.getBoundingClientRect(); return { x: fb.x + f.clientLeft + b.x + b.width / 2, y: fb.y + f.clientTop + b.y + b.height / 2 }; };
+        window.scrollBy(0, at().y - innerHeight / 2); return at(); }`));
+      if (point && !point.noDoc) { await p.click(point.x, point.y); saved.element = await compose(p, 'V-25 element trzeciej ramki'); }
+      await p.domClick(screenCommentBtn('s6'), 'Komentarz do ekranu s6');
+      saved.screen = await compose(p, 'V-25 caly ekran');
+      await commentMode(p, false);
+      await sleep(500);
+    }
+    const pins = [];
+    for (let k = 0; k < 3; k += 1) pins.push((await multiReady(p, k)) ? (await p.evaluate(multiInside(k))).pins : null);
+    const ops = (await apiOps(ctx.base, MULTI_SLUG)).operations || [];
+    const element = createWith(ops, 'V-25 element trzeciej ramki');
+    const anchored = element?.payload?.anchor?.protoId === 's6-k3' && element?.payload?.view === 'mobile';
+    // pinezka całego ekranu tylko w pierwszej ramce, pinezka elementu tylko w ramce z elementem
+    const pinsOk = pins.every((x) => Array.isArray(x)) && pins[0].length === 1 && pins[1].length === 0 && pins[2].length === 1 && pins[0][0] !== pins[2][0];
+    return { ok: views.ok && ready && saved.element && saved.screen && anchored && pinsOk, matrix: views.cells, ready, saved, anchored, pins };
+  } finally { await p.dispose(); }
+}, { timeout: 180000 });
 
 await s.main();
