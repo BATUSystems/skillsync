@@ -805,11 +805,13 @@ def resolve_doc(root, rel):
 
 
 def _resolve_for_one_call():
-    """`resolve_doc` that answers each relative path once. For ONE status of ONE root: the caller drops it with the call."""
+    """`resolve_doc` that answers each relative path once. For ONE status of ONE root: the caller drops it with the call.
+
+    `again=True` resolves anew and replaces the kept answer: for a path whose whole content is about to be read."""
     answers = {}
 
-    def resolve(root, rel):
-        if rel not in answers:
+    def resolve(root, rel, again=False):
+        if again or rel not in answers:
             answers[rel] = resolve_doc(root, rel)
         return answers[rel]
 
@@ -2393,14 +2395,14 @@ def build_timing(run_start, checkpoints, approvals, phases):
                        'unknownSteps': unknown_steps_total, 'complete': not unknown_windows and not unknown_steps_total}}
 
 
-def read_readiness(root, run_id, run_exists, resolve=None):
+def read_readiness(root, run_id, run_exists):
     """`readiness {status, date, planSha, source}` from `.skillsync/runs/<run-id>/readiness.md` (produced by
     `skillsync readiness --run-id`); no file = all null; an unrecognized first line = status null, source set."""
     out = {'status': None, 'date': None, 'planSha': None, 'source': None}
     if not run_exists:
         return out
     rel = f'{RUNS_DIR}/{run_id}/{READINESS_FILE}'
-    path = (resolve or resolve_doc)(root, rel)
+    path = resolve_doc(root, rel)
     if path is None:
         return out
     try:
@@ -2597,8 +2599,9 @@ def _doc_content(path, mark):
 
 
 def doc_item(root, rel, resolve=None, mark=None):
-    """The row of one document of the browser, or None. The path is resolved (allowlist, links) by `resolve` (default: `resolve_doc`
-    at every call; `build_status`: once a call); only the content of the header is kept between calls (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
+    """The row of one document of the browser, or None. The path is resolved (allowlist, links) by `resolve`
+    (default: `resolve_doc` at every call; `build_status`: once a call); only the content of the header is kept
+    between calls (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
     path = (resolve or resolve_doc)(root, rel)
     if not path:
         return None
@@ -2708,12 +2711,17 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
                      'mtime': _iso(_mtime(plan_path)), 'fileSha': file_sha(plan_path)}
 
     spec_rel = spec_act['path'] if spec_act else first_token(fields.get('spec'))
-    spec_path = resolve(root, spec_rel) if spec_rel else None
-    spec = {'path': spec_rel, 'exists': spec_path is not None, 'sha': first_token(fields.get('spec-sha')),
-            'prototype': first_token(fields.get('prototyp')), 'preparing': bool(run_act)}
+    # the content of the spec is read next: its path is checked now, not when the lists were built
+    spec_path = resolve(root, spec_rel, again=True) if spec_rel else None
     spec_text, spec_fields = '', {}
     if spec_path:
-        spec_text = read_masked(spec_path, 400_000)
+        try:
+            spec_text = read_masked(spec_path, 400_000)
+        except OSError:   # gone since the resolution: no spec, never a failed status
+            spec_path = None
+    spec = {'path': spec_rel, 'exists': spec_path is not None, 'sha': first_token(fields.get('spec-sha')),
+            'prototype': first_token(fields.get('prototyp')), 'preparing': bool(run_act)}
+    if spec_path:
         spec_title, spec_fields = parse_header(spec_text)
         status, status_text = doc_status(spec_text)
         spec.update({'title': spec_title, 'status': status, 'statusText': status_text,
@@ -2842,7 +2850,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
                       'writing': writing_state, **({'commentsAfterAcceptance': current_after} if current_after and current_after.get('count') else {})},
         'prototypes': prototypes,
         'docs': doc_groups(root, [rel for rel in current_docs if rel], run['files'], run_id, lang, resolve),
-        'readiness': read_readiness(root, run_id, run['exists'], resolve),
+        'readiness': read_readiness(root, run_id, run['exists']),
         'assumptions': {'count': len(assumptions), 'items': assumptions},
         'blockingQuestions': {'count': len(blocking), 'items': blocking},
         'expertQuestions': {**expert_questions, 'current': current_questions},
