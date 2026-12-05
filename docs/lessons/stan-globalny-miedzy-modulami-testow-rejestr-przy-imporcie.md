@@ -1,7 +1,7 @@
 ---
 title: 'Stan globalny między modułami testów w jednym procesie: atrapa rejestrowana przy imporcie jest zielona punktowo, a czerwona w pełnym biegu'
 tags: [skillsync, tests, unittest, registry, isolation, test-adapters]
-paths: ['tests/test_skillsync_test_adapters.py', 'skillsync_workflow/test_adapters/__init__.py', 'tests/test_skillsync_adapter_contract.py']
+paths: ['tests/test_skillsync_test_adapters.py', 'skillsync_workflow/testing/test_adapters/__init__.py', 'tests/test_skillsync_adapter_contract.py']
 source: 'prace nad wydaniem 1.8.0: pełny bieg w jednym procesie wykrył atrapę adaptera zarejestrowaną przy imporcie modułu'
 verified: 2026-11-17
 ---

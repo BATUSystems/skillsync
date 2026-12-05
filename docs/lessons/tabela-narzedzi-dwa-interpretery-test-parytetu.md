@@ -1,7 +1,7 @@
 ---
 title: "Tabela narzędzi testowych ma dwa interpretery (pakiet i samodzielny hak): zmiana kolejności lub pola wymaga testu parytetu i zgodności wstecznej"
 tags: [skillsync, test-run, hooks, guard-tests, detect-tool, parity, compatibility]
-paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
+paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'tests/fixtures/**']
 source: 'odczyt skillsync_workflow/test_run.py (`detect_tool`, `unwrap_command`) i library/hooks/guard-tests.py (`tool_of`, `program_target`, `classify`); prace nad rozpoznawaniem narzędzia w `test-run` i haku'
 verified: 2026-11-19
 ---

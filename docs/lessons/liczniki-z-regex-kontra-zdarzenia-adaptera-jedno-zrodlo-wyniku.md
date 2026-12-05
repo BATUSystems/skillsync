@@ -1,7 +1,7 @@
 ---
 title: 'Liczniki biegu z wyrażeń regularnych kontra zdarzenia adaptera: jedno źródło prawdy dla wyniku, bo zielony bieg bywał BLOCKED'
 tags: [skillsync, test-run, adapters, counts, junit, evidence, karma]
-paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/test_events.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_adapters/karma_line.py', 'tests/test_skillsync_adapter_web_counts.py']
+paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/testing/test_events.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'tests/test_skillsync_adapter_web_counts.py']
 source: 'prace nad wydaniem 1.8.0: żywe biegi test-run z Vitest, Karma, Playwright, Cypress i ng test; odczyt skillsync_workflow/test_adapters/karma_line.py, quality.py (`_test_counts`, `_failure_count`) i test_run.py (czytnik na żywo)'
 verified: 2026-11-19
 ---

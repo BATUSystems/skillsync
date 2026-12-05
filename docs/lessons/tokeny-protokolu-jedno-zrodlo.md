@@ -1,7 +1,7 @@
 ---
 title: "Tokeny protokołu mają jedno źródło (protocol_tokens.py); samodzielny hook trzyma kopię pilnowaną testem"
 tags: [skillsync, protocol, tokens, parser, hooks, i18n, tests]
-paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/test_gate.py', 'skillsync_workflow/status.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py']
+paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/testing/test_gate.py', 'skillsync_workflow/status.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py']
 source: "spec paczki CORE-1130-I18N-ALIASES (22.11, zatwierdzony), ustalenia 1 i 13; stan @ ccc01eb: quality.py _PLAN_RUN, test_gate.py _RUN_LINE, library/hooks/check-closure.py _RUN"
 verified: 2026-11-22
 ---

@@ -1,7 +1,7 @@
 ---
 title: 'Windows w asercjach testów: separator w kluczach i str(Path), krótka nazwa 8.3, CRLF z print potomka i otwarty uchwyt blokujący sprzątanie'
 tags: [skillsync, tests, windows, paths, crlf, tempdir]
-paths: ['tests/adapter_replay.py', 'tests/tmp_paths.py', 'tests/test_skillsync_adapter_web_counts.py', 'skillsync_workflow/test_events.py']
+paths: ['tests/adapter_replay.py', 'tests/tmp_paths.py', 'tests/test_skillsync_adapter_web_counts.py', 'skillsync_workflow/testing/test_events.py']
 source: 'prace nad wydaniem 1.8.0: macierz Windows (adaptery, zdarzenia testów, sprzątanie katalogów tymczasowych); uzupełnia lekcję o as_posix w JSON'
 verified: 2026-11-17
 ---

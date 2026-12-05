@@ -20,7 +20,8 @@ from layers_helpers import needs_mode_enforcement, needs_os_symlinks  # noqa: E4
 from test_skillsync_workflow import WorkflowFixture  # noqa: E402
 from tmp_paths import child  # noqa: E402
 
-from skillsync_workflow import plan_closure, quality, test_gate  # noqa: E402
+from skillsync_workflow import plan_closure, quality  # noqa: E402
+from skillsync_workflow.testing import test_gate  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 _LIBRARY = os.environ.get('SKILLSYNC_TEST_LIBRARY')

@@ -6,7 +6,8 @@ import time
 import unittest
 from unittest import mock
 
-from skillsync_workflow import feedback, layers, prototype, secret_words, test_events
+from skillsync_workflow import feedback, layers, prototype, secret_words
+from skillsync_workflow.testing import test_events
 from skillsync_workflow.common import redact, secret_key_name
 
 VALUE = "abc" + "def" + str(123456)   # put together at run time: no literal looks like a key

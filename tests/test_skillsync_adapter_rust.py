@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from adapter_replay import replay_fixture, replay, load, chunks_from_text, rechunk  # noqa: E402
 
-from skillsync_workflow import test_adapters  # noqa: E402
+from skillsync_workflow.testing import test_adapters  # noqa: E402
 
 ADAPTER_FILE = Path(test_adapters.__file__).parent / 'rust.py'
 LIB = {'tests::ok': 'passed', 'tests::fails': 'failed', 'tests::prints': 'passed', 'tests::ignored': 'skipped', 'tests::ignored_without_reason': 'skipped', 'tests::slow_ok': 'passed',

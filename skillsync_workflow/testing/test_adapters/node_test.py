@@ -5,8 +5,8 @@ lines before the first of them are skipped, any other stream emits nothing; ther
 The adapter only reads text (no process, no file).
 """
 import re
-from skillsync_workflow.test_adapters import Adapter, register
-from skillsync_workflow.test_adapters.tap import TapParser, HEADER, ANSI, MAX_LINE, MAX_NAME
+from skillsync_workflow.testing.test_adapters import Adapter, register
+from skillsync_workflow.testing.test_adapters.tap import TapParser, HEADER, ANSI, MAX_LINE, MAX_NAME
 
 MARK = re.compile(r'^(?P<indent> *)(?P<mark>[▶✔✖﹣]) (?P<rest>.+)$')
 RES = re.compile(r'^(?P<name>.*) \((?P<ms>\d+(?:\.\d+)?)ms\)(?: # (?P<note>.*))?$')
@@ -132,7 +132,7 @@ class NodeTestAdapter(Adapter):
     live = 'completion'
 
     def accepts(self, argv):
-        from skillsync_workflow.test_run import unwrap_command
+        from skillsync_workflow.testing.test_run import unwrap_command
         core = unwrap_command(list(argv))
         if not core or re.sub(r'\.exe$', '', core[0].replace('\\', '/').rsplit('/', 1)[-1].lower()) != 'node': return False
         seen_test, reps, dest = scan(core)

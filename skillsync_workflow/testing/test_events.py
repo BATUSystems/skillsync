@@ -19,10 +19,10 @@ import threading
 import time
 from pathlib import Path
 
-from .common import SECRET_FLAG_WORD, cut_whole, decode_text, file_lines, redact
-from .secret_words import is_path
-from .fsutil import ensure_dir
-from .runs import _slug
+from ..common import SECRET_FLAG_WORD, cut_whole, decode_text, file_lines, redact
+from ..secret_words import is_path
+from ..fsutil import ensure_dir
+from ..runs import _slug
 
 EVENTS_DIR = 'tests'
 NO_STEP = '_none'
@@ -133,7 +133,7 @@ def step_directory(root, run_id, step):
 
 def new_attempt(root, run_id, step):
     """Create the next attempt file (`O_EXCL`); returns `(path, number)`. Parallel callers get different numbers."""
-    from .locks import retry_transient   # on Windows a file being deleted refuses `O_EXCL` for an instant
+    from ..locks import retry_transient   # on Windows a file being deleted refuses `O_EXCL` for an instant
     directory = step_directory(root, run_id, step)
     ensure_dir(directory, mode=0o700)
     if directory.is_symlink():

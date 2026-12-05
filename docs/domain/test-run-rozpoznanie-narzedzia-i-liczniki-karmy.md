@@ -1,7 +1,7 @@
 ---
 title: "`test-run`: kolejność rozpoznawania narzędzia (`detect_tool`), reguła linii `Executed` Karmy, kody wyjścia i ślad przebiegu"
 tags: [skillsync, test-run, detect-tool, karma, counts, hooks, exit-codes, kody-wyjscia]
-paths: ['skillsync_workflow/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
+paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/testing/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
 source: 'odczyt skillsync_workflow/test_run.py (`detect_tool`, `unwrap_command`, `cmd_metachar_notice`, `_hidden_failures` ok. :59-86), tests/test_skillsync_test_run_hardening.py (klasa `HiddenFailures`), test_adapters/karma_line.py (`parse_line`, `Tally`), test_adapters/dotnet.py (`expand_cmd`, `vstest_command`, `vstest_options`), quality.py (`_vstest_summary`, `_test_counts`), test_run.py (`find_reports`, `_vstest_report_places`), library/hooks/guard-tests.py (`tool_of`, `_vstest`, `program_target`), skillsync_workflow/test_run.py (`resolve_run`, `_run_names`, końcówka `_command`)'
 verified: 2026-11-25
 ---

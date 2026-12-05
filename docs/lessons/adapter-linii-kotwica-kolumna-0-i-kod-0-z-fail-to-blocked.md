@@ -1,7 +1,7 @@
 ---
 title: "Adapter linii wyniku musi kotwiczyć na kolumnie 0 i odrzucać podsumowania; skrypt z kodem 0 i linią FAIL to BLOCKED, nie PASS"
 tags: [skillsync, test-run, adapters, lines, evidence, exit-codes, scripts]
-paths: ['skillsync_workflow/test_adapters/lines.py', 'skillsync_workflow/test_run.py', 'tests/test_skillsync_adapter_lines.py']
+paths: ['skillsync_workflow/testing/test_adapters/lines.py', 'skillsync_workflow/testing/test_run.py', 'tests/test_skillsync_adapter_lines.py']
 source: "'projekt syntetyczny: skrypt drukujący `PASS a`, `FAIL b`, `ALL PASS (x)`; odczyt lines.py l. 26 (RESULT z kotwicą `^`), l. 50–52 (wynik odrzucany, gdy nie pasuje do kolumny 0), test_run.py `_finish` l. 636–643 (kod 0 z porażkami → BLOCKED); spec paczki CORE-1140-T3 (ustalenia 3 i ryzyka); ryzyko z adaptera tap (cli.md, wiersz test-run: kod 0 z `not ok` = BLOCKED); bez uruchamiania testów w kroku S3"
 verified: 2026-11-22
 ---

@@ -1,14 +1,55 @@
 """Local workflow commands for skillsync."""
 
+import sys
+
 # Generator version (SemVer, K12): `core_min` of layers is compared with it.
 __version__ = "2.5.0"
+
+
+# The modules of the `testing` package lay next to this file before 2.6.0. Their old names work in all of 2.6.x and 2.7.x (removal in 2.8.0
+# at the earliest) and give the SAME module object as the new names. `test_adapters` is a prefix: it covers every module below it, also one
+# added later. `tests/test_skillsync_testing_aliases.py` pins the lists and keeps the code of the repository off the old names.
+_MOVED_MODULES = ("test_run", "test_gate", "test_events", "test_reports")
+_MOVED_PACKAGE = "test_adapters"
+
+
+class _OldNames:
+    """Finder and loader of the old names: instead of a second copy, `sys.modules[old]` gets the module of the new name.
+
+    It stands at the START of `sys.meta_path`: the path finder would load a module below an aliased package a second time (through its
+    `__path__`), and would take a left over `test_adapters/__pycache__` directory for an empty package."""
+
+    def new_name(self, fullname):
+        """The new name of an old one, else None."""
+        package, _, rest = fullname.partition(".")
+        top = rest.partition(".")[0]
+        if package != __name__ or not (rest in _MOVED_MODULES or top == _MOVED_PACKAGE):
+            return None
+        return f"{__name__}.testing.{rest}"
+
+    def find_spec(self, fullname, path=None, target=None):
+        if self.new_name(fullname) is None:
+            return None
+        from importlib.machinery import ModuleSpec
+        return ModuleSpec(fullname, self)
+
+    def create_module(self, spec):
+        return None   # an empty module of the old name, replaced below: returning the target here would overwrite its `__spec__`
+
+    def exec_module(self, module):
+        from importlib import import_module
+        old = module.__name__
+        sys.modules[old] = import_module(self.new_name(old))
+
+
+sys.meta_path.insert(0, _OldNames())
 
 
 # Module -> the top-level commands its `register` adds, in registration order (it fixes the order of `skillsync --help`).
 # `tests/test_skillsync_import_budget.py` compares this table with what the modules really register.
 COMMAND_MODULES = (
     ("quality", ("route", "doctor", "readiness", "validate", "review")),
-    ("test_run", ("test-run",)),
+    ("testing.test_run", ("test-run",)),
     ("selection", ("smart-test",)),
     ("runs", ("checkpoint", "resume", "metrics", "benchmark")),
     ("agent_runs", ("agent-run",)),

@@ -25,10 +25,10 @@ import time
 import weakref
 from pathlib import Path
 
-from .common import read_project
-from .fsutil import isabs
-from .quality import _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
-from .runs import _slug
+from ..common import read_project
+from ..fsutil import isabs
+from ..quality import _test_counts, _vstest_summary, evidence_reason, karma_unexecuted_reason, run_validation
+from ..runs import _slug
 from . import test_events as events
 from . import test_gate
 from . import test_adapters
@@ -102,7 +102,7 @@ def _ms(seconds):
     return value if 0 <= value <= events.MAX_NUMBER else 0
 
 
-TOOLS_FILE = Path(__file__).resolve().parent / 'data' / 'test_tools.json'
+TOOLS_FILE = Path(__file__).resolve().parent.parent / 'data' / 'test_tools.json'
 _TABLE = None
 
 
@@ -354,7 +354,7 @@ def adapter_notice(fmt, argv, tool, adapter, junit=()):
     same_tool = [name for name in names if tool in test_adapters.REGISTRY[name].tools]
     if tool == 'node' and 'node-test' in same_tool:
         core = unwrap_command(list(argv or []))
-        from skillsync_workflow.test_adapters.node_test import scan
+        from skillsync_workflow.testing.test_adapters.node_test import scan
         has_test, reporters, destination = scan(core)
         if has_test:
             if destination or len(set(reporters)) > 1:
@@ -412,7 +412,7 @@ def resolve_step(root, run_id, explicit):
     are in progress (the caller must pass `--step`: parallel sub-minds, no guessing); else `(None, 'none')`."""
     if explicit:
         return _slug(explicit, '--step'), 'flag'
-    from .dashboard import ids_in_progress, parse_checkpoints   # local: the status page module is a heavy import
+    from ..dashboard import ids_in_progress, parse_checkpoints   # local: the status page module is a heavy import
     path = Path(root) / '.skillsync' / 'runs' / run_id / 'checkpoints.md'
     try:
         if path.is_symlink() or not path.is_file():
@@ -757,7 +757,7 @@ class _Interruptible:
         if threading.current_thread() is not threading.main_thread():
             return self
         if sys.platform == 'win32':
-            from . import stopsignal
+            from .. import stopsignal
             self.previous = ('break', stopsignal.install_sigbreak())
             return self
 

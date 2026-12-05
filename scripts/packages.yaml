@@ -1,7 +1,7 @@
 # Logical packages of `skillsync_workflow`. Read by `scripts/import_graph.py` and its tests; developer tooling only, not part of the product.
 #
 # The order of `packages` is the layering: a module may import its own package and the ones listed ABOVE it; an import of a package listed
-# below is an upward (violating) edge. `modules` are names relative to `skillsync_workflow` (`common`, `test_adapters.pytest`; the package
+# below is an upward (violating) edge. `modules` are names relative to `skillsync_workflow` (`common`, `testing.test_adapters.pytest`; the package
 # itself is `__init__`) or fnmatch patterns. Every module belongs to exactly one package: a new module needs a line here.
 # `strict`: ids of packages whose upward edges (lazy ones too) fail the script; for the others the edges are only reported.
 # `compat`: the closed list of exceptions, one upward edge each (`from`, `to` as module names). Honoured only while every import of the edge
@@ -11,10 +11,10 @@
 # `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
-strict: [kernel]
+strict: [kernel, testing]
 compat:
   - {from: common, to: project_context}   # `common.__getattr__`: the old names `load_layer_project` and `as_layerset`; goes in 2.7.0
-  - {from: test_run, to: dashboard}       # lazy readers of `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`); goes in 2.7.0 (M1-CPLINES)
+  - {from: testing.test_run, to: dashboard}   # lazy readers of `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`); goes in 2.7.0 (M1-CPLINES)
 packages:
   - id: kernel
     modules:
@@ -124,14 +124,10 @@ packages:
         - docs/domain/statuses-and-exit-codes.md
   - id: testing
     modules:
-      - test_adapters
-      - test_adapters.*
-      - test_events
-      - test_gate
-      - test_reports
-      - test_run
+      - testing
+      - testing.*
     knowledge:
-      sample: test_run
+      sample: testing.test_run
       max_bytes: 57344
       expect:
         - docs/domain/test-run-format-lines.md

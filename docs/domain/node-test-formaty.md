@@ -1,7 +1,7 @@
 ---
 title: "Format wyjścia `node --test` (TAP czy spec wg wersji Node i TTY) i adaptery `tap`/`node-test`"
 tags: [skillsync, test-run, adapters, node, tap, output]
-paths: ['skillsync_workflow/test_adapters/tap.py', 'skillsync_workflow/test_adapters/node_test.py', 'skillsync_workflow/test_run.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_adapter*.py', 'tests/test_skillsync_test_run*.py']
+paths: ['skillsync_workflow/testing/test_adapters/tap.py', 'skillsync_workflow/testing/test_adapters/node_test.py', 'skillsync_workflow/testing/test_run.py', 'skillsync_workflow/quality.py', 'tests/test_skillsync_adapter*.py', 'tests/test_skillsync_test_run*.py']
 source: 'odczyt skillsync_workflow/test_adapters/tap.py (`TapParser`, `finish`, `_result`, `_flush`), node_test.py (`SpecParser`, `NodeTestAdapter.accepts`, `feed`, `scan`), test_run.py (`adapter_notice`), quality.py (`_test_counts`, gałąź `Bail out!`); pomiary: tests/fixtures/test-runs/node-test-*.jsonl i tap-node*.jsonl (Node 20.18.1, 22.22.0, 24.11.1, Linux)'
 verified: 2026-11-18
 ---

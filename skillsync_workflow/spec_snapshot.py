@@ -21,7 +21,7 @@ from .common import read_project, redact
 from .pathfmt import posix
 from .specs import _archive_error, _raw, validate_specs
 from .status import MAX_PLAN_BYTES, RUN_ID, SCHEMA, _doc_file, _message, _plan_spec, git_blob_sha
-from .test_gate import plan_for_run
+from .testing.test_gate import plan_for_run
 
 KINDS = ('specs', 'plans')
 SAVED = '.saved.json'

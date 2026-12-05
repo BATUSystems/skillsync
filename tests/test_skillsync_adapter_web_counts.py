@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adapter_replay as ar  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 
-from skillsync_workflow import test_adapters, test_events, test_run  # noqa: E402
+from skillsync_workflow.testing import test_adapters, test_events, test_run  # noqa: E402
 
 
 def run_through_recorder(fixture, argv=None):

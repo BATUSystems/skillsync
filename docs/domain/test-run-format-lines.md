@@ -1,7 +1,7 @@
 ---
 title: "Format `lines` w `test-run`: linie `PASS <nazwa>` / `FAIL <nazwa>` w kolumnie 0, jawny wybór, gramatyka i gwarancje recordera"
 tags: [skillsync, test-run, adapters, lines, scripts, output, evidence]
-paths: ['skillsync_workflow/test_adapters/lines.py', 'skillsync_workflow/test_run.py', 'tests/test_skillsync_adapter_lines.py', 'tests/test_skillsync_adapter_contract.py']
+paths: ['skillsync_workflow/testing/test_adapters/lines.py', 'skillsync_workflow/testing/test_run.py', 'tests/test_skillsync_adapter_lines.py', 'tests/test_skillsync_adapter_contract.py']
 source: "odczyt skillsync_workflow/test_adapters/lines.py (RESULT, BARE, SEPARATOR_CHARS, MAX_*, tools/explicit_only/live, feed, _detail, end); test_run.py `_finish` (gałąź kodu 0 z porażkami); spec paczki CORE-1140-T3 (ustalenia 1–3, gramatyka); testy tests/test_skillsync_adapter_lines.py i tests/test_skillsync_test_run_lines.py"
 verified: 2026-11-22
 ---

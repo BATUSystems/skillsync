@@ -1,0 +1,270 @@
+"""The old names of the `testing` modules (`skillsync_workflow.test_run` and the others) and the guard that keeps the repository off them.
+
+The modules live in `skillsync_workflow.testing`; the old names stay for 2.6.x and 2.7.x and give the SAME module object
+(`skillsync_workflow/__init__.py`). Every identity case runs in a fresh interpreter, so that "old first" and "new first" are real orders.
+The static tools (`merge_modules`, `import_graph`, the "not loaded" assertions) do not see the alias, so no other file of the product, the
+scripts or the tests may use an old name: this file is the one exception.
+"""
+import ast
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
+sys.path.insert(0, str(ROOT / 'scripts'))
+
+import skillsync_workflow  # noqa: E402
+import import_graph  # noqa: E402
+from package_sources import package_files  # noqa: E402
+from tmp_paths import descend  # noqa: E402
+
+PACKAGE = 'skillsync_workflow'
+MOVED_MODULES = ('test_run', 'test_gate', 'test_events', 'test_reports')
+MOVED_PACKAGE = 'test_adapters'
+OLD_TOPS = MOVED_MODULES + (MOVED_PACKAGE,)
+
+
+def old_names():
+    """Every old name that exists today: the closed list and everything below the adapters."""
+    adapters = sorted(path.stem for path in (ROOT / PACKAGE / 'testing' / MOVED_PACKAGE).glob('*.py') if path.stem != '__init__')
+    return list(OLD_TOPS) + [f'{MOVED_PACKAGE}.{name}' for name in adapters]
+
+
+class Interpreter(unittest.TestCase):
+    def run_code(self, code, root=ROOT, flags=()):
+        env = {key: value for key, value in os.environ.items() if key != 'PYTHONSTARTUP'}
+        env.update(PYTHONPATH=str(root), PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1')
+        done = subprocess.run([sys.executable, *flags, '-c', code], cwd=str(root), env=env, capture_output=True, text=True, encoding='utf-8', timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def copy_of_the_package(self, files):
+        """A copy of the package in a temporary directory with the extra `{path with /: text}`."""
+        directory = tempfile.TemporaryDirectory(prefix='testing-aliases-')
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        shutil.copytree(ROOT / PACKAGE, root / 'skillsync_workflow', ignore=shutil.ignore_patterns('__pycache__'))
+        for name, text in files.items():
+            path = descend(root, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding='utf-8')
+        return root
+
+
+def identity_code(name, old_first):
+    old, new = f'{PACKAGE}.{name}', f'{PACKAGE}.testing.{name}'
+    order = (old, new) if old_first else (new, old)
+    return (f'import importlib, sys\n'
+            f'first = importlib.import_module({order[0]!r})\n'
+            f'second = importlib.import_module({order[1]!r})\n'
+            f'assert first is second, (first, second)\n'
+            f'assert sys.modules[{old!r}] is sys.modules[{new!r}]\n'
+            f'assert first.__name__ == {new!r}, first.__name__\n'
+            f'assert first.__spec__.name == {new!r}, first.__spec__.name\n'
+            f'parent, _, leaf = {old!r}.rpartition(".")\n'
+            f'assert getattr(sys.modules[parent], leaf) is first\n'
+            f'copies = [key for key, module in sys.modules.items() if getattr(module, "__name__", "") == {old!r}]\n'
+            f'assert copies == [], copies\n')
+
+
+ADDED_ADAPTER = '''from . import Adapter, register
+
+
+@register
+class Added(Adapter):
+    name = 'zz-added'
+    tools = ()
+'''
+
+
+class SameModule(Interpreter):
+    def test_the_lists_of_the_old_names_are_closed(self):
+        self.assertEqual(skillsync_workflow._MOVED_MODULES, MOVED_MODULES)
+        self.assertEqual(skillsync_workflow._MOVED_PACKAGE, MOVED_PACKAGE)
+        self.assertIn(f'{MOVED_PACKAGE}.karma_line', old_names())
+
+    def test_every_old_name_gives_the_module_of_the_new_name_in_both_orders(self):
+        for name in old_names():
+            for old_first in (True, False):
+                with self.subTest(name=name, old_first=old_first):
+                    self.run_code(identity_code(name, old_first))
+
+    def test_the_from_form_and_the_attribute_chain(self):
+        self.run_code('from skillsync_workflow import test_run, test_gate, test_events, test_reports, test_adapters\n'
+                      'import skillsync_workflow.test_adapters.tap\n'
+                      'from skillsync_workflow import testing\n'
+                      'assert (test_run, test_gate, test_events, test_reports) == (testing.test_run, testing.test_gate, testing.test_events, testing.test_reports)\n'
+                      'assert test_adapters is testing.test_adapters\n'
+                      'assert skillsync_workflow.test_adapters.tap is testing.test_adapters.tap\n')
+
+    def test_an_adapter_added_later_is_covered_by_the_prefix(self):
+        root = self.copy_of_the_package({'skillsync_workflow/testing/test_adapters/zz_added.py': ADDED_ADAPTER})
+        for old_first in (True, False):
+            with self.subTest(old_first=old_first):
+                self.run_code(identity_code(f'{MOVED_PACKAGE}.zz_added', old_first)
+                              + 'from skillsync_workflow.testing import test_adapters\n'
+                                'test_adapters.discover()\n'
+                                'assert test_adapters.REGISTRY["zz-added"] is first.Added\n', root=root)
+
+    def test_a_left_over_directory_of_the_old_package_changes_nothing(self):
+        """`git mv` leaves `test_adapters/__pycache__` in a checkout: the path finder would take it for an empty (namespace) package."""
+        root = self.copy_of_the_package({'skillsync_workflow/test_adapters/__pycache__/tap.cpython-311.pyc': ''})
+        for name in (MOVED_PACKAGE, f'{MOVED_PACKAGE}.tap'):
+            for old_first in (True, False):
+                with self.subTest(name=name, old_first=old_first):
+                    self.run_code(identity_code(name, old_first) + 'assert "testing" in first.__file__, first.__file__\n', root=root)
+
+    def test_a_patch_through_the_old_name_is_seen_through_the_new_one(self):
+        self.run_code('from unittest import mock\n'
+                      'with mock.patch("skillsync_workflow.test_run.detect_tool", return_value="patched"):\n'
+                      '    from skillsync_workflow.testing import test_run\n'
+                      '    assert test_run.detect_tool("x") == "patched"\n'
+                      'assert test_run.detect_tool("x") == "unknown"\n'
+                      'with mock.patch("skillsync_workflow.test_adapters.karma.MAX_BROWSERS", 3):\n'
+                      '    from skillsync_workflow.testing.test_adapters import karma\n'
+                      '    assert karma.MAX_BROWSERS == 3\n'
+                      'assert karma.MAX_BROWSERS != 3\n')
+
+    def test_relative_imports_of_the_old_names_raise_no_deprecation_warning(self):
+        root = self.copy_of_the_package({
+            'skillsync_workflow/zz_caller.py': ('from . import test_run, test_gate\nfrom .test_events import MAX_NAME\n'
+                                                'from .test_adapters import tap\nfrom .test_adapters.karma_line import read_output\n'),
+            'skillsync_workflow/testing/test_adapters/zz_added.py': ADDED_ADAPTER})
+        self.run_code('import skillsync_workflow.zz_caller as caller\n'
+                      'from skillsync_workflow import testing\n'
+                      'assert caller.test_run is testing.test_run and caller.tap is testing.test_adapters.tap\n'
+                      'scope = {"__name__": "skillsync_workflow.test_adapters.probe", "__package__": "skillsync_workflow.test_adapters"}\n'
+                      'exec("from . import tap, zz_added\\nfrom .tap import TapParser\\nfrom .. import common", scope)\n'
+                      'assert scope["tap"] is testing.test_adapters.tap and scope["zz_added"] is testing.test_adapters.zz_added\n',
+                      root=root, flags=('-W', 'error::DeprecationWarning'))
+
+    def test_a_name_that_never_moved_stays_missing(self):
+        self.run_code('import importlib\n'
+                      'for name in ("test_nothing", "test_run_x", "test_adapters.nosuch", "test_run.nosuch"):\n'
+                      '    try:\n'
+                      '        importlib.import_module("skillsync_workflow." + name)\n'
+                      '    except ModuleNotFoundError:\n'
+                      '        continue\n'
+                      '    raise AssertionError(name)\n')
+
+    def test_importing_the_package_loads_nothing_of_testing(self):
+        self.run_code('import sys\nimport skillsync_workflow\n'
+                      'loaded = [name for name in sys.modules if name.startswith("skillsync_workflow.")]\n'
+                      'assert loaded == [], loaded\n')
+
+
+# ── The guard: no other file uses an old name ────────────────────────────────
+
+_NAMES = '|'.join(OLD_TOPS)
+IN_STRING = re.compile(rf'(?<![\w.-]){PACKAGE}\.(?:{_NAMES})(?![\w-])')
+FROM_IN_STRING = re.compile(rf'\bfrom[ \t]+{PACKAGE}[ \t]+import[ \t]*(?:\([^)]*?|[\w \t,]*?)(?<![\w.])(?:{_NAMES})(?!\w)')
+SCANNED = (PACKAGE, 'scripts', 'tests', 'tools', 'library', 'layers')
+
+
+def is_old(name):
+    parts = name.split('.')
+    return len(parts) > 1 and parts[0] == PACKAGE and parts[1] in OLD_TOPS
+
+
+def old_uses(source, relative):
+    """`[(line, what)]` of the uses of an old name in a Python file at `relative` (a path with `/` from the root of the repository).
+
+    Imports (absolute and relative), `skillsync_workflow.<old>` attribute chains, strings that give an old name as a module name (code in a
+    string included) and names written out in `import_module` / `lazy_module` calls. Docstrings, comments and file names do not count."""
+    tree = ast.parse(source, filename=relative)
+    parts = relative[:-3].split('/') if relative.endswith('.py') else relative.split('/')
+    module = '.'.join(parts[:-1] if parts[-1] == '__init__' else parts)
+    package = module if parts[-1] == '__init__' else module.rpartition('.')[0]
+    dunders = {'__name__': module, '__package__': package, 'PACKAGE': PACKAGE}
+    loaders = import_graph.loader_names(tree)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body
+                  and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)}
+    found = []
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ''
+            if node.level:
+                if parts[0] != PACKAGE:
+                    continue
+                above = package.split('.')
+                base = '.'.join(above[:len(above) - (node.level - 1)] + ([node.module] if node.module else []))
+            names = [base] + [f'{base}.{alias.name}' for alias in node.names]
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == PACKAGE:
+            names = [f'{PACKAGE}.{node.attr}']
+        elif isinstance(node, ast.Call) and import_graph.call_kind(node, loaders):
+            written = import_graph.dynamic_name(node, import_graph.call_kind(node, loaders), dunders)
+            names = [written] if written else []
+        elif isinstance(node, ast.JoinedStr):
+            written = import_graph.written_text(node, dunders)
+            names = [written] if written else []
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            if IN_STRING.search(node.value) or FROM_IN_STRING.search(node.value):
+                found.append((node.lineno, node.value[:120]))
+        found += [(node.lineno, name) for name in names if is_old(name)]
+    return sorted(set(found))
+
+
+def scanned_files():
+    files = [ROOT / 'skillsync']
+    for top in SCANNED:
+        files += sorted(path for path in (ROOT / top).rglob('*.py') if '__pycache__' not in path.parts)
+    return [path for path in files if path != Path(__file__).resolve()]
+
+
+class NoOldNameInTheRepository(unittest.TestCase):
+    def test_every_file_of_the_package_the_scripts_and_the_tests_is_scanned(self):
+        files = set(scanned_files())
+        self.assertLessEqual(set(package_files()), files)
+        for name in ('skillsync', 'scripts/windows_shim_check.py', 'tests/adapter_harness.py', f'{PACKAGE}/testing/test_run.py'):
+            self.assertIn(ROOT / name, files)
+
+    def test_no_file_uses_an_old_name(self):
+        found = [f'{path.relative_to(ROOT).as_posix()}:{line}: {what}' for path in scanned_files()
+                 for line, what in old_uses(path.read_text(encoding='utf-8-sig'), path.relative_to(ROOT).as_posix())]
+        self.assertEqual(found, [], '\nuse `skillsync_workflow.testing.<name>`:\n' + '\n'.join(found))
+
+    def test_the_command_table_names_no_old_module(self):
+        self.assertEqual([name for name, _commands in skillsync_workflow.COMMAND_MODULES if name.partition('.')[0] in OLD_TOPS], [])
+
+    def test_the_guard_reports_each_form(self):
+        forms = {
+            'import': ('tests/x.py', 'import skillsync_workflow.test_run\n'),
+            'import below': ('tests/x.py', 'import skillsync_workflow.test_adapters.tap as tap\n'),
+            'from module': ('scripts/x.py', 'from skillsync_workflow.test_events import MAX_NAME\n'),
+            'from the package': ('tests/x.py', 'from skillsync_workflow import quality, test_gate\n'),
+            'relative': (f'{PACKAGE}/x.py', 'def use():\n    from .test_run import detect_tool\n'),
+            'relative from the package': (f'{PACKAGE}/x.py', 'from . import test_reports\n'),
+            'relative from below': (f'{PACKAGE}/testing/x.py', 'from ..test_adapters import karma_line\n'),
+            'attribute': ('tests/x.py', 'import skillsync_workflow\nskillsync_workflow.test_run.detect_tool([])\n'),
+            'name in a string': ('tests/x.py', "from unittest import mock\nmock.patch('skillsync_workflow.test_run.detect_tool')\n"),
+            'code in a string': ('tests/x.py', "CODE = 'import sys; from skillsync_workflow import quality, test_run'\n"),
+            'f-string': (f'{PACKAGE}/x.py', "NAME = f'{__package__}.test_gate'\n"),
+            'relative name of a call': (f'{PACKAGE}/x.py', "from importlib import import_module\nimport_module('.test_events', __package__)\n"),
+        }
+        for form, (relative, source) in forms.items():
+            with self.subTest(form=form):
+                self.assertTrue(old_uses(source, relative))
+
+    def test_the_guard_lets_the_new_names_docstrings_and_file_names_through(self):
+        source = ('"""Reads `skillsync_workflow.test_run`."""\n'
+                  '# skillsync_workflow.test_gate\n'
+                  'from skillsync_workflow.testing import test_run, test_adapters\n'
+                  'import skillsync_workflow.testing.test_adapters.tap\n'
+                  "PATHS = ('skillsync_workflow/testing/test_run.py', 'test_run', 'tests/test_skillsync_test_run.py', 'skillsync_workflow.test_run_x')\n")
+        self.assertEqual(old_uses(source, 'tests/x.py'), [])
+        self.assertEqual(old_uses('from . import test_events\nfrom .test_adapters import tap\n', f'{PACKAGE}/testing/x.py'), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

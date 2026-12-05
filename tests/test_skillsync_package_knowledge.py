@@ -142,7 +142,7 @@ class RealMap(unittest.TestCase):
         paths = [path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'skillsync_workflow').rglob('*.py'))]
         paths += ['skillsync', 'common.py', 'a/b/common.py', 'Skillsync_workflow/common.py']
         patterns = sorted({pattern for entry in self.records.values() for pattern in entry.get('paths', [])}
-                          | {'**/common.py', '**/skillsync', 'skillsync_workflow/test_adapters/[a-c]*.py'})
+                          | {'**/common.py', '**/skillsync', 'skillsync_workflow/testing/test_adapters/[a-c]*.py'})
         different = [(path, pattern) for path in paths for pattern in patterns
                      if import_graph.matches(path, [pattern]) != route_matches(path, [pattern])]
         self.assertEqual(different, [])

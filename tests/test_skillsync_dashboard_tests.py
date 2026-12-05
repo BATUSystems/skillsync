@@ -17,7 +17,7 @@ from package_sources import package_files, relative_name  # noqa: E402
 
 from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_tests as dt  # noqa: E402
-from skillsync_workflow import test_events as ev  # noqa: E402
+from skillsync_workflow.testing import test_events as ev  # noqa: E402
 from skillsync_workflow.common import redact  # noqa: E402
 
 
@@ -442,8 +442,8 @@ class Boundary(unittest.TestCase):
         self.assertEqual(set(found), allowed)
 
     def test_only_the_expected_modules_know_the_event_files(self):
-        users = {relative_name(p) for p in package_files() if relative_name(p) not in ('test_events.py',) and ('test_events' in p.read_text(encoding='utf-8') or "'tests'" in p.read_text(encoding='utf-8') and 'EVENTS_DIR' in p.read_text(encoding='utf-8'))}
-        self.assertLessEqual(users, {'dashboard.py', 'dashboard_http.py', 'dashboard_tests.py', 'test_gate.py', 'test_run.py'}, users)
+        users = {relative_name(p) for p in package_files() if relative_name(p) not in ('testing/test_events.py', '__init__.py') and ('test_events' in p.read_text(encoding='utf-8') or "'tests'" in p.read_text(encoding='utf-8') and 'EVENTS_DIR' in p.read_text(encoding='utf-8'))}
+        self.assertLessEqual(users, {'dashboard.py', 'dashboard_http.py', 'dashboard_tests.py', 'testing/test_gate.py', 'testing/test_run.py'}, users)
 
     def test_show_keeps_the_boundary_end_to_end(self):
         """`dashboard show` of a real project: the secret of the plan is masked, the one in a test message is not (mask off)."""

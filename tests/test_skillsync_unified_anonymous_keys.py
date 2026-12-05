@@ -28,7 +28,7 @@ from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import dashboard_ports as ports  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from skillsync_workflow import prototype_server as proto  # noqa: E402
-from skillsync_workflow import test_events  # noqa: E402
+from skillsync_workflow.testing import test_events  # noqa: E402
 from tests.serve_start import bind_free  # noqa: E402
 from tests.test_skillsync_dashboard_server import PLAN, RUN, SPEC, SessionLogin, free_port, install_fake_cli, session_request  # noqa: E402
 from tests.test_skillsync_dashboard_tabs_approvals import RUN_ID, Tabs, write  # noqa: E402
