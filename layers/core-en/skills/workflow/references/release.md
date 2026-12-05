@@ -16,6 +16,9 @@ not the base; handing over to the base requires `CP <branch>` or a `Handoff:` li
    a description for the reader of the release, not for the author of the code). The entry goes into the “Unreleased” section
    until the version is confirmed. Without an entry (or a justified “not applicable”) the change is not `done`;
    the reviewer checks this like code.
+   After a merge or rebase, compare the sections of every changelog with the source branch, even without a conflict: after a version
+   release, an automatic merge can move new entries into an already released section. The entries of the change stand in a section not
+   yet released, and the sections of released versions stay as on the source branch.
 3. **Version — always propose and ask.** Present: the current version (from the source and file:line),
    the proposed new one with a justification (bug fix → patch; new backward-compatible feature → minor;
    a change breaking a contract/data → major; exceptions according to the project's scheme), the list of files that
