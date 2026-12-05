@@ -23,7 +23,7 @@ biegł. Sprawcą jest proces zewnętrzny (inna sesja, Dyspozytor, usługa watch)
 - Dowodem końcowym pełnego zestawu jest CI PR, które ma własny, czysty HOME.
 
 **Czego strażnik nie liczy:** metadanych katalogów pod `composed` (`cache/composed` na Windows), wpisów rejestru
-`composed/.projects.json` dla projektów spoza katalogu tymczasowego (`skillsync link` innej sesji nie powoduje porażki), plików
+`composed/.projects.json` dla projektów spoza katalogu tymczasowego (przepisanie ich przez `skillsync link` innej sesji nie powoduje porażki, ale utworzenie lub usunięcie composite tak), plików
 `FETCH_HEAD`, `.git/index`, `*.lock` i `gc.pid` w `.git` oraz tego, co zapisuje praca w dołączonym worktree (`worktrees/`,
 `objects/`, refy i logi gałęzi tam wyciągniętych). Commit w dołączonym worktree nie czerwieni; usunięcie lub przełączenie worktree
 z gałęzią, dodanie go na istniejącej gałęzi, rebase i `push -u` nadal mogą, więc reguła o `LEASE` obowiązuje. Pełna lista i cena:

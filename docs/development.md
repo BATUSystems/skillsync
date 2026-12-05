@@ -158,6 +158,7 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
   gdy `worktree add` lub `push -u` zmieni `config` oraz przy każdej zmianie porównywanego pliku (np. nowy tag, `fetch` refa innej gałęzi).
 - Rejestr `composed/.projects.json` jest porównywany **tylko we wpisach projektów spod katalogu tymczasowego** (`tempfile.gettempdir()`
   z chwili importu, po `resolve`); plik tymczasowy rejestru (`.projects.json.tmp-*`) jest pomijany, zły JSON liczy się jako pusty rejestr.
+  Tak samo traktowany jest rejestr zestawów pochodnych `composed/.projects.lang.json`.
   Rejestr jest rozpoznawany po miejscu pod `REAL_STATE_DIRS`, nie przez `composed_root()`, bo cleanup biegnie przy podstawionym środowisku.
 - Powód: `skillsync link` dowolnej innej sesji przepisuje rejestr i zmienia czas katalogu `composed`, co nie jest wyciekiem testu.
 - Cena: kontrola nie wykryje przejściowego zapisu pliku w katalogu pod `composed` (utworzony i usunięty, zmienia tylko czas katalogu) ani testu,
