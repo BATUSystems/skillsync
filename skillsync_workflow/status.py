@@ -17,7 +17,7 @@ import time
 import unicodedata
 import yaml
 
-from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, write_all
+from .common import WriteRefused, add_project_arguments, append_line, decode_text, file_lines, plan_section, read_project, redact, secrets_scope, write_all
 from .delivery_mode import delivery_info
 from . import boundary, oserrors
 from . import i18n
@@ -943,15 +943,16 @@ def _language_findings(root, manifest):
 
 
 def _cmd_status(args):
-    try:
-        root, manifest = read_project(args.path)
-        report, code = project_status(root, manifest), 0
-        report['findings'].extend(_language_findings(root, manifest))
-        report.update(_linkage_fields(root, manifest))
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(masked_report(report), ensure_ascii=False, indent=2))
-    return code
+    with secrets_scope():   # one run and exit: the environment secrets are read once, not once per masked string
+        try:
+            root, manifest = read_project(args.path)
+            report, code = project_status(root, manifest), 0
+            report['findings'].extend(_language_findings(root, manifest))
+            report.update(_linkage_fields(root, manifest))
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
+        print(json.dumps(masked_report(report), ensure_ascii=False, indent=2))
+        return code
 
 
 # `unarchive` of a plan with the `Porzucony:` line goes back to `approved` (`plan_status_transition` with the text of the plan).
