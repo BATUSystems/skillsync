@@ -108,6 +108,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- For developers: the counts of folded refusals of the status page audit belong to the server instance. A second server in the same
+  process could take over the count of an earlier one, which made a test fail from time to time. `dashboard serve` runs one such server in a
+  process and was not affected.
 - For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
 - For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
 - **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
