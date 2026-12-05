@@ -93,6 +93,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   by hashes kept under path, size and modification time, so after such a replacement a worktree with changed files could stay
   hidden for as long as the server ran. The hashes are now kept like the rows above (the same Windows limit).
 - **Status page: login fields.** The input fields of the sign-in form have a visible border in both light and dark themes (`--field-border`).
+- **Cockpit:** a redraw keeps the keyboard focus in the footer and on the links and buttons of the header facts; the selected
+  document has the accent bar like the other selected entries.
 
 ## [2.6.0] - 2026-12-05
 
