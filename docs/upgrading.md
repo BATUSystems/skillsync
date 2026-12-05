@@ -32,6 +32,92 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.6.0 → 2.7.0
+
+Zmiany niezgodne dotyczą Kokpitu (sesje, hasła, kontrakt dla hostów) i dwóch importów z rdzenia. Przeczytaj sekcję
+**Breaking** w `CHANGELOG.md`, potem wykonaj:
+
+1. **Zatrzymaj procesy na starym kodzie:** na Linuksie `skillsync-ctl stop` (w checkoucie repo), a serwery
+   `skillsync dashboard serve` i `skillsync prototype serve` przez `skillsync servers stop --all`.
+2. **Zainstaluj pakiet i warstwę core** (tag `v2.7.0`):
+   ```bash
+   uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.7.0
+   skillsync layers update core --ref v2.7.0
+   skillsync pull
+   ```
+   Warstwy `core` i `core-en` mają `core_min: 2.7.0`: najpierw zaktualizuj generator, potem warstwy.
+3. **Odśwież projekty:** `skillsync link <projekt>` (albo `skillsync link` bez ścieżki), żeby dostać nowe haki. W istniejących prototypach zaktualizuj silnik
+   (`sync` go nie rusza): `skillsync prototype migrate <projekt> <slug> --dry-run`, potem bez `--dry-run`. Od 2.6.0 zmieniły
+   się w nim komunikaty o haśle.
+4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
+   `skillsync prototype serve`, jeśli ich używasz. Sesje Claude Code uruchom od nowa, bo haki czytają przy starcie.
+
+### Konto `approver` loguje się do makiet (zmiana bezpieczeństwa)
+
+`prototype serve` i `dashboard serve --single-origin` przyjmują hasło konta z rolą `approver`. Sesja nie ma uprawnień `approver`,
+ale skrypty prototypów mogą przechwycić wpisane hasło, a nim da się dać zgody na Kokpicie. Jeśli nie chcesz tego ryzyka, trzymaj
+`approver` na osobnym koncie i nie wpisuj jego hasła na makietach. Po aktualizacji uruchom serwery od nowa; konto z hasłem do
+zmiany najpierw ustawia je na Kokpicie albo przez `skillsync prototype user passwd <projekt> <e-mail> --password-prompt`. Przed aktualizacją przeczytaj
+[security](security.md#hasło-approver-na-originie-makiet-przyjęte-ryzyko). Po cofnięciu aktualizacji zmień hasła kont `approver`, które wpisywano na makietach, i zakończ ich sesje
+(`skillsync prototype user logout <projekt> <e-mail>`).
+
+### Sesje Kokpitu nie wygasają
+
+Sesja `dashboard serve`, także konta z rolą `approver`, nie kończy się już z czasem ani z bezczynności i przeżywa restart
+serwera. `prototype serve` i `dashboard serve --single-origin` mają limity jak dotąd. Sesję kończy wylogowanie, zmiana
+hasła, usunięcie konta albo:
+
+```bash
+skillsync prototype user logout <projekt> <e-mail>
+```
+
+Jeśli strona słucha poza loopback albo z komputera korzystają inne osoby, przeczytaj przed aktualizacją przyjęte ryzyko:
+[security](security.md#trwałe-sesje-kokpitu).
+
+### Hasło może mieć jeden znak
+
+Nowe hasło musi być niepuste, także na koncie z rolą `approver` (było co najmniej 10 i 14 znaków). Dotyczy to Kokpitu,
+`prototype serve` i `skillsync prototype user`, bo plik kont jest wspólny. Istniejące hasła
+działają bez zmian. O siłę hasła dba teraz właściciel konta.
+
+### Hosty Kokpitu
+
+Dotyczy tylko programów, które kopiują assety skilla `dashboard` albo stylują renderer własnym CSS:
+
+- skopiuj nowe `dashboard-render.js` i `app.css`; przy własnym CSS przejmij wszystkie zmienione reguły `app.css`, bo układ
+  strony jest nowy (klasy i identyfikatory opisuje `library/skills/dashboard/SKILL.md`);
+- przy własnym katalogu tekstów dodaj 38 nowych kluczy `ui.*` (żaden nie zniknął): porównaj
+  `DashboardRenderer.defaultTexts` z wersją z 2.6.0. Brakujący klucz pokazuje wbudowany tekst polski;
+- skopiuj oba pliki opisów, `descriptions.json` i `descriptions.en.json`;
+- strona nie ma dymków ani sekcji „Pojęcia”; `hideTip()` można dalej wołać, nic nie robi;
+- opcja renderera `skipUnchanged: true` pomija rysowanie niezmienionego statusu. Jest opcjonalna; bez niej host rysuje
+  każdą aktualizację jak dotąd.
+
+### Usunięte nazwy w rdzeniu
+
+Dotyczy tylko własnego kodu w Pythonie, który importuje moduły rdzenia. `common.load_layer_project` i
+`common.as_layerset` już nie istnieją. Importuj je z nowego miejsca:
+
+```python
+from skillsync_workflow.project_context import load_layer_project, as_layerset
+```
+
+Stary import kończy się `ImportError`, a odczyt `common.<nazwa>` błędem `AttributeError`.
+
+### Cofnięcie do 2.6.0
+
+Zatrzymaj procesy jak w punkcie 1, zainstaluj tag `v2.6.0` i uruchom je ponownie:
+
+```bash
+uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.6.0
+skillsync layers update core --ref v2.6.0
+skillsync pull
+skillsync link <projekt>
+```
+ 2.6.0 trzyma sesje w pamięci i nie czyta katalogu
+`sessions/` obok pliku kont, więc wszyscy logują się od nowa. Usuń ten katalog w każdym projekcie: inaczej ponowna aktualizacja ożywi sesje,
+których w międzyczasie nic nie zakończyło.
+
 ## Przejście 2.5.0 → 2.6.0
 
 Zmiana granic modułów rdzenia nie zmienia zachowania, formatów, kodów wyjścia ani komunikatów. Przy aktualizacji trzeba zrobić
@@ -96,7 +182,7 @@ Nowe elementy w plikach to: `journal`, `retired` i `superseded_by` w `index.yaml
 
 ### Blokada „GO implement” dla planu o złym formacie (Breaking)
 
-`plan approve`, przycisk „GO implement” strony statusu, `approvals record` ze słowem „GO implement” i `readiness --plan` (plik z `docs/plans`)
+`plan approve`, przycisk „GO implement” Kokpitu, `approvals record` ze słowem „GO implement” i `readiness --plan` (plik z `docs/plans`)
 odmawiają planowi `draft`, który łamie reguły formatu F1–F6 (status z listy, linia `Przebieg:`, tabela kroków z `Id`, dokładnie jeden `## Progress`,
 niepuste `TESTY` i `Wersja i changelog`). Odmowa to `BLOCKED` (kod 2) z kodem `plan_format` i pełną listą naruszeń; plik i wpis zgody zostają bez zmian.
 Dotyczy to także szkicu `draft (czeka na GO implement)` i planu bez linii `Status:` albo ze słowem spoza listy. Plany `approved`, `in_progress`, `done` i `archived`
@@ -112,7 +198,7 @@ Starszy generator nie ma komend `plan new` i `plan check` i niczego nie blokuje;
 
 ### Język per maszyna
 
-Config maszyny ma nowy klucz najwyższego poziomu `language: pl|en` ([configuration](configuration.md#język-maszyny-language)). Z wartością `en` strona statusu, serwery
+Config maszyny ma nowy klucz najwyższego poziomu `language: pl|en` ([configuration](configuration.md#język-maszyny-language)). Z wartością `en` Kokpit, serwery
 i komunikaty są po angielsku, a `link` bierze angielskie skille, role i instrukcje z warstwy `core-en` z checkoutu rdzenia, bez `layers add` i `layers use`.
 Bez klucza dobór języka i warstw jest jak w 2.3.0; zmiany niżej oznaczone **(Breaking)** dotyczą także maszyn bez klucza.
 
@@ -206,7 +292,7 @@ w `.agents/skills/` i wykonaj `skillsync link`. Sam klucz `language` starsza wer
 
 ## Przejście 2.2.0 → 2.3.0
 
-Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsync milestone …` i `skillsync dashboard attach|detach`, polami milestone'ów w `status` i na stronie statusu. **Zmiana zachowania w MINOR** (sekcja **Breaking** w `CHANGELOG.md`): zakładki worktree na stronie statusu są dołączane jawnie.
+Wydanie jeszcze niewydane: MINOR z nowym skillem `milestone`, komendami `skillsync milestone …` i `skillsync dashboard attach|detach`, polami milestone'ów w `status` i na Kokpicie. **Zmiana zachowania w MINOR** (sekcja **Breaking** w `CHANGELOG.md`): zakładki worktree na Kokpicie są dołączane jawnie.
 
 ### Zakładki worktree dołączane jawnie
 
@@ -284,7 +370,7 @@ Kolejność aktualizacji, zanim ktokolwiek użyje słowa:
    o każdej kopii `prototype.js` starszej niż 2.2.0 (bez znacznika `data-proto-chat-offer`): taka strona nie pokaże oferty ani „(czat)”.
 3. **Człowiek ustawia `prototype.chat_acceptor`** w configu maszyny ([configuration](configuration.md#pozostałe-klucze)); konto musi być
    w pliku kont głównego checkoutu, z rolą `acceptor` albo `developer`. `doctor` pokazuje stan drogi: „ready” znaczy, że config maszyny ma `chat_acceptor`; konto, jego rolę i prawa pliku kont sprawdza dopiero `--chat`.
-4. Uruchom ponownie serwery prototypów i strony statusu (kod z chwili startu) i sesje Claude Code (świeży hak po `link`).
+4. Uruchom ponownie serwery prototypów i Kokpitu (kod z chwili startu) i sesje Claude Code (świeży hak po `link`).
 5. Dopiero wtedy pierwsze użycie słowa.
 
 Zespół, który nie chce tej drogi: `prototype.chat_accept: false` w manifeście. Odwrócenie: `chat_accept: false` i usunięcie
@@ -293,7 +379,7 @@ Zespół, który nie chce tej drogi: `prototype.chat_accept: false` w manifeści
 Pozostałe zmiany zachowania:
 
 - Argparse już nie wymaga `--by`: `accept` bez terminala kończy się `tty_required`, a przy terminalu bez `--by` JSON-em `BLOCKED` (exit 2) zamiast usage.
-- Strona statusu pokazuje jako autora akceptacji z terminala osobę z `who` (dotąd „agent”); nowe pola `acceptedVia` ([dashboard-contract](dashboard-contract.md#akcje-na-prototypach)) i `comments.acceptances` ([cli](cli.md#akceptacja-słowem-w-czacie-accept---offer-accept---chat)).
+- Kokpit pokazuje jako autora akceptacji z terminala osobę z `who` (dotąd „agent”); nowe pola `acceptedVia` ([dashboard-contract](dashboard-contract.md#akcje-na-prototypach)) i `comments.acceptances` ([cli](cli.md#akceptacja-słowem-w-czacie-accept---offer-accept---chat)).
 - `--offer` dopisuje `.skillsync/` do `.gitignore` projektu, gdy oferty nie ignoruje żaden wpis.
 - Hak `guard-commands.py` przy wszystkich przełącznikach `off` czyta wejście: niepoprawne daje notę `blad hooka` na stderr (exit 0) zamiast ciszy.
 - Reguła rdzenia i skille: agent uruchamia `prototype accept` tylko z `--offer` i z `--chat` po słowie użytkownika; sesja koordynująca nie daje
@@ -361,9 +447,9 @@ zasady motywu: [prototypes](prototypes.md#motyw).
    - Jeśli `<head>` nie ma linku `theme.css` (wzorzec: `<link rel="stylesheet" href="theme.css">` po `tokens.css`), dopisz go ręcznie. Bez niego `migrate` odmawia przed zapisem.
    - `skillsync prototype migrate <projekt> <slug>`: tworzy `app-theme.css` z nagłówkiem generatora i dopisuje `<link rel="stylesheet" href="app-theme.css">` zaraz po linku `theme.css`. Drugie uruchomienie niczego nie zmienia.
    - `skillsync prototype sync <projekt> --check`: PASS, jeśli nie ma innych rozbieżności.
-   - Akceptacje ekranów z pola `lost` są unieważnione. Ponowną akceptację daje człowiek (strona statusu albo `skillsync prototype accept` w terminalu).
+   - Akceptacje ekranów z pola `lost` są unieważnione. Ponowną akceptację daje człowiek (Kokpit albo `skillsync prototype accept` w terminalu).
 5. **Zmiany `dark_selectors`, `dark_media` i `map` też unieważniają akceptacje**, bo zmieniają `tokens.css`. Liczbę pokazuje `migrate --dry-run`. Sam `sync` jej nie liczy.
-6. **Restart procesów na starym kodzie:** `skillsync prototype serve` każdego projektu, strona statusu (`skillsync dashboard serve`), także na maszynie z pokazem (`skillsync prototype serve --demo`). Serwer trzyma kod z chwili startu.
+6. **Restart procesów na starym kodzie:** `skillsync prototype serve` każdego projektu, Kokpit (`skillsync dashboard serve`), także na maszynie z pokazem (`skillsync prototype serve --demo`). Serwer trzyma kod z chwili startu.
 7. **Widok pokazowy** (`serve --demo`) poda plik `app-theme.css` także projektowi bez klucza `app_css`, jeśli w prototypie leży plik o tej nazwie. To jedyny wyjątek od zasady „bez nowych kluczy nic się nie zmienia”: sprawdź, czy taki plik nie jest twoim plikiem, zanim włączysz pokaz.
 8. **Wycofanie (rollback) ręcznie.**
    - Usuń z manifestu klucze `dark_selectors`, `dark_media`, `map` i `app_css`, które chcesz wycofać.
@@ -385,7 +471,7 @@ Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: skille `agent-ru
 
 ## Przejście 2.0.1 → 2.0.2
 
-Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: na Windows odczyty plików prototypu ponawiają chwilową odmowę systemu przy podmianie pliku (listy i strona statusu, serwer prototypów, znacznik pytań w galerii); `plan-fresh` i ostrzeżenia o id kroków czytają `## Progress` także wtedy, gdy przed nim stoi `## Kroki` albo `## Steps`.
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: na Windows odczyty plików prototypu ponawiają chwilową odmowę systemu przy podmianie pliku (listy i Kokpit, serwer prototypów, znacznik pytań w galerii); `plan-fresh` i ostrzeżenia o id kroków czytają `## Progress` także wtedy, gdy przed nim stoi `## Kroki` albo `## Steps`.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.0.2` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.0.2`.
 2. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
@@ -399,12 +485,12 @@ potem szczegóły, tabela losu flag i kolejność kroków.
 
 | Nr | Zmiana | Kogo dotyczy | Co zrobić |
 |---|---|---|---|
-| 1 | Zgody ze strony statusu daje tylko zalogowana sesja konta z rolą `approver`; nie ma tokenu (`X-Approve-Token`, `#zgoda=`, `tokenId` w `/healthz`) ani portu zgód 5141 | każdy, kto zatwierdzał ze strony; skrypty i hosty wysyłające token | załóż konto `approver` (niżej), zaloguj się na stronie; usuń wysyłanie tokenu i adresy z `#zgoda=`; zatrzymaj stare serwery |
+| 1 | Zgody z Kokpitu daje tylko zalogowana sesja konta z rolą `approver`; nie ma tokenu (`X-Approve-Token`, `#zgoda=`, `tokenId` w `/healthz`) ani portu zgód 5141 | każdy, kto zatwierdzał ze strony; skrypty i hosty wysyłające token | załóż konto `approver` (niżej), zaloguj się na stronie; usuń wysyłanie tokenu i adresy z `#zgoda=`; zatrzymaj stare serwery |
 | 2 | Zgoda `CP` i `READY` niesie `branch`, `target`, `mode` i `base`; serwer z kilkoma zakładkami wymaga `tab` | własne klienty `POST /api/approve` | wysyłaj `branch`, `target`, `mode` i `base` (`delivery.base`) z pokazanej oferty (klucze muszą być w ciele, wartość może być `null`; brak klucza: 400; zmiana wartości: 409 `delivery_changed`) i `tab` (brak przy kilku zakładkach: 400); klient wysyła też nagłówki `X-Status-Board: 1`, `Sec-Fetch-Site: same-origin`, `Origin` równy adresowi strony, `Content-Type: application/json` i `X-Skillsync-CSRF` |
 | 3 | `dashboard serve --allow-proxy-headers` nie startuje; `--trust-proxy` bez listy proxy nie startuje (także w `prototype serve`) | serwer za odwrotnym proxy | zamień na `--trust-proxy --proxy-address ADRES` (proxy z TLS) |
 | 4 | `--approve-bind` i `--approve-host` bez portów są BLOCKED | skrypty i usługi uruchamiające stronę | usuń te flagi albo podaj `--approve-port M` (tryb dwóch gniazd); nasłuch i nazwy strony ustawiają `--read-bind` i `--read-host` |
 | 5 | Nowe sesje: inne ciasteczko (`SameSite=Strict`), zmiana hasła kończy sesje, sesja z `login-link` bez ról `approver`/`acceptor`/`developer`, hasło po HTTP z sieci nie działa (403 `secure_connection_required`), chyba że `--allow-plain-login`, które wpuszcza tylko konta `commenter` i `expert` | wszyscy użytkownicy serwera prototypów i strony | zaloguj się ponownie; do akceptacji i akcji deweloperskich loguj się hasłem, nie linkiem; z sieci użyj TLS: proxy z `--trust-proxy --proxy-address ADR`, które dodaje `X-Forwarded-For` i `X-Forwarded-Proto: https`, albo tunelu |
-| 6 | Konto z rolą `approver`: hasło od 14 znaków, wpisywane w terminalu (`--password-prompt`); logowanie tylko na origin strony statusu | zakładający konta | nadaj rolę poleceniem z `--password-prompt --confirm-mixed-fleet`; wszystkie maszyny używające tego pliku kont podnieś do 2.0.0 (starszy rdzeń odrzuci plik) |
+| 6 | Konto z rolą `approver`: hasło od 14 znaków, wpisywane w terminalu (`--password-prompt`); logowanie tylko na origin Kokpitu (od 2.7.0 także na originie prototypów, bez uprawnień `approver`: [Przejście 2.6.0 → 2.7.0](#przejście-260--270)) | zakładający konta | nadaj rolę poleceniem z `--password-prompt --confirm-mixed-fleet`; wszystkie maszyny używające tego pliku kont podnieś do 2.0.0 (starszy rdzeń odrzuci plik) |
 | 7 | Nowa definicja planu „porzuconego” i akcja `abandon` w `GET /api/history` (pole `restoreTo`) | hosty rysujące Historię; plany `approved` bez postępu | host traktuje nieznaną akcję jak brak akcji; plan, który ma zostać, wznów albo odznacz w nim krok (szczegóły niżej) |
 | 8 | Parametr operacji `delivery` o nazwie `pat` albo `pwd` (także członem nazwy: `github_pat`, w camelCase: `githubPat`) jest odrzucany | konfiguracje operacji `delivery` z takimi parametrami | usuń parametr z operacji; poświadczenie przekaż zmienną środowiskową |
 | 9 | `dashboard serve --prototype-port` to teraz port drugiego originu serwera strony, a nie port zewnętrznego serwera prototypów do sprawdzania; porty zakazane (w tym 4445) i 5141 są odrzucane, a `prototype.port` manifestu nie steruje zakładką startową | skrypty z `--prototype-port 4445` albo z portem działającego `prototype serve` | usuń flagę (domyślnie port strony plus 2) albo podaj wolny port spoza listy zakazanych; osobnego `prototype serve` obok strony nie potrzeba |
@@ -417,11 +503,11 @@ potem szczegóły, tabela losu flag i kolejność kroków.
 
 Co się zmienia:
 
-- **Zgody nie mają tokenu.** Nie ma nagłówka `X-Approve-Token`, adresu z `#zgoda=`, pola `tokenId` w `/healthz` ani gniazda zgód na porcie 5141. Zgodę (`GO plan`, `GO implement`, `CP`, `READY`) daje zalogowana sesja konta z rolą `approver` na stronie statusu, lokalnie albo przez TLS, bez drugiego hasła. Stary adres z tokenem przestaje działać, a klient, który wysyła token, dostaje odmowę.
+- **Zgody nie mają tokenu.** Nie ma nagłówka `X-Approve-Token`, adresu z `#zgoda=`, pola `tokenId` w `/healthz` ani gniazda zgód na porcie 5141. Zgodę (`GO plan`, `GO implement`, `CP`, `READY`) daje zalogowana sesja konta z rolą `approver` na Kokpicie, lokalnie albo przez TLS, bez drugiego hasła. Stary adres z tokenem przestaje działać, a klient, który wysyła token, dostaje odmowę.
 - **Jeden domyślny port: 5140.** `dashboard serve` bez flag portów otwiera jedno gniazdo strony (każdy interfejs; odczyt dla wszystkich, zgody przez sesję `approver`). Port 5141 nie jest już używany. Serwer starszej wersji zajmujący 5140 albo 5141 blokuje start (`legacy_server`): zatrzymaj go przed uruchomieniem nowego.
 - **Ponowne logowanie.** Sesje mają nową nazwę ciasteczka (zawiera rodzaj źródła i identyfikator serwera), `SameSite=Strict`, a każdy użytkownik loguje się ponownie na stronie. Zmiana hasła kończy wszystkie sesje konta.
 - **Konto `approver`:** hasło co najmniej 14 znaków, wpisywane w terminalu (`--password-prompt`). Bez tej flagi polecenie nadania roli kończy się błędem. Nadanie roli zmienia format pliku kont, więc starszy serwer lub rdzeń odrzuci cały plik: polecenie wymaga `--confirm-mixed-fleet`, a wycofanie to usunięcie roli.
-- **Sesja `approver`** wygasa po 2 h bez zapisu i najpóźniej po 12 h. Logowanie działa tylko na origin strony statusu (nie w `prototype serve` ani w samodzielnym pliku). Tam konto `approver` nie zmienia też hasła.
+- **Sesja `approver`** wygasa po 2 h bez zapisu i najpóźniej po 12 h. Logowanie działa tylko na origin Kokpitu (nie w `prototype serve` ani w samodzielnym pliku). Tam konto `approver` nie zmienia też hasła. Od 2.7.0 konto loguje się także na originie prototypów, ale bez uprawnień `approver` ([Przejście 2.6.0 → 2.7.0](#przejście-260--270)).
 - **Zgoda `CP` i `READY` niesie `branch`, `target`, `mode` i `base`** (`delivery.base`) z ekranu. Gdy wartości się zmieniły, zgoda jest odrzucana (409 `delivery_changed`); brak któregokolwiek klucza w ciele to 400 (wartość może być `null`). Serwer z więcej niż jedną zakładką worktree odrzuca zgodę bez pola `tab` (400).
 - **Audyt:** każda zgoda trafia do `.skillsync/prototype/run/audit.jsonl` (konto, źródło, słowo, ścieżka, sha); odmowy też, ale powtarzane są składane i ograniczane na źródło (`suppressed`). Zgoda, której wiersza audytu nie da się zapisać, nie jest zapisana (503 `audit_unavailable`).
 - **Wpisy `approvals.jsonl`** dostają pola `by`, `role` i `session`. Anonimowy czytelnik `/api/status` widzi tylko `word`, `at`, `sha`, `source`, `target` i `planState`.
@@ -434,8 +520,8 @@ Co się zmienia:
 Jak człowiek zakłada konto `approver` (z katalogu projektu):
 
 1. `skillsync prototype user add <projekt> <e-mail> --role approver --password-prompt --confirm-mixed-fleet` (`<projekt>` to katalog projektu, argument pozycyjny; hasło co najmniej 14 znaków wpisane w terminalu, bez terminala polecenie kończy się błędem; w `--role` można dać kilka ról po przecinku; gdy pseudonim z adresu jest zajęty, dodaj `--account PSEUDONIM`).
-2. Dla istniejącego konta: `skillsync prototype user roles <projekt> <e-mail> --role approver --password-prompt --confirm-mixed-fleet` (hasło zostaje zastąpione, a konto dostaje obowiązkową zmianę hasła). Do tej zmiany każde żądanie zapisu tego konta, także zgoda, dostaje 403 `password_change_required`: zmień hasło na stronie statusu (co najmniej 14 znaków), potem zgody działają.
-3. Zaloguj się na stronie statusu (`http://127.0.0.1:5140/`, lokalnie) tym kontem i zatwierdzaj z przycisków. Nie przekazuj hasła przez argumenty polecenia ani w czacie.
+2. Dla istniejącego konta: `skillsync prototype user roles <projekt> <e-mail> --role approver --password-prompt --confirm-mixed-fleet` (hasło zostaje zastąpione, a konto dostaje obowiązkową zmianę hasła). Do tej zmiany każde żądanie zapisu tego konta, także zgoda, dostaje 403 `password_change_required`: zmień hasło na Kokpicie (co najmniej 14 znaków), potem zgody działają.
+3. Zaloguj się na Kokpicie (`http://127.0.0.1:5140/`, lokalnie) tym kontem i zatwierdzaj z przycisków. Nie przekazuj hasła przez argumenty polecenia ani w czacie.
 
 Tabela losu flag `dashboard serve` (zgodnie z parserem i `dashboard_ports.resolve`):
 
@@ -475,7 +561,7 @@ Kroki:
 
 ## Przejście 1.20.1 → 1.21.0
 
-Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe: GitLab (gitlab.com, ssh i https, także podgrupy): strona statusu pokazuje odnośnik repozytorium i gałęzi, a skill `pr-run` prowadzi merge request przez `glab` (draft, komentarz, ready, stan). Komend `glab` nie próbowano na żywo. Granica commitu podumysłu przepuszcza z `glab mr` tylko odczyt (`view`, `show`, `list`, `ls`, `diff`), a hook odmawia w każdej sesji zapisu `glab`, którego tekst ma quick action GitLaba (linia od `/słowo`). Pole `git.remote.host` statusu może mieć wartość `gitlab`; host strony statusu, który je czyta, nie powinien traktować każdej innej wartości jako GitHuba.
+Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe: GitLab (gitlab.com, ssh i https, także podgrupy): Kokpit pokazuje odnośnik repozytorium i gałęzi, a skill `pr-run` prowadzi merge request przez `glab` (draft, komentarz, ready, stan). Komend `glab` nie próbowano na żywo. Granica commitu podumysłu przepuszcza z `glab mr` tylko odczyt (`view`, `show`, `list`, `ls`, `diff`), a hook odmawia w każdej sesji zapisu `glab`, którego tekst ma quick action GitLaba (linia od `/słowo`). Pole `git.remote.host` statusu może mieć wartość `gitlab`; host Kokpitu, który je czyta, nie powinien traktować każdej innej wartości jako GitHuba.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.21.0` (na Windows najpierw zatrzymaj działające procesy skillsync, np. `skillsync servers stop --all`), potem `skillsync layers update core --ref v1.21.0`.
 2. `skillsync link` w projektach: nowa wersja hooka `guard-commands.py` i skilli (w trybie symlinków skille odświeżają się same).
@@ -483,7 +569,7 @@ Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe: GitLab (gitlab.com, ss
 
 ## Przejście 1.20.0 → 1.20.1
 
-Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: `skillsync servers stop` dla serwera strony statusu z dwoma gniazdami (domyślne `dashboard serve`) wysyła jeden sygnał i podaje ten sam wynik dla obu portów; wcześniej drugi port bywał raportowany jako `refused` (kod 2), mimo że serwer się zatrzymał.
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: `skillsync servers stop` dla serwera Kokpitu z dwoma gniazdami (domyślne `dashboard serve`) wysyła jeden sygnał i podaje ten sam wynik dla obu portów; wcześniej drugi port bywał raportowany jako `refused` (kod 2), mimo że serwer się zatrzymał.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.20.1` (na Windows najpierw zatrzymaj działające procesy skillsync; przy aktualizacji z 1.20.0 `skillsync servers stop --all` może jeszcze zwrócić kod 2 dla serwera z dwoma gniazdami, więc sprawdź `skillsync servers list`), potem `skillsync layers update core --ref v1.20.1`.
 2. Poza tym nic nie trzeba zmieniać.
@@ -506,7 +592,7 @@ Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe: `db_snapshot.py verify
 
 ## Przejście 1.17.0 → 1.18.0
 
-Wydanie MINOR: jeden serwer strony statusu na projekt git z zakładkami worktree i zakładką „Historia”. `schema: 1` JSON-a statusu bez zmian; dochodzą pola opcjonalne i nowe trasy, a zmienia się zachowanie `dashboard serve` i `dashboard url` (niżej).
+Wydanie MINOR: jeden serwer Kokpitu na projekt git z zakładkami worktree i zakładką „Historia”. `schema: 1` JSON-a statusu bez zmian; dochodzą pola opcjonalne i nowe trasy, a zmienia się zachowanie `dashboard serve` i `dashboard url` (niżej).
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.18.0` (na Windows najpierw zatrzymaj działające serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v1.18.0`.
 2. **Zatrzymaj i uruchom ponownie `skillsync dashboard serve`.** Działający serwer trzyma kod z chwili startu: bez restartu nie ma zakładek, a strona nie dostaje nowego renderera. Adresy z tokenem sprzed restartu i tak przestają działać (token żyje do końca procesu).
@@ -527,7 +613,7 @@ Zmiany widoczne:
 
 ## Przejście 1.16.1 → 1.17.0
 
-Wydanie MINOR (sekcja **Breaking** to „None.”). Strona statusu: zakładka „Pytania” ma dwie grupy (pytania do realizacji i do eksperta), a nagłówek pokazuje tryb dostarczania. Nowy skill `feature-explainer`. Hak Stop i `skillsync doctor` nie zgłaszają już planu `done`, którego przebieg prowadzono w innym checkoucie. `ui-verify` czeka na obrazy `loading=lazy` przed pomiarem kontrastu. Do tego `skillsync test-run` rozpoznaje `vstest.console` (także `cmd /c "vstest.console.exe …"`), czyta TRX z miejsc podanych w poleceniu (`/ResultsDirectory`, `/Logger:trx;LogFileName=`), a bez TRX liczby z bloku podsumowania konsoli (EN i PL); hak `guard-tests` zna ten program. **Nowa wartość pola `tool` w zdarzeniach testów: `vstest`** (bieg `vstest.console` wcześniej miał `unknown`). Konsument, który czyta zdarzenia testów (własny skrypt, raport, strona statusu spoza rdzenia), musi tę wartość znać albo traktować nieznane wartości `tool` jako opaque. Kody wyjścia i flagi `test-run` bez zmian.
+Wydanie MINOR (sekcja **Breaking** to „None.”). Kokpit: zakładka „Pytania” ma dwie grupy (pytania do realizacji i do eksperta), a nagłówek pokazuje tryb dostarczania. Nowy skill `feature-explainer`. Hak Stop i `skillsync doctor` nie zgłaszają już planu `done`, którego przebieg prowadzono w innym checkoucie. `ui-verify` czeka na obrazy `loading=lazy` przed pomiarem kontrastu. Do tego `skillsync test-run` rozpoznaje `vstest.console` (także `cmd /c "vstest.console.exe …"`), czyta TRX z miejsc podanych w poleceniu (`/ResultsDirectory`, `/Logger:trx;LogFileName=`), a bez TRX liczby z bloku podsumowania konsoli (EN i PL); hak `guard-tests` zna ten program. **Nowa wartość pola `tool` w zdarzeniach testów: `vstest`** (bieg `vstest.console` wcześniej miał `unknown`). Konsument, który czyta zdarzenia testów (własny skrypt, raport, strona statusu spoza rdzenia), musi tę wartość znać albo traktować nieznane wartości `tool` jako opaque. Kody wyjścia i flagi `test-run` bez zmian.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.17.0` (na Windows najpierw zatrzymaj działające procesy skillsync), potem `skillsync layers update core --ref v1.17.0`.
 2. `skillsync link` w projektach, żeby hak `guard-tests` dostał regułę `vstest`, a hak Stop (`check-closure.py`) nową regułę zamknięcia (w trybie dowiązań odświeżają się same).
@@ -536,7 +622,7 @@ Wydanie MINOR (sekcja **Breaking** to „None.”). Strona statusu: zakładka �
 
 ## Przejście 1.16.0 → 1.16.1
 
-Wydanie poprawkowe (PATCH, sekcja **Breaking** to „None.”): sekcja „Biegi podumysłów” na stronie statusu pokazuje domyślnie trwające biegi, zakończone są za przełącznikiem, a raport otwiera kliknięcie nazwy biegu; ścieżka konfiguracji maszyny jest czytana przy każdym użyciu; na Windows nowa próba `test-run` znosi przejściowy `PermissionError`; teksty skilli `workflow`, `test-env` i `feature`.
+Wydanie poprawkowe (PATCH, sekcja **Breaking** to „None.”): sekcja „Biegi podumysłów” na Kokpicie pokazuje domyślnie trwające biegi, zakończone są za przełącznikiem, a raport otwiera kliknięcie nazwy biegu; ścieżka konfiguracji maszyny jest czytana przy każdym użyciu; na Windows nowa próba `test-run` znosi przejściowy `PermissionError`; teksty skilli `workflow`, `test-env` i `feature`.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.16.1` (na Windows najpierw zatrzymaj działające procesy skillsync), potem `skillsync layers update core --ref v1.16.1`.
 2. Restart `skillsync dashboard serve`, żeby strona dostała nowy renderer. W trybie kopii (bez dowiązań) `skillsync link` w projektach odświeża skopiowane skille.
@@ -554,7 +640,7 @@ Wydanie MINOR.
    - **Co zrobić:** nic obowiązkowego. Skrypt, który parsuje polski tekst `--help`, trzeba dostosować; flagi, wartości domyślne, `choices`, kody wyjścia i formaty raportów nie zmieniły się.
    - **Dla współtwórców rdzenia:** nowa komenda albo flaga musi mieć `help`, `description`, wpis klasy kodów wyjścia w `skillsync_workflow/cli_help.py` i opis w `docs/cli.md`; pilnuje tego `tests/test_skillsync_cli_help_guard.py` (zasady w `docs/development.md`).
 
-3. **Ostrzeżenia o id kroków, których parser nie rozpoznaje (zmiana widoczna, tylko ostrzeżenia).** `skillsync plan-fresh` zgłasza informacyjnie zapisy, które strona statusu i `plan-fresh` dotąd pomijały po cichu: krok planu bez czytelnego id (`- [ ] FT.1`), element `w toku:`/`zrobione:` bez id na początku (`review R1`) i id spoza planu (`K2`, `O113`). `skillsync doctor` pokazuje je jako ostrzeżenie (jedno na kod i plan `in_progress`), a `skillsync readiness <plan>` jako wpis w `warnings`; każde z podpowiedzią poprawnego zapisu. Do instrukcji checkpointów (`feature`, `measurement.md`) doszło zdanie: rundy jako `(R1)` albo `runda 1`, skróty O/K/S w nawiasach, id `FT1` albo `FT-1`.
+3. **Ostrzeżenia o id kroków, których parser nie rozpoznaje (zmiana widoczna, tylko ostrzeżenia).** `skillsync plan-fresh` zgłasza informacyjnie zapisy, które Kokpit i `plan-fresh` dotąd pomijały po cichu: krok planu bez czytelnego id (`- [ ] FT.1`), element `w toku:`/`zrobione:` bez id na początku (`review R1`) i id spoza planu (`K2`, `O113`). `skillsync doctor` pokazuje je jako ostrzeżenie (jedno na kod i plan `in_progress`), a `skillsync readiness <plan>` jako wpis w `warnings`; każde z podpowiedzią poprawnego zapisu. Do instrukcji checkpointów (`feature`, `measurement.md`) doszło zdanie: rundy jako `(R1)` albo `runda 1`, skróty O/K/S w nawiasach, id `FT1` albo `FT-1`.
    - **Co zrobić:** nic obowiązkowego. Kody wyjścia, `status` i hak Stop bez zmian; `skillsync layers update core --ref v1.16.0` dostarcza nowy tekst instrukcji.
    - **Co sprawdzić:** gdy `doctor` zgłasza ostrzeżenie, popraw zapis w planie albo checkpoincie według podpowiedzi; wzorzec id kroku (`STEP_ID`) się nie zmienił.
 
@@ -567,9 +653,9 @@ Wydanie poprawkowe (PATCH, sekcja **Breaking** to „None.”): uzupełniona dok
 
 ## Przejście 1.14.1 → 1.15.0
 
-Wydanie MINOR z dwoma wpisami **Breaking**: zaostrzenie `prototype sync --check` (D-7, decyzja właściciela: zmiana wyniku, więc nie PATCH) i twardsze limity PNG w `ui-verify`. Najważniejsze nowości: biegi podumysłów i rundy review na stronie statusu (N16, polecenia `agent-run` i `review-round`), koniec szacunku przy kroku z odliczaniem i porównaniem szacunków z rzeczywistością (ETA), automatyczne pilnowanie planu i liczby podumysłów (AUTOKEEP: `resources`, `plan-fresh` i hooki Claude Code) oraz ostrzeżenie o niezlinkowanych skillach. Dodatkowo plik-znacznik karty dla `skillsync feedback`, przycisk zgody FEEDBACK na stronie statusu, `db_snapshot.py prune` i `restore --move`, poprawki poza CLI i zmiany tekstu skilli. **Krok obowiązkowy po aktualizacji: `skillsync link` w każdym projekcie z skillem `feature` (pkt 1), bo dopiero on zapisuje nowe wpisy hooków.** Szczegóły: `CHANGELOG.md`, sekcje **Breaking** i **Security**.
+Wydanie MINOR z dwoma wpisami **Breaking**: zaostrzenie `prototype sync --check` (D-7, decyzja właściciela: zmiana wyniku, więc nie PATCH) i twardsze limity PNG w `ui-verify`. Najważniejsze nowości: biegi podumysłów i rundy review na Kokpicie (N16, polecenia `agent-run` i `review-round`), koniec szacunku przy kroku z odliczaniem i porównaniem szacunków z rzeczywistością (ETA), automatyczne pilnowanie planu i liczby podumysłów (AUTOKEEP: `resources`, `plan-fresh` i hooki Claude Code) oraz ostrzeżenie o niezlinkowanych skillach. Dodatkowo plik-znacznik karty dla `skillsync feedback`, przycisk zgody FEEDBACK na Kokpicie, `db_snapshot.py prune` i `restore --move`, poprawki poza CLI i zmiany tekstu skilli. **Krok obowiązkowy po aktualizacji: `skillsync link` w każdym projekcie z skillem `feature` (pkt 1), bo dopiero on zapisuje nowe wpisy hooków.** Szczegóły: `CHANGELOG.md`, sekcje **Breaking** i **Security**.
 
-1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.15.0`, potem `skillsync layers update core --ref v1.15.0` i `skillsync link` w projektach. **To `link` jest obowiązkowe w każdym projekcie ze skillem `feature` (zob. pkt 14):** dopiero ono zapisuje w `.claude/settings.local.json` nowe wpisy hooków (Stop z `--cli` i PostToolUse dla `Agent|Task`) i kopiuje zaktualizowane skrypty hooków. Potem restart tego, co działa na starym kodzie: `skillsync dashboard serve` (strona statusu z N16 i ETA wymaga nowego serwera i odświeżonych zasobów) oraz `skillsync-ctl restart` tam, gdzie działa usługa `watch`. Na Windows zatrzymaj najpierw działające procesy skillsync (`dashboard serve`, `prototype serve`, `watch`): trzymają pliki zainstalowanego narzędzia i `uv tool install --force` zostawia wtedy `skillsync` bez modułu (`ModuleNotFoundError: skillsync_workflow`); zob. `docs/installation.md`, sekcja Aktualizacja.
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.15.0`, potem `skillsync layers update core --ref v1.15.0` i `skillsync link` w projektach. **To `link` jest obowiązkowe w każdym projekcie ze skillem `feature` (zob. pkt 14):** dopiero ono zapisuje w `.claude/settings.local.json` nowe wpisy hooków (Stop z `--cli` i PostToolUse dla `Agent|Task`) i kopiuje zaktualizowane skrypty hooków. Potem restart tego, co działa na starym kodzie: `skillsync dashboard serve` (Kokpit z N16 i ETA wymaga nowego serwera i odświeżonych zasobów) oraz `skillsync-ctl restart` tam, gdzie działa usługa `watch`. Na Windows zatrzymaj najpierw działające procesy skillsync (`dashboard serve`, `prototype serve`, `watch`): trzymają pliki zainstalowanego narzędzia i `uv tool install --force` zostawia wtedy `skillsync` bez modułu (`ModuleNotFoundError: skillsync_workflow`); zob. `docs/installation.md`, sekcja Aktualizacja.
 2. **`prototype sync --check` ostrzejsze (Breaking, D-7).** Token z `assets/theme/required-tokens.txt` liczy się jako zdefiniowany, gdy definiuje go JASNY blok (`:root`, `@theme`, `@theme inline`, także w `@layer`) w `tokens.css`; token zdefiniowany tylko w bloku ciemnym (`.dark`, `[data-theme="dark"]`, `@media (prefers-color-scheme: dark)`) jest brakujący. Dotąd takie tokeny przechodziły po cichu. W `theme.css` projektu wystarczy definicja w dowolnym bloku poza ciemnym (hak klasy, np. `.theme-hook { --x: 1; }`).
    - **Co sprawdzić:** w każdym projekcie z prototypami `skillsync prototype sync --check` (kod 1 i pole `missing` z listą tokenów oraz ostrzeżenie `Missing required tokens` przy `init`, `sync`, `migrate`). Dotknięty może być tylko projekt, w którym warstwa albo `--assets` zastępuje `theme/default.css` lub `theme/required-tokens.txt`: motyw domyślny rdzenia definiuje wszystkie 59 wymaganych tokenów w jasnym `:root`, więc projekt, który go używa, nie jest dotknięty (także z własnym `tokens_from`).
    - **Jak naprawić:** dopisz brakujący token w jasnym bloku pliku wskazanego w `prototype.theme.tokens_from` (np. `:root { --nazwa: wartość; }`; ciemny wariant zostaje w `.dark` albo `[data-theme="dark"]`) albo w dowolnym bloku poza ciemnym w `theme.css` projektu, potem `skillsync prototype sync` i ponownie `sync --check` (oczekiwane `PASS`). Warstwa organizacji z własną kopią motywu: zaktualizuj kopię, a kontrola `theme_check.py` rdzenia ma to samo znaczenie.
@@ -579,10 +665,10 @@ Wydanie MINOR z dwoma wpisami **Breaking**: zaostrzenie `prototype sync --check`
 6. Poprawki bez kroków po stronie użytkownika: strażnik `tests/test_skillsync_upgrading_headings.py` (nagłówki `## Przejście …` unikalne i sekcja dla bieżącej wersji istnieje; po podbiciu wersji generatora wymaga sekcji przejścia) oraz wpis w skillu `agent-runtime-pitfalls` o commicie dopiero po zakończeniu podumysłu, także w tle.
 7. **`db_snapshot.py prune` (nowość, `test-env`, opcjonalne).** Nowe, ręczne podpolecenie czyszczące stare kopie z lokalnego katalogu migawek: `python3 <skill>/scripts/db_snapshot.py prune --database <baza> --confirm <baza> [--label E] [--keep N] [--older-than-days D] [--dir K] [--dry-run] [--json]`. To jedyne miejsce w narzędziu, które trwale usuwa pliki, i tylko własne: zwykły plik `.bak` o nazwie nadanej przez narzędzie z lokalnym sidecarem (`remote: false`) zgodnym z nazwą, etykietą, rozmiarem i `created_utc`; obcy plik, `.bak` bez sidecara, sidecar kopii zdalnej, dowiązanie czy katalog są pomijane z powodem i nigdy usuwane. Na parę (baza, etykieta) zostaje najnowszych N (`--keep`, domyślnie 5, dla `pre-restore` 3), `--older-than-days` zawęża (AND), nic młodszego niż godzina nie jest ruszane, `.bak` znika przed sidecarem. `--confirm <baza>` jest wymagane także z `--dry-run`. **Co zrobić:** najpierw `--dry-run` (kod 3, lista tego, co zostałoby usunięte), potem to samo bez `--dry-run`. Kody wyjścia własne: 1 po usunięciu i późniejszym błędzie albo przerwaniu, 2 gdy nic nie usunięto (katalog bez zmian), 3 dla `--dry-run`. `backup` i `restore` bez zmian i nadal niczego nie usuwają. Zachowanie sprawdzone testami (w pamięci i na prawdziwym katalogu); nie na blokadach plików Windows ani na kopiach z konta usługi SQL.
 8. **Ostrzeżenie o niezlinkowanych skillach (nowość, bez kroków obowiązkowych).** Skille z manifestu nie są w gicie, więc świeży klon albo `git worktree add` ich nie ma, dopóki nie uruchomisz `skillsync link <katalog>`. Teraz mówią to wprost: `doctor` zwraca jeden zbiorczy błąd na host (claude, codex, copilot), `route` i `status --json` dodają pola `linkage` i `linkageNote` (tylko gdy coś nie jest zlinkowane), hak `session-context` dopisuje jedną linię o skillach claude (hak instaluje `link`, więc świeży klon go nie ma), a każde inne polecenie uruchomione w takim projekcie wypisuje jeden wiersz `skillsync: Skills from the manifest are not linked …` na **stderr** (stdout, `--json` i kody wyjścia bez zmian; pomijane dla `link`, `pull`, `watch`, `doctor`, `route`, `status` i wywołań z `--json`). **Co zrobić:** nic, jeśli skille są zlinkowane; w przeciwnym razie `skillsync link <katalog>`. Skrypt, który łączy stderr ze stdout (`2>&1`) i nie przewiduje dodatkowego wiersza, wyłącz zmienną `SKILLSYNC_NO_LINK_NOTICE=1`. Projekt zlinkowany płaci tylko odczyt manifestu i kilka `stat`. Szczegóły: `docs/cli.md`.
-9. **Przycisk zgody FEEDBACK na stronie statusu (nowość, opcjonalne).** Sekcja „Zgłoszenia do warstw” pokazuje szkice `skillsync feedback` z dokładną treścią, która poszłaby do trackera (cel, tryb, tytuł, tagi, treść, wynik skanu wycieków, `sha12`), a przycisk „Daj zgodę na wysyłkę” zapisuje zgodę (`source: dashboard` w `.skillsync/feedback/approvals.jsonl`); niczego nie wysyła, wysyła nadal `feedback send` w sesji głównej. Nowa trasa `POST /api/feedback-approve` (te same kontrole co `/api/approve`; przy wyłączonych zgodach 403) i polecenie `skillsync feedback wait F<n>` (tylko odczyt: 0 przy ważnej zgodzie, 3 po limicie czasu). Klucz `feedback` w statusie jest addytywny. Bez kroków obowiązkowych; instancję `dashboard serve` uruchom ponownie, by dostać nową trasę.
+9. **Przycisk zgody FEEDBACK na Kokpicie (nowość, opcjonalne).** Sekcja „Zgłoszenia do warstw” pokazuje szkice `skillsync feedback` z dokładną treścią, która poszłaby do trackera (cel, tryb, tytuł, tagi, treść, wynik skanu wycieków, `sha12`), a przycisk „Daj zgodę na wysyłkę” zapisuje zgodę (`source: dashboard` w `.skillsync/feedback/approvals.jsonl`); niczego nie wysyła, wysyła nadal `feedback send` w sesji głównej. Nowa trasa `POST /api/feedback-approve` (te same kontrole co `/api/approve`; przy wyłączonych zgodach 403) i polecenie `skillsync feedback wait F<n>` (tylko odczyt: 0 przy ważnej zgodzie, 3 po limicie czasu). Klucz `feedback` w statusie jest addytywny. Bez kroków obowiązkowych; instancję `dashboard serve` uruchom ponownie, by dostać nową trasę.
 10. **`db_snapshot.py restore --move none|existing|new` (nowość, `test-env`, opcjonalne).** Tryb domyślny `none` działa bez zmian (te same kontrole i ta sama paczka poleceń). `--move existing` odtwarza kopię nad istniejącą bazą na jej bieżące pliki; `--move new` tworzy bazę, której nie ma (bez `REPLACE` i bez kopii bezpieczeństwa, istniejąca baza jest odmowa), a pliki trafiają do `--move-dir` (istniejący katalog poza repozytorium, tylko znaki z białej listy ASCII; narzędzie go nie tworzy) albo do domyślnych ścieżek danych i logu silnika. Kopia z innej maszyny wymaga `--allow-machine-mismatch` (oraz `--allow-missing-sidecar` tylko gdy `--server` różni się od zapisanego w pliku pomocniczym); zalecany `--sha256` przy `backup`. Wynik `new` ma `created: true` i `undo_note` z ręcznym `DROP DATABASE` (narzędzie go nie wykonuje). Podpowiedź `SET MULTI_USER` po nieudanym kroku pojawia się teraz także w trybie `none`. Granice (NOT_RUN, niezweryfikowane): LocalDB innego użytkownika, login ograniczony, TDE i nowszy silnik, obce pliki w katalogu docelowym, baza w RESTORING po nieudanym `new`, kopie konta usługi SQL, kopia tej samej bazy po przeniesieniu plików; fakty o silniku pochodzą z sond na LocalDB 2019, test nowego kodu na żywo (K8) przeszedł na LocalDB 2019.
-11. **Biegi podumysłów i rundy review (nowość N16, opcjonalne dla użytkownika, zmiana procedury sesji).** Nowe polecenia: `skillsync agent-run start|eta|end` zapisuje `.skillsync/runs/<run-id>/agents.jsonl` (bieg podumysłu, termin, koniec), a `skillsync review-round start|freeze --kind spec|plan|code [--step S]` otwiera rundę review i zapisuje jej raport jako `<profil>-review-N.md` (nigdy nie nadpisuje; wynik z `--result` albo z linii `Wynik:`). Skill `feature` nakazuje teraz orkiestratorowi zapisywać każdą rundę review od razu po wyniku, bo strona liczy `Review ×N` z tych plików (sesje przestały je zapisywać). Strona statusu ma opcjonalne pole `agents` (`show` i `GET /api/status`, addytywne, `schema: 1` bez zmian; brak dziennika = brak pola), sekcję „Biegi podumysłów” i zieloną pulsującą kropkę na etykiecie `Review ×N` w trakcie rundy; `dashboard metrics` daje surowe wiersze biegów (`agents[]`). `status --json` ma `plans[].reviewRounds: {missing: ["spec"]}`, a `doctor` uwagę `info`, gdy plan aktu I (`approved` albo `in_progress`, ze `Spec:` i `Spec-sha:`) nie ma żadnego zapisu przeglądu speca; to nigdy błąd i nie zmienia kodów wyjścia ani `needsHuman`.
-   - **Co zrobić:** nic obowiązkowego. Konsument JSON-u strony statusu przyjmuje nowe opcjonalne pola (`agents`, `plans[].reviewRounds`). Wtyczka kopiująca renderer (np. Skippster) kopiuje też nowy `dashboard-render.js` i `app.css`; starszy renderer pomija nowe pola.
+11. **Biegi podumysłów i rundy review (nowość N16, opcjonalne dla użytkownika, zmiana procedury sesji).** Nowe polecenia: `skillsync agent-run start|eta|end` zapisuje `.skillsync/runs/<run-id>/agents.jsonl` (bieg podumysłu, termin, koniec), a `skillsync review-round start|freeze --kind spec|plan|code [--step S]` otwiera rundę review i zapisuje jej raport jako `<profil>-review-N.md` (nigdy nie nadpisuje; wynik z `--result` albo z linii `Wynik:`). Skill `feature` nakazuje teraz orkiestratorowi zapisywać każdą rundę review od razu po wyniku, bo strona liczy `Review ×N` z tych plików (sesje przestały je zapisywać). Kokpit ma opcjonalne pole `agents` (`show` i `GET /api/status`, addytywne, `schema: 1` bez zmian; brak dziennika = brak pola), sekcję „Biegi podumysłów” i zieloną pulsującą kropkę na etykiecie `Review ×N` w trakcie rundy; `dashboard metrics` daje surowe wiersze biegów (`agents[]`). `status --json` ma `plans[].reviewRounds: {missing: ["spec"]}`, a `doctor` uwagę `info`, gdy plan aktu I (`approved` albo `in_progress`, ze `Spec:` i `Spec-sha:`) nie ma żadnego zapisu przeglądu speca; to nigdy błąd i nie zmienia kodów wyjścia ani `needsHuman`.
+   - **Co zrobić:** nic obowiązkowego. Konsument JSON-u Kokpitu przyjmuje nowe opcjonalne pola (`agents`, `plans[].reviewRounds`). Wtyczka kopiująca renderer (np. Skippster) kopiuje też nowy `dashboard-render.js` i `app.css`; starszy renderer pomija nowe pola.
 12. **Szacunek końca (nowość ETA, opcjonalne dla użytkownika, zmiana procedury sesji).** Strona pokazuje „<operacja>: koniec ok. HH:MM” z żywym odliczaniem („zostało MM:SS”, po terminie „przekroczono o …”) w kafelku aktywnego aktu i przy aktywnym kroku; powiadomienie w postaci paska (toast) już się nie pojawia. Szacunek z krokami (`w toku: F1.2; eta: …`) przechodzi przez linie `czeka:` i przesuwa termin o czas czekania na użytkownika; czekanie na CI albo zasób zapisuj `czeka: … (kto: agent)`, wtedy się nie liczy. `eta` ma nowe pola (`steps`, `paused`, `shiftSeconds`, `untilOriginalIso`, przesunięte `untilIso`), a nowe opcjonalne pole `estimates[]` (także w `dashboard metrics` z `estimateTotals`) porównuje serie szacunków z rzeczywistym czasem: opóźnienie z powodu czekania na użytkownika nie jest błędem szacunku. Retrospektywa ma nowy sygnał `estimate-error` (wyzwalacz 8; seria spóźniona o co najmniej 10 minut albo za duża o co najmniej 10 minut i 30%), a „Wynik” planu ma linię „Szacunki:”. Nowe zasady linii `eta:` i `czeka:` (po reakcji użytkownika pierwsza linia może być bez `eta:`, od drugiej powtarzaj `eta:` z tym samym terminem; rozbieżność ponad 10 minut zgłoś przy `zrobione:`) są w `measurement.md`.
    - **Co zrobić:** nic obowiązkowego. Konsument JSON-u przyjmuje nowe pola `eta` i `estimates`. Renderer starszy niż 1.15.0 pokazuje powiadomienie (toast) z `until`/`untilIso` (po przesunięciu terminu liczy „przekroczono” od nowego terminu, ale pokazuje starą godzinę).
 13. **Automatyczne pilnowanie planu i podumysłów (nowość AUTOKEEP, `skillsync resources`, `skillsync plan-fresh`).** `skillsync resources [ścieżka] [--json] [--max N]` czyta otwarte biegi podumysłów, obciążenie i dostępną pamięć maszyny i podaje, ile podumysłów jeszcze się zmieści (`allowed`, limit 5). `skillsync plan-fresh [ścieżka] [--json]` porównuje każdy plan `in_progress` z najnowszą linią `checkpoints.md` i otwartymi biegami: `step-reported-unchecked` (`zrobione:` z sha, a krok nadal `[ ]`) i `step-running-unmarked` (otwarty bieg kroku spoza `w toku:`) blokują, `idle-capacity` informuje. Oba są tylko do odczytu i kończą się kodem 0. Hook Stop (`check-closure.py`) dostaje od `link` argument `--cli`, woła `plan-fresh` i raz na (sesję, listę) zatrzymuje turę z konkretnymi poprawkami; drugi wpis, PostToolUse z matcherem `Agent|Task`, po powrocie podumysłu daje modelowi jednozdaniowe przypomnienie (wolne miejsce, kroki `[ ]` poza `w toku:`), nigdy nie blokuje i milczy bez planu, w podumyśle, bez `--cli` i przy błędzie. `doctor` ostrzega o planie z blokującymi uwagami (dla hostów bez hooków).
@@ -590,7 +676,7 @@ Wydanie MINOR z dwoma wpisami **Breaking**: zaostrzenie `prototype sync --check`
    - **Ograniczenia:** `running` widzi tylko biegi zapisane `agent-run` w tym projekcie, `cpu_count` i odczyt pamięci nie widzą limitu cgroup kontenera, limit 5 pozostaje zaleceniem (hook wymusza tylko aktualność planu).
 14. **KROK OBOWIĄZKOWY: `skillsync link` w każdym projekcie ze skillem `feature`.** Bez niego Stop nie dostaje `--cli` (kontrola aktualności planu jest pomijana), a wpisu PostToolUse nie ma wcale. Sprawdzenie: w `.claude/settings.local.json` jest wpis `Stop` z `--cli` i wpis `PostToolUse` z matcherem `Agent|Task` (chyba że wyłączone kluczami z pkt 13). Na Windows ten sam `skillsync link` naprawia też wpis `session-context`: jego argument `--cli` miał ścieżki z backslashami, które Git bash gubił, więc hak milczał (od teraz ścieżki są z `/`, a `check-closure.py` zostawia zdarzenie `cli-unreadable` w `.skillsync/hook-events.jsonl`, gdy `--cli` jest nieczytelny). Potem restart `skillsync dashboard serve` i `skillsync-ctl restart` (zob. pkt 1).
 15. Zmiany bez kroków po stronie użytkownika: `doctor` rozwiązuje odwołanie `../<inny-skill>/<plik>` w `SKILL.md` także między warstwami (znika fałszywe ostrzeżenie `Unresolved skill reference`, gdy skill warstwy org linkuje plik skilla z rdzenia); hak `session-context` zapisuje katalog w linii „skills not linked” jak pozostałe podpowiedzi poleceń (na Windows bez ścieżki w postaci z gita); `db_snapshot.py restore` podpowiada `SET MULTI_USER` także w trybie `none`; ostrzeżenie o `uv` na Windows (pkt 1 i `docs/installation.md`).
-16. Zmiany tekstu skilli (bez zmiany zachowania narzędzi): skill `feature` dzieli spec na dwa plany od ośmiu zdolności, nie pięciu (`SKILL.md`, `plan-details`, `plan-large`; także `core-en`); zasady z retrospektywy projektu klienta: czekanie na długi bieg na zasobie współdzielonym nie wstrzymuje gotowych kroków (`feature`), przy restarcie działającej strony statusu bierz `--read-bind`, `--read-host`, `--approve-host` i porty z zapisanej konfiguracji (`dashboard`), pozycja `Progress` to jedna rzecz, a dokumentację planuje się po ostatnim kroku kodu (`plan-details`); `measurement.md`, `retro-quality.md`, skille `dashboard`, `feature` i `prototype` opisują teraz ETA bez toastu. Skille w projektach odświeża `skillsync link`.
+16. Zmiany tekstu skilli (bez zmiany zachowania narzędzi): skill `feature` dzieli spec na dwa plany od ośmiu zdolności, nie pięciu (`SKILL.md`, `plan-details`, `plan-large`; także `core-en`); zasady z retrospektywy projektu klienta: czekanie na długi bieg na zasobie współdzielonym nie wstrzymuje gotowych kroków (`feature`), przy restarcie działającego Kokpitu bierz `--read-bind`, `--read-host`, `--approve-host` i porty z zapisanej konfiguracji (`dashboard`), pozycja `Progress` to jedna rzecz, a dokumentację planuje się po ostatnim kroku kodu (`plan-details`); `measurement.md`, `retro-quality.md`, skille `dashboard`, `feature` i `prototype` opisują teraz ETA bez toastu. Skille w projektach odświeża `skillsync link`.
 
 ## Przejście 1.14.0 → 1.14.1
 
@@ -619,11 +705,11 @@ Wydanie dodaje język interfejsu i angielską warstwę skilli. Polski projekt be
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.13.0`, potem `skillsync layers update core --ref v1.13.0` i `skillsync link` w projektach.
 2. **Sekcje gotowości w obu językach (Breaking):** nazwa sekcji z `readiness` jest spełniona przez nagłówek z którąkolwiek nazwą pary (`Cel`/`Goal`, `TESTY`/`TESTS`, `Kontrakty`/`Contracts`, `Ryzyka`/`Risks`). Wygrywa pierwszy pasujący nagłówek od góry, także pusty, więc polski plan z pustym `## Risks …` nad `## Ryzyka` zgłasza `Empty plan section: risks`. Polski nagłówek zaczynający się od `Data` liczy się teraz jako sekcja ryzyka `Dane`/`Data`. Sprawdzenie: `skillsync status <projekt>` i `skillsync pre-implement` na otwartych planach.
 3. **Bramka prototypu (Breaking, poprawka fail-open):** linia nagłówka planu zaczynająca się od `Prototype gate` albo `Bramka prototypu`, która nie jest pełną linią obejścia, oraz literówki linii `Prototyp:`/`Prototype:` kończą się `BLOCKED` (`invalid_bypass_line`, `invalid_prototype_line`). Dotąd błędna angielska linia obejścia przechodziła po cichu jako `PASS`.
-4. **Język interfejsu (nowość, opcjonalne):** `language: en` w `.github/.skillsync.yaml` przełącza stronę statusu, serwer prototypów i komunikaty serwera na angielski; brak klucza = `pl`. JSON statusu ma zawsze pole `lang`, a przy `en` także `texts`. Konsument JSON-u, który porównuje cały obiekt, musi przyjąć nowe pole.
+4. **Język interfejsu (nowość, opcjonalne):** `language: en` w `.github/.skillsync.yaml` przełącza Kokpit, serwer prototypów i komunikaty serwera na angielski; brak klucza = `pl`. JSON statusu ma zawsze pole `lang`, a przy `en` także `texts`. Konsument JSON-u, który porównuje cały obiekt, musi przyjąć nowe pole.
 5. **Angielska warstwa `core-en` (nowość, opcjonalne):** `skillsync layers add core-en --kind org --translation …` (zgoda na warstwę tłumaczenia jest w configu maszyny, nie w samej warstwie), potem reguła `layer_rules` dla projektów, które mają dostać angielskie skille. Zmiana skilli w bibliotece wymaga przekładu i `scripts/check_core_en.py --update` (zob. `docs/development.md`).
-6. **Angielskie tokeny protokołu (zmiana addytywna):** parsery planu, speca, postępu, retro i strony statusu czytają angielskie formy (`Run:`, `Handoff:`, `Verdict:`, `Result`, `[EXPERT]`, `YES`/`NO` …) obok polskich; rdzeń dalej zapisuje polskie wiersze, a przy `language: en` także angielskie wiersze ekspertów w specu.
+6. **Angielskie tokeny protokołu (zmiana addytywna):** parsery planu, speca, postępu, retro i Kokpitu czytają angielskie formy (`Run:`, `Handoff:`, `Verdict:`, `Result`, `[EXPERT]`, `YES`/`NO` …) obok polskich; rdzeń dalej zapisuje polskie wiersze, a przy `language: en` także angielskie wiersze ekspertów w specu.
 7. **Plik przebiegu z nieznanym właścicielem (zmiana addytywna):** rekord z `owner` spoza listy tej wersji (np. zapisany przez nowszy generator) jest czytany z ostrzeżeniem, nie odrzucany.
-8. Wtyczki kopiujące renderer strony statusu (np. Skippster): skopiuj też `descriptions.en.json`; `deps.texts` może być funkcją `(lang) => {…}`.
+8. Wtyczki kopiujące renderer Kokpitu (np. Skippster): skopiuj też `descriptions.en.json`; `deps.texts` może być funkcją `(lang) => {…}`.
 
 ## Przejście 1.11.0 → 1.12.0
 
@@ -644,16 +730,16 @@ Zmiana kodu wyjścia `test-run` przy ukrytych porażkach jest opisana w sekcji *
 
 ## Przejście 1.10.0 → 1.11.0
 
-Zmiany rozpoznawania narzędzia w `test-run` i hooka `guard-tests`, odczytu liczników Karmy, śladu przebiegu i kodu wyjścia `test-run`, strony statusu oraz specyfikacji i planów poza gitem; cztery zmiany (dowód Karmy, `--run` bez śladu, kod wyjścia `test-run`, hook `check-closure.py`) są opisane w sekcji **Breaking** `CHANGELOG.md`. Zmiana kodów wyjścia i odmowa `--run` bez śladu przebiegu to według sekcji „Kiedy podbić wersję” niezgodne zmiany CLI (MAJOR); to wydanie jest MINOR z wpisem **Breaking** z decyzji właściciela.
+Zmiany rozpoznawania narzędzia w `test-run` i hooka `guard-tests`, odczytu liczników Karmy, śladu przebiegu i kodu wyjścia `test-run`, Kokpitu oraz specyfikacji i planów poza gitem; cztery zmiany (dowód Karmy, `--run` bez śladu, kod wyjścia `test-run`, hook `check-closure.py`) są opisane w sekcji **Breaking** `CHANGELOG.md`. Zmiana kodów wyjścia i odmowa `--run` bez śladu przebiegu to według sekcji „Kiedy podbić wersję” niezgodne zmiany CLI (MAJOR); to wydanie jest MINOR z wpisem **Breaking** z decyzji właściciela.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.11.0`, potem `skillsync layers update core --ref v1.11.0`.
 2. `skillsync link` w projektach z hookiem testów (zalecane): odświeża kopię `guard-tests.py` i kopię `test-tools.json` leżące przy haku. Nowe opakowania (`poetry|pdm|pipenv run`, `env -S`) zależą od kopii tabeli, a krok `-m` z „gospodarzem” (`python3.12 -m pytest`) i nowe werdykty `wide` od kopii skryptu haka; bez `link` hak ich nie ma.
 3. **Dowód Karmy w `validate`:** linia `Executed N of M` jest liczona tylko według reguły wspólnego odczytu (pusty prefiks albo etykieta przeglądarki kończąca się `): `, po `of M` koniec linii albo `(`/`SUCCESS`/`ERROR`/`DISCONNECTED`/`FAILED`; `docs/test-adapters.md`). Wyjście Karmy z innym prefiksem lub ogonem nie jest liczone i może dać `BLOCKED` „Test count unknown”. Obejście: w `validate` `success_pattern` w checku; w `test-run` `--allow-no-count <powód>` albo raport `--junit` (`--format karma` nie pomaga: adapter jest węższy od wspólnego odczytu). Przy kodzie wyjścia 0 wyjście z niewykonanymi testami (`Executed 3 of 11 DISCONNECTED`) daje `BLOCKED` „Karma executed N of M specs”; zdejmuje to tylko `success_pattern` w `validate`. `skipped` biegu przerwanego i `passed` czytnika na żywo są teraz poprawne.
 4. Windows: ostrzeżenie `test-run: warning: …` przed startem polecenia `.cmd`/`.bat` z metaznakami cmd.exe w argumencie; nie blokuje i nie zmienia kodu wyjścia. Zdarzenie `start` ma `command` z polecenia użytkownika, nie z rozwiązanej ścieżki.
-5. **Strona statusu (zakładka „Pytania” i lista dokumentów):** Zmiana jest addytywna (ta zmiana nie dodaje wpisu do sekcji **Breaking**). W zakładce „Pytania” strona pokazuje wyłącznie bieżący przebieg w grupie eksperta (zakładka jest ukryta, gdy żadna grupa nie ma treści; bywa widoczna także przy samych pytaniach do realizacji, od 1.17.0); toast i baner czekania nadal liczą po całym projekcie. Lista dokumentów ma zwinięte grupy „Speki”, „Plany”, „Projekt” i „Domena”. Klienci JSON mogą czytać `expertQuestions.current`; dotychczasowe pola zostają bez zmian. Uruchom ponownie działający `skillsync dashboard serve`.
+5. **Kokpit (zakładka „Pytania” i lista dokumentów):** Zmiana jest addytywna (ta zmiana nie dodaje wpisu do sekcji **Breaking**). W zakładce „Pytania” strona pokazuje wyłącznie bieżący przebieg w grupie eksperta (zakładka jest ukryta, gdy żadna grupa nie ma treści; bywa widoczna także przy samych pytaniach do realizacji, od 1.17.0); toast i baner czekania nadal liczą po całym projekcie. Lista dokumentów ma zwinięte grupy „Speki”, „Plany”, „Projekt” i „Domena”. Klienci JSON mogą czytać `expertQuestions.current`; dotychczasowe pola zostają bez zmian. Uruchom ponownie działający `skillsync dashboard serve`.
 6. **`test-run --run <id>` i `--import … --run <id>` wymagają śladu przebiegu (Breaking):** w `.skillsync/runs/` musi być katalog `<id>/` (nie dowiązanie) albo zwykły plik `<id>.json`, nazwa dokładna. Bez śladu: BLOCKED (2) z komunikatem `--run <id>: no such run in .skillsync/runs/ (runs: …)`, nic się nie zapisuje, polecenie nie startuje. Obejście: załóż przebieg przez `skillsync checkpoint`; przy `--import` skopiuj też przebieg. Wybór domyślny bez `--run` bez zmian.
 7. **Kod wyjścia `test-run` (Breaking):** PASS 0, `FAIL` zwraca kod polecenia, a bieg z kodem polecenia 0 bez zapisanego `PASS` kończy się kodem 2 z linią stderr `test-run: exit code 2: …` (dotąd kod 0). Obejście: `--allow-no-count <powód>` (brak liczników) i `--allow-skips` (pominięte); zero wykonanych testów, „kod 0, ale wyjście raportuje niezaliczone” i niewykonane specyfikacje Karmy nie mają zdjęcia flagą: wymagają naprawy polecenia testów. Skrypty, które sprawdzają kod 2, rozróżniają BLOCKED od kodu polecenia 2 po linii stderr. `--import` zwraca 0 przy poprawnym imporcie.
-8. **Strona statusu (zakładka „Testy”):** zmiana addytywna (bez wpisu w **Breaking**). Przy niepustym `tests.skipped` strona pokazuje notkę o pominiętych plikach wyników testów; pole `tests.skipped` bez zmian. Uruchom ponownie działający `skillsync dashboard serve`.
+8. **Kokpit (zakładka „Testy”):** zmiana addytywna (bez wpisu w **Breaking**). Przy niepustym `tests.skipped` strona pokazuje notkę o pominiętych plikach wyników testów; pole `tests.skipped` bez zmian. Uruchom ponownie działający `skillsync dashboard serve`.
 9. **Spec i plan poza gitem (`workflow.specs`, opcjonalne):** nic nie trzeba robić. Repozytorium bez klucza i bez reguły `/docs/specs/` i `/docs/plans/` w żadnym `.gitignore` drzewa repozytorium zostaje w trybie śledzonym. Projekt, który chce tryb nieśledzony, dopisuje do `.gitignore` obie reguły i ustawia `workflow.specs.tracked: false` (opcjonalnie `archive: ~/…`). Potem `skillsync route <projekt>` zwraca `specs`, a `doctor` pokazuje wynik. Procedura: [spec-store](../library/skills/feature/references/spec-store.md).
 10. **`skillsync link` w projektach (zalecane):** odświeża kopię hooka `check-closure.py`, która od tej wersji czyta także pliki ignorowane. Do czasu `link` hook ich nie widzi. Uwaga: projekt, który ignoruje `docs/plans`, dostanie blokadę pierwszej tury nowej sesji dla planów `done` bez rekordu `final`. To zmiana **Breaking** (`CHANGELOG.md`). Wyjście: `skillsync plan archive`, rekord `--final` przebiegu albo `hooks.stop_closure: false` i `skillsync link`.
 11. **Migawka przy sprzątaniu worktree (tylko tryb nieśledzony):** przed usunięciem worktree wykonaj `skillsync spec snapshot <projekt> --run-id <id>`, skopiuj przebieg poza worktree i `skillsync spec snapshot <projekt> --run-id <id> --check --to <korzeń kopii poza worktree>`. Usuwaj worktree dopiero po `PASS`. Migawka w samym worktree nie wystarcza.
@@ -666,15 +752,15 @@ Wydanie 1.10.0 jest MINOR (sekcja **Breaking** w `CHANGELOG.md` to „None.”).
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.10.0`, potem `skillsync layers update core --ref v1.10.0`.
 2. `skillsync link` w projektach (zalecane, nieobowiązkowe): instrukcje i skille dostają nową regułę katalogu roboczego. Bez `link` projekt dalej ma regułę 1.9.1 („od GO plan osobny worktree”), czyli zachowanie dzisiejsze.
-3. Strona statusu: uruchom ponownie działający `skillsync dashboard serve`, żeby pokazać chip. Nowe pole `project.worktree` (`dashboard show`, `GET /api/status`) jest addytywne: stary renderer je ignoruje, a nowy renderer przy serwerze bez pola nie rysuje chipu. Konsument JSON-a ma przepuszczać nieznane klucze.
+3. Kokpit: uruchom ponownie działający `skillsync dashboard serve`, żeby pokazać chip. Nowe pole `project.worktree` (`dashboard show`, `GET /api/status`) jest addytywne: stary renderer je ignoruje, a nowy renderer przy serwerze bez pola nie rysuje chipu. Konsument JSON-a ma przepuszczać nieznane klucze.
 4. Linia planu `Katalog:` w nagłówku: `Katalog: worktree <nazwa-katalogu>` albo `Katalog: główny`. Plan bez tej linii (także każdy plan sprzed aktualizacji) znaczy `worktree`, jak dotąd; nie trzeba go przepisywać. Cofnięcie do 1.9.1: plan z `Katalog: główny` pozostaje czytelny, bo nieznana linia jest ignorowana.
 5. Przy „GO plan” sesja zapyta: „Gdzie pracować nad tym przebiegiem?”. Domyślna odpowiedź to własny worktree. „Główny checkout” pracuje na bieżącej gałęzi głównego katalogu, także na gałęzi bazowej (wtedy commity i `CP` idą na bazę; pytanie to ostrzega). Brak odpowiedzi oznacza brak „GO plan”. Szczegóły i warunki: `skills/feature/references/workdir.md`.
-6. Liczba rund review na stronie statusu: rundą jest tylko raport `<krok>-N.md`. Pliki decyzji `<krok>-N-decyzje.md` nie są już liczone, więc liczniki „Review ×N” mogą być niższe niż przed aktualizacją; prawdziwa liczba rund się nie zmieniła. Historyczne raporty `final-review*` są liczone jak dotąd.
+6. Liczba rund review na Kokpicie: rundą jest tylko raport `<krok>-N.md`. Pliki decyzji `<krok>-N-decyzje.md` nie są już liczone, więc liczniki „Review ×N” mogą być niższe niż przed aktualizacją; prawdziwa liczba rund się nie zmieniła. Historyczne raporty `final-review*` są liczone jak dotąd.
 7. **`test-run`: adaptery `tap` i `node-test`.** `skillsync test-run -- node --test …` wybiera teraz sam adapter `node-test` (pojedyncze testy na stronie zamiast samego poziomu polecenia); goły skrypt drukujący TAP (`node plik.test.js`, `bats --tap`, `prove`) wymaga jawnego `--format tap`. Bieg z linią `Bail out!` nie zalicza się już na podstawie planu `1..N`. Nagrania formatów Node 25 i Windows nie są sprawdzone na prawdziwym strumieniu (`docs/test-adapters.md`).
 8. **Zakładka „Testy”:** bieg, którego polecenie skończyło się kodem różnym od 0 bez porażki testu, ma znacznik „kod N, żaden test nie zgłosił porażki”; licznik porażek zakładki się nie zmienia. Przycisk „na górę” działa także w tej zakładce (host musi podawać `deps.scroll.toTop`).
 9. **`dashboard serve`:** znika dopisek konsoli „od 1.8.0 odczyt słucha domyślnie na wszystkich interfejsach…”; ostrzeżenie o nasłuchu w sieci i podpowiedzi zostają.
 10. **Procedura `feature`:** raport recenzenta pętli przeglądu jest zapisywany zawsze, zaraz po rundzie (`references/reports.md`).
-11. **Linia planu `Oddanie:`** przyjmuje tylko samą nazwę gałęzi (poprawną według `git check-ref-format --branch`). Tekst zastępczy albo dopisek (np. `do ustalenia przy pierwszym CP`, `main (po CP)`) jest ignorowany: strona statusu i przycisk „CP” oddają wtedy pracę na gałąź roboczą, a dymek słowa CP o tym mówi; zapis zgody z innym celem jest odrzucany. Plan z takim tekstem popraw na samą nazwę albo usuń linię.
+11. **Linia planu `Oddanie:`** przyjmuje tylko samą nazwę gałęzi (poprawną według `git check-ref-format --branch`). Tekst zastępczy albo dopisek (np. `do ustalenia przy pierwszym CP`, `main (po CP)`) jest ignorowany: Kokpit i przycisk „CP” oddają wtedy pracę na gałąź roboczą, a dymek słowa CP o tym mówi; zapis zgody z innym celem jest odrzucany. Plan z takim tekstem popraw na samą nazwę albo usuń linię.
 
 ## Przejście 1.9.0 → 1.9.1
 
@@ -701,10 +787,10 @@ Wydanie 1.9.0 wprowadza globalny zakaz stopek, podpisów i trailerów narzędzi 
 
 ## Przejście 1.7.0 → 1.8.0
 
-Wydanie 1.8.0 ma dwie zmiany zachowania (sekcja **Breaking** w `CHANGELOG.md`): domyślny nasłuch strony statusu (punkty 2–5) i wynik `prototype sync --check` (punkt 6). Pozostałe punkty to nowe funkcje, które włączają się same albo wymagają jednego polecenia. Flagi i schematy JSON zostają w `schema: 1`.
+Wydanie 1.8.0 ma dwie zmiany zachowania (sekcja **Breaking** w `CHANGELOG.md`): domyślny nasłuch Kokpitu (punkty 2–5) i wynik `prototype sync --check` (punkt 6). Pozostałe punkty to nowe funkcje, które włączają się same albo wymagają jednego polecenia. Flagi i schematy JSON zostają w `schema: 1`.
 
 1. **Rdzeń.** `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.8.0`, potem `skillsync layers update core --ref v1.8.0`. Python 3.11 jest wspierany: polecenia z opcją między argumentami pozycyjnymi (`prototype sync <ścieżka> --json <slug>`, `prototype gate`, `prototype question wait` i inne) działają tak samo jak na 3.12 i nowszych; nic nie trzeba zmieniać.
-2. **Strona statusu: dwa gniazda i sieć lokalna (Breaking).** `skillsync dashboard serve <projekt>` bez flag portów działa teraz jako dwa gniazda: odczyt na 5140 na wszystkich interfejsach (`0.0.0.0`), zgody na 5141 tylko na tej maszynie (`127.0.0.1`). Wcześniej jedno gniazdo na pętli zwrotnej obsługiwało obie role. Co zobaczysz:
+2. **Kokpit: dwa gniazda i sieć lokalna (Breaking).** `skillsync dashboard serve <projekt>` bez flag portów działa teraz jako dwa gniazda: odczyt na 5140 na wszystkich interfejsach (`0.0.0.0`), zgody na 5141 tylko na tej maszynie (`127.0.0.1`). Wcześniej jedno gniazdo na pętli zwrotnej obsługiwało obie role. Co zobaczysz:
    - Adres zgód z tokenem podaje `skillsync dashboard url <projekt>`; adresy odczytu dla innych urządzeń: `skillsync dashboard url <projekt> --lan` (jeden na linię, w `--json` pole `lanUrls`). Strona odczytu odpowiada też pod nazwą maszyny (`<nazwa>`, `<nazwa>.local`); inna nazwa daje 403 z podpowiedzią flagi `--read-host`.
    - Start wypisuje ostrzeżenia: strona odczytu jest widoczna w sieci (plany, specyfikacje, wyniki; sekrety maskowane heurystycznie; ruch nieszyfrowany), jak wrócić do starego zachowania i że zgody są tylko lokalne.
    - Przy pierwszym nasłuchu na `0.0.0.0` zapora systemu może zapytać o dostęp: Windows Firewall (zezwól w sieci prywatnej, żeby zobaczyć stronę z telefonu; odmowa zostawia stronę lokalną), a na macOS zapora aplikacji.
@@ -736,8 +822,8 @@ Wydanie 1.8.0 ma dwie zmiany zachowania (sekcja **Breaking** w `CHANGELOG.md`): 
      | Cypress | tak, po końcu testu | reporter `spec` |
 
      Narzędzia webowe nie drukują linii startu pojedynczego testu, więc test jest „oczekujący” do wyniku. Linia `adapter <nazwa>` na stderr mówi, który adapter wybrano albo jak go wskazać (`--format <nazwa>`, `--format none`).
-   - **Wyniki testów nie są maskowane** (strona statusu, także port odczytu widoczny w sieci lokalnej, i pliki `.skillsync/runs/<run>/tests/`): sprawdź, czy `.skillsync/` jest w `.gitignore` (`doctor`: `runs-not-ignored`), a kto chce maskę, ustawia `tests.mask: on` w `.github/.skillsync.yaml`. Maskowanie wiersza polecenia biegu jest heurystyką.
-   - Konsument JSON `skillsync status` i strony statusu: przyjmij nieznaną wartość `tests` w `plans[].needsHuman` (krok testowy zamknięty bez testów) oraz nowe opcjonalne pola `tests`, `progress.phases[].steps[].tests`, `lanUrls` i `bind` w plikach stanu. Wtyczka edytora ignoruje nieznane pola, a zakładkę „Testy” dostanie z własnym wydaniem.
+   - **Wyniki testów nie są maskowane** (Kokpit, także port odczytu widoczny w sieci lokalnej, i pliki `.skillsync/runs/<run>/tests/`): sprawdź, czy `.skillsync/` jest w `.gitignore` (`doctor`: `runs-not-ignored`), a kto chce maskę, ustawia `tests.mask: on` w `.github/.skillsync.yaml`. Maskowanie wiersza polecenia biegu jest heurystyką.
+   - Konsument JSON `skillsync status` i Kokpitu: przyjmij nieznaną wartość `tests` w `plans[].needsHuman` (krok testowy zamknięty bez testów) oraz nowe opcjonalne pola `tests`, `progress.phases[].steps[].tests`, `lanUrls` i `bind` w plikach stanu. Wtyczka edytora ignoruje nieznane pola, a zakładkę „Testy” dostanie z własnym wydaniem.
 9. **Haki Claude Code.** Po następnym `skillsync link` projekt dostaje w ignorowanym `.claude/settings.local.json` wpis `PreToolUse` na `Bash` i skrypty w `.claude/hooks/` (część usuwania i ostrzeżenie o testach: projekty ze skillem `feature`, `agentflow` albo `dispatch`; zakaz stopek narzędzi AI: każdy projekt z Claude Code, zob. „Przejście 1.8.0 → 1.9.0”):
    - `guard-commands.py` odmawia trwałego usuwania (`rm -r`, `git clean -f`, `git worktree remove --force`, `find -delete`, ...) poza katalogami tymczasowymi i odtwarzalnymi; odmowa podaje zamiennik (`trash -- <ścieżki>`). Jednorazowy wyjątek zatwierdza użytkownik (`SKILLSYNC_GUARD_EXCEPT='<powód>'`, ślad w `.skillsync/hook-exceptions.jsonl`). Klucze: `hooks.guard_delete: deny|off`, `hooks.delete_allow`.
    - Ten sam wpis niesie ostrzeżenie o szerokim biegu testów poza `skillsync test-run`: `guard-tests.py` i `test-tools.json` obok. Ostrzega, nigdy nie blokuje, i odzywa się po wykonaniu polecenia. Klucze: `hooks.guard_tests: warn|off`, `hooks.test_wrappers` (prefiksy liczone jak opakowanie), `hooks.wide_modules` (od ilu modułów `unittest` bieg jest szeroki, domyślnie 25).
@@ -745,17 +831,17 @@ Wydanie 1.8.0 ma dwie zmiany zachowania (sekcja **Breaking** w `CHANGELOG.md`): 
 
 ## Przejście 1.6.1 → 1.7.0
 
-Wydanie 1.7.0 jest MINOR (sekcja **Breaking** w `CHANGELOG.md` to „None.”): nowe elementy strony statusu i poprawki odczytu plików projektu.
+Wydanie 1.7.0 jest MINOR (sekcja **Breaking** w `CHANGELOG.md` to „None.”): nowe elementy Kokpitu i poprawki odczytu plików projektu.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.7.0`, potem `skillsync layers update core --ref v1.7.0`.
 2. Uruchom ponownie działający `skillsync dashboard serve` (panel niewypchniętych commitów i przycisk powrotu na górę przychodzą z nowym kodem i zasobami strony). `skillsync prototype migrate` nie jest potrzebne: silnik prototypów się nie zmienił.
 3. Wiersz `Prototyp:` (albo `Bramka prototypu:`) w nagłówku planu, który zawiera niewidoczny znak końca linii wklejony z dokumentu lub strony WWW (np. U+2028), jest teraz odrzucany z komunikatem podającym znak i jego pozycję; wcześniej był po cichu ucinany. Usuń znak i uruchom polecenie ponownie.
 4. Windows: serwer uruchomiony przez program nadrzędny w osobnej grupie procesów zatrzymuj sygnałem CTRL_BREAK (kończy się kodem 0 i usuwa pliki stanu, jak Ctrl+C w konsoli). `Stop-Process` i `taskkill /F` nadal kończą proces natychmiast i zostawiają plik stanu; tabela jest w [dashboard-contract](dashboard-contract.md).
-5. Konsument JSON-a strony statusu: `delivery` ma nowe pola `commits` i `commitsMore` (zawsze obecne; bez gita `null` i `0`).
+5. Konsument JSON-a Kokpitu: `delivery` ma nowe pola `commits` i `commitsMore` (zawsze obecne; bez gita `null` i `0`).
 
 ## Przejście 1.6.0 → 1.6.1
 
-Wydanie 1.6.1 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”) z poprawkami maskowania sekretów na stronie statusu (sekcja **Security**).
+Wydanie 1.6.1 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”) z poprawkami maskowania sekretów na Kokpicie (sekcja **Security**).
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.6.1`, potem `skillsync layers update core --ref v1.6.1`.
 2. Uruchom ponownie działający `skillsync dashboard serve` (proces sprzed aktualizacji ma w pamięci stary kod i nadal oddaje `GET /api/doc` bez maskowania) oraz `prototype serve`.
@@ -770,14 +856,14 @@ Wydanie 1.6.0 jest MINOR z jednym wpisem **Breaking** w `CHANGELOG.md`: konto za
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.6.0`, potem `skillsync layers update core --ref v1.6.0`.
 2. Tryb prezentacji prototypu dostają tylko prototypy po `skillsync prototype migrate` (zmiana arkusza stylów może unieważnić akceptację ekranów; lista jest w polu `acceptance` wyniku).
-3. Strona statusu na dwóch portach (opcjonalnie): jedno wywołanie `skillsync dashboard serve <projekt> --read-port 5140 --approve-port 5141` zastępuje dwie instancje (jedną z `--no-approvals`). Najpierw zatrzymaj stare procesy; oba porty muszą być wolne, inaczej start kończy się `BLOCKED` bez skutków ubocznych. Token zgód idzie zwykłym HTTP: w sieci nieznanej użyj `--approve-bind 127.0.0.1` albo tunelu SSH, a tunele kieruj na port odczytu. Port odczytu nie wymaga logowania i pokazuje treść pytań oraz loginy adresatów każdemu, kto ma do niego dostęp w sieci (świadoma decyzja właściciela): w sieci niezaufanej zawęź go przez `--read-bind 127.0.0.1`.
+3. Kokpit na dwóch portach (opcjonalnie): jedno wywołanie `skillsync dashboard serve <projekt> --read-port 5140 --approve-port 5141` zastępuje dwie instancje (jedną z `--no-approvals`). Najpierw zatrzymaj stare procesy; oba porty muszą być wolne, inaczej start kończy się `BLOCKED` bez skutków ubocznych. Token zgód idzie zwykłym HTTP: w sieci nieznanej użyj `--approve-bind 127.0.0.1` albo tunelu SSH, a tunele kieruj na port odczytu. Port odczytu nie wymaga logowania i pokazuje treść pytań oraz loginy adresatów każdemu, kto ma do niego dostęp w sieci (świadoma decyzja właściciela): w sieci niezaufanej zawęź go przez `--read-bind 127.0.0.1`.
 4. Warstwa, która dodaje pozycje do `workflow.review.prototype`, wymaga `core_min` 1.6.0 (starszy rdzeń nie ma profilu `prototyp`, `layers check` blokuje warstwę).
 5. Konsument `skillsync status` ma przyjąć nieznaną wartość `acceptance` w `plans[].needsHuman`.
 6. Uruchom ponownie działający `skillsync dashboard serve` i `prototype serve`.
 
 ## Przejście 1.4.1 → 1.5.0
 
-Wydanie 1.5.0 jest MINOR z wpisem **Breaking** w `CHANGELOG.md` (decyzja właściciela): zgody ze strony statusu wymagają tokenu, więc własne skrypty i klienty, które wołają `POST /api/approve`, przestają działać bez dostosowania. Strona statusu i wtyczka edytora tego samego wydania nie wymagają zmian.
+Wydanie 1.5.0 jest MINOR z wpisem **Breaking** w `CHANGELOG.md` (decyzja właściciela): zgody z Kokpitu wymagają tokenu, więc własne skrypty i klienty, które wołają `POST /api/approve`, przestają działać bez dostosowania. Kokpit i wtyczka edytora tego samego wydania nie wymagają zmian.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.5.0`, potem `skillsync layers update core --ref v1.5.0`.
 2. **Token zgód (Breaking).** `POST /api/approve` bez nagłówka `X-Approve-Token` dostaje `403` (`code: "approve_token"`). Własny skrypt albo klient bierze adres poleceniem `skillsync dashboard url <projekt>` (token to fragment `#zgoda=<token>`) i wysyła jego wartość w nagłówku. Otwarta karta ze starą stroną dostaje to samo `403`, dopóki nie zostanie otwarta ponownie z adresu z fragmentem (przeglądarka zapamiętuje token w `localStorage`).
@@ -793,21 +879,21 @@ Wydanie 1.4.1 jest PATCH (zgodne wstecz w kontraktach: sekcja **Breaking** w `CH
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.4.1`, potem `skillsync layers update core --ref v1.4.1`.
 2. **Uruchom ponownie działający `skillsync dashboard serve` PRZED pierwszą zgodą po aktualizacji i zaktualizuj każdą kopię `skillsync` (też z innego środowiska wirtualnego), z której wołasz `approvals record`.** Działający proces ma w pamięci stary kod i zapisuje zgody starą blokadą (plik `approvals.jsonl.lock` tworzony wyłącznie, `O_EXCL`), a nowy kod bierze blokadę systemową na tym samym pliku. Stary pisarz respektuje nowego (plik `.lock` istnieje przez cały czas jego trzymania, więc `O_EXCL` starego zawodzi i stary czeka), ale nowy nie widzi starego: otwiera plik `.lock` starego pisarza i blokuje go bez czekania, więc w tej samej chwili piszą obaj, a przy zwolnieniu nowy usuwa plik, który mógł być starego. Oba dopisują linię `O_APPEND` z `fsync`, więc nie uszkodzą pliku, ale mogą zapisać dwa razy tę samą parę słowo + sha. Czytelnicy zgód są na zdublowany wpis odporni (liczy się ostatni wpis na parę przebieg-słowo, test `test_a_duplicate_entry_in_the_file_is_harmless_for_the_readers`), więc skutek jest kosmetyczny. Po restarcie serwera i aktualizacji wszystkich kopii problem znika. Plik `approvals.jsonl.lock` pozostały po starym zapisie lub po awarii niczemu nie szkodzi: nowy kod go ignoruje.
-3. Systemy plików bez blokad systemowych (niektóre udziały sieciowe, sterowniki FUSE): `approvals record` i zapis zgody ze strony statusu kończą się `BLOCKED` z powodem „file locks are not supported”, zamiast czekać (to jedyna zmiana zgodności tej wersji: stara blokada plikowa działała na każdym systemie plików z atomowym tworzeniem pliku). Trzymaj `.skillsync/` na dysku lokalnym. To samo rozróżnienie dotyczy blokad pytań do eksperta, komentarzy i użytkowników serwera prototypów (błąd 503 `lock_unsupported` zamiast `lock_timeout` po 5 s; polecenia `prototype user` zgłaszają `lock_unsupported`). Błąd `ENOLCK` (brak menedżera blokad) jest przez pierwszą połowę czasu oczekiwania ponawiany, bo bywa chwilowy.
+3. Systemy plików bez blokad systemowych (niektóre udziały sieciowe, sterowniki FUSE): `approvals record` i zapis zgody z Kokpitu kończą się `BLOCKED` z powodem „file locks are not supported”, zamiast czekać (to jedyna zmiana zgodności tej wersji: stara blokada plikowa działała na każdym systemie plików z atomowym tworzeniem pliku). Trzymaj `.skillsync/` na dysku lokalnym. To samo rozróżnienie dotyczy blokad pytań do eksperta, komentarzy i użytkowników serwera prototypów (błąd 503 `lock_unsupported` zamiast `lock_timeout` po 5 s; polecenia `prototype user` zgłaszają `lock_unsupported`). Błąd `ENOLCK` (brak menedżera blokad) jest przez pierwszą połowę czasu oczekiwania ponawiany, bo bywa chwilowy.
 
 ## Przejście 1.3.0 → 1.4.0
 
-Wydanie 1.4.0 jest MINOR (zgodne wstecz): sekcja **Breaking** w `CHANGELOG.md` to „None.”. Zbiera pięć zmian: szacunek czasu (`eta`) na stronie statusu, drobne poprawki techniczne (publiczny adres prototypów, JSON w `show`/`wait`, port dashboardu), znacznik pisania z odnowieniem i zwolnieniem, polecenia w komentarzach i decyzje programisty, oznaczenie niezaufanej treści w komendach `question`. Warstwa `core` ma `core_min: 1.4.0`:
+Wydanie 1.4.0 jest MINOR (zgodne wstecz): sekcja **Breaking** w `CHANGELOG.md` to „None.”. Zbiera pięć zmian: szacunek czasu (`eta`) na Kokpicie, drobne poprawki techniczne (publiczny adres prototypów, JSON w `show`/`wait`, port dashboardu), znacznik pisania z odnowieniem i zwolnieniem, polecenia w komentarzach i decyzje programisty, oznaczenie niezaufanej treści w komendach `question`. Warstwa `core` ma `core_min: 1.4.0`:
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.4.0`, potem `skillsync layers update core --ref v1.4.0`.
 2. Istniejące prototypy dostają nowy arkusz i silnik (stan przełączników, mniejsze pole komentarza, baner zapisu z godziną i „Zwolnij”) przez `skillsync prototype migrate`.
 3. Pole `reason` w pytaniach do eksperta (`question withdraw --reason`): starsza wersja odrzuci plik `questions.json` z tym polem, więc zaktualizuj rdzeń u wszystkich pracujących na wspólnym projekcie, zanim ktokolwiek go użyje.
 4. Raporty `prototype comments`, `prototype wait` i `question list|show|export|wait` mają dwa nowe klucze na początku (`untrusted`, `notice`); konsument pomijający nieznane klucze nie jest dotknięty.
-5. Uruchom ponownie działający `prototype serve` i serwer strony statusu.
+5. Uruchom ponownie działający `prototype serve` i serwer Kokpitu.
 
 ## Przejście 1.2.x → 1.3.0
 
-Wydanie 1.3.0 jest MINOR (zgodne wstecz): sekcja **Breaking** w `CHANGELOG.md` to „None.”. Dodaje marker „agent pisze ekrany” (`skillsync prototype writing`, blokada akceptacji i przywracania), czas pracy i czekania na stronie statusu, `skillsync leakcheck --text` i profil przeglądu `docs`; repozytorium rdzenia przestaje śledzić `docs/specs/**` i `docs/plans/**`. Warstwa `core` ma `core_min: 1.3.0`:
+Wydanie 1.3.0 jest MINOR (zgodne wstecz): sekcja **Breaking** w `CHANGELOG.md` to „None.”. Dodaje marker „agent pisze ekrany” (`skillsync prototype writing`, blokada akceptacji i przywracania), czas pracy i czekania na Kokpicie, `skillsync leakcheck --text` i profil przeglądu `docs`; repozytorium rdzenia przestaje śledzić `docs/specs/**` i `docs/plans/**`. Warstwa `core` ma `core_min: 1.3.0`:
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.3.0`, potem `skillsync layers update core --ref v1.3.0`.
 2. Istniejące prototypy dostają nowy silnik (baner zapisu) przez `skillsync prototype migrate`; do tego czasu starszy silnik pokazuje ogólny błąd przy zablokowanej akceptacji.
@@ -822,11 +908,11 @@ Wydanie 1.2.3 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”). 
 
 ## Przejście 1.2.1 → 1.2.2
 
-Wydanie 1.2.2 jest PATCH, ale sekcja **Breaking** w `CHANGELOG.md` wymienia zmiany zachowania (bez zmiany istniejących pól JSON): `skillsync prototype question purge --yes` usuwa domyślnie tylko pytania wycofane (otwarte bez odpowiedzi i komentarza wymagają `--include-open`), `question record` odmawia linii specu, która nie jest wierszem `[EKSPERT]` danego pytania, a strona statusu nie rysuje już sekcji „Pytania” aktu specu (pola `blockingQuestions` i `assumptions` zostają w JSON).
+Wydanie 1.2.2 jest PATCH, ale sekcja **Breaking** w `CHANGELOG.md` wymienia zmiany zachowania (bez zmiany istniejących pól JSON): `skillsync prototype question purge --yes` usuwa domyślnie tylko pytania wycofane (otwarte bez odpowiedzi i komentarza wymagają `--include-open`), `question record` odmawia linii specu, która nie jest wierszem `[EKSPERT]` danego pytania, a Kokpit nie rysuje już sekcji „Pytania” aktu specu (pola `blockingQuestions` i `assumptions` zostają w JSON).
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.2.2`, potem `skillsync layers update core --ref v1.2.2`.
 2. Skrypty, które czyściły pytania przez `question purge --yes`, dopisz `--include-open`, gdy mają usuwać także otwarte pytania.
-3. Konsument JSON-u strony statusu może czytać nowe pole `expertQuestions` (pytania otwarte we wszystkich przebiegach projektu).
+3. Konsument JSON-u Kokpitu może czytać nowe pole `expertQuestions` (pytania otwarte we wszystkich przebiegach projektu).
 4. Uruchom ponownie działające `dashboard serve` i `prototype serve`.
 
 ## Przejście 1.2.0 → 1.2.1
@@ -863,17 +949,17 @@ Ręcznie, jeśli projekt używa pytań do eksperta: zarejestruj sterownik scalan
 
 ## Przejście 1.1.1 → 1.1.2
 
-Wydanie 1.1.2 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”). Nagłówek strony statusu pokazuje „N niewypchniętych” albo „gałąź nie wypchnięta”, a silnik prototypu zawsze rysuje link „home” i przy więcej niż 5 ekranach buduje przełącznik z wyszukiwaniem.
+Wydanie 1.1.2 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”). Nagłówek Kokpitu pokazuje „N niewypchniętych” albo „gałąź nie wypchnięta”, a silnik prototypu zawsze rysuje link „home” i przy więcej niż 5 ekranach buduje przełącznik z wyszukiwaniem.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.1.2`, potem `skillsync layers update core --ref v1.1.2`.
 2. Istniejące prototypy dostają nowy silnik przez `skillsync prototype migrate` (albo `prototype sync`); uruchom ponownie działające `prototype serve` i `dashboard serve`.
 
 ## Przejście 1.1.0 → 1.1.1
 
-Wydanie 1.1.1 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”). Poprawia działanie na Windows (kodowanie UTF-8 przy przekierowanym wyjściu, sprzątanie przerwanych klonów warstw, dowiązania do skilli bez celu), a strona statusu dostaje wspólny renderer `assets/dashboard-render.js`.
+Wydanie 1.1.1 jest PATCH (sekcja **Breaking** w `CHANGELOG.md` to „None.”). Poprawia działanie na Windows (kodowanie UTF-8 przy przekierowanym wyjściu, sprzątanie przerwanych klonów warstw, dowiązania do skilli bez celu), a Kokpit dostaje wspólny renderer `assets/dashboard-render.js`.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v1.1.1`, potem `skillsync layers update core --ref v1.1.1`.
-2. Host, który osadza renderer strony statusu i przekazywał mu `actions.copyText`, usuwa ten element z `deps` (przyciski „Kopiuj” zniknęły); strona statusu działa bez zmian.
+2. Host, który osadza renderer Kokpitu i przekazywał mu `actions.copyText`, usuwa ten element z `deps` (przyciski „Kopiuj” zniknęły); Kokpit działa bez zmian.
 
 ## Przejście 1.0.x → 1.1.0
 

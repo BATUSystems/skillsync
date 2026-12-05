@@ -405,7 +405,7 @@ class UnreadableRecordTests(BudgetFixture):
     """An unreadable record: `bytes: null`, out of the sums, `status` unchanged. A mock instead of chmod (no skip on any system)."""
 
     def test_unreadable_lesson_and_domain_record(self):
-        from skillsync_workflow.common import load_layer_project
+        from skillsync_workflow.project_context import load_layer_project
         from skillsync_workflow import quality
         self.project_lessons(self.sized(self.lessons_dir, 'ok.md', 10), self.sized(self.lessons_dir, 'locked.md', 20))
         self.index(self.domain_dir, 'entries', [self.sized(self.domain_dir, 'boot.md', 30, tags=[], load='bootstrap'),

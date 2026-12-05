@@ -94,12 +94,12 @@ ROLE_FIELDS = {
 def read_role_frontmatter(path):
     """The parsed frontmatter of a role file, or `None` when the file is missing, unreadable, without frontmatter or with a broken one (never raises)."""
     try:
-        import yaml  # lazy: the lint of skills above does not need it
+        from .common import load_yaml  # lazy: the lint of skills above does not need it
         from pathlib import Path
         content = Path(path).read_text(encoding='utf-8')
         if not content.startswith('---\n'):
             return None
-        return yaml.safe_load(content.split('---', 2)[1])
+        return load_yaml(content.split('---', 2)[1])
     except Exception:   # noqa: BLE001 - OSError, UnicodeDecodeError, YAMLError, IndexError: a custom role must never break `doctor`
         return None
 

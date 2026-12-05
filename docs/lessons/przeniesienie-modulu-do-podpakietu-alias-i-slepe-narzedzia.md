@@ -12,6 +12,8 @@ verified: 2026-12-05
 - Alias starej nazwy w `sys.meta_path` jest niewidoczny dla `merge_modules` (dobór testów), `import_graph` (granice) i asercji
   „moduł nie został załadowany”. Cały kod repo, także testy, przechodzi na nowe nazwy w tym samym commicie, a strażnik
   zabrania starych (`test_skillsync_testing_aliases.NoOldNameInTheRepository`). Zgodność starych nazw dowodzi osobny test.
+- Nagrane dane też znają stare nazwy: mapa ładowań sprzed przenosin nie wskazałaby żadnego testu modułu pod nową nazwą, więc reguła
+  `loads` w `merge_modules` tłumaczy je własną tabelą (`MOVED_MODULES`, `MOVED_PACKAGE`), równość z aliasem pilnuje test.
 - Asercja negatywna ze starą nazwą w napisie przechodzi pusto: po przepięciu pokaż mutacją, że potrafi paść.
 - Alias musi dawać ten sam obiekt: wyszukiwacz na początku `sys.meta_path` (inaczej drugi egzemplarz przez `__path__` albo pusty
   pakiet z pozostałego `__pycache__`), podmiana `sys.modules[stara]` w `exec_module`.

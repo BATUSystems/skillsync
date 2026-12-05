@@ -1,6 +1,7 @@
 """180-A: the gate of the test steps: `[T]` marker, `checkpoint --status PASS` evidence, the `doctor` finding."""
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -67,6 +68,59 @@ class Marker(unittest.TestCase):
         self.assertEqual(plan_phases.parse_test_steps(text), ['F1.2', 'F1.3'])
         info = plan_phases.parse_table_phases(text)
         self.assertEqual((info['phases'], info['test_phases'], info['ui_phases']), (['F1.1', 'F1.2', 'F1.3'], ['F1.2', 'F1.3'], []))
+
+
+class GateNotApplied(WorkflowFixture):
+    """CORE-2700-TGATE-A: `checkpoint` says that the gate of the test steps has no plan for the run (it used to pass in silence)."""
+
+    MESSAGE = 'tests-gate-not-applied: no readable plan in docs/plans names run R1, so [T] steps are not checked'
+
+    def setUp(self):
+        super().setUp()
+        self.write('.gitignore', '.skillsync/\n')
+        self.write('proof.txt', 'x\n')
+        self.init_git()
+
+    def warned(self, status='PASS', *extra):
+        evidence = ('--evidence', 'proof.txt') if status == 'PASS' else ()
+        result = self.report('checkpoint', '--run-id', 'R1', '--step', 'F1.2', '--status', status, '--next', 'n', *evidence, *extra)
+        self.assertEqual((result['status'], result['record']['step']), (status, 'F1.2'))
+        self.assertNotIn('warnings', result['record'])
+        return [w for w in result.get('warnings', []) if w.startswith('tests-gate-not-applied')]
+
+    def test_a_pass_without_a_readable_plan_says_so_once(self):
+        def link():
+            self.write('elsewhere.md', PLAN)
+            (self.root / 'docs/plans').mkdir(parents=True)
+            try:
+                (self.root / 'docs/plans/2026-11-16-demo.md').symlink_to(self.root / 'elsewhere.md')
+            except OSError:
+                pass   # no right to make links: the directory stays empty, the answer is the same
+        cases = {'no docs/plans': lambda: None,
+                 'a plan of another run': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN.replace('Przebieg: R1', 'Przebieg: R2')),
+                 'a broken run line': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN.replace('Przebieg: R1', 'Przebieg: ../R1')),
+                 'a plan over the size limit': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN + 'x' * test_gate.MAX_PLAN_BYTES),
+                 'a plan that is a link': link}
+        for name, arrange in cases.items():
+            with self.subTest(name):
+                shutil.rmtree(self.root / 'docs', ignore_errors=True)
+                arrange()
+                self.assertEqual(self.warned(), [self.MESSAGE])
+
+    def test_no_warning_when_a_plan_names_the_run(self):
+        for name, text in (('with test steps', PLAN.replace('- [ ] F1.2 [T]', '- [ ] F1.4 [T]')), ('without test steps', PLAN.replace(' [T]', ''))):
+            with self.subTest(name):
+                self.write('docs/plans/2026-11-16-demo.md', text)
+                self.assertEqual(self.warned(), [])
+        self.assertEqual(self.warned('PASS', '--final'), [])
+
+    def test_without_final_only_a_pass_warns(self):
+        for status in ('FAIL', 'BLOCKED', 'NOT_RUN'):
+            with self.subTest(status):
+                self.assertEqual(self.warned(status), [])
+
+    def test_the_closing_of_a_run_warns_once(self):
+        self.assertEqual(self.warned('PASS', '--final'), [self.MESSAGE])   # `--final` exists only with PASS
 
 
 class Gate(WorkflowFixture):

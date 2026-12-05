@@ -1,10 +1,14 @@
 """Shared local workflow configuration and report helpers."""
+from _thread import get_ident
 from bisect import bisect_left
+from contextlib import contextmanager
+from contextvars import ContextVar
 import copy
 import errno
 import fnmatch
 from functools import lru_cache
 import html
+import io
 import json
 import math
 import re
@@ -21,24 +25,76 @@ from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 
 
-def __getattr__(name):
-    """The old names of `project_context`: they need the layer resolution of the generator, so they are looked up on use and
-    `common` itself imports nothing of it. Removed in 2.7.0; new code imports from `project_context`."""
-    if name in ('load_layer_project', 'as_layerset'):
-        from . import project_context
-        return getattr(project_context, name)
-    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
-
-
 def config_file():
     """Machine config path; an empty `SKILLSYNC_CONFIG=` means the default (as `layers.config_path()`)."""
     return Path(os.environ.get('SKILLSYNC_CONFIG') or str(Path.home() / '.config/skillsync/config.yaml'))
 
 
+# libyaml (`CSafeLoader`) composes nodes by C recursion without a limit: deeply nested input kills the process (measured: segfault),
+# where the pure loader raises RecursionError. A text goes to libyaml only when `_yaml_depth_bound` of it is at most this; at this depth
+# libyaml needs under 400 KiB of stack (the smallest default among the supported systems is that of a macOS secondary thread, 512 KiB).
+# Known difference: from a depth of about 490 the pure loader already raises RecursionError and libyaml still returns the value. A limit
+# below that would send ordinary large files with many flow lists to the pure loader (the bound counts every bracket of a text).
+YAML_C_DEPTH_LIMIT = 1000
+_YAML_BREAKS = re.compile('\r\n|[\r\n\x85\u2028\u2029]')
+_YAML_INDICATOR = re.compile('[-?:](?=[ \t\x00]|$)')
+# the run of a tag stops at the next `!`, so the search stays linear
+_YAML_READ_ALIKE = re.compile(r'[|>][-+0-9]*#|!(?=[\s,\[\]{}\x00]|\Z)|![^\s!,\[\]{}<%]*[,\[\]{}<%]|%YAML')
+
+
+def _yaml_depth_bound(text):
+    """Upper bound of the collection nesting of the YAML `text`, without parsing it.
+
+    Flow: every level needs a `[` or `{`; a `[` can open two (`[a: ...]` is a mapping inside the sequence). Block: a line holds at most two
+    collections per column of its indentation (a mapping and a sequence at the column of its key) and opens further ones only with an
+    indicator `-`, `?` or `:` followed by a blank or the line end, wherever it stands in the line. Quotes and comments are not looked at,
+    so the result can only be too high."""
+    block = 0
+    for line in _YAML_BREAKS.split(text):
+        rest = line.lstrip(' \t\ufeff')
+        block = max(block, 2 * (len(line) - len(rest)) + len(_YAML_INDICATOR.findall(rest)))
+    return 2 * text.count('[') + text.count('{') + block + 2
+
+
+def _libyaml_reads_alike(text):
+    """False when `text` has something libyaml reads differently from the pure loader (or may), or may nest too deeply for libyaml."""
+    return ('\t' not in text                                   # libyaml takes tabs the pure scanner rejects
+            and text.find('\ufeff', 1) < 0                     # a BOM after the first character: skipped by libyaml, content for the pure loader
+            and _YAML_READ_ALIKE.search(text) is None           # `|#`, `>#`, the lone tag `!`, a tag holding `,[]{}<%`, `%YAML`
+            and not ('?' in text and ('[' in text or '{' in text))  # `?` in a flow collection ends a plain scalar only for the pure loader
+            and _yaml_depth_bound(text) <= YAML_C_DEPTH_LIMIT)
+
+
+def load_yaml(stream):
+    """`yaml.safe_load` (str, bytes or file object) that parses with libyaml when PyYAML has it. The pure loader reads bytes, every text
+    that `_libyaml_reads_alike` rejects and, again, every text on which libyaml raised anything: errors are those of `safe_load`, and
+    what only the pure loader accepts keeps its value. `SKILLSYNC_YAML_PURE` (any value but empty and `0`) forces the pure loader.
+    The one YAML reader of the product."""
+    name = None
+    if hasattr(stream, 'read'):
+        name = getattr(stream, 'name', '<file>')
+        stream = stream.read()
+
+    def source():
+        if name is None:
+            return stream
+        copy_of_file = io.StringIO(stream) if isinstance(stream, str) else io.BytesIO(stream)
+        copy_of_file.name = name  # the file named by the error marks
+        return copy_of_file
+
+    libyaml = None if os.environ.get('SKILLSYNC_YAML_PURE', '') not in ('', '0') else getattr(yaml, 'CSafeLoader', None)
+    if libyaml is not None and isinstance(stream, str) and _libyaml_reads_alike(stream):
+        try:
+            return yaml.load(source(), Loader=libyaml)
+        except Exception:  # noqa: BLE001 - also UnicodeEncodeError, RecursionError…: the pure loader decides, outside this handler
+            pass
+    return yaml.load(source(), Loader=yaml.SafeLoader)
+
+
 def read_yaml(path):
     if not Path(path).exists():
         return {}
-    data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+    data = load_yaml(Path(path).read_text(encoding='utf-8'))
     if data is None:
         data = {}
     if not isinstance(data, dict):
@@ -451,13 +507,13 @@ def decode_text(data, strict=False):
 
 
 # the user part ends at the first `:` after its first character: a user part that may hold `:` too would be tried again from every `:` of a long word
-_URL_CREDENTIALS = re.compile(r'(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
+_URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
 _AUTHORIZATION = re.compile(r'(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
 _BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 
 
 def _environment_secrets():
-    """The secrets of the environment (8+ characters, a name that says so), with the variants for Windows line ends; read at each `redact` call."""
+    """The secrets of the environment (8+ characters, a name that says so), with the variants for Windows line ends; read from `os.environ` at every call of this function."""
     found = []
     for name, secret in os.environ.items():
         if (len(secret) >= SECRET_MIN_LENGTH and environment_name(name) and name.upper() != 'PWD'   # the working directory
@@ -538,12 +594,40 @@ class WriteRefused(Exception):
     """A `before_write` callback of a writer said no, under the lock of the write: nothing was written."""
 
 
+# `[thread, secrets]` of the open `secrets_scope`, or None. The thread is kept because a Python that lets a new thread inherit the context of
+# its parent (`-X thread_inherit_context`, the default of the free-threaded build) must not hand the old list to it.
+_SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
+
+
+@contextmanager
+def secrets_scope():
+    """`masking_secrets` (so `redact`) inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
+    once and ends; never around a long running process (a server), which must mask a secret set while it runs, and never around a `yield` or
+    an `await`. The list is dropped at the exit, so a copy of the context kept from inside reads the environment again."""
+    scope = [get_ident(), _environment_secrets()]
+    token = _SECRETS_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        scope[1] = None
+        _SECRETS_SCOPE.reset(token)
+
+
+def masking_secrets():
+    """The environment secrets that `redact` masks with now: the list of the open `secrets_scope` of this thread, else read from the
+    environment. A reader that keys a cache on the secrets takes them from here, so the key and the masked text come from one list."""
+    scope = _SECRETS_SCOPE.get()
+    secrets = scope[1] if scope is not None and scope[0] == get_ident() else None
+    return _environment_secrets() if secrets is None else secrets
+
+
 def redact(value, _key=False):
     """Masks secrets in strings. A secret from the environment is substituted only when it has 8+ characters, in keys and
     in text alike (D6): a short value (the Windows runner has one equal to `root`) must not rename structural keys or
     ordinary words. Pattern-based masking (URL credentials, `Authorization`, `password=`...) has no length floor.
-    The environment is read once per call, not once per string (a tree of thousands of strings, the `tests` of the status)."""
-    return _redact(value, _environment_secrets())
+    The environment is read once per call, not once per string (a tree of thousands of strings, the `tests` of the status); inside
+    `secrets_scope` it is not read again."""
+    return _redact(value, masking_secrets())
 
 
 def write_all(fd, data):
@@ -653,12 +737,26 @@ def _without_format_characters(text):
 
 
 def _mask_text(text, secrets):
+    """Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
+
+    The words of the sieves are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`.
+    No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
+    text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
+    The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
     for secret in secrets:
         text = text.replace(secret, '[REDACTED]')
-    text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
-    text = _AUTHORIZATION.sub(r'\1[REDACTED]', text)
-    text = _BEARER.sub(r'\1[REDACTED]', text)
-    return _mask_short_pairs(_SECRET_KEY_VALUE.sub(_mask_value, text))
+    if '://' in text and '@' in text:
+        text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
+    folded = text.casefold()   # needed by the `Bearer` sieve also without a delimiter
+    delimited = ':' in text or '=' in text
+    if delimited and 'author' in folded:
+        text = _AUTHORIZATION.sub(r'\1[REDACTED]', text)
+    if 'bearer' in folded:
+        text = _BEARER.sub(r'\1[REDACTED]', text)
+    # every key of `_SECRET_KEY_VALUE` holds one of these words (a new key there needs its word here)
+    if delimited and ('passw' in folded or 'token' in folded or 'secret' in folded or 'key' in folded):
+        text = _SECRET_KEY_VALUE.sub(_mask_value, text)
+    return _mask_short_pairs(text)
 
 
 def _mask_short_pairs(text):

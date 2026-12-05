@@ -73,7 +73,7 @@ class TrustedProxyTests(NetworkCase):
         self.assertEqual(reply.status, 200, reply.text)
         attributes = [item.strip() for item in reply.set_cookie.split(";")]
         self.assertRegex(attributes[0], r"^__Host-skillsync_page_[0-9a-f]{8}=")
-        self.assertEqual(attributes[1:], ["HttpOnly", "SameSite=Strict", "Path=/", f"Max-Age={12 * 3600}", "Secure"])
+        self.assertEqual(attributes[1:], ["HttpOnly", "SameSite=Strict", "Path=/", f"Max-Age={400 * 24 * 3600}", "Secure"])   # F6 (S1/S2): a lasting session
         body = self.cp_body(browser)
         before = self.snapshot()
         plain_origin = browser.post("/api/approve", body, browser.post_headers(Origin=f"http://{PUBLIC_HOST}"))

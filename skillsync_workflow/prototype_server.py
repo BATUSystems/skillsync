@@ -129,7 +129,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.cli.chatAcceptorUnset": "prototype.chat_acceptor is not set in {path}: a person puts there the login of an account with the role acceptor or developer (chmod 600); until then the acceptance by a word records nothing",
   "proto.cli.chatConfigFromEnv": "the machine config comes from SKILLSYNC_CONFIG ({path}): the acceptor is read from that file; check that the file belongs to the owner and was not chosen by an agent",
   "proto.cli.chatOfferLine": "Ask the user to type exactly this line in the chat of this session (valid for 24 h): {line}",
-  "proto.cli.dashboardHint": "The status page serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (accounts with the approver role sign in only there).",
+  "proto.cli.dashboardHint": "The Cockpit serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (the approver rights work only there).",
   "proto.cli.notInGit": "{path} is not inside a git working copy: restoring from the UI is disabled (source writes off)",
   "proto.cli.promptPassword": "Password: ",
   "proto.cli.promptPasswordOf": "Password for {login}: ",
@@ -267,10 +267,11 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.experts.unmasked": "The text is visible to others and is not masked: do not enter passwords, keys or tokens.",
   "proto.page.experts.updated": "The question has been updated.",
   "proto.page.experts.who": "Signed in as {name}",
+  "proto.page.login.approverRisk": "Accounts with the approver role: scripts of the prototypes can capture a password typed on this page, and that password gives consents on the Cockpit. Here you sign in without the approver rights.",
   "proto.page.login.badCredentials": "Wrong e-mail address or password.",
   "proto.page.login.changeFailed": "Could not change the password.",
   "proto.page.login.changeHeading": "Set your own password",
-  "proto.page.login.changeIntro": "The account has a default password. Set your own (at least 10 characters) to continue.",
+  "proto.page.login.changeIntro": "The account has a default password. Set your own to continue.",
   "proto.page.login.changeSubmit": "Change password",
   "proto.page.login.current": "Current password",
   "proto.page.login.email": "E-mail address",
@@ -278,18 +279,19 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.heading": "Sign in",
   "proto.page.login.intro": "Sign in with your e-mail address to comment on prototypes.",
   "proto.page.login.invalidCurrent": "The current password is wrong.",
-  "proto.page.login.loginElsewhere": "Accounts with the approver role sign in on the status page (skillsync dashboard serve), not here.",
+  "proto.page.login.loginElsewhere": "Accounts with the approver role sign in on the Cockpit (skillsync dashboard serve), not here.",
   "proto.page.login.mismatch": "The passwords do not match.",
   "proto.page.login.new": "New password",
   "proto.page.login.offline": "No connection to the server.",
   "proto.page.login.password": "Password",
-  "proto.page.login.passwordElsewhere": "The password of this account is changed on the status page (skillsync dashboard serve), not here.",
+  "proto.page.login.passwordElsewhere": "The password of this account is changed on the Cockpit (skillsync dashboard serve), not here.",
+  "proto.page.login.passwordFirst": "This account has to change its password first: change it on the Cockpit (skillsync dashboard serve without --single-origin) or with skillsync prototype user passwd PROJECT E-MAIL --password-prompt.",
   "proto.page.login.repeat": "Repeat the new password",
   "proto.page.login.same": "The new password must differ from the current one.",
   "proto.page.login.submit": "Sign in",
   "proto.page.login.title": "Sign in · prototypes",
   "proto.page.login.tooMany": "Too many failed attempts. Try again in {seconds} s.",
-  "proto.page.login.tooShort": "The new password must be at least 10 characters long.",
+  "proto.page.login.tooShort": "The new password must not be empty.",
   "proto.page.login.weak": "The password is too weak or equal to the current one.",
   "proto.q.screen": "Screen s{number}",
   "proto.repo.commitMessage": "prototype {slug}: state before iteration {number}",
@@ -303,7 +305,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.git.notIgnored": "the users file is not ignored by git (git check-ignore): {path}",
   "proto.srv.git.notRepo": "the users file directory is not a git repository: the git check was skipped",
   "proto.srv.git.tracked": "the users file is tracked by git: {path}",
-  "proto.srv.handoff.failed": "The session could not be handed over: go back to the status page and try again.",
+  "proto.srv.handoff.failed": "The session could not be handed over: go back to the Cockpit and try again.",
   "proto.srv.handoff.page": "Session handover: turn on JavaScript to finish signing in.",
   "proto.srv.http.localOnly": "This server answers only on this machine (--local-only).",
   "proto.srv.http.serviceWorker": "This origin serves no service worker.",
@@ -318,6 +320,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.link.tooManyPending": "too many pending login tokens ({count}); wait until they expire",
   "proto.srv.link.trustProxy": "--trust-proxy: login by link is disabled (the link works only without a proxy)",
   "proto.srv.log.approverAlert": "alert: {count} failed logins on the approver account {account}",
+  "proto.srv.log.approverHere": "warning: the approver account {account} signed in on the origin of the prototypes; scripts of the prototypes could have read its password",
   "proto.srv.log.auditUnavailable": "approver sign-in refused: the audit is unavailable ({reason})",
   "proto.srv.log.commentsSize": "warning: comments.json of prototype {slug} is {size} B (warning limit 10 MiB)",
   "proto.srv.log.forwardedFor": "warning: a request with X-Forwarded-For without --trust-proxy; the header is ignored and the attempt limit counts the proxy address",
@@ -325,6 +328,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.log.httpError": "HTTP error {code}",
   "proto.srv.log.internalError": "internal error:",
   "proto.srv.log.linkAuditFailed": "warning: the audit of a link session was not saved ({reason})",
+  "proto.srv.log.logoutFailed": "warning: a logout failed, the session goes on ({reason})",
   "proto.srv.log.noUsersFile": "warning: the users file {path} is missing: no account works until it is restored",
   "proto.srv.log.restoreNote": "warning: prototype {slug}: {note}",
   "proto.srv.login.auditUnavailable": "Signing in an approver is on hold: the audit log is unavailable.",
@@ -338,7 +342,8 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.refused": "prototype {slug}: recovery of an interrupted restore refused ({code}: {message})",
   "proto.srv.recover.removed": "removed {items}",
   "proto.srv.singleOrigin.noAcceptance": "Acceptances are off in --single-origin mode: a prototype script runs on the same origin as the session. Accept on a server without --single-origin or with the CLI.",
-  "proto.srv.start.approverElsewhere": "accounts with the approver role cannot sign in on this server: they sign in on the page of the status board",
+  "proto.srv.start.approverElsewhere": "accounts with the approver role can sign in on this server (without the approver rights): scripts of the prototypes can capture a password typed here, and with it the consents on the Cockpit can be given; use a separate approver account",
+  "proto.srv.start.approverNoAudit": "accounts with the approver role cannot sign in here (no directory for the audit): run skillsync prototype serve",
   "proto.srv.start.notLoopback": "address {host} is not a loopback: HTTP without TLS sends passwords and cookies in clear text; outside a LAN use a TLS proxy and --secure-cookies",
   "proto.srv.start.originKind": "origin_kind must be one of: {kinds}",
   "proto.srv.start.proxyInvalid": "not an address or network of a proxy: {item}",
@@ -348,7 +353,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.start.usersMissing": "the users file is missing: {path} (create it with: user add)",
   "proto.srv.start.v1Prototype": "v1 prototype, run migrate: {slug}",
   "proto.srv.start.weakAccounts": "accounts of approvers, developers and experts with the default password (mustChange): {logins}",
-  "proto.srv.user.approverPrompt": "an approver account takes its password from a terminal prompt (--password-prompt, at least {minimum} characters; not from standard input or the default password)",
+  "proto.srv.user.approverPrompt": "an approver account takes its password from a terminal prompt (--password-prompt, not empty; not from standard input or the default password)",
   "proto.srv.warn.expertPublic": "accounts with the expert role exist, but the server runs without --login-to-view: expert questions need a session, while prototypes and comments are open to everyone; start the server with --login-to-view",
   "proto.srv.warn.legacyQuestions": "expert questions are in the old file {root}/questions.json: the server shows them read-only; run skillsync prototype question migrate (the questions move to {root}/{slug}/questions.json)",
   "proto.srv.warn.plainLogin": "--allow-plain-login: commenting accounts sign in over plain HTTP from the network; their passwords can be read on the way",
@@ -361,7 +366,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.cli.chatAcceptorUnset": "brak prototype.chat_acceptor w {path}: człowiek wpisuje tam login konta z rolą acceptor lub developer (chmod 600); do tego czasu akceptacja słowem nic nie zapisuje",
   "proto.cli.chatConfigFromEnv": "config maszyny wskazuje SKILLSYNC_CONFIG ({path}): akceptujący pochodzi z tego pliku; sprawdź, że to plik właściciela, a nie wskazany przez agenta",
   "proto.cli.chatOfferLine": "Poproś użytkownika, żeby w czacie tej sesji wpisał dokładnie tę linię (ważna 24 h): {line}",
-  "proto.cli.dashboardHint": "Te same prototypy serwuje strona statusu, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (konta z rolą approver logują się tylko tam).",
+  "proto.cli.dashboardHint": "Te same prototypy serwuje Kokpit, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (uprawnienia approver działają tylko tam).",
   "proto.cli.notInGit": "{path} nie leży w kopii roboczej gita: przywracanie z UI wyłączone (source writes off)",
   "proto.cli.promptPassword": "Hasło: ",
   "proto.cli.promptPasswordOf": "Hasło {login}: ",
@@ -501,10 +506,11 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.experts.unmasked": "Treść jest widoczna dla innych i nie jest maskowana: nie wpisuj haseł, kluczy ani tokenów.",
   "proto.page.experts.updated": "Pytanie zostało zaktualizowane.",
   "proto.page.experts.who": "Zalogowano jako {name}",
+  "proto.page.login.approverRisk": "Konta z rolą approver: skrypty makiet mogą przechwycić hasło wpisane na tej stronie, a to hasło daje zgody na Kokpicie. Tutaj logujesz się bez uprawnień approver.",
   "proto.page.login.badCredentials": "Nieprawidłowy adres e-mail lub hasło.",
   "proto.page.login.changeFailed": "Nie udało się zmienić hasła.",
   "proto.page.login.changeHeading": "Ustaw własne hasło",
-  "proto.page.login.changeIntro": "Konto ma hasło domyślne. Ustaw własne (co najmniej 10 znaków), żeby pracować dalej.",
+  "proto.page.login.changeIntro": "Konto ma hasło domyślne. Ustaw własne, żeby pracować dalej.",
   "proto.page.login.changeSubmit": "Zmień hasło",
   "proto.page.login.current": "Obecne hasło",
   "proto.page.login.email": "Adres e-mail",
@@ -512,18 +518,19 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.heading": "Logowanie",
   "proto.page.login.intro": "Zaloguj się adresem e-mail, żeby komentować prototypy.",
   "proto.page.login.invalidCurrent": "Obecne hasło jest nieprawidłowe.",
-  "proto.page.login.loginElsewhere": "Konta z rolą approver logują się na stronie statusu (skillsync dashboard serve), nie tutaj.",
+  "proto.page.login.loginElsewhere": "Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.",
   "proto.page.login.mismatch": "Hasła się różnią.",
   "proto.page.login.new": "Nowe hasło",
   "proto.page.login.offline": "Brak połączenia z serwerem.",
   "proto.page.login.password": "Hasło",
-  "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na stronie statusu (skillsync dashboard serve), nie tutaj.",
+  "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.",
+  "proto.page.login.passwordFirst": "To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd PROJEKT E-MAIL --password-prompt.",
   "proto.page.login.repeat": "Powtórz nowe hasło",
   "proto.page.login.same": "Nowe hasło musi różnić się od obecnego.",
   "proto.page.login.submit": "Zaloguj",
   "proto.page.login.title": "Logowanie · prototypy",
   "proto.page.login.tooMany": "Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.",
-  "proto.page.login.tooShort": "Nowe hasło musi mieć co najmniej 10 znaków.",
+  "proto.page.login.tooShort": "Nowe hasło nie może być puste.",
   "proto.page.login.weak": "Hasło jest za słabe albo równe obecnemu.",
   "proto.q.screen": "Ekran s{number}",
   "proto.repo.commitMessage": "prototyp {slug}: stan przed iteracją {number}",
@@ -537,7 +544,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.git.notIgnored": "plik użytkowników nie jest ignorowany przez git (git check-ignore): {path}",
   "proto.srv.git.notRepo": "katalog pliku użytkowników nie jest repozytorium gita: kontrola gita pominięta",
   "proto.srv.git.tracked": "plik użytkowników jest śledzony przez git: {path}",
-  "proto.srv.handoff.failed": "Nie udało się przekazać sesji: wróć na stronę statusu i spróbuj ponownie.",
+  "proto.srv.handoff.failed": "Nie udało się przekazać sesji: wróć do Kokpitu i spróbuj ponownie.",
   "proto.srv.handoff.page": "Przekazanie sesji: włącz JavaScript, aby dokończyć logowanie.",
   "proto.srv.http.localOnly": "Ten serwer odpowiada tylko na tej maszynie (--local-only).",
   "proto.srv.http.serviceWorker": "Ten origin nie obsługuje service workerów.",
@@ -552,6 +559,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.link.tooManyPending": "za dużo oczekujących tokenów logowania ({count}); poczekaj, aż wygasną",
   "proto.srv.link.trustProxy": "--trust-proxy: logowanie z linku wyłączone (link działa tylko bez proxy)",
   "proto.srv.log.approverAlert": "alert: {count} nieudanych logowań na koncie approver {account}",
+  "proto.srv.log.approverHere": "ostrzeżenie: konto approver {account} zalogowało się na originie makiet; skrypty makiet mogły odczytać jego hasło",
   "proto.srv.log.auditUnavailable": "logowanie approvera odmówione: audyt niedostępny ({reason})",
   "proto.srv.log.commentsSize": "ostrzeżenie: comments.json prototypu {slug} ma {size} B (limit ostrzeżenia 10 MiB)",
   "proto.srv.log.forwardedFor": "ostrzeżenie: żądanie z X-Forwarded-For bez --trust-proxy; nagłówek jest ignorowany, a limit prób liczy adres proxy",
@@ -559,6 +567,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.log.httpError": "błąd HTTP {code}",
   "proto.srv.log.internalError": "błąd wewnętrzny:",
   "proto.srv.log.linkAuditFailed": "ostrzeżenie: audyt sesji z linku nie zapisany ({reason})",
+  "proto.srv.log.logoutFailed": "ostrzeżenie: wylogowanie nie powiodło się, sesja trwa ({reason})",
   "proto.srv.log.noUsersFile": "ostrzeżenie: brak pliku użytkowników {path}: żadne konto nie działa do jego przywrócenia",
   "proto.srv.log.restoreNote": "ostrzeżenie: prototyp {slug}: {note}",
   "proto.srv.login.auditUnavailable": "Logowanie zatwierdzającego jest wstrzymane: dziennik audytu jest niedostępny.",
@@ -572,7 +581,8 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.refused": "prototyp {slug}: odtwarzanie przerwanego przywrócenia odmówione ({code}: {message})",
   "proto.srv.recover.removed": "usunięto {items}",
   "proto.srv.singleOrigin.noAcceptance": "Akceptacje są wyłączone w trybie --single-origin: skrypt prototypu działa na tym samym originie co sesja. Akceptację daje serwer bez --single-origin albo CLI.",
-  "proto.srv.start.approverElsewhere": "konta z rolą approver nie logują się na tym serwerze: logują się na stronie tablicy statusu",
+  "proto.srv.start.approverElsewhere": "konta z rolą approver mogą się tu logować (bez uprawnień approver): skrypty makiet mogą przechwycić wpisane tu hasło, a nim da się dać zgody na Kokpicie; używaj osobnego konta approver",
+  "proto.srv.start.approverNoAudit": "konta z rolą approver nie mogą się tu zalogować (brak katalogu audytu): uruchom skillsync prototype serve",
   "proto.srv.start.notLoopback": "adres {host} nie jest pętlą zwrotną: HTTP bez TLS, hasła i ciasteczka idą otwartym tekstem; poza LAN użyj proxy z TLS i --secure-cookies",
   "proto.srv.start.originKind": "origin_kind musi być jednym z: {kinds}",
   "proto.srv.start.proxyInvalid": "to nie jest adres ani sieć proxy: {item}",
@@ -582,7 +592,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.start.usersMissing": "brak pliku użytkowników: {path} (utwórz go: user add)",
   "proto.srv.start.v1Prototype": "prototyp v1, uruchom migrate: {slug}",
   "proto.srv.start.weakAccounts": "konta akceptujących, programistów i ekspertów z hasłem domyślnym (mustChange): {logins}",
-  "proto.srv.user.approverPrompt": "konto approver bierze hasło z terminala (--password-prompt, co najmniej {minimum} znaków; nie ze standardowego wejścia ani z hasła domyślnego)",
+  "proto.srv.user.approverPrompt": "konto approver bierze hasło z terminala (--password-prompt, niepuste; nie ze standardowego wejścia ani z hasła domyślnego)",
   "proto.srv.warn.expertPublic": "istnieją konta z rolą expert, a serwer działa bez --login-to-view: pytania do eksperta wymagają sesji, ale prototypy i komentarze są dla każdego; uruchom serwer z --login-to-view",
   "proto.srv.warn.legacyQuestions": "pytania do eksperta są w starym pliku {root}/questions.json: serwer pokazuje je tylko do odczytu; uruchom skillsync prototype question migrate (pytania trafią do {root}/{slug}/questions.json)",
   "proto.srv.warn.plainLogin": "--allow-plain-login: konta komentujące logują się po zwykłym HTTP z sieci; ich hasła można odczytać po drodze",
@@ -854,12 +864,12 @@ WARN_FILE_BYTES = 10 * 1024 * 1024
 MAX_FILE_BYTES = 20 * 1024 * 1024
 DEFAULT_ITERATIONS = 600000
 SALT_BYTES = 16
-MIN_PASSWORD = 10
-SESSION_IDLE = 12 * 3600
+MIN_PASSWORD = 1                      # a password is never empty; no other rule on its length or its characters (the users file is shared)
+SESSION_IDLE = 12 * 3600              # the in-memory sessions (`prototype serve`, `dashboard serve --single-origin`)
 SESSION_MAX = 7 * 24 * 3600
 APPROVER_SESSION_IDLE = 2 * 3600      # a session carrying `approver`: idle limit, counted from the last write
 APPROVER_SESSION_MAX = 12 * 3600      # ... and the absolute limit
-MIN_PASSWORD_APPROVER = 14
+MIN_PASSWORD_APPROVER = MIN_PASSWORD  # no separate minimum for `approver` (its password still comes from a terminal prompt)
 PBKDF2_PARALLEL = 4                   # simultaneous password verifications (more = 503 with Retry-After)
 APPROVER_ALERT_FAILURES = 3           # failed logins on one approver account within the rate window that raise an alert
 PLAIN_LOGIN_ROLES = frozenset(('commenter', 'expert'))   # accounts that may sign in over plain HTTP from the network (`--allow-plain-login`)
@@ -877,7 +887,7 @@ HANDOFF_BEGIN_LIMIT = 20              # `/_handoff/begin` per source and minute 
 HANDOFF_BEGIN_WINDOW = 60
 HANDOFF_CODE_RE = re.compile(r'[A-Za-z0-9_-]{43}')
 HANDOFF_DENIED_ROLES = (APPROVER, 'acceptor', 'developer')   # a handed-over session never carries these
-ORIGIN_KINDS = ('proto', 'page')      # `page`: the origin of the status page (the only one where `approver` signs in)
+ORIGIN_KINDS = ('proto', 'page')      # `page`: the origin of the status page (the only one where a session carries `approver`)
 ACCOUNT_RE = re.compile(r'[a-z0-9][a-z0-9._-]{0,39}')
 RATE_WINDOW = 15 * 60
 RATE_PAIR_LIMIT = 5
@@ -6370,7 +6380,7 @@ def set_password(users_file, login, password=None, default_password=None, via_pr
 
 def set_roles(users_file, login, roles, account=None, password=None, via_prompt=False):
     """Replace the role set of an existing account (`user roles`); recomputes `role`/`roles` (D16).  Granting `approver`
-    to an account that lacked it needs `password` (typed on a terminal, at least 14 characters) that replaces the old one, so every session
+    to an account that lacked it needs `password` (typed on a terminal, not empty) that replaces the old one, so every session
     of the account ends; the account still has to change it at its first sign-in (`mustChange`).  `account` sets the pseudonym."""
     login = normalize_login(login)
     role_list = normalize_role_list(None, list(roles) if roles else [])
@@ -6419,7 +6429,7 @@ def change_own_password(users_file, login, new_password, encoded=None, approver_
         for item in users:
             if item['login'] == login:
                 if not approver_allowed and APPROVER in roles_of(item):
-                    raise UserError('approver_elsewhere', 'the password of an approver is changed on the page of the status board only')
+                    raise UserError('approver_elsewhere', 'the password of an approver is changed on the Cockpit only')
                 item['password'] = encoded
                 item['mustChange'] = False
                 item['passwordChanged'] = now
@@ -6656,6 +6666,220 @@ class SessionStore(object):
     def count(self):
         with self._lock:
             return len(self._items)
+
+
+# ── Session files (the lasting sessions of the status page) ──────────────────
+#
+# The engine itself keeps its sessions in memory (`SessionStore`).  The status page (`dashboard_sessions.PersistentSessionStore`) keeps
+# them on disk, one file per session, beside the users file: `<directory of users.json>/sessions/<sha256 of the token>.json`.  The layer
+# lives here because the CLI of the accounts (`prototype user passwd|remove|roles|logout`) ends the sessions of an account too, and that
+# module may import this one but not the page.  A file never holds the token: its name is the SHA-256 of the token, and it holds the
+# SHA-256 of the password hash the session was made with.
+
+SESSION_FILES_DIR = 'sessions'
+SESSION_FILE_VERSION = 1
+SESSION_FILE_MAX = 4096            # bytes of one session file; a larger one is no session
+SESSION_FILES_SCAN_MAX = 20000     # names looked at by one pass over the directory (the rest waits for the next one)
+SESSION_STALE_TEMP = 3600          # seconds after which a leftover temporary file of an interrupted write is removed
+_SESSION_FILE_RE = re.compile(r'[0-9a-f]{64}\.json')
+_SESSION_DIGEST_RE = re.compile(r'[0-9a-f]{64}')
+_SESSION_CSRF_RE = re.compile(r'[A-Za-z0-9_-]{32,128}')
+_SESSION_KEYS = frozenset(('v', 'login', 'ref', 'kind', 'via', 'csrf', 'created', 'parent'))
+
+
+class SessionFilesError(Exception):
+    """The session directory cannot be used, or a session file could not be written or removed."""
+
+
+def session_files_dir(users_path):
+    """The session directory of a users file: `<its directory>/sessions`."""
+    return os.path.join(os.path.dirname(os.path.abspath(os.fspath(users_path))), SESSION_FILES_DIR)
+
+
+def session_digest(value):
+    """SHA-256 hex of a token or of a password hash (the only form of either that reaches the disk)."""
+    return hashlib.sha256(value.encode('utf-8')).hexdigest()
+
+
+def session_record_ok(data):
+    """True for a session record of the exact shape (strict: an unknown or missing key, a wrong type or a combination the server never
+    writes is no session)."""
+    if not isinstance(data, dict) or set(data) != _SESSION_KEYS or isinstance(data['v'], bool) or data['v'] != SESSION_FILE_VERSION:
+        return False
+    login, ref, kind, via, csrf, created, parent = (data['login'], data['ref'], data['kind'], data['via'], data['csrf'], data['created'],
+                                                    data['parent'])
+    if not isinstance(login, str) or not login or len(login) > 320:
+        return False
+    if not isinstance(ref, str) or not _SESSION_DIGEST_RE.fullmatch(ref):
+        return False
+    if kind not in ('page', 'proto') or via not in (None, 'link', 'handoff'):
+        return False
+    if not isinstance(csrf, str) or not _SESSION_CSRF_RE.fullmatch(csrf):
+        return False
+    if isinstance(created, bool) or not isinstance(created, (int, float)) or not math.isfinite(created):
+        return False
+    if parent is not None and (not isinstance(parent, str) or not _SESSION_DIGEST_RE.fullmatch(parent)):
+        return False
+    # a handed-over session lives on the origin of the prototypes and always depends on a page session; nothing else has a parent
+    if (via == 'handoff') != (parent is not None) or (via == 'handoff' and kind != 'proto'):
+        return False
+    return True
+
+
+class SessionFiles(object):
+    """The directory of the session files: private (0700, owned by the user, not a symlink; an inheriting user-only ACL on Windows),
+    ignored by git through its own `.gitignore`.  Reads are strict and fail closed: a missing, unsafe or damaged directory or file is no
+    session (never an error of the request).  Writes are atomic (temporary file, fsync, rename) and private (0600)."""
+
+    def __init__(self, directory):
+        self.directory = os.path.abspath(os.fspath(directory))
+
+    def path(self, digest):
+        if not isinstance(digest, str) or not _SESSION_DIGEST_RE.fullmatch(digest):
+            raise ValueError('not a session digest')
+        return os.path.join(self.directory, digest + '.json')
+
+    def problem(self):
+        """None for a usable directory, `'missing'`, or a short description of what is wrong with it."""
+        return link_directory_problem(self.directory)
+
+    def ensure(self):
+        """Create the directory when absent; raises `SessionFilesError` when it is not private."""
+        problem = link_prepare_run_dir(self.directory)
+        if problem is not None:
+            raise SessionFilesError('session directory %s %s' % (self.directory, problem))
+        _private_existing(self.directory)
+
+    def read(self, digest):
+        """The record of one session, or None (no such file, an unsafe directory or file, a damaged record)."""
+        if self.problem() is not None:
+            return None
+        try:
+            path = self.path(digest)
+        except ValueError:
+            return None
+        try:
+            # O_NONBLOCK: a FIFO planted under the name of a session must not hang the request (it is refused as no regular file)
+            descriptor = retry_transient(lambda: os.open(path, os.O_RDONLY | _LINK_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)))
+        except OSError:
+            return None
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > SESSION_FILE_MAX:
+                return None
+            if _LINK_POSIX and (info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1):
+                return None
+            data = strict_json_loads(os.read(descriptor, SESSION_FILE_MAX + 1).decode('utf-8'))
+        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+            return None
+        finally:
+            os.close(descriptor)
+        return dict(data) if session_record_ok(data) else None
+
+    def write(self, digest, record):
+        """Store one record (atomic, 0600); raises `SessionFilesError`."""
+        if not session_record_ok(record):
+            raise SessionFilesError('refusing to write a session record of a wrong shape')
+        try:
+            self.ensure()
+            _link_write_private(self.path(digest), (json.dumps(record, ensure_ascii=False, sort_keys=True) + '\n').encode('utf-8'))
+        except (OSError, ValueError) as error:
+            raise SessionFilesError('cannot write a session file (%s)' % (os_error_text(error) if isinstance(error, OSError) else error))
+
+    def remove(self, digest):
+        """Remove one session file; an absent one is removed already.  Raises `SessionFilesError` when the file stays."""
+        try:
+            path = self.path(digest)
+        except ValueError:
+            return
+        problem = self.problem()
+        if problem == 'missing':
+            return
+        if problem is not None:
+            raise SessionFilesError('session directory %s %s' % (self.directory, problem))
+        try:
+            retry_transient(lambda: os.unlink(path))
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise SessionFilesError('cannot remove a session file (%s)' % os_error_text(error))
+
+    def scan(self):
+        """`(digests, complete)`: the digests of the session files present (at most `SESSION_FILES_SCAN_MAX` names looked at) and whether
+        every name was looked at; `([], True)` without a directory, `([], False)` for an unsafe or unreadable one."""
+        problem = self.problem()
+        if problem == 'missing':
+            return [], True
+        if problem is not None:
+            return [], False
+        try:
+            names = os.listdir(self.directory)
+        except OSError:
+            return [], False
+        return [name[:-5] for name in names[:SESSION_FILES_SCAN_MAX] if _SESSION_FILE_RE.fullmatch(name)], len(names) <= SESSION_FILES_SCAN_MAX
+
+    def digests(self):
+        """The digests of the session files present (see `scan`)."""
+        return self.scan()[0]
+
+    def records(self):
+        """`[(digest, record or None)]` of every session file (None = damaged or unsafe)."""
+        return [(digest, self.read(digest)) for digest in self.digests()]
+
+    def remove_login(self, login, keep=None):
+        """Remove every session file of `login` except the digest `keep`; returns `(removed, failed)`, both lists of digests.  A file that
+        cannot be read names no account, so it may be one of `login`: it stays (the sweep at the start of the page removes it) and counts as
+        failed; so do the names a scan over `SESSION_FILES_SCAN_MAX` did not reach (`'(not scanned)'`).  An unsafe directory raises
+        `SessionFilesError`."""
+        problem = self.problem()
+        if problem == 'missing':
+            return [], []
+        if problem is not None:
+            raise SessionFilesError('session directory %s %s' % (self.directory, problem))
+        digests, complete = self.scan()
+        removed, failed = [], ([] if complete else ['(not scanned)'])
+        for digest in digests:
+            record = self.read(digest)
+            if record is None and os.path.lexists(self.path(digest)):
+                failed.append(digest)   # unreadable: whose it is cannot be told
+                continue
+            if record is None or record['login'] != login or digest == keep:
+                continue
+            try:
+                self.remove(digest)
+                removed.append(digest)
+            except SessionFilesError:
+                failed.append(digest)
+        return removed, failed
+
+    def sweep_temporary(self, now):
+        """Remove leftover temporary files of interrupted writes (older than `SESSION_STALE_TEMP`)."""
+        if self.problem() is not None:
+            return
+        try:
+            names = os.listdir(self.directory)
+        except OSError:
+            return
+        for name in names[:SESSION_FILES_SCAN_MAX]:
+            if not (name.startswith('.') and name.endswith('.tmp')):
+                continue
+            path = os.path.join(self.directory, name)
+            try:
+                if now - os.lstat(path).st_mtime > SESSION_STALE_TEMP:
+                    os.unlink(path)
+            except OSError:
+                pass
+
+
+def end_account_sessions(users_path, login):
+    """The CLI of the accounts: remove every lasting session of `login` kept beside `users_path` (`prototype user passwd|remove|roles|
+    logout`; a running status page refuses them at its next request).  Returns the number removed; raises `SessionFilesError` when a file
+    stays or the directory is unsafe."""
+    removed, failed = SessionFiles(session_files_dir(users_path)).remove_login(login)
+    if failed:
+        raise SessionFilesError('%d session file(s) could not be removed or read (an unreadable file may belong to the account; a start of '
+                                'the Cockpit removes damaged files)' % len(failed))
+    return len(removed)
 
 
 class HandoffStore(object):
@@ -7520,7 +7744,7 @@ class ServerConfig(object):
         # `redact_anonymous`: a request without a session sees pseudonyms and a white list of fields, and reads the expert questions too
         # (the status page, where the reading is open to the network).  Off = the stand-alone behavior.
         self.redact_anonymous = bool(redact_anonymous)
-        # `origin_kind`: 'proto' (the stand-alone server, `prototype serve`, the prototype origin: accounts with `approver` cannot sign in) or
+        # `origin_kind`: 'proto' (the stand-alone server, `prototype serve`, the prototype origin: no session carries `approver`) or
         # 'page' (the origin of the status page); it also names the session cookie.  `trusted_proxies`: addresses or networks of the proxies
         # whose forwarded headers are believed (required by `trust_proxy`).  `local_only`: refuse every peer outside the loopback.
         # `allow_plain_login`: commenting accounts may sign in over plain HTTP from the network.  `pbkdf2_parallel`: password checks at once.
@@ -7672,7 +7896,8 @@ def startup_checks(config):
             errors.append(error.message)
             records = []
         if config.origin_kind != 'page' and any(APPROVER in roles_of(record) for record in records):
-            warnings.append(tr('proto.srv.start.approverElsewhere'))
+            warnings.append(tr('proto.srv.start.approverElsewhere' if config.runtime_dir is not None
+                               else 'proto.srv.start.approverNoAudit'))
         weak = sorted(record['login'] for record in records
                       if record['mustChange'] and _needs_warning(roles_of(record)))
         if weak:
@@ -7803,6 +8028,28 @@ class PrototypeApp(object):
             return
         self.link_dir = run_dir
 
+    def link_pending(self, query):
+        """True while `query` names a token that `redeem_link` would take now (read only: nothing is used up).  It lets a sign-in by
+        link end the old session of the browser first and refuse with 503 when that fails, without spending the token."""
+        found = LINK_QUERY_RE.fullmatch(query or '')
+        if found is None or self.link_dir is None or not LINK_TOKEN_RE.fullmatch(found.group(1)):
+            return False
+        try:
+            directory = link_login_dir(self.link_dir)
+        except LoginLinkError:
+            return False
+        data = _link_read_token_file(os.path.join(directory, link_token_hash(found.group(1)) + '.json'))
+        now = self.clock()
+        if data is None or data.get('instance') != self.instance or data['expires'] < now or data['expires'] - now > LINK_TTL_MAX:
+            return False
+        if not link_path_allowed(data['path']) or safe_next(data['path']) != data['path']:
+            return False
+        try:
+            user = self.users.get(data['login'])
+        except UserError:
+            return False
+        return user is not None and not user['mustChange']
+
     def redeem_link(self, query):
         """`(user, path)` for a valid one-time token in `query`, else None (every reason alike)."""
         found = LINK_QUERY_RE.fullmatch(query or '')
@@ -7897,17 +8144,27 @@ class PrototypeApp(object):
             self._approver_failures.pop(record['login'], None)
 
     def effective_roles(self, user, session=None):
-        """Roles a session really carries: a login-link session and a handed-over one (origin of the prototypes) have neither `approver`
-        nor `acceptor` nor `developer` (a password is needed for those)."""
+        """Roles a session really carries: a login-link session and a handed-over one have neither `approver` nor `acceptor` nor
+        `developer` (a password is needed for those), and no session outside the page of the status board has `approver`: on the origin
+        of the prototypes the scripts of the prototypes can use whatever the session may do."""
         roles = list(roles_of(user))
-        if session is not None and session.via in ('link', 'handoff'):
-            roles = [role for role in roles if role not in HANDOFF_DENIED_ROLES] or ['commenter']
+        denied = self._denied_roles(session)
+        if denied:
+            roles = [role for role in roles if role not in denied] or ['commenter']
         return roles
 
+    @staticmethod
+    def _denied_roles(session):
+        if session is None:
+            return ()
+        if session.via in ('link', 'handoff'):
+            return HANDOFF_DENIED_ROLES
+        return () if session.kind == 'page' else (APPROVER,)
+
     def restrict_user(self, session, user):
-        """The account record as this session may use it: a handed-over session gets a copy with the roles of `effective_roles`, so every
-        role check of the engine (`roles_of`, `primary_role`) sees the narrowed set; other sessions get the record itself."""
-        if session is None or user is None or session.via not in ('link', 'handoff'):
+        """The account record as this session may use it: where `effective_roles` takes a role away it is a copy with the narrowed set, so
+        every role check of the engine (`roles_of`, `primary_role`) sees that set; otherwise the record itself."""
+        if user is None or not set(self._denied_roles(session)) & set(roles_of(user)):
             return user
         roles = self.effective_roles(user, session)
         narrowed = dict(user)
@@ -8434,7 +8691,7 @@ class SessionRoutesMixin(object):
     def _passwords_on_page_only(self):
         """With a page origin configured, the origin of the prototypes takes no password and no password change."""
         if self._proto_beside_page():
-            raise PrototypeServerError(403, 'login_on_page', 'sign in and change the password on the origin of the status page')
+            raise PrototypeServerError(403, 'login_on_page', 'sign in and change the password on the origin of the Cockpit')
 
     def _session_gate(self, session, user):
         """For a route of the status page that needs an account: 401 without a session, 403 `password_change_required` for an account that
@@ -8545,6 +8802,13 @@ class SessionRoutesMixin(object):
         grant = None
         try:
             if self._link_request_allowed():
+                if old_session is not None and app.link_pending(query):
+                    # the old session ends BEFORE the token is used: a store that cannot end it refuses (503) and the link stays usable;
+                    # a token that is no link ends nothing.  A race remains: the link may be used up or expire between this look and
+                    # `redeem_link` (another request, the clock); the old session has ended then and no new one starts (302 to `/_login`),
+                    # which errs towards fewer sessions, never towards a second use of the link
+                    self._drop_old_session(old_session)
+                    old_session = None
                 grant = app.redeem_link(query)
         except OSError:
             grant = None
@@ -8553,11 +8817,20 @@ class SessionRoutesMixin(object):
             return
         user, target = grant
         if old_session is not None:
-            app.sessions.drop(old_session.token)
+            self._drop_old_session(old_session)
         session = app.sessions.create(user['login'], user['password'], via='link', kind=self._origin_kind())
         self._login = user['login']
         app.audit_account('login_link', user, source=self._source())
         self._pa_empty(302, {'Location': target, 'Set-Cookie': self._cookie(session.token, session=session)})
+
+    def _drop_old_session(self, old_session):
+        """The session a new sign-in replaces ends first; a lasting store that cannot remove its file refuses the sign-in (503, as a logout
+        does), so the browser never holds a new session while the old one goes on unseen."""
+        try:
+            self.app.sessions.drop(old_session.token)
+        except SessionFilesError as error:
+            self.app.log(tr('proto.srv.log.logoutFailed', reason=str(error)))
+            raise PrototypeServerError(503, 'logout_failed', 'the previous session could not be ended; try again')
 
     def _login_page(self, method, query):
         if method not in ('GET', 'HEAD'):
@@ -8578,7 +8851,7 @@ class SessionRoutesMixin(object):
                     % (self._language(), _html_text(text), _html_text(text)))
             self._pa_send(403, page.encode('utf-8'), 'text/html; charset=utf-8', None, 'no-store')
             return
-        page = render_login_page(self._language())
+        page = render_login_page(self._language(), approver_risk=self._origin_kind() != 'page')
         self._pa_send(200, page.encode('utf-8'), 'text/html; charset=utf-8', self._login_page_headers(page), 'no-store')
 
     def _language(self):
@@ -8696,21 +8969,31 @@ class SessionRoutesMixin(object):
                 raise PrototypeServerError(503, 'audit_unavailable', tr('proto.srv.login.auditUnavailable', language=self._language()))
             app.clear_approver_failures(user)
         if old_session is not None:
-            app.sessions.drop(old_session.token)   # a new token at every login (no fixation)
+            self._drop_old_session(old_session)   # a new token at every login (no fixation)
         session = app.sessions.create(user['login'], user['password'], limited=APPROVER in roles_of(user), kind=self._origin_kind())
         self._login = user['login']
-        app.audit_account('login', user, source=source, connection=context)
-        self._pa_json(200, {'user': app.user_payload(user, session), 'csrf': session.csrf},
+        app.audit_account('login', user, source=source, connection=context, origin=self._origin_kind())
+        if APPROVER in roles_of(user) and self._origin_kind() != 'page':
+            app.log(tr('proto.srv.log.approverHere', account=account_of(user)))
+        # `server` as in `/session`: the pages learn at once which forms this server offers this account (`passwordChange`)
+        self._pa_json(200, {'user': app.user_payload(user, session), 'csrf': session.csrf, 'server': self._session_server(session, user)},
                    {'Set-Cookie': self._cookie(session.token, session=session)})
 
     def _channel_refusal(self, account, context):
-        """`(error, reason of the audit)` when `account` may not sign in through this request, else None: an `approver` anywhere but on the
-        page of the status board, or over plain HTTP; over plain HTTP also every account that `--allow-plain-login` does not admit."""
-        if APPROVER in roles_of(account) and self._origin_kind() != 'page':
-            return PrototypeServerError(403, 'approver_login_elsewhere',
-                                        'accounts with the approver role sign in on the page of the status board, not here'), 'approver_elsewhere'
+        """`(error, reason of the audit)` when `account` may not sign in through this request, else None: an `approver` over plain HTTP,
+        and anywhere but on the page of the status board an `approver` whose password is still to change (the new password of an
+        `approver` is never typed there); over plain HTTP also every account that `--allow-plain-login` does not admit."""
         if context == 'plain' and (APPROVER in roles_of(account) or not self._login_allowed(account)[0]):
             return PrototypeServerError(403, 'secure_connection_required', tr('proto.srv.login.secureLogin', language=self._language())), 'connection'
+        # away from the page the sign-in of an `approver` leaves a trace in the audit: without a run directory there is none
+        if APPROVER in roles_of(account) and self._origin_kind() != 'page' and self.app.config.runtime_dir is None:
+            return PrototypeServerError(403, 'approver_login_elsewhere',
+                                        'no run directory for the audit: start the server with skillsync prototype serve'), 'approver_no_audit'
+        if account['mustChange'] and self._password_elsewhere(account):
+            return PrototypeServerError(403, 'approver_login_elsewhere',
+                                        'this account has a password to change: change it on the Cockpit (skillsync dashboard serve without '
+                                        '--single-origin) or with skillsync prototype user passwd PROJECT E-MAIL --password-prompt',
+                                        {'passwordChangeRequired': True}), 'approver_must_change'
         return None
 
     def _api_password(self, session, user):
@@ -8768,14 +9051,14 @@ class SessionRoutesMixin(object):
         self._pa_empty(204, {'Set-Cookie': self._cookie(fresh.token, session=fresh)})
 
     def _password_elsewhere(self, record):
-        """As with signing in: the password of an `approver` is typed on the page of the status board only."""
+        """A new password of an `approver` is typed on the page of the status board only."""
         return APPROVER in roles_of(record) and self._origin_kind() != 'page'
 
     def _refuse_password_elsewhere(self, record):
         """The audit line of the refused change and the error to raise."""
         self.app.audit_event('password_refused', account=account_of(record), source=self._source(), reason='approver_elsewhere')
         return PrototypeServerError(403, 'approver_login_elsewhere',
-                                    'accounts with the approver role change the password on the page of the status board, not here')
+                                    'accounts with the approver role change the password on the Cockpit, not here')
 
     def _check_origin(self):
         """`Origin`, when the browser sent one, names this `Host` (403 `invalid_origin`)."""
@@ -8869,11 +9152,14 @@ class SessionRoutesMixin(object):
         app = self.app
         if path == _API_PREFIX + '/session':
             self._require_method(method, ('GET', 'HEAD'))
+            # a lasting session (the store says so) gets its cookie again at every look: browsers cap the life of a cookie (about 400 days)
+            renew = ({'Set-Cookie': self._cookie(session.token, session=session)}
+                     if session is not None and user is not None and getattr(app.sessions, 'renews_cookie', False) else None)
             self._pa_json(200, {
                 'user': app.user_payload(user, session) if user is not None else None,
                 'csrf': session.csrf if session is not None else None,
                 'server': self._session_server(session, user),
-            })
+            }, renew)
             return True
         if path == _API_PREFIX + '/login':
             self._require_method(method, ('POST',))
@@ -8884,7 +9170,11 @@ class SessionRoutesMixin(object):
             self._post_checks(session, user, allow_must_change=True, read_body=False, body_seconds=LOGIN_BODY_SECONDS)
             app.sessions.drop_children(session)   # the sessions handed over to the origin of the prototypes end with this one
             app.handoffs.drop_session(session)
-            app.sessions.drop(session.token)
+            try:
+                app.sessions.drop(session.token)
+            except SessionFilesError as error:   # a lasting session whose file stays: not logged out, and the answer says so (never 204)
+                app.log(tr('proto.srv.log.logoutFailed', reason=str(error)))
+                raise PrototypeServerError(503, 'logout_failed', 'the session could not be ended; try again')
             self._login = session.login
             app.audit_account('logout', app.users.get(session.login) or user, source=self._source())   # the record: a narrowed view has no `approver`
             self._pa_empty(204, {'Set-Cookie': self._cookie('', expire=True)})
@@ -8927,7 +9217,7 @@ class SessionRoutesMixin(object):
         page_url = self._page_url()
         if page_url and self._request_host() != _origin_host(page_url):
             self.close_connection = True
-            raise PrototypeServerError(403, 'invalid_origin', 'the request is not on the origin of the status page')
+            raise PrototypeServerError(403, 'invalid_origin', 'the request is not on the origin of the Cockpit')
         challenge = body.get('challenge')
         if not isinstance(challenge, str) or not HANDOFF_CHALLENGE_RE.fullmatch(challenge):
             raise PrototypeServerError(400, 'invalid_request', 'challenge must be the 64 hex characters given by the origin of the prototypes')
@@ -10000,12 +10290,12 @@ _LOGIN_TEMPLATE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>@{title}</title>
 <style>
-:root{--bg:#f6f7f9;--surface:#fff;--text:#1d2330;--muted:#5b6475;--border:#d5d9e0;--accent:#2f5fd0;--accent-text:#fff;--danger:#b42318;--radius:.6rem;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--bg:#14171d;--surface:#1d2129;--text:#e7eaf0;--muted:#a3abba;--border:#363c48;--accent:#7b9cf0;--accent-text:#0d1220;--danger:#f97066}}
+:root{--bg:#f6f7f9;--surface:#fff;--text:#1d2330;--muted:#5b6475;--border:#d5d9e0;--field-border:#737c8c;--accent:#2f5fd0;--accent-text:#fff;--danger:#b42318;--radius:.6rem;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#14171d;--surface:#1d2129;--text:#e7eaf0;--muted:#a3abba;--border:#363c48;--field-border:#6b7385;--accent:#7b9cf0;--accent-text:#0d1220;--danger:#f97066}}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{width:min(24rem,92vw);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem}
 h1{font-size:1.25rem;margin:0 0 .25rem}p{margin:0 0 1rem;color:var(--muted)}label{display:block;margin:.75rem 0 .25rem;font-weight:600}
-input{width:100%;padding:.55rem .7rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);color:var(--text);font:inherit}
+input{width:100%;padding:.55rem .7rem;border:1px solid var(--field-border);border-radius:var(--radius);background:var(--bg);color:var(--text);font:inherit}
 button{margin-top:1.25rem;width:100%;padding:.6rem;border:0;border-radius:var(--radius);background:var(--accent);color:var(--accent-text);font:inherit;font-weight:600;cursor:pointer}
 input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .error{color:var(--danger);min-height:1.5em;margin-top:.75rem}[hidden]{display:none}
@@ -10031,9 +10321,9 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline
 <input id="current" name="current" type="password" autocomplete="current-password">
 </div>
 <label for="new">@{new}</label>
-<input id="new" name="new" type="password" autocomplete="new-password" minlength="10" required>
+<input id="new" name="new" type="password" autocomplete="new-password" minlength="1" required>
 <label for="repeat">@{repeat}</label>
-<input id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="10" required>
+<input id="repeat" name="repeat" type="password" autocomplete="new-password" minlength="1" required>
 <button type="submit">@{changeSubmit}</button>
 <div class="error" id="change-error" role="alert"></div>
 </form>
@@ -10083,6 +10373,8 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline
           else location.replace(next);
         } else if (response.status === 429) {
           show('login-error', @js{tooMany}.split('{seconds}').join(String(data.retryAfter || 60)));
+        } else if (data.passwordChangeRequired) {
+          show('login-error', @js{passwordFirst});
         } else if (data.error === 'approver_login_elsewhere' || data.error === 'login_on_page') {
           show('login-error', @js{loginElsewhere});
         } else {
@@ -10096,7 +10388,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline
     show('change-error', '');
     var current = state.current !== null ? state.current : document.getElementById('current').value;
     var fresh = document.getElementById('new').value;
-    if (fresh.length < 10) { show('change-error', @js{tooShort}); return; }
+    if (fresh.length < 1) { show('change-error', @js{tooShort}); return; }
     if (fresh !== document.getElementById('repeat').value) { show('change-error', @js{mismatch}); return; }
     if (fresh === current) { show('change-error', @js{same}); return; }
     post('/_api/v1/password', { current: current, 'new': fresh }, state.csrf).then(function (response) {
@@ -10155,8 +10447,13 @@ class _LazyPage(object):
         return self._render(None).encode(encoding, errors)
 
 
-def render_login_page(language=None):
-    return _fill_page(_LOGIN_TEMPLATE, 'proto.page.login.', language)
+def render_login_page(language=None, approver_risk=False):
+    """`approver_risk`: the page is on the origin of the prototypes, where a script of a prototype can capture what is typed."""
+    page = _fill_page(_LOGIN_TEMPLATE, 'proto.page.login.', language)
+    if approver_risk:
+        note = '<p class="error" data-approver-risk>%s</p>\n' % _html_text(tr('proto.page.login.approverRisk', language=language))
+        page = page.replace('<label for="login">', note + '<label for="login">', 1)
+    return page
 
 
 LOGIN_PAGE = _LazyPage(render_login_page)
@@ -10921,6 +11218,16 @@ def _users_for_cli(path, iterations, must_exist):
     return users, warnings
 
 
+def _session_cleanup(users, login):
+    """The lasting sessions of the status page kept beside this users file end with a new password or a removed account (a file restored
+    from its `.bak` must not bring them back); `[warning]` when a file stays (the password changed already, so the command still passes)."""
+    try:
+        end_account_sessions(users.path, normalize_login(login))
+    except SessionFilesError as error:
+        return ['sessions of %s not all ended: %s' % (normalize_login(login), error)]
+    return []
+
+
 def run_user_command(args, stdin=None, out=None, err=None, iterations=DEFAULT_ITERATIONS):
     """`user add|passwd|remove|list|import`; returns the exit code (0 PASS, 2 BLOCKED)."""
     stdin = stdin or sys.stdin
@@ -10950,7 +11257,7 @@ def run_user_command(args, stdin=None, out=None, err=None, iterations=DEFAULT_IT
                 gate = approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), None)
             record, extra = set_roles(users, args.login, role_list, account=getattr(args, 'account', None), password=password,
                                       via_prompt=bool(getattr(args, 'password_prompt', False)))
-            extra = gate + extra
+            extra = gate + extra + (_session_cleanup(users, args.login) if password is not None else [])
             result = {'status': 'PASS', 'action': 'roles', 'user': record}
         elif action == 'passwd':
             target = users.get(normalize_login(args.login))
@@ -10959,9 +11266,11 @@ def run_user_command(args, stdin=None, out=None, err=None, iterations=DEFAULT_IT
             password, default = _password_args(args, stdin)
             record, extra = set_password(users, args.login, password=password, default_password=default,
                                          via_prompt=bool(getattr(args, 'password_prompt', False)))
+            extra = extra + _session_cleanup(users, args.login)
             result = {'status': 'PASS', 'action': 'passwd', 'user': record}
         elif action == 'remove':
-            record, extra = remove_user(users, args.login), []
+            record = remove_user(users, args.login)
+            extra = _session_cleanup(users, args.login)
             result = {'status': 'PASS', 'action': 'remove', 'user': record}
         elif action == 'list':
             extra = []

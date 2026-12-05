@@ -2966,8 +2966,9 @@
     let rememberedPassword = null;   // tylko w pamięci: hasło właśnie użyte do logowania (potrzebne przy wymuszonej zmianie)
     let passwordDialogOpen = false;
     let elsewhereShownFor = null;    // konto, któremu pokazano już, że hasło zmienia się gdzie indziej (okno nie wraca samo po zamknięciu)
-    const LOGIN_ELSEWHERE = 'Konta z rolą approver logują się na stronie statusu (skillsync dashboard serve), nie tutaj.';
-    const PASSWORD_ELSEWHERE = 'Hasło tego konta zmienia się na stronie statusu (skillsync dashboard serve), nie tutaj.';
+    const LOGIN_ELSEWHERE = 'Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.';
+    const PASSWORD_FIRST = 'To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd PROJEKT E-MAIL --password-prompt.';
+    const PASSWORD_ELSEWHERE = 'Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.';
     const elsewhereCode = (code) => code === 'approver_login_elsewhere' || code === 'login_on_page';
 
     const chipNode = () => ToolbarUi.refs.userSlot.querySelector('.anno-user');
@@ -3086,7 +3087,8 @@
           return;
         }
         error.textContent = result.status === 429 ? 'Za dużo prób: spróbuj za chwilę.' :
-          (isObject(result.json) && elsewhereCode(result.json.error) ? LOGIN_ELSEWHERE : 'Nieprawidłowy e-mail lub hasło.');
+          (isObject(result.json) && result.json.passwordChangeRequired ? PASSWORD_FIRST :
+            isObject(result.json) && elsewhereCode(result.json.error) ? LOGIN_ELSEWHERE : 'Nieprawidłowy e-mail lub hasło.');
         error.hidden = false;
       };
       dialog = DialogsUi.open({
@@ -3104,7 +3106,7 @@
       rememberedPassword = null;
       elsewhereShownFor = Remote.login();
       DialogsUi.open({
-        title: 'Hasło zmienisz na stronie statusu', nodes: [Dom.make('p', { role: 'alert', text: PASSWORD_ELSEWHERE })],
+        title: 'Hasło zmienisz na Kokpicie', nodes: [Dom.make('p', { role: 'alert', text: PASSWORD_ELSEWHERE })],
         returnFocus: () => chipNode() || ToolbarUi.refs.threads,
         actions: [{ label: 'Wyloguj', run: async (api) => { api.close(false); await logout(); } }, { label: 'Zamknij', primary: true }]
       });
@@ -3123,7 +3125,7 @@
       const next = Dom.make('input', { id: 'anno-pw-new', type: 'password', autocomplete: 'new-password', 'aria-label': 'Nowe hasło' });
       const again = Dom.make('input', { id: 'anno-pw-repeat', type: 'password', autocomplete: 'new-password', 'aria-label': 'Powtórz nowe hasło' });
       const error = Dom.make('p', { role: 'alert', hidden: true });
-      const rows = [Dom.make('p', { text: 'Konto ma hasło tymczasowe. Ustaw własne (co najmniej 10 znaków), żeby komentować.' })];
+      const rows = [Dom.make('p', { text: 'Konto ma hasło tymczasowe. Ustaw własne, żeby komentować.' })];
       if (current) rows.push(Dom.make('label', { for: 'anno-pw-current', text: 'Obecne hasło' }), current);
       rows.push(Dom.make('label', { for: 'anno-pw-new', text: 'Nowe hasło' }), next, Dom.make('label', { for: 'anno-pw-repeat', text: 'Powtórz nowe hasło' }), again, error);
       let busy = false;
@@ -3154,7 +3156,7 @@
           elsewhereDialog();
           return;
         }
-        error.textContent = code === 'weak_password' ? 'Hasło musi mieć co najmniej 10 znaków i różnić się od obecnego.' :
+        error.textContent = code === 'weak_password' ? 'Nowe hasło nie może być puste i musi różnić się od obecnego.' :
           (code === 'invalid_current' ? 'Obecne hasło jest nieprawidłowe.' : 'Nie udało się zmienić hasła. Spróbuj ponownie.');
         error.hidden = false;
       };
@@ -3711,21 +3713,25 @@
 
   // ── 13j2. UI: widok makiety (przełączniki, iframe widoku mobile) i instancja osadzona ────────────────────────────
   //
-  // Strona (ViewsUi) trzyma widok każdego ekranu (przełącznik przy ekranie; domyślnie desktop), wstawia do `.frame` iframe widoku mobile i obsługuje wiadomości z niego.
-  // Instancja osadzona (EmbedUi, `?embed=view#view-sN`) renderuje jeden ekran, rysuje pinezki z listy od strony i zgłasza kliknięcia;
-  // dane i zapisy ma wyłącznie strona.
+  // Strona (ViewsUi) trzyma widok każdego ekranu (przełącznik przy ekranie; domyślnie desktop), wstawia do każdej `.frame` ekranu
+  // osobny iframe widoku mobile i obsługuje wiadomości z nich.
+  // Instancja osadzona (EmbedUi, `?embed=view#view-sN`, kolejne ramki `#view-sN~2`) renderuje jedną ramkę ekranu, rysuje pinezki
+  // z listy od strony i zgłasza kliknięcia; dane i zapisy ma wyłącznie strona.
 
   const EMBED_VIEW_PREFIX = 'view-';      // przedrostek fragmentu adresu iframe widoku (patrz `frameUrl`)
   const VIEW_PLACEHOLDER_HEIGHT = 667;   // wysokość iframe do pierwszego pomiaru treści (makieta ze 100vh zostaje przy niej)
   const VIEW_LOAD_LIMIT = 5000;          // ms od rozpoczęcia ładowania do uznania iframe za niegotowy
+  const FRAME_MARK = '~';                // oddziela we fragmencie adresu numer ramki (od drugiej) od id ekranu
+  // Ramki ekranu w kolejności dokumentu, bez zagnieżdżonych; strona i instancja osadzona numerują je tą samą funkcją.
+  const framesOf = (section) => (section ? Array.prototype.filter.call(section.querySelectorAll('.frame'),
+    (frame) => !frame.parentElement.closest('.frame')) : []);
 
   const ViewsUi = (() => {
     const state = { local: emptyMap() };
-    const hosts = new Map();       // id ekranu -> { sid, iframe, host, ready, timer, watcher, threads }
+    const hosts = new Map();       // ramka -> { sid, frame, iframe, host, ready, timer, watcher, threads }
     let selected = null;           // wątek wskazany z panelu (podświetlenie pinezki w iframe)
 
     const sectionOf = (sid) => (typeof sid === 'string' && sid ? document.getElementById(sid) : null);
-    const frameOf = (sid) => { const section = sectionOf(sid); return section ? section.querySelector('.frame') : null; };
     const locals = new Map();   // id ekranu -> grupa przycisków przy ekranie (tylko ekrany z ramką i nagłówkiem)
     const effective = (sid) => Views.effective(state.local[sid], locals.has(sid));
     // Pinezka wątku jest na stronie tylko wtedy, gdy wątek i ekran są w widoku desktop.
@@ -3735,7 +3741,8 @@
     // przeglądarce przewinąć go do widoku, a w ramce tego samego pochodzenia przewinięcie obejmuje też stronę nadrzędną
     // (skok strony przy ładowaniu ramki, także leniwym, np. po zmniejszeniu układu przy otwarciu panelu). Instancja osadzona
     // przyjmuje oba zapisy (`#view-sN` i dawne `#sN`).
-    const frameUrl = (sid) => String(location.href).split('#')[0].split('?')[0] + '?embed=view#' + EMBED_VIEW_PREFIX + sid;
+    const frameUrl = (sid, index) => String(location.href).split('#')[0].split('?')[0] + '?embed=view#' + EMBED_VIEW_PREFIX + sid
+      + (index > 0 ? FRAME_MARK + (index + 1) : '');
     const post = (entry, name, fields) => {
       const target = entry.iframe.contentWindow;
       if (target) target.postMessage(Views.composeMessage(name, fields), Views.targetOrigin(location.protocol, location.origin));
@@ -3780,37 +3787,36 @@
     };
     const fail = (entry) => {
       stopTimer(entry);
-      if (entry.ready || hosts.get(entry.sid) !== entry) return;
+      if (entry.ready || hosts.get(entry.frame) !== entry) return;
       console.error('skillsync-prototype: nie udało się wczytać widoku mobile (ekran ' + entry.sid + ')');
       entry.iframe.remove();
       const retry = Dom.make('button', { type: 'button', class: 'btn btn-outline btn-sm', text: 'Spróbuj ponownie' });
-      retry.addEventListener('click', () => { release(entry.sid); mount(entry.sid); });
+      retry.addEventListener('click', () => { drop(entry); mount(entry.sid); });
       entry.host.appendChild(Dom.make('div', { class: 'anno-view-error', role: 'alert' }, [
         Dom.make('p', { text: 'Nie udało się wczytać widoku mobile' }), retry]));
     };
 
-    const mount = (sid) => {
-      const frame = frameOf(sid);
-      if (!frame || hosts.has(sid)) return;
-      const iframe = Dom.make('iframe', { src: frameUrl(sid), title: 'Widok mobile: ' + Model.screenName(sid), loading: 'lazy',
+    const mountFrame = (sid, frame, index, count) => {
+      if (hosts.has(frame)) return;
+      const title = 'Widok mobile: ' + Model.screenName(sid) + (count > 1 ? ' (ramka ' + (index + 1) + ' z ' + count + ')' : '');
+      const iframe = Dom.make('iframe', { src: frameUrl(sid, index), title: title, loading: 'lazy',
         'data-proto-view': 'mobile', 'data-screen': sid });
       iframe.style.height = VIEW_PLACEHOLDER_HEIGHT + 'px';
       const host = Dom.make('div', { class: 'anno-view-host' }, [iframe]);
-      const entry = { sid: sid, iframe: iframe, host: host, ready: false, timer: null, watcher: null, threads: '' };
-      hosts.set(sid, entry);
+      const entry = { sid: sid, frame: frame, iframe: iframe, host: host, ready: false, timer: null, watcher: null, threads: '' };
+      hosts.set(frame, entry);
       frame.setAttribute('data-proto-view-on', 'mobile');
       frame.appendChild(host);
       arm(entry);
     };
-    const release = (sid) => {
-      const entry = hosts.get(sid);
-      if (!entry) return;
+    const mount = (sid) => framesOf(sectionOf(sid)).forEach((frame, index, all) => mountFrame(sid, frame, index, all.length));
+    const drop = (entry) => {
       stopTimer(entry);
       entry.host.remove();
-      hosts.delete(sid);
-      const frame = frameOf(sid);
-      if (frame) frame.removeAttribute('data-proto-view-on');
+      hosts.delete(entry.frame);
+      entry.frame.removeAttribute('data-proto-view-on');
     };
+    const release = (sid) => Array.from(hosts.values()).forEach((entry) => { if (entry.sid === sid) drop(entry); });
 
     // ----- przełączniki -----
 
@@ -3913,19 +3919,22 @@
       const screens = Array.prototype.slice.call(document.querySelectorAll('section.screen[id]'));
       const raw = String(location.hash || '').slice(1);
       const wanted = raw.indexOf(EMBED_VIEW_PREFIX) === 0 ? raw.slice(EMBED_VIEW_PREFIX.length) : raw;   // także dawne `#sN`
-      const target = screens.find((section) => section.id === raw) || screens.find((section) => section.id === wanted) || screens[0] || null;   // dokładne dopasowanie ma pierwszeństwo
+      const numbered = wanted.split(FRAME_MARK);
+      const exact = screens.find((section) => section.id === raw) || screens.find((section) => section.id === wanted);   // dokładne dopasowanie ma pierwszeństwo
+      const target = exact || screens.find((section) => section.id === numbered[0]) || screens[0] || null;
+      const frames = framesOf(target);
+      const frame = (!exact && frames[Number(numbered[1]) - 1]) || frames[0] || null;
       screens.forEach((section) => section.classList.toggle('is-embed-target', section === target));
       state.section = target;
       state.sid = target ? target.id : '';
-      isolateFrame(target);
+      isolateFrame(frame);
     };
 
-    // Dokument iframe pokazuje wyłącznie `.frame` wybranego ekranu: rodzeństwo każdego przodka ramki (pasek, spis ekranów,
-    // nagłówek dokumentu i ekranu, notatki, inne ekrany, stopki autora) dostaje `data-embed-hide` (CSS: display: none).
+    // Dokument iframe pokazuje wyłącznie jedną ramkę wybranego ekranu: rodzeństwo każdego przodka ramki (pasek, spis ekranów,
+    // nagłówek dokumentu i ekranu, notatki, pozostałe ramki, inne ekrany, stopki autora) dostaje `data-embed-hide` (CSS: display: none).
     const KEEP_TAGS = /^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/;
-    const isolateFrame = (section) => {
+    const isolateFrame = (frame) => {
       Array.prototype.forEach.call(document.querySelectorAll('[data-embed-hide]'), (node) => node.removeAttribute('data-embed-hide'));
-      const frame = section ? section.querySelector('.frame') : null;
       let node = frame;
       while (node && node !== document.documentElement) {
         const parent = node.parentNode;

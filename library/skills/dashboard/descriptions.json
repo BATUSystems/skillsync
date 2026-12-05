@@ -1,15 +1,15 @@
 {
  "act_spec": {
-  "title": "Akt I · Spec",
-  "text": "Orkiestrator pisze szkielet i projekt speca z pytaniami Q, podumysł reviewer prowadzi pętlę spec, a zgodę GO plan daje człowiek.\nWynik: spec bez pytań Q, przy GO plan status approved, obok szkic planu.\nStrona: akt zrobiony, gdy Status speca w docs/specs/<spec>.md to approved lub implemented."
+  "title": "Spec",
+  "text": "Orkiestrator pisze szkielet i projekt speca z pytaniami Q, podumysł reviewer prowadzi pętlę spec, a zgodę GO plan daje człowiek.\nWynik: spec bez pytań Q, przy GO plan status approved, obok szkic planu.\nStrona: etap zrobiony, gdy Status speca w docs/specs/<spec>.md to approved lub implemented."
  },
  "act_plan": {
-  "title": "Akt II · Plan",
-  "text": "Orkiestrator pisze plan (cel, kryteria, kroki z rolą, TESTY, dokumentacja, wersja) i pyta o wersję; podumysł reviewer prowadzi pętlę plan przy plan-large, ryzyku high albo prośbie, a zgodę GO implement daje człowiek.\nWynik: plan draft (czeka na GO implement) po readiness.\nStrona: akt zrobiony, gdy Status planu w docs/plans/<plan>.md to approved, in_progress lub done."
+  "title": "Plan",
+  "text": "Orkiestrator pisze plan (cel, kryteria, kroki z rolą, TESTY, dokumentacja, wersja) i pyta o wersję; podumysł reviewer prowadzi pętlę plan przy plan-large, ryzyku high albo prośbie, a zgodę GO implement daje człowiek.\nWynik: plan draft (czeka na GO implement) po readiness.\nStrona: etap zrobiony, gdy Status planu w docs/plans/<plan>.md to approved, in_progress lub done."
  },
  "act_real": {
-  "title": "Akt III · Realizacja",
-  "text": "Orkiestrator realizuje fazy planu: podumysły implementer i test-writer piszą kod i testy, reviewer robi pętlę kod, a zamknięcie wykonuje sesja główna.\nWynik: kod, testy, dokumentacja, changelog i ustalona wersja w commitach po fazach.\nStrona: procent to liczba `- [x]` w ## Progress planu; akt zrobiony, gdy Status planu to done."
+  "title": "Realizacja",
+  "text": "Orkiestrator realizuje fazy planu: podumysły implementer i test-writer piszą kod i testy, reviewer robi pętlę kod, a zamknięcie wykonuje sesja główna.\nWynik: kod, testy, dokumentacja, changelog i ustalona wersja w commitach po fazach.\nStrona: procent to liczba `- [x]` w ## Progress planu; etap zrobiony, gdy Status planu to done."
  },
  "stage_spec_draft": {
   "title": "Szkic",
@@ -41,11 +41,11 @@
  },
  "warning_pre_implement": {
   "title": "Brak pre-implement",
-  "text": "Spec ma niepuste sekcje Kontrakty/Contracts, Migracja/Migration albo Dane/Data, a w przebiegu nie ma raportu pre-implement*.\nProcedura: przy zmianie kontraktu, API, danych albo migracji bramka pre-implement idzie przed GO plan (akt I).\nOstrzeżenie zniknie, gdy w .skillsync/runs/<run>/ pojawi się plik pre-implement*."
+  "text": "Spec ma niepuste sekcje Kontrakty/Contracts, Migracja/Migration albo Dane/Data, a w przebiegu nie ma raportu pre-implement*.\nProcedura: przy zmianie kontraktu, API, danych albo migracji bramka pre-implement idzie przed GO plan (etap Spec).\nOstrzeżenie zniknie, gdy w .skillsync/runs/<run>/ pojawi się plik pre-implement*."
  },
  "stage_go_implement": {
   "title": "GO implement",
-  "text": "Człowiek daje zgodę GO implement przyciskiem albo `skillsync plan approve`, po odpowiedzi o wersję i readiness; sesja przechodzi do aktu III.\nWynik: plan approved, potem in_progress.\nStrona: etap zrobiony, gdy Status planu to in_progress lub done."
+  "text": "Człowiek daje zgodę GO implement przyciskiem albo `skillsync plan approve`, po odpowiedzi o wersję i readiness; sesja przechodzi do realizacji.\nWynik: plan approved, potem in_progress.\nStrona: etap zrobiony, gdy Status planu to in_progress lub done."
  },
  "stage_readiness": {
   "title": "Readiness",
@@ -57,15 +57,15 @@
  },
  "timing_time": {
   "title": "Czas pracy i czekania",
-  "text": "Czas pracy (od „w toku” do „zrobione” kroku minus czekanie) i czas czekania na człowieka (od checkpointu z `czeka:` do zgody z approvals.jsonl albo do następnego checkpointu), sumy na fazę planu i na przebieg.\nOkno, którego nic nie zamyka, i krok bez znaczników są „nieznane”; nic nie jest szacowane.\nStrona: pole timing; dymek listuje okna czekania."
+  "text": "Czas pracy (od „w toku” do „zrobione” kroku minus czekanie) i czas czekania na człowieka (od checkpointu z `czeka:` do zgody z approvals.jsonl albo do następnego checkpointu), sumy na fazę planu i na przebieg.\nOkno, którego nic nie zamyka, i krok bez znaczników są „nieznane”; nic nie jest szacowane.\nStrona: pole timing; pod sumami lista okien czekania."
  },
  "gate_go_plan": {
   "title": "Przycisk GO plan",
-  "text": "Zgoda człowieka: przycisk na stronie (zalogowane konto approver) zatwierdza pokazaną wersję speca przez serwer strony i zapisuje zgodę; `skillsync spec approve` wpisuje człowiek, gdy nie używa strony. Sesja agenta sama nie zatwierdza.\nWynik: spec ze statusem approved.\nStan: ukryty przed aktem, nieaktywny gdy akt trwa („czeka na…”), aktywny gdy sesja czeka, nieaktywny z godziną po zgodzie."
+  "text": "Zgoda człowieka: przycisk na stronie (zalogowane konto approver) zatwierdza pokazaną wersję speca przez serwer strony i zapisuje zgodę; `skillsync spec approve` wpisuje człowiek, gdy nie używa strony. Sesja agenta sama nie zatwierdza.\nWynik: spec ze statusem approved.\nStan: ukryty przed etapem, nieaktywny gdy etap trwa („czeka na…”), aktywny gdy sesja czeka, nieaktywny z godziną po zgodzie."
  },
  "gate_go_implement": {
   "title": "Przycisk GO implement",
-  "text": "Zgoda człowieka: przycisk na stronie (zalogowane konto approver) zatwierdza pokazaną wersję planu przez serwer strony i zapisuje zgodę; `skillsync plan approve` wpisuje człowiek, gdy nie używa strony. Sesja agenta sama nie zatwierdza.\nPrzed startem aktu III sesja sprawdza odpowiedź o wersję, readiness i zgodność sha.\nWynik: plan approved, a po starcie in_progress."
+  "text": "Zgoda człowieka: przycisk na stronie (zalogowane konto approver) zatwierdza pokazaną wersję planu przez serwer strony i zapisuje zgodę; `skillsync plan approve` wpisuje człowiek, gdy nie używa strony. Sesja agenta sama nie zatwierdza.\nPrzed startem realizacji sesja sprawdza odpowiedź o wersję, readiness i zgodność sha.\nWynik: plan approved, a po starcie in_progress."
  },
  "gate_cp": {
   "title": "Przycisk CP",
@@ -89,19 +89,19 @@
  },
  "closure": {
   "title": "Zamknięcie przebiegu",
-  "text": "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress albo approved (z krokiem spoza aktów) oznacza needsHuman: closure."
+  "text": "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress albo approved (z krokiem spoza etapów) oznacza needsHuman: closure."
  },
  "banner_wait": {
-  "title": "Baner: sesja czeka na Ciebie",
-  "text": "Sesja zapisuje `czeka: <co>` przy każdym STOP (GO plan, GO implement, CP, READY, pytania, akceptacja prototypu).\nBaner czyta segment `czeka:` z najnowszej linii checkpoints.md albo `(czeka na …)` w linii Status planu lub speca.\nZnika, gdy kolejna linia raportu nie ma `czeka:`."
+  "title": "Sesja czeka na Ciebie",
+  "text": "Sesja zapisuje `czeka: <co>` przy każdym STOP (GO plan, GO implement, CP, READY, pytania, akceptacja prototypu).\nStrona czyta segment `czeka:` z najnowszej linii checkpoints.md albo `(czeka na …)` w linii Status planu lub speca.\nZnika, gdy kolejna linia raportu nie ma `czeka:`."
  },
  "banner_silence": {
-  "title": "Baner: brak raportu postępu",
-  "text": "Plan in_progress, brak `czeka:` i ponad 35 minut od ostatniego zapisu checkpoints.md.\nReguła dla sesji głównej: raport po każdym podkroku albo co 30 minut, co nastąpi pierwsze.\nZnika po następnym raporcie; minuty liczy przeglądarka."
+  "title": "Brak raportu postępu",
+  "text": "Plan in_progress, brak `czeka:` i ponad 35 minut od ostatniego zapisu postępu (checkpoints.md albo rekord przebiegu).\nReguła dla sesji głównej: raport po każdym podkroku albo co 30 minut, co nastąpi pierwsze.\nZnika po następnym wpisie w checkpoints.md albo rekordzie przebiegu; minuty liczy przeglądarka."
  },
  "agents_box": {
   "title": "Biegi podumysłów",
-  "text": "Trwające i zakończone biegi podumysłów oraz rundy review, z dziennika .skillsync/runs/<run>/agents.jsonl (zapisuje go skillsync agent-run albo review-round).\nWiersz: rola, runda, krok, start, termin; pasek pokazuje upływ czasu do terminu, po terminie „przekroczono ETA”.\nDomyślnie widać tylko trwające biegi; zakończone rozwija przycisk „pokaż zakończone”, a raport zakończonego biegu otwiera kliknięcie jego nazwy.\nBieg bez końca po 45 minutach od startu albo 15 minutach po terminie uchodzi za nieukończony (liczy przeglądarka)."
+  "text": "Trwające i zakończone biegi podumysłów oraz rundy review, z dziennika .skillsync/runs/<run>/agents.jsonl (zapisuje go skillsync agent-run albo review-round).\nWiersz: rola, runda, krok, start, termin; pasek pokazuje upływ czasu do terminu, po terminie dopisek „po terminie o N”.\nDomyślnie widać tylko trwające biegi; zakończone rozwija przycisk „pokaż zakończone”, a raport zakończonego biegu otwiera kliknięcie jego nazwy.\nBieg bez końca po 45 minutach od startu albo 15 minutach po terminie uchodzi za nieukończony (liczy przeglądarka)."
  },
  "checkpoints": {
   "title": "Ostatnie checkpointy",
@@ -133,7 +133,7 @@
  },
  "legend_result": {
   "title": "Wynik",
-  "text": "Sekcja „Wynik” planu: co faktycznie zrobiono po zakończeniu pracy, z kontrolami i odstępstwami. Strona pokazuje ją pod aktami."
+  "text": "Sekcja „Wynik” planu: co faktycznie zrobiono po zakończeniu pracy, z kontrolami i odstępstwami. Strona pokazuje ją obok listy kroków."
  },
  "legend_debt": {
   "title": "Dług",
@@ -145,18 +145,18 @@
  },
  "legend_verify": {
   "title": "Do weryfikacji",
-  "text": "Kroki zgłoszone w raporcie postępu jako zrobione, ale jeszcze niezaznaczone w planie z commitem. Jaśniejszy odcień paska = zgłoszone lub w toku."
+  "text": "Kroki zgłoszone jako zrobione (w checkpoints.md albo rekordem przebiegu), ale jeszcze niezaznaczone w planie z commitem. Jaśniejszy odcień paska = zgłoszone lub w toku."
  },
  "forecast": {
   "title": "Prognoza końca realizacji",
   "text": "To PROGNOZA, nie pomiar, i to orientacyjna: z tempa bieżącego przebiegu (odstępy między zakończeniami kroków bez okien czekania; kroki zakończone razem dzielą odstęp) liczony jest zakres pracy do końca kroków (kwartyle × liczba kroków) i godzina końca od chwili odświeżenia strony.\nNie uwzględnia rozmiaru kroków ani czekania na ludzi. Powtórka na prawdziwych przebiegach: zakres trafia w rzeczywistość średnio w co drugim przypadku, a w części przebiegów wcale; to rząd wielkości, nie obietnica. Od 4 zakończonych kroków z czasem; bez danych jest powód zamiast liczby. Host może wybrać widok „tempo” (samo tempo na krok).\nStrona: pole forecast (osobne od eta, które jest deklaracją agenta)."
  },
  "measure_act": {
-  "title": "Czas aktu (pomiar)",
-  "text": "Czas, który minął: od startu przebiegu do zgody „GO plan” (akt I) i od niej do „GO implement” (akt II), minus okna czekania na człowieka. Liczone z checkpointów i pliku zgód; gdy zgody nie ma w pliku, czas jest nieznany, nie zgadywany.\nStrona: timing.acts."
+  "title": "Czas etapu (pomiar)",
+  "text": "Czas, który minął: od startu przebiegu do zgody „GO plan” (Spec) i od niej do „GO implement” (Plan), minus okna czekania na człowieka. Liczone z checkpointów i pliku zgód; gdy zgody nie ma w pliku, czas jest nieznany, nie zgadywany.\nStrona: timing.acts."
  },
  "workdir_chip": {
   "title": "Katalog roboczy",
-  "text": "Pokazuje, w którym katalogu działa ten panel. „worktree: <nazwa>” to powiązany worktree gita: osobny katalog z własną gałęzią, obok głównego checkoutu tego samego repozytorium. „główny checkout” to katalog repozytorium, który nie jest powiązanym worktree (z katalogiem .git albo, np. w submodule, z plikiem .git bez wspólnego katalogu). Przy kilku sesjach na jednym repozytorium chip pozwala nie pomylić paneli.\nW dymku pełna ścieżka katalogu, a dla worktree także ścieżka głównego checkoutu. Brak chipu: katalog nie jest korzeniem repozytorium (albo jego worktree jest uszkodzony), albo rdzeń nie podał pola project.worktree."
+  "text": "Pokazuje, w którym katalogu działa ten panel. „worktree: <nazwa>” to powiązany worktree gita: osobny katalog z własną gałęzią, obok głównego checkoutu tego samego repozytorium. „główny checkout” to katalog repozytorium, który nie jest powiązanym worktree (z katalogiem .git albo, np. w submodule, z plikiem .git bez wspólnego katalogu). Przy kilku sesjach na jednym repozytorium chip pozwala nie pomylić paneli.\nPełna ścieżka katalogu, a dla worktree także ścieżka głównego checkoutu, jest w stopce strony. Brak chipu: katalog nie jest korzeniem repozytorium (albo jego worktree jest uszkodzony), albo rdzeń nie podał pola project.worktree."
  }
 }

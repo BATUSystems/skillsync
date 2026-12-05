@@ -143,15 +143,16 @@ class CostOfTheWaitingRefresh(Tmp):
             path = self.tmp / f"f{number}.md"
             write(path, f"x{number}")
             files.append(path)
-        with mock.patch.object(dw, "_CACHE_LIMIT", 8):
+        with mock.patch.object(dw, "_CACHE_LIMIT", 8), mock.patch.object(dw, "_SETTLE_NS", 0):   # a file written just now is kept too
             for path in files:
-                dw._sha(str(path), path.stat())
+                dw._sha(str(path))
             self.assertEqual(len(dw._cache), 8)
             extra = self.tmp / "extra.md"
             write(extra, "extra")
-            dw._sha(str(extra), extra.stat())
+            dw._sha(str(extra))
         self.assertEqual(len(dw._cache), 7, "two went, one came: the rest was not read again")
-        self.assertIn((str(files[7]), files[7].stat().st_size, files[7].stat().st_mtime_ns), dw._cache)
+        last = os.lstat(files[7])
+        self.assertIn((str(files[7]), last.st_dev, last.st_ino, last.st_mtime_ns, last.st_ctime_ns, last.st_size), dw._cache)
 
 
 class WindowsRetries(Tmp):

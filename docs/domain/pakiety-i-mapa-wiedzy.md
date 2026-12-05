@@ -33,12 +33,12 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `workflow` | `quality`, `status`, `spec_*`, `plan_*`, `runs`, `dispatch` | `route`, `doctor`, statusy, przebiegi |
 | `testing` | `testing.test_run`, `testing.test_gate`, `testing.test_events`, `testing.test_reports`, `testing.test_adapters.*` (fizycznie `skillsync_workflow/testing/`) | `test-run`, bramka testów i adaptery narzędzi testowych |
 | `prototypes` | `prototype`, `prototype_server` | prototypy i serwer komentarzy |
-| `dashboard` | `dashboard_*`, `servers` | strona statusu i serwery |
+| `dashboard` | `dashboard_*`, `servers` | Kokpit i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
-Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę
-poza jedną, leniwą, w wyjątku `compat` (`common` → `project_context`, do 2.7.0). Pakiet `testing` ma jeden wyjątek `compat`
-(`testing.test_run` → `dashboard`, leniwy import czytników `checkpoints.md`, do 2.7.0). Zasady i kroki przy zmianie jądra:
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę,
+a lista wyjątków `compat` jest pusta. Czytniki
+`checkpoints.md` leżą w jądrze (`checkpoint_log`). Zasady i kroki przy zmianie jądra:
 [development](../development.md#jądro-bez-zależności-w-górę-strict).
 
 ## Przypisanie modułu

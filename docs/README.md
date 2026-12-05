@@ -11,7 +11,7 @@ Potem: [installation](installation.md) (instalacja i weryfikacja) → [configura
 
 **Autor warstwy.** [layers-authoring](layers-authoring.md) → [przykład warstwy personal](examples/personal-layer/) → [security](security.md) (`leakcheck`, hooki git).
 
-**Użytkownik agent flow.** [workflow](workflow.md) (akty, role, zgody) → [manifest](manifest.md) (klucze projektu, hooki, język interfejsu) → [dashboard-contract](dashboard-contract.md) (strona statusu) → [prototypes](prototypes.md) (makiety HTML).
+**Użytkownik agent flow.** [workflow](workflow.md) (akty, role, zgody) → [manifest](manifest.md) (klucze projektu, hooki, język interfejsu) → [dashboard-contract](dashboard-contract.md) (Kokpit) → [prototypes](prototypes.md) (makiety HTML).
 
 **Współtwórca rdzenia.** [CONTRIBUTING](../CONTRIBUTING.md) → [development](development.md) (środowisko, testy, wydanie) → [architecture](architecture.md); dowody pomiarów i sond testowych: [measurements/](measurements/), [probes/](probes/).
 
@@ -33,7 +33,7 @@ Potem: [installation](installation.md) (instalacja i weryfikacja) → [configura
 | [prototypes.md](prototypes.md) | klikalne prototypy HTML: tworzenie i synchronizacja silnika, serwer z komentarzami, akceptacja, bramka, pytania do eksperta |
 | [prototype-contract/](prototype-contract/) | kontrakt silnika prototypów: scenariusze E2E, słownik HTML i CSS, API eksportów |
 | [test-adapters.md](test-adapters.md) | adaptery wyjścia narzędzi testowych dla `test-run`: stan pojedynczych testów zapisywany do pliku przebiegu i pokazywany w zakładce Testy |
-| [dashboard-contract.md](dashboard-contract.md) | kontrakt JSON `schema: 1` strony statusu: `dashboard show\|serve\|metrics`, `approvals record`, endpointy serwera, szacunki końca (`eta`, `estimates`), biegi podumysłów (`agents`), zgłoszenia do warstw |
+| [dashboard-contract.md](dashboard-contract.md) | kontrakt JSON `schema: 1` Kokpitu: `dashboard show\|serve\|metrics`, `approvals record`, endpointy serwera, szacunki końca (`eta`, `estimates`), biegi podumysłów (`agents`), zgłoszenia do warstw |
 | [layers-authoring.md](layers-authoring.md) | jak założyć i utrzymywać warstwę organizacji lub osobistą |
 | [examples/personal-layer/](examples/personal-layer/) | kompletny przykład warstwy personal |
 | [security.md](security.md) | model izolacji, `leakcheck`, hooki git, CI |

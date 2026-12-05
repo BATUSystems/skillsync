@@ -2948,21 +2948,30 @@ def _users(repo, value):
     return users, warnings
 
 
+def _end_sessions(users, login, warnings):
+    """The lasting sessions of the status page of `login` end with a new password, a removed account or a new approver password (a
+    users file restored from its `.bak` must not bring them back); a file that stays is a warning: the password already changed."""
+    try:
+        server.end_account_sessions(users.path, server.normalize_login(login))
+    except server.SessionFilesError as error:
+        warnings.append(f'sessions of {server.normalize_login(login)} not all ended: {error}')
+
+
 def user_command(root, args, manifest=None):
-    """`user add|passwd|remove|list|import`; the default password comes only from the machine config."""
+    """`user add|passwd|remove|roles|logout|list|import`; the default password comes only from the machine config."""
     repo = Path(root).resolve()
     users, warnings = _users(repo, args.users)
     action = args.user_command
     report = {'status': 'PASS', 'action': action, 'users_file': _relative_or_absolute(users.path, repo)}
     try:
-        if action in ('passwd', 'remove', 'list', 'roles') and not users.exists():
+        if action in ('passwd', 'remove', 'list', 'roles', 'logout') and not users.exists():
             raise PrototypeError(f'users_file_missing: {report["users_file"]} does not exist')
         if action == 'roles':
             role_list = server.split_roles(args.role) or []
             current = users.get(server.normalize_login(args.login))
             gaining = server.APPROVER in role_list and (current is None or server.APPROVER not in server.roles_of(current))
             password = None
-            if gaining:   # a new approver: a password typed on a terminal (at least 14 characters) replaces the old one
+            if gaining:   # a new approver: a password typed on a terminal (not empty) replaces the old one
                 warnings += server.approver_cli_gate(role_list, getattr(args, 'confirm_mixed_fleet', False), bool(getattr(args, 'password_prompt', False)))
                 password = _cli_password(args, _human_language(manifest, args))
             else:
@@ -2971,6 +2980,8 @@ def user_command(root, args, manifest=None):
                                              via_prompt=bool(getattr(args, 'password_prompt', False)))
             report['user'] = record
             warnings += extra
+            if password is not None:   # a new password replaced the old one
+                _end_sessions(users, args.login, warnings)
         elif action in ('add', 'passwd'):
             role_list = server.split_roles(args.role) or ['commenter'] if action == 'add' else []
             if action == 'add':
@@ -2994,8 +3005,21 @@ def user_command(root, args, manifest=None):
                                                     via_prompt=bool(getattr(args, 'password_prompt', False)))
             report['user'] = record
             warnings += extra
+            if action == 'passwd':
+                _end_sessions(users, args.login, warnings)
         elif action == 'remove':
             report['user'] = server.remove_user(users, args.login)
+            _end_sessions(users, args.login, warnings)
+        elif action == 'logout':
+            login = server.normalize_login(args.login)
+            record = users.get(login)
+            if record is None:
+                raise server.UserError('user_not_found', 'no such user: %s' % login)
+            try:
+                report['sessions_ended'] = server.end_account_sessions(users.path, login)
+            except server.SessionFilesError as error:
+                raise PrototypeError(f'sessions_not_ended: {error}') from None
+            report['user'] = server.public_user(record)
         elif action == 'list':
             report['users'] = server.list_users(users)
         else:
@@ -6055,7 +6079,7 @@ def register(subparsers):
         parser.add_argument('--users', help=f'Users file, relative to the project (default {USERS_DEFAULT})')
         if role:
             parser.add_argument('--role', '--roles', dest='role', action='append', type=server._role_arg, default=None,
-                                help='Role, repeatable or comma-separated (default commenter); approver: min. 14-character password asked on a terminal')
+                                help='Role, repeatable or comma-separated (default commenter); approver: a password asked on a terminal')
         if password:
             group = parser.add_mutually_exclusive_group()
             group.add_argument('--password-prompt', action='store_true', help='Read the password with getpass')
@@ -6073,10 +6097,12 @@ def register(subparsers):
     roles_cmd = user_parser('roles', 'Replace the roles of an existing account (--role repeatable, at least one)', 'login', True)
     roles_cmd.add_argument('--account', help='Pseudonym of the account')
     roles_cmd.add_argument('--password-prompt', action='store_true',
-                           help='Read the new password with getpass (required when granting approver: at least 14 characters, replaces the old one)')
+                           help='Read the new password with getpass (required when granting approver: not empty, replaces the old one)')
     roles_cmd.add_argument('--confirm-mixed-fleet', action='store_true',
                            help='Confirm that granting approver makes the users file unreadable for older servers and cores')
     user_parser('remove', 'Remove an account (its sessions end at the next request)', 'login')
+    user_parser('logout', 'End every session of an account on the Cockpit without changing its password (a running server refuses '
+                          'them at the next request)', 'login')
     user_parser('list', 'List accounts (never password hashes)')
     user_parser('import', 'Add accounts from a list of addresses (default password + mustChange; existing skipped)',
                 'file', role=True)
@@ -6184,7 +6210,7 @@ def register(subparsers):
                          help='start: set the marker; done: clear it; status: show it')
     writing.add_argument('--ttl', help='Seconds the marker lasts, 60-3600 (default 900; start again to renew)')
     writing.add_argument('--by', help='Who writes (letters, digits and . _ @ + -, at most 64; default agent)')
-    writing.add_argument('--screens', help='start: how many screens you plan to write, 1-200 (the status page shows N of M; '
+    writing.add_argument('--screens', help='start: how many screens you plan to write, 1-200 (the Cockpit shows N of M; '
                                            'a renewal without it keeps the number)')
     writing.set_defaults(func=_run(_cmd_writing))
     wait = actions.add_parser('wait', description='Block until a person comments or all screens are accepted. Exit 0 with event comment or accepted, 3 on timeout.',

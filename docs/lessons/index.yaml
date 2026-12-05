@@ -21,9 +21,9 @@ lessons:
     tags: [skillsync, tests, smart-test, dashboard, i18n, fixtures, ci]
     paths: ['tests/test_skillsync_dashboard.py', 'tests/test_skillsync_i18n.py', 'tests/fixtures/dashboard/**', 'skillsync_workflow/data/i18n/*.json', 'library/skills/dashboard/assets/*', 'library/skills/**', 'tests/test_skillsync_skill_argument_hint.py']
   - path: walidator-planu-czyta-tym-co-strona-statusu.md
-    title: "Walidator formatu planu musi czytać plan parserami strony statusu: nagłówek po `## Progress` i `## Progress notes` ukrywają kroki"
+    title: "Walidator formatu planu musi czytać plan parserami Kokpitu: nagłówek po `## Progress` i `## Progress notes` ukrywają kroki"
     tags: [skillsync, plan, parser, dashboard, progress, validator, format]
-    paths: ['skillsync_workflow/plan_format.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/plan_phases.py', 'library/skills/feature/references/plan-details.md', 'tests/test_skillsync_plan_format.py']
+    paths: ['skillsync_workflow/plan_format.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/plan_phases.py', 'library/skills/feature/references/plan-details.md', 'tests/test_skillsync_plan_format.py']
   - path: dowod-zamkniecia-w-gicie-nie-w-magazynie-lokalnym.md
     title: "Dowód potrzebny w innym checkoucie musi leżeć w gicie: magazyn .skillsync jest lokalny, a przykład linii w bloku kodu nie może udawać dowodu"
     tags: [skillsync, closure, plan, runs, git, multi-machine, parser, worktree]
@@ -292,6 +292,10 @@ lessons:
     title: "Izolacja stanu w testach: XDG_* izoluje tylko Linux, a test serwera bez pełnej izolacji pisze do prawdziwego katalogu użytkownika"
     tags: [skillsync, tests, isolation, macos, windows, xdg, home]
     paths: ['tests/layers_helpers.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_tmp_path_guard.py']
+  - path: stan-globalny-kluczowany-id-przecieka-miedzy-instancjami.md
+    title: "Stan globalny procesu kluczowany id() przecieka na nową instancję pod tym samym adresem"
+    tags: [skillsync, tests, unittest, isolation, dashboard, flaky]
+    paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_dashboard_consent_session.py']
   - path: stan-globalny-miedzy-modulami-testow-rejestr-przy-imporcie.md
     title: "Stan globalny między modułami testów w jednym procesie: atrapa rejestrowana przy imporcie jest zielona punktowo, a czerwona w pełnym biegu"
     tags: [skillsync, tests, unittest, registry, isolation, test-adapters]
@@ -456,3 +460,15 @@ lessons:
     title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
     tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
     paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
+  - path: rola-sesji-zalezy-od-originu.md
+    title: "Zawężenie ról sesji nie może psuć kontroli, które pytają o konto (audyt, limity, zmiana hasła)"
+    tags: [skillsync, security, sessions, approver, roles, prototype-server]
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py']
+  - path: sito-przed-regexem-musi-byc-warunkiem-koniecznym.md
+    title: "Sito przed regexem musi być warunkiem koniecznym wzorca: casefold zamiast lower, bez liter wrażliwych na wielkość w słowie sita, a test różnicowy z zamrożonym starym kodem"
+    tags: [skillsync, secrets, masking, regex, performance, unicode, tests]
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py']
+  - path: libyaml-nie-jest-zamiennikiem-czystego-loadera-pyyaml.md
+    title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
+    tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]
+    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/dashboard_listen.py', 'tests/test_skillsync_load_yaml.py']

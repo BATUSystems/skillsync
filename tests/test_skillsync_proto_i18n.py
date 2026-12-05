@@ -164,9 +164,14 @@ class GoldenPolishTest(unittest.TestCase):
     OLD_LINE = "show('login-error', 'Zbyt wiele nieudanych prób. Spróbuj ponownie za ' + (data.retryAfter || 60) + ' s.');"
     NEW_LINE = "show('login-error', 'Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.'.split('{seconds}').join(String(data.retryAfter || 60)));"
     # CORE-2000-UNIFIED U-6, added on purpose: the answers for a server that takes no password of the account; each fragment is in the page once
-    ELSEWHERE_LOGIN = 'Konta z rolą approver logują się na stronie statusu (skillsync dashboard serve), nie tutaj.'
-    ELSEWHERE_PASSWORD = 'Hasło tego konta zmienia się na stronie statusu (skillsync dashboard serve), nie tutaj.'
+    ELSEWHERE_LOGIN = 'Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.'
+    ELSEWHERE_PASSWORD = 'Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.'
+    # CORE-2700-APPROVER-PROTO: an approver with a password still to change is told where to change it
+    PASSWORD_FIRST = 'To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd PROJEKT E-MAIL --password-prompt.'
     ADDED = (
+        ("""        } else if (data.passwordChangeRequired) {
+          show('login-error', '%s');
+""" % PASSWORD_FIRST, ''),
         ("""    if (data && data.user && data.user.mustChange) {
       if (data.server && data.server.passwordChange === false) { show('login-error', '%s'); return; }
       state.csrf = data.csrf; stepTwo(false);
@@ -180,11 +185,31 @@ class GoldenPolishTest(unittest.TestCase):
         } else if (data.error === 'invalid_current')""" % ELSEWHERE_PASSWORD, """        if (data.error === 'invalid_current')"""),
     )
 
+    # CORE-2700-DASH F6 (S4), changed on purpose: a password has at least 1 character (`(now, before, count in the page)`)
+    CHANGED_F6 = (
+        ('<p>Konto ma hasło domyślne. Ustaw własne, żeby pracować dalej.</p>',
+         '<p>Konto ma hasło domyślne. Ustaw własne (co najmniej 10 znaków), żeby pracować dalej.</p>', 1),
+        ("'Nowe hasło nie może być puste.'", "'Nowe hasło musi mieć co najmniej 10 znaków.'", 1),
+        ('autocomplete="new-password" minlength="1" required>', 'autocomplete="new-password" minlength="10" required>', 2),
+        ('if (fresh.length < 1) {', 'if (fresh.length < 10) {', 1),
+    )
+
+    # CORE-2700-DASH F8 (U9), changed on purpose: the border of a field has a token of its own with 3:1 contrast, in both themes (CSS only)
+    CHANGED_U9 = (
+        ('--border:#d5d9e0;--field-border:#737c8c;', '--border:#d5d9e0;', 1),
+        ('--border:#363c48;--field-border:#6b7385;', '--border:#363c48;', 1),
+        ('input{width:100%;padding:.55rem .7rem;border:1px solid var(--field-border);',
+         'input{width:100%;padding:.55rem .7rem;border:1px solid var(--border);', 1),
+    )
+
     def login_page_before(self):
         page = server.render_login_page('pl')
         for added, before in self.ADDED:
             self.assertEqual(page.count(added), 1, added)
             page = page.replace(added, before)
+        for now, before, count in self.CHANGED_F6 + self.CHANGED_U9:
+            self.assertEqual(page.count(now), count, now)
+            page = page.replace(now, before)
         return page.replace(self.NEW_LINE, self.OLD_LINE)
 
     GOLDEN = {

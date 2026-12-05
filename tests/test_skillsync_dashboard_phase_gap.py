@@ -1,5 +1,5 @@
-"""180-G: the grid of phases (`.work`) is spaced from the block above it (the glossary and the result box have a top margin only) by the same gap as the
-cards inside the grid (`.phases` gap), in every layout of the stylesheet; without it the glossary touched the first phase card on a narrow screen."""
+"""180-G: the phases never touch the blocks around them, in every layout of the stylesheet. CORE-2700-DASH F3.5: the phases are one list under the
+checklists of the stages (`#acts`), closed by the folded explanation of a phase; `.work` and the grid of cards are gone."""
 import re
 import unittest
 from pathlib import Path
@@ -26,37 +26,49 @@ def declarations(text):
     return out
 
 
+def spacing(text):
+    """{layout: margin-bottom of `.acts`} of every layout that declares one (layout None = the base rules)."""
+    found = {}
+    for selectors, props, layout in declarations(text):
+        if '.acts' in selectors:
+            if 'margin-bottom' in props:
+                found[layout] = props['margin-bottom']
+            elif 'margin' in props:
+                found[layout] = props['margin']
+    return found
+
+
+def spacing_problems(text):
+    """The list of steps stands right under `#acts` (checked on the DOM by `test_skillsync_dashboard_steps`): the space above it is the bottom margin of
+    `.acts`, which every layout that sets one must keep, and nothing may pull the list up. The explanation closing the list keeps off its frame."""
+    found = spacing(text)
+    problems = []
+    if len(found) < 3:
+        problems.append('the base layout and the two narrow layouts must set the margin of `.acts`: %r' % found)
+    problems += ['layout %s: `.acts` margin %r' % (layout, value) for layout, value in found.items() if re.fullmatch(r'0(\w+|%)?', value)]
+    rules = declarations(text)
+    if any(set(selectors) & {'.phases', '.phases.is-list'} and props.get('margin-top', '').startswith('-') for selectors, props, _ in rules):
+        problems.append('the list of steps is pulled up')
+    if not any('.phases.is-list > details.about' in selectors and props.get('padding', '0') != '0' for selectors, props, _ in rules):
+        problems.append('the explanation closing the list has no padding: it touches the frame of the list')
+    return problems
+
+
 class PhaseGridSpacing(unittest.TestCase):
-    def test_work_margin_top_equals_phase_gap_in_every_layout(self):
-        rules = declarations(CSS.read_text(encoding='utf-8'))
-        by_layout = {}
-        for selectors, props, layout in rules:
-            for selector in selectors:
-                if selector in ('.phases', '.work'):
-                    entry = by_layout.setdefault(layout, {})
-                    if 'gap' in props and selector == '.phases':
-                        entry['gap'] = props['gap']
-                    if 'gap' in props and selector == '.work' and 'phases-gap-set-by-work' not in entry:
-                        entry.setdefault('work-gap', props['gap'])
-                    if 'margin-top' in props and selector == '.work':
-                        entry['margin-top'] = props['margin-top']
-        self.assertTrue(any('margin-top' in entry for entry in by_layout.values()), '`.work` has no margin-top at all')
-        checked = 0
-        for layout, entry in by_layout.items():
-            gap = entry.get('gap') or entry.get('work-gap')
-            if gap is None:
-                continue
-            checked += 1
-            self.assertEqual(entry.get('margin-top'), gap, f'layout {layout}: `.work` margin-top {entry.get("margin-top")!r} != phase gap {gap!r}')
-        self.assertGreaterEqual(checked, 3, 'the base layout and the two narrow layouts must be checked')
+    def test_the_list_of_steps_does_not_touch_its_neighbours_in_any_layout(self):
+        self.assertEqual(spacing_problems(CSS.read_text(encoding='utf-8')), [])
 
     def test_mutation_without_the_margin_fails(self):
         text = CSS.read_text(encoding='utf-8')
-        broken = re.sub(r'\.work \{ margin-top: [^}]*\}', '', text)
-        broken = broken.replace('; margin-top: .8rem; }', '; }').replace('; } .work { margin-top: .5rem; }', '; }')
-        self.assertNotEqual(broken, text)
-        rules = declarations(broken)
-        self.assertFalse(any('margin-top' in props and '.work' in selectors for selectors, props, _ in rules))
+        no_acts = re.sub(r'(\.acts \{[^}]*?)margin-bottom: [^;}]+;?', r'\1', text)
+        self.assertNotEqual(no_acts, text)
+        self.assertTrue(spacing_problems(no_acts))
+        zero = text.replace('.acts { gap: .4rem; margin-bottom: .6rem; }', '.acts { gap: .4rem; margin-bottom: 0; }')
+        self.assertNotEqual(zero, text)
+        self.assertTrue(spacing_problems(zero), 'one narrow layout without the space is enough to fail')
+        glued = text.replace('details.about { margin: 0; padding: .35rem .75rem; }', 'details.about { margin: 0; }')
+        self.assertNotEqual(glued, text)
+        self.assertTrue(spacing_problems(glued))
 
 
 if __name__ == '__main__':

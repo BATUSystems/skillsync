@@ -109,7 +109,7 @@ jest przywracany po każdym wywołaniu, także po wyjątku.
 ### Testy w przeglądarce (`ui-verify`, `css-scope`)
 
 `discover` nie dowodzi, że testy w Chrome pobiegły: bez zmiennych zestaw `node:test` pomija je, a skipów Node nie widać w logu `unittest`. Przed wydaniem
-i po zmianie strony statusu uruchom je osobno, jak zadanie `e2e` w `.github/workflows/ci.yml` (wynik: 0 `fail`; pominięte wolno tylko `needs-network`
+i po zmianie Kokpitu uruchom je osobno, jak zadanie `e2e` w `.github/workflows/ci.yml` (wynik: 0 `fail`; pominięte wolno tylko `needs-network`
 i `needs-windows`):
 
 ```bash
@@ -118,7 +118,7 @@ node library/skills/ui-verify/scripts/install.mjs
 node --test 'tests/ui_verify/*.test.mjs' 'tests/css_scope/*.test.mjs'
 ```
 
-Widok „Milestone'y” strony statusu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
+Widok „Milestone'y” Kokpitu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
 interpreter): bez `SKILLSYNC_E2E_CHROME` są pomijane (kategoria `e2e-chrome` w bazie skipów), a w zadaniu `e2e` pominięcie jest błędem. Lokalnie:
 `SKILLSYNC_E2E_CHROME=<ścieżka-chrome> SKILLSYNC_TEST_DASHBOARD_PORTS=<pula portów> python3 -m unittest tests.test_skillsync_milestone_page_e2e`.
 
@@ -199,9 +199,9 @@ przy scalaniu, z uzasadnieniem na moduł. Reguły: zmieniony test; test importuj
 literał komunikatu (min. 12 znaków i spacja, więc identyfikatory, ścieżki i przedrostki modułów się nie liczą; skutek uboczny: jednowyrazowe kody wyniku, np. `plan_not_found`, i komunikaty pocięte przez placeholdery na kawałki poniżej 12 znaków nie są wykrywane) z dodanego lub usuniętego wiersza zmienionego pliku produktu w teście albo w fiksturze `*.json` nazwanej w teście; zmieniona
 fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zmiana plików, z których `link` generuje artefakty (`ARTEFACT_SOURCES`: generator `cli.py`, `layers.py`, `guardhook.py`, `common.py`, `selfcmd.py`, `fsutil.py`, `pathfmt.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks|instructions|skills|agents`) dobiera testy, które uruchamiają `link` podprocesem i porównują jego wynik (`ARTEFACT_TESTS`: baseline w `layers_equivalence`, śledzone linki w `worktree_links`), bo nie nazywają żadnego pliku produktu; zmiana silnika prototypów (`library/skills/prototype/assets/repo/prototype.js`) albo jego kopii w `tests/fixtures/prototype/engine-v2/` dobiera `test_skillsync_prototype_engine` (reguła `engine`), który porównuje kopię ze źródłem tylko przy ustawionym `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` (bez niego test świeżości się pomija), więc przy takim wyborze skrypt ostrzega na stderr; zmiana pliku skilla biblioteki albo jego przekładu (`SKILL_SOURCES`: `library/skills/`, `layers/core-en/skills/`) dobiera `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` i `test_skillsync_core_en` (`SKILL_TESTS`, reguła `skills`), bo przeglądają wszystkie skille, częściowo po zamkniętych listach, i nie nazywają zmienionego pliku; stały zestaw strażników (`GUARDS` w skrypcie). Przykład uruchomienia:
 `python3 -m unittest $(python3 scripts/merge_modules.py --base <baza> --head <sha> --names)`. Analiza czyta drzewo robocze, więc checkout musi być `--head` (inaczej kod 2); diff liczony od merge-base. Usunięty lub przemianowany moduł produktu wybiera testy, które go importują albo nazywają. Zmiany samych dokumentów (`docs/`, `CHANGELOG.md`) wybierają tylko strażników, bo nie mają odwzorowania na moduły; ich treści pilnują strażnicy dokumentacji z `GUARDS`. Zestaw to dolna granica, nie zastępuje pełnego
-biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie). Szeroko
-importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Regułę `import` zawęża mapa z biegów testów
-(„Mapa ładowanych modułów” niżej). Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
+biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie), o ile nie złapie ich mapa (reguła `loads`). Szeroko
+importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Mapa z biegów testów zawęża regułę `import`
+i dokłada testy regułą `loads` („Mapa ładowanych modułów” niżej). Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
 
 ### Granice pakietów (`scripts/import_graph.py`, `scripts/packages.yaml`)
 
@@ -267,7 +267,7 @@ Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph
 
 ### Jądro bez zależności w górę (`strict`)
 
-Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
+Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
 `limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
 `storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie, poza wpisem `compat`.
 
@@ -282,9 +282,7 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `co
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: dwa wpisy.
-`common` → `project_context`, dla `common.__getattr__` (nazwy `load_layer_project` i `as_layerset`), znika w 2.7.0 razem z re-eksportem.
-`testing.test_run` → `dashboard`, dla leniwych czytników `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`), znika w 2.7.0 (M1-CPLINES).
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: brak wpisów (`compat: []`).
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
@@ -335,7 +333,7 @@ Kopia `prototype_server.py` działa samodzielnie tylko z pustym `__package__` (s
 innego pakietu albo uruchomiona przez `python -m <pakiet>.prototype_server` wymaga obok modułu `locks`; bez niego import pada
 (celowo bez `try`, żeby nie powstała druga hierarchia wyjątków).
 
-### Mapa ładowanych modułów (zawężanie reguły `import`)
+### Mapa ładowanych modułów (zawężanie i rozszerzanie doboru)
 
 Reguła `import` czyta importy statyczne, także te w funkcjach, więc zmiana jednego modułu potrafi wybrać testy, które nigdy go nie ładują.
 `tests/runtime-map.json` zapisuje, które moduły `skillsync_workflow` **naprawdę załadował** każdy moduł testów, który przeszedł nagranie. `merge_modules.py`
@@ -344,12 +342,17 @@ nagraniu nie zawiera zmienionego modułu. Pozostałe reguły i `GUARDS` działaj
 
 - Mapa zawęża tylko dla systemów z jej pola `systems`. Domyślnie liczy się system, na którym działa skrypt; dobór pod zdalny bieg na innym
   systemie podaje `--system linux|windows|darwin`, a dla systemu spoza mapy nic nie odpada (`system-not-mapped`).
-- `--no-map` daje dobór bez mapy. `--json` pokazuje w `narrowed` każdy rozważany test i pierwszy powód, który go zatrzymał albo usunął; kody
+- **Rozszerzanie (reguła `loads`):** po zawężaniu dochodzi każdy istniejący moduł testów, którego wpis w mapie (z pakietami nadrzędnymi)
+  zawiera zmieniony albo usunięty moduł produktu, a nie wybrała go żadna inna reguła; tak trafiają do doboru testy uruchamiające CLI
+  w podprocesie. Działa na każdym systemie, także gdy zakres zmienia mapę; liczy tylko nagrane `loads` i tylko dodaje (moduł odrzucony
+  przez zawężanie nie wraca). Nazwy sprzed przeniesienia modułów do `testing` (`MOVED_MODULES`, `MOVED_PACKAGE`) liczą się jak stare
+  i nowe. `--json` mówi w `widening`: `applied`, `off` albo powód braku mapy (`no-map`, `unreadable-map`, `version`).
+- `--no-map` daje dobór bez mapy: ani nie zawęża, ani nie rozszerza. `--json` pokazuje w `narrowed` każdy rozważany test i pierwszy powód, który go zatrzymał albo usunął; kody
   powodów i ich warunki opisuje docstring `scripts/merge_modules.py`.
 - Nic nie jest zawężane m.in. wtedy, gdy zakres zmienia samą mapę albo moduł produktu, którego mapa nie zna (nowy lub przeniesiony), a test
   zostaje, gdy on sam albo jego pomocnik różni się od wersji z nagrania, gdy sięga zmienionego pliku spoza pakietu albo czyta źródła produktu.
 - W CI (poziom `selected`) komórki systemów z mapy biegną na liście zawężonej, pozostałe na pełnej. Listy transz
-  `platform_sensitive.py` nie korzystają z mapy. Zmiana `tests/runtime-map.json` w PR wymusza poziom `release`.
+  `platform_sensitive.py` nie są zawężane, ale rozszerzanie je obejmuje. Zmiana `tests/runtime-map.json` w PR wymusza poziom `release`.
 - **Czego nagranie nie widzi:** innego interpretera (kopia, zainstalowane koło, `-S`), pliku ładowanego po ścieżce
   (`spec_from_file_location`, skrypt uruchomiony wprost), kodu zależnego od innego Pythona albo trybu linków niż w nagraniu oraz importu
   leniwego, który moduł już miał, a zaczął wykonywać dopiero po nagraniu. Siecią są tiery `release` i `full` oraz odświeżanie przy wydaniu.
@@ -405,7 +408,7 @@ kod wyjścia 0; 2 tylko przy błędzie wejścia), gdy zmiana dotyka kodu zależn
 (`signal.SIG*`, `CTRL_*_EVENT`, `os.killpg`, `start_new_session`), `ctypes`/`windll`, symlinki i `core.symlinks`, `rmtree`/usuwanie plików,
 końce linii (`\r\n`, `newline=`, `splitlines`, `file_lines`), ścieżki z backslashem, opcje gniazd `SO_*` oraz `<katalog tmp> / <zmienna>` w
 testach. Dla każdej kategorii podaje systemy, z których potrzebny jest dowód (windows/macos/linux), a na końcu moduły testowe do transzy
-(zestaw `merge_modules.py` bez zawężania mapą). Dopasowanie jest tekstowe (docstringi pomijane po obu stronach diffu; usunięty plik jest skanowany po stronie usuniętej): to wskazówka, gdzie spojrzeć, nie wynik. Przed pushem
+(zestaw `merge_modules.py` bez zawężania mapą, z rozszerzaniem `loads`). Dopasowanie jest tekstowe (docstringi pomijane po obu stronach diffu; usunięty plik jest skanowany po stronie usuniętej): to wskazówka, gdzie spojrzeć, nie wynik. Przed pushem
 uruchom skrypt na swojej gałęzi i zdecyduj, które systemy sprawdzasz lokalnie, a które zostają dla CI; brak dowodu z systemu wpisz do „Wynik”
 planu jako NOT_RUN.
 
@@ -542,7 +545,7 @@ Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sp
 
 ## Teksty interfejsu (i18n)
 
-Teksty strony statusu, serwera prototypów i komunikatów leżą w katalogu `skillsync_workflow/data/i18n/`: `<język>.json` (np. `pl.json`, `en.json`)
+Teksty Kokpitu, serwera prototypów i komunikatów leżą w katalogu `skillsync_workflow/data/i18n/`: `<język>.json` (np. `pl.json`, `en.json`)
 oraz fragmenty `<język>.<przestrzeń>.json` (np. `pl.proto.json`); ten sam klucz w dwóch plikach jednego języka to błąd ładowania (`skillsync_workflow/i18n.py`).
 Dwa miejsca trzymają wygenerowane kopie katalogu i nie edytuje się ich ręcznie:
 
@@ -802,8 +805,8 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
 15. **Zapis `tasks.json` przez generator** przepisuje plik jako czysty JSON (usuwa komentarze i CRLF); kopia zapasowa jest nadpisywana przy kolejnym odświeżeniu.
 16. **Biegi na maszynach zdalnych** (Windows, macOS): logi kopiowane przyrostowo, sprawdzenie śmierci drzewa procesów po PID-ach przed usunięciem katalogów, jedna pula portów na proces, lista modułów bez aliasów powłoki, start w tle na macOS bez `setsid`: reguły w `library/skills/feature/references/prepush-matrix.md` (sekcja „Biegi na maszynie zdalnej”).
 17. **Podmiana starej nazwy nie działa po przeniesieniu.** Kod czyta nazwę z modułu, który ją definiuje: `project_context.load_layer_project`
-    i `project_context.as_layerset` (nie `common`, które oddaje je tylko leniwie), `locks.FileLock` i `locks.retry_transient`
-    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy przechodzi pusto, więc
+    i `project_context.as_layerset`, `locks.FileLock` i `locks.retry_transient`
+    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy potrafi przejść pusto (zwykłe przypisanie), więc
     `tests/test_skillsync_kernel_compat.py` (`StalePatches`) zamyka listę takich nazw; nowa podmiana musi celować w nazwę, którą czyta kod.
 18. **Podmiana globala modułu serwera nie dociera do blokad.** `mock.patch.object(prototype_server, 'time')` nie wpływa na `locks`; podmieniaj
     `locks.time`. Nazwy `_WINDOWS`, `TRANSIENT_RETRY_SECONDS` i `_try_lock_fd` w module `prototype_server` nie istnieją w pakiecie (zob. „Blok generowany blokad”).

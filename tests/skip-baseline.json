@@ -1237,6 +1237,10 @@
   "windows-latest/symlink": null,
   "windows-latest/copy": [
    {
+    "id": "test_skillsync_dashboard_cache.LinksAfterTheWarmUp.test_a_file_replaced_by_a_link_out_of_the_project_leaves_the_list",
+    "category": "no-os-symlinks"
+   },
+   {
     "id": "test_skillsync_approvals_record.RecordLock.test_a_lock_file_replaced_between_open_and_flock_is_locked_again_on_the_new_file",
     "category": "windows-open-file"
    },
@@ -1539,6 +1543,10 @@
    {
     "id": "test_skillsync_dashboard_ports.Process.test_a_slow_resolver_does_not_delay_the_stop_with_two_ports",
     "category": "windows-no-mechanism"
+   },
+   {
+    "id": "test_skillsync_dashboard_progress_records.UnreadableRecordFiles.test_a_fifo_is_skipped_without_hanging",
+    "category": "posix-only"
    },
    {
     "id": "test_skillsync_dashboard_server.ServeCommandTests.test_serve_stops_on_sigterm",

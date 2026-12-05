@@ -135,7 +135,7 @@ class RenderTests(unittest.TestCase):
     def test_the_renderer_of_the_page_does_not_use_inner_html_for_the_result(self) -> None:
         code = (Path(__file__).resolve().parent.parent / "library" / "skills" / "dashboard" / "assets" / "dashboard-render.js").read_text(encoding="utf-8")
         start = code.index("function renderResult(")
-        body = code[start:code.index("// Legenda pojęć", start)]
+        body = code[start:code.index("const fbCanConsent", start)]  # the next section: the feedback tiles
         self.assertNotIn("innerHTML", body)
         self.assertIn("deps.mountHtml", body)
 

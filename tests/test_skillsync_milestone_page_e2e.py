@@ -402,7 +402,7 @@ const selected = (s) => (s.tabs.find((t) => t.selected) || {}).id;
 const must = async (p, expr, what, timeout = 10000) => { const r = await p.waitFor(expr, timeout); if (!r.ok) throw new Error('nie doczekano: ' + what); return r; };
 async function open(p, path = '/') {
   await p.go(ctx.page + path, 700);
-  await must(p, `!!document.querySelector('#app nav.tabs [role=tab]')`, 'widok strony');
+  await must(p, `!!document.querySelector('#app nav.side .tabs [role=tab]')`, 'widok strony');
   await sleep(500);
 }
 async function openView(p, path = '/?tab=milestones') {
@@ -691,7 +691,9 @@ suite('consent', (s) => {
     let max = await visible(); const reached = [];
     for (let i = 0; i < 90; i++) { await page.key('Tab'); const hit = await page.evaluate(`(() => { const a = document.activeElement; return a && a.closest && a.closest('#app') ? a.outerHTML.slice(0, 120) : null; })()`); if (hit) reached.push(hit); }
     const clicked = [];
-    const all = () => page.evaluate(`[...${MS}.querySelectorAll('[data-ms-focus]')].map((b) => b.getAttribute('data-ms-focus')).filter((k) => !k.startsWith('doc:') && !k.startsWith('tab:') && k !== 'back')`);
+    // The head of the view holds „Wyloguj” (the account of the session): it has to be there, and the sweep leaves it alone - it ends the session.
+    const signOut = await page.evaluate(`[...${MS}.querySelectorAll('[data-session=logout]')].some((b) => b.getClientRects().length > 0)`);
+    const all = () => page.evaluate(`[...${MS}.querySelectorAll('[data-ms-focus]:not([data-session=logout])')].map((b) => b.getAttribute('data-ms-focus')).filter((k) => !k.startsWith('doc:') && !k.startsWith('tab:') && k !== 'back')`);
     for (const view of ['view:graph', 'view:releases', 'view:findings']) {
       await click(page, view);
       for (const k of await all()) {
@@ -701,11 +703,12 @@ suite('consent', (s) => {
         if (await page.evaluate(`!!${key('back')}`)) { await page.domClick(key('part:journal')); await page.domClick(key('back')); await click(page, view); }
       }
     }
+    await page.evaluate(`(() => { const a = document.activeElement; if (a && a.matches('[data-session=logout]')) a.blur(); return true; })()`);
     for (const k of ['Enter', 'Escape', '1', '2', '3', '4', '5', 'a', 'g', 'c', 'y', 'r']) await page.key(k);
     const dialog = await page.evaluate(`!!document.querySelector('dialog[open]')`);
     await sleep(1000);
     const writes = posts(log.requests.slice(from)).map((r) => r.method + ' ' + new URL(r.url).pathname);
-    return { ok: max === 0 && reached.length === 0 && writes.length === 0 && !dialog && clicked.length >= 5, max, reached: reached.slice(0, 3), writes, dialog, clicked: clicked.length };
+    return { ok: signOut && max === 0 && reached.length === 0 && writes.length === 0 && !dialog && clicked.length >= 5, signOut, max, reached: reached.slice(0, 3), writes, dialog, clicked: clicked.length };
   });
   s.add('MS-CONSENT-2', 'okno zgody otwarte w zakładce nie zostaje nad widokiem po „wstecz”; nic nie jest zapisane', async () => {
     await open(page); await page.domClick(`${BAR}.querySelector('[data-wt-tab=milestones]')`); await sleep(500);

@@ -12,6 +12,117 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-05
+
+### Breaking
+
+- **Removed `common.load_layer_project` and `common.as_layerset`**, deprecated in 2.6.0. Code that imports the modules of the core
+  takes both from `skillsync_workflow.project_context`. The command line interface is not affected. See [docs/upgrading.md](docs/upgrading.md).
+- **Cockpit: sessions no longer expire with time.** The idle limit and the maximum age are gone for sessions of the Cockpit, the
+  `approver` ones included; a session ends on logout, password change, account removal or `skillsync prototype user logout`. Sessions of
+  `prototype serve` and of `dashboard serve --single-origin` keep the former limits.
+- **Accounts of the Cockpit and of prototypes: a password may be one character long**, also for an account with `approver`
+  (it was at least 10, and 14 for `approver`). It applies to the Cockpit, `prototype serve` and `skillsync prototype user`,
+  which share the users file.
+- **Cockpit: renderer contract for hosts.** A host that copies the assets takes the new `dashboard-render.js` and `app.css`.
+  A host with its own CSS has to take all the changed rules of `app.css`, because the layout is new (`.layout`, `.side`, `.stagebar`,
+  `.step-row` and others), among them the rules for: `.skip-link`, `.meta-toggle` (`#metaMore`), `[data-more]` with `.meta.is-open`, `.side-more` (`#sideMore`), `.is-first`, `.is-all`, `.is-narrow-only`, `details.fold-more[data-fold]` (`.progress-more`, `.wait-more`) and `.phase-h`. The classes and the fixed ids are described in the `dashboard` skill. A host with its own catalogue adds the 38 new
+  `ui.*` keys (none was removed): compare `DashboardRenderer.defaultTexts` with the one of 2.6.0. A missing key shows the built-in
+  Polish text.
+- **Security: accounts with the `approver` role sign in on the prototype origin.** `prototype serve` and `dashboard serve
+  --single-origin` accept their password; the session has the other roles of the account and never `approver`. Scripts of the
+  prototypes share that origin and **can capture the password**, which then gives consents on the Cockpit; the owner accepted this
+  risk. Keep `approver` on a separate account if you do not want it. An account whose password is still to be changed is refused
+  there (403 `approver_login_elsewhere` with `passwordChangeRequired`). The login answer now has `server`, the audit entry `login`
+  has `origin`, and the start of the server and `/_login` warn. See [docs/security.md](docs/security.md) and
+  [docs/upgrading.md](docs/upgrading.md).
+- **Cockpit: no hover hints.** The hover hints and the "Pojęcia" (glossary) section are removed from the page. The same information stays in the visible text and in the documentation.
+
+### Added
+
+- For developers: the readers of `checkpoints.md` moved from the Cockpit module to the kernel module
+  `skillsync_workflow/checkpoint_log.py`, so `test-run` no longer loads the Cockpit and the exception from the package
+  boundaries is gone. The old names in `dashboard` keep working; behaviour is unchanged.
+- **`test-run --manifest <file>`**: `test-run` (also with `--import`) takes the project manifest from outside the repository, as `checkpoint` does. Before, a project without `.github/.skillsync.yaml` ended with `BLOCKED: Missing manifest`.
+- **`checkpoint` warns `tests-gate-not-applied`** when a `PASS` is recorded in a run that no readable plan in `docs/plans` names: the gate of the `[T]` steps checks nothing there and used to say nothing. A warning only; the exit code and the stored record are unchanged. Runs without a plan get the line at every `PASS`.
+- **`skillsync status --open-plan`:** a narrow report for the session start hook: `{schema, status, project, plans}` with at most one
+  plan (the newest that is neither `done` nor `archived`) plus `linkage` as in the full report. It reads no specs, FRD files or claims. The
+  hook asks for it and falls back to the full `status` with an older CLI, so a project with many plans shows its open plan again
+  (run `skillsync link` to get the new hook).
+- **Cockpit data: where the log and the records disagree.** `run` of the status JSON always has `unloggedSteps` (checked steps with a
+  checkpoint record that no `zrobione:`/`done:` line names), `unreadableLines` (lines of `checkpoints.md` that are not read) and
+  `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page shows them
+  in its warning about outdated progress (see below).
+- **Cockpit: new name and layout.** The page of `skillsync dashboard` is called Cockpit in English and Kokpit in Polish. The command, paths, state files and JSON keys are unchanged. The new layout has the open plans in a side navigation, a stage bar, the phases of the plan with their steps, and a panel with the details of the chosen step. The checklist of the "Realizacja" (Implementation) stage starts folded when the plan has a list of steps.
+- **Cockpit: warning about outdated progress.** A warning bar shows when the checkpoint log is behind the newest run record, when a step is checked without a line in the log, or when lines of the log cannot be read.
+- **Cockpit: keyboard and accessibility.** The view tabs form a tab list. The list of plans is a listbox: the arrow keys, Home and End move between plans, Enter or Space chooses one, Escape closes it. The texts of the warning and of the silence line are keys of the renderer catalogue (`ui.staleWarn.*`, `ui.silence.*`, `ui.waitSource.silence`), so a host can translate them.
+- **`skillsync checkpoint --note "<text>"`** also appends the line `- HH:MM <text>` to `checkpoints.md` of the run (creating the file with
+  a `RUN=` line), masked and kept to one line. It carries `w toku:`, `czeka:`, `eta:` and `trwa:` over from the last entry unless the note has
+  its own, and takes the step of a `PASS` off `w toku:` (`eta:` stays behind when that step was in the list). Without `--note`, a hint on stderr says when the log is missing, unread or older
+  than 30 minutes (not with `--final`). Exit codes and the JSON answer are unchanged.
+- **`plan-fresh` reports the state of the run log** with three non-blocking findings: `checkpoints-missing` (a checkpoint record but no
+  `checkpoints.md`), `checkpoints-unreadable` (the file cannot be read, or has unread lines and no entry) and `checkpoints-silent` (nothing
+  for more than 35 minutes and no open sub-agent run younger than 90 minutes). They need an `in_progress` plan with an open step and activity within 6 hours, and
+  are silent while the session waits for a human. The `PostToolUse` reminder of `check-closure.py` adds them once per session, code and
+  plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
+- For developers: **the test selection before a merge also takes tests from the map of loaded modules.** A test whose recorded
+  `loads` hold a changed or deleted module is selected (reason `loads`), also when it runs the CLI in a subprocess and no other rule
+  sees it; this works on every system and only adds. Names recorded before the move to `testing` are translated, `--json` has the new
+  field `widening`, and the tranche lists of `platform_sensitive.py` get the same additions. In the measured cases one changed module adds
+  1 to 27 test modules to a selection. The product is unchanged.
+
+### Changed
+
+- **Layers `core` and `core-en` 2.7.0 need generator 2.7.0** (`core_min: 2.7.0`).
+- **Faster `leakcheck` and masking:** the rules of the secret scanner are chosen once per file and a line is searched before its matches are
+  listed; each masking pattern runs only when the text holds what its matches need; `status` and `dashboard show` read the environment secrets once per run (a running Cockpit server reads them at every request, as before).
+  Findings, masked text, formats and exit codes are unchanged.
+- **YAML is read with libyaml** when PyYAML has it; wherever libyaml could read a text differently, and after any libyaml error, the pure
+  loader reads it, so values and error messages stay as before. `SKILLSYNC_YAML_PURE=1` forces the pure loader everywhere. One known
+  difference: for collections nested about 490 to 1000 levels deep, which used to fail with a recursion error, the value is now returned.
+- **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
+  long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
+  nothing, so its lines are read or counted as unread.
+- **Cockpit: progress and activity from checkpoint records.** The records `.skillsync/runs/<run-id>.json` and `<run-id>.<n>.json` are
+  read, also without a run directory: a step whose newest record is `PASS` and is not checked is shown as reported, a newer `FAIL` or
+  `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the
+  records. A reported step is no longer taken as the default active step, so the progress bar does not count it twice. A
+  `checkpoints.md` that cannot be read counts as missing instead of failing the page.
+- **Cockpit: lasting sessions (security change).** Sessions of the Cockpit no longer expire with time or idleness, the `approver` ones included. They are files in the `sessions/` directory beside the users file, survive a restart and work on every server and port of the same project. They end on logout, password change, account removal and `skillsync prototype user logout`; at most 50 sessions per account. Sessions of `prototype serve` and of `dashboard serve --single-origin` stay in memory with the former limits (12 h idle, 7 days; `approver` 2 h without a write, 12 h). The accepted risk is described in [docs/security.md](docs/security.md), section "Trwałe sesje Kokpitu".
+- **Cockpit: password minimum is 1 character (security change).** A new password must have at least one character, also for an account with `approver` (it was 10, and 14 for `approver`). The sign-in rules and the hashing are unchanged. The accepted risk is described in [docs/security.md](docs/security.md).
+- **New command `skillsync prototype user logout`:** it ends every session of the Cockpit of an account without changing its password.
+- **Renderer option `skipUnchanged`** for hosts: when `true`, an update that changes nothing on the page is not drawn again. The Cockpit sets it; a host without it draws every update as before.
+- **Cockpit: lighter refresh.** The observer computes the file signature only for the tabs somebody watches (an SSE client, or a request in the last 30 seconds); the first request after a break checks the files itself. The signature also reads the inode and the change time, which catches a file rewritten in place with its modification time restored. Documents, plans, specs and checkpoint records are cached per file within a size limit, so an unchanged file is not read again, and identical updates are not drawn again.
+- **Faster status answer:** the resolved paths of documents are kept while no entry on the way changed, and finding the main checkout
+  starts no `git` process for a plain checkout (a linked worktree asks git as before). The answers are unchanged. The open document of the
+  Cockpit no longer draws a late answer for another document, and a repeated load error keeps the focus on the retry button.
+
+### Fixed
+
+- Masking now hides the password of an address whose scheme is written with capital letters (`HTTPS://user:password@host`); before,
+  only `http://` and `https://` in small letters were masked.
+- The session start hook no longer shows a plan with the status `archived` as the open plan: such a plan is closed, like a `done` one
+  (run `skillsync link` to get the new hook).
+- **Prototype, mobile view of a screen with several frames**: "Mobile" changed only the first frame and the other frames stayed
+  in desktop. Every frame of the screen now gets its own mobile view, in its place. The switch still changes its own screen only.
+  Existing prototypes get the fix with the new engine: `skillsync prototype migrate`.
+- For developers: the counts of folded refusals of the Cockpit audit belong to the server instance. A second server in the same
+  process could take over the count of an earlier one, which made a test fail from time to time. `dashboard serve` runs one such server in a
+  process and was not affected.
+- For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
+- For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
+- **Cockpit: a replaced file is no longer answered from memory.** A running server kept the rows of plans and specs, the
+  checkpoint records and the rows of "History" by path, modification time and size. A file replaced or rewritten with the same size
+  and a restored modification time (for example by `cp -p`, `rsync -a` or an archive) kept its old title, status, step progress
+  and, in "History", its old sha. These rows are now also keyed on the file identity and change time, and a file written less than
+  2 seconds ago is read every time. On Windows an in-place rewrite that restores the modification time is still not noticed.
+- **Cockpit, worktrees in the mode `auto`:** the content of plans and specs of a worktree was compared with the main checkout
+  by hashes kept under path, size and modification time, so after such a replacement a worktree with changed files could stay
+  hidden for as long as the server ran. The hashes are now kept like the rows above (the same Windows limit).
+- **Cockpit: login fields.** The input fields of the sign-in form have a visible border in both light and dark themes (`--field-border`).
+- **Cockpit:** a redraw keeps the keyboard focus in the footer and on the links and buttons of the header facts; the selected
+  document has the accent bar like the other selected entries.
+
 ## [2.6.0] - 2026-12-05
 
 ### Breaking

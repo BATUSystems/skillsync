@@ -256,6 +256,66 @@ class MergeModules(unittest.TestCase):
         self.assertIn('import: tests.test_skillsync_prototype_server -> skillsync_workflow.prototype_server -> skillsync_workflow.locks',
                       found.get('tests.test_skillsync_prototype_server', []))
 
+    def bare_script_selection(self, files, change=None, delete=()):
+        self.repo.write(files)
+        base = self.repo.commit('scripts')
+        for name in delete:
+            descend(self.repo.dir, name).unlink()
+        self.repo.write(change or {})
+        self.repo.commit('change')
+        code, result, err = self.repo.select(base)
+        self.assertEqual(code, 0, err)
+        return modules(result)
+
+    def test_a_script_imported_by_a_bare_name_is_a_dependency(self):
+        """The tests put `scripts/` on `sys.path` and write `import <script>`: also inside a function, with `from`, and through another script."""
+        cases = {'top': ({}, 'import tool\n', 'tool'), 'function': ({}, 'def test():\n    import tool\n', 'tool'),
+                 'from': ({}, 'from tool import X\n', 'tool'),
+                 'through a script': ({'scripts/outer.py': 'import tool\n'}, 'import outer\n', 'outer -> scripts.tool')}
+        for name, (extra, source, trail) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                found = self.bare_script_selection(dict(extra, **{'scripts/tool.py': 'X = 1\n', 'tests/test_skillsync_tool.py': source}),
+                                                   {'scripts/tool.py': 'X = 2\n'})
+                chain = trail if name == 'through a script' else 'tool'
+                self.assertEqual(found.get('tests.test_skillsync_tool'), [f'import: tests.test_skillsync_tool -> scripts.{chain}'])
+                self.assertNotIn('tests.test_skillsync_unrelated', found)
+
+    def test_a_deleted_script_imported_by_a_bare_name_selects_the_test(self):
+        found = self.bare_script_selection({'scripts/tool.py': 'X = 1\n', 'tests/test_skillsync_tool.py': 'import tool\n'},
+                                           delete=('scripts/tool.py',))
+        self.assertEqual(found.get('tests.test_skillsync_tool'), ['import: tests.test_skillsync_tool imports deleted tool'])
+        self.setUp()   # the same through another script
+        found = self.bare_script_selection({'scripts/tool.py': 'X = 1\n', 'scripts/outer.py': 'import tool\n',
+                                            'tests/test_skillsync_tool.py': 'import outer\n'}, delete=('scripts/tool.py',))
+        self.assertEqual(found.get('tests.test_skillsync_tool'), ['import: tests.test_skillsync_tool -> scripts.outer imports deleted tool'])
+
+    def test_a_bare_name_that_is_both_a_helper_and_a_script_depends_on_both(self):
+        files = {'tests/shared.py': 'X = 1\n', 'scripts/shared.py': 'X = 1\n', 'tests/test_skillsync_shared.py': 'import shared\n'}
+        for changed, module in (('tests/shared.py', 'tests.shared'), ('scripts/shared.py', 'scripts.shared')):
+            with self.subTest(changed):
+                self.setUp()
+                found = self.bare_script_selection(files, {changed: 'X = 2\n'})
+                self.assertEqual(found.get('tests.test_skillsync_shared'), [f'import: tests.test_skillsync_shared -> {module}'])
+
+    def test_a_bare_name_of_a_product_module_is_no_dependency(self):
+        for name, change, delete in (('changed', {'skillsync_workflow/status.py': 'VALUE = 2\n'}, ()), ('deleted', None, ('skillsync_workflow/status.py',))):
+            with self.subTest(name):
+                self.setUp()
+                found = self.bare_script_selection({'tests/test_skillsync_tool.py': 'import status\n'}, change, delete)
+                self.assertNotIn('tests.test_skillsync_tool', found)
+
+    def test_the_real_tests_follow_the_scripts_they_import(self):
+        """The real checkout, one script changed at a time: these tests import it by a bare name,
+        directly or through another script, so the `import` rule must name them."""
+        for script, test in (('check_release', 'install_ps1'), ('check_skips', 'ci_run_modules'), ('check_wheel', 'adapter_contract'),
+                             ('import_graph', 'merge_modules'), ('merge_modules', 'platform_sensitive')):
+            with self.subTest(script), mock.patch.object(merge_modules, 'changed_files', return_value={f'scripts/{script}.py': 'M'}), \
+                    mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
+                found = modules(merge_modules.select(ROOT, 'base', 'head'))
+                reasons = found.get('tests.test_skillsync_' + test, [])
+                self.assertTrue(any(r.startswith('import:') and script in r for r in reasons), reasons)
+
     def test_new_output_field_selects_test_reading_expected_fixtures(self):
         self.repo.write({'skillsync_workflow/delivery.py': "def out():\n    return {'mode': 'pr', 'commits': []}\n"})
         self.repo.commit()
@@ -859,6 +919,19 @@ class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
         self.setup_test('import tool\n', files={'scripts/tool.py': 'X = 1\n'})
         self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{'scripts/tool.py': 'X = 2\n'}))), 'outside-product')
 
+    def test_a_test_selected_only_for_a_script_is_kept(self):
+        """The map records no script: a change of a script alone, imported by a bare name directly or through another script, drops nothing."""
+        for name, extra, source in (('direct', {}, 'import tool\n'), ('through a script', {'scripts/outer.py': 'import tool\n'}, 'import outer\n')):
+            with self.subTest(name):
+                self.setUp()
+                self.setup_test(source, files=dict(extra, **{'scripts/tool.py': 'X = 1\n'}))
+                self.assert_kept(self.selection(self.change({'scripts/tool.py': 'X = 2\n'})), 'outside-product')
+
+    def test_a_dotted_bare_name_under_scripts_keeps_the_test(self):
+        """`import pkg.tool` of a package under `scripts/` starts no `import` edge, but the narrowing still counts it as reached."""
+        self.setup_test('import pkg.tool\n', files={'scripts/pkg/tool.py': 'X = 1\n'})
+        self.assert_kept(self.selection(self.change(dict(STATUS_CHANGED, **{'scripts/pkg/tool.py': 'X = 2\n'}))), 'outside-product')
+
     def test_a_script_that_leads_to_a_changed_module(self):
         for source in ('from skillsync_workflow import status\n', "X = lazy_module('skillsync_workflow.status')\n"):
             with self.subTest(source):
@@ -894,6 +967,209 @@ class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
                 else:
                     self.record({CLI_USER: self.entry(loads=LOADS + [PKG + '.broken'])}, dict(EDGES, **{PKG + '.broken': []}))
                 self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'loads-changed')
+
+
+# The same map widens the selection (the `loads` rule): a test that runs the product through a subprocess names and imports nothing.
+
+SUB = 'tests.test_skillsync_sub'
+SUB_FILE = 'tests/test_skillsync_sub.py'
+SUB_SOURCE = "import subprocess\n\nRUN = ['tool', 'go']\n"
+TESTING = PKG + '.testing'
+
+
+class WideningCase(NarrowingCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.write({SUB_FILE: SUB_SOURCE})
+
+    def record_sub(self, loads, **top):
+        self.record({CLI_USER: self.entry(), SUB: self.entry(SUB, loads)}, **top)
+
+    def direct(self, base, **options):
+        return merge_modules.select(self.repo.dir, base, 'HEAD', **options)
+
+    def assert_widened(self, result, *loaded, test=SUB):
+        self.assertEqual(modules(result).get(test), [f"loads: {MAP_PATH} records {', '.join(loaded)}"], result)
+        self.assertEqual(result.get('widening'), 'applied')
+
+    def assert_not_selected(self, result, test=SUB):
+        self.assertNotIn(test, modules(result))
+
+
+class WideningByLoads(WideningCase):
+    def test_a_test_whose_entry_holds_a_changed_module_is_selected(self):
+        other = 'tests.test_skillsync_other_sub'
+        self.repo.write({'tests/test_skillsync_other_sub.py': SUB_SOURCE})
+        self.record({CLI_USER: self.entry(), SUB: self.entry(SUB, [PKG, STATUS]), other: self.entry(other, [PKG, COMMON])})
+        result = self.selection(self.change(STATUS_CHANGED))
+        self.assert_widened(result, STATUS)
+        self.assert_not_selected(result, other)
+        self.assert_dropped(result)
+
+    def test_every_changed_module_of_the_entry_is_in_the_one_reason(self):
+        self.record_sub([PKG, STATUS, COMMON])
+        base = self.change(dict(STATUS_CHANGED, **{'skillsync_workflow/common.py': 'X = 2\n'}))
+        self.assert_widened(self.selection(base), COMMON, STATUS)
+
+    def test_a_deleted_module_of_the_entry_selects_the_test(self):
+        self.repo.write({'skillsync_workflow/gone.py': 'X = 1\n'})
+        self.record_sub([PKG, PKG + '.gone'])
+        self.assert_widened(self.selection(self.change(delete=('skillsync_workflow/gone.py',))), PKG + '.gone')
+
+    def test_a_parent_of_a_loaded_module_counts(self):
+        self.repo.write({'skillsync_workflow/sub/__init__.py': '', 'skillsync_workflow/sub/leaf.py': 'X = 1\n'})
+        self.record_sub([PKG + '.sub.leaf'])
+        self.assert_widened(self.selection(self.change({'skillsync_workflow/sub/__init__.py': 'X = 2\n'})), PKG + '.sub')
+
+    def test_a_module_selected_by_another_rule_gets_no_new_reason(self):
+        self.repo.write({SUB_FILE: SUB_SOURCE + "P = 'skillsync_workflow/status.py'\n"})
+        self.record_sub([PKG, STATUS])
+        base = self.change(STATUS_CHANGED)
+        found = modules(self.selection(base))[SUB]
+        self.assertEqual(found, ['path: names skillsync_workflow/status.py'])
+        self.assertEqual(self.direct(base)['widening'], 'applied')
+
+    def test_a_version_bump_adds_nothing_and_any_other_change_of_the_package_init_does(self):
+        init = 'skillsync_workflow/__init__.py'
+        self.record_sub([PKG])
+        self.assert_not_selected(self.selection(self.change({init: '__version__ = "1.0.1"\n'})))
+        self.setUp()
+        self.record_sub([PKG])
+        self.assert_widened(self.selection(self.change({init: '__version__ = "1.0.1"\nVALUE = 2\n'})), PKG)
+
+
+class WideningWithTheMapAsItIs(WideningCase):
+    def test_every_system_is_widened(self):
+        other = next(name for name in merge_modules.SYSTEMS if name != merge_modules.system_name())
+        self.record_sub([PKG, STATUS], systems=[other])
+        base = self.change(STATUS_CHANGED)
+        for extra in ((), ('--system', merge_modules.system_name()), ('--system', other)):
+            with self.subTest(extra=extra):
+                self.assert_widened(self.selection(base, *extra), STATUS)
+
+    def test_a_map_changed_in_the_range_still_widens(self):
+        new = self.map_text({SUB: self.entry(SUB, [PKG, STATUS])})
+        base = self.change(dict(STATUS_CHANGED, **{MAP_PATH: new}))
+        self.assert_widened(self.selection(base), STATUS)
+
+    def test_an_entry_of_a_test_changed_since_the_recording_still_widens(self):
+        self.record_sub([PKG, STATUS])
+        self.repo.write({SUB_FILE: SUB_SOURCE + 'Z = 1\n'})   # before the base
+        self.assert_widened(self.selection(self.change(STATUS_CHANGED)), STATUS)
+
+    def test_without_a_usable_map_nothing_is_added_and_the_output_says_why(self):
+        cases = {'no-map': None, 'unreadable-map': '{"version": 1, ', 'version': 2}
+        for why, content in cases.items():
+            with self.subTest(why):
+                self.setUp()
+                if why == 'unreadable-map':
+                    self.repo.write({MAP_PATH: content})
+                elif why == 'version':
+                    self.record_sub([PKG, STATUS], version=content)
+                result = self.selection(self.change(STATUS_CHANGED))
+                self.assert_not_selected(result)
+                self.assertEqual(result.get('widening'), why)
+
+    def test_a_deleted_test_of_the_map_is_not_selected(self):
+        self.record_sub([PKG, STATUS])
+        result = self.selection(self.change(STATUS_CHANGED, delete=(SUB_FILE,)))
+        self.assert_not_selected(result)
+        self.assertEqual(result.get('widening'), 'applied')
+
+    def test_a_broken_entry_does_not_stop_the_script_and_its_valid_items_still_select(self):
+        for entry in (None, 'text', 7, [STATUS], {}, {'loads': None}, {'loads': STATUS}, {'loads': {STATUS: 1}}):
+            with self.subTest(entry=entry):
+                self.setUp()
+                self.record({SUB: entry})
+                result = self.selection(self.change(STATUS_CHANGED))
+                self.assert_not_selected(result)
+                self.assertEqual(result.get('widening'), 'applied')
+        self.setUp()
+        self.record_sub([None, 3, [PKG], {}, '', STATUS])
+        self.assert_widened(self.selection(self.change(STATUS_CHANGED)), STATUS)
+
+
+class WideningOnlyAdds(WideningCase):
+    def test_the_selection_is_a_superset_and_the_narrowed_list_is_the_same(self):
+        self.record_sub([PKG, STATUS])
+        base = self.change(STATUS_CHANGED)
+        before, after = self.direct(base, widen=False), self.direct(base)
+        self.assertEqual({name: reasons for name, reasons in modules(after).items() if name in modules(before)}, modules(before))
+        self.assertEqual(set(modules(after)) - set(modules(before)), {SUB})
+        self.assertEqual(after['narrowed'], before['narrowed'])
+        self.assert_dropped(after)
+
+    def test_a_dropped_module_is_not_brought_back_by_a_translated_name(self):
+        # a map that knows the new name too: the narrowing drops the test, so the old name in its entry must not select it again
+        self.repo.write({'skillsync_workflow/testing/__init__.py': '', 'skillsync_workflow/testing/test_run.py': 'X = 1\n',
+                         'tests/test_skillsync_cli_user.py': 'from skillsync_workflow.testing import test_run\n'})
+        run = TESTING + '.test_run'
+        self.record({CLI_USER: self.entry(loads=[PKG, PKG + '.test_run'])}, dict(EDGES, **{TESTING: [], run: []}))
+        base = self.change({'skillsync_workflow/testing/test_run.py': 'X = 2\n'})
+        result = self.selection(base)
+        self.assert_dropped(result)
+        self.assertEqual(result.get('widening'), 'applied')
+
+    def test_no_map_flag_and_the_two_parameters_of_select(self):
+        self.record_sub([PKG, STATUS])
+        base = self.change(STATUS_CHANGED)
+        flag = self.selection(base, '--no-map')
+        self.assertEqual(flag.get('widening'), 'off')
+        self.assert_not_selected(flag)
+        self.assertEqual(flag['modules'], self.direct(base, use_map=False, widen=False)['modules'])
+        unnarrowed = self.direct(base, use_map=False)
+        self.assertEqual(unnarrowed['widening'], 'applied')
+        self.assertEqual(set(modules(unnarrowed)), {CLI_USER, SUB})
+        for use_map in (True, False):
+            with self.subTest(use_map=use_map):
+                unwidened = self.direct(base, use_map=use_map, widen=False)
+                self.assertEqual(unwidened['widening'], 'off')
+                self.assert_not_selected(unwidened)
+
+
+class WideningOldNames(WideningCase):
+    """A map recorded before the modules moved to `testing/` names them without that package."""
+
+    FILES = {'skillsync_workflow/testing/__init__.py': 'X = 1\n',
+             'skillsync_workflow/testing/test_run.py': 'X = 1\n',
+             'skillsync_workflow/testing/test_gate.py': 'X = 1\n',
+             'skillsync_workflow/testing/test_events.py': 'X = 1\n',
+             'skillsync_workflow/testing/test_reports.py': 'X = 1\n',
+             'skillsync_workflow/testing/test_adapters/__init__.py': 'X = 1\n',
+             'skillsync_workflow/testing/test_adapters/tap.py': 'X = 1\n'}
+
+    def widened_by(self, recorded, files=None, delete=(), present=None):
+        self.setUp()
+        self.repo.write(self.FILES if present is None else present)
+        self.record_sub([PKG, recorded])
+        return self.selection(self.change(files, delete))
+
+    def test_the_old_name_of_a_changed_module_selects(self):
+        for leaf in ('test_run', 'test_gate', 'test_events', 'test_reports', 'test_adapters.tap', 'test_adapters'):
+            with self.subTest(leaf):
+                file = 'skillsync_workflow/testing/' + leaf.replace('.', '/') + ('/__init__.py' if leaf == 'test_adapters' else '.py')
+                self.assert_widened(self.widened_by(PKG + '.' + leaf, {file: 'X = 2\n'}), TESTING + '.' + leaf)
+
+    def test_a_change_of_the_init_of_testing_selects_by_the_parents_of_the_translated_name(self):
+        result = self.widened_by(PKG + '.test_gate', {'skillsync_workflow/testing/__init__.py': 'X = 2\n'})
+        self.assert_widened(result, TESTING)
+
+    def test_a_module_deleted_under_the_old_name_selects(self):
+        old = 'skillsync_workflow/test_run.py'
+        self.assert_widened(self.widened_by(PKG + '.test_run', delete=(old,), present={old: 'X = 1\n'}), PKG + '.test_run')
+
+    def test_a_name_that_never_moved_is_not_translated(self):
+        for leaf in ('status', 'test_runner', 'test_run_x'):
+            with self.subTest(leaf):
+                file = f'skillsync_workflow/testing/{leaf}.py'
+                self.assert_not_selected(self.widened_by(f'{PKG}.{leaf}', {file: 'X = 2\n'}, present={file: 'X = 1\n'}))
+
+    def test_the_table_of_the_script_equals_the_one_of_the_package(self):
+        sys.path.insert(0, str(ROOT))
+        self.addCleanup(sys.path.remove, str(ROOT))
+        import skillsync_workflow
+        self.assertEqual(merge_modules.MOVED_MODULES, skillsync_workflow._MOVED_MODULES)
+        self.assertEqual(merge_modules.MOVED_PACKAGE, skillsync_workflow._MOVED_PACKAGE)
 
 
 if __name__ == '__main__':

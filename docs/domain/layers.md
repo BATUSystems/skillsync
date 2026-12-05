@@ -396,6 +396,6 @@ Kody `hook-missing` (error) i `orphans` (warning) są zgłaszane tylko przez `la
 Gdzie w kodzie: `skillsync_workflow/layers.py`: `match_rule`, `LayerSet`, `check_layers`, `_check_bridge`,
 `migrate_config`, `parse_layer_flag`, `isolation_findings`; `skillsync` (wspólna flaga `--layer`, `LayerWriter.refusal`).
 Ładowanie projektu z warstwami (`load_layer_project`: manifest + `LayerSet`; `as_layerset`: ścieżka biblioteki jako jedna warstwa)
-jest w `skillsync_workflow/project_context.py`. Jądro (`common`) nie importuje `layers` ani `project_context` przy imporcie: stare
-nazwy `common.load_layer_project` i `common.as_layerset` oddaje leniwie do 2.7.0. Flaga `--layer` i `LayerError` są w `machine_config.py`
+jest w `skillsync_workflow/project_context.py`. Jądro (`common`) nie importuje `layers` ani `project_context` przy imporcie ani przy
+użyciu. Flaga `--layer` i `LayerError` są w `machine_config.py`
 (`layers` re-eksportuje je jako te same obiekty).

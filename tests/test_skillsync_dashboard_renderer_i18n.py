@@ -80,6 +80,17 @@ def run_node(source, payload, timeout=180):
 # ---------------------------------------------------------------------------------------------------------- scenarios
 # CORE-2100: the keys of `ui.ms.*` that the page of a tab (`create`) draws: the package of a plan, the findings without the milestone view and the sentence under
 # the group of the milestone documents. Every other `ui.ms.*` key is of the view `createMilestoneView` (`test_skillsync_milestone_page` reaches each in English).
+# Keys the current renderer no longer asks for, kept because a server sends its `texts` to whatever renderer a host carries: a copy of an older renderer
+# (here: 1.13.0 up to 2.6.x, tile „Akt I”) would fall back to its built-in Polish text on an English page. key -> the parameters that renderer passes.
+# CORE-2700 W1: the texts of the hover tooltips and of the glossary that left the page are kept for the same reason.
+COMPAT_KEYS = {
+    "ui.act.title": ("roman",),
+    **{f"ui.glossary.{name}{part}": () for name in ("act", "stage", "phase", "step", "consent", "result", "debt", "eta", "verify") for part in ("Title", "Text")},
+    **{key: () for key in ("ui.glossary.title", "ui.commits.closeTip", "ui.git.headTip", "ui.meta.planStatusTip", "ui.plan.pickTip", "ui.pr.tip", "ui.progress.doneTip",
+                           "ui.tab.docsTip", "ui.tab.progressTip", "ui.tab.progressTipPlain", "ui.tab.prototypesTip", "ui.tab.testsTip", "ui.tests.showTip",
+                           "ui.theme.tip", "ui.toTop.tip", "ui.wait.openSessionTip")},
+    "ui.docs.openTip": ("path",), "ui.phase.substeps": ("done", "total"), "ui.step.commit": ("sha",),
+}
 PAGE_MS_KEYS = frozenset({"ui.ms.planLink", "ui.ms.planChip", "ui.ms.unverifiedTitle", "ui.ms.findingTitle", "ui.ms.docsOther"})
 
 
@@ -245,6 +256,10 @@ def scenarios():
         {"steps": ["F2.1"], "operation": "a", "state": "late", "adjustedErrorSeconds": 900, "estimatedSeconds": 1200, "actualSeconds": 2100, "userWaitSeconds": 300},
         {"steps": ["F2.1"], "operation": "b", "state": "early", "adjustedErrorSeconds": -300, "estimatedSeconds": 1200, "actualSeconds": 900, "userWaitSeconds": 0}]), now_minutes=-10)
     add("silence-late", "silence", now_minutes=75)
+    # CORE-2700 W9: every part of the warning about a lagging progress log, the number of unread lines in each plural form
+    for count in (1, 2, 5):
+        add(f"progress-warn-{count}", "plan-in-progress",
+            lambda data, count=count: data["run"].update({"unloggedSteps": ["F1.1", "F1.2"], "unreadableLines": count, "staleMinutes": 47}))
 
     # N16: sub-mind runs and rounds of review from the journal (`agents`): a live round with a shifted ETA, a stale run, a finished one with a report link
     def agents_iso(data, minutes):
@@ -443,8 +458,16 @@ JS_TAIL = r"""
     if (sc.act.includes('docs-fail')) actions.loadDoc = () => Promise.reject(new Error('disk gone'));
     const m = mount(json, { now: sc.now, deps, preview: sc.preview, actions, theme: true });
     let snap = dump(m.root) + '\n' + m.calls.titles.join('\n');
+    // CORE-2700-DASH F3.5: the details of every step are on the page after a click on its row (a frozen renderer has no such button: no click)
+    for (let i = 0, n = m.root.querySelectorAll('.step-btn').length; i < n; i++) {
+      m.root.querySelectorAll('.step-btn')[i].click();
+      snap += '\n' + dump(m.root.querySelector('#stepDetail'));
+    }
+    // CORE-2700-DASH F8a: the unfolded list of open plans has its own text on the button (a frozen renderer has no such button)
+    const side = m.root.querySelector('#sideMore');
+    if (side && !side.hidden) { side.click(); snap += '\n' + text(side); side.click(); }
     if (sc.act.includes('live')) {
-      for (const mode of ['live', 'polling', 'down', 'connecting']) { m.board.setLive(mode); snap += '\nLIVE:' + mode + '|' + text(m.root.querySelector('.live-text')) + '|' + m.root.querySelector('#live').getAttribute('data-tip'); }
+      for (const mode of ['live', 'polling', 'down', 'connecting']) { m.board.setLive(mode); snap += '\nLIVE:' + mode + '|' + text(m.root.querySelector('.live-text')) + '|' + text(m.root.querySelector('#liveNote')); }
       snap += '\nHTTP:' + m.board.t('ui.httpError', { status: 502 });
     }
     if (sc.act.includes('tests-open')) {
@@ -465,12 +488,12 @@ JS_TAIL = r"""
       if (more) { more.click(); await tick(); await tick(); snap += '\n' + dump(m.root); }
     }
     if (sc.act.includes('approve')) {
-      const btn = () => m.root.querySelector('#acts button[data-approve="cp"]');
+      const btn = () => m.root.querySelector(approveSel('cp'));
       btn().click(); snap += '\n' + dump(m.root) + '\n' + text(btn());
-      btn().click(); snap += '\n' + text(m.root.querySelector('#acts')); await tick(); await tick(); snap += '\n' + dump(m.root);
+      btn().click(); snap += '\n' + text(m.root.querySelector(SEL.acts)); await tick(); await tick(); snap += '\n' + dump(m.root);
       m.board.setNotice({ ok: false, word: 'CP', text: 'refused' }); snap += '\n' + dump(m.root);
       const fail = mount(resolve(sc.json), { now: sc.now, deps, actions: { approve: () => Promise.reject(new Error('x')) } });
-      const fb = () => fail.root.querySelector('#acts button[data-approve="cp"]');
+      const fb = () => fail.root.querySelector(approveSel('cp'));
       fb().click(); fb().click(); await tick(); await tick(); snap += '\n' + dump(fail.root);
       fail.board.destroy();   // the error toast holds a real 30 s timer: without this Node waits for it before it exits (the whole run took 30 s)
     }
@@ -519,7 +542,7 @@ JS_TAIL = r"""
     if (sc.act.includes('session') && !noFeedback) {
       const open = (mm, sel) => mm.root.querySelector(sel).click();
       const settle = async () => { await tick(); await tick(); await tick(); };
-      const consent = '#acts button[data-approve="cp"]';
+      const consent = approveSel('cp');
       for (const code of ['login_required', 'session_expired', 'forbidden_role', 'password_change_required', 'consent_refused', 'delivery_changed', 'tabChanged']) {
         const one = mount(resolve(sc.json), { now: sc.now, deps, actions: { approve: () => Promise.resolve({ ok: false, word: 'CP', text: 'x', code }) } });
         open(one, consent); snap += '\n' + dump(one.root); open(one, '[data-consent-confirm]'); snap += '\n' + dump(one.root); await settle(); snap += '\n' + dump(one.root);
@@ -533,7 +556,7 @@ JS_TAIL = r"""
       two.board.update(moved('feat/x', 'develop')); snap += '\n' + dump(two.root);
       two.board.update(moved(null, null)); open(two, consent); snap += '\n' + dump(two.root);
       const pr = moved('feat/x', null); pr.approvals.actions.forEach((a) => { if (a.kind === 'cp') Object.assign(a, { kind: 'ready', word: 'READY', state: 'waiting' }); });
-      two.board.update(pr); two.board.closeDialogs(); open(two, '#acts button[data-approve="ready"]'); snap += '\n' + dump(two.root);
+      two.board.update(pr); two.board.closeDialogs(); open(two, approveSel('ready')); snap += '\n' + dump(two.root);
       two.board.destroy();
       // the password window: the checks of the page, every refusal of the server, success; a refused sign-out
       const answers = ['invalid_current', 'weak_password', 'rate_limited', 'unauthorized', 'secure_connection_required', 'other', null];
@@ -542,7 +565,7 @@ JS_TAIL = r"""
       open(pw, '#account button[data-session="password"]');
       const field = (n, v) => { pw.root.querySelector('input[data-pw="' + n + '"]').value = v; };
       const save = async () => { open(pw, '[data-pw-save]'); await settle(); snap += '\n' + dump(pw.root); };
-      field('current', 'a'); field('next', 'short'); field('repeat', 'short'); await save();
+      field('current', 'a'); field('next', ''); field('repeat', ''); await save();
       field('next', 'long-enough-value-1'); field('repeat', 'long-enough-value-2'); await save();
       field('current', 'long-enough-value-1'); field('repeat', 'long-enough-value-1'); await save();
       field('current', 'a'); for (let i = 0; i < 7; i++) await save();
@@ -568,7 +591,7 @@ JS_TAIL = r"""
     out.parity[lang] = {};
     for (const n of input.parityNs) {
       const m = mount(base(n, lang), { now: input.parityNow });
-      out.parity[lang][n] = { ahead: text(m.root.querySelector('#meta .ahead-chip')), skipped: text(m.root.querySelector('#parseWarn span')) };
+      out.parity[lang][n] = { ahead: text(m.root.querySelector('#meta .ahead-chip')), skipped: text(m.root.querySelector('#parseWarn .parse-list summary')) };
       m.board.destroy();
     }
   }
@@ -675,9 +698,19 @@ class EnglishRenderer(unittest.TestCase):
         # `ui.ms.*` other than `PAGE_MS_KEYS` are the texts of the milestone view (`createMilestoneView`, CORE-2100): `test_skillsync_milestone_page` reaches every one in
         # English; the keys of `PAGE_MS_KEYS` are drawn by the page of a tab, so the scenarios here must reach them (`milestone_scenarios`)
         view = {key for key in self.en if key.startswith("ui.ms.")} - PAGE_MS_KEYS
-        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} if not key.startswith(("ui.wt.", "ui.history.")))
+        unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} - set(COMPAT_KEYS) if not key.startswith(("ui.wt.", "ui.history.")))
         self.assertEqual(unused, [], "keys not reached by any scenario (add a scenario that shows them)")
         self.assertEqual(sorted(used - set(self.en)), [], "the renderer asked for a key that the catalog does not have")
+
+    def test_a_compatibility_key_is_only_for_an_older_renderer(self):
+        """Every key of `COMPAT_KEYS` is exempt from the rule above only while it fits: the current renderer does not ask for it, and both catalogs carry it
+        with the parameters of the older renderer that does (English without Polish characters)."""
+        for key, params in COMPAT_KEYS.items():
+            with self.subTest(key=key):
+                self.assertNotIn(key, self.out["used"], "the current renderer asks for it: remove it from COMPAT_KEYS")
+                for catalog in (self.en, self.pl):
+                    self.assertEqual(sorted(re.findall(r"\{(\w+)\}", catalog[key])), sorted(params))
+                self.assertNotRegex(self.en[key], POLISH)
 
     def test_the_source_of_an_acceptance_by_a_word_in_the_chat_is_shown(self):
         """CORE-2101-ACCEPTWORD (spec p. 10, AK7): a screen accepted by a word in the chat (`acceptedVia: chat`) names the chat beside the person;
@@ -753,7 +786,7 @@ class EnglishRenderer(unittest.TestCase):
         self.assertIn("LIVE:live|Host live|Changes in the plan, spec and checkpoints appear at once (SSE).", snap)
         self.assertIn("LIVE:polling|Refreshing every 5 s|The live channel is unavailable", snap)
         self.assertIn("LIVE:down|No connection|Host down", snap)
-        self.assertIn("LIVE:connecting|Connecting…|Connecting to the status server…", snap)
+        self.assertIn("LIVE:connecting|Connecting…|Connecting to the Cockpit server…", snap)
         self.assertIn("HTTP:Error 502", snap)
 
 
@@ -772,7 +805,7 @@ class HostTextsFunction(unittest.TestCase):
   const bag = { en: { live: { live: 'EN live' }, liveTip: { down: 'EN down tip' }, noConnection: 'EN offline' },
                 pl: { live: { live: 'PL live' }, liveTip: { down: 'PL down tip' }, noConnection: 'PL offline' } };
   const fn = (lang) => { seen.push(lang); return bag[lang] || {}; };
-  const probe = (m) => { const o = []; for (const mode of ['live', 'down']) { m.board.setLive(mode); o.push(text(m.root.querySelector('.live-text')) + '|' + m.root.querySelector('#live').getAttribute('data-tip')); } return o; };
+  const probe = (m) => { const o = []; for (const mode of ['live', 'down']) { m.board.setLive(mode); o.push(text(m.root.querySelector('.live-text')) + '|' + text(m.root.querySelector('#liveNote'))); } return o; };
   const out = {};
   const m = mount(Object.assign(base(), { lang: 'en', texts: input.en }), { now: input.nowMs, deps: { texts: fn } });
   out.en = probe(m);
@@ -848,12 +881,12 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
         tail = r"""
 (async () => {
   const dumpAll = (m) => text(m.root);
-  const render = (extra, deps) => { const j = Object.assign(JSON.parse(JSON.stringify(input.data)), extra); const m = mount(j, { now: input.nowMs, deps }); const s = dumpAll(m) + '|' + m.root.querySelector('#tab-progress').getAttribute('data-tip'); m.board.destroy(); return s; };
+  const render = (extra, deps) => { const j = Object.assign(JSON.parse(JSON.stringify(input.data)), extra); const m = mount(j, { now: input.nowMs, deps }); const s = dumpAll(m) + '|' + text(m.root.querySelector('#liveNote')); m.board.destroy(); return s; };
   const out = {
     absent: render({ lang: undefined }),
     pl: render({ lang: 'pl' }),
     plWithForeignTexts: render({ lang: 'pl', texts: input.en }),
-    partial: render({ lang: 'en', texts: { 'ui.tab.progress': 'Progress!', 'ui.tab.progressTip': 'Tip!' } }),
+    partial: render({ lang: 'en', texts: { 'ui.tab.progress': 'Progress!', 'ui.liveTip.connecting': 'Tip!' } }),
     english: render({ lang: 'en', texts: input.en }),
     hostSeam: null, badLang: render({ lang: '<b>x</b>', texts: input.en }), array: render({ lang: 'en', texts: [] }),
     nullTexts: render({ lang: 'en', texts: null }),
@@ -863,7 +896,8 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
   const flip = mount(JSON.parse(JSON.stringify(input.data)), { now: input.nowMs });
   const before = text(flip.root.querySelector('#tab-progress'));
   flip.board.update(Object.assign(JSON.parse(JSON.stringify(input.data)), { lang: 'en', texts: input.en }));
-  out.flip = [before, text(flip.root.querySelector('#tab-progress')), text(flip.root.querySelector('#tab-docs')), flip.root.querySelector('#tab-docs').getAttribute('data-tip'), flip.board.t('ui.noConnection'), flip.board.lang()];
+  out.flip = [before, text(flip.root.querySelector('#tab-progress')), text(flip.root.querySelector('#tab-docs')), text(flip.root.querySelector('#liveNote')), flip.board.t('ui.noConnection'), flip.board.lang()];
+  out.flipKeys = dumpAll(flip).includes('Keys: P progress · D documents · T theme');
   flip.board.update(Object.assign(JSON.parse(JSON.stringify(input.data)), { lang: 'pl' }));
   out.flipBack = [text(flip.root.querySelector('#tab-progress')), flip.board.t('ui.noConnection'), flip.board.lang()];
   // the keyword of the closing step: Polish and English titles both get the description of the closure
@@ -871,14 +905,18 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
   closing.progress.phases[1].steps.push({ done: false, id: 'F9.1', index: 6, note: '', sha: null, state: 'planned', title: 'Closure of the plan' },
     { done: false, id: 'F9.2', index: 7, note: '', sha: null, state: 'planned', title: 'Zamknięcie planu' }, { done: false, id: 'F9.3', index: 8, note: '', sha: null, state: 'planned', title: 'Enclosure' });
   const cm = mount(closing, { now: input.nowMs });
-  out.closure = cm.root.querySelectorAll('.step[data-desc="closure"]').length;
+  cm.board.setDescriptions({ closure: { title: 'CLOSURE', text: 'about closure' }, substep: { title: 'SUBSTEP', text: 'about a step' } });
+  out.closure = ['F9.1', 'F9.2', 'F9.3'].map((id) => {
+    cm.root.querySelector('.step-btn[data-step="' + id + '"]').click();
+    return text(cm.root.querySelector('#stepDetail .step-about summary'));
+  });
   out.violations = violations;
   process.stdout.write(JSON.stringify(out));
 })().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
 """
         out = run_node(HEAD + tail, payload)
         self.assertEqual(out["violations"], [])
-        self.assertEqual(out["closure"], 2)
+        self.assertEqual(out["closure"], ["CLOSURE", "CLOSURE", "SUBSTEP"], "both titles of the closing step get the description of the closure, `Enclosure` does not")
         self.assertEqual(out["absent"], out["pl"])
         self.assertEqual(out["plWithForeignTexts"], out["pl"], "`texts` is read only for a language other than pl")
         self.assertIn("Postęp", out["pl"])
@@ -894,8 +932,9 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
         self.assertEqual(out["flip"][0], "Postęp")
         self.assertEqual(out["flip"][1], "Progress")
         self.assertTrue(out["flip"][2].startswith("Documents"), out["flip"][2])
-        self.assertEqual(out["flip"][3:], ["Spec, plan and run files (key D)", "No connection to the status server.", "en"])
-        self.assertEqual(out["flipBack"], ["Postęp", "Brak połączenia z serwerem statusu.", "pl"])
+        self.assertEqual(out["flip"][3:], ["Connecting to the Cockpit server…", "No connection to the Cockpit server.", "en"])
+        self.assertTrue(out["flipKeys"], "the keyboard shortcuts are written on the page, in the language of the page")
+        self.assertEqual(out["flipBack"], ["Postęp", "Brak połączenia z serwerem Kokpitu.", "pl"])
 
 
 @SKIP
@@ -912,7 +951,7 @@ class ParseWarningSegmentLanguage(unittest.TestCase):
         tail = r"""
 (async () => {
   const m = mount(input.data, { now: input.nowMs });
-  const tip = m.root.querySelector('#parseWarn [data-desc]').getAttribute('data-desc-extra');
+  const tip = m.root.querySelectorAll('#parseWarn .parse-lines li').__asArray().map((li) => text(li)).join('\n');
   process.stdout.write(JSON.stringify({ tip, violations }));
 })().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
 """
@@ -999,7 +1038,7 @@ class PageAdapterAndSource(unittest.TestCase):
         english = srv.page_with_language(page, "en")
         self.assertIn(b'<html lang="en">', english)
         self.assertEqual(english.count(b"lang="), 1)
-        self.assertEqual(english.replace(b'lang="en"', b'lang="pl"').replace(b"<title>Run status</title>", b"<title>Status przebiegu</title>"), page)   # the `<title>` is the only other difference
+        self.assertEqual(english.replace(b'lang="en"', b'lang="pl"').replace(b"<title>Cockpit</title>", b"<title>Kokpit</title>"), page)   # the `<title>` is the only other difference
         for odd in ("de", "", "pl-PL", '"><script>'):
             self.assertEqual(srv.page_with_language(page, odd), page, odd)
 

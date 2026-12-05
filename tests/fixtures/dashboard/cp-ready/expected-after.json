@@ -403,8 +403,11 @@
     "id": "2026-01-12-demo-release",
     "inProgressFrom": "09:40",
     "lastReportAt": "2026-01-11T10:00:00+00:00",
+    "staleMinutes": null,
     "start": "2026-01-12T09:00:00Z",
-    "startIso": "2026-01-12T09:00:00+00:00"
+    "startIso": "2026-01-12T09:00:00+00:00",
+    "unloggedSteps": [],
+    "unreadableLines": 0
   },
   "schema": 1,
   "session": {
@@ -528,7 +531,7 @@
   "version": 0,
   "waiting": [
     {
-      "action": "Sprawdź wynik i zatwierdź „CP” przyciskiem w Akcie III albo wpisz to w sesji.",
+      "action": "Sprawdź wynik i zatwierdź „CP” przyciskiem obok albo wpisz to w sesji.",
       "approve": "cp",
       "link": null,
       "since": "10:00",

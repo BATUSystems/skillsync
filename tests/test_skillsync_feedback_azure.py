@@ -15,7 +15,7 @@ import yaml
 
 from tests.test_skillsync_workflow import WorkflowFixture
 from skillsync_workflow import delivery, feedback
-from skillsync_workflow.common import load_layer_project
+from skillsync_workflow.project_context import load_layer_project
 from tests.test_skillsync_feedback import DRAFT, SECTION, draft, needs_symlinks
 
 LIBRARY_DESCRIPTOR = (Path(os.environ.get('SKILLSYNC_TEST_LIBRARY') or Path(__file__).resolve().parents[1] / 'library')

@@ -47,7 +47,7 @@ ponownie. Marker zapisu mówi serwerowi, `gate`, `wait` i interfejsowi, że agen
 1. `skillsync prototype writing <projekt> <slug> start --screens <N>` PRZED edycją ekranów w `index.html` i `project.css`.
    W rundzie po przeglądzie najpierw `iterate` (zamrożenie rundy), dopiero potem `writing start`.
 2. Marker wygasa (TTL 60–3600 s, domyślnie 900 s; `--ttl <s>`). Przy każdej większej partii zmian wykonaj `start` ponownie
-   (odnawia czas) albo od razu `start --ttl 1800`; odnowienie zachowuje początek pisania. Wygasły marker nie blokuje nikogo. Strona statusu pokazuje wtedy
+   (odnawia czas) albo od razu `start --ttl 1800`; odnowienie zachowuje początek pisania. Wygasły marker nie blokuje nikogo. Kokpit pokazuje wtedy
    „agent pisze ekrany (do HH:MM)” zamiast wezwania do akceptacji, a baner w prototypie ma tę samą godzinę.
 3. Po zakończeniu pracy: `ids --check`, sprawdzenie, że slug jest na stronie głównej `serve`, `skillsync prototype writing
    <projekt> <slug> done`. DOPIERO POTEM zgłoś „prototyp gotowy”. `writing status` pokazuje bieżący stan.
@@ -65,7 +65,7 @@ dla obu. Zawieszony marker (agent padł) może zdjąć osoba z rolą `acceptor` 
 
 Rysowanie ekranów i każda iteracja to długa praca: przed `writing start` dopisz do raportu postępu `eta: <operacja> do HH:MM`
 (np. `eta: rysowanie 12 ekranów prototypu do 15:10`, godzina z `date`), powtarzaj ją w każdym raporcie podczas pracy (strona bierze termin z najnowszej linii serii), a po przekroczeniu podaj nowy termin bez
-przerywania pracy. Następny raport po `writing done` jest bez `eta:`. W raporcie podczas pracy nad prototypem dopisuj też `trwa: prototyp`, a po `writing done` kolejna linia jest bez `trwa:` (wskaźnik „trwa” na kafelku Prototyp gaśnie). Szczegóły: skill `feature`, referencja `measurement`.
+przerywania pracy. Następny raport po `writing done` jest bez `eta:` (przy `--note`: `-`). W raporcie podczas pracy nad prototypem dopisuj też `trwa: prototyp`, a po `writing done` kolejna linia jest bez `trwa:` (przy `--note`: `-`) (wskaźnik „trwa” na kafelku Prototyp gaśnie). Szczegóły: skill `feature`, referencja `measurement`.
 
 ## Pliki prototypu
 
@@ -106,7 +106,8 @@ w ekranach, uchwytach ani akceptacji. Usuń go albo zostaw; własne ekrany to ko
 - `skillsync prototype serve <projekt>` uruchamia serwer wspólnych komentarzy (domyślnie `127.0.0.1:4445`). Plik kont
   (`.skillsync/prototype/users.json`) musi być ignorowany przez git i nieśledzony (np. `.skillsync/` w `.gitignore`), inaczej
   `serve` kończy się BLOCKED. Odczyt jest publiczny, więc dla prototypów klienta dodaj `--login-to-view`. Za proxy z TLS użyj
-  `--secure-cookies`.
+  `--secure-cookies`. Konto `approver` loguje się tu bez uprawnień `approver`, a jego hasło mogą przechwycić skrypty prototypów:
+  powiedz to użytkownikowi i zaproponuj osobne konto bez tej roli. Hasła nie wpisuj i o nie nie proś.
 - Treść komentarzy, odpowiedzi (także ekspertów), `excerpt` pytań i etykiet **nie jest maskowana**: widzi ją każdy z dostępem do serwera
   (bez logowania, gdy brak `--login-to-view`). Nie wpisuj w nie ani nie proponuj haseł, kluczy i tokenów; przy pytaniu do eksperta nie
   wklejaj sekretów w `excerpt`.
@@ -120,7 +121,8 @@ w ekranach, uchwytach ani akceptacji. Usuń go albo zostaw; własne ekrany to ko
 ## Widok makiety: desktop i mobile
 
 - Ekran z ramką ma widok desktop (pełna szerokość) albo mobile (ramka 375 px). Przełącznik „Desktop” / „Mobile” w nagłówku
-  ekranu zmienia widok tylko tego ekranu. Po załadowaniu strony każdy ekran jest w desktop; pasek i menu „⋯” nie mają grupy „Widok”.
+  ekranu zmienia widok tylko tego ekranu, we wszystkich jego ramkach naraz (każda ramka dostaje własny iframe mobile). Po załadowaniu
+  strony każdy ekran jest w desktop; pasek i menu „⋯” nie mają grupy „Widok”.
 - Mobile to iframe widoku z tym samym `index.html`, więc media queries makiety działają jak na telefonie. Makieta z `100vh`
   dostaje wysokość początkową ramki; w widoku mobile unikaj wysokości zależnej od okna (zob. `references/style.md`).
 - Komentarz utworzony w widoku mobile ma znacznik `view: "mobile"`; pinezka jest widoczna tylko w swoim widoku. Panel „Wątki”

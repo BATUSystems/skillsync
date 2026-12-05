@@ -119,6 +119,7 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("prototype", "user", "passwd"): "no-fail",
     ("prototype", "user", "roles"): "no-fail",
     ("prototype", "user", "remove"): "no-fail",
+    ("prototype", "user", "logout"): "no-fail",
     ("prototype", "user", "list"): "no-fail",
     ("prototype", "user", "import"): "no-fail",
     ("prototype", "login-link"): "no-fail",

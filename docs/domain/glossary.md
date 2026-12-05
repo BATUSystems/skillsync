@@ -167,7 +167,7 @@ Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodno�
 - **Źródło:** `library/skills/prototype/references/comments-format.md` (biblioteka), 2026-11-06.
 
 ### iframe widoku, instancja osadzona
-- **Znaczenie:** iframe w ramce ekranu w widoku `mobile` (`?embed=view#view-sN`) i silnik w nim bez zapisów i sesji; dane i zapisy ma strona. Haki: [słownik](../prototype-contract/slownik-html-css.md), część C; fragment `#view-sN`: [lekcja](../lessons/fragment-adresu-iframe-przewija-strone-nadrzedna.md).
+- **Znaczenie:** iframe w ramce ekranu w widoku `mobile`, po jednym na ramkę (`?embed=view#view-sN`, kolejne ramki `#view-sN~k`), i silnik w nim bez zapisów i sesji; dane i zapisy ma strona. Haki: [słownik](../prototype-contract/slownik-html-css.md), część C; fragment `#view-sN`: [lekcja](../lessons/fragment-adresu-iframe-przewija-strone-nadrzedna.md).
 
 ## Retrospektywa
 
@@ -201,7 +201,7 @@ Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodno�
 ## Dashboard i zgody
 
 ### dashboard
-- **Znaczenie:** strona statusu projektu: stan workflow jako JSON `schema: 1` (`dashboard show`), żywa strona (`dashboard serve`) i metryki przebiegu (`dashboard metrics`).
+- **Znaczenie:** Kokpit, strona projektu: stan workflow jako JSON `schema: 1` (`dashboard show`), żywa strona (`dashboard serve`) i metryki przebiegu (`dashboard metrics`).
 - **Nie oznacza:** skilla `status-board` (alias warunkowy → `dashboard`).
 - **Źródło:** [dashboard-server](dashboard-server.md), `docs/dashboard-contract.md`, 2026-11-11.
 

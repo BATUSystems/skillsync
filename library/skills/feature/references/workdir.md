@@ -25,9 +25,9 @@ Pytanie nie pada: (1) gdy plan ma już linię `Katalog:` (wznowienie, ponowne �
 
 Jak dotąd: osobne drzewo robocze i gałąź robocza (zakłada ją „GO plan”, jeśli jej nie ma), kopia nieśledzonego szkicu speca, manifest i `skillsync link` według [trybu roboczego](worker-mode.md).
 
-## Zakładka na stronie statusu
+## Zakładka na Kokpicie
 
-Strona statusu pokazuje zakładkę głównego katalogu zawsze, a worktree tylko dołączony (domyślny tryb `dashboard.worktrees.mode: attached`).
+Kokpit pokazuje zakładkę głównego katalogu zawsze, a worktree tylko dołączony (domyślny tryb `dashboard.worktrees.mode: attached`).
 - **Dołączenie:** `skillsync dashboard attach <katalog główny worktree>` przy założeniu worktree, przy starcie planu w nim i przy wznowieniu;
   karta po `ASSIGN` ([tryb roboczy](worker-mode.md)). Komenda jest powtarzalna, nie potrzebuje serwera i zapisuje tylko znacznik
   `.skillsync/dashboard-attach`; dla głównego katalogu to `PASS` bez zapisu. Znacznik nie odświeża aktywności: dołączony worktree bez świeżej

@@ -21,7 +21,7 @@ and the FRD requirements map are in the spec), `TESTS` (the tests: commands), `D
 records the sha of the FRD file and the assumptions from `GAPS` ([frd-intake](frd-intake.md)). Statuses, sha and resumption of the spec: [spec](spec.md).
 
 **Summary for humans.** The plan starts with the section `## Summary for humans` (the heading is literal, right after the metadata lines),
-at most one screen: up to 40 lines and up to 4000 characters (that is what the status page shows; longer text is truncated with the `…` character). Four blocks:
+at most one screen: up to 40 lines and up to 4000 characters (that is what the Cockpit shows; longer text is truncated with the `…` character). Four blocks:
 **What we change**, **What we do not do**, **Risks**, **Decisions to make** (each with a recommendation). Do not repeat the plan's content in it.
 `skillsync readiness --plan` and `skillsync doctor` warn (a warning, no block) when a `draft` or `approved` plan lacks this section
 or it is empty; `in_progress`, `done` and `archived` plans without it are valid. `skillsync status` gives the section in `plans[].summary`.
@@ -153,11 +153,11 @@ The format rules (`skillsync plan check <project> <file>` reports all violations
 | F1 status | in the plan header (before the first `## `) a `Status:` line with the word `draft`, `approved`, `in_progress`, `done` or `archived` (a note in parentheses is allowed; `in progress` and `in-progress` are violations) |
 | F2 run | in the header a `Run:` (`Przebieg:`) line with a valid identifier |
 | F3 steps table | a table with the columns `Id` and `Step` (`Krok`, `Phase`, `Faza`) with at least one filled row, without repeated ids and without the state `[ ]`/`[x]` |
-| F4 progress | exactly one heading `## Progress`, no level 2 heading after it, with the steps `- [ ] <id> <title>` that the status page reads |
+| F4 progress | exactly one heading `## Progress`, no level 2 heading after it, with the steps `- [ ] <id> <title>` that the Cockpit reads |
 | F5 tests | a non-empty section `## TESTS` (`## TESTY`) |
 | F6 version | a non-empty section `## Version and changelog` (`## Wersja i changelog`) |
 
-**The “GO implement” block.** `skillsync plan approve`, the button of the status page, `skillsync approvals record` with the word “GO implement” and `skillsync readiness --plan` (a file in `docs/plans`)
+**The “GO implement” block.** `skillsync plan approve`, the Cockpit button, `skillsync approvals record` with the word “GO implement” and `skillsync readiness --plan` (a file in `docs/plans`)
 refuse a `draft` plan that breaks F1–F6 (BLOCKED, code `plan_format`, the whole list of violations); `skillsync doctor` only warns. Plans that are `approved` and later are not checked; there is no switch.
 The summary for humans and the other requirements of this file stay warnings, without blocking.
 
@@ -175,7 +175,7 @@ A step has a fixed id and a row in a table with the columns `Id | Step | Role | 
 | Id | Step | Role | Exec | Step risk | Files |
 |---|---|---|---|---|---|
 
-The step table describes the role, the files and the risk; it carries no state (`[ ]`/`[x]`, sha) and is not titled `Progress`. The state lives only in `## Progress` at the end of the plan: otherwise the status page does not see the steps and a state kept in two places drifts apart.
+The step table describes the role, the files and the risk; it carries no state (`[ ]`/`[x]`, sha) and is not titled `Progress`. The state lives only in `## Progress` at the end of the plan: otherwise the Cockpit does not see the steps and a state kept in two places drifts apart.
 
 A phase with FE and BE starts with a contract step (DTOs, endpoints, a contract snapshot in the commit); then FE and BE go in parallel on the same
 contract, with no “alignment” pass. The test-writer works in parallel with review R1 of the phase (its tests are checked by round 2 or, in a single-round loop, a fresh `verifier` checks the test-writer's tests against the step criteria before the step is ticked (whether they cover them and whether they can fail), and the evidence (the verifier report) goes into the step checkpoint record), but only
@@ -188,6 +188,7 @@ A step added after "GO implement" (a decision during the run, a scope extension 
 With risk `high` (also a change of concurrency or of the order of writes) it passes the `pre-implement` gate of that step (`pre-implement-<step>.md`) before the code, and its own `code` loop after the code.
 
 Set `Exec` once, at planning: `inline` (the main session), `dispatch[:tier]` (a separate subagent for each step), `group:<id>[:tier]` (one subagent for a series of steps). No value means `inline`. `tier` is the model class: `cheap` for a fully specified step, `standard`, `capable` for a hard step; the host adapter translates the class into a model, and do not declare a model whose availability is not confirmed.
+Plan steps that change the same file as `inline` or one `group:<id>`, not as separate `dispatch` steps. When you change `Exec` during execution (for example `dispatch` to `inline`), correct the table row and write the reason before the code of that step; the independent review stays.
 
 The section `## Progress` is mandatory, parsed by tools and stands at the end of the plan (no level 2 heading follows it, so `## Result` stands above it); its template:
 ```markdown
@@ -207,11 +208,11 @@ PR: #123 (link: https://example.com/pr/123)
   phase and a checkpoint), ticked with a sha or a result; a progress report after each substep or every 30 minutes, whichever comes
   first (one line per substep: substep, result or sha, time). Older plans with steps without a dot (`S1`, `S2a`, `K1`) are valid.
 - Steps are items `- [ ]` / `- [x]` with an id and a title; tick a step only after checking the evidence (checkpoint, a command result), never on a subagent's declaration alone.
-- **Act steps.** Write an item describing act I or act II of the pipeline (spec, plan) with an id carrying a digit, as in the status page grammar: `- [x] F0.1 act I: spec`, `- [x] F0.1 act II: plan`. Only `act I`, `act II` (also `A-I`, `A-II`) are act steps; `act III` and the rest are the work of the realization. An `approved` plan whose `Progress` has all `[x]` only on such steps waits for “GO implement” and is not reported for closure; with at least one step other than an act step it is reported (`needsHuman: closure`).
+- **Act steps.** Write an item describing act I or act II of the pipeline (spec, plan) with an id carrying a digit, as in the Cockpit grammar: `- [x] F0.1 act I: spec`, `- [x] F0.1 act II: plan`. Only `act I`, `act II` (also `A-I`, `A-II`) are act steps; `act III` and the rest are the work of the realization. An `approved` plan whose `Progress` has all `[x]` only on such steps waits for “GO implement” and is not reported for closure; with at least one step other than an act step it is reported (`needsHuman: closure`).
 - A `Progress` item is one thing: a review and the checks after a build do not share an item with a commit or with each other (a test tier with the commit of its code, as in the pattern, is one item); otherwise its state does not say what is done.
 - Plan the documentation after the last code step and collect its evidence (agreement with the code, examples, numbers) on the final state: documentation written before the rollout drifts from the code.
 - A UI step with a layout criterion (screen width, wrapping, elements not overlapping) has in TESTS a measurement in a real browser before the review of that step: on extreme data (long names with and without spaces, full lists, read-only mode), covering the page and the parent containers, not only the element under test. Tests without a layout engine (e.g. jsdom) do not prove this; a missing tool is `NOT_RUN`.
-- Ticking and the progress line keep up with the commits: a step that has evidence and a commit is ticked at once (`[x]` with the sha), also when other subagents of the same phase are still working; do not postpone ticking to the end of the phase. The status page and `skillsync status` read `Progress`, so an understated progress misleads the human.
+- Ticking and the progress line keep up with the commits: a step that has evidence and a commit is ticked at once (`[x]` with the sha), also when other subagents of the same phase are still working; do not postpone ticking to the end of the phase. The Cockpit and `skillsync status` read `Progress`, so an understated progress misleads the human.
 - The last `Progress` step is the closing of the run (role: orchestrator): “Result”, `retro-quality`, the `--final` checkpoint,
   `Status: done` of the plan and `implemented` of the spec. Without it a plan after the last `[x]` stays `in_progress` (or `approved`) and `skillsync status`
   reports `needsHuman: closure`. The closure line written by `--final` goes into the same commit as `Status: done`. With `ceremony: demo` `retro-quality` is deferred to the subsection “Debt (ceremony: demo)” in the “Result” ([demo ceremony](ceremony-demo.md)).
@@ -221,7 +222,7 @@ PR: #123 (link: https://example.com/pr/123)
   handing over the material; that is preparation, not consent. **Acceptance is the final consent word of the delivery mode**, the same one that already ends
   the run today: `READY` in `pr` mode, `CP` in `direct` mode (no new word, button or kind of consent). After the run is closed (`done`) a plan with the
   “Acceptance” step and an active run (`.skillsync/runs/<run-id>/` exists) has `needsHuman: acceptance` until this word is entered in `.skillsync/runs/<run-id>/approvals.jsonl` (with the sha of the commit in which the plan is already `done`)
-  (a status page button or `skillsync approvals record` after a word typed by the user in the session); further commits do not light up a closed plan again, and
+  (a Cockpit button or `skillsync approvals record` after a word typed by the user in the session); further commits do not light up a closed plan again, and
   ticking the step or a line in the plan extinguishes nothing. `closure` and `acceptance` do not occur at once: first the closing (`in_progress` or `approved` with finished work, all `[x]`),
   then `acceptance` (`done`). Findings from the acceptance return as new plan steps, not as consent.
 - Phases are headings of level 3 or lower; a level-2 heading closes the `Progress` section.

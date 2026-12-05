@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -735,6 +736,44 @@ class HasTrace(Layout):
 
     def test_unreadable_or_missing_worktree_does_not_raise(self) -> None:
         self.assertFalse(self.trace(self.tmp / "no-such-dir"))
+
+    def swapped_after_a_look(self, swap) -> tuple:
+        """`(plan, before, after)`: a plan of the worktree equal to that of the main directory is looked at, then `swap(plan)` changes its
+        content with the same size and the mtime is put back. Every file counts as settled, so the cache keeps what it reads."""
+        plan = write(self.wt / "docs" / "plans" / "tracked.md", "# tracked\n", mtime=NOW)
+        with mock.patch.object(dw, "_SETTLE_NS", 0, create=True), mock.patch.object(dw, "_cache", {}):
+            self.assertFalse(self.trace())
+            before = plan.stat()
+            swap(plan)
+            os.utime(plan, ns=(before.st_atime_ns, before.st_mtime_ns))
+            after = plan.stat()
+            self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns), "control")
+            return self.trace()
+
+    def test_a_replacement_with_the_same_size_and_mtime_is_read_again(self) -> None:
+        def replace(plan) -> None:
+            other = write(self.tmp / "other.md", "# TRACKED\n")
+            os.utime(other, ns=(plan.stat().st_atime_ns, plan.stat().st_mtime_ns))
+            os.replace(other, plan)
+
+        self.assertTrue(self.swapped_after_a_look(replace))
+
+    def test_a_rewrite_in_place_with_the_same_size_and_a_restored_mtime_is_read_again(self) -> None:
+        """Seen through the change time; on Windows `st_ctime` is the creation time (the known limit of the key)."""
+        def rewrite(plan) -> None:
+            time.sleep(0.05)   # a later tick of the file system clock for the change time
+            write(plan, "# TRACKED\n")
+
+        self.assertIn(self.swapped_after_a_look(rewrite), (True, False) if os.name == "nt" else (True,))
+
+    def test_a_file_written_a_moment_ago_is_not_kept(self) -> None:
+        write(self.wt / "docs" / "plans" / "tracked.md", "# tracked\n")
+        with mock.patch.object(dw, "_cache", {}):
+            self.assertFalse(self.trace())
+            self.assertEqual(dw._cache, {}, "a second write in the same tick of the clock would leave `stat` unchanged")
+        with mock.patch.object(dw, "_SETTLE_NS", 0, create=True), mock.patch.object(dw, "_cache", {}):
+            self.assertFalse(self.trace())
+            self.assertEqual(len(dw._cache), 2, "control: both files of a settled pair are kept")
 
 
 class LastActivity(Layout):

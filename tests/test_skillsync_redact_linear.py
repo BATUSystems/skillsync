@@ -19,6 +19,9 @@ PREFIXED = (("-----BEGIN ", "PRIVATE " "KEY"), ("-----BEGIN ", "A "), ("https://
             ("://", "a"), ("token", "a."), ("secret_key", "-a"), ("_pat", "."), ("pwd", "-pwd"), ("eyJ", "-eyJ"), ("eyJ", "."), ("https://h/?", "a?"),
             ("Authorization: ", "a "), ("bearer ", " "), ("password=", chr(92)), ('token="', chr(92) * 2))
 
+# a text without `@` never reaches the URL pattern of `redact` (a sieve), so these shapes also get one after a space
+URL_TAIL = " @"
+
 HOSTILE = ("a", "a.", "a-", "a+", "_pat", "-eyJ", "a:", "x-pwd", "-sk-", " ", "bearer ", "-xoxb-", ".ghp_", "-npm_", "-----BEGIN ", "a2",
            "authorization ", "https://a:", "sig=", "token", "secret.", "_pat.", "a://", "?a", "pwd", "-token-", ".eyJabcdefghij.", "eyJ-",
            "password ", "_pat ", "x=pat_pat=", "secret_", "key-")
@@ -111,10 +114,11 @@ class LinearTime(unittest.TestCase):
                     self.assertLess(time.perf_counter() - started, LIMIT_S)
         for prefix, unit in PREFIXED:
             text = prefix + unit * (2 * SIZE // len(unit))
-            with self.subTest(prefix=prefix, unit=unit):
-                started = time.perf_counter()
-                call(text)
-                self.assertLess(time.perf_counter() - started, LIMIT_S)
+            for tail in ("", URL_TAIL) if "://" in prefix else ("",):
+                with self.subTest(prefix=prefix, unit=unit, tail=tail):
+                    started = time.perf_counter()
+                    call(text + tail)
+                    self.assertLess(time.perf_counter() - started, LIMIT_S)
 
     def test_the_prototype_scan(self):
         self.assert_fast(prototype._has_secret)

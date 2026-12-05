@@ -47,7 +47,7 @@ again. The writing marker tells the server, `gate`, `wait` and the interface tha
 1. `skillsync prototype writing <project> <slug> start --screens <N>` BEFORE editing the screens in `index.html` and `project.css`.
    In a round after a review, first `iterate` (freezing the round), only then `writing start`.
 2. The marker expires (TTL 60–3600 s, default 900 s; `--ttl <s>`). For every larger batch of changes run `start` again
-   (it renews the time) or straight away `start --ttl 1800`; renewing keeps the start of writing. An expired marker blocks no one. The status page then shows
+   (it renews the time) or straight away `start --ttl 1800`; renewing keeps the start of writing. An expired marker blocks no one. The Cockpit then shows
    "agent is writing screens (until HH:MM)" instead of a call to accept, and the banner in the prototype has the same time.
 3. After finishing: `ids --check`, a check that the slug is on the `serve` home page, `skillsync prototype writing
    <project> <slug> done`. ONLY THEN report "prototype ready". `writing status` shows the current state.
@@ -65,7 +65,7 @@ for both. A stuck marker (the agent crashed) can be removed by a person with the
 
 Drawing screens and every iteration is long work: before `writing start` add to the progress report `eta: <operation> until HH:MM`
 (e.g. `eta: drawing 12 prototype screens until 15:10`, the time from `date`), repeat it in every report while working (the page takes the term from the newest line of the series), and after it is exceeded give a new deadline without
-interrupting the work. The next report after `writing done` has no `eta:`. In a report during work on a prototype also add `running: prototype`, and after `writing done` the next line has no `running:` (the "in progress" indicator on the Prototype tile goes out). Details: skill `feature`, reference `measurement`.
+interrupting the work. The next report after `writing done` has no `eta:` (with `--note`: `-`). In a report during work on a prototype also add `running: prototype`, and after `writing done` the next line has no `running:` (with `--note`: `-`) (the "in progress" indicator on the Prototype tile goes out). Details: skill `feature`, reference `measurement`.
 
 ## Prototype files
 
@@ -106,7 +106,8 @@ in screens, handles or acceptance. Delete it or leave it; your own screens are f
 - `skillsync prototype serve <project>` starts the shared-comments server (by default `127.0.0.1:4445`). The accounts file
   (`.skillsync/prototype/users.json`) must be ignored by git and untracked (e.g. `.skillsync/` in `.gitignore`), otherwise
   `serve` ends with BLOCKED. Reading is public, so for client prototypes add `--login-to-view`. Behind a TLS proxy use
-  `--secure-cookies`.
+  `--secure-cookies`. An `approver` account logs in here without the `approver` rights, and prototype scripts can capture its password:
+  tell the user and propose a separate account without this role. Never type a password or ask for it.
 - The contents of comments, replies (also from experts), the `excerpt` of questions and labels **are not masked**: anyone with access to the server sees them
   (without logging in when `--login-to-view` is missing). Do not enter or propose passwords, keys and tokens in them; in a question to the expert do not
   paste secrets into the `excerpt`.
@@ -120,7 +121,8 @@ in screens, handles or acceptance. Delete it or leave it; your own screens are f
 ## Mock-up view: desktop and mobile
 
 - A framed screen has a desktop view (full width) or a mobile one (a 375 px frame). The „Desktop” / „Mobile” switch in the screen
-  header changes the view of that screen only. After the page loads every screen is in desktop; the bar and the „⋯” menu have no „Widok” (View) group.
+  header changes the view of that screen only, in all of its frames at once (every frame gets its own mobile iframe). After the page loads
+  every screen is in desktop; the bar and the „⋯” menu have no „Widok” (View) group.
 - Mobile is an iframe of the view with the same `index.html`, so the mock-up's media queries work as on a phone. A mock-up with `100vh`
   gets the frame's initial height; in the mobile view avoid a height that depends on the window (see `references/style.md`).
 - A comment created in the mobile view has the marker `view: "mobile"`; the pin is visible only in its own view. The „Wątki” (Threads) panel

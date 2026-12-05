@@ -41,7 +41,7 @@ PROBE_TAIL = r"""
         subtitles: arr('.q-title', g).map((n) => ({ tag: n.localName, text: text(n) })) }; });
     const tags = []; walk(root, (n) => { if (n instanceof E) tags.push(n.localName); });
     const tabProtos = arr('#protoList .q-proto').map((n) => ({ slug: n.getAttribute('data-proto'), hrefs: arr('a', n).map((a) => a.getAttribute('href')) }));
-    return { tabProtos, hidden: tab.hidden, panelHidden: panel.hidden, tip: attr(tab, 'data-tip'), count: text(root.querySelector('#qCount')), view: m.board.state().view, groups,
+    return { tabProtos, hidden: tab.hidden, panelHidden: panel.hidden, tip: root.querySelector('#qSummary') ? text(root.querySelector('#qSummary')) : null, count: text(root.querySelector('#qCount')), view: m.board.state().view, groups,
       groupsAll: arr('.q-group').length, groupsInActs: arr('#acts .q-group').length, imgs: tags.filter((t) => t === 'img').length, bolds: tags.filter((t) => t === 'b').length };
   };
   const out = { runs: {}, violations };
@@ -114,7 +114,7 @@ def assert_tab_matches_data(case: unittest.TestCase, data: dict, got: dict) -> N
     case.assertEqual(realize["order"].count("more"), 1 if hidden_rows else 0)
     for shown, src in zip(realize["questions"] + realize["assumptions"], shown_q + shown_a):
         full = src["question"]
-        case.assertEqual((shown["text"], shown["title"]), ((full[:160] + "…") if len(full) > 160 else full, full), shown["id"])
+        case.assertEqual((shown["text"], shown["title"]), (full, None), shown["id"])  # the whole question on the page, nothing only on hover
     for g, n in ((realize, exp["realize_open"]), (expert, exp["expert_open"])):
         case.assertEqual(g["titleText"], g["title"] + (f" {n}" if n else ""), "a space between the name and the counter")
     for shown, src in zip(realize["questions"], exp["blocking"]):
@@ -254,16 +254,16 @@ class QuestionsTabGroups(unittest.TestCase):
         self.assertFalse(got["hidden"])
 
     # --- K2
-    def test_k2_question_text_is_text_and_the_full_text_is_in_the_title(self):
+    def test_k2_question_text_is_text_and_the_full_text_is_visible(self):
         r = self.realize("hostile")
         got = self.run_of("hostile")
         self.assertEqual((got["imgs"], got["bolds"]), (0, 0), "a question must not create elements")
         q1, q2 = r["questions"]
         self.assertEqual(q1["text"], "<img src=x onerror=alert(1)>")
-        self.assertEqual(q1["title"], "<img src=x onerror=alert(1)>")
+        self.assertIsNone(q1["title"])
         self.assertEqual(q2["id"], "Q2")
-        self.assertEqual(q2["text"], "x" * 160 + "…")
-        self.assertEqual(q2["title"], "x" * 200)
+        self.assertEqual(q2["text"], "x" * 200)
+        self.assertIsNone(q2["title"])
         self.assertEqual(r["assumptions"][0]["accepted"], "przyjęte: <b>tak</b>")
         self.assertEqual(r["assumptions"][0]["text"], "<b>z</b>")
 
@@ -350,7 +350,7 @@ class QuestionsTabGroups(unittest.TestCase):
 
     def test_k6_a_count_without_items_gives_zero(self):
         got = self.run_of("count-without-items")
-        self.assertEqual((got["count"], got["tip"]), ("", DEFAULT_TIP))
+        self.assertEqual((got["count"], got["tip"]), ("", ""))  # a hidden tab: its panel writes no summary at all
         self.assertEqual(got["groups"][0]["count"], None)
         # assertions changed on purpose (CORE-2000-UNIFIED K6): a prototype no longer keeps the tab of the questions
         self.assertTrue(got["hidden"] and got["panelHidden"])

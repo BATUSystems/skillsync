@@ -20,6 +20,7 @@ WRONG = "-".join(("Zupelnie", "Bledne", "Haslo", "Proby", "31"))
 APPROVER = "ap@example.com"
 ACCEPTOR = "acc@example.com"
 COMMENTER = "com@example.com"
+GRANTED = "-".join(("Nadane", "Haslo", "Approvera", "29"))
 
 
 class Case(unittest.TestCase):
@@ -108,19 +109,28 @@ class RefusedChannelTests(Case):
     def alerts(self, env) -> list:
         return [(item["account"], item["failures"]) for item in env.app.alerts]
 
-    def test_an_approver_on_a_server_that_is_not_the_page(self) -> None:
+    @staticmethod
+    def must_change_approver(env) -> str:
+        """`com` gets `approver` with a password still to change: the one `approver` a server that is not the page refuses."""
+        ps.set_roles(env.app.users, COMMENTER, ["commenter", "approver"], password=GRANTED, via_prompt=True)
+        return COMMENTER
+
+    def test_an_approver_with_a_password_to_change_on_a_server_that_is_not_the_page(self) -> None:
         env = self.env(page_url=False, prototype_url=False)
-        self.assert_limited(env, env.proto_req, APPROVER, flow.PW_APPROVER, "approver_login_elsewhere")
+        login = self.must_change_approver(env)
+        self.assert_limited(env, env.proto_req, login, GRANTED, "approver_login_elsewhere")
         self.assertTrue(self.alerts(env), "a series of them alerts the approvers")
-        self.assertEqual(self.sign_in(env, env.proto_req, COMMENTER, flow.PW_COMMENTER)[0], 200, "control: another account signs in there")
+        self.assertEqual(self.sign_in(env, env.proto_req, "two@example.com", flow.PW_OTHER)[0], 200, "control: another account signs in there")
+        self.assertEqual(self.sign_in(env, env.proto_req, APPROVER, flow.PW_APPROVER)[0], 200, "control: an approver with its own password too")
         self.assertEqual(self.sign_in(env, env.proto_req, "nobody@example.com", WRONG), (401, "invalid_credentials"))
 
     def test_a_right_password_after_wrong_ones_does_not_start_the_count_again(self) -> None:
         env = self.env(page_url=False, prototype_url=False)
+        login = self.must_change_approver(env)
         for _ in range(ps.RATE_PAIR_LIMIT - 1):
-            self.assertEqual(self.sign_in(env, env.proto_req, APPROVER, WRONG), (401, "invalid_credentials"))
-        self.assertEqual(self.sign_in(env, env.proto_req, APPROVER, flow.PW_APPROVER), (403, "approver_login_elsewhere"))
-        self.assertEqual(self.sign_in(env, env.proto_req, APPROVER, WRONG), (429, "rate_limited"))
+            self.assertEqual(self.sign_in(env, env.proto_req, login, WRONG), (401, "invalid_credentials"))
+        self.assertEqual(self.sign_in(env, env.proto_req, login, GRANTED), (403, "approver_login_elsewhere"))
+        self.assertEqual(self.sign_in(env, env.proto_req, login, WRONG), (429, "rate_limited"))
 
     def test_privileged_accounts_over_plain_http(self) -> None:
         for login, password in ((APPROVER, flow.PW_APPROVER), (ACCEPTOR, flow.PW_COMMENTER)):

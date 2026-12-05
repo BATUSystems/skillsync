@@ -5,28 +5,34 @@ Read before the first checkpoint of a run, when interrupting work, resuming, or 
 ## Progress report: after every step or every 30 minutes
 
 A progress report is a line `- HH:MM done: …; in progress: …; risk: …[; waiting: …]` in `.skillsync/runs/<run-id>/checkpoints.md`
-(read by a human and the status page). Append it **after every step OR every 30 minutes, whichever comes first**. An agent has no
+(read by a human and the Cockpit). Append it **after every step OR every 30 minutes, whichever comes first**. An agent has no
 clock: on every subagent return and before every long operation check the time (`date +%H:%M`) and, when 30 minutes have passed since the last
 line, append a `in progress: …` line even without a finished step. The long work of a single subagent does not excuse
-the report: after about 35 minutes of silence with a plan `in_progress` the status page shows "no report for N min".
+the report: after about 35 minutes of silence with a plan `in_progress` the Cockpit shows "no report for N min".
 The report "one line per substep": after every substep `Fn.k` append one line (the substep, the result or sha, the time), or every 30 minutes,
 whichever comes first. This line fills the existing format `- HH:MM done: …` (the substep and the result or sha in `done`), and does not replace it.
 The report does not replace the `skillsync checkpoint` record (below) nor the reverse.
+
+With the record of a step append the line in the same command: `skillsync checkpoint … --note "done: F1.2 (<sha>); in progress: F1.3; eta: <next operation> until HH:MM"`
+(or `eta: -`): after the `PASS` of a step in `in progress:` the old `eta:` is not carried, so the next step has an estimate only when the note gives one
+(the tool gives the time and the format; `done:` with the sha you write yourself). `in progress:`, `waiting:`, `eta:` and `running:` are
+carried over from the last line when the note has none of its own (except `eta:` when the passed step, `PASS`, was in the previous `in progress:`), so write their end explicitly: `waiting: -`, `eta: -`, `running: -`.
+Lines without a record (every 30 minutes, `eta:` before an operation) you append to the file yourself; do not save a record only to add a line.
 
 ## Report segment syntax
 
 The segment keywords are literal and stay as written: `done:` (done), `in progress:` (in progress), `risk:` (risk), `waiting:` (waiting), `running:` (stage in progress), `who:` (who).
 
 - Segments are separated by `;`, but a `;` inside brackets `()`, `[]`, `{}` does not end a segment (a step description in brackets may contain it).
-  Always close an unbalanced bracket; on an error the line splits at every `;`, an id after such a `;` may be lost from the reading, and the status page
+  Always close an unbalanced bracket; on an error the line splits at every `;`, an id after such a `;` may be lost from the reading, and the Cockpit
   always shows a warning about an unclosed bracket (`unbalanced-bracket`).
 - **Every element** of the `in progress: …` and `done: …` lists starts with a step id (`F1.2`), elements are separated by a comma, and the description goes in brackets:
   `in progress: F1.1 (contracts; tests), F1.2`. Ids are joined in one element by `/`, `+`, `&`, `‖`, `||`. A role before an id
-  (`implementer: F1.1`) and a second id inside a description are skipped; the status page then shows a warning about skipped fragments.
+  (`implementer: F1.1`) and a second id inside a description are skipped; the Cockpit then shows a warning about skipped fragments.
   Write rounds as `(R1)` or `round 1` and the abbreviations O/K/S only in brackets (`F1.2 (K2)`): a bare `review R1` is an element without an id, and a leading `K2` is not a step of the plan.
   A step id is 1-3 capital letters, an optional `-` and digits (`FT1` or `FT-1`, not `FT.1`); `plan-fresh`, `doctor` and `readiness` warn about spellings the parser does not recognise.
 - `running: <stage>[, <stage>]` says which stage is in progress now (e.g. `spec_review`, `prototyp`, `plan`); the page reads only the latest line, so
-  repeat the segment in every line while the stage lasts, and omit it in the first line after it ends. `waiting:` in the same line wins.
+  repeat the segment in every line while the stage lasts, and omit it in the first line after it ends (with `--note`: `-`). `waiting:` in the same line wins.
 - `waiting: <what> (who: <role>[ <login>])` names the addressee (`acceptor`, `developer`, `expert`, `commenter`, `agent`, `acceptance`);
   the page writes "Waiting for: <role>". Without the suffix the role is chosen by the source of the item.
 
@@ -41,10 +47,10 @@ you need, and append a report line with the segment `eta: <operation> until HH:M
 - 14:05 in progress: F1.2; eta: drawing 12 prototype screens until 15:10
 ```
 
-The status page shows "<operation>: ends about 15:10" with a countdown in the tile of the active act and at the active step, and after the deadline "exceeded by N min", so a human
+The Cockpit shows "<operation>: ends about 15:10" with a countdown in the tile of the active act and at the active step, and after the deadline "exceeded by N min", so a human
 does not have to ask "how is it going?". While the operation lasts, EVERY report line (also the one required every 30 minutes or after a substep)
 repeats `eta:` with the same text of the operation; another text or other steps in "in progress" is a NEW operation for the page (a new estimate, its own settlement).
-When the operation exceeds the ETA, do NOT stop the work: give a new deadline in the nearest report. After the operation ends, the next report line is without `eta:`
+When the operation exceeds the ETA, do NOT stop the work: give a new deadline in the nearest report. After the operation ends, the next report line is without `eta:` (with `--note`: `-`)
 (the estimate disappears; `eta: -` ends it explicitly). An estimate with steps (`in progress: F1.2; eta: …`) goes through the lines with `waiting:`: after the reaction of the user
 the first line may omit `eta:` (from the second one repeat `eta:` with the same deadline), the page moves the deadline by the time the user was waited for (write waiting for CI, a LEASE and other resources as `waiting: … (who: agent)`:
 it is then not taken out of the error of the estimate). An estimate without steps (spec, plan, review) disappears at `waiting:`. At `done:` of a step that exceeded the estimate
@@ -57,12 +63,12 @@ after a late one lengthen it.
 
 ## Long runs of sub-agents: `agent-run` and `review-round`
 
-Run a review round with `skillsync review-round start|freeze` (see the [review loop](review-loop.md)); open any other sub-agent run that is going to take more than a few minutes (implementer, test-runner) with `skillsync agent-run start --run-id <id> --role <role> --kind run [--step <step>] [--eta HH:MM]` (prints `agent=a-<k>`; the directory `.skillsync/runs/<id>` must exist, `mkdir -p`) and close it with `agent-run end --run-id <id> --agent a-<k> --result <result>` after its report, before the checkpoint of the step; move the term with `agent-run eta --run-id <id> --agent a-<k> --eta HH:MM` when it is exceeded. The status page reads the log: it shows the role, round, start, term and result, and raises no silence during the run. State the term of such a run only here, not in the `eta:` of the report (`eta:` stays for the operations of the main session). A sub-agent never calls these commands itself.
+Run a review round with `skillsync review-round start|freeze` (see the [review loop](review-loop.md)); open any other sub-agent run that is going to take more than a few minutes (implementer, test-runner) with `skillsync agent-run start --run-id <id> --role <role> --kind run [--step <step>] [--eta HH:MM]` (prints `agent=a-<k>`; the directory `.skillsync/runs/<id>` must exist, `mkdir -p`) and close it with `agent-run end --run-id <id> --agent a-<k> --result <result>` after its report, before the checkpoint of the step; move the term with `agent-run eta --run-id <id> --agent a-<k> --eta HH:MM` when it is exceeded. The Cockpit reads the log: it shows the role, round, start, term and result, and raises no silence during the run. State the term of such a run only here, not in the `eta:` of the report (`eta:` stays for the operations of the main session). A sub-agent never calls these commands itself.
 
 ## Checkpoint after every result (mandatory)
 
 The record is written by the orchestrator, not in parallel, after every step result, also `FAIL`, `BLOCKED` and `NOT_RUN`:
-`skillsync checkpoint <project> --run-id <id> --step <step> --status <status> --evidence <file> --next <description>`.
+`skillsync checkpoint <project> --run-id <id> --step <step> --status <status> --evidence <file> --next <description> [--note <report line>]`.
 
 - `<project>` (project): the directory you work in; in dispatch the package worktree.
 - `--run-id`: the plan slug; in dispatch `<run>.<package>`, and on a retry in a new worktree `<run>.<package>.2`.
@@ -78,7 +84,7 @@ The record is written by the orchestrator, not in parallel, after every step res
 Recording only `PASS` gives a false "clean": the tool does not detect a failure without a record.
 A checkpoint that cannot be made (no CLI or manifest): `NOT_RUN` in the "Result" with a reason; in dispatch `REPORT BLOCKED`.
 
-Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` accepts `--manifest <file>`, while `test-run` and `dashboard metrics` do not have this option and end with `BLOCKED`. In that case run the tests of the step directly, with the log as evidence (a `[T]` step is closed with `checkpoint --no-tests <reason>`), record the estimates in the "Result" as `NOT_RUN` with a reason, and add the deviation to `checkpoints.md`.
+Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` and `test-run` accept `--manifest <file>`, while `dashboard metrics` does not have this option and ends with `BLOCKED`. Record the estimates in the "Result" as `NOT_RUN` with a reason then, and add the deviation to `checkpoints.md` (`checkpoint --note` with a step record).
 
 ## Self-improvement loop (at closing, mandatory)
 

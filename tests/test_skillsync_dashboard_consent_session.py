@@ -104,6 +104,14 @@ class PageCase(ProjectCase):
         self.server.server_close()
 
     # --- helpers
+    def fold_clock(self) -> list[float]:
+        """The clock of the audit fold stands still until the test moves it (`now[0] += seconds`): no sleep, no slow machine."""
+        now = [100.0]
+        patcher = mock.patch.object(srv, "_consent_fold_clock", lambda: now[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return now
+
     def post(self, headers: dict, data: dict | None = None, path: str = ROUTE, port: int | None = None) -> tuple[int, dict]:
         status, answer, _ = call(port or self.port, "POST", path, headers, json.dumps(data if data is not None else {}).encode("utf-8"))
         return status, answer
@@ -476,11 +484,12 @@ class AuditTests(PageCase):
 
     def test_a_flood_of_equal_refusals_is_folded_into_suppressed(self) -> None:
         anonymous = {k: v for k, v in self.good.items() if k not in ("Cookie", "X-Skillsync-CSRF")}
+        now = self.fold_clock()
         for _ in range(5):
             self.post(anonymous, self.offer_data)
         first = self.audit("consent_refused")
         self.assertEqual(len(first), 1, first)   # one line, not five fsyncs
-        time.sleep(1.1)
+        now[0] += 1.1
         self.post(anonymous, self.offer_data)
         lines = self.audit("consent_refused")
         self.assertEqual(len(lines), 2)
@@ -490,15 +499,53 @@ class AuditTests(PageCase):
         self.assertEqual(len(self.audit("consent_refused")), 3)
 
 
+class FoldBelongsToItsServerTests(PageCase):
+    """The counts of folded refusals belong to the server that counted them, not to the address its app had."""
+
+    def test_a_new_server_with_the_id_of_an_old_one_does_not_get_its_folded_count(self) -> None:
+        second = SessionKit(self, base=self.tmp / "second-app")
+        server, port = bind_free(lambda port: srv.make_server(self.board, "127.0.0.1", port, role=self.ROLE, proto_app=second.app), free_port)
+        second.attach(server)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        anonymous = {k: v for k, v in self.good.items() if k not in ("Cookie", "X-Skillsync-CSRF")}
+        other = {k: v for k, v in second.login(port).headers(port).items() if k not in ("Cookie", "X-Skillsync-CSRF")}
+        self.fold_clock()
+        with mock.patch.object(srv, "id", create=True, return_value=1):   # as when the address of a freed app is reused
+            for _ in range(2):
+                self.assertEqual(self.post(anonymous)[0], 401)
+            self.assertEqual(len(self.audit("consent_refused")), 1)   # the first server holds a folded count it could pass on
+            self.assertEqual(self.post(other, port=port)[0], 401)
+        lines = [line for line in second.audit() if line.get("event") == "consent_refused"]
+        self.assertEqual(len(lines), 1, lines)
+        self.assertNotIn("suppressed", lines[0])
+
+
+class FoldWindowTests(PageCase):
+    def test_the_window_is_one_second_from_the_last_written_line(self) -> None:
+        anonymous = {k: v for k, v in self.good.items() if k not in ("Cookie", "X-Skillsync-CSRF")}
+        now = self.fold_clock()
+        self.post(anonymous)
+        now[0] = 100.75
+        self.post(anonymous)
+        self.assertEqual(len(self.audit("consent_refused")), 1)
+        now[0] = 101.0
+        self.post(anonymous)
+        lines = self.audit("consent_refused")
+        self.assertEqual((len(lines), lines[-1].get("suppressed")), (2, 1), lines)
+
+
 class FoldedByWhatTheClientWritesTests(PageCase):
     """D2: what the client may write freely (an unknown tab id, the slug of an action) does not open a new audit line."""
 
     def folded(self, send) -> None:
+        now = self.fold_clock()
         for number in range(5):
             send(number)
         first = self.audit("consent_refused")
         self.assertEqual(len(first), 1, first)
-        time.sleep(1.1)
+        now[0] += 1.1
         send(5)
         lines = self.audit("consent_refused")
         self.assertEqual((len(lines), lines[-1].get("suppressed")), (2, 4), lines)
@@ -510,6 +557,7 @@ class FoldedByWhatTheClientWritesTests(PageCase):
     def test_actions_on_prototypes_that_exist_keep_a_line_each(self) -> None:
         anonymous = {k: v for k, v in self.good.items() if k not in ("Cookie", "X-Skillsync-CSRF")}
         root = Path(self.kit.app.root)
+        self.fold_clock()
         for slug in ("pierwszy", "drugi"):
             (root / slug).mkdir(parents=True)
         for slug in ("pierwszy", "drugi", "pierwszy", "nie-ma-a", "nie-ma-b"):
@@ -900,6 +948,7 @@ class AuditBeforeTheWriteTests(PageCase):
 
     def test_a_refusal_is_folded_only_with_the_same_route_and_tab(self) -> None:
         anonymous = {k: v for k, v in self.good.items() if k not in ("Cookie", "X-Skillsync-CSRF")}
+        self.fold_clock()
         for path in (ROUTE, "/api/feedback-approve", "/api/plan-status", ROUTE):
             self.post(anonymous, {}, path)
         self.assertEqual(sorted(line["route"] for line in self.audit("consent_refused")), ["/api/approve", "/api/feedback-approve", "/api/plan-status"])
@@ -983,6 +1032,34 @@ class AnonymousApprovalViewTests(ConsentedRunCase):
                 self.assertEqual(status, 200, data)
                 for value in CANARY.values():
                     self.assertNotIn(value, json.dumps(data))
+
+
+class SingleOriginApproverViewTests(ConsentedRunCase):
+    """`--single-origin`: an account with `approver` signs in on the prototype origin served by the page socket, and that session is nobody's approver."""
+
+    def sign_in(self, single: bool):
+        self.kit.app.config.origin_kind, self.kit.app.single_origin = ("proto" if single else "page"), single   # what `build_proto_app` sets
+        self.kit.app.alerts.append({"at": "2026-01-10T11:00:00Z", "account": "canary-alert", "failures": 3})
+        made = self.kit.login(self.port, APPROVER_LOGIN)
+        _status, session = self.get("/_api/v1/session", {"Cookie": made.pair})
+        return made, session
+
+    def test_the_session_has_no_approver_and_sees_no_consent_details(self) -> None:
+        made, session = self.sign_in(True)
+        self.assertNotIn("approver", session["user"]["roles"])
+        self.assertNotIn("alerts", session["server"])
+        self.assertIsNot(session["server"].get("passwordSignIn"), True, "the person has just signed in with the password")
+        self.assertIs(session["server"]["passwordChange"], False)
+        self.assert_redacted(self.status_of({"Cookie": made.pair}))
+        status, answer = self.post(made.headers(self.port), {"kind": "cp", "path": RUN, "sha": self.sha})
+        self.assertEqual((status, answer.get("code")), (403, "approvals_disabled"), answer)
+
+    def test_control_on_the_page_origin_the_same_account_sees_both(self) -> None:
+        made, session = self.sign_in(False)
+        self.assertIn("approver", session["user"]["roles"])
+        self.assertIn("alerts", session["server"])
+        self.assertNotIn("passwordChange", session["server"])
+        self.assertEqual(self.given(self.status_of({"Cookie": made.pair}))["by"], CANARY["by"])
 
 
 class StarReadHostOnThePageSocketTests(PageCase):

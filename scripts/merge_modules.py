@@ -4,14 +4,15 @@
     python scripts/merge_modules.py --base release/1.8.0 --head fix/x            # one module per line + reason
     python scripts/merge_modules.py --base 6b6f8df --head HEAD --json            # machine-readable
     python scripts/merge_modules.py --base 6b6f8df --head HEAD --system windows   # selection for another system than this one
-    python scripts/merge_modules.py --base 6b6f8df --head HEAD --no-map          # without the narrowing by tests/runtime-map.json
+    python scripts/merge_modules.py --base 6b6f8df --head HEAD --no-map          # without the map: tests/runtime-map.json neither narrows nor widens
     python -m unittest $(python scripts/merge_modules.py --base B --head H --names)
 
 Rules (a module is selected when at least one holds; every hit is listed as its reason):
   changed      the test file itself is added or modified;
   import       the test imports (statically, `import`/`from`, absolute or relative, also inside functions) a changed module
                of the product (`skillsync_workflow`), of `scripts/` or a changed helper in `tests/`, directly or through
-               other modules (reverse closure over the import graph); `importlib.import_module('.x', __package__)` written with a literal
+               other modules (reverse closure over the import graph); a bare `import x` resolves to `tests/…/x.py` and to `scripts/x.py`
+               (both when both exist); `importlib.import_module('.x', __package__)` written with a literal
                name counts as an import (the standalone prototype server loads its siblings so). This rule alone is narrowed by the map of loaded
                modules, see "Narrowing" below;
   path         a string in the test names a changed file (`skillsync_workflow/status.py`, or `status.py` next to
@@ -33,14 +34,16 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                (ENGINE_TESTS); it only compares when `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` is set, so selecting it without the variable prints a warning on stderr;
   skills       a file of a library skill or of its translation changed (SKILL_SOURCES): the tests that scan every skill, some with closed lists of names
                (SKILL_TESTS), name no changed file, so no other rule sees them;
-  guard        the fixed guard set (GUARDS below), always.
+  guard        the fixed guard set (GUARDS below), always;
+  loads        a test that no other rule selected, whose entry in `tests/runtime-map.json` (`loads`, with the parent packages) holds a changed or deleted
+               module of `skillsync_workflow`: it may run the product only through a subprocess, see "Widening" below.
 Narrowing: a module whose only rule is `import` is dropped when `tests/runtime-map.json` (written by `scripts/record_loads.py merge` from real runs)
 shows that it loads no changed or deleted module of `skillsync_workflow`: neither in its recorded `loads`, nor through import edges that are not among
 the recorded `edges` (a new edge of a loaded module, then everything behind its target). The edges are the static imports and the calls of
 `import_module` / `lazy_module` whose name is written in the call (literals, `__name__`, `__package__`); these calls only count here, not in the
 `import` rule. Missing or doubtful data keeps the module. `--json` lists
 every such module in `narrowed` as `{module, dropped, why}`; the first code that holds wins:
-  no-map          there is no map, or `--no-map` was given (the way back to the selection without a map: nothing is dropped);
+  no-map          there is no map, or `--no-map` was given (the way back to the selection without a map: nothing is dropped and nothing added);
   map-changed     the map itself is added, modified or deleted in the range;
   unreadable-map  the map is not readable JSON of the expected shape;
   version         its `version` is not the number this script reads;
@@ -64,9 +67,14 @@ every such module in `narrowed` as `{module, dropped, why}`; the first code that
   not-loaded      none of the above: dropped.
 Hashes are SHA-256 of the content with CRLF read as LF. The map sees only what the recording ran: a loaded module that now calls an import it already
 had (but did not run then) adds no edge; the full tier is the net for that.
+Widening (the `loads` rule): applied after the narrowing, only adds. It takes the recorded `loads` alone (no new edges), on every system, also when the
+map changed in the range or the test changed since the recording; a version bump of the package changes no module here. A name recorded before the
+modules moved to `testing` (MOVED_MODULES, MOVED_PACKAGE) counts as the recorded name and as the name in `testing`. A module that the narrowing
+dropped is not added again, a deleted test is not selected, an entry or an item of the wrong type is passed over. `--json` says in `widening`:
+`applied`, `off` (`--no-map`, or `select(widen=False)`) or why the map cannot be used: `no-map`, `unreadable-map`, `version`.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
 Deleted or renamed product modules select the tests that import or name them. Limits: other dynamic imports (a name or package from a variable, an absolute name) and commands named only by a string
-(`skillsync status`) are not seen except through the `path`, `literal` and `expected` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
+(`skillsync status`) are not seen except through the `path`, `literal`, `expected` and `loads` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
 the full suite before a release.
 Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision). Standard library only."""
 import argparse
@@ -117,6 +125,11 @@ MAP_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)*')
 SOURCE_STRING = re.compile(r'(.*/)?' + PACKAGE + r'(/[^\s]*[*][^\s]*|/)?', re.DOTALL)
 SOURCE_READERS = ('glob', 'rglob', 'iterdir', 'listdir', 'scandir', 'walk', 'iter_modules', 'walk_packages', 'getsource')
 DYNAMIC_LOADERS = ('import_module', 'lazy_module')
+# The modules that moved from the package to its `testing` subpackage, for maps recorded before the move: the last components only, equal to
+# `_MOVED_MODULES` and `_MOVED_PACKAGE` of `skillsync_workflow/__init__.py` (a test keeps them so); MOVED_PACKAGE covers everything below it.
+MOVED_MODULES = ('test_run', 'test_gate', 'test_events', 'test_reports')
+MOVED_PACKAGE = 'test_adapters'
+MOVED_TO = 'testing'
 VERSION_FILE = 'skillsync_workflow/__init__.py'
 VERSION_LINE = re.compile(r'^\s*__version__\s*=')
 # Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
@@ -235,8 +248,9 @@ def imports_of(tree, own, modules, is_package=False):
         if name in modules:
             resolved.add(name)
         elif '.' not in name and name not in ('tests', 'scripts', 'skillsync_workflow'):
-            # a bare `import helper`: unittest discovery and sys.path.insert put tests/ (or a fixture directory) on the path
-            resolved.update(candidate for candidate in by_last.get(name, []) if candidate.startswith('tests.'))
+            # a bare `import helper`: unittest discovery and sys.path.insert put tests/ (or a fixture directory) or scripts/ on the path;
+            # a name that is in both depends on both (which one wins is up to the order of sys.path at run time)
+            resolved.update(candidate for candidate in by_last.get(name, []) if candidate.startswith('tests.') or candidate == 'scripts.' + name)
     return resolved, expanded
 
 
@@ -416,6 +430,22 @@ def with_parents(name):
     return ['.'.join(parts[:i]) for i in range(1, len(parts) + 1)]
 
 
+def moved_names(name):
+    """The recorded name and, for a module that moved to `testing`, the name it has there."""
+    parts = name.split('.')
+    if len(parts) > 1 and parts[0] == PACKAGE and (parts[1] == MOVED_PACKAGE or (len(parts) == 2 and parts[1] in MOVED_MODULES)):
+        return [name, '.'.join([PACKAGE, MOVED_TO, *parts[1:]])]
+    return [name]
+
+
+def recorded_loads(entry):
+    """What an entry of the map says the test loaded, old names translated, parents included; anything of the wrong type is passed over."""
+    loads = entry.get('loads') if isinstance(entry, dict) else None
+    if not isinstance(loads, list):
+        return set()
+    return {part for value in loads if isinstance(value, str) for name in moved_names(value) for part in with_parents(name)}
+
+
 def may_load(loads, recorded, current):
     """The recorded loads and what they may load now: a target of an edge that is new since the recording, with everything it imports
     (it was not loaded then, so its recorded edges count as well as the current ones)."""
@@ -453,6 +483,7 @@ def keep_reason(name, data, repo, modules, imports, raw_imports, edges, loadable
     if not (names_list(loads) and loads and all(MAP_NAME.fullmatch(value) for value in loads)):
         return 'empty-entry'
     # the whole static reach, not the one chain named in the reason; scripts imported by a bare name (sys.path) belong to it
+    # (`imports` holds the plain `import tool`; the second line also covers a dotted bare name, a module of a package under scripts/)
     reach, queue = set(), [name]
     while queue:
         current = queue.pop()
@@ -514,7 +545,8 @@ def string_constants(tree):
     return values
 
 
-def select(repo, base, head, use_map=True, system=None):
+def select(repo, base, head, use_map=True, system=None, widen=True):
+    """The selection for `base...head`. `use_map`: the map of loaded modules may narrow the `import` rule; `widen`: it may add tests (`loads`)."""
     repo = Path(repo)
     changed = changed_files(repo, base, head)
     modules = internal_modules(repo)
@@ -531,7 +563,8 @@ def select(repo, base, head, use_map=True, system=None):
     changed_py = {path for path, status in changed.items() if path.endswith('.py') and status != 'D' and not (version_bump and path == VERSION_FILE)}
     changed_modules = {by_path[path] for path in changed_py if path in by_path}
     deleted_py = {path for path, status in changed.items() if path.endswith('.py') and status == 'D'}
-    deleted_modules = {dotted(path) for path in deleted_py} | {dotted(path).rsplit('.', 1)[-1] for path in deleted_py if path.startswith('tests/')}  # bare `import helper` too
+    # a bare `import helper` / `import script` counts too (tests/ and scripts/ are put on sys.path)
+    deleted_modules = {dotted(path) for path in deleted_py} | {dotted(path).rsplit('.', 1)[-1] for path in deleted_py if path.startswith(('tests/', 'scripts/'))}
     # deleted product files count too: tests that named or imported them break at the merge
     changed_product = sorted(path for path in changed_py | deleted_py if path.startswith(('skillsync_workflow/', 'scripts/')))
     changed_fixtures = sorted(path for path in changed if path.startswith('tests/') and not path.endswith('.py'))
@@ -642,13 +675,14 @@ def select(repo, base, head, use_map=True, system=None):
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')
 
-    # narrowing of the `import` rule: last, so every other rule has had its say
+    # the map of loaded modules, after every other rule has had its say: first it narrows the `import` rule, then it widens (`loads`)
+    recorded_map, map_problem = load_map(repo)
     if not use_map:
         data, no_data = None, 'no-map'
     elif MAP_PATH in changed:
         data, no_data = None, 'map-changed'
     else:
-        data, no_data = load_map(repo)
+        data, no_data = recorded_map, map_problem
     if data is not None and (system or system_name()) not in data['systems']:
         no_data = 'system-not-mapped'
     if data is not None and not no_data and VERSION_FILE in changed and not version_bump:
@@ -667,8 +701,15 @@ def select(repo, base, head, use_map=True, system=None):
         narrowed.append({'module': name, 'dropped': why is None, 'why': why or 'not-loaded'})
         if why is None:
             del reasons[name]
+    widening = 'off' if not widen else map_problem or 'applied'
+    if widening == 'applied':
+        dropped = {item['module'] for item in narrowed if item['dropped']}
+        for name in sorted(set(tests) - set(reasons) - dropped):
+            loaded = sorted(recorded_loads(recorded_map['tests'].get(name)) & changed_loadable)
+            if loaded:
+                add(name, f"loads: {MAP_PATH} records {', '.join(loaded)}")
     return {'base': base, 'head': head, 'changedFiles': len(changed),
-            'modules': [{'module': name, 'reasons': reasons[name]} for name in sorted(reasons)], 'narrowed': narrowed}
+            'modules': [{'module': name, 'reasons': reasons[name]} for name in sorted(reasons)], 'narrowed': narrowed, 'widening': widening}
 
 
 def main(argv=None):
@@ -678,7 +719,7 @@ def main(argv=None):
     parser.add_argument('--repo', default='.', help='repository root (default: current directory)')
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--names', action='store_true', help='only dotted module names (for `python -m unittest`), one per line')
-    parser.add_argument('--no-map', action='store_true', help=f'do not narrow the `import` rule by {MAP_PATH}')
+    parser.add_argument('--no-map', action='store_true', help=f'do not use {MAP_PATH}: it neither narrows the `import` rule nor adds tests by `loads`')
     parser.add_argument('--system', choices=SYSTEMS, help='narrow for this system (default: the one the script runs on)')
     args = parser.parse_args(argv)
     try:
@@ -686,7 +727,7 @@ def main(argv=None):
         current = git(args.repo, 'rev-parse', 'HEAD').strip()
         if head != current:
             raise GitError(f'the checkout is {current[:10]}, not --head {args.head} ({head[:10]}): the analysis reads the working tree, check out the merged tree first')
-        result = select(args.repo, args.base, args.head, use_map=not args.no_map, system=args.system)
+        result = select(args.repo, args.base, args.head, use_map=not args.no_map, system=args.system, widen=not args.no_map)
     except GitError as error:
         print(f'merge_modules: {error}', file=sys.stderr)
         return 2

@@ -26,7 +26,7 @@ without judging the readiness from the file by eye.
 - **Only the coordinating session keeps the files** (the main session or the Dispatcher; in a dispatch the files belong to `dispatch.owned_files`).
   Cards only report. The same session assigns the numbers `M<n>` and keeps the decision log.
 - **The `skillsync milestone` commands only read** (exception: `tracker --run` stores the cache of the reads in `.skillsync/`). The content of the files
-  is changed by the agent or a person by an ordinary edit; the status page does not change them.
+  is changed by the agent or a person by an ordinary edit; the Cockpit does not change them.
 
 ## Numbers and the place of the files
 
@@ -44,7 +44,7 @@ without judging the readiness from the file by eye.
   STOP and ask the owner before writing. `docs/milestones/` and `docs/releases.md` are tracked in git also with
   `specs.tracked: false` (`check` warns `untracked-files`). A project may ignore them on purpose (e.g. a public repository): then the
   coordinating session copies them to the archive named in the project instructions after closing the milestone and before removing or cloning the checkout again.
-- The files hold verbatim statements and ticket keys, visible on the status page also without login (like plans). In a public
+- The files hold verbatim statements and ticket keys, visible on the Cockpit also without login (like plans). In a public
   repository they would enter the history: a secret scan before the commit (`skillsync leakcheck`, gitleaks), and the owner decides whether the content may be public.
 
 ## Creating (from a goal, an FRD or a brief)
@@ -82,7 +82,7 @@ without judging the readiness from the file by eye.
   machines are not visible to the tool.
 - **Receipt of a package:** the card or the executing session reports, and the coordinating session writes `Received` (`done <sha40> <date>`) and the evidence in
   `## Requirements trace`. A drop: `dropped <date> (D<k>)` with the decision in the log. The lasting source of the progress of the whole is the `Received` column.
-- The status page and `skillsync status` read at most 4 MiB of files (first the release plan, then the open ones, last `done` and `abandoned`),
+- The Cockpit and `skillsync status` read at most 4 MiB of files (first the release plan, then the open ones, last `done` and `abandoned`),
   so with a large directory the page may show a package as not ready while the commands count it as ready: the `skillsync milestone` commands decide.
 
 ## Closing (`done`)

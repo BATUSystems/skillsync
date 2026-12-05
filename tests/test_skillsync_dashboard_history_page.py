@@ -145,6 +145,8 @@ VIEW_TAIL = r"""
       const act = (it, extra) => { m.view.update(Object.assign({}, model, { preview: preview_of(it, extra) })); return describe(m).prev; };
       function preview_of(it, extra) { return Object.assign({ state: 'ready', item: it, html: '<p>Plan</p>', error: '', truncated: false }, extra || {}); }
       m.view.update(model);
+      // the whole preview of the row with copies and of the abandoned row: what their chips stand for is written there
+      { const v = mk(); out.runs.rowPreviews = [model.groups[0].items[0], model.groups[1].items[0]].map((it) => { v.view.update(Object.assign({}, model, { preview: preview_of(it) })); return text(q(v, '.wh-prev')); }); v.view.destroy(); }
       out.runs.prevNone = describe(m).prev;
       out.runs.prevDone = act(item('a|a', 'T'));
       q(m, '[data-ah-focus="act"]').click(); out.runs.actionCalls = m.calls.action.slice(); out.runs.mounted = m.calls.mount.slice();
@@ -286,6 +288,7 @@ VIEW_TAIL = r"""
       m.view.update(Object.assign({}, model, { preview: { state: 'ready', item: item('a|a', 'T', 'approved', { action: 'abandon', abandoned: true, canAct: true }), html: '', error: '', truncated: false },
         confirm: Object.assign({ title: 'T', tab: 'A', sha: 'abc', busy: false, copyNames: [] }, confirm) }));
     }
+    m.view.update(Object.assign({}, model, { preview: { state: 'ready', item: item('a|a', 'T', 'done', { copies: 2, copyNames: ['B'] }), html: '', error: '', truncated: false } }));
     m.view.update(Object.assign({}, model, { preview: null }));
     for (const state of ['loading', 'error']) m.view.update(Object.assign({}, model, { preview: { state, item: item('a|a', 'T'), html: '', error: 'x', truncated: false } }));
     out.runs.usedKeys = [...used].sort();
@@ -327,8 +330,10 @@ class ArchiveViewRenderer(unittest.TestCase):
         self.assertEqual(first["current"], "true")
         self.assertIn("is-sel", first["cls"])
         self.assertEqual([c["text"] for c in first["chips"]], ["zakończony", "w 2 zakładkach"])
-        self.assertIn("ENROLL-6431", first["chips"][1]["title"], "the chip names the tabs that hold the same file")
-        self.assertIn("tylko kopii w zakładce Skillsync", first["chips"][1]["title"])
+        with_copies, abandoned_preview = self.pl["rowPreviews"]
+        self.assertIn("ENROLL-6431", with_copies, "the preview names the tabs that hold the same file")
+        self.assertIn("tylko kopii w zakładce Skillsync", with_copies)
+        self.assertEqual([c["title"] for g in full["groups"] for r in g["rows"] for c in r["chips"] if c["title"] is not None], [], "no chip hides anything in a title")
         second = full["groups"][0]["rows"][1]
         self.assertIsNone(second["current"])
         self.assertEqual([c["text"] for c in second["chips"]], ["zarchiwizowany"])
@@ -336,7 +341,7 @@ class ArchiveViewRenderer(unittest.TestCase):
         self.assertEqual([c["text"] for c in abandoned["chips"]], ["zatwierdzony", "porzucony"])
         # kontrakt B-4a: porzucony = bez postępu i bez przebiegu przez ponad 14 dni, z przejściem do „archived”
         for fragment in ("żaden krok nie jest odhaczony", "nie ma lokalnego przebiegu", "ponad 14 dni", "Można go porzucić"):
-            self.assertIn(fragment, abandoned["chips"][1]["title"])
+            self.assertIn(fragment, abandoned_preview)
         self.assertEqual(full["listLabel"], "Zakończone plany, według zakładek")
         self.assertTrue(all(g["label"] for g in full["groups"]))
 

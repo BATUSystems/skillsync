@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from . import layers as _layers
-from .common import LEGACY_WORKFLOW_SKILL, WORKFLOW_SKILL, checked_out_link, expand_project_skills, strings
+from .common import LEGACY_WORKFLOW_SKILL, WORKFLOW_SKILL, checked_out_link, expand_project_skills, load_yaml, strings
 from . import claude_manifest
 
 SMALL_FILE = 4096   # as `checked_out_link`: a tracked link checked out as text is a tiny file
@@ -174,7 +174,7 @@ def _declared_skills_present(root):
     such as `agentflow` or `go-jira`) is assumed present, so such a project never pays for the full check and can only be warned by `doctor`, `route`,
     `status` and the hook."""
     try:
-        data = yaml.safe_load((root / '.github' / '.skillsync.yaml').read_text(encoding='utf-8'))
+        data = load_yaml((root / '.github' / '.skillsync.yaml').read_text(encoding='utf-8'))
     except (OSError, ValueError, yaml.YAMLError):
         return None
     skills = data.get('skills') if isinstance(data, dict) else None

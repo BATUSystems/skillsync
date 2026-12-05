@@ -64,7 +64,7 @@
   const tabQuery = (first) => (tabId() ? (first ? "?" : "&") + "tab=" + tabId() : "");
   dropOldTokens();
   // The session of the page. `state`: loading (not asked yet), anonymous, user, none (a server without session routes, e.g. the read socket).
-  const sess = { state: "loading", user: null, csrf: null, loginAllowed: true, passwordMin: null, passwordSignIn: false, alerts: [], expired: false, legacy: dropTokenFromHash(), seq: 0, sig: "" };
+  const sess = { state: "loading", user: null, csrf: null, loginAllowed: true, passwordMin: null, passwordSignIn: false, passwordChange: true, alerts: [], expired: false, legacy: dropTokenFromHash(), seq: 0, sig: "" };
   const rolesOf = (user) => (user && Array.isArray(user.roles) ? user.roles.filter((role) => typeof role === "string") : []);
   const canConsent = () => sess.state === "user" && !sess.user.mustChange && rolesOf(sess.user).includes("approver");
 
@@ -86,11 +86,13 @@
     if (sess.state === "none") return null;
     const user = sess.user, tab = tabId();
     return { state: sess.state, login: user ? user.login || "" : "", name: user ? user.name || user.firstName || user.login || "" : "", roles: rolesOf(user), approver: rolesOf(user).includes("approver"),
-      mustChange: Boolean(user && user.mustChange), loginAllowed: sess.loginAllowed, passwordMin: sess.passwordMin, passwordSignIn: sess.passwordSignIn, expired: sess.expired, legacy: sess.legacy,
+      mustChange: Boolean(user && user.mustChange), loginAllowed: sess.loginAllowed, passwordMin: sess.passwordMin, passwordSignIn: sess.passwordSignIn, passwordChange: sess.passwordChange, expired: sess.expired, legacy: sess.legacy,
       alerts: sess.alerts || [], tab: tab && st.names[tab] ? st.names[tab].name : "" };
   }
+  // The signed-in account for the views that stand over the page of a tab (History, milestones): they show the name and „Wyloguj”.
+  const viewAccount = () => (sess.state === "user" ? { account: { name: sessionModel().name } } : {});
   function sessionChanged() {
-    const sig = JSON.stringify([sess.state, sess.user && sess.user.login, rolesOf(sess.user), Boolean(sess.user && sess.user.mustChange), sess.loginAllowed, sess.passwordSignIn, sess.expired, sess.alerts]);
+    const sig = JSON.stringify([sess.state, sess.user && sess.user.login, rolesOf(sess.user), Boolean(sess.user && sess.user.mustChange), sess.loginAllowed, sess.passwordSignIn, sess.passwordChange, sess.expired, sess.alerts]);
     if (sig === sess.sig) return false;
     const first = sess.sig === "";
     sess.sig = sig;
@@ -118,6 +120,7 @@
         sess.loginAllowed = server.loginAllowed !== false;
         sess.passwordMin = user && Number.isInteger(server.passwordMin) ? server.passwordMin : null;
         sess.passwordSignIn = Boolean(user && server.passwordSignIn === true);
+        sess.passwordChange = server.passwordChange !== false;   // false: this server takes no new password of this account
         sess.alerts = user && Array.isArray(server.alerts) ? server.alerts : [];   // failed sign-ins on approver accounts: sent to approvers only
       }
       if (sessionChanged() && st.started) { refresh(); if (inArchive()) loadArchive({ silent: true }); }   // what the server shows depends on the session
@@ -286,6 +289,7 @@
     session: sessionModel,
     theme,
     now: () => Date.now(),
+    skipUnchanged: true,   // the poll of an unchanged status keeps the nodes and the focus
     prototypeFrame: true,   // the CSP of the page lets frames load only the origin of the prototypes; no message from it is ever listened to
     prototypeOrigin: (port) => `${location.protocol}//${location.hostname}:${port}`,
     prototypeUrl: (port, slug) => `${location.protocol}//${location.hostname}:${port}/${encodeURIComponent(slug)}/`,
@@ -315,7 +319,7 @@
       onSelect: (key) => archiveSelect(key), onAction: (key) => archiveAsk(key), onConfirm: () => archiveConfirm(),
       onCancel: () => { if (!st.hist.confirm || !st.hist.confirm.busy) { st.hist.confirm = null; renderArchive(); } },
       onRetryPreview: () => archiveRetryPreview(),
-      onMore: () => { st.hist.limit += ARCHIVE_PAGE; renderArchive(); }, onReload: () => loadArchive(), onDismiss: () => { st.hist.notice = null; renderArchive(); }, onLogin: goToLogin })
+      onMore: () => { st.hist.limit += ARCHIVE_PAGE; renderArchive(); }, onReload: () => loadArchive(), onDismiss: () => { st.hist.notice = null; renderArchive(); }, onLogin: goToLogin, onLogout: () => logout() })
     : null;
   const bar = typeof window.DashboardRenderer.createTabBar === "function" && barRoot && barRoot.ownerDocument
     ? window.DashboardRenderer.createTabBar(barRoot, { t: (key, params) => board.t(key, params), panelId: "app", panel: appRoot, archivePanelId: "whistory", archivePanel: histRoot,
@@ -326,7 +330,7 @@
   // The view of the milestones: a pure view of the fields of the status (no transport of its own); a document opens in the tab of the main directory.
   const msView = typeof window.DashboardRenderer.createMilestoneView === "function" && msRoot && msRoot.ownerDocument
     ? window.DashboardRenderer.createMilestoneView(msRoot, { t: (key, params, n) => board.t(key, params, n), panelId: "wmilestones",
-      onOpenTab: (id) => { if (st.tabs.some((tab) => tab.id === id)) selectTab(id); }, onOpenDoc: (path) => openProjectDoc(path), onOpened: () => { st.msFocus = null; } })
+      onOpenTab: (id) => { if (st.tabs.some((tab) => tab.id === id)) selectTab(id); }, onOpenDoc: (path) => openProjectDoc(path), onOpened: () => { st.msFocus = null; }, onLogout: () => logout() })
     : null;
   const openWaiting = (data) => Array.isArray(data && data.waiting) && data.waiting.some((w) => {   // as the page does: an item whose consent is already given is not waiting
     const act = w && w.approve && ((data.approvals && data.approvals.actions) || []).find((x) => x.kind === w.approve);
@@ -555,7 +559,7 @@
   function renderProject() {
     if (!msView || !inProject() || !st.data) return;
     const d = st.data;
-    msView.update({ lang: board.lang(), source: d.milestoneSource && typeof d.milestoneSource === "object" ? d.milestoneSource : null, milestones: d.milestones,
+    msView.update({ ...viewAccount(), lang: board.lang(), source: d.milestoneSource && typeof d.milestoneSource === "object" ? d.milestoneSource : null, milestones: d.milestones,
       releases: Array.isArray(d.releases) ? d.releases : [], findings: Array.isArray(d.milestoneFindings) ? d.milestoneFindings : [],
       tabs: st.tabs.map((tab) => ({ id: tab.id, name: tab.name })), docs: st.tabs.some((tab) => tab.kind === "main"), focus: st.msFocus });
   }
@@ -655,7 +659,7 @@
       ownerName: archiveTabName(it.tab, it.tabName), abandoned: it.abandoned, action: it.action, restoreTo: it.restoreTo, canAct: archiveCanAct(it),
       why: !it.action ? null : !data.here ? "viewer" : archiveWhy(), mtime: it.mtime, selected: hs.sel === rowKey(it) });
     const model = { lang: board.lang(), state: hs.state === "idle" ? "loading" : hs.state, error: hs.error, stale: hs.stale, refreshing: hs.refreshing, groups: [], count: 0, truncated: false, more: 0,
-      preview: null, confirm: null, notice: hs.notice };
+      preview: null, confirm: null, notice: hs.notice, ...viewAccount() };
     if (!data) return model;
     const shown = data.items.slice(0, hs.limit);
     model.groups = data.tabs.map((tab) => ({ id: tab.id, name: archiveTabName(tab.id, tab.name), branch: tab.branch, main: tab.main, items: shown.filter((it) => it.tab === tab.id).map(itemModel) }));
@@ -879,7 +883,7 @@
   // The session ends by itself (idle, maximum) or from another tab: asked now and then, only while the page is visible.
   setInterval(() => { if (document.visibilityState !== "hidden") loadSession(); }, SESSION_POLL_MS);
 
-  // ------------------------------------------------------------------ opisy (dymki), zdarzenia dokumentu, zegar
+  // ------------------------------------------------------------------ opisy elementów, zdarzenia dokumentu, zegar
   fetch("/api/descriptions", { cache: "no-store" }).then((r) => r.json()).then((x) => { st.desc = x; board.setDescriptions(x); }).catch(() => { board.setDescriptions({}); });
   document.addEventListener("keydown", (e) => {
     if (!inArchive() && !inProject()) { board.handleKey(e); return; }

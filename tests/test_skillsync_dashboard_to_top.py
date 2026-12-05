@@ -116,7 +116,7 @@ def tokens(selector):
 
 class ButtonCss(unittest.TestCase):
     def test_fixed_44_px_circle_with_the_page_tokens(self):
-        rule = declarations('button.to-top')   # `button.` beats [data-tip] and :focus-visible by specificity, not by the order in the file
+        rule = declarations('button.to-top')   # `button.` beats :focus-visible by specificity, not by the order in the file
         self.assertEqual(rule['position'], 'fixed')
         self.assertEqual((rule['width'], rule['height']), ('max(2.75rem, 44px)', 'max(2.75rem, 44px)'))   # 44 px also where the root font is 15 px
         self.assertIn('env(safe-area-inset-bottom)', rule['bottom'])
@@ -126,13 +126,10 @@ class ButtonCss(unittest.TestCase):
         self.assertIn('var(--line)', rule['border'])
         self.assertNotRegex(' '.join(rule.values()), r'#[0-9a-fA-F]{3,6}\b')   # no fixed colours: both themes come from the tokens
 
-    def test_layer_is_above_the_sticky_bars_and_the_menu_and_below_the_tooltips(self):
-        css = re.sub(r'/\*.*?\*/', '', CSS.read_text(encoding='utf-8'), flags=re.S)
+    def test_layer_is_above_the_sticky_bars_and_the_menu(self):
         z = int(declarations('button.to-top')['z-index'])
         menu = int(declarations('.menu')['z-index'])
-        tip = int(re.search(r'\.desc-tip\s*\{[^}]*z-index:\s*(\d+)', css).group(1))
         self.assertGreater(z, menu)
-        self.assertLess(z, tip)
 
     def test_hidden_attribute_wins_over_the_grid_display(self):
         self.assertEqual(declarations('button.to-top[hidden]')['display'], 'none')
@@ -147,10 +144,6 @@ class ButtonCss(unittest.TestCase):
 
     def test_the_tests_view_keeps_room_for_the_button(self):
         self.assertEqual(declarations('.has-to-top #view-tests .tests-view')['padding-bottom'], '4.5rem')   # CORE-TAP K10
-
-    def test_the_tooltip_opens_above_the_button(self):
-        tip = declarations('button.to-top:hover::after, button.to-top:focus-visible::after')
-        self.assertEqual((tip['top'], tip['bottom']), ('auto', 'calc(100% + .45rem)'))   # there is no room below a button 16 px from the bottom edge
 
 
 class Wiring(unittest.TestCase):

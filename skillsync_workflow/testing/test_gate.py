@@ -134,6 +134,13 @@ def plan_for_run(root, run_id):
     return None
 
 
+def unapplied_reason(root, run_id):
+    """Why the gate of the test steps does nothing for this run (no readable plan names it), or None. A warning, never a refusal."""
+    if plan_for_run(root, run_id):
+        return None
+    return f'tests-gate-not-applied: no readable plan in docs/plans names run {run_id}, so [T] steps are not checked'
+
+
 def test_steps_of_run(root, run_id):
     found = plan_for_run(root, run_id)
     return parse_test_steps(found[1]) if found else []
@@ -367,7 +374,7 @@ def doctor_findings(root):
         except OSError:
             return found
         if not re.search(r'"reporters"|junit', text, re.IGNORECASE) and not re.search(r'karma-junit-reporter|jest-junit', package):
-            found.append(('angular.json', 'Angular project without a JUnit/JSON reporter for `ng test` (tests-reporter-missing): the status page shows only the counters of the '
+            found.append(('angular.json', 'Angular project without a JUnit/JSON reporter for `ng test` (tests-reporter-missing): the Cockpit shows only the counters of the '
                           'tests; add a reporter (Vitest: `"reporters": ["default", "junit"]` and `--output-file`, Karma: `karma-junit-reporter`) and pass it to '
                           '`skillsync test-run --junit <file>`. skillsync does not change the configuration of the project'))
     return found

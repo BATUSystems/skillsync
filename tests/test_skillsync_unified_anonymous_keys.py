@@ -160,6 +160,10 @@ class KeysCase(Tabs, unittest.TestCase):
         rows.append({**rows[0], "word": "CP", "file": None, "sha": "abc1234def5678", "target": "feature/demo"})
         write(run / "approvals.jsonl", "".join(json.dumps(row) + "\n" for row in rows))
         write(run / "readiness.md", "Readiness: PASS\nData: 2026-01-10\nPlan-sha: " + SHA + "\n")
+        # a checked step with a record and no `zrobione:` line: `run.unloggedSteps` has an item
+        record = {"step": "S0", "status": "NOT_RUN", "evidence": [], "next": "n", "recorded_at": "2026-01-10T11:00:00+01:00", "provenance": "x",
+                  "attempt": 1, "duration_seconds": None, "cost": None, "fingerprint": {"head": None, "digest": "a" * 64}}
+        write(descend(root, RUN + ".json"), json.dumps({"schema_version": 1, "checkpoints": [record]}) + "\n")
         journal = [{"v": 1, "t": "2026-01-10T11:00:00+01:00", "ev": "start", "agent": "a-1", "role": "reviewer", "kind": "review", "profile": "spec",
                     "step": None, "round": 1, "eta": "11:30"},
                    {"v": 1, "t": "2026-01-10T11:20:00+01:00", "ev": "end", "agent": "a-1", "result": "PASS", "report": "S1-implementer.md"},

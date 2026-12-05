@@ -29,13 +29,13 @@ from . import milestone_check as mc
 from . import milestone_source as msrc
 from . import milestone_tracker as mt
 from . import milestones as ms
-from .common import _environment_secrets, _redact, _redact_html, file_lines, is_html_field, read_project, redact
+from .common import _redact, _redact_html, file_lines, is_html_field, masking_secrets, read_project, redact
 
 SCHEMA = 1
 STATUS_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # additive keys of `status` and `dashboard show`, in this order
 PAGE_MAX_REASONS = 2000    # reasons in all `packages[].blockedBy` of `status`, `dashboard show` and the page; the commands have no such limit
 HEAD_MARGIN = msrc.HEAD_MARGIN
-EXCLUDED_MESSAGE = 'the details are of a worktree excluded from the status page; `skillsync milestone check` shows them'
+EXCLUDED_MESSAGE = 'the details are of a worktree excluded from the Cockpit; `skillsync milestone check` shows them'
 _MILESTONE_ID = re.compile(r'M[1-9][0-9]{0,8}')
 _LINK_NAME = 'Milestone:'
 _GIT_REDIRECTS = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR')
@@ -50,7 +50,7 @@ class InputError(ValueError):
 
 def mask(value):
     """`common.redact(value)`, computed once per distinct string (keys included; HTML fields as `redact` treats them)."""
-    secrets = _environment_secrets()
+    secrets = masking_secrets()
     memo: dict = {}
 
     def text(item):

@@ -20,7 +20,7 @@ Lokalnie oba scenariusze przechodziły.
   `tests/fixtures/` z `SOURCE.md` (sha, sha256). Dla starego silnika komplet: `prototype.js` **i** pliki CSS, nie sam JS.
 - Układ mierzony w E2E sprawdzaj także na szerokim foncie. Lokalnie: `FONTCONFIG_FILE` z regułami zamieniającymi
   `sans-serif`, `system-ui` i `Noto Sans` na `DejaVu Sans`, uruchomienie Chrome z tą zmienną.
-- Dotyczy to także strony statusu. Tabela składana w karty na wąskim ekranie: samo „ukrycie” `thead` (1 px, `clip`) nie wystarcza, bo komórki `th` zachowują szerokość treści i przy szerszym foncie wystają poza widok. Zwiń też `tr` i `th` (`display: block`, 1 px, bez paddingu, `overflow: hidden`), jak `.ms-table` w `library/skills/dashboard/assets/app.css`.
+- Dotyczy to także Kokpitu. Tabela składana w karty na wąskim ekranie: samo „ukrycie” `thead` (1 px, `clip`) nie wystarcza, bo komórki `th` zachowują szerokość treści i przy szerszym foncie wystają poza widok. Zwiń też `tr` i `th` (`display: block`, 1 px, bez paddingu, `overflow: hidden`), jak `.ms-table` w `library/skills/dashboard/assets/app.css`.
 - Elementy tekstowe w wierszach paska mają szerokość naturalną z górnym limitem (`max-width: 11rem; min-width: 0; text-overflow: ellipsis`),
   a nie sztywno `nowrap`. Nie dawaj im `flex-grow` ani dużej `flex-basis`: poszerzony „Zapisano” wypchnął „⋯” zalogowanego do trzeciego rzędu (V-02, 599 px). Fix w CI przez instalację fontu maskowałby defekt widoczny u użytkowników.
 - Dowód scenariusza w `evidence` zaczynaj od wierszy z `ok:false`: log CI ucina dowód po ok. 800 znakach.

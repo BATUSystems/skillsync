@@ -975,9 +975,13 @@ class SingleOriginTests(OriginsCase):
                 self.assertEqual(directives(page.get("/").header("Content-Security-Policy"))["frame-src"], ["'self'"])
                 status = page.status()
                 self.assertEqual((status.get("singleOrigin"), status["approvals"]["enabled"], status["approvals"]["actions"]), (True, False, []))
-                refused = page.login(APPROVER, APPROVER_PASSWORD)
-                self.assertGreaterEqual(refused.status, 400, refused.text)
-                self.assertEqual(refused.set_cookie, "")
+                approver = server.browser()
+                signed = approver.login(APPROVER, APPROVER_PASSWORD)
+                self.assertEqual(signed.status, 200, signed.text)
+                self.assertNotIn("approver", approver.get("/_api/v1/session").data["user"]["roles"])
+                for path in ("/api/approve", "/api/plan-status"):   # signed in or not, nothing is consented here
+                    reply = approver.post(path, {"kind": "cp", "path": RUN_ID, "sha": "abc1234def5678"})
+                    self.assertEqual((reply.status, reply.data.get("code")), (403, "approvals_disabled"), (path, reply.text))
                 self.assertEqual(page.login(COMMENTER, COMMENTER_PASSWORD).status, 200)   # the control: others sign in
                 before = self.snapshot()
                 for path in ("/api/approve", "/api/plan-status", "/api/feedback-approve"):

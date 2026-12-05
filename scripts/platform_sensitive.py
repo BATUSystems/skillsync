@@ -19,7 +19,8 @@ Added and removed lines of changed files are matched against patterns (category 
   socket-option    SO_* options, AF_UNIX                                               windows, macos, linux
   tmp-path-data    `<tmp path> / <variable>` added in tests (name from data)           windows
 The output lists the matches (file:line, category, text), the systems that need evidence and the test modules to run in each
-tranche (`merge_modules.select` without the map of loaded modules, as one list serves every system). A match is a hint to look, not a finding: the matching is textual.
+tranche (`merge_modules.select` without narrowing by the map of loaded modules, as one list serves every system; the map still adds its
+`loads` matches). A match is a hint to look, not a finding: the matching is textual.
 Exit codes: 0 always when the diff was read (a warning never blocks), 2 = unusable input (no git, unknown revision, checkout is
 not `--head`). Standard library only."""
 import argparse
@@ -183,7 +184,7 @@ def analyse(repo, base, head):
     hits = matches(repo, base, head)
     systems = {name: sorted({hit['category'] for hit in hits if name in hit['systems']}) for name in ALL}
     needed = {name: categories for name, categories in systems.items() if categories}
-    # One list serves the tranches of every system, so without the map of loaded modules: it says only what a module loads where it was recorded.
+    # One list serves the tranches of every system, so no narrowing by the map: it says only what a module loads where it was recorded. Widening stays.
     selection = merge_modules.select(repo, base, head, use_map=False)
     return {'base': base, 'head': head, 'matches': hits, 'evidenceNeeded': needed,
             'modules': [item['module'] for item in selection['modules']], 'moduleReasons': {item['module']: item['reasons'] for item in selection['modules']}}

@@ -1,7 +1,7 @@
 """Dashboard engine: the project status page as a JSON contract (`schema: 1`, `docs/dashboard-contract.md`).
 
 `build_status(root, plan=None)` reads (never writes) plans `docs/plans/*.md`, specs, `.skillsync/runs/<run-id>/`
-(`checkpoints.md`, `approvals.jsonl`, `readiness.md`), prototypes and `.git` of the project and returns the dictionary the
+(`checkpoints.md`, `approvals.jsonl`, `readiness.md`), the checkpoint records `.skillsync/runs/<run-id>.json`, prototypes and `.git` of the project and returns the dictionary the
 status page renders. `skillsync dashboard show` prints it; `dashboard serve` (`dashboard_http.py`) serves it live. Shared
 parsers come from `status.py` (status line, git blob sha, approval entry rules); phases and `Fn.k` sub-steps of `## Progress` are the dashboard's own extension (contract section
 "Zgodność z `skillsync status`")."""
@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+import hashlib
 import itertools
 import json
 import os
 from pathlib import Path
 import posixpath
 import re
+import stat
 import subprocess
 import threading
 import time
@@ -22,7 +24,12 @@ import time
 import yaml
 
 from . import __version__
-from .common import add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
+# The readers of `checkpoints.md` live in the kernel; every name stays readable as `dashboard.<name>`.
+from .checkpoint_log import (CHECKPOINT_RE, DONE_EN_RE, DONE_RE, ID_FIND_RE, ID_LIST_RE, IN_PROGRESS_EN_RE, IN_PROGRESS_RE, STEP_ID,
+                             _LOG_FENCE_RE, _checkpoint_lines, _comment_end, _fence_closing, _fence_open, _first_segment_match,
+                             _keyword_match, _lead_ids, _quoted_lines, ids_in_progress, ids_reported_done, parse_checkpoints,
+                             split_segments, split_top_level, unread_checkpoint_lines)
+from .common import add_project_arguments, cut_whole, decode_text, file_lines, masking_secrets, plan_section, read_project, redact, secrets_scope
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -54,18 +61,8 @@ MAX_DOC_BYTES = 2_000_000
 HEADER_BYTES = 16_000
 SILENCE_MIN = 35  # progress report after every step or every 30 min; 35 min of silence on an in_progress plan = signal
 
-STEP_ID = r'[A-Z]{1,3}-?\d+[a-z]?(?:\.\d+[a-z]?)?'  # S1, S2a, A-1 and phase sub-steps F1.2
 STEP_RE = re.compile(rf'^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<id>{STEP_ID})(?![\w-])\s*(?P<rest>.*)$')
 HEADER_RE = re.compile(r'^(?P<key>[^\s:#|>*`-][^:|]{0,40}):\s+(?P<val>\S(?:.*\S)?)\s*$')   # linear: no lazy value before trailing spaces
-# `- HH:MM text`; also read: a date before the time, seconds, a zone after a dated time, and a line without the bullet from column 0.
-CHECKPOINT_RE = re.compile(r'^(?:(?P<bullet>\s*[-*]\s+))?(?P<date>\d{4}-\d{2}-\d{2}[ T])?(?P<time>\d{1,2}:\d{2})'
-                           r'(?::\d{2})?(?(date)(?:Z|[+-]\d{2}:?\d{2})?)\b\s*(?P<text>.*)$')
-IN_PROGRESS_RE = re.compile(r'w\s+toku\s*:?\s*(?P<seg>.*)', re.IGNORECASE)   # a segment of `split_segments`: `;` inside brackets is part of it
-DONE_RE = re.compile(r'(?<![\w])zrobion[eya]\s*:?\s*(?P<seg>.*)', re.IGNORECASE)
-# English keywords: only at the start of a segment and with the colon (prose has "review done: 0", "plugin in progress:"); the Polish ones win everywhere.
-IN_PROGRESS_EN_RE = re.compile(r'^\s*in\s+progress\s*:\s*(?P<seg>.*)', re.IGNORECASE)
-DONE_EN_RE = re.compile(r'^\s*done\s*:\s*(?P<seg>.*)', re.IGNORECASE)
-ID_LIST_RE = re.compile(rf'^\s*(?P<ids>{STEP_ID}(?:(?:\s*(?:[/+&‖]|\|\|)\s*|\s+(?:i|oraz)\s+){STEP_ID})*)(?![\w-])')
 # "The session waits for a human" in a checkpoint: segment `czeka: <what>` (segments are split by `;`, like
 # "zrobione" / "w toku"). The newest checkpoint without `czeka:` clears the banner.
 WAIT_RE = re.compile(r'^\s*(?:czeka|waiting)\s*:\s*(?P<seg>.+)', re.IGNORECASE)   # matched against one segment of `split_segments`
@@ -89,12 +86,12 @@ WHO_ALIASES = {'akceptujący': 'acceptor', 'akceptujacy': 'acceptor', 'programis
 STATUS_WAIT_RE = re.compile(r'(?:czeka\s+na|waiting\s+for)\s+(?P<what>[^);,]+)', re.IGNORECASE)
 # a retro proposal: YES/NO (TAK/NIE) or P<n>. Linear: the text after a YES is searched only up to the next one
 RETRO_ANSWER_RE = re.compile(rf'\b{tokens.token_alternation("yes")}\b(?:(?!\b{tokens.token_alternation("yes")}\b).)*\b{tokens.token_alternation("no")}\b|\bP\d+\b')
-ID_FIND_RE = re.compile(rf'(?<![\w-]){STEP_ID}(?![\w-])')
 SHA_RE = re.compile(r'^[0-9a-f]{7,40}$')
 # Like the run pattern of quality.py: the first character is alphanumeric (no leading dot, so neither `.` nor `..` as a
 # whole id) and `/` is not allowed; `..` inside an id (`a..b`) is not excluded. Use `fullmatch`/`run_dir`: `$` of `match`
 # also accepts a trailing newline.
 RUN_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$')
+RECORD_ATTEMPT_RE = re.compile(r'(?P<run>.+)\.[0-9]+')   # the stem of `<run-id>.<number>.json` (the records of a repeated run)
 REF_NAME_RE = re.compile(r'^(?!-)[\w.][\w./-]{0,120}$')
 PLAN_PR_RE = re.compile(r'^PR:\s*#(?P<num>\d+)\s*\(link:\s*(?P<url>https://[^\s)]+)\)\s*$', re.MULTILINE)
 APPROVE_KINDS = {'spec': 'GO plan', 'plan': 'GO implement', 'cp': 'CP', 'ready': 'READY'}
@@ -253,68 +250,6 @@ def parse_progress(text, lang='pl'):
     return [phase for phase in phases if phase['steps']]
 
 
-def _quoted_lines(lines):
-    """Indexes of the lines inside a CLOSED code fence or HTML comment that opens at column 0 (pasted logs). A block that is never
-    closed hides nothing: otherwise one stray mark would drop the rest of the log without a word."""
-    quoted, index = set(), 0
-    while index < len(lines):
-        line, end = lines[index], None
-        if line.startswith('```') and '```' not in line[3:]:
-            end = next((later for later in range(index + 1, len(lines)) if lines[later].startswith('```')), None)
-        elif line.startswith('<!--'):
-            end = next((later for later in range(index, len(lines)) if '-->' in lines[later]), None)
-        if end is None:
-            index += 1
-        else:
-            quoted.update(range(index, end + 1))
-            index = end + 1
-    return quoted
-
-
-def _checkpoint_lines(text):
-    """`(number, line, match, quoted)` of the lines of `checkpoints.md`. In a quoted block (`_quoted_lines`) only the documented
-    `- HH:MM` shape is still an entry, and nothing is reported as unread. A dated line or a line without the bullet starts an entry
-    only from column 0."""
-    lines = file_lines(text)
-    inside = _quoted_lines(lines)
-    for index, line in enumerate(lines):
-        quoted, match = index in inside, CHECKPOINT_RE.match(line)
-        if match and (match.group('date') or not match.group('bullet')) and (quoted or line[:1] in (' ', '\t')):
-            match = None
-        yield index + 1, line, match, quoted
-
-
-def parse_checkpoints(text):
-    """`RUN=<iso>` and `- HH:MM text` lines (indented lines continue the previous one; the other shapes: `_checkpoint_lines`)."""
-    run_start, items = None, []
-    for _number, line, match, _quoted in _checkpoint_lines(text):
-        stripped = line.strip()
-        if stripped.startswith('RUN='):
-            run_start = stripped[4:].strip()
-            continue
-        if match:
-            hours, minutes = match.group('time').split(':')
-            body = match.group('text').strip()
-            if match.group('date') or not match.group('bullet'):
-                body = body.lstrip('\u2014\u2013').lstrip()   # `09:15 — text`: the dash only separates; the documented shape stays as it was
-            items.append({'time': f'{int(hours):02d}:{minutes}', 'text': body})   # contract: HH:MM
-        elif items and stripped and line[:1] in (' ', '\t'):
-            items[-1]['text'] += ' ' + stripped
-    return run_start, items
-
-
-def unread_checkpoint_lines(text):
-    """Numbers (from 1) of the lines of `checkpoints.md` that `parse_checkpoints` drops: neither an entry, `RUN=`, a continuation of an
-    entry, a heading nor quoted text. Their content is nowhere on the status page, so somebody has to say it."""
-    unread, started = [], False
-    for number, line, match, quoted in _checkpoint_lines(text):
-        if match:
-            started = True
-        elif line.strip() and not quoted and not line.startswith(('RUN=', '#')) and not (started and line[:1] in (' ', '\t')):
-            unread.append(number)
-    return unread
-
-
 def wait_marker(text):
     """Value of the `czeka:` segment of a checkpoint text, or None."""
     match = _first_segment_match(WAIT_RE, text)
@@ -440,43 +375,6 @@ def wait_item(what, source, since=None, ctx=None, lang='pl'):
     return item
 
 
-def split_segments(text):
-    """Segments of a checkpoint text: `;` ends a segment only outside brackets (`(`, `[`, `{`), so `w toku: F1.1 (a; b), F1.3`
-    stays one segment. A line whose brackets do not balance (an unclosed `(` would swallow the rest of the line) is split at
-    every `;`, as before the brackets were honoured."""
-    parts = split_top_level(text, ';', balanced=True)
-    return parts if parts is not None else text.split(';')
-
-
-def _first_segment_match(pattern, text):
-    for segment in split_segments(text):
-        match = pattern.search(segment)
-        if match:
-            return match
-    return None
-
-
-def _keyword_match(polish, english, text):
-    """The Polish keyword in any segment first (as before the English ones existed), else the English one at the start of a segment."""
-    return _first_segment_match(polish, text) or _first_segment_match(english, text)
-
-
-def split_top_level(segment, sep=',', balanced=False):
-    parts, depth, buf = [], 0, []
-    for char in segment:
-        if char in '([{':
-            depth += 1
-        elif char in ')]}' and depth:
-            depth -= 1
-        if char == sep and depth == 0:
-            parts.append(''.join(buf))
-            buf = []
-        else:
-            buf.append(char)
-    parts.append(''.join(buf))
-    return None if balanced and depth else parts
-
-
 def unclosed_bracket_start(text):
     """Index of the outermost opening bracket that is never closed, None when the brackets balance. Counts like `split_top_level`
     (any closing bracket closes the innermost open one, a closing bracket at depth 0 is ignored), so the answer is not None exactly
@@ -488,17 +386,6 @@ def unclosed_bracket_start(text):
         elif char in ')]}' and stack:
             stack.pop()
     return stack[0] if stack else None
-
-
-def _lead_ids(segment):
-    ids = []
-    for item in split_top_level(segment):
-        lead = ID_LIST_RE.match(item)
-        if lead:
-            for sid in ID_FIND_RE.findall(lead.group('ids')):
-                if sid not in ids:
-                    ids.append(sid)
-    return ids
 
 
 PARSE_WARNING_LIMIT = 10
@@ -649,16 +536,102 @@ def checkpoint_warnings(chronological):
     return out
 
 
-def ids_reported_done(text):
-    """Ids after "zrobione" (up to `;`): a visual hint only, it does not change the percentage."""
-    match = _keyword_match(DONE_RE, DONE_EN_RE, text)
-    return _lead_ids(match.group('seg')) if match else []
+_CARRY_DONE_RE = re.compile(r'(?<![\w])(?:zrobion[eya]|done\s*:)', re.IGNORECASE)   # a word that must not go on to the next line
+_DASHES = ('-', '–', '—')
 
 
-def ids_in_progress(text):
-    """Step ids after "w toku" up to the next `;`, only items that start with an id; None when the phrase is absent."""
-    match = _keyword_match(IN_PROGRESS_RE, IN_PROGRESS_EN_RE, text)
-    return _lead_ids(match.group('seg')) if match else None
+def _without_done_brackets(value):
+    """`value` (with balanced brackets) without the outermost bracket groups that name a done report."""
+    out, depth, start, last = [], 0, 0, 0
+    for index, char in enumerate(value):
+        if char in '([{':
+            if not depth:
+                start = index
+            depth += 1
+        elif char in ')]}' and depth:
+            depth -= 1
+            if not depth and _CARRY_DONE_RE.search(value[start:index + 1]):
+                out.append(value[last:start].rstrip())
+                last = index + 1
+    return ''.join(out) + value[last:]
+
+
+def _carried_value(value):
+    """The value of a segment that goes on to the next line; '' for the "nothing" values. A bracket that is never closed is cut off with
+    what follows it (it would be copied from line to line). A done report is left out, so that it does not count again: the bracket that
+    names it, else the rest of its comma element from the word on. The other elements and a `(kto: ...)` suffix stay."""
+    opener = unclosed_bracket_start(value)
+    cut = opener is not None
+    if cut:
+        value = value[:opener]
+    if _CARRY_DONE_RE.search(value):
+        who = WHO_RE.search(value)
+        suffix = value[who.start():].strip() if who and not _CARRY_DONE_RE.search(who.group()) else ''
+        value = _without_done_brackets(value[:who.start()] if suffix else value)
+        kept = []
+        for item in split_top_level(value):
+            found = _CARRY_DONE_RE.search(item)
+            if found:
+                item = item[:found.start()]
+                cut = True
+            kept.append(item.strip())
+        value = ', '.join(item for item in kept if item)
+        value = ' '.join(part for part in (value, suffix) if part) if value else ''
+    if cut:
+        value = value.rstrip(' ,;:.([{-–—|‖/+&')
+    value = value.strip()
+    return '' if value.rstrip('.').lower() in NO_ITEMS | WAIT_NONE | {'–'} else value
+
+
+def _without_step(value, step):
+    """A `w toku` list without exactly this step id (a phase or a sub-step of it stays); '' when no id is left."""
+    kept = []
+    for item in split_top_level(value):
+        lead = ID_LIST_RE.match(item)
+        ids = ID_FIND_RE.findall(lead.group('ids')) if lead else []
+        if step not in ids:
+            kept.append(item.strip())
+            continue
+        rest = [sid for sid in ids if sid != step]
+        if rest:
+            kept.append(' \u2016 '.join(rest) + item[lead.end():].rstrip())
+    left = ', '.join(item for item in kept if item)
+    return left if _lead_ids(left) else ''
+
+
+def carried_segments(previous, note, passed_step=None):
+    """Segments of the previous checkpoint text that a new line `note` takes over (`checkpoint --note`): `w toku:`, `czeka:`, `eta:` and
+    `trwa:`, each only when the note has no segment of that kind. `w toku` goes on only with step ids or as `-`; of the others the values
+    of "nothing" are not carried. `zrobione:` never is (`_carried_value`). With `passed_step` (a PASS record) exactly that id leaves the
+    `w toku` list, which becomes `-` when no id is left; when the id was in that list, `eta:` is not carried either (the list changes, so
+    the old term would become an estimate of the next step)."""
+    carried = []
+    others = (WAIT_RE, ETA_RE, TRWA_RE)
+    in_progress = (IN_PROGRESS_RE, IN_PROGRESS_EN_RE)
+    listed = _keyword_match(*in_progress, previous)
+    if listed and not any(pattern.match(listed.string) for pattern in others) and passed_step in _lead_ids(_carried_value(listed.group('seg'))):
+        others_carried = (WAIT_RE, TRWA_RE)
+    else:
+        others_carried = others
+    for patterns in (in_progress, *((pattern,) for pattern in others_carried)):
+        if any(_first_segment_match(pattern, note) for pattern in patterns):
+            continue
+        match = _keyword_match(*patterns, previous) if patterns is in_progress else _first_segment_match(patterns[0], previous)
+        if not match or (patterns is in_progress and any(pattern.match(match.string) for pattern in others)):
+            continue   # `w toku` inside a `czeka:` segment is a part of that segment
+        head = match.group(0)[:match.start('seg') - match.start()].strip().rstrip(':').rstrip()
+        value = _carried_value(match.group('seg'))
+        if patterns is in_progress:
+            if match.group('seg').strip().rstrip('.') in _DASHES:
+                value = '-'
+            elif not _lead_ids(value):
+                continue   # prose such as "the push is in progress" is no list of steps
+            elif passed_step in _lead_ids(value):
+                value = _without_step(value, passed_step) or '-'
+        elif not value:
+            continue
+        carried.append(f'{head}: {value}')
+    return carried
 
 
 def parse_iso(value):
@@ -767,11 +740,58 @@ def resolve_milestone_doc(root, rel):
     return target
 
 
+_RESOLVE_CACHE: dict = {}
+_REPARSE_ATTRIBUTE = 0x400   # FILE_ATTRIBUTE_REPARSE_POINT: a junction or another reparse point on Windows
+
+
+def _doc_chain(root_text, rel):
+    """`(stamps, literal path)` of every entry from the filesystem anchor down to `rel` under `root_text`, read with `lstat` only; None when
+    the answer for that path must not be kept: an entry that is a link or a reparse point, a missing one, a last one that is not a regular
+    file, a file system without file identities, or a directory from the root down that changed less than `DOC_SETTLE_NS` ago.
+    Entries above the root are part of it: one of them replaced by a link to the same directory changes the spelling of a fresh answer.
+    The times of the directories from the root down are part of it: a rename that changes only the case of a name keeps every identity,
+    and on Windows a fresh answer follows the new case (and the allowlist may refuse it)."""
+    now = time.time_ns()
+    base = Path(root_text)
+    names = [*base.parts[1:], *rel.split('/')]
+    root_at, current, stamps = len(base.parts) - 1, base.anchor, []
+    for index in range(len(names) + 1):
+        if index:
+            current = os.path.join(current, names[index - 1])
+        try:
+            info = os.lstat(current)
+        except (OSError, ValueError):
+            return None
+        mode, last = info.st_mode, index == len(names)
+        if (stat.S_ISLNK(mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_ATTRIBUTE or not info.st_ino
+                or not (stat.S_ISREG(mode) if last else stat.S_ISDIR(mode))):
+            return None
+        if last or index < root_at:
+            stamps.append((info.st_dev, info.st_ino))
+            continue
+        if now - max(info.st_mtime_ns, info.st_ctime_ns) < DOC_SETTLE_NS:
+            return None
+        stamps.append((info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(stamps), current
+
+
 def resolve_doc(root, rel):
-    """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside."""
+    """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside.
+
+    An answer is kept per (root, rel) and given again only while `_doc_chain` reads the same: the root is spelled as its own real path, no
+    entry on the way is a link, and every entry is the one seen then. Anything else, and every refusal, is resolved at each call."""
     if not rel or not is_allowed_rel(rel):
         return None
+    key = (str(Path(root)), rel)
+    with _PLAN_CACHE_LOCK:
+        hit = _RESOLVE_CACHE.get(key)
+    if hit is not None:
+        chain = _doc_chain(*key)
+        if chain is not None and chain[0] == hit[0]:
+            return hit[1]
     root_real = Path(root).resolve()
+    # read BEFORE the resolution: a change during it leaves the stamps of the old state, so the next call resolves again
+    chain = _doc_chain(*key) if str(root_real) == key[0] else None
     try:
         target = (root_real / rel).resolve(strict=True)
     except (OSError, RuntimeError):
@@ -779,6 +799,8 @@ def resolve_doc(root, rel):
     real_rel = _posix_rel(root_real, target)
     if real_rel is None or not is_allowed_rel(real_rel) or not target.is_file():
         return None
+    if chain is not None and str(target) == chain[1]:
+        _cache_put(_RESOLVE_CACHE, key, (chain[0], target), DOC_CACHE_MAX)
     return target
 
 
@@ -805,29 +827,42 @@ def file_sha(path):
 PLAN_CACHE_MAX = 4096   # one entry per plan/spec path (16 tabs x ~250 files fit); at the limit the oldest quarter goes, never the whole cache
 _PLAN_CACHE: dict = {}
 _SPEC_CACHE: dict = {}
+_RECORD_CACHE: dict = {}
 _PLAN_CACHE_LOCK = threading.Lock()
 
 
-def _cache_put(cache, key, value):
+def _cache_put(cache, key, value, limit=None):
     """Store under the lock of `_PLAN_CACHE_LOCK`; a full cache drops its oldest quarter (insertion order) so a large project does not thrash."""
+    limit = limit or PLAN_CACHE_MAX
     with _PLAN_CACHE_LOCK:
-        if key not in cache and len(cache) >= PLAN_CACHE_MAX:
-            for old in list(itertools.islice(cache, max(1, PLAN_CACHE_MAX // 4))):
+        if key not in cache and len(cache) >= limit:
+            for old in list(itertools.islice(cache, max(1, limit // 4))):
                 del cache[old]
         cache[key] = value
 
 
-def _plan_content(path):
-    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
-    every change of the project and on every poll, and a plan is read whole to count its steps. None when unreadable.
+def _kept_stamp(stamp, now, info, mark=None):
+    """The stamp to keep with a parsed file: `stamp` for a settled one (`DOC_SETTLE_NS`, the age at `now`, taken BEFORE `stat`) read with the
+    secrets of `mark` still there, else None. An entry with None is never a hit; its content stays for `Board.waiting_signature`."""
+    settled = now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS
+    return stamp if settled and (mark is None or _secrets_mark() == mark) else None
+
+
+def _plan_content(path, mark=None):
+    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per key of `_doc_content` (path, `_doc_stamp`,
+    environment secrets `mark`; a file written a moment ago is parsed at every call): `build_status` runs on every change of the project and
+    on every poll, and a plan is read whole to count its steps. None when unreadable.
     `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
     (`dashboard_http.waiting_signature` reads the spec at index 2).
-    Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory on every call."""
+    Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
+    call."""
+    now = time.time_ns()
     try:
-        info = path.stat()
+        info = os.stat(path)
     except OSError:
         return None
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    mark = _secrets_mark() if mark is None else mark
+    key, stamp = str(path), (_doc_stamp(info), mark)
     with _PLAN_CACHE_LOCK:
         hit = _PLAN_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -843,7 +878,7 @@ def _plan_content(path):
         steps = []
     content = (title, doc_status(text)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
                bool(steps) and all(step['done'] for step in steps), _milestone_line(text))
-    _cache_put(_PLAN_CACHE, key, (stamp, content))
+    _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content))
     return content
 
 
@@ -860,12 +895,13 @@ def _milestone_line(text):
 
 
 def list_plans(root):
-    plans = []
+    plans, listed = [], None   # `listed`: `record_files`, one listing a call and only when an incomplete open plan asks
+    mark = _secrets_mark()
     for path in sorted((root / 'docs/plans').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
             continue
-        content = _plan_content(path)
+        content = _plan_content(path, mark)
         if content is None:
             continue
         title, status, spec, run, complete, milestone = content
@@ -876,6 +912,11 @@ def list_plans(root):
             alive = True
             activity = max([activity] + [stamp for stamp in (_mtime(directory / name) for name in ('checkpoints.md', 'approvals.jsonl'))
                                          if stamp])
+        if run and not complete and STATUS_RANK.get(status, STATUS_RANK['done']) < STATUS_RANK['done']:
+            listed = listed or record_files(root)
+            newest = newest_record(run_records(root, run, listed))
+            if newest is not None:
+                alive, activity = True, max(activity, newest)
         row = {'path': rel, 'title': title or path.stem, 'status': status,
                'spec': spec, 'run': run, 'mtime': mtime,
                'complete': complete, 'runAlive': alive, 'activity': activity}
@@ -888,25 +929,27 @@ def list_plans(root):
 
 
 def list_specs(root):
-    specs = []
+    specs, mark = [], _secrets_mark()
     for path in sorted((root / 'docs/specs').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
             continue
-        header = _spec_header(path)
+        header = _spec_header(path, mark)
         if header is None:
             continue
         specs.append({'path': rel, 'title': header[0] or path.stem, 'status': header[1], 'mtime': _mtime(path) or 0})
     return specs
 
 
-def _spec_header(path):
-    """(title, status) of a spec header, parsed once per (path, mtime_ns, size) like `_plan_content`; None when unreadable."""
+def _spec_header(path, mark=None):
+    """(title, status) of a spec header, parsed once per key like `_plan_content`; None when unreadable."""
+    now = time.time_ns()
     try:
-        info = path.stat()
+        info = os.stat(path)
     except OSError:
         return None
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    mark = _secrets_mark() if mark is None else mark
+    key, stamp = str(path), (_doc_stamp(info), mark)
     with _PLAN_CACHE_LOCK:
         hit = _SPEC_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -916,7 +959,7 @@ def _spec_header(path):
     except OSError:
         return None
     header = (parse_header(text)[0], doc_status(text)[0])
-    _cache_put(_SPEC_CACHE, key, (stamp, header))
+    _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header))
     return header
 
 
@@ -931,8 +974,8 @@ def _plan_rank(plan):
 
 def choose_plan(plans):
     """The plan being worked on: lowest rank (`in_progress`, `approved`, `draft`, last `done`; an orphan counts as `done`),
-    then a plan with an existing run first, then the freshest activity (run `checkpoints.md`/`approvals.jsonl`, plan mtime),
-    then the dated name and mtime (the run and the activity count only for the open ranks, never for `done` or an orphan)."""
+    then a plan with an existing run first (its directory, or for an incomplete plan its records), then the freshest activity
+    (run `checkpoints.md`/`approvals.jsonl`, the records of an incomplete plan, plan mtime), then the dated name and mtime (the run and the activity count only for the open ranks, never for `done` or an orphan)."""
     candidates = [plan for plan in plans if plan['status'] in STATUS_RANK]
     if not candidates:
         return None
@@ -974,6 +1017,108 @@ def run_dir(root, run_id):
         return None
     path = runs / run_id
     return path if path.is_dir() and not path.is_symlink() else None
+
+
+def record_files(root):
+    """`(runs, {run id: [file names]})` of the checkpoint record files `<run-id>.json` and `<run-id>.<number>.json` from ONE listing of
+    `.skillsync/runs`; `(None, {})` without a safe directory (`runs_root`)."""
+    runs = runs_root(root)
+    if runs is None:
+        return None, {}
+    try:
+        names = sorted(os.listdir(runs))
+    except OSError:
+        return runs, {}
+    index = {}
+    for name in names:
+        if not name.endswith('.json'):
+            continue
+        stem = name[:-len('.json')]
+        index.setdefault(stem, []).append(name)
+        attempt = RECORD_ATTEMPT_RE.fullmatch(stem)
+        if attempt:
+            index.setdefault(attempt.group('run'), []).append(name)
+    return runs, index
+
+
+def _record_file(path):
+    """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, `_doc_stamp`; a file written a
+    moment ago at every call) and closed at once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink,
+    anything but a regular file, a file over the limit, a damaged file and a benchmark file give {}; a record without a usable
+    `recorded_at` is left out."""
+    now = time.time_ns()
+    try:
+        info = path.lstat()
+    except OSError:
+        return {}
+    if not stat.S_ISREG(info.st_mode):
+        return {}
+    key, stamp = str(path), _doc_stamp(info)
+    with _PLAN_CACHE_LOCK:
+        hit = _RECORD_CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return hit[1]
+    from . import runs as _runs  # lazy: the record reader is needed only for a project that has record files
+    found = {}
+    try:
+        data = _runs._read(path)
+        for record in [] if 'benchmark' in data else data['checkpoints']:
+            moment = _runs._recorded_at(record)
+            if moment is None:
+                continue
+            at, step = moment.timestamp(), record['step']
+            if step not in found or at >= found[step][0]:
+                found[step] = (at, record['status'])
+    except OSError:
+        return {}   # not cached: a file that cannot be read now is read again at the next call
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
+        found = {}
+    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, info), found))
+    return found
+
+
+def run_records(root, run_id, listed=None):
+    """`{step: (time, status)}` of the newest record of every step of the run, over all its record files; the run directory is not needed,
+    but a symlinked one hides the records. A time from the future is cut to now. `listed`: a `record_files` result to reuse."""
+    if not isinstance(run_id, str) or not RUN_ID_RE.fullmatch(run_id):
+        return {}
+    runs, index = listed or record_files(root)
+    if runs is None or (runs / run_id).is_symlink():
+        return {}
+    latest = {}
+    for name in index.get(run_id, ()):
+        for step, found in _record_file(runs / name).items():
+            if step not in latest or found[0] >= latest[step][0]:
+                latest[step] = found
+    now = time.time()
+    return {step: (min(at, now), status) for step, (at, status) in latest.items()}
+
+
+def newest_record(records):
+    """The time of the newest record of `run_records`, or None."""
+    return max((at for at, _status in records.values()), default=None)
+
+
+def _record_iso(timestamp):
+    """`_iso` of a time that may come from a record: a date at the edge of the range has no local form, then None."""
+    try:
+        return _iso(timestamp)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def apply_records(records, file_time, in_progress, reported):
+    """`(in_progress, reported)` of the checkpoint lines corrected by `records` (`run_records`, only of steps of the plan). A record wins
+    over the lines when it is newer than the file (`file_time` None = no file): `PASS` takes the step off `in progress`, `FAIL` or
+    `BLOCKED` takes its reported mark away. A step whose newest record is `PASS` is reported."""
+    newer = {sid for sid, (at, _status) in records.items() if file_time is None or at > file_time}
+    passed = [sid for sid, (_at, status) in records.items() if status == 'PASS']
+    withdrawn = {sid for sid in newer if records[sid][1] in FAILED_STATUSES}
+    reported = [sid for sid in reported if sid not in withdrawn]
+    reported += [sid for sid in passed if sid not in reported]
+    if in_progress is not None:
+        in_progress = [sid for sid in in_progress if not (sid in newer and sid in passed)]
+    return in_progress, reported
 
 
 def choose_run_act(root, plans, specs, chosen):
@@ -1953,18 +2098,18 @@ def build_progress(phases, in_progress, plan_status, reported=None):
     steps = [step for phase in phases for step in phase['steps']]
     known = {step['id'] for step in steps if not step['done']}
     active = [sid for sid in (in_progress or []) if sid in known]
-    # "w toku: F1" on a plan with sub-steps F1.1…F1.k = the first unchecked sub-step of that phase
+    # a step picked by the engine (not named by its id) is never a reported one: it would be counted twice in the bar
+    unclaimed = [step['id'] for step in steps if not step['done'] and step['id'] not in set(reported or [])]
+    # "w toku: F1" on a plan with sub-steps F1.1…F1.k = the first unchecked, not reported sub-step of that phase
     for sid in in_progress or []:
         if sid not in known:
-            first = next((step['id'] for step in steps if not step['done'] and step['id'].startswith(sid + '.')), None)
+            first = next((step for step in unclaimed if step.startswith(sid + '.')), None)
             if first and first not in active:
                 active.append(first)
     reported_set = {sid for sid in (reported or []) if sid in known and sid not in active}
     source = 'checkpoint' if active else None
-    if not active and plan_status == 'in_progress':
-        first = next((step for step in steps if not step['done']), None)
-        if first:
-            active, source = [first['id']], 'first-unchecked'
+    if not active and plan_status == 'in_progress' and unclaimed:
+        active, source = [unclaimed[0]], 'first-unchecked'
     index, current, out_phases = 0, None, []
     for phase in phases:
         phase_steps = []
@@ -2397,25 +2542,66 @@ def waiting_items(run, spec, plan, slug, writing=None, expert=None, lang='pl'):
     return items
 
 
-def doc_item(root, rel, resolve=None):
-    path = (resolve or resolve_doc)(root, rel)
-    if not path:
+DOC_CACHE_MAX = 16384   # one small entry per document file; above 16 tabs x ~300 documents, so a full server does not thrash
+DOC_SETTLE_NS = 2_000_000_000   # a file written less than this ago is not kept: a second write in the same timestamp tick leaves `stat` unchanged
+_DOC_CACHE: dict = {}
+
+
+def _secrets_mark():
+    """Digest of the environment secrets that `read_masked` masks with (in their order): a part of the key of `_doc_content`."""
+    return hashlib.sha256('\0'.join(masking_secrets()).encode('utf-8', 'surrogatepass')).digest()
+
+
+def _doc_stamp(info):
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
+
+
+def _doc_content(path, mark):
+    """`(mtime, title, status)` of a document header; None when unreadable. Title and status are read, masked and parsed once per
+    (path, device, inode, mtime_ns, ctime_ns, size, environment secrets, header limit). `stat` comes BEFORE the read, so a change during
+    the read leaves the key of the old file and is read again; the answer is kept only for a settled file (`DOC_SETTLE_NS`) and when the
+    secrets are the same after the read. The age is measured at a time taken BEFORE `stat`: a pause during the read never makes a file
+    settled. Only the immutable pair is kept; an exception keeps nothing."""
+    now = time.time_ns()
+    try:
+        info = os.stat(path)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
+    except OSError:
         return None
+    key, stamp = str(path), (_doc_stamp(info), mark, HEADER_BYTES)
+    with _PLAN_CACHE_LOCK:
+        hit = _DOC_CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return (info.st_mtime, *hit[1])
     try:
         text = read_masked(path, HEADER_BYTES)
     except OSError:
         return None
-    title, _ = parse_header(text)
-    return {'path': rel, 'title': title or path.stem, 'status': doc_status(text)[0], 'mtime': _iso(_mtime(path))}
+    content = (parse_header(text)[0], doc_status(text)[0])
+    if now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
+        _cache_put(_DOC_CACHE, key, (stamp, content), DOC_CACHE_MAX)
+    return (info.st_mtime, *content)
+
+
+def doc_item(root, rel, resolve=None, mark=None):
+    """The row of one document of the browser, or None. The path is resolved (allowlist, links) at every call; only the content of the
+    header is kept (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
+    path = (resolve or resolve_doc)(root, rel)
+    if not path:
+        return None
+    found = _doc_content(path, _secrets_mark() if mark is None else mark)
+    if found is None:
+        return None
+    mtime, title, status = found
+    return {'path': rel, 'title': title or path.stem, 'status': status, 'mtime': _iso(mtime)}
 
 
 def doc_groups(root, current, run_files, run_id, lang='pl'):
-    groups = []
-    task = [item for item in (doc_item(root, rel) for rel in current if rel) if item]
+    groups, mark = [], _secrets_mark()
+    task = [item for item in (doc_item(root, rel, mark=mark) for rel in current if rel) if item]
     if task:
         groups.append({'key': 'task', 'label': i18n.t(lang, 'srv.docs.task'), 'items': task})
     if run_files:
-        items = [item for item in (doc_item(root, rel) for rel in run_files) if item]
+        items = [item for item in (doc_item(root, rel, mark=mark) for rel in run_files) if item]
         if items:
             groups.append({'key': 'run', 'label': i18n.t(lang, 'srv.docs.run', id=run_id), 'items': items})
     for directory in DOC_DIRS:
@@ -2423,35 +2609,12 @@ def doc_groups(root, current, run_files, run_id, lang='pl'):
         for path in sorted((root / directory).glob('*.md'), key=lambda item: item.name, reverse=True):
             rel = _posix_rel(root, path)
             if rel and rel not in current:
-                item = doc_item(root, rel)
+                item = doc_item(root, rel, mark=mark)
                 if item:
                     items.append(item)
         if items:
             groups.append({'key': directory.split('/')[-1], 'label': i18n.t(lang, DOC_LABELS[directory]), 'items': items})
     return groups
-
-
-_MILESTONE_DOC_CACHE: dict = {}
-
-
-def _milestone_doc_item(root, rel):
-    """`doc_item`, kept per (real path, mtime_ns, size): a page with 200 milestone files does not read 200 headers at every request."""
-    path = resolve_milestone_doc(root, rel)
-    if not path:
-        return None
-    try:
-        info = path.stat()
-    except OSError:
-        return None
-    key = (str(path), rel)
-    with _PLAN_CACHE_LOCK:
-        hit = _MILESTONE_DOC_CACHE.get(key)
-    if hit is not None and hit[0] == (info.st_mtime_ns, info.st_size):
-        return dict(hit[1])
-    item = doc_item(root, rel, resolve_milestone_doc)
-    if item is not None:
-        _cache_put(_MILESTONE_DOC_CACHE, key, ((info.st_mtime_ns, info.st_size), dict(item)))
-    return item
 
 
 def milestone_group(root, fields, lang='pl'):
@@ -2469,7 +2632,8 @@ def milestone_group(root, fields, lang='pl'):
     except (OSError, ValueError):
         return None
     rels = [RELEASES_DOC] + [row.get('path') for row in rows if isinstance(row, dict) and isinstance(row.get('path'), str)]
-    items = [item for item in (_milestone_doc_item(Path(root), rel) for rel in dict.fromkeys(rels)) if item]
+    mark = _secrets_mark()
+    items = [item for item in (doc_item(Path(root), rel, resolve_milestone_doc, mark) for rel in dict.fromkeys(rels)) if item]
     items = [{**item, 'status': None} if item['path'] == RELEASES_DOC else item for item in items]
     return {'key': 'milestones', 'label': i18n.t(lang, 'srv.docs.milestones'), 'items': items} if items else None
 
@@ -2548,8 +2712,9 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
 
     run_id = (run_act if run_act else spec_run_id(root, spec_rel, spec_fields) if spec_act and spec_path
               else first_token(fields.get('przebieg')))
-    run = {'id': run_id, 'exists': False, 'start': None, 'checkpoints': [], 'files': []}
-    in_progress, reported, chronological = None, [], []
+    run = {'id': run_id, 'exists': False, 'start': None, 'checkpoints': [], 'files': [],
+           'unloggedSteps': [], 'unreadableLines': 0, 'staleMinutes': None}
+    in_progress, reported, chronological, log_time = None, [], [], None
     last_change = [_mtime(root / chosen['path']) if chosen else None, _mtime(spec_path) if spec_path else None]
     directory = run_dir(root, run_id)
     if directory is not None:
@@ -2557,12 +2722,19 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         run['files'] = sorted(rel for rel in (f'{RUNS_DIR}/{run_id}/{item.name}' for item in directory.glob('*.md'))
                               if resolve_doc(root, rel))
         checkpoints = directory / 'checkpoints.md'
+        log_text = None
         if checkpoints.is_file() and not checkpoints.is_symlink():
-            start, chronological = parse_checkpoints(read_masked(checkpoints))
+            try:
+                log_text, log_time = read_masked(checkpoints), _mtime(checkpoints)
+            except OSError:   # a log that cannot be read counts as no log
+                pass
+        if log_text is not None:
+            start, chronological = parse_checkpoints(log_text)
             run['start'] = start
             run['checkpoints'] = list(reversed(chronological))
-            last_change.append(_mtime(checkpoints))
-            run['lastReportAt'] = _iso(_mtime(checkpoints))
+            run['unreadableLines'] = len(unread_checkpoint_lines(log_text))
+            last_change.append(log_time)
+            run['lastReportAt'] = _iso(log_time)
             warnings = checkpoint_warnings(chronological)
             if warnings:
                 run['parseWarnings'] = warnings
@@ -2574,6 +2746,20 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
                     in_progress = ids
                     run['inProgressFrom'] = item['time']
                     break
+    records = run_records(root, run_id)
+    newest = newest_record(records)
+    last_change.append(newest)
+    if newest is not None and log_time is not None:
+        minutes = int((newest - log_time) // 60)
+        run['staleMinutes'] = minutes if minutes > SILENCE_MIN else None
+    steps = [step for phase in phases for step in phase['steps']]
+    run['unloggedSteps'] = list(dict.fromkeys(step['id'] for step in steps
+                                              if step['done'] and step['id'] in records and step['id'] not in reported))
+    planned = {step['id'] for step in steps}
+    in_progress, reported = apply_records({sid: found for sid, found in records.items() if sid in planned}, log_time,
+                                          in_progress, reported)
+    # the last report of any kind: the log or a record
+    active_at = _record_iso(max((at for at in (log_time, newest) if at is not None), default=None))
     start_dt = parse_iso(run['start'])
     run['startIso'] = start_dt.isoformat() if start_dt else None
 
@@ -2614,7 +2800,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         'project': {'name': root.name, 'path': posix(root), 'worktree': read_worktree(root)},
         'generatedAt': datetime.now().astimezone().isoformat(timespec='seconds'),
         'version': version,
-        'lastUpdate': _iso(max((stamp for stamp in last_change if stamp), default=None)),
+        'lastUpdate': _record_iso(max((stamp for stamp in last_change if stamp), default=None)),
         'git': git_info,
         'plans': [{key: value for key, value in row.items() if key not in PLAN_ROW_INTERNAL} for row in plans],
         'planAuto': auto,
@@ -2628,8 +2814,8 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         'waiting': waiting,
         'eta': build_eta(run['start'], chronological, plan_info['status'] if plan_info else None, timing),
         # Report silence: the consumer counts the minutes (no events arrive when nothing changes).
-        'silence': ({'since': run.get('lastReportAt'), 'thresholdMin': SILENCE_MIN}
-                    if plan_info and plan_info.get('status') == 'in_progress' and run.get('lastReportAt')
+        'silence': ({'since': active_at, 'thresholdMin': SILENCE_MIN}
+                    if plan_info and plan_info.get('status') == 'in_progress' and active_at
                     and not any(item.get('source') in ('checkpoint', 'expert') for item in waiting) else None),
         'approvals': approvals_state(root, spec, plan_info, delivery_state, run_id, git_info['headFull'],
                                      run_approvals(root, run_id), waiting, approvals,
@@ -2829,16 +3015,17 @@ def build_metrics(root, run_id, plan=None):
 # --------------------------------------------------------------------------- CLI
 
 def _cmd_show(args):
-    manifest_for_mask = {}
-    try:
-        root, manifest = read_project(args.path)
-        manifest_for_mask = manifest
-        lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
-        report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
-    return code
+    with secrets_scope():   # one command that ends; the server calls `build_status` and `finalize_show` itself and reads the environment fresh
+        manifest_for_mask = {}
+        try:
+            root, manifest = read_project(args.path)
+            manifest_for_mask = manifest
+            lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
+            report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
+        print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
+        return code
 
 
 def _cmd_metrics(args):
@@ -2865,8 +3052,8 @@ def _cmd_url(args):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser('dashboard', help='Project status page (JSON contract schema 1, docs/dashboard-contract.md)',
-                                   description='Project status page: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
+    parser = subparsers.add_parser('dashboard', help='Cockpit of the project (JSON contract schema 1, docs/dashboard-contract.md)',
+                                   description='Cockpit of the project: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
                                                'or choose the worktrees that have a tab (attach, detach).')
     actions = parser.add_subparsers(dest='dashboard_action', required=True)
     show = actions.add_parser('show', help='Print the dashboard JSON of a project (read-only)',
@@ -2882,8 +3069,8 @@ def register(subparsers):
     metrics.add_argument('run_id', metavar='run-id', help='run id (directory .skillsync/runs/<run-id>)')
     metrics.add_argument('--plan', help='plan relative to the project (default: the plan with "Przebieg: <run-id>")')
     metrics.set_defaults(func=_cmd_metrics)
-    serve = actions.add_parser('serve', help='Serve the live status page of a project (foreground; Ctrl+C stops)',
-                              description='Serve the live status page of a project in the foreground until Ctrl+C or SIGTERM. Consents given on the page write approval files of the project.')
+    serve = actions.add_parser('serve', help='Serve the live Cockpit of a project (foreground; Ctrl+C stops)',
+                              description='Serve the live Cockpit of a project in the foreground until Ctrl+C or SIGTERM. Consents given on the page write approval files of the project.')
     serve.add_argument('path', nargs='?', default='.', help='Project path (default: .)')
     add_layer_argument(serve)
     serve.add_argument('--plan', help='plan relative to the project (default: chosen automatically, switchable on the page)')
@@ -2915,7 +3102,7 @@ def register(subparsers):
                        help='address or network of a trusted proxy (repeatable, or comma separated); used with --trust-proxy')
     serve.add_argument('--secure-cookies', action='store_true', help='mark the session cookie Secure (behind TLS)')
     serve.add_argument('--public-url', default=None, metavar='URL',
-                       help='origin of the status page as browsers see it, scheme://host[:port] (behind a proxy); its host name is also accepted as Host')
+                       help='origin of the Cockpit as browsers see it, scheme://host[:port] (behind a proxy); its host name is also accepted as Host')
     serve.add_argument('--prototype-url', default=None, metavar='URL', help='origin of the prototypes, scheme://host[:port] (the target of the session handover)')
     serve.add_argument('--prototype-port', type=int, default=None,
                        help='port of the origin of the prototypes, the second socket of this server (default: the port of the page + 2 (--port, --read-port, '
@@ -2925,8 +3112,8 @@ def register(subparsers):
     serve.add_argument('--page-port', type=int, default=None, metavar='N',
                        help=f'port of the one socket of the default mode (range {PORT_MIN}-{PORT_MAX}, default 5140); not with --port, --read-port, --approve-port')
     serve.add_argument('--single-origin', action='store_true',
-                       help='serve the prototypes on the origin of the page (opt-in, no isolation): consents from the page are off, accounts with approver '
-                            'cannot sign in, a red banner stays on the page; not with --allow-remote-approvals, --prototype-port, --prototype-url')
+                       help='serve the prototypes on the origin of the page (opt-in, no isolation): consents from the page are off and no session has the approver '
+                            'rights (accounts with approver can still sign in; prototype scripts can capture the password), a red banner stays on the page; not with --allow-remote-approvals, --prototype-port, --prototype-url')
     serve.add_argument('--host', default=None,
                        help='listen address: with --port N (single-port mode, default 127.0.0.1; other devices also need --approve-host or --read-host); '
                             'with --read-port it moves the READ socket only (consents: --approve-bind). Without any port flag it is refused (see --read-bind)')

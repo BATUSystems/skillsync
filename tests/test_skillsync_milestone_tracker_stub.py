@@ -27,7 +27,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow.common import load_layer_project, workflow_config  # noqa: E402
+from skillsync_workflow.common import workflow_config  # noqa: E402
+from skillsync_workflow.project_context import load_layer_project  # noqa: E402
 from layers_helpers import OS_CAN_SYMLINK, LayersCase, commit_file, git  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 import test_skillsync_milestone_check as base  # noqa: E402

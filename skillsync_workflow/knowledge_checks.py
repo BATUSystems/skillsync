@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import yaml
 
 from . import knowledge_budget
-from .common import matches_any
+from .common import load_yaml, matches_any
 from .filestate import run_git
 
 LISTED_ITEMS = 5
@@ -236,7 +236,7 @@ def _frontmatter(path):
         content = Path(path).read_text(encoding='utf-8')
         if not content.startswith('---\n'):
             return None
-        metadata = yaml.safe_load(content.split('---', 2)[1])
+        metadata = load_yaml(content.split('---', 2)[1])
     except (OSError, ValueError, TypeError, IndexError, RecursionError, yaml.YAMLError):
         return None
     return metadata if isinstance(metadata, dict) else None
