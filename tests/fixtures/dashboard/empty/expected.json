@@ -205,8 +205,11 @@
     "exists": false,
     "files": [],
     "id": null,
+    "staleMinutes": null,
     "start": null,
-    "startIso": null
+    "startIso": null,
+    "unloggedSteps": [],
+    "unreadableLines": 0
   },
   "schema": 1,
   "session": {

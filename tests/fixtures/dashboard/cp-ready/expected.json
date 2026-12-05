@@ -391,8 +391,11 @@
     "id": "2026-01-12-demo-release",
     "inProgressFrom": "09:40",
     "lastReportAt": "2026-01-11T10:00:00+00:00",
+    "staleMinutes": null,
     "start": "2026-01-12T09:00:00Z",
-    "startIso": "2026-01-12T09:00:00+00:00"
+    "startIso": "2026-01-12T09:00:00+00:00",
+    "unloggedSteps": [],
+    "unreadableLines": 0
   },
   "schema": 1,
   "session": {

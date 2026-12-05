@@ -19,6 +19,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   required, and `skillsync` does not use the module; installing and running it does not change.
 - **Package map and import graph** (CORE-2600-M0A): `scripts/packages.yaml` assigns every module of `skillsync_workflow` to one logical package, and `scripts/import_graph.py` reports the import edges between them, including lazy imports (`lazy_module`, `importlib.import_module` with a name written in the call), the upward edges between packages, the largest strongly connected component and the knowledge each package routes to. The script reads the sources with `ast` and does not import them; it is developer tooling only, so the CLI, its formats and its exit codes are unchanged. CI runs it in a separate `boundaries` job that uploads the `import-graph` artifact; the job is not a required check. The map is tested in `GUARDS`: a module in no package or in two fails the test.
 - **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
+- **Status page data: where the log and the records disagree.** `run` of the status JSON always has `unloggedSteps` (checked steps with a
+  checkpoint record that no `zrobione:`/`done:` line names), `unreadableLines` (lines of `checkpoints.md` that are not read) and
+  `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page does not
+  show them yet.
 
 ### Changed
 
@@ -39,6 +43,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Stop running services before updating:** stop `skillsync-ctl` (watch), `skillsync dashboard serve` and `skillsync prototype serve`
   before installing this version, and start them again afterwards. A process that keeps the old modules in memory can mix them with the
   new ones (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.5.0 → 2.6.0").
+- **Status page: progress and activity from checkpoint records.** The records `.skillsync/runs/<run-id>.json` and `<run-id>.<n>.json` are
+  read, also without a run directory: a step whose newest record is `PASS` and is not checked is shown as reported, a newer `FAIL` or
+  `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the
+  records. A reported step is no longer taken as the default active step, so the progress bar does not count it twice. A
+  `checkpoints.md` that cannot be read counts as missing instead of failing the page.
 
 ### Fixed
 
