@@ -19,9 +19,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Status page: sessions no longer expire with time.** The idle limit and the maximum age are gone for sessions of the status page, the
   `approver` ones included; a session ends on logout, password change, account removal or `skillsync prototype user logout`. Sessions of
   `prototype serve` and of `dashboard serve --single-origin` keep the former limits.
-- **Status page: a password may be one character long**, also for an account with `approver` (it was at least 10, and 14 for
-  `approver`).
-- **Status page: renderer contract for hosts.** A host with its own CSS has to take the rules for the new classes and ids: `.skip-link`, `.meta-toggle` (`#metaMore`), `[data-more]` with `.meta.is-open`, `.side-more` (`#sideMore`), `.is-first`, `.is-all`, `.is-narrow-only`, `details.fold-more[data-fold]` (`.progress-more`, `.wait-more`) and `.phase-h`. New catalogue keys: `ui.meta.more`, `ui.plan.menuAria`, `ui.progress.help`, `ui.side.showAll`, `ui.side.showLess`, `ui.skip`, `ui.wait.more`. The list is in the `dashboard` skill.
+- **Accounts of the status page and of prototypes: a password may be one character long**, also for an account with `approver`
+  (it was at least 10, and 14 for `approver`). It applies to the status page, `prototype serve` and `skillsync prototype user`,
+  which share the users file.
+- **Status page: renderer contract for hosts.** A host that copies the assets takes the new `dashboard-render.js` and `app.css`.
+  A host with its own CSS has to take all the changed rules of `app.css`, because the layout is new (`.layout`, `.side`, `.stagebar`,
+  `.step-row` and others), among them the rules for: `.skip-link`, `.meta-toggle` (`#metaMore`), `[data-more]` with `.meta.is-open`, `.side-more` (`#sideMore`), `.is-first`, `.is-all`, `.is-narrow-only`, `details.fold-more[data-fold]` (`.progress-more`, `.wait-more`) and `.phase-h`. The classes and the fixed ids are described in the `dashboard` skill. A host with its own catalogue adds the 38 new
+  `ui.*` keys (none was removed): compare `DashboardRenderer.defaultTexts` with the one of 2.6.0. A missing key shows the built-in
+  Polish text.
 - **Status page: no hover hints.** The hover hints and the "Pojęcia" (glossary) section are removed from the page. The same information stays in the visible text and in the documentation.
 
 ### Added
