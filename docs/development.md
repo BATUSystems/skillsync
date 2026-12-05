@@ -16,7 +16,7 @@ Zasady udziału zewnętrznego (zgłoszenia, `leakcheck` przed PR): [CONTRIBUTING
 | `tools/claude-headless/` | wspólny rdzeń opakowań `claude` i zadania nieinteraktywne `claude -p` (audyt wydania, dryf dokumentacji), patrz „Zadania nieinteraktywne” |
 | `tools/claude-eval/` | opakowanie `plugin eval` Claude Code dla skilli biblioteki i przypadki eval (`evals/`), patrz „Eval zachowania skilli” |
 | `tools/d28/` | narzędzie pomocnicze do porównywania plików (podobieństwo rezydualne po odjęciu źródeł kontraktu), uruchamiane ręcznie |
-| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py`, `sync_proto_i18n.py` i `sync_proto_locks.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
+| `scripts/` | skrypty kontrolne i pomocnicze CI oraz wydań (`check_skips.py`, `check_release.py`, `check_wheel.py`, `check_core_en.py`, `merge_modules.py`, `ci_plan.py`, `ci_shards.py`, `platform_sensitive.py`, `smoke.sh`/`smoke.ps1`, `windows_shim_check.py`, generatory `sync_renderer_defaults.py`, `sync_proto_i18n.py` i `sync_proto_locks.py`, `record_loads.py`); `import_graph.py` i jego mapa pakietów `packages.yaml` (patrz „Granice pakietów”) |
 | `rust/` | opcjonalny moduł natywny `skillsync_native` (PyO3, maturin): osobny pakiet, pusty, produkt go nie importuje; patrz „Moduł natywny (`rust/`)” |
 | `library/` | warstwa `core`: skille, role, instrukcje i workflow rdzenia |
 | `layers/core-en/` | warstwa tłumaczenia `core-en` (angielskie przekłady biblioteki), patrz „Tłumaczenie biblioteki” |
@@ -147,20 +147,22 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
 `<ścieżka>: <przed> -> <po>` (`brak` = nie istniało; reszta jako `i N innych`), więc zaczynasz od nazwy pliku, nie od zrzutu słowników.
 
 - Porównywane są rozmiar i czas modyfikacji każdego pliku, a katalogi razem z nimi, z wyjątkami: pliki odświeżane przez `git` tylko do odczytu
-  (`FETCH_HEAD`, `.git/index`, `*.lock` w `.git`) i **metadane katalogów pod `composed`** (`cache/composed` na Windows) razem z potomkami:
+  (`FETCH_HEAD`, `.git/index`, `*.lock` i `gc.pid` w `.git`) i **metadane katalogów pod `composed`** (`cache/composed` na Windows) razem z potomkami:
   nowy i usunięty katalog oraz każdy plik w nich nadal są widoczne, sam czas i rozmiar katalogu nie.
 - W `.git` obserwowanych klonów pomijane są też: `worktrees/`, `objects/`, wpisy katalogów oraz refy i logi gałęzi (lokalnych i śledzących)
   wyciągniętych w dołączonych worktree, więc commit innej sesji w worktree warstwy nie czerwieni testu. `HEAD`, `config`, `packed-refs`,
   `hooks/`, pozostałe refy i logi oraz pliki warstwy są porównywane. Nie widać więc, gdy sam test na prawdziwym klonie doda worktree
-  (odłączony albo na nowej gałęzi bez śledzenia), zapisze ref gałęzi wyciągniętej w worktree, wykona `worktree prune` lub `lock` albo pisze
-  w `objects/`. Porażka nadal możliwa, gdy w trakcie testu worktree zostanie usunięty, dodany na istniejącej gałęzi, przełączony albo
-  odłączony (także rebase), oraz gdy `worktree add` lub `push -u` zmieni `config`.
+  (odłączony albo na nowej gałęzi bez śledzenia), zapisze ref gałęzi wyciągniętej w worktree, usunie lub przytnie (`prune`) worktree
+  z odłączonym `HEAD`, wykona `worktree lock` albo pisze w `objects/`. Porażka nadal możliwa, gdy w trakcie testu worktree z wyciągniętą
+  gałęzią zostanie usunięty lub przycięty, worktree zostanie dodany na istniejącej gałęzi, przełączony albo odłączony (także rebase),
+  gdy `worktree add` lub `push -u` zmieni `config` oraz przy każdej zmianie porównywanego pliku (np. nowy tag, `fetch` refa innej gałęzi).
 - Rejestr `composed/.projects.json` jest porównywany **tylko we wpisach projektów spod katalogu tymczasowego** (`tempfile.gettempdir()`
   z chwili importu, po `resolve`); plik tymczasowy rejestru (`.projects.json.tmp-*`) jest pomijany, zły JSON liczy się jako pusty rejestr.
+  Tak samo traktowany jest rejestr zestawów pochodnych `composed/.projects.lang.json`.
   Rejestr jest rozpoznawany po miejscu pod `REAL_STATE_DIRS`, nie przez `composed_root()`, bo cleanup biegnie przy podstawionym środowisku.
 - Powód: `skillsync link` dowolnej innej sesji przepisuje rejestr i zmienia czas katalogu `composed`, co nie jest wyciekiem testu.
 - Cena: kontrola nie wykryje przejściowego zapisu pliku w katalogu pod `composed` (utworzony i usunięty, zmienia tylko czas katalogu) ani testu,
-  który linkuje PRAWDZIWY projekt spoza katalogu tymczasowego (zmiana jego wpisu w rejestrze). Nie wykryje też usunięcia i odtworzenia pustego katalogu pod `composed`. Zapisy poza `composed` i każdy plik (z wyjątkiem pliku rejestru i `.projects.json.tmp-*`) są wykrywane.
+  który linkuje PRAWDZIWY projekt spoza katalogu tymczasowego (zmiana jego wpisu w rejestrze). Nie wykryje też usunięcia i odtworzenia pustego katalogu pod `composed`. Pozostałe zapisy plików są wykrywane, poza wyjątkami opisanymi w tej sekcji.
 - **Serwer spoza biegu testów (tylko Linux).** Rekord `dashboard/<skrót>-<port>.json` wypada z porównania, gdy jednocześnie: proces z `pid`
   żyje i nie jest testem ani jego potomkiem (łańcuch PPID w `/proc`), ma czytelne, niepuste środowisko bez znacznika `SKILLSYNC_TEST_RUN`
   (ustawia go import `layers_helpers`, a dziedziczy go też serwer odłączony od testu) i serwuje `root` spoza katalogu tymczasowego.
@@ -198,7 +200,8 @@ literał komunikatu (min. 12 znaków i spacja, więc identyfikatory, ścieżki i
 fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zmiana plików, z których `link` generuje artefakty (`ARTEFACT_SOURCES`: generator `cli.py`, `layers.py`, `guardhook.py`, `common.py`, `selfcmd.py`, `fsutil.py`, `pathfmt.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks|instructions|skills|agents`) dobiera testy, które uruchamiają `link` podprocesem i porównują jego wynik (`ARTEFACT_TESTS`: baseline w `layers_equivalence`, śledzone linki w `worktree_links`), bo nie nazywają żadnego pliku produktu; zmiana silnika prototypów (`library/skills/prototype/assets/repo/prototype.js`) albo jego kopii w `tests/fixtures/prototype/engine-v2/` dobiera `test_skillsync_prototype_engine` (reguła `engine`), który porównuje kopię ze źródłem tylko przy ustawionym `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` (bez niego test świeżości się pomija), więc przy takim wyborze skrypt ostrzega na stderr; zmiana pliku skilla biblioteki albo jego przekładu (`SKILL_SOURCES`: `library/skills/`, `layers/core-en/skills/`) dobiera `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` i `test_skillsync_core_en` (`SKILL_TESTS`, reguła `skills`), bo przeglądają wszystkie skille, częściowo po zamkniętych listach, i nie nazywają zmienionego pliku; stały zestaw strażników (`GUARDS` w skrypcie). Przykład uruchomienia:
 `python3 -m unittest $(python3 scripts/merge_modules.py --base <baza> --head <sha> --names)`. Analiza czyta drzewo robocze, więc checkout musi być `--head` (inaczej kod 2); diff liczony od merge-base. Usunięty lub przemianowany moduł produktu wybiera testy, które go importują albo nazywają. Zmiany samych dokumentów (`docs/`, `CHANGELOG.md`) wybierają tylko strażników, bo nie mają odwzorowania na moduły; ich treści pilnują strażnicy dokumentacji z `GUARDS`. Zestaw to dolna granica, nie zastępuje pełnego
 biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie). Szeroko
-importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
+importowany moduł (`cli.py`, `common.py`) daje szeroki zestaw, co jest zamierzone. Regułę `import` zawęża mapa z biegów testów
+(„Mapa ładowanych modułów” niżej). Wyjątki zawężające: zmiana `skillsync_workflow/__init__.py` ograniczona do wierszy `__version__` (podniesienie wersji) nie uruchamia reguły `import`, tylko wybiera testy wspominające `__version__` (reguła `version`); fikstura jest dobierana nazwą pliku, dwoma ostatnimi składnikami ścieżki (`docs/releases.md`) albo nazwą katalogu, o ile nie jest ogólna (`GENERIC_DIRS`: `docs`, `fixtures`, `data`, `expected`...).
 
 ### Granice pakietów (`scripts/import_graph.py`, `scripts/packages.yaml`)
 
@@ -332,6 +335,63 @@ Kopia `prototype_server.py` działa samodzielnie tylko z pustym `__package__` (s
 innego pakietu albo uruchomiona przez `python -m <pakiet>.prototype_server` wymaga obok modułu `locks`; bez niego import pada
 (celowo bez `try`, żeby nie powstała druga hierarchia wyjątków).
 
+### Mapa ładowanych modułów (zawężanie reguły `import`)
+
+Reguła `import` czyta importy statyczne, także te w funkcjach, więc zmiana jednego modułu potrafi wybrać testy, które nigdy go nie ładują.
+`tests/runtime-map.json` zapisuje, które moduły `skillsync_workflow` **naprawdę załadował** każdy moduł testów, który przeszedł nagranie. `merge_modules.py`
+usuwa na jej podstawie test wybrany **wyłącznie** przez `import`, gdy ani jego wpis, ani nic osiągalnego przez krawędzie importu dodane po
+nagraniu nie zawiera zmienionego modułu. Pozostałe reguły i `GUARDS` działają bez zmian, a brak albo wątpliwość w danych zostawia test.
+
+- Mapa zawęża tylko dla systemów z jej pola `systems`. Domyślnie liczy się system, na którym działa skrypt; dobór pod zdalny bieg na innym
+  systemie podaje `--system linux|windows|darwin`, a dla systemu spoza mapy nic nie odpada (`system-not-mapped`).
+- `--no-map` daje dobór bez mapy. `--json` pokazuje w `narrowed` każdy rozważany test i pierwszy powód, który go zatrzymał albo usunął; kody
+  powodów i ich warunki opisuje docstring `scripts/merge_modules.py`.
+- Nic nie jest zawężane m.in. wtedy, gdy zakres zmienia samą mapę albo moduł produktu, którego mapa nie zna (nowy lub przeniesiony), a test
+  zostaje, gdy on sam albo jego pomocnik różni się od wersji z nagrania, gdy sięga zmienionego pliku spoza pakietu albo czyta źródła produktu.
+- W CI (poziom `selected`) komórki systemów z mapy biegną na liście zawężonej, pozostałe na pełnej. Listy transz
+  `platform_sensitive.py` nie korzystają z mapy. Zmiana `tests/runtime-map.json` w PR wymusza poziom `release`.
+- **Czego nagranie nie widzi:** innego interpretera (kopia, zainstalowane koło, `-S`), pliku ładowanego po ścieżce
+  (`spec_from_file_location`, skrypt uruchomiony wprost), kodu zależnego od innego Pythona albo trybu linków niż w nagraniu oraz importu
+  leniwego, który moduł już miał, a zaczął wykonywać dopiero po nagraniu. Siecią są tiery `release` i `full` oraz odświeżanie przy wydaniu.
+
+#### Nagranie i odświeżenie przy wydaniu
+
+Mapę zmienia tylko krok wydania (albo osobna paczka), nigdy zwykła zmiana funkcji: inaczej to stałe konflikty na dużym pliku.
+
+1. Na każdym systemie, który ma zawężać, z tym samym czystym commitem i środowiskiem jak do pełnego biegu (biblioteka testowa z checkoutu,
+   Node, przeglądarka): `python3 scripts/record_loads.py run --repo . --out <katalog poza repo> [--shard i/n]`. Trwa mniej więcej tyle, co
+   pełny zestaw; przerwany bieg wznawia ponowne uruchomienie z tym samym `--out`.
+2. Scal wszystkie nagrania (katalogi z innych maszyn skopiuj): `python3 scripts/record_loads.py merge --repo . --output tests/runtime-map.json
+   <out-1> <out-2> …`. Wpis dostaje tylko moduł, który ma wynik z każdego nagranego systemu i w żadnym nagraniu nie skończył się
+   timeoutem ani kodem innym niż 0, nie zgubił śladów i daje się sparsować. `merge` nie sprawdza kompletności: niepełne nagranie i tak
+   dopisuje system do `systems`, a brakujące moduły nie są dla nikogo zawężane, więc scalaj pełne nagrania.
+3. Usuń z `tests` mapy wpisy modułów, których testy pominięto z braku narzędzia na maszynie nagrania (`skipped=` w `<out>/logs/`; powód
+   pokaże `python -m unittest -v` tego modułu). `merge` tego nie robi, a pominięty test niczego nie załadował. Pominięcie systemowe, które
+   inny system z `systems` wykonuje, wpisu nie usuwa. Zapis pliku zostaje taki sam (`ensure_ascii=False, indent=1, sort_keys=True`,
+   końcowa nowa linia, końce LF).
+4. Porównaj starą mapę z nową względem poprzedniego tagu; każdą wypisaną linię wpisz do „Wyniku” wydania jako ślad możliwego pominięcia
+   przed scaleniem (test ładuje dziś zmieniony moduł, którego poprzednie nagranie u niego nie widziało):
+
+   ```bash
+   git show <poprzedni tag>:tests/runtime-map.json > /tmp/runtime-map.old.json
+   python3 - /tmp/runtime-map.old.json tests/runtime-map.json <poprzedni tag> <<'EOF'
+   import json, subprocess, sys
+   old, new = (json.load(open(path, encoding='utf-8'))['tests'] for path in sys.argv[1:3])
+   files = subprocess.run(['git', 'diff', '--name-only', sys.argv[3] + '...HEAD', '--', 'skillsync_workflow'],
+                          capture_output=True, text=True, check=True).stdout.split()
+   changed = {name[:-3].replace('/', '.').removesuffix('.__init__') for name in files if name.endswith('.py')}
+   for test in sorted(set(old) & set(new)):
+       hit = (set(new[test]['loads']) - set(old[test]['loads'])) & changed
+       if hit:
+           print(test, ', '.join(sorted(hit)))
+   EOF
+   ```
+
+   Przykład linii wyjścia (test, potem zmienione moduły, których poprzednia mapa u niego nie miała):
+   `tests.test_skillsync_status skillsync_workflow.dashboard, skillsync_workflow.runs`. Brak wyjścia = nic do wpisania. Skrypt porównuje tylko testy obecne w obu mapach
+   i nie pokaże zmiany samego `skillsync_workflow/__init__.py` (mapa nie zapisuje korzenia pakietu). Przy pierwszym
+   wydaniu z mapą nie ma starej wersji, więc ten punkt odpada.
+
 ### Pomiary w dokumentacji
 
 Tabela, która mówi „zmierzone”, ma kolumnę „Pomiar” z odesłaniem do zapisu w `docs/measurements/<id>.md` (pola: Data, System, Wersja,
@@ -345,7 +405,7 @@ kod wyjścia 0; 2 tylko przy błędzie wejścia), gdy zmiana dotyka kodu zależn
 (`signal.SIG*`, `CTRL_*_EVENT`, `os.killpg`, `start_new_session`), `ctypes`/`windll`, symlinki i `core.symlinks`, `rmtree`/usuwanie plików,
 końce linii (`\r\n`, `newline=`, `splitlines`, `file_lines`), ścieżki z backslashem, opcje gniazd `SO_*` oraz `<katalog tmp> / <zmienna>` w
 testach. Dla każdej kategorii podaje systemy, z których potrzebny jest dowód (windows/macos/linux), a na końcu moduły testowe do transzy
-(ten sam zestaw co `merge_modules.py`). Dopasowanie jest tekstowe (docstringi pomijane po obu stronach diffu; usunięty plik jest skanowany po stronie usuniętej): to wskazówka, gdzie spojrzeć, nie wynik. Przed pushem
+(zestaw `merge_modules.py` bez zawężania mapą). Dopasowanie jest tekstowe (docstringi pomijane po obu stronach diffu; usunięty plik jest skanowany po stronie usuniętej): to wskazówka, gdzie spojrzeć, nie wynik. Przed pushem
 uruchom skrypt na swojej gałęzi i zdecyduj, które systemy sprawdzasz lokalnie, a które zostają dla CI; brak dowodu z systemu wpisz do „Wynik”
 planu jako NOT_RUN.
 
@@ -459,8 +519,8 @@ Workflow `ci` (`.github/workflows/ci.yml`) ma zadania:
 | Poziom | Kiedy | Co biegnie |
 |---|---|---|
 | `full` | push do `main`, harmonogram (nocny, 02:17 UTC), `workflow_dispatch` | wszystkie moduły, 17 komórek (ubuntu 4, windows 3, macos 2 shardy) |
-| `release` | PR z gałęzi `release/*`, PR z etykietą `ci:full`, PR zmieniający rdzeń generatora (`cli.py`, `layers.py`, `guardhook.py`, `library/hooks/`), `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `scripts/merge_modules.py`, `scripts/ci_*.py`, `pyproject.toml`; nieznany diff | wszystkie moduły, 10 komórek: Python 3.11 i najwyższy wspierany na systemie (ubuntu 3.14, macos i windows 3.13), oba tryby tam, gdzie istnieją; te same shardy |
-| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 symlink, windows 3.12 copy; powyżej 120 modułów 2 shardy. Analiza widzi tylko pliki Pythona i fikstury w `tests/`, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
+| `release` | PR z gałęzi `release/*`, PR z etykietą `ci:full`, PR zmieniający rdzeń generatora (`cli.py`, `layers.py`, `guardhook.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks/`), `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `tests/runtime-map.json`, `scripts/merge_modules.py`, `scripts/ci_*.py`, `pyproject.toml`; nieznany diff | wszystkie moduły, 10 komórek: Python 3.11 i najwyższy wspierany na systemie (ubuntu 3.14, macos i windows 3.13), oba tryby tam, gdzie istnieją; te same shardy |
+| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników; komórki systemów z mapy ładowanych modułów dostają listę zawężoną, pozostałe pełną) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 symlink, windows 3.12 copy; powyżej 120 modułów 2 shardy. Analiza widzi tylko pliki Pythona i fikstury w `tests/`, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
 | `docs` | PR zmieniający wyłącznie pliki `*.md` w katalogu głównym i pod `docs/` (bez `docs/examples/`, bez innych typów plików) | zestaw strażników, oba testy frontmatter (`lessons_frontmatter`, `domain_frontmatter`) i testy, które w tekście nazywają zmieniony dokument (ścieżką, samą nazwą pliku w cudzysłowie) albo jego katalog (`docs/lessons`, `docs/domain`: testy iterują po katalogu); ubuntu 3.11, jedna komórka. `library/**/*.md` to NIE `docs`: testy czytają teksty skilli dosłownie, a `link` generuje z nich artefakty, więc to `release`. `docs/examples/**` (warstwa testowa przeglądana po katalogu): Markdown to `selected`, inne pliki `release` |
 
 Shardy zależą od systemu, bo darmowa organizacja ma około 20 równoległych jobów, w tym około 5 macOS: czas jobu to czas zestawu przez liczbę shardów plus ok. 8 minut przygotowania (zestaw: Ubuntu 60-80, macOS 80-90, Windows 120-150 min), a każdy dodatkowy shard macOS wydłuża kolejkę do pięciu slotów (`SHARDS_BY_OS` w `scripts/ci_plan.py`). Pełna macierz zostaje na `main`, w nocy i po ręcznym starcie.

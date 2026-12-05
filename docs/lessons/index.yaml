@@ -452,3 +452,7 @@ lessons:
     title: "Przenosiny modułu do podpakietu: płaski glob ślepnie, narzędzia statyczne nie widzą aliasu, a alias ładuje cel w find_spec"
     tags: [skillsync, python, imports, packages, refactor, tests, threads]
     paths: ['skillsync_workflow/__init__.py', 'skillsync_workflow/testing/**', 'scripts/packages.yaml', 'scripts/import_graph.py', 'scripts/merge_modules.py', 'tests/package_sources.py', 'tests/test_skillsync_testing_aliases.py']
+  - path: mapa-ladowan-zysk-i-slepe-plamy.md
+    title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
+    tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
+    paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
