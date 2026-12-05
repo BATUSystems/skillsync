@@ -20,6 +20,9 @@ Parallelism needs **independent dependencies, files and resources**, not just di
   and the assignment for a subagent forbids it outright when there is no grant.
 - Do not change files covered by a verification in progress. Pause writes during the final
   tests and review; a change of the tested state requires a refreshed result.
+- An installation also changes the tested state: while an assigned or someone else's test run or measurement is going on a machine, do
+  not switch, install or update there the skillsync tools and layers the run may read. Before installing, check the leases and the
+  processes; when a run is going, wait for its end or agree the time with whoever assigns the resources.
 - Settle the order of migrations and the backend/frontend contract before a parallel implementation.
 - Several working **sessions** with a dispatcher (not the subagents of one session): resource leases,
   PUSH SLOT, assigning identifiers (e.g. SEC-*, ADR, E2E scenarios) only by
