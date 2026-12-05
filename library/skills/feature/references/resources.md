@@ -20,6 +20,9 @@ Równoległość wymaga **niezależnych zależności, plików i zasobów**, nie 
   a zlecenie dla podumysłu wprost go zakazuje, gdy przydziału nie ma.
 - Nie zmieniaj plików objętych trwającą weryfikacją. Wstrzymaj zapisy na czas końcowych
   testów i review; zmiana testowanego stanu wymaga odświeżenia wyniku.
+- Instalacja też zmienia testowany stan: dopóki na maszynie trwa przydzielony albo cudzy bieg testów lub pomiar, nie przełączaj,
+  nie instaluj ani nie aktualizuj tam narzędzi i warstw skillsync, które bieg może czytać. Przed instalacją sprawdź przydziały
+  i procesy; gdy bieg trwa, poczekaj na jego koniec albo uzgodnij termin z tym, kto przydziela zasoby.
 - Kolejność migracji oraz kontrakt backend/frontend ustal przed równoległą implementacją.
 - Kilka **sesji** roboczych z dyspozytorem (nie podagentów jednej sesji): dzierżawy zasobów,
   PUSH SLOT, nadawanie identyfikatorów (np. SEC-*, ADR, scenariusze E2E) wyłącznie przez

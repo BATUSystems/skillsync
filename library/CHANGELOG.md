@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Skills `workflow` (release) and `feature` (resources), PL and EN:** after a merge or rebase, compare changelog sections with the source branch; do not install or update skillsync tools and layers on a machine while a test run or measurement is going there.
+- **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).
+
 ## [2.7.0] - 2026-12-05
 
 ### Breaking

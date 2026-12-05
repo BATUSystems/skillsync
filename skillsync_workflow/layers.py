@@ -944,12 +944,18 @@ def main_worktree(path):
     worktree, a subfolder, a bare repository, no repository) asks git at every call."""
     if _plain_checkout(path):
         return None
-    common = _git_text(path, 'rev-parse', '--git-common-dir')
-    own = _git_text(path, 'rev-parse', '--git-dir')
-    if not common or not own or common.returncode or own.returncode:
+    both = _git_text(path, 'rev-parse', '--git-common-dir', '--git-dir')
+    if not both or both.returncode:
         return None
-    common_dir = (Path(path) / common.stdout.strip()).resolve()
-    own_dir = (Path(path) / own.stdout.strip()).resolve()
+    answers = both.stdout.splitlines()
+    if len(answers) != 2:   # a line end inside a path: ask for each alone
+        common = _git_text(path, 'rev-parse', '--git-common-dir')
+        own = _git_text(path, 'rev-parse', '--git-dir')
+        if not common or not own or common.returncode or own.returncode:
+            return None
+        answers = [common.stdout, own.stdout]
+    common_dir = (Path(path) / answers[0].strip()).resolve()
+    own_dir = (Path(path) / answers[1].strip()).resolve()
     if common_dir == own_dir:
         return None
     return common_dir.parent if common_dir.name == '.git' else common_dir

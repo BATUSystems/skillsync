@@ -472,3 +472,7 @@ lessons:
     title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
     tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]
     paths: ['skillsync_workflow/common.py', 'skillsync_workflow/dashboard_listen.py', 'tests/test_skillsync_load_yaml.py']
+  - path: nazwa-po-ls-files-to-pathspec.md
+    title: "Argument `git ls-files -- <nazwa>` to pathspec, nie nazwa: odpowiedź może dotyczyć innego wpisu indeksu"
+    tags: [skillsync, git, pathspec, link, removal]
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_link_check.py']

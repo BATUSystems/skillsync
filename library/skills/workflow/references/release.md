@@ -16,6 +16,9 @@ nie bazę; oddanie na bazę wymaga `CP <gałąź>` albo linii `Oddanie:` w plani
    opis dla czytelnika wydania, nie dla autora kodu). Wpis trafia do sekcji „Unreleased”/„Do wydania”,
    dopóki wersja nie jest potwierdzona. Bez wpisu (albo uzasadnionego „nie dotyczy”) zmiana nie jest `done`;
    reviewer sprawdza to jak kod.
+   Po scaleniu albo rebase porównaj sekcje każdego changeloga z gałęzią źródłową, także gdy nie było konfliktu: po wydaniu wersji
+   automatyczne scalenie potrafi przenieść nowe wpisy do już wydanej sekcji. Wpisy zmiany stoją w sekcji jeszcze niewydanej,
+   a sekcje wydanych wersji są takie jak na gałęzi źródłowej.
 3. **Wersja — zawsze zaproponuj i zapytaj.** Przedstaw: aktualną wersję (ze źródła i pliku:linii),
    proponowaną nową z uzasadnieniem (poprawka błędu → patch; nowa funkcja zgodna wstecz → minor;
    zmiana łamiąca kontrakt/dane → major; wyjątki według schematu projektu), listę plików, które
