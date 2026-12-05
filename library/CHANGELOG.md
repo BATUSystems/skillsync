@@ -6,7 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Breaking
 
-- **Skill `dashboard` (assets of the status page), for hosts that copy the assets or style the renderer with their own CSS:** copy the
+- **Skill `dashboard` (assets of the Cockpit), for hosts that copy the assets or style the renderer with their own CSS:** copy the
   new `dashboard-render.js`, `app.css`, `descriptions.json` and `descriptions.en.json`; with your own CSS take all the changed rules of
   `app.css` (the classes and ids are described in `skills/dashboard/SKILL.md`); with your own catalogue add the new `ui.*` keys of
   `defaultTexts`. The renderer draws no hover hints and no glossary any more. A
@@ -14,9 +14,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
-- **Skill `dashboard`, PL and EN:** the status page is called Kokpit in Polish and Cockpit in English and has a new layout; the skill
+- **Skill `dashboard`, PL and EN:** the page of `skillsync dashboard` is called Kokpit in Polish and Cockpit in English and has a new layout; the skill
   describes the layout, the renderer contract for hosts and the option `skipUnchanged`.
-- **Skills `dashboard` and `prototype`, PL and EN:** sessions of the status page do not expire with time, and a new password only has
+- **Skills `dashboard` and `prototype`, PL and EN:** sessions of the Cockpit do not expire with time, and a new password only has
   to be non-empty and different from the current one; the texts of the password forms of the prototype pages say so. An existing prototype
   gets these texts with `skillsync prototype migrate <project> <slug>`.
 - **Skills `workflow` (`references/test-run.md`), `feature` (`references/measurement.md`) and `skillsync` (`SKILL.md`), PL and EN:** `test-run` accepts `--manifest <file>`, so the workaround for a project without a manifest in the working directory is left only for `dashboard metrics`; the warning `tests-gate-not-applied` of `checkpoint` is described. They need the generator of this release.
