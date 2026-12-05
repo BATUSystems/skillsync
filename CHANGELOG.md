@@ -59,6 +59,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   plans in progress, the lines that are still not read (`checkpoint-line-unreadable`, not blocking). Dates are not used: a log
   over several days is still counted by the time of day. Lines that were ignored before now count, so
   `plan-fresh` may report a step that was reported done and never checked.
+- **Status page: a replaced file is no longer answered from memory.** A running server kept the rows of plans and specs, the
+  checkpoint records and the rows of "History" by path, modification time and size. A file replaced or rewritten with the same size
+  and a restored modification time (for example by `cp -p`, `rsync -a` or an archive) kept its old title, status, step progress
+  and, in "History", its old sha. These rows are now also keyed on the file identity and change time, and a file written less than
+  2 seconds ago is read every time. On Windows an in-place rewrite that restores the modification time is still not noticed.
 
 ## [2.5.0] - 2026-12-04
 

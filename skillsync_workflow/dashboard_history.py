@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
+from . import dashboard
 from . import protocol_tokens as tokens
 from . import status as status_core
 from .common import WriteRefused, append_line, cut_whole, redact
@@ -29,7 +30,7 @@ MAX_ROWS = 1000
 MAX_PER_TAB = 200      # finished plans of one tab
 MAX_SCAN = 3000        # plan files looked at in one tab (newest names first; more than this and the older ones are not looked at: `truncated`)
 _CACHE_LIMIT = 4000
-_cache: dict[tuple, tuple] = {}
+_cache: dict[str, tuple] = {}
 CHANGES_TTL = 60.0   # at most this long the git facts of a root are kept while nothing the stamp sees has changed
 _changes: dict[str, tuple] = {}   # root -> (stamp, monotonic time, status.PlanChangeTimes)
 
@@ -208,15 +209,18 @@ def _change_times(root: Path, paths) -> status_core.PlanChangeTimes:
     return times
 
 
-def _record(path: Path):
-    """(sha, status, title, mtime, candidate, restore) pliku planu albo None; z pamięcią podręczną po (ścieżka, mtime, rozmiar).
+def _record(path: Path, mark: bytes | None = None):
+    """(sha, status, title, mtime, candidate, restore) pliku planu albo None; z pamięcią podręczną o kluczu list dokumentów strony
+    (ścieżka, `dashboard._doc_stamp`, sekrety środowiska `mark`); plik zapisany przed chwilą jest czytany przy każdym wywołaniu.
     `candidate`: wynik `status.abandon_candidate` (część definicji czytana z treści); `restore`: status po `unarchive` planu `archived`."""
+    read_at = time.time_ns()   # before `stat`: the age of the file for `_kept_stamp`
     try:
-        info = path.stat()
-        key = (str(path), info.st_mtime_ns, info.st_size)
+        info = os.stat(path)
+        mark = dashboard._secrets_mark() if mark is None else mark
+        key, stamp = str(path), (dashboard._doc_stamp(info), mark)
         hit = _cache.get(key)
-        if hit is not None:
-            return hit
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
         if info.st_size > status_core.MAX_PLAN_BYTES:
             return None
         raw = path.read_bytes()
@@ -230,11 +234,11 @@ def _record(path: Path):
     value = (status_core.git_blob_sha(raw), state, title, info.st_mtime, status_core.abandon_candidate(text), restore)
     if len(_cache) >= _CACHE_LIMIT:
         _cache.clear()
-    _cache[key] = value
+    _cache[key] = (dashboard._kept_stamp(stamp, read_at, info, mark), value)
     return value
 
 
-def _plans_of(tab: TabRoot, now: float, cut: list):
+def _plans_of(tab: TabRoot, now: float, cut: list, mark: bytes):
     """Finished (and abandoned) plans of a tab; MAX_PER_TAB applies AFTER the status filter, MAX_SCAN before it (the newest names are looked at first); `cut` gets a True when either limit dropped a plan."""
     directory = tab.root / 'docs' / 'plans'
     try:
@@ -251,7 +255,7 @@ def _plans_of(tab: TabRoot, now: float, cut: list):
     for path in paths:
         if path.is_symlink() or path.name.lower() == 'readme.md':
             continue
-        found = _record(path)
+        found = _record(path, mark)
         if found is None:
             continue
         sha, state, title, mtime, candidate, restore = found
@@ -272,8 +276,9 @@ def collect(tabs: list[TabRoot], now: float | None = None) -> dict:
     rows: dict[tuple, dict] = {}
     order: list[tuple] = []
     cut: list = []
+    mark = dashboard._secrets_mark()
     for tab in tabs:
-        for path, sha, state, title, mtime, abandoned, restore in _plans_of(tab, now, cut):
+        for path, sha, state, title, mtime, abandoned, restore in _plans_of(tab, now, cut, mark):
             rel = path.relative_to(tab.root).as_posix()
             key = (rel, sha)
             row = rows.get(key)

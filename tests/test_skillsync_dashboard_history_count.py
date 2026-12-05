@@ -63,7 +63,7 @@ class HistoryCountCase(HistoryCase):
     def test_a_refresh_opens_each_plan_once_for_the_waiting_flag_and_the_count_together(self) -> None:
         real = engine._plan_content
         opened = []
-        with mock.patch.object(engine, "_plan_content", lambda path: (opened.append(str(path)), real(path))[1]):
+        with mock.patch.object(engine, "_plan_content", lambda path, *mark: (opened.append(str(path)), real(path, *mark))[1]):
             self.reg.refresh_waiting()
         plans = sum(len(list((root / "docs" / "plans").glob("*.md"))) for root in (self.root_a, self.root_b))
         self.assertEqual(len(opened), plans, opened)   # one open per plan file, as before the counter

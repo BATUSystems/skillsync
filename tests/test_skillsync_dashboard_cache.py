@@ -18,7 +18,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow import dashboard, dashboard_history  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from test_skillsync_dashboard_server import PLAN, RUN, ProjectCase  # noqa: E402
 from tmp_paths import descend  # noqa: E402
@@ -291,6 +291,214 @@ class EveryInputOfTheKey(CacheCase):
             with mock.patch.object(dashboard.time, 'time_ns', lambda: now + 10_000_000_000):
                 self.groups()
                 self.assertEqual(self.reads(), [])
+
+
+def plan_document(title, mark=' ', status='draft', run='2026-01-10-demo'):
+    return f'# {title}\n\nStatus: {status}\nPrzebieg: {run}\n\n## Progress\n\n- [{mark}] S1 step\n'
+
+
+class PlanSpecAndRecordCaches(CacheCase):
+    """The same key for the rows of the plans and specs (`list_plans`, `list_specs`: the page, the choice of the plan, the waiting flag)
+    and for the checkpoint records (`run_records`)."""
+    PLAN = 'docs/plans/p.md'
+    SPEC = 'docs/specs/s.md'
+    RECORDS = '.skillsync/runs/demo-run.json'
+
+    def setUp(self):
+        super().setUp()
+        dashboard._RECORD_CACHE.clear()
+        self.addCleanup(dashboard._RECORD_CACHE.clear)
+        self.write(self.PLAN, plan_document('Alpha'))
+        self.write(self.SPEC, document('Alpha'))
+        self.write(self.RECORDS, self.record('FAIL'))
+
+    @staticmethod
+    def record(status):
+        row = {'step': 'S1', 'status': status, 'next': 'n', 'recorded_at': '2026-01-10T10:00:00+00:00',
+               'provenance': 'operator-recorded', 'attempt': 1, 'cost': None, 'duration_seconds': None,
+               'fingerprint': {'head': None, 'digest': 'a' * 64}, 'evidence': [{'path': 'docs/x.md', 'sha256': 'b' * 64}]}
+        return json.dumps({'schema_version': 1, 'checkpoints': [row]})
+
+    def plan(self):
+        row = dashboard.list_plans(self.root)[0]
+        return row['title'], row['complete'], row['run']
+
+    def spec(self):
+        return dashboard.list_specs(self.root)[0]['title']
+
+    def step(self):
+        return dashboard.run_records(self.root, 'demo-run')['S1'][1]
+
+    def warm(self):
+        self.assertEqual((self.plan(), self.spec(), self.step()), (('Alpha', False, '2026-01-10-demo'), 'Alpha', 'FAIL'))
+        self.assertEqual(self.reads(lambda: (self.plan(), self.spec())), [], 'control: the answers are kept')
+
+    def changed(self):
+        return self.plan(), self.spec(), self.step()
+
+    AFTER = (('Bravo', True, '2026-01-10-demo'), 'Bravo', 'PASS')
+
+    def texts(self):
+        return ((self.PLAN, plan_document('Bravo', 'x')), (self.SPEC, document('Bravo')), (self.RECORDS, self.record('PASS')))
+
+    def test_an_atomic_replacement_with_the_same_size_and_mtime(self):
+        self.warm()
+        for rel, text in self.texts():
+            target = descend(self.root, rel)
+            self.assertEqual(len(text.encode('utf-8')), target.stat().st_size, 'control: the same size')
+            os.replace(self.write('.new', text), target)
+            self.assertEqual(target.stat().st_mtime_ns, PAST_NS, 'control: the same mtime')
+        self.assertEqual(self.changed(), self.AFTER)
+
+    def test_a_rewrite_in_place_with_the_same_size_and_a_restored_mtime(self):
+        """Seen through the change time; on Windows `st_ctime` is the creation time (the known limit of the key)."""
+        self.warm()
+        time.sleep(0.05)   # a later tick of the file system clock for the change time
+        for rel, text in self.texts():
+            self.write(rel, text)
+        before = (('Alpha', False, '2026-01-10-demo'), 'Alpha', 'FAIL')
+        self.assertIn(self.changed(), (before, self.AFTER) if os.name == 'nt' else (self.AFTER,))
+
+    def test_a_secret_of_the_environment_added_and_removed_after_the_warm_up(self):
+        self.write(self.PLAN, plan_document(f'Key {SECRET}', run=SECRET))
+        self.write(self.SPEC, document(f'Key {SECRET}'))
+        shown = (f'Key {SECRET}', False, SECRET)
+        self.assertEqual((self.plan(), self.spec()), (shown, f'Key {SECRET}'))
+        os.environ[SECRET_NAME] = SECRET
+        self.assertEqual((self.plan(), self.spec()), (('Key [REDACTED]', False, '[REDACTED]'), 'Key [REDACTED]'))
+        del os.environ[SECRET_NAME]
+        self.assertEqual((self.plan(), self.spec()), (shown, f'Key {SECRET}'))
+
+    def test_secrets_that_change_during_the_read_are_never_answered_from_the_cache(self):
+        self.write(self.PLAN, plan_document(f'Key {SECRET}'))
+        self.write(self.SPEC, document(f'Key {SECRET}'))
+        os.environ[SECRET_NAME] = SECRET
+        real = dashboard.read_masked
+
+        def without_the_secret(path, *args):
+            os.environ.pop(SECRET_NAME, None)
+            return real(path, *args)
+
+        with mock.patch.object(dashboard, 'read_masked', without_the_secret):
+            self.plan(), self.spec()
+        os.environ[SECRET_NAME] = SECRET
+        self.assertEqual((self.plan()[0], self.spec()), ('Key [REDACTED]', 'Key [REDACTED]'))
+
+    def record_reads(self):
+        from skillsync_workflow import runs
+        real, calls = runs._read, []
+        with mock.patch.object(runs, '_read', lambda path: (calls.append(path.name), real(path))[1]):
+            self.step()
+        return calls
+
+    def test_a_file_written_a_moment_ago_is_read_at_every_call(self):
+        """Two writes of the same size in one tick of the file system clock leave `stat` unchanged."""
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+            call = lambda: (self.plan(), self.spec())   # noqa: E731
+            for _ in range(2):
+                self.assertEqual(sorted(self.reads(call)), ['p.md', 'p.md', 's.md'])
+                self.assertEqual(self.record_reads(), ['demo-run.json'])
+
+    def test_the_age_is_taken_before_the_read(self):
+        real = dashboard.read_masked
+        for call, read in ((self.plan, ['p.md', 'p.md']), (self.spec, ['s.md'])):
+            clock = [time.time_ns()]
+
+            def paused(path, *args):
+                text = real(path, *args)
+                clock[0] += 10_000_000_000
+                return text
+
+            with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(dashboard.time, 'time_ns', lambda: clock[0]):
+                with mock.patch.object(dashboard, 'read_masked', paused):
+                    call()
+                self.assertEqual(self.reads(call), read)
+
+    def test_a_settled_file_is_read_once(self):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+            now = time.time_ns() + 10_000_000_000
+            with mock.patch.object(dashboard.time, 'time_ns', lambda: now):
+                self.warm()
+                self.assertEqual(self.record_reads(), [])
+
+    def test_the_spec_of_a_plan_just_written_is_a_part_of_the_waiting_signature(self):
+        """`Board.waiting_signature` takes the `Spec:` of a plan from `_PLAN_CACHE`: a plan that is not settled yet must be there too."""
+        from skillsync_workflow import dashboard_http
+        self.write(self.PLAN, plan_document('Alpha').replace('Przebieg:', f'Spec: {DOC}\nPrzebieg:'))
+        board = dashboard_http.Board(self.root)
+        self.addCleanup(board.stop.set)
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+            dashboard.list_plans(self.root)
+            before = board.waiting_signature()
+            self.write(DOC, document('Alpha and more'))
+            self.assertNotEqual(board.waiting_signature(), before)
+
+    def test_the_rows_of_the_status_agree_with_the_chosen_plan_after_a_replacement(self):
+        def status():
+            return dashboard.build_status(self.root, self.PLAN, manifest={}, ahead=lambda *a: {})
+
+        status()
+        os.replace(self.write('.new', plan_document('Bravo', 'x')), self.root / self.PLAN)
+        data = status()
+        row = next(row for row in data['plans'] if row['path'] == self.PLAN)
+        self.assertEqual((row['title'], data['plan']['title']), ('Bravo', 'Bravo'))
+
+
+class HistoryRows(CacheCase):
+    """The rows of "History" (`dashboard_history.collect`: title, status and the sha that `plan-status` is asked with) use the same key."""
+    PLAN = 'docs/plans/p.md'
+
+    def setUp(self):
+        super().setUp()
+        dashboard_history._cache.clear()
+        self.addCleanup(dashboard_history._cache.clear)
+        self.write(self.PLAN, document('Alpha', 'done'))
+
+    def row(self):
+        rows = dashboard_history.collect([dashboard_history.TabRoot('main', 'demo', self.root)])['items']
+        found = next(row for row in rows if row['path'] == self.PLAN)
+        return found['title'], found['sha']
+
+    def expected(self, title):
+        return title, dashboard.file_sha(self.root / self.PLAN)
+
+    def plan_reads(self):
+        real, calls = Path.read_bytes, []
+        with mock.patch.object(Path, 'read_bytes', lambda path: (calls.append(path.name), real(path))[1]):
+            self.row()
+        return calls
+
+    def warm(self):
+        self.assertEqual(self.row(), self.expected('Alpha'))
+        self.assertEqual(self.plan_reads(), [], 'control: the row is kept')
+
+    def test_an_atomic_replacement_with_the_same_size_and_mtime(self):
+        self.warm()
+        target = self.root / self.PLAN
+        size = target.stat().st_size
+        os.replace(self.write('.new', document('Bravo', 'done')), target)
+        self.assertEqual((target.stat().st_size, target.stat().st_mtime_ns), (size, PAST_NS), 'control: the same size and mtime')
+        self.assertEqual(self.row(), self.expected('Bravo'))
+
+    def test_a_rewrite_in_place_with_the_same_size_and_a_restored_mtime(self):
+        """Seen through the change time; on Windows `st_ctime` is the creation time (the known limit of the key)."""
+        self.warm()
+        before = self.row()
+        time.sleep(0.05)   # a later tick of the file system clock for the change time
+        self.write(self.PLAN, document('Bravo', 'done'))
+        after = self.expected('Bravo')
+        self.assertIn(self.row(), (before, after) if os.name == 'nt' else (after,))
+
+    def test_a_secret_of_the_environment_added_after_the_warm_up(self):
+        self.write(self.PLAN, document(f'Key {SECRET}', 'done'))
+        self.assertEqual(self.row()[0], f'Key {SECRET}')
+        os.environ[SECRET_NAME] = SECRET
+        self.assertEqual(self.row()[0], 'Key [REDACTED]')
+
+    def test_a_file_written_a_moment_ago_is_read_at_every_call(self):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+            for _ in range(2):
+                self.assertEqual(self.plan_reads(), ['p.md'])
 
 
 class FailuresAndLimits(CacheCase):
