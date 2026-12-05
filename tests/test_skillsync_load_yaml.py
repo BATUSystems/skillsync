@@ -26,7 +26,7 @@ from skillsync_workflow.common import YAML_C_DEPTH_LIMIT, _yaml_depth_bound, loa
 HAS_LIBYAML = hasattr(yaml, 'CSafeLoader')
 SKIPPED_DIRS = {'.git', '.skillsync', 'node_modules', '__pycache__', '.venv'}
 # Files that still call `yaml.safe_load` themselves: they are converted after the dashboard branch is merged.
-NOT_YET_CONVERTED = ('dashboard*.py',)
+NOT_YET_CONVERTED = ('dashboard_listen.py',)
 
 
 def canon(value, seen):
@@ -106,6 +106,9 @@ DIVERGENT_CASES = [
     '[a:]\n',                                                                   # pure: a value, libyaml: YAMLError
     '[?]\n', 'a: "\\ud800"\n',                                                   # pure: a value, libyaml: YAMLError
     '\ud800',                                                                    # pure: ReaderError, libyaml: UnicodeEncodeError
+    '[!!str, a]', '{k: !!null, j: 1}', 'a: !!str%00x b',                          # pure: YAMLError, libyaml: a value (the end of a tag)
+    'a: !<!>',                                                                    # pure: None, libyaml: ''
+    '%YAML 1.1#\n--- a\n',                                                        # pure: ScannerError, libyaml: 'a'
 ]
 
 # Pieces of the random documents: indicators, tags, block headers, line breaks, BOM, tabs, control characters, surrogates and plain words.
@@ -113,7 +116,7 @@ FUZZ_PIECES = [
     'a', 'b', '1', ' ', ' ', ' ', '\n', '\n', ':', ': ', '- ', '-', '?', '? ', '[', ']', '{', '}', ',', '&', '*', '!', '!!', '|', '>', '"', "'",
     '#', '%', '@', '`', '\\', '.', '---', '...', '<<', '~', '=', '+', '_', '0x', 'e', '\r\n', '\r', '\x85', '\u2028', '\u2029', '\ufeff', '\x00',
     '\x07', '\x7f', '\ud800', '\ufffe', '\xa0', 'ą', '<', 'str', 'YAML', 'TAG', '1.2', 'null', '2001-01-01', ';', '/', '\t', 'xxx', '\\u', '\\x',
-    'd800', '"a": ', 'a: ', '  - ', '&a ', '*a ', '!!str ', '%TAG ! ', '%YAML 1.1\n', '--- ', '|-\n  ', '>+2\n', '0', '9' * 30, '^', '$', '(',
+    'd800', '"a": ', 'a: ', '  - ', '&a ', '*a ', '!!str ', '!!str,', '!<!>', '!!null', '%YAML', '%TAG ! ', '%YAML 1.1\n', '--- ', '|-\n  ', '>+2\n', '0', '9' * 30, '^', '$', '(',
 ]
 FUZZ_SEED, FUZZ_DOCUMENTS = 20261205, 40000
 
@@ -337,7 +340,8 @@ class LoaderChoiceTests(unittest.TestCase):
 
     @unittest.skipUnless(HAS_LIBYAML, 'PyYAML without libyaml')
     def test_what_libyaml_reads_differently_goes_to_the_pure_loader_only(self):
-        for text in ('a:\tb', 'a: 1\n\ufeffb: 2\n', 'a: |#\n', 'a: >2-#\n', 'a: !\n', 'a: [!]\n', 'a: !', 'a: [x]\nb: why?\n', 'a: {}\nb: ?\n'):
+        for text in ('a:\tb', 'a: 1\n\ufeffb: 2\n', 'a: |#\n', 'a: >2-#\n', 'a: !\n', 'a: [!]\n', 'a: !', 'a: [x]\nb: why?\n', 'a: {}\nb: ?\n',
+                     '[!!str, a]', 'a: !<!>', 'a: !x%20y b', '%YAML 1.1\n--- a\n'):
             with self.subTest(text=text):
                 self.assertEqual(self.loaders_of(text), ['SafeLoader'])
         for text in ('\ufeffa: 1\n', 'a: why?\n', 'a: [x]\n', 'a: "CP!x"\n', 'a: !!str 1\n', 'a: | # c\n  x\n'):
@@ -385,7 +389,9 @@ class LoaderChoiceTests(unittest.TestCase):
                 self.assertEqual(self.loaders_of('a: [1]\n'), ['CSafeLoader' if HAS_LIBYAML else 'SafeLoader'])
 
     def test_global_yaml_is_not_patched(self):
-        self.assertIsNot(yaml.safe_load, load_yaml)
+        before = (yaml.safe_load, yaml.SafeLoader, yaml.load)
+        load_yaml('a: 1\n')
+        self.assertEqual((yaml.safe_load, yaml.SafeLoader, yaml.load), before)
         if HAS_LIBYAML:
             self.assertIsNot(yaml.SafeLoader, yaml.CSafeLoader)
 
@@ -437,7 +443,9 @@ class OneReaderTests(unittest.TestCase):
             for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
                 name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
                 imported = [alias.name for alias in node.names] if isinstance(node, ast.ImportFrom) and node.module == 'yaml' else []
-                if name in ('safe_load', 'safe_load_all') or imported:
+                direct = (isinstance(node, ast.Attribute) and node.attr in ('load', 'load_all') and isinstance(node.value, ast.Name)
+                          and node.value.id == 'yaml' and path.name != 'common.py')   # `common.load_yaml` itself
+                if name in ('safe_load', 'safe_load_all') or imported or direct:
                     found.append(f'{path.relative_to(ROOT).as_posix()}:{node.lineno}')
         self.assertEqual(found, [], 'read YAML with common.load_yaml')
 

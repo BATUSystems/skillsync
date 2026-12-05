@@ -47,7 +47,8 @@ def config_file():
 YAML_C_DEPTH_LIMIT = 1000
 _YAML_BREAKS = re.compile('\r\n|[\r\n\x85\u2028\u2029]')
 _YAML_INDICATOR = re.compile('[-?:](?=[ \t\x00]|$)')
-_YAML_READ_ALIKE = re.compile(r'[|>][-+0-9]*#|!(?=[\s,\[\]{}\x00]|\Z)')
+# the run of a tag stops at the next `!`, so the search stays linear
+_YAML_READ_ALIKE = re.compile(r'[|>][-+0-9]*#|!(?=[\s,\[\]{}\x00]|\Z)|![^\s!,\[\]{}<%]*[,\[\]{}<%]|%YAML')
 
 
 def _yaml_depth_bound(text):
@@ -68,7 +69,7 @@ def _libyaml_reads_alike(text):
     """False when `text` has something libyaml reads differently from the pure loader (or may), or may nest too deeply for libyaml."""
     return ('\t' not in text                                   # libyaml takes tabs the pure scanner rejects
             and text.find('\ufeff', 1) < 0                     # a BOM after the first character: skipped by libyaml, content for the pure loader
-            and _YAML_READ_ALIKE.search(text) is None           # `|#`, `>#` and the lone tag `!`
+            and _YAML_READ_ALIKE.search(text) is None           # `|#`, `>#`, the lone tag `!`, a tag holding `,[]{}<%`, `%YAML`
             and not ('?' in text and ('[' in text or '{' in text))  # `?` in a flow collection ends a plain scalar only for the pure loader
             and _yaml_depth_bound(text) <= YAML_C_DEPTH_LIMIT)
 
