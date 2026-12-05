@@ -29,11 +29,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   boundaries is gone. The old names in `dashboard` keep working; behaviour is unchanged.
 - **`test-run --manifest <file>`**: `test-run` (also with `--import`) takes the project manifest from outside the repository, as `checkpoint` does. Before, a project without `.github/.skillsync.yaml` ended with `BLOCKED: Missing manifest`.
 - **`checkpoint` warns `tests-gate-not-applied`** when a `PASS` is recorded in a run that no readable plan in `docs/plans` names: the gate of the `[T]` steps checks nothing there and used to say nothing. A warning only; the exit code and the stored record are unchanged. Runs without a plan get the line at every `PASS`.
-- For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
-  `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
-  required, and `skillsync` does not use the module; installing and running it does not change.
-- **Package map and import graph** (CORE-2600-M0A): `scripts/packages.yaml` assigns every module of `skillsync_workflow` to one logical package, and `scripts/import_graph.py` reports the import edges between them, including lazy imports (`lazy_module`, `importlib.import_module` with a name written in the call), the upward edges between packages, the largest strongly connected component and the knowledge each package routes to. The script reads the sources with `ast` and does not import them; it is developer tooling only, so the CLI, its formats and its exit codes are unchanged. CI runs it in a separate `boundaries` job that uploads the `import-graph` artifact; the job is not a required check. The map is tested in `GUARDS`: a module in no package or in two fails the test.
-- **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
 - **Status page data: where the log and the records disagree.** `run` of the status JSON always has `unloggedSteps` (checked steps with a
   checkpoint record that no `zrobione:`/`done:` line names), `unreadableLines` (lines of `checkpoints.md` that are not read) and
   `staleMinutes` (how many minutes the newest record is ahead of the file, only when more than 35, otherwise `null`). The page shows them
@@ -51,23 +46,72 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   for more than 35 minutes and no open sub-agent run younger than 90 minutes). They need an `in_progress` plan with an open step and activity within 6 hours, and
   are silent while the session waits for a human. The `PostToolUse` reminder of `check-closure.py` adds them once per session, code and
   plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
-- For developers: **narrower test selection before a merge.** `tests/runtime-map.json` records which `skillsync_workflow` modules each test
-  module that passed the recording really loads (`scripts/record_loads.py`), and `scripts/merge_modules.py` uses it to drop a test that only the `import` rule selected
-  and that loads nothing changed. The map narrows only on the systems it was recorded on (`--system`); missing or doubtful data
-  keeps the test, and `--no-map` turns off the use of the map. In the `selected` CI tier the cells of those systems run the narrowed list, and a change of the map runs the `release` tier.
-  `merge_modules.py` also computes the selection faster. The product is unchanged.
 - For developers: **the test selection before a merge also takes tests from the map of loaded modules.** A test whose recorded
   `loads` hold a changed or deleted module is selected (reason `loads`), also when it runs the CLI in a subprocess and no other rule
   sees it; this works on every system and only adds. Names recorded before the move to `testing` are translated, `--json` has the new
   field `widening`, and the tranche lists of `platform_sensitive.py` get the same additions. In the measured cases one changed module adds
   1 to 27 test modules to a selection. The product is unchanged.
-- For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
 
 ### Changed
 
 - **Quoted blocks in `checkpoints.md`:** a `~~~` fence quotes like a backtick fence; a fence is closed only by the same mark, at least as
   long, with nothing after it; `<!--` followed by another `<!--` or by a fence before `-->` is not closed. A block that is not closed hides
   nothing, so its lines are read or counted as unread.
+- **Status page: progress and activity from checkpoint records.** The records `.skillsync/runs/<run-id>.json` and `<run-id>.<n>.json` are
+  read, also without a run directory: a step whose newest record is `PASS` and is not checked is shown as reported, a newer `FAIL` or
+  `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the
+  records. A reported step is no longer taken as the default active step, so the progress bar does not count it twice. A
+  `checkpoints.md` that cannot be read counts as missing instead of failing the page.
+- **Status page: no hover hints.** The hover hints and the "Pojęcia" (glossary) section are removed from the page. The same information stays in the visible text and in the documentation.
+- **Status page: lasting sessions (security change).** Sessions of the status page no longer expire with time or idleness, the `approver` ones included. They are files in the `sessions/` directory beside the users file, survive a restart and work on every server and port of the same project. They end on logout, password change, account removal and `skillsync prototype user logout`; at most 50 sessions per account. Sessions of `prototype serve` and of `dashboard serve --single-origin` stay in memory with the former limits (12 h idle, 7 days; `approver` 2 h without a write, 12 h). The accepted risk is described in [docs/security.md](docs/security.md), section "Trwałe sesje strony statusu".
+- **Status page: password minimum is 1 character (security change).** A new password must have at least one character, also for an account with `approver` (it was 10, and 14 for `approver`). The sign-in rules and the hashing are unchanged. The accepted risk is described in [docs/security.md](docs/security.md).
+- **New command `skillsync prototype user logout`:** it ends every session of the status page of an account without changing its password.
+- **Renderer option `skipUnchanged`** for hosts: when `true`, an update that changes nothing on the page is not drawn again. The status page sets it; a host without it draws every update as before.
+- **Status page: lighter refresh.** The observer computes the file signature only for the tabs somebody watches (an SSE client, or a request in the last 30 seconds); the first request after a break checks the files itself. The signature also reads the inode and the change time, which catches a file rewritten in place with its modification time restored. Documents, plans, specs and checkpoint records are cached per file within a size limit, so an unchanged file is not read again, and identical updates are not drawn again.
+- **Faster status answer:** the resolved paths of documents are kept while no entry on the way changed, and finding the main checkout
+  starts no `git` process for a plain checkout (a linked worktree asks git as before). The answers are unchanged. The open document of the
+  status page no longer draws a late answer for another document, and a repeated load error keeps the focus on the retry button.
+
+### Fixed
+
+- For developers: the counts of folded refusals of the status page audit belong to the server instance. A second server in the same
+  process could take over the count of an earlier one, which made a test fail from time to time. `dashboard serve` runs one such server in a
+  process and was not affected.
+- For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
+- For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
+- **Status page: a replaced file is no longer answered from memory.** A running server kept the rows of plans and specs, the
+  checkpoint records and the rows of "History" by path, modification time and size. A file replaced or rewritten with the same size
+  and a restored modification time (for example by `cp -p`, `rsync -a` or an archive) kept its old title, status, step progress
+  and, in "History", its old sha. These rows are now also keyed on the file identity and change time, and a file written less than
+  2 seconds ago is read every time. On Windows an in-place rewrite that restores the modification time is still not noticed.
+- **Status page, worktrees in the mode `auto`:** the content of plans and specs of a worktree was compared with the main checkout
+  by hashes kept under path, size and modification time, so after such a replacement a worktree with changed files could stay
+  hidden for as long as the server ran. The hashes are now kept like the rows above (the same Windows limit).
+- **Status page: login fields.** The input fields of the sign-in form have a visible border in both light and dark themes (`--field-border`).
+
+## [2.6.0] - 2026-12-05
+
+### Breaking
+
+None.
+
+### Added
+
+- For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
+  `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
+  required, and `skillsync` does not use the module; installing and running it does not change.
+- **Package map and import graph** (CORE-2600-M0A): `scripts/packages.yaml` assigns every module of `skillsync_workflow` to one logical package, and `scripts/import_graph.py` reports the import edges between them, including lazy imports (`lazy_module`, `importlib.import_module` with a name written in the call), the upward edges between packages, the largest strongly connected component and the knowledge each package routes to. The script reads the sources with `ast` and does not import them; it is developer tooling only, so the CLI, its formats and its exit codes are unchanged. CI runs it in a separate `boundaries` job that uploads the `import-graph` artifact; the job is not a required check. The map is tested in `GUARDS`: a module in no package or in two fails the test.
+- **Knowledge per package** (CORE-2600-M0A): each package of the map names a sample module, the records `route` must return for it and a byte budget for the records of one module; the test `test_skillsync_package_knowledge` checks the sample and its records, while a record set over the budget is only reported.
+- For developers: **narrower test selection before a merge.** `tests/runtime-map.json` records which `skillsync_workflow` modules each test
+  module that passed the recording really loads (`scripts/record_loads.py`), and `scripts/merge_modules.py` uses it to drop a test that only the `import` rule selected
+  and that loads nothing changed. The map narrows only on the systems it was recorded on (`--system`, `--no-map`); missing or doubtful data
+  keeps the test. In the `selected` CI tier the cells of those systems run the narrowed list, and a change of the map runs the `release` tier.
+  `merge_modules.py` also computes the selection faster. The product is unchanged.
+- For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
+
+### Changed
+
+- **Layers `core` and `core-en` 2.6.0 need generator 2.6.0** (`core_min: 2.6.0`).
 - **CI actions run on Node.js 24:** `actions/checkout`, `actions/setup-python`, `actions/setup-node`, `astral-sh/setup-uv` and
   `browser-actions/setup-chrome` moved to their current releases, pinned by commit sha. Jobs, matrices, triggers and required checks
   are unchanged. Two inputs keep the previous behaviour: `prune-cache: true` (setup-uv) and `chrome-version: latest` (setup-chrome).
@@ -85,20 +129,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Stop running services before updating:** stop `skillsync-ctl` (watch), `skillsync dashboard serve` and `skillsync prototype serve`
   before installing this version, and start them again afterwards. A process that keeps the old modules in memory can mix them with the
   new ones (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.5.0 → 2.6.0").
-- **Status page: progress and activity from checkpoint records.** The records `.skillsync/runs/<run-id>.json` and `<run-id>.<n>.json` are
-  read, also without a run directory: a step whose newest record is `PASS` and is not checked is shown as reported, a newer `FAIL` or
-  `BLOCKED` takes the reported mark of an older line away, and `silence`, `lastUpdate` and the automatic choice of the plan count the
-  records. A reported step is no longer taken as the default active step, so the progress bar does not count it twice. A
-  `checkpoints.md` that cannot be read counts as missing instead of failing the page.
-- **Status page: no hover hints.** The hover hints and the "Pojęcia" (glossary) section are removed from the page. The same information stays in the visible text and in the documentation.
-- **Status page: lasting sessions (security change).** Sessions of the status page no longer expire with time or idleness, the `approver` ones included. They are files in the `sessions/` directory beside the users file, survive a restart and work on every server and port of the same project. They end on logout, password change, account removal and `skillsync prototype user logout`; at most 50 sessions per account. Sessions of `prototype serve` and of `dashboard serve --single-origin` stay in memory with the former limits (12 h idle, 7 days; `approver` 2 h without a write, 12 h). The accepted risk is described in [docs/security.md](docs/security.md), section "Trwałe sesje strony statusu".
-- **Status page: password minimum is 1 character (security change).** A new password must have at least one character, also for an account with `approver` (it was 10, and 14 for `approver`). The sign-in rules and the hashing are unchanged. The accepted risk is described in [docs/security.md](docs/security.md).
-- **New command `skillsync prototype user logout`:** it ends every session of the status page of an account without changing its password.
-- **Renderer option `skipUnchanged`** for hosts: when `true`, an update that changes nothing on the page is not drawn again. The status page sets it; a host without it draws every update as before.
-- **Status page: lighter refresh.** The observer computes the file signature only for the tabs somebody watches (an SSE client, or a request in the last 30 seconds); the first request after a break checks the files itself. The signature also reads the inode and the change time, which catches a file rewritten in place with its modification time restored. Documents, plans, specs and checkpoint records are cached per file within a size limit, so an unchanged file is not read again, and identical updates are not drawn again.
-- **Faster status answer:** the resolved paths of documents are kept while no entry on the way changed, and finding the main checkout
-  starts no `git` process for a plain checkout (a linked worktree asks git as before). The answers are unchanged. The open document of the
-  status page no longer draws a late answer for another document, and a repeated load error keeps the focus on the retry button.
 - **Test tooling in its own package** (CORE-2600-M1): `test_run`, `test_gate`, `test_events`, `test_reports` and `test_adapters/`
   now live in the subpackage `skillsync_workflow/testing/`. The package has a strict boundary: its only upward import is the named
   `compat` exception `testing.test_run` → `dashboard` (lazy import of the checkpoint readers), removed in 2.7.0. The old names
@@ -108,11 +138,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
-- For developers: the counts of folded refusals of the status page audit belong to the server instance. A second server in the same
-  process could take over the count of an earlier one, which made a test fail from time to time. `dashboard serve` runs one such server in a
-  process and was not affected.
-- For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
-- For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
 - **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
   that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
   large project on Windows looked as if it had no open plan. Run `skillsync link` to refresh the copy of the hook.
@@ -121,15 +146,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   plans in progress, the lines that are still not read (`checkpoint-line-unreadable`, not blocking). Dates are not used: a log
   over several days is still counted by the time of day. Lines that were ignored before now count, so
   `plan-fresh` may report a step that was reported done and never checked.
-- **Status page: a replaced file is no longer answered from memory.** A running server kept the rows of plans and specs, the
-  checkpoint records and the rows of "History" by path, modification time and size. A file replaced or rewritten with the same size
-  and a restored modification time (for example by `cp -p`, `rsync -a` or an archive) kept its old title, status, step progress
-  and, in "History", its old sha. These rows are now also keyed on the file identity and change time, and a file written less than
-  2 seconds ago is read every time. On Windows an in-place rewrite that restores the modification time is still not noticed.
-- **Status page, worktrees in the mode `auto`:** the content of plans and specs of a worktree was compared with the main checkout
-  by hashes kept under path, size and modification time, so after such a replacement a worktree with changed files could stay
-  hidden for as long as the server ran. The hashes are now kept like the rows above (the same Windows limit).
-- **Status page: login fields.** The input fields of the sign-in form have a visible border in both light and dark themes (`--field-border`).
 
 ## [2.5.0] - 2026-12-04
 
