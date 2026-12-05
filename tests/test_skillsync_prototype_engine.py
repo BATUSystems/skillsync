@@ -54,7 +54,7 @@ def find_node():
 # Kopia: tests/fixtures/prototype/engine-v2/ (SOURCE.md). Strona Pythona: skillsync_workflow/prototype_server.py.
 
 ENGINE_V2_DIR = Path(__file__).resolve().parent / 'fixtures' / 'prototype' / 'engine-v2'
-ENGINE_V2_SHA256 = 'cefcc73c9f9749d559e9df2f130713b9fefba4b65b7552db733a1026a1b5462e'
+ENGINE_V2_SHA256 = '8f2af26d66efd5a93f606168fbba89bb58b931301eb8cf2febe831e774119e24'
 REFRESH_V2 = 'Odśwież kopię wg tests/fixtures/prototype/engine-v2/SOURCE.md i zaktualizuj ENGINE_V2_SHA256.'
 ENGINE_V2_PATH_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_PATH'
 DIFF_SEEDS = (20261104, 7, 1234567, 99, 424242, 31337)
@@ -2944,7 +2944,7 @@ class EngineV2PasswordElsewhereTests(unittest.TestCase):
         self.assert_notice(self.out['refused'][1])
 
     def test_the_sign_in_window_says_where_an_approver_signs_in(self):
-        self.assertIn('stronie statusu', self.out['login'][0])
+        self.assertIn('na Kokpicie', self.out['login'][0])
         self.assertEqual(self.out['login'][1], 'Nieprawidłowy e-mail lub hasło.', 'control')
 
 

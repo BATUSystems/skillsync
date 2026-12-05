@@ -26,7 +26,7 @@ bez liczenia gotowości z pliku na oko.
 - **Pliki prowadzi wyłącznie sesja koordynująca** (sesja główna albo Dyspozytor; w dyspozycji pliki należą do `dispatch.owned_files`).
   Karty tylko raportują. Ta sama sesja nadaje numery `M<n>` i prowadzi dziennik decyzji.
 - **Komendy `skillsync milestone` tylko czytają** (wyjątek: `tracker --run` zapisuje pamięć odczytu w `.skillsync/`). Treść plików
-  zmienia agent albo człowiek zwykłą edycją; strona statusu ich nie zmienia.
+  zmienia agent albo człowiek zwykłą edycją; Kokpit ich nie zmienia.
 
 ## Numery i miejsce plików
 
@@ -44,7 +44,7 @@ bez liczenia gotowości z pliku na oko.
   do właściciela przed zapisem. `docs/milestones/` i `docs/releases.md` są śledzone w gicie także przy
   `specs.tracked: false` (`check` ostrzega `untracked-files`). Projekt może je świadomie ignorować (np. repozytorium publiczne): wtedy
   sesja koordynująca kopiuje je do archiwum z instrukcji projektu po zamknięciu milestone'a i przed usunięciem albo ponownym sklonowaniem checkoutu.
-- Pliki zawierają dosłowne wypowiedzi i klucze zgłoszeń, widoczne też na stronie statusu bez logowania (jak plany). W repozytorium
+- Pliki zawierają dosłowne wypowiedzi i klucze zgłoszeń, widoczne też na Kokpicie bez logowania (jak plany). W repozytorium
   publicznym trafiłyby do historii: przed commitem skan sekretów (`skillsync leakcheck`, gitleaks), a o publiczności treści decyduje właściciel.
 
 ## Utworzenie (z celu, FRD albo opisu)
@@ -82,7 +82,7 @@ bez liczenia gotowości z pliku na oko.
   maszyn narzędzie nie widzi.
 - **Odbiór paczki:** karta albo sesja wykonująca raportuje, a sesja koordynująca wpisuje `Odbiór` (`done <sha40> <data>`) i dowody w
   `## Śledzenie wymagań`. Porzucenie: `porzucona <data> (D<k>)` z decyzją w dzienniku. Trwałym źródłem postępu całości jest kolumna `Odbiór`.
-- Strona statusu i `skillsync status` czytają najwyżej 4 MiB plików (najpierw plan wydań, potem niezamknięte, na końcu `done` i `abandoned`),
+- Kokpit i `skillsync status` czytają najwyżej 4 MiB plików (najpierw plan wydań, potem niezamknięte, na końcu `done` i `abandoned`),
   więc przy dużym katalogu strona może pokazać paczkę jako niegotową, choć komendy liczą ją jako gotową: rozstrzygają komendy `skillsync milestone`.
 
 ## Zamknięcie (`done`)

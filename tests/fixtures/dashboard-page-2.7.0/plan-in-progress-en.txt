@@ -805,7 +805,7 @@ div.dashboard-root.has-to-top
       span
         "Last change of the plan, spec or checkpoints: 2026-01-11 10:00"
       span#liveNote
-        "Connecting to the status server…"
+        "Connecting to the Cockpit server…"
       span
         "Keys: P progress · D documents · T theme"
   button#toTop.to-top aria-label="Back to the top of the page" hidden="" type="button"

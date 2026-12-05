@@ -201,7 +201,7 @@ Klucz najwyższego poziomu: język, w którym ta osoba czyta narzędzie i pracuj
 klucz jest pomijany; nigdy nie blokuje komendy. Odczyt samego klucza nie wymaga prywatności pliku. Klucz zapisuje `skillsync language set pl|en`
 (albo `setup --language`), a `skillsync language` pokazuje wynik i jego źródło ([cli](cli.md#język-tekstów-language)). Poza projektem: flaga > klucz > `en`.
 
-**Język tekstów dla człowieka** (strona statusu, `prototype serve`, `dashboard serve`, `dashboard url|detach` na stderr i w monitach, komunikaty
+**Język tekstów dla człowieka** (Kokpit, `prototype serve`, `dashboard serve`, `dashboard url|detach` na stderr i w monitach, komunikaty
 `prototype` z katalogu tekstów, serwery prototypów zakładek): flaga `--language pl|en` > klucz configu > klucz `language` manifestu > `pl`. Serwery czytają
 go raz, przy starcie; zmiana klucza działa po restarcie. Pola JSON wyników komend są po angielsku niezależnie od języka (wyjątki: [dashboard-contract](dashboard-contract.md)).
 Tokeny dopasowywane przez programy, np. prefiksy `WARNING:` i `ERROR:`, nie są tłumaczone.

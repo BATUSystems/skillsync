@@ -254,7 +254,7 @@ class AppendedLine(NoteFixture):
         head = '- 09:00 w toku: S4\n' + '# filler\n' * (dashboard.MAX_DOC_BYTES // 9 + 1)
         self.previous(head)
         result = self.checkpoint('--note', 'second')
-        self.assertIn('longer than the status page reads', result.stderr)
+        self.assertIn('longer than the Cockpit reads', result.stderr)
         last = self.log.read_text(encoding='utf-8').splitlines()[-1]
         self.assertRegex(last, LINE)
         self.assertTrue(last.endswith(' second'), last)
@@ -517,7 +517,7 @@ class HintWithoutANote(NoteFixture):
 
     def test_a_log_with_no_line_that_is_read(self):
         self.previous('a line nobody reads\n')
-        self.assertIn('no line the status page reads', self.hint()[0])
+        self.assertIn('no line the Cockpit reads', self.hint()[0])
 
     def test_a_log_that_is_not_a_file(self):
         self.log.mkdir(parents=True)

@@ -129,7 +129,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.cli.chatAcceptorUnset": "prototype.chat_acceptor is not set in {path}: a person puts there the login of an account with the role acceptor or developer (chmod 600); until then the acceptance by a word records nothing",
   "proto.cli.chatConfigFromEnv": "the machine config comes from SKILLSYNC_CONFIG ({path}): the acceptor is read from that file; check that the file belongs to the owner and was not chosen by an agent",
   "proto.cli.chatOfferLine": "Ask the user to type exactly this line in the chat of this session (valid for 24 h): {line}",
-  "proto.cli.dashboardHint": "The status page serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (accounts with the approver role sign in only there).",
+  "proto.cli.dashboardHint": "The Cockpit serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (accounts with the approver role sign in only there).",
   "proto.cli.notInGit": "{path} is not inside a git working copy: restoring from the UI is disabled (source writes off)",
   "proto.cli.promptPassword": "Password: ",
   "proto.cli.promptPasswordOf": "Password for {login}: ",
@@ -278,12 +278,12 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.heading": "Sign in",
   "proto.page.login.intro": "Sign in with your e-mail address to comment on prototypes.",
   "proto.page.login.invalidCurrent": "The current password is wrong.",
-  "proto.page.login.loginElsewhere": "Accounts with the approver role sign in on the status page (skillsync dashboard serve), not here.",
+  "proto.page.login.loginElsewhere": "Accounts with the approver role sign in on the Cockpit (skillsync dashboard serve), not here.",
   "proto.page.login.mismatch": "The passwords do not match.",
   "proto.page.login.new": "New password",
   "proto.page.login.offline": "No connection to the server.",
   "proto.page.login.password": "Password",
-  "proto.page.login.passwordElsewhere": "The password of this account is changed on the status page (skillsync dashboard serve), not here.",
+  "proto.page.login.passwordElsewhere": "The password of this account is changed on the Cockpit (skillsync dashboard serve), not here.",
   "proto.page.login.repeat": "Repeat the new password",
   "proto.page.login.same": "The new password must differ from the current one.",
   "proto.page.login.submit": "Sign in",
@@ -303,7 +303,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.git.notIgnored": "the users file is not ignored by git (git check-ignore): {path}",
   "proto.srv.git.notRepo": "the users file directory is not a git repository: the git check was skipped",
   "proto.srv.git.tracked": "the users file is tracked by git: {path}",
-  "proto.srv.handoff.failed": "The session could not be handed over: go back to the status page and try again.",
+  "proto.srv.handoff.failed": "The session could not be handed over: go back to the Cockpit and try again.",
   "proto.srv.handoff.page": "Session handover: turn on JavaScript to finish signing in.",
   "proto.srv.http.localOnly": "This server answers only on this machine (--local-only).",
   "proto.srv.http.serviceWorker": "This origin serves no service worker.",
@@ -339,7 +339,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.refused": "prototype {slug}: recovery of an interrupted restore refused ({code}: {message})",
   "proto.srv.recover.removed": "removed {items}",
   "proto.srv.singleOrigin.noAcceptance": "Acceptances are off in --single-origin mode: a prototype script runs on the same origin as the session. Accept on a server without --single-origin or with the CLI.",
-  "proto.srv.start.approverElsewhere": "accounts with the approver role cannot sign in on this server: they sign in on the page of the status board",
+  "proto.srv.start.approverElsewhere": "accounts with the approver role cannot sign in on this server: they sign in on the Cockpit",
   "proto.srv.start.notLoopback": "address {host} is not a loopback: HTTP without TLS sends passwords and cookies in clear text; outside a LAN use a TLS proxy and --secure-cookies",
   "proto.srv.start.originKind": "origin_kind must be one of: {kinds}",
   "proto.srv.start.proxyInvalid": "not an address or network of a proxy: {item}",
@@ -362,7 +362,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.cli.chatAcceptorUnset": "brak prototype.chat_acceptor w {path}: człowiek wpisuje tam login konta z rolą acceptor lub developer (chmod 600); do tego czasu akceptacja słowem nic nie zapisuje",
   "proto.cli.chatConfigFromEnv": "config maszyny wskazuje SKILLSYNC_CONFIG ({path}): akceptujący pochodzi z tego pliku; sprawdź, że to plik właściciela, a nie wskazany przez agenta",
   "proto.cli.chatOfferLine": "Poproś użytkownika, żeby w czacie tej sesji wpisał dokładnie tę linię (ważna 24 h): {line}",
-  "proto.cli.dashboardHint": "Te same prototypy serwuje strona statusu, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (konta z rolą approver logują się tylko tam).",
+  "proto.cli.dashboardHint": "Te same prototypy serwuje Kokpit, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (konta z rolą approver logują się tylko tam).",
   "proto.cli.notInGit": "{path} nie leży w kopii roboczej gita: przywracanie z UI wyłączone (source writes off)",
   "proto.cli.promptPassword": "Hasło: ",
   "proto.cli.promptPasswordOf": "Hasło {login}: ",
@@ -513,12 +513,12 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.heading": "Logowanie",
   "proto.page.login.intro": "Zaloguj się adresem e-mail, żeby komentować prototypy.",
   "proto.page.login.invalidCurrent": "Obecne hasło jest nieprawidłowe.",
-  "proto.page.login.loginElsewhere": "Konta z rolą approver logują się na stronie statusu (skillsync dashboard serve), nie tutaj.",
+  "proto.page.login.loginElsewhere": "Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.",
   "proto.page.login.mismatch": "Hasła się różnią.",
   "proto.page.login.new": "Nowe hasło",
   "proto.page.login.offline": "Brak połączenia z serwerem.",
   "proto.page.login.password": "Hasło",
-  "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na stronie statusu (skillsync dashboard serve), nie tutaj.",
+  "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.",
   "proto.page.login.repeat": "Powtórz nowe hasło",
   "proto.page.login.same": "Nowe hasło musi różnić się od obecnego.",
   "proto.page.login.submit": "Zaloguj",
@@ -538,7 +538,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.git.notIgnored": "plik użytkowników nie jest ignorowany przez git (git check-ignore): {path}",
   "proto.srv.git.notRepo": "katalog pliku użytkowników nie jest repozytorium gita: kontrola gita pominięta",
   "proto.srv.git.tracked": "plik użytkowników jest śledzony przez git: {path}",
-  "proto.srv.handoff.failed": "Nie udało się przekazać sesji: wróć na stronę statusu i spróbuj ponownie.",
+  "proto.srv.handoff.failed": "Nie udało się przekazać sesji: wróć do Kokpitu i spróbuj ponownie.",
   "proto.srv.handoff.page": "Przekazanie sesji: włącz JavaScript, aby dokończyć logowanie.",
   "proto.srv.http.localOnly": "Ten serwer odpowiada tylko na tej maszynie (--local-only).",
   "proto.srv.http.serviceWorker": "Ten origin nie obsługuje service workerów.",
@@ -574,7 +574,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.refused": "prototyp {slug}: odtwarzanie przerwanego przywrócenia odmówione ({code}: {message})",
   "proto.srv.recover.removed": "usunięto {items}",
   "proto.srv.singleOrigin.noAcceptance": "Akceptacje są wyłączone w trybie --single-origin: skrypt prototypu działa na tym samym originie co sesja. Akceptację daje serwer bez --single-origin albo CLI.",
-  "proto.srv.start.approverElsewhere": "konta z rolą approver nie logują się na tym serwerze: logują się na stronie tablicy statusu",
+  "proto.srv.start.approverElsewhere": "konta z rolą approver nie logują się na tym serwerze: logują się na Kokpicie",
   "proto.srv.start.notLoopback": "adres {host} nie jest pętlą zwrotną: HTTP bez TLS, hasła i ciasteczka idą otwartym tekstem; poza LAN użyj proxy z TLS i --secure-cookies",
   "proto.srv.start.originKind": "origin_kind musi być jednym z: {kinds}",
   "proto.srv.start.proxyInvalid": "to nie jest adres ani sieć proxy: {item}",
@@ -6421,7 +6421,7 @@ def change_own_password(users_file, login, new_password, encoded=None, approver_
         for item in users:
             if item['login'] == login:
                 if not approver_allowed and APPROVER in roles_of(item):
-                    raise UserError('approver_elsewhere', 'the password of an approver is changed on the page of the status board only')
+                    raise UserError('approver_elsewhere', 'the password of an approver is changed on the Cockpit only')
                 item['password'] = encoded
                 item['mustChange'] = False
                 item['passwordChanged'] = now
@@ -6870,7 +6870,7 @@ def end_account_sessions(users_path, login):
     removed, failed = SessionFiles(session_files_dir(users_path)).remove_login(login)
     if failed:
         raise SessionFilesError('%d session file(s) could not be removed or read (an unreadable file may belong to the account; a start of '
-                                'the status page removes damaged files)' % len(failed))
+                                'the Cockpit removes damaged files)' % len(failed))
     return len(removed)
 
 
@@ -8672,7 +8672,7 @@ class SessionRoutesMixin(object):
     def _passwords_on_page_only(self):
         """With a page origin configured, the origin of the prototypes takes no password and no password change."""
         if self._proto_beside_page():
-            raise PrototypeServerError(403, 'login_on_page', 'sign in and change the password on the origin of the status page')
+            raise PrototypeServerError(403, 'login_on_page', 'sign in and change the password on the origin of the Cockpit')
 
     def _session_gate(self, session, user):
         """For a route of the status page that needs an account: 401 without a session, 403 `password_change_required` for an account that
@@ -8962,7 +8962,7 @@ class SessionRoutesMixin(object):
         page of the status board, or over plain HTTP; over plain HTTP also every account that `--allow-plain-login` does not admit."""
         if APPROVER in roles_of(account) and self._origin_kind() != 'page':
             return PrototypeServerError(403, 'approver_login_elsewhere',
-                                        'accounts with the approver role sign in on the page of the status board, not here'), 'approver_elsewhere'
+                                        'accounts with the approver role sign in on the Cockpit, not here'), 'approver_elsewhere'
         if context == 'plain' and (APPROVER in roles_of(account) or not self._login_allowed(account)[0]):
             return PrototypeServerError(403, 'secure_connection_required', tr('proto.srv.login.secureLogin', language=self._language())), 'connection'
         return None
@@ -9029,7 +9029,7 @@ class SessionRoutesMixin(object):
         """The audit line of the refused change and the error to raise."""
         self.app.audit_event('password_refused', account=account_of(record), source=self._source(), reason='approver_elsewhere')
         return PrototypeServerError(403, 'approver_login_elsewhere',
-                                    'accounts with the approver role change the password on the page of the status board, not here')
+                                    'accounts with the approver role change the password on the Cockpit, not here')
 
     def _check_origin(self):
         """`Origin`, when the browser sent one, names this `Host` (403 `invalid_origin`)."""
@@ -9188,7 +9188,7 @@ class SessionRoutesMixin(object):
         page_url = self._page_url()
         if page_url and self._request_host() != _origin_host(page_url):
             self.close_connection = True
-            raise PrototypeServerError(403, 'invalid_origin', 'the request is not on the origin of the status page')
+            raise PrototypeServerError(403, 'invalid_origin', 'the request is not on the origin of the Cockpit')
         challenge = body.get('challenge')
         if not isinstance(challenge, str) or not HANDOFF_CHALLENGE_RE.fullmatch(challenge):
             raise PrototypeServerError(400, 'invalid_request', 'challenge must be the 64 hex characters given by the origin of the prototypes')

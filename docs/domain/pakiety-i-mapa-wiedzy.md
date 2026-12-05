@@ -33,7 +33,7 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `workflow` | `quality`, `status`, `spec_*`, `plan_*`, `runs`, `dispatch` | `route`, `doctor`, statusy, przebiegi |
 | `testing` | `testing.test_run`, `testing.test_gate`, `testing.test_events`, `testing.test_reports`, `testing.test_adapters.*` (fizycznie `skillsync_workflow/testing/`) | `test-run`, bramka testów i adaptery narzędzi testowych |
 | `prototypes` | `prototype`, `prototype_server` | prototypy i serwer komentarzy |
-| `dashboard` | `dashboard_*`, `servers` | strona statusu i serwery |
+| `dashboard` | `dashboard_*`, `servers` | Kokpit i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
 Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę

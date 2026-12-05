@@ -1832,8 +1832,8 @@ def register(subparsers):
                                    description='Print the status of the project as JSON: plans, specs, runs, claims and consents. Read only.')
     add_project_arguments(parser)
     parser.set_defaults(func=_cmd_status)
-    approvals = subparsers.add_parser('approvals', help='Consents from the status page (.skillsync/runs/<run-id>/approvals.jsonl)',
-                                      description='Read or write the consents given on the status page, kept in .skillsync/runs/<run-id>/approvals.jsonl: wait for a consent or record one.')
+    approvals = subparsers.add_parser('approvals', help='Consents from the Cockpit (.skillsync/runs/<run-id>/approvals.jsonl)',
+                                      description='Read or write the consents given on the Cockpit, kept in .skillsync/runs/<run-id>/approvals.jsonl: wait for a consent or record one.')
     approval_actions = approvals.add_subparsers(dest='approvals_action', required=True)
     wait = approval_actions.add_parser('wait', help='Wait until a consent appears (exit 0) or the timeout passes (exit 3); JSON',
                                     description='Poll approvals.jsonl until a matching consent appears (exit 0) or the timeout passes (exit 3). Read only; prints JSON.')

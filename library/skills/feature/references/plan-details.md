@@ -21,7 +21,7 @@ i mapa wymagań FRD są w specu), `TESTY` (komendy), `Dokumentacja i wiedza` ora
 zapisuje sha pliku FRD i założenia z `LUKI` ([frd-intake](frd-intake.md)). Statusy, sha i wznowienie speca: [spec](spec.md).
 
 **Streszczenie dla człowieka.** Plan zaczyna się sekcją `## Streszczenie dla człowieka` (nagłówek dosłowny, zaraz po liniach metadanych),
-do jednego ekranu: do 40 linii i do 4000 znaków (tyle pokazuje strona statusu; dłuższy tekst jest przycinany znakiem `…`). Cztery bloki:
+do jednego ekranu: do 40 linii i do 4000 znaków (tyle pokazuje Kokpit; dłuższy tekst jest przycinany znakiem `…`). Cztery bloki:
 **Co zmieniamy**, **Czego nie robimy**, **Ryzyka**, **Decyzje do podjęcia** (każda z rekomendacją). Nie powtarzaj w niej treści planu.
 `skillsync readiness --plan` i `skillsync doctor` ostrzegają (warning, bez blokady), gdy plan `draft` albo `approved` nie ma tej sekcji
 lub jest pusta; plany `in_progress`, `done` i `archived` bez niej są poprawne. `skillsync status` podaje sekcję w `plans[].summary`.
@@ -153,11 +153,11 @@ Reguły formatu (`skillsync plan check <projekt> <plik>` zgłasza wszystkie naru
 | F1 status | w nagłówku planu (przed pierwszym `## `) linia `Status:` ze słowem `draft`, `approved`, `in_progress`, `done` albo `archived` (dopisek w nawiasie dozwolony; `in progress` i `in-progress` to naruszenie) |
 | F2 przebieg | w nagłówku linia `Przebieg:` (`Run:`) z poprawnym identyfikatorem |
 | F3 tabela kroków | tabela z kolumnami `Id` i `Krok` (`Step`, `Faza`, `Phase`) z co najmniej jednym wypełnionym wierszem, bez powtórzonych id i bez stanu `[ ]`/`[x]` |
-| F4 postęp | dokładnie jeden nagłówek `## Progress`, bez nagłówka poziomu 2 po nim, z krokami `- [ ] <id> <tytuł>`, które czyta strona statusu |
+| F4 postęp | dokładnie jeden nagłówek `## Progress`, bez nagłówka poziomu 2 po nim, z krokami `- [ ] <id> <tytuł>`, które czyta Kokpit |
 | F5 testy | niepusta sekcja `## TESTY` (`## TESTS`) |
 | F6 wersja | niepusta sekcja `## Wersja i changelog` (`## Version and changelog`) |
 
-**Blokada „GO implement”.** `skillsync plan approve`, przycisk strony statusu, `skillsync approvals record` ze słowem „GO implement” i `skillsync readiness --plan` (plik z `docs/plans`)
+**Blokada „GO implement”.** `skillsync plan approve`, przycisk Kokpitu, `skillsync approvals record` ze słowem „GO implement” i `skillsync readiness --plan` (plik z `docs/plans`)
 odmawiają planowi `draft`, który łamie F1–F6 (BLOCKED, kod `plan_format`, pełna lista naruszeń); `skillsync doctor` tylko ostrzega. Plany `approved` i dalsze nie są sprawdzane; wyłącznika nie ma.
 Streszczenie dla człowieka i pozostałe wymagania tego pliku zostają ostrzeżeniami, bez blokady.
 
@@ -175,7 +175,7 @@ Krok ma stały id i wiersz w tabeli o kolumnach `Id | Krok | Rola | Exec | Ryzyk
 | Id | Krok | Rola | Exec | Ryzyko kroku | Pliki |
 |---|---|---|---|---|---|
 
-Tabela kroków opisuje rolę, pliki i ryzyko; nie nosi stanu (`[ ]`/`[x]`, sha) i nie nazywa się `Progress`. Stan prowadzi wyłącznie `## Progress` na końcu planu: inaczej strona statusu nie widzi kroków, a stan w dwóch miejscach się rozjeżdża.
+Tabela kroków opisuje rolę, pliki i ryzyko; nie nosi stanu (`[ ]`/`[x]`, sha) i nie nazywa się `Progress`. Stan prowadzi wyłącznie `## Progress` na końcu planu: inaczej Kokpit nie widzi kroków, a stan w dwóch miejscach się rozjeżdża.
 
 Faza z FE i BE zaczyna od kroku kontraktu (DTO, endpointy, migawka kontraktu w commicie); potem FE i BE idą równolegle na tym samym
 kontrakcie, bez tury „dopasowania”. Test-writer pracuje równolegle z review R1 fazy (jego testy sprawdza runda 2 albo, w pętli jednorundowej, świeży `verifier` przed odhaczeniem kroku sprawdza testy test-writera względem kryteriów kroku (czy je pokrywają i czy potrafią paść), a dowód (raport weryfikatora) trafia do rekordu checkpointu kroku), ale tylko
@@ -208,11 +208,11 @@ PR: #123 (link: https://example.com/pr/123)
   fazy i checkpoint), odhaczane z sha albo wynikiem; raport postępu po każdym podkroku albo co 30 minut, co nastąpi
   pierwsze (jedna linia na podkrok: podkrok, wynik albo sha, czas). Starsze plany z krokami bez kropki (`S1`, `S2a`, `K1`) są poprawne.
 - Kroki to pozycje `- [ ]` / `- [x]` z id i tytułem; krok odhacz dopiero po sprawdzeniu dowodów (checkpoint, wynik polecenia), nigdy na samej deklaracji podumysłu.
-- **Kroki aktów.** Pozycję opisującą akt I albo II potoku (spec, plan) zapisuj z id z cyfrą, jak w gramatyce strony statusu: `- [x] F0.1 akt I: spec`, `- [x] F0.1 akt II: plan`. Tylko `akt I`, `akt II` (także `A-I`, `A-II`) są krokami aktów; `akt III` i reszta to praca realizacji. Plan `approved`, którego `Progress` ma komplet `[x]` wyłącznie z takich kroków, czeka na „GO implement” i nie jest zgłaszany do zamknięcia; z co najmniej jednym krokiem spoza aktów jest zgłaszany (`needsHuman: closure`).
+- **Kroki aktów.** Pozycję opisującą akt I albo II potoku (spec, plan) zapisuj z id z cyfrą, jak w gramatyce Kokpitu: `- [x] F0.1 akt I: spec`, `- [x] F0.1 akt II: plan`. Tylko `akt I`, `akt II` (także `A-I`, `A-II`) są krokami aktów; `akt III` i reszta to praca realizacji. Plan `approved`, którego `Progress` ma komplet `[x]` wyłącznie z takich kroków, czeka na „GO implement” i nie jest zgłaszany do zamknięcia; z co najmniej jednym krokiem spoza aktów jest zgłaszany (`needsHuman: closure`).
 - Pozycja `Progress` to jedna rzecz: review i kontrole po buildzie nie idą w jednej pozycji z commitem ani ze sobą (szczebel testów z commitem kodu jak we wzorze to jedna pozycja); inaczej jej stan nie mówi, co jest zrobione.
 - Dokumentację planuj po ostatnim kroku kodu, a jej dowody (zgodność z kodem, przykłady, liczby) zbieraj na stanie końcowym: dokumentacja napisana przed wdrożeniem rozjeżdża się z kodem.
 - Krok interfejsu z kryterium układu (szerokość ekranu, zawijanie, rozłączność elementów) ma w TESTY pomiar w prawdziwej przeglądarce przed review tego kroku: na danych skrajnych (długie nazwy ze spacjami i bez, pełne listy, tryb tylko do odczytu), obejmujący stronę i kontenery nadrzędne, nie tylko badany element. Testy bez silnika układu (np. jsdom) tego nie dowodzą; brak narzędzia to `NOT_RUN`.
-- Odhaczenie i linia postępu nadążają za commitami: krok, który ma dowody i commit, odhaczasz od razu (`[x]` z sha), także gdy inne podumysły tej samej fazy dalej pracują; nie odkładaj odhaczania do końca fazy. Strona statusu i `skillsync status` czytają `Progress`, więc zaniżony postęp wprowadza człowieka w błąd.
+- Odhaczenie i linia postępu nadążają za commitami: krok, który ma dowody i commit, odhaczasz od razu (`[x]` z sha), także gdy inne podumysły tej samej fazy dalej pracują; nie odkładaj odhaczania do końca fazy. Kokpit i `skillsync status` czytają `Progress`, więc zaniżony postęp wprowadza człowieka w błąd.
 - Ostatni krok `Progress` to zamknięcie przebiegu (rola: orkiestrator): „Wynik”, `retro-quality`, checkpoint `--final`,
   `Status: done` planu i `implemented` speca. Bez niego plan po ostatnim `[x]` zostaje `in_progress` (albo `approved`) i `skillsync status`
   zgłasza `needsHuman: closure`. Linia `Zamknięcie:` z `--final` trafia do tego samego commita co `Status: done`. Przy `ceremony: demo` `retro-quality` jest odroczone do podsekcji „Dług (ceremony: demo)” w „Wyniku” ([ceremonia demo](ceremony-demo.md)).
@@ -222,7 +222,7 @@ PR: #123 (link: https://example.com/pr/123)
   przekazaniu materiału; to przygotowanie, nie zgoda. **Odbiorem jest końcowe słowo zgody trybu dostarczania**, to samo, które już dziś kończy
   przebieg: `READY` w trybie `pr`, `CP` w trybie `direct` (żadnego nowego słowa, przycisku ani rodzaju zgody). Po zamknięciu przebiegu (`done`) plan z
   krokiem „Odbiór” i aktywnym przebiegiem (istnieje `.skillsync/runs/<run-id>/`) ma `needsHuman: acceptance` do czasu wpisu tego słowa w `.skillsync/runs/<run-id>/approvals.jsonl` (z sha commitu, w którym plan jest już `done`)
-  (przycisk strony statusu albo `skillsync approvals record` po słowie wpisanym przez użytkownika w sesji); kolejne commity nie zapalają zamkniętego planu od nowa, a
+  (przycisk Kokpitu albo `skillsync approvals record` po słowie wpisanym przez użytkownika w sesji); kolejne commity nie zapalają zamkniętego planu od nowa, a
   zaznaczenie kroku ani linia w planie niczego nie gaszą. `closure` i `acceptance` nie występują naraz: najpierw zamknięcie (`in_progress` albo `approved` z ukończoną pracą, wszystkie `[x]`),
   potem `acceptance` (`done`). Uwagi z odbioru wracają jako nowe kroki planu, nie jako zgoda.
 - Fazy to nagłówki poziomu 3 lub niższego; nagłówek poziomu 2 zamyka sekcję `Progress`.

@@ -367,7 +367,7 @@ def doctor_findings(root):
         except OSError:
             return found
         if not re.search(r'"reporters"|junit', text, re.IGNORECASE) and not re.search(r'karma-junit-reporter|jest-junit', package):
-            found.append(('angular.json', 'Angular project without a JUnit/JSON reporter for `ng test` (tests-reporter-missing): the status page shows only the counters of the '
+            found.append(('angular.json', 'Angular project without a JUnit/JSON reporter for `ng test` (tests-reporter-missing): the Cockpit shows only the counters of the '
                           'tests; add a reporter (Vitest: `"reporters": ["default", "junit"]` and `--output-file`, Karma: `karma-junit-reporter`) and pass it to '
                           '`skillsync test-run --junit <file>`. skillsync does not change the configuration of the project'))
     return found

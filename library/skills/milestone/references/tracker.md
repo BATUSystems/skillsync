@@ -15,7 +15,7 @@ zgłoszenia nie wymaga niczego z trackera; tracker nigdy nie jest bramką.
 1. `skillsync milestone tracker <projekt> [M<n>]` (bez `--run`): plan odczytu, bez sieci i bez zapisu (`status: NOT_RUN`, kod 0). Pokazuje
    każde zgłoszenie, dostawcę i zmienne środowiska, których wymaga sterownik (oraz których brakuje), i listę stanów końcowych.
 2. **Przejrzyj cele planu przed `--run`**, zwłaszcza po zmianach od innych osób: odczyt idzie Twoim tokenem do zgłoszenia wskazanego
-   w pliku (dowolne repozytorium, projekt albo organizacja w zasięgu tokena), a odczytany stan widać potem na stronie statusu także bez logowania.
+   w pliku (dowolne repozytorium, projekt albo organizacja w zasięgu tokena), a odczytany stan widać potem na Kokpicie także bez logowania.
 3. `skillsync milestone tracker <projekt> [M<n>] --run`: odczyt stanu i zapis w `.skillsync/milestone-tracker.json` checkoutu źródłowego
    (stan, czas odczytu, poprzedni stan, rozjazd). Zgłoszenie, którego nie dało się odczytać, dostaje „niezweryfikowane”, a komenda kończy
    się `BLOCKED` (kod 2). Nieczytelna pamięć odczytu blokuje `--run` bez nadpisania. Poświadczenia tylko ze zmiennych środowiska; nie wpisuj ich do plików.

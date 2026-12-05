@@ -369,7 +369,7 @@ def register(actions, serve) -> None:
                        help="run the server in the background: wait until the page answers, print its address and return; its console goes to a log file in "
                             "the machine state directory (`--json`: {schema, status, mode, url, port, pid, log}); stop it with `dashboard stop`")
     stop = actions.add_parser("stop", help="Gently stop the `dashboard serve` of the project (in the foreground or detached)",
-                              description="Stop the status page servers of this project, from any of its directories: `servers stop --kind dashboard` for the "
+                              description="Stop the Cockpit servers of this project, from any of its directories: `servers stop --kind dashboard` for the "
                                           "directory and the main checkout (SIGTERM; Windows CTRL_BREAK), after the process was checked against its record. "
                                           "A project server is shared by every worktree of the project. Exit codes: 0 stopped or nothing to stop, "
                                           "1 a server still runs, 2 BLOCKED, 3 dry run.")

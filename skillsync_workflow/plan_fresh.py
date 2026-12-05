@@ -73,7 +73,7 @@ def append_note(path, note, step, status):
     shown = f".skillsync/runs/{path.parent.name}/checkpoints.md"
     warnings = []
     if dashboard.unclosed_bracket_start(note) is not None:
-        warnings.append("the note has a bracket that is never closed; the status page then splits the line at every `;`")
+        warnings.append("the note has a bracket that is never closed; the Cockpit then splits the line at every `;`")
     try:
         ensure_dir(path.parent)
         # `O_NOFOLLOW` and `O_NONBLOCK` do not exist on Windows; the kind of the file was checked before
@@ -91,7 +91,7 @@ def append_note(path, note, step, status):
                 os.lseek(fd, max(info.st_size - 4096, 0), os.SEEK_SET)
                 tail = os.read(fd, 4096)
                 if info.st_size > dashboard.MAX_DOC_BYTES:
-                    warnings.append(f"{shown} is longer than the status page reads; nothing was carried over")
+                    warnings.append(f"{shown} is longer than the Cockpit reads; nothing was carried over")
                 else:
                     _start, items = dashboard.parse_checkpoints(dashboard.read_masked(path))
                     previous = items[-1]["text"] if items else ""
@@ -130,7 +130,7 @@ def note_hint(root, run_id):
             else:
                 text = dashboard.read_masked(path)
                 if dashboard.unread_checkpoint_lines(text) and not dashboard.parse_checkpoints(text)[1]:
-                    problem = "has no line the status page reads"
+                    problem = "has no line the Cockpit reads"
     except OSError:
         problem = "is not readable (the run directory is a link)" if is_link(path.parent) else "is not readable"
     if problem:

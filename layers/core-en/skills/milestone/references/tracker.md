@@ -15,7 +15,7 @@ key needs nothing from the tracker; the tracker is never a gate.
 1. `skillsync milestone tracker <project> [M<n>]` (without `--run`): the plan of the read, without network and without a write (`status: NOT_RUN`, exit 0). It shows
    every ticket, the provider and the environment variables the driver needs (and which are missing), and the list of final states.
 2. **Review the targets of the plan before `--run`**, especially after changes by other people: the read uses your token for the ticket named
-   in the file (any repository, project or organization within the reach of the token), and the state read is then visible on the status page also without login.
+   in the file (any repository, project or organization within the reach of the token), and the state read is then visible on the Cockpit also without login.
 3. `skillsync milestone tracker <project> [M<n>] --run`: the read of the state and the write to `.skillsync/milestone-tracker.json` of the source checkout
    (state, time of the read, previous state, drift). A ticket that could not be read gets “unverified”, and the command ends
    `BLOCKED` (exit 2). An unreadable cache blocks `--run` without overwriting it. Credentials only from environment variables; do not write them to files.

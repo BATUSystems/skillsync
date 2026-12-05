@@ -47,7 +47,7 @@ again. The writing marker tells the server, `gate`, `wait` and the interface tha
 1. `skillsync prototype writing <project> <slug> start --screens <N>` BEFORE editing the screens in `index.html` and `project.css`.
    In a round after a review, first `iterate` (freezing the round), only then `writing start`.
 2. The marker expires (TTL 60–3600 s, default 900 s; `--ttl <s>`). For every larger batch of changes run `start` again
-   (it renews the time) or straight away `start --ttl 1800`; renewing keeps the start of writing. An expired marker blocks no one. The status page then shows
+   (it renews the time) or straight away `start --ttl 1800`; renewing keeps the start of writing. An expired marker blocks no one. The Cockpit then shows
    "agent is writing screens (until HH:MM)" instead of a call to accept, and the banner in the prototype has the same time.
 3. After finishing: `ids --check`, a check that the slug is on the `serve` home page, `skillsync prototype writing
    <project> <slug> done`. ONLY THEN report "prototype ready". `writing status` shows the current state.

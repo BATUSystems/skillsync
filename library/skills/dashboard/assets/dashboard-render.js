@@ -6,7 +6,7 @@
    nazwy `create`/`update` (aliasy `createDashboard`/`render`); brak `deps.transport` (transport to host przez `actions`); opisy przez
    `setDescriptions(map)`; wymagane `deps.now`; `actions.approve({kind, sha, path, word, planState})` zwraca Promise `{ok, word, text}`;
    `actions.openLink(kind, id, url)` zwraca bool (true = host obsłużył); nowe `actions.loadDoc/selectPlan`; nowe `deps`:
-   `canApprove`, `texts` (obiekt albo funkcja `(lang) => obiekt`), `theme`, `prototypeUrl`, `mountHtml`, `onTitle`, `onNavigate`, `scroll`, `timers`, `raf`, `cancelRaf`, `viewport`,
+   `canApprove`, `texts` (obiekt albo funkcja `(lang) => obiekt`), `theme`, `prototypeUrl`, `mountHtml`, `onTitle`, `onNavigate`, `scroll`, `timers`, `raf`, `cancelRaf`,
    `sprite`; `approvals.viewer` (kontrakt DASH-1) obsługiwane; `href` z JSON-a tylko http(s). Pełna tabela: SKILL.md.
    CORE-2000-UNIFIED, dodatki (host bez nich rysuje stronę jak dotąd): `deps.session()` zwraca null (host bez sesji) albo `{state: "loading"|"anonymous"|"user",
    name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn[, alerts][, login]}` (`alerts`: serie nieudanych logowań `{at, account, failures}`, baner tylko dla `approver`); z sesją zgody wymagają roli `approver` i potwierdzenia
@@ -389,8 +389,8 @@
     "ui.live.down": "Brak połączenia",
     "ui.live.live": "Na żywo",
     "ui.live.polling": "Odświeżam co 5 s",
-    "ui.liveTip.connecting": "Łączę z serwerem statusu…",
-    "ui.liveTip.down": "Serwer statusu nie odpowiada. Strona ponawia próby automatycznie.",
+    "ui.liveTip.connecting": "Łączę z serwerem Kokpitu…",
+    "ui.liveTip.down": "Serwer Kokpitu nie odpowiada. Strona ponawia próby automatycznie.",
     "ui.liveTip.live": "Zmiany w planie, specu i checkpointach pojawiają się od razu (SSE).",
     "ui.liveTip.polling": "Kanał na żywo niedostępny — strona pyta serwer co 5 s i sama wróci do trybu na żywo.",
     "ui.measure.label": "Pomiar:",
@@ -622,9 +622,9 @@
     "ui.ms.why.received": "odbiór",
     "ui.ms.why.status": "milestone: {status}",
     "ui.ms.why.worktree": "worktree",
-    "ui.noConnection": "Brak połączenia z serwerem statusu.",
+    "ui.noConnection": "Brak połączenia z serwerem Kokpitu.",
     "ui.noData": "brak danych",
-    "ui.page.title": "Status przebiegu",
+    "ui.page.title": "Kokpit",
     "ui.panel.aria": "Szczegóły i zdarzenia",
     "ui.parseReason.laterId": "id kroku nie na początku elementu",
     "ui.parseReason.noStepId": "bez id kroku na początku",

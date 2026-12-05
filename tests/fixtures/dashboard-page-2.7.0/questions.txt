@@ -614,7 +614,7 @@ div.dashboard-root.has-to-top
       span
         "Ostatnia zmiana planu, speca lub checkpointów: 2026-01-11 10:00"
       span#liveNote
-        "Łączę z serwerem statusu…"
+        "Łączę z serwerem Kokpitu…"
       span
         "Klawisze: P prototypy · D dokumenty · T motyw"
   button#toTop.to-top aria-label="Wróć na górę strony" hidden="" type="button"

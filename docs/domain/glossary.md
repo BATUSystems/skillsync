@@ -201,7 +201,7 @@ Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodno�
 ## Dashboard i zgody
 
 ### dashboard
-- **Znaczenie:** strona statusu projektu: stan workflow jako JSON `schema: 1` (`dashboard show`), żywa strona (`dashboard serve`) i metryki przebiegu (`dashboard metrics`).
+- **Znaczenie:** Kokpit, strona projektu: stan workflow jako JSON `schema: 1` (`dashboard show`), żywa strona (`dashboard serve`) i metryki przebiegu (`dashboard metrics`).
 - **Nie oznacza:** skilla `status-board` (alias warunkowy → `dashboard`).
 - **Źródło:** [dashboard-server](dashboard-server.md), `docs/dashboard-contract.md`, 2026-11-11.
 

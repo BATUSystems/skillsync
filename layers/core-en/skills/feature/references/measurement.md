@@ -5,10 +5,10 @@ Read before the first checkpoint of a run, when interrupting work, resuming, or 
 ## Progress report: after every step or every 30 minutes
 
 A progress report is a line `- HH:MM done: …; in progress: …; risk: …[; waiting: …]` in `.skillsync/runs/<run-id>/checkpoints.md`
-(read by a human and the status page). Append it **after every step OR every 30 minutes, whichever comes first**. An agent has no
+(read by a human and the Cockpit). Append it **after every step OR every 30 minutes, whichever comes first**. An agent has no
 clock: on every subagent return and before every long operation check the time (`date +%H:%M`) and, when 30 minutes have passed since the last
 line, append a `in progress: …` line even without a finished step. The long work of a single subagent does not excuse
-the report: after about 35 minutes of silence with a plan `in_progress` the status page shows "no report for N min".
+the report: after about 35 minutes of silence with a plan `in_progress` the Cockpit shows "no report for N min".
 The report "one line per substep": after every substep `Fn.k` append one line (the substep, the result or sha, the time), or every 30 minutes,
 whichever comes first. This line fills the existing format `- HH:MM done: …` (the substep and the result or sha in `done`), and does not replace it.
 The report does not replace the `skillsync checkpoint` record (below) nor the reverse.
@@ -24,11 +24,11 @@ Lines without a record (every 30 minutes, `eta:` before an operation) you append
 The segment keywords are literal and stay as written: `done:` (done), `in progress:` (in progress), `risk:` (risk), `waiting:` (waiting), `running:` (stage in progress), `who:` (who).
 
 - Segments are separated by `;`, but a `;` inside brackets `()`, `[]`, `{}` does not end a segment (a step description in brackets may contain it).
-  Always close an unbalanced bracket; on an error the line splits at every `;`, an id after such a `;` may be lost from the reading, and the status page
+  Always close an unbalanced bracket; on an error the line splits at every `;`, an id after such a `;` may be lost from the reading, and the Cockpit
   always shows a warning about an unclosed bracket (`unbalanced-bracket`).
 - **Every element** of the `in progress: …` and `done: …` lists starts with a step id (`F1.2`), elements are separated by a comma, and the description goes in brackets:
   `in progress: F1.1 (contracts; tests), F1.2`. Ids are joined in one element by `/`, `+`, `&`, `‖`, `||`. A role before an id
-  (`implementer: F1.1`) and a second id inside a description are skipped; the status page then shows a warning about skipped fragments.
+  (`implementer: F1.1`) and a second id inside a description are skipped; the Cockpit then shows a warning about skipped fragments.
   Write rounds as `(R1)` or `round 1` and the abbreviations O/K/S only in brackets (`F1.2 (K2)`): a bare `review R1` is an element without an id, and a leading `K2` is not a step of the plan.
   A step id is 1-3 capital letters, an optional `-` and digits (`FT1` or `FT-1`, not `FT.1`); `plan-fresh`, `doctor` and `readiness` warn about spellings the parser does not recognise.
 - `running: <stage>[, <stage>]` says which stage is in progress now (e.g. `spec_review`, `prototyp`, `plan`); the page reads only the latest line, so
@@ -47,7 +47,7 @@ you need, and append a report line with the segment `eta: <operation> until HH:M
 - 14:05 in progress: F1.2; eta: drawing 12 prototype screens until 15:10
 ```
 
-The status page shows "<operation>: ends about 15:10" with a countdown in the tile of the active act and at the active step, and after the deadline "exceeded by N min", so a human
+The Cockpit shows "<operation>: ends about 15:10" with a countdown in the tile of the active act and at the active step, and after the deadline "exceeded by N min", so a human
 does not have to ask "how is it going?". While the operation lasts, EVERY report line (also the one required every 30 minutes or after a substep)
 repeats `eta:` with the same text of the operation; another text or other steps in "in progress" is a NEW operation for the page (a new estimate, its own settlement).
 When the operation exceeds the ETA, do NOT stop the work: give a new deadline in the nearest report. After the operation ends, the next report line is without `eta:` (with `--note`: `-`)
@@ -63,7 +63,7 @@ after a late one lengthen it.
 
 ## Long runs of sub-agents: `agent-run` and `review-round`
 
-Run a review round with `skillsync review-round start|freeze` (see the [review loop](review-loop.md)); open any other sub-agent run that is going to take more than a few minutes (implementer, test-runner) with `skillsync agent-run start --run-id <id> --role <role> --kind run [--step <step>] [--eta HH:MM]` (prints `agent=a-<k>`; the directory `.skillsync/runs/<id>` must exist, `mkdir -p`) and close it with `agent-run end --run-id <id> --agent a-<k> --result <result>` after its report, before the checkpoint of the step; move the term with `agent-run eta --run-id <id> --agent a-<k> --eta HH:MM` when it is exceeded. The status page reads the log: it shows the role, round, start, term and result, and raises no silence during the run. State the term of such a run only here, not in the `eta:` of the report (`eta:` stays for the operations of the main session). A sub-agent never calls these commands itself.
+Run a review round with `skillsync review-round start|freeze` (see the [review loop](review-loop.md)); open any other sub-agent run that is going to take more than a few minutes (implementer, test-runner) with `skillsync agent-run start --run-id <id> --role <role> --kind run [--step <step>] [--eta HH:MM]` (prints `agent=a-<k>`; the directory `.skillsync/runs/<id>` must exist, `mkdir -p`) and close it with `agent-run end --run-id <id> --agent a-<k> --result <result>` after its report, before the checkpoint of the step; move the term with `agent-run eta --run-id <id> --agent a-<k> --eta HH:MM` when it is exceeded. The Cockpit reads the log: it shows the role, round, start, term and result, and raises no silence during the run. State the term of such a run only here, not in the `eta:` of the report (`eta:` stays for the operations of the main session). A sub-agent never calls these commands itself.
 
 ## Checkpoint after every result (mandatory)
 

@@ -47,7 +47,7 @@ ponownie. Marker zapisu mówi serwerowi, `gate`, `wait` i interfejsowi, że agen
 1. `skillsync prototype writing <projekt> <slug> start --screens <N>` PRZED edycją ekranów w `index.html` i `project.css`.
    W rundzie po przeglądzie najpierw `iterate` (zamrożenie rundy), dopiero potem `writing start`.
 2. Marker wygasa (TTL 60–3600 s, domyślnie 900 s; `--ttl <s>`). Przy każdej większej partii zmian wykonaj `start` ponownie
-   (odnawia czas) albo od razu `start --ttl 1800`; odnowienie zachowuje początek pisania. Wygasły marker nie blokuje nikogo. Strona statusu pokazuje wtedy
+   (odnawia czas) albo od razu `start --ttl 1800`; odnowienie zachowuje początek pisania. Wygasły marker nie blokuje nikogo. Kokpit pokazuje wtedy
    „agent pisze ekrany (do HH:MM)” zamiast wezwania do akceptacji, a baner w prototypie ma tę samą godzinę.
 3. Po zakończeniu pracy: `ids --check`, sprawdzenie, że slug jest na stronie głównej `serve`, `skillsync prototype writing
    <projekt> <slug> done`. DOPIERO POTEM zgłoś „prototyp gotowy”. `writing status` pokazuje bieżący stan.

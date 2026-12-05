@@ -5,10 +5,10 @@ Czytaj przed pierwszym checkpointem przebiegu, przy przerwaniu pracy, wznowieniu
 ## Raport postępu: po każdym kroku albo co 30 minut
 
 Raport postępu to linia `- HH:MM zrobione: …; w toku: …; ryzyko: …[; czeka: …]` w `.skillsync/runs/<run-id>/checkpoints.md`
-(czyta ją człowiek i strona statusu). Dopisuj ją **po każdym kroku ALBO co 30 minut, co nastąpi pierwsze**. Agent nie ma
+(czyta ją człowiek i Kokpit). Dopisuj ją **po każdym kroku ALBO co 30 minut, co nastąpi pierwsze**. Agent nie ma
 zegara: przy każdym powrocie podumysła i przed każdą długą operacją sprawdź godzinę (`date +%H:%M`) i, gdy od ostatniej
 linii minęło 30 minut, dopisz linię `w toku: …` nawet bez zakończonego kroku. Długa praca jednego podumysła nie zwalnia
-z raportu: strona statusu po ok. 35 minutach ciszy przy planie `in_progress` pokazuje „brak raportu od N min”.
+z raportu: Kokpit po ok. 35 minutach ciszy przy planie `in_progress` pokazuje „brak raportu od N min”.
 Raport „jedna linia na podkrok”: po każdym podkroku `Fn.k` dopisz jedną linię (podkrok, wynik albo sha, czas), albo co 30 minut,
 co nastąpi pierwsze. Ta linia wypełnia istniejący format `- HH:MM zrobione: …` (podkrok i wynik albo sha w `zrobione`), a nie zastępuje go.
 Raport nie zastępuje rekordu `skillsync checkpoint` (niżej) ani odwrotnie.
@@ -22,11 +22,11 @@ linii, gdy nota nie ma własnych (wyjątek: `eta:`, gdy zaliczony krok, `PASS`, 
 ## Składnia segmentów raportu
 
 - Segmenty rozdziela `;`, ale `;` wewnątrz nawiasów `()`, `[]`, `{}` nie kończy segmentu (opis kroku w nawiasie może go zawierać).
-  Niezbalansowany nawias zawsze domykaj; w razie błędu linia dzieli się po każdym `;`, id po takim `;` może zginąć z odczytu, a strona statusu
+  Niezbalansowany nawias zawsze domykaj; w razie błędu linia dzieli się po każdym `;`, id po takim `;` może zginąć z odczytu, a Kokpit
   zawsze pokazuje ostrzeżenie o niezamkniętym nawiasie (`unbalanced-bracket`).
 - **Każdy element** list `w toku: …` i `zrobione: …` zaczyna się od id kroku (`F1.2`), elementy rozdziela przecinek, opis idzie w nawiasie:
   `w toku: F1.1 (kontrakty; testy), F1.2`. Id łączą w jednym elemencie `/`, `+`, `&`, `‖`, `||`, „i”, „oraz”. Rola przed id
-  (`implementer: F1.1`) i drugie id w środku opisu są pomijane; strona statusu pokaże wtedy ostrzeżenie o pominiętych fragmentach.
+  (`implementer: F1.1`) i drugie id w środku opisu są pomijane; Kokpit pokaże wtedy ostrzeżenie o pominiętych fragmentach.
   Rundy zapisuj jako `(R1)` albo `runda 1`, a skróty O/K/S tylko w nawiasach (`F1.2 (K2)`): goły `review R1` to element bez id, a `K2` na początku nie jest krokiem planu.
   Id kroku to 1-3 wielkie litery, opcjonalny `-` i cyfry (`FT1` albo `FT-1`, nie `FT.1`); o zapisach, których parser nie rozpozna, ostrzegają `plan-fresh`, `doctor` i `readiness`.
 - `trwa: <etap>[, <etap>]` mówi, który etap trwa teraz (np. `spec_review`, `prototyp`, `plan`); strona czyta tylko najnowszą linię, więc
@@ -45,7 +45,7 @@ potrzebujesz, i dopisz linię raportu z segmentem `eta: <operacja> do HH:MM`; go
 - 14:05 w toku: F1.2; eta: rysowanie 12 ekranów prototypu do 15:10
 ```
 
-Strona statusu pokazuje „<operacja>: koniec ok. 15:10” z odliczaniem w kafelku aktywnego aktu i przy aktywnym kroku, a po terminie „przekroczono o N min”,
+Kokpit pokazuje „<operacja>: koniec ok. 15:10” z odliczaniem w kafelku aktywnego aktu i przy aktywnym kroku, a po terminie „przekroczono o N min”,
 więc człowiek nie musi pytać „jak idzie?”. Dopóki operacja trwa, KAŻDA linia raportu (także ta wymagana co 30 minut albo po podkroku)
 powtarza `eta:` z tym samym tekstem operacji; inny tekst albo inne kroki w „w toku” to dla strony NOWA operacja (nowy szacunek, własne rozliczenie).
 Gdy operacja przekroczy ETA, NIE zatrzymuj pracy: w najbliższym raporcie podaj nowy termin. Po zakończeniu operacji następna linia raportu jest bez `eta:` (przy `--note`: `-`)
@@ -61,7 +61,7 @@ po spóźnionej go wydłuż.
 
 ## Długie biegi podumysłów: `agent-run` i `review-round`
 
-Rundę review prowadź `skillsync review-round start|freeze` (zob. [pętla przeglądu](review-loop.md)); inny bieg podumysłu, który ma potrwać ponad kilka minut (implementer, test-runner), otwórz `skillsync agent-run start --run-id <id> --role <rola> --kind run [--step <krok>] [--eta HH:MM]` (drukuje `agent=a-<k>`; katalog `.skillsync/runs/<id>` musi istnieć, `mkdir -p`) i zamknij `agent-run end --run-id <id> --agent a-<k> --result <wynik>` po jego raporcie, przed checkpointem kroku; przy przekroczeniu terminu `agent-run eta --run-id <id> --agent a-<k> --eta HH:MM`. Dziennik czyta strona statusu: pokazuje rolę, rundę, start, termin i wynik, i nie zapala ciszy w trakcie biegu. Termin takiego biegu podawaj tylko tu, nie w `eta:` raportu (`eta:` zostaje dla operacji sesji głównej). Podumysł sam tych poleceń nie wywołuje.
+Rundę review prowadź `skillsync review-round start|freeze` (zob. [pętla przeglądu](review-loop.md)); inny bieg podumysłu, który ma potrwać ponad kilka minut (implementer, test-runner), otwórz `skillsync agent-run start --run-id <id> --role <rola> --kind run [--step <krok>] [--eta HH:MM]` (drukuje `agent=a-<k>`; katalog `.skillsync/runs/<id>` musi istnieć, `mkdir -p`) i zamknij `agent-run end --run-id <id> --agent a-<k> --result <wynik>` po jego raporcie, przed checkpointem kroku; przy przekroczeniu terminu `agent-run eta --run-id <id> --agent a-<k> --eta HH:MM`. Dziennik czyta Kokpit: pokazuje rolę, rundę, start, termin i wynik, i nie zapala ciszy w trakcie biegu. Termin takiego biegu podawaj tylko tu, nie w `eta:` raportu (`eta:` zostaje dla operacji sesji głównej). Podumysł sam tych poleceń nie wywołuje.
 
 ## Checkpoint po każdym wyniku (obowiązkowe)
 

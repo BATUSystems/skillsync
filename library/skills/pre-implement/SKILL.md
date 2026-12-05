@@ -22,7 +22,7 @@ Wagi znalezisk: `Critical` blokuje start; `Warning` wymaga pomostu kompatybilno�
 
 Wykonawca i raport: podumysł tylko do odczytu (`reviewer` z briefem pre-implement), zlecony przez orkiestratora. Raport
 zapisuje orkiestrator (rola nie ma Write) w `.skillsync/runs/<run-id>/pre-implement.md`, a przy kilku bramkach w przebiegu
-`pre-implement-<krok>.md`; pierwsza linia raportu to `Werdykt: READY|NEEDS_CHANGES|BLOCKED`. Strona statusu i narzędzia
+`pre-implement-<krok>.md`; pierwsza linia raportu to `Werdykt: READY|NEEDS_CHANGES|BLOCKED`. Kokpit i narzędzia
 rozpoznają raport po nazwie `pre-implement*`.
 
 Tryb tylko do odczytu: nie zmieniaj planu, speca ani kodu; zmiany zaproponuj w raporcie. Zapis wniosków należy do orkiestratora: kontrakty, migracja i ryzyka trafiają do speca, jeśli istnieje, zanim ruszy pętla `spec` i zgoda GO plan, bo po tym `Spec-sha` chroni treść; inaczej — do planu.

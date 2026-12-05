@@ -3222,8 +3222,8 @@ def _cmd_url(args):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser('dashboard', help='Project status page (JSON contract schema 1, docs/dashboard-contract.md)',
-                                   description='Project status page: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
+    parser = subparsers.add_parser('dashboard', help='Cockpit of the project (JSON contract schema 1, docs/dashboard-contract.md)',
+                                   description='Cockpit of the project: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
                                                'or choose the worktrees that have a tab (attach, detach).')
     actions = parser.add_subparsers(dest='dashboard_action', required=True)
     show = actions.add_parser('show', help='Print the dashboard JSON of a project (read-only)',
@@ -3239,8 +3239,8 @@ def register(subparsers):
     metrics.add_argument('run_id', metavar='run-id', help='run id (directory .skillsync/runs/<run-id>)')
     metrics.add_argument('--plan', help='plan relative to the project (default: the plan with "Przebieg: <run-id>")')
     metrics.set_defaults(func=_cmd_metrics)
-    serve = actions.add_parser('serve', help='Serve the live status page of a project (foreground; Ctrl+C stops)',
-                              description='Serve the live status page of a project in the foreground until Ctrl+C or SIGTERM. Consents given on the page write approval files of the project.')
+    serve = actions.add_parser('serve', help='Serve the live Cockpit of a project (foreground; Ctrl+C stops)',
+                              description='Serve the live Cockpit of a project in the foreground until Ctrl+C or SIGTERM. Consents given on the page write approval files of the project.')
     serve.add_argument('path', nargs='?', default='.', help='Project path (default: .)')
     add_layer_argument(serve)
     serve.add_argument('--plan', help='plan relative to the project (default: chosen automatically, switchable on the page)')
@@ -3272,7 +3272,7 @@ def register(subparsers):
                        help='address or network of a trusted proxy (repeatable, or comma separated); used with --trust-proxy')
     serve.add_argument('--secure-cookies', action='store_true', help='mark the session cookie Secure (behind TLS)')
     serve.add_argument('--public-url', default=None, metavar='URL',
-                       help='origin of the status page as browsers see it, scheme://host[:port] (behind a proxy); its host name is also accepted as Host')
+                       help='origin of the Cockpit as browsers see it, scheme://host[:port] (behind a proxy); its host name is also accepted as Host')
     serve.add_argument('--prototype-url', default=None, metavar='URL', help='origin of the prototypes, scheme://host[:port] (the target of the session handover)')
     serve.add_argument('--prototype-port', type=int, default=None,
                        help='port of the origin of the prototypes, the second socket of this server (default: the port of the page + 2 (--port, --read-port, '

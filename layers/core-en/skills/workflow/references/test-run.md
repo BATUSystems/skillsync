@@ -1,6 +1,6 @@
 # Plan step tests through skillsync (`test-run`)
 
-The source of truth for roles and skills: the tests of a plan step are run **through skillsync**, so that the status page shows their result (the “Tests” tab, the bar at the step), and the gate can check that the step had tests.
+The source of truth for roles and skills: the tests of a plan step are run **through skillsync**, so that the Cockpit shows their result (the “Tests” tab, the bar at the step), and the gate can check that the step had tests.
 
 ## Command
 
@@ -29,7 +29,7 @@ A step marked `[T]` in the plan (at the beginning or end of the title in `## Pro
 
 ## Event contract
 
-File `.skillsync/runs/<run>/tests/<step>/<n>.jsonl`: one line is one JSON event (`v: 1`), types `start`, `collected`, `test`, `counts`, `end` and `import` (appended by `test-run --import` to a run from another machine). Fields read by the gate and the status page:
+File `.skillsync/runs/<run>/tests/<step>/<n>.jsonl`: one line is one JSON event (`v: 1`), types `start`, `collected`, `test`, `counts`, `end` and `import` (appended by `test-run --import` to a run from another machine). Fields read by the gate and the Cockpit:
 
 - `start`: `treeStart` (fingerprint of the working tree before the tests), `command` (always masked), `run`, `step`, `attempt`.
 - `end`: `status` (`PASS`, `FAIL`, `BLOCKED`), `exit`, `reason`, `counts`, `source`, `tree` (fingerprint of the tree after the run), `truncated`. Optional `changed`: a list of up to 5 paths that differ between the tree at the start and the tree at the end; written when the trees differ and the paths can be read. Each path up to 300 characters, always masked on write (regardless of `tests.mask`) and again on read. Older files have no such field; the gate message then gives no paths.
