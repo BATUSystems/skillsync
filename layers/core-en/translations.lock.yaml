@@ -75,7 +75,7 @@ files:
   skills/prototype/references/screen-patterns.md: b81853e573b893c8ea51e905b3d143c7f176c8816b4ead53b725aa1a2cdcaa1a
   skills/prototype/references/style.md: 39706f7d4447db70319f0ccf1d3007c133ba4bf7e9fbd453a6b897f9baffa423
   skills/prototype/references/theme-check.md: e760f081b868b1d5f971d764e23fa46d93d9c4d88370dd340e052990159514d6
-  skills/skillsync/SKILL.md: c92c53a8d8c89dbc7a584e5fa48757f601b7c6ce6d7d86da66b9db4c15cff20f
+  skills/skillsync/SKILL.md: babaeb48b84de415881fead9bfe0f7b5a535c35dfc6dbb60dfe983be50f2c4a6
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
   skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654
@@ -91,6 +91,6 @@ files:
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 7da4d23c6c8c130132bdc50d7f5ab371699e4211f794be6e538665d29692c7b5
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: d96af1f4e30bce0e97e4578bee4512cfd2e2a48628f7faf8d92405f2940bfb39
+  skills/workflow/references/test-run.md: 52160927ce8cd2139426fd5994d22768441dbb64fd3c337df7ead938133803b1
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1

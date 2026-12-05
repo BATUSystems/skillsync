@@ -98,7 +98,7 @@ class GateNotApplied(WorkflowFixture):
                 pass   # no right to make links: the directory stays empty, the answer is the same
         cases = {'no docs/plans': lambda: None,
                  'a plan of another run': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN.replace('Przebieg: R1', 'Przebieg: R2')),
-                 'a broken run line': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN.replace('Przebieg: R1', 'Przebieg: R 1 !')),
+                 'a broken run line': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN.replace('Przebieg: R1', 'Przebieg: ../R1')),
                  'a plan over the size limit': lambda: self.write('docs/plans/2026-11-16-demo.md', PLAN + 'x' * test_gate.MAX_PLAN_BYTES),
                  'a plan that is a link': link}
         for name, arrange in cases.items():

@@ -593,7 +593,7 @@ czyta strona statusu (zakładka „Testy”).
   `vitest`, `playwright`); lista, zachowanie przy niezgodnym wyjściu i ograniczenia: [test-adapters.md](test-adapters.md).
   Raport `--junit` (JUnit XML lub TRX) daje listę testów dla dotnet, Maven i Gradle; dla `vstest.console` TRX jest szukany w miejscach z polecenia (`/ResultsDirectory`, `/Logger:trx;LogFileName=`, domyślnie `TestResults`). `--import PLIK --source-sha SHA` wczytuje plik
   zdarzeń zapisany na innej maszynie.
-- Krok planu oznaczony `[T]` nie zamyka się bez dowodu: `checkpoint --status PASS` przyjmuje tylko zapis przechodzącego
+- Krok planu oznaczony `[T]` nie zamyka się bez dowodu: `checkpoint --status PASS` przyjmuje tylko zapis przechodzącego Bramka czyta plan z `docs/plans` projektu; bez czytelnego planu przebiegu `checkpoint` tylko ostrzega `tests-gate-not-applied`.
   `test-run` tego kroku, wykonanego na bieżącej treści (drzewo robocze nie zmieniło się w trakcie biegu). Zwolnienie to
   `--no-tests <powód>` (zapis, ostrzeżenie `doctor` `tests-waived`, decyzja człowieka przy zamknięciu). `doctor` ostrzega
   też o kroku z testami bez `[T]` (`tests-step-not-marked`) i o kroku `[T]` odhaczonym bez biegu (`tests-not-run`). Pełne
