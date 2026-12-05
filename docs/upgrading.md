@@ -34,14 +34,79 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.6.0 → 2.7.0
 
-Z rdzenia znikają dwie przestarzałe nazwy zapowiedziane w 2.6.0. Dotyczy to tylko własnego kodu w Pythonie, który importuje
-moduły rdzenia; komendy, formaty i kody wyjścia nie zależą od tej zmiany.
+Zmiany niezgodne dotyczą strony statusu (sesje, hasła, kontrakt dla hostów) i dwóch importów z rdzenia. Przeczytaj sekcję
+**Breaking** w `CHANGELOG.md`, potem wykonaj:
 
-- `common.load_layer_project` i `common.as_layerset` już nie istnieją. Importuj je z nowego miejsca:
-  ```python
-  from skillsync_workflow.project_context import load_layer_project, as_layerset
-  ```
-  Stary import kończy się `ImportError`, a odczyt `common.<nazwa>` błędem `AttributeError`.
+1. **Zatrzymaj procesy na starym kodzie:** na Linuksie `skillsync-ctl stop` (w checkoucie repo), a serwery
+   `skillsync dashboard serve` i `skillsync prototype serve` przez `skillsync servers stop --all`.
+2. **Zainstaluj pakiet i warstwę core** (tag `v2.7.0`):
+   ```bash
+   uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.7.0
+   skillsync layers update core --ref v2.7.0
+   skillsync pull
+   ```
+3. **Odśwież projekty:** `skillsync link <projekt>` (albo `skillsync link` bez ścieżki), żeby dostać nowe haki. W istniejących prototypach zaktualizuj silnik
+   (`sync` go nie rusza): `skillsync prototype migrate <projekt> <slug> --dry-run`, potem bez `--dry-run`. Od 2.6.0 zmieniły
+   się w nim komunikaty o haśle.
+4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
+   `skillsync prototype serve`, jeśli ich używasz. Sesje Claude Code uruchom od nowa, bo haki czytają przy starcie.
+
+### Sesje strony statusu nie wygasają
+
+Sesja `dashboard serve`, także konta z rolą `approver`, nie kończy się już z czasem ani z bezczynności i przeżywa restart
+serwera. `prototype serve` i `dashboard serve --single-origin` mają limity jak dotąd. Sesję kończy wylogowanie, zmiana
+hasła, usunięcie konta albo:
+
+```bash
+skillsync prototype user logout <projekt> <e-mail>
+```
+
+Jeśli strona słucha poza loopback albo z komputera korzystają inne osoby, przeczytaj przed aktualizacją przyjęte ryzyko:
+[security](security.md#trwałe-sesje-strony-statusu).
+
+### Hasło może mieć jeden znak
+
+Nowe hasło musi być niepuste, także na koncie z rolą `approver` (było co najmniej 10 i 14 znaków). Dotyczy to strony
+statusu, `prototype serve` i `skillsync prototype user`, bo plik kont jest wspólny. Istniejące hasła
+działają bez zmian. O siłę hasła dba teraz właściciel konta.
+
+### Hosty strony statusu
+
+Dotyczy tylko programów, które kopiują assety skilla `dashboard` albo stylują renderer własnym CSS:
+
+- skopiuj nowe `dashboard-render.js` i `app.css`; przy własnym CSS przejmij wszystkie zmienione reguły `app.css`, bo układ
+  strony jest nowy (klasy i identyfikatory opisuje `library/skills/dashboard/SKILL.md`);
+- przy własnym katalogu tekstów dodaj 38 nowych kluczy `ui.*` (żaden nie zniknął): porównaj
+  `DashboardRenderer.defaultTexts` z wersją z 2.6.0. Brakujący klucz pokazuje wbudowany tekst polski;
+- skopiuj oba pliki opisów, `descriptions.json` i `descriptions.en.json`;
+- strona nie ma dymków ani sekcji „Pojęcia”; `hideTip()` można dalej wołać, nic nie robi;
+- opcja renderera `skipUnchanged: true` pomija rysowanie niezmienionego statusu. Jest opcjonalna; bez niej host rysuje
+  każdą aktualizację jak dotąd.
+
+### Usunięte nazwy w rdzeniu
+
+Dotyczy tylko własnego kodu w Pythonie, który importuje moduły rdzenia. `common.load_layer_project` i
+`common.as_layerset` już nie istnieją. Importuj je z nowego miejsca:
+
+```python
+from skillsync_workflow.project_context import load_layer_project, as_layerset
+```
+
+Stary import kończy się `ImportError`, a odczyt `common.<nazwa>` błędem `AttributeError`.
+
+### Cofnięcie do 2.6.0
+
+Zatrzymaj procesy jak w punkcie 1, zainstaluj tag `v2.6.0` i uruchom je ponownie:
+
+```bash
+uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.6.0
+skillsync layers update core --ref v2.6.0
+skillsync pull
+skillsync link <projekt>
+```
+ 2.6.0 trzyma sesje w pamięci i nie czyta katalogu
+`sessions/` obok pliku kont, więc wszyscy logują się od nowa. Usuń ten katalog w każdym projekcie: inaczej ponowna aktualizacja ożywi sesje,
+których w międzyczasie nic nie zakończyło.
 
 ## Przejście 2.5.0 → 2.6.0
 
