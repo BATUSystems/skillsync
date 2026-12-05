@@ -1,4 +1,5 @@
 """`scripts/ci_shards.py` (deterministic shards) and `scripts/ci_plan.py` (tier, matrix and modules of the CI test job)."""
+import hashlib
 import json
 import os
 import subprocess
@@ -210,9 +211,26 @@ class PlanTests(unittest.TestCase):
         # a pull request without a base sha at all (the event carries none) is unknown as well
         self.assertEqual(ci_plan.plan('pull_request', 'fix/x', set(), '', 'HEAD', directory)['tier'], 'release')
 
+    def test_the_map_of_loaded_modules_does_not_narrow_the_ci_list(self):
+        directory, git = self.git_repo()
+        files = {'skillsync_workflow/__init__.py': '', 'skillsync_workflow/status.py': 'X = 1\n',
+                 'tests/test_skillsync_status.py': 'from skillsync_workflow import status\n', 'tests/test_skillsync_repo_hygiene.py': ''}
+        self.write(directory, files)
+        entry = {'sha': hashlib.sha256(files['tests/test_skillsync_status.py'].encode()).hexdigest(), 'helpers': {}, 'loads': ['skillsync_workflow']}
+        self.write(directory, {ci_plan.merge_modules.MAP_PATH: json.dumps({
+            'version': 1, 'systems': list(ci_plan.merge_modules.SYSTEMS), 'edges': {'skillsync_workflow': [], 'skillsync_workflow.status': []},
+            'tests': {'tests.test_skillsync_status': entry}})})
+        git('add', '-A'); git('commit', '-q', '-m', 'base')
+        base = git('rev-parse', 'HEAD')
+        self.write(directory, {'skillsync_workflow/status.py': 'X = 2\n'})
+        git('add', '-A'); git('commit', '-q', '-m', 'change')
+        narrowed = ci_plan.merge_modules.select(directory, base, 'HEAD')['narrowed']
+        self.assertIn({'module': 'tests.test_skillsync_status', 'dropped': True, 'why': 'not-loaded'}, narrowed)   # a merge run drops it
+        self.assertIn('test_skillsync_status', ci_plan.plan('pull_request', 'fix/x', set(), base, 'HEAD', directory)['modules'])
+
     def test_a_failure_of_the_module_selection_itself_is_release(self):
         original = ci_plan.merge_modules.select
-        def broken(*args):
+        def broken(*args, **kwargs):
             raise ci_plan.merge_modules.GitError('boom')
         ci_plan.merge_modules.select = broken
         try:

@@ -123,7 +123,7 @@ class RunTests(Fixture):
         self.assertEqual(sorted(inproc['helpers']), ['tests/deeper.py', 'tests/support.py'])
         self.assertEqual(sub['helpers'], {})
         self.assertEqual(result['commit'], self.commit)
-        self.assertEqual(result['systems'], [record_loads.system_name()])
+        self.assertEqual(result['systems'], [record_loads.merge_modules.system_name()])
         self.assertIn('skillsync_workflow.beta', result['edges']['skillsync_workflow.alpha'])
         self.assertIn('skillsync_workflow.beta', result['edges']['skillsync_workflow.gamma'])  # an import inside a function
         text = descend(self.base, 'map.json').read_bytes()

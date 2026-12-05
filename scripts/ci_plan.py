@@ -17,7 +17,7 @@ Tiers (the first that applies wins):
             `merge_modules.py`, both front matter tests and the tests that name a changed document, or its directory (`docs/lessons`), in a string,
             on ubuntu 3.11 (one cell); `library/**/*.md` is NOT docs (tests read skill texts literally and `link` generates artefacts from them);
   selected  a pull request whose every path is in SELECTED_PATHS (`skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md`,
-            root `*.md`): `merge_modules.select` (the guards included; it sees only Python files and `tests/` fixtures) plus the tests that name a
+            root `*.md`): `merge_modules.select` without the map of loaded modules (the guards included; it sees only Python files and `tests/` fixtures) plus the tests that name a
             changed Markdown file, on the reduced matrix; more than SELECTED_SPLIT modules use 2 shards. Any other path (package data, `library/`,
             `layers/`, the launchers, shell scripts, non-Markdown files under `docs/`) is not seen by that analysis, so it forces `release`.
 The set of the reduced tiers is a floor (see merge_modules.py); the full tier (after the merge and nightly) is the net before every release.
@@ -150,7 +150,8 @@ def plan(event, head_ref, labels, base, head, repo, changed_override=None):
         return {'tier': tier, 'reason': reason, 'matrix': matrix_of(cells), 'modules': []}
     if changed_override is None:
         try:
-            modules = {item['module'].removeprefix('tests.') for item in merge_modules.select(repo, base, head)['modules']}
+            # Without the map of loaded modules: one list serves the cells of every system, and the map holds only for the systems it was recorded on.
+            modules = {item['module'].removeprefix('tests.') for item in merge_modules.select(repo, base, head, use_map=False)['modules']}
         except merge_modules.GitError as error:   # the analysis failed: do not guess, run everything
             return {'tier': 'release', 'reason': one_line(f'the module selection failed: {error}'), 'matrix': matrix_of(release_cells()), 'modules': []}
     else:

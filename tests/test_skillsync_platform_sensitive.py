@@ -3,6 +3,7 @@
 The cases are today's regressions rebuilt as small synthetic diffs: a stop signal (SIGBREAK), a symlink test that depends on
 `core.symlinks`, a CRLF in a pattern, and a directory name taken from data joined to a temporary directory.
 """
+import hashlib
 import json
 import shutil
 import subprocess
@@ -192,6 +193,22 @@ class Cases(Synthetic):
         self.assertIn('does not block anything', out)
         self.assertIn('Evidence needed from: ', out)
         self.assertIn('test_skillsync_stop', out)
+
+    def test_the_module_list_is_not_narrowed_by_the_map_of_the_host(self):
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        self.addCleanup(sys.path.remove, str(ROOT / 'scripts'))
+        import merge_modules
+        content = descend(self.dir, 'tests/test_skillsync_stop.py').read_bytes()
+        entry = {'sha': hashlib.sha256(content).hexdigest(), 'helpers': {}, 'loads': ['skillsync_workflow']}
+        self.write({merge_modules.MAP_PATH: json.dumps({
+            'version': 1, 'systems': [merge_modules.system_name()], 'tests': {'tests.test_skillsync_stop': entry},
+            'edges': {name: [] for name in ('skillsync_workflow', 'skillsync_workflow.stopsignal', 'skillsync_workflow.lines')}})})
+        self.base = self.commit('map')
+        self.write({'skillsync_workflow/stopsignal.py': 'import signal\n\n\ndef stop():\n    return None\n'})
+        self.commit()
+        merged = merge_modules.select(self.dir, self.base, 'HEAD')
+        self.assertIn({'module': 'tests.test_skillsync_stop', 'dropped': True, 'why': 'not-loaded'}, merged['narrowed'])
+        self.assertIn('tests.test_skillsync_stop', self.result()['modules'])
 
     def test_powershell_file_and_unusable_input(self):
         self.write({'tools/run.ps1': 'Write-Host x\n'})

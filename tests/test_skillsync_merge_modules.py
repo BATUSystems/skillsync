@@ -463,7 +463,7 @@ class NarrowingCase(unittest.TestCase):
                 'helpers': {name: lf_sha(descend(self.repo.dir, name)) for name in helpers}, 'loads': list(loads)}
 
     def map_text(self, tests=None, edges=None, **top):
-        data = {'version': 1, 'recordedAt': '2026-12-05', 'commit': '0' * 40, 'systems': ['linux'],
+        data = {'version': 1, 'recordedAt': '2026-12-05', 'commit': '0' * 40, 'systems': [merge_modules.system_name()],
                 'edges': EDGES if edges is None else edges, 'tests': {CLI_USER: self.entry()} if tests is None else tests}
         data.update(top)
         return json.dumps(data, indent=1, sort_keys=True) + '\n'
@@ -544,6 +544,32 @@ class NarrowingByLoads(NarrowingCase):
         self.record()
         files = dict(STATUS_CHANGED, **{'skillsync_workflow/__init__.py': '__version__ = "1.0.1"\n'})
         self.assert_dropped(self.selection(self.change(files)))
+
+
+class NarrowingPerSystem(NarrowingCase):
+    """The map narrows only for the systems it was recorded on."""
+
+    def other(self):
+        return next(name for name in merge_modules.SYSTEMS if name != merge_modules.system_name())
+
+    def test_a_system_outside_the_map_drops_nothing(self):
+        self.record(systems=[self.other()])
+        base = self.change(STATUS_CHANGED)
+        self.assert_kept(self.selection(base), 'system-not-mapped')
+        self.assert_dropped(self.selection(base, '--system', self.other()))
+
+    def test_the_system_option_judges_the_named_system(self):
+        self.record()
+        base = self.change(STATUS_CHANGED)
+        self.assert_dropped(self.selection(base, '--system', merge_modules.system_name()))
+        self.assert_kept(self.selection(base, '--system', self.other()), 'system-not-mapped')
+
+    def test_a_map_without_a_list_of_systems_is_unreadable(self):
+        for systems in (None, 'linux', [1]):
+            with self.subTest(systems=systems):
+                self.setUp()
+                self.record(systems=systems)
+                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'unreadable-map')
 
 
 class NarrowingByNewEdges(NarrowingCase):

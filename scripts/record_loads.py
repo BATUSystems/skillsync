@@ -106,10 +106,6 @@ class Unusable(RuntimeError):
     pass
 
 
-def system_name():
-    return {'win32': 'windows', 'cygwin': 'windows'}.get(sys.platform, 'linux' if sys.platform.startswith('linux') else sys.platform)
-
-
 def checkout_commit(repo):
     """HEAD of a checkout whose Python files are all committed."""
     commit = merge_modules.git(repo, 'rev-parse', 'HEAD').strip()
@@ -271,7 +267,7 @@ def run(args):
         raise Unusable('--out must lie outside the checkout')
     commit = checkout_commit(repo)
     names = select_modules(repo, args.modules, args.shard)
-    system = system_name()
+    system = merge_modules.system_name()
     if (out / 'run.json').is_file():
         info = read_run(out)
         if info['commit'] != commit:

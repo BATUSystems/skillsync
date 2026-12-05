@@ -3,6 +3,7 @@
 
     python scripts/merge_modules.py --base release/1.8.0 --head fix/x            # one module per line + reason
     python scripts/merge_modules.py --base 6b6f8df --head HEAD --json            # machine-readable
+    python scripts/merge_modules.py --base 6b6f8df --head HEAD --system windows   # selection for another system than this one
     python scripts/merge_modules.py --base 6b6f8df --head HEAD --no-map          # without the narrowing by tests/runtime-map.json
     python -m unittest $(python scripts/merge_modules.py --base B --head H --names)
 
@@ -43,6 +44,9 @@ every such module in `narrowed` as `{module, dropped, why}`; the first code that
   map-changed     the map itself is added, modified or deleted in the range;
   unreadable-map  the map is not readable JSON of the expected shape;
   version         its `version` is not the number this script reads;
+  system-not-mapped
+                  the system of the run (`--system`, default: this one) is not among the `systems` the map was recorded on: what a
+                  module loads differs between systems, so nothing is dropped;
   init-changed    `skillsync_workflow/__init__.py` changed beyond `__version__`;
   no-entry        the map has no entry for the test;
   empty-entry     the entry has no usable `loads`;
@@ -107,6 +111,7 @@ TEST_PREFIX = 'test_skillsync'
 # The map of loaded modules, its format version (written by record_loads.py) and the shape of a module name in it.
 MAP_PATH = 'tests/runtime-map.json'
 MAP_VERSION = 1
+SYSTEMS = ('linux', 'windows', 'darwin')
 MAP_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)*')
 # A test reads the sources of the product when one file of it names the package directory and lists or parses files.
 SOURCE_STRING = re.compile(r'(.*/)?' + PACKAGE + r'(/[^\s]*[*][^\s]*|/)?', re.DOTALL)
@@ -373,6 +378,11 @@ def own_files(start, imports, modules):
     return sorted(modules[name] for name in seen)
 
 
+def system_name():
+    """The name of this system as the map writes it in `systems`: `linux`, `windows`, `darwin`."""
+    return 'windows' if sys.platform == 'win32' else 'linux' if sys.platform.startswith('linux') else sys.platform
+
+
 def names_list(value):
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
@@ -394,7 +404,8 @@ def load_map(repo):
     if type(version) is not int or version != MAP_VERSION:   # `true` and `1.0` compare equal to 1
         return None, 'version'
     edges = data.get('edges')
-    if not (isinstance(edges, dict) and all(names_list(targets) for targets in edges.values()) and isinstance(data.get('tests'), dict)):
+    if not (isinstance(edges, dict) and all(names_list(targets) for targets in edges.values()) and isinstance(data.get('tests'), dict)
+            and names_list(data.get('systems'))):
         return None, 'unreadable-map'
     return data, None
 
@@ -503,7 +514,7 @@ def string_constants(tree):
     return values
 
 
-def select(repo, base, head, use_map=True):
+def select(repo, base, head, use_map=True, system=None):
     repo = Path(repo)
     changed = changed_files(repo, base, head)
     modules = internal_modules(repo)
@@ -638,7 +649,9 @@ def select(repo, base, head, use_map=True):
         data, no_data = None, 'map-changed'
     else:
         data, no_data = load_map(repo)
-    if data is not None and VERSION_FILE in changed and not version_bump:
+    if data is not None and (system or system_name()) not in data['systems']:
+        no_data = 'system-not-mapped'
+    if data is not None and not no_data and VERSION_FILE in changed and not version_bump:
         no_data = 'init-changed'
     # without a usable map nothing is dropped: none of the closures below is needed
     edges = product_edges(repo, imports, modules, parsed) if data is not None and not no_data else {}
@@ -666,13 +679,14 @@ def main(argv=None):
     parser.add_argument('--json', action='store_true')
     parser.add_argument('--names', action='store_true', help='only dotted module names (for `python -m unittest`), one per line')
     parser.add_argument('--no-map', action='store_true', help=f'do not narrow the `import` rule by {MAP_PATH}')
+    parser.add_argument('--system', choices=SYSTEMS, help='narrow for this system (default: the one the script runs on)')
     args = parser.parse_args(argv)
     try:
         head = git(args.repo, 'rev-parse', '--verify', '--end-of-options', args.head + '^{commit}').strip()
         current = git(args.repo, 'rev-parse', 'HEAD').strip()
         if head != current:
             raise GitError(f'the checkout is {current[:10]}, not --head {args.head} ({head[:10]}): the analysis reads the working tree, check out the merged tree first')
-        result = select(args.repo, args.base, args.head, use_map=not args.no_map)
+        result = select(args.repo, args.base, args.head, use_map=not args.no_map, system=args.system)
     except GitError as error:
         print(f'merge_modules: {error}', file=sys.stderr)
         return 2
