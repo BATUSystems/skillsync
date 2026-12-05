@@ -34,7 +34,7 @@ RESERVE = 0.3
 EVENT_DAYS = 14
 EVENT_LINES = 500
 EVENT_TAIL_BYTES = 512 * 1024
-CLOSED = {'done', 'closed', 'abandoned', 'cancelled', 'canceled', 'superseded', 'rejected', 'implemented'}
+CLOSED = {'done', 'archived', 'closed', 'abandoned', 'cancelled', 'canceled', 'superseded', 'rejected', 'implemented'}
 TIMED_OUT = 'did not finish in time'
 FAILED = 'failed'
 

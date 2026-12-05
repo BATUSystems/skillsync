@@ -107,6 +107,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Fixed
 
 - For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
+- The session start hook no longer shows a plan with the status `archived` as the open plan: such a plan is closed, like a `done` one
+  (run `skillsync link` to get the new hook).
 - For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.
 - **Session start hook:** when `skillsync status` does not finish within the 2 s limit, or fails, the injected context now says
   that the open plans are not shown and asks to run `skillsync status`. Before, the plan section was left out without a word, so a
