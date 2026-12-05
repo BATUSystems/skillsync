@@ -25,8 +25,8 @@ from skillsync_workflow.common import YAML_C_DEPTH_LIMIT, _yaml_depth_bound, loa
 
 HAS_LIBYAML = hasattr(yaml, 'CSafeLoader')
 SKIPPED_DIRS = {'.git', '.skillsync', 'node_modules', '__pycache__', '.venv'}
-# Files that still call `yaml.safe_load` themselves: they are converted after the milestone and dashboard branches are merged.
-NOT_YET_CONVERTED = ('cli.py', 'quality.py', 'runs.py', 'status.py', 'dashboard*.py')
+# Files that still call `yaml.safe_load` themselves: they are converted after the dashboard branch is merged.
+NOT_YET_CONVERTED = ('dashboard*.py',)
 
 
 def canon(value, seen):

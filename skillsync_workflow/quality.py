@@ -19,7 +19,7 @@ import traceback
 import uuid
 import sys
 import yaml
-from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
+from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL, load_yaml
 from .project_context import load_layer_project
 from .pathfmt import posix
 from .protocol_tokens import RUN_LINE
@@ -1370,7 +1370,7 @@ def doctor(root, manifest, library):
         path = found[1]
         content = path.read_text(encoding='utf-8')
         try:
-            metadata = yaml.safe_load(content.split('---', 2)[1]) if content.startswith('---\n') else {}
+            metadata = load_yaml(content.split('---', 2)[1]) if content.startswith('---\n') else {}
             if not isinstance(metadata, dict) or not metadata.get('name') or not metadata.get('description'):
                 finding('error', path, 'Missing name/description frontmatter')
             elif len(str(metadata['description']).encode('utf-8')) > 200:
@@ -1537,7 +1537,7 @@ def doctor(root, manifest, library):
                 finding('error', path, f'{kind} requires YAML frontmatter')
                 continue
             try:
-                metadata = yaml.safe_load(content.split('---', 2)[1])
+                metadata = load_yaml(content.split('---', 2)[1])
                 if not isinstance(metadata, dict):
                     finding('error', path, f'{kind} frontmatter must be a mapping')
                 else:
