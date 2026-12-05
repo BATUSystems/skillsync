@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+import hashlib
 import itertools
 import json
 import os
@@ -23,7 +24,7 @@ import time
 import yaml
 
 from . import __version__
-from .common import add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
+from .common import _environment_secrets, add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -810,11 +811,12 @@ _RECORD_CACHE: dict = {}
 _PLAN_CACHE_LOCK = threading.Lock()
 
 
-def _cache_put(cache, key, value):
+def _cache_put(cache, key, value, limit=None):
     """Store under the lock of `_PLAN_CACHE_LOCK`; a full cache drops its oldest quarter (insertion order) so a large project does not thrash."""
+    limit = limit or PLAN_CACHE_MAX
     with _PLAN_CACHE_LOCK:
-        if key not in cache and len(cache) >= PLAN_CACHE_MAX:
-            for old in list(itertools.islice(cache, max(1, PLAN_CACHE_MAX // 4))):
+        if key not in cache and len(cache) >= limit:
+            for old in list(itertools.islice(cache, max(1, limit // 4))):
                 del cache[old]
         cache[key] = value
 
@@ -2505,25 +2507,64 @@ def waiting_items(run, spec, plan, slug, writing=None, expert=None, lang='pl'):
     return items
 
 
-def doc_item(root, rel, resolve=None):
-    path = (resolve or resolve_doc)(root, rel)
-    if not path:
+DOC_CACHE_MAX = 16384   # one small entry per document file; above 16 tabs x ~300 documents, so a full server does not thrash
+DOC_SETTLE_NS = 2_000_000_000   # a file written less than this ago is not kept: a second write in the same timestamp tick leaves `stat` unchanged
+_DOC_CACHE: dict = {}
+
+
+def _secrets_mark():
+    """Digest of the environment secrets that `read_masked` masks with (in their order): a part of the key of `_doc_content`."""
+    return hashlib.sha256('\0'.join(_environment_secrets()).encode('utf-8', 'surrogatepass')).digest()
+
+
+def _doc_stamp(info):
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
+
+
+def _doc_content(path, mark):
+    """`(mtime, title, status)` of a document header; None when unreadable. Title and status are read, masked and parsed once per
+    (path, device, inode, mtime_ns, ctime_ns, size, environment secrets, header limit). `stat` comes BEFORE the read, so a change during
+    the read leaves the key of the old file and is read again; the answer is kept only for a settled file (`DOC_SETTLE_NS`) and when the
+    secrets are the same after the read. Only the immutable pair is kept; an exception keeps nothing."""
+    try:
+        info = os.stat(path)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
+    except OSError:
         return None
+    key, stamp = str(path), (_doc_stamp(info), mark, HEADER_BYTES)
+    with _PLAN_CACHE_LOCK:
+        hit = _DOC_CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return (info.st_mtime, *hit[1])
     try:
         text = read_masked(path, HEADER_BYTES)
     except OSError:
         return None
-    title, _ = parse_header(text)
-    return {'path': rel, 'title': title or path.stem, 'status': doc_status(text)[0], 'mtime': _iso(_mtime(path))}
+    content = (parse_header(text)[0], doc_status(text)[0])
+    if time.time_ns() - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
+        _cache_put(_DOC_CACHE, key, (stamp, content), DOC_CACHE_MAX)
+    return (info.st_mtime, *content)
+
+
+def doc_item(root, rel, resolve=None, mark=None):
+    """The row of one document of the browser, or None. The path is resolved (allowlist, links) at every call; only the content of the
+    header is kept (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
+    path = (resolve or resolve_doc)(root, rel)
+    if not path:
+        return None
+    found = _doc_content(path, _secrets_mark() if mark is None else mark)
+    if found is None:
+        return None
+    mtime, title, status = found
+    return {'path': rel, 'title': title or path.stem, 'status': status, 'mtime': _iso(mtime)}
 
 
 def doc_groups(root, current, run_files, run_id, lang='pl'):
-    groups = []
-    task = [item for item in (doc_item(root, rel) for rel in current if rel) if item]
+    groups, mark = [], _secrets_mark()
+    task = [item for item in (doc_item(root, rel, mark=mark) for rel in current if rel) if item]
     if task:
         groups.append({'key': 'task', 'label': i18n.t(lang, 'srv.docs.task'), 'items': task})
     if run_files:
-        items = [item for item in (doc_item(root, rel) for rel in run_files) if item]
+        items = [item for item in (doc_item(root, rel, mark=mark) for rel in run_files) if item]
         if items:
             groups.append({'key': 'run', 'label': i18n.t(lang, 'srv.docs.run', id=run_id), 'items': items})
     for directory in DOC_DIRS:
@@ -2531,35 +2572,12 @@ def doc_groups(root, current, run_files, run_id, lang='pl'):
         for path in sorted((root / directory).glob('*.md'), key=lambda item: item.name, reverse=True):
             rel = _posix_rel(root, path)
             if rel and rel not in current:
-                item = doc_item(root, rel)
+                item = doc_item(root, rel, mark=mark)
                 if item:
                     items.append(item)
         if items:
             groups.append({'key': directory.split('/')[-1], 'label': i18n.t(lang, DOC_LABELS[directory]), 'items': items})
     return groups
-
-
-_MILESTONE_DOC_CACHE: dict = {}
-
-
-def _milestone_doc_item(root, rel):
-    """`doc_item`, kept per (real path, mtime_ns, size): a page with 200 milestone files does not read 200 headers at every request."""
-    path = resolve_milestone_doc(root, rel)
-    if not path:
-        return None
-    try:
-        info = path.stat()
-    except OSError:
-        return None
-    key = (str(path), rel)
-    with _PLAN_CACHE_LOCK:
-        hit = _MILESTONE_DOC_CACHE.get(key)
-    if hit is not None and hit[0] == (info.st_mtime_ns, info.st_size):
-        return dict(hit[1])
-    item = doc_item(root, rel, resolve_milestone_doc)
-    if item is not None:
-        _cache_put(_MILESTONE_DOC_CACHE, key, ((info.st_mtime_ns, info.st_size), dict(item)))
-    return item
 
 
 def milestone_group(root, fields, lang='pl'):
@@ -2577,7 +2595,8 @@ def milestone_group(root, fields, lang='pl'):
     except (OSError, ValueError):
         return None
     rels = [RELEASES_DOC] + [row.get('path') for row in rows if isinstance(row, dict) and isinstance(row.get('path'), str)]
-    items = [item for item in (_milestone_doc_item(Path(root), rel) for rel in dict.fromkeys(rels)) if item]
+    mark = _secrets_mark()
+    items = [item for item in (doc_item(Path(root), rel, resolve_milestone_doc, mark) for rel in dict.fromkeys(rels)) if item]
     items = [{**item, 'status': None} if item['path'] == RELEASES_DOC else item for item in items]
     return {'key': 'milestones', 'label': i18n.t(lang, 'srv.docs.milestones'), 'items': items} if items else None
 
