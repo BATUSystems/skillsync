@@ -617,5 +617,177 @@ class ConsentsReadTheFiles(ProjectCase):
         self.assertEqual([(entry['word'], entry['sha'], entry['planState']) for entry in self.trail()], [('CP', 'def5678abc1234', 'done')])
 
 
+class ResolvedPaths(CacheCase):
+    """F7.8: `resolve_doc` keeps an accepted answer; it stays the one of a resolution without anything kept."""
+
+    def setUp(self):
+        super().setUp()
+        dashboard._RESOLVE_CACHE.clear()
+        self.addCleanup(dashboard._RESOLVE_CACHE.clear)
+        self.base = Path(tempfile.mkdtemp(prefix='doc-resolve-')).resolve()
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.outside = self.base / 'outside'
+        self.outside.mkdir()
+        (self.outside / 'a.md').write_text(document('Outside'), encoding='utf-8')
+        self.path = descend(self.root, DOC)
+
+    def reference(self, root, rel):
+        with mock.patch.object(dashboard, '_RESOLVE_CACHE', {}):
+            return dashboard.resolve_doc(root, rel)
+
+    def same(self, rel=DOC, root=None):
+        """The answer (twice) equals the one without the cache, in value and in spelling."""
+        root = self.root if root is None else root
+        want = self.reference(root, rel)
+        for _ in range(2):
+            got = dashboard.resolve_doc(root, rel)
+            self.assertEqual(str(got), str(want))
+        return want
+
+    def resolutions(self, root=None, rel=DOC):
+        real, calls = Path.resolve, []
+        def counting(path, *args, **kwargs):
+            calls.append(str(path))
+            return real(path, *args, **kwargs)
+        with mock.patch.object(Path, 'resolve', counting):
+            answer = dashboard.resolve_doc(self.root if root is None else root, rel)
+        return len(calls), answer
+
+    def kept(self):
+        return sorted(rel for _root, rel in dashboard._RESOLVE_CACHE)
+
+    def prime(self, rel=DOC, root=None):
+        self.same(rel, root)
+        self.assertEqual(self.resolutions(root, rel)[0], 0, 'control: the answer is kept before the change')
+
+    def test_a_regular_file_is_resolved_once(self):
+        self.assertEqual(self.resolutions()[0], 2)
+        count, answer = self.resolutions()
+        self.assertEqual((count, str(answer)), (0, str(self.path)))
+        self.assertEqual(self.kept(), [DOC])
+        self.assertEqual(self.resolutions(str(self.root) + os.sep)[0], 0, 'the same root, spelled with a separator')
+
+    def test_refusals_are_not_kept(self):
+        for rel in ('docs/design/no.md', 'docs/design/../design/a.md', '.env', 'docs/design'):
+            self.assertIsNone(self.same(rel), rel)
+        self.assertEqual(self.kept(), [])
+
+    def test_a_deleted_file_and_a_file_replaced_by_a_directory(self):
+        self.prime()
+        self.path.unlink()
+        self.assertIsNone(self.same())
+        self.path.mkdir()
+        self.assertIsNone(self.same())
+
+    def test_a_replaced_file_is_resolved_again(self):
+        self.prime()
+        other = self.path.with_name('new.tmp')
+        other.write_text(document('Beta'), encoding='utf-8')
+        os.replace(other, self.path)
+        self.assertEqual(self.resolutions()[0], 2)
+
+    def test_a_change_in_a_directory_of_the_path_is_resolved_again(self):
+        """A rename of only the case of a name keeps every identity: the times of the directories tell (Windows follows the new case)."""
+        for directory in ('docs/design', 'docs', '.'):
+            with self.subTest(directory=directory):
+                dashboard._RESOLVE_CACHE.clear()
+                self.prime()
+                where = descend(self.root, directory) if directory != '.' else self.root
+                os.utime(where, ns=(PAST_NS + 1, PAST_NS + 1))
+                self.assertEqual(self.resolutions()[0], 2)
+
+    def test_a_directory_changed_a_moment_ago_keeps_nothing(self):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+            self.same()
+            self.assertEqual(self.kept(), [])
+
+    @needs_os_symlinks
+    def test_links_of_a_file_or_a_directory_are_never_kept(self):
+        target = self.write('docs/design/sub/a.md', document('Sub'))
+        os.symlink(self.outside / 'a.md', self.root / 'docs/design/out.md')
+        os.symlink(self.path, self.root / 'docs/design/in.md')
+        os.symlink(self.outside, self.root / 'docs/design/outdir', target_is_directory=True)
+        os.symlink(self.root / 'docs/design/sub', self.root / 'docs/design/indir', target_is_directory=True)
+        self.assertIsNone(self.same('docs/design/out.md'))
+        self.assertIsNone(self.same('docs/design/outdir/a.md'))
+        self.assertEqual(str(self.same('docs/design/in.md')), str(self.path))
+        self.assertEqual(str(self.same('docs/design/indir/a.md')), str(target))
+        self.assertEqual(self.kept(), [])
+
+    @needs_os_symlinks
+    def test_a_file_replaced_by_a_link_after_it_was_kept(self):
+        self.prime()
+        self.path.unlink()
+        os.symlink(self.outside / 'a.md', self.path)
+        self.assertIsNone(self.same())
+
+    @needs_os_symlinks
+    def test_a_directory_replaced_by_a_link_after_it_was_kept(self):
+        for place, allowed in (('outside', False), ('inside', True)):
+            with self.subTest(place=place):
+                self.write(DOC, document('Alpha'))
+                self.prime()
+                target = self.base / 'moved' if place == 'outside' else self.root / 'docs/specs/moved'
+                os.rename(self.root / 'docs/design', target)
+                os.symlink(target, self.root / 'docs/design', target_is_directory=True)
+                answer = self.same()
+                self.assertEqual(answer is not None, allowed)
+                if allowed:
+                    self.assertEqual(str(answer), str(self.root / 'docs/specs/moved/a.md'))
+                os.unlink(self.root / 'docs/design')
+
+    @needs_os_symlinks
+    def test_a_root_that_is_a_link_follows_its_target(self):
+        second = self.base / 'second'
+        (second / 'docs/design').mkdir(parents=True)
+        (second / 'docs/design/a.md').write_text(document('Second'), encoding='utf-8')
+        link = self.base / 'link'
+        os.symlink(self.root, link, target_is_directory=True)
+        self.assertEqual(str(self.same(root=link)), str(self.path))
+        os.unlink(link)
+        os.symlink(second, link, target_is_directory=True)
+        self.assertEqual(str(self.same(root=link)), str(second / 'docs/design/a.md'))
+        self.assertEqual(self.kept(), [])
+
+    @needs_os_symlinks
+    def test_the_root_or_an_entry_above_it_replaced_by_a_link(self):
+        """The same directory under another name: every identity below stays, only the spelling of a fresh answer changes."""
+        for moved in ('root', 'above'):
+            with self.subTest(moved=moved):
+                top = self.base / ('top-' + 'x' if moved == 'root' else 'top-y')
+                root = top / 'project'
+                (root / 'docs/design').mkdir(parents=True)
+                (root / 'docs/design/a.md').write_text(document('P'), encoding='utf-8')
+                self.prime(root=root)
+                where = root if moved == 'root' else top
+                new = where.with_name(where.name + '-new')
+                os.rename(where, new)
+                os.symlink(new, where, target_is_directory=True)
+                want = self.same(root=root)
+                self.assertIn('-new', str(want))
+
+    def test_a_reparse_point_on_the_way_is_never_kept(self):
+        """A junction is not `S_ISLNK`: its attribute alone keeps the path out."""
+        real = os.lstat
+        marked = str(self.root / 'docs')
+        def lstat(path, *args, **kwargs):
+            info = real(path, *args, **kwargs)
+            if str(path) != marked:
+                return info
+            fields = {name: getattr(info, name) for name in dir(info) if name.startswith('st_')}
+            return SimpleNamespace(**{**fields, 'st_file_attributes': 0x400})
+        with mock.patch.object(dashboard.os, 'lstat', lstat):
+            self.same()
+        self.assertEqual(self.kept(), [])
+
+    def test_the_cache_is_bounded(self):
+        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 4):
+            for n in range(12):
+                self.write(f'docs/design/n{n}.md', document('N'))
+            for n in range(12):
+                dashboard.resolve_doc(self.root, f'docs/design/n{n}.md')
+        self.assertTrue(0 < len(dashboard._RESOLVE_CACHE) <= 4, len(dashboard._RESOLVE_CACHE))
+
+
 if __name__ == '__main__':
     unittest.main()

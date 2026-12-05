@@ -235,6 +235,56 @@ TAIL = r"""
     out[key] = res;
     m.board.destroy();
   }
+  // answers that come out of order: only the open document is drawn
+  {
+    const waiting = [];
+    const m = open(input.data, { actions: { loadDoc: (p) => new Promise((resolve, reject) => waiting.push({ p, resolve, reject })) } });
+    const settle = async () => { await tick(); await tick(); };
+    const answer = (w) => w.resolve({ path: w.p, status: 'draft', mtime: '2026-01-12T10:00:00Z', html: w.p, truncated: false });
+    const choose = (p) => { m.board.setDoc(p); m.board.setView('docs', false); return waiting[waiting.length - 1]; };
+    const drawn = () => ({ html: m.calls.mountHtml.slice(), retry: Boolean(q(m, '#retryDoc')) });
+    const first = choose('docs/a.md'), second = choose('docs/b.md');
+    answer(second); await settle();
+    answer(first); await settle();
+    out.lateAnswer = drawn();
+    const third = choose('docs/c.md'), fourth = choose('docs/d.md');
+    answer(fourth); await settle();
+    third.reject(new Error('gone')); await settle();
+    out.lateError = drawn();
+    const fifth = choose('docs/e.md');
+    m.board.setDoc('docs/f.md');
+    answer(fifth); await settle();
+    out.lateAfterSetDoc = drawn();
+    m.board.destroy();
+  }
+  // the same error again keeps the view (and the focus on „try again”), another error draws
+  {
+    let reason = 'gone';
+    const reads = [];
+    const m = open(input.data, { actions: { loadDoc: (p) => { reads.push(p); return reason
+      ? Promise.reject(new Error(reason)) : Promise.resolve({ path: p, status: 'draft', mtime: '2026-01-12T10:00:00Z', html: 'ok', truncated: false }); } } });
+    const settle = async () => { await tick(); await tick(); };
+    m.board.setDoc('docs/a.md');
+    m.board.setView('docs', false); await settle();
+    const button = q(m, '#retryDoc');
+    button.focus();
+    const n = reads.length;
+    m.board.update(again(input.data)); await settle();
+    m.board.update(again(input.data)); await settle();
+    const polled = { reads: reads.length - n, same: q(m, '#retryDoc') === button, focus: m.doc.focused === button };
+    button.click(); await settle();
+    const clicked = { same: q(m, '#retryDoc') === button, focus: m.doc.focused === button };
+    reason = 'other';
+    m.board.update(again(input.data)); await settle();
+    const other = { same: q(m, '#retryDoc') === button, shown: text(q(m, '#docView')).includes('other') };
+    reason = null;
+    m.board.update(again(input.data)); await settle();
+    const good = Boolean(q(m, '#retryDoc'));
+    reason = 'other';
+    m.board.update(again(input.data)); await settle();
+    out.repeatedError = { polled, clicked, other, good, back: Boolean(q(m, '#retryDoc')) };
+    m.board.destroy();
+  }
   out.violations = violations;
   process.stdout.write(JSON.stringify(out));
 })().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
@@ -316,6 +366,18 @@ class SkipUnchanged(unittest.TestCase):
     def test_without_the_option_the_open_document_is_read_at_every_update(self):
         seen = self.out["documentOptOut"]
         self.assertEqual((seen["same"][0], seen["unannounced"][:2]), (1, [1, "<p>two</p>"]))
+
+    def test_a_late_answer_for_another_document_draws_nothing(self):
+        self.assertEqual(self.out["lateAnswer"], {"html": ["docs/b.md"], "retry": False})
+        self.assertEqual(self.out["lateError"], {"html": ["docs/b.md", "docs/d.md"], "retry": False})
+        self.assertEqual(self.out["lateAfterSetDoc"], {"html": ["docs/b.md", "docs/d.md"], "retry": False})
+
+    def test_the_same_error_again_keeps_the_view_and_the_focus(self):
+        seen = self.out["repeatedError"]
+        self.assertEqual(seen["polled"], {"reads": 2, "same": True, "focus": True})
+        self.assertEqual(seen["clicked"], {"same": True, "focus": True})
+        self.assertEqual(seen["other"], {"same": False, "shown": True}, "control: another error is drawn")
+        self.assertEqual((seen["good"], seen["back"]), (False, True), "the same error after a good answer is drawn again")
 
     def test_the_page_turns_the_option_on(self):
         source = Path(ADAPTER).read_text(encoding="utf-8")

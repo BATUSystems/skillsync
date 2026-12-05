@@ -12,6 +12,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- **Status page: sessions no longer expire with time.** The idle limit and the maximum age are gone for sessions of the status page, the
+  `approver` ones included; a session ends on logout, password change, account removal or `skillsync prototype user logout`. Sessions of
+  `prototype serve` and of `dashboard serve --single-origin` keep the former limits.
+- **Status page: a password may be one character long**, also for an account with `approver` (it was at least 10, and 14 for
+  `approver`).
+
 ### Added
 
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
@@ -58,6 +66,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **New command `skillsync prototype user logout`:** it ends every session of the status page of an account without changing its password.
 - **Renderer option `skipUnchanged`** for hosts: when `true`, an update that changes nothing on the page is not drawn again. The status page sets it; a host without it draws every update as before.
 - **Status page: lighter refresh.** The observer computes the file signature only for the tabs somebody watches (an SSE client, or a request in the last 30 seconds); the first request after a break checks the files itself. The signature also reads the inode and the change time, which catches a file rewritten in place with its modification time restored. Documents, plans, specs and checkpoint records are cached per file within a size limit, so an unchanged file is not read again, and identical updates are not drawn again.
+- **Faster status answer:** the resolved paths of documents are kept while no entry on the way changed, and finding the main checkout
+  starts no `git` process for a plain checkout (a linked worktree asks git as before). The answers are unchanged. The open document of the
+  status page no longer draws a late answer for another document, and a repeated load error keeps the focus on the retry button.
 
 ### Fixed
 

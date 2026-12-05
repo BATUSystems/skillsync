@@ -769,11 +769,58 @@ def resolve_milestone_doc(root, rel):
     return target
 
 
+_RESOLVE_CACHE: dict = {}
+_REPARSE_ATTRIBUTE = 0x400   # FILE_ATTRIBUTE_REPARSE_POINT: a junction or another reparse point on Windows
+
+
+def _doc_chain(root_text, rel):
+    """`(stamps, literal path)` of every entry from the filesystem anchor down to `rel` under `root_text`, read with `lstat` only; None when
+    the answer for that path must not be kept: an entry that is a link or a reparse point, a missing one, a last one that is not a regular
+    file, a file system without file identities, or a directory from the root down that changed less than `DOC_SETTLE_NS` ago.
+    Entries above the root are part of it: one of them replaced by a link to the same directory changes the spelling of a fresh answer.
+    The times of the directories from the root down are part of it: a rename that changes only the case of a name keeps every identity,
+    and on Windows a fresh answer follows the new case (and the allowlist may refuse it)."""
+    now = time.time_ns()
+    base = Path(root_text)
+    names = [*base.parts[1:], *rel.split('/')]
+    root_at, current, stamps = len(base.parts) - 1, base.anchor, []
+    for index in range(len(names) + 1):
+        if index:
+            current = os.path.join(current, names[index - 1])
+        try:
+            info = os.lstat(current)
+        except (OSError, ValueError):
+            return None
+        mode, last = info.st_mode, index == len(names)
+        if (stat.S_ISLNK(mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_ATTRIBUTE or not info.st_ino
+                or not (stat.S_ISREG(mode) if last else stat.S_ISDIR(mode))):
+            return None
+        if last or index < root_at:
+            stamps.append((info.st_dev, info.st_ino))
+            continue
+        if now - max(info.st_mtime_ns, info.st_ctime_ns) < DOC_SETTLE_NS:
+            return None
+        stamps.append((info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(stamps), current
+
+
 def resolve_doc(root, rel):
-    """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside."""
+    """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside.
+
+    An answer is kept per (root, rel) and given again only while `_doc_chain` reads the same: the root is spelled as its own real path, no
+    entry on the way is a link, and every entry is the one seen then. Anything else, and every refusal, is resolved at each call."""
     if not rel or not is_allowed_rel(rel):
         return None
+    key = (str(Path(root)), rel)
+    with _PLAN_CACHE_LOCK:
+        hit = _RESOLVE_CACHE.get(key)
+    if hit is not None:
+        chain = _doc_chain(*key)
+        if chain is not None and chain[0] == hit[0]:
+            return hit[1]
     root_real = Path(root).resolve()
+    # read BEFORE the resolution: a change during it leaves the stamps of the old state, so the next call resolves again
+    chain = _doc_chain(*key) if str(root_real) == key[0] else None
     try:
         target = (root_real / rel).resolve(strict=True)
     except (OSError, RuntimeError):
@@ -781,6 +828,8 @@ def resolve_doc(root, rel):
     real_rel = _posix_rel(root_real, target)
     if real_rel is None or not is_allowed_rel(real_rel) or not target.is_file():
         return None
+    if chain is not None and str(target) == chain[1]:
+        _cache_put(_RESOLVE_CACHE, key, (chain[0], target), DOC_CACHE_MAX)
     return target
 
 

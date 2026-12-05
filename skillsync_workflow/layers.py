@@ -897,8 +897,51 @@ def _git_text(cwd, *args, timeout=30):
     return process
 
 
+_GIT_LOCATION_ENV = ('GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_OBJECT_DIRECTORY')
+_HEAD_LINE = re.compile(rb'(?:ref: refs/[^\n]+|[0-9a-f]{40}|[0-9a-f]{64})\n?\Z')
+
+
+def _small_file(path, limit=65536):
+    """Content of a regular file of git, or None (missing, not a regular file, longer than `limit`)."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return None
+        with open(path, 'rb') as handle:
+            data = handle.read(limit + 1)
+    except (OSError, ValueError):
+        return None
+    return None if len(data) > limit else data
+
+
+def _plain_checkout(path):
+    """True when the files alone prove that git takes `path/.git` as the repository of `path` and as its own common directory (or fails
+    on it), so `main_worktree` is None without a git process: a real directory with a regular `HEAD`, `objects` and `refs`, no
+    `commondir`, and no variable that moves the repository. Anything else is left to git."""
+    if any(name in os.environ for name in _GIT_LOCATION_ENV):
+        return False
+    git = os.path.join(str(path), '.git')
+    try:
+        info, head = os.lstat(git), os.lstat(os.path.join(git, 'HEAD'))
+    except (OSError, ValueError):
+        return False
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_POINT or not stat.S_ISREG(head.st_mode):
+        return False
+    if os.path.lexists(os.path.join(git, 'commondir')):
+        return False
+    for name in ('objects', 'refs'):
+        directory = os.path.join(git, name)
+        if not os.path.isdir(directory) or not os.access(directory, os.X_OK):
+            return False   # git would pass this `.git` by and look in a parent
+    return bool(_HEAD_LINE.match(_small_file(os.path.join(git, 'HEAD')) or b''))
+
+
 def main_worktree(path):
-    """Path of the main repository when `path` is inside a linked git worktree, else None."""
+    """Path of the main repository when `path` is inside a linked git worktree, else None.
+
+    The answer is the one of `git rev-parse`. A plain checkout is answered from its files (`_plain_checkout`); everything else (a linked
+    worktree, a subfolder, a bare repository, no repository) asks git at every call."""
+    if _plain_checkout(path):
+        return None
     common = _git_text(path, 'rev-parse', '--git-common-dir')
     own = _git_text(path, 'rev-parse', '--git-dir')
     if not common or not own or common.returncode or own.returncode:

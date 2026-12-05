@@ -1251,7 +1251,7 @@
     const canApprove = (d) => (typeof deps.canApprove === "function" ? Boolean(deps.canApprove(d)) : Boolean(d.approvals && d.approvals.here));
 
     const st = {
-      data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
+      data: null, prev: null, view: "progress", doc: null, docData: null, docError: null, desc: null,
       sideSig: null, sideFocus: null, sideAll: false, menuFocus: null, metaOpen: false, metaFocus: false, metaInside: false,armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
       testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, staleSig: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
       drawn: null,
@@ -3950,10 +3950,10 @@
       st.docButtons.forEach((b) => b.setAttribute("aria-current", String(b.getAttribute("data-doc") === path)));
       try {
         const data = await actions.loadDoc(path);
-        if (st.destroyed) return;
+        if (st.destroyed || st.doc !== path) return;   // a late answer for a document that is no longer the open one draws nothing
         // `mtime` has a resolution of one second: the same time with another text is still a change
         if (live && st.docData && st.docData.path === data.path && st.docData.mtime === data.mtime && st.docData.html === data.html) return;
-        st.docData = data; toTop.failed = false; toTopSync();
+        st.docData = data; st.docError = null; toTop.failed = false; toTopSync();
         const md = h("div", { class: "md" });
         fill(view,
           h("div", { class: "doc-bar" }, icon("i-doc"), mono(data.path), statusChip(data.status), h("span", null, tr("ui.docs.changed", { time: fmtTimeL(data.mtime) })),
@@ -3964,11 +3964,14 @@
         if (typeof deps.mountHtml === "function") deps.mountHtml(md, data.html);
         if (deps.scroll) { if (live) deps.scroll.restore(scroll); else deps.scroll.reveal(view, st.view === "docs"); }
       } catch (err) {
-        if (st.destroyed) return;
+        if (st.destroyed || st.doc !== path) return;
         toTop.failed = true; toTopSync();
         st.docData = null;   // the error stands in the view: the next good answer is drawn, also the same text as before
-        fill(view, h("div", { class: "empty" }, tr("ui.doc.loadError", { error: (err && err.message) || String(err) }),
-          h("button", { class: "btn", id: "retryDoc", on: { click: () => loadDoc(path) } }, tr("ui.doc.retry"))));
+        const text = tr("ui.doc.loadError", { error: (err && err.message) || String(err) }), retry = tr("ui.doc.retry");
+        const shown = [path, text, retry].join("\n");
+        if (st.docError === shown) return;   // the same error again: the view and the focus on its button stay
+        st.docError = shown;
+        fill(view, h("div", { class: "empty" }, text, h("button", { class: "btn", id: "retryDoc", on: { click: () => loadDoc(path) } }, retry)));
       }
     }
     function mdClick(e) {
