@@ -57,6 +57,18 @@ class LinkedWorktreeTest(IsolatedTestCase):
             with self.subTest(name):
                 self.assertNotEqual(self.difference_after(action), [])
 
+    def test_a_commit_in_the_clone_shows_its_branch_ref(self):
+        self.add_worktree()
+        lines = self.difference_after(lambda: commit_file(self.clone, 'b.md', 'y\n', 'a write under guard'))
+        self.assertTrue(any('.git/refs/heads/main:' in line for line in lines), lines)
+
+    def test_a_remote_tracking_ref_is_skipped_only_for_a_branch_of_a_linked_worktree(self):
+        self.add_worktree()
+        def push_like(branch):
+            return lambda: git(self.clone, 'update-ref', f'refs/remotes/origin/{branch}', 'HEAD')
+        self.assertEqual(self.difference_after(push_like('feat/other')), [])
+        self.assertNotEqual(self.difference_after(push_like('feat/somebody')), [])
+
 
 if __name__ == '__main__':
     unittest.main()

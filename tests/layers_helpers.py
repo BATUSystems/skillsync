@@ -309,7 +309,8 @@ def _written_by_a_linked_worktree(directory, parts, is_dir, branches):
     `config`, `packed-refs`, `hooks/`, the refs and logs of every other branch and the layer files stay compared, so a commit, a
     new branch or a configuration change made in the clone by the test under guard is still seen. `branches` caches the checked
     out branches per `.git` directory for one snapshot.
-    Limit: a worktree REMOVED while the test runs, or added for a branch that already existed, still fails the guard."""
+    Limit: a worktree removed, switched or detached (a rebase too) while the test runs, or added for a branch that already existed,
+    still fails the guard, and so does a change of `config` (`worktree add` with tracking, `push -u`)."""
     if '.git' not in parts[:-1]:
         return False
     at = parts.index('.git')

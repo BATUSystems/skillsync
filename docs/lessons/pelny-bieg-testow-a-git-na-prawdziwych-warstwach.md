@@ -25,7 +25,8 @@ Dyspozytor, usługa watch), nie kod pod testem.
 **Od CORE-STATEGUARD:** komunikat porażki podaje do 10 zmienionych ścieżek (`<ścieżka>: <przed> -> <po>`), więc sprawcę
 ustalasz z samej różnicy, bez `find -newermt`. Migawka pomija metadane katalogów pod `composed` (`cache/composed` na Windows) i porównuje rejestr
 `composed/.projects.json` tylko dla projektów spod katalogu tymczasowego: `skillsync link` innej sesji nie powoduje już porażki. Zostają
-zmiany plików prawdziwych klonów warstw (refy, obiekty, pliki warstwy; reguła o `LEASE` wyżej dalej obowiązuje) oraz zapis pliku w `composed`. Szczegóły i cena:
+zmiany plików prawdziwych klonów warstw (`HEAD`, `config`, refy gałęzi spoza dołączonych worktree, pliki warstwy; praca w dołączonym
+worktree nie czerwieni; reguła o `LEASE` wyżej dalej obowiązuje) oraz zapis pliku w `composed`. Szczegóły i cena:
 `docs/development.md`, „Kontrola izolacji stanu”.
 
 **Jak wykryć:** komunikat „test touched real Skillsync state dirs” z nazwą pliku `.git/index` lub `FETCH_HEAD` w diffie.
