@@ -28,6 +28,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 - **Hook `check-closure.py` (`PostToolUse`):** the reminder also says when the log of a run is missing, unreadable or silent (`checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent` of `plan-fresh`), once per session, code and plan; the `Stop` hook does not use them. It needs the generator of this release and `skillsync link`.
 - **Skill `feature` (`references/plan-details.md`), PL and EN:** steps that change the same file are planned as `inline` or one `group:<id>`; a change of `Exec` during execution is written into the step row, with the reason, before its code; the independent review stays (CORE-2700-AGENTNET retro P1).
 
+### Fixed
+
+- **Skill `prototype`, PL and EN:** on a screen with several frames the mobile view covers every frame (before, only the first one
+  changed). An existing prototype gets the fix with the new engine: `skillsync prototype migrate <project> <slug>`.
+
 ## [2.6.0] - 2026-12-05
 
 ### Changed
