@@ -107,6 +107,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 ### Fixed
 
 - For developers: the tests of the prototype origin port take their ports from `SKILLSYNC_TEST_DASHBOARD_PORTS` instead of fixed numbers, so they no longer fail when the pool starts at one of them.
+- Masking now hides the password of an address whose scheme is written with capital letters (`HTTPS://user:password@host`); before,
+  only `http://` and `https://` in small letters were masked.
 - The session start hook no longer shows a plan with the status `archived` as the open plan: such a plan is closed, like a `done` one
   (run `skillsync link` to get the new hook).
 - For developers: `scripts/merge_modules.py` selects the tests that load a changed or deleted script by a bare `import` (with `scripts/` on `sys.path`), directly or through another script. Before, a change of a script left those tests out of the selection unless another rule named them. Developer tooling only; the CLI is unchanged.

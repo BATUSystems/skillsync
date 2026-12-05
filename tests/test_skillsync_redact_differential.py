@@ -186,9 +186,8 @@ class MaskDifferentialTest(unittest.TestCase):
                 self.assertNotIn(VALUE, common._mask_text(f'{head}={VALUE}', []))
         self.assertNotIn(VALUE, common._mask_text(f'{TOKEN}\r\n=\r\n{VALUE}', []))
         self.assertNotIn(VALUE, common._mask_text(f'{BEARER}\n{VALUE}', []))
-        # present behaviour, kept as it is: the URL substitution knows only the lower case scheme
-        self.assertIn(VALUE, common._mask_text(url('HTTPS'), []))
-        self.assertNotIn(VALUE, common._mask_text(url('https'), []))
+        for scheme in ('HTTPS', 'https'):   # MASK-CASE: the scheme in any case
+            self.assertNotIn(VALUE, common._mask_text(url(scheme), []))
 
 
 class RedactDifferentialTest(unittest.TestCase):

@@ -124,7 +124,8 @@ class FrozenScanner:
 
 # --------------------------------------------------------------------------- masking (common._mask_text, common._redact)
 
-URL_CREDENTIALS = re.compile(r'(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
+# the one deliberate change since the freeze: MASK-CASE, the scheme in any case
+URL_CREDENTIALS = re.compile(r'(?i)(https?://)[^/@\s][^/@\s:]*:[^/@\s]+@')
 AUTHORIZATION = re.compile(r'(?i)(authorization\s*[:=]\s*(?:(?:bearer|basic|digest)\s+)?)[^\s\x22\x27,;]+')
 BEARER = re.compile(r'(?i)(\bbearer\s+)[^\s\x22\x27,;]+')
 _VALUE_PATTERN = (r'(?:\x22(?:\\[^\r\n]|[^\x22\\\r\n])*(?:\x22|\\?(?=[\r\n]|$))|\x27(?:\\[^\r\n]|[^\x27\\\r\n])*(?:\x27|\\?(?=[\r\n]|$))'
