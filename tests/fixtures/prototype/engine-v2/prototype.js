@@ -3123,7 +3123,7 @@
       const next = Dom.make('input', { id: 'anno-pw-new', type: 'password', autocomplete: 'new-password', 'aria-label': 'Nowe hasło' });
       const again = Dom.make('input', { id: 'anno-pw-repeat', type: 'password', autocomplete: 'new-password', 'aria-label': 'Powtórz nowe hasło' });
       const error = Dom.make('p', { role: 'alert', hidden: true });
-      const rows = [Dom.make('p', { text: 'Konto ma hasło tymczasowe. Ustaw własne (co najmniej 10 znaków), żeby komentować.' })];
+      const rows = [Dom.make('p', { text: 'Konto ma hasło tymczasowe. Ustaw własne, żeby komentować.' })];
       if (current) rows.push(Dom.make('label', { for: 'anno-pw-current', text: 'Obecne hasło' }), current);
       rows.push(Dom.make('label', { for: 'anno-pw-new', text: 'Nowe hasło' }), next, Dom.make('label', { for: 'anno-pw-repeat', text: 'Powtórz nowe hasło' }), again, error);
       let busy = false;
@@ -3154,7 +3154,7 @@
           elsewhereDialog();
           return;
         }
-        error.textContent = code === 'weak_password' ? 'Hasło musi mieć co najmniej 10 znaków i różnić się od obecnego.' :
+        error.textContent = code === 'weak_password' ? 'Nowe hasło nie może być puste i musi różnić się od obecnego.' :
           (code === 'invalid_current' ? 'Obecne hasło jest nieprawidłowe.' : 'Nie udało się zmienić hasła. Spróbuj ponownie.');
         error.hidden = false;
       };

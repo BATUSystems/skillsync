@@ -1,0 +1,715 @@
+div.dashboard-root.has-to-top
+  div.dash-wrap
+    header.top
+      div.brand
+        strong.brand-name
+          "Kokpit"
+        div.brand-text
+          h1#title
+            "demo release"
+          div#meta.meta
+            span.m
+              svg.ic aria-hidden="true"
+                use href="#i-flag"
+              span.mono
+                "2026-01-12-demo-release"
+            span.m
+              span.chip.s-active
+                "w realizacji"
+            span.m
+              svg.ic aria-hidden="true"
+                use href="#i-clock"
+              span#elapsed.mono
+                "3:00:00"
+            span.m
+              svg.ic aria-hidden="true"
+                use href="#i-sync"
+              span#ago data-iso="2026-01-11T10:00:00+00:00"
+                "10:00"
+            span.m
+              svg.ic aria-hidden="true"
+                use href="#i-branch"
+              span.mono
+                "feat/demo @ <head>"
+            span.m
+              svg.ic aria-hidden="true"
+                use href="#i-folder"
+              span.chip.s-planned.workdir
+                span.workdir-name
+                  "główny checkout"
+            span.m.commits-wrap
+              button#commitsBtn.chip.s-warn.ahead-chip.ahead-btn aria-controls="commitsPanel" aria-expanded="false" type="button"
+                "1 niewypchnięty"
+              div#commitsPanel.commits-panel aria-labelledby="commitsTitle" hidden="" role="region"
+                div.commits-head
+                  strong#commitsTitle
+                    "Niewypchnięte commity (1)"
+                    " · "
+                    span.mono
+                      "feat/demo"
+                  button.commits-close aria-keyshortcuts="Escape" aria-label="Zamknij listę commitów" type="button"
+                    "×"
+                ul.commits-list
+                  li
+                    span.mono.commit-sha
+                      "<head>"
+                    span.commit-subject
+                      "demo"
+                p.commits-more
+                  "Wszystkie: 1."
+            span.m
+              small.note.ahead-note
+                "1 commit lokalnie przed origin/feat/demo (nie ma jej jeszcze na origin); „CP” je wypchnie"
+            span.m
+              span.chip.s-planned.delivery-mode data-delivery="pr"
+                "tryb: pr, baza: main"
+              small.note.delivery-note
+                "Tryb dostarczania: pr; baza: main; źródło: z manifestu"
+            span.m
+              span.chip.s-planned.delivery-word data-delivery-word="READY"
+                "zgoda na oddanie: READY"
+      div.top-right
+        button#themeBtn.btn.theme-btn aria-keyshortcuts="T" aria-label="Przełącz motyw jasny/ciemny" aria-pressed="false" type="button"
+          svg.ic.i-moon aria-hidden="true"
+            use href="#i-moon"
+          svg.ic.i-sun aria-hidden="true"
+            use href="#i-sun"
+        span#live.live.is-connecting aria-live="polite" role="status"
+          span.live-dot
+          span.live-text
+            "Łączę…"
+        div.plan-pick
+          button#planBtn.btn aria-expanded="false" aria-haspopup="listbox"
+            svg.ic
+              use href="#i-plan"
+            span#planBtnText
+              "2026-01-12-demo-release"
+            span#planAuto.chip.plan-auto aria-label="Plan wybrany automatycznie; inny plan wybierzesz z listy"
+              "wybrany automatycznie"
+            svg.ic.chev
+              use href="#i-chev"
+          ul#planMenu.menu hidden="" role="listbox"
+            li aria-selected="true" data-plan="" role="option"
+              span
+                "Automatycznie: bieżący plan"
+              span.sub
+                "in_progress → approved → draft"
+            li aria-selected="false" data-plan="docs/plans/2026-01-12-demo-release.md" role="option"
+              span
+                span
+                  "demo release"
+                br
+                span.sub
+                  "docs/plans/2026-01-12-demo-release.md"
+              span.chip.s-active
+                "w realizacji"
+        div#account.account
+          span.account-name data-session-state="user"
+            "Ola"
+          span.chip.s-active data-role="approver"
+            "approver"
+          button.btn data-session="password" type="button"
+            "Zmień hasło"
+          button.btn data-session="logout" type="button"
+            "Wyloguj"
+    div#sessionBar.session-bar aria-live="polite" hidden="" role="status"
+    div.layout
+      nav.side aria-label="Widoki i plany"
+        div.tabs aria-label="Widok" role="tablist"
+          button#tab-progress aria-controls="view-progress" aria-keyshortcuts="P" aria-selected="true" role="tab"
+            svg.ic
+              use href="#i-run"
+            "Postęp"
+          button#tab-docs aria-controls="view-docs" aria-keyshortcuts="D" aria-selected="false" role="tab"
+            svg.ic
+              use href="#i-doc"
+            "Dokumenty "
+            span#docCount.count
+              "3"
+          button#tab-tests aria-controls="view-tests" aria-selected="false" hidden="" role="tab"
+            svg.ic
+              use href="#i-flask"
+            "Testy "
+            span#tCount.count
+          button#tab-questions aria-controls="view-questions" aria-selected="false" hidden="" role="tab"
+            svg.ic
+              use href="#i-bell"
+            "Pytania "
+            span#qCount.count
+        div#sidePlansTitle.side-group
+          "Otwarte plany"
+        ul#sidePlans.side-plans aria-labelledby="sidePlansTitle"
+          li
+            button.side-plan aria-current="true" data-side-plan="docs/plans/2026-01-12-demo-release.md" type="button"
+              span.side-plan-name
+                "demo release"
+              span.side-plan-state
+                "w realizacji"
+      main.layout-main
+        div#waitBanner.wait
+          h2#attentionTitle.attention-title
+            "Wymaga Twojej uwagi"
+          div#attentionItems.attention-items aria-live="polite" role="status"
+            div.wait-item
+              svg.ic aria-hidden="true"
+                use href="#i-bell"
+              div.wait-txt
+                strong
+                  "Czeka na: akceptujący od 10:00: "
+                  span
+                    "CP"
+                span
+                  "Sprawdź wynik i zatwierdź „CP” przyciskiem w Akcie III albo wpisz to w sesji."
+                span.consent-effect data-consent-effect="cp"
+                  "Zapisze jednorazową zgodę: sesja wypchnie dokładnie pokazany commit na pokazany cel, bez nowego commita. Przy brudnym drzewie albo innym HEAD zapyta. Gdy padłoby pytanie „dokąd oddać”, odpowiada pokazany cel: sesja nie pyta, linię Oddanie: dopisuje po pushu."
+                small.consent-detail
+                  "Zgoda jak wpisanie „CP” w sesji — CP → origin/feat/demo; sesja czeka na „CP”; 1 commit niewypchniętych względem origin (gałęzi jeszcze nie ma na origin); HEAD <head>"
+                details.about data-about="gate_cp"
+                  summary
+                    "Przycisk CP"
+                  p
+                    "Przycisk człowieka zapisuje wpis w .skillsync/runs/<run>/approvals.jsonl z sha równym HEAD gałęzi roboczej; sesja wpisu nie tworzy.\nZgoda jednorazowa: push dokładnie pokazanego commita na pokazany cel, bez nowego commita; brudne drzewo albo inny HEAD = pytanie.\nCel to gałąź robocza, a w trybie direct gałąź z linii Oddanie: planu (także baza).\nGdy padłoby pytanie „dokąd oddać” (direct, brak linii Oddanie:, baza inna niż robocza), odpowiada pokazany cel: sesja nie pyta, linię dopisuje po pushu."
+                small
+                  "Źródło: znacznik „czeka:” w ostatnim checkpoincie. Baner zniknie, gdy sesja ruszy."
+                details.about data-about="banner_wait"
+                  summary
+                    "Baner: sesja czeka na Ciebie"
+                  p
+                    "Sesja zapisuje `czeka: <co>` przy każdym STOP (GO plan, GO implement, CP, READY, pytania, akceptacja prototypu).\nBaner czyta segment `czeka:` z najnowszej linii checkpoints.md albo `(czeka na …)` w linii Status planu lub speca.\nZnika, gdy kolejna linia raportu nie ma `czeka:`."
+              div.wait-actions
+                button.wait-go.wait-approve data-approve="cp" data-gate="cp" data-state="waiting" type="button"
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "Zatwierdź „CP” → feat/demo"
+            div.consent-offer data-consent-offer="ready"
+              svg.ic aria-hidden="true"
+                use href="#i-check"
+              div.wait-txt
+                strong
+                  "Możesz dać zgodę „READY”"
+                span.consent-effect data-consent-effect="ready"
+                  "Zapisze zgodę dla pokazanego commita: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, sesja doda komentarz końcowy i przełączy draft PR na ready. Merge i complete PR: agent nigdy bez polecenia właściciela."
+                small.consent-detail
+                  "Zgoda jak wpisanie „READY” w sesji — 1 commit niewypchniętych względem origin (gałęzi jeszcze nie ma na origin); HEAD <head>"
+                details.about data-about="gate_ready"
+                  summary
+                    "Przycisk READY"
+                  p
+                    "Przycisk człowieka w trybie pr zapisuje wpis w approvals.jsonl z sha równym HEAD gałęzi; sesja wpisu nie tworzy.\nZnaczenie wg AGENTS: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, komentarz końcowy i przełączenie draft PR na ready.\nW trybie direct READY jest odmową; merge i complete PR: agent nigdy bez polecenia właściciela."
+              div.wait-actions
+                button.wait-go.wait-approve data-approve="ready" data-gate="ready" data-state="waiting" type="button"
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "Zatwierdź „READY”"
+          div#fbHost.fb-host
+        section#view-progress aria-labelledby="tab-progress" role="tabpanel"
+          div#msWarn.ms-unverified hidden=""
+          ol#stageBar.stagebar aria-label="Etapy przebiegu"
+            li.is-done
+              button.stagebar-item aria-controls="stage-spec" aria-expanded="false" data-stage="spec" type="button"
+                svg.ic aria-hidden="true"
+                  use href="#i-check"
+                span.stagebar-name
+                  "Spec"
+                span.sr-only
+                  " zrealizowany"
+            li.is-done
+              button.stagebar-item aria-controls="stage-plan" aria-expanded="false" data-stage="plan" type="button"
+                svg.ic aria-hidden="true"
+                  use href="#i-check"
+                span.stagebar-name
+                  "Plan"
+                span.sr-only
+                  " zrealizowany"
+            li.is-now
+              button.stagebar-item aria-controls="stage-real" aria-expanded="true" data-stage="real" type="button"
+                span.stagebar-dot aria-hidden="true"
+                span.stagebar-name
+                  "Realizacja"
+                span.sr-only
+                  " w trakcie"
+          div#consentLine.consent-line aria-label="Stany zgód" role="group"
+            span.consent-state data-consent-state="spec"
+              button.act-approve.is-given data-gate="spec" data-state="after" disabled="" type="button"
+                svg.ic aria-hidden="true"
+                  use href="#i-check"
+                "GO plan 08:30"
+              small.consent-detail
+                "zgoda „GO plan” dana 08:30"
+            span.consent-state data-consent-state="plan"
+              button.act-approve.is-given data-gate="plan" data-state="after" disabled="" type="button"
+                svg.ic aria-hidden="true"
+                  use href="#i-check"
+                "GO implement 08:45"
+              small.consent-detail
+                "zgoda „GO implement” dana 08:45"
+          div#acts.acts
+            div#stage-spec.act.checklist.s-done data-key="spec" hidden=""
+              div.act-head
+                span.act-name
+                  "Spec"
+                span.chip.s-done.chip-end
+                  "zrealizowany"
+              div.act-detail
+                " "
+              div.measure data-measure="spec"
+                span.lbl
+                  "Pomiar:"
+                " czas nieznany: niespójne znaczniki"
+                small.note.measure-note
+                  "Zmierzone z checkpointów i pliku zgód: od 09:00 do 08:30, minus okna czekania. To pomiar, nie prognoza."
+                details.about data-about="measure_act"
+                  summary
+                    "Czas aktu (pomiar)"
+                  p
+                    "Czas, który minął: od startu przebiegu do zgody „GO plan” (akt I) i od niej do „GO implement” (akt II), minus okna czekania na człowieka. Liczone z checkpointów i pliku zgód; gdy zgody nie ma w pliku, czas jest nieznany, nie zgadywany.\nStrona: timing.acts."
+              div.stages
+                span.stage.is-done data-stage-key="stage_spec_draft" data-state="done"
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "Szkic"
+                  small.note.stage-note
+                    "docs/specs/2026-01-12-demo-release.md"
+                  details.about data-about="stage_spec_draft"
+                    summary
+                      "Szkic"
+                    p
+                      "Orkiestrator tworzy plik speca docs/specs/RRRR-MM-DD-<slug>.md jako szkielet z pytaniami Q i STOP przed projektem.\nWynik: pierwszy zapis speca ze statusem draft.\nStrona: etap zrobiony, gdy plik speca istnieje."
+                span.stage data-stage-key="stage_spec_review" data-state="planned"
+                  "Review"
+                  small.note.stage-note
+                    "rundy review speca w katalogu przebiegu"
+                  details.about data-about="stage_spec_review"
+                    summary
+                      "Review speca"
+                    p
+                      "Podumysł reviewer (świeży, tylko odczyt) ocenia spec w rundach pętli spec; orkiestrator nanosi albo odrzuca uwagi z uzasadnieniem.\nWynik: raport spec-review-N.md z werdyktem PASS albo uwagami.\nStrona: etap zrobiony, gdy w .skillsync/runs/<run>/ istnieje plik spec-review*."
+                span.stage.is-done data-stage-key="stage_spec_approved" data-state="done"
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "Zatwierdzony"
+                  small.note.stage-note
+                    "Status speca: approved"
+                  details.about data-about="stage_spec_approved"
+                    summary
+                      "Zatwierdzony (GO plan)"
+                    p
+                      "Człowiek daje zgodę GO plan przyciskiem albo `skillsync spec approve`; orkiestrator zapisuje Spec-sha w planie-szkicu.\nWynik: spec ze statusem approved i plan-szkic z linią Spec-sha.\nStrona: etap zrobiony, gdy Status speca to approved."
+              div.act-actions
+                button.act-doc data-open-doc="docs/specs/2026-01-12-demo-release.md" type="button"
+                  svg.ic aria-hidden="true"
+                    use href="#i-doc"
+                  "Otwórz specyfikację"
+                small.note.doc-path.mono
+                  "docs/specs/2026-01-12-demo-release.md"
+              details.about data-about="act_spec"
+                summary
+                  "Spec"
+                p
+                  "Orkiestrator pisze szkielet i projekt speca z pytaniami Q, podumysł reviewer prowadzi pętlę spec, a zgodę GO plan daje człowiek.\nWynik: spec bez pytań Q, przy GO plan status approved, obok szkic planu.\nStrona: akt zrobiony, gdy Status speca w docs/specs/<spec>.md to approved lub implemented."
+            div#stage-plan.act.checklist.s-done data-key="plan" hidden=""
+              div.act-head
+                span.act-name
+                  "Plan"
+                span.chip.s-done.chip-end
+                  "zrealizowany"
+              div.act-detail
+                "2 kroków w 1 fazach"
+              div.measure data-measure="plan"
+                span.lbl
+                  "Pomiar:"
+                " praca 15 min, czekanie 0 min"
+                small.note.measure-note
+                  "Zmierzone z checkpointów i pliku zgód: od 08:30 do 08:45, minus okna czekania. To pomiar, nie prognoza."
+                details.about data-about="measure_act"
+                  summary
+                    "Czas aktu (pomiar)"
+                  p
+                    "Czas, który minął: od startu przebiegu do zgody „GO plan” (akt I) i od niej do „GO implement” (akt II), minus okna czekania na człowieka. Liczone z checkpointów i pliku zgód; gdy zgody nie ma w pliku, czas jest nieznany, nie zgadywany.\nStrona: timing.acts."
+              div.stages
+                span.stage.is-done data-stage-key="stage_plan" data-state="done"
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "Plan"
+                  small.note.stage-note
+                    "docs/plans/2026-01-12-demo-release.md"
+                  details.about data-about="stage_plan"
+                    summary
+                      "Plan"
+                    p
+                      "Orkiestrator zapisuje plan docs/plans/RRRR-MM-DD-<slug>.md ze statusem draft, a przy plan-large jako szkic przy GO plan.\nWynik: plan z celem, kryteriami, krokami, TESTY, dokumentacją i wersją.\nStrona: etap zrobiony, gdy plik planu istnieje."
+                span.stage data-stage-key="stage_plan_review" data-state="planned"
+                  "Review"
+                  small.note.stage-note
+                    "rundy review planu w katalogu przebiegu"
+                  details.about data-about="stage_plan_review"
+                    summary
+                      "Review planu"
+                    p
+                      "Podumysł reviewer w profilu plan sprawdza mapowanie kryteriów, kroków i testów; orkiestrator rozstrzyga uwagi.\nWynik: raport plan-review-N.md z PASS albo uwagami.\nStrona: etap zrobiony, gdy w .skillsync/runs/<run>/ istnieje plik plan-review*."
+                span.stage data-stage-key="stage_pre_implement" data-state="planned"
+                  "Pre-implement"
+                  small.note.stage-note
+                    "bramka gotowości przed ryzykowną zmianą"
+                  details.about data-about="stage_pre_implement"
+                    summary
+                      "Pre-implement"
+                    p
+                      "Bramka przed ryzykowną zmianą (kontrakt, API, dane, migracja, wysokie ryzyko). Podumysł tylko do odczytu sprawdza rzeczywistych konsumentów, zgodność API przy współistnieniu wersji, dane zastane (migracja, transakcje, cofanie, uprawnienia, równoległość) i czy każde ryzyko ma test lub kontrolę.\nWynik: READY, NEEDS_CHANGES albo BLOCKED z dowodami plik:linia.\nStrona: etap zielony, gdy w .skillsync/runs/<run>/ jest plik pre-implement*."
+                span.stage.is-done data-stage-key="stage_go_implement" data-state="done"
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "GO implement"
+                  small.note.stage-note
+                    "Status planu: in_progress"
+                  details.about data-about="stage_go_implement"
+                    summary
+                      "GO implement"
+                    p
+                      "Człowiek daje zgodę GO implement przyciskiem albo `skillsync plan approve`, po odpowiedzi o wersję i readiness; sesja przechodzi do aktu III.\nWynik: plan approved, potem in_progress.\nStrona: etap zrobiony, gdy Status planu to in_progress lub done."
+              div.readiness.is-none
+                span.stage.readiness-chip
+                  "Readiness: brak danych"
+                small.note.readiness-source
+                  "brak pliku readiness.md w przebiegu"
+                details.about data-about="stage_readiness"
+                  summary
+                    "Readiness"
+                  p
+                    "Brief gotowości przed GO implement: `skillsync readiness --run-id` zapisuje .skillsync/runs/<run>/readiness.md z pierwszą linią Readiness: PASS albo BLOCKED, datą i Plan-sha.\nWynik: PASS = plan gotowy do zgody, BLOCKED = bloker do rozstrzygnięcia przed GO implement.\nStrona: zielony przy PASS, ostrzeżenie przy BLOCKED, neutralny bez pliku; Plan-sha inny niż sha pliku planu = brief dla innej wersji planu."
+              div.act-actions
+                button.act-doc data-open-doc="docs/plans/2026-01-12-demo-release.md" type="button"
+                  svg.ic aria-hidden="true"
+                    use href="#i-doc"
+                  "Otwórz plan"
+                small.note.doc-path.mono
+                  "docs/plans/2026-01-12-demo-release.md"
+              details.about data-about="act_plan"
+                summary
+                  "Plan"
+                p
+                  "Orkiestrator pisze plan (cel, kryteria, kroki z rolą, TESTY, dokumentacja, wersja) i pyta o wersję; podumysł reviewer prowadzi pętlę plan przy plan-large, ryzyku high albo prośbie, a zgodę GO implement daje człowiek.\nWynik: plan draft (czeka na GO implement) po readiness.\nStrona: akt zrobiony, gdy Status planu w docs/plans/<plan>.md to approved, in_progress lub done."
+            div#stage-real.act.checklist.s-active data-key="real"
+              div.act-head
+                span.act-name
+                  "Realizacja"
+                span.chip.s-active.chip-end
+                  "w trakcie"
+              div.stages
+                span.stage data-stage-key="code_review" data-state="planned"
+                  "Review kodu"
+                  small.note.stage-note
+                    "raporty code-review*/final-review* w katalogu przebiegu"
+                  details.about data-about="code_review"
+                    summary
+                      "Review kodu"
+                    p
+                      "Podumysł reviewer (nowy w każdej rundzie, tylko odczyt) sprawdza diff w pętli kod: po fazie i końcowo dla całości.\nOrkiestrator nanosi albo odrzuca uwagi z uzasadnieniem; PASS wymaga zera blocker i major.\nStrona: liczba raportów code-review*/final-review* w .skillsync/runs/<run>/."
+                span.stage data-stage-key="closure" data-state="planned"
+                  "Zamknięcie"
+                  small.note.stage-note
+                    "Status planu: in_progress"
+                  details.about data-about="closure"
+                    summary
+                      "Zamknięcie przebiegu"
+                    p
+                      "Ostatni krok Progress wykonuje sesja główna: Wynik, retro-quality, checkpoint --final, Status done planu i implemented speca, commit.\nWynik: zamknięty przebieg, zanim stan będzie czeka na READY lub CP.\nStrona: zrobione, gdy Status planu to done; plan z samymi [x] i statusem in_progress albo approved (z krokiem spoza aktów) oznacza needsHuman: closure."
+              details.substeps
+                summary
+                  "Podkroki i czas (2)"
+                ul.sub-list
+                  li
+                    span.mono.q-id
+                      "F1.1"
+                    span.tt
+                      "Implementacja"
+                    span.mono.sub-t
+                      "35:00"
+                  li
+                    span.mono.q-id
+                      "F1.2"
+                    span.tt
+                      "Dokumentacja"
+                    span.mono.sub-t
+                      "20:00"
+                details.about data-about="substeps_time"
+                  summary
+                    "Podkroki i czas"
+                  p
+                    "Podkroki Fn.k planu w kolejności planu z czasem od pierwszego checkpointu „w toku” do pierwszego „zrobione” (rozdzielczość minuty).\nBrak danych: podkrok zrobiony, ale checkpoints.md nie ma obu znaczników.\nStrona: pole substeps; podkrok niezrobiony pokazuje swój stan zamiast czasu."
+              details.timing-box
+                summary
+                  "Czas pracy i czekania"
+                ul.timing-list
+                  li
+                    span.mono.q-id
+                      "Faza 1"
+                    span.tt
+                      "Faza 1: Wydanie"
+                    span.mono.sub-t
+                      "praca 55:00 · czekanie 0:00"
+                  li.is-nodata
+                    span.mono.q-id
+                      "Σ"
+                    span.tt
+                      "Razem (okna nieznane: 1)"
+                    span.mono.sub-t
+                      "praca 55:00 · czekanie 0:00+ (niepełne)"
+                ul.note.timing-windows
+                  li
+                    "CP: 10:00 (okno nieznane: brak zgody i kolejnego checkpointu)"
+                details.about data-about="timing_time"
+                  summary
+                    "Czas pracy i czekania"
+                  p
+                    "Czas pracy (od „w toku” do „zrobione” kroku minus czekanie) i czas czekania na człowieka (od checkpointu z `czeka:` do zgody z approvals.jsonl albo do następnego checkpointu), sumy na fazę planu i na przebieg.\nOkno, którego nic nie zamyka, i krok bez znaczników są „nieznane”; nic nie jest szacowane.\nStrona: pole timing; pod sumami lista okien czekania."
+              details.about data-about="act_real"
+                summary
+                  "Realizacja"
+                p
+                  "Orkiestrator realizuje fazy planu: podumysły implementer i test-writer piszą kod i testy, reviewer robi pętlę kod, a zamknięcie wykonuje sesja główna.\nWynik: kod, testy, dokumentacja, changelog i ustalona wersja w commitach po fazach.\nStrona: procent to liczba `- [x]` w ## Progress planu; akt zrobiony, gdy Status planu to done."
+            div.progress-block
+              div.progress-row
+                strong.progress-count.big
+                  span.pct
+                    "100%"
+                  span.of
+                    "2 z 2 kroków zrobionych"
+                div.bar.is-active aria-label="Postęp realizacji" aria-valuemax="100" aria-valuemin="0" aria-valuenow="100" role="progressbar"
+                  div.fill data-w="100" {width: 100%}
+              div.act-detail
+                "wszystkie kroki zaznaczone"
+          div#phases.phases.is-list
+            section.phase.s-done.is-folded
+              div.phase-head aria-expanded="false" data-phase-toggle="Faza 1: Wydanie" role="button" tabindex="0"
+                div
+                  div.lbl
+                    "Faza 1"
+                  div.nm
+                    "Wydanie"
+                span.n
+                  svg.ic aria-hidden="true"
+                    use href="#i-check"
+                  "2/2"
+              div.bar.thin.is-done aria-label="Wydanie" aria-valuemax="100" aria-valuemin="0" aria-valuenow="100" role="progressbar"
+                div.fill data-w="100" {width: 100%}
+              ul.steps
+                li.step.s-done
+                  div.step-row
+                    button.step-btn aria-label="F1.1 Implementacja — zrobiony" data-step="F1.1" type="button"
+                      span.st aria-hidden="true"
+                        svg.ic aria-hidden="true"
+                          use href="#i-check"
+                      span.sid
+                        "F1.1"
+                    span.tt
+                      "Implementacja"
+                    span.step-tag.is-done
+                      "zrobiony"
+                    span.step-time
+                      "35:00"
+                li.step.s-done.is-selected
+                  div.step-row
+                    button.step-btn aria-current="true" aria-label="F1.2 Dokumentacja — zrobiony" data-step="F1.2" type="button"
+                      span.st aria-hidden="true"
+                        svg.ic aria-hidden="true"
+                          use href="#i-check"
+                      span.sid
+                        "F1.2"
+                    span.tt
+                      "Dokumentacja"
+                    span.step-tag.is-done
+                      "zrobiony"
+                    span.step-time
+                      "20:00"
+                  div.step-detail.is-inline
+                    h2
+                      "Krok F1.2"
+                    div.panel-body
+                      div.step-title
+                        span
+                          "Dokumentacja"
+                      dl.step-facts
+                        dt
+                          "Stan"
+                        dd data-fact="state"
+                          "zrobiony"
+                        dt
+                          "Faza"
+                        dd data-fact="phase"
+                          "Faza 1 · Wydanie"
+                        dt
+                          "Czas pracy"
+                        dd data-fact="time"
+                          "20:00"
+                      details.step-about
+                        summary
+                          "Podkrok"
+                        p
+                          "Jednostka raportowania w fazie (np. kod, szczebel testów i commit, testy integracyjne, review i poprawki, checkpoint fazy), wykonywana przez sesję główną z podumysłami.\nWynik: odhaczenie `- [x]` z sha commita albo wynikiem.\nStrona: pozycja `- [x]` w ## Progress planu; raport postępu po każdym podkroku albo co 30 minut."
+            details.about data-about="phase"
+              summary
+                "Faza"
+              p
+                "Jednostka review i commitów planu (zwykle 5–8 na zmianę); implementer pisze kod i testy jednostkowe, test-writer testy integracyjne, a faza kończy się zielonym szczeblem testów i commitem.\nWynik: commit fazy i odhaczone podkroki Fn.1…Fn.k.\nStrona: k/n to odhaczone podkroki fazy w ## Progress planu; zamknięta faza zwija się (kliknij, by rozwinąć)."
+        section#view-docs aria-labelledby="tab-docs" hidden="" role="tabpanel"
+          div.docs
+            nav#docList.doc-list aria-label="Dokumenty zadania"
+              details.doc-group data-doc-group="task" open=""
+                summary
+                  "Bieżące zadanie (2)"
+                button.doc-item aria-current="false" data-doc="docs/specs/2026-01-12-demo-release.md"
+                  svg.ic aria-hidden="true"
+                    use href="#i-doc"
+                  span.nm
+                    "Spec: demo release"
+                  span.chip.s-done
+                    "zatwierdzony"
+                  small.note.doc-meta
+                    "docs/specs/2026-01-12-demo-release.md · zmieniony 2026-01-11 10:00"
+                button.doc-item aria-current="false" data-doc="docs/plans/2026-01-12-demo-release.md"
+                  svg.ic aria-hidden="true"
+                    use href="#i-doc"
+                  span.nm
+                    "Plan: demo release"
+                  span.chip.s-active
+                    "w realizacji"
+                  small.note.doc-meta
+                    "docs/plans/2026-01-12-demo-release.md · zmieniony 2026-01-11 10:00"
+              details.doc-group data-doc-group="run" open=""
+                summary
+                  "Przebieg 2026-01-12-demo-release (1)"
+                button.doc-item aria-current="false" data-doc=".skillsync/runs/2026-01-12-demo-release/checkpoints.md"
+                  svg.ic aria-hidden="true"
+                    use href="#i-doc"
+                  span.nm
+                    "checkpoints.md"
+                  small.note.doc-meta
+                    ".skillsync/runs/2026-01-12-demo-release/checkpoints.md · zmieniony 2026-01-11 10:00"
+            article#docView.doc-view aria-live="polite"
+              div.empty
+                "Wybierz dokument z listy po lewej."
+        section#view-tests aria-labelledby="tab-tests" hidden="" role="tabpanel"
+          div#testsView.tests-view
+        section#view-questions aria-labelledby="tab-questions" hidden="" role="tabpanel"
+          p#qSummary.note.q-summary
+          section.q-group data-group="realize"
+            div#qRealize.q-block
+          section.q-group data-group="expert"
+            h2.q-group-title
+            div#qItems.q-block
+      aside#layoutPanel.layout-panel aria-label="Szczegóły i zdarzenia"
+        div#stepDetail.panel-card.step-detail aria-live="polite"
+          h2
+            "Krok F1.2"
+          div.panel-body
+            div.step-title
+              span
+                "Dokumentacja"
+            dl.step-facts
+              dt
+                "Stan"
+              dd data-fact="state"
+                "zrobiony"
+              dt
+                "Faza"
+              dd data-fact="phase"
+                "Faza 1 · Wydanie"
+              dt
+                "Czas pracy"
+              dd data-fact="time"
+                "20:00"
+            details.step-about
+              summary
+                "Podkrok"
+              p
+                "Jednostka raportowania w fazie (np. kod, szczebel testów i commit, testy integracyjne, review i poprawki, checkpoint fazy), wykonywana przez sesję główną z podumysłami.\nWynik: odhaczenie `- [x]` z sha commita albo wynikiem.\nStrona: pozycja `- [x]` w ## Progress planu; raport postępu po każdym podkroku albo co 30 minut."
+        section.feed-box aria-labelledby="feedTitle"
+          h2#feedTitle
+            svg.ic
+              use href="#i-flag"
+            "Ostatnie checkpointy"
+          div.feed-about
+            details.about data-about="checkpoints"
+              summary
+                "Ostatnie checkpointy"
+              p
+                "Linie raportu postępu z .skillsync/runs/<run>/checkpoints.md w formacie `- HH:MM zrobione: …; w toku: …; ryzyko: …`.\nSesja główna dopisuje je po każdym kroku albo co 30 minut; nie zastępują rekordu skillsync checkpoint.\nŹródło: ten plik."
+          div#parseWarn.parse-warn hidden=""
+          ol#feed.feed
+            li
+              span.t
+                "10:00"
+              span
+                span.ph
+                  "zrobione"
+                ": "
+                span.sidc
+                  "F1"
+                ".2; czeka: CP"
+            li
+              span.t
+                "09:40"
+              span
+                span.ph
+                  "zrobione"
+                ": "
+                span.sidc
+                  "F1"
+                ".1; "
+                span.ph
+                  "w toku"
+                ": "
+                span.sidc
+                  "F1"
+                ".2"
+            li
+              span.t
+                "09:05"
+              span
+                "start planu; "
+                span.ph
+                  "w toku"
+                ": "
+                span.sidc
+                  "F1"
+                ".1"
+        section#agentsBox.agents-box aria-labelledby="agentsTitle" data-agents="" hidden=""
+        details#resultFold.fold.result-fold hidden=""
+          summary
+            h2#resultTitle
+              svg.ic aria-hidden="true"
+                use href="#i-flag"
+              "Wynik"
+          section#resultBox.result-box aria-labelledby="resultTitle" hidden=""
+    footer#foot.foot
+      span
+        "dashboard <version>"
+      span
+        "projekt: "
+        span.mono
+          "<root>"
+      span
+        "odczyt + zgody · odświeżono 12:00"
+      span data-plan-path="docs/plans/2026-01-12-demo-release.md"
+        "Plan: docs/plans/2026-01-12-demo-release.md (wybrany automatycznie; inny wybierzesz z listy)"
+      span
+        "Identyfikator przebiegu (.skillsync/runs/2026-01-12-demo-release)"
+      span
+        "Czas od startu przebiegu (RUN= w checkpoints.md, start 2026-01-12 09:00)"
+      span
+        "Ostatnia zmiana planu, speca lub checkpointów: 2026-01-11 10:00"
+      span.foot-workdir
+        "<root>"
+      details.about data-about="workdir_chip"
+        summary
+          "Katalog roboczy"
+        p
+          "Pokazuje, w którym katalogu działa ten panel. „worktree: <nazwa>” to powiązany worktree gita: osobny katalog z własną gałęzią, obok głównego checkoutu tego samego repozytorium. „główny checkout” to katalog repozytorium, który nie jest powiązanym worktree (z katalogiem .git albo, np. w submodule, z plikiem .git bez wspólnego katalogu). Przy kilku sesjach na jednym repozytorium chip pozwala nie pomylić paneli.\nPełna ścieżka katalogu, a dla worktree także ścieżka głównego checkoutu, jest w stopce strony. Brak chipu: katalog nie jest korzeniem repozytorium (albo jego worktree jest uszkodzony), albo rdzeń nie podał pola project.worktree."
+      span#liveNote
+        "Łączę z serwerem statusu…"
+      span
+        "Klawisze: P postęp · D dokumenty · T motyw"
+  button#toTop.to-top aria-label="Wróć na górę strony" hidden="" type="button"
+    svg.ic aria-hidden="true"
+      use href="#i-up"

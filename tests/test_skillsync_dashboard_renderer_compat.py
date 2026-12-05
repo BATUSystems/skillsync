@@ -1,9 +1,9 @@
-"""I18N-1 (zgodność wstecz renderera): zamrożone renderery 1.5.0 / 1.11.0 / 1.12.0 i złoty zrzut nowego renderera w `pl`.
+"""I18N-1 (zgodność wstecz renderera): zamrożone renderery 1.5.0 / 1.11.0 / 1.12.0 i polska strona bieżącego renderera.
 
 - K4: każdy stary renderer rysuje scenariusze testu `renderer_i18n` z polami `lang` + `texts` dokładnie tak samo jak bez nich.
-- Strona 2.7.0 ma inną strukturę niż 1.12.0: zgodność danych sprawdza `test_skillsync_dashboard_renderer_parity`; tu zostają pytania ze speca, chip trybu
-  dostarczania, pole `agents` i `lang: pl` na wszystkich scenariuszach (`tests/fixtures/dashboard/*/expected*.json` i dodatkowe stany).
-- K2 na realnej stronie: legenda pojęć z prawdziwym `descriptions.en.json` jest po angielsku, z `descriptions.json` po polsku.
+- Zgodność danych ze stroną sprawdza `test_skillsync_dashboard_renderer_parity`, a zapis wzorcowy strony `test_skillsync_dashboard_page_golden`; tu zostają pytania ze speca,
+  chip trybu dostarczania, pole `agents` i `lang: pl` na wszystkich scenariuszach (`tests/fixtures/dashboard/*/expected*.json` i dodatkowe stany).
+- K2 na realnej stronie: zwinięte opisy z prawdziwym `descriptions.en.json` są po angielsku, z `descriptions.json` po polsku.
 """
 from __future__ import annotations
 
@@ -205,7 +205,7 @@ class TextsFunctionBridge(unittest.TestCase):
 
 
 @SKIP
-class PolishRendererEqualsTheRendererBeforeTheCatalog(unittest.TestCase):
+class PolishPageOfTheCurrentRenderer(unittest.TestCase):
     """The Polish page (a status without `lang` and `texts`): the parts that differ from or must ignore what the renderer of 1.12.0 (`ccc01eb`) knew."""
 
     def test_scenarios_with_spec_questions_draw_both_groups(self):

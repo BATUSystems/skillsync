@@ -1,14 +1,14 @@
 ---
 name: dashboard
-description: "Status page of a feature run: acts, progress, checkpoints, prototypes, spec and plan preview; command skillsync dashboard serve, consents only from a session of an account with the approver role."
+description: "Cockpit of a feature run: stages, progress, checkpoints, prototypes, spec and plan preview; command skillsync dashboard serve, consents only from a session of an account with the approver role."
 user-invokable: true
 ---
 
-# dashboard: live status of a `feature` run
+# dashboard: Cockpit, live status of a `feature` run
 
 The server is part of the generator (`skillsync dashboard serve`, Python 3.11+ stdlib, no pip, no CDN, works offline);
-this skill supplies the page (`assets/`: HTML, CSS, JS) and the tooltip descriptions (`descriptions.json`). The server reads the files of the
-`feature` skill in the project and shows them as a page for viewers (projector, browser through an SSH tunnel), refreshed live
+this skill supplies the page (`assets/`: HTML, CSS, JS) and the descriptions (`descriptions.json`). The server reads the files of the
+`feature` skill in the project and shows them as a page called **Cockpit** (a browser, also through an SSH tunnel), refreshed live
 while the agents work. The page state is the same JSON as `skillsync dashboard show` (contract `schema: 1`,
 `docs/dashboard-contract.md` in the skillsync repo). It does not execute commands from data. It writes only actions from a logged-in
 session: consents (below: "Consent and word buttons"), plan statuses in History and actions on prototypes.
@@ -42,22 +42,22 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
   `--host`, `--approve-host` and `--approve-bind` without ports are BLOCKED.
 - `--single-origin` (no isolation): prototypes on the page origin; consents and actions on prototypes are off, an `approver` account does not log in, a permanent red bar.
 - The `Host` check: loopback, the literal IPs of this machine and its own names (except with `--port`), `--read-host`, `--approve-host`, the name from `--public-url`; another = 403 (give the tunnel name in `--read-host`). A name does not grant the right to consent. A session belongs to a host name: `localhost`, `127.0.0.1` and an IP log in separately.
-- An `approver` account is created by a **human** in their own terminal: `skillsync prototype user add|roles <project> <e-mail> --role approver --password-prompt --confirm-mixed-fleet` (a password of at least 14 characters).
+- An `approver` account is created by a **human** in their own terminal: `skillsync prototype user add|roles <project> <e-mail> --role approver --password-prompt --confirm-mixed-fleet` (a password that is not empty, with no other requirements).
   The agent does not run `prototype user add|roles` or `prototype login-link`, does not create or change an `approver` account and does not log in to it; it gives the user the address from `dashboard url`.
 - Restarting a running instance: take the flags from a record, not from the command line of the process you found: `dashboard:` in the manifest and the machine config give only `local_only`, `read_bind` and `approve_bind`, while hosts, ports and addresses behind a proxy come only from a command recorded in the project instructions; without a record, ask the user. After the restart check that every viewer so far (phone, tunnel) still gets the page and not a 403.
 - Without `--plan`: the current plan = the newest `docs/plans/*.md` with `Status: in_progress`, otherwise `approved`, otherwise `draft`, otherwise the last `done`
   (the name with the date, then mtime). On the page a plan switcher (remembered in the browser).
-- Act I without a plan: `feature` creates the plan only at "GO plan". When the newest spec `draft`/`approved` that no plan points to
-  (`Spec:`) is newer than the automatically selected plan, the page shows act I (`mode: "spec"`): the spec, the run
+- A spec without a plan: `feature` creates the plan only at "GO plan". When the newest spec `draft`/`approved` that no plan points to
+  (`Spec:`) is newer than the automatically selected plan, the page shows the Spec stage (`mode: "spec"`): the spec, the run
   (the `Run:` line of the spec, then the directory named after the plan from the `Plan:` line, then the newest `<date>-<spec slug>`), the prototype
   from `docs/prototypes/*/prototype.json` (`requirements` = spec) with screen acceptance counted as in `skillsync prototype list`
-  (in progress, read-only, in memory until `comments.json`/`index.html` change); act II = "no plan (waiting for GO plan)".
-  Act I before the spec (`mode: "run"`): when there is no spec yet and the newest run directory has `checkpoints.md` newer
+  (in progress, read-only, in memory until `comments.json`/`index.html` change); the Plan stage = "no plan (waiting for GO plan)".
+  A run before the spec (`mode: "run"`): when there is no spec yet and the newest run directory has `checkpoints.md` newer
   than the automatically selected plan and belongs to no plan (`Run:`) or spec (`<date>-<spec slug>`), the page
-  shows "Act I: specification in preparation", the run-id, the last checkpoint and the `waiting:` banner; once the spec is saved the
+  shows "Specification in preparation", the run-id, the last checkpoint and the `waiting:` item; once the spec is saved the
   `spec` mode takes over.
   An explicit `--plan` or a plan choice on the page switches this mode off.
-- The Act I tile has an "Open specification" button, Act II "Open plan" (when the file exists): a jump to the
+- The checklist of the Spec stage has an "Open the specification" button, that of the Plan stage "Open the plan" (when the file exists): a jump to the
   **Documents** tab with the file open.
 - The **Prototypes** tab (when there are prototypes; without login): title, iteration, accepted and stale screens, the write marker, threads, comments after acceptance, the plan gate and "Open" (a new browser tab). With `prototype.frame` also "Show in tab" (a sandboxed frame; while it is on screen there are no consent buttons).
   A logged-in user has "Log in to prototypes" (session handoff without the roles `approver`, `acceptor`, `developer`) and the "Acceptances and threads" view without a frame (actions with a confirmation window, permission by roles; an acceptance by a word in the chat has "(chat)" next to the author, without the quote of the line).
@@ -144,33 +144,33 @@ present only in a project with milestones or with a plan with a `Milestone:` lin
 
 | File | What | On the page |
 |---|---|---|
-| `docs/plans/<plan>.md` | `# title`, `Status:`, `Spec:`, `Spec-sha:`, `Prototype:`, `Run:`; the `## Progress` section with `### Phase …` and steps `- [ ] S1 Title` / `- [x] S1 Title — sha` (ids `S2b`, `A0`, `A-1`) | header, Act II, Act III, phases |
-| spec from `Spec:` | `Status:` (draft → in progress; approved/implemented → done; none → planned) | Act I |
-| `.skillsync/runs/<run-id>/checkpoints.md` | `RUN=<iso>` (time since start), lines `- HH:MM text` | feed (newest on top), the `in progress:` segment |
-| `.skillsync/runs/<run-id>/*.md` | names `spec-review*`, `plan-review*`, `pre-implement*`, `*prototyp*` | stages of acts I and II, document list |
+| `docs/plans/<plan>.md` | `# title`, `Status:`, `Spec:`, `Spec-sha:`, `Prototype:`, `Run:`; the `## Progress` section with `### Phase …` and steps `- [ ] S1 Title` / `- [x] S1 Title — sha` (ids `S2b`, `A0`, `A-1`) | header, stages Plan and Implementation, phases |
+| spec from `Spec:` | `Status:` (draft → in progress; approved/implemented → done; none → planned) | the Spec stage |
+| `.skillsync/runs/<run-id>/checkpoints.md` | `RUN=<iso>` (time since start), lines `- HH:MM text` | "Latest checkpoints" (newest on top), the `in progress:` segment |
+| `.skillsync/runs/<run-id>/*.md` | names `spec-review*`, `plan-review*`, `pre-implement*`, `*prototyp*` | checklists of the Spec and Plan stages, document list |
 | `.git/HEAD`, `.git/config` (`[remote "origin"] url`), `refs/remotes/origin/<branch>` | branch, HEAD, repository address (Azure DevOps, GitHub, gitlab.com), whether the branch is on the server | header: the branch as a link to the repository (only when it is on `origin`; another host = plain text) |
 | the line `PR: #n (link: https://…)` under `## Progress` of the plan (written by `pr-run`) | PR number and address | header: a "PR #n" badge with a link |
 | the line `Milestone: M<n>/P<k>` in the header of the plan | the milestone package (`plans[].milestone`) | a link to the package in the "Milestones" view |
 | `docs/milestones/M<n>-*.md`, `docs/releases.md` and `.skillsync/milestone-tracker.json` of the source checkout | milestones, release plan, cache of the tracker reads | the "Milestones" item, the document group `milestones` |
 
-- **Act III:** % = checked steps / all steps from `Progress`. "Now in progress" = the id after the segment `in progress:` (up to `;`)
+- **Implementation:** % = checked steps / all steps from `Progress`. "Now in progress" = the id after the segment `in progress:` (up to `;`)
   from the newest checkpoint that contains it; only items starting with an id count (`S2b/S2d (test-writer)` yes,
-  `level 3 S1 on the snapshot` no). No phrase: the first unchecked step. The act is finished at `Status: done`.
+  `level 3 S1 on the snapshot` no). No phrase: the first unchecked step. The stage is finished at `Status: done`.
 - Steps listed after `done:` in the checkpoints and unchecked in the plan have a dashed "done per checkpoint" icon
   and a separate, lighter segment of the bar with the caption "17% (+11% to verify)" (globally and per phase). **The main percentage counts
   only `[x]`** (the source of truth); the segment disappears once the step is checked after review.
 
-### The "session is waiting for you" banner
+### "The session is waiting for you"
 
 The session appends a progress report (a line `- HH:MM …` in `checkpoints.md`) **after every step OR every 30 minutes, whichever comes
 first** (the agent has no clock, it checks the time itself; skill `feature`, `references/measurement.md`). When the plan is
 `in_progress`, the newest checkpoint has no `waiting:`, and more than 35 minutes have passed since the last write of `checkpoints.md`
 (`SILENCE_MIN`), the page shows "No progress report: for N min" — a signal that the session may have hung. The minutes are counted by the
-browser (the field `silence {since, thresholdMin}` in `/api/status`), so the banner appears without a change of files and disappears after the
+browser (the field `silence {since, thresholdMin}` in `/api/status`), so the item appears without a change of files and disappears after the
 next report.
 
-A persistent banner under the header (and `⏳ Waiting ·` in the card title) shows what the session is waiting for, what to do and a link.
-It disappears when the reason disappears.
+A persistent "Needs your attention" block at the top of the middle column, visible in all views (and `⏳ Waiting ·` in the card title), shows what the session is waiting for, what to do and a link.
+An item disappears when its reason disappears.
 
 - **The marker in a checkpoint** (takes precedence): a segment `waiting: <what>` in the newest checkpoint, in the same line as
   `done: …; in progress: …; risk: …` (`risk:` = risk) (segments are separated by `;`):
@@ -180,12 +180,12 @@ It disappears when the reason disappears.
   ```
 
   Values: `GO plan`, `GO implement`, `akceptacja prototypu <slug>` (prototype acceptance), `odpowiedź Q1–Qn` (answer to Q1–Qn), `CP`, `READY`, `YES/NO <run-id>/P<n>`
-  (another value = a generic message). The newest checkpoint without `waiting:` (or with `waiting: —`) removes the banner, i.e. "the session has resumed".
+  (another value = a generic message). The newest checkpoint without `waiting:` (or with `waiting: —`) removes the item, i.e. "the session has resumed".
   A loose "waiting for …" in the text is not a marker.
 - **Facts from files** (without a marker): `Status: draft (waiting for GO implement)` of the plan or `… (waiting for GO plan)` of the spec;
   a prototype with unaccepted screens before the plan enters execution (acceptance as in `skillsync prototype list`).
-- The link: the spec or plan in the **Documents** tab, the prototype under the prototypes origin. The banner itself approves nothing:
-  consent is given by the consent button in the act tile or the banner (section "Consent and word buttons") or by a word typed
+- The link: the spec or plan in the **Documents** tab, the prototype under the prototypes origin. The item itself approves nothing:
+  consent is given by the consent button (section "Consent and word buttons") or by a word typed
   by the user in the session.
 
 A sentence for instructions/prompts (consistent with the "done / in progress / risk" format): *"When you stop at a decision of
@@ -200,8 +200,8 @@ Before a long operation the session appends to the checkpoint a segment `eta: <o
 - 14:05 in progress: F1.2; eta: drawing 12 prototype screens until 15:10
 ```
 
-The page shows "<operation>: end approx. 15:10" with a live countdown ("left MM:SS", after the term "exceeded by …") in the tile of the active act and at the active
-step of the `in progress:` line; the notification bar no longer carries it. An estimate with steps (`in progress: F1.2; eta: …`) goes through the `waiting:` lines and
+The page shows "<operation>: end approx. 15:10" with a live countdown ("left MM:SS", after the term "exceeded by …") in the panel of the active stage (in Implementation under the progress row) and at the active
+step of the `in progress:` line; the attention block does not carry it. An estimate with steps (`in progress: F1.2; eta: …`) goes through the `waiting:` lines and
 the term moves by the time the user was waited for (write waiting for CI and resources as `waiting: … (who: agent)`, it is then not counted). As long as the operation lasts, repeat `eta:`
 in the next lines (after the reaction of the user the first line may omit `eta:`); when exceeded give a new deadline (without stopping work). The estimate disappears after a line
 without `eta:` (except the cases of the contract), after `eta: -` and after the plan is closed; the viewer sees it the same way. The JSON fields: the `eta` and `estimates` sections of the contract.
@@ -211,22 +211,27 @@ without `eta:` (except the cases of the contract), after `eta: -` and after the 
 **Rule:** a consent is recorded only by the user (a button after logging in or `skillsync approvals record` run by
 them); the agent does not record it, trigger it, simulate it or slip in entries (the only exception: the acceptance trace in the `feature` skill). The command accepts `--source cli`
 or `ide`; `source: "dashboard"` is recorded only by the page server in its own process. Trust boundaries: section "Security".
-Every consent button (Act I "GO plan", Act II "GO implement", Act III "CP" and — in `pr` mode — "READY") has one of
+Every consent button (Spec "GO plan", Plan "GO implement", Implementation "CP" and — in `pr` mode — "READY") has one of
 four states (`approvals.actions[].state`):
 
 | State | When | Appearance |
 |---|---|---|
-| before | the act has not come yet (e.g. "GO implement" in act I, "CP" before execution starts) | no button |
-| `running` (in progress) | the act is in progress, but the state is not yet waiting for consent | visible, inactive, hint "waiting for…" |
+| before | the stage has not come yet (e.g. "GO implement" in the Spec stage, "CP" before execution starts) | no button |
+| `running` (in progress) | the stage is in progress, but the state is not yet waiting for consent | visible, inactive, the reason "waiting for…" beside it |
 | `waiting` | GO plan: spec `draft` with the signal `waiting for GO plan` (spec/draft status or `waiting:`), prototype accepted; GO implement: plan `draft` with `waiting for GO implement`, spec `approved`; CP/READY: plan `done`, `waiting: CP|READY` or unpushed commits of the working branch | active for an `approver` session |
-| `after` | consent already given (spec/plan `approved`+, a CP/READY entry for the current HEAD) | inactive, "consent given HH:MM"; a second write = refusal |
+| `after` | consent already given (spec/plan `approved`+, a CP/READY entry for the current HEAD) | inactive, with the word and the time of the consent; a second write = refusal |
+
+**Where the button is.** Each consent has one place on the page. One that is ready to give (`waiting`) stands in the "Needs your attention" block: in the "waiting"
+item that points to it, and without such an item on its own card, also when nothing else is waiting. Beside the button there is a fixed sentence about the effect of the consent and a visible
+reason or version (sha). The states `running` and `after` are a compact line of consent states in the "Progress" view, between the stage bar and the checklists;
+a "waiting" item that points to a `running` consent has only its reason, without a button.
 
 The "waiting" signal is written by the session (a file status or `waiting:` in a checkpoint): the run files say only that a review round
 took place, not that the loop gave PASS.
 
 - A page with a session: only a logged-in user sees the buttons (inactive with a reason without the `approver` role or before a password change), and a click opens a confirmation window without a password (word, document, tab, sha, branch, target, mode, base); the window closes without sending when any of these values changed.
 - **"GO plan"** (spec `draft`, no plan or a draft plan) and **"GO implement"** (plan `draft` without the draft suffix;
-  the spec, if there is one, already `approved`): a button in the act tile and in the banner. After confirmation the server
+  the spec, if there is one, already `approved`): a button in the place described above. After confirmation the server
   in its own process changes the status with the same core function as `skillsync spec approve` / `plan approve` with `--expect-sha`
   (`status.set_doc_status`, sha = the version shown on the page; a changed file = refusal "read again"); without
   a `skillsync` subprocess, so the CLI version in PATH does not matter. It is the consent of the user, equivalent to typing the word; the
@@ -235,7 +240,7 @@ took place, not that the loop gave PASS.
 - The trace of GO consents: an entry `status.record_approval` (`source: "dashboard"`) in the run's `approvals.jsonl` (`sha` = the shown
   version of the file, `shaAfter`, `file`, `run`). Without a run directory there is no trace (response `trail: null`): the consent stays
   in the `Status:` line of the file, which the session and `approvals wait --file` read anyway. The server has no log of its own.
-- **"CP" and "READY" (`pr` mode) in the Act III tile** — the button records the consent, it does not open a session.
+- **"CP" and "READY" (`pr` mode)** — the button records the consent, it does not open a session.
   After confirmation the server records through `status.record_approval` (the same function as `skillsync approvals record`: file
   lock, refusal of a repeat, 409 `plan_state_changed` when the plan status changed and `delivery_changed` when the branch, target or mode changed) to `.skillsync/runs/<run-id>/approvals.jsonl` an entry
   `{"schema": 1, "at", "word": "CP"|"READY", "sha": <full HEAD shown on the page>, "run", "plan", "target", "branch", "ahead", "mode", "planState", "by", "role", "session", "via", "source": "dashboard"}` (the project server adds `worktree`).
@@ -243,44 +248,50 @@ took place, not that the loop gave PASS.
   the plan is `done`, the newest checkpoint has `waiting: CP|READY` or the working branch has commits that are not on origin
   (`git rev-list --count origin/<working>..HEAD`, and without a branch on origin `HEAD --not --remotes=origin`; read-only).
   "CP" hands over to `origin/<working>` (to the base only when it is the working branch or the plan line below names it); in `direct` mode the plan line `Handoff: <branch>`
-  changes the target to the given branch (the value must be a valid branch name alone; other text is ignored and the hint says so). The button and the entry show the target (`target`, "CP → main"); the hint
-  gives the number of commits and the base. The "N unpushed" badge in the header is a button: the panel shows these commits (`delivery.commits`:
+  changes the target to the given branch (the value must be a valid branch name alone; other text is ignored and the visible reason says so). The button and the entry show the target (`target`, "CP → main"); the text beside the
+  button gives the number of commits and the base. The "N unpushed" badge in the header is a button: the panel shows these commits (`delivery.commits`:
   the short hash and the first line of the description, newest first, up to 20, the rest as "and N older" from `commitsMore`); the descriptions are masked before cutting
   and inserted as text. It requires a run directory. "READY" only in `pr` mode (`delivery.mode` from
   `.github/.skillsync.yaml`; no key = `pr`, a bad value = no buttons). The page does not change the `checkpoints.md` log
-  (the session writes it); after the write the tile shows "CP recorded HH:MM", and the banner "the consent is already in the file".
+  (the session writes it); after the write the line of consent states shows an inactive button with the word, the target and the time, and the "waiting" item says that the consent is already in the file.
 - A session (`feature`) waiting for consent listens (`skillsync approvals wait`) with a wake-up every 30 min and after waking checks the
   consent in the file according to the `feature` skill (“Waiting for consent” and “Acts and consents”). CPD, YES/NO
   and `Q` answers stay in the session (the page does not copy consent words to the clipboard).
 - `--session-url` (optional): the session address given at start (e.g. Remote Control), only `https` without credentials;
-  the banner then adds "Open session". It is not read from project files, so the agent cannot replace the link.
+  the attention block then adds "Open session". It is not read from project files, so the agent cannot replace the link.
 - `--no-approvals` = a read-only page (no buttons, writing a consent = 403 `approvals_disabled`).
 
-### Phase substeps, tooltips with descriptions and act I signals
+### Layout of the "Progress" view, steps and descriptions
 
+- From the top of the middle column: the "Needs your attention" block, the stage bar (Spec, Plan, Implementation), the line of consent states, the stage checklists with the
+  progress row and the list of phases with steps. A stage button on the bar expands and collapses its checklist; without a human choice the stage in progress is open, and when
+  none is in progress, the first one not done.
+- A click on a step row selects it: the details (state, phase, time, estimated end, commit, note, review, tests, description) are in the right panel, and in a host
+  narrower than 1101 px under the row. Without a human choice the current step is selected. Under the details in the right panel: "Latest checkpoints",
+  the collapsed "Sub-mind runs" and the collapsed "Result".
+- The page has no hover tooltips and no glossary: information needed for a decision is plain text beside the element, explanations are collapsed
+  "description" blocks, and the keyboard shortcuts and the meaning of the connection state are in the footer.
 - The `Progress` steps may be substeps of phases (`- [ ] F1.2 …`): they are counted separately (bar, "now", the "in progress" list),
   `in progress: F1` points to the first unchecked substep of the phase, the phase shows its own k/n and collapses when closed
   (a click or Enter expands it). Old ids without a dot (`S1`, `S2a`, `A-1`) work as before.
-- Every act, stage, gate (GO/CP/READY buttons), phase, substep, banner and checkpoint header has a tooltip with a static
-  description: what is happening, who performs it, the result and how the page knows it is done. The descriptions are in the skill's `descriptions.json`
+- The descriptions (what is happening, who performs it, the result and how the page knows it is done) are in the skill's `descriptions.json`
   (`{key: {title, text}}`, consistent with the `feature` procedure), served under `/api/descriptions`; the stage key is given by the server
-  (`stages[].key`). The tooltip: hover, keyboard focus (`aria-describedby`, `role="tooltip"`), touch = a tap
-  opens and closes, Esc closes.
+  (`stages[].key`). The page draws them as collapsed `details` at stages, consents, phases, steps and checkpoints; a click or Enter expands them.
 - Spec review: the `spec-review*` files in the run directory.
-- A warning in the Act I tile "no pre-implement before GO plan" when the spec has non-empty sections `## Contracts`/`## Kontrakty`,
+- A warning above the checklists (also visible when the stage is collapsed) "no pre-implement before GO plan" when the spec has non-empty sections `## Contracts`/`## Kontrakty`,
   `## Migration`/`## Migracja` or `## Data`/`## Dane` (not "not applicable"/"nie dotyczy"), and there is no `pre-implement*` in the run.
-- The Act I tile has no list of questions: the blocking questions and assumptions of the spec are in the "Questions" tab (group "Questions for implementation"), and the questions to the expert are shown by a toast in the banner "Questions to the expert: N open (M blocking)"
+- The Spec stage has no list of questions: the blocking questions and assumptions of the spec are in the "Questions" tab (group "Questions for implementation"), and the questions to the expert are shown by a toast in the attention block "Questions to the expert: N open (M blocking)"
   from the `expertQuestions` field (the `docs/prototypes/<slug>/questions.json` files of all prototypes of the project, not only of the current run), with a link to
   `/_experts` or `/_experts/<slug>`; the toast has no timer and disappears when there are no open ones. Everyone sees it, also without login.
-- The Act II tile has "Readiness" from the run's `readiness.md`: PASS green, BLOCKED a warning, no file neutral; the date,
+- The checklist of the Plan stage has "Readiness" from the run's `readiness.md`: PASS green, BLOCKED a warning, no file neutral; the date,
   the Plan-sha abbreviation (a warning when it differs from the sha of the plan file) and a link to the file preview.
-- The Act III tile has an expandable list of `Fn.k` substeps with the time from the checkpoints or "no data".
-- A stage tile with `state: active` has a pulsing indicator (animation disabled under `prefers-reduced-motion`) and a tooltip "in progress since HH:MM" (`since`);
+- The checklist of the Implementation stage has an expandable list of `Fn.k` substeps with the time from the checkpoints or "no data".
+- A checklist stage with `state: active` has a pulsing indicator (animation disabled under `prefers-reduced-motion`) and a line "in progress since HH:MM" (`since`);
   the "Prototype" stage, with a valid write marker, shows "N of M screens" with a bar (without `screensPlanned`: "N screens") and the estimated end from `eta`.
-- The waiting banner with `waiting[].who` writes "Waiting for: <label> (login)" (a `writing` entry stays "Session working"); no `who` = "The session is waiting for you".
-- The Act III progress bar with `progress.activePercent` > 0 has two shades (dark = verified, light = reported and in progress) and the caption
-  "N% verified, M% reported or in progress"; `run.parseWarnings` gives one line "N report fragments skipped" above the checkpoints (details in the tooltip; the segment name in the language of the page by `segmentCode`, without it or for an unknown code `segment`).
-  The absence of each of these fields gives the appearance as before.
+- A "waiting" item with `waiting[].who` writes "Waiting for: <label> (login)" (a `writing` entry stays "Session working"); no `who` = "The session is waiting for you".
+- The Implementation progress bar with `progress.activePercent` > 0 has two shades (dark = verified, light = reported and in progress) and the caption
+  "N% verified, M% reported or in progress"; `run.parseWarnings` gives one line "N report fragments skipped" above the checkpoints (details in an expandable list; the segment name in the language of the page by `segmentCode`, without it or for an unknown code `segment`).
+  The absence of each of these fields adds nothing.
 
 ## The "Tests" tab
 
@@ -288,14 +299,14 @@ The "Tests" tab (hidden until the first run) shows the test results of plan step
 
 ## Interface and API
 
-- `/` the page (tabs **Progress**, **Tests**, **Documents**, **Questions**, **Prototypes**; `D` Documents, `P` Prototypes, and without them Progress; a light/dark theme switch in the header, key `T`, the choice in `localStorage`, the system theme by default), `/assets/*` CSS/JS.
+- `/` the page (tabs **Progress**, **Documents**, **Tests**, **Questions**, **Prototypes** in the side navigation, under them "Open plans" (statuses `draft`, `approved`, `in_progress`; a click selects the plan); arrows and Home and End move between the tabs; `D` Documents, `P` Prototypes, and without them Progress; a light/dark theme switch in the header, key `T`, the choice in `localStorage`, the system theme by default), `/assets/*` CSS/JS.
 - `/api/status[?plan=docs/plans/x.md]` the JSON of the whole view; `/api/doc?path=…` a Markdown preview (own renderer, raw HTML escaped).
 - `/events` SSE: `hello`, `change` (an mtime watcher every 1 s: plans, specs, design, domain, run directories, `.git/HEAD` and the branch ref),
   `ping` every 15 s. After `change` the client fetches `/api/status` without a reload; when the SSE fails or is silent for > 40 s, it polls every 5 s
   and returns to live mode by itself. Headers `Cache-Control: no-cache`, `X-Accel-Buffering: no` (tunnel/proxy without buffering).
 - The `prototype` fields only from `GET /api/status` (a server with a prototypes origin): `url` (the origin as seen by this requester; `null` = cannot be determined, so no link, frame or session handoff), `served` (the origin shows the prototypes of THIS tab; `false` = no links and actions), `frame` (embedding in a frame is allowed); `singleOrigin: true` only with `--single-origin`. The prototype address: `url` + `/<slug>/`. `up` checks whether the prototype server answers.
 - `POST /api/approve` `{kind, path, sha, plan, branch, target, mode, base[, planState][, tab]}`: only an action that the page is offering right now; `tab` is required with several tabs. `/api/status` has
-  `approvals {enabled, here, viewer, actions[], last}`, `session {url}` (for a logged-in user also their account), `spec.fileSha`, `plan.fileSha`, and the banner items `word`/`approve`.
+  `approvals {enabled, here, viewer, actions[], last}`, `session {url}` (for a logged-in user also their account), `spec.fileSha`, `plan.fileSha`, and the `waiting` items `word`/`approve`.
 - Sessions: `/_login`, `/_api/v1/session|login|logout|password|handoff`. Prototypes for logged-in users: `GET /api/prototypes[/<slug>]`, `POST /api/prototypes/<slug>/accept|unaccept|restore|resolve|delete`, `POST /api/project/accept` (read socket: 404).
 - A reader without a session (also before a password change and on the read socket) gets pseudonyms instead of logins and addresses and names instead of absolute paths, and in consent entries only `word`, `at`, `sha`, `source`, `target`, `planState`; **document contents and test results are public**.
 ### Page assets and the renderer shared with Skippster
@@ -303,29 +314,42 @@ The "Tests" tab (hidden until the first run) shows the test results of plan step
 | File | Role |
 | --- | --- |
 | `index.html` | the roots `<div id="wtabs">` (the tab bar, `createTabBar`; hidden with one tab, unless there are hidden worktrees, milestones or an alert of the bar), `<div id="whistory">` (History, `createArchiveView`; hidden until selected), `<div id="wmilestones">` (the "Milestones" view, `createMilestoneView`; hidden until selected) and `<div id="app">` (the page of a tab); in `<head>` `app.css` and `theme.js`; scripts: `dashboard-render.js`, then `app.js` |
-| `dashboard-render.js` | the **renderer**: a pure view JSON (`schema: 1`) → DOM, the whole page skeleton, the icon sprite, tooltips, consents; the same file is loaded by the Skippster webview |
+| `dashboard-render.js` | the **renderer**: a pure view JSON (`schema: 1`) → DOM, the whole page skeleton, the icon sprite, collapsed descriptions, consents; the same file is loaded by the Skippster webview |
 | `app.js` | the **page adapter**: `fetch` of `/api/status`, `/api/doc`, `/api/approve` (headers `X-Status-Board: 1` and `X-Skillsync-CSRF`), `/api/descriptions`, the session (`/_api/v1/*`) and `/api/prototypes`; on a server with tabs also `/api/tabs`, `/api/history`, `/api/plan-status`, `/api/feedback-approve` and the parameter `?tab=<id>` (status, documents, tests, `/events`); SSE `/events` with polling every 5 s and a 40 s watchdog (no stream and no polling for a removed tab); `localStorage` (`dashboard:plan`, `dashboard:theme`, and with tabs `dashboard:plan:<tab>`, `dashboard:view:<tab>` and `dashboard:terminalNote`); the theme; the address `#hash`; a clock every 1 s; keys at the document level |
 | `theme.js` | the theme before the first paint (remembered or system) |
 | `app.css` | the appearance; the renderer root has the class `dashboard-root` (`display: contents`) |
-| `descriptions.json`, `descriptions.en.json` | the tooltip descriptions: Polish and English; the server picks the file by the `lang` of the status (no file = Polish). A host that copies the assets copies both |
+| `descriptions.json`, `descriptions.en.json` | the collapsed descriptions: Polish and English; the server picks the file by the `lang` of the status (no file = Polish). A host that copies the assets copies both |
 
-The layout depends on the width of the host column, not of the window: the skeleton (header, tabs, `main`, footer) is in the `.dash-wrap` wrapper
-(`container: dash / inline-size`), and the thresholds are `@container dash` 1100, 640, 500 and 420 px (compact mode: a panel next to the session).
-The `#descTip` tooltip is outside the wrapper (containment breaks `position: fixed`). A host with its own CSS takes over these rules from `app.css` and gives `.dash-wrap` a defined width (an inline-size container has no width of its own content).
+**Skeleton.** In the renderer root: the sprite, the wrapper `div.dash-wrap` and (with `deps.scroll.toTop`) the button `#toTop` outside the wrapper (containment breaks `position: fixed`). In the wrapper, in order:
+
+- `header.top`: `div.brand` (`strong.brand-name` "Cockpit", `div.brand-text` with `h1#title` and `#meta`) and `div.top-right` (theme, `#live`, `div.plan-pick` with `#planBtn` and `#planMenu`, `#account`);
+- `div#sessionBar.session-bar`;
+- `div.layout` (in views without the right panel also `.no-panel`): `nav.side` (`div.tabs[role=tablist]`, `#sidePlansTitle.side-group`, `ul#sidePlans.side-plans`), `main.layout-main` and `aside#layoutPanel.layout-panel`;
+- `footer#foot.foot`.
+
+`main.layout-main` begins with the block `div#waitBanner.wait` (`h2#attentionTitle`, `div#attentionItems`, `div#fbHost`), followed by the views `view-progress` (`#msWarn`, `ol#stageBar.stagebar`, `div#consentLine.consent-line`, `#acts`, `div#phases.phases.is-list`), `view-docs`, `view-tests` (`#testsView`), `view-questions` (`p#qSummary`, question groups) and `view-prototypes`.
+The right panel (only in the "Progress" view): `div#stepDetail.panel-card.step-detail`, `section.feed-box` (`h2#feedTitle`, `div.feed-about`, `#parseWarn`, `ol#feed`), `section#agentsBox.agents-box` and `details#resultFold.fold` (`h2#resultTitle`, `section#resultBox`).
+
+**Stages and steps.** `#stageBar` has one `button.stagebar-item[data-stage]` per stage (`aria-expanded`, `aria-controls="stage-<key>"`; on the `li` the classes `is-done`, `is-now`, `is-planned`). The stage panel is `div.act.checklist#stage-<key>[data-key]` in `#acts` (a collapsed one has `hidden`), and under the panels is the progress row `div.progress-block` with `div.progress-row`. A checklist stage tile is `span.stage[data-stage-key]`.
+A step row: `li.step` with `div.step-row` (the button `button.step-btn[data-step]` with the mark and the id, `span.tt`, `span.step-tag.is-<state>`, `span.step-time`) and an optional `div.step-extra`. The button does not contain the title (a title may have a link): `.step-btn::after` stretches the click area over the row, so `.step-row` must be `position: relative`. The selected row has `.is-selected`, and under it a copy of the details `div.step-detail.is-inline`; CSS decides by width which of the two copies is visible.
+Consents: `div.consent-offer[data-consent-offer]` and `div.wait-item` items in the attention block (buttons `.wait-go.wait-approve`), `span.consent-state[data-consent-state]` in the line (buttons `.act-approve`); the sentence about the effect `.consent-effect[data-consent-effect]`, the reason or version `small.consent-detail`.
+
+The layout depends on the width of the host column, not of the window: `.dash-wrap` has `container: dash / inline-size`, and the thresholds are `@container dash`: from 1101 px three columns (navigation, content, panel), below that one column with the details under the selected step; further thresholds 640, 500 and 420 px (compact mode: a panel next to the session).
+A host with its own CSS takes over from `app.css` the rules of the classes listed above and `.note` (muted explanation lines), `details.about` (collapsed descriptions), `.q-summary`, on the tab bar `.wt-wait` and `.wt-ro`, in History `.wh-note`, as well as the `[hidden]` rules for elements that get `display` from a class; it also gives `.dash-wrap` a defined width (an inline-size container has no width of its own content).
 
 The renderer is a UMD: `window.DashboardRenderer` in the browser, `module.exports` in Node. Exports:
 `create(root, deps)` (alias `createDashboard`), `createTabBar(root, deps)` (the bar of worktree tabs with alerts), `createArchiveView(root, deps)` (the History view: list, preview, confirmation), `buildSprite(doc)`, `SPRITE` (the data of the `i-…` symbols), `version`, `defaultTexts` (the built-in Polish `ui.*` catalog, `DEFAULT_TEXTS`; generated from `pl.json` by `scripts/sync_renderer_defaults.py`, do not edit by hand).
 The tab bar and History use about 90 keys `ui.wt.*` and `ui.history.*` (they are in `defaultTexts`, so a host with its own catalog, like Skippster, gets them at once); a host without tabs (one tab, an editor webview) does not call these functions and supplies nothing, and a host that calls them passes `deps.t` and its own roots (`createTabBar(root, {t, panel, panelId, archivePanel, onSelect, onToggleAll, onDismiss})`, `createArchiveView(root, {t, mountHtml, onSelect, onAction, onConfirm, onCancel, onMore, onReload, onDismiss, onLogin, panelId})`).
 `create` changes only its own root: it adds to `root` the class `dashboard-root`, the sprite (skipped with `deps.sprite === false`,
-when the host has its own) and a skeleton with fixed identifiers (`title`, `meta`, `live`, `planBtn`, `planMenu`, `waitBanner`,
-`tab-progress`, `tab-docs`, `tab-prototypes`, `view-prototypes`, `pCount` (these three only with a non-empty `prototypes[]`), `acts`, `phases`, `feed`, `feedTitle`, `docList`, `docView`, `foot`, `descTip`,
-`elapsed`, `ago`, `retryDoc`, `themeBtn` only with `deps.theme`; the `i-…` symbols). The identifiers are global in the document:
+when the host has its own) and a skeleton with fixed identifiers (`title`, `meta`, `live`, `planBtn`, `planBtnText`, `planAuto`, `planMenu`, `account`, `sessionBar`, `waitBanner`, `attentionTitle`, `attentionItems`, `fbHost`,
+`sidePlansTitle`, `sidePlans`, `tab-progress`, `tab-docs`, `tab-tests`, `tab-questions`, `view-progress`, `view-docs`, `view-tests`, `view-questions`, `tab-prototypes`, `view-prototypes`, `pCount` (these three only with a non-empty `prototypes[]`), `docCount`, `tCount`, `qCount`, `qSummary`, `testsView`, `msWarn`, `stageBar`, `stage-<key>`, `consentLine`, `acts`, `phases`, `layoutPanel`, `stepDetail`, `feed`, `feedTitle`, `parseWarn`, `agentsBox`, `resultFold`, `resultTitle`, `resultBox`, `docList`, `docView`, `foot`, `liveNote`,
+`elapsed`, `ago`, `retryDoc`, `toTop` only with `deps.scroll.toTop`, `themeBtn` only with `deps.theme`; the `i-…` symbols). The page has no tooltips and no concepts section: the tree has no tooltip element, no `data-tip` and `data-desc*` attributes and no `title` attribute (exception: the prototype `iframe`), and icon buttons have an `aria-label`. The identifiers are global in the document:
 two instances of the renderer in one document will collide (one root per document/webview).
 
-The working-directory chip (`project.worktree`; a host with its own sprite, `deps.sprite === false`, must have the symbol `i-folder`, without it the icon is empty, but the chip works): in the header, after the branch chip (alone without a branch) and before the "N unpushed" marker, a `span` with the icon `i-folder` (`worktree: <name>` or `main checkout`; `null`, a missing field and an unknown `kind` = no chip). The description from `descriptions.json` (`workdir_chip`), the full path (for a worktree also `Main checkout: <mainPath>`) in `data-desc-extra`; the name truncated with an ellipsis on an inner `span`. The chip has no action, so `deps` unchanged and no copying: a host without a clipboard loses nothing.
-The delivery-mode chip (`delivery.mode`, `base`, `source`): in the header, after the branch block and before the PR chip; "mode: pr", "mode: direct, base: develop", a tooltip with the mode, the base and the source; an invalid mode (`invalid`) is a warning chip "delivery mode: error", not a silent `pr`; no `delivery` field = no chip. A host with a session shows next to it which consent hands the work over, and in the header the account, "Log in", "Log out", "Change password" and a bar with the reason why a consent cannot be given.
+The working-directory chip (`project.worktree`; a host with its own sprite, `deps.sprite === false`, must have the symbol `i-folder`, without it the icon is empty, but the chip works): in the header, after the branch chip (alone without a branch) and before the "N unpushed" marker, a `span` with the icon `i-folder` (`worktree: <name>` or `main checkout`; `null`, a missing field and an unknown `kind` = no chip). The full path (for a worktree also `Main checkout: <mainPath>`) stands in the footer (`.foot-workdir`) beside the collapsed description `workdir_chip` from `descriptions.json`; the name on the chip wraps. The chip has no action, so `deps` unchanged and no copying: a host without a clipboard loses nothing.
+The delivery-mode chip (`delivery.mode`, `base`, `source`): in the header, after the branch block and before the PR chip; "mode: pr", "mode: direct, base: develop", beside it a line with the mode, the base and the source; an invalid mode (`invalid`) is a warning chip "delivery mode: error", not a silent `pr`; no `delivery` field = no chip. A host with a session shows next to it which consent hands the work over, and in the header the account, "Log in", "Log out", "Change password" and a bar with the reason why a consent cannot be given.
 
-The content from the JSON (additively, a missing key = behavior as before): in the act I and II tiles a "Measurement:" row from `timing.acts` (working and waiting time; no consent in the file = time unknown), in act III a "Forecast:" row from `forecast` (by default the range of work until the end of the steps and an indicative end time with the note "indicative"; the host option `tempo` shows only the pace per step; without data the reason; the forecast has a dashed border, the measurement a solid one); step titles (plan, "now", substeps), the "Latest checkpoints" rows, the "waiting for" items and the content of the questions to the expert with in-line formatting (`titleHtml`, `whatHtml`, `actionHtml`, `textHtml` also in `run.checkpoints[]`, inserted by `deps.mountHtml`; without the field plain text; tooltips and attributes always plain text); under the acts a "Result" block (`result`: formatted Markdown from `result.html` and `result.moreHtml`, inserted by `deps.mountHtml`, the rest in `<details>` "Show the rest (N lines)"; without `html` the plan text in `<pre>`, above 12 lines the rest in `<details>`) and a collapsible "Concepts" legend (always; texts from `legend_*` in descriptions.json, as a fallback from the renderer); in the questions toast the addressees (`expertQuestions.runs[].addressees`: "to all experts" or "to: login, …", the viewer nothing); the toast "N new comments after acceptance" from `prototype.commentsAfterAcceptance` (no timer and no "×", a link only with `deps.prototypeUrl`); the "Questions" tab (`tab-questions`, `view-questions`, `qCount`) with two groups: "Questions for implementation" (the blocking questions and assumptions of the spec of the visible run, a "session is waiting" mark by `waiting[]` with `source: "checkpoint"`, "with the expert" at a question handed to the expert) and "Domain expert questions" (the current run: `expertQuestions.current` = `{spec, open, blocking, items}`, the questions tied to the spec path, `null` without them; with no `current` key, i.e. an older server, a local filter by `prototype.slug`); the counter `qCount` = blocking questions for implementation + `current.open`, with the split in the tooltip; the tab is hidden when neither group has content; lists of up to 50 rows, arrow/Home/End navigation in the tab list and the hash `questions`; the document list is `<details class="doc-group">` groups with a `<summary>` header (label and counter): `task` and `run` open by default (can be collapsed), `specs`, `plans`, `design`, `domain` collapsed by default (the state in the renderer state, without `localStorage` and without new callbacks; choosing a document expands its group).
+The content from the JSON (additively, a missing key = nothing is added): in the checklists of the Spec and Plan stages a "Measurement:" row from `timing.acts` (working and waiting time; no consent in the file = time unknown), in the progress row a "Forecast:" row from `forecast` (by default the range of work until the end of the steps and an indicative end time with the note "indicative"; the host option `tempo` shows only the pace per step; without data the reason; the forecast has a dashed border, the measurement a solid one); step titles (plan, "now", substeps), the "Latest checkpoints" rows, the "waiting for" items and the content of the questions to the expert with in-line formatting (`titleHtml`, `whatHtml`, `actionHtml`, `textHtml` also in `run.checkpoints[]`, inserted by `deps.mountHtml`; without the field plain text; step facts and `aria-*` attributes always plain text); in the right panel a collapsed "Result" (`result`: formatted Markdown from `result.html` and `result.moreHtml`, inserted by `deps.mountHtml`, the rest in `<details>` "Show the rest (N lines)"; without `html` the plan text in `<pre>`, above 12 lines the rest in `<details>`); in the questions toast the addressees (`expertQuestions.runs[].addressees`: "to all experts" or "to: login, …", the viewer nothing); the toast "N new comments after acceptance" from `prototype.commentsAfterAcceptance` (no timer and no "×", a link only with `deps.prototypeUrl`); the "Questions" tab (`tab-questions`, `view-questions`, `qCount`) with two groups: "Questions for implementation" (the blocking questions and assumptions of the spec of the visible run, a "session is waiting" mark by `waiting[]` with `source: "checkpoint"`, "with the expert" at a question handed to the expert) and "Domain expert questions" (the current run: `expertQuestions.current` = `{spec, open, blocking, items}`, the questions tied to the spec path, `null` without them; with no `current` key, i.e. an older server, a local filter by `prototype.slug`); the counter `qCount` = blocking questions for implementation + `current.open`, with the split in the line `#qSummary`; the tab is hidden when neither group has content; lists of up to 50 rows, arrow/Home/End navigation in the tab list and the hash `questions`; the document list is `<details class="doc-group">` groups with a `<summary>` header (label and counter): `task` and `run` open by default (can be collapsed), `specs`, `plans`, `design`, `domain` collapsed by default (the state in the renderer state, without `localStorage` and without new callbacks; choosing a document expands its group).
 
 **Theme tokens (part of the renderer contract).** The appearance of the page depends on CSS variables from the blocks `:root` (light) and `:root[data-theme="dark"]` and `@media (prefers-color-scheme: dark)` (dark; both dark blocks have the same values) in `app.css`. A host with its own theme must define each of them, otherwise the element stays without color:
 `--bg --panel --panel-2 --line --text --muted --faint --accent --accent-2 --on-accent --accent-soft --glow --done --on-done --done-soft --pending-a --pending-b --warn --warn-soft --planned --planned-soft --bad --bad-soft --radius --shadow --mono --sans`.
@@ -336,7 +360,7 @@ The `deps` contract (only `now` is required):
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `now` | `() => number` | yes | time in ms; the renderer does not read the clock itself (missing = `TypeError`) |
-| `actions.approve` | `({kind, sha, path, word, planState, branch, target, mode, base}) => Promise<{ok, word, text[, code]} \| void>` | no | consent after two clicks within 5 s, and with `session` after a confirmation window; the result = a message in the banner (no result: the host may give `setNotice`); an exception = the message `texts.noConnection`; then `actions.refresh()` |
+| `actions.approve` | `({kind, sha, path, word, planState, branch, target, mode, base}) => Promise<{ok, word, text[, code]} \| void>` | no | consent after two clicks within 5 s, and with `session` after a confirmation window; the result = a message in the attention block (no result: the host may give `setNotice`); an exception = the message `texts.noConnection`; then `actions.refresh()` |
 | `actions.refresh` | `() => void` | no | a request for a fresh state (after a consent) |
 | `actions.selectPlan` | `(path \| null) => void` | no | choosing a plan from the menu (`null` = automatic); the renderer also saves it in `storage` (`plan`) |
 | `actions.loadDoc` | `(path) => Promise<{path, status, mtime, truncated, html}>` | no | like `/api/doc`; its presence enables the preview in the Documents tab |
@@ -349,7 +373,7 @@ The `deps` contract (only `now` is required):
 | `actions.loadPrototype`, `actions.prototypeAction` | `({slug}) => {ok, data}`, `({slug, action, body}) => {ok, code, text}` | no | the "Acceptances and threads" view (with `session`); the hashes and version from this view are sent |
 | `storage` | `{get(k) => string \| null, set(k, v)}` | no | preferences (`v == null` = delete); without it the plan choice is not remembered |
 | `theme` | `{isDark() => boolean, toggle()}` | no | the theme switch and the `T` key; without it there is no button |
-| `texts` | `{live?, liveTip?, noConnection?}` or `(lang) => {live?, liveTip?, noConnection?}` | no | the function is called at every read with the current language of the status (an exception or a result that is not an object = no override); overriding the texts of the indicator (`live`, `polling`, `down`, `connecting`), their tooltips and the no-connection message; only these keys, the other `ui.*` come from the `texts` field of the status or from the Polish catalog |
+| `texts` | `{live?, liveTip?, noConnection?}` or `(lang) => {live?, liveTip?, noConnection?}` | no | the function is called at every read with the current language of the status (an exception or a result that is not an object = no override); overriding the texts of the indicator (`live`, `polling`, `down`, `connecting`), their explanation in the footer (`#liveNote`) and the no-connection message; only these keys, the other `ui.*` come from the `texts` field of the status or from the Polish catalog |
 | `prototypeUrl` | `(port, slug) => string` | no | the prototype address when the status has no `prototype.url` key (`show`, an older server); without it the link has no `href` |
 | `prototypeOrigin` | `(port) => string` | no | in the same case the origin without a path (the questions-to-the-expert toast: `/_experts[/<slug>]`) |
 | `mountHtml` | `(el, html) => void` | no | inserting the HTML of the Markdown preview and the `…Html` fields from `GET /api/status` (escaped by the server); the renderer itself does not parse HTML. Without `mountHtml` (e.g. an editor plugin that reads `dashboard show` without these fields) the page shows plain text |
@@ -359,7 +383,6 @@ The `deps` contract (only `now` is required):
 | `scroll` | `{save() => any, restore(v), reveal(el, inDocs), toTop?: {subscribe(cb) => unsubscribe, go()}}` | no | scrolling on refresh and on opening a document; the optional `toTop` enables a floating "to the top" button in the document view and in the Tests view: the host calls `cb({y, viewport})` on scroll and on window resize, the renderer shows the button above 0.75 of the window height and hides it below 0.5, and `go()` scrolls the window to the top; without `toTop` (webview) there is no button |
 | `timers` | `{set(fn, ms) => id, clear(id)}` | no | the arming clock (5 s); `setTimeout` by default |
 | `raf`, `cancelRaf` | `(fn) => id`, `(id) => void` | no | the bar animation frame; `requestAnimationFrame`/`cancelAnimationFrame` by default; `destroy()` cancels the pending ones |
-| `viewport` | `() => {width, height}` | no | the window size for the tooltip; `ownerDocument.defaultView` by default |
 | `sprite` | `boolean` | no | `false` = do not create the sprite (the host has its own) |
 
 The methods of the object from `create`:
@@ -367,17 +390,17 @@ The methods of the object from `create`:
 | Method | Meaning |
 | --- | --- |
 | `update(json)`, alias `render(json)` | draws the state; the previous state is used to highlight changes; in the Documents view it refreshes the preview |
-| `setDescriptions(map)` | the tooltip descriptions `{key: {title, text}}` (`descriptions.json` or `descriptions.en.json`, by language) |
+| `setDescriptions(map)` | the descriptions `{key: {title, text}}` (`descriptions.json` or `descriptions.en.json`, by language); redraws the page with the descriptions as collapsed `details` (without them there are no descriptions) |
 | `t(key, params, n)` | the text of a `ui.*` key in the language of the last status: the catalog from the `texts` of the status, a missing key falls back to the built-in Polish; `n` selects the plural form, `{name}` comes from `params`; an unknown key returns the key |
 | `lang()` | the language of the last status (`pl` when there is no `lang` field) |
-| `setNotice({ok, word, text} \| null)` | a message in the banner; it fades by itself (ok after 10 s, an error after 30 s), "×" closes at once |
+| `setNotice({ok, word, text} \| null)` | a message in the attention block (`#fbHost`); it fades by itself (ok after 10 s, an error after 30 s), "×" closes at once |
 | `setVisible(bool)` | host: the card visible/hidden (`visibilitychange`); the message countdown stops while the card is in the background and restarts after return (visible by default) |
 | `setLive(mode)` | the indicator `live` / `polling` / `down` / `connecting` |
 | `setView(view, push = true)`, `setDoc(path)` | the tab (as in `onNavigate`); the chosen document (without loading) |
-| `tick()` | the host calls it every 1 s: the time of act III, "x min ago", the silence threshold |
+| `tick()` | the host calls it every 1 s: the time since the start of the run, "x min ago", countdowns, the silence threshold |
 | `handleKey(event)` | the host attaches the document `keydown`: `P`/`D`/`T`/`Esc` |
 | `sessionChanged()`, `closeDialogs()` | after a session change; when the host hides the page (closes the windows and the frame) |
-| `closeMenu()`, `hideTip()` | host: a click outside the root, scrolling |
+| `closeMenu()`, `hideTip()` | host: a click outside the root, scrolling; `hideTip()` does nothing (the page has no tooltips), a host may call it |
 | `syncTheme()` | after a change of the system theme |
 | `state()` | `{view, doc, armed, approving, notice}` (tests, diagnostics) |
 | `destroy()` | cancels the timers and frames, removes the listeners, clears the root |
@@ -389,16 +412,18 @@ takes over `actions.openLink` (returns `true`) and does not leave the default na
 
 A reader without the right to consent: the field `approvals.viewer` (the read socket, `--no-approvals` or a request that is neither local nor through TLS; no field = false; `approvals.here` is then false). With
 `approvals.viewer === true` every consent button except
-"consent given" is inactive, and its tooltip has the reason "Consents are given by the presenter on the computer with the session." (instead of the state reason and
+"consent given" is inactive, and beside it stands the reason "Consents are given by the presenter on the computer with the session." (instead of the state reason and
 "Approval on the page only locally…"); the renderer does not draw buttons for copying the consent word (never, also outside the viewer mode; no `actions.copyText` and no clipboard) and does not call
-`actions.approve` (also with `canApprove`). The banner (`waiting`, silence), the Readiness section, the questions toast and the "read-only" footer unchanged.
+`actions.approve` (also with `canApprove`). The "waiting" items (`waiting`, silence), the Readiness section, the questions toast and the "read-only" footer are the same as for other readers.
 
-The act sections are drawn by the renderer (`readinessTile`, `substepsBlock`, module functions with the instance context):
-Readiness in act II (`readiness`; the link `readiness.source` like other documents: a preview with `loadDoc`, otherwise `openDoc`), Substeps and time in act III
+**The account outside a tab page.** History (`createArchiveView`) and the "Milestones" view (`createMilestoneView`) replace the tab page together with its header, so they show the account and "Log out" when the host gives `account: {name}` in the model (only to a logged-in user) and the dependency `onLogout()` (a `{ok}` promise).
+
+The sections of the stage panels are drawn by the renderer (`readinessTile`, `substepsBlock`, module functions with the instance context):
+Readiness in the Plan panel (`readiness`; the link `readiness.source` like other documents: a preview with `loadDoc`, otherwise `openDoc`), Substeps and time in the Implementation panel
 (`substeps`, "no data" at `missingData`; the `details` expansion remembered in the renderer state between `update()`),
-The waiting banner also has items from files: "the agent is writing screens (until HH:MM)" (`source: writing`, a valid `.writing.json` marker, replaces the call to accept the prototype) and "expert answer (N blocking)" (`source: expert`, when `expertQuestions.blocking > 0` without `waiting:` in a checkpoint), with a link as in the questions toast; the field `prototype.writing` carries `{since, expiresAt, renewedAt}`.
-The working and waiting time in act III (`timing`: working and waiting-for-human time per phase and the sum of the run from the `waiting:` checkpoints and `approvals.jsonl`; a window without a close and a step without markers are "unknown", never zero or an estimate; the `timingBlock` section).
-Below 500 px of width acts I and II stand in one column.
+The attention block also has items from files: "the agent is writing screens (until HH:MM)" (`source: writing`, a valid `.writing.json` marker, replaces the call to accept the prototype) and "expert answer (N blocking)" (`source: expert`, when `expertQuestions.blocking > 0` without `waiting:` in a checkpoint), with a link as in the questions toast; the field `prototype.writing` carries `{since, expiresAt, renewedAt}`.
+The working and waiting time in the Implementation panel (`timing`: working and waiting-for-human time per phase and the sum of the run from the `waiting:` checkpoints and `approvals.jsonl`; a window without a close and a step without markers are "unknown", never zero or an estimate; the `timingBlock` section).
+Up to 500 px of host width the state and time of a step go under its title.
 
 The renderer rules (webview CSP: `default-src 'none'`, scripts and styles from a nonce, no `connect-src` and no `unsafe-inline`), guarded
 by the static test `tests/test_skillsync_dashboard_renderer.py`: no `fetch`, `EventSource`, `XMLHttpRequest`, `WebSocket`,
@@ -406,7 +431,7 @@ by the static test `tests/test_skillsync_dashboard_renderer.py`: no `fetch`, `Ev
 access to the document outside the root (`ownerDocument.querySelector`/`getElementById`/`body`/`documentElement` …),
 `setInterval`, `Date.now()`; DOM only through `createElement`/`createElementNS`/`textContent`/`setAttribute` (the `h()` helper,
 data always as text: a node is only an object with `nodeType`, any other object becomes text), no `innerHTML`/`outerHTML`/
-`insertAdjacentHTML`, `eval`/`Function`, the `style` attribute and `cssText` (the width of the bars and the tooltip position through the CSSOM
+`insertAdjacentHTML`, `eval`/`Function`, the `style` attribute and `cssText` (the width of the bars through the CSSOM
 `el.style.width`), no inline handlers (only `addEventListener`) and no HTML markup in strings. A new renderer callback =
 a change of the contract with Skippster (report before writing).
 
@@ -414,7 +439,8 @@ a change of the contract with Skippster (report before writing).
 
 - A consent (and a status change in History): in order, a local request or TLS (exception: `--allow-remote-approvals`), `X-Status-Board: 1`, `Content-Type: application/json`, an exact `Origin` matching `Host`, `Sec-Fetch-Site: same-origin`,
   a session cookie, a CSRF token, the `approver` role, a password with no forced change pending, consents enabled; a body of up to 4 KB. Every consent goes to `.skillsync/prototype/run/audit.jsonl` (refusals too, repeated ones folded and limited); without an audit row there is no consent (503 `audit_unavailable`).
-  A proxy header (`Forwarded`, `X-Forwarded-*`, `Via` and similar) makes the request non-local. An `approver` session expires after 2 h without a write, at the latest after 12 h.
+  A proxy header (`Forwarded`, `X-Forwarded-*`, `Via` and similar) makes the request non-local.
+- **Cockpit sessions do not expire** with time or inactivity, an `approver` session included, and they survive a restart of the server. They are ended by logging out, a password change, removal of the account and `skillsync prototype user logout <project> <login>`. Exception: with `--single-origin` sessions are in memory and expire as in `prototype serve`. Risk: a stolen login works without a time limit and a password may be a single character, so outside your own machine use `dashboard.local_only` or a long password (`docs/security.md` in the skillsync repo).
 - **Trust boundaries (explicit):** the boundary is the machine and the system user. The fields `by`, `role`, `session` (and `source`) in `approvals.jsonl` are an audit trail, not verification: the reader code does not check them (the conditions a session puts on `dashboard` entries are a procedure rule, not authentication),
   and a process of the same system user can append an entry to the file or run `approvals record`. The rule "the agent does not record consents" is not enforced technically.
 - Reading requires no login: anyone who reaches the port sees it (plans, specs, checkpoints, results, reports); secret masking is a heuristic, traffic without TLS is in the clear.
@@ -444,7 +470,7 @@ are anonymized copies of the formats.
 ## Limitations
 
 - The Markdown renderer is simple (headings, paragraphs, lists with checkboxes, tables, code, quotes, links); no images and no HTML.
-- The stages of acts I and II are inferred from file names in the run directory; other naming gives "not completed" stages, not an error.
+- The stages of the Spec and Plan checklists are inferred from file names in the run directory; other naming gives "not completed" stages, not an error.
 - The percentage depends on the discipline of checking `[x]` in the plan after every step.
 
-- The `active` stage tile pulses only as long as the run is not silent (`silence`, and without it `run.lastReportAt` and the 35 min threshold); then an empty dot and "no activity for N min", the state in the data stays. The light shade of the progress bar (reported or in progress) has hatching and an outline in the accent color (the contrast of the accent with the track ≥ 3:1 in both themes), and the sample in the legend has the same definition (`--bar-light`).
+- A checklist stage in the `active` state pulses only as long as the run is not silent (`silence`, and without it `run.lastReportAt` and the 35 min threshold); then an empty dot and "no activity for N min", the state in the data stays. The light shade of the progress bar (reported or in progress) has hatching and an outline in the accent color (the contrast of the accent with the track ≥ 3:1 in both themes), and the sample in the legend has the same definition (`--bar-light`).
