@@ -121,6 +121,13 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
 - **`python -I` ignoruje zmienne środowiskowe `PYTHON*`, także `PYTHONIOENCODING` i `PYTHONUTF8`.** Skrypt uruchomiony w trybie izolowanym
   wraca do kodowania systemowego i na Windows potrafi paść na `UnicodeEncodeError` mimo ustawionej zmiennej. Ustaw kodowanie w skrypcie
   (`sys.stdout.reconfigure(encoding='utf-8')`, tak samo `sys.stderr`) albo podaj opcję `-X utf8`.
+- **`python -I` ukrywa też pakiety użytkownika.** Tryb izolowany włącza `-s`, więc moduł z `pip install --user` (np. PyYAML) nie
+  importuje się, choć bez `-I` działa (zaobserwowane na Windows; opcja działa tak na każdym systemie). Własnemu, zaufanemu harnessowi
+  wystarczy `-P -X utf8` (`-P`, od Pythona 3.11, nie dopisuje katalogu skryptu do `sys.path`, ale zostawia zmienne `PYTHON*` i pakiety
+  użytkownika); przy danych niezaufanych zostaw `-I` i zainstaluj zależność w środowisku wirtualnym.
+- **Podmiana `HOME` (na Windows `APPDATA`) w teście przenosi też bazę pakietów użytkownika**, więc podproces traci zależności z
+  `pip install --user`. Przed podmianą odczytaj bazę (`python -c 'import site; print(site.getuserbase())'`) i podaj ją podprocesowi
+  w `PYTHONUSERBASE`; z `-I` pakiety użytkownika i tak są wyłączone.
 
 ## Procesy
 
@@ -144,6 +151,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   (`ps -o ppid=`). Nigdy `pkill`/`killall` wzorcem — zabija testy innych sesji.
 - Długi bieg testów uruchamiaj w tle z logiem do pliku i `timeout`; kończ go dopiero po
   sprawdzeniu, że naprawdę wisi (stan `S` bez postępu w logu), a nie że trwa.
+- **Łańcuch w tle nie może sam startować pomiaru czasu na współdzielonej maszynie.** `przygotowanie && pomiar` uruchamia pomiar bez
+  sprawdzenia, czy maszyna jest wolna, także gdy tymczasem ruszył cudzy bieg. Zakończ łańcuch przed pomiarem, a pomiar uruchom
+  osobnym poleceniem po odczycie procesów i obciążenia (w sesji z dyspozytorem po `LEASE GRANT`). Pomiar, który nałożył się na cudzy
+  bieg, przerwij po własnym PID, odrzuć wynik i powtórz.
 - **Raportuj PID procesu testów, nie wrappera.** `nohup`/`zsh -c` kończy się od razu i zostawia
   łańcuch `zsh -c` → `timeout` → `python -m pytest`; zgłoszony PID wrappera „nie istnieje”, a
   liczenie procesów wzorcem daje trzy „biegi” zamiast jednego (dwa razy PID
