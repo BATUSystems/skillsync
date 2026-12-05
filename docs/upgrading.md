@@ -45,6 +45,7 @@ Zmiany niezgodne dotyczą Kokpitu (sesje, hasła, kontrakt dla hostów) i dwóch
    skillsync layers update core --ref v2.7.0
    skillsync pull
    ```
+   Warstwy `core` i `core-en` mają `core_min: 2.7.0`: najpierw zaktualizuj generator, potem warstwy.
 3. **Odśwież projekty:** `skillsync link <projekt>` (albo `skillsync link` bez ścieżki), żeby dostać nowe haki. W istniejących prototypach zaktualizuj silnik
    (`sync` go nie rusza): `skillsync prototype migrate <projekt> <slug> --dry-run`, potem bez `--dry-run`. Od 2.6.0 zmieniły
    się w nim komunikaty o haśle.

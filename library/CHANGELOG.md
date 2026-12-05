@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-05
+
 ### Breaking
 
 - **Skill `dashboard` (assets of the Cockpit), for hosts that copy the assets or style the renderer with their own CSS:** copy the
@@ -19,6 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Layers `core` and `core-en` 2.7.0 need generator 2.7.0** (`core_min: 2.7.0`).
 - **Skill `dashboard`, PL and EN:** the page of `skillsync dashboard` is called Kokpit in Polish and Cockpit in English and has a new layout; the skill
   describes the layout, the renderer contract for hosts and the option `skipUnchanged`.
 - **Skills `dashboard` and `prototype`, PL and EN:** sessions of the Cockpit do not expire with time, and a new password only has

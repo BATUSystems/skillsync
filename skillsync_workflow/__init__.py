@@ -3,7 +3,7 @@
 import sys
 
 # Generator version (SemVer, K12): `core_min` of layers is compared with it.
-__version__ = "2.6.0"
+__version__ = "2.7.0"
 
 
 # The modules of the `testing` package lay next to this file before 2.6.0. Their old names work in all of 2.6.x and 2.7.x (removal in 2.8.0

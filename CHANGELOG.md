@@ -12,6 +12,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-05
+
 ### Breaking
 
 - **Removed `common.load_layer_project` and `common.as_layerset`**, deprecated in 2.6.0. Code that imports the modules of the core
@@ -71,6 +73,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Layers `core` and `core-en` 2.7.0 need generator 2.7.0** (`core_min: 2.7.0`).
 - **Faster `leakcheck` and masking:** the rules of the secret scanner are chosen once per file and a line is searched before its matches are
   listed; each masking pattern runs only when the text holds what its matches need; `status` and `dashboard show` read the environment secrets once per run (a running Cockpit server reads them at every request, as before).
   Findings, masked text, formats and exit codes are unchanged.
