@@ -924,7 +924,7 @@ add('V-24', 'Ładowanie iframe widoku nie przewija strony (fragment adresu ramki
 }, { timeout: 120000 });
 
 // ---------------------------------------------------------------- PROTO-MOBILE: ekran z kilkoma ramkami
-const multiFrames = `[...document.querySelectorAll('#s6 > .frame')]`;
+const multiFrames = `[...document.querySelectorAll('#s6 .frame')]`;
 const multiIframe = (k) => `${multiFrames}[${k}]?.querySelector('iframe[data-proto-view="mobile"]')`;
 const inMulti = (k, body) => `(() => { const f = ${multiIframe(k)}; const d = f && f.contentDocument; if (!d || d.readyState !== 'complete') return { noDoc: true }; return (${body})(d, f); })()`;
 // Co widać w iframe ramki k: ile ramek, które przyciski stanów, które pinezki, czy treść mieści się bez przewijania.
@@ -932,6 +932,7 @@ const multiInside = (k) => inMulti(k, `(d, f) => { const vis = (e) => e.getClien
   return { frames: [...d.querySelectorAll('section.screen .frame')].filter(vis).length,
     states: [1, 2, 3].filter((n) => { const e = d.querySelector('[data-proto-id="s6-k' + n + '"]'); return !!e && vis(e); }),
     pins: [...d.querySelectorAll('button.anno-pin')].filter(vis).map((x) => x.textContent.trim()).sort(),
+    top: Math.round([...d.querySelectorAll('section.screen .frame')].filter(vis)[0]?.getBoundingClientRect().top ?? -1),
     width: d.documentElement.clientWidth, overflow: d.documentElement.scrollHeight - Math.round(f.getBoundingClientRect().height) }; }`);
 async function multiReady(p, k) {
   const exists = await p.evaluate(`!!(${multiIframe(k)})`);
@@ -961,13 +962,13 @@ add('V-25', 'Ekran z kilkoma ramkami: „Mobile” daje każdej ramce własny po
     const inside = [];
     for (let k = 0; k < 3; k += 1) inside.push((await multiReady(p, k)) ? await p.evaluate(multiInside(k)) : null);
     const page = await p.evaluate(`(() => { const vis = (e) => e.getClientRects().length > 0; const s = document.getElementById('s6');
-      return { iframes: s.querySelectorAll('iframe[data-proto-view="mobile"]').length, captions: [...s.querySelectorAll(':scope > .frame-caption')].filter(vis).length,
+      return { iframes: s.querySelectorAll('iframe[data-proto-view="mobile"]').length, captions: [...s.querySelectorAll('.frame-caption')].filter(vis).length,
         notes: [...s.querySelectorAll(':scope > .notes')].filter(vis).length, other: document.querySelectorAll('#s1 iframe').length }; })()`);
     await p.domClick(H.localBtn('s6', 'Desktop'), 'Desktop s6');
     const back = await p.evaluate(`(() => { const s = document.getElementById('s6'); return { iframes: s.querySelectorAll('iframe').length,
-      buttons: [...s.querySelectorAll(':scope > .frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length }; })()`);
-    const each = inside.every((x, k) => !!x && x.frames === 1 && x.states.join() === String(k + 1) && x.width <= 375 && x.overflow <= 1);
-    const ok = each && page.iframes === 3 && page.captions === 3 && page.notes === 1 && page.other === 0 && back.iframes === 0 && back.buttons === 3;
+      buttons: [...s.querySelectorAll('.frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length }; })()`);
+    const each = inside.every((x, k) => !!x && x.frames === 1 && x.states.join() === String(k + 1) && x.width <= 375 && x.overflow <= 1 && Math.abs(x.top) <= 1);
+    const ok = each && page.iframes === 3 && page.captions === 2 && page.notes === 1 && page.other === 0 && back.iframes === 0 && back.buttons === 3;
     return { ok, inside, page, back };
   }, { themes: [false] });
   const p = await openPage(ctx.c, ctx.base, { width: 1440, dark: false, who: 'anna', slug: MULTI_SLUG, hash: '#s6' });

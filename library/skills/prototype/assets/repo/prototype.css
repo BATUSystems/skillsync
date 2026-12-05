@@ -823,7 +823,7 @@ html.proto-embed-view { height: 100%; overflow: hidden; }
 .proto-embed-view .doc-head,
 .proto-embed-view .screen-nav,
 .proto-embed-view .screen:not(.is-embed-target),
-.proto-embed-view .screen > :not(.frame),
+.proto-embed-view .screen > :not(.frame):not(:has(.frame)),
 .proto-embed-view .frame-bar { display: none !important; }
 .proto-embed-view .screen.is-embed-target { display: flow-root; max-width: none; margin: 0; padding: 0; border: 0; }
 /* Druga i dalsze ramki ekranu mają na stronie odstęp od poprzedniej; w iframe jest tylko jedna, więc bez odstępu. */

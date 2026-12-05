@@ -3918,7 +3918,7 @@
       const raw = String(location.hash || '').slice(1);
       const wanted = raw.indexOf(EMBED_VIEW_PREFIX) === 0 ? raw.slice(EMBED_VIEW_PREFIX.length) : raw;   // także dawne `#sN`
       const numbered = wanted.split(FRAME_MARK);
-      const exact = screens.find((section) => section.id === raw);   // dokładne dopasowanie ma pierwszeństwo
+      const exact = screens.find((section) => section.id === raw) || screens.find((section) => section.id === wanted);   // dokładne dopasowanie ma pierwszeństwo
       const target = exact || screens.find((section) => section.id === numbered[0]) || screens[0] || null;
       const frames = framesOf(target);
       const frame = (!exact && frames[Number(numbered[1]) - 1]) || frames[0] || null;

@@ -3462,7 +3462,7 @@ class PresentationModeSourceTests(unittest.TestCase):
 # (dowód: `EngineAssetsAndAcceptanceTests` w test_skillsync_prototype_restore). Przy celowej zmianie arkusza zaktualizuj sumę i sprawdź
 # pole `acceptance` wyniku `migrate`.
 ENGINE_CSS_SHA256 = {
-    'prototype.css': '4efbcfd50b424de567409c92a0d9da3ba464d9eda4f6ca6453efe897a4e7c449',   # 2.7.0 (odstęp ramki w widoku mobile)
+    'prototype.css': 'afde480068b966f3d84229994fabc0e13cf0d6d8819ffcd03bde4580879d5638',   # 2.7.0 (odstęp ramki w widoku mobile)
     'components.css': '4ee53e98f567f655c484579aa36a19815e895ea9a1f6d68b1518879b15b54b7a',  # 1.6.0
     'screens.css': 'ff17022f2eaf6d874d6b196ad87853b60c95f2a568b70767b1579607a9b96cb5',     # 1.6.0
 }
