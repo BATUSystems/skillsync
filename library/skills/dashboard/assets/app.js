@@ -881,7 +881,7 @@
   // The session ends by itself (idle, maximum) or from another tab: asked now and then, only while the page is visible.
   setInterval(() => { if (document.visibilityState !== "hidden") loadSession(); }, SESSION_POLL_MS);
 
-  // ------------------------------------------------------------------ opisy (dymki), zdarzenia dokumentu, zegar
+  // ------------------------------------------------------------------ opisy elementów, zdarzenia dokumentu, zegar
   fetch("/api/descriptions", { cache: "no-store" }).then((r) => r.json()).then((x) => { st.desc = x; board.setDescriptions(x); }).catch(() => { board.setDescriptions({}); });
   document.addEventListener("keydown", (e) => {
     if (!inArchive() && !inProject()) { board.handleKey(e); return; }

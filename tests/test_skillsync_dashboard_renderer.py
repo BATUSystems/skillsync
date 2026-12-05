@@ -321,10 +321,9 @@ class RendererStaticTests(unittest.TestCase):
         self.assertIn(".plan-auto[hidden] { display: none; }", css)
         src = RENDERER.read_text(encoding="utf-8")
         wrap = src.index('h("div", { class: "dash-wrap" }')
-        self.assertLess(wrap, src.index("root.appendChild(ui.descTip)"))
         for part in ("ui.waitBanner", '"nav"', '"main"', "ui.foot"):
             self.assertGreater(src.index(part, wrap), wrap)
-        self.assertNotIn("ui.descTip", src[wrap:src.index("root.appendChild(ui.descTip)")], "dymek (position: fixed) poza kontenerem")
+        self.assertNotIn("descTip", src, "no hover bubble at all")
 
 
 # ---------------------------------------------------------------------------------------------- test behawioralny (Node)
@@ -477,8 +476,12 @@ const PAGE_CURRENT = Object.freeze(Object.assign({}, PAGE_FROZEN, {
   approve: '#waitBanner', gates: Object.freeze(['#consentLine', '#waitBanner']), actGates: Object.freeze({ spec: ['spec'], plan: ['plan'], real: ['cp', 'ready'] }),
   // F3.4: the tiles are the checklists of the stages; the bar of the plan stands in the progress row under them.
   realBar: '#acts .progress-row .bar',
-  // F3.5: the tooltip of a step is on the button of its row (the old page keeps it on the row itself).
-  stepTipOf: '.step-btn',
+  // F3.5: the plain text of a step (title without markers) is the name of the button of its row.
+  stepTipOf: '.step-btn', stepTipAttr: 'aria-label',
+  // F3.6: no hover tooltips. What the old page kept in a tip is visible text here (a selector); on a frozen page the field is null and the attribute is read.
+  consentBox: '.consent-state, .consent-offer, .wait-item', liveNote: '#liveNote', planPath: '#foot [data-plan-path]', footWorkdir: '#foot .foot-workdir', aboutOf: true,
+  stageKey: 'data-stage-key', stageNote: '.stage-note', etaShift: '.eta-shift', stepDevText: true, aheadNote: '#meta .ahead-note', deliveryNote: '#meta .delivery-note',
+  gitNote: '.git-host, .git-local', parseHead: '.parse-list summary', parseLine: '.parse-lines li', timingWindow: '.timing-windows li',
 }));
 const SEL = /[\\/]renderer-1\.\d+\.\d+[\\/]/.test(rendererPath) ? PAGE_FROZEN : PAGE_CURRENT;
 const approveSel = (kind) => `${SEL.approve} button[data-approve="${kind}"]`;
@@ -510,16 +513,35 @@ function mount(json, opts) {
     mountHtml: (el, html) => { calls.mountHtml.push(html); },
     onTitle: (t) => calls.titles.push(t), onNavigate: (h) => calls.nav.push(h),
   });
-  board.setDescriptions({});
+  board.setDescriptions(opts.descriptions || {});
   if (json) board.update(json);
-  return { doc, root, board, calls };
+  return { doc, root, board, calls, json, opts };
 }
 function walk(n, f) { f(n); (n.childNodes || []).forEach((c) => walk(c, f)); }
+// The lines of a list as one text (a line each), or null when there is none.
+const linesOf = (root, sel) => { const all = root.querySelectorAll(sel).__asArray(); return all.length ? all.map(text).join('\n') : null; };
+// Every key has a description with its own name, so a drawn one is recognised by `data-about`.
+const PROBE = new Proxy({}, { get: (_, key) => (typeof key === 'string' ? { title: key, text: key } : undefined) });
+// The reason (or the version) of a consent button: the visible line beside it; on a frozen page the attribute of its tooltip.
+const extraOf = (b) => { if (!SEL.consentBox) return b.getAttribute('data-desc-extra'); const box = b.closest(SEL.consentBox); return box ? text(box.querySelector('.consent-detail')) : null; };
+// Which description (descriptions.json) stands with the three parts of the acts; the old page keys them on the element, this one draws them folded.
+function aboutKeys(m) {
+  const parts = { chip: [SEL.readinessChip, SEL.readiness], substeps: [SEL.substepsSummary, SEL.substeps], timing: [SEL.timingSummary, SEL.timing] };
+  const probed = SEL.aboutOf && m.json ? mount(m.json, Object.assign({}, m.opts, { descriptions: PROBE })) : null;
+  const out = {};
+  for (const [name, [oldSel, newSel]] of Object.entries(parts)) {
+    const el = probed ? probed.root.querySelector(`${newSel} details.about`) : m.root.querySelector(oldSel);
+    out[name] = el ? el.getAttribute(probed ? 'data-about' : 'data-desc') : null;
+  }
+  if (probed) probed.board.destroy();
+  return out;
+}
 function summary(m) {
   const q = (s) => m.root.querySelector(s), qa = (s) => m.root.querySelectorAll(s);
+  const about = aboutKeys(m);
   const buttons = (scope) => scope.querySelectorAll('button[data-gate]').__asArray().map((b) => ({
     gate: b.getAttribute('data-gate'), state: b.getAttribute('data-state'), disabled: b.disabled, text: text(b), cls: b.getAttribute('class'),
-    extra: b.getAttribute('data-desc-extra'), approveAttr: b.hasAttribute('data-approve') }));
+    extra: extraOf(b), approveAttr: b.hasAttribute('data-approve') }));
   const actButtons = (a) => (SEL.actGates ? (SEL.actGates[a.getAttribute('data-key')] || []).flatMap((kind) => SEL.gates.flatMap((s) => buttons(q(s)).filter((b) => b.gate === kind))) : buttons(a));
   const tags = new Set(); walk(m.root, (n) => { if (n instanceof E) tags.add(n.localName); });
   return {
@@ -537,21 +559,21 @@ function summary(m) {
     planMenu: qa(SEL.planMenuItem).length, planBtn: text(q(SEL.planBtnText)),
     meta: text(q(SEL.meta)), foot: text(q(SEL.foot)), sprite: qa('symbol').length,
     readiness: q(SEL.readiness) ? { cls: q(SEL.readiness).getAttribute('class'), chip: text(q(SEL.readinessChip)),
-      chipDesc: q(SEL.readinessChip).getAttribute('data-desc'), facts: text(q(SEL.readinessFacts)),
+      chipDesc: about.chip, facts: text(q(SEL.readinessFacts)),
       open: q(`${SEL.readiness} [data-open-doc]`) ? q(`${SEL.readiness} [data-open-doc]`).getAttribute('data-open-doc') : null,
       inAct: q(SEL.readinessInPlan) !== null } : null,
     questions: SEL.actsQuestions.some((s) => q(s) !== null),
     qtoast: qa(`${SEL.banner} [data-questions-toast]`).__asArray().map((n) => ({ text: text(n), cls: n.getAttribute('class'), role: n.getAttribute('role'),
       hrefs: n.querySelectorAll('a').__asArray().map((a) => a.getAttribute('href')), close: n.querySelectorAll('[data-notice-close]').length })),
     substeps: q(SEL.substeps) ? { inAct: q(SEL.substepsInReal) !== null, summary: text(q(SEL.substepsSummary)),
-      summaryDesc: q(SEL.substepsSummary).getAttribute('data-desc'), open: q(SEL.substeps).hasAttribute('open'),
+      summaryDesc: about.substeps, open: q(SEL.substeps).hasAttribute('open'),
       items: qa(SEL.substepItem).__asArray().map((li) => ({ id: text(li.querySelector(SEL.rowId)), t: text(li.querySelector(SEL.rowTime)), cls: li.getAttribute('class') })) } : null,
     timing: q(SEL.timing) ? { inAct: q(SEL.timingInReal) !== null, summary: text(q(SEL.timingSummary)),
-      summaryDesc: q(SEL.timingSummary).getAttribute('data-desc'), summaryTip: q(SEL.timingSummary).getAttribute('data-desc-extra'),
+      summaryDesc: about.timing, summaryTip: SEL.timingWindow ? linesOf(m.root, SEL.timingWindow) : q(SEL.timingSummary).getAttribute('data-desc-extra'),
       open: q(SEL.timing).hasAttribute('open'),
       rows: qa(SEL.timingRow).__asArray().map((li) => ({ id: text(li.querySelector(SEL.rowId)), name: text(li.querySelector(SEL.rowName)), t: text(li.querySelector(SEL.rowTime)), cls: li.getAttribute('class') })) } : null,
     copyButtons: qa('.wait-copy').length + qa('[data-copy-word]').length + qa('button').__asArray().filter((b) => /Kopiuj|Skopiowano/.test(text(b))).length,
-    planAuto: q(SEL.planAuto) ? { hidden: q(SEL.planAuto).hidden, text: text(q(SEL.planAuto)), label: q(SEL.planAuto).getAttribute('aria-label'), tip: q(SEL.planBtn).getAttribute('data-tip'), btn: text(q(SEL.planBtnText)) } : null,
+    planAuto: q(SEL.planAuto) ? { hidden: q(SEL.planAuto).hidden, text: text(q(SEL.planAuto)), label: q(SEL.planAuto).getAttribute('aria-label'), tip: SEL.planPath ? text(q(SEL.planPath)) : q(SEL.planBtn).getAttribute('data-tip'), btn: text(q(SEL.planBtnText)) } : null,
     tags: [...tags].sort(),
   };
 }
@@ -709,7 +731,7 @@ function summary(m) {
     const fail = mount(q, { now: NOW['questions'], deps: { canApprove: () => true, texts: { live: { live: 'Połączono' }, liveTip: { live: 'Webview' }, noConnection: 'Brak hosta' } },
       actions: { approve: () => Promise.reject(new Error('x')) } });
     fail.board.setLive('live');
-    const live = { text: text(fail.root.querySelector('.live-text')), cls: fail.root.querySelector('#live').getAttribute('class'), tip: fail.root.querySelector('#live').getAttribute('data-tip') };
+    const live = { text: text(fail.root.querySelector('.live-text')), cls: fail.root.querySelector('#live').getAttribute('class'), tip: SEL.liveNote ? text(fail.root.querySelector(SEL.liveNote)) : fail.root.querySelector('#live').getAttribute('data-tip') };
     fail.board.setLive('polling');
     const polling = text(fail.root.querySelector('.live-text'));
     const fb = () => fail.root.querySelector(gateSel('spec'));
@@ -782,7 +804,9 @@ function summary(m) {
     ex.links = { taken: ev(taken), left: ev(left), calls: taken.calls.openLink };
     ex.hosts = ['azure', 'github', 'gitlab', 'forge'].map((host) => {
       const h = clone(j); h.git.remote = { host };
-      return mount(h, { now: NOW['plan-in-progress'] }).root.querySelector('a.git-link').getAttribute('data-tip');
+      const link = mount(h, { now: NOW['plan-in-progress'] }).root.querySelector('a.git-link');
+      // the name of the host: in the name of the link and in the visible text beside it
+      return SEL.gitNote ? link.getAttribute('aria-label') + ' | ' + text(link.parentNode.querySelector(SEL.gitNote)) : link.getAttribute('data-tip');
     });
   }
   {
@@ -809,12 +833,10 @@ function summary(m) {
   {
     const m = mount(F['empty'], { now: NOW['empty'] });
     m.board.setDescriptions({ checkpoints: { title: 'Tytuł', text: 'Opis' } });
-    const h2 = m.root.querySelector('#feedTitle');
-    const tip = m.root.querySelector('#descTip');
-    h2.dispatchEvent(new Ev('focusin', { target: h2 }));
-    const shown = { hidden: tip.hidden, text: text(tip), width: tip.style.width };
-    m.board.handleKey({ key: 'Escape', target: m.root });
-    ex.tip = { shown, hiddenAfter: tip.hidden };
+    // the description of the section stands folded under its title (no hover, no bubble); the host hook of the old bubble stays callable
+    const about = m.root.querySelector('.feed-box details.about');
+    m.board.hideTip();
+    ex.about = about ? { text: text(about), key: about.getAttribute('data-about'), open: about.hasAttribute('open'), stays: m.root.querySelector('.feed-box details.about') !== null } : null;
   }
   {
     const frames = [], cancelled = [];
@@ -904,10 +926,11 @@ function summary(m) {
     const legacy = clone(e); legacy.eta = { operation: 'parsowanie fixtures', until: '11:40', untilIso: e.eta.untilIso, since: '11:10' };
     const legacyRd = rd(mount(legacy, { now: () => until - 1000 }).root);
     const shifted = clone(e); shifted.eta = Object.assign({}, e.eta, { shiftSeconds: 1800 });
-    const shiftTip = mount(shifted, { now: () => until - 1000 }).root.querySelector(SEL.etaAct).getAttribute('data-tip');
+    const shiftNode = mount(shifted, { now: () => until - 1000 }).root.querySelector(SEL.etaAct);
+    const shiftTip = SEL.etaShift ? text(shiftNode.querySelector(SEL.etaShift)) : shiftNode.getAttribute('data-tip');
     const dev = clone(e); dev.estimates = [{ steps: ['F2.1'], operation: 'a', state: 'late', adjustedErrorSeconds: 900, estimatedSeconds: 1200, actualSeconds: 2100, userWaitSeconds: 300 }];
     const devNode = mount(dev, { now: () => until - 1000 }).root.querySelector(SEL.stepDeviation);
-    const devTip = devNode ? devNode.getAttribute('data-tip') : null;
+    const devTip = devNode ? (SEL.stepDevText ? text(devNode) : devNode.getAttribute('data-tip')) : null;
     const noIsoNode = mount(noIso, { now: () => t }).root.querySelector(SEL.etaCountdown);
     const noIsoRole = noIsoNode ? noIsoNode.getAttribute('role') : 'missing';
     const overAtMount = mount(clone(e), { now: () => until + 5000 }).root.querySelector(SEL.etaAct).getAttribute('class');
@@ -1032,7 +1055,7 @@ function summary(m) {
         j.delivery = { ...j.delivery, mode: 'pr', branch: 'feat/x', remote: 'origin/feat/x', ahead, pushed, ...(extra || {}) };
         const m = mount(j, { now: NOW['plan-in-progress'] });
         const el = m.root.querySelector('#meta .ahead-chip');
-        return el ? { text: text(el), cls: el.getAttribute('class'), tip: el.getAttribute('data-tip') } : null;
+        return el ? { text: text(el), cls: el.getAttribute('class'), tip: SEL.aheadNote ? text(m.root.querySelector(SEL.aheadNote)) : el.getAttribute('data-tip') } : null;
       };
       stab.ahead = { sixteen: chip(16, true, true), one: chip(1, false, false), two: chip(2, true, true), five: chip(5, true, true), twelve: chip(12, true, true),
         twentytwo: chip(22, true, true), zero: chip(0, true, true), unknown: chip(null, null, true), notPushed: chip(0, false, false), direct: chip(3, true, true, { mode: 'direct' }) };
@@ -1139,8 +1162,15 @@ function summary(m) {
         const el = m.root.querySelector('#meta .workdir');
         const kids = m.root.querySelector('#meta').childNodes.map((c) => text(c) || '');
         const nameEl = el ? el.querySelector('.workdir-name') : null;
+        let desc = el ? el.getAttribute('data-desc') : null, extra = el ? el.getAttribute('data-desc-extra') : null;
+        if (el && SEL.footWorkdir) {   // the paths are in the footer, the description of the chip folded beside them
+          extra = text(m.root.querySelector(SEL.footWorkdir));
+          const probed = mount(j, { now: NOW['plan-in-progress'], descriptions: PROBE });
+          const about = probed.root.querySelector('#foot details.about');
+          desc = about ? about.getAttribute('data-about') : null;
+        }
         return { found: Boolean(el), tag: el ? el.tagName : null, text: el ? text(el) : null, cls: el ? el.getAttribute('class') : null,
-          desc: el ? el.getAttribute('data-desc') : null, extra: el ? el.getAttribute('data-desc-extra') : null, inner: Boolean(nameEl), innerText: nameEl ? text(nameEl) : null,
+          desc, extra, inner: Boolean(nameEl), innerText: nameEl ? text(nameEl) : null,
           parentCls: el ? el.parentNode.getAttribute('class') : null, icon: el ? Boolean(el.parentNode.querySelector('.i-folder, use')) : false,
           buttons: m.root.querySelectorAll('#meta .workdir button').length, count: m.root.querySelectorAll('#meta .workdir').length, order: kids };
       };
@@ -1167,7 +1197,7 @@ function summary(m) {
         const el = els.length ? els[0] : null;
         const kids = m.root.querySelector('#meta').childNodes.map((c) => (c.querySelector && c.querySelector('.delivery-mode') ? 'MODE' : /^PR #7/.test(text(c) || '') ? 'PR' : c.querySelector && c.querySelector('.git-link') ? 'BRANCH' : '?'));
         const res = { count: els.length, tag: el ? el.tagName : null, cls: el ? el.getAttribute('class') : null, text: el ? text(el) : null, delivery: el ? el.getAttribute('data-delivery') : null,
-          tip: el ? el.getAttribute('data-tip') : null, imgs: m.root.querySelectorAll('#meta img').length, buttons: el ? el.querySelectorAll('button').length : 0, order: kids };
+          tip: !el ? null : SEL.deliveryNote ? text(m.root.querySelector(SEL.deliveryNote)) : el.getAttribute('data-tip'), imgs: m.root.querySelectorAll('#meta img').length, buttons: el ? el.querySelectorAll('button').length : 0, order: kids };
         m.board.destroy();
         return res;
       };
@@ -1205,9 +1235,9 @@ function summary(m) {
   // STATUS-160-A: stan etapu, pasek ekranów, „Czeka na”, dwa odcienie paska, parseWarnings, zgodność ze starym JSON-em.
   {
     const base = clone(F['plan-in-progress']); const nowP = NOW['plan-in-progress'];
-    const stageOf = (m, key) => m.root.querySelectorAll(SEL.stage).__asArray().filter((n) => n.getAttribute('data-desc') === key)[0] || null;
-    const tile = (n) => n ? { cls: n.getAttribute('class'), dot: n.querySelectorAll('.stage-dot').length, tip: n.getAttribute('data-desc-extra'), dataState: n.getAttribute('data-state'),
-      screens: n.querySelector('.stage-screens') ? text(n.querySelector('.stage-screens')) : null, meter: n.querySelector('.stage-bar') ? { max: n.querySelector('.stage-bar').getAttribute('aria-valuemax'), now: n.querySelector('.stage-bar').getAttribute('aria-valuenow'), w: n.querySelector('.stage-bar .fill').style.width } : null,
+    const stageOf = (m, key) => m.root.querySelectorAll(SEL.stage).__asArray().filter((n) => n.getAttribute(SEL.stageKey || 'data-desc') === key)[0] || null;
+    const tile = (n) => n ? { cls: n.getAttribute('class'), dot: n.querySelectorAll('.stage-dot').length, tip: SEL.stageNote ? text(n.querySelector(SEL.stageNote)) : n.getAttribute('data-desc-extra'), dataState: n.getAttribute('data-state'),
+      screens: n.querySelector('.stage-screens-txt') ? text(n.querySelector('.stage-screens-txt')) : null, eta: n.querySelector('.stage-eta') ? text(n.querySelector('.stage-eta')) : null, meter: n.querySelector('.stage-bar') ? { max: n.querySelector('.stage-bar').getAttribute('aria-valuemax'), now: n.querySelector('.stage-bar').getAttribute('aria-valuenow'), w: n.querySelector('.stage-bar .fill').style.width } : null,
       text: text(n) } : null;
     const withStages = (mut) => { const d = clone(base); mut(d); return d; };
     const nowMs = Number(typeof nowP === 'function' ? nowP() : nowP);
@@ -1254,7 +1284,8 @@ function summary(m) {
     // parseWarnings
     const warnOf = (list) => { const d = clone(base); if (list === undefined) delete d.run.parseWarnings; else d.run.parseWarnings = list; const m = mount(d, { now: nowP });
       const el = m.root.querySelector('#parseWarn'); const tags = []; walk(m.root, (n) => { if (n instanceof E) tags.push(n.localName); });
-      return { hidden: el.hidden, text: text(el), tip: el.querySelector('[data-desc]') ? el.querySelector('[data-desc]').getAttribute('data-desc-extra') : null, lines: m.root.querySelectorAll('.parse-warn').length, img: tags.includes('img') }; };
+      return { hidden: el.hidden, text: SEL.parseHead && !el.hidden ? text(el.querySelector(SEL.parseHead)) : text(el),
+        tip: SEL.parseLine ? linesOf(el, SEL.parseLine) : el.querySelector('[data-desc]') ? el.querySelector('[data-desc]').getAttribute('data-desc-extra') : null, lines: m.root.querySelectorAll('.parse-warn').length, img: tags.includes('img') }; };
     ex.s160.warn = {
       two: warnOf([{ time: '10:01', segment: 'w toku', fragment: 'bez id <img src=x>', reason: 'no-step-id' }, { time: '10:02', segment: 'zrobione', fragment: 'x F1.1', reason: 'later-id' }]),
       unbalanced: warnOf([{ time: '10:03', segment: 'raport', fragment: 'F1.1 (a; b, F1.2; ryzyko: brak', reason: 'unbalanced-bracket' }]),
@@ -1300,16 +1331,15 @@ function summary(m) {
     // (a) Wynik + legenda
     const longText = Array.from({ length: 15 }, (_, i) => (i % 2 ? `- punkt ${i} <b>x</b>` : `linia ${i}`)).join('\n');
     const resOf = (result, descs, deps) => { const d = bare(); if (result !== undefined) d.result = result; const m = mountQ(d, deps); if (descs) m.board.setDescriptions(descs);
-      const box = m.root.querySelector('#resultBox'); const g = m.root.querySelector('.glossary');
+      const box = m.root.querySelector('#resultBox'); const about = box.querySelector('details.about');
       const tags = []; walk(m.root, (n) => { if (n instanceof E) tags.push(n.localName); });
       return { hidden: box.hidden, head: m.root.querySelector('[data-result-head]') ? m.root.querySelector('[data-result-head]').textContent : null,
         rest: m.root.querySelector('[data-result-rest]') ? m.root.querySelector('[data-result-rest]').textContent : null, details: m.root.querySelectorAll('#resultBox details').length,
         summary: m.root.querySelector('#resultBox summary') ? text(m.root.querySelector('#resultBox summary')) : null,
         path: m.root.querySelector('.result-path') ? text(m.root.querySelector('.result-path')) : null, inProgress: m.root.querySelector('.layout-panel #resultBox') !== null && m.root.querySelector('.layout-panel #resultFold').hidden === m.root.querySelector('#resultBox').hidden,
-        glossary: g ? { n: m.root.querySelectorAll('.glossary [data-glossary]').length, keys: m.root.querySelectorAll('.glossary [data-glossary]').__asArray().map((x) => x.getAttribute('data-glossary')),
-          summary: text(g.querySelector('summary')), open: g.hasAttribute('open'), first: text(m.root.querySelector('.glossary [data-glossary]')) } : null, b: tags.includes('b') }; };
+        about: about ? text(about) : null, b: tags.includes('b') }; };
     s5.result = { long: resOf({ text: longText, path: 'docs/plans/x.md' }), short: resOf({ text: '- a\n- b', path: 'docs/plans/x.md' }), none: resOf(null), absent: resOf(undefined),
-      described: resOf(null, { legend_act: { title: 'Akt (z JSON)', text: 'Tekst z opisów.' } }) };
+      described: resOf({ text: '- a', path: 'docs/plans/x.md' }, { legend_result: { title: 'Wynik (z JSON)', text: 'Tekst z opisów.' } }) };
     // Wynik sformatowany: serwer daje `html` i `moreHtml`, hosta `mountHtml` wstawia je; bez `html` zostaje <pre> z `text` (przypadek `long` wyżej).
     const richResult = { text: 'surowy **tekst**', path: 'docs/plans/x.md', html: '<h3>A</h3><p>b</p>', moreHtml: '<p>reszta</p>', moreLines: 7 };
     const richMount = mountQ(Object.assign(bare(), { result: richResult }));
@@ -1444,7 +1474,7 @@ function summary(m) {
       catch (e) { s5.legacySpec[name] = { error: String(e && e.stack || e) }; }
       try { const m = mount(d, { now: NOW[name] }); const tab = m.root.querySelector('#tab-questions');
         s5.legacy[name] = { tabHidden: tab.hidden, panelHidden: m.root.querySelector('#view-questions').hidden, resultHidden: m.root.querySelector('#resultBox').hidden, comments: m.root.querySelectorAll('[data-comments-toast]').length,
-          addr: m.root.querySelectorAll('[data-addressees]').length, glossary: m.root.querySelectorAll('.glossary [data-glossary]').length, rows: m.root.querySelectorAll('.q-row').length };
+          addr: m.root.querySelectorAll('[data-addressees]').length, rows: m.root.querySelectorAll('.q-row').length };
       } catch (e) { s5.legacy[name] = { error: String(e && e.stack || e) }; }
     }
     ex.s160b = s5;
@@ -1707,7 +1737,7 @@ function summary(m) {
       feedPlain: text(mfeed.root.querySelectorAll('#feed li')[1].querySelectorAll('span')[1]),
       mounted: m.calls.mountHtml,
       stepTitleNode: li ? li.querySelector('.tt').localName : null, stepTitleText: li ? text(li.querySelector('.tt')) : null,
-      stepTip: li ? (SEL.stepTipOf ? li.querySelector(SEL.stepTipOf) : li).getAttribute('data-desc-extra') : null,
+      stepTip: li ? (SEL.stepTipOf ? li.querySelector(SEL.stepTipOf) : li).getAttribute(SEL.stepTipAttr || 'data-desc-extra') : null,
       plainStepText: liPlain ? text(liPlain.querySelector('.tt')) : null,
       waitText: text(wait), waitStrong: wait ? wait.childNodes.map((c) => (c instanceof E ? c.localName : 't')) : null,
       questionMounted: mq.calls.mountHtml.filter((h) => h.indexOf('Czy') === 0),
@@ -1719,7 +1749,14 @@ function summary(m) {
     const nm = 'plan-in-progress';
     const run = (patch, view) => { const d = clone(F[nm]); Object.assign(d, patch); return mount(d, { now: NOW[nm], deps: view ? { forecastView: view } : {} }); };
     const rangeF = { scope: 'plan', remaining: 5, samples: 4, basis: 'run', paused: false, lowSeconds: 3000, medianSeconds: 4500, highSeconds: 6750 };
-    const one = (m, sel) => { const e = m.root.querySelector(sel); return e ? { text: text(e), cls: e.getAttribute('class') } : null; };
+    // `text` is the sentence beside the bar; `method` is what stands under it as a note or a folded part (once the tooltip of the line)
+    const one = (m, sel) => {
+      const e = m.root.querySelector(sel);
+      if (!e) return null;
+      const aside = (c) => c instanceof E && (c.classList.contains('about') || c.classList.contains('note'));
+      return { text: e.childNodes.filter((c) => !aside(c)).map((c) => c.textContent).join('').replace(/\s+/g, ' ').trim(),
+        method: e.childNodes.filter(aside).map(text).join(' '), cls: e.getAttribute('class') };
+    };
     ex.forecast = {
       tempo: one(run({ forecast: rangeF }, 'tempo'), '[data-forecast]'),
       tempoPaused: one(run({ forecast: Object.assign({}, rangeF, { paused: true }) }, 'tempo'), '[data-forecast]'),
@@ -2054,10 +2091,7 @@ class RendererNodeTests(unittest.TestCase):
         self.assertIn("Brak raportu postępu: od 40 min", t["banner"])
         self.assertNotEqual(t["el0"], t["el1"])
         self.assertTrue(t["ago"])
-        tip = ex["tip"]
-        self.assertEqual((tip["shown"]["hidden"], tip["shown"]["text"]), (False, "TytułOpis"))
-        self.assertTrue(tip["shown"]["width"].endswith("px"))
-        self.assertTrue(tip["hiddenAfter"])
+        self.assertEqual(ex["about"], {"text": "TytułOpis", "key": "checkpoints", "open": False, "stays": True})
         r = ex["raf"]
         self.assertGreaterEqual(r["frames"], 2)
         self.assertEqual(sorted(r["cancelled"]), list(range(1, r["frames"] + 1)))
@@ -2118,7 +2152,7 @@ class RendererNodeTests(unittest.TestCase):
         self.assertIn("s-planned", a["direct"]["cls"], "w trybie direct lokalne commity są normą do CP")
 
     def test_workdir_chip_for_main_and_worktree(self) -> None:
-        """K4/K5: chip katalogu roboczego w nagłówku; `span`, nie przycisk; opis przez desc(), ścieżki w data-desc-extra."""
+        """K4/K5: chip katalogu roboczego w nagłówku; `span`, nie przycisk; opis (about) i ścieżki widoczne w stopce."""
         w = self.out["extra"]["stab"]["workdir"]
         self.assertTrue(w["main"]["found"], w["main"])
         self.assertEqual(w["main"]["text"], "główny checkout")
@@ -2134,7 +2168,7 @@ class RendererNodeTests(unittest.TestCase):
         for k in ("main", "wt"):
             self.assertIn("chip", w[k]["cls"].split())
             self.assertIn("s-planned", w[k]["cls"].split())
-            self.assertTrue(w[k]["inner"], "wielokropek na wewnętrznym span nazwy")
+            self.assertTrue(w[k]["inner"], "nazwa w wewnętrznym span")
             self.assertEqual(w[k]["parentCls"], "m")
             self.assertTrue(w[k]["icon"])
         self.assertEqual(w["wt"]["innerText"], "worktree: F1")
@@ -2162,7 +2196,7 @@ class RendererNodeTests(unittest.TestCase):
         for k in ("main", "wt", "ordered"):
             self.assertEqual(w[k]["count"], 1, k)
 
-    def test_workdir_chip_long_name_is_truncated_by_css_inside(self) -> None:
+    def test_workdir_chip_long_name_wraps_inside_and_is_not_cut(self) -> None:
         w = self.out["extra"]["stab"]["workdir"]["longName"]
         self.assertTrue(w["found"])
         self.assertEqual(w["innerText"], "worktree: " + "x" * 200)
@@ -2170,9 +2204,10 @@ class RendererNodeTests(unittest.TestCase):
         self.assertRegex(css, r"\.workdir \{[^}]*max-width")
         m = re.search(r"\.workdir \.workdir-name \{([^}]*)\}", css)
         self.assertIsNotNone(m, "reguła .workdir-name")
-        for decl in ("overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap", "display: inline-block", "max-width"):
+        for decl in ("overflow-wrap: anywhere", "white-space: normal", "display: inline-block", "max-width"):
             self.assertIn(decl, m.group(1))
-        self.assertNotIn("[data-tip]", m.group(0))
+        for decl in ("overflow: hidden", "ellipsis", "nowrap"):   # a cut name had no other place to be read once the tooltips left
+            self.assertNotIn(decl, m.group(1))
 
     def test_workdir_chip_description_exists_and_renderer_adds_no_deps(self) -> None:
         descs = json.loads((ASSETS.parent / "descriptions.json").read_text(encoding="utf-8"))
@@ -2181,7 +2216,7 @@ class RendererNodeTests(unittest.TestCase):
         self.assertTrue(descs["workdir_chip"].get("text"))
         src = RENDERER.read_text(encoding="utf-8")
         self.assertIn('icon("i-folder")', src)
-        self.assertIn('desc("workdir_chip"', src)
+        self.assertIn('about("workdir_chip"', src)
         self.assertIn('"i-folder":', src)
 
     def test_stab_unpushed_badge_opens_a_panel_with_the_commits(self) -> None:
@@ -2683,7 +2718,8 @@ class RendererNodeTests(unittest.TestCase):
     def test_s160_prototype_screens_bar(self) -> None:
         s = self.out["extra"]["s160"]
         full = s["screens"]
-        self.assertEqual(full["screens"], "3 z 8 ekranów")  # koniec (eta) w atrybucie title
+        self.assertEqual(full["screens"], "3 z 8 ekranów")
+        self.assertRegex(full["eta"], r"^prototyp: koniec ok\. \d\d:\d\d$")  # koniec (eta) widoczny pod paskiem, nie w title
         self.assertEqual(full["meter"], {"max": "8", "now": "3", "w": "38%"})
         part = s["screensNoPlan"]
         self.assertEqual(part["screens"], "3 ekrany")
@@ -2713,7 +2749,7 @@ class RendererNodeTests(unittest.TestCase):
 
     def test_s170_to_top_button_threshold_with_hysteresis(self) -> None:
         t = self.out["extra"]["s170"]["threshold"]
-        self.assertEqual(t["shape"], {"type": "button", "label": "Wróć na górę strony", "cls": "to-top", "tip": "Na górę", "icon": 1})
+        self.assertEqual(t["shape"], {"type": "button", "label": "Wróć na górę strony", "cls": "to-top", "tip": None, "icon": 1})
         self.assertEqual(t["trace"], [False, False, True, True, False, False, True, False])
         self.assertTrue(t["rootChild"], "the button lives outside .dash-wrap (position: fixed needs no containment)")
 
@@ -2925,6 +2961,8 @@ class RendererNodeTests(unittest.TestCase):
         r = self.out["extra"]["forecast"]
         # the `tempo` view (host option): the pace per step and the steps left, no sum and no clock time
         self.assertEqual(r["tempo"]["cls"], "forecast")
+        self.assertIn("Prognoza, nie pomiar: mediana pracy na krok", r["tempo"]["method"])
+        self.assertIn("Prognoza, nie pomiar: pierwszy i trzeci kwartyl", r["range"]["method"])
         self.assertEqual(r["tempo"]["text"], "Prognoza: orientacyjnie, tempo: ok. 15 min pracy na krok, z 4 zakończonych kroków; zostało 5 kroków")
         self.assertNotRegex(r["tempo"]["text"], r"koniec ok|\d\d:\d\d|do końca kroków")
         self.assertIn("is-paused", r["tempoPaused"]["cls"])
@@ -2960,6 +2998,7 @@ class RendererNodeTests(unittest.TestCase):
         a = self.out["extra"]["forecast"]["acts"]
         self.assertEqual(a["spec"]["cls"], "measure")
         self.assertEqual(a["spec"]["text"], "Pomiar: praca 50 min, czekanie 15 min")
+        self.assertIn("od 09:00 do 10:05, minus okna czekania. To pomiar, nie prognoza.", a["spec"]["method"])
         self.assertRegex(a["plan"]["text"], r"^Pomiar: (trwa od|czas nieznany)")
         self.assertEqual(a["real"], 0, "act III has its own timing block, not a measure line")
 
@@ -2990,7 +3029,7 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual(r["noRestDetails"], 0)
         self.assertEqual(r["noRestMounted"], ["<p>x</p>"])
 
-    def test_s160b_result_block_and_glossary(self) -> None:
+    def test_s160b_result_block(self) -> None:
         r = self.out["extra"]["s160b"]["result"]
         long = r["long"]
         self.assertFalse(long["hidden"])
@@ -3007,15 +3046,8 @@ class RendererNodeTests(unittest.TestCase):
         self.assertEqual(short["details"], 0)
         for key in ("none", "absent"):
             self.assertTrue(r[key]["hidden"], key)
-        for key, got in r.items():  # legenda zawsze, zwinięta, z dziewięcioma pojęciami
-            with self.subTest(case=key):
-                self.assertEqual(got["glossary"]["n"], 9)
-                self.assertEqual(got["glossary"]["summary"], "Pojęcia")
-                self.assertFalse(got["glossary"]["open"])
-        self.assertEqual(r["none"]["glossary"]["keys"], ["legend_act", "legend_stage", "legend_phase", "legend_step", "legend_consent",
-                                                         "legend_result", "legend_debt", "legend_eta", "legend_verify"])
-        self.assertTrue(r["none"]["glossary"]["first"].startswith("AktJeden z trzech"))  # tekst awaryjny
-        self.assertEqual(r["described"]["glossary"]["first"], "Akt (z JSON)Tekst z opisów.")
+        self.assertIsNone(long["about"], "no descriptions, no folded description")
+        self.assertEqual(r["described"]["about"], "Wynik (z JSON)Tekst z opisów.")
 
     def test_s160b_addressees_in_toast(self) -> None:
         t = self.out["extra"]["s160b"]["toast"]
@@ -3093,7 +3125,7 @@ class RendererNodeTests(unittest.TestCase):
         self.assertNotIn("agent pisze", full["protos"][1]["text"])
         self.assertIn("0 wątków otwartych", full["protos"][1]["text"])
         q1, q2, q3 = full["items"]
-        self.assertEqual(q1["qtext"], "x" * 160 + "…")
+        self.assertRegex(q1["qtext"], r"^x{161,}$")  # the whole question, not cut: no other place holds the rest
         self.assertIn("blokujące", q1["text"])
         self.assertIn("otwarte", q1["text"])
         self.assertIn("przed chwilą", q1["text"])
@@ -3197,7 +3229,6 @@ class RendererNodeTests(unittest.TestCase):
                 self.assertNotIn("error", got, got.get("error"))
                 self.assertTrue(got["tabHidden"] and got["panelHidden"] and got["resultHidden"])
                 self.assertEqual((got["comments"], got["addr"], got["rows"]), (0, 0, 0))
-                self.assertEqual(got["glossary"], 9)  # legenda pojęć jest zawsze
 
     def test_s160b_legacy_json_with_spec_questions_shows_the_realize_group(self) -> None:
         """CORE-QTAB: the contract fixtures keep their spec fields; a fixture with questions or assumptions shows the tab, the rest stays hidden."""
@@ -3219,7 +3250,7 @@ class RendererNodeTests(unittest.TestCase):
 
     def test_s160b_css_has_new_blocks(self) -> None:
         css = (ASSETS / "app.css").read_text(encoding="utf-8")
-        for sel in (".result-box", ".glossary", ".q-row", ".q-list", ".q-group", ".q-group-title", ".q-assume", ".q-more", ".q-accepted"):
+        for sel in (".result-box", ".note", "details.about", ".q-row", ".q-list", ".q-group", ".q-group-title", ".q-assume", ".q-more", ".q-accepted"):
             self.assertIn(sel, css)
 
     def test_s160_css_pulse_stops_under_reduced_motion(self) -> None:

@@ -253,9 +253,8 @@ class ConsentPlaces(unittest.TestCase):
     def test_the_narrow_host_keeps_the_reason_next_to_the_button(self):
         css = (RENDERER.parent / "app.css").read_text(encoding="utf-8")
         hidden = [sel for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if "display: none" in body and ".wait-txt" in sel]
-        self.assertTrue(hidden)
-        for selector in hidden:
-            self.assertIn(".wait-txt small:not(.consent-detail)", selector)
+        self.assertEqual(hidden, [], "nothing of the waiting row is hidden on a narrow host: neither the reason nor the explanations")
+        self.assertIn(".wait-txt", css)
 
     def test_the_block_stands_above_the_views(self):
         s = self.out["structure"]

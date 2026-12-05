@@ -57,7 +57,7 @@
  },
  "timing_time": {
   "title": "Working and waiting time",
-  "text": "Working time (from \"in progress\" to \"done\" of a step minus waiting) and the time of waiting for a human (from a checkpoint with `czeka:` to the approval in approvals.jsonl or to the next checkpoint), totals per plan phase and per run.\nA window that nothing closes and a step without markers are \"unknown\"; nothing is estimated.\nPage: the timing field; the tooltip lists the waiting windows."
+  "text": "Working time (from \"in progress\" to \"done\" of a step minus waiting) and the time of waiting for a human (from a checkpoint with `czeka:` to the approval in approvals.jsonl or to the next checkpoint), totals per plan phase and per run.\nA window that nothing closes and a step without markers are \"unknown\"; nothing is estimated.\nPage: the timing field; the waiting windows are listed under the totals."
  },
  "gate_go_plan": {
   "title": "GO plan button",
@@ -157,6 +157,6 @@
  },
  "workdir_chip": {
   "title": "Working directory",
-  "text": "Shows in which directory this panel works. \"worktree: NAME\" is a linked git worktree: a separate directory with its own branch, next to the main checkout of the same repository. \"main checkout\" is a repository directory that is not a linked worktree (with a .git directory or, e.g. in a submodule, with a .git file without a common directory). With several sessions on one repository the chip keeps you from mixing up the panels.\nThe tooltip has the full path of the directory, and for a worktree also the path of the main checkout. No chip: the directory is not a repository root (or its worktree is broken), or the core did not give the project.worktree field."
+  "text": "Shows in which directory this panel works. \"worktree: NAME\" is a linked git worktree: a separate directory with its own branch, next to the main checkout of the same repository. \"main checkout\" is a repository directory that is not a linked worktree (with a .git directory or, e.g. in a submodule, with a .git file without a common directory). With several sessions on one repository the chip keeps you from mixing up the panels.\nThe full path of the directory, and for a worktree also the path of the main checkout, is in the footer of the page. No chip: the directory is not a repository root (or its worktree is broken), or the core did not give the project.worktree field."
  }
 }

@@ -21,9 +21,9 @@ TAIL = r"""
   const iso = (min) => new Date(base + min * 60000).toISOString();
   const run = (o) => Object.assign({ agent: 'a-1', role: 'reviewer', kind: 'review', profile: 'code', step: null, round: 1, startedAt: iso(-10), eta: null, etaFirst: null, etaIso: null, etaShifts: 0 }, o);
   const withAgents = (name, agents, mut) => { const d = clone(F[name]); d.agents = Object.assign({ running: [], recent: [], omitted: { running: 0, recent: 0 } }, agents); if (mut) mut(d); return d; };
-  const stage = (m, key) => m.root.querySelectorAll('#acts .stage').__asArray().filter((n) => n.getAttribute('data-desc') === key)[0] || null;
+  const stage = (m, key) => m.root.querySelectorAll('#acts .stage').__asArray().filter((n) => n.getAttribute('data-stage-key') === key)[0] || null;
   const info = (n) => n ? { cls: n.getAttribute('class'), dataState: n.getAttribute('data-state'), text: text(n), dots: n.querySelectorAll('.stage-dot').length,
-    runDots: n.querySelectorAll('[data-run-dot]').length, runDotCls: (n.querySelector('[data-run-dot]') || { getAttribute: () => null }).getAttribute('class'), tip: n.getAttribute('data-desc-extra') } : null;
+    runDots: n.querySelectorAll('[data-run-dot]').length, runDotCls: (n.querySelector('[data-run-dot]') || { getAttribute: () => null }).getAttribute('class'), tip: n.querySelectorAll('.stage-round, .stage-note').__asArray().map((x) => text(x)).join(' · ') } : null;
   const box = (m) => { const b = m.root.querySelector('#agentsBox'); return { hidden: b.hidden, text: text(b), rows: b.querySelectorAll('.agent-row').length, open: !!b.querySelector('details') && b.querySelector('details').hasAttribute('open') }; };
   const banner = (m) => ({ hidden: m.root.querySelector('#waitBanner').hidden, text: text(m.root.querySelector('#waitBanner')), working: !!m.root.querySelector('[data-working-toast]') });
   const res = {};
@@ -249,7 +249,7 @@ TAIL = r"""
     const dOpen0 = !!d0.root.querySelector('#agentsBox details').hasAttribute('open');
     d0.root.querySelector('#agentsBox summary').dispatchEvent(new Ev('click'));
     res.done = { s0, s1, same, s2, s3, s4, returns,
-      links: links.length, linkAttrs: { type: l0.getAttribute('type'), tag: l0.localName, doc: l0.getAttribute('data-open-doc'), tip: l0.getAttribute('data-tip'), aria: l0.getAttribute('aria-label') },
+      links: links.length, linkAttrs: { type: l0.getAttribute('type'), tag: l0.localName, doc: l0.getAttribute('data-open-doc'), tip: text(l0.querySelector('.agent-file')), aria: l0.getAttribute('aria-label') },
       plain, calls: b.calls.openDoc, reportButtons: b.root.querySelectorAll('#agentsBox .agent-report').length, reportWord: /\braport\b/.test(text(b.root.querySelector('#agentsBox'))),
       choiceFromToggle: state(c).expanded, noRunning: { open: dOpen0, only: d0.root.querySelectorAll('#agentsBox .agent-row:not(.is-done)').length, listHidden: list(d0).hidden, toggle: !!tg(d0), label: text(tg(d0)) } };
   }
@@ -408,7 +408,7 @@ class AgentsRenderer(unittest.TestCase):
         attrs = d["linkAttrs"]
         self.assertEqual((attrs["tag"], attrs["type"]), ("button", "button"), "a native button: Enter and Space work")
         self.assertEqual(attrs["doc"], ".skillsync/runs/r/pre-implement.md")
-        self.assertEqual(attrs["tip"], "Otwórz raport pre-implement.md")
+        self.assertEqual(attrs["tip"], "pre-implement.md", "the file that opens is written in the row, not only on hover")
         self.assertTrue(attrs["aria"].startswith("Otwórz raport pre-implement.md: "), "the visible text is part of the name")
         self.assertIn("PASS", attrs["aria"])
         self.assertEqual(d["calls"], [".skillsync/runs/r/pre-implement.md"])

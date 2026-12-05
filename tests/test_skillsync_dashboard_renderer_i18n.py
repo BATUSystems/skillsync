@@ -82,7 +82,15 @@ def run_node(source, payload, timeout=180):
 # the group of the milestone documents. Every other `ui.ms.*` key is of the view `createMilestoneView` (`test_skillsync_milestone_page` reaches each in English).
 # Keys the current renderer no longer asks for, kept because a server sends its `texts` to whatever renderer a host carries: a copy of an older renderer
 # (here: 1.13.0 up to 2.6.x, tile „Akt I”) would fall back to its built-in Polish text on an English page. key -> the parameters that renderer passes.
-COMPAT_KEYS = {"ui.act.title": ("roman",)}
+# CORE-2700 W1: the texts of the hover tooltips and of the glossary that left the page are kept for the same reason.
+COMPAT_KEYS = {
+    "ui.act.title": ("roman",),
+    **{f"ui.glossary.{name}{part}": () for name in ("act", "stage", "phase", "step", "consent", "result", "debt", "eta", "verify") for part in ("Title", "Text")},
+    **{key: () for key in ("ui.glossary.title", "ui.commits.closeTip", "ui.git.headTip", "ui.meta.planStatusTip", "ui.plan.pickTip", "ui.pr.tip", "ui.progress.doneTip",
+                           "ui.tab.docsTip", "ui.tab.progressTip", "ui.tab.progressTipPlain", "ui.tab.prototypesTip", "ui.tab.testsTip", "ui.tests.showTip",
+                           "ui.theme.tip", "ui.toTop.tip", "ui.wait.openSessionTip")},
+    "ui.docs.openTip": ("path",), "ui.phase.substeps": ("done", "total"), "ui.step.commit": ("sha",),
+}
 PAGE_MS_KEYS = frozenset({"ui.ms.planLink", "ui.ms.planChip", "ui.ms.unverifiedTitle", "ui.ms.findingTitle", "ui.ms.docsOther"})
 
 
@@ -452,7 +460,7 @@ JS_TAIL = r"""
       snap += '\n' + dump(m.root.querySelector('#stepDetail'));
     }
     if (sc.act.includes('live')) {
-      for (const mode of ['live', 'polling', 'down', 'connecting']) { m.board.setLive(mode); snap += '\nLIVE:' + mode + '|' + text(m.root.querySelector('.live-text')) + '|' + m.root.querySelector('#live').getAttribute('data-tip'); }
+      for (const mode of ['live', 'polling', 'down', 'connecting']) { m.board.setLive(mode); snap += '\nLIVE:' + mode + '|' + text(m.root.querySelector('.live-text')) + '|' + text(m.root.querySelector('#liveNote')); }
       snap += '\nHTTP:' + m.board.t('ui.httpError', { status: 502 });
     }
     if (sc.act.includes('tests-open')) {
@@ -576,7 +584,7 @@ JS_TAIL = r"""
     out.parity[lang] = {};
     for (const n of input.parityNs) {
       const m = mount(base(n, lang), { now: input.parityNow });
-      out.parity[lang][n] = { ahead: text(m.root.querySelector('#meta .ahead-chip')), skipped: text(m.root.querySelector('#parseWarn span')) };
+      out.parity[lang][n] = { ahead: text(m.root.querySelector('#meta .ahead-chip')), skipped: text(m.root.querySelector('#parseWarn .parse-list summary')) };
       m.board.destroy();
     }
   }
@@ -790,7 +798,7 @@ class HostTextsFunction(unittest.TestCase):
   const bag = { en: { live: { live: 'EN live' }, liveTip: { down: 'EN down tip' }, noConnection: 'EN offline' },
                 pl: { live: { live: 'PL live' }, liveTip: { down: 'PL down tip' }, noConnection: 'PL offline' } };
   const fn = (lang) => { seen.push(lang); return bag[lang] || {}; };
-  const probe = (m) => { const o = []; for (const mode of ['live', 'down']) { m.board.setLive(mode); o.push(text(m.root.querySelector('.live-text')) + '|' + m.root.querySelector('#live').getAttribute('data-tip')); } return o; };
+  const probe = (m) => { const o = []; for (const mode of ['live', 'down']) { m.board.setLive(mode); o.push(text(m.root.querySelector('.live-text')) + '|' + text(m.root.querySelector('#liveNote'))); } return o; };
   const out = {};
   const m = mount(Object.assign(base(), { lang: 'en', texts: input.en }), { now: input.nowMs, deps: { texts: fn } });
   out.en = probe(m);
@@ -866,12 +874,12 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
         tail = r"""
 (async () => {
   const dumpAll = (m) => text(m.root);
-  const render = (extra, deps) => { const j = Object.assign(JSON.parse(JSON.stringify(input.data)), extra); const m = mount(j, { now: input.nowMs, deps }); const s = dumpAll(m) + '|' + m.root.querySelector('#tab-progress').getAttribute('data-tip'); m.board.destroy(); return s; };
+  const render = (extra, deps) => { const j = Object.assign(JSON.parse(JSON.stringify(input.data)), extra); const m = mount(j, { now: input.nowMs, deps }); const s = dumpAll(m) + '|' + text(m.root.querySelector('#liveNote')); m.board.destroy(); return s; };
   const out = {
     absent: render({ lang: undefined }),
     pl: render({ lang: 'pl' }),
     plWithForeignTexts: render({ lang: 'pl', texts: input.en }),
-    partial: render({ lang: 'en', texts: { 'ui.tab.progress': 'Progress!', 'ui.tab.progressTip': 'Tip!' } }),
+    partial: render({ lang: 'en', texts: { 'ui.tab.progress': 'Progress!', 'ui.liveTip.connecting': 'Tip!' } }),
     english: render({ lang: 'en', texts: input.en }),
     hostSeam: null, badLang: render({ lang: '<b>x</b>', texts: input.en }), array: render({ lang: 'en', texts: [] }),
     nullTexts: render({ lang: 'en', texts: null }),
@@ -881,7 +889,8 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
   const flip = mount(JSON.parse(JSON.stringify(input.data)), { now: input.nowMs });
   const before = text(flip.root.querySelector('#tab-progress'));
   flip.board.update(Object.assign(JSON.parse(JSON.stringify(input.data)), { lang: 'en', texts: input.en }));
-  out.flip = [before, text(flip.root.querySelector('#tab-progress')), text(flip.root.querySelector('#tab-docs')), flip.root.querySelector('#tab-docs').getAttribute('data-tip'), flip.board.t('ui.noConnection'), flip.board.lang()];
+  out.flip = [before, text(flip.root.querySelector('#tab-progress')), text(flip.root.querySelector('#tab-docs')), text(flip.root.querySelector('#liveNote')), flip.board.t('ui.noConnection'), flip.board.lang()];
+  out.flipKeys = dumpAll(flip).includes('Keys: P progress · D documents · T theme');
   flip.board.update(Object.assign(JSON.parse(JSON.stringify(input.data)), { lang: 'pl' }));
   out.flipBack = [text(flip.root.querySelector('#tab-progress')), flip.board.t('ui.noConnection'), flip.board.lang()];
   // the keyword of the closing step: Polish and English titles both get the description of the closure
@@ -889,14 +898,18 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
   closing.progress.phases[1].steps.push({ done: false, id: 'F9.1', index: 6, note: '', sha: null, state: 'planned', title: 'Closure of the plan' },
     { done: false, id: 'F9.2', index: 7, note: '', sha: null, state: 'planned', title: 'Zamknięcie planu' }, { done: false, id: 'F9.3', index: 8, note: '', sha: null, state: 'planned', title: 'Enclosure' });
   const cm = mount(closing, { now: input.nowMs });
-  out.closure = cm.root.querySelectorAll('.step .step-btn[data-desc="closure"]').length;
+  cm.board.setDescriptions({ closure: { title: 'CLOSURE', text: 'about closure' }, substep: { title: 'SUBSTEP', text: 'about a step' } });
+  out.closure = ['F9.1', 'F9.2', 'F9.3'].map((id) => {
+    cm.root.querySelector('.step-btn[data-step="' + id + '"]').click();
+    return text(cm.root.querySelector('#stepDetail .step-about summary'));
+  });
   out.violations = violations;
   process.stdout.write(JSON.stringify(out));
 })().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
 """
         out = run_node(HEAD + tail, payload)
         self.assertEqual(out["violations"], [])
-        self.assertEqual(out["closure"], 2)
+        self.assertEqual(out["closure"], ["CLOSURE", "CLOSURE", "SUBSTEP"], "both titles of the closing step get the description of the closure, `Enclosure` does not")
         self.assertEqual(out["absent"], out["pl"])
         self.assertEqual(out["plWithForeignTexts"], out["pl"], "`texts` is read only for a language other than pl")
         self.assertIn("Postęp", out["pl"])
@@ -912,7 +925,8 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
         self.assertEqual(out["flip"][0], "Postęp")
         self.assertEqual(out["flip"][1], "Progress")
         self.assertTrue(out["flip"][2].startswith("Documents"), out["flip"][2])
-        self.assertEqual(out["flip"][3:], ["Spec, plan and run files (key D)", "No connection to the status server.", "en"])
+        self.assertEqual(out["flip"][3:], ["Connecting to the status server…", "No connection to the status server.", "en"])
+        self.assertTrue(out["flipKeys"], "the keyboard shortcuts are written on the page, in the language of the page")
         self.assertEqual(out["flipBack"], ["Postęp", "Brak połączenia z serwerem statusu.", "pl"])
 
 
@@ -930,7 +944,7 @@ class ParseWarningSegmentLanguage(unittest.TestCase):
         tail = r"""
 (async () => {
   const m = mount(input.data, { now: input.nowMs });
-  const tip = m.root.querySelector('#parseWarn [data-desc]').getAttribute('data-desc-extra');
+  const tip = m.root.querySelectorAll('#parseWarn .parse-lines li').__asArray().map((li) => text(li)).join('\n');
   process.stdout.write(JSON.stringify({ tip, violations }));
 })().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
 """

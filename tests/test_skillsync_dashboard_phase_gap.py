@@ -1,5 +1,5 @@
 """180-G: the phases never touch the blocks around them, in every layout of the stylesheet. CORE-2700-DASH F3.5: the phases are one list under the
-checklists of the stages (`#acts`), with the glossary under it; `.work` and the grid of cards are gone."""
+checklists of the stages (`#acts`), closed by the folded explanation of a phase; `.work` and the grid of cards are gone."""
 import re
 import unittest
 from pathlib import Path
@@ -40,7 +40,7 @@ def spacing(text):
 
 def spacing_problems(text):
     """The list of steps stands right under `#acts` (checked on the DOM by `test_skillsync_dashboard_steps`): the space above it is the bottom margin of
-    `.acts`, which every layout that sets one must keep, and nothing may pull the list up. The glossary under the list keeps its own top margin."""
+    `.acts`, which every layout that sets one must keep, and nothing may pull the list up. The explanation closing the list keeps off its frame."""
     found = spacing(text)
     problems = []
     if len(found) < 3:
@@ -49,8 +49,8 @@ def spacing_problems(text):
     rules = declarations(text)
     if any(set(selectors) & {'.phases', '.phases.is-list'} and props.get('margin-top', '').startswith('-') for selectors, props, _ in rules):
         problems.append('the list of steps is pulled up')
-    if not any('.glossary' in selectors and props.get('margin-top', '0') != '0' for selectors, props, _ in rules):
-        problems.append('`.glossary` has no top margin: it touches the list above it')
+    if not any('.phases.is-list > details.about' in selectors and props.get('padding', '0') != '0' for selectors, props, _ in rules):
+        problems.append('the explanation closing the list has no padding: it touches the frame of the list')
     return problems
 
 
@@ -66,7 +66,7 @@ class PhaseGridSpacing(unittest.TestCase):
         zero = text.replace('.acts { gap: .4rem; margin-bottom: .6rem; }', '.acts { gap: .4rem; margin-bottom: 0; }')
         self.assertNotEqual(zero, text)
         self.assertTrue(spacing_problems(zero), 'one narrow layout without the space is enough to fail')
-        glued = text.replace('.glossary { margin-top: .6rem; ', '.glossary { ')
+        glued = text.replace('details.about { margin: 0; padding: .35rem .75rem; }', 'details.about { margin: 0; }')
         self.assertNotEqual(glued, text)
         self.assertTrue(spacing_problems(glued))
 

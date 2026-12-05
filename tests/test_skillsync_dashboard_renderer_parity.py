@@ -11,11 +11,12 @@ Where a datum stands on a page:
   count (`DISCLOSED`); a closed `<details>` counts too. Screen-reader-only text (`sr-only`) and `aria-label` do not count.
 - tip: `data-tip`, `title`, `data-desc-extra` (the bubble) and an SVG `<title>`.
 
-Rule until F3.6: a datum visible on the old page is visible on the new one; a datum that the old page shows only in a tip may stay in a tip. After F3.6 flip
-`STRICT_VISIBLE_ONLY`: every datum of the old page has to be visible text. Layout (CSS that hides or cuts a text) is not seen here: that is the browser check.
+Rule (strict since F3.6, `STRICT_VISIBLE_ONLY`): every datum of the old page, also one it showed only in a tip, has to be visible text on the new page.
+Layout (CSS that hides or cuts a text) is not seen here: that is the browser check.
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 import unittest
@@ -30,8 +31,8 @@ from tests.test_skillsync_dashboard_renderer_i18n import HEAD, clone, milestone_
 
 SKIP = unittest.skipUnless(NODE_MAJOR >= 18, "set SKILLSYNC_TEST_NODE (or have node on PATH), node >= 18")
 
-# F3.6 (tips, `title` and the glossary leave the page) sets this to True; the rule itself is already tested on an artificial tree (`StrictRule`).
-STRICT_VISIBLE_ONLY = False
+# The page draws no hover tooltips and no glossary: a datum in a tip does not count. The rule itself is tested on an artificial tree (`StrictRule`).
+STRICT_VISIBLE_ONLY = True
 
 # ---------------------------------------------------------------------------------------------- what a page shows
 # Replaces the `dump` of the scenario harness: one line per piece, `V\x01text` (visible) or `T\x01text` (tip). `input.mutate` plants a defect for the
@@ -215,7 +216,13 @@ def _single_origin_consent(item: dict) -> set[str]:
     return {mark for word in (data.get("delivery") or {}).get("words") or [] for mark in MARK.findall(word.get("tip") or "")}
 
 
+def _glossary_example(item: dict) -> set[str]:
+    """The glossary left the page (CORE-2700 W1): its fixed example id „F1.2” is not a datum of the status, so only for an input that does not hold it."""
+    return set() if "F1.2" in json.dumps(item["json"]) else {"F1.2"}
+
+
 ACCEPTED = (
+    ("example id of the removed glossary", _glossary_example),
     ("prototype link replaced by the prototypes tab", _prototype_link),
     ("overrun of the estimate shown in another form", lambda item: _ETA_OVERRUN.get(item["name"].split("|")[0], set())),
     ("silence put out by a live run", lambda item: _SILENCE_PUT_OUT.get(item["name"].split("|")[0], set())),

@@ -28,7 +28,7 @@
   const STEP_KEY = { done: "ui.step.done", active: "ui.step.active", planned: "ui.step.planned", reported: "ui.step.reported" };
   const STATUS_KEY = { draft: "ui.status.draft", approved: "ui.status.approved", in_progress: "ui.status.inProgress", done: "ui.status.done", implemented: "ui.status.implemented" };
   const GATE_KEY = { spec: "gate_go_plan", plan: "gate_go_implement", cp: "gate_cp", ready: "gate_ready" };
-  // The sentence next to a consent that can be given: what happens after it (visible text, not only the tooltip of the button).
+  // The sentence next to a consent that can be given: what happens after it (visible text next to the button).
   const CONSENT_EFFECT_KEY = { spec: "ui.consentEffect.spec", plan: "ui.consentEffect.plan", cp: "ui.consentEffect.cp", ready: "ui.consentEffect.ready" };
   const WAIT_SOURCE_KEY = { silence: "ui.waitSource.silence", checkpoint: "ui.waitSource.checkpoint", plan: "ui.waitSource.plan", spec: "ui.waitSource.spec", prototype: "ui.waitSource.prototype", writing: "ui.waitSource.writing", expert: "ui.waitSource.expert" };
   const LIVE_KEY = { live: "ui.live.live", polling: "ui.live.polling", down: "ui.live.down", connecting: "ui.live.connecting" };
@@ -188,8 +188,8 @@
     "ui.consent.target": "Gałąź docelowa",
     "ui.consent.title": "Potwierdź zgodę: {word}",
     "ui.consent.word": "Słowo",
-    "ui.consentEffect.cp": "Zapisze jednorazową zgodę: sesja wypchnie dokładnie pokazany commit na pokazany cel, bez nowego commita. Przy brudnym drzewie albo innym HEAD zapyta.",
-    "ui.consentEffect.plan": "Zatwierdzi pokazaną wersję planu i zapisze zgodę: sesja może pisać kod, po sprawdzeniu odpowiedzi o wersję, readiness i zgodności sha.",
+    "ui.consentEffect.cp": "Zapisze jednorazową zgodę: sesja wypchnie dokładnie pokazany commit na pokazany cel, bez nowego commita. Przy brudnym drzewie albo innym HEAD zapyta. Gdy padłoby pytanie „dokąd oddać”, odpowiada pokazany cel: sesja nie pyta, linię Oddanie: dopisuje po pushu.",
+    "ui.consentEffect.plan": "Zatwierdzi pokazaną wersję planu i zapisze zgodę: sesja może pisać kod, po sprawdzeniu odpowiedzi o wersję, readiness i zgodności sha. Zgodę daje człowiek, sesja agenta sama nie zatwierdza.",
     "ui.consentEffect.ready": "Zapisze zgodę dla pokazanego commita: po sprawdzeniu, że każdy krok ma [x] i kontrole są PASS, sesja doda komentarz końcowy i przełączy draft PR na ready. Merge i complete PR: agent nigdy bez polecenia właściciela.",
     "ui.consentEffect.spec": "Zatwierdzi pokazaną wersję speca i zapisze zgodę: sesja może planować. Zgodę daje człowiek, sesja agenta sama nie zatwierdza.",
     "ui.consentLine.aria": "Stany zgód",
@@ -266,6 +266,8 @@
     "ui.feedback.target": "Cel: {target}",
     "ui.feedback.title": "Zgłoszenia do warstw",
     "ui.feedback.warning": "Ostrzeżenie: {warning}",
+    "ui.foot.keys": "Klawisze: P postęp · D dokumenty · T motyw",
+    "ui.foot.keysProtos": "Klawisze: P prototypy · D dokumenty · T motyw",
     "ui.foot.project": "projekt: `{path}`",
     "ui.foot.readApprove": "odczyt + zgody",
     "ui.foot.readOnly": "tylko odczyt",
@@ -274,6 +276,7 @@
     "ui.forecast.end": "w tym tempie koniec ok. {from}–{to}",
     "ui.forecast.fewMoments": "zakończone kroki w zbyt mało różnych momentach ({have}, potrzeba co najmniej {need}): kroki zgłoszone jednym checkpointem to jedna obserwacja",
     "ui.forecast.gaps": { "few": "{n} odstępów", "many": "{n} odstępów", "one": "{n} odstępu" },
+    "ui.forecast.how": "Jak liczona jest prognoza",
     "ui.forecast.label": "Prognoza:",
     "ui.forecast.noRunStart": "brak czasu bezwzględnego w checkpoints.md (RUN=)",
     "ui.forecast.notEnough": "za mało danych (zakończone kroki z czasem: {have}, potrzeba co najmniej {need})",
@@ -855,6 +858,7 @@
     "ui.tests.groupError": "Nie udało się pobrać listy testów tej grupy.",
     "ui.tests.groupsNote": "Pokazano {shown} z {total} grup (najpierw nieudane i w toku); liczniki powyżej obejmują wszystkie testy.",
     "ui.tests.interrupted": "przerwany",
+    "ui.tests.levelAbout": "Co znaczą poziomy danych",
     "ui.tests.levelCommand": "polecenie",
     "ui.tests.levelCounts": "liczniki",
     "ui.tests.levelLabel": "poziom danych: {level}",
@@ -1093,10 +1097,10 @@
   }
 
   // ------------------------------------------------------------------ sekcje aktów: readiness, pytania, podkroki
-  // Funkcje modułu wołane z kontekstem egzemplarza (`this` = {h, icon, desc, openDoc, st}); wartości z danych zawsze
+  // Funkcje modułu wołane z kontekstem egzemplarza (`this` = {h, icon, about, openDoc, st}); wartości z danych zawsze
   // przez esc(): tu esc daje tekst węzła (String), bo DOM powstaje z textContent, nie z szablonu HTML.
   const esc = (v) => String(v ?? "");
-  // Tekst bez znaczników Markdown w linii (do dymków i atrybutów); bez `html` (brak formatowania) tekst bez zmian.
+  // Tekst bez znaczników Markdown w linii (do faktów kroku i atrybutów `aria-*`); bez `html` (brak formatowania) tekst bez zmian.
   const plainInline = (text, html) => {
     const t = String(text ?? "");
     if (typeof html !== "string" || !html) return t;
@@ -1107,39 +1111,42 @@
   // Readiness (akt II): brief gotowości z .skillsync/runs/<run>/readiness.md; źródło pliku = readiness.source z JSON.
   // „Brief dla innej wersji planu”: skrócony readiness.planSha nie jest prefiksem pełnego plan.fileSha.
   function readinessTile(d) {
-    const { h, icon, desc, openDoc, tr } = this;
+    const { h, icon, about, openDoc, tr } = this;
     const r = d.readiness || {};
     const [cls, label] = READY_STATE[r.status] || ["is-none", tr("ui.noData")];
     const sha = r.planSha ? String(r.planSha).slice(0, 8) : "";
     const stale = Boolean(r.planSha && d.plan && d.plan.fileSha && !String(d.plan.fileSha).startsWith(String(r.planSha)));
     const facts = [r.date ? h("span", null, esc(r.date)) : null, sha ? h("span", { class: "mono" }, tr("ui.readiness.planSha", { sha: esc(sha) })) : null,
       stale ? h("span", { class: "chip s-warn" }, tr("ui.readiness.otherVersion")) : null].filter(Boolean);
-    const open = r.source ? h("button", { class: "act-doc", type: "button", "data-open-doc": esc(r.source), "data-tip": tr("ui.docs.openTip", { path: esc(r.source) }),
+    const open = r.source ? h("button", { class: "act-doc", type: "button", "data-open-doc": esc(r.source),
       on: { click: () => openDoc(r.source) } }, icon("i-doc"), "readiness.md") : null;
     return h("div", { class: "readiness " + cls },
-      h("span", { class: "stage readiness-chip", ...desc("stage_readiness", r.source || tr("ui.readiness.noFile")) },
+      h("span", { class: "stage readiness-chip" },
         cls === "is-pass" ? icon("i-check") : null, tr("ui.readiness.label", { status: esc(label) })),
       facts.length ? h("span", { class: "readiness-facts" }, facts) : null,
-      open);
+      open,
+      h("small", { class: "note readiness-source" }, r.source ? h("span", { class: "mono" }, esc(r.source)) : tr("ui.readiness.noFile")),
+      about("stage_readiness"));
   }
   // Podkroki Fn.k z czasem (akt III): rozwijana lista; stan rozwinięcia przeżywa odświeżenie (st.substepsOpen).
   function substepsBlock(d) {
-    const { h, desc, st, inl, tr } = this;
+    const { h, about, st, inl, tr } = this;
     const STEP_LABEL = { done: tr("ui.step.done"), active: tr("ui.step.active"), planned: tr("ui.step.planned"), reported: tr("ui.step.reported") };   // the labels in the current language
     const items = d.substeps || [];
     if (!items.length) return null;
     const time = (s) => (s.seconds != null ? fmtDur(s.seconds * 1000) : s.missingData ? tr("ui.noData") : esc(STEP_LABEL[s.state] || s.state));
     const box = h("details", { class: "substeps", open: Boolean(st.substepsOpen) },
-      h("summary", desc("substeps_time"), tr("ui.substeps.title", { n: items.length })),
+      h("summary", null, tr("ui.substeps.title", { n: items.length })),
       h("ul", { class: "sub-list" }, items.map((s) => h("li", { class: s.missingData ? "is-nodata" : "" },
-        h("span", { class: "mono q-id" }, esc(s.id)), inl("tt", esc(s.title), s.titleHtml), h("span", { class: "mono sub-t" }, time(s))))));
+        h("span", { class: "mono q-id" }, esc(s.id)), inl("tt", esc(s.title), s.titleHtml), h("span", { class: "mono sub-t" }, time(s))))),
+      about("substeps_time"));
     box.addEventListener("toggle", () => { st.substepsOpen = box.hasAttribute("open"); });
     return box;
   }
 
-  // Czas pracy i czekania na człowieka (akt III): sumy na fazę i na przebieg, dymek z oknami czekania; nieznane to „brak danych”.
+  // Czas pracy i czekania na człowieka (akt III): sumy na fazę i na przebieg, pod nimi lista okien czekania; nieznane to „brak danych”.
   function timingBlock(d) {
-    const { h, desc, st, tr } = this;
+    const { h, about, st, tr } = this;
     const t = d.timing;
     const list = (v) => (Array.isArray(v) ? v : []);
     if (!t || typeof t !== "object" || !t.available || !(list(t.stages).length || list(t.windows).length)) return null;
@@ -1149,7 +1156,7 @@
     const windowLine = (w) => esc(w.what) + ": " + clock(w.startedAt)
       + (w.unknown ? " " + tr("ui.timing.windowUnknown")
         : "–" + clock(w.endedAt) + ", " + dur(w.seconds) + ", " + tr(w.source === "approval" ? "ui.timing.toApproval" : "ui.timing.toNextCheckpoint"));
-    const tip = list(t.windows).length ? list(t.windows).map(windowLine).join("\n") : tr("ui.timing.noWindows");
+    const windows = list(t.windows).length ? list(t.windows).map(windowLine) : [tr("ui.timing.noWindows")];
     const totals = t.totals || {};
     const rows = list(t.stages).map((s) => h("li", { class: s.complete ? "" : "is-nodata" },
       h("span", { class: "mono q-id" }, esc(s.phase)),
@@ -1160,8 +1167,10 @@
       h("span", { class: "tt" }, totals.unknownWindows ? tr("ui.timing.totalUnknown", { n: totals.unknownWindows }) : tr("ui.timing.total")),
       h("span", { class: "mono sub-t" }, part(totals.workSeconds, totals.waitSeconds, totals.unknownWindows > 0) + (totals.complete ? "" : " " + tr("ui.timing.incomplete")))));
     const box = h("details", { class: "timing-box", open: Boolean(st.timingOpen) },
-      h("summary", desc("timing_time", tip), tr("ui.timing.title")),
-      h("ul", { class: "timing-list" }, rows));
+      h("summary", null, tr("ui.timing.title")),
+      h("ul", { class: "timing-list" }, rows),
+      h("ul", { class: "note timing-windows" }, windows.map((line) => h("li", null, line))),
+      about("timing_time"));
     box.addEventListener("toggle", () => { st.timingOpen = box.hasAttribute("open"); });
     return box;
   }
@@ -1229,19 +1238,22 @@
     const noConnection = () => { const v = hostText((t) => t.noConnection, undefined); return typeof v === "string" ? v : tr("ui.noConnection"); };
     // Czy ten host może dawać zgody: domyślnie approvals.here z JSON-a (/api/status); host bez tego pola (webview) podaje canApprove.
     const canApprove = (d) => (typeof deps.canApprove === "function" ? Boolean(deps.canApprove(d)) : Boolean(d.approvals && d.approvals.here));
-    const viewport = typeof deps.viewport === "function" ? deps.viewport
-      : () => { const v = doc.defaultView; return v ? { width: v.innerWidth, height: v.innerHeight } : { width: 1024, height: 768 }; };
 
     const st = {
       data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
       sideSig: null, sideFocus: null, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
-      testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", descFor: null, descPinned: false, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
+      testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
     };
     // The keyboard focus of a part that is rebuilt (an update of the status, the tick of the clock): the control that had it, known by what it does (not by its
     // classes, which follow the state), gets it back. `focusin`/`focusout` of the part say who holds it; a control that is gone or disabled takes nothing.
     const KEPT_ATTRS = ["data-step", "data-test-step", "data-phase-toggle", "data-gate", "data-approve", "data-wait-doc", "data-wait-expert", "data-notice-close",
-      "data-open-doc", "data-agents-toggle", "data-session", "data-desc", "data-doc", "data-anchor", "data-ms-ref", "href"];
-    const keptKey = (el) => (el && typeof el.getAttribute === "function" ? JSON.stringify([el.localName].concat(KEPT_ATTRS.map((name) => el.getAttribute(name)))) : null);
+      "data-open-doc", "data-agents-toggle", "data-session", "data-about", "data-doc", "data-anchor", "data-ms-ref", "href"];
+    // The summary of a folded description is known by the description it folds.
+    const keptKey = (el) => {
+      if (!el || typeof el.getAttribute !== "function") return null;
+      const fold = el.localName === "summary" && el.parentNode && el.parentNode.getAttribute("data-about");
+      return JSON.stringify([el.localName, fold || null].concat(KEPT_ATTRS.map((name) => el.getAttribute(name))));
+    };
     function keepFocus(node) {
       let held = null;
       node.addEventListener("focusin", (e) => { held = keptKey(e.target); });
@@ -1308,15 +1320,21 @@
       if (s < 3600) return tr("ui.ago.min", { n: Math.floor(s / 60) });
       return new Date(iso).toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit" });
     };
-    // Dymek z descriptions.json: klucz + opcjonalny dopisek; bez klucza tylko krótki dymek CSS (data-tip).
-    function desc(key, extra) {
-      if (!key) return extra ? { "data-tip": extra } : {};
-      return { "data-desc": key, "data-desc-extra": extra || null, tabindex: "0", "aria-describedby": "descTip" };
+    // Opis z descriptions.json jako zwinięty blok: tytuł w nagłówku, treść po kliknięciu. Bez opisu (host bez `setDescriptions`) nic. Nic na stronie
+    // nie zależy od najechania myszą: informacje potrzebne do decyzji stoją jako zwykły tekst, a opisy tutaj.
+    function about(key) {
+      const item = (st.desc || {})[key];
+      if (!item || typeof item !== "object" || !item.text) return null;
+      const box = h("details", { class: "about", "data-about": key, open: Boolean(st.aboutOpen[key]) }, h("summary", null, item.title), h("p", null, item.text));
+      box.addEventListener("toggle", () => { st.aboutOpen[key] = box.hasAttribute("open"); });
+      return box;
     }
+    // A muted line of explanation beside the thing it explains.
+    const noteLine = (cls, ...kids) => h("small", { class: cls ? "note " + cls : "note" }, ...kids);
     // Kontekst sekcji modułu (readinessTile, substepsBlock, timingBlock); openDoc to deklaracja funkcji niżej (hoisting).
     // Formatowanie w linii (pogrubienie, kursywa, kod, bezpieczny link): serwer dodaje `<pole>Html` obok tekstu (`titleHtml`, `whatHtml`, `textHtml`),
     // gdy tekst ma formatowanie; HTML wstawia wyłącznie host przez `deps.mountHtml`. Bez pola albo bez `mountHtml` zostaje zwykły tekst.
-    // Dymki, `title` i `aria-*` zawsze czysty tekst: `plain` zdejmuje znaczniki (tylko gdy serwer oznaczył tekst jako sformatowany).
+    // Fakty kroku i `aria-*` zawsze czysty tekst: `plain` zdejmuje znaczniki (tylko gdy serwer oznaczył tekst jako sformatowany).
     const inl = (cls, text, html) => {
       if (typeof html === "string" && html && typeof deps.mountHtml === "function") {
         const node = h("span", { class: cls });
@@ -1325,7 +1343,7 @@
       }
       return h("span", { class: cls }, text);
     };
-    const kit = { h, icon, desc, openDoc: (path) => openDoc(path), st, inl, plain: plainInline, tr };
+    const kit = { h, icon, about, openDoc: (path) => openDoc(path), st, inl, plain: plainInline, tr };
     // Odnośnik zewnętrzny: host może przejąć otwarcie (webview), strona zostawia zwykłe <a target=_blank>.
     const linkClick = (kind, id, url) => (e) => {
       if (typeof actions.openLink === "function" && actions.openLink(kind, id, url) === true) e.preventDefault();
@@ -1349,22 +1367,24 @@
     ui.title = h("h1", { id: "title" }, tr("ui.title.loading"));
     // the heading says "loading" (built-in Polish) until the first status; that status brings the language, so there is nothing to relabel here
     ui.meta = h("div", { class: "meta", id: "meta" });
-    ui.live = h("span", { id: "live", class: "live is-connecting", role: "status", "aria-live": "polite", "data-tip": liveTip("connecting") },
+    ui.live = h("span", { id: "live", class: "live is-connecting", role: "status", "aria-live": "polite" },
       h("span", { class: "live-dot" }), ui.liveText = h("span", { class: "live-text" }, liveText("connecting")));
+    // What the state of the channel means, as a line of the footer (the node stays through the redraws of the footer).
+    ui.liveNote = h("span", { id: "liveNote" }, liveTip("connecting"));
     st.liveMode = "connecting";
     relabelers.push(() => setLive(st.liveMode));
     if (theme) {
-      ui.themeBtn = h("button", { id: "themeBtn", class: "btn theme-btn", type: "button", "aria-label": tr("ui.theme.aria"),
-        "data-tip": tr("ui.theme.tip"), on: { click: toggleTheme } },
+      ui.themeBtn = h("button", { id: "themeBtn", class: "btn theme-btn", type: "button", "aria-label": tr("ui.theme.aria"), "aria-keyshortcuts": "T",
+        on: { click: toggleTheme } },
         icon("i-moon", "ic i-moon"), icon("i-sun", "ic i-sun"));
-      labelAttr(ui.themeBtn, "aria-label", "ui.theme.aria"); labelAttr(ui.themeBtn, "data-tip", "ui.theme.tip");
+      labelAttr(ui.themeBtn, "aria-label", "ui.theme.aria");
     }
     ui.planBtnText = h("span", { id: "planBtnText" }, tr("ui.plan.btn"));
     ui.planAuto = h("span", { id: "planAuto", class: "chip plan-auto", hidden: true,
       "aria-label": tr("ui.plan.autoAria") }, labelNode("ui.plan.autoBadge"));
     labelAttr(ui.planAuto, "aria-label", "ui.plan.autoAria");
     ui.planBtn = h("button", { id: "planBtn", class: "btn", "aria-haspopup": "listbox", "aria-expanded": "false",
-      "data-tip": tr("ui.plan.pickTip"), on: { click: (e) => { e.stopPropagation(); toggleMenu(); } } },
+      on: { click: (e) => { e.stopPropagation(); toggleMenu(); } } },
       svg("svg", { class: "ic" }, svg("use", { href: "#i-plan" })), ui.planBtnText, ui.planAuto, svg("svg", { class: "ic chev" }, svg("use", { href: "#i-chev" })));
     ui.planMenu = h("ul", { id: "planMenu", class: "menu", role: "listbox", hidden: true });
     // The account of the session (`deps.session`) and what it means for the consents; both stay hidden for a host without sessions.
@@ -1386,29 +1406,24 @@
     ui.sidePlans = h("ul", { class: "side-plans", id: "sidePlans", "aria-labelledby": "sidePlansTitle", hidden: true,
       on: { focusin: (e) => { st.sideFocus = e.target && typeof e.target.getAttribute === "function" ? e.target.getAttribute("data-side-plan") : null; }, focusout: () => { st.sideFocus = null; } } });
     ui["tab-progress"] = h("button", { role: "tab", id: "tab-progress", "aria-controls": "view-progress", "aria-selected": "true",
-      "data-tip": tr("ui.tab.progressTip"), on: { click: () => setView("progress") } },
+      "aria-keyshortcuts": "P", on: { click: () => setView("progress") } },
       svg("svg", { class: "ic" }, svg("use", { href: "#i-run" })), labelNode("ui.tab.progress"));
-    labelAttr(ui["tab-progress"], "data-tip", "ui.tab.progressTip");
     ui["tab-docs"] = h("button", { role: "tab", id: "tab-docs", "aria-controls": "view-docs", "aria-selected": "false",
-      "data-tip": tr("ui.tab.docsTip"), on: { click: () => setView("docs") } },
+      "aria-keyshortcuts": "D", on: { click: () => setView("docs") } },
       svg("svg", { class: "ic" }, svg("use", { href: "#i-doc" })), labelNode("ui.tab.docs", " "), ui.docCount);
-    labelAttr(ui["tab-docs"], "data-tip", "ui.tab.docsTip");
     ui.tCount = h("span", { class: "count", id: "tCount" });
     ui["tab-tests"] = h("button", { role: "tab", id: "tab-tests", "aria-controls": "view-tests", "aria-selected": "false", hidden: true,
-      "data-tip": tr("ui.tab.testsTip"), on: { click: () => setView("tests") } },
+      on: { click: () => setView("tests") } },
       svg("svg", { class: "ic" }, svg("use", { href: "#i-flask" })), labelNode("ui.tab.tests", " "), ui.tCount);
-    labelAttr(ui["tab-tests"], "data-tip", "ui.tab.testsTip");
     ui.tests = h("div", { class: "tests-view", id: "testsView" });
     ui.qCount = h("span", { class: "count", id: "qCount" });
     ui["tab-questions"] = h("button", { role: "tab", id: "tab-questions", "aria-controls": "view-questions", "aria-selected": "false", hidden: true,
-      "data-tip": tr("ui.tab.questionsTip"), on: { click: () => setView("questions") } },
+      on: { click: () => setView("questions") } },
       svg("svg", { class: "ic" }, svg("use", { href: "#i-bell" })), labelNode("ui.tab.questions", " "), ui.qCount);
-    labelAttr(ui["tab-questions"], "data-tip", "ui.tab.questionsTip");
     // „Wynik” is a folded section of the right panel; the fold and its summary stay, only the content is drawn again.
     ui.result = h("section", { class: "result-box", id: "resultBox", "aria-labelledby": "resultTitle", hidden: true, on: { click: mdClick } });
     ui.resultFold = h("details", { class: "fold result-fold", id: "resultFold", hidden: true },
-      h("summary", desc("legend_result"), h("h2", { id: "resultTitle" }, icon("i-flag"), labelNode("ui.result.title"))), ui.result);
-    ui.glossary = h("div", { class: "glossary-box", id: "glossaryBox" });
+      h("summary", null, h("h2", { id: "resultTitle" }, icon("i-flag"), labelNode("ui.result.title"))), ui.result);
     ui.fbCount = h("span", { class: "fb-count" });
     ui.fbList = h("div", { class: "fb-list" });
     ui.fbResult = h("div", { class: "fb-result", role: "status", "aria-live": "polite" });
@@ -1438,13 +1453,13 @@
     relabelers.push(() => { if (ui.docEmpty.parentNode === ui.docView) ui.docEmpty.textContent = docEmptyText(); });
     ui.docView = h("article", { class: "doc-view", id: "docView", "aria-live": "polite", on: { click: mdClick } }, ui.docEmpty);
     ui["view-progress"] = h("section", { id: "view-progress", role: "tabpanel", "aria-labelledby": "tab-progress" },
-      ui.msWarn, ui.stagebar, ui.consentLine, ui.acts, ui.phases, ui.glossary);
+      ui.msWarn, ui.stagebar, ui.consentLine, ui.acts, ui.phases);
     // Prawy panel należy do widoku Postęp: w pozostałych widokach jest ukryty, a `.layout` dostaje `no-panel` (patrz setView).
     ui.panel = h("aside", { class: "layout-panel", id: "layoutPanel", "aria-label": tr("ui.panel.aria") },
       ui.stepDetail,
       h("section", { class: "feed-box", "aria-labelledby": "feedTitle" },
-        h("h2", { id: "feedTitle", "data-desc": "checkpoints", tabindex: "0" }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flag" })), labelNode("ui.feed.title")),
-        ui.parseWarn, ui.feed),
+        h("h2", { id: "feedTitle" }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flag" })), labelNode("ui.feed.title")),
+        ui.feedAbout = h("div", { class: "feed-about" }), ui.parseWarn, ui.feed),
       ui.agentsBox, ui.resultFold);
     labelAttr(ui.panel, "aria-label", "ui.panel.aria");
     ui["view-tests"] = h("section", { id: "view-tests", role: "tabpanel", "aria-labelledby": "tab-tests", hidden: true }, ui.tests);
@@ -1453,10 +1468,10 @@
     ui.qRealize = h("div", { class: "q-block", id: "qRealize" });
     ui.qRealizeGroup = h("section", { class: "q-group", "data-group": "realize" }, ui.qRealize);
     ui.qExpertGroup = h("section", { class: "q-group", "data-group": "expert" }, ui.qExpertHead = h("h2", { class: "q-group-title" }), ui.qItems);
+    ui.qSummary = h("p", { class: "note q-summary", id: "qSummary" });
     ui["view-questions"] = h("section", { id: "view-questions", role: "tabpanel", "aria-labelledby": "tab-questions", hidden: true },
-      ui.qRealizeGroup, ui.qExpertGroup);
+      ui.qSummary, ui.qRealizeGroup, ui.qExpertGroup);
     ui.foot = h("footer", { class: "foot", id: "foot" });
-    ui.descTip = h("div", { id: "descTip", class: "desc-tip", role: "tooltip", hidden: true });
     const keep = {};
     for (const [name, node] of [["attention", ui.attnItems], ["consents", ui.consentLine], ["phases", ui.phases], ["detail", ui.stepDetail], ["agents", ui.agentsBox], ["result", ui.result], ["account", ui.account], ["sessionBar", ui.sessionBar]]) keep[name] = keepFocus(node);
     ui.attnItems.addEventListener("keydown", noRepeat);
@@ -1469,9 +1484,9 @@
       ? deps.scroll.toTop : null;
     const toTop = { shown: false, y: 0, viewport: 0, failed: false, focused: false, unsub: null };
     const TO_TOP_SHOW = 0.75, TO_TOP_HIDE = 0.5;   // ułamki wysokości okna: pokaż powyżej, schowaj poniżej
-    ui.toTop = toTopHook ? h("button", { type: "button", id: "toTop", class: "to-top", hidden: true, "aria-label": tr("ui.toTop.aria"), "data-tip": tr("ui.toTop.tip"),
+    ui.toTop = toTopHook ? h("button", { type: "button", id: "toTop", class: "to-top", hidden: true, "aria-label": tr("ui.toTop.aria"),
       on: { click: () => toTopClick(), focus: () => { toTop.focused = true; }, blur: () => { toTop.focused = false; } } }, icon("i-up")) : null;
-    if (ui.toTop) { labelAttr(ui.toTop, "aria-label", "ui.toTop.aria"); labelAttr(ui.toTop, "data-tip", "ui.toTop.tip"); }
+    if (ui.toTop) labelAttr(ui.toTop, "aria-label", "ui.toTop.aria");
     if (toTopHook) root.classList.add("has-to-top");   // CSS: zapas pod dokumentem tylko, gdy przycisk jest możliwy
     function toTopSync() {
       if (!ui.toTop) return;
@@ -1495,8 +1510,7 @@
       });
     }
 
-    // Wrapper z container-type: układ zależy od szerokości kolumny hosta (app.css, @container), nie okna. Dymek zostaje poza nim
-    // (inline-size containment tworzy blok zawierający dla position: fixed).
+    // Wrapper z container-type: układ zależy od szerokości kolumny hosta (app.css, @container), nie okna.
     ui.tabs = h("div", { class: "tabs", role: "tablist", "aria-label": tr("ui.tabs.aria"), on: { keydown: tabKey } }, ui["tab-progress"], ui["tab-docs"], ui["tab-tests"], ui["tab-questions"]);
     ui.side = h("nav", { class: "side", "aria-label": tr("ui.side.aria") }, ui.tabs, ui.sideGroup, ui.sidePlans);
     ui.main = h("main", { class: "layout-main" }, ui.waitBanner, ui["view-progress"], ui["view-docs"], ui["view-tests"], ui["view-questions"]);
@@ -1509,48 +1523,18 @@
       ui.sessionBar,
       ui.layout,
       ui.foot));
-    root.appendChild(ui.descTip);
     labelAttr(ui.tabs, "aria-label", "ui.tabs.aria");
     labelAttr(ui.side, "aria-label", "ui.side.aria");
     if (ui.toTop) root.appendChild(ui.toTop);   // poza .dash-wrap: containment tworzy blok zawierający dla position: fixed
 
-    // ---------------------------------------------------------------- dymki opisów (descriptions.json)
-    function showDesc(el) {
-      const tipEl = ui.descTip;
-      const item = (st.desc || {})[el.getAttribute("data-desc")];
-      const extra = el.getAttribute("data-desc-extra");
-      if (!item && !extra) return hideDesc();
-      fill(tipEl, item ? [h("strong", null, item.title), h("span", null, item.text)] : null, extra ? h("em", null, extra) : null);
-      tipEl.hidden = false;
-      const vp = viewport();
-      const r = el.getBoundingClientRect(), w = Math.min(380, vp.width - 32);
-      tipEl.style.width = w + "px";
-      const left = Math.max(16, Math.min(r.left, vp.width - w - 16));
-      const below = r.bottom + 8 + tipEl.offsetHeight < vp.height;
-      tipEl.style.left = left + "px";
-      tipEl.style.top = (below ? r.bottom + 8 : Math.max(8, r.top - tipEl.offsetHeight - 8)) + "px";
-      st.descFor = el;
-    }
-    function hideDesc() { ui.descTip.hidden = true; st.descFor = null; st.descPinned = false; }
-    const descOf = (e) => (e.target && typeof e.target.closest === "function" ? e.target.closest("[data-desc]") : null);
     const rootListeners = {
-      mouseover: (e) => { const el = descOf(e); if (el && !st.descPinned) showDesc(el); },
-      mouseout: (e) => { const el = descOf(e); if (el && !st.descPinned && !el.contains(e.relatedTarget)) hideDesc(); },
       focusin: (e) => {
-        const el = descOf(e);
-        if (el) showDesc(el);
         // which control of the commits panel holds the focus (render() rebuilds the header and restores it)
         const t = e.target;
         st.focusKey = t && t.id === "commitsBtn" ? "btn" : t && typeof t.getAttribute === "function" && /\bcommits-close\b/.test(t.getAttribute("class") || "") ? "close" : null;
         st.protoFocus = protoFocusKey(t);
       },
-      focusout: (e) => { st.protoFocus = null; if (descOf(e) && !st.descPinned) hideDesc(); },
-      pointerup: (e) => { // dotyk: stuknięcie otwiera i zamyka
-        if (e.pointerType !== "touch") return;
-        const el = descOf(e);
-        if (el && st.descFor === el && st.descPinned) return hideDesc();
-        if (el) { showDesc(el); st.descPinned = true; } else if (st.descPinned) hideDesc();
-      },
+      focusout: () => { st.protoFocus = null; },
       click: (e) => {
         toggleMenu(false);
         const inside = e && e.target && typeof e.target.closest === "function" && e.target.closest("#commitsPanel");
@@ -1586,43 +1570,45 @@
       const run = d.run || {};
       const meta = [];
       ui.elapsed = null; ui.ago = null;
-      if (run.id) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.runIdTip", { id: run.id }) }, icon("i-flag"), mono(run.id)));
+      if (run.id) meta.push(h("span", { class: "m" }, icon("i-flag"), mono(run.id)));
       if (plan) {
-        meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.planStatusTip") }, statusChip(plan.status)));
+        meta.push(h("span", { class: "m" }, statusChip(plan.status)));
         const msLink = planMilestoneLink(d, plan);   // CORE-2100: the package of the plan, next to its status
         if (msLink) meta.push(h("span", { class: "m" }, msLink));
       }
-      else if (specAct) meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.specNoPlanTip") }, statusChip(d.spec.status)));
+      else if (specAct) meta.push(h("span", { class: "m" }, noteLine("", tr("ui.meta.specNoPlanTip")), statusChip(d.spec.status)));
       if (run.startIso) {
         ui.elapsed = h("span", { class: "mono", id: "elapsed" }, fmtDur(now() - Date.parse(run.startIso)));
-        meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.runStartTip", { time: fmtTimeL(run.startIso) }) }, icon("i-clock"), ui.elapsed));
+        meta.push(h("span", { class: "m" }, icon("i-clock"), ui.elapsed));
       }
       ui.ago = h("span", { id: "ago", "data-iso": d.lastUpdate || "" }, fmtAgo(d.lastUpdate));
-      meta.push(h("span", { class: "m", "data-tip": tr("ui.meta.lastChangeTip") }, icon("i-sync"), ui.ago));
+      meta.push(h("span", { class: "m" }, icon("i-sync"), ui.ago));
       {   // the panel stays open only while there is a list to show (a push that empties it must not leave a flag that reopens it later)
         const dl = d.delivery || {};
         if (!(d.git && d.git.branch && typeof dl.ahead === "number" && dl.ahead > 0 && Array.isArray(dl.commits) && dl.commits.length)) st.commitsOpen = false;
       }
-      // Katalog roboczy (project.worktree): chip bez akcji; brak pola, `null` i nieznany `kind` = bez chipu. Pełne ścieżki w dymku (data-desc-extra).
+      // Katalog roboczy (project.worktree): chip bez akcji; brak pola, `null` i nieznany `kind` = bez chipu. Pełne ścieżki w stopce.
+      const workdirPaths = [];
       const pushWorkdir = () => {
         const wt = d.project && d.project.worktree;
         if (!wt || typeof wt !== "object" || (wt.kind !== "worktree" && wt.kind !== "main")) return;
         const label = wt.kind === "worktree" ? (typeof wt.name === "string" && wt.name ? tr("ui.workdir.worktreeNamed", { name: wt.name }) : tr("ui.workdir.worktree")) : tr("ui.workdir.main");
-        const paths = [];
-        if (typeof wt.path === "string" && wt.path) paths.push(wt.path);
-        if (wt.kind === "worktree" && typeof wt.mainPath === "string" && wt.mainPath) paths.push(tr("ui.workdir.mainPath", { path: wt.mainPath }));
+        if (typeof wt.path === "string" && wt.path) workdirPaths.push(wt.path);
+        if (wt.kind === "worktree" && typeof wt.mainPath === "string" && wt.mainPath) workdirPaths.push(tr("ui.workdir.mainPath", { path: wt.mainPath }));
         meta.push(h("span", { class: "m" }, icon("i-folder"),
-          h("span", Object.assign({ class: "chip s-planned workdir" }, desc("workdir_chip", paths.join("\n") || null)), h("span", { class: "workdir-name" }, label))));
+          h("span", { class: "chip s-planned workdir" }, h("span", { class: "workdir-name" }, label))));
       };
       if (d.git && d.git.branch) {
         const g = d.git;
         const host = g.remote ? ({ azure: "Azure DevOps", github: "GitHub", gitlab: "GitLab" }[g.remote.host] || String(g.remote.host || "")) : "";
         const name = `${g.branch}${g.head ? " @ " + String(g.head).slice(0, 7) : ""}`;
-        const branch = g.branchUrl && g.branchPushed
-          ? h("a", { class: "mono git-link", href: safeUrl(g.branchUrl), target: "_blank", rel: "noopener", "data-tip": tr("ui.git.openBranch", { host }),
+        const linked = g.branchUrl && g.branchPushed;
+        const branch = linked
+          ? h("a", { class: "mono git-link", href: safeUrl(g.branchUrl), target: "_blank", rel: "noopener", "aria-label": tr("ui.git.openBranch", { host }) + ": " + name,
             on: { click: linkClick("branch", g.branch, g.branchUrl) } }, name)
-          : h("span", { class: "mono", "data-tip": g.branchUrl ? tr("ui.git.localOnlyTip") : tr("ui.git.headTip") }, name);
-        meta.push(h("span", { class: "m" }, icon("i-branch"), branch));
+          : h("span", { class: "mono" }, name);
+        meta.push(h("span", { class: "m" }, icon("i-branch"), branch,
+          linked ? (host ? noteLine("git-host", host) : null) : g.branchUrl ? noteLine("git-local", tr("ui.git.localOnlyTip")) : null));
         pushWorkdir();
         // `git.branchPushed` = origin/<gałąź> istnieje; liczba commitów przed origin to `delivery.ahead` (null = nieznana, 0 = nic do wypchnięcia: bez znacznika).
         const dv = d.delivery || {};
@@ -1637,20 +1623,20 @@
           // `delivery.commits` (opcjonalne): plakietka staje się przyciskiem, panel pokazuje listę; tematy tylko jako tekst (gniazdo odczytu bez logowania)
           const list = Array.isArray(dv.commits) ? dv.commits.filter((c) => c && typeof c === "object") : [];
           if (!list.length) st.commitsOpen = false;   // no list: nothing to keep open when it comes back
-          if (!list.length) meta.push(h("span", { class: "m" }, h("span", { class: cls, "data-tip": tip }, label)));
+          if (!list.length) meta.push(h("span", { class: "m" }, h("span", { class: cls }, label), noteLine("ahead-note", tip)));
           else {
             const open = st.commitsOpen === true;
             const more = typeof dv.commitsMore === "number" && dv.commitsMore > 0 ? Math.floor(dv.commitsMore) : 0;
-            const btn = h("button", { type: "button", id: "commitsBtn", class: `${cls} ahead-btn`, "data-tip": tip, "aria-expanded": String(open), "aria-controls": "commitsPanel",
+            const btn = h("button", { type: "button", id: "commitsBtn", class: `${cls} ahead-btn`, "aria-expanded": String(open), "aria-controls": "commitsPanel",
               on: { click: (e) => { e.stopPropagation(); setCommits(!st.commitsOpen); const b = root.querySelector("#commitsBtn"); if (b && typeof b.focus === "function") b.focus({ preventScroll: true }); } } }, label);
             const panel = h("div", { id: "commitsPanel", class: "commits-panel", role: "region", "aria-labelledby": "commitsTitle", hidden: !open },
               h("div", { class: "commits-head" },
                 h("strong", { id: "commitsTitle" }, tr("ui.commits.title", { n: ahead }), g.branch ? " · " : "", g.branch ? h("span", { class: "mono" }, g.branch) : null),
-                h("button", { type: "button", class: "commits-close", "aria-label": tr("ui.commits.closeAria"), "data-tip": tr("ui.commits.closeTip"), on: { click: (e) => { e.stopPropagation(); setCommits(false); const b = root.querySelector("#commitsBtn"); if (b && typeof b.focus === "function") b.focus(); } } }, "×")),
+                h("button", { type: "button", class: "commits-close", "aria-label": tr("ui.commits.closeAria"), "aria-keyshortcuts": "Escape", on: { click: (e) => { e.stopPropagation(); setCommits(false); const b = root.querySelector("#commitsBtn"); if (b && typeof b.focus === "function") b.focus(); } } }, "×")),
               h("ul", { class: "commits-list" }, list.map((c) => h("li", null, h("span", { class: "mono commit-sha" }, String(c.sha == null ? "" : c.sha)),
                 h("span", { class: "commit-subject" }, String(c.subject == null ? "" : c.subject))))),
               h("p", { class: "commits-more" }, more ? tr("ui.commits.shown", { more }, list.length) : tr("ui.commits.all", { n: list.length })));
-            meta.push(h("span", { class: "m commits-wrap" }, btn, panel));
+            meta.push(h("span", { class: "m commits-wrap" }, btn, panel), h("span", { class: "m" }, noteLine("ahead-note", tip)));
           }
         }
       } else pushWorkdir();
@@ -1661,8 +1647,9 @@
           const base = typeof dv.base === "string" && dv.base ? dv.base : "";
           const label = invalid ? tr("ui.delivery.invalid") : base ? tr("ui.delivery.labelBase", { mode: dv.mode, base }) : tr("ui.delivery.label", { mode: dv.mode });
           const src = dv.source === "default" ? tr("ui.delivery.srcDefault") : tr("ui.delivery.srcManifest");
-          const tip = invalid ? tr("ui.delivery.tipInvalid") : tr("ui.delivery.tip", { mode: dv.mode, base: base || tr("ui.delivery.noBase"), source: src });
-          meta.push(h("span", { class: "m" }, h("span", { class: `chip ${invalid ? "s-warn" : "s-planned"} delivery-mode`, "data-delivery": invalid ? "invalid" : dv.mode, "data-tip": tip }, label)));
+          const detail = invalid ? tr("ui.delivery.tipInvalid") : tr("ui.delivery.tip", { mode: dv.mode, base: base || tr("ui.delivery.noBase"), source: src });
+          meta.push(h("span", { class: "m" }, h("span", { class: `chip ${invalid ? "s-warn" : "s-planned"} delivery-mode`, "data-delivery": invalid ? "invalid" : dv.mode }, label),
+            noteLine("delivery-note", detail)));
           // którą zgodą oddaje się pracę w tym trybie; tylko dla hosta z sesjami (strona, która może zatwierdzać)
           const word = invalid || !sessionInfo() ? "" : dv.mode === "direct" ? "CP" : dv.mode === "pr" ? "READY" : "";
           if (word) meta.push(h("span", { class: "m" }, h("span", { class: "chip s-planned delivery-word", "data-delivery-word": word }, tr("ui.delivery.word", { word }))));
@@ -1670,7 +1657,7 @@
       }
       if (plan && plan.pr) {
         meta.push(h("span", { class: "m" }, h("a", { class: "chip s-active git-link", href: safeUrl(plan.pr.url), target: "_blank", rel: "noopener",
-          "data-tip": tr("ui.pr.tip"), on: { click: linkClick("pr", plan.pr.number, plan.pr.url) } }, `PR #${plan.pr.number}`)));
+          on: { click: linkClick("pr", plan.pr.number, plan.pr.url) } }, `PR #${plan.pr.number}`)));
       }
       const focusKept = st.commitsOpen ? st.focusKey : null;
       const listTop = st.commitsOpen && ui.meta.querySelector ? (ui.meta.querySelector("#commitsPanel") || {}).scrollTop : 0;
@@ -1685,9 +1672,6 @@
         : specAct ? tr("ui.plan.specAct", { name: baseName(d.spec.path).replace(/\.md$/, "") }) : runAct ? tr("ui.plan.runAct") : tr("ui.plan.btn");
       const autoPick = Boolean(plan && d.planAuto === true);
       ui.planAuto.hidden = !autoPick;
-      ui.planBtn.setAttribute("data-tip", plan
-        ? tr(autoPick ? "ui.plan.pathAuto" : "ui.plan.pathManual", { path: plan.path })
-        : tr("ui.plan.pickTip"));
       renderPlanMenu();
       renderSidePlans(d);
       renderActs(d);
@@ -1699,15 +1683,24 @@
       renderDocList(d);
       renderResult(d);
       renderFeedback(d);
-      renderGlossary();
       renderQuestionsTab(d);
       renderTestsTab(d);
       const app = d.app || {}, project = d.project || {};
+      const protos = Boolean(ui["tab-prototypes"] && !ui["tab-prototypes"].hidden);
+      // The footer: the facts about the page, the run, the plan and the directory, the meaning of the live state and the keys of the page.
       fill(ui.foot,
         h("span", null, `dashboard ${app.version ?? ""}`),
         h("span", null, trRich("ui.foot.project", { path: project.path })),
         h("span", null, tr("ui.foot.status", { mode: tr(d.approvals && d.approvals.enabled && canApprove(d) && !isViewer(d) && !sessionBlock() ? "ui.foot.readApprove" : "ui.foot.readOnly"),
-          time: new Date(d.generatedAt).toLocaleTimeString(L.locale) })));
+          time: new Date(d.generatedAt).toLocaleTimeString(L.locale) })),
+        plan ? h("span", { "data-plan-path": plan.path }, tr(autoPick ? "ui.plan.pathAuto" : "ui.plan.pathManual", { path: plan.path })) : null,
+        run.id ? h("span", null, tr("ui.meta.runIdTip", { id: run.id })) : null,
+        run.startIso ? h("span", null, tr("ui.meta.runStartTip", { time: fmtTimeL(run.startIso) })) : null,
+        d.lastUpdate ? h("span", null, tr("ui.meta.lastChangeTip") + ": " + fmtTimeL(d.lastUpdate)) : null,
+        workdirPaths.length ? h("span", { class: "foot-workdir" }, workdirPaths.join(" · ")) : null,
+        ui.meta.querySelector && ui.meta.querySelector(".workdir") ? about("workdir_chip") : null,
+        ui.liveNote,
+        h("span", null, tr(protos ? "ui.foot.keysProtos" : "ui.foot.keys")));
     }
 
     // ---------------------------------------------------------------- etapy (pasek, listy kontrolne) i wiersz postępu
@@ -1739,16 +1732,16 @@
           meter = h("span", { class: "bar thin stage-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(planned), "aria-valuenow": String(Math.min(done, planned)),
             "aria-label": tr("ui.screens.protoTip", { label }) }, fillEl);
         }
-        screens = h("span", { class: "stage-screens", "data-screens": "", title: eta || null }, meter, h("span", { class: "stage-screens-txt" }, label));
+        screens = h("span", { class: "stage-screens", "data-screens": "" }, meter, h("span", { class: "stage-screens-txt" }, label), eta ? noteLine("stage-eta", eta) : null);
       }
       const quiet = isActive ? quietMinutes(d) : 0;
-      const baseTip = isActive ? (quiet ? tr(since ? "ui.stage.quietTipSince" : "ui.stage.quietTip", { n: quiet, since }) : tr("ui.stage.activeSince", { since: since || "—" })) + (s.tip ? " · " + s.tip : "") : s.tip;
-      const tip = roundText ? (baseTip ? baseTip + " · " : "") + roundText : baseTip;
+      const detail = isActive ? (quiet ? tr(since ? "ui.stage.quietTipSince" : "ui.stage.quietTip", { n: quiet, since }) : tr("ui.stage.activeSince", { since: since || "—" })) + (s.tip ? " · " + s.tip : "") : s.tip;
       const dot = live ? h("span", { class: "stage-dot run-dot" + (live.stale ? " is-stale" : ""), "data-run-dot": "", "aria-hidden": "true" }) : isActive ? h("span", { class: "stage-dot", "aria-hidden": "true" }) : null;
-      return h("span", { class: "stage" + (isDone ? " is-done" : "") + (isActive ? " is-active" : "") + (quiet ? " is-quiet" : "") + (screens ? " has-screens" : ""), "data-state": s.state ? state : null, ...desc(s.key, tip) },
+      return h("span", { class: "stage" + (isDone ? " is-done" : "") + (isActive ? " is-active" : "") + (quiet ? " is-quiet" : "") + (screens ? " has-screens" : ""), "data-state": s.state ? state : null, "data-stage-key": s.key },
         isDone ? icon("i-check") : null, dot, s.label,
         roundText ? h("span", { class: "stage-round", "data-run-round": "" }, roundText) : null,
-        isActive ? h("span", { class: "sr-only" }, " " + (quiet ? tr("ui.stage.quietSr", { n: quiet }) : tr(since ? "ui.stage.inProgressSinceSr" : "ui.stage.inProgressSr", { since }))) : null, screens);
+        isActive ? h("span", { class: "sr-only" }, " " + (quiet ? tr("ui.stage.quietSr", { n: quiet }) : tr(since ? "ui.stage.inProgressSinceSr" : "ui.stage.inProgressSr", { since }))) : null, screens,
+        detail ? noteLine("stage-note", detail) : null, about(s.key));
     }
     // POMIAR i PROGNOZA wyglądają i brzmią inaczej: pomiar („Pomiar:”, ciągła ramka) to czas, który minął, z checkpointów i zgód; prognoza („Prognoza:”,
     // przerywana ramka, kursywa) to ekstrapolacja z tempa przebiegu (domyślnie przedział i orientacyjna godzina końca, widok `tempo` samo tempo), z podanym powodem, gdy brak liczby.
@@ -1763,8 +1756,12 @@
       else if (a.reason === "open-window") text = tr("ui.measure.unknownOpenWindow");
       else text = tr("ui.measure.unknownInconsistent");
       const tip = a.endedAt ? tr("ui.measure.tipRange", { from, to: String(a.endedAt).slice(11, 16) }) : tr("ui.measure.tip", { from });
-      return h("div", { class: "measure", "data-measure": key, ...desc("measure_act", tip) }, h("span", { class: "lbl" }, tr("ui.measure.label")), " " + text);
+      return h("div", { class: "measure", "data-measure": key }, h("span", { class: "lbl" }, tr("ui.measure.label")), " " + text, noteLine("measure-note", tip), about("measure_act"));
     }
+    // The method of the forecast, folded under its sentence.
+    const forecastBox = (state, cls, tip, text) => h("div", { class: cls, "data-forecast": state }, h("span", { class: "lbl" }, tr("ui.forecast.label")), " " + text,
+      h("details", { class: "about forecast-about", "data-about": "forecast", open: Boolean(st.aboutOpen.forecast), on: { toggle: (e) => { st.aboutOpen.forecast = e.target.hasAttribute("open"); } } },
+        h("summary", null, tr("ui.forecast.how")), h("p", null, tip), st.desc && st.desc.forecast && st.desc.forecast.text ? h("p", null, st.desc.forecast.text) : null));
     function forecastLine(d) {
       const f = d.forecast && typeof d.forecast === "object" ? d.forecast : null;
       if (!f || f.scope !== "plan") return null;
@@ -1776,7 +1773,7 @@
         else if (f.reason === "few-moments") text = tr("ui.forecast.fewMoments", { have: Number.isInteger(f.have) ? f.have : 0, need: Number.isInteger(f.need) ? f.need : 3 });
         else if (f.reason === "no-run-start") text = tr("ui.forecast.noRunStart");
         else return null;
-        return h("div", { class: "forecast is-none", "data-forecast": "none", ...desc("forecast", tip) }, h("span", { class: "lbl" }, tr("ui.forecast.label")), " " + text);
+        return forecastBox("none", "forecast is-none", tip, text);
       }
       const nums = [f.lowSeconds, f.medianSeconds, f.highSeconds];
       if (!nums.every((n) => Number.isFinite(n) && n >= 0) || !Number.isInteger(f.remaining)) return null;
@@ -1785,22 +1782,22 @@
         const per = f.medianSeconds / f.remaining;
         const unit = per < 60 ? tr("ui.forecast.perStepLess") : tr("ui.forecast.perStep", { dur: dur(per, true) });
         const tail = f.paused ? tr("ui.forecast.pausedTail") : "";
-        return h("div", { class: "forecast" + (f.paused ? " is-paused" : ""), "data-forecast": "tempo", ...desc("forecast", tip) }, h("span", { class: "lbl" }, tr("ui.forecast.label")),
-          " " + tr("ui.forecast.tempo", { unit, samples: tr("ui.forecast.samplesSteps", {}, f.samples), left: tr("ui.forecast.stepsLeft", {}, f.remaining), tail }));
+        return forecastBox("tempo", "forecast" + (f.paused ? " is-paused" : ""), tip,
+          tr("ui.forecast.tempo", { unit, samples: tr("ui.forecast.samplesSteps", {}, f.samples), left: tr("ui.forecast.stepsLeft", {}, f.remaining), tail }));
       }
       const lo = dur(f.lowSeconds, true), hi = dur(f.highSeconds, true), range = lo === hi ? lo : `${lo}–${hi}`;
       const basis = tr("ui.forecast.basis", { left: tr("ui.forecast.stepsLeft", {}, f.remaining), gaps: tr("ui.forecast.gaps", {}, f.samples) });
       const t0 = now();
       const end = f.paused ? tr("ui.forecast.paused") : tr("ui.forecast.end", { from: clockL(t0 + f.lowSeconds * 1000), to: clockL(t0 + f.highSeconds * 1000) });
       text = tr("ui.forecast.range", { range, basis, end });
-      return h("div", { class: "forecast" + (f.paused ? " is-paused" : ""), "data-forecast": f.paused ? "paused" : "range", ...desc("forecast", tip) }, h("span", { class: "lbl" }, tr("ui.forecast.label")), " " + text);
+      return forecastBox(f.paused ? "paused" : "range", "forecast" + (f.paused ? " is-paused" : ""), tip, text);
     }
     // Tożsamość kontrolki listy kontrolnej między przerysowaniami (bez klas: te zmieniają się ze stanem).
     function focusId(el) {
       if (!el || typeof el.getAttribute !== "function") return null;
       const act = typeof el.closest === "function" ? el.closest("[data-key]") : null;
-      return JSON.stringify([act ? act.getAttribute("data-key") : "", el.localName, el.getAttribute("data-desc"), el.getAttribute("data-open-doc"),
-        el.localName === "summary" && el.parentNode ? el.parentNode.getAttribute("class") : null]);
+      return JSON.stringify([act ? act.getAttribute("data-key") : "", el.localName, el.getAttribute("data-open-doc"),
+        el.localName === "summary" && el.parentNode ? [el.parentNode.getAttribute("class"), el.parentNode.getAttribute("data-about")] : null]);
     }
     // Etap rozwinięty bez wyboru człowieka: trwający (także z żywą rundą review), a gdy żaden nie trwa, pierwszy niezrobiony. Zrobione są zwinięte.
     function openStages(d, acts) {
@@ -1844,14 +1841,17 @@
         h("div", { class: "progress-row" },
           h("strong", { class: "progress-count big" },
             h("span", { class: "pct" }, `${a.state === "done" && p.percent < 100 ? "✓ " : ""}${p.percent}%`),
-            p.pendingPercent ? h("span", { class: "pend", "data-tip": tr("ui.progress.pendingTip", { ids: (p.reported || []).join(", ") }) }, tr("ui.progress.pendingLabel", { n: p.pendingPercent })) : null,
-            h("span", { class: "of", "data-tip": tr("ui.progress.doneTip") }, tr("ui.progress.of", { done: p.done, total: p.total }))),
+            p.pendingPercent ? h("span", { class: "pend" }, tr("ui.progress.pendingLabel", { n: p.pendingPercent })) : null,
+            h("span", { class: "of" }, tr("ui.progress.of", { done: p.done, total: p.total }))),
           bar(p.percent, p.pendingPercent, barCls, tr("ui.progress.aria"), fills, p.activePercent),
           forecastLine(d)),
         legend(p),
-        cur ? h("div", { class: "now", "data-tip": tr("ui.progress.currentTip", { ids: (p.active || []).join(", "), index: cur.index, total: p.total, source: tr(p.activeSource === "checkpoint" ? "ui.progress.fromCheckpoint" : "ui.progress.firstUnchecked") }) },
+        barNote(p.percent, p.pendingPercent, p.activePercent),
+        p.pendingPercent ? noteLine("pending-note", tr("ui.progress.pendingTip", { ids: (p.reported || []).join(", ") })) : null,
+        cur ? h("div", { class: "now" },
           h("span", { class: "dot-live" }), h("span", { class: "txt" }, tr("ui.progress.now") + " ", mono(cur.id), " ", inl("", cur.title ?? "", cur.titleHtml)),
-          p.parallel ? h("span", { class: "par" }, tr("ui.progress.parallel", { n: p.parallel })) : null)
+          p.parallel ? h("span", { class: "par" }, tr("ui.progress.parallel", { n: p.parallel })) : null,
+          noteLine("now-note", tr("ui.progress.currentTip", { ids: (p.active || []).join(", "), index: cur.index, total: p.total, source: tr(p.activeSource === "checkpoint" ? "ui.progress.fromCheckpoint" : "ui.progress.firstUnchecked") })))
           : h("div", { class: "act-detail" }, a.detail || ""),
         a.state === "active" ? etaLine(d, "act") : null);
     }
@@ -1863,16 +1863,18 @@
       } else {
         const docRef = a.key === "spec" ? (d.spec && d.spec.exists ? { path: d.spec.path, label: tr("ui.act.openSpec") } : null)
           : a.key === "plan" ? (d.plan ? { path: d.plan.path, label: tr("ui.act.openPlan") } : null) : null;
-        const docLink = docRef ? h("button", { class: "act-doc", type: "button", "data-open-doc": docRef.path, "data-tip": tr("ui.docs.openTip", { path: docRef.path }),
+        const docLink = docRef ? h("button", { class: "act-doc", type: "button", "data-open-doc": docRef.path,
           on: { click: () => openDoc(docRef.path) } }, icon("i-doc"), docRef.label) : null;
         const extra = a.key === "plan" ? readinessTile.call(kit, d) : null;
-        body = [h("div", { class: "act-detail" }, a.detail || " "), actTimeLine(d, a.key), a.state === "active" ? etaLine(d, "act") : null, stages, extra, h("div", { class: "act-actions" }, docLink)];
+        body = [h("div", { class: "act-detail" }, a.detail || " "), actTimeLine(d, a.key), a.state === "active" ? etaLine(d, "act") : null, stages, extra,
+          h("div", { class: "act-actions" }, docLink, docRef ? noteLine("doc-path mono", docRef.path) : null)];
       }
       return h("div", { class: `act checklist s-${a.state}`, id: "stage-" + a.key, "data-key": a.key, hidden: !open },
-        h("div", { class: "act-head", ...desc("act_" + a.key) },
+        h("div", { class: "act-head" },
           h("span", { class: "act-name" }, a.name),
           h("span", { class: `chip s-${a.state} chip-end` }, word(STATE_KEY, a.state))),
-        body);
+        body,
+        about("act_" + a.key));
     }
     function renderActs(d) {
       const acts = d.acts || [];
@@ -1885,11 +1887,11 @@
       const real = acts.find((a) => a.key === "real");
       fill(ui.acts,
         // a warning of a stage stays in sight also when its list is folded
-        acts.filter((a) => a.warning).map((a) => h("div", { class: "act-warn", "data-act-warn": a.key, ...desc("warning_pre_implement", a.warning) }, "⚠ " + a.warning)),
+        acts.filter((a) => a.warning).map((a) => h("div", { class: "act-warn", "data-act-warn": a.key }, "⚠ " + a.warning, about("warning_pre_implement"))),
         acts.map((a, i) => stagePanel(d, a, open[i], fills)),
         real ? progressRow(d, real, fills) : null);
       if (focused) {
-        const again = Array.prototype.find.call(ui.acts.querySelectorAll("[data-desc], [data-open-doc], summary"), (el) => focusId(el) === focused);
+        const again = Array.prototype.find.call(ui.acts.querySelectorAll("[data-open-doc], summary"), (el) => focusId(el) === focused);
         if (again && typeof again.focus === "function") { st.actsFocus = focused; again.focus({ preventScroll: true }); }
       }
       animateBars(fills);
@@ -1907,7 +1909,7 @@
       if (!row) return "";
       return row.seconds != null ? fmtDur(row.seconds * 1000) : row.missingData ? tr("ui.noData") : "";
     }
-    // What the page knows about one step, as [label key, text] pairs: the same data as the row, its tests and the tooltips of the step, as visible text.
+    // What the page knows about one step, as [label key, text] pairs: the same data as the row and its tests, as visible text.
     function stepFacts(d, row) {
       const s = row.step, ev = etaView(d), rounds = stepRounds(d, s.id), counts = testCounts(s);
       const onEta = ev && ev.steps.indexOf(s.id) >= 0 && s.state !== "done";
@@ -1997,15 +1999,16 @@
           st.openPhases[ph.name] = !st.openPhases[ph.name];
           renderPhases(st.data);
         };
-        const headAttrs = { class: "phase-head", ...desc("phase", tr("ui.phase.substeps", { done: ph.done, total: ph.total })) };
+        const headAttrs = { class: "phase-head" };
         if (foldable) Object.assign(headAttrs, { role: "button", tabindex: "0", "aria-expanded": String(!folded), "data-phase-toggle": ph.name, on: { click: toggle, keydown: toggle } });
         return h("section", { class: `phase s-${ph.state}${folded ? " is-folded" : ""}` },
           h("div", headAttrs,
             h("div", null, ph.label ? h("div", { class: "lbl" }, ph.label) : null, h("div", { class: "nm" }, ph.short)),
             h("span", { class: "n" }, ph.state === "done" ? icon("i-check") : null, `${ph.done}/${ph.total}`)),
           bar(ph.percent, ph.pendingPercent, "thin " + (ph.state === "done" ? "is-done" : ""), ph.short, fills),
+          barNote(ph.percent, ph.pendingPercent),
           h("ul", { class: "steps" }, (ph.steps || []).map((s) => stepItem(d, ph, s, prevStates, fills))));
-      }));
+      }), about("phase"));
       paintSelection();
       animateBars(fills);
     }
@@ -2015,17 +2018,16 @@
       const changed = st.prev && prevStates[s.id] && prevStates[s.id] !== s.state;
       const label = stepLabel(tr, s.state) ?? "";
       const plain = plainInline(s.title, s.titleHtml);
-      const tip = `${s.id} ${plain} — ${label}${s.sha ? " · " + tr("ui.step.commit", { sha: s.sha }) : ""}${s.note && !s.sha ? " · " + plainInline(s.note, s.titleHtml) : ""}`;
       const mark = s.state === "done" || s.state === "reported" ? icon("i-check") : null;
       const rounds = stepRounds(d, s.id);
       const ev = etaView(d);
       const stepEta = ev && ev.steps.indexOf(s.id) >= 0 && s.state !== "done" ? etaLine(d, "step", true) : null;
       const dev = stepDeviation(d, s.id);
       const extras = [rounds ? h("span", { class: "step-rounds", "data-step-rounds": "" }, tr("ui.agents.stepRounds", {}, rounds)) : null,
-        stepEta, dev ? h("span", { class: "step-dev", "data-step-dev": "", "data-tip": dev }, icon("i-clock")) : null,
+        stepEta, dev ? h("span", { class: "step-dev", "data-step-dev": "" }, icon("i-clock"), " " + dev) : null,
         stepTests(s, fills)].filter(Boolean);
       const button = h("button", { type: "button", class: "step-btn", "data-step": s.id, "aria-label": `${s.id} ${plain} — ${label}`,
-        ...desc(stepAboutKey(s), tip), on: { click: () => selectStep(s.id) } },
+        on: { click: () => selectStep(s.id) } },
         h("span", { class: "st", "aria-hidden": "true" }, mark), h("span", { class: "sid" }, s.id));
       const li = h("li", { class: `step s-${s.state}${changed ? " flash" : ""}${s.tests ? " has-tests" : ""}` },
         h("div", { class: "step-row" }, button, inl("tt", s.title, s.titleHtml),
@@ -2063,7 +2065,7 @@
       return h("span", { class: "stbar" },
         h("span", { class: "tbar", role: "img", "aria-label": label }, parts),
         h("span", { class: "n" }, `${num(c.passed)}/${total}`),
-        h("button", { type: "button", class: "tolink", "data-test-step": step.id, "aria-label": tr("ui.tests.showAria", { id: step.id }), "data-tip": tr("ui.tests.showTip"),
+        h("button", { type: "button", class: "tolink", "data-test-step": step.id, "aria-label": tr("ui.tests.showAria", { id: step.id }),
           on: { click: (e) => { e.stopPropagation(); showTests(step.id); } } }, svg("svg", { class: "ic" }, svg("use", { href: "#i-flask" }))));
     }
     // Przejście do sekcji kroku: zakładka Testy, sekcja rozwinięta, fokus na jej nagłówku.
@@ -2134,7 +2136,7 @@
           h("span", { class: "sub" }, tr("ui.tests.attemptSub", { n: att.n, of: attempts.length > 1 ? attempts[0].n : att.n, time: att.startedAt ? fmtTimeL(att.startedAt) : "—",
             dur: Number.isFinite(att.durationMs) ? " · " + fmtDur(att.durationMs) : "" }))),
         h("span", { class: "sum", ...(running ? { "aria-live": "polite", "aria-atomic": "true" } : {}) }, state ? h("span", { class: `chip ${sec.state === "passed" ? "s-done" : sec.state === "failed" ? "s-bad" : sec.state === "running" ? "s-active" : "s-warn"}` }, state) : null, countChips(c),
-          cmdFailed ? h("span", { class: "chip s-bad cmd-failed", "data-tip": tr("ui.tests.cmdFailedTip", { exit: att.exit }) }, tr("ui.tests.cmdFailed", { exit: att.exit })) : null));
+          cmdFailed ? h("span", { class: "chip s-bad cmd-failed" }, tr("ui.tests.cmdFailed", { exit: att.exit })) : null));
       const body = open ? h("div", { class: "tsec-body", id: `tsec-body-${id}` },
         cmdFailed ? h("div", { class: "tnote cmd-failed-note" }, tr("ui.tests.cmdFailedTip", { exit: att.exit })) : null,
         att.command ? h("div", { class: "cmd mono" }, String(att.command)) : null,
@@ -2143,9 +2145,10 @@
           fills.push(el);
           return el;
         })),
-        h("div", { class: "tlevel", "data-tip": tr("ui.tests.levelTip") },
+        h("div", { class: "tlevel" },
           tr("ui.tests.levelLabel", { level: tr(att.levels === "tests" ? "ui.tests.levelTests" : att.levels === "counts" ? "ui.tests.levelCounts" : "ui.tests.levelCommand") })
             + (att.live === "completion" ? " " + tr("ui.tests.liveCompletion") : "") + (att.reason ? " · " + att.reason : "") + (att.truncated ? " · " + tr("ui.tests.truncated") : "")),
+        h("details", { class: "about tlevel-about" }, h("summary", null, tr("ui.tests.levelAbout")), h("p", null, tr("ui.tests.levelTip"))),
         attempts.length > 1 ? h("div", { class: "tatt", role: "group", "aria-label": tr("ui.tests.attempts") }, attempts.map((a, i) => h("button", { type: "button", class: `tab-att${i === idx ? " is-on" : ""}`, "aria-pressed": String(i === idx),
           on: { click: () => { st.testsAttempt[key] = i; render(); } } }, tr("ui.tests.attemptBtn", { n: a.n, mark: a.state === "passed" ? "✓" : a.state === "failed" ? "✕" : a.state === "running" ? "…" : "!",
           red: num(a.counts && a.counts.failed) ? tr("ui.tests.attemptRed", { n: num(a.counts.failed) }) : "" }).trim()))) : null,
@@ -2214,17 +2217,17 @@
       return h("div", { class: "bar-legend", "data-bar-legend": "" }, h("span", { class: "sw sw-dark", "aria-hidden": "true" }), tr("ui.bar.legendVerified", { pct: p.percent }),
         h("span", { class: "sw sw-light", "aria-hidden": "true" }), tr("ui.bar.legendReported", { n: (p.pendingPercent || 0) + active }));
     }
+    // What the segments of a bar mean, as a line under it (only with a segment besides the verified one).
+    function barNote(pct, pending, activePct) {
+      const active = activeOf(activePct);
+      if (active) return noteLine("bar-note", tr("ui.bar.tipActive", { pct, reported: (pending || 0) + active, pending: pending || 0, active }));
+      return pending ? noteLine("bar-note", tr("ui.bar.tipPending", { pct, pending })) : null;
+    }
     function bar(pct, pending, cls, label, fills, activePct) {
       const active = activeOf(activePct);
       const attrs = { class: `bar ${cls}${active ? " has-active" : ""}`, role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct), "aria-label": String(label ?? "") };
-      if (pending) {
-        attrs["aria-valuetext"] = tr("ui.bar.valueTextPending", { pct, pending });
-        attrs["data-tip"] = tr("ui.bar.tipPending", { pct, pending });
-      }
-      if (active) {
-        attrs["aria-valuetext"] = tr("ui.bar.valueTextActive", { pct, reported: (pending || 0) + active });
-        attrs["data-tip"] = tr("ui.bar.tipActive", { pct, reported: (pending || 0) + active, pending: pending || 0, active });
-      }
+      if (pending) attrs["aria-valuetext"] = tr("ui.bar.valueTextPending", { pct, pending });
+      if (active) attrs["aria-valuetext"] = tr("ui.bar.valueTextActive", { pct, reported: (pending || 0) + active });
       const done = h("div", { class: "fill", "data-w": String(pct) });
       fills.push(done);
       const pend = pending ? h("div", { class: "fill-pending", "data-w": String(pending) }) : null;
@@ -2253,6 +2256,7 @@
       const prevTop = st.prev && st.prev.run && st.prev.run.checkpoints && st.prev.run.checkpoints[0];
       const prevCount = ((st.prev && st.prev.run && st.prev.run.checkpoints) || []).length;
       const fresh = st.prev ? Math.max(0, items.length - prevCount) : 0;
+      fill(ui.feedAbout, about("checkpoints"));
       fill(ui.feed, items.length
         ? items.map((c, i) => h("li", { class: i < fresh || (i === 0 && prevTop && prevTop.text !== c.text) ? "is-new" : "" },
           h("span", { class: "t" }, c.time), feedText(c)))
@@ -2281,7 +2285,7 @@
         h("div", null, mono(f.code), typeof f.path === "string" ? [" \u00b7 ", mono(f.path + (Number.isInteger(f.line) && f.line > 0 ? ":" + f.line : ""))] : null),
         typeof f.message === "string" && f.message ? h("div", { class: "ms-hint ms-wrap" }, f.message.slice(0, 600)) : null)));
     }
-    // Fragmenty checkpointów pominięte przez parser (run.parseWarnings): jedna linia, szczegóły w dymku (tylko tekst).
+    // Fragmenty checkpointów pominięte przez parser (run.parseWarnings): jedna linia zwijana, w środku każda pominięta linia (tylko tekst).
     const PARSE_REASON_KEY = { "no-step-id": "ui.parseReason.noStepId", "later-id": "ui.parseReason.laterId", "unbalanced-bracket": "ui.parseReason.unbalancedBracket" };
     const parseReason = (reason) => word(PARSE_REASON_KEY, reason) || String(reason ?? "");
     const PARSE_SEGMENT_KEY = { "report": "ui.parseSegment.report", "in-progress": "ui.parseSegment.inProgress", "done": "ui.parseSegment.done" };
@@ -2295,8 +2299,11 @@
       el.hidden = false;
       el.setAttribute("data-count", String(list.length));
       const n = list.length;
-      fill(el, icon("i-flag"), h("span", { ...desc("parse_warnings", lines.join("\n")) },
-        tr("ui.checkpoints.skipped", {}, n) + (reasons.length ? ` (${reasons.join("; ")})` : "")));
+      const box = h("details", { class: "parse-list", open: Boolean(st.aboutOpen.parseList) },
+        h("summary", null, tr("ui.checkpoints.skipped", {}, n) + (reasons.length ? ` (${reasons.join("; ")})` : "")),
+        h("ul", { class: "parse-lines" }, lines.map((line) => h("li", null, line))));
+      box.addEventListener("toggle", () => { st.aboutOpen.parseList = box.hasAttribute("open"); });
+      fill(el, icon("i-flag"), h("div", { class: "parse-body" }, box, about("parse_warnings")));
     }
 
     // ---------------------------------------------------------------- wybór planu
@@ -2369,7 +2376,9 @@
     // Zgoda przyciskiem („GO plan”, „GO implement”, „CP”, „READY”): dwa kliknięcia (uzbrojenie na 5 s), potem actions.approve
     // z sha pokazanej wersji. Stany (z JSON-a): brak pozycji = przycisku nie ma; waiting = aktywny (tylko gdy canApprove: domyślnie approvals.here);
     // inny = nieaktywny „czeka na…”; after = nieaktywny „zgoda dana HH:MM”. Widz (isViewer) ma każdy przycisk poza „after”
-    // nieaktywny z powodem VIEWER_TEXT i nigdy nie woła actions.approve.
+    // nieaktywny z powodem VIEWER_TEXT i nigdy nie woła actions.approve. Powód albo wersja przycisku (`detailOf`) stoi jako widoczny tekst obok niego.
+    const detailOf = new WeakMap();
+    const detailed = (button, detail) => { if (detail) detailOf.set(button, String(detail)); return button; };
     function approveButton(d, kind, cls) {
       const ap = d.approvals;
       const a = ap && ap.enabled && (ap.actions || []).find((x) => x.kind === kind);
@@ -2378,30 +2387,31 @@
       const to = a.target ? " → " + a.target : "";
       if (a.state !== "after" && frameOnScreen()) return null;   // no consent beside a frame a prototype script draws in (an overlay could imitate it)
       if (a.state !== "after" && d.singleOrigin === true) {
-        return h("button", { class: cls, type: "button", disabled: true, "aria-disabled": "true", "data-state": "waiting", "data-gate": kind,
-          ...desc(GATE_KEY[kind], tr("ui.proto.single")) }, icon("i-check"), a.word);
+        return detailed(h("button", { class: cls, type: "button", disabled: true, "aria-disabled": "true", "data-state": "waiting", "data-gate": kind }, icon("i-check"), a.word),
+          tr("ui.proto.single"));
       }
       if (a.state !== "after" && !viewer && anonymous()) return null;   // no consent buttons without a session: the bar under the header asks to sign in
       if (a.state === "after") {
         const at = a.given && a.given.at ? new Date(a.given.at).toLocaleTimeString(L.locale, { hour: "2-digit", minute: "2-digit" }) : "";
-        return h("button", { class: `${cls} is-given`, type: "button", disabled: true, "data-state": "after", "data-gate": kind, ...desc(GATE_KEY[kind], a.reason) },
-          icon("i-check"), `${a.word}${to}${at ? " " + at : ""}`);
+        return detailed(h("button", { class: `${cls} is-given`, type: "button", disabled: true, "data-state": "after", "data-gate": kind },
+          icon("i-check"), `${a.word}${to}${at ? " " + at : ""}`), a.reason);
       }
       if (a.state !== "waiting") {
-        return h("button", { class: `${cls} is-waiting`, type: "button", disabled: true, "data-state": "running", "data-gate": kind, ...desc(GATE_KEY[kind], viewer ? tr("ui.viewer.readOnly") : a.reason) }, `${a.word}${to}`);
+        return detailed(h("button", { class: `${cls} is-waiting`, type: "button", disabled: true, "data-state": "running", "data-gate": kind }, `${a.word}${to}`),
+          viewer ? tr("ui.viewer.readOnly") : a.reason);
       }
       // With a session (`deps.session`) the consent also needs a signed-in account with the role `approver`; an anonymous reader never gets here.
       const block = viewer ? null : sessionBlock();
       if (!canApprove(d) || viewer || block) {
-        return h("button", { class: cls, type: "button", disabled: true, "aria-disabled": "true", "data-state": "waiting", "data-gate": kind,
-          ...desc(GATE_KEY[kind], viewer ? tr("ui.viewer.readOnly") : block ? tr(block) : tr("ui.approve.hereOnlyTip", { word: a.word })) }, icon("i-check"), a.word);
+        return detailed(h("button", { class: cls, type: "button", disabled: true, "aria-disabled": "true", "data-state": "waiting", "data-gate": kind }, icon("i-check"), a.word),
+          viewer ? tr("ui.viewer.readOnly") : block ? tr(block) : tr("ui.approve.hereOnlyTip", { word: a.word }));
       }
       const armed = st.armed === kind;
       const label = st.approving && armed ? tr("ui.approve.saving") : tr(armed ? "ui.approve.confirm" : "ui.approve.label", { word: a.word, to });
       const sha = String(a.sha || "");
       const what = kind === "cp" || kind === "ready" ? `${a.reason ? a.reason + "; " : ""}HEAD ${sha.slice(0, 8)}` : tr("ui.approve.versionOf", { path: a.path, sha: sha.slice(0, 8) });
-      return h("button", { class: `${cls}${armed ? " is-armed" : ""}`, type: "button", "data-state": "waiting", "data-approve": kind, "data-gate": kind,
-        ...desc(GATE_KEY[kind], tr("ui.approve.tip", { word: a.word, what })), on: { click: () => approve(kind) } }, icon("i-check"), label);
+      return detailed(h("button", { class: `${cls}${armed ? " is-armed" : ""}`, type: "button", "data-state": "waiting", "data-approve": kind, "data-gate": kind,
+        on: { click: () => approve(kind) } }, icon("i-check"), label), tr("ui.approve.tip", { word: a.word, what }));
     }
     // The consents of the status, one per kind. A consent the server offers as `waiting` stands in the attention block (in its waiting item, else on
     // its own); every other state (in progress, given) stands in the compact line. `approveButton` alone decides whether and how a button is drawn.
@@ -2410,16 +2420,16 @@
       const list = ap && ap.enabled && Array.isArray(ap.actions) ? ap.actions : [];
       return list.filter((a, i) => a && Object.prototype.hasOwnProperty.call(GATE_KEY, a.kind) && list.findIndex((x) => x && x.kind === a.kind) === i);
     }
-    // The visible text of the reason or of the version of a button (the same as its tooltip).
+    // The visible text of the reason or of the version of a button.
     function consentDetail(button, prefix) {
-      const detail = button && button.getAttribute("data-desc-extra");
+      const detail = button && detailOf.get(button);
       return detail ? h("small", { class: "consent-detail" }, prefix ? prefix + ": " : "", detail) : null;
     }
     function consentNotes(kind, button) {
       if (!button) return null;
       const effect = Object.prototype.hasOwnProperty.call(CONSENT_EFFECT_KEY, kind)
         ? h("span", { class: "consent-effect", "data-consent-effect": kind }, tr(CONSENT_EFFECT_KEY[kind])) : null;
-      return [effect, consentDetail(button)];
+      return [effect, consentDetail(button), about(GATE_KEY[kind])];
     }
     function renderConsentLine(d) {
       const rows = consentActions(d).filter((a) => a.state !== "waiting").map((a) => {
@@ -2503,8 +2513,8 @@
     function loginButton(s) {
       if (typeof actions.login !== "function") return null;
       const blocked = s.loginAllowed === false;
-      return sessionButton("ui.session.login", () => actions.login(), { "data-session": "login", disabled: blocked ? true : null,
-        "data-tip": blocked ? tr("ui.session.needsTls") : null });
+      const button = sessionButton("ui.session.login", () => actions.login(), { "data-session": "login", disabled: blocked ? true : null });
+      return blocked ? h("span", { class: "login-blocked" }, button, noteLine("", tr("ui.session.needsTls"))) : button;
     }
     async function logout() {
       if (st.sessionBusy || typeof actions.logout !== "function") return;
@@ -2708,7 +2718,7 @@
     }
     function wordTools(d, word) {
       const url = d.session && d.session.url;
-      return url ? h("a", { class: "wait-go wait-session", href: safeUrl(url), target: "_blank", rel: "noopener", "data-tip": tr("ui.wait.openSessionTip"),
+      return url ? h("a", { class: "wait-go wait-session", href: safeUrl(url), target: "_blank", rel: "noopener",
         on: { click: linkClick("session", url, url) } }, tr("ui.wait.openSession")) : null;
     }
     // Brak raportu postępu od N min (plan in_progress, sesja nie zgłosiła „czeka:”): sesja mogła się zawiesić.
@@ -2826,14 +2836,14 @@
     function etaLine(d, scope, short) {
       const v = etaView(d);
       if (!v) return null;
-      const tip = v.shift ? tr("ui.eta.shifted", { t: dur(v.shift) }) : null;
+      const shift = v.shift ? tr("ui.eta.shifted", { t: dur(v.shift) }) : null;
       const text = short ? tr("ui.eta.until", { op: "", until: v.clock }).replace(/^:\s*/, "") : tr("ui.eta.until", { op: v.op, until: v.clock });
       const left = etaCountdown(d, v);
       const count = h("span", { class: "eta-count", ...(left ? { role: "timer", "aria-live": "off" } : {}), "data-eta-countdown": "", "data-eta-label": text }, left);
       if (left) count.setAttribute("aria-label", text + ", " + left);   // without a countdown (no `untilIso`) the span is plain and has neither role nor label
       const over = !v.paused && v.ms != null && now() > v.ms;
-      return h("div", { class: "eta-line" + (short ? " is-short" : "") + (v.paused ? " is-paused" : "") + (over ? " is-over" : ""), "data-eta-line": scope, ...(tip ? { "data-tip": tip } : {}) },
-        icon("i-clock"), h("span", { class: "eta-txt" }, text), count);
+      return h("div", { class: "eta-line" + (short ? " is-short" : "") + (v.paused ? " is-paused" : "") + (over ? " is-over" : ""), "data-eta-line": scope },
+        icon("i-clock"), h("span", { class: "eta-txt" }, text), count, shift ? noteLine("eta-shift", shift) : null);
     }
     // Co sekundę (z `tick`): tylko teksty odliczania i klasa „po terminie”; `aria-label` odnawiany raz na minutę.
     function updateEtaCountdowns(d) {
@@ -2972,14 +2982,15 @@
         h("span", { class: "stage-dot run-dot" + (stale ? " is-stale" : ""), "aria-hidden": "true" }), h("span", { class: "agent-txt" }, text),
         meter, note ? h("span", { class: "agent-note" }, note) : null);
     }
-    // A finished run: the row text opens the report (a button named "Open the report <file>: <row text>", so the visible text is part of the name); without a report it is plain text.
+    // A finished run: the row text opens the report and the file name is written under it (a button named "Open the report <file>: <row text>", so the visible
+    // text is part of the name); without a report it is plain text.
     function recentRow(d, r) {
       const files = d.run && Array.isArray(d.run.files) ? d.run.files : [];
       const path = typeof r.report === "string" && r.report ? files.find((f) => typeof f === "string" && f.endsWith("/" + r.report)) : null;
       const text = agentParts(r).concat([typeof r.result === "string" ? r.result : null, r.measured === false ? tr("ui.agents.untimed") : Number.isFinite(r.seconds) ? tr("ui.agents.took", { dur: dur(r.seconds) }) : null]).filter(Boolean).join(" · ");
       const tip = path ? tr("ui.agents.reportTip", { name: baseName(path) }) : "";
       return h("li", { class: "agent-row is-done", "data-agent": String(r.agent || "") }, icon("i-check"),
-        path ? h("button", { class: "agent-txt agent-link", type: "button", "data-open-doc": path, "data-tip": tip, "aria-label": tip + ": " + text, on: { click: () => openDoc(path) } }, text)
+        path ? h("button", { class: "agent-txt agent-link", type: "button", "data-open-doc": path, "aria-label": tip + ": " + text, on: { click: () => openDoc(path) } }, text, noteLine("agent-file", baseName(path)))
           : h("span", { class: "agent-txt" }, text));
     }
     function renderAgents(d) {
@@ -2999,10 +3010,10 @@
         on: { click: () => { st.agentsShowDone = !st.agentsShowDone; doneList.hidden = !st.agentsShowDone; doneToggle.setAttribute("aria-expanded", String(st.agentsShowDone)); doneToggle.textContent = doneLabel(); syncOmitted(); } } }, doneLabel()) : null;
       syncOmitted();
       const box = h("details", { class: "agents-details", ...(open ? { open: "" } : {}) },
-        h("summary", { ...desc("agents_box"), on: { click: () => { st.agentsOpen = !box.hasAttribute("open"); } } }, icon("i-clock"), h("h2", { id: "agentsTitle" }, tr("ui.agents.title")),
+        h("summary", { on: { click: () => { st.agentsOpen = !box.hasAttribute("open"); } } }, icon("i-clock"), h("h2", { id: "agentsTitle" }, tr("ui.agents.title")),
           a.running.length ? h("span", { class: "agents-count" }, tr("ui.agents.count", { n: a.running.length })) : null),
         a.running.length ? h("ul", { class: "agents-list", "data-agents-running": "" }, a.running.map((r) => runRow(r, fills))) : null,
-        doneToggle, doneList, omittedNote);
+        doneToggle, doneList, omittedNote, about("agents_box"));
       // The choice of the user is read from the click on the summary (the keyboard activates a summary with a click too): the click comes BEFORE the default action
       // flips `open`, so the new state is the opposite of the attribute now. The `toggle` event is not used: a browser fires it asynchronously also for the `open`
       // attribute that this render set, and that would be taken for a choice (the section would never fold after the runs).
@@ -3065,14 +3076,14 @@
         const action = given ? tr("ui.wait.givenAction", { word: w.word }) : w.action;
         const since = w.since ? tr("ui.wait.since", { since: w.since }) : "";
         const silence = w.source === "silence";
-        return h("div", { class: "wait-item", ...desc(silence ? "banner_silence" : "banner_wait") },
+        return h("div", { class: "wait-item" },
           icon("i-bell"),
           h("div", { class: "wait-txt" },
             silence ? h("strong", null, tr("ui.silence.title", { what: typeof w.short === "string" ? w.short : String(w.what).replace(/^(?:brak raportu|no report) /, "") }))
               : h("strong", null, w.source === "writing" ? tr("ui.wait.headWorking", { since }) : tr("ui.wait.headWaiting", { who: whoText(w) || tr("ui.wait.sessionWaiting"), since }), inl("", w.what, w.whatHtml)),
             given ? h("span", null, action) : inl("", action, w.actionHtml),
             open ? consentNotes(w.approve, button) : consentDetail(button, act && act.word),
-            h("small", null, tr("ui.wait.source", { src: word(WAIT_SOURCE_KEY, w.source) || w.source, hint: tr(silence ? "ui.wait.vanishSilence" : w.source === "writing" ? "ui.wait.vanishWriting" : "ui.wait.vanishDefault") }))),
+            h("small", null, tr("ui.wait.source", { src: word(WAIT_SOURCE_KEY, w.source) || w.source, hint: tr(silence ? "ui.wait.vanishSilence" : w.source === "writing" ? "ui.wait.vanishWriting" : "ui.wait.vanishDefault") })), about(silence ? "banner_silence" : "banner_wait")),
           h("div", { class: "wait-actions" }, link, tools));
       });
       // Every other consent that can be given now, also when nothing else waits.
@@ -3106,8 +3117,7 @@
       if (ui["tab-prototypes"]) return;
       ui.pCount = h("span", { class: "count", id: "pCount" });
       ui["tab-prototypes"] = h("button", { role: "tab", id: "tab-prototypes", "aria-controls": "view-prototypes", "aria-selected": "false",
-        "data-tip": tr("ui.tab.prototypesTip"), on: { click: () => setView("prototypes") } }, icon("i-proto"), labelNode("ui.tab.prototypes", " "), ui.pCount);
-      labelAttr(ui["tab-prototypes"], "data-tip", "ui.tab.prototypesTip");
+        "aria-keyshortcuts": "P", on: { click: () => setView("prototypes") } }, icon("i-proto"), labelNode("ui.tab.prototypes", " "), ui.pCount);
       ui.protoNotes = h("div", { class: "proto-notes", id: "protoNotes" });
       ui.protoList = h("div", { class: "q-block", id: "protoList" });
       ui.protoDetail = h("div", { class: "proto-detail", id: "protoDetail", hidden: true });
@@ -3160,8 +3170,9 @@
         const base = originKnown(d) ? protoOrigin(d) : null;
         const url = base ? base + "/_handoff/begin" : null;
         const buttons = [
-          url ? h("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer", "data-proto-handoff": "", "data-tip": tr("ui.proto.handoffTip"),
+          url ? h("a", { class: "btn", href: url, target: "_blank", rel: "noopener noreferrer", "data-proto-handoff": "",
             on: { click: linkClick("handoff", "", url) } }, tr("ui.proto.handoff")) : null,
+          url ? noteLine("proto-handoff-note", tr("ui.proto.handoffTip")) : null,
           canManage(d) && privileged() && !st.protoFrame ? h("button", { type: "button", class: "btn", "data-proto-project": "", on: { click: () => openProtoDetail(null) } }, tr("ui.proto.acceptProject")) : null,
         ];
         if (buttons.some(Boolean)) say("", buttons);
@@ -3186,8 +3197,8 @@
     function renderPrototypesTab(d) {
       const rows = protoRows(d);
       const focused = st.protoFocus;   // read before the rebuild: removing the focused button reports a lost focus
-      // `P` opens the prototypes when there are any: the tip of the progress tab names the key only while it still leads there
-      ui["tab-progress"].setAttribute("data-tip", tr(rows.length ? "ui.tab.progressTipPlain" : "ui.tab.progressTip"));
+      // `P` opens the prototypes when there are any: the progress tab names the key only while it still leads there
+      if (rows.length) ui["tab-progress"].removeAttribute("aria-keyshortcuts"); else ui["tab-progress"].setAttribute("aria-keyshortcuts", "P");
       if (!rows.length) {
         closeProtoFrame(); closeProtoDetail();
         if (!ui["tab-prototypes"]) return;
@@ -3454,7 +3465,7 @@
       el.hidden = ui.resultFold.hidden = false;
       keep.result(() => fill(el,
         typeof r.path === "string" && r.path ? h("div", { class: "result-path" }, trRich("ui.result.path", { path: r.path })) : null,
-        headNode, more));
+        headNode, more, about("legend_result")));
     }
 
     // ---------------------------------------------------------------- zgłoszenia do warstw (FB3): kafelki szkiców i okno zgody
@@ -3604,27 +3615,8 @@
       }
       fill(ui.fbList, cards.slice(0, FB_VISIBLE), more);
     }
-    // Legenda pojęć (osobna od `legend(p)`, legendy paska): zawsze obecna, zwinięta; teksty z descriptions.json, awaryjnie z renderera.
-    // Pary (klucz opisu, id w katalogu: `ui.glossary.<id>Title` i `...Text`).
-    const GLOSSARY = [["legend_act", "act"], ["legend_stage", "stage"], ["legend_phase", "phase"], ["legend_step", "step"], ["legend_consent", "consent"],
-      ["legend_result", "result"], ["legend_debt", "debt"], ["legend_eta", "eta"], ["legend_verify", "verify"]];
-    function renderGlossary() {
-      const map = st.desc || {};
-      const box = h("details", { class: "glossary", open: Boolean(st.glossaryOpen) },
-        h("summary", null, icon("i-doc"), tr("ui.glossary.title")),
-        h("dl", { class: "glossary-list" }, GLOSSARY.map(([key, id]) => {
-          const title = tr(`ui.glossary.${id}Title`), text = tr(`ui.glossary.${id}Text`);
-          const item = map[key] && typeof map[key] === "object" ? map[key] : null;
-          return h("div", { "data-glossary": key },
-            h("dt", null, item && item.title ? item.title : title), h("dd", null, item && item.text ? item.text : text));
-        })));
-      box.addEventListener("toggle", () => { st.glossaryOpen = box.hasAttribute("open"); });
-      fill(ui.glossary, box);
-    }
-
     // ---------------------------------------------------------------- zakładka „Pytania” (do realizacji i do eksperta; prototypy mają własną zakładkę)
     const Q_STATE_KEY = { open: "ui.qState.open", answered: "ui.qState.answered", withdrawn: "ui.qState.withdrawn" };
-    const Q_TEXT_MAX = 160;
     const nonNeg = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     function fmtAge(iso) {
       const t = typeof iso === "string" ? Date.parse(iso) : NaN;
@@ -3680,7 +3672,7 @@
       return { realize, expert, expertOpen, visible: hasRealize || hasExpert };
     }
     function questionRow(d, q) {
-      const text = typeof q.text === "string" ? (q.text.length > Q_TEXT_MAX ? q.text.slice(0, Q_TEXT_MAX) + "…" : q.text) : null;
+      const text = typeof q.text === "string" ? q.text : null;
       const textHtml = text != null && typeof q.textHtml === "string" && q.textHtml && typeof deps.mountHtml === "function" ? q.textHtml : null;
       const to = (q.addressees === "all" || (Array.isArray(q.addressees) && !q.addressees.length)) ? tr("ui.expert.toAll") : addresseesText(q.addressees);
       const url = safeUrl(expertsUrl(d, q.url));
@@ -3696,21 +3688,21 @@
           on: { click: linkClick("experts", slug, url) } }, tr("ui.q.open")) : null);
     }
     function specQuestionRow(q, waits) {
-      const id = String(q.id), text = q.question.length > Q_TEXT_MAX ? q.question.slice(0, Q_TEXT_MAX) + "…" : q.question;
+      const id = String(q.id);
       const withExpert = Q_EXPERT_REF.test(q.question);
       const mark = withExpert ? h("span", { class: "chip s-planned q-with-expert" }, tr("ui.q.withExpert"))
         : waits.has(id) ? h("span", { class: "chip s-active q-session-waits" }, tr("ui.q.sessionWaits")) : null;
       return h("li", { class: "q-row q-realize" + (withExpert ? " is-with-expert" : ""), "data-question": id },
         h("span", { class: "q-head" }, mono(id), mark),
-        h("span", { class: "q-text", title: q.question }, text));
+        h("span", { class: "q-text" }, q.question));
     }
     function assumptionRow(a) {
-      const id = String(a.id), text = a.question.length > Q_TEXT_MAX ? a.question.slice(0, Q_TEXT_MAX) + "…" : a.question;
+      const id = String(a.id);
       const accepted = typeof a.accepted === "string" ? a.accepted.trim() : "";
       return h("li", { class: "q-row q-assume", "data-assumption": id },
         h("span", { class: "q-head" }, mono(id), h("span", { class: "chip s-planned q-assumption" }, tr("ui.q.assumption")),
           accepted ? h("span", { class: "q-accepted" }, tr("ui.q.accepted", { value: accepted })) : null),
-        h("span", { class: "q-text", title: a.question }, text));
+        h("span", { class: "q-text" }, a.question));
     }
     const Q_LIST_MAX = 50;
     // Grupa realizacji ma jeden limit na wszystkie wiersze (najpierw pytania, potem założenia); nadmiar to jedna notka „+N więcej”.
@@ -3731,7 +3723,7 @@
       const qv = questionsView(d);
       ui["tab-questions"].hidden = !qv.visible;
       if (!qv.visible) {
-        fill(ui.qRealize); fill(ui.qItems); fill(ui.qExpertHead); ui.qCount.textContent = "";
+        fill(ui.qRealize); fill(ui.qItems); fill(ui.qExpertHead); ui.qCount.textContent = ""; ui.qSummary.textContent = "";
         ui["view-questions"].hidden = true;
         if (st.view === "questions") setView("progress", false);
         return;
@@ -3739,7 +3731,7 @@
       const rz = qv.realize, ex = qv.expert;
       const total = rz.open + qv.expertOpen;
       ui.qCount.textContent = total > 0 ? String(total) : "";
-      ui["tab-questions"].setAttribute("data-tip", total > 0 ? tr("ui.q.countTip", { realize: rz.open, expert: qv.expertOpen }) : tr("ui.tab.questionsTip"));
+      ui.qSummary.textContent = total > 0 ? tr("ui.q.countTip", { realize: rz.open, expert: qv.expertOpen }) : tr("ui.tab.questionsTip");
       const rzRows = rz.blocking.length || rz.assumptions.length;
       fill(ui.qRealize, h("h2", { class: "q-group-title" }, groupTitle("ui.q.groupRealize", rz.open)),
         rzRows ? realizeLists(rz) : h("div", { class: "empty" }, tr("ui.q.noRealize")));
@@ -3778,9 +3770,9 @@
       fill(ui.docList, groups.map((g) => {
         const items = (g.items || []).map((it) => {
           const name = g.key === "run" ? baseName(it.path) : g.key === "task" ? it.title : String(it.title || "").replace(/^(Plan|Spec):\s*/i, "");
-          const b = h("button", { class: "doc-item", "data-doc": it.path, "aria-current": String(it.path === st.doc), "data-tip": tr("ui.docs.changedTip", { path: it.path, time: fmtTimeL(it.mtime) }),
+          const b = h("button", { class: "doc-item", "data-doc": it.path, "aria-current": String(it.path === st.doc),
             on: { click: () => (previewMode() ? loadDoc(it.path) : openDoc(it.path)) } },
-            icon("i-doc"), h("span", { class: "nm" }, name), statusChip(it.status));
+            icon("i-doc"), h("span", { class: "nm" }, name), statusChip(it.status), noteLine("doc-meta", tr("ui.docs.changedTip", { path: it.path, time: fmtTimeL(it.mtime) })));
           st.docButtons.push(b);
           return b;
         });
@@ -3885,7 +3877,6 @@
         else if (st.password && !st.password.sending) closePassword();
         return;
       }
-      if (e.key === "Escape" && !ui.descTip.hidden) hideDesc();
       const t = e.target;
       if ((t && typeof t.closest === "function" && t.closest("input, textarea, select, [contenteditable]")) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "p" || e.key === "P") setView(ui["tab-prototypes"] && !ui["tab-prototypes"].hidden ? "prototypes" : "progress");
@@ -3918,7 +3909,7 @@
       st.liveMode = mode;
       ui.live.setAttribute("class", "live is-" + mode);
       ui.liveText.textContent = liveText(mode) ?? "";
-      ui.live.setAttribute("data-tip", liveTip(mode) ?? "");
+      ui.liveNote.textContent = liveTip(mode) ?? "";
     }
 
     syncTheme();
@@ -3931,7 +3922,7 @@
         render();
         if (st.view === "docs" && st.doc) loadDoc(st.doc, true);
       },
-      setDescriptions(map) { st.desc = map && typeof map === "object" ? map : {}; renderGlossary(); paintSelection(); },
+      setDescriptions(map) { st.desc = map && typeof map === "object" ? map : {}; if (st.data) render(); },
       setNotice(notice) { setNoticeState(notice); render(); },
       // The session of the page changed (`deps.session`): the header, the buttons and an open window follow it, with or without a status.
       sessionChanged() { if (st.data) render(); else renderAccount(null); },
@@ -3958,7 +3949,7 @@
       tick,
       handleKey,
       closeMenu() { toggleMenu(false); },
-      hideTip() { if (!ui.descTip.hidden) hideDesc(); },
+      hideTip() {},   // hosts call it on scroll; the page draws no hover tooltips
       syncTheme,
       state() { return { view: st.view, doc: st.doc, armed: st.armed, approving: st.approving, notice: st.notice }; },
       destroy() {
@@ -4046,16 +4037,16 @@
     }
     function tabButton(tab, active) {
       const sr = [];
-      if (tab.waiting) sr.push(t("ui.wt.waitTip"));
       if (tab.gone) sr.push(t("ui.wt.goneSub" + (tab.goneSuffix || "")));
-      const tip = tab.gone ? "" : tab.readOnly ? plain(t("ui.wt.readOnlyTip")) : tab.waiting ? t("ui.wt.waitTip") : "";
+      else if (tab.readOnly && active) sr.push(plain(t("ui.wt.readOnlyTip")));
       return h("button", { type: "button", role: "tab", id: "wt-tab-" + tab.id, "data-wt-tab": tab.id, "data-wt-focus": "tab:" + tab.id, "aria-selected": String(active), "aria-controls": deps.panelId || null,
-        tabindex: active ? "0" : "-1", class: "wt-tab" + (active ? " is-active" : "") + (tab.gone ? " is-gone" : "") + (tab.waiting ? " is-waiting" : ""), title: tip || null,
+        tabindex: active ? "0" : "-1", class: "wt-tab" + (active ? " is-active" : "") + (tab.gone ? " is-gone" : "") + (tab.waiting ? " is-waiting" : ""),
         on: { click: () => pick(tab.id) } },
       tab.waiting ? h("span", { class: "wt-dot", "aria-hidden": "true" }) : null,
       h("span", { class: "wt-name" }, tab.name),
       tab.gone ? h("span", { class: "wt-sub" }, t("ui.wt.goneSub" + (tab.goneSuffix || ""))) : tab.sub ? h("span", { class: "wt-sub" }, tab.sub) : null,
-      tab.readOnly && active ? h("span", { class: "wt-ro" }, t("ui.wt.readOnly")) : null,
+      tab.waiting ? h("span", { class: "wt-wait" }, t("ui.wt.waitTip")) : null,
+      tab.readOnly && (active || !tab.gone) ? h("span", { class: "wt-ro" }, t("ui.wt.readOnly")) : null,
       sr.length ? h("span", { class: "wt-sr" }, sr.join(", ")) : null);
     }
     function archiveButton(entry) {
@@ -4064,7 +4055,7 @@
         tabindex: active ? "0" : "-1", class: "wt-tab wt-tab-hist" + (active ? " is-active" : ""), on: { click: () => pick("history") } },
       h("span", { class: "wt-name" }, t("ui.wt.history")),
       Number.isFinite(entry.count) && entry.count > 0
-        ? h("span", { class: "wt-count", title: t("ui.wt.historyCount", { n: entry.count }), "aria-label": t("ui.wt.historyCount", { n: entry.count }) }, String(entry.count)) : null);
+        ? h("span", { class: "wt-count", "aria-label": t("ui.wt.historyCount", { n: entry.count }) }, String(entry.count)) : null);
     }
     function projectButton(entry) {
       const active = Boolean(entry.active);
@@ -4248,8 +4239,8 @@
     }
     function rowButton(item) {
       const chips = [h("span", { class: "wh-chip wh-chip-" + (item.status === "done" || item.status === "archived" || item.status === "approved" ? item.status : "other") }, statusText(item.status))];
-      if (item.abandoned) chips.push(h("span", { class: "wh-chip wh-chip-warn", title: t("ui.history.abandonedTip") }, t("ui.history.abandoned")));
-      if (item.copies > 1) chips.push(h("span", { class: "wh-chip", title: t("ui.history.copiesTip", { tabs: (item.copyNames || []).join(", "), owner: item.ownerName }) }, t("ui.history.copies", { n: item.copies })));
+      if (item.abandoned) chips.push(h("span", { class: "wh-chip wh-chip-warn" }, t("ui.history.abandoned")));
+      if (item.copies > 1) chips.push(h("span", { class: "wh-chip" }, t("ui.history.copies", { n: item.copies })));
       return h("button", { type: "button", class: "wh-row" + (item.selected ? " is-sel" : ""), "data-ah-focus": "row:" + item.key, "aria-current": item.selected ? "true" : null,
         on: { click: () => call("onSelect", item.key) } },
       h("span", { class: "wh-row-title" }, item.title || item.path),
@@ -4331,7 +4322,10 @@
       fill(parts.prev,
         h("div", { class: "wh-hhead" },
           h("div", { class: "wh-htext" }, h("div", { class: "wh-htitle" }, item.title || item.path),
-            h("div", { class: "wh-hmeta" }, t("ui.history.previewMeta", { tab: item.ownerName, status: statusText(item.status) }), p.truncated ? " · " + t("ui.history.previewTruncated") : "")),
+            h("div", { class: "wh-hmeta" }, t("ui.history.previewMeta", { tab: item.ownerName, status: statusText(item.status) }), p.truncated ? " · " + t("ui.history.previewTruncated") : ""),
+            // What the chips of the row stand for; without an action `actionBox` already says why an abandoned plan has none.
+            item.abandoned && item.action ? h("p", { class: "wh-note" }, t("ui.history.abandonedTip")) : null,
+            item.copies > 1 ? h("p", { class: "wh-note" }, t("ui.history.copiesTip", { tabs: (item.copyNames || []).join(", "), owner: item.ownerName })) : null),
           actionBox(item)),
         m.confirm ? confirmBox(m.confirm) : null,
         docBox);

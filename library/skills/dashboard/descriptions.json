@@ -57,7 +57,7 @@
  },
  "timing_time": {
   "title": "Czas pracy i czekania",
-  "text": "Czas pracy (od „w toku” do „zrobione” kroku minus czekanie) i czas czekania na człowieka (od checkpointu z `czeka:` do zgody z approvals.jsonl albo do następnego checkpointu), sumy na fazę planu i na przebieg.\nOkno, którego nic nie zamyka, i krok bez znaczników są „nieznane”; nic nie jest szacowane.\nStrona: pole timing; dymek listuje okna czekania."
+  "text": "Czas pracy (od „w toku” do „zrobione” kroku minus czekanie) i czas czekania na człowieka (od checkpointu z `czeka:` do zgody z approvals.jsonl albo do następnego checkpointu), sumy na fazę planu i na przebieg.\nOkno, którego nic nie zamyka, i krok bez znaczników są „nieznane”; nic nie jest szacowane.\nStrona: pole timing; pod sumami lista okien czekania."
  },
  "gate_go_plan": {
   "title": "Przycisk GO plan",
@@ -157,6 +157,6 @@
  },
  "workdir_chip": {
   "title": "Katalog roboczy",
-  "text": "Pokazuje, w którym katalogu działa ten panel. „worktree: <nazwa>” to powiązany worktree gita: osobny katalog z własną gałęzią, obok głównego checkoutu tego samego repozytorium. „główny checkout” to katalog repozytorium, który nie jest powiązanym worktree (z katalogiem .git albo, np. w submodule, z plikiem .git bez wspólnego katalogu). Przy kilku sesjach na jednym repozytorium chip pozwala nie pomylić paneli.\nW dymku pełna ścieżka katalogu, a dla worktree także ścieżka głównego checkoutu. Brak chipu: katalog nie jest korzeniem repozytorium (albo jego worktree jest uszkodzony), albo rdzeń nie podał pola project.worktree."
+  "text": "Pokazuje, w którym katalogu działa ten panel. „worktree: <nazwa>” to powiązany worktree gita: osobny katalog z własną gałęzią, obok głównego checkoutu tego samego repozytorium. „główny checkout” to katalog repozytorium, który nie jest powiązanym worktree (z katalogiem .git albo, np. w submodule, z plikiem .git bez wspólnego katalogu). Przy kilku sesjach na jednym repozytorium chip pozwala nie pomylić paneli.\nPełna ścieżka katalogu, a dla worktree także ścieżka głównego checkoutu, jest w stopce strony. Brak chipu: katalog nie jest korzeniem repozytorium (albo jego worktree jest uszkodzony), albo rdzeń nie podał pola project.worktree."
  }
 }

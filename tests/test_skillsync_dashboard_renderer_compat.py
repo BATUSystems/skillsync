@@ -85,17 +85,17 @@ BAD_MODE_TIP = "Nieprawidłowy tryb dostarczania w manifeście (delivery.mode al
 
 
 def mode_chip_lines(delivery) -> tuple[str, str] | None:
-    """(tip, label) the chip of the mode must show for the `delivery` of a status, None when it must not be drawn (no object, no non-empty text `mode`)."""
+    """(label, detail): the chip of the mode and the line beside it for the `delivery` of a status, None when it must not be drawn (no object, no non-empty text `mode`)."""
     if not isinstance(delivery, dict):
         return None
     mode = delivery.get("mode")
     if mode == "invalid" or delivery.get("source") == "invalid":
-        return BAD_MODE_TIP, "tryb dostarczania: błąd"
+        return "tryb dostarczania: błąd", BAD_MODE_TIP
     if not isinstance(mode, str) or not mode:
         return None
     base = delivery.get("base") if isinstance(delivery.get("base"), str) and delivery.get("base") else ""
     source = "domyślny (brak delivery.mode w manifeście)" if delivery.get("source") == "default" else "z manifestu"
-    return f"Tryb dostarczania: {mode}; baza: {base or 'brak'}; źródło: {source}", f"tryb: {mode}, baza: {base}" if base else f"tryb: {mode}"
+    return f"tryb: {mode}, baza: {base}" if base else f"tryb: {mode}", f"Tryb dostarczania: {mode}; baza: {base or 'brak'}; źródło: {source}"
 
 
 def strip_mode_chip(snap: str, delivery) -> str:
@@ -225,7 +225,7 @@ class PolishRendererEqualsTheRendererBeforeTheCatalog(unittest.TestCase):
 
     def test_delivery_mode_chip_wording_follows_the_input_of_every_scenario(self):
         """CORE-1170-MODE: the chip of the mode is new in the header, so it is proven here for EVERY scenario:
-        with a mode in the input the new page has the tip and the label (wording computed from the input), the frozen 1.12.0 has neither; without it neither has them."""
+        with a mode in the input the new page has the label and the line beside it (wording computed from the input), the frozen 1.12.0 has neither; without it neither has them."""
         items = plain(scenarios())
         extra = []
         for name, delivery in (("no-field", "@drop"), ("not-object", "direct"), ("numeric-mode", {"mode": 5, "base": "main"}), ("empty-mode", {"mode": "", "base": "main"}),
@@ -251,12 +251,12 @@ class PolishRendererEqualsTheRendererBeforeTheCatalog(unittest.TestCase):
                 else:
                     with_chip += 1
                     self.assertGreaterEqual(sum(1 for i in range(len(lines) - 1) if (lines[i], lines[i + 1]) == expected), 1, expected)
-                    self.assertNotIn(expected[1], old["runs"][name].split("\n"))
                     self.assertNotIn(expected[0], old["runs"][name].split("\n"))
+                    self.assertNotIn(expected[1], old["runs"][name].split("\n"))
         self.assertGreaterEqual(with_chip, 60)
         self.assertGreaterEqual(without, 3)
-        self.assertEqual(new["runs"]["mode-hostile-base"].count("<img src=x onerror=alert(1)>"), 2, "the base is text (label and tip, a single dump)")
-        self.assertEqual(mode_chip_lines({"mode": "invalid", "base": "x", "source": "manifest"})[1], "tryb dostarczania: błąd")
+        self.assertEqual(new["runs"]["mode-hostile-base"].count("<img src=x onerror=alert(1)>"), 2, "the base is text (label and the line beside it, a single dump)")
+        self.assertEqual(mode_chip_lines({"mode": "invalid", "base": "x", "source": "manifest"})[0], "tryb dostarczania: błąd")
         # the normaliser itself can fail: a page without the chip, or with a different one, is refused
         page = new["runs"]["fixture:plan-in-progress"]
         with self.assertRaises(AssertionError):
@@ -284,7 +284,7 @@ class PolishRendererEqualsTheRendererBeforeTheCatalog(unittest.TestCase):
         self.assertEqual(scenario_run(RENDERER, dressed)["runs"], scenario_run(RENDERER, items)["runs"])
 
 
-GLOSSARY_TAIL = r"""
+DESCRIBED_TAIL = r"""
 (async () => {
   const out = { runs: {} };
   for (const [lang, desc] of Object.entries(input.descriptions)) {
@@ -292,8 +292,8 @@ GLOSSARY_TAIL = r"""
     if (lang === 'en') { j.lang = 'en'; j.texts = input.en; }
     const m = mount(j, { now: input.now });
     m.board.setDescriptions(desc);
-    out.runs[lang] = { glossary: m.root.querySelectorAll('.glossary [data-glossary]').__asArray().map((x) => ({ key: x.getAttribute('data-glossary'), title: text(x.querySelector('dt')), text: text(x.querySelector('dd')) })),
-      summary: text(m.root.querySelector('.glossary summary')), page: text(m.root) };
+    out.runs[lang] = m.root.querySelectorAll('details.about').__asArray().filter((x) => !x.classList.contains('forecast-about') && !x.classList.contains('tlevel-about'))
+      .map((x) => ({ key: x.getAttribute('data-about'), title: x.querySelector('summary').textContent, text: x.querySelector('p').textContent }));
     m.board.destroy();
   }
   process.stdout.write(JSON.stringify(out));
@@ -315,7 +315,7 @@ class DescriptionFiles(unittest.TestCase):
                 self.assertEqual(sorted(self.en[key]), sorted(item))
                 self.assertEqual(sorted(self.en[key]), ["text", "title"])
                 self.assertTrue(all(isinstance(self.en[key][part], str) and self.en[key][part].strip() for part in ("title", "text")))
-                # the same number of lines (the tooltip keeps its paragraphs)
+                # the same number of lines (the folded description keeps its paragraphs)
                 self.assertEqual(self.en[key]["text"].count("\n"), item["text"].count("\n"))
 
     def test_english_has_no_polish_character_and_no_angle_bracket(self):
@@ -338,23 +338,22 @@ class DescriptionFiles(unittest.TestCase):
 
 
 @SKIP
-class GlossaryFollowsTheLanguageOfThePage(unittest.TestCase):
-    """K2 on the real page: the glossary shows the descriptions it was given, the English file in an English page (no Polish text left)."""
+class DescriptionsFollowTheLanguageOfThePage(unittest.TestCase):
+    """K2 on the real page: the folded descriptions show what the page was given, the English file in an English page (no Polish text left)."""
 
-    def test_glossary_with_the_real_description_files(self):
+    def test_folded_descriptions_with_the_real_description_files(self):
         data = clone(fixture_files()["plan-in-progress"])
         pl = json.loads(DESCRIPTIONS.read_text(encoding="utf-8"))
         en = json.loads(DESCRIPTIONS_EN.read_text(encoding="utf-8"))
-        out = run_with(RENDERER, HEAD + GLOSSARY_TAIL, {"data": data, "now": ms(data["generatedAt"]), "en": ui_catalog("en"), "descriptions": {"pl": pl, "en": en}})
-        keys = [k for k in pl if k.startswith("legend_")]
+        out = run_with(RENDERER, HEAD + DESCRIBED_TAIL, {"data": data, "now": ms(data["generatedAt"]), "en": ui_catalog("en"), "descriptions": {"pl": pl, "en": en}})
+        self.assertEqual([item["key"] for item in out["runs"]["en"]], [item["key"] for item in out["runs"]["pl"]])
         for lang, source in (("pl", pl), ("en", en)):
-            got = out["runs"][lang]["glossary"]
+            got = out["runs"][lang]
             with self.subTest(lang=lang):
-                self.assertEqual([item["key"] for item in got], keys)
-                self.assertEqual([(item["title"], item["text"]) for item in got], [(source[k]["title"], source[k]["text"]) for k in keys])
-        self.assertEqual(out["runs"]["en"]["summary"], "Concepts")
-        glossary = " ".join(item["title"] + " " + item["text"] for item in out["runs"]["en"]["glossary"])
-        self.assertIsNone(POLISH.search(glossary))
+                self.assertGreaterEqual(len({item["key"] for item in got}), 6, [item["key"] for item in got])
+                self.assertEqual([(item["title"], item["text"]) for item in got], [(source[item["key"]]["title"], source[item["key"]]["text"]) for item in got])
+        shown = " ".join(item["title"] + " " + re.sub(r"`[^`]*`", "", item["text"]) for item in out["runs"]["en"])
+        self.assertIsNone(POLISH.search(shown))
 
 
 if __name__ == "__main__":

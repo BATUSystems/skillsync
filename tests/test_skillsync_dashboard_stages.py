@@ -170,7 +170,7 @@ class Stages(unittest.TestCase):
         self.assertEqual(row["kids"], ["progress-count", "bar", "forecast"])
         self.assertTrue(row["count"].startswith("40%"), row["count"])
         self.assertIn("2 z 5 kroków zrobionych", row["count"])
-        self.assertRegex(row["forecast"], r"w tym tempie koniec ok\. \d\d:\d\d–\d\d:\d\d \(rząd wielkości, nie obietnica\)\.$")
+        self.assertRegex(row["forecast"], r"w tym tempie koniec ok\. \d\d:\d\d–\d\d:\d\d \(rząd wielkości, nie obietnica\)\. ?Jak liczona jest prognoza")  # the sentence, then only the folded method
         self.assertEqual((row["last"], row["inPanels"]), ("progress-block", 0))
 
     def test_the_password_minimum_is_the_one_of_the_server_and_the_text_is_grammatical(self):

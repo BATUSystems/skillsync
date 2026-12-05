@@ -185,7 +185,7 @@ BAR_TAIL = r"""
     const h = mk(); h.bar.update(Object.assign({}, model, { archive: { count: 3, active: true } }));
     out.runs.historyActive = describe(h.root).tabs.map((b) => [b.id, b.selected, b.tabindex]);
     h.bar.destroy();
-    // the counter of the History tab: shown with a title and an aria-label for a positive count, hidden for 0 and for no count
+    // the counter of the History tab: shown with an aria-label (no title) for a positive count, hidden for 0 and for no count
     out.runs.histCounter = {};
     for (const [name, archive] of [['three', { count: 3, active: false }], ['zero', { count: 0, active: false }], ['none', { count: null, active: false }]]) {
       const c = mk(); c.bar.update(Object.assign({}, model, { archive }));
@@ -264,7 +264,8 @@ class TabBarRenderer(unittest.TestCase):
         tabs = {t["id"]: t for t in self.pl["full"]["tabs"]}
         self.assertEqual(tabs[TAB_B]["dot"], 1)
         self.assertIn("czeka na Ciebie", tabs[TAB_B]["text"], "the dot is not the only carrier of the information")
-        self.assertEqual(tabs[TAB_B]["title"].count("`"), 0)
+        self.assertEqual(tabs[TAB_B]["text"].count("`"), 0)
+        self.assertEqual([t["title"] for t in tabs.values()], [None] * len(tabs), "nothing of a tab is only on hover")
         self.assertEqual(tabs[TAB_A]["dot"], 0)
 
     def test_a_tab_without_a_token_is_marked_read_only_with_a_hint(self):
@@ -272,7 +273,7 @@ class TabBarRenderer(unittest.TestCase):
         self.assertEqual(tabs[TAB_B]["ro"], "tylko odczyt", "the badge is on the tab that is shown")
         self.assertIsNone(tabs[TAB_C]["ro"])
         self.assertEqual(tabs[TAB_A]["ro"], None)
-        self.assertIn("tylko do odczytu", tabs[TAB_B]["title"])
+        self.assertIn("tylko do odczytu", tabs[TAB_B]["text"])  # the selected read-only tab says it to a screen reader; the badge says it on the screen
 
     def test_a_removed_tab_is_marked(self):
         tab = next(t for t in self.pl["full"]["tabs"] if t["id"] == TAB_C)
@@ -345,9 +346,9 @@ class TabBarRenderer(unittest.TestCase):
     def test_after_a_dismiss_the_focus_goes_to_the_selected_tab(self):
         self.assertEqual(self.pl["afterDismiss"], f"tab:{TAB_B}")
 
-    def test_the_history_counter_has_a_title_and_an_aria_label_and_hides_at_zero(self):
+    def test_the_history_counter_has_an_aria_label_and_no_title_and_hides_at_zero(self):
         counter = self.pl["histCounter"]
-        self.assertEqual(counter["three"], {"text": "3", "title": "Zakończone plany: 3", "aria": "Zakończone plany: 3"})
+        self.assertEqual(counter["three"], {"text": "3", "title": None, "aria": "Zakończone plany: 3"})
         self.assertIsNone(counter["zero"])
         self.assertIsNone(counter["none"])
         note = self.pl["full"]["note"]
