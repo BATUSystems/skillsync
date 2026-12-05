@@ -1,0 +1,11 @@
+@layer page { #layered { color: #1a1a1a !important; -webkit-text-fill-color: #1a1a1a !important } }
+html, body { margin: 0; background: #fff; color: #1a1a1a; font: 24px/1.4 Arial, Helvetica, sans-serif }
+main { padding: 16px }
+p { margin: 0 0 8px; width: max-content }
+#forced { color: #1a1a1a !important; -webkit-text-fill-color: #1a1a1a !important }
+#coloronly { color: #1a1a1a !important }
+#transition { transition: color 5s linear, -webkit-text-fill-color 5s linear }
+#before::before { content: "Generated before "; color: #1a1a1a }
+#marked::marker { color: #1a1a1a }
+#ph::placeholder { color: #555555 }
+iframe { width: 400px; height: 70px; border: 0 }
