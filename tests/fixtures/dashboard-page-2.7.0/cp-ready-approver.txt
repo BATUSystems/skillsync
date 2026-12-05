@@ -170,7 +170,7 @@ div.dashboard-root.has-to-top
                   "Zapisze jednorazową zgodę: sesja wypchnie dokładnie pokazany commit na pokazany cel, bez nowego commita. Przy brudnym drzewie albo innym HEAD zapyta. Gdy padłoby pytanie „dokąd oddać”, odpowiada pokazany cel: sesja nie pyta, linię Oddanie: dopisuje po pushu."
                 small.consent-detail
                   "Zgoda jak wpisanie „CP” w sesji — CP → origin/feat/demo; sesja czeka na „CP”; 1 commit niewypchniętych względem origin (gałęzi jeszcze nie ma na origin); HEAD <head>"
-                details.fold-more.wait-more data-fold="wait_more"
+                details.fold-more.wait-more data-fold="wait_more [\"checkpoint\",\"cp\",null,\"CP\"]"
                   summary
                     "Skąd to wiadomo"
                   small

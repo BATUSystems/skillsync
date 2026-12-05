@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from skillsync_workflow import i18n  # noqa: E402
+from skillsync_workflow import i18n, prototype_server  # noqa: E402
 from tests.test_skillsync_dashboard_renderer import HARNESS, NODE_MAJOR, RENDERER, fixture_files, ms  # noqa: E402
 from tests.test_skillsync_dashboard_renderer_compat import run_with  # noqa: E402
 
@@ -139,6 +139,77 @@ const focused = (m) => (m.doc.focused ? m.doc.focused.getAttribute('data-plan') 
   out.head = head;
   m.board.destroy();
 }
+
+// ---- the button of the list of open plans with no and with one open plan
+{
+  out.few = [0, 1].map((count) => {
+    const d = data(); d.plans = d.plans.filter((p) => p.path === d.plan.path).slice(0, count);
+    const m = mount(d, { now: input.now });
+    const more = q(m, '#sideMore');
+    const seen = { rows: all(m, '#sidePlans li').length, hidden: more.hidden, classes: (more.getAttribute('class') || '').split(' ') };
+    m.board.destroy();
+    return seen;
+  });
+}
+
+// ---- every item of attention has its own fold
+{
+  const d = data();
+  const silent = (min) => ({ what: 'brak raportu od ' + min + ' min', source: 'silence', action: 'Zajrzyj', since: '11:00' });
+  d.waiting = [d.waiting[0], { what: 'odpowiedź na Q1', source: 'checkpoint', action: 'Odpowiedz', since: '12:00' }, silent(40)];
+  const m = mount(d, { now: input.now });
+  const folds = () => all(m, '#attentionItems details.wait-more');
+  const opened = () => folds().map((f) => f.hasAttribute('open'));
+  const w = { count: folds().length, ids: new Set(folds().map((f) => f.getAttribute('data-fold'))).size };
+  for (const i of [1, 2]) { folds()[i].setAttribute('open', ''); folds()[i].dispatchEvent(new Ev('toggle')); }
+  folds()[1].querySelector('summary').dispatchEvent(new Ev('focusin'));
+  m.doc.focused = null;
+  const next = JSON.parse(JSON.stringify(d)); next.waiting[2] = silent(41);
+  m.board.update(next);
+  w.opened = opened();
+  w.focus = folds().map((f) => f.querySelector('summary') === m.doc.focused);
+  out.waits = w;
+  m.board.destroy();
+}
+
+// ---- the focus of a rebuilt plan menu does not scroll the page; „Szczegóły” closes what any click closes; Escape moves the focus only from the header facts
+{
+  const d = data();
+  d.git = Object.assign({ branch: 'feat/x' }, d.git);
+  d.delivery = Object.assign({}, d.delivery, { mode: 'direct', ahead: 1, commits: [{ sha: 'abc1234', subject: 'x' }] });
+  const m = mount(d, { now: input.now });
+  const proto = Object.getPrototypeOf(m.root);
+  const plain = proto.focus;
+  const asked = [];
+  proto.focus = function (how) { if (this.getAttribute('role') === 'option') asked.push(how || null); plain.call(this); };
+  press(q(m, '#planBtn'), 'ArrowDown');
+  press(m.doc.focused, 'ArrowDown');
+  const byUser = asked.splice(0);
+  const changed = JSON.parse(JSON.stringify(d)); changed.plans[0].status = 'abandoned';
+  m.board.update(changed);
+  out.scroll = { byUser, rebuilt: asked.splice(0) };
+  proto.focus = plain;
+
+  const menu = { before: !q(m, '#planMenu').hidden };
+  q(m, '#metaMore').click();
+  menu.after = !q(m, '#planMenu').hidden; menu.meta = q(m, '#meta').getAttribute('class');
+  q(m, '#commitsBtn').click();
+  const commits = { before: !q(m, '#commitsPanel').hidden };
+  q(m, '#metaMore').click();
+  commits.after = !q(m, '#commitsPanel').hidden; commits.meta = q(m, '#meta').getAttribute('class');
+  out.details = { menu, commits };
+
+  const escape = (from) => {
+    q(m, '#metaMore').click();
+    const el = from();
+    el.dispatchEvent(new Ev('focusin'));
+    m.doc.focused = el;
+    m.board.handleKey(new Ev('keydown', { key: 'Escape', target: el }));
+    return { cls: q(m, '#meta').getAttribute('class'), moved: m.doc.focused !== el, toButton: m.doc.focused === q(m, '#metaMore') };
+  };
+  out.escapeFrom = { outside: escape(() => q(m, '#planBtn')), inside: escape(() => q(m, '#meta #elapsed')) };
+  m.board.destroy();
+}
 out.violations = violations;
 process.stdout.write(JSON.stringify(out));
 """
@@ -217,6 +288,35 @@ class ThePageWithoutItsDefects(unittest.TestCase):
         self.assertTrue(side["code"])
         self.assertEqual(side["skip"], {"first": True, "name": "button", "text": "Przejdź do treści", "toMain": True, "tabindex": "-1", "navigated": 0})
 
+    def test_with_no_or_one_open_plan_the_button_of_the_list_shows_nowhere(self) -> None:
+        css = (ASSETS / "app.css").read_text(encoding="utf-8")
+        for count, seen in enumerate(self.out["few"]):
+            with self.subTest(open_plans=count):
+                self.assertEqual((seen["rows"], seen["hidden"]), (count, True))
+                self.assertEqual(display_of(css, seen["classes"], hidden=True), "none", "no rule of a narrow host beats `hidden`")
+        self.assertEqual(display_of(css, ["side-more", "is-narrow-only"], hidden=False), "inline-block", "control: a narrow host shows it")
+
+    def test_every_item_of_attention_has_its_own_fold(self) -> None:
+        waits = self.out["waits"]
+        self.assertEqual((waits["count"], waits["ids"]), (3, 3))
+        self.assertEqual(waits["opened"], [False, True, True], "also the item of silence, whose text counts minutes")
+        self.assertEqual(waits["focus"], [False, True, False], "the focus comes back to the same item, not to the first")
+
+    def test_the_plan_menu_rebuilt_under_the_focus_does_not_scroll(self) -> None:
+        scroll = self.out["scroll"]
+        self.assertTrue(scroll["byUser"])
+        self.assertEqual(set(map(json.dumps, scroll["byUser"])), {"null"}, "control: the arrows still scroll to the option")
+        self.assertEqual(scroll["rebuilt"], [{"preventScroll": True}])
+
+    def test_the_details_button_closes_the_plan_menu_and_the_commits_panel(self) -> None:
+        details = self.out["details"]
+        self.assertEqual(details["menu"], {"before": True, "after": False, "meta": "meta is-open"})
+        self.assertEqual(details["commits"], {"before": True, "after": False, "meta": "meta"})
+
+    def test_escape_moves_the_focus_to_details_only_from_the_header_facts(self) -> None:
+        self.assertEqual(self.out["escapeFrom"], {"outside": {"cls": "meta", "moved": False, "toButton": False},
+                                                  "inside": {"cls": "meta", "moved": True, "toButton": True}})
+
     def test_u5_the_header_keeps_the_secondary_facts_behind_a_button(self) -> None:
         head = self.out["head"]
         self.assertGreaterEqual(head["secondary"], 3)
@@ -239,6 +339,28 @@ def rules(css: str) -> dict[str, str]:
     for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S)):
         out[selector.strip()] = out.get(selector.strip(), "") + body
     return out
+
+
+def display_of(css: str, classes: list[str], hidden: bool) -> str | None:
+    """`display` of an element with these classes after the cascade of `app.css`, with every `@container` block taken as true (a narrow host).
+    Only rules of one compound selector of classes and `[hidden]` / `:not([hidden])` are known; another rule about these classes fails."""
+    found = []
+    for order, (selectors, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", css, flags=re.S))):
+        value = re.search(r"(?<![\w-])display\s*:\s*([\w-]+)", body)
+        if not value:
+            continue
+        for selector in (part.strip() for part in selectors.split(",")):
+            names = re.findall(r"\.([\w-]+)", selector)
+            if not names or not set(names) <= set(classes):
+                continue
+            if not re.fullmatch(r"(\.[\w-]+|\[hidden\]|:not\(\[hidden\]\))+", selector):
+                raise AssertionError(f"a rule this reader does not understand: {selector}")
+            negated = ":not([hidden])" in selector
+            needed = "[hidden]" in selector.replace(":not([hidden])", "")
+            if (negated and hidden) or (needed and not hidden):
+                continue
+            found.append((len(names) + negated + needed, order, value.group(1)))
+    return max(found)[2] if found else None
 
 
 class TheStylesWithoutTheDefects(unittest.TestCase):
@@ -266,6 +388,36 @@ class TheStylesWithoutTheDefects(unittest.TestCase):
 
     def test_u5_the_secondary_facts_are_hidden_until_asked_for(self) -> None:
         self.declares(".meta:not(.is-open) [data-more]", "display: none")
+
+
+def luminance(colour: str) -> float:
+    """Relative luminance of `#rgb` / `#rrggbb` (WCAG 2.x)."""
+    digits = colour.lstrip("#")
+    if len(digits) == 3:
+        digits = "".join(c * 2 for c in digits)
+    parts = [int(digits[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    red, green, blue = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(first: str, second: str) -> float:
+    high, low = sorted((luminance(first), luminance(second)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+class TheFieldsOfTheLoginPage(unittest.TestCase):
+    """U9: the border is what shows where a field of the login page is (WCAG 1.4.11: 3:1 against what stands on both sides of it)."""
+
+    def test_u9_the_border_of_a_field_has_contrast_in_both_themes(self) -> None:
+        page = prototype_server._LOGIN_TEMPLATE
+        themes = [dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]+)", body)) for body in re.findall(r":root\{([^}]*)\}", page)]
+        self.assertEqual(len(themes), 2, "the light and the dark theme")
+        token = re.search(r"(?m)^input\{[^}]*border:1px solid var\(--([\w-]+)\)", page).group(1)
+        for name, theme in zip(("light", "dark"), themes):
+            for beside in ("surface", "bg"):   # the card around the field and the field itself
+                with self.subTest(theme=name, beside=beside):
+                    self.assertGreaterEqual(contrast(theme[token], theme[beside]), 3.0)
+        self.assertAlmostEqual(contrast("#000000", "#ffffff"), 21.0, places=1, msg="control of the formula")
 
 
 class TheTextsOfThePageNameWhatIsThere(unittest.TestCase):

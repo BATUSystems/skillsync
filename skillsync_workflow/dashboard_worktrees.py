@@ -44,6 +44,7 @@ DOC_FOLDERS = ('plans', 'specs')
 _HEX = re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')
 _GITDIR = re.compile(r'gitdir:\s*(.+)')
 _CACHE_LIMIT = 4096
+_SETTLE_NS = 2_000_000_000   # a file written less than this ago is not kept (`dashboard.DOC_SETTLE_NS`): a second write in the same timestamp tick leaves `stat` unchanged
 _cache = {}
 _cache_lock = threading.Lock()
 
@@ -275,11 +276,15 @@ def _real_dir(path):
         return False
 
 
-def _sha(path, info):
-    """sha256 of a regular file, cached by (path, size, mtime); None when unreadable or over the limit."""
-    if info.st_size > MAX_FILE_BYTES:
+def _sha(path):
+    """sha256 of a regular file; None when unreadable or over the limit. Cached by the key of the caches of the documents
+    (`dashboard._doc_stamp`: device, inode, mtime_ns, ctime_ns, size) and only for a settled file (`_SETTLE_NS`): a replacement with the same
+    size and mtime is read again. The age is measured at a time taken before `stat`, and `stat` comes before the read."""
+    now = time.time_ns()
+    info = _lstat_regular(path)
+    if info is None or info.st_size > MAX_FILE_BYTES:
         return None
-    key = (path, info.st_size, info.st_mtime_ns)
+    key = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
     with _cache_lock:
         if key in _cache:
             return _cache[key]
@@ -292,6 +297,8 @@ def _sha(path, info):
     if len(data) > MAX_FILE_BYTES:
         return None
     digest = hashlib.sha256(data).hexdigest()
+    if now - max(info.st_mtime_ns, info.st_ctime_ns) < _SETTLE_NS:
+        return digest
     with _cache_lock:
         if len(_cache) >= _CACHE_LIMIT:   # the oldest quarter goes (insertion order), not everything: the next pass does not read every file again
             for old in list(itertools.islice(_cache, _CACHE_LIMIT // 4)):
@@ -379,7 +386,7 @@ def has_trace(path, main_path):
             other = _lstat_regular(theirs) if theirs else None
             if other is None or other.st_size != info.st_size:
                 return True
-            digest_mine, digest_theirs = _sha(mine, info), _sha(theirs, other)
+            digest_mine, digest_theirs = _sha(mine), _sha(theirs)
             if digest_mine is not None and digest_mine != digest_theirs:
                 return True
     return False

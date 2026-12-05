@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -210,7 +211,20 @@ class CostOfTheSignature(Project):
         board = self.board()
         plan = os.path.join(board.root, "docs", "plans", "p.md")
         info = os.stat(plan)
-        self.assertIn((plan, info.st_mtime_ns, info.st_size, info.st_ino), board.signature())
+        self.assertIn((plan, info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns), board.signature())
+
+    def test_a_rewrite_in_place_with_the_same_size_and_a_restored_mtime_is_a_change(self) -> None:
+        """Seen through the change time; on Windows `st_ctime` is the creation time (the known limit of the key)."""
+        board = self.board()
+        plan = descend(self.root, "docs/plans/p.md")
+        before = plan.stat()
+        board.check_once()
+        time.sleep(0.05)   # a later tick of the file system clock for the change time
+        plan.write_bytes(plan.read_bytes().upper())
+        os.utime(plan, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = plan.stat()
+        self.assertEqual((after.st_size, after.st_mtime_ns, after.st_ino), (before.st_size, before.st_mtime_ns, before.st_ino), "control")
+        self.assertIn(board.check_once(), (True, False) if os.name == "nt" else (True,))
 
     def test_a_file_replaced_with_the_same_size_and_time_is_a_change(self) -> None:
         board = self.board()
@@ -224,6 +238,39 @@ class CostOfTheSignature(Project):
         os.replace(other, plan)
         os.utime(plan.parent, ns=(folder.st_atime_ns, folder.st_mtime_ns))
         self.assertTrue(board.check_once())
+
+
+class ThePrototypeTableAfterASwap(Project):
+    """`_accept_table`: the title and the acceptance kept for a prototype never outlive a swap of its file, also one that keeps size and mtime."""
+
+    META = "docs/prototypes/demo/prototype.json"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(self.META, '{"title": "Alpha"}\n')
+        self.meta = descend(self.root, self.META)
+        self.subject = self.board()
+        self.assertEqual(self.title(), "Alpha")
+
+    def title(self) -> str:
+        return self.subject.prototype_overview("demo")["title"]
+
+    def test_an_atomic_replacement_with_the_same_size_and_mtime(self) -> None:
+        before = self.meta.stat()
+        other = self.write("p.new", '{"title": "Bravo"}\n')
+        os.utime(other, ns=(before.st_atime_ns, before.st_mtime_ns))
+        os.replace(other, self.meta)
+        after = self.meta.stat()
+        self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns), "control")
+        self.assertEqual(self.title(), "Bravo")
+
+    def test_a_rewrite_in_place_with_the_same_size_and_a_restored_mtime(self) -> None:
+        """Seen through the change time; on Windows `st_ctime` is the creation time (the known limit of the key)."""
+        before = self.meta.stat()
+        time.sleep(0.05)   # a later tick of the file system clock for the change time
+        self.write(self.META, '{"title": "Bravo"}\n')
+        os.utime(self.meta, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertIn(self.title(), ("Alpha", "Bravo") if os.name == "nt" else ("Bravo",))
 
 
 class AheadAfterAPushOrFetch(Project):

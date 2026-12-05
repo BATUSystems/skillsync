@@ -1252,9 +1252,9 @@
 
     const st = {
       data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
-      sideSig: null, sideFocus: null, sideAll: false, menuFocus: null, metaOpen: false, metaFocus: false, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
+      sideSig: null, sideFocus: null, sideAll: false, menuFocus: null, metaOpen: false, metaFocus: false, metaInside: false,armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
       testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, staleSig: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
-      drawn: null, docFailed: false,
+      drawn: null,
     };
     // The keyboard focus of a part that is rebuilt (an update of the status, the tick of the clock): the control that had it, known by what it does (not by its
     // classes, which follow the state), gets it back. `focusin`/`focusout` of the part say who holds it; a control that is gone or disabled takes nothing.
@@ -1569,9 +1569,10 @@
         const t = e.target;
         st.focusKey = t && t.id === "commitsBtn" ? "btn" : t && typeof t.getAttribute === "function" && /\bcommits-close\b/.test(t.getAttribute("class") || "") ? "close" : null;
         st.metaFocus = Boolean(t && t.id === "metaMore");
+        st.metaInside = Boolean(t && ui.meta.contains(t));   // Escape moves the focus to „Szczegóły” only from inside the header facts
         st.protoFocus = protoFocusKey(t);
       },
-      focusout: () => { st.protoFocus = null; st.metaFocus = false; },
+      focusout: () => { st.protoFocus = null; st.metaFocus = false; st.metaInside = false; },
       click: (e) => {
         toggleMenu(false);
         const inside = e && e.target && typeof e.target.closest === "function" && e.target.closest("#commitsPanel");
@@ -1711,7 +1712,7 @@
       const metaHad = st.metaFocus;   // read before the rebuild: removing the focused button reports a lost focus
       const hasMore = meta.some((el) => el.hasAttribute("data-more") || el.querySelector("[data-more]"));
       ui.metaToggle = hasMore ? h("button", { type: "button", id: "metaMore", class: "meta-toggle", "aria-expanded": String(st.metaOpen), "aria-controls": "meta",
-        on: { click: (e) => { e.stopPropagation(); setMeta(!st.metaOpen); } } }, tr("ui.meta.more")) : null;
+        on: { click: () => setMeta(!st.metaOpen) } }, tr("ui.meta.more")) : null;   // the click goes on: it closes the plan menu and the commits panel
       fill(ui.meta, meta, ui.metaToggle);
       setMeta(st.metaOpen && hasMore);
       if (metaHad && ui.metaToggle && typeof ui.metaToggle.focus === "function") { st.metaFocus = true; ui.metaToggle.focus({ preventScroll: true }); }
@@ -2437,7 +2438,7 @@
         (d.plans || []).slice().reverse().map((p) => h("li", { role: "option", tabindex: "-1", "data-plan": p.path, "aria-selected": String(!d.planAuto && p.path === cur), on: { click: pick(p.path || null) } },
           h("span", null, h("span", null, ticks(String(p.title || "").replace(/^Plan:\s*/i, ""))), h("br"), h("span", { class: "sub" }, p.path)),
           statusChip(p.status))));
-      if (held !== null) focusOption(menuOptions().find((el) => el.getAttribute("data-plan") === held));
+      if (held !== null) focusOption(menuOptions().find((el) => el.getAttribute("data-plan") === held), { preventScroll: true });   // an update must not scroll
     }
     // Panel niewypchniętych commitów (170-A): stan w `st`, żeby przeżył odświeżenie danych; Esc i klik poza panelem zamykają.
     function setCommits(open) {
@@ -2447,10 +2448,10 @@
       if (st.data) render();
     }
     const menuOptions = () => Array.from(ui.planMenu.querySelectorAll('[role="option"]'));
-    function focusOption(el) {
+    function focusOption(el, how) {   // `how`: the options of `focus()`; without them the browser scrolls to the option (arrows, opening)
       if (!el || typeof el.focus !== "function") return;
       st.menuFocus = el.getAttribute("data-plan");
-      el.focus();
+      el.focus(how);
     }
     // Opening puts the focus on the chosen plan; closing gives it back to the button when it was in the list.
     function toggleMenu(open) {
@@ -2557,9 +2558,15 @@
       return [effect, consentDetail(button)];
     }
     // The origin of a waiting item and the descriptions: one fold beside the item, so the block of attention stays short.
-    function waitMore(...kids) {
-      const box = h("details", { class: "fold-more wait-more", "data-fold": "wait_more",open: Boolean(st.aboutOpen.wait_more) }, h("summary", null, tr("ui.wait.more")), kids);
-      box.addEventListener("toggle", () => { st.aboutOpen.wait_more = box.hasAttribute("open"); });
+    // Every item has its own fold: the choice of the user and the keyboard focus (`data-fold`) are known by what the item waits for. The text of a
+    // silence or of a writing marker counts minutes and screens, so it is not a part of that identity.
+    function waitFold(w) {
+      const link = w.link || {};
+      return "wait_more " + JSON.stringify([w.source, w.approve || null, link.path || link.slug || null, w.source === "silence" || w.source === "writing" ? null : w.what]);
+    }
+    function waitMore(fold, ...kids) {
+      const box = h("details", { class: "fold-more wait-more", "data-fold": fold, open: Boolean(st.aboutOpen[fold]) }, h("summary", null, tr("ui.wait.more")), kids);
+      box.addEventListener("toggle", () => { st.aboutOpen[fold] = box.hasAttribute("open"); });
       return box;
     }
     function renderConsentLine(d) {
@@ -3217,7 +3224,7 @@
               : h("strong", null, w.source === "writing" ? tr("ui.wait.headWorking", { since }) : tr("ui.wait.headWaiting", { who: whoText(w) || tr("ui.wait.sessionWaiting"), since }), inl("", w.what, w.whatHtml)),
             given ? h("span", null, action) : inl("", action, w.actionHtml),
             open ? consentNotes(w.approve, button) : consentDetail(button, act && act.word),
-            waitMore(h("small", null, tr("ui.wait.source", { src: word(WAIT_SOURCE_KEY, w.source) || w.source, hint: tr(silence ? "ui.wait.vanishSilence" : w.source === "writing" ? "ui.wait.vanishWriting" : "ui.wait.vanishDefault") })),
+            waitMore(waitFold(w), h("small", null, tr("ui.wait.source", { src: word(WAIT_SOURCE_KEY, w.source) || w.source, hint: tr(silence ? "ui.wait.vanishSilence" : w.source === "writing" ? "ui.wait.vanishWriting" : "ui.wait.vanishDefault") })),
               open ? about(GATE_KEY[w.approve]) : null, about(silence ? "banner_silence" : "banner_wait"))),
           h("div", { class: "wait-actions" }, link, tools));
       });
@@ -3944,7 +3951,6 @@
       try {
         const data = await actions.loadDoc(path);
         if (st.destroyed) return;
-        st.docFailed = false;
         // `mtime` has a resolution of one second: the same time with another text is still a change
         if (live && st.docData && st.docData.path === data.path && st.docData.mtime === data.mtime && st.docData.html === data.html) return;
         st.docData = data; toTop.failed = false; toTopSync();
@@ -3960,7 +3966,6 @@
       } catch (err) {
         if (st.destroyed) return;
         toTop.failed = true; toTopSync();
-        st.docFailed = true;
         st.docData = null;   // the error stands in the view: the next good answer is drawn, also the same text as before
         fill(view, h("div", { class: "empty" }, tr("ui.doc.loadError", { error: (err && err.message) || String(err) }),
           h("button", { class: "btn", id: "retryDoc", on: { click: () => loadDoc(path) } }, tr("ui.doc.retry"))));
@@ -4026,7 +4031,7 @@
       else if (e.key === "t" || e.key === "T") toggleTheme();
       else if (e.key === "Escape") {
         toggleMenu(false);
-        if (st.metaOpen) { setMeta(false); if (ui.metaToggle) ui.metaToggle.focus(); }
+        if (st.metaOpen) { setMeta(false); if (st.metaInside && ui.metaToggle) ui.metaToggle.focus(); }
         if (st.commitsOpen) {
           setCommits(false);
           const btn = root.querySelector("#commitsBtn");
@@ -4064,8 +4069,9 @@
         const sig = skipping && json ? drawnSig(json) : null;
         if (sig !== null && sig === st.drawn) {   // nothing new to draw: the nodes and the focus stay; only what follows the request and the clock
           if (ui.footStatus) ui.footStatus.textContent = footStatus(json);
-          // the open document follows the files: `version` counts their changes (the times in the status have a resolution of one second)
-          if (st.view === "docs" && st.doc && (st.docFailed || !st.prev || st.prev.version !== json.version)) loadDoc(st.doc, true);
+          // the open document is read at every update: the watcher of the host does not see every document it serves (a subfolder), and a
+          // document that says the same keeps its nodes (`loadDoc`)
+          if (st.view === "docs" && st.doc) loadDoc(st.doc, true);
           board.tick();
           return;
         }

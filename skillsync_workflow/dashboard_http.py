@@ -1220,7 +1220,9 @@ class Board:
         return json.loads(frozen)
 
     def signature(self) -> tuple:
-        """`(path, mtime_ns, size, inode)` of the files of `_own_files` that exist, the validity of the writing markers and the milestones."""
+        """`(path, mtime_ns, size, inode, ctime_ns)` of the files of `_own_files` that exist, the validity of the writing markers and the
+        milestones. The change time sees a rewrite in place that restores the mtime, as the keys of the caches do (not on Windows, where
+        `st_ctime` is the creation time)."""
         files, writing = self._own_files()
         sig = []
         stat_of = os.stat
@@ -1229,7 +1231,7 @@ class Board:
                 info = stat_of(path)   # never `DirEntry.stat`: on Windows it has no inode and may be old for a file that is being appended to
             except OSError:
                 continue
-            sig.append((path, info.st_mtime_ns, info.st_size, info.st_ino))
+            sig.append((path, info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns))
         # A writing marker expires without any file change: its validity is part of the signature, so the page refreshes then too.
         for slug in writing:
             valid = engine.prototype_writing(self.root, slug) is not None
@@ -1277,9 +1279,17 @@ class Board:
 
     def _accept_table(self) -> dict:
         """The in-memory table of the prototype readers: valid until `comments.json`/`index.html`/`prototype.json` (the title) of the
-        prototypes change or for PROTO_CACHE_S seconds."""
+        prototypes change or for PROTO_CACHE_S seconds. A file is known by the whole stamp of the caches of the documents
+        (`dashboard._doc_stamp`): a replacement that keeps the mtime is a change."""
         base = self.root / engine.PROTOTYPES_DIR
-        key = tuple(sorted((str(f), engine._mtime(f)) for pat in ("*/comments.json", "*/index.html", "*/prototype.json")
+
+        def stamp(path):
+            try:
+                return engine._doc_stamp(os.stat(path))
+            except OSError:
+                return ()
+
+        key = tuple(sorted((str(f), stamp(f)) for pat in ("*/comments.json", "*/index.html", "*/prototype.json")
                            for f in base.glob(pat)))
         cached_key, ts, table = self._accept
         if key != cached_key or time.time() - ts > PROTO_CACHE_S:

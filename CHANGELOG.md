@@ -64,6 +64,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   and a restored modification time (for example by `cp -p`, `rsync -a` or an archive) kept its old title, status, step progress
   and, in "History", its old sha. These rows are now also keyed on the file identity and change time, and a file written less than
   2 seconds ago is read every time. On Windows an in-place rewrite that restores the modification time is still not noticed.
+- **Status page, worktrees in the mode `auto`:** the content of plans and specs of a worktree was compared with the main checkout
+  by hashes kept under path, size and modification time, so after such a replacement a worktree with changed files could stay
+  hidden for as long as the server ran. The hashes are now kept like the rows above (the same Windows limit).
 
 ## [2.5.0] - 2026-12-04
 

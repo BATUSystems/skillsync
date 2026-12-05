@@ -3,7 +3,8 @@
 - the nodes and the keyboard focus stay; the time in the footer and what `tick()` does follow;
 - one changed field, a new minute, another answer of the session or of `canApprove`, and every change the page made itself (a view, a document, a plan, the
   descriptions, a notice, an armed consent, a window that was closed or refused) make the next update draw in full;
-- the open document is read again when `version` changes (the times of the status have a resolution of one second), and after a failed read;
+- the open document is read at every update, also a skipped one (the watcher of the server does not see every document it serves), and drawn
+  again only when it changed;
 - without the option (a host of another page) every update draws, as before; the page itself (`app.js`) turns it on."""
 from __future__ import annotations
 
@@ -126,6 +127,51 @@ TAIL = r"""
     out.cases[name] = { before, after, next: update(m, again(input.consent)) };
     m.board.destroy();
   }
+  // changes that go through no `render()` at all: each one forgets the last drawing by itself. `quiet` is the control right before the change
+  {
+    const settle = async () => { await tick(); await tick(); await tick(); };
+    const around = (m, d, change) => {
+      const quiet = update(m, again(d));
+      change();
+      return { quiet, after: update(m, again(d)), next: update(m, again(d)) };
+    };
+    out.direct = {};
+    // „show more tests”: the answer never comes, so no `render()` follows the click
+    {
+      const asked = [];
+      const m = open(input.tests, { actions: { loadTests: (a) => { asked.push(a); return new Promise(() => {}); } } });
+      out.direct.moreTests = around(m, input.tests, () => q(m, '.tmore').click());
+      out.direct.moreTests.asked = asked.length;
+      m.board.destroy();
+    }
+    // the window of a prototype action, cancelled
+    {
+      session.value = approver();
+      const view = { schema: 1, slug: 'run-alpha', title: 'Alpha', format: 2, version: 'a'.repeat(64), iteration: 1, writing: null, sourceWrites: false, iterations: [1],
+        can: { accept: true, restore: true, project: true }, problems: [], threadsMore: 0, screens: [{ id: 's1', title: 'One', hash: 'b'.repeat(64), state: 'pending' }], threads: [] };
+      const m = open(input.protos, { session: true, actions: { loadPrototype: () => Promise.resolve({ ok: true, data: view }),
+        prototypeAction: () => Promise.resolve({ ok: true }) } });
+      q(m, '[data-proto-manage="run-alpha"]').click();
+      await settle();
+      m.board.update(again(input.protos));
+      q(m, '[data-proto-act="accept"]').click();
+      const there = Boolean(q(m, '[data-proto-cancel]'));
+      m.board.update(again(input.protos));
+      out.direct.protoWindow = around(m, input.protos, () => q(m, '[data-proto-cancel]').click());
+      out.direct.protoWindow.opened = there && !q(m, '[data-proto-cancel]');
+      m.board.destroy();
+    }
+    // the window of a change request, cancelled
+    {
+      const m = open(input.drafts, { actions: { feedbackApprove: () => Promise.resolve({ ok: true }) } });
+      q(m, 'button.fb-approve').click();
+      const there = Boolean(q(m, '.fb-modal button.fb-cancel'));
+      m.board.update(again(input.drafts));
+      out.direct.feedbackWindow = around(m, input.drafts, () => q(m, '.fb-modal button.fb-cancel').click());
+      out.direct.feedbackWindow.opened = there && !q(m, '.fb-modal');
+      m.board.destroy();
+    }
+  }
   // a consent: the armed button stays armed after a drawing, a new sha is what gets sent, and no button is left „saving”
   {
     const m = open(input.consent);
@@ -158,7 +204,8 @@ TAIL = r"""
     out.window = { kept, closed: !q(m, '[data-consent-cancel]') };
     m.board.destroy();
   }
-  // the open document: read again for a new `version` or after a failure, redrawn when only the text differs within the same second
+  // the open document: read at every update (also an update of the same `version`: a document the watcher of the host does not see), and
+  // drawn again only when what it says changed; a failed read is tried again
   for (const [key, skip] of [['document', true], ['documentOptOut', undefined]]) {
     let html = '<p>one</p>', fail = false;
     const reads = [];
@@ -170,7 +217,8 @@ TAIL = r"""
     m.board.update(again(input.data));   // drawn after the change of view
     await settle();
     const seen = () => m.calls.mountHtml[m.calls.mountHtml.length - 1];
-    const step = async (d) => { const n = reads.length; m.board.update(d); await settle(); return [reads.length - n, seen()]; };
+    const step = async (d) => { const n = reads.length, drawn = m.calls.mountHtml.length; m.board.update(d); await settle();
+      return [reads.length - n, seen(), m.calls.mountHtml.length - drawn]; };
     const res = { same: await step(again(input.data)) };
     html = '<p>two</p>';
     res.unannounced = await step(again(input.data));
@@ -206,7 +254,21 @@ class SkipUnchanged(unittest.TestCase):
         silent = clone(consent)
         silent["silence"] = {"since": data["generatedAt"], "thresholdMin": 35}
         silent["run"].pop("lastReportAt", None)
-        cls.out = run_node(HEAD + TAIL, {"data": data, "consent": consent, "silent": silent, "now": ms(data["generatedAt"]), "fixtures": {}})
+        tests = clone(data)
+        tests["tests"] = {"failedTotal": 0, "runningTotal": 1, "skipped": [], "sections": [
+            {"step": {"id": "F1.1", "title": "x"}, "state": "running", "attempts": [{"n": 1, "state": "running", "levels": "tests",
+             "counts": {"total": 3, "running": 3}, "groups": [{"name": "G", "state": "running", "total": 3, "counts": {},
+                                                               "tests": [{"name": "t1", "state": "running"}]}]}]}]}
+        protos = clone(consent)
+        protos["prototypes"] = [{"slug": "run-alpha", "screens": 1, "accepted": 0, "iteration": 1, "threads": {}}]
+        drafts = clone(consent)
+        drafts["feedback"] = {"enabled": True, "total": 1, "drafts": [
+            {"draft": "F1", "state": "waiting", "reason": None, "sha": "a" * 64, "sha12": "a" * 12, "generic": False, "given": None,
+             "view": {"layer": "org", "target": {"organization": "O", "project": "P", "area": "A", "type": "Task"}, "mode": "create",
+                      "item": None, "item_title": None, "title": "T", "tags": [], "body": "B",
+                      "scan": {"status": "PASS", "coverage": "identity", "warnings": []}, "warning": None}}]}
+        cls.out = run_node(HEAD + TAIL, {"data": data, "consent": consent, "silent": silent, "tests": tests, "protos": protos, "drafts": drafts,
+                                         "now": ms(data["generatedAt"]), "fixtures": {}})
 
     def test_an_identical_status_keeps_the_nodes_and_the_focus(self):
         self.assertEqual(self.out["violations"], [])
@@ -233,18 +295,27 @@ class SkipUnchanged(unittest.TestCase):
         self.assertFalse(seen["then"])
         self.assertEqual(self.out["window"], {"kept": True, "closed": True})
 
-    def test_the_open_document_follows_the_version(self):
+    def test_a_change_made_without_a_drawing_forgets_the_last_one(self):
+        for name in ("moreTests", "protoWindow", "feedbackWindow"):
+            with self.subTest(name=name):
+                seen = self.out["direct"][name]
+                self.assertEqual((seen["quiet"], seen["after"], seen["next"]), (False, True, False))
+        self.assertEqual(self.out["direct"]["moreTests"]["asked"], 1, "control: the click asked for the tests")
+        self.assertTrue(self.out["direct"]["protoWindow"]["opened"], "control: the window was there and is gone")
+        self.assertTrue(self.out["direct"]["feedbackWindow"]["opened"], "control: the window was there and is gone")
+
+    def test_the_open_document_is_read_at_every_update_and_drawn_only_when_it_changed(self):
         seen = self.out["document"]
-        self.assertEqual(seen["same"], [0, "<p>one</p>"])
-        self.assertEqual(seen["unannounced"], [0, "<p>one</p>"])
-        self.assertEqual(seen["version"], [1, "<p>two</p>"], "the same mtime, another text")
-        self.assertEqual(seen["repeat"], [0, "<p>two</p>"])
+        self.assertEqual(seen["same"], [1, "<p>one</p>", 0], "the same document keeps its nodes")
+        self.assertEqual(seen["unannounced"], [1, "<p>two</p>", 1], "the same `version` and mtime, another text")
+        self.assertEqual(seen["version"], [1, "<p>two</p>", 0])
+        self.assertEqual(seen["repeat"], [1, "<p>two</p>", 0])
         self.assertEqual(seen["failing"][0], 1)
-        self.assertEqual((seen["retried"], seen["settled"], seen["retry"]), (1, 0, False))
+        self.assertEqual((seen["retried"], seen["settled"], seen["retry"]), (1, 1, False))
 
     def test_without_the_option_the_open_document_is_read_at_every_update(self):
         seen = self.out["documentOptOut"]
-        self.assertEqual((seen["same"][0], seen["unannounced"]), (1, [1, "<p>two</p>"]))
+        self.assertEqual((seen["same"][0], seen["unannounced"][:2]), (1, [1, "<p>two</p>"]))
 
     def test_the_page_turns_the_option_on(self):
         source = Path(ADAPTER).read_text(encoding="utf-8")

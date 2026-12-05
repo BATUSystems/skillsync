@@ -767,7 +767,7 @@ dialog.wh-dialog .wh-confirm { margin: 0; }
   /* długa lista planów nie spycha bloku uwagi: zwinięta pokazuje tylko wybrany plan, rozwinięta przewija się we własnej ramce */
   .side-plans:not(.is-all) li:not(.is-first) { display: none; }
   .side-plans.is-all { max-height: 40vh; overflow-y: auto; }
-  .side-more.is-narrow-only { display: inline-block; }
+  .side-more.is-narrow-only:not([hidden]) { display: inline-block; }
 }
 /* telefon: jedna kolumna, mniejsze odstępy, nic nie wystaje poza ekran */
 @container dash (max-width: 640px) {

@@ -125,7 +125,7 @@ div.dashboard-root.has-to-top
                     "odpowiedź Q3"
                 span
                   "Odpowiedz w sesji na pytania (odpowiedź Q3)."
-                details.fold-more.wait-more data-fold="wait_more"
+                details.fold-more.wait-more data-fold="wait_more [\"checkpoint\",null,\"docs/specs/2026-01-10-demo-feature.md\",\"odpowiedź Q3\"]"
                   summary
                     "Skąd to wiadomo"
                   small

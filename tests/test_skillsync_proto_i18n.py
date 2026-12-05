@@ -189,12 +189,20 @@ class GoldenPolishTest(unittest.TestCase):
         ('if (fresh.length < 1) {', 'if (fresh.length < 10) {', 1),
     )
 
+    # CORE-2700-DASH F8 (U9), changed on purpose: the border of a field has a token of its own with 3:1 contrast, in both themes (CSS only)
+    CHANGED_U9 = (
+        ('--border:#d5d9e0;--field-border:#737c8c;', '--border:#d5d9e0;', 1),
+        ('--border:#363c48;--field-border:#6b7385;', '--border:#363c48;', 1),
+        ('input{width:100%;padding:.55rem .7rem;border:1px solid var(--field-border);',
+         'input{width:100%;padding:.55rem .7rem;border:1px solid var(--border);', 1),
+    )
+
     def login_page_before(self):
         page = server.render_login_page('pl')
         for added, before in self.ADDED:
             self.assertEqual(page.count(added), 1, added)
             page = page.replace(added, before)
-        for now, before, count in self.CHANGED_F6:
+        for now, before, count in self.CHANGED_F6 + self.CHANGED_U9:
             self.assertEqual(page.count(now), count, now)
             page = page.replace(now, before)
         return page.replace(self.NEW_LINE, self.OLD_LINE)

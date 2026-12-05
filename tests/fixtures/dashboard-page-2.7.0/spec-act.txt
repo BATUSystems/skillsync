@@ -113,7 +113,7 @@ div.dashboard-root.has-to-top
                   "Zatwierdzi pokazaną wersję speca i zapisze zgodę: sesja może planować. Zgodę daje człowiek, sesja agenta sama nie zatwierdza."
                 small.consent-detail
                   "Zgoda ze strony tylko lokalnie albo przez TLS, po zalogowaniu kontem approver; tu wpisz „GO plan” w sesji"
-                details.fold-more.wait-more data-fold="wait_more"
+                details.fold-more.wait-more data-fold="wait_more [\"checkpoint\",\"spec\",\"docs/specs/2026-01-11-demo-onboarding.md\",\"GO plan\"]"
                   summary
                     "Skąd to wiadomo"
                   small
