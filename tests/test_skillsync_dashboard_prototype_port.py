@@ -25,31 +25,39 @@ CLI, free_port, srv = base.CLI, base.free_port, base.srv
 
 
 def pool_port(*avoid):
-    """A free port of the test pool for `--prototype-port` or `prototype.port`, taken from its END: `free_port()` gives the page the LOWEST free
-    one, so a fixed number could be that very port (the server refuses the port of its own page) or lie outside the assigned pool."""
+    """A free port of the test pool for `--prototype-port` or `prototype.port`, taken from its END. `free_port()` gives the page the LOWEST free
+    one, so a fixed number could be that very port (the server refuses the port of its own page). The page port + 2, where the origin goes by
+    default, is skipped too: with it a test could not tell the flag or the manifest from the default."""
+    page = free_port()
     for port in reversed(base.port_range()):
-        if port not in (*base.RESERVED_PORTS, *avoid) and not srv.ports.port_taken('127.0.0.1', port):
+        if port not in (*base.RESERVED_PORTS, page, page + 2, *avoid) and not srv.ports.port_taken('127.0.0.1', port):
             return port
-    raise RuntimeError(f'no free port of the test pool ({base.TEST_PORTS_ENV}) besides {avoid}')
+    raise RuntimeError(f'no free port of the test pool ({base.TEST_PORTS_ENV}) besides {(page, page + 2, *avoid)}')
 
 
 class PoolPortTests(unittest.TestCase):
     def chosen(self, pool, *avoid, taken=()):
         with mock.patch.dict(os.environ, {base.TEST_PORTS_ENV: pool}), \
-                mock.patch.object(srv.ports, 'port_taken', lambda _host, port: port in taken):
+                mock.patch.object(srv.ports, 'port_taken', lambda _host, port: port in taken), \
+                mock.patch(f'{__name__}.free_port', lambda: min(p for p in base.port_range() if p not in taken)):
             return pool_port(*avoid)
 
-    def test_the_port_comes_from_the_end_of_the_pool_and_never_is_the_page_port(self):
-        for pool, first, last in (('5131-5139', 5131, 5139), ('5132-5139', 5132, 5139), ('5133-5139', 5133, 5139)):
-            port = self.chosen(pool)
-            self.assertEqual(port, last, pool)
-            self.assertNotEqual(port, first, pool)   # the lowest free port is the one of the page
-            self.assertEqual(self.chosen(pool, port), last - 1, pool)
+    def test_the_port_comes_from_the_end_of_the_pool(self):
+        for pool, last in (('5131-5139', 5139), ('5132-5139', 5139), ('5133-5139', 5139)):
+            self.assertEqual(self.chosen(pool), last, pool)
+            self.assertEqual(self.chosen(pool, last), last - 1, pool)
             self.assertEqual(self.chosen(pool, taken=(last,)), last - 1, pool)
 
     def test_reserved_ports_are_skipped(self):
         self.assertEqual(self.chosen('5138-5141'), 5139)
 
+    def test_the_page_port_and_the_default_origin_are_never_chosen(self):
+        self.assertEqual(self.chosen('5137-5140'), 5138)   # page 5137, default origin 5139
+        for pool in ('5131-5131', '5137-5137'):
+            with self.assertRaises(RuntimeError):
+                self.chosen(pool)
+        with self.assertRaises(RuntimeError):
+            self.chosen('5137-5139', 5138)
 
 
 class SettingsTests(unittest.TestCase):
