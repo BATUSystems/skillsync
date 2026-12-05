@@ -1172,5 +1172,103 @@ class WideningOldNames(WideningCase):
         self.assertEqual(merge_modules.MOVED_PACKAGE, skillsync_workflow._MOVED_PACKAGE)
 
 
+DATA_REPO = {
+    'skillsync_workflow/__init__.py': '',
+    'skillsync_workflow/reader.py': "TABLE = 'table.json'\n",
+    'skillsync_workflow/user.py': 'from . import reader\n',
+    'skillsync_workflow/sub/__init__.py': '',
+    'skillsync_workflow/sub/deep.py': "WORDS = 'data/deep.txt'\n",
+    'skillsync_workflow/texts.py': "FOLDER = 'words'\n",
+    'skillsync_workflow/form.py': "def name(lang):\n    return f'form.{lang}.md'\n",
+    'skillsync_workflow/data/table.json': '{"a": "b"}\n',
+    'skillsync_workflow/data/deep.txt': 'x\n',
+    'skillsync_workflow/data/words/pl.json': '{"a": "b"}\n',
+    'skillsync_workflow/data/form.pl.md': 'x\n',
+    'tests/__init__.py': '',
+    'tests/help_data.py': 'from skillsync_workflow import reader\n',
+    'tests/test_skillsync_direct.py': 'from skillsync_workflow import reader\n',
+    'tests/test_skillsync_helper.py': 'import help_data\n',
+    'tests/test_skillsync_indirect.py': 'from skillsync_workflow import user\n',
+    'tests/test_skillsync_deep.py': 'from skillsync_workflow.sub import deep\n',
+    'tests/test_skillsync_words.py': 'from skillsync_workflow import texts\n',
+    'tests/test_skillsync_form.py': 'from skillsync_workflow import form\n',
+    'tests/test_skillsync_naming.py': "NAME = 'data/table.json'\n",
+    'tests/test_skillsync_lookalike.py': "NAME = 'notable.json'\n",
+}
+
+
+class DataFiles(unittest.TestCase):
+    """A file of the package that is not Python: the tests that import a module reading it, directly, and the tests that name it."""
+
+    def selected(self, change=None, delete=()):
+        repo = Repo(self)
+        repo.write(DATA_REPO)
+        base = repo.commit('base')
+        for name in delete:
+            descend(repo.dir, name).unlink()
+        repo.write(change or {})
+        repo.commit('change')
+        code, result, err = repo.select(base)
+        self.assertEqual(code, 0, err)
+        return {name.removeprefix('tests.test_skillsync_'): reasons for name, reasons in modules(result).items()
+                if any(reason.startswith('data:') for reason in reasons)}
+
+    def test_each_way_of_naming_a_data_file_finds_its_reader(self):
+        for name, file, expected in (('file name', 'data/table.json', {'direct', 'helper', 'naming'}),
+                                     ('path in a subpackage', 'data/deep.txt', {'deep'}),
+                                     ('data folder', 'data/words/pl.json', {'words'}),
+                                     ('f-string', 'data/form.pl.md', {'form'})):
+            with self.subTest(name):
+                self.assertEqual(set(self.selected({'skillsync_workflow/' + file: 'changed\n'})), expected)
+
+    def test_a_deleted_data_file_selects_the_same_tests(self):
+        self.assertEqual(set(self.selected(delete=('skillsync_workflow/data/table.json',))), {'direct', 'helper', 'naming'})
+
+    def test_an_added_data_file_selects_by_its_folder(self):
+        self.assertEqual(set(self.selected({'skillsync_workflow/data/words/en.json': '{}\n'})), {'words'})
+
+    def test_python_and_markdown_outside_the_package_start_no_data_rule(self):
+        self.assertEqual(self.selected({'skillsync_workflow/reader.py': "TABLE = 'table.json'  # same\n", 'README.md': 'x\n'}), {})
+
+
+class DataFilesOfTheCheckout(unittest.TestCase):
+    """The real tree, the list of changes replaced in memory."""
+
+    CATALOG_TESTS = ('i18n', 'proto_i18n', 'dashboard_i18n')
+
+    def selected(self, *files):
+        with mock.patch.object(merge_modules, 'changed_files', return_value={file: 'M' for file in files}), \
+                mock.patch.object(merge_modules, 'diff_literals', return_value=set()):
+            found = modules(merge_modules.select(ROOT, 'base', 'head'))
+        return {name.removeprefix('tests.test_skillsync_'): reasons for name, reasons in found.items()}
+
+    def assert_data(self, found, names):
+        for name in names:
+            self.assertTrue(any(reason.startswith('data:') for reason in found.get(name, [])), (name, found.get(name)))
+
+    def test_a_catalog_of_one_language_selects_the_catalog_tests(self):
+        for file in ('pl.proto.json', 'en.proto.json', 'en.json'):
+            with self.subTest(file):
+                self.assert_data(self.selected('skillsync_workflow/data/i18n/' + file), self.CATALOG_TESTS)
+
+    def test_the_catalog_of_the_dashboard_selects_its_tests(self):
+        self.assert_data(self.selected('skillsync_workflow/data/i18n/pl.json'), ('i18n', 'dashboard_i18n', 'dashboard_renderer_i18n'))
+
+    def test_every_data_file_of_the_package_has_a_reader_and_a_test(self):
+        """A new data file that no module of the product names turns this red: the `data` rule could not find its tests."""
+        files = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z', '--', 'skillsync_workflow'], capture_output=True, text=True,
+                               encoding='utf-8', check=True).stdout.split('\0')
+        data = [file for file in files if file and not file.endswith('.py')]
+        self.assertTrue(data)
+        known = merge_modules.internal_modules(ROOT)
+        parsed = {name: merge_modules.parse_tree(ROOT, path) for name, path in known.items()}
+        guards = {name.removeprefix('test_skillsync_') for name in merge_modules.GUARDS}
+        for file in data:
+            with self.subTest(file):
+                self.assertTrue(merge_modules.data_readers(file, known, parsed))
+        found = self.selected(*data)
+        self.assertTrue(set(found) - guards)
+
+
 if __name__ == '__main__':
     unittest.main()

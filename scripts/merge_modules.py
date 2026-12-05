@@ -135,6 +135,8 @@ VERSION_LINE = re.compile(r'^\s*__version__\s*=')
 # Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
 GENERIC_DIRS = ('tests', 'fixtures', 'fixture', 'data', 'docs', 'expected', 'library', 'scripts', 'assets')
 MIN_LITERAL = 12
+# the suffixes of data files that a name written as an f-string may end with
+DATA_SUFFIX = re.compile(r'\.(json|md|ya?ml|txt)$')
 STRING = re.compile(r"""(?P<q>'|")(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
 PLACEHOLDER = re.compile(r'\{[^{}]*\}')
 
@@ -298,6 +300,54 @@ def static_reach(start, imports):
                 seen.add(target)
                 queue.append(target)
     return seen
+
+
+def is_data(path):
+    """A file of the package that is not Python: catalogs, pattern tables, templates."""
+    return path.startswith(PACKAGE + '/') and not path.endswith('.py')
+
+
+def data_folder(path):
+    """The name of the data folder of a data file (`i18n`), or None when it lies in `data/` or the package itself."""
+    parent = Path(path).parent.name
+    return None if parent in ('data', PACKAGE) else parent
+
+
+def name_patterns(tree):
+    """Regular expressions of the file names written as f-strings (`f'plan-template.{lang}.md'`)."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        fixed = [value.value for value in node.values if isinstance(value, ast.Constant)]
+        text = ''.join(fixed)
+        # a bare `{lang}.json` would match every catalog and every other JSON file
+        if len(fixed) and DATA_SUFFIX.search(text) and len(DATA_SUFFIX.sub('', text)) >= 4:
+            yield ''.join(re.escape(value.value) if isinstance(value, ast.Constant) else r'[A-Za-z0-9_-]+' for value in node.values)
+
+
+def data_readers(path, modules, parsed):
+    """Modules of the product and of `scripts/` whose strings name the data file `path`: its name, a name written as an f-string, or its data
+    folder. `parsed` holds the trees of the files. The package itself is left out: every test imports it."""
+    name, folder = Path(path).name, data_folder(path)
+    found = set()
+    for module, source in modules.items():
+        if module == PACKAGE or not source.startswith((PACKAGE + '/', 'scripts/')):
+            continue
+        tree = parsed.get(module)
+        if tree is None:
+            continue
+        values = string_constants(tree)
+        if (any(value == name or value.endswith('/' + name) for value in values) or any(re.fullmatch(pattern, name) for pattern in name_patterns(tree))
+                or (folder and any(value == folder or value.endswith('data/' + folder) for value in values))):
+            found.add(module)
+    return found
+
+
+def names_data(path, values):
+    """True when a string names the data file (as a whole name, not as the end of a longer one) or its data folder."""
+    name, folder = Path(path).name, data_folder(path)
+    whole = re.compile(r'(?<![\w.-])' + re.escape(name) + r'(?![\w-])')
+    return any(whole.search(value) or (folder and (value == folder or value.replace('\\', '/').endswith('data/' + folder))) for value in values)
 
 
 def reached_helpers(start, imports, modules):
@@ -671,6 +721,24 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
         for name in SKILL_TESTS:
             if 'tests.' + name in tests:
                 add('tests.' + name, f'skills: {skill_hits[0]} changed, this test scans every skill of the library')
+    # a data file of the package: the tests that import a module which reads it, themselves or through a helper (no transitive closure, the
+    # catalog loader is loaded by most of the suite), and the tests that name it
+    data_changed = sorted(path for path in changed if is_data(path))
+    if data_changed:
+        own = {name: own_files(name, imports, modules) for name in tests}
+        by_file = {path: name for name, path in modules.items()}
+        for path in data_changed:
+            readers = data_readers(path, modules, parsed)
+            for name in tests:
+                helpers = [by_file[file] for file in own[name]]
+                imported = sorted(set().union(*(imports.get(helper, set()) for helper in helpers)) & readers)
+                if imported:
+                    add(name, f'data: {path} is read by {", ".join(imported)}')
+                for helper in helpers:
+                    if helper != name and parsed.get(helper) is not None and helper not in constants:
+                        constants[helper] = string_constants(parsed[helper])
+                if any(names_data(path, constants.get(helper, ())) for helper in helpers):
+                    add(name, f'data: names {path}')
     for guard in GUARDS:
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')
