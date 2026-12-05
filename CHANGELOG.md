@@ -14,6 +14,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Breaking
 
+- **Removed `common.load_layer_project` and `common.as_layerset`**, deprecated in 2.6.0. Code that imports the modules of the core
+  takes both from `skillsync_workflow.project_context`. The command line interface is not affected. See [docs/upgrading.md](docs/upgrading.md).
 - **Status page: sessions no longer expire with time.** The idle limit and the maximum age are gone for sessions of the status page, the
   `approver` ones included; a session ends on logout, password change, account removal or `skillsync prototype user logout`. Sessions of
   `prototype serve` and of `dashboard serve --single-origin` keep the former limits.

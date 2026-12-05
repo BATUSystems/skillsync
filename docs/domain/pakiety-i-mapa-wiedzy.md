@@ -36,8 +36,8 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | `dashboard` | `dashboard_*`, `servers` | strona statusu i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
-Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę
-poza jedną, leniwą, w wyjątku `compat` (`common` → `project_context`, do 2.7.0). Pakiet `testing` nie ma wyjątków `compat`: czytniki
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę,
+a lista wyjątków `compat` jest pusta. Czytniki
 `checkpoints.md` leżą w jądrze (`checkpoint_log`). Zasady i kroki przy zmianie jądra:
 [development](../development.md#jądro-bez-zależności-w-górę-strict).
 
