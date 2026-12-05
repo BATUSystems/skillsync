@@ -370,11 +370,11 @@ class RealRepository(unittest.TestCase):
                          [('common', 'project_context', True)])
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
-        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. Both entries go in 2.7.0."""
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. The entry goes in 2.7.0."""
         self.assertEqual(self.package_map['strict'], ['kernel', 'testing'])
-        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}, {'from': 'testing.test_run', 'to': 'dashboard'}])
+        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}])
         self.assertEqual(sorted((item['from'], item['to'], item['lazy']) for item in self.report['compat']),
-                         [('common', 'project_context', True), ('testing.test_run', 'dashboard', True)])
+                         [('common', 'project_context', True)])
         self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -472,7 +472,7 @@ class MutatedCopy(unittest.TestCase):
             with self.subTest(form=form):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)')
-                self.assertEqual([item['from'] for item in report['compat']], ['testing.test_run'])   # no exception for the import with `common`
+                self.assertEqual(report['compat'], [])   # no exception for the import with `common`
 
     def test_an_upward_import_in_a_module_of_testing_fails(self):
         original = self.module('testing/test_gate').read_text(encoding='utf-8')
@@ -482,9 +482,15 @@ class MutatedCopy(unittest.TestCase):
                 self.module('testing/test_gate').write_text(original + text, encoding='utf-8')
                 self.failed(f'strict package testing: testing.test_gate imports dashboard (dashboard){lazily}')
 
-    def test_the_exception_of_testing_covers_its_own_pair_only(self):
-        self.append('testing/test_run', '\n\ndef _mutation():\n    from .. import prototype\n')
-        self.failed('strict package testing: testing.test_run imports prototype (prototypes) lazily')
+    def test_test_run_has_no_exception(self):
+        self.append('testing/test_run', '\n\ndef _mutation():\n    from .. import dashboard, prototype\n')
+        self.failed('strict package testing: testing.test_run imports dashboard (dashboard) lazily',
+                    'strict package testing: testing.test_run imports prototype (prototypes) lazily')
+
+    def test_an_exception_of_the_real_map_covers_its_own_pair_only(self):
+        self.append('common', '\n\ndef _mutation():\n    from . import prototype\n')
+        report = self.failed('strict package kernel: common imports prototype (prototypes) lazily')
+        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context')])
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         text = self.module('common').read_text(encoding='utf-8')
