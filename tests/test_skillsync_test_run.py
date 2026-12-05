@@ -211,6 +211,67 @@ class Command(Base):
         self.assertNotIn(secret, (self.root / '.skillsync/runs/R1/tests/F1.1/2.jsonl').read_text(encoding='utf-8'))
 
 
+class ManifestOutside(Base):
+    """CORE-2700-TGATE-A: `--manifest FILE` for a project without `.github/.skillsync.yaml` (the manifest lies outside the repository)."""
+
+    def setUp(self):
+        super().setUp()
+        self.manifest = child(Path(self.tmp), 'outside.yaml')
+        self.manifest.write_text('schema: 1\ntests:\n  mask: true\n', encoding='utf-8')
+        (self.root / '.github/.skillsync.yaml').unlink()
+
+    def foreign(self):
+        source = child(Path(self.tmp), 'foreign.jsonl')
+        source.write_text(json.dumps({'v': 1, 't': 'start', 'host': 'other-machine', 'startedAt': 'x', 'run': 'R1', 'step': 'F1.1'}) + '\n'
+                          + json.dumps({'v': 1, 't': 'end', 'status': 'PASS', 'exit': 0}) + '\n', encoding='utf-8')
+        return source
+
+    def test_without_the_option_the_missing_manifest_is_still_refused(self):
+        for args in (('--step', 'F1.1', '--', sys.executable, '-c', PASSING),
+                     ('--run', 'R1', '--step', 'F1.1', '--import', str(self.foreign()), '--source-sha', 'abcdef1')):
+            with self.subTest(args=args[0]):
+                done = self.run_cli(*args)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn('Missing manifest', done.stderr)
+
+    def test_a_run_is_recorded_and_masked_by_that_manifest(self):
+        secret = '-'.join(['zq9x', 'wv8y', 'ut7s', 'rp6q'])
+        script = f"open('r.xml', 'w').write({JUNIT.replace('1 != 2', 'token leaked ' + secret)!r}); {PASSING}"
+        self.env['DEPLOY_TOKEN'] = secret
+        done = self.run_cli('--manifest', str(self.manifest), '--step', 'F1.1', '--junit', 'r.xml', '--allow-skips', '--', sys.executable, '-c', script)
+        state = self.attempt()
+        self.assertTrue(state.tests, done.stderr)
+        self.assertNotIn(secret, (self.root / '.skillsync/runs/R1/tests/F1.1/1.jsonl').read_text(encoding='utf-8'))
+        done = self.run_cli('--manifest', str(self.manifest), '--step', 'F1.1', '--', sys.executable, '-c', PASSING)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.attempt('F1.1', 2).state, 'passed')
+
+    def test_import_takes_the_option_too(self):
+        done = self.run_cli('--manifest', str(self.manifest), '--run', 'R1', '--step', 'F1.1', '--import', str(self.foreign()), '--source-sha', 'abcdef1')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('imported as attempt 1', done.stderr)
+
+    def test_an_unusable_manifest_is_blocked(self):
+        listed = child(Path(self.tmp), 'list.yaml')
+        listed.write_text('- a\n- b\n', encoding='utf-8')
+        for value in (child(Path(self.tmp), 'absent.yaml'), listed):
+            checkpoint = subprocess.run([sys.executable, str(CLI), 'checkpoint', str(self.root), '--run-id', 'R1', '--step', 'F1.1', '--status', 'NOT_RUN',
+                                         '--next', 'x', '--manifest', str(value)], capture_output=True, text=True, env=self.env, timeout=60)
+            reason = next(line for line in (checkpoint.stdout + checkpoint.stderr).splitlines() if str(value) in line).strip().removeprefix('skillsync: ')
+            for args in (('--step', 'F1.1', '--', sys.executable, '-c', PASSING),
+                         ('--run', 'R1', '--step', 'F1.1', '--import', str(self.foreign()), '--source-sha', 'abcdef1')):
+                with self.subTest(value=value.name, args=args[0]):
+                    done = self.run_cli('--manifest', str(value), *args)
+                    self.assertEqual(done.returncode, 2, done.stderr)
+                    self.assertIn('BLOCKED: ' + reason, done.stderr)   # the same words as `checkpoint`
+                    self.assertFalse((self.root / '.skillsync/runs/R1/tests').exists())
+
+    def test_the_option_after_the_separator_belongs_to_the_command(self):
+        done = self.run_cli('--step', 'F1.1', '--', sys.executable, '-c', PASSING, '--manifest', str(self.manifest))
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn('Missing manifest', done.stderr)
+
+
 class RunnerObserver(unittest.TestCase):
     def test_without_an_observer_nothing_changes_and_with_one_the_result_is_the_same(self):
         with tempfile.TemporaryDirectory() as tmp:
