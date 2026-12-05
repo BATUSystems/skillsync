@@ -1,23 +1,21 @@
 """Are the skills of the manifest linked into the host directories of a project (CORE-1150-UNLINKED)?
 
-One cheap answer for `doctor` (one summary error per host), `route`, `status` and the session start hook: only `exists` / `is_symlink` and one
-`git ls-files -s` per host for the small regular files, never a hash and never a read of a skill. What counts as "not linked": a missing path, a
+One cheap answer for `doctor` (one summary error per host), `route`, `status` and the session start hook: only `exists` / `is_symlink` and, for
+the small regular files of a host, one `git ls-files` and a read of at most 4 KB each (`common.checked_out_links`); never a read of a skill folder.
+What counts as "not linked": a missing path, a
 dangling symlink, and a regular file that git tracks as a link and did not recreate (a Windows checkout). A stale or foreign symlink, and a copy
 (also one that differs from its source) count as linked: whether they are CURRENT is the business of `doctor`."""
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 import yaml
 
 from . import layers as _layers
-from .common import LEGACY_WORKFLOW_SKILL, WORKFLOW_SKILL, checked_out_link, expand_project_skills, strings
+from .common import LEGACY_WORKFLOW_SKILL, WORKFLOW_SKILL, checked_out_links, expand_project_skills, strings
 from . import claude_manifest
 
-SMALL_FILE = 4096   # as `checked_out_link`: a tracked link checked out as text is a tiny file
-GIT_TIMEOUT = 10
 SHOWN = 5           # names listed in a message
 
 
@@ -43,25 +41,9 @@ def skill_hosts(manifest, layerset, skills):
     return hosts
 
 
-def _tracked_as_link(directory, names):
-    """Names (of `names`) that git tracks in `directory` as a symlink (mode 120000): ONE git call. Empty outside git and on any error."""
-    try:
-        process = subprocess.run(['git', '-C', str(directory), 'ls-files', '-s'], capture_output=True, timeout=GIT_TIMEOUT, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    if process.returncode:
-        return set()
-    found = set()
-    for line in process.stdout.decode('utf-8', 'replace').splitlines():
-        meta, _tab, name = line.partition('\t')
-        if meta.startswith('120000 ') and name in names:
-            found.add(name)
-    return found
-
-
 def _missing(directory, names):
     """Names of `names` that are not linked in `directory`."""
-    missing, candidates = [], {}
+    missing, files = [], []
     for name in names:
         path = directory / name
         if path.is_symlink():
@@ -70,15 +52,9 @@ def _missing(directory, names):
         elif not path.exists():
             missing.append(name)
         elif path.is_file():
-            try:
-                if path.stat().st_size <= SMALL_FILE:
-                    candidates[name] = path
-            except OSError:
-                pass
-    if candidates:
-        for name in sorted(_tracked_as_link(directory, set(candidates))):
-            if checked_out_link(candidates[name]):
-                missing.append(name)
+            files.append(name)
+    if files:
+        missing.extend(checked_out_links(directory, files))
     return sorted(missing, key=names.index)
 
 

@@ -19,7 +19,7 @@ import traceback
 import uuid
 import sys
 import yaml
-from .common import add_project_arguments, changed_files, checked_out_link, emit, file_lines, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
+from .common import add_project_arguments, changed_files, checked_out_links, emit, file_lines, matches, workflow_config, contained, normalize_files, read_yaml, strings, redact, expand_project_skills, require_layerset, read_project, WORKFLOW_SKILL, LEGACY_WORKFLOW_SKILL
 from .project_context import load_layer_project
 from .pathfmt import posix
 from .protocol_tokens import RUN_LINE
@@ -1363,6 +1363,7 @@ def doctor(root, manifest, library):
         finding('error', directory, line)
     entry_set = installed_entry_sets(root, manifest, layerset, [f'{prefix}/{name}' for _host, prefix, excluded in hosts
                                                               for name in skills if name not in excluded])
+    as_text = {}   # per host directory: the links that git wrote as files, one `git ls-files` for the host and only when needed
     for name in skills:
         found = layerset.resolve(f'skills/{name}/SKILL.md')
         if not found:
@@ -1383,6 +1384,8 @@ def doctor(root, manifest, library):
             if name in excluded:
                 continue
             linked = Path(root) / prefix / name
+            if prefix not in as_text and linked.exists() and not linked.is_symlink():
+                as_text[prefix] = checked_out_links(Path(root) / prefix, [other for other in skills if other not in excluded])
             if not linked.exists():
                 if linked.is_symlink():   # a link of another tree (a tracked link in a fresh worktree) or of a cleaned cache
                     finding('error', linked, f'Installed skill symlink points to a target that does not exist; run `skillsync link {_layers._quote_arg(str(root))}`')
@@ -1394,7 +1397,7 @@ def doctor(root, manifest, library):
                     finding('error', linked, 'Installed skill symlink points to a stale composite; run `skillsync link`')
                 elif state != 'ok':
                     finding('error', linked, 'Foreign installed skill symlink')
-            elif checked_out_link(linked):
+            elif name in as_text[prefix]:
                 finding('error', linked, f'A regular file stands where the skill link should be: git tracks it as a link but did not recreate it (core.symlinks '
                                          f'is off, or links cannot be created); run `skillsync link {_layers._quote_arg(str(root))}`')
             elif not linked.is_dir() or any(item.is_symlink() for item in linked.rglob('*')):
