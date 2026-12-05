@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).
 - **Skills `workflow` (`references/test-run.md`), `feature` (`references/measurement.md`) and `skillsync` (`SKILL.md`), PL and EN:** `test-run` accepts `--manifest <file>`, so the workaround for a project without a manifest in the working directory is left only for `dashboard metrics`; the warning `tests-gate-not-applied` of `checkpoint` is described. They need the generator of this release.
 - **Skill `workflow` (`references/test-run.md`), PL and EN:** do not commit in a test copy (a separate clone or a copy on a second machine); carry a fix found during a run over to the run's working directory, commit it there and repeat the affected tests.
 - **Skills `skillsync` and `feature` (`SKILL.md`, `references/measurement.md`, `references/worker-mode.md`), PL and EN:** the report line that goes with a checkpoint record is written with `skillsync checkpoint --note` (carried segments, `waiting: -`/`eta: -` end them; `eta:` is not carried after the `PASS` of a step of the previous `in progress:`); `skillsync` names the new `plan-fresh` codes about the run log. They need the generator of this release.

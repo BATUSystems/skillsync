@@ -121,6 +121,13 @@ fitting the environment, fix it here instead of working around it.
 - **`python -I` ignores the `PYTHON*` environment variables, including `PYTHONIOENCODING` and `PYTHONUTF8`.** A script run in isolated mode
   falls back to the system encoding and on Windows can fail with `UnicodeEncodeError` despite the variable being set. Set the encoding in the script
   (`sys.stdout.reconfigure(encoding='utf-8')`, the same for `sys.stderr`) or pass the `-X utf8` option.
+- **`python -I` also hides user packages.** Isolated mode turns on `-s`, so a module from `pip install --user` (e.g. PyYAML) does not
+  import although it does without `-I` (seen on Windows; the option works the same on every system). For your own, trusted harness
+  `-P -X utf8` is enough (`-P`, from Python 3.11, does not add the script directory to `sys.path` but keeps the `PYTHON*` variables and
+  user packages); with untrusted data keep `-I` and install the dependency in a virtual environment.
+- **Replacing `HOME` (on Windows `APPDATA`) in a test moves the user package base too**, so a subprocess loses the dependencies from
+  `pip install --user`. Read the base before the replacement (`python -c 'import site; print(site.getuserbase())'`) and give it to the
+  subprocess in `PYTHONUSERBASE`; with `-I` user packages are off anyway.
 
 ## Processes
 
@@ -144,6 +151,10 @@ fitting the environment, fix it here instead of working around it.
   (`ps -o ppid=`). Never `pkill`/`killall` by pattern — it kills the tests of other sessions.
 - Run a long test run in the background with the log to a file and `timeout`; end it only after
   checking that it really hangs (state `S` without progress in the log), not that it is in progress.
+- **A background chain must not start a timing measurement on a shared machine by itself.** `preparation && measurement` starts the
+  measurement without checking that the machine is free, also when someone else's run started meanwhile. End the chain before the
+  measurement and start the measurement with a separate command after reading processes and load (in a session with a dispatcher after
+  `LEASE GRANT`). A measurement that overlapped another run: stop it by your own PID, discard the result and repeat.
 - **Report the PID of the test process, not of the wrapper.** `nohup`/`zsh -c` ends at once and leaves
   the chain `zsh -c` → `timeout` → `python -m pytest`; the reported PID of the wrapper "does not exist", and
   counting processes by a pattern gives three "runs" instead of one (twice the PID of
