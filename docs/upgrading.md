@@ -51,6 +51,15 @@ Zmiany niezgodne dotyczą strony statusu (sesje, hasła, kontrakt dla hostów) i
 4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
    `skillsync prototype serve`, jeśli ich używasz. Sesje Claude Code uruchom od nowa, bo haki czytają przy starcie.
 
+### Konto `approver` loguje się do makiet (zmiana bezpieczeństwa)
+
+`prototype serve` i `dashboard serve --single-origin` przyjmują hasło konta z rolą `approver`. Sesja nie ma uprawnień `approver`,
+ale skrypty prototypów mogą przechwycić wpisane hasło, a nim da się dać zgody na Kokpicie. Jeśli nie chcesz tego ryzyka, trzymaj
+`approver` na osobnym koncie i nie wpisuj jego hasła na makietach. Po aktualizacji uruchom serwery od nowa; konto z hasłem do
+zmiany najpierw ustawia je na Kokpicie albo przez `skillsync prototype user passwd`. Przed aktualizacją przeczytaj
+[security](security.md#hasło-approver-na-originie-makiet-przyjęte-ryzyko). Po cofnięciu aktualizacji zmień hasła kont `approver`, które wpisywano na makietach, i zakończ ich sesje
+(`skillsync prototype user logout <projekt> <e-mail>`).
+
 ### Sesje strony statusu nie wygasają
 
 Sesja `dashboard serve`, także konta z rolą `approver`, nie kończy się już z czasem ani z bezczynności i przeżywa restart

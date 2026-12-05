@@ -12,6 +12,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
   `defaultTexts`. The renderer draws no hover hints and no glossary any more. A
   project that only uses `skillsync dashboard serve` needs no action beyond the update. Needs generator 2.7.0.
 
+- **Security, skills `dashboard` and `prototype`, PL and EN:** an account with `approver` now signs in on the prototype origin
+  (without the `approver` rights), where prototype scripts can capture its password. The renderer shows no password button when the
+  session says `passwordChange: false`; the prototype engine has a new text for a password still to change (an existing prototype
+  gets it with `skillsync prototype migrate <project> <slug>`).
+
 ### Changed
 
 - **Skill `dashboard`, PL and EN:** the status page is called Kokpit in Polish and Cockpit in English and has a new layout; the skill

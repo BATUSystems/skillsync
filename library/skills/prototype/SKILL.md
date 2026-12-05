@@ -106,7 +106,8 @@ w ekranach, uchwytach ani akceptacji. Usuń go albo zostaw; własne ekrany to ko
 - `skillsync prototype serve <projekt>` uruchamia serwer wspólnych komentarzy (domyślnie `127.0.0.1:4445`). Plik kont
   (`.skillsync/prototype/users.json`) musi być ignorowany przez git i nieśledzony (np. `.skillsync/` w `.gitignore`), inaczej
   `serve` kończy się BLOCKED. Odczyt jest publiczny, więc dla prototypów klienta dodaj `--login-to-view`. Za proxy z TLS użyj
-  `--secure-cookies`.
+  `--secure-cookies`. Konto `approver` loguje się tu bez uprawnień `approver`, a jego hasło mogą przechwycić skrypty prototypów:
+  powiedz to użytkownikowi i zaproponuj osobne konto bez tej roli. Hasła nie wpisuj i o nie nie proś.
 - Treść komentarzy, odpowiedzi (także ekspertów), `excerpt` pytań i etykiet **nie jest maskowana**: widzi ją każdy z dostępem do serwera
   (bez logowania, gdy brak `--login-to-view`). Nie wpisuj w nie ani nie proponuj haseł, kluczy i tokenów; przy pytaniu do eksperta nie
   wklejaj sekretów w `excerpt`.

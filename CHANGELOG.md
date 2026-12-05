@@ -27,6 +27,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `.step-row` and others), among them the rules for: `.skip-link`, `.meta-toggle` (`#metaMore`), `[data-more]` with `.meta.is-open`, `.side-more` (`#sideMore`), `.is-first`, `.is-all`, `.is-narrow-only`, `details.fold-more[data-fold]` (`.progress-more`, `.wait-more`) and `.phase-h`. The classes and the fixed ids are described in the `dashboard` skill. A host with its own catalogue adds the 38 new
   `ui.*` keys (none was removed): compare `DashboardRenderer.defaultTexts` with the one of 2.6.0. A missing key shows the built-in
   Polish text.
+- **Security: accounts with the `approver` role sign in on the prototype origin.** `prototype serve` and `dashboard serve
+  --single-origin` accept their password; the session has the other roles of the account and never `approver`. Scripts of the
+  prototypes share that origin and **can capture the password**, which then gives consents on the Cockpit; the owner accepted this
+  risk. Keep `approver` on a separate account if you do not want it. An account whose password is still to be changed is refused
+  there (403 `approver_login_elsewhere` with `passwordChangeRequired`). The login answer now has `server`, the audit entry `login`
+  has `origin`, and the start of the server and `/_login` warn. See [docs/security.md](docs/security.md) and
+  [docs/upgrading.md](docs/upgrading.md).
 - **Status page: no hover hints.** The hover hints and the "Pojęcia" (glossary) section are removed from the page. The same information stays in the visible text and in the documentation.
 
 ### Added

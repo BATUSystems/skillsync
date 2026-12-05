@@ -460,3 +460,7 @@ lessons:
     title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
     tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
     paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
+  - path: rola-sesji-zalezy-od-originu.md
+    title: "Zawężenie ról sesji nie może psuć kontroli, które pytają o konto (audyt, limity, zmiana hasła)"
+    tags: [skillsync, security, sessions, approver, roles, prototype-server]
+    paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py']
