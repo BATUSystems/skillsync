@@ -24,6 +24,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **`test-run --manifest <file>`**: `test-run` (also with `--import`) takes the project manifest from outside the repository, as `checkpoint` does. Before, a project without `.github/.skillsync.yaml` ended with `BLOCKED: Missing manifest`.
 - **`checkpoint` warns `tests-gate-not-applied`** when a `PASS` is recorded in a run that no readable plan in `docs/plans` names: the gate of the `[T]` steps checks nothing there and used to say nothing. A warning only; the exit code and the stored record are unchanged. Runs without a plan get the line at every `PASS`.
+- **`skillsync status --open-plan`:** a narrow report for the session start hook: `{schema, status, project, plans}` with at most one
+  plan (the newest that is neither `done` nor `archived`) plus `linkage` as in the full report. It reads no specs, FRD files or claims. The
+  hook asks for it and falls back to the full `status` with an older CLI, so a project with many plans shows its open plan again
+  (run `skillsync link` to get the new hook).
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
   `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
   required, and `skillsync` does not use the module; installing and running it does not change.
@@ -60,6 +64,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Faster `leakcheck` and masking:** the rules of the secret scanner are chosen once per file and a line is searched before its matches are
+  listed; each masking pattern runs only when the text holds what its matches need; `status` reads the environment secrets once per run.
+  Findings, masked text, formats and exit codes are unchanged.
 - **YAML is read with libyaml** when PyYAML has it; wherever libyaml could read a text differently, and after any libyaml error, the pure
   loader reads it, so values and error messages stay as before. `SKILLSYNC_YAML_PURE=1` forces the pure loader everywhere. One known
   difference: for collections nested about 490 to 1000 levels deep, which used to fail with a recursion error, the value is now returned.
