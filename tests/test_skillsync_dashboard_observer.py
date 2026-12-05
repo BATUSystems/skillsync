@@ -36,6 +36,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from layers_helpers import home_env  # noqa: E402
+from test_skillsync_dashboard_server import ProjectCase  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import dashboard_ports as ports  # noqa: E402
 from skillsync_workflow import dashboard_token as dt  # noqa: E402
@@ -1373,18 +1374,145 @@ class SingleTabServer(Stack):
         self.assertIsNotNone(stream.event("change", 8.0), "the page is told about a new file in the directory")
         self.assertGreater(self.board.version, 0)
 
-    def test_the_ticks_alone_see_the_change_of_a_single_tab_without_a_request_for_it(self) -> None:
+    def test_the_only_tab_is_watched_like_any_other_only_while_somebody_looks(self) -> None:
         self.assertEqual(len(self.registry.ids()), 1)
         self.tick(2)
         version = self.board.version
         wtt.write(self.plain / "docs" / "plans" / "third.md", "# Plan: third\n\nStatus: in_progress\n")
         self.tick(2)
-        self.assertGreater(self.board.version, version, "the only tab of a server is always watched: nobody has to ask for it first")
+        self.assertEqual(self.board.version, version, "CORE-2700-DASH F7.5: nobody looks, nothing is computed, also for the only tab")
+        self.board.touch()
+        self.tick(2)
+        self.assertGreater(self.board.version, version, "a request makes the observer look again")
 
     def test_a_server_of_one_tab_does_not_refresh_a_list(self) -> None:
         self.tick(int(10.0 / STEP))
         self.assertEqual(self.observer.stats["refreshes"], 0)
         self.assertEqual(self.registry.ids(), [self.registry.default_id])
+
+
+class NobodyLooks(Stack):
+    """CORE-2700-DASH F7.5: a server that nobody looks at computes no signature; the first request after the break looks itself, before it answers."""
+    POLL = 1.0
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.plain = self.tmp / "plain"
+        wtt.write(self.plain / ".github" / ".skillsync.yaml", "skills: [dashboard]\n")
+        wtt.write(self.plain / "docs" / "plans" / "first.md", "# Plan: first\n\nStatus: in_progress\n")
+        self.looks: list = []
+        real = srv.Board.signature
+
+        def signature(board):
+            self.looks.append(str(board.root))
+            return real(board)
+
+        patcher = mock.patch.object(srv.Board, "signature", signature)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.board = self.new_board(self.plain)
+        self.registry = srv.TabRegistry(self.board)
+        self.observer = srv.Observer(self.registry, self.board.stop, clock=lambda: self.clock[0])
+        self.addCleanup(self.registry.stop_all)
+        self.tick(int(60.0 / STEP))   # a break
+        self.looks.clear()
+
+    def change(self, name="second") -> None:
+        wtt.write(child(self.plain / "docs" / "plans", f"{name}.md"), f"# Plan: {name}\n\nStatus: in_progress\n")
+
+    def test_no_stream_and_no_request_no_signature(self) -> None:
+        self.change()
+        self.tick(int(60.0 / STEP))
+        self.assertEqual((self.looks, self.board.version), ([], 0))
+
+    def test_the_first_status_after_a_break_is_of_this_moment_with_its_version(self) -> None:
+        self.serve()
+        self.change()
+        code, body = self.get_json("/api/status")
+        self.assertEqual(code, 200, body)
+        self.assertIn("docs/plans/second.md", [row["path"] for row in body["plans"]])
+        self.assertEqual((body["version"], self.board.version, len(self.looks)), (1, 1, 1))
+        self.assertEqual(self.get_json("/api/status")[1]["version"], 1)
+        self.assertEqual(len(self.looks), 1, "a look a moment old is enough: the next request pays nothing")
+
+    def test_the_hello_of_a_stream_after_a_break_carries_the_new_version_and_the_stream_is_watched(self) -> None:
+        self.serve()
+        self.change()
+        stream = self.sse()
+        name, data = "hello", stream.event("hello")
+        self.assertIsNotNone(data, name)
+        self.assertIn('"version": 1', json.dumps(data))
+        self.clock[0] += 120.0   # long after the last request: only the stream keeps the tab watched
+        self.change("third")
+        self.observer.tick(self.clock[0])
+        self.assertEqual(self.board.version, 2)
+        self.assertIsNotNone(stream.event("change", 5.0))
+
+    def test_after_the_last_request_the_looks_stop(self) -> None:
+        self.serve()
+        self.assertEqual(self.get_json("/api/status")[0], 200)
+        self.tick(int((srv.Observer.WATCH_GRACE_S + 2.0) / STEP))
+        self.clock[0] = max(self.clock[0], self.ticks * STEP)
+        before = len(self.looks)
+        self.board.last_request = self.clock[0] - srv.Observer.WATCH_GRACE_S
+        self.tick(int(10.0 / STEP))
+        self.assertEqual(len(self.looks), before)
+
+    def test_requests_that_come_together_wait_for_one_look(self) -> None:
+        self.change()
+        self.clock[0] += 60.0
+        inside, release = threading.Event(), threading.Event()
+        counted = srv.Board.signature
+
+        def slow(board):
+            inside.set()
+            release.wait(10.0)
+            return counted(board)
+
+        seen: list = []
+
+        def ask():
+            self.board.catch_up()
+            seen.append(self.board.version)
+
+        with mock.patch.object(srv.Board, "signature", slow):
+            threads = [threading.Thread(target=ask, daemon=True) for _ in range(5)]
+            threads[0].start()
+            self.assertTrue(inside.wait(10.0))
+            for thread in threads[1:]:
+                thread.start()
+            time.sleep(0.2)
+            self.assertEqual(seen, [], "nobody answers with the old version while the look goes on")
+            release.set()
+            for thread in threads:
+                thread.join(10.0)
+        self.assertEqual((seen, len(self.looks)), ([1] * 5, 1))
+
+    def test_a_look_that_fails_does_not_fail_the_request(self) -> None:
+        self.serve()
+        with mock.patch.object(srv.Board, "signature", side_effect=OSError("the disk went away")):
+            self.clock[0] += 60.0
+            self.assertEqual(self.get_json("/api/status")[0], 200)
+        self.assertTrue(any("the disk went away" in line for line in self.logged), self.logged)
+
+
+class ConsentWithoutALook(ProjectCase):
+    """The consents never lean on the observer: with no look since the offer was shown, a changed file is still refused."""
+
+    def test_a_file_changed_since_the_offer_is_refused_without_any_tick(self) -> None:
+        rel = "docs/specs/2026-02-01-new.md"
+        spec = self.root / rel
+        spec.write_bytes(b"# Spec: new thing\n\nStatus: draft (czeka na GO plan)\n\n## Goal\n\ntext one\n")
+        for plan in (self.root / "docs" / "plans").glob("*.md"):
+            os.utime(plan, (1_700_000_000, 1_700_000_000))
+        shown = next(action for action in self.board.status()["approvals"]["actions"] if action["kind"] == "spec")
+        self.assertEqual((shown["path"], shown["state"]), (rel, "waiting"))
+        spec.write_bytes(spec.read_bytes().replace(b"text one", b"text two"))
+        self.assertEqual(self.board.version, 0, "control: nobody looked")
+        with mock.patch.object(srv.Board, "check_once", return_value=False):
+            code, body = self.board.approve("spec", rel, shown["sha"])
+        self.assertEqual((code, body.get("code")), (409, "fileChanged"), body)
+        self.assertIn(b"draft", spec.read_bytes())
 
 
 class SingleTabServerInASubprocess(att.Base):

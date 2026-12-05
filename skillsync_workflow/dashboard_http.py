@@ -886,6 +886,8 @@ class Board:
         self.clock = time.monotonic   # the clock of `touch`; the registry gives its boards the clock of the observer (one clock for "asked for" and "watched")
         self.last_request: float | None = None   # `clock()` of the last request that asked for this tab (`touch`)
         self.next_check = 0.0   # the observer checks this board's signature when its clock passes this
+        self._check_lock = threading.Lock()   # one `check_once` at a time (the observer, the requests, the writes): an older signature never replaces a newer one
+        self._catch_up_lock = threading.Lock()   # the first requests after a break wait for one look (`catch_up`)
         self.probe_prototype = probe_prototype   # False: the manifest of the tab names no `prototype.port`, so there is no prototype to look for
         self._store: tuple[float, Path] | None = None
         self._proto = (0.0, False)
@@ -894,6 +896,7 @@ class Board:
         self._ms_fields: tuple | None = None   # (key, time, fields) of `milestone_fields`: computed once per change of the watched files, not per request
         self._ms_watch: tuple | None = None    # (time, source, worktree checkouts) of `_milestone_watch`
         self._ms_token = object()   # who made a shared signature of the milestones (`_milestone_signature`)
+        self._checked: float | None = self.clock()   # `clock()` at the start of the last completed look at the files
         self._sig = self.signature()
 
     def manifest(self) -> dict:
@@ -914,6 +917,25 @@ class Board:
     def touch(self, now: float | None = None) -> None:
         """A request asked for this tab: the observer keeps its signature fresh for `WATCH_GRACE_S` seconds."""
         self.last_request = self.clock() if now is None else now
+
+    CATCH_UP_S = 2.0   # `catch_up` trusts a look at the files this young (or three polls: a watched board is never looked at less often)
+
+    def catch_up(self) -> None:
+        """Before a request of this tab is answered: nobody looks at the files of a tab that nobody watches (`Observer.watched`), so after a break
+        look now. The answer, the `hello` of a new stream and what is kept per `version` (`milestone_fields`) then belong to the files of this
+        moment. A look that fails is logged and does not fail the request."""
+        def young() -> bool:
+            return self._checked is not None and 0 <= self.clock() - self._checked < max(3 * self.poll, self.CATCH_UP_S)
+
+        if young():
+            return
+        with self._catch_up_lock:
+            if young():
+                return
+            try:
+                self.check_once()
+            except Exception as exc:  # noqa: BLE001 - the page is built from the files anyway
+                log(f"observer: {exc!r}")
 
     def watched_paths(self) -> list[Path]:
         """Every file the watcher looks at: those of this tab and those of the milestones (`_milestone_paths`, statted by `_milestone_signature`)."""
@@ -1218,15 +1240,18 @@ class Board:
         return tuple(sorted(sig))
 
     def check_once(self) -> bool:
-        sig = self.signature()
-        if sig == self._sig:
-            return False
-        self._sig = sig
-        with self.cond:
-            self.version += 1
-            self.changed_at = time.time()
-            self.cond.notify_all()
-        return True
+        with self._check_lock:
+            began = self.clock()
+            sig = self.signature()
+            changed = sig != self._sig
+            if changed:
+                self._sig = sig
+                with self.cond:
+                    self.version += 1
+                    self.changed_at = time.time()
+                    self.cond.notify_all()
+            self._checked = began   # last: whoever finds the look young finds its `version` too
+        return changed
 
     def watch_loop(self) -> None:
         while not self.stop.wait(self.poll):
@@ -2902,6 +2927,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return None
         if board is not None:
             board.touch()   # asked for: the observer keeps the signature of this tab fresh for a while
+            board.catch_up()
         return board
 
     def do_GET(self) -> None:  # noqa: N802
@@ -3991,9 +4017,9 @@ class Observer:
     - pins: one `scandir` of the pin directory (`PinWatcher.poll`); a changed directory is read and the new tabs appear at once;
     - the list of the project (every `REGISTRY_INTERVAL` seconds, project servers only): `discover` with the exclusion, `inactive_days` and `mode`
       of the MAIN manifest, then `TabRegistry.reconcile` (new worktrees become tabs, a vanished one goes after two refreshes); the pins are read in full then too;
-    - the signature of the boards: only of a WATCHED board (a client of its SSE, a request for it in the last `WATCH_GRACE_S` seconds, or the only tab of
-      the server: then nothing is saved), each at the `poll` of the board; a changed signature is a `change` event of that tab. The other tabs have
-      the light summary the refresh keeps (`worktrees[]`: HEAD, last activity).
+    - the signature of the boards: only of a WATCHED board (a client of its SSE or a request for it in the last `WATCH_GRACE_S` seconds; a server
+      nobody looks at computes none, and the next request does it itself, `Board.catch_up`), each at the `poll` of the board; a changed signature is a
+      `change` event of that tab. The other tabs have the light summary the refresh keeps (`worktrees[]`: HEAD, last activity).
 
     No tick starts a process: HEAD and the refs come from `.git` files (`Board.watched_paths` through `git_locations`), the feedback store from `commondir`
     (`Board._feedback_store`), the list from `<commondir>/worktrees`. An error never ends the thread (logged once a minute); the thread ends with `stop`.
@@ -4052,8 +4078,8 @@ class Observer:
 
     # --- one pass
     def watched(self, board: "Board", now: float) -> bool:
-        """Does anybody look at this board: a stream of its SSE, a request in the last `WATCH_GRACE_S` seconds, or it is the only tab."""
-        if board.sse_local > 0 or len(self.registry.ids()) <= 1:
+        """Does anybody look at this board: a stream of its SSE or a request in the last `WATCH_GRACE_S` seconds."""
+        if board.sse_local > 0:
             return True
         return board.last_request is not None and now - board.last_request < self.WATCH_GRACE_S
 
