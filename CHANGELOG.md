@@ -34,9 +34,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   plan (run `skillsync link` to get the new hook); the `Stop` hook and `doctor` do not use them.
 - For developers: **narrower test selection before a merge.** `tests/runtime-map.json` records which `skillsync_workflow` modules each test
   module that passed the recording really loads (`scripts/record_loads.py`), and `scripts/merge_modules.py` uses it to drop a test that only the `import` rule selected
-  and that loads nothing changed. The map narrows only on the systems it was recorded on (`--system`, `--no-map`); missing or doubtful data
-  keeps the test. In the `selected` CI tier the cells of those systems run the narrowed list, and a change of the map runs the `release` tier.
+  and that loads nothing changed. The map narrows only on the systems it was recorded on (`--system`); missing or doubtful data
+  keeps the test, and `--no-map` turns off the use of the map. In the `selected` CI tier the cells of those systems run the narrowed list, and a change of the map runs the `release` tier.
   `merge_modules.py` also computes the selection faster. The product is unchanged.
+- For developers: **the test selection before a merge also takes tests from the map of loaded modules.** A test whose recorded
+  `loads` hold a changed or deleted module is selected (reason `loads`), also when it runs the CLI in a subprocess and no other rule
+  sees it; this works on every system and only adds. Names recorded before the move to `testing` are translated, `--json` has the new
+  field `widening`, and the tranche lists of `platform_sensitive.py` get the same additions. One core module adds up to about 27 test
+  modules to a selection. The product is unchanged.
 - For developers: `tests/cli_inprocess.py` runs `skillsync` in the test process for a closed list of commands (`IN_PROCESS_COMMANDS`), restoring the process state after each call; commands that need a process boundary (signals, timeouts, locks, interpreter exit codes, black-box entry point tests) stay in subprocesses, and a parity test checks that both modes give the same answer. The product code is unchanged.
 
 ### Changed
