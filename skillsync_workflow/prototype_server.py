@@ -285,7 +285,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.offline": "No connection to the server.",
   "proto.page.login.password": "Password",
   "proto.page.login.passwordElsewhere": "The password of this account is changed on the Cockpit (skillsync dashboard serve), not here.",
-  "proto.page.login.passwordFirst": "This account has to change its password first: change it on the Cockpit (skillsync dashboard serve without --single-origin) or with skillsync prototype user passwd.",
+  "proto.page.login.passwordFirst": "This account has to change its password first: change it on the Cockpit (skillsync dashboard serve without --single-origin) or with skillsync prototype user passwd <project> <e-mail> --password-prompt.",
   "proto.page.login.repeat": "Repeat the new password",
   "proto.page.login.same": "The new password must differ from the current one.",
   "proto.page.login.submit": "Sign in",
@@ -343,6 +343,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.removed": "removed {items}",
   "proto.srv.singleOrigin.noAcceptance": "Acceptances are off in --single-origin mode: a prototype script runs on the same origin as the session. Accept on a server without --single-origin or with the CLI.",
   "proto.srv.start.approverElsewhere": "accounts with the approver role can sign in on this server (without the approver rights): scripts of the prototypes can capture a password typed here, and with it the consents on the Cockpit can be given; use a separate approver account",
+  "proto.srv.start.approverNoAudit": "accounts with the approver role cannot sign in here (no directory for the audit): run skillsync prototype serve",
   "proto.srv.start.notLoopback": "address {host} is not a loopback: HTTP without TLS sends passwords and cookies in clear text; outside a LAN use a TLS proxy and --secure-cookies",
   "proto.srv.start.originKind": "origin_kind must be one of: {kinds}",
   "proto.srv.start.proxyInvalid": "not an address or network of a proxy: {item}",
@@ -523,7 +524,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.offline": "Brak połączenia z serwerem.",
   "proto.page.login.password": "Hasło",
   "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.",
-  "proto.page.login.passwordFirst": "To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd.",
+  "proto.page.login.passwordFirst": "To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd <projekt> <e-mail> --password-prompt.",
   "proto.page.login.repeat": "Powtórz nowe hasło",
   "proto.page.login.same": "Nowe hasło musi różnić się od obecnego.",
   "proto.page.login.submit": "Zaloguj",
@@ -581,6 +582,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.removed": "usunięto {items}",
   "proto.srv.singleOrigin.noAcceptance": "Akceptacje są wyłączone w trybie --single-origin: skrypt prototypu działa na tym samym originie co sesja. Akceptację daje serwer bez --single-origin albo CLI.",
   "proto.srv.start.approverElsewhere": "konta z rolą approver mogą się tu logować (bez uprawnień approver): skrypty makiet mogą przechwycić wpisane tu hasło, a nim da się dać zgody na Kokpicie; używaj osobnego konta approver",
+  "proto.srv.start.approverNoAudit": "konta z rolą approver nie mogą się tu zalogować (brak katalogu audytu): uruchom skillsync prototype serve",
   "proto.srv.start.notLoopback": "adres {host} nie jest pętlą zwrotną: HTTP bez TLS, hasła i ciasteczka idą otwartym tekstem; poza LAN użyj proxy z TLS i --secure-cookies",
   "proto.srv.start.originKind": "origin_kind musi być jednym z: {kinds}",
   "proto.srv.start.proxyInvalid": "to nie jest adres ani sieć proxy: {item}",
@@ -885,7 +887,7 @@ HANDOFF_BEGIN_LIMIT = 20              # `/_handoff/begin` per source and minute 
 HANDOFF_BEGIN_WINDOW = 60
 HANDOFF_CODE_RE = re.compile(r'[A-Za-z0-9_-]{43}')
 HANDOFF_DENIED_ROLES = (APPROVER, 'acceptor', 'developer')   # a handed-over session never carries these
-ORIGIN_KINDS = ('proto', 'page')      # `page`: the origin of the status page (the only one where `approver` signs in)
+ORIGIN_KINDS = ('proto', 'page')      # `page`: the origin of the status page (the only one where a session carries `approver`)
 ACCOUNT_RE = re.compile(r'[a-z0-9][a-z0-9._-]{0,39}')
 RATE_WINDOW = 15 * 60
 RATE_PAIR_LIMIT = 5
@@ -7742,7 +7744,7 @@ class ServerConfig(object):
         # `redact_anonymous`: a request without a session sees pseudonyms and a white list of fields, and reads the expert questions too
         # (the status page, where the reading is open to the network).  Off = the stand-alone behavior.
         self.redact_anonymous = bool(redact_anonymous)
-        # `origin_kind`: 'proto' (the stand-alone server, `prototype serve`, the prototype origin: accounts with `approver` cannot sign in) or
+        # `origin_kind`: 'proto' (the stand-alone server, `prototype serve`, the prototype origin: no session carries `approver`) or
         # 'page' (the origin of the status page); it also names the session cookie.  `trusted_proxies`: addresses or networks of the proxies
         # whose forwarded headers are believed (required by `trust_proxy`).  `local_only`: refuse every peer outside the loopback.
         # `allow_plain_login`: commenting accounts may sign in over plain HTTP from the network.  `pbkdf2_parallel`: password checks at once.
@@ -7894,7 +7896,8 @@ def startup_checks(config):
             errors.append(error.message)
             records = []
         if config.origin_kind != 'page' and any(APPROVER in roles_of(record) for record in records):
-            warnings.append(tr('proto.srv.start.approverElsewhere'))
+            warnings.append(tr('proto.srv.start.approverElsewhere' if config.runtime_dir is not None
+                               else 'proto.srv.start.approverNoAudit'))
         weak = sorted(record['login'] for record in records
                       if record['mustChange'] and _needs_warning(roles_of(record)))
         if weak:
@@ -8982,10 +8985,14 @@ class SessionRoutesMixin(object):
         `approver` is never typed there); over plain HTTP also every account that `--allow-plain-login` does not admit."""
         if context == 'plain' and (APPROVER in roles_of(account) or not self._login_allowed(account)[0]):
             return PrototypeServerError(403, 'secure_connection_required', tr('proto.srv.login.secureLogin', language=self._language())), 'connection'
+        # away from the page the sign-in of an `approver` leaves a trace in the audit: without a run directory there is none
+        if APPROVER in roles_of(account) and self._origin_kind() != 'page' and self.app.config.runtime_dir is None:
+            return PrototypeServerError(403, 'approver_login_elsewhere',
+                                        'no run directory for the audit: start the server with skillsync prototype serve'), 'approver_no_audit'
         if account['mustChange'] and self._password_elsewhere(account):
             return PrototypeServerError(403, 'approver_login_elsewhere',
                                         'this account has a password to change: change it on the Cockpit (skillsync dashboard serve without '
-                                        '--single-origin) or with skillsync prototype user passwd',
+                                        '--single-origin) or with skillsync prototype user passwd <project> <e-mail> --password-prompt',
                                         {'passwordChangeRequired': True}), 'approver_must_change'
         return None
 

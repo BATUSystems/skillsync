@@ -3671,7 +3671,7 @@ def _tab_prototype_port(path) -> int | None:
 
 def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     """The `PrototypeApp` of the page origin: accounts from `.skillsync/prototype/users.json` of the project, `origin_kind='page'` (the only
-    origin where an account with `approver` signs in) and the options of the serve command (`--allow-plain-login`, `--local-only`,
+    origin where a session carries `approver`) and the options of the serve command (`--allow-plain-login`, `--local-only`,
     `--trust-proxy` with `--proxy-address`, `--secure-cookies`, `--public-url`, `--prototype-url`; an option the command does not have counts
     as off). One app for every socket of the server. Its sessions last (`dashboard_sessions`: on disk beside the users file, no expiry, one
     identifier per project); with `--single-origin` they are the in-memory sessions of the engine. A missing users file or prototype directory is no error here (anonymous read works
@@ -3690,7 +3690,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     # and one identifier per project, so one sign-in works on every server and port of the status page of this project
     session_files = None if single else proto_engine.SessionFiles(proto_engine.session_files_dir(users))
     language_kw = {} if board.lang() == i18n.DEFAULT_LANGUAGE else {"language": board.lang()}
-    # with `--single-origin` there is no second origin: the app is the prototype origin (no `approver` sign-in, no handover) on the page socket
+    # with `--single-origin` there is no second origin: the app is the prototype origin (no `approver` rights, no handover) on the page socket
     config = proto_engine.ServerConfig(
         settings["root"], users, secure_cookies=getattr(args, "secure_cookies", False), trust_proxy=getattr(args, "trust_proxy", False),
         allow_plain_login=getattr(args, "allow_plain_login", False), local_only=getattr(args, "local_only", False),

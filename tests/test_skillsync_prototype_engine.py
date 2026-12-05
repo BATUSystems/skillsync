@@ -54,7 +54,7 @@ def find_node():
 # Kopia: tests/fixtures/prototype/engine-v2/ (SOURCE.md). Strona Pythona: skillsync_workflow/prototype_server.py.
 
 ENGINE_V2_DIR = Path(__file__).resolve().parent / 'fixtures' / 'prototype' / 'engine-v2'
-ENGINE_V2_SHA256 = '8f2af26d66efd5a93f606168fbba89bb58b931301eb8cf2febe831e774119e24'
+ENGINE_V2_SHA256 = '5fd83a86c5f4b87b0303e7cb1645a9e1826eac43e989193e6275dc356c8c038e'
 REFRESH_V2 = 'Odśwież kopię wg tests/fixtures/prototype/engine-v2/SOURCE.md i zaktualizuj ENGINE_V2_SHA256.'
 ENGINE_V2_PATH_ENV = 'SKILLSYNC_PROTOTYPE_ENGINE_V2_PATH'
 DIFF_SEEDS = (20261104, 7, 1234567, 99, 424242, 31337)
@@ -2894,10 +2894,10 @@ const seen = () => log.map((d) => ({ title: d.spec.title, closed: d.closed, canc
   const login = ctx.ui.loginDialog('Zaloguj');
   const fields = login.spec.nodes[0];
   out.login = [];
-  for (const code of ['approver_login_elsewhere', 'invalid_credentials']) {
+  for (const [code, extra] of [['approver_login_elsewhere', {}], ['invalid_credentials', {}], ['approver_login_elsewhere', { passwordChangeRequired: true }]]) {
     const parts = fields.children;
     parts.filter((n) => n.tag === 'input').forEach((n) => { n.value = 'x@example.com'; });
-    answers.push({ status: 403, json: { error: code } });
+    answers.push({ status: 403, json: Object.assign({ error: code }, extra) });
     login.spec.actions[1].run();
     await new Promise((resolve) => setTimeout(resolve, 20));
     out.login.push(parts.find((n) => n.role === 'alert').textContent);
@@ -2946,6 +2946,11 @@ class EngineV2PasswordElsewhereTests(unittest.TestCase):
     def test_the_sign_in_window_says_where_an_approver_signs_in(self):
         self.assertIn('na Kokpicie', self.out['login'][0])
         self.assertEqual(self.out['login'][1], 'Nieprawidłowy e-mail lub hasło.', 'control')
+
+    def test_the_sign_in_window_says_to_change_the_password_first(self):
+        self.assertIn('zmień je na Kokpicie', self.out['login'][2])
+        self.assertIn('--password-prompt', self.out['login'][2])
+        self.assertNotIn('zmień je', self.out['login'][0], 'control: without the field')
 
 
 CHAT_OFFER_HARNESS = r"""

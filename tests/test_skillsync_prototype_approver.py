@@ -32,10 +32,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
+from skillsync_workflow import dashboard  # noqa: E402
 from skillsync_workflow import prototype as proto_cli  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 from tests.test_skillsync_prototype_server import setUpModule, tearDownModule  # noqa: E402,F401  (strażnik katalogu tymczasowego)
-from tests.test_skillsync_prototype_server import Client, FakeClock, ITER, create_payload, uid, write  # noqa: E402
+from tests.test_skillsync_prototype_accept import page_for  # noqa: E402
+from tests.test_skillsync_prototype_server import Client, FakeClock, ITER, create_payload, file_operations, uid, write, write_journal  # noqa: E402
 
 POSIX = os.name != 'nt'
 
@@ -516,7 +518,36 @@ class PrototypeOriginApproverTests(ApproverCase):
                 self.assertTrue(cookie.startswith('skillsync_proto_') or cookie.startswith('__Host-skillsync_proto_'), cookie)
                 self.assertEqual(response.json['user']['roles'], ['acceptor'])
                 self.assertEqual(self.session_user(client)['roles'], ['acceptor'])
-                self.assertNotEqual(client.post('/_api/v1/project/accept', {'cid': uid('c')}).status, 403)
+                self.assert_accepts(client)
+
+    def assert_accepts(self, client):
+        """Akceptacja projektu zapisuje się w dzienniku prototypu (nie tylko „nie 403”)."""
+        directory = os.path.join(self.root, 'demo')
+        write(os.path.join(directory, 'index.html'), page_for('demo'))
+        write(os.path.join(directory, 'screens.css'), 'body { margin: 0 }\n')
+        write_journal(directory, 'demo', [])
+        listed = client.get('/_api/v1/project')
+        self.assertEqual(listed.status, 200, listed.text)
+        versions = {item['slug']: item['version'] for item in listed.json['prototypes'] if item['format'] == 2}
+        response = client.post('/_api/v1/project/accept', {'cid': uid('c'), 'versions': versions})
+        self.assertIn(response.status, (200, 201), response.text)
+        self.assertTrue([item for item in file_operations(directory) if item['type'] == 'accept'], response.text)
+
+    def test_without_a_run_directory_an_approver_is_refused_and_the_start_says_so(self):
+        self.start(runtime_dir=None)
+        self.assertIn(ps.tr('proto.srv.start.approverNoAudit'), self.server.app.warnings)
+        self.assertNotIn(ps.tr('proto.srv.start.approverElsewhere'), self.server.app.warnings)
+        refused = Client(self.server).login(APP2, PW[APP2])
+        self.assertEqual((refused.status, refused.json['error']), (403, 'approver_login_elsewhere'), refused.text)
+        self.assertEqual(Client(self.server).login(COM, PW[COM]).status, 200, 'kontrola')
+
+    def test_the_help_of_single_origin_does_not_deny_the_sign_in(self):   # K10
+        parser = argparse.ArgumentParser()
+        dashboard.register(parser.add_subparsers())
+        serve = parser._subparsers._group_actions[0].choices['dashboard']._subparsers._group_actions[0].choices['serve']
+        text = next(action.help for action in serve._actions if '--single-origin' in action.option_strings)
+        self.assertNotIn('cannot sign in', text)
+        self.assertIn('capture', text)
 
     def test_an_account_with_only_approver_acts_as_a_commenter(self):   # K2
         self.start()
@@ -1056,7 +1087,7 @@ class AuditTests(ApproverCase):
 
 NEW_KEYS = ('proto.srv.start.originKind', 'proto.srv.start.trustProxyList', 'proto.srv.start.proxyInvalid',
             'proto.srv.start.approverElsewhere', 'proto.srv.warn.plainLogin', 'proto.srv.login.secureRequired',
-            'proto.srv.log.approverAlert', 'proto.srv.log.approverHere')
+            'proto.srv.log.approverAlert', 'proto.srv.log.approverHere', 'proto.srv.start.approverNoAudit')
 CATALOG = ROOT / 'skillsync_workflow' / 'data' / 'i18n'
 
 

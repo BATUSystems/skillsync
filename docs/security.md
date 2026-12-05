@@ -409,7 +409,7 @@ Konto z rolą `approver` loguje się hasłem na originie prototypów bez strony 
 - Sesja spoza originu strony nigdy nie ma `approver`: sama nie daje zgód, nie widzi, kto je dał, ani alertów logowań. Role makiet działają normalnie (akceptacja ekranów, a dla `acceptor` i `developer` także przywrócenie ekranu i zdjęcie znacznika pisania), więc skrypt może ich użyć w imieniu zalogowanego.
 - Konto `approver` z hasłem do zmiany nie loguje się poza stroną (403 `approver_login_elsewhere` z `passwordChangeRequired`), a zmiana hasła takiego konta działa tylko na Kokpicie albo przez `skillsync prototype user passwd`: nowego hasła nie wpisuje się na originie makiet.
 - Po zwykłym HTTP z sieci `approver` się nie loguje (także z `--allow-plain-login`). Origin prototypów odmawia rejestracji service workera.
-- Ślad: udane logowanie jest w `run/audit.jsonl` (`event: login`, `origin: proto`) i w logu serwera, a start serwera i strona `/_login` ostrzegają. Ślad niczego nie blokuje, Kokpit go nie pokazuje, a okno logowania w makiecie nie ma uwagi.
+- Ślad: udane logowanie jest w `run/audit.jsonl` (`event: login`, `origin: proto`) i w logu serwera, a start serwera i strona `/_login` ostrzegają. Ślad niczego nie blokuje, Kokpit go nie pokazuje, a okno logowania w makiecie nie ma uwagi. Serwer bez katalogu na audyt (samodzielne `prototype_server.py serve`) nie wpuszcza `approver` wcale (403 `approver_login_elsewhere`) i mówi to przy starcie; użyj `skillsync prototype serve`.
 
 **Zalecenie:** trzymaj `approver` na osobnym koncie, którego hasła nie wpisujesz na makietach. Gdy podejrzewasz przechwycenie: zmień hasło (`skillsync prototype user passwd`), zakończ sesje (`skillsync prototype user logout`) i przejrzyj zgody w `approvals.jsonl` i audycie.
 
