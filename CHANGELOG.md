@@ -12,6 +12,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-05
+
+### Breaking
+
+None.
+
 ### Added
 
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
@@ -28,6 +34,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Layers `core` and `core-en` 2.6.0 need generator 2.6.0** (`core_min: 2.6.0`).
 - **CI actions run on Node.js 24:** `actions/checkout`, `actions/setup-python`, `actions/setup-node`, `astral-sh/setup-uv` and
   `browser-actions/setup-chrome` moved to their current releases, pinned by commit sha. Jobs, matrices, triggers and required checks
   are unchanged. Two inputs keep the previous behaviour: `prune-cache: true` (setup-uv) and `chrome-version: latest` (setup-chrome).

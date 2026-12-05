@@ -48,6 +48,7 @@ cztery rzeczy: zatrzymać działające procesy, zainstalować, uruchomić je pon
    skillsync layers update core --ref v2.6.0
    skillsync pull
    ```
+   Warstwy `core` i `core-en` mają `core_min: 2.6.0`: najpierw zaktualizuj generator, potem warstwy.
    Dane (config maszyny, checkouty warstw, `.skillsync/` w projektach) nie zmieniają formatu i nie wymagają migracji.
 3. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
    `skillsync prototype serve`. Procesy startują na nowym kodzie.

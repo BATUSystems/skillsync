@@ -4,8 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-05
+
 ### Changed
 
+- **Layers `core` and `core-en` 2.6.0 need generator 2.6.0** (`core_min: 2.6.0`).
 - **Skills `agent-runtime-pitfalls` and `feature` (`references/prepush-matrix.md`), PL and EN:** a loop waiting for a remote run must not depend on the exit code of a check of a disappearing file; a `perl alarm` limit in front of `uv run` may not stop the run; a background start on macOS goes through `perl` with the default SIGINT instead of `nohup … &`.
 - **Skill `feature` (`references/prepush-matrix.md`), PL and EN:** every test run on Windows, also a targeted one and one from a custom script, sets `PYTHONUTF8=1` as CI does and writes the value into the first lines of the log (CORE-2600-PROGRESSPARSE retro P1).
 - **Skill `skillsync`, PL and EN:** `plan-fresh` has the code `checkpoint-line-unreadable` (lines of `checkpoints.md` that the status page does not read); it needs the generator of this release.
