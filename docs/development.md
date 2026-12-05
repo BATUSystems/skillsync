@@ -82,6 +82,30 @@ bash -n skillsync-ctl                                               # składnia 
 Po każdej zmianie Pythona uruchom `py_compile`, po zmianie `skillsync-ctl` uruchom `bash -n`. Każda zmiana zachowania wymaga testu;
 nie osłabiaj asercji, żeby dopasować je do błędu.
 
+### Wywołania CLI w procesie testu
+
+Test może wywołać `skillsync` w swoim procesie (`run_cli` albo `skillsync_cli` z `tests/cli_inprocess.py`) zamiast w podprocesie.
+Oszczędza to start interpretera i import pakietu przy każdym wywołaniu; wynik (kod, stdout, stderr) jest taki sam jak w podprocesie,
+a stan procesu (katalog, środowisko, `sys.argv`, `sys.path`, strumienie, obsługa sygnałów, filtry ostrzeżeń, moduły spoza pakietu)
+jest przywracany po każdym wywołaniu, także po wyjątku.
+
+- **W procesie** wolno tylko polecenia z zamkniętej listy `IN_PROCESS_COMMANDS` w `tests/cli_inprocess.py`
+  (dziś: `leakcheck`, `attribution`, `resources`, `leakguard`). Inne polecenie przez `skillsync_cli` daje `ValueError`.
+- **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) testuj:
+  sygnały wysyłane do polecenia, przerwania, timeouty (polecenie, które może się zawiesić: FIFO, blokada plikowa),
+  kod wyjścia samego interpretera, hooki oraz testy wejścia `skillsync` i `python -m skillsync_workflow` (czarna skrzynka).
+  Timeout w procesie jest ignorowany; działa wtedy limit `faulthandler`.
+- **Dodanie polecenia do listy** wymaga dwóch rzeczy: wiersza w teście parzystości (`test_skillsync_cli_inprocess.py`,
+  tabela przypadków dla każdego polecenia z listy) oraz przeglądu stanu, który moduły polecenia trzymają między wywołaniami.
+  Moduły pakietu mogą trzymać tylko pamięć podręczną czystych wartości albo stos kontekstu, który sam się zwija.
+  `cli.py` ma własny stan `link`/`push` (np. `_WARNED_NO_SYMLINK`, `_composed_lock`), więc sprawdź go przed dodaniem polecenia.
+- **`SUBPROCESS_ONLY` w modułach** wymienia przypadki testowe, które idą przez podproces; pozostałe testy modułu idą
+  w procesie. Mają ją `test_skillsync_leakcheck_text.py`, `test_skillsync_attribution.py`
+  i `test_skillsync_limits_config.py` (krotka nazw) oraz `test_skillsync_retro_scan.py` (słownik z uzasadnieniem przy
+  każdym przypadku). Zmiana nazwy takiego przypadku wymaga zmiany wpisu na liście. W trzech pierwszych modułach test
+  `PilotSubprocessOnly` w `test_skillsync_cli_inprocess.py` sprawdza, że każda nazwa istnieje i że jej wywołanie idzie
+  podprocesem, a nazwany w tym teście przypadek kontrolny idzie w procesie.
+
 ### Testy w przeglądarce (`ui-verify`, `css-scope`)
 
 `discover` nie dowodzi, że testy w Chrome pobiegły: bez zmiennych zestaw `node:test` pomija je, a skipów Node nie widać w logu `unittest`. Przed wydaniem
@@ -125,6 +149,12 @@ Kontrola „test touched real Skillsync state dirs” porównuje stan prawdziwyc
 - Porównywane są rozmiar i czas modyfikacji każdego pliku, a katalogi razem z nimi, z wyjątkami: pliki odświeżane przez `git` tylko do odczytu
   (`FETCH_HEAD`, `.git/index`, `*.lock` w `.git`) i **metadane katalogów pod `composed`** (`cache/composed` na Windows) razem z potomkami:
   nowy i usunięty katalog oraz każdy plik w nich nadal są widoczne, sam czas i rozmiar katalogu nie.
+- W `.git` obserwowanych klonów pomijane są też: `worktrees/`, `objects/`, wpisy katalogów oraz refy i logi gałęzi (lokalnych i śledzących)
+  wyciągniętych w dołączonych worktree, więc commit innej sesji w worktree warstwy nie czerwieni testu. `HEAD`, `config`, `packed-refs`,
+  `hooks/`, pozostałe refy i logi oraz pliki warstwy są porównywane. Nie widać więc, gdy sam test na prawdziwym klonie doda worktree
+  (odłączony albo na nowej gałęzi bez śledzenia), zapisze ref gałęzi wyciągniętej w worktree, wykona `worktree prune` lub `lock` albo pisze
+  w `objects/`. Porażka nadal możliwa, gdy w trakcie testu worktree zostanie usunięty, dodany na istniejącej gałęzi, przełączony albo
+  odłączony (także rebase), oraz gdy `worktree add` lub `push -u` zmieni `config`.
 - Rejestr `composed/.projects.json` jest porównywany **tylko we wpisach projektów spod katalogu tymczasowego** (`tempfile.gettempdir()`
   z chwili importu, po `resolve`); plik tymczasowy rejestru (`.projects.json.tmp-*`) jest pomijany, zły JSON liczy się jako pusty rejestr.
   Rejestr jest rozpoznawany po miejscu pod `REAL_STATE_DIRS`, nie przez `composed_root()`, bo cleanup biegnie przy podstawionym środowisku.
@@ -360,7 +390,7 @@ Port z `free_port()` był wolny tylko w chwili próby. Serwer w wątku binduje p
 | `SKILLSYNC_TEST_NODE` | ścieżka do Node ≥ 18 (testy silnika prototypów) |
 | `SKILLSYNC_E2E_CHROME` | binarka Chrome/Chromium dla testów E2E; bez niej przypadki z przeglądarką się pomijają |
 | `SKILLSYNC_TEST_DASHBOARD_PORTS` | zakres portów testów dashboardu, `<od>-<do>` w granicach 5100-5199 (domyślnie 5101-5199 poza 5140): osobny wycinek na bieg pozwala puścić kilka biegów testów naraz na jednym hoście (inaczej `free_port` zgłasza „brak wolnego portu”) |
-| `SKILLSYNC_TEST_CLI_SUBPROCESS` | `1` wymusza podprocesy w testach, które wołają CLI w procesie przez `tests/cli_inprocess.py` (dziś `test_skillsync_retro_scan.py`): porównanie obu trybów i pomiar; bez zmiennej te testy oszczędzają start interpretera |
+| `SKILLSYNC_TEST_CLI_SUBPROCESS` | `1` wymusza podprocesy w testach, które wołają CLI w procesie przez `tests/cli_inprocess.py` (dziś `test_skillsync_attribution.py`, `test_skillsync_leakcheck_text.py`, `test_skillsync_limits_config.py` i `test_skillsync_retro_scan.py`): porównanie obu trybów i pomiar; bez zmiennej te testy oszczędzają start interpretera |
 | `SKILLSYNC_E2E_PORTS` | porty E2E `<chrome>,<serwer1>,<serwer2>` (domyślnie `9333,4445,4446`) |
 | `SKILLSYNC_E2E_RESULTS_DIR`, `SKILLSYNC_E2E_ONLY` | katalog wyników JSON; lista ID scenariuszy (tylko do debugowania) |
 | `SKILLSYNC_PROTOTYPE_ENGINE_V2_PATH` | plik silnika prototypów ładowany przez testy modułu silnika (domyślnie kopia z `tests/fixtures/prototype/engine-v2/`) |
