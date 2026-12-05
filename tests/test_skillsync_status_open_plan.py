@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from skillsync_workflow import common, dashboard, milestone_cli, milestone_source, status  # noqa: E402
+from skillsync_workflow import common, dashboard, status  # noqa: E402
 from skillsync_workflow.testing import test_gate  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
 from tests.test_skillsync_dispatch import write_skill  # noqa: E402
@@ -401,10 +402,8 @@ class StatusReadsTheEnvironmentSecretsOnce(WorkflowFixture):
 
     @contextlib.contextmanager
     def counted_reads(self):
-        """One spy on every module that holds the name of the reader."""
-        spy = mock.Mock(wraps=common._environment_secrets)
-        with mock.patch.object(common, '_environment_secrets', spy), mock.patch.object(milestone_cli, '_environment_secrets', spy), \
-                mock.patch.object(milestone_source, '_environment_secrets', spy):
+        """A spy on the reader; only `common` holds its name (`OnlyTheKernelReadsTheEnvironmentSecrets`), so no read passes by it."""
+        with mock.patch.object(common, '_environment_secrets', wraps=common._environment_secrets) as spy:
             yield spy
 
     def run_status(self):
@@ -466,6 +465,39 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         self.assertIn('[REDACTED]', text)
         self.assertNotIn(self.secret, text)
 
+    def test_one_read_also_when_the_rows_of_settled_documents_are_kept(self):
+        for number in range(3):
+            self.write(f'docs/plans/2026-01-0{number + 2}-p.md', f'# Plan {number}\n\nStatus: draft\n')
+            self.write(f'docs/specs/2026-01-0{number + 2}-s.md', f'# Spec {number}\n\nStatus: draft\n')
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0), mock.patch.dict(dashboard._DOC_CACHE, clear=True), \
+                mock.patch.dict(dashboard._PLAN_CACHE, clear=True), mock.patch.dict(dashboard._SPEC_CACHE, clear=True), self.counted_reads() as spy:
+            for call in (1, 2):
+                self.assertEqual(self.show()[0], 0)
+                self.assertEqual(spy.call_count, call)
+            self.assertTrue(dashboard._DOC_CACHE and dashboard._PLAN_CACHE)
+
+    def test_the_cache_mark_and_the_masking_use_one_list_inside_the_scope(self):
+        later = '-'.join(('value', 'set', 'inside', 'the', 'scope'))
+        outside = dashboard._secrets_mark()
+        with common.secrets_scope():
+            os.environ['LATER_TOKEN'] = later   # restored by the `patch.dict` of `setUp`
+            self.assertEqual(dashboard._secrets_mark(), outside)
+            self.assertNotIn(later, common.masking_secrets())
+            self.assertEqual(common.redact(later), later)
+            other = []
+            thread = threading.Thread(target=lambda: other.append((dashboard._secrets_mark(), common.redact(later))))
+            thread.start()
+            thread.join(30)
+            self.assertNotEqual(other[0][0], outside)   # the scope belongs to its thread
+            self.assertEqual(other[0][1], '[REDACTED]')
+        self.assertNotEqual(dashboard._secrets_mark(), outside)
+        self.assertEqual(common.redact(later), '[REDACTED]')
+        with self.assertRaises(RuntimeError):
+            with common.secrets_scope():
+                raise RuntimeError('boom')
+        os.environ['THIRD_TOKEN'] = '-'.join(('value', 'set', 'after', 'the', 'error'))
+        self.assertIn(os.environ['THIRD_TOKEN'], common.masking_secrets())
+
     def test_a_blocked_report_and_an_unexpected_error_close_the_scope(self):
         with mock.patch.object(dashboard, 'build_status', side_effect=ValueError(self.secret)):
             code, text = self.show()
@@ -485,20 +517,38 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
             before = dashboard.doc_item(self.root, 'docs/plans/2026-01-02-y.md')
             self.assertIn(later, before['title'])
             self.assertTrue(dashboard._DOC_CACHE, 'the row is kept, so the second read has something to invalidate')
+            mark = dashboard._secrets_mark()
             os.environ['LATER_TOKEN'] = later   # restored by the `patch.dict` of `setUp`
+            self.assertNotEqual(dashboard._secrets_mark(), mark)
             after = dashboard.doc_item(self.root, 'docs/plans/2026-01-02-y.md')
         self.assertNotIn(later, after['title'])
         self.assertIn('[REDACTED]', after['title'])
 
-    def test_only_the_show_command_of_the_dashboard_opens_the_scope(self):
-        opened = []
-        for path in sorted((CLI.parent / 'skillsync_workflow').glob('dashboard*.py')):
+    def test_only_the_two_one_shot_commands_open_the_scope(self):
+        """The whole package: a server that reached the scope through any name (`engine.secrets_scope`, an import alias) is seen too."""
+        package = CLI.parent / 'skillsync_workflow'
+        opened, aliases = [], []
+        for path in sorted(package.rglob('*.py')):
             tree = ast.parse(path.read_text(encoding='utf-8'))
+            aliases.extend(path.name for node in ast.walk(tree)
+                           if isinstance(node, ast.alias) and node.name == 'secrets_scope' and node.asname)
             for function in ast.walk(tree):
-                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    opened.extend((path.name, function.name) for node in ast.walk(function)
-                                  if isinstance(node, ast.Name) and node.id == 'secrets_scope')
-        self.assertEqual(opened, [('dashboard.py', '_cmd_show')])
+                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and function.name != 'secrets_scope':
+                    opened.extend((path.relative_to(package).as_posix(), function.name) for node in ast.walk(function)
+                                  if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
+                                  or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
+        self.assertEqual(aliases, [])
+        self.assertEqual(sorted(opened), [('dashboard.py', '_cmd_show'), ('status.py', '_cmd_status')])
+
+class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
+    def test_every_other_module_takes_them_from_masking_secrets(self):
+        holders = []
+        for path in sorted((CLI.parent / 'skillsync_workflow').rglob('*.py')):
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                name = getattr(node, 'attr', None) or getattr(node, 'id', None) or (node.name if isinstance(node, ast.alias) else None)
+                if name == '_environment_secrets' and path.name != 'common.py':
+                    holders.append(f'{path.name}:{node.lineno}')
+        self.assertEqual(holders, [])
 
 
 if __name__ == '__main__':

@@ -29,7 +29,7 @@ from . import milestone_check as mc
 from . import milestone_source as msrc
 from . import milestone_tracker as mt
 from . import milestones as ms
-from .common import _environment_secrets, _redact, _redact_html, file_lines, is_html_field, read_project, redact
+from .common import _redact, _redact_html, file_lines, is_html_field, masking_secrets, read_project, redact
 
 SCHEMA = 1
 STATUS_KEYS = ('milestoneSource', 'milestones', 'releases', 'milestoneFindings')   # additive keys of `status` and `dashboard show`, in this order
@@ -50,7 +50,7 @@ class InputError(ValueError):
 
 def mask(value):
     """`common.redact(value)`, computed once per distinct string (keys included; HTML fields as `redact` treats them)."""
-    secrets = _environment_secrets()
+    secrets = masking_secrets()
     memo: dict = {}
 
     def text(item):

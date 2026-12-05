@@ -610,7 +610,7 @@ _SECRETS_SCOPE = ContextVar('skillsync_secrets_scope', default=None)
 
 @contextmanager
 def secrets_scope():
-    """`redact` inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
+    """`masking_secrets` (so `redact`) inside uses the environment secrets read once here (also when there are none), in this thread only. For a command that runs
     once and ends; never around a long running process (a server), which must mask a secret set while it runs, and never around a `yield` or
     an `await`. The list is dropped at the exit, so a copy of the context kept from inside reads the environment again."""
     scope = [get_ident(), _environment_secrets()]
@@ -622,15 +622,21 @@ def secrets_scope():
         _SECRETS_SCOPE.reset(token)
 
 
+def masking_secrets():
+    """The environment secrets that `redact` masks with now: the list of the open `secrets_scope` of this thread, else read from the
+    environment. A reader that keys a cache on the secrets takes them from here, so the key and the masked text come from one list."""
+    scope = _SECRETS_SCOPE.get()
+    secrets = scope[1] if scope is not None and scope[0] == get_ident() else None
+    return _environment_secrets() if secrets is None else secrets
+
+
 def redact(value, _key=False):
     """Masks secrets in strings. A secret from the environment is substituted only when it has 8+ characters, in keys and
     in text alike (D6): a short value (the Windows runner has one equal to `root`) must not rename structural keys or
     ordinary words. Pattern-based masking (URL credentials, `Authorization`, `password=`...) has no length floor.
     The environment is read once per call, not once per string (a tree of thousands of strings, the `tests` of the status); inside
     `secrets_scope` it is not read again."""
-    scope = _SECRETS_SCOPE.get()
-    secrets = scope[1] if scope is not None and scope[0] == get_ident() else None
-    return _redact(value, _environment_secrets() if secrets is None else secrets)
+    return _redact(value, masking_secrets())
 
 
 def write_all(fd, data):

@@ -24,7 +24,7 @@ import time
 import yaml
 
 from . import __version__
-from .common import _environment_secrets, add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact, secrets_scope
+from .common import add_project_arguments, cut_whole, decode_text, file_lines, masking_secrets, plan_section, read_project, redact, secrets_scope
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -2720,7 +2720,7 @@ _DOC_CACHE: dict = {}
 
 def _secrets_mark():
     """Digest of the environment secrets that `read_masked` masks with (in their order): a part of the key of `_doc_content`."""
-    return hashlib.sha256('\0'.join(_environment_secrets()).encode('utf-8', 'surrogatepass')).digest()
+    return hashlib.sha256('\0'.join(masking_secrets()).encode('utf-8', 'surrogatepass')).digest()
 
 
 def _doc_stamp(info):
