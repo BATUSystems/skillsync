@@ -200,7 +200,9 @@ def build_venv(out):
     (site / (HOOK_NAME + '.py')).write_bytes(HOOK.format(trace=str(out / 'trace'), label=str(out / 'label'), package=PACKAGE, lost=LOST).encode('utf-8'))
     lines = []
     if sys.prefix != sys.base_prefix:  # `system_site_packages` reaches the base installation, not the venv this script runs in
-        lines = sorted({sysconfig.get_paths()[key] for key in ('purelib', 'platlib')})
+        # `addsitedir`, not a bare path: the outer environment may reach a dependency through its own `.pth` (`uv run --with`)
+        paths = sorted({sysconfig.get_paths()[key] for key in ('purelib', 'platlib')})
+        lines = [f'import site; site.addsitedir({path!r})' for path in paths]
     (site / (HOOK_NAME + '.pth')).write_bytes(('\n'.join(lines + ['import ' + HOOK_NAME]) + '\n').encode('utf-8'))
     return python, scripts
 
