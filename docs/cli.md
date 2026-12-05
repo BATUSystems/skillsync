@@ -487,6 +487,10 @@ Składnia: `resources [projekt] [--json] [--max N]`
 
 Ile podumysłów można jeszcze uruchomić (tylko odczyt, kod 0; 2 przy złym użyciu). Pola JSON (`schema: 1`): `host{os, cpus, load1|null, memAvailableMiB|null, cpuBusy|null, sources{load, mem}}`, `running[{agent, role, step|null, startedAt}]` (otwarte biegi `agent-run` ze wszystkich `.skillsync/runs/*/agents.jsonl`, bez starszych niż 90 minut: porzucone), `max` (efektywny limit podumysłów, domyślnie 5), `writers` (efektywny limit piszących kod naraz, domyślnie 2, nigdy większy niż `max`), `limitSource{subagents, writers}` (źródło każdej wartości: `cli`, `manifest`, `machine` albo `default`; `writers` pokazuje źródło wartości sprzed obcięcia do `max`), `warnings[]` (teksty o niepoprawnych kluczach limitów, zwykle pusta lista), `allowed`, `limits{byMax, byLoad, byMemory}`, `reason`. Limit ustawia, od najwyższego pierwszeństwa: `--max N` (1-16, tylko dla tej sesji; 0, 17, ujemne i napisy to błąd użycia, kod 2), `workflow.limits.subagents` i `workflow.limits.writers` w manifeście projektu, `limits.subagents` i `limits.writers` w configu maszyny (`config.yaml`, `SKILLSYNC_CONFIG`), domyślne 5 i 2; reguły wartości i ostrzeżeń: [manifest](manifest.md). Nazwy `subagents` i `writers` w konfiguracji to inna rzecz niż pole raportu `limits{byMax, byLoad, byMemory}` (składniki, z których powstaje `allowed`). Wersja tekstowa drukuje linię `limit: 8 (manifest), writers 2 (default)` i każde ostrzeżenie jako `warning: …`; ostrzeżenie nazywa źródło etykietą (`manifest`, `machine`), nigdy ścieżką. Błędna wartość klucza nie zmienia kodu wyjścia (0): komenda wraca do wartości z niższego źródła. Brak manifestu to limit domyślny bez ostrzeżenia. Wywołanie biblioteczne `collect(root, N)` z jawną liczbą nie czyta configu maszyny; samo CLI czyta manifest także przy `--max`, więc `writers` z manifestu obowiązuje i wtedy. `plan-fresh` liczy z tego samego rozstrzygnięcia. `byMax = max - running`; `byLoad = floor(0,75 * cpus - load1)` (Linux i macOS: `os.getloadavg`; na Windows `floor(0,75 * cpus - busy * cpus)` z `cpuBusy`, czyli zajętości procesora z dwóch próbek `GetSystemTimes` w odstępie 0,5 s, więc komenda trwa o ok. 0,5 s dłużej); `byMemory = floor((pamięć dostępna - 3072 MiB) / 1024 MiB)` (Linux `MemAvailable` z `/proc/meminfo`, macOS `vm_stat`: strony wolne, spekulatywne i nieaktywne, Windows `GlobalMemoryStatusEx`); `host.sources` nazywa użyte źródła (`load`: `loadavg`, `cpu-sample` albo `null`; `mem`), a `null` zostaje tylko tam, gdzie źródła nie dało się odczytać. `allowed = max(0, min(znane limity))`, ale co najmniej 1, gdy nic nie trwa (cudzy load nie zatrzymuje pracy całkiem); `null` nie ogranicza, `reason` mówi, czego brak. Ograniczenia: `running` widzi tylko biegi zapisane przez `agent-run` w tym projekcie (zaniża obciążenie); `cpu_count` i `MemAvailable` nie widzą cgroup kontenera; próg pamięci jest niezależny od protokołu stacji (`heavy-run.lock`, 10 GiB na ciężkie biegi) i od `dispatch.max_parallel`: to limit podumysłów jednej sesji, nie dzierżawa zasobu. Bez manifestu projektu raport powstaje tak samo (liczą się tylko dzienniki biegów). Teksty `warnings[]` (także w trybie tekstowym i w `doctor`) są po angielsku; `resources` nie czyta klucza `language`.
 
+#### Ostrzeżenie `tests-gate-not-applied`
+
+Bramka kroków `[T]` czyta plan przebiegu z `<projekt>/docs/plans`. Gdy żadnego przebiegu nie nazywa czytelny plan w tym katalogu (brak katalogu albo planu, plan będący dowiązaniem, plan ponad limit rozmiaru, niepoprawna linia `Przebieg:`), `checkpoint --status PASS` (także z `--final`) dodaje do `warnings` linię `tests-gate-not-applied: no readable plan in docs/plans names run <id>, so [T] steps are not checked`. To ostrzeżenie: kod wyjścia i zapisany rekord są takie same.
+
 #### `checkpoint --note`
 
 `--note TEKST` dopisuje do `.skillsync/runs/<run-id>/checkpoints.md` jedną linię `- HH:MM TEKST` (czas lokalny), którą czyta strona statusu; katalog i plik powstają w razie potrzeby, nowy plik zaczyna się linią `RUN=<iso>`. Kody wyjścia i JSON na stdout są takie same jak bez flagi.
@@ -682,8 +686,8 @@ z powodem. Ostrzeżenia nie zmieniają gotowości ani kodu wyjścia.
 
 ```
 skillsync test-run <projekt> [--run ID] [--step ID] [--junit PLIK|KATALOG ...] [--allow-no-count POWÓD] [--allow-skips]
-                   [--format auto|none|NAZWA] [--timeout S] -- <polecenie...>
-skillsync test-run <projekt> --import PLIK --step ID --source-sha SHA [--run ID]
+                   [--format auto|none|NAZWA] [--timeout S] [--manifest PLIK] -- <polecenie...>
+skillsync test-run <projekt> --import PLIK --step ID --source-sha SHA [--run ID] [--manifest PLIK]
 ```
 
 Uruchamia komendę testów projektu przez wspólny runner i zapisuje jej zdarzenia dla strony statusu (`.skillsync/runs/<run>/tests/<krok>/<n>.jsonl`); wyjście komendy zostaje bez zmian. Opis adapterów: [test-adapters](test-adapters.md).
@@ -718,7 +722,7 @@ Kod 0 zdejmują tylko `--allow-no-count <powód>` (brak liczników) i `--allow-s
 - Bez adaptera bieg jest zapisany z liczników podsumowania i raportu.
 - `vstest.console` (narzędzie `vstest`, także `cmd /c "…"`) wybiera adapter `dotnet`; bez TRX liczby pochodzą z bloku podsumowania konsoli (EN i PL).
 
-**Pozostałe flagi**: `--timeout S` to limit czasu w sekundach (domyślnie 3600). `--import PLIK --source-sha SHA` przenosi plik zdarzeń zapisany na innej maszynie (walidacja, bajty bez zmian, kopia bez `.git` podaje commit).
+**Pozostałe flagi**: `--timeout S` to limit czasu w sekundach (domyślnie 3600). `--import PLIK --source-sha SHA` przenosi plik zdarzeń zapisany na innej maszynie (walidacja, bajty bez zmian, kopia bez `.git` podaje commit). `--manifest PLIK` to manifest spoza repozytorium (projekt bez `.github/.skillsync.yaml`), jak w `checkpoint`; z niego pochodzi wtedy `tests.mask` (bez tego klucza zdarzenia nie są maskowane), a `--import` zapisuje plik bez maskowania. Opcja stoi przed `--`; po `--` należy do uruchamianego polecenia.
 
 ## Dashboard i zgody
 

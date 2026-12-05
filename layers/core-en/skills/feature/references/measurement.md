@@ -84,7 +84,7 @@ The record is written by the orchestrator, not in parallel, after every step res
 Recording only `PASS` gives a false "clean": the tool does not detect a failure without a record.
 A checkpoint that cannot be made (no CLI or manifest): `NOT_RUN` in the "Result" with a reason; in dispatch `REPORT BLOCKED`.
 
-Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` accepts `--manifest <file>`, while `test-run` and `dashboard metrics` do not have this option and end with `BLOCKED`. In that case run the tests of the step directly, with the log as evidence (a `[T]` step is closed with `checkpoint --no-tests <reason>`), record the estimates in the "Result" as `NOT_RUN` with a reason, and add the deviation to `checkpoints.md` (`checkpoint --note` with a step record).
+Project without `.github/.skillsync.yaml` in the working directory: `checkpoint` and `test-run` accept `--manifest <file>`, while `dashboard metrics` does not have this option and ends with `BLOCKED`. Record the estimates in the "Result" as `NOT_RUN` with a reason then, and add the deviation to `checkpoints.md` (`checkpoint --note` with a step record).
 
 ## Self-improvement loop (at closing, mandatory)
 

@@ -42,7 +42,7 @@ files:
   skills/feature/references/codex.md: b37b17479c2df5d40c4cd58d0c5afdc9aa83297c561133a7132e7e9014b91897
   skills/feature/references/extensions.md: 3df75f15e2f247d043418e526b531027cd9ff3491276d9e0fdfb0c863c2f1641
   skills/feature/references/frd-intake.md: 0a666f9d6612ef75a419d7359770e6489402666dfb3fac7295c0adf09afdc45d
-  skills/feature/references/measurement.md: 8faf462c9c61264f966544f77ced6d4acfc59942c41e72348598bee67acc1acc
+  skills/feature/references/measurement.md: 5f5eb35040c0ecbea59ccca957969f6174f82d2456b1db0ce16e4cf50f7ad54f
   skills/feature/references/milestone-link.md: 9cb8c78e2298718dc7988cc3cd4ae578913364a987254f9d98bc226aef297bc1
   skills/feature/references/multi-session.md: 8f21699cf22c981c703d55701d97a4b1c47a3d6633c2f4f185e3db47f0458811
   skills/feature/references/plan-details.md: 7f4169b7d68f0a5c78c5c7d600b347ce2262795dc34c2496b7639a42e4f7eeb6
@@ -91,6 +91,6 @@ files:
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 7da4d23c6c8c130132bdc50d7f5ab371699e4211f794be6e538665d29692c7b5
   skills/workflow/references/review.md: 83c9f5aa395bd87ca1de9a4c7f6ccb4e32f704ed924e5f148b72df44ed3e7e2c
-  skills/workflow/references/test-run.md: 0f857f20e1b012dfc7626e363b0b7c0eaf4e537c320f06355acf489f9a4ecf3d
+  skills/workflow/references/test-run.md: d96af1f4e30bce0e97e4578bee4512cfd2e2a48628f7faf8d92405f2940bfb39
   skills/workflow/references/tools.md: fe3a7fdd521a3dad87fcc2346308a36cdaed22c55e7f4c025eb2e52e93e03a09
 schema: 1
