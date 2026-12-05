@@ -375,6 +375,7 @@ The `deps` contract (only `now` is required):
 | `canApprove` | `(json) => boolean` | no | whether this host may give consents; by default `approvals.here` from the JSON |
 | `session` | `() => null \| {state: "loading"\|"anonymous"\|"user", name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn}` | no | the host session: the account header, consents only for `approver`; without it the renderer works without accounts |
 | `actions.login`, `actions.logout`, `actions.changePassword` | `()`, `() => {ok}`, `({current, next}) => {ok, code}` | no | the account buttons and the password change window (no password in `deps`) |
+| `skipUnchanged` | `boolean` | no | `true`: `update` does not draw again when the status apart from `generatedAt` and `version`, the answers of `session()` and `canApprove` and the minute of the `now` clock are as at the last drawing, and the page has not changed locally (the nodes and the focus stay; the time in the footer and what `tick()` does are refreshed). The open document is then loaded only after a change of `version` (and after a failed load). A host in which something else the drawing depends on changes (e.g. the result of `prototypeOrigin`) does not turn the option on or calls `sessionChanged()`; without the option every `update` draws everything |
 | `prototypeFrame` | `boolean` | no | `true` with `prototype.frame` turns on the frame in the Prototypes tab |
 | `actions.loadPrototype`, `actions.prototypeAction` | `({slug}) => {ok, data}`, `({slug, action, body}) => {ok, code, text}` | no | the "Acceptances and threads" view (with `session`); the hashes and version from this view are sent |
 | `storage` | `{get(k) => string \| null, set(k, v)}` | no | preferences (`v == null` = delete); without it the plan choice is not remembered |
@@ -395,7 +396,7 @@ The methods of the object from `create`:
 
 | Method | Meaning |
 | --- | --- |
-| `update(json)`, alias `render(json)` | draws the state; the previous state is used to highlight changes; in the Documents view it refreshes the preview |
+| `update(json)`, alias `render(json)` | draws the state; the previous state is used to highlight changes; in the Documents view it refreshes the preview (with `deps.skipUnchanged` an unchanged status is not drawn again) |
 | `setDescriptions(map)` | the descriptions `{key: {title, text}}` (`descriptions.json` or `descriptions.en.json`, by language); redraws the page with the descriptions as collapsed `details` (without them there are no descriptions) |
 | `t(key, params, n)` | the text of a `ui.*` key in the language of the last status: the catalog from the `texts` of the status, a missing key falls back to the built-in Polish; `n` selects the plural form, `{name}` comes from `params`; an unknown key returns the key |
 | `lang()` | the language of the last status (`pl` when there is no `lang` field) |

@@ -288,6 +288,7 @@
     session: sessionModel,
     theme,
     now: () => Date.now(),
+    skipUnchanged: true,   // the poll of an unchanged status keeps the nodes and the focus
     prototypeFrame: true,   // the CSP of the page lets frames load only the origin of the prototypes; no message from it is ever listened to
     prototypeOrigin: (port) => `${location.protocol}//${location.hostname}:${port}`,
     prototypeUrl: (port, slug) => `${location.protocol}//${location.hostname}:${port}/${encodeURIComponent(slug)}/`,

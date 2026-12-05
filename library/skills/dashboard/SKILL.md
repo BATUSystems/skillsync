@@ -375,6 +375,7 @@ Kontrakt `deps` (wymagane tylko `now`):
 | `canApprove` | `(json) => boolean` | nie | czy ten host może dawać zgody; domyślnie `approvals.here` z JSON-a |
 | `session` | `() => null \| {state: "loading"\|"anonymous"\|"user", name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn}` | nie | sesja hosta: nagłówek konta, zgody tylko dla `approver`; bez niej renderer działa bez kont |
 | `actions.login`, `actions.logout`, `actions.changePassword` | `()`, `() => {ok}`, `({current, next}) => {ok, code}` | nie | przyciski konta i okno zmiany hasła (bez hasła w `deps`) |
+| `skipUnchanged` | `boolean` | nie | `true`: `update` nie rysuje od nowa, gdy status poza `generatedAt` i `version`, odpowiedzi `session()` i `canApprove` oraz minuta zegara `now` są jak przy ostatnim rysowaniu, a strona nie zmieniła się lokalnie (węzły i fokus zostają; odświeżany jest czas w stopce i to, co `tick()`). Otwarty dokument jest wtedy wczytywany tylko po zmianie `version` (i po nieudanym wczytaniu). Host, u którego zmienia się coś innego, od czego zależy rysunek (np. wynik `prototypeOrigin`), tej opcji nie włącza albo woła `sessionChanged()`; bez opcji każde `update` rysuje całość |
 | `prototypeFrame` | `boolean` | nie | `true` przy `prototype.frame` włącza ramkę w zakładce Prototypy |
 | `actions.loadPrototype`, `actions.prototypeAction` | `({slug}) => {ok, data}`, `({slug, action, body}) => {ok, code, text}` | nie | widok „Akceptacje i wątki” (z `session`); wysyłane są hashe i wersja z tego widoku |
 | `storage` | `{get(k) => string \| null, set(k, v)}` | nie | preferencje (`v == null` = usuń); bez niego wybór planu nie jest zapamiętywany |
@@ -395,7 +396,7 @@ Metody obiektu z `create`:
 
 | Metoda | Znaczenie |
 | --- | --- |
-| `update(json)`, alias `render(json)` | rysuje stan; poprzedni stan służy do podświetlenia zmian; w widoku Dokumenty odświeża podgląd |
+| `update(json)`, alias `render(json)` | rysuje stan; poprzedni stan służy do podświetlenia zmian; w widoku Dokumenty odświeża podgląd (z `deps.skipUnchanged` niezmieniony status nie jest rysowany od nowa) |
 | `setDescriptions(map)` | opisy `{klucz: {title, text}}` (`descriptions.json` albo `descriptions.en.json`, wg języka); przerysowuje stronę z opisami jako zwiniętymi `details` (bez nich opisów nie ma) |
 | `t(key, params, n)` | tekst klucza `ui.*` w języku ostatniego statusu: katalog ze statusu `texts`, a brak klucza → wbudowany polski; `n` wybiera formę liczby mnogiej, `{nazwa}` z `params`; nieznany klucz zwraca klucz |
 | `lang()` | język ostatniego statusu (`pl`, gdy pola `lang` nie ma) |

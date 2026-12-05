@@ -1247,6 +1247,7 @@
       data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
       sideSig: null, sideFocus: null, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
       testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, staleSig: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
+      drawn: null, docFailed: false,
     };
     // The keyboard focus of a part that is rebuilt (an update of the status, the tick of the clock): the control that had it, known by what it does (not by its
     // classes, which follow the state), gets it back. `focusin`/`focusout` of the part say who holds it; a control that is gone or disabled takes nothing.
@@ -1273,6 +1274,17 @@
     }
     // A held Enter repeats the click of a button: it must not arm and confirm a consent in one press (the focus now stays on the armed button).
     const noRepeat = (e) => { if (e.repeat && e.key === "Enter" && e.target && typeof e.target.closest === "function" && e.target.closest("[data-approve]")) e.preventDefault(); };
+    // `deps.skipUnchanged` (opt-in): an update that says what the page already shows is not drawn again. `st.drawn` is the signature of the last drawn update;
+    // null = the next update is drawn in full. Every `render()` clears it (local state changed: an armed button, a window, a notice, the session, the
+    // descriptions), and so does every change of the page made without `render()` that an update would have to put right (`redrawNext`).
+    const skipping = deps.skipUnchanged === true;
+    const redrawNext = () => { st.drawn = null; };
+    // What a drawing depends on: the status without the two fields of the REQUEST (`generatedAt`, `version`), what the host answers beside it, and the
+    // minute of the clock (the forecast, quiet stages and ages are worded from `now()`; the seconds are `tick()`'s).
+    function drawnSig(json) {
+      const { generatedAt, version, ...rest } = json;
+      return JSON.stringify([Math.floor(now() / 60000), sessionInfo(), canApprove(json), rest]);
+    }
     const later = (fn, ms) => { const t = timers.set(() => { st.timers.delete(t); if (!st.destroyed) fn(); }, ms); st.timers.add(t); return t; };
     const cancel = (t) => { if (t) { timers.clear(t); st.timers.delete(t); } };
     // Toast wyniku zgody gaśnie sam (ok 10 s, błąd 30 s), a odliczanie biegnie tylko przy widocznej karcie (host woła `setVisible`),
@@ -1550,7 +1562,12 @@
     for (const type of Object.keys(rootListeners)) root.addEventListener(type, rootListeners[type]);
 
     // ---------------------------------------------------------------- widok całości
+    function footStatus(d) {
+      return tr("ui.foot.status", { mode: tr(d.approvals && d.approvals.enabled && canApprove(d) && !isViewer(d) && !sessionBlock() ? "ui.foot.readApprove" : "ui.foot.readOnly"),
+        time: new Date(d.generatedAt).toLocaleTimeString(L.locale) });
+    }
     function render() {
+      redrawNext();
       const d = st.data;
       if (!d) return;
       dropStaleDialogs(d);
@@ -1698,8 +1715,7 @@
       fill(ui.foot,
         h("span", null, `dashboard ${app.version ?? ""}`),
         h("span", null, trRich("ui.foot.project", { path: project.path })),
-        h("span", null, tr("ui.foot.status", { mode: tr(d.approvals && d.approvals.enabled && canApprove(d) && !isViewer(d) && !sessionBlock() ? "ui.foot.readApprove" : "ui.foot.readOnly"),
-          time: new Date(d.generatedAt).toLocaleTimeString(L.locale) })),
+        ui.footStatus = h("span", null, footStatus(d)),
         plan ? h("span", { "data-plan-path": plan.path }, tr(autoPick ? "ui.plan.pathAuto" : "ui.plan.pathManual", { path: plan.path })) : null,
         run.id ? h("span", null, tr("ui.meta.runIdTip", { id: run.id })) : null,
         run.startIso ? h("span", null, tr("ui.meta.runStartTip", { time: fmtTimeL(run.startIso) })) : null,
@@ -2117,6 +2133,7 @@
         st.testsError[gk] ? h("div", { class: "terr", role: "alert" }, tr("ui.tests.groupError")) : null,
         more ? h("button", { type: "button", class: "tmore", on: { click: () => {
           st.testsLoading[gk] = true; st.testsError[gk] = false;
+          redrawNext();   // the button stays until a drawing takes it away: the next update must be one
           const have = Array.isArray(st.testsLoaded[gk]) ? st.testsLoaded[gk] : [];
           Promise.resolve(deps.actions.loadTests({ run: st.data && st.data.run && st.data.run.id, step: sec.step && sec.step.id, attempt: attempt.n, group: group.name, offset: have.length }))
             .then((body) => { if (body && Array.isArray(body.tests)) st.testsLoaded[gk] = have.concat(body.tests); else st.testsError[gk] = true; })
@@ -2340,6 +2357,7 @@
     function pickPlan(path) {
       storage.set("plan", path);
       st.prev = null;
+      redrawNext();
       toggleMenu(false);
       if (typeof actions.selectPlan === "function") actions.selectPlan(path);
     }
@@ -2627,6 +2645,7 @@
       const c = st.consent;
       if (!c) return;
       st.consent = null;
+      redrawNext();
       removeNode(c.node);
       if (restoreFocus) { const b = root.querySelector(`button[data-approve="${c.request.kind}"]`); if (b && typeof b.focus === "function") b.focus(); }
     }
@@ -2683,6 +2702,7 @@
       const p = st.password;
       if (!p) return;
       st.password = null;
+      redrawNext();
       p.inputs.forEach((input) => { input.value = ""; });
       removeNode(p.node);
       const b = root.querySelector('button[data-session="password"]');
@@ -2718,6 +2738,7 @@
         if (st.destroyed) return;
         p.sending = false;
         if (res && res.ok === true) { closePassword(); setNoticeState({ ok: true, word: "", title: tr("ui.session.pwChanged"), text: "" }); render(); return; }
+        redrawNext();   // an update skipped while it was being sent did not look at whether the window may stay
         fbSetDisabled(save, false); fbSetDisabled(cancelBtn, false);
         error.textContent = !res ? noConnection() : Object.prototype.hasOwnProperty.call(PASSWORD_ERR_KEY, res.code) ? tr(PASSWORD_ERR_KEY[res.code], { min }, min) : tr("ui.session.pwFailed");
       };
@@ -3403,6 +3424,7 @@
       const w = st.protoDialog;
       if (!w) return;
       st.protoDialog = null;
+      redrawNext();
       removeNode(w.node);
       if (restoreFocus) focusProtoAction(w.back);
     }
@@ -3511,6 +3533,7 @@
       const f = st.fb, dlg = f.dialog;
       if (!dlg) return;
       f.dialog = null;
+      redrawNext();
       if (dlg.node.parentNode) dlg.node.parentNode.removeChild(dlg.node);
       if (restoreFocus) { const b = fbDraftButton(dlg.draft); if (b && typeof b.focus === "function") b.focus(); }
     }
@@ -3837,7 +3860,9 @@
       try {
         const data = await actions.loadDoc(path);
         if (st.destroyed) return;
-        if (live && st.docData && st.docData.path === data.path && st.docData.mtime === data.mtime) return;
+        st.docFailed = false;
+        // `mtime` has a resolution of one second: the same time with another text is still a change
+        if (live && st.docData && st.docData.path === data.path && st.docData.mtime === data.mtime && st.docData.html === data.html) return;
         st.docData = data; toTop.failed = false; toTopSync();
         const md = h("div", { class: "md" });
         fill(view,
@@ -3851,6 +3876,8 @@
       } catch (err) {
         if (st.destroyed) return;
         toTop.failed = true; toTopSync();
+        st.docFailed = true;
+        st.docData = null;   // the error stands in the view: the next good answer is drawn, also the same text as before
         fill(view, h("div", { class: "empty" }, tr("ui.doc.loadError", { error: (err && err.message) || String(err) }),
           h("button", { class: "btn", id: "retryDoc", on: { click: () => loadDoc(path) } }, tr("ui.doc.retry"))));
       }
@@ -3869,6 +3896,7 @@
     const VIEWS = ["progress", "docs", "tests", "questions", "prototypes"];   // the order of the tabs on the page
     const views = () => VIEWS.filter((v) => ui["tab-" + v]);   // the tab of the prototypes exists only once there is one to show
     function setView(view, push = true) {
+      redrawNext();
       st.view = view;
       if (!views().includes(view) || ((view === "questions" || view === "tests" || view === "prototypes") && ui["tab-" + view].hidden)) view = st.view = "progress";
       views().forEach((v) => {
@@ -3948,8 +3976,22 @@
       update(json) {
         st.prev = st.data;
         st.data = json;
+        const sig = skipping && json ? drawnSig(json) : null;
+        if (sig !== null && sig === st.drawn) {   // nothing new to draw: the nodes and the focus stay; only what follows the request and the clock
+          if (ui.footStatus) ui.footStatus.textContent = footStatus(json);
+          // the open document follows the files: `version` counts their changes (the times in the status have a resolution of one second)
+          if (st.view === "docs" && st.doc && (st.docFailed || !st.prev || st.prev.version !== json.version)) loadDoc(st.doc, true);
+          board.tick();
+          return;
+        }
         if (setLanguage(json)) relabel();   // `lang`/`texts` of the status (absent = Polish): the skeleton texts follow the language
         render();
+        if (sig !== null) {
+          st.drawn = sig;
+          // what `tick()` compares with, as it is drawn now: the tick of a skipped update must find nothing to redo
+          st.waitOpen = (json.waiting || []).filter((w) => !waitDone(json, w)).length;
+          st.silenceMin = silenceMinutes(json);
+        }
         if (st.view === "docs" && st.doc) loadDoc(st.doc, true);
       },
       setDescriptions(map) { st.desc = map && typeof map === "object" ? map : {}; if (st.data) render(); },
@@ -3958,6 +4000,7 @@
       sessionChanged() { if (st.data) render(); else renderAccount(null); },
       // The host hides the page (the History tab): an open window does not wait behind it. A request already sent is not affected.
       closeDialogs() {
+        redrawNext();
         if (st.consent && !st.consent.sending) closeConsent(false);
         if (st.password && !st.password.sending) closePassword();
         if (st.protoDialog && !st.protoDialog.sending) closeProtoDialog();
@@ -3974,8 +4017,8 @@
       t: tr,
       lang: () => L.lang,
       setView,
-      setDoc(path) { st.doc = path || null; revealDocGroup(st.doc); },
-      setTestsStep(step) { st.testsStep = step || null; if (step) st.testsOpen[step] = true; },
+      setDoc(path) { redrawNext(); st.doc = path || null; revealDocGroup(st.doc); },
+      setTestsStep(step) { redrawNext(); st.testsStep = step || null; if (step) st.testsOpen[step] = true; },
       tick,
       handleKey,
       closeMenu() { toggleMenu(false); },
