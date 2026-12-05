@@ -361,7 +361,7 @@ wiadomości nie są zmieniane ani opakowywane. Agent, któremu komentarz próbuj
 
 ### Role kont
 
-Konto z rolą `approver` loguje się do prototypów hasłem (`prototype serve`, `--single-origin`) i ma tam pozostałe role; uprawnienia `approver` działają tylko na Kokpicie. Skrypt prototypu może przechwycić wpisane hasło, więc `approver` trzymaj na osobnym koncie ([security](security.md#hasło-approver-na-originie-makiet-przyjęte-ryzyko)). Hasło takiego konta zmienia się na Kokpicie albo przez `prototype user passwd`; przed pierwszą zmianą konto się tu nie zaloguje.
+Konto z rolą `approver` loguje się do prototypów hasłem (`prototype serve`, `--single-origin`) i ma tam pozostałe role; uprawnienia `approver` działają tylko na Kokpicie. Skrypt prototypu może przechwycić wpisane hasło, więc `approver` trzymaj na osobnym koncie ([security](security.md#hasło-approver-na-originie-makiet-przyjęte-ryzyko)). Hasło takiego konta zmienia się na Kokpicie albo przez `prototype user passwd <projekt> <e-mail> --password-prompt`; przed pierwszą zmianą konto się tu nie zaloguje.
 
 | Rola | Może |
 |---|---|
