@@ -1,7 +1,7 @@
 ---
 title: "Walidator formatu planu musi czytać plan parserami strony statusu: nagłówek po `## Progress` i `## Progress notes` ukrywają kroki"
 tags: [skillsync, plan, parser, dashboard, progress, validator, format]
-paths: ['skillsync_workflow/plan_format.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/plan_phases.py', 'library/skills/feature/references/plan-details.md', 'tests/test_skillsync_plan_format.py']
+paths: ['skillsync_workflow/plan_format.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/plan_phases.py', 'library/skills/feature/references/plan-details.md', 'tests/test_skillsync_plan_format.py']
 source: "próba K10 walidatora F1–F6 na 152 istniejących planach (2026-12-01, przebieg 2026-12-01-core-2400-plannew): 68 nagłówków `## Wynik` po `## Progress`, 164 linie pól wyboru poza `dashboard.STEP_RE`, 40 planów bez `## Progress`; `plan_format.py` (reguła F4, komunikat `f4Page`)"
 verified: 2026-12-01
 ---
