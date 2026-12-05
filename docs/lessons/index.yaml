@@ -456,3 +456,11 @@ lessons:
     title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
     tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
     paths: ['scripts/merge_modules.py', 'scripts/record_loads.py', 'tests/runtime-map.json', 'scripts/ci_plan.py']
+  - path: sito-przed-regexem-musi-byc-warunkiem-koniecznym.md
+    title: "Sito przed regexem musi być warunkiem koniecznym wzorca: casefold zamiast lower, bez liter wrażliwych na wielkość w słowie sita, a test różnicowy z zamrożonym starym kodem"
+    tags: [skillsync, secrets, masking, regex, performance, unicode, tests]
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py']
+  - path: libyaml-nie-jest-zamiennikiem-czystego-loadera-pyyaml.md
+    title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
+    tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]
+    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/dashboard_listen.py', 'tests/test_skillsync_load_yaml.py']

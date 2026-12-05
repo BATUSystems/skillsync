@@ -743,7 +743,7 @@ def _mask_text(text, secrets):
     """Each pattern runs only when the text holds what every match of it must hold (a sieve, much cheaper than the search).
 
     The words of the sieves are looked for in `text.casefold()`, never `lower()`: with `(?i)` the long s matches `s` and the Kelvin sign `k`.
-    No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` does not give `i` for them. The sieves read the
+    No word may hold the letter `i`: the dotless and the dotted I match it, and `casefold` keeps the first and adds a combining dot to the second. The sieves read the
     text that the patterns read (after the secrets and the format characters are gone), whole, never line by line (a match may span lines).
     The folded text is taken once: a replacement only puts `[REDACTED]` in place of a part, which makes no new word of a sieve."""
     for secret in secrets:
