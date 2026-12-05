@@ -12,8 +12,7 @@
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
 strict: [kernel, testing]
-compat:
-  - {from: common, to: project_context}   # `common.__getattr__`: the old names `load_layer_project` and `as_layerset`; goes in 2.7.0
+compat: []
 packages:
   - id: kernel
     modules:

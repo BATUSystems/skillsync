@@ -360,21 +360,19 @@ class RealRepository(unittest.TestCase):
 
     def test_the_kernel_owns_the_machine_config_and_the_secret_words(self):
         """CORE-2600-M0B: `common`, `i18n` and `limits` reach neither the profiles nor the machine config path through the generator.
-        The lazy edge `common` -> `project_context` (the old names) is the only upward one the kernel has, and it is an exception."""
+        The kernel has no upward edge, not even through an exception."""
         kernel = self.package_map['packages'][0]
         self.assertEqual(kernel['id'], 'kernel')
         self.assertLessEqual({'machine_config', 'secret_words'}, set(kernel['modules']))
         upward = {(item['from'], item['to']) for item in self.report['violations'] if item['from_package'] == 'kernel'}
         self.assertEqual(upward, set())
-        self.assertEqual([(item['from'], item['to'], item['lazy']) for item in self.report['compat'] if item['from_package'] == 'kernel'],
-                         [('common', 'project_context', True)])
+        self.assertEqual([item for item in self.report['compat'] if item['from_package'] == 'kernel'], [])
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
-        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone. The entry goes in 2.7.0."""
+        """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone."""
         self.assertEqual(self.package_map['strict'], ['kernel', 'testing'])
-        self.assertEqual(self.package_map['compat'], [{'from': 'common', 'to': 'project_context'}])
-        self.assertEqual(sorted((item['from'], item['to'], item['lazy']) for item in self.report['compat']),
-                         [('common', 'project_context', True)])
+        self.assertEqual(self.package_map['compat'], [])
+        self.assertEqual(self.report['compat'], [])
         self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -392,7 +390,7 @@ class RealRepository(unittest.TestCase):
         files = list((ROOT / PACKAGE / 'testing').rglob('*.py'))
         self.assertEqual(next(item['modules'] for item in self.report['packages'] if item['id'] == 'testing'), len(files))
 
-    def test_the_only_import_of_project_context_in_common_stands_in_getattr(self):
+    def test_common_does_not_import_project_context(self):
         tree = ast.parse((ROOT / PACKAGE / 'common.py').read_text(encoding='utf-8'))
 
         def names(item):
@@ -404,13 +402,8 @@ class RealRepository(unittest.TestCase):
                     return [ast.unparse(argument) for argument in item.args]
             return []
 
-        def imports(node):
-            return [item for item in ast.walk(node) if any('project_context' in name for name in names(item))]
-
-        getattrs = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == '__getattr__']
-        self.assertEqual(len(getattrs), 1)
-        self.assertEqual(len(imports(tree)), 1)
-        self.assertEqual(imports(getattrs[0]), imports(tree))
+        self.assertEqual([item for item in ast.walk(tree) if any('project_context' in name for name in names(item))], [])
+        self.assertEqual([node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == '__getattr__'], [])
 
     def test_a_module_taken_out_of_the_real_map_fails(self):
         data = copy.deepcopy(self.package_map)
@@ -466,13 +459,16 @@ class MutatedCopy(unittest.TestCase):
         self.failed('strict package kernel: fsutil imports layers (generator) lazily')
 
     def test_project_context_imported_with_common_fails(self):
+        self.add_exception(lazy_edge=False)
         original = self.module('common').read_text(encoding='utf-8')
         for form, text in (('plain', '\nfrom . import project_context\n'),
                            ('try', '\ntry:\n    from . import project_context\nexcept ImportError:\n    pass\n')):
             with self.subTest(form=form):
                 self.module('common').write_text(original + text, encoding='utf-8')
-                report = self.failed('strict package kernel: common imports project_context (generator)')
+                report = self.failed('strict package kernel: common imports project_context (generator)',
+                                     'a compat entry covers only imports that run on use')
                 self.assertEqual(report['compat'], [])   # no exception for the import with `common`
+                self.assertEqual(report['refused_compat'], [{'from': 'common', 'to': 'project_context'}])
 
     def test_an_upward_import_in_a_module_of_testing_fails(self):
         original = self.module('testing/test_gate').read_text(encoding='utf-8')
@@ -487,16 +483,27 @@ class MutatedCopy(unittest.TestCase):
         self.failed('strict package testing: testing.test_run imports dashboard (dashboard) lazily',
                     'strict package testing: testing.test_run imports prototype (prototypes) lazily')
 
-    def test_an_exception_of_the_real_map_covers_its_own_pair_only(self):
+    def add_exception(self, lazy_edge=True):
+        """The real map has no exception: the copy gets the entry and, unless the test writes its own import, a lazy upward edge."""
+        if lazy_edge:
+            self.append('common', '\n\ndef _compat_edge():\n    from . import project_context\n')
+        map_file = descend(self.repo, 'scripts/packages.yaml')
+        data = yaml.safe_load(map_file.read_text(encoding='utf-8'))
+        data['compat'] = [{'from': 'common', 'to': 'project_context'}]
+        map_file.write_text(yaml.safe_dump(data), encoding='utf-8')
+
+    def test_an_exception_covers_its_own_pair_only(self):
+        self.add_exception()
         self.append('common', '\n\ndef _mutation():\n    from . import prototype\n')
         report = self.failed('strict package kernel: common imports prototype (prototypes) lazily')
         self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context')])
 
     def test_an_exception_whose_edge_is_gone_fails(self):
+        self.add_exception()
         text = self.module('common').read_text(encoding='utf-8')
-        line = '        from . import project_context\n'
+        line = '    from . import project_context\n'
         self.assertEqual(text.count(line), 1)
-        self.module('common').write_text(text.replace(line, '        project_context = None\n'), encoding='utf-8')
+        self.module('common').write_text(text.replace(line, '    project_context = None\n'), encoding='utf-8')
         self.failed('compat entry common -> project_context matches no upward edge')
 
 

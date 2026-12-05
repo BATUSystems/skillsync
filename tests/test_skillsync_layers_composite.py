@@ -899,10 +899,10 @@ class LegacyLoaderRemovedTests(ComposeCase):
     """5.1: the old single-library loader is gone; K1 no longer allowlists `prototype*` or `common.py:load_project`."""
 
     def test_common_has_no_load_project(self):
-        from skillsync_workflow import common
+        from skillsync_workflow import common, project_context
         self.assertFalse(hasattr(common, 'load_project'))
         self.assertFalse(hasattr(common, '_legacy_library_fallback'))
-        self.assertTrue(callable(common.load_layer_project), 'the layer loader stays')
+        self.assertTrue(callable(project_context.load_layer_project), 'the layer loader stays')
 
     def test_k1_grep_passes_without_a_prototype_allowlist(self):
         grep = Path(__file__).resolve().parent / 'k1_grep.py'

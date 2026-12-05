@@ -104,15 +104,16 @@ class ProfileSkills(unittest.TestCase):
                     maintenance._name(value)
 
 class ProjectContextNames(unittest.TestCase):
-    def test_the_old_names_of_common_are_the_objects_of_project_context(self):
+    def test_the_old_names_are_gone_from_common(self):
         from skillsync_workflow import project_context
-        from skillsync_workflow.common import as_layerset, load_layer_project
-        for name, imported in (('load_layer_project', load_layer_project), ('as_layerset', as_layerset)):
+        for name in ('load_layer_project', 'as_layerset'):
             with self.subTest(name=name):
-                self.assertIs(getattr(common, name), getattr(project_context, name))
-                self.assertIs(imported, getattr(project_context, name))
-                self.assertEqual(imported.__module__, 'skillsync_workflow.project_context')
-                self.assertNotIn(name, vars(common), 'resolved on every read, never stored in `common`')
+                self.assertEqual(getattr(project_context, name).__module__, 'skillsync_workflow.project_context')
+                with self.assertRaisesRegex(AttributeError, f"module 'skillsync_workflow.common' has no attribute '{name}'"):
+                    getattr(common, name)
+                with self.assertRaisesRegex(ImportError, name):
+                    exec(f'from skillsync_workflow.common import {name}', {})
+        self.assertNotIn('__getattr__', vars(common))
 
     def test_read_project_did_not_move(self):
         from skillsync_workflow import project_context
@@ -125,13 +126,13 @@ class ProjectContextNames(unittest.TestCase):
             common.no_such_name
 
     def test_importing_common_loads_neither_layers_nor_project_context(self):
-        """A fresh process: this one has both loaded. The second half shows that the probe sees them once an old name is read."""
+        """A fresh process: this one has both loaded. The second half shows that the probe sees them once they are imported."""
         code = ('import sys\n'
                 'sys.path.insert(0, sys.argv[1])\n'
                 'import skillsync_workflow.common as common\n'
                 "names = ('skillsync_workflow.layers', 'skillsync_workflow.project_context')\n"
                 'print([name in sys.modules for name in names])\n'
-                'common.load_layer_project\n'
+                'import skillsync_workflow.project_context\n'
                 'print([name in sys.modules for name in names])\n')
         done = subprocess.run([sys.executable, '-I', '-c', code, str(ROOT)], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -241,8 +242,8 @@ STALE_NAMES = {
     ('common', 'as_layerset'): 'project_context',
     ('maintenance', 'resolve_profile_skills'): 'common',
 }
-# A plain read is stale too where the name is gone from the module; the old names of `common`, `maintenance` and the delegate stay readable.
-STALE_READS = {key for key in STALE_NAMES if key[0] == 'prototype_server'}
+# A plain read is stale too where the name is gone from the module; the names of `maintenance` and the delegate stay readable.
+STALE_READS = {key for key in STALE_NAMES if key[0] in ('common', 'prototype_server')}
 PATCH_CALLS = ('object', 'setattr', 'delattr')
 
 
@@ -335,19 +336,20 @@ class StalePatches(unittest.TestCase):
                  "mock.patch.object(common, 'load_layer_project')\n"
                  "mock.patch('skillsync_workflow.common.as_layerset')\n"
                  "mock.patch.object(maintenance, 'resolve_profile_skills')\n"
-                 'del ps._LOCK_MAYBE_UNSUPPORTED_ERRNOS\n')
+                 'del ps._LOCK_MAYBE_UNSUPPORTED_ERRNOS\n'
+                 'value = common.load_layer_project\n')
         self.assertEqual([(line, name) for line, name, _what in stale_patches(stale)],
                          [(4, 'prototype_server._WINDOWS'), (5, 'prototype_server.TRANSIENT_RETRY_SECONDS'),
                           (9, 'prototype_server._try_lock_fd'), (10, 'prototype_server._process_lock'),
                           (11, 'prototype_server._unlock_fd'), (12, 'prototype_server._discard_fd'),
                           (13, 'prototype_server._LOCK_UNSUPPORTED_ERRNOS'), (14, 'layers.config_path'),
                           (15, 'common.load_layer_project'), (16, 'common.as_layerset'), (17, 'maintenance.resolve_profile_skills'),
-                          (18, 'prototype_server._LOCK_MAYBE_UNSUPPORTED_ERRNOS')])
+                          (18, 'prototype_server._LOCK_MAYBE_UNSUPPORTED_ERRNOS'), (19, 'common.load_layer_project')])
         allowed = ('from skillsync_workflow import locks, prototype_server as ps, common, machine_config, layers\n'
                    "mock.patch.object(locks, '_WINDOWS', True)\n"
                    "mock.patch.object(ps, 'FileLock', None)\n"
                    "mock.patch.object(machine_config, 'config_path')\n"
-                   'value = common.load_layer_project\n'
+                   'value = common.read_project\n'
                    'value = layers.config_path()\n'
                    "mock.patch.object(other, '_WINDOWS', True)\n")
         self.assertEqual(stale_patches(allowed), [])

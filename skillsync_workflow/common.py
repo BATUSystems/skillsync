@@ -21,15 +21,6 @@ from .machine_config import LayerError, add_layer_argument
 from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 
 
-def __getattr__(name):
-    """The old names of `project_context`: they need the layer resolution of the generator, so they are looked up on use and
-    `common` itself imports nothing of it. Removed in 2.7.0; new code imports from `project_context`."""
-    if name in ('load_layer_project', 'as_layerset'):
-        from . import project_context
-        return getattr(project_context, name)
-    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
-
-
 def config_file():
     """Machine config path; an empty `SKILLSYNC_CONFIG=` means the default (as `layers.config_path()`)."""
     return Path(os.environ.get('SKILLSYNC_CONFIG') or str(Path.home() / '.config/skillsync/config.yaml'))
