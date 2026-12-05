@@ -1,0 +1,356 @@
+"""CORE-2700-DASH F7.3: the document lists of the status keep (title, status) of a document header per file (`dashboard._doc_content`).
+The kept answer is the one a fresh read gives: every input of the key is changed here alone, and the offers of the consents never come from it."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
+from skillsync_workflow import dashboard  # noqa: E402
+from test_skillsync_dashboard_server import PLAN, RUN, SPEC, ProjectCase  # noqa: E402
+from tmp_paths import descend  # noqa: E402
+
+RUN_ID = '2026-01-10-demo'
+SECRET_NAME = 'DEMO_CACHE_API_TOKEN'
+SECRET = 'zq' + 'x7-demo-' + 'value-12345'
+PAST_NS = 1_700_000_000_000_000_000
+DOC = 'docs/design/a.md'
+
+
+def document(title, status='draft'):
+    return f'# {title}\n\nStatus: {status}\n\n## Body\n\ntext\n'
+
+
+class CacheCase(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix='doc-cache-')).resolve()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for cache in (dashboard._DOC_CACHE, dashboard._PLAN_CACHE, dashboard._SPEC_CACHE):
+            cache.clear()
+            self.addCleanup(cache.clear)
+        # the files of a test are written just now: without this nothing would be kept (the window has its own tests)
+        self.patch(dashboard, 'DOC_SETTLE_NS', 0)
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(SECRET_NAME, None)
+        self.write(DOC, document('Alpha'))
+        self.write('docs/specs/s.md', document('Spec one'))
+        self.write('docs/plans/p.md', document('Plan one'))
+        self.write('docs/domain/d.md', document('Domain one'))
+        self.write(f'.skillsync/runs/{RUN_ID}/notes.md', document('Notes'))
+
+    def patch(self, target, name, value):
+        patcher = mock.patch.object(target, name, value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self, rel, text, ns=PAST_NS):
+        path = descend(self.root, rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode('utf-8'))
+        os.utime(path, ns=(ns, ns))
+        return path
+
+    def groups(self, lang='pl'):
+        return dashboard.doc_groups(self.root, ['docs/specs/s.md'], [f'.skillsync/runs/{RUN_ID}/notes.md'], RUN_ID, lang)
+
+    def fresh(self, lang='pl'):
+        """The answer without anything kept (the reference of every comparison)."""
+        with mock.patch.object(dashboard, '_DOC_CACHE', {}):
+            return self.groups(lang)
+
+    def items(self):
+        return {item['path']: item for group in self.groups() for item in group['items']}
+
+    def reads(self, call=None):
+        real, calls = dashboard.read_masked, []
+
+        def counting(path, *args, **kwargs):
+            calls.append(Path(path).name)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(dashboard, 'read_masked', counting):
+            (call or self.groups)()
+        return calls
+
+
+class SameAnswer(CacheCase):
+    def test_the_second_call_reads_nothing_and_answers_as_a_fresh_one(self):
+        self.assertEqual(len(self.reads()), 5)
+        self.assertEqual(self.reads(), [])
+        self.assertEqual(self.groups(), self.fresh())
+
+    def test_the_language_changes_the_labels_and_nothing_stays_of_the_other(self):
+        polish = self.groups('pl')
+        english = self.groups('en')
+        self.assertEqual(english, self.fresh('en'))
+        self.assertNotEqual([group['label'] for group in english], [group['label'] for group in polish])
+        self.assertEqual(self.groups('pl'), polish)
+
+    def test_a_returned_structure_may_be_changed_without_a_trace(self):
+        first = self.groups()
+        reference = json.loads(json.dumps(first))
+        for group in first:
+            for item in group['items']:
+                item.update(title='broken', status='broken', path='broken', mtime='broken')
+            group['items'].clear()
+        first.clear()
+        self.assertEqual(self.groups(), reference)
+
+    def test_a_removed_file_goes_and_a_new_one_comes(self):
+        self.assertIn(DOC, self.items())
+        (self.root / DOC).unlink()
+        self.write('docs/design/b.md', document('Beta'))
+        found = self.items()
+        self.assertNotIn(DOC, found)
+        self.assertEqual(found['docs/design/b.md']['title'], 'Beta')
+        self.assertEqual(self.groups(), self.fresh())
+
+    def test_a_title_from_the_file_name_follows_the_file(self):
+        self.write(DOC, 'no heading\n')
+        self.write('docs/design/b.md', 'no heading\n')
+        found = self.items()
+        self.assertEqual((found[DOC]['title'], found['docs/design/b.md']['title']), ('a', 'b'))
+        self.assertEqual(self.groups(), self.fresh())
+
+    def test_the_milestone_documents_use_the_same_key(self):
+        self.write('docs/milestones/M1-base.md', document('Base'))
+        fields = {'milestones': [{'path': 'docs/milestones/M1-base.md'}], 'milestoneSource': {'path': str(self.root)}}
+        call = lambda: dashboard.milestone_group(self.root, fields)   # noqa: E731
+        self.assertEqual(call()['items'][0]['title'], 'Base')
+        self.assertEqual(self.reads(call), [])
+        self.write('docs/milestones/M1-base.md', document(f'Base {SECRET}'))
+        self.assertEqual(call()['items'][0]['title'], f'Base {SECRET}')
+        os.environ[SECRET_NAME] = SECRET
+        self.assertEqual(call()['items'][0]['title'], 'Base [REDACTED]')
+
+    def test_the_whole_status_and_the_mask_setting(self):
+        manifest = {'language': 'pl'}
+
+        def status(mask):
+            data = dashboard.build_status(self.root, manifest={**manifest, 'tests': {'mask': mask}}, ahead=lambda *a: {})
+            data.pop('generatedAt')
+            return dashboard.finalize_show(data, mask == 'on')
+
+        for mask in ('off', 'on', 'off'):
+            warm = status(mask)
+            with mock.patch.object(dashboard, '_DOC_CACHE', {}):
+                self.assertEqual(status(mask), warm)
+
+
+class EveryInputOfTheKey(CacheCase):
+    def title(self):
+        return self.items()[DOC]['title']
+
+    def warm(self):
+        self.assertEqual(self.title(), 'Alpha')
+        self.assertEqual(self.reads(), [])
+
+    def test_the_same_length_with_another_mtime(self):
+        self.warm()
+        self.write(DOC, document('Bravo'), ns=PAST_NS + 1_000_000_000)
+        self.assertEqual(self.title(), 'Bravo')
+
+    def test_another_size_with_the_same_mtime(self):
+        self.warm()
+        self.write(DOC, document('Alpha and more'))
+        self.assertEqual(self.title(), 'Alpha and more')
+
+    def test_the_same_length_and_a_restored_mtime(self):
+        """Seen through the change time. On Windows `st_ctime` is the creation time: a rewrite in place that restores the mtime may keep
+        the old title there (a known limit of the key), so only a title of this file is required."""
+        self.warm()
+        time.sleep(0.05)   # a later tick of the file system clock for the change time
+        self.write(DOC, document('Bravo'))
+        self.assertIn(self.title(), ('Alpha', 'Bravo') if os.name == 'nt' else ('Bravo',))
+
+    def test_an_atomic_replacement_with_the_same_size_and_mtime(self):
+        self.warm()
+        other = self.write('docs/design/.a.tmp', document('Bravo'))
+        os.replace(other, self.root / DOC)
+        self.assertEqual(self.title(), 'Bravo')
+
+    def test_every_field_of_the_stat_is_a_part_of_the_key(self):
+        base = {'st_dev': 1, 'st_ino': 2, 'st_mtime_ns': 3, 'st_ctime_ns': 4, 'st_size': 5}
+        stamp = dashboard._doc_stamp(SimpleNamespace(**base))
+        for name in base:
+            with self.subTest(name):
+                self.assertNotEqual(dashboard._doc_stamp(SimpleNamespace(**{**base, name: 99})), stamp)
+
+    def test_a_secret_of_the_environment_added_and_removed_after_the_warm_up(self):
+        self.write(DOC, document(f'Key {SECRET}', status=f'draft ({SECRET})'))
+        self.assertEqual(self.title(), f'Key {SECRET}')
+        self.assertEqual(self.reads(), [])
+        os.environ[SECRET_NAME] = SECRET
+        self.assertEqual(self.title(), 'Key [REDACTED]')
+        self.assertNotIn(SECRET, json.dumps(self.groups()))
+        self.assertEqual(self.groups(), self.fresh())
+        del os.environ[SECRET_NAME]
+        self.assertEqual(self.title(), f'Key {SECRET}')
+
+    def test_secrets_that_change_during_the_read_keep_nothing(self):
+        self.write(DOC, document(f'Key {SECRET}'))
+        os.environ[SECRET_NAME] = SECRET
+        real = dashboard.read_masked
+
+        def without_the_secret(path, *args):
+            os.environ.pop(SECRET_NAME, None)
+            return real(path, *args)
+
+        with mock.patch.object(dashboard, 'read_masked', without_the_secret):
+            dashboard.doc_item(self.root, DOC)
+        os.environ[SECRET_NAME] = SECRET
+        self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Key [REDACTED]')
+
+    def test_the_header_limit(self):
+        self.warm()
+        with mock.patch.object(dashboard, 'HEADER_BYTES', 4):
+            self.assertEqual(self.title(), 'Al')
+
+    def test_a_file_changed_during_the_read_is_read_again(self):
+        real = dashboard.read_masked
+
+        def changed_after_the_read(path, *args):
+            text = real(path, *args)
+            self.write(DOC, document('Bravo'), ns=PAST_NS + 1_000_000_000)
+            return text
+
+        with mock.patch.object(dashboard, 'read_masked', changed_after_the_read):
+            self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
+        self.assertEqual(self.title(), 'Bravo')
+
+    def test_a_file_written_a_moment_ago_is_not_kept(self):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
+            self.write(DOC, document('Alpha'), ns=time.time_ns())
+            self.assertEqual(len(self.reads()), 5)
+            self.assertEqual(len(self.reads()), 5)
+        self.assertEqual(dashboard._DOC_CACHE, {})
+
+    def test_the_settle_window_ends(self):
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+            now = time.time_ns()
+            with mock.patch.object(dashboard.time, 'time_ns', lambda: now + 10_000_000_000):
+                self.groups()
+                self.assertEqual(self.reads(), [])
+
+
+class FailuresAndLimits(CacheCase):
+    def test_an_unreadable_file_is_tried_again(self):
+        def refused(path, *args):
+            raise PermissionError('locked')
+
+        with mock.patch.object(dashboard, 'read_masked', refused):
+            self.assertIsNone(dashboard.doc_item(self.root, DOC))
+        self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
+
+    def test_an_exception_of_the_parser_is_not_kept(self):
+        def broken(text):
+            raise RuntimeError('broken')
+
+        with mock.patch.object(dashboard, 'parse_header', broken), self.assertRaises(RuntimeError):
+            dashboard.doc_item(self.root, DOC)
+        self.assertEqual(dashboard.doc_item(self.root, DOC)['title'], 'Alpha')
+
+    def test_the_cache_is_bounded(self):
+        for number in range(20):
+            self.write(f'docs/design/n{number}.md', document(f'N{number}'))
+        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 8):
+            self.assertEqual(self.groups(), self.fresh())
+            self.groups()
+            self.assertLessEqual(len(dashboard._DOC_CACHE), 8)
+
+    def test_many_threads_over_a_small_cache(self):
+        for number in range(20):
+            self.write(f'docs/design/n{number}.md', document(f'N{number}'))
+        reference, answers, errors = self.fresh(), [], []
+
+        def work():
+            try:
+                for _ in range(10):
+                    answers.append(self.groups())
+            except Exception as error:   # noqa: BLE001 - reported by the assertion below
+                errors.append(error)
+
+        with mock.patch.object(dashboard, 'DOC_CACHE_MAX', 8):
+            threads = [threading.Thread(target=work) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(answers), 60)
+        self.assertTrue(all(answer == reference for answer in answers))
+
+
+class ConsentsReadTheFiles(ProjectCase):
+    """The offer of a button and its sha come from the files of this moment, also with a warm cache and an unchanged size and mtime."""
+
+    def setUp(self):
+        super().setUp()
+        dashboard._DOC_CACHE.clear()
+        self.addCleanup(dashboard._DOC_CACHE.clear)
+        patcher = mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def keep_stat_change(self, rel, change):
+        path = descend(self.root, rel)
+        before = path.stat()
+        data = path.read_bytes()
+        changed = change(data)
+        self.assertEqual(len(changed), len(data))
+        self.assertNotEqual(changed, data)
+        path.write_bytes(changed)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+    def offer(self, kind, plan=None):
+        return next(action for action in self.board.status(plan)['approvals']['actions'] if action['kind'] == kind)
+
+    def test_the_go_offer_has_the_sha_of_the_file_of_this_moment(self):
+        rel = 'docs/specs/2026-02-01-new.md'
+        spec = self.root / rel
+        spec.write_bytes(b'# Spec: new thing\n\nStatus: draft (czeka na GO plan)\n\n## Goal\n\ntext one\n')
+        for plan in (self.root / 'docs/plans').glob('*.md'):
+            os.utime(plan, ns=(PAST_NS, PAST_NS))
+        os.utime(spec, ns=(PAST_NS + 1_000_000_000,) * 2)   # newer than every plan: the spec act
+        shown = self.offer('spec')
+        self.assertEqual((shown['path'], shown['state'], shown['sha']), (rel, 'waiting', dashboard.file_sha(spec)))
+        self.assertIn(str(spec.resolve()), dashboard._DOC_CACHE, 'the cache is warm for the file of the offer')
+        self.keep_stat_change(rel, lambda data: data.replace(b'text one', b'text two'))
+        code, body = self.board.approve('spec', rel, shown['sha'])
+        self.assertEqual((code, body.get('code')), (409, 'fileChanged'), body)
+        self.assertEqual(self.offer('spec')['sha'], dashboard.file_sha(spec))
+        code, body = self.board.approve('spec', rel, dashboard.file_sha(spec))
+        self.assertEqual(code, 200, body)
+        self.assertEqual({item['path']: item['status'] for group in self.board.status()['docs'] for item in group['items']}[rel], 'approved')
+
+    def test_cp_follows_a_head_and_a_plan_changed_after_the_warm_up(self):
+        plan = self.root / PLAN
+        plan.write_text(re.sub(r'(?m)^Status:.*$', 'Status: done', plan.read_text(encoding='utf-8'), count=1), encoding='utf-8')
+        run_id = RUN.rsplit('/', 1)[-1]
+        shown = self.offer('cp', PLAN)
+        self.assertEqual((shown['path'], shown['state']), (run_id, 'waiting'))
+        (self.root / '.git/refs/heads/feature/demo').write_text('def5678abc1234\n', encoding='utf-8')
+        code, body = self.board.approve('cp', run_id, shown['sha'], PLAN)
+        self.assertEqual((code, body.get('code')), (409, 'headChanged'), body)
+        self.assertFalse((self.root / RUN / 'approvals.jsonl').exists())
+        code, body = self.board.approve('cp', run_id, 'def5678abc1234', PLAN)
+        self.assertEqual(code, 200, body)
+        self.assertTrue((self.root / SPEC).is_file())
+
+
+if __name__ == '__main__':
+    unittest.main()
