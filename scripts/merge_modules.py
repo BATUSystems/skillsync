@@ -296,13 +296,15 @@ def select(repo, base, head):
             parent = Path(product).parent.name
             if any(product in value for value in values) or (stem in values and parent in values):
                 add(name, f'path: names {product}')
+        # once per test, not once per literal: building the paths was most of the run time
+        basenames = [Path(value).name for value in values] if literals else []
         for literal in sorted(literals):
             if any(len(value) >= MIN_LITERAL and re.search(r'\s', value) and (literal in value or value in literal) for value in values):
                 add(name, f'literal: "{literal[:60]}"')
                 break
             # fixtures the test reads by name
-            for value in values:
-                for file in fixture_by_name.get(Path(value).name, []):
+            for basename in basenames:
+                for file in fixture_by_name.get(basename, []):
                     if literal in file.read_text(encoding='utf-8', errors='replace'):
                         add(name, f'literal: "{literal[:60]}" in fixture {file.relative_to(repo).as_posix()}')
                         break
