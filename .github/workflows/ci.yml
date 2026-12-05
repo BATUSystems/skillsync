@@ -46,6 +46,7 @@ jobs:
       reason: ${{ steps.plan.outputs.reason }}
       matrix: ${{ steps.plan.outputs.matrix }}
       modules: ${{ steps.plan.outputs.modules }}
+      modules_narrowed: ${{ steps.plan.outputs.modules_narrowed }}
     env:
       EVENT_NAME: ${{ github.event_name }}
       HEAD_REF: ${{ github.head_ref }}
@@ -155,7 +156,8 @@ jobs:
         # PYTHONPATH=tests reproduces what `unittest discover -s tests` does (the helpers of tests/ import as top-level modules).
         env:
           PYTHONPATH: ${{ github.workspace }}/tests
-          PLAN_MODULES: ${{ needs.plan.outputs.modules }}
+          # A cell of a system the map of loaded modules was recorded on (`narrow` in the matrix) runs the narrowed list.
+          PLAN_MODULES: ${{ matrix.narrow && needs.plan.outputs.modules_narrowed || needs.plan.outputs.modules }}
           SHARDS: ${{ matrix.shards }}
           SHARD_INDEX: ${{ matrix.index }}
           PYTHONFAULTHANDLER: '1'

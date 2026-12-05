@@ -211,22 +211,58 @@ class PlanTests(unittest.TestCase):
         # a pull request without a base sha at all (the event carries none) is unknown as well
         self.assertEqual(ci_plan.plan('pull_request', 'fix/x', set(), '', 'HEAD', directory)['tier'], 'release')
 
-    def test_the_map_of_loaded_modules_does_not_narrow_the_ci_list(self):
+    def mapped_repo(self, systems):
+        """A change of `status` where the map shows that the test of `status` does not load it; returns the plan."""
         directory, git = self.git_repo()
         files = {'skillsync_workflow/__init__.py': '', 'skillsync_workflow/status.py': 'X = 1\n',
                  'tests/test_skillsync_status.py': 'from skillsync_workflow import status\n', 'tests/test_skillsync_repo_hygiene.py': ''}
         self.write(directory, files)
-        entry = {'sha': hashlib.sha256(files['tests/test_skillsync_status.py'].encode()).hexdigest(), 'helpers': {}, 'loads': ['skillsync_workflow']}
-        self.write(directory, {ci_plan.merge_modules.MAP_PATH: json.dumps({
-            'version': 1, 'systems': list(ci_plan.merge_modules.SYSTEMS), 'edges': {'skillsync_workflow': [], 'skillsync_workflow.status': []},
-            'tests': {'tests.test_skillsync_status': entry}})})
+        if systems is not None:
+            sha = hashlib.sha256(files['tests/test_skillsync_status.py'].encode()).hexdigest()
+            entry = {'sha': sha, 'helpers': {}, 'loads': ['skillsync_workflow']}
+            self.write(directory, {ci_plan.merge_modules.MAP_PATH: json.dumps({
+                'version': 1, 'systems': systems, 'edges': {'skillsync_workflow': [], 'skillsync_workflow.status': []},
+                'tests': {'tests.test_skillsync_status': entry}})})
         git('add', '-A'); git('commit', '-q', '-m', 'base')
         base = git('rev-parse', 'HEAD')
         self.write(directory, {'skillsync_workflow/status.py': 'X = 2\n'})
         git('add', '-A'); git('commit', '-q', '-m', 'change')
-        narrowed = ci_plan.merge_modules.select(directory, base, 'HEAD')['narrowed']
-        self.assertIn({'module': 'tests.test_skillsync_status', 'dropped': True, 'why': 'not-loaded'}, narrowed)   # a merge run drops it
-        self.assertIn('test_skillsync_status', ci_plan.plan('pull_request', 'fix/x', set(), base, 'HEAD', directory)['modules'])
+        return ci_plan.plan('pull_request', 'fix/x', set(), base, 'HEAD', directory)
+
+    def narrow_systems(self, result):
+        return {cell['os'] for cell in result['matrix']['include'] if cell.get('narrow')}
+
+    def test_only_the_cells_of_the_mapped_systems_run_the_narrowed_list(self):
+        for systems, cells in ((['linux'], {'ubuntu-latest'}), (['darwin', 'linux'], {'ubuntu-latest', 'macos-latest'}),
+                               (['windows'], {'windows-latest'})):
+            with self.subTest(systems=systems):
+                result = self.mapped_repo(systems)
+                self.assertEqual(self.narrow_systems(result), cells)
+                self.assertIn('test_skillsync_status', result['modules'])          # what an unmapped system runs
+                self.assertNotIn('test_skillsync_status', result['modulesNarrowed'])
+                self.assertIn('test_skillsync_repo_hygiene', result['modulesNarrowed'])
+
+    def test_the_shards_of_a_cell_follow_its_own_list(self):
+        original = ci_plan.SELECTED_SPLIT
+        self.addCleanup(setattr, ci_plan, 'SELECTED_SPLIT', original)
+        ci_plan.SELECTED_SPLIT = 2
+        full, narrowed = ['a', 'b', 'c'], ['a', 'b']
+        cells = ci_plan.selected_matrix(full, narrowed, ['linux'])['include']
+        self.assertEqual({(i['os'], i.get('narrow', False), i['shards']) for i in cells},
+                         {('ubuntu-latest', True, 1), ('macos-latest', False, 2), ('windows-latest', False, 2)})
+
+    def test_without_a_map_every_cell_runs_the_full_list(self):
+        for systems in (None, []):
+            with self.subTest(systems=systems):
+                result = self.mapped_repo(systems)
+                self.assertEqual(self.narrow_systems(result), set())
+                self.assertIn('test_skillsync_status', result['modules'])
+                self.assertEqual(result['modulesNarrowed'], [])
+
+    def test_the_workflow_gives_the_narrowed_list_only_to_a_narrow_cell(self):
+        text = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+        self.assertIn('modules_narrowed: ${{ steps.plan.outputs.modules_narrowed }}', text)
+        self.assertIn('PLAN_MODULES: ${{ matrix.narrow && needs.plan.outputs.modules_narrowed || needs.plan.outputs.modules }}', text)
 
     def test_a_failure_of_the_module_selection_itself_is_release(self):
         original = ci_plan.merge_modules.select
@@ -258,6 +294,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(values['tier'], 'docs')
         self.assertEqual(len(json.loads(values['matrix'])['include']), 1)
         self.assertIn('test_skillsync_ci_workflows', values['modules'].split())
+        self.assertEqual(values['modules_narrowed'], '')   # written for every plan: the workflow reads it
 
 
 if __name__ == '__main__':

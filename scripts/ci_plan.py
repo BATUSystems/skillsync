@@ -17,12 +17,15 @@ Tiers (the first that applies wins):
             `merge_modules.py`, both front matter tests and the tests that name a changed document, or its directory (`docs/lessons`), in a string,
             on ubuntu 3.11 (one cell); `library/**/*.md` is NOT docs (tests read skill texts literally and `link` generates artefacts from them);
   selected  a pull request whose every path is in SELECTED_PATHS (`skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md`,
-            root `*.md`): `merge_modules.select` without the map of loaded modules (the guards included; it sees only Python files and `tests/` fixtures) plus the tests that name a
+            root `*.md`): `merge_modules.select` (the guards included; it sees only Python files and `tests/` fixtures) plus the tests that name a
             changed Markdown file, on the reduced matrix; more than SELECTED_SPLIT modules use 2 shards. Any other path (package data, `library/`,
             `layers/`, the launchers, shell scripts, non-Markdown files under `docs/`) is not seen by that analysis, so it forces `release`.
 The set of the reduced tiers is a floor (see merge_modules.py); the full tier (after the merge and nightly) is the net before every release.
-Output: JSON {tier, reason, matrix: {include: [{os, python, mode, index, shards, label}]}, modules: [...]}; `--github-output FILE` appends
-`tier`, `reason`, `matrix`, `modules` (space separated, empty = discover everything) for GitHub Actions.
+The map of loaded modules narrows only for the systems in its `systems`: in the `selected` tier such a cell carries `narrow: true` and runs
+`modulesNarrowed`, every other cell runs `modules` (the selection without narrowing); the shards of a cell follow its own list.
+Output: JSON {tier, reason, matrix: {include: [{os, python, mode, index, shards, label, narrow?}]}, modules: [...], modulesNarrowed: [...]};
+`--github-output FILE` appends `tier`, `reason`, `matrix`, `modules` (space separated, empty = discover everything) and `modules_narrowed`
+(empty = no cell is narrowed) for GitHub Actions.
 Exit codes: 0 = planned, 2 = unusable input. Standard library only."""
 import argparse
 import json
@@ -73,6 +76,21 @@ def release_cells():
     """The release matrix: 3.11 and the highest Python of the system (3.14 on Ubuntu, 3.13 elsewhere), both modes where they exist."""
     highest = {'ubuntu-latest': '3.14', 'windows-latest': '3.13', 'macos-latest': '3.13'}
     return [cell for cell in full_cells() if cell[1] in ('3.11', highest[cell[0]])]
+
+
+# The name a cell's system has in the `systems` of the map of loaded modules (merge_modules.system_name).
+MAP_SYSTEMS = {'ubuntu-latest': 'linux', 'windows-latest': 'windows', 'macos-latest': 'darwin'}
+
+
+def selected_matrix(full, narrowed, mapped):
+    """The cells of the `selected` tier: a cell whose system the map was recorded on runs the narrowed list (`narrow` in the cell), any other
+    runs the full one; the shards of a cell follow the size of its list."""
+    include = []
+    for cell in SELECTED_CELLS:
+        narrow = narrowed != full and MAP_SYSTEMS[cell[0]] in mapped
+        entries = matrix_of([cell], 2 if len(narrowed if narrow else full) > SELECTED_SPLIT else 1)['include']
+        include.extend(dict(entry, narrow=True) if narrow else entry for entry in entries)
+    return {'include': include}
 
 
 def matrix_of(cells, shards=None):
@@ -147,20 +165,27 @@ def plan(event, head_ref, labels, base, head, repo, changed_override=None):
     reason = one_line(reason)
     if tier in ('full', 'release'):
         cells = full_cells() if tier == 'full' else release_cells()
-        return {'tier': tier, 'reason': reason, 'matrix': matrix_of(cells), 'modules': []}
+        return {'tier': tier, 'reason': reason, 'matrix': matrix_of(cells), 'modules': [], 'modulesNarrowed': []}
+    mapped, dropped = [], set()
     if changed_override is None:
+        data, _ = merge_modules.load_map(repo)
+        mapped = [name for name in MAP_SYSTEMS.values() if data is not None and name in data['systems']]
         try:
-            # Without the map of loaded modules: one list serves the cells of every system, and the map holds only for the systems it was recorded on.
-            modules = {item['module'].removeprefix('tests.') for item in merge_modules.select(repo, base, head, use_map=False)['modules']}
+            selection = merge_modules.select(repo, base, head, system=mapped[0] if mapped else None)
         except merge_modules.GitError as error:   # the analysis failed: do not guess, run everything
-            return {'tier': 'release', 'reason': one_line(f'the module selection failed: {error}'), 'matrix': matrix_of(release_cells()), 'modules': []}
+            return {'tier': 'release', 'reason': one_line(f'the module selection failed: {error}'), 'matrix': matrix_of(release_cells()), 'modules': [],
+                    'modulesNarrowed': []}
+        modules = {item['module'].removeprefix('tests.') for item in selection['modules']}
+        dropped = {item['module'].removeprefix('tests.') for item in selection['narrowed'] if item['dropped']} if mapped else set()
     else:
         modules = {name.removeprefix('tests.') for name in merge_modules.GUARDS}
-    modules |= referencing_tests(repo, changed)
+    referenced = referencing_tests(repo, changed)
+    narrowed = sorted(modules | referenced)
+    full = sorted(modules | dropped | referenced)   # what a system outside the map runs: the selection without narrowing
     if tier == 'docs':
-        return {'tier': tier, 'reason': reason, 'matrix': matrix_of(DOCS_CELLS, 1), 'modules': sorted(modules)}
-    shards = 2 if len(modules) > SELECTED_SPLIT else 1
-    return {'tier': tier, 'reason': reason, 'matrix': matrix_of(SELECTED_CELLS, shards), 'modules': sorted(modules)}
+        return {'tier': tier, 'reason': reason, 'matrix': matrix_of(DOCS_CELLS, 1), 'modules': full, 'modulesNarrowed': []}
+    return {'tier': tier, 'reason': reason, 'matrix': selected_matrix(full, narrowed, mapped), 'modules': full,
+            'modulesNarrowed': narrowed if narrowed != full else []}
 
 
 def main(argv=None):
@@ -186,6 +211,7 @@ def main(argv=None):
             handle.write(f"tier={result['tier']}\nreason={result['reason']}\n")
             handle.write(f"matrix={json.dumps(result['matrix'], separators=(',', ':'))}\n")
             handle.write(f"modules={' '.join(result['modules'])}\n")
+            handle.write(f"modules_narrowed={' '.join(result['modulesNarrowed'])}\n")
     return 0
 
 
