@@ -1,6 +1,6 @@
 # Testy kroku planu przez skillsync (`test-run`)
 
-Źródło prawdy dla ról i skilli: testy kroku planu uruchamia się **przez skillsync**, żeby strona statusu pokazała ich wynik (zakładka „Testy”, pasek przy kroku), a bramka mogła sprawdzić, że krok miał testy.
+Źródło prawdy dla ról i skilli: testy kroku planu uruchamia się **przez skillsync**, żeby Kokpit pokazał ich wynik (zakładka „Testy”, pasek przy kroku), a bramka mogła sprawdzić, że krok miał testy.
 
 ## Komenda
 
@@ -31,7 +31,7 @@ Krok oznaczony w planie `[T]` (na początku lub końcu tytułu w `## Progress` a
 
 ## Kontrakt zdarzeń
 
-Plik `.skillsync/runs/<run>/tests/<krok>/<n>.jsonl`: jedna linia to jedno zdarzenie JSON (`v: 1`), typy `start`, `collected`, `test`, `counts`, `end` oraz `import` (dopisywane przez `test-run --import` do biegu z innej maszyny). Pola, które czyta bramka i strona statusu:
+Plik `.skillsync/runs/<run>/tests/<krok>/<n>.jsonl`: jedna linia to jedno zdarzenie JSON (`v: 1`), typy `start`, `collected`, `test`, `counts`, `end` oraz `import` (dopisywane przez `test-run --import` do biegu z innej maszyny). Pola, które czyta bramka i Kokpit:
 
 - `start`: `treeStart` (odcisk drzewa roboczego przed testami), `command` (zawsze zamaskowane), `run`, `step`, `attempt`.
 - `end`: `status` (`PASS`, `FAIL`, `BLOCKED`), `exit`, `reason`, `counts`, `source`, `tree` (odcisk drzewa po biegu), `truncated`. Opcjonalne `changed`: lista do 5 ścieżek, które różnią się między drzewem na starcie a drzewem na końcu; zapisywana, gdy drzewa się różnią i ścieżki da się odczytać. Każda ścieżka do 300 znaków, zawsze maskowana przy zapisie (niezależnie od `tests.mask`) i ponownie przy odczycie. Starsze pliki nie mają pola; komunikat bramki wtedy nie podaje ścieżek.

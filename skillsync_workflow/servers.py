@@ -473,11 +473,11 @@ def _timeout(text):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser('servers', help='List and gently stop the running status page and prototype servers of this user',
-                                   description='The running servers of this user (`dashboard serve` of the status page, `prototype serve`) from their state files, and a '
+    parser = subparsers.add_parser('servers', help='List and gently stop the running Cockpit and prototype servers of this user',
+                                   description='The running servers of this user (`dashboard serve` of the Cockpit, `prototype serve`) from their state files, and a '
                                                'gentle stop before an update of skillsync (a running server blocks `uv tool install --force` on Windows). Read only except '
                                                '`stop`. A server of the prototypes is found for the projects named by --root, the current project and the projects of the '
-                                               'status page servers. A token is never printed.')
+                                               'Cockpit servers. A token is never printed.')
     sub = parser.add_subparsers(dest='servers_command', required=True, metavar='{list,stop}')
     lister = sub.add_parser('list', help='print the running servers (kind, port, pid, project; never a token)',
                             description='Print the running servers; a state file of a process that is not running is listed as such.')

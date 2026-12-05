@@ -282,7 +282,7 @@ def _regular_file(value):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("review-round", help="Start and freeze a review round (spec, plan, code): numbers it, saves the report, feeds the status page",
+    parser = subparsers.add_parser("review-round", help="Start and freeze a review round (spec, plan, code): numbers it, saves the report, feeds the Cockpit",
                                    description="Number and record review rounds of a spec, a plan or code: start opens a round, freeze saves its report "
                                                "in .skillsync/runs/<run-id> and closes it. Writes the run directory and the log of sub-agent runs.")
     actions = parser.add_subparsers(dest="action", required=True)

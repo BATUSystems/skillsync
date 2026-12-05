@@ -34,7 +34,7 @@ from tests.test_skillsync_prototype_question_cli import QA, QuestionCase  # noqa
 
 POLISH_LETTERS = re.compile('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]')
 ANNOUNCE = re.compile(r'^Serwer prototypów: (http://127\.0\.0\.1:(\d+)/) \(Ctrl\+C kończy\)$')
-HINT = {'pl': 'Te same prototypy serwuje strona statusu', 'en': 'The status page serves the same prototypes'}
+HINT = {'pl': 'Te same prototypy serwuje Kokpit', 'en': 'The Cockpit serves the same prototypes'}
 READONLY = {'pl': 'POKAZ tylko do odczytu', 'en': 'READ-ONLY SHOW'}
 
 

@@ -865,9 +865,9 @@ def split_command(argv):
 
 def register(subparsers):
     parser = subparsers.add_parser(
-        'test-run', help='Run a test command through skillsync and record its events for the status page (a step of a plan)',
+        'test-run', help='Run a test command through skillsync and record its events for the Cockpit (a step of a plan)',
         description='Run a project test command (given after --) through the shared runner and record the events of '
-                    'the run for the status page: state, live counters, the list of tests from a JUnit XML or TRX '
+                    'the run for the Cockpit: state, live counters, the list of tests from a JUnit XML or TRX '
                     'report. The output of the command is passed through unchanged. The exit code is that of the '
                     'command, but 0 only when the run is a PASS with a positive count of executed tests (a command '
                     'that exited 0 without proof of passing tests gives 2). Writes the events under '

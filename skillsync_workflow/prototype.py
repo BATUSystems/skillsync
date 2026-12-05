@@ -6101,7 +6101,7 @@ def register(subparsers):
     roles_cmd.add_argument('--confirm-mixed-fleet', action='store_true',
                            help='Confirm that granting approver makes the users file unreadable for older servers and cores')
     user_parser('remove', 'Remove an account (its sessions end at the next request)', 'login')
-    user_parser('logout', 'End every session of the status page of an account without changing its password (a running server refuses '
+    user_parser('logout', 'End every session of an account on the Cockpit without changing its password (a running server refuses '
                           'them at the next request)', 'login')
     user_parser('list', 'List accounts (never password hashes)')
     user_parser('import', 'Add accounts from a list of addresses (default password + mustChange; existing skipped)',
@@ -6210,7 +6210,7 @@ def register(subparsers):
                          help='start: set the marker; done: clear it; status: show it')
     writing.add_argument('--ttl', help='Seconds the marker lasts, 60-3600 (default 900; start again to renew)')
     writing.add_argument('--by', help='Who writes (letters, digits and . _ @ + -, at most 64; default agent)')
-    writing.add_argument('--screens', help='start: how many screens you plan to write, 1-200 (the status page shows N of M; '
+    writing.add_argument('--screens', help='start: how many screens you plan to write, 1-200 (the Cockpit shows N of M; '
                                            'a renewal without it keeps the number)')
     writing.set_defaults(func=_run(_cmd_writing))
     wait = actions.add_parser('wait', description='Block until a person comments or all screens are accepted. Exit 0 with event comment or accepted, 3 on timeout.',

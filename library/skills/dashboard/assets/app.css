@@ -1,4 +1,4 @@
-/* dashboard — strona statusu do pracy przy jednej maszynie: spokojny, zwarty układ, motyw jasny/ciemny (systemowy albo wybrany przyciskiem).
+/* dashboard — Kokpit do pracy przy jednej maszynie: spokojny, zwarty układ, motyw jasny/ciemny (systemowy albo wybrany przyciskiem).
    Skala w rem od ustawień przeglądarki: interfejs 0.875rem (14 px), treść dokumentów 1rem (16 px). */
 :root {
   --bg: #f7f8fa; --panel: #ffffff; --panel-2: #f0f2f5; --line: #e2e5ea;

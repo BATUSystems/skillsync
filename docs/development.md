@@ -109,7 +109,7 @@ jest przywracany po każdym wywołaniu, także po wyjątku.
 ### Testy w przeglądarce (`ui-verify`, `css-scope`)
 
 `discover` nie dowodzi, że testy w Chrome pobiegły: bez zmiennych zestaw `node:test` pomija je, a skipów Node nie widać w logu `unittest`. Przed wydaniem
-i po zmianie strony statusu uruchom je osobno, jak zadanie `e2e` w `.github/workflows/ci.yml` (wynik: 0 `fail`; pominięte wolno tylko `needs-network`
+i po zmianie Kokpitu uruchom je osobno, jak zadanie `e2e` w `.github/workflows/ci.yml` (wynik: 0 `fail`; pominięte wolno tylko `needs-network`
 i `needs-windows`):
 
 ```bash
@@ -118,7 +118,7 @@ node library/skills/ui-verify/scripts/install.mjs
 node --test 'tests/ui_verify/*.test.mjs' 'tests/css_scope/*.test.mjs'
 ```
 
-Widok „Milestone'y” strony statusu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
+Widok „Milestone'y” Kokpitu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
 interpreter): bez `SKILLSYNC_E2E_CHROME` są pomijane (kategoria `e2e-chrome` w bazie skipów), a w zadaniu `e2e` pominięcie jest błędem. Lokalnie:
 `SKILLSYNC_E2E_CHROME=<ścieżka-chrome> SKILLSYNC_TEST_DASHBOARD_PORTS=<pula portów> python3 -m unittest tests.test_skillsync_milestone_page_e2e`.
 
@@ -545,7 +545,7 @@ Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sp
 
 ## Teksty interfejsu (i18n)
 
-Teksty strony statusu, serwera prototypów i komunikatów leżą w katalogu `skillsync_workflow/data/i18n/`: `<język>.json` (np. `pl.json`, `en.json`)
+Teksty Kokpitu, serwera prototypów i komunikatów leżą w katalogu `skillsync_workflow/data/i18n/`: `<język>.json` (np. `pl.json`, `en.json`)
 oraz fragmenty `<język>.<przestrzeń>.json` (np. `pl.proto.json`); ten sam klucz w dwóch plikach jednego języka to błąd ładowania (`skillsync_workflow/i18n.py`).
 Dwa miejsca trzymają wygenerowane kopie katalogu i nie edytuje się ich ręcznie:
 

@@ -25,9 +25,9 @@ The question is not asked: (1) when the plan already has a `Directory:` line (re
 
 As before: a separate working tree and working branch ("GO plan" creates it if it does not exist), a copy of the untracked spec draft, the manifest and `skillsync link` according to [worker mode](worker-mode.md).
 
-## The tab on the status page
+## The tab on the Cockpit
 
-The status page always shows the tab of the main directory, and a worktree only when it is attached (the default mode `dashboard.worktrees.mode: attached`).
+The Cockpit always shows the tab of the main directory, and a worktree only when it is attached (the default mode `dashboard.worktrees.mode: attached`).
 - **Attach:** `skillsync dashboard attach <root directory of the worktree>` when the worktree is created, when a plan starts in it and when it resumes;
   a card after `ASSIGN` ([worker mode](worker-mode.md)). The command can be repeated, needs no server and writes only the marker
   `.skillsync/dashboard-attach`; for the main directory it is a `PASS` without a write. The marker does not refresh the activity: the page still

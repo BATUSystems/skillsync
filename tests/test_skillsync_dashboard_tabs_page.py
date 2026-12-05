@@ -1306,10 +1306,10 @@ class TabsPageAdapter(unittest.TestCase):
 
     def test_the_title_follows_the_tab(self):
         routes = {"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body()}
-        out = run_page(routes=routes, search="?tab=" + TAB_B, steps=[{"op": "title", "value": "Status przebiegu"}])
-        self.assertEqual(out["title"], "Status przebiegu · ENROLL-6431")
-        out = run_page(routes={"/api/tabs": tabs_body(TAB_A), "/api/status": status_body()}, steps=[{"op": "title", "value": "Status przebiegu"}])
-        self.assertEqual(out["title"], "Status przebiegu")
+        out = run_page(routes=routes, search="?tab=" + TAB_B, steps=[{"op": "title", "value": "Kokpit"}])
+        self.assertEqual(out["title"], "Kokpit · ENROLL-6431")
+        out = run_page(routes={"/api/tabs": tabs_body(TAB_A), "/api/status": status_body()}, steps=[{"op": "title", "value": "Kokpit"}])
+        self.assertEqual(out["title"], "Kokpit")
 
     def test_without_the_bar_function_the_page_still_works(self):
         out = run_page(noBar=True, routes={"/api/tabs": tabs_body(TAB_A, TAB_B), "/api/status": status_body()}, search="?tab=" + TAB_B)

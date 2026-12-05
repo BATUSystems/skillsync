@@ -67,7 +67,7 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
 
 One page (one project server) serves the working directories of a git project: the main checkout always has a tab, and a worktree only when it is **attached**
 (`skillsync dashboard attach`) or pinned by `dashboard serve` run in it; the tabs stand at the top of the page, and the "History" tab is at the end of the bar.
-The inside of a tab is the ordinary status page of that directory (progress, consents, questions, tests, documents), with its own plan and run. The tab registry
+The inside of a tab is the ordinary Cockpit of that directory (progress, consents, questions, tests, documents), with its own plan and run. The tab registry
 refreshes itself, so attaching and detaching work without a restart of the server (a detached tab disappears after two refreshes).
 
 - **Adding a tab.** `skillsync dashboard serve` without server-settings flags, run in a directory of a git project with a running project server, opens no sockets:

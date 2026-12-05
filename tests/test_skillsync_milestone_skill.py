@@ -206,11 +206,11 @@ RULES = [
                          'Plików milestone\'ów nie edytujesz'],
      '', ['goes to the commands as `--source <path>`; without it, in those setups, STOP and `REPORT BLOCKED`', 'You do not edit the milestone files']),
     ('K23', FEATURE, 'Akty i zgody', [
-        'dołączasz do strony statusu (`skillsync dashboard attach <worktree>`) przy jego założeniu, starcie i wznowieniu planu w nim',
+        'dołączasz do Kokpitu (`skillsync dashboard attach <worktree>`) przy jego założeniu, starcie i wznowieniu planu w nim',
         'po oddaniu na bazę (`direct`), po `READY` albo zamknięciu PR-a (`pr`) i przy porzuceniu planu',
         'nie przy samym `done` ani przy `CP` w `pr`', 'Nieudane dołączenie to ostrzeżenie, nie zatrzymanie'],
      'Acts and consents', [
-        'to the status page (`skillsync dashboard attach <worktree>`) when you create it and when a plan starts or resumes in it',
+        'to the Cockpit (`skillsync dashboard attach <worktree>`) when you create it and when a plan starts or resumes in it',
         'after handing over to the base (`direct`), after `READY` or after the PR is closed (`pr`), and when the plan is abandoned',
         'not at `done` alone nor at `CP` in `pr`', 'A failed attach is a warning, not a stop']),
     ('K23', WORKDIR, 'Zakładka', [
@@ -218,7 +218,7 @@ RULES = [
         'karta po `ASSIGN`', 'to ostrzeżenie w raporcie, nie zatrzymanie pracy', '`skillsync dashboard detach <katalog>`',
         'w trybie `pr` po `READY` albo zamknięciu PR-a', 'przy porzuceniu planu', 'Nie przy samym `done` ani przy `CP` w trybie `pr`',
         '`dashboard.worktrees.mode: auto`'],
-     'The tab on the status page', [
+     'The tab on the Cockpit', [
         'a worktree only when it is attached', '`skillsync dashboard attach <root directory of the worktree>`', 'when a plan starts in it and when it resumes',
         'a card after `ASSIGN`', 'is a warning in the report, not a stop of the work', '`skillsync dashboard detach <directory>`',
         'in the `pr` mode after `READY` or after the PR is closed', 'when the plan is abandoned', 'Not at `done` alone nor at `CP` in the `pr` mode',
@@ -227,8 +227,8 @@ RULES = [
                          'jako ostrzeżenie i pracuj dalej', 'w `pr` po `READY` albo zamknięciu PR-a, nie przy `CP`'],
      '', ['after creating the worktree (and after `skillsync link`) run `skillsync dashboard attach <worktree>`',
           'as a warning and go on working', 'in `pr` after `READY` or after the PR is closed, not at `CP`']),
-    ('K23', DISPATCH, 'Przydział', ['karta dołącza swój worktree do strony statusu (`skillsync dashboard attach <worktree>`) i odłącza go'],
-     'Assignment', ['the card attaches its worktree to the status page (`skillsync dashboard attach <worktree>`) and detaches it']),
+    ('K23', DISPATCH, 'Przydział', ['karta dołącza swój worktree do Kokpitu (`skillsync dashboard attach <worktree>`) i odłącza go'],
+     'Assignment', ['the card attaches its worktree to the Cockpit (`skillsync dashboard attach <worktree>`) and detaches it']),
     ('K23', DASHBOARD, 'Zakładki worktree', [
         'główny katalog ma zakładkę zawsze, a worktree tylko **dołączony**', 'Wykluczenie wygrywa z dołączeniem', 'z powodem `unattached`, bez ścieżki',
         '`dashboard.worktrees.mode: auto` w manifeście głównego katalogu przywraca wybór z 2.2.x i starszych',
@@ -460,7 +460,7 @@ class Links(unittest.TestCase):
                 for target, anchor in re.findall(r'\]\(([^)#\s]*\.md)(?:#([^)\s]+))?\)', read_layer(layer, rel)):
                     if target.startswith('http'):
                         continue
-                    if rel in CHANGED_FILES and 'milestone' not in target and anchor not in ('zakładka-na-stronie-statusu', 'the-tab-on-the-status-page'):
+                    if rel in CHANGED_FILES and 'milestone' not in target and anchor not in ('zakładka-na-kokpicie', 'the-tab-on-the-cockpit'):
                         continue
                     counted += 1
                     name = os.path.normpath(os.path.join(os.path.dirname(rel), target)).replace(os.sep, '/')

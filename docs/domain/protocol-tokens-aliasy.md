@@ -48,7 +48,7 @@ Nazwy sekcji, nagłówków i kolumn muszą być zapisane dokładnie (wielkość 
 
 Linia `Milestone: M<n>/P<k>` w nagłówku planu (albo speca) nie jest w `protocol_tokens.py`: ma jedną nazwę w obu językach, a definiuje ją `milestone_check.py` (`_PLAN_LINK_NAME`, wzorzec `_PLAN_LINK`, odczyt `plan_link_line`); tę samą nazwę powtarza `milestone_cli.py` (`_LINK_NAME`), a `milestone_source.py`, `status.py` i `dashboard.py` sprawdzają ją jako literał. Linia musi zaczynać wiersz, przed pierwszym `## ` i poza blokami kodu; liczy się pierwsza. Wartość po zdjęciu backticków i wyróżnień (`milestones.bare`) zaczyna się od `M<n>/P<k>` (liczby od 1, bez zer wiodących, do 9 cyfr), po którym nie ma litery, cyfry, `_` ani `/`. `milestone_check.py` bierze z `protocol_tokens` tylko `fenced_lines`; nazwy tokenów plików milestone'ów czyta `milestones.py`. Linię przebiegu kopii planu (`Przebieg:` / `Run:`) czyta `milestone_source.py`.
 
-Poza zakresem tej zmiany: strona statusu (dashboard), serwer prototypów i decyzje wątku w skillach nie czytają jeszcze angielskich aliasów; `TAK`/`NIE` (propozycje retro) pozostaje po polsku, a alias `YES`/`NO` należy do warstwy skilli. Kod tych czytników nie był zmieniany.
+Poza zakresem tej zmiany: Kokpit (dashboard), serwer prototypów i decyzje wątku w skillach nie czytają jeszcze angielskich aliasów; `TAK`/`NIE` (propozycje retro) pozostaje po polsku, a alias `YES`/`NO` należy do warstwy skilli. Kod tych czytników nie był zmieniany.
 
 Dlaczego to ważne: jedna lista tokenów oznacza, że nowy token nie rozjedzie się między modułami; reguła „czytamy oba, zapisujemy po polsku” chroni istniejące dokumenty przed zmianą wyniku.
 

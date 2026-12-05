@@ -23,7 +23,7 @@ i `tag_lessons_bytes` 32768 (lekcje dobrane samym tagiem; lekcje dobrane przez `
 
 Stan to rekord, który agent czyta na co dzień: bieżący opis, decyzje i odsyłacz. Archiwum to historia, która zostaje w repozytorium, ale
 nie jest routowana. Plik trafia do `docs/archive/<rodzaj>/`, ma wpis w indeksie usunięty i nie pojawia się w `route` ani na liście dokumentów
-strony statusu. Archiwum nie jest w indeksie, więc starsze wersje też go nie routują. Przeniesienie zostawia zaślepkę z `moved_to`
+Kokpitu. Archiwum nie jest w indeksie, więc starsze wersje też go nie routują. Przeniesienie zostawia zaślepkę z `moved_to`
 albo odsyłacz w stanie, a nie kasuje treści. Porządki wykonuje krok `knowledge-prune` w skillach `feature` i `bugfix`.
 
 ## Wiedza routowana bez historii

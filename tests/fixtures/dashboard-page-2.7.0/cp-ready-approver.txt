@@ -718,7 +718,7 @@ div.dashboard-root.has-to-top
         p
           "Pokazuje, w którym katalogu działa ten panel. „worktree: <nazwa>” to powiązany worktree gita: osobny katalog z własną gałęzią, obok głównego checkoutu tego samego repozytorium. „główny checkout” to katalog repozytorium, który nie jest powiązanym worktree (z katalogiem .git albo, np. w submodule, z plikiem .git bez wspólnego katalogu). Przy kilku sesjach na jednym repozytorium chip pozwala nie pomylić paneli.\nPełna ścieżka katalogu, a dla worktree także ścieżka głównego checkoutu, jest w stopce strony. Brak chipu: katalog nie jest korzeniem repozytorium (albo jego worktree jest uszkodzony), albo rdzeń nie podał pola project.worktree."
       span#liveNote
-        "Łączę z serwerem statusu…"
+        "Łączę z serwerem Kokpitu…"
       span
         "Klawisze: P postęp · D dokumenty · T motyw"
   button#toTop.to-top aria-label="Wróć na górę strony" hidden="" type="button"

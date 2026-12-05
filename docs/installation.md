@@ -22,7 +22,7 @@ Rozwijane i sprawdzane z uv 0.13; minimalna wersja nie została zmierzona. CI u�
 
 ### GitLab: narzędzie `glab`
 
-Potrzebne tylko do merge requestów skilla `pr-run` w repozytoriach na gitlab.com (strona statusu go nie używa). Instalacja według
+Potrzebne tylko do merge requestów skilla `pr-run` w repozytoriach na gitlab.com (Kokpit go nie używa). Instalacja według
 [dokumentacji GitLab CLI](https://gitlab.com/gitlab-org/cli/-/raw/main/docs/installation_options.md) (odczyt 2026-11-27; Skillsync nie
 sprawdzał jej na żywo):
 
@@ -283,7 +283,7 @@ skillsync doctor <projekt>
 
 Aktualizację pakietu wykonaj ponownym zainstalowaniem z nowego tagu: `uv tool install --force git+https://github.com/BATUSystems/skillsync@vX.Y.Z`. `uv tool upgrade skillsync` zostaje przy przypiętym tagu.
 
-**Przed `uv tool install --force` zatrzymaj działające procesy skillsync, zwłaszcza serwery** (`skillsync dashboard serve`, `skillsync prototype serve`, także `skillsync watch`): obserwowane na Windows, trzymają one pliki w katalogu narzędzia (`Scripts`), więc `uv` nie może ich podmienić, a polecenie `skillsync` zostaje bez modułu (`ModuleNotFoundError: skillsync_workflow`) aż do zatrzymania procesów. Naprawa: zatrzymaj je łagodnie: `skillsync servers list` pokazuje działające serwery strony statusu i prototypów, `skillsync servers stop --all` zatrzymuje je (sprawdza proces wobec wpisu, czeka na zakończenie; `--force` kończy zawieszony; szczegóły i granice (serwer prototypów w nieznanym projekcie wymaga `--root`): [cli.md](cli.md), `servers`); `watch` na Linuksie zatrzymuje `skillsync-ctl stop`, a okna z serwerami uruchomionymi ręcznie Ctrl+C (inne sposoby i skutki twardego zakończenia, które zostawia plik stanu z tokenem zgód: [dashboard-contract.md](dashboard-contract.md), „Jak zatrzymać serwer na Windows”) i powtórz instalację; po niej uruchom serwery ponownie.
+**Przed `uv tool install --force` zatrzymaj działające procesy skillsync, zwłaszcza serwery** (`skillsync dashboard serve`, `skillsync prototype serve`, także `skillsync watch`): obserwowane na Windows, trzymają one pliki w katalogu narzędzia (`Scripts`), więc `uv` nie może ich podmienić, a polecenie `skillsync` zostaje bez modułu (`ModuleNotFoundError: skillsync_workflow`) aż do zatrzymania procesów. Naprawa: zatrzymaj je łagodnie: `skillsync servers list` pokazuje działające serwery Kokpitu i prototypów, `skillsync servers stop --all` zatrzymuje je (sprawdza proces wobec wpisu, czeka na zakończenie; `--force` kończy zawieszony; szczegóły i granice (serwer prototypów w nieznanym projekcie wymaga `--root`): [cli.md](cli.md), `servers`); `watch` na Linuksie zatrzymuje `skillsync-ctl stop`, a okna z serwerami uruchomionymi ręcznie Ctrl+C (inne sposoby i skutki twardego zakończenia, które zostawia plik stanu z tokenem zgód: [dashboard-contract.md](dashboard-contract.md), „Jak zatrzymać serwer na Windows”) i powtórz instalację; po niej uruchom serwery ponownie.
 
 Po aktualizacji rdzenia uruchom `skillsync link` w projektach: nowe wersje zapisują w nich nowe pliki (hooki i ustawienia Claude Code, skille). Na Linuksie uruchom ponownie usługę watch (`skillsync-ctl restart`), a działające serwery (`skillsync dashboard serve`, `skillsync prototype serve`) wystartuj od nowa na nowym kodzie. Komendy inne niż `link`, `pull`, `watch`, `doctor`, `route` i `status` wypisują na stderr jedną linię, gdy w projekcie z manifestem brakuje zainstalowanych skilli; wyłącza ją zmienna `SKILLSYNC_NO_LINK_NOTICE=1`.
 

@@ -5,7 +5,7 @@ paths: ['skillsync_workflow/agent_runs.py', 'skillsync_workflow/review_rounds.py
 source: 'spec i plan CORE-1150-N16R (23.11.2026; rozpoznanie przebiegów 22–23.11: od 22.11 żadnego raportu review w przebiegach), kod i testy jak w polu paths'
 verified: 2026-11-23
 ---
-Reguła: rundę review zapisuje polecenie, nie pamięć sesji. `skillsync review-round start --kind spec|plan|code` zakłada katalog przebiegu, nadaje numer rundy i otwiera bieg w dzienniku; `freeze` zapisuje raport `<profil>-review-N.md` i zamyka bieg. Strona statusu liczy `Review ×N` z tych plików, więc raport niezapisany nie istnieje dla obserwatora.
+Reguła: rundę review zapisuje polecenie, nie pamięć sesji. `skillsync review-round start --kind spec|plan|code` zakłada katalog przebiegu, nadaje numer rundy i otwiera bieg w dzienniku; `freeze` zapisuje raport `<profil>-review-N.md` i zamyka bieg. Kokpit liczy `Review ×N` z tych plików, więc raport niezapisany nie istnieje dla obserwatora.
 
 Fakty i decyzje:
 - Numer N wynika wyłącznie z plików raportów (`spec-review-N.md`, `plan-review-N.md`, `code-review-N.md`, `code-review-<krok>-N.md`; ten sam regex co strona, z wariantem `rN`, bez `-decyzje` i `-verifier`). Dziennik nie wpływa na N, bo wtedy rundy przerwane i zamrożone rozjeżdżałyby numerację z licznikiem na stronie.
