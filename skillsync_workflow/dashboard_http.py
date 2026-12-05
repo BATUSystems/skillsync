@@ -64,7 +64,8 @@ from . import status as status_core
 from .common import (WriteRefused, address_spans, emit, file_lines, is_html_field, read_project, redact,
                      visible_html_text)
 from .project_context import load_layer_project
-from .layers import LayerError
+from .layers import LAYER_FILE, LayerError, load_machine_config
+from .layers import config_path as layer_config_path
 from . import prototype_server as proto_engine
 from .prototype_server import LingeringCloseMixin, PrototypeServerError, SessionRoutesMixin
 
@@ -803,6 +804,29 @@ _MS_SIG_LOCK = threading.Lock()
 _MS_SIGS: dict = {}   # (source, worktree checkouts) -> (time, token of the board that made it, signature): `Board._milestone_signature`
 
 
+# the ignore files of the tree that `specs_info` may match (probes `docs/specs/x.md`, `docs/plans/x.md`)
+IGNORE_FILES = (".gitignore", "docs/.gitignore", "docs/specs/.gitignore", "docs/plans/.gitignore")
+
+
+def _entries(folder) -> list:
+    """The entries of one listing; [] for a folder that is missing or cannot be read."""
+    try:
+        with os.scandir(folder) as scan:
+            return list(scan)
+    except OSError:
+        return []
+
+
+def _stamp(path) -> tuple | None:
+    """`(mtime_ns, size, inode)` from `os.stat`, never from a listing (on Windows an entry of a listing has no inode and may be old for a file
+    that is being appended to); None for a file that is not there."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size, info.st_ino
+
+
 class Board:
     """Server state: project, file watcher and the version counter for SSE. The status itself is `build_status`."""
 
@@ -822,6 +846,8 @@ class Board:
         self._manifest = manifest
         self._approve_lock = threading.Lock()
         self._ahead: tuple[tuple, float, dict] = ((), 0.0, {})
+        self._base_watch: tuple | None = None    # (stamp of the manifest, `delivery.base`) of `_delivery_base`
+        self._layer_watch: tuple | None = None   # (config path and its stamp, files) of `_layer_files`
         self.approve_hosts = LOOPBACK_HOSTS | {h.strip().lower() for h in approve_hosts if h.strip()}
         # Host names of viewers through a tunnel or a proxy (`--read-host`): the page answers under them. Whether a request may CONSENT is decided
         # by its session and by where it comes from (locally or through TLS), never by the Host name.
@@ -890,6 +916,7 @@ class Board:
         runs = self.root / RUNS_DIR
         paths.append(runs)
         if runs.is_dir():
+            paths.extend(runs.glob("*.json"))   # the checkpoint records `<run-id>.json`, `<run-id>.<n>.json`: one overwritten in place leaves the mtime of the folder
             for run in runs.iterdir():
                 if run.is_dir():
                     paths.append(run)
@@ -909,17 +936,60 @@ class Board:
             paths.extend(protos.glob("*/comments.json"))
             paths.extend(protos.glob("*/questions.json"))
             paths.extend(protos.glob("*/.writing.json"))
+            paths.extend(protos.glob("*/index.html"))   # the hashes of the screens: an accepted screen may go stale
+        # `specs.tracked` (`specs_info`, `git check-ignore`): the rules of the tree, and `info/exclude`, whose match of a parent folder hides them
+        paths.extend(self.root / name for name in IGNORE_FILES)
+        paths.extend(self._layer_files())
         paths.extend(self._feedback_paths())
         git, common = self._git_dirs()
-        paths.extend([git / "HEAD", common / "packed-refs"])
+        paths.extend([git / "HEAD", common / "info" / "exclude"])
         branch = self._branch(git)
         if branch:
             paths.append(common / "refs/heads" / branch)
-        # Push and fetch change origin refs: the count of commits to push (CP) refreshes without project file changes.
-        base = engine.read_delivery(self.manifest()).get("base")
-        for name in {branch, base, "HEAD", "main", "master"} - {None}:
+        paths.extend(self._remote_files(common))
+        # also while they do not exist, and past the limit of the walk
+        for name in {branch, self._delivery_base(), "HEAD", "main", "master"} - {None}:
             paths.append(common / "refs/remotes/origin" / name)
+        return list(dict.fromkeys(paths))
+
+    REMOTE_REFS_LIMIT = 2000   # loose refs under `refs/remotes/origin` (a clone packs them; a fetch writes only the ones it moved)
+
+    def _remote_files(self, common: Path) -> list[Path]:
+        """What a push or a fetch changes, and the origin of the links: `config`, `packed-refs` and every loose ref of origin. Every one of them,
+        not only the branch and the base: "CP" may deliver to another branch (`Oddanie:`), and a branch that origin does not have counts its commits
+        against all of them (`git_ahead`)."""
+        paths = [common / "config", common / "packed-refs"]
+        folders = [common / "refs/remotes/origin"]
+        left = self.REMOTE_REFS_LIMIT
+        while folders and left > 0:
+            for entry in _entries(folders.pop()):
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(Path(entry.path))
+                elif left > 0:
+                    paths.append(Path(entry.path))
+                    left -= 1
         return paths
+
+    def _delivery_base(self) -> str | None:
+        """`delivery.base`, the manifest parsed only when its file changed (a tick must not parse YAML)."""
+        stamp = _stamp(os.path.join(self.root, MANIFEST))
+        if self._base_watch is None or self._base_watch[0] != stamp:
+            self._base_watch = (stamp, engine.read_delivery(self.manifest()).get("base"))
+        return self._base_watch[1]
+
+    def _layer_files(self) -> list[Path]:
+        """The machine config and `layer.yaml` of every layer it names: the `feedback` of the status reads them (the trusted targets of the machine,
+        the `feedback:` section of a layer). The config is parsed only when its file changed; no process is started (unlike `load_layer_project`)."""
+        path = layer_config_path()
+        key = (str(path), _stamp(path))
+        if self._layer_watch is None or self._layer_watch[0] != key:
+            files = [Path(path)]
+            try:
+                files.extend(layer.root / LAYER_FILE for layer in load_machine_config(path).layers.values())
+            except (LayerError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, yaml.YAMLError):
+                pass
+            self._layer_watch = (key, files)
+        return self._layer_watch[1]
 
     def _git_dirs(self) -> tuple[Path, Path]:
         """`(git dir, common dir)` of the checkout from `.git` files (`engine.git_locations`): for a linked worktree `.git` is a FILE naming its own git
@@ -1173,8 +1243,9 @@ class Board:
         return table[key]
 
     def ahead(self, branch: str | None, head: str | None) -> dict:
-        """`git_ahead` kept in memory until the branch/HEAD changes or for AHEAD_CACHE_S seconds."""
-        key = (branch, head)
+        """`git_ahead` kept in memory until the branch/HEAD or what a push or a fetch writes changes, or for AHEAD_CACHE_S seconds."""
+        remote = tuple((str(path), _stamp(path)) for path in self._remote_files(self._git_dirs()[1]))   # before git runs: a change meanwhile is seen by the next call
+        key = (branch, head, remote)
         cached_key, ts, value = self._ahead
         if key != cached_key or time.time() - ts > AHEAD_CACHE_S:
             value = engine.git_ahead(self.root, branch)
