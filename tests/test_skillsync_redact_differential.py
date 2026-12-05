@@ -303,7 +303,8 @@ class SieveMutantsAreSeen(unittest.TestCase):
 
 
 class SecretsScopeTest(unittest.TestCase):
-    """Contract of `common.secrets_scope()`: `redact` uses the environment secrets read at entry; everything else reads them fresh."""
+    """Contract of `common.secrets_scope()`: `masking_secrets` (so `redact`) gives the environment secrets read at entry; only a direct call of
+    `_environment_secrets` reads them fresh inside."""
 
     EARLY = 'early' + VALUE
     LATE = 'late' + OTHER
