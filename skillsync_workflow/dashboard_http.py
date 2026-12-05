@@ -718,7 +718,7 @@ def _origin_host_of(url: str | None) -> str | None:
 
 
 _CONSENT_AUDIT_LOCK = threading.Lock()
-_CONSENT_AUDIT_SEEN: dict[tuple, tuple[float, int]] = {}   # (app, source, code, account, route (action only for an unknown prototype), known tab) -> (time of the last written refusal, folded since)
+_consent_fold_clock = time.monotonic   # the clock of the one second window of folded refusals (tests set their own)
 
 
 def project_manifest(root: Path, fallback: dict | None = None) -> dict:
@@ -3199,10 +3199,11 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 action = None   # a prototype that is there (or the route of the whole project) keeps a line of its own
             if tab is not None and tab not in self.tabs.ids():
                 tab = ""
-            key = (id(app), source, fields.get("code"), account, route if action is None else (action[1],), tab)
-            now = time.monotonic()
-            table = _CONSENT_AUDIT_SEEN
+            key = (source, fields.get("code"), account, route if action is None else (action[1],), tab)
+            now = _consent_fold_clock()
             with _CONSENT_AUDIT_LOCK:
+                # on the app, not in a table keyed by `id(app)`: a new app may get the address of a freed one, and must not get its counts
+                table = vars(app).setdefault("consent_audit_seen", {})   # key -> (time of the last written refusal, folded since)
                 last, folded = table.get(key, (None, 0))
                 if last is not None and now - last < 1.0:
                     table[key] = (last, folded + 1)
