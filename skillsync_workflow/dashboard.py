@@ -29,7 +29,7 @@ from .checkpoint_log import (CHECKPOINT_RE, DONE_EN_RE, DONE_RE, ID_FIND_RE, ID_
                              _LOG_FENCE_RE, _checkpoint_lines, _comment_end, _fence_closing, _fence_open, _first_segment_match,
                              _keyword_match, _lead_ids, _quoted_lines, ids_in_progress, ids_reported_done, parse_checkpoints,
                              split_segments, split_top_level, unread_checkpoint_lines)
-from .common import _environment_secrets, add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
+from .common import add_project_arguments, cut_whole, decode_text, file_lines, masking_secrets, plan_section, read_project, redact, secrets_scope
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -2549,7 +2549,7 @@ _DOC_CACHE: dict = {}
 
 def _secrets_mark():
     """Digest of the environment secrets that `read_masked` masks with (in their order): a part of the key of `_doc_content`."""
-    return hashlib.sha256('\0'.join(_environment_secrets()).encode('utf-8', 'surrogatepass')).digest()
+    return hashlib.sha256('\0'.join(masking_secrets()).encode('utf-8', 'surrogatepass')).digest()
 
 
 def _doc_stamp(info):
@@ -3015,16 +3015,17 @@ def build_metrics(root, run_id, plan=None):
 # --------------------------------------------------------------------------- CLI
 
 def _cmd_show(args):
-    manifest_for_mask = {}
-    try:
-        root, manifest = read_project(args.path)
-        manifest_for_mask = manifest
-        lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
-        report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
-        report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-    print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
-    return code
+    with secrets_scope():   # one command that ends; the server calls `build_status` and `finalize_show` itself and reads the environment fresh
+        manifest_for_mask = {}
+        try:
+            root, manifest = read_project(args.path)
+            manifest_for_mask = manifest
+            lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
+            report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
+        print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
+        return code
 
 
 def _cmd_metrics(args):

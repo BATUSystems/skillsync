@@ -464,3 +464,11 @@ lessons:
     title: "Zawężenie ról sesji nie może psuć kontroli, które pytają o konto (audyt, limity, zmiana hasła)"
     tags: [skillsync, security, sessions, approver, roles, prototype-server]
     paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_http.py']
+  - path: sito-przed-regexem-musi-byc-warunkiem-koniecznym.md
+    title: "Sito przed regexem musi być warunkiem koniecznym wzorca: casefold zamiast lower, bez liter wrażliwych na wielkość w słowie sita, a test różnicowy z zamrożonym starym kodem"
+    tags: [skillsync, secrets, masking, regex, performance, unicode, tests]
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_redact_differential.py', 'tests/test_skillsync_redact_linear.py', 'tests/perfpy_reference.py']
+  - path: libyaml-nie-jest-zamiennikiem-czystego-loadera-pyyaml.md
+    title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
+    tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]
+    paths: ['skillsync_workflow/common.py', 'skillsync_workflow/dashboard_listen.py', 'tests/test_skillsync_load_yaml.py']

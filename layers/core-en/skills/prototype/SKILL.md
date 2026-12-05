@@ -121,7 +121,8 @@ in screens, handles or acceptance. Delete it or leave it; your own screens are f
 ## Mock-up view: desktop and mobile
 
 - A framed screen has a desktop view (full width) or a mobile one (a 375 px frame). The „Desktop” / „Mobile” switch in the screen
-  header changes the view of that screen only. After the page loads every screen is in desktop; the bar and the „⋯” menu have no „Widok” (View) group.
+  header changes the view of that screen only, in all of its frames at once (every frame gets its own mobile iframe). After the page loads
+  every screen is in desktop; the bar and the „⋯” menu have no „Widok” (View) group.
 - Mobile is an iframe of the view with the same `index.html`, so the mock-up's media queries work as on a phone. A mock-up with `100vh`
   gets the frame's initial height; in the mobile view avoid a height that depends on the window (see `references/style.md`).
 - A comment created in the mobile view has the marker `view: "mobile"`; the pin is visible only in its own view. The „Wątki” (Threads) panel

@@ -168,6 +168,18 @@ class SessionContextHook(IsolatedTestCase):
         self.assertLessEqual(len(text), LIMIT)
         self.assertIn('skillsync route', text)
 
+    # --- which plan is the open one ------------------------------------------------------------------------------------
+    def test_an_archived_or_done_plan_is_not_the_open_one(self):
+        for closed in ('archived', 'Archived', 'done'):
+            status = status_json(title='Plan zamknięty', plan_status=closed)
+            with self.subTest(status=closed, plans='only closed'):
+                self.assertNotIn('Plan zamknięty', self.context(self.run_hook(cli=self.stub_cli(status))))
+            status['plans'].append(status_json(title='Plan otwarty')['plans'][0])
+            with self.subTest(status=closed, plans='then an open one'):
+                text = self.context(self.run_hook(cli=self.stub_cli(status)))
+                self.assertIn('Plan otwarty', text)
+                self.assertNotIn('Plan zamknięty', text)
+
     # --- the four sources ----------------------------------------------------------------------------------------------
     def test_every_source_gives_project_delivery_plan_and_route_reminder(self):
         cli = self.stub_cli(status_json(title='Plan testowy', done=2, total=5, needs=['closure']))

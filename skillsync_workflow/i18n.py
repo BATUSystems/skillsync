@@ -16,8 +16,6 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
-
 DEFAULT_LANGUAGE = 'pl'
 SUPPORTED_LANGUAGES = ('pl', 'en')
 CATALOG_DIR = Path(__file__).resolve().parent / 'data' / 'i18n'
@@ -146,8 +144,9 @@ def machine_language(path=None):
         return None, [f'machine config {where}: cannot be read; its key language is ignored']
     if text is None:
         return None, []
+    from .common import load_yaml
     try:
-        data = yaml.safe_load(text)
+        data = load_yaml(text)
     except Exception:   # the loader also raises ValueError, KeyError, AttributeError… for bad tags, with values in the message
         return None, [f'machine config {where}: not valid YAML; its key language is ignored']
     if data is None:

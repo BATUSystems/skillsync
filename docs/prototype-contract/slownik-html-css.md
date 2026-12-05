@@ -145,8 +145,10 @@ Uzupełnienia (widok makiety desktop / mobile, V-01 do V-22; spec zadania (poza 
 - Pasek i menu „⋯” nie mają kontrolki widoku: widok ekranu ustawia wyłącznie jego przełącznik lokalny. Start strony zawsze „Desktop”.
 - Przełącznik lokalny: w `.screen-meta` każdego ekranu z ramką element `[data-proto-view-switch]` z przyciskami „Desktop”
   i „Mobile” (`aria-pressed`). Ekran bez ramki nie ma przełącznika i ma zawsze widok desktop.
-- Widok mobile: w `.frame` element `iframe[data-proto-view="mobile"]` (iframe widoku) z tym samym `index.html` w roli
-  osadzonej `?embed=view#view-sN`; szerokość min(375 px, dostępna); wysokość według treści, bez wewnętrznego przewijania.
+- Widok mobile: w każdej `.frame` ekranu (bez zagnieżdżonych) osobny element `iframe[data-proto-view="mobile"]` (iframe
+  widoku) z tym samym `index.html` w roli osadzonej `?embed=view#view-sN`, dla drugiej i dalszych ramek `#view-sN~k` (k od 2,
+  kolejność dokumentu); iframe pokazuje tylko swoją ramkę, a jego tytuł przy kilku ramkach kończy się „(ramka k z n)”.
+  Pinezka całego ekranu jest w iframe pierwszej ramki. Szerokość min(375 px, dostępna); wysokość według treści, bez wewnętrznego przewijania.
   Treść ramki na stronie jest wtedy ukryta (`display: none`); iframe stoi w kontenerze `.anno-view-host`, a ramka
   ekranu ma atrybut `data-proto-view-on="mobile"` (w desktop atrybutu nie ma). Dokument iframe widoku ma na `<html>` te same klasy stanu co
   strona (`proto-hotspots`, `proto-pins-hidden`, `proto-presentation`) i ten sam `data-theme`; pinezki wątków mobile są
@@ -154,7 +156,7 @@ Uzupełnienia (widok makiety desktop / mobile, V-01 do V-22; spec zadania (poza 
 - Makieta z `min-height: 100vh` dostaje w iframe widoku wysokość początkową ramki; wysokości zależnej od okna w makiecie
   mobile należy unikać.
 - Komunikat iframe widoku: gdy iframe nie zgłosi gotowości w 5 s od rozpoczęcia ładowania, w ramce jest tekst
-  „Nie udało się wczytać widoku mobile” i przycisk „Spróbuj ponownie”; w konsoli strony jeden wpis błędu z id ekranu.
+  „Nie udało się wczytać widoku mobile” i przycisk „Spróbuj ponownie”; w konsoli strony jeden wpis błędu z id ekranu na każdy iframe, który się nie wczytał.
 - Panel: na karcie wątku plakietka `[data-proto-view-badge]` z tekstem „Desktop” albo „Mobile”; w panelu grupa
   `role="group"` `aria-label="Widok wątków"` z przyciskami „Wszystkie”, „Desktop”, „Mobile” (`aria-pressed`, start
   „Wszystkie”), łączona z filtrami statusu iloczynem; liczniki filtrów statusu liczą wątki po filtrze widoku.

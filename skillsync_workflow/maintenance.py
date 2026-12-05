@@ -8,7 +8,7 @@ import tempfile
 import uuid
 import yaml
 from .common import (_name, add_project_arguments, changed_files, emit, layer_file,
-                     matches, read_yaml, resolve_profile_skills, strings, workflow_config)
+                     load_yaml, matches, read_yaml, resolve_profile_skills, strings, workflow_config)
 from .project_context import load_layer_project
 from .pathfmt import posix
 from .quality import _locks, plan_validation, run_validation
@@ -58,7 +58,7 @@ def profiles(root, manifest, library):
         text = path.read_text(encoding='utf-8')
         if not text.startswith('---\n') or len(text.split('---', 2)) != 3:
             raise ValueError('Skill requires YAML frontmatter: ' + name)
-        metadata = yaml.safe_load(text.split('---', 2)[1])
+        metadata = load_yaml(text.split('---', 2)[1])
         description = metadata.get('description') if isinstance(metadata, dict) else None
         if not isinstance(description, str) or not description.strip():
             raise ValueError('Skill requires description: ' + name)

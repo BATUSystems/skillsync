@@ -34,10 +34,12 @@ import yaml
 from .secret_words import mask_url_userinfo, secret_query_name
 from .fsutil import isabs, rmtree_force
 from . import machine_config, tools_check, tools_index, winacl
+from .common import load_yaml
 from .machine_config import LayerError, add_layer_argument  # noqa: F401 (the same objects under their old names)
 from .pathfmt import posix
 
-# `common` is imported inside functions only (the convention of this module); `common` itself does not import `layers`.
+# From `common` only `load_yaml` is imported at the top, the rest inside functions (the convention of this module); `common` itself does not
+# import `layers`.
 
 SCHEMA = 1
 LAYER_SCHEMA = 1
@@ -391,7 +393,7 @@ def read_layer_yaml(root):
     if not path.is_file():
         return None, None
     try:
-        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+        data = load_yaml(path.read_text(encoding='utf-8'))
         return parse_layer_yaml(data, str(path)), None
     except LayerError as exc:
         return None, str(exc)
@@ -731,7 +733,7 @@ def load_machine_config(path=None):
     if text is None:
         return parse_machine_config({}, path, exists=False)
     try:
-        raw = yaml.safe_load(text)
+        raw = load_yaml(text)
     except Exception as exc:   # also ValueError, KeyError… of a bad tag or date, with the value in the message: type only
         raise LayerError(f'Machine config is not valid YAML: {path} ({type(exc).__name__})') from None
     return parse_machine_config(raw, path, exists=True)
@@ -1291,7 +1293,7 @@ def layer_links(layer):
 def _manifest_name(project):
     path = Path(project) / '.github' / '.skillsync.yaml'
     try:
-        data = yaml.safe_load(path.read_text(encoding='utf-8')) if path.is_file() else None
+        data = load_yaml(path.read_text(encoding='utf-8')) if path.is_file() else None
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return None
     name = (data or {}).get('project', {}).get('name') if isinstance(data, dict) and isinstance(data.get('project', {}), dict) else None
@@ -1654,7 +1656,7 @@ class MergeResult:
 
 def _load_mapping(path, layer_id):
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+        data = load_yaml(Path(path).read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         raise LayerError(f'Layer {layer_id}: {path} is unreadable ({type(exc).__name__})', 'merge-invalid') from None
     if data is None:
@@ -2356,7 +2358,7 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
             identity = None  # already reported: `layer-yaml-invalid` or `symlink-in-layer`
         if identity is not None:
             try:
-                data = yaml.safe_load(identity.read_text(encoding='utf-8'))
+                data = load_yaml(identity.read_text(encoding='utf-8'))
                 if isinstance(data, dict) and data.get('layer') != layer.id:
                     findings.append(_finding('identity-layer-mismatch', 'warning',
                                              f'{identity.name} of layer {layer.id} declares another layer', layer.id))
@@ -2525,7 +2527,7 @@ def text_append_feedback_target(text, entry):
 def text_set_feedback_target(text, entry):
     """Add the `feedback_targets` entry of a layer by appending; None (a rewrite of the YAML, a backup is kept) when the layer already has one."""
     try:
-        data = yaml.safe_load(text) if text.strip() else {}
+        data = load_yaml(text) if text.strip() else {}
     except Exception:
         return None
     items = data.get('feedback_targets') if isinstance(data, dict) else None
@@ -2692,7 +2694,7 @@ def _inline_comment(rest):
     A `#` inside a quoted value is not a comment: the part before the comment has to be valid YAML on its own."""
     for match in re.finditer(r'[ \t]+#', rest):
         try:
-            yaml.safe_load(rest[:match.start()])
+            load_yaml(rest[:match.start()])
         except Exception:
             continue
         return rest[match.start():]
@@ -2705,7 +2707,7 @@ def text_set_top_key(text, key, value):
     uncertain (a BOM, a quoted key, `key :`, a flow document, a repeated key, a comment inside the old value that cannot
     be carried over: after an alias or on a later line of the value): the caller rewrites the file."""
     try:
-        data = (yaml.safe_load(text) if text.strip() else {}) or {}
+        data = (load_yaml(text) if text.strip() else {}) or {}
     except Exception:
         return None
     if not isinstance(data, dict) or isinstance(value, (dict, list)):
@@ -2727,7 +2729,7 @@ def text_set_top_key(text, key, value):
     comment = _inline_comment(rest)
     if not comment and re.search(r'[ \t]#', rest):
         try:
-            yaml.safe_load(rest)        # valid alone: the `#` is a part of a quoted value
+            load_yaml(rest)        # valid alone: the `#` is a part of a quoted value
         except Exception:
             return None                 # e.g. `*alias # c`: a comment would be lost without a word
     value_start = rest[:len(rest) - len(comment)].strip()
@@ -2875,7 +2877,7 @@ def _edit_text(original, operations, label):
     YAML is rewritten with `yaml.safe_dump` (comments lost; the caller keeps a backup)."""
     text = original or ''
     try:
-        data = yaml.safe_load(text) if text.strip() else None
+        data = load_yaml(text) if text.strip() else None
     except Exception as exc:
         raise LayerError(f'{label} is not valid YAML ({type(exc).__name__})') from None
     if data is None:
@@ -2895,7 +2897,7 @@ def _edit_text(original, operations, label):
                 text = updated
     if not rewritten:
         try:
-            rewritten = yaml.safe_load(text) != expected
+            rewritten = load_yaml(text) != expected
         except Exception:
             rewritten = True
     if rewritten:
@@ -3617,7 +3619,7 @@ def _legacy_repo_dirs(discover_paths, depth=_LEGACY_SEARCH_DEPTH):
 def _identity_layer(path):
     """`layer` declared by an identity file (`{schema, layer, terms}` or `{schema, layer, empty}`), else None."""
     try:
-        data = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+        data = load_yaml(Path(path).read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return None
     if isinstance(data, dict) and ('terms' in data or 'empty' in data) and isinstance(data.get('layer'), str):
@@ -4041,7 +4043,7 @@ def migrate_config(*, sources=(), kinds=(), matches=(), apply=False):
         raise LayerError(f'Missing machine config: {path}; nothing to migrate (pass --layer-source core=PATH to '
                          'create one)', 'missing-config')
     try:
-        raw = (yaml.safe_load(text) if text and text.strip() else {}) or {}
+        raw = (load_yaml(text) if text and text.strip() else {}) or {}
     except Exception as exc:
         raise LayerError(f'Machine config is not valid YAML: {path} ({type(exc).__name__})') from None
     if not isinstance(raw, dict):
@@ -4329,7 +4331,7 @@ def migrate_manifests(projects=(), *, apply=False):
     text = read_config_text()
     if text and text.strip():
         try:
-            raw = yaml.safe_load(text) or {}
+            raw = load_yaml(text) or {}
         except Exception as exc:
             raise LayerError(f'Machine config is not valid YAML ({type(exc).__name__})') from None
     if not isinstance(raw, dict):
@@ -4346,7 +4348,7 @@ def migrate_manifests(projects=(), *, apply=False):
     for manifest in manifests:
         try:
             original = manifest.read_text(encoding='utf-8')
-            data = yaml.safe_load(original)
+            data = load_yaml(original)
         except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
             warnings.append(f'{manifest}: unreadable ({type(exc).__name__}); skipped')
             continue

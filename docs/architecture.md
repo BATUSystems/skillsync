@@ -11,7 +11,7 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/` | pakiet generatora: polecenia (`cli.py`: synchronizacja `link`, `instructions`, `push`, `pull`, `watch`, warstwy `layers`, strażnik `leakcheck`, `leakguard`) i komendy workflow (`doctor`, `route`, `validate`, `smart-test`, `checkpoint`, `prototype` i inne); punkt wejścia pakietu `skillsync` i `python -m skillsync_workflow` |
 | `skillsync` | wrapper w korzeniu repo: uruchamia pakiet z checkoutu |
 | `skillsync_workflow/selfcmd.py` | `self_argv()`: polecenie, którym Skillsync wywołuje sam siebie w zapisywanych artefaktach (`[python, <checkout>/skillsync]` albo `[python, -P, -m, skillsync_workflow]`) |
-| `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`) |
+| `skillsync_workflow/common.py` | jądro: wspólne narzędzia (manifest, `expand_project_skills`, `resolve_profile_skills`, `redact`, `require_layerset`); `load_yaml` to czytnik YAML jądra: bierze libyaml dla tekstu (bytes czyta czysty loader), gdy PyYAML go ma, tekst nie ma konstrukcji czytanych przez libyaml inaczej i szacunek głębokości mieści się w `YAML_C_DEPTH_LIMIT`; po błędzie libyaml czyta go czysty loader (wynik i błędy jak z `yaml.safe_load`, poza zagnieżdżeniem około 490–1000, gdzie libyaml zwraca wartość zamiast `RecursionError`) |
 | `skillsync_workflow/machine_config.py` | jądro: ścieżka configu maszyny (`config_path`, strażnik `SKILLSYNC_FORBID_REAL_CONFIG`), `LayerError` i wspólna flaga `--layer` (`add_layer_argument`); tylko biblioteka standardowa |
 | `skillsync_workflow/locks.py` | jądro: `FileLock`, `retry_transient`, `LockTimeout`, `LockUnavailable`, `PrototypeServerError`; tylko biblioteka standardowa, składnia Pythona 3.8; źródło bloku, który serwer prototypów ma w kopii samodzielnej ([development](development.md#blok-generowany-blokad)) |
 | `skillsync_workflow/checkpoint_log.py` | jądro: czytniki dziennika `checkpoints.md` (wpisy, niewczytane linie, id kroków); używają ich `test-run` i Kokpit |
@@ -264,7 +264,7 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
 - Odmowa `prototype accept … --chat` dla podumysła (akceptacja słowem) nie ma argumentu ani klucza manifestu: działa w każdym wpisie
   `guard-commands.py`, przed resztą haka i także przy wszystkich przełącznikach `off` (wtedy hak czyta wejście, zamiast od razu kończyć).
   Granice rozpoznawania: [security](security.md#akceptacja-prototypu-słowem).
-- `session-context.py` wstrzykuje do kontekstu do 2000 znaków (projekt, `delivery.mode`, plan z `skillsync status`,
+- `session-context.py` wstrzykuje do kontekstu do 2000 znaków (projekt, `delivery.mode`, plan z `skillsync status --open-plan --json`; ze starszym CLI, który odrzuca opcję (kod 2, pusty stdout), pełny `skillsync status --json` w pozostałym budżecie,
   liczba ostrzeżeń `subagent-report`, jedna linia, gdy `status` zgłasza niezlinkowane skille claude: `linkage_status` w `skillsync_workflow/linkage.py`,
   ta sama funkcja zasila zbiorczy błąd `doctor`, pola `route` i `status` oraz wiersz na stderr; hak instaluje `link`, więc świeży klon go nie ma). Limit czasu CLI: 2 s (cały hak: 3 s). Bez wyniku nie ma sekcji planu, a jedna linia to mówi (`did not finish in time` albo `failed`) i każe uruchomić `skillsync status`; limit znaków tej linii nie usuwa. Bez `--cli` hak nic o planie nie mówi.
 - `guard-generated.py` rozpoznaje pliki generowane tylko jawnymi regułami (wzorce `.claude/agents|skills`, `.agents`,

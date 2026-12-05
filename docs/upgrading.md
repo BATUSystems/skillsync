@@ -34,7 +34,7 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.6.0 → 2.7.0
 
-Zmiany niezgodne dotyczą strony statusu (sesje, hasła, kontrakt dla hostów) i dwóch importów z rdzenia. Przeczytaj sekcję
+Zmiany niezgodne dotyczą Kokpitu (sesje, hasła, kontrakt dla hostów) i dwóch importów z rdzenia. Przeczytaj sekcję
 **Breaking** w `CHANGELOG.md`, potem wykonaj:
 
 1. **Zatrzymaj procesy na starym kodzie:** na Linuksie `skillsync-ctl stop` (w checkoucie repo), a serwery
@@ -60,7 +60,7 @@ zmiany najpierw ustawia je na Kokpicie albo przez `skillsync prototype user pass
 [security](security.md#hasło-approver-na-originie-makiet-przyjęte-ryzyko). Po cofnięciu aktualizacji zmień hasła kont `approver`, które wpisywano na makietach, i zakończ ich sesje
 (`skillsync prototype user logout <projekt> <e-mail>`).
 
-### Sesje strony statusu nie wygasają
+### Sesje Kokpitu nie wygasają
 
 Sesja `dashboard serve`, także konta z rolą `approver`, nie kończy się już z czasem ani z bezczynności i przeżywa restart
 serwera. `prototype serve` i `dashboard serve --single-origin` mają limity jak dotąd. Sesję kończy wylogowanie, zmiana
@@ -71,15 +71,15 @@ skillsync prototype user logout <projekt> <e-mail>
 ```
 
 Jeśli strona słucha poza loopback albo z komputera korzystają inne osoby, przeczytaj przed aktualizacją przyjęte ryzyko:
-[security](security.md#trwałe-sesje-strony-statusu).
+[security](security.md#trwałe-sesje-kokpitu).
 
 ### Hasło może mieć jeden znak
 
-Nowe hasło musi być niepuste, także na koncie z rolą `approver` (było co najmniej 10 i 14 znaków). Dotyczy to strony
-statusu, `prototype serve` i `skillsync prototype user`, bo plik kont jest wspólny. Istniejące hasła
+Nowe hasło musi być niepuste, także na koncie z rolą `approver` (było co najmniej 10 i 14 znaków). Dotyczy to Kokpitu,
+`prototype serve` i `skillsync prototype user`, bo plik kont jest wspólny. Istniejące hasła
 działają bez zmian. O siłę hasła dba teraz właściciel konta.
 
-### Hosty strony statusu
+### Hosty Kokpitu
 
 Dotyczy tylko programów, które kopiują assety skilla `dashboard` albo stylują renderer własnym CSS:
 

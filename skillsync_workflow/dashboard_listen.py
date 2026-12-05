@@ -9,9 +9,8 @@ NARROW: a non-loopback bind there is refused (BLOCKED, `doctor` error); widening
 """
 import ipaddress
 
-import yaml
-
 from . import dashboard_worktrees, layers
+from .common import load_yaml
 
 KNOWN_KEYS = ('local_only', 'read_bind', 'approve_bind', 'worktrees')
 WORKTREE_KEYS = ('exclude', 'inactive_days', 'mode')
@@ -123,7 +122,7 @@ def machine_section():
     except (OSError, UnicodeError):
         raise ValueError(f'machine config {path}: cannot be read; fix it or the dashboard: setting is unknown') from None
     try:
-        data = yaml.safe_load(text)
+        data = load_yaml(text)
     except Exception:   # also ValueError, KeyError… of a bad tag or date, with the value in the message
         raise ValueError(f'machine config {path}: not valid YAML; fix it or the dashboard: setting is unknown') from None
     if data is None:

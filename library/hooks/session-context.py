@@ -2,14 +2,15 @@
 """SessionStart hook: puts a short state of the project into the context of the session (startup, resume, clear, compact).
 
 The text (at most 2000 characters) holds: the project name, `delivery.mode` from .github/.skillsync.yaml, the open plan from
-`skillsync status --json` (title as quoted data, `status`, done/all steps, `needsHuman`), the reminder to run `skillsync route`,
+`skillsync status --open-plan --json` (title as quoted data, `status`, done/all steps, `needsHuman`), the reminder to run `skillsync route`,
 after `source=compact` the reminder to read the plan and the last checkpoint, the number of `subagent-report` warnings of the last 14 days
 from .skillsync/hook-events.jsonl, and ONE line when `status` reports skills of the manifest that are not linked for claude (with `skillsync link <root>`;
 the line drops together with the warnings). Over the limit the parts drop in this order: warnings (and the link line), needsHuman, step counters, the compact reminder;
 the project name and the `route` reminder stay; the text is never cut in the middle of a word.
 
 Usage (set by `skillsync link`): session-context.py [--cli '<JSON list: argv of skillsync>']; stdin = the hook JSON (read as UTF-8).
-The CLI is run as argv + ['status', '--json'] in the project root with a limit of 2 s. No result = no plan section, and one line says so
+The CLI is run as argv + ['status', '--open-plan', '--json'] in the project root with a limit of 2 s. An older CLI that refuses the option (exit 2,
+nothing on stdout) is asked again with ['status', '--json'] in what is left of the time of the hook. No result = no plan section, and one line says so
 (`status` did not finish in time, or it failed), so that the missing plan is not read as "no open plan"; this line is never dropped. Without `--cli` nothing is said.
 Nothing from `status` is copied except the project name, plan title, status and counters, needsHuman and the two numbers of `linkage.hosts.claude`
 (checked as integers; no `root`, no other paths, no `findings`). Standalone, standard library only, no network, writes nothing. Every error ends with an empty result and exit 0 (fail-open).
@@ -34,7 +35,7 @@ RESERVE = 0.3
 EVENT_DAYS = 14
 EVENT_LINES = 500
 EVENT_TAIL_BYTES = 512 * 1024
-CLOSED = {'done', 'closed', 'abandoned', 'cancelled', 'canceled', 'superseded', 'rejected', 'implemented'}
+CLOSED = {'done', 'archived', 'closed', 'abandoned', 'cancelled', 'canceled', 'superseded', 'rejected', 'implemented'}
 TIMED_OUT = 'did not finish in time'
 FAILED = 'failed'
 
@@ -103,22 +104,30 @@ def parse_manifest(root):
     return project, mode
 
 
-def run_status(cli, root, timeout=CLI_TIMEOUT):
-    """`(status, None)`, or `(None, TIMED_OUT | FAILED)` when the CLI gave no usable answer."""
+def run_status(cli, root, timeout=CLI_TIMEOUT, budget=None):
+    """`(status, None)`, or `(None, TIMED_OUT | FAILED)` when the CLI gave no usable answer. `status --open-plan` is asked; only a CLI that
+    refuses the option (exit 2 with nothing on stdout) is asked for the full `status`. `timeout` limits one call, `budget` both (default: `timeout`)."""
     if not (isinstance(cli, list) and cli and all(isinstance(item, str) and item for item in cli)):
         return None, FAILED
-    if timeout <= 0.1:
-        return None, TIMED_OUT
-    try:
-        done = subprocess.run(cli + ['status', '--json'], capture_output=True, timeout=timeout, cwd=root, stdin=subprocess.DEVNULL)
-        if done.returncode != 0:
+    started = time.monotonic()
+    budget = timeout if budget is None else budget
+    for options in (['--open-plan', '--json'], ['--json']):
+        limit = min(timeout, budget - (time.monotonic() - started))
+        if limit <= 0.1:
+            return None, TIMED_OUT
+        try:
+            done = subprocess.run(cli + ['status'] + options, capture_output=True, timeout=limit, cwd=root, stdin=subprocess.DEVNULL)
+            if done.returncode == 2 and not done.stdout.strip() and '--open-plan' in options:
+                continue
+            if done.returncode != 0:
+                return None, FAILED
+            data = json.loads(done.stdout.decode('utf-8', 'replace'))
+        except subprocess.TimeoutExpired:
+            return None, TIMED_OUT
+        except (OSError, subprocess.SubprocessError, ValueError):
             return None, FAILED
-        data = json.loads(done.stdout.decode('utf-8', 'replace'))
-    except subprocess.TimeoutExpired:
-        return None, TIMED_OUT
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None, FAILED
-    return (data, None) if isinstance(data, dict) else (None, FAILED)
+        return (data, None) if isinstance(data, dict) else (None, FAILED)
+    return None, FAILED
 
 
 def open_plan(status):
@@ -266,7 +275,7 @@ def main():
         except ValueError:
             cli_argv = None
         left = TOTAL_BUDGET - (time.monotonic() - started) - RESERVE
-        status, problem = run_status(cli_argv, root, min(CLI_TIMEOUT, left))
+        status, problem = run_status(cli_argv, root, CLI_TIMEOUT, left)
     manifest_project, mode = parse_manifest(root)
     name = None
     if status and isinstance(status.get('project'), str) and status['project'].strip():

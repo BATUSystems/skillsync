@@ -287,8 +287,8 @@ queries makiety, jak na telefonie).
   strony każdy ekran pokazuje Desktop; wybór nie jest zapamiętywany między wizytami. Pasek i menu „⋯” nie mają
   grupy „Widok”. Ekran bez ramki nie ma przełącznika i zawsze
   pokazuje Desktop.
-- W widoku Mobile ramka ekranu zawiera iframe o szerokości 375 px (albo mniejszej, gdy okno jest węższe). Wysokość
-  ramki zależy od treści. Pasek, opis ekranu i notatki zostają szerokie.
+- W widoku Mobile każda ramka ekranu (ekran może mieć ich kilka) zawiera własny iframe o szerokości 375 px (albo mniejszej,
+  gdy okno jest węższe). Wysokość ramki zależy od treści. Pasek, opis ekranu i notatki zostają szerokie.
 - Komentarz zapisuje widok, w którym powstał, także komentarz do całego ekranu. Komentarz bez tego znacznika jest
   desktopowy. Pinezka jest widoczna tylko w swoim widoku.
 - Akceptacja ekranu jest jedna dla obu widoków; przełączanie nie zmienia jej stanu.
