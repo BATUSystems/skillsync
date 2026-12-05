@@ -14,6 +14,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Added
 
+- **`test-run --manifest <file>`**: `test-run` (also with `--import`) takes the project manifest from outside the repository, as `checkpoint` does. Before, a project without `.github/.skillsync.yaml` ended with `BLOCKED: Missing manifest`.
+- **`checkpoint` warns `tests-gate-not-applied`** when a `PASS` is recorded in a run that no readable plan in `docs/plans` names: the gate of the `[T]` steps checks nothing there and used to say nothing. A warning only; the exit code and the stored record are unchanged. Runs without a plan get the line at every `PASS`.
 - For developers: an optional native module scaffold in `rust/` (`skillsync_native`, PyO3, abi3 from Python 3.11, empty) and a
   `rust-wheel` workflow that builds and imports its wheel on Linux, Windows and macOS. Nothing is published, the check is not
   required, and `skillsync` does not use the module; installing and running it does not change.

@@ -58,6 +58,7 @@ VERDICTS = [
     # wrappers and opaque wrappers
     ('timeout 600 python3 -m unittest discover', 'wide'), ('env X=1 pytest', 'wide'), ('nice -n 10 pytest tests/test_a.py', 'point'),
     ('skillsync test-run . -- python3 -m unittest discover', 'wrapper'), ('skillsync test-run . --step F1.1 -- dotnet test', 'wrapper'),
+    ('skillsync test-run . --manifest /tmp/m.yaml --step F1.1 -- python3 -m unittest discover', 'wrapper'),
     ('skillsync validate . --run r1', 'wrapper'), ('skillsync smart-test . --run r1', 'wrapper'),
     ('flock /run/user/1000/heavy-run.lock systemd-run --user --scope python3 -m unittest discover', 'wrapper'),
     ('systemd-run --user --scope pytest', 'wrapper'),

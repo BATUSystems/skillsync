@@ -82,7 +82,7 @@ Rekord zapisuje orkiestrator, nie równolegle, po każdym wyniku kroku, także `
 Zapis samych `PASS` daje fałszywe „czysto”: narzędzie nie wykryje porażki bez rekordu.
 Checkpoint niewykonalny (brak CLI albo manifestu): `NOT_RUN` w „Wyniku” z powodem; w dispatch `REPORT BLOCKED`.
 
-Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` przyjmuje `--manifest <plik>`, a `test-run` i `dashboard metrics` nie mają tej opcji i kończą się `BLOCKED`. Testy kroku uruchom wtedy bezpośrednio, z logiem jako dowodem (krok `[T]` zamyka `checkpoint --no-tests <powód>`), szacunki zapisz w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md` (`checkpoint --note` przy rekordzie kroku).
+Projekt bez `.github/.skillsync.yaml` w katalogu pracy: `checkpoint` i `test-run` przyjmują `--manifest <plik>`, a `dashboard metrics` nie ma tej opcji i kończy się `BLOCKED`. Szacunki zapisz wtedy w „Wyniku” jako `NOT_RUN` z powodem, a odstępstwo dopisz do `checkpoints.md` (`checkpoint --note` przy rekordzie kroku).
 
 ## Pętla samodoskonalenia (przy zamknięciu, obowiązkowe)
 
