@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+import hashlib
 import itertools
 import json
 import os
@@ -23,7 +24,7 @@ import time
 import yaml
 
 from . import __version__
-from .common import add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
+from .common import _environment_secrets, add_project_arguments, cut_whole, decode_text, file_lines, plan_section, read_project, redact
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -910,11 +911,58 @@ def resolve_milestone_doc(root, rel):
     return target
 
 
+_RESOLVE_CACHE: dict = {}
+_REPARSE_ATTRIBUTE = 0x400   # FILE_ATTRIBUTE_REPARSE_POINT: a junction or another reparse point on Windows
+
+
+def _doc_chain(root_text, rel):
+    """`(stamps, literal path)` of every entry from the filesystem anchor down to `rel` under `root_text`, read with `lstat` only; None when
+    the answer for that path must not be kept: an entry that is a link or a reparse point, a missing one, a last one that is not a regular
+    file, a file system without file identities, or a directory from the root down that changed less than `DOC_SETTLE_NS` ago.
+    Entries above the root are part of it: one of them replaced by a link to the same directory changes the spelling of a fresh answer.
+    The times of the directories from the root down are part of it: a rename that changes only the case of a name keeps every identity,
+    and on Windows a fresh answer follows the new case (and the allowlist may refuse it)."""
+    now = time.time_ns()
+    base = Path(root_text)
+    names = [*base.parts[1:], *rel.split('/')]
+    root_at, current, stamps = len(base.parts) - 1, base.anchor, []
+    for index in range(len(names) + 1):
+        if index:
+            current = os.path.join(current, names[index - 1])
+        try:
+            info = os.lstat(current)
+        except (OSError, ValueError):
+            return None
+        mode, last = info.st_mode, index == len(names)
+        if (stat.S_ISLNK(mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_ATTRIBUTE or not info.st_ino
+                or not (stat.S_ISREG(mode) if last else stat.S_ISDIR(mode))):
+            return None
+        if last or index < root_at:
+            stamps.append((info.st_dev, info.st_ino))
+            continue
+        if now - max(info.st_mtime_ns, info.st_ctime_ns) < DOC_SETTLE_NS:
+            return None
+        stamps.append((info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(stamps), current
+
+
 def resolve_doc(root, rel):
-    """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside."""
+    """An allowlisted `*.md` file under the project; resists `..`, absolute paths and symlinks leading outside.
+
+    An answer is kept per (root, rel) and given again only while `_doc_chain` reads the same: the root is spelled as its own real path, no
+    entry on the way is a link, and every entry is the one seen then. Anything else, and every refusal, is resolved at each call."""
     if not rel or not is_allowed_rel(rel):
         return None
+    key = (str(Path(root)), rel)
+    with _PLAN_CACHE_LOCK:
+        hit = _RESOLVE_CACHE.get(key)
+    if hit is not None:
+        chain = _doc_chain(*key)
+        if chain is not None and chain[0] == hit[0]:
+            return hit[1]
     root_real = Path(root).resolve()
+    # read BEFORE the resolution: a change during it leaves the stamps of the old state, so the next call resolves again
+    chain = _doc_chain(*key) if str(root_real) == key[0] else None
     try:
         target = (root_real / rel).resolve(strict=True)
     except (OSError, RuntimeError):
@@ -922,6 +970,8 @@ def resolve_doc(root, rel):
     real_rel = _posix_rel(root_real, target)
     if real_rel is None or not is_allowed_rel(real_rel) or not target.is_file():
         return None
+    if chain is not None and str(target) == chain[1]:
+        _cache_put(_RESOLVE_CACHE, key, (chain[0], target), DOC_CACHE_MAX)
     return target
 
 
@@ -952,27 +1002,38 @@ _RECORD_CACHE: dict = {}
 _PLAN_CACHE_LOCK = threading.Lock()
 
 
-def _cache_put(cache, key, value):
+def _cache_put(cache, key, value, limit=None):
     """Store under the lock of `_PLAN_CACHE_LOCK`; a full cache drops its oldest quarter (insertion order) so a large project does not thrash."""
+    limit = limit or PLAN_CACHE_MAX
     with _PLAN_CACHE_LOCK:
-        if key not in cache and len(cache) >= PLAN_CACHE_MAX:
-            for old in list(itertools.islice(cache, max(1, PLAN_CACHE_MAX // 4))):
+        if key not in cache and len(cache) >= limit:
+            for old in list(itertools.islice(cache, max(1, limit // 4))):
                 del cache[old]
         cache[key] = value
 
 
-def _plan_content(path):
-    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per (path, mtime_ns, size): `build_status` runs on
-    every change of the project and on every poll, and a plan is read whole to count its steps. None when unreadable.
+def _kept_stamp(stamp, now, info, mark=None):
+    """The stamp to keep with a parsed file: `stamp` for a settled one (`DOC_SETTLE_NS`, the age at `now`, taken BEFORE `stat`) read with the
+    secrets of `mark` still there, else None. An entry with None is never a hit; its content stays for `Board.waiting_signature`."""
+    settled = now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS
+    return stamp if settled and (mark is None or _secrets_mark() == mark) else None
+
+
+def _plan_content(path, mark=None):
+    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per key of `_doc_content` (path, `_doc_stamp`,
+    environment secrets `mark`; a file written a moment ago is parsed at every call): `build_status` runs on every change of the project and
+    on every poll, and a plan is read whole to count its steps. None when unreadable.
     `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
     (`dashboard_http.waiting_signature` reads the spec at index 2).
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
     call."""
+    now = time.time_ns()
     try:
-        info = path.stat()
+        info = os.stat(path)
     except OSError:
         return None
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    mark = _secrets_mark() if mark is None else mark
+    key, stamp = str(path), (_doc_stamp(info), mark)
     with _PLAN_CACHE_LOCK:
         hit = _PLAN_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -988,7 +1049,7 @@ def _plan_content(path):
         steps = []
     content = (title, doc_status(text)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
                bool(steps) and all(step['done'] for step in steps), _milestone_line(text))
-    _cache_put(_PLAN_CACHE, key, (stamp, content))
+    _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content))
     return content
 
 
@@ -1006,11 +1067,12 @@ def _milestone_line(text):
 
 def list_plans(root):
     plans, listed = [], None   # `listed`: `record_files`, one listing a call and only when an incomplete open plan asks
+    mark = _secrets_mark()
     for path in sorted((root / 'docs/plans').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
             continue
-        content = _plan_content(path)
+        content = _plan_content(path, mark)
         if content is None:
             continue
         title, status, spec, run, complete, milestone = content
@@ -1038,25 +1100,27 @@ def list_plans(root):
 
 
 def list_specs(root):
-    specs = []
+    specs, mark = [], _secrets_mark()
     for path in sorted((root / 'docs/specs').glob('*.md')):
         rel = _posix_rel(root, path)
         if rel is None or resolve_doc(root, rel) is None:
             continue
-        header = _spec_header(path)
+        header = _spec_header(path, mark)
         if header is None:
             continue
         specs.append({'path': rel, 'title': header[0] or path.stem, 'status': header[1], 'mtime': _mtime(path) or 0})
     return specs
 
 
-def _spec_header(path):
-    """(title, status) of a spec header, parsed once per (path, mtime_ns, size) like `_plan_content`; None when unreadable."""
+def _spec_header(path, mark=None):
+    """(title, status) of a spec header, parsed once per key like `_plan_content`; None when unreadable."""
+    now = time.time_ns()
     try:
-        info = path.stat()
+        info = os.stat(path)
     except OSError:
         return None
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    mark = _secrets_mark() if mark is None else mark
+    key, stamp = str(path), (_doc_stamp(info), mark)
     with _PLAN_CACHE_LOCK:
         hit = _SPEC_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -1066,7 +1130,7 @@ def _spec_header(path):
     except OSError:
         return None
     header = (parse_header(text)[0], doc_status(text)[0])
-    _cache_put(_SPEC_CACHE, key, (stamp, header))
+    _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header))
     return header
 
 
@@ -1149,16 +1213,18 @@ def record_files(root):
 
 
 def _record_file(path):
-    """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, mtime_ns, size) and closed at
-    once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink, anything but a regular file, a file over the
-    limit, a damaged file and a benchmark file give {}; a record without a usable `recorded_at` is left out."""
+    """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, `_doc_stamp`; a file written a
+    moment ago at every call) and closed at once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink,
+    anything but a regular file, a file over the limit, a damaged file and a benchmark file give {}; a record without a usable
+    `recorded_at` is left out."""
+    now = time.time_ns()
     try:
         info = path.lstat()
     except OSError:
         return {}
     if not stat.S_ISREG(info.st_mode):
         return {}
-    key, stamp = str(path), (info.st_mtime_ns, info.st_size)
+    key, stamp = str(path), _doc_stamp(info)
     with _PLAN_CACHE_LOCK:
         hit = _RECORD_CACHE.get(key)
     if hit is not None and hit[0] == stamp:
@@ -1178,7 +1244,7 @@ def _record_file(path):
         return {}   # not cached: a file that cannot be read now is read again at the next call
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
         found = {}
-    _cache_put(_RECORD_CACHE, key, (stamp, found))
+    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, info), found))
     return found
 
 
@@ -2647,25 +2713,66 @@ def waiting_items(run, spec, plan, slug, writing=None, expert=None, lang='pl'):
     return items
 
 
-def doc_item(root, rel, resolve=None):
-    path = (resolve or resolve_doc)(root, rel)
-    if not path:
+DOC_CACHE_MAX = 16384   # one small entry per document file; above 16 tabs x ~300 documents, so a full server does not thrash
+DOC_SETTLE_NS = 2_000_000_000   # a file written less than this ago is not kept: a second write in the same timestamp tick leaves `stat` unchanged
+_DOC_CACHE: dict = {}
+
+
+def _secrets_mark():
+    """Digest of the environment secrets that `read_masked` masks with (in their order): a part of the key of `_doc_content`."""
+    return hashlib.sha256('\0'.join(_environment_secrets()).encode('utf-8', 'surrogatepass')).digest()
+
+
+def _doc_stamp(info):
+    return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
+
+
+def _doc_content(path, mark):
+    """`(mtime, title, status)` of a document header; None when unreadable. Title and status are read, masked and parsed once per
+    (path, device, inode, mtime_ns, ctime_ns, size, environment secrets, header limit). `stat` comes BEFORE the read, so a change during
+    the read leaves the key of the old file and is read again; the answer is kept only for a settled file (`DOC_SETTLE_NS`) and when the
+    secrets are the same after the read. The age is measured at a time taken BEFORE `stat`: a pause during the read never makes a file
+    settled. Only the immutable pair is kept; an exception keeps nothing."""
+    now = time.time_ns()
+    try:
+        info = os.stat(path)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
+    except OSError:
         return None
+    key, stamp = str(path), (_doc_stamp(info), mark, HEADER_BYTES)
+    with _PLAN_CACHE_LOCK:
+        hit = _DOC_CACHE.get(key)
+    if hit is not None and hit[0] == stamp:
+        return (info.st_mtime, *hit[1])
     try:
         text = read_masked(path, HEADER_BYTES)
     except OSError:
         return None
-    title, _ = parse_header(text)
-    return {'path': rel, 'title': title or path.stem, 'status': doc_status(text)[0], 'mtime': _iso(_mtime(path))}
+    content = (parse_header(text)[0], doc_status(text)[0])
+    if now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
+        _cache_put(_DOC_CACHE, key, (stamp, content), DOC_CACHE_MAX)
+    return (info.st_mtime, *content)
+
+
+def doc_item(root, rel, resolve=None, mark=None):
+    """The row of one document of the browser, or None. The path is resolved (allowlist, links) at every call; only the content of the
+    header is kept (`_doc_content`). `mark`: `_secrets_mark()` of the caller, read once for a whole list."""
+    path = (resolve or resolve_doc)(root, rel)
+    if not path:
+        return None
+    found = _doc_content(path, _secrets_mark() if mark is None else mark)
+    if found is None:
+        return None
+    mtime, title, status = found
+    return {'path': rel, 'title': title or path.stem, 'status': status, 'mtime': _iso(mtime)}
 
 
 def doc_groups(root, current, run_files, run_id, lang='pl'):
-    groups = []
-    task = [item for item in (doc_item(root, rel) for rel in current if rel) if item]
+    groups, mark = [], _secrets_mark()
+    task = [item for item in (doc_item(root, rel, mark=mark) for rel in current if rel) if item]
     if task:
         groups.append({'key': 'task', 'label': i18n.t(lang, 'srv.docs.task'), 'items': task})
     if run_files:
-        items = [item for item in (doc_item(root, rel) for rel in run_files) if item]
+        items = [item for item in (doc_item(root, rel, mark=mark) for rel in run_files) if item]
         if items:
             groups.append({'key': 'run', 'label': i18n.t(lang, 'srv.docs.run', id=run_id), 'items': items})
     for directory in DOC_DIRS:
@@ -2673,35 +2780,12 @@ def doc_groups(root, current, run_files, run_id, lang='pl'):
         for path in sorted((root / directory).glob('*.md'), key=lambda item: item.name, reverse=True):
             rel = _posix_rel(root, path)
             if rel and rel not in current:
-                item = doc_item(root, rel)
+                item = doc_item(root, rel, mark=mark)
                 if item:
                     items.append(item)
         if items:
             groups.append({'key': directory.split('/')[-1], 'label': i18n.t(lang, DOC_LABELS[directory]), 'items': items})
     return groups
-
-
-_MILESTONE_DOC_CACHE: dict = {}
-
-
-def _milestone_doc_item(root, rel):
-    """`doc_item`, kept per (real path, mtime_ns, size): a page with 200 milestone files does not read 200 headers at every request."""
-    path = resolve_milestone_doc(root, rel)
-    if not path:
-        return None
-    try:
-        info = path.stat()
-    except OSError:
-        return None
-    key = (str(path), rel)
-    with _PLAN_CACHE_LOCK:
-        hit = _MILESTONE_DOC_CACHE.get(key)
-    if hit is not None and hit[0] == (info.st_mtime_ns, info.st_size):
-        return dict(hit[1])
-    item = doc_item(root, rel, resolve_milestone_doc)
-    if item is not None:
-        _cache_put(_MILESTONE_DOC_CACHE, key, ((info.st_mtime_ns, info.st_size), dict(item)))
-    return item
 
 
 def milestone_group(root, fields, lang='pl'):
@@ -2719,7 +2803,8 @@ def milestone_group(root, fields, lang='pl'):
     except (OSError, ValueError):
         return None
     rels = [RELEASES_DOC] + [row.get('path') for row in rows if isinstance(row, dict) and isinstance(row.get('path'), str)]
-    items = [item for item in (_milestone_doc_item(Path(root), rel) for rel in dict.fromkeys(rels)) if item]
+    mark = _secrets_mark()
+    items = [item for item in (doc_item(Path(root), rel, resolve_milestone_doc, mark) for rel in dict.fromkeys(rels)) if item]
     items = [{**item, 'status': None} if item['path'] == RELEASES_DOC else item for item in items]
     return {'key': 'milestones', 'label': i18n.t(lang, 'srv.docs.milestones'), 'items': items} if items else None
 

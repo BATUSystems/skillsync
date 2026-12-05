@@ -819,7 +819,7 @@ class ApprovalTests(ProjectCase):
         st = self.states(self.PLAN2)
         self.assertEqual(st["spec"][0], "after")
         self.assertEqual(st["plan"][0], "running")
-        self.assertIn("koniec aktu II", st["plan"][1])
+        self.assertIn("koniec planowania", st["plan"][1])
         self.spec_act("draft (czeka na GO implement)", spec_status="approved")
         self.assertEqual(self.states(self.PLAN2)["plan"], ("waiting", None))
         self.spec_act("draft (czeka na GO implement)")
@@ -1110,7 +1110,7 @@ class DeliveryApprovalTests(ProjectCase):
 
 
 class DescriptionTests(ProjectCase):
-    """Dymki: każdy krok, akt i bramka ma statyczny opis w descriptions.json; ostrzeżenie pre-implement."""
+    """Opisy elementów: każdy krok, akt i bramka ma statyczny opis w descriptions.json; ostrzeżenie pre-implement."""
 
     def test_every_referenced_key_has_a_description(self) -> None:
         import re as _re
@@ -1118,9 +1118,9 @@ class DescriptionTests(ProjectCase):
         engine_src = (ROOT / "skillsync_workflow" / "dashboard.py").read_text(encoding="utf-8")
         server = set(_re.findall(r"key=['\"](\w+)['\"]", engine_src))
         js = (SKILL / "assets/dashboard-render.js").read_text(encoding="utf-8")  # widok (także szkielet strony) rysuje renderer
-        front = set(_re.findall(r'desc\("(\w+)"', js)) | set(_re.findall(r'"(gate_\w+|banner_\w+|closure|substep|phase)"', js))
+        front = set(_re.findall(r'about\("(\w+)"', js)) | set(_re.findall(r'"(gate_\w+|banner_\w+|closure|substep|phase)"', js))
         front = {k for k in front if not k.endswith("_")} | {"act_spec", "act_plan", "act_real"}
-        html = set(_re.findall(r'data-desc"?\s*[=:]\s*"(\w+)"', (SKILL / "assets/index.html").read_text(encoding="utf-8") + js))
+        html = set(_re.findall(r'data-about"?\s*[=:]\s*"(\w+)"', (SKILL / "assets/index.html").read_text(encoding="utf-8") + js))
         needed = server | front | html
         self.assertGreaterEqual(len(needed), 20)
         self.assertEqual(sorted(needed - set(descs)), [])
@@ -1865,7 +1865,7 @@ class AssetsRenderTests(unittest.TestCase):
         for text in ("d.blockingQuestions", "d.assumptions"):
             self.assertIn(text, self.js)
         for key in ("stage_readiness", "substeps_time"):
-            self.assertIn(f'desc("{key}"', self.js)
+            self.assertIn(f'about("{key}"', self.js)
         for cls in (".readiness.is-pass", ".readiness.is-blocked", ".readiness.is-none", ".substeps"):
             self.assertIn(cls, self.css)
         # assertions changed on purpose (CORE-QTAB): `.q-group` to teraz grupy zakładki „Pytania” (w akcie I jej nie ma: pilnuje tego test renderera)
@@ -2304,7 +2304,7 @@ class DescriptionsByLanguageTests(HttpCase):
             got = json.load(r)
         want = json.loads((DESCRIPTIONS.parent / "descriptions.en.json").read_text(encoding="utf-8"))
         self.assertEqual(got, want)
-        self.assertEqual(got["act_real"]["title"], "Act III · Implementation")
+        self.assertEqual(got["act_real"]["title"], "Implementation")
         self.assertNotEqual(got, json.loads(DESCRIPTIONS.read_text(encoding="utf-8")))
 
     def test_english_project_without_the_english_file_falls_back_to_polish(self) -> None:

@@ -21,9 +21,9 @@ TAIL = r"""
   const iso = (min) => new Date(base + min * 60000).toISOString();
   const run = (o) => Object.assign({ agent: 'a-1', role: 'reviewer', kind: 'review', profile: 'code', step: null, round: 1, startedAt: iso(-10), eta: null, etaFirst: null, etaIso: null, etaShifts: 0 }, o);
   const withAgents = (name, agents, mut) => { const d = clone(F[name]); d.agents = Object.assign({ running: [], recent: [], omitted: { running: 0, recent: 0 } }, agents); if (mut) mut(d); return d; };
-  const stage = (m, key) => m.root.querySelectorAll('#acts .stage').__asArray().filter((n) => n.getAttribute('data-desc') === key)[0] || null;
+  const stage = (m, key) => m.root.querySelectorAll('#acts .stage').__asArray().filter((n) => n.getAttribute('data-stage-key') === key)[0] || null;
   const info = (n) => n ? { cls: n.getAttribute('class'), dataState: n.getAttribute('data-state'), text: text(n), dots: n.querySelectorAll('.stage-dot').length,
-    runDots: n.querySelectorAll('[data-run-dot]').length, runDotCls: (n.querySelector('[data-run-dot]') || { getAttribute: () => null }).getAttribute('class'), tip: n.getAttribute('data-desc-extra') } : null;
+    runDots: n.querySelectorAll('[data-run-dot]').length, runDotCls: (n.querySelector('[data-run-dot]') || { getAttribute: () => null }).getAttribute('class'), tip: n.querySelectorAll('.stage-round, .stage-note').__asArray().map((x) => text(x)).join(' · ') } : null;
   const box = (m) => { const b = m.root.querySelector('#agentsBox'); return { hidden: b.hidden, text: text(b), rows: b.querySelectorAll('.agent-row').length, open: !!b.querySelector('details') && b.querySelector('details').hasAttribute('open') }; };
   const banner = (m) => ({ hidden: m.root.querySelector('#waitBanner').hidden, text: text(m.root.querySelector('#waitBanner')), working: !!m.root.querySelector('[data-working-toast]') });
   const res = {};
@@ -185,9 +185,13 @@ TAIL = r"""
     const ended = withAgents(plan, { running: [], recent: [run({ endedAt: iso(-1), seconds: 600, result: 'PASS' })] });
     const open = (m) => !!m.root.querySelector('#agentsBox details').hasAttribute('open');
     const a = mount(running, { now: base });
-    a.root.querySelector('#agentsBox details').dispatchEvent(new Ev('toggle'));   // what a browser queues for the `open` of the render
+    a.root.querySelector('#agentsBox details').setAttribute('open', '');
+    a.root.querySelector('#agentsBox details').dispatchEvent(new Ev('toggle'));   // a toggle event without a click on the summary
     a.board.update(ended);
     const b = mount(running, { now: base });
+    b.root.querySelector('#agentsBox summary').dispatchEvent(new Ev('click'));   // the user opens it (folded until then)
+    b.board.update(running);
+    res.openedThenClosed = open(b);
     b.root.querySelector('#agentsBox summary').dispatchEvent(new Ev('click'));   // the user closes it (the click comes before the default action: `open` is still set)
     b.board.update(running);
     const bClosed = open(b);
@@ -245,7 +249,7 @@ TAIL = r"""
     const dOpen0 = !!d0.root.querySelector('#agentsBox details').hasAttribute('open');
     d0.root.querySelector('#agentsBox summary').dispatchEvent(new Ev('click'));
     res.done = { s0, s1, same, s2, s3, s4, returns,
-      links: links.length, linkAttrs: { type: l0.getAttribute('type'), tag: l0.localName, doc: l0.getAttribute('data-open-doc'), tip: l0.getAttribute('data-tip'), aria: l0.getAttribute('aria-label') },
+      links: links.length, linkAttrs: { type: l0.getAttribute('type'), tag: l0.localName, doc: l0.getAttribute('data-open-doc'), tip: text(l0.querySelector('.agent-file')), aria: l0.getAttribute('aria-label') },
       plain, calls: b.calls.openDoc, reportButtons: b.root.querySelectorAll('#agentsBox .agent-report').length, reportWord: /\braport\b/.test(text(b.root.querySelector('#agentsBox'))),
       choiceFromToggle: state(c).expanded, noRunning: { open: dOpen0, only: d0.root.querySelectorAll('#agentsBox .agent-row:not(.is-done)').length, listHidden: list(d0).hidden, toggle: !!tg(d0), label: text(tg(d0)) } };
   }
@@ -344,13 +348,14 @@ class AgentsRenderer(unittest.TestCase):
     def test_the_section_rows_bar_and_notes(self):
         sec = self.out["section"]
         self.assertFalse(sec["box"]["hidden"])
-        self.assertTrue(sec["box"]["open"], "open while something runs")
+        self.assertFalse(sec["box"]["open"], "folded until the user opens it (CORE-2700-DASH W3)")
+        self.assertIn("w toku: ", sec["box"]["text"], "the folded summary says how many run")
         self.assertEqual(sec["tag"], "ul")
         self.assertEqual(sec["box"]["rows"], 5)
         first, stale, third, done, missing = sec["rows"]
         self.assertIn("reviewer · runda 2 · krok F2.1 · od 11:40 · koniec ok. 15:05", first["text"])
-        self.assertIn("ETA przesunięte ×2", first["text"])
-        self.assertIn("przekroczono ETA o 10 min", first["text"])
+        self.assertIn("termin przesunięty ×2", first["text"])
+        self.assertIn("po terminie o 10 min", first["text"])
         self.assertIn("is-over", first["cls"].split())
         self.assertIn("is-stale", stale["cls"].split())
         self.assertIn("nie zakończono", stale["text"])
@@ -360,7 +365,7 @@ class AgentsRenderer(unittest.TestCase):
         self.assertEqual(sec["bars"][0]["now"], "100", "past its deadline: full")
         bar = sec["bars"][1]
         self.assertEqual((bar["role"], bar["now"]), ("progressbar", "17"), "5 of 30 minutes")
-        self.assertEqual(bar["valuetext"], "17% czasu do ETA", "a text equivalent of the bar")
+        self.assertEqual(bar["valuetext"], "17% czasu do terminu", "a text equivalent of the bar")
         self.assertIn("test-runner", bar["label"])
         self.assertEqual(sec["reports"], [".skillsync/runs/2026-01-10-demo-feature/pre-implement.md"], "a link only for a file of the run")
         self.assertIn("Pominięto starsze: 1", sec["closedText"], "the finished runs omitted count only when the finished runs are shown")
@@ -403,7 +408,7 @@ class AgentsRenderer(unittest.TestCase):
         attrs = d["linkAttrs"]
         self.assertEqual((attrs["tag"], attrs["type"]), ("button", "button"), "a native button: Enter and Space work")
         self.assertEqual(attrs["doc"], ".skillsync/runs/r/pre-implement.md")
-        self.assertEqual(attrs["tip"], "Otwórz raport pre-implement.md")
+        self.assertEqual(attrs["tip"], "pre-implement.md", "the file that opens is written in the row, not only on hover")
         self.assertTrue(attrs["aria"].startswith("Otwórz raport pre-implement.md: "), "the visible text is part of the name")
         self.assertIn("PASS", attrs["aria"])
         self.assertEqual(d["calls"], [".skillsync/runs/r/pre-implement.md"])
@@ -417,7 +422,7 @@ class AgentsRenderer(unittest.TestCase):
     def test_the_clock_alone_refreshes_the_section(self):
         got = self.out["clockRefresh"]
         self.assertNotIn("przekroczono", got["before"])
-        self.assertIn("przekroczono ETA o 15 min", got["after"])
+        self.assertIn("po terminie o 15 min", got["after"])
 
     def test_values_are_text_and_an_unusable_field_gives_no_section(self):
         self.assertIn("<img src=x onerror=alert(1)>", self.out["hostile"]["text"])
@@ -437,7 +442,7 @@ class AgentsRendererReviewFixes(AgentsRenderer):
         self.assertTrue(got["sameSummary"])
         self.assertEqual((got["before"], got["after"]), ("17", "37"), "5 of 30 minutes, then 11 of 30")
         self.assertEqual(got["width"], "37%")
-        self.assertEqual(got["valuetext"], "37% czasu do ETA")
+        self.assertEqual(got["valuetext"], "37% czasu do terminu")
 
     def test_the_working_toast_appears_when_the_silence_crosses_the_threshold_and_not_on_a_bad_time(self):
         self.assertFalse(self.out["toastAtThreshold"]["before"])
@@ -461,18 +466,19 @@ class AgentsRendererUfix(AgentsRenderer):
         for row in self.out["overInPlace"]:
             self.assertTrue(row["sameSummary"], row)
             self.assertTrue(row["sameReport"], "the focused report button is not rebuilt every minute")
-        self.assertEqual([r["note"] for r in self.out["overInPlace"]], ["przekroczono ETA o 2 min", "przekroczono ETA o 3 min", "przekroczono ETA o 4 min",
-                                                                       "przekroczono ETA o 10 min"])
+        self.assertEqual([r["note"] for r in self.out["overInPlace"]], ["po terminie o 2 min", "po terminie o 3 min", "po terminie o 4 min",
+                                                                       "po terminie o 10 min"])
 
     def test_crossing_the_deadline_changes_the_state_once(self):
         got = self.out["overCrossing"]
         self.assertIsNone(got["before"])
-        self.assertEqual(got["after"], "przekroczono ETA o 2 min")
+        self.assertEqual(got["after"], "po terminie o 2 min")
         self.assertIn("is-over", got["cls"].split())
 
     def test_only_a_click_on_the_summary_is_the_choice_of_the_user(self):
         got = self.out["userChoice"]
         self.assertFalse(got["toggleIsNoChoice"], "the toggle event of the render does not pin the section open")
+        self.assertTrue(self.out["openedThenClosed"], "opened by the click and kept by an update")
         self.assertFalse(got["closedByUserStaysClosed"])
         self.assertTrue(got["openedByUserStaysOpen"])
 

@@ -401,7 +401,7 @@ skillsync prototype user roles . ewa.ekspert@example.com --role acceptor      # 
 ```
 
 - Hasło podaje `--password-prompt` (pytanie w terminalu) albo `--password-stdin` (ze standardowego wejścia);
-  minimum 10 znaków.
+  hasło nie może być puste, innych wymagań co do długości i znaków nie ma ([security](security.md)).
 - Bez tych flag konto dostaje hasło domyślne z configu maszyny (`prototype.default_password`, plik prywatny: 0600 na POSIX, ACL na Windows) i musi je
   zmienić przy pierwszym logowaniu. Żadna komenda nie wypisuje hasła domyślnego.
 - Dla ról `acceptor`, `developer` i `expert` ustaw hasło od razu (`--password-prompt`); `add` i `import` ostrzegają o haśle domyślnym także dla `expert`.

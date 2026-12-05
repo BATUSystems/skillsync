@@ -354,13 +354,22 @@ class ConsentPageTests(PageCase):
         self.assertEqual(self.rows(RUN2_ID), [])
 
 
+def pw_short_text(minimum: int) -> str:
+    """The refusal of a too short new password as the page words it (the catalogue of the page, `ui.session.pwShort`)."""
+    catalogue = json.loads((Path(__file__).resolve().parents[1] / "skillsync_workflow" / "data" / "i18n" / "pl.json").read_text(encoding="utf-8"))
+    forms = catalogue["ui.session.pwShort"]
+    last = minimum % 10
+    form = "one" if minimum == 1 else "few" if 2 <= last <= 4 and not 12 <= minimum % 100 <= 14 else "many"
+    return forms[form].replace("{min}", str(minimum))
+
+
 class AccountPageTests(PageCase):
     def test_password_change_and_sign_out_through_the_page(self) -> None:
         self.spec_waits_for_go_plan()
         server = self.serve()
         browser = self.signed_in(server)
         field = lambda name, value: {"op": "type", "selector": f"input[data-pw=\"{name}\"]", "value": value}   # noqa: E731
-        short = "x" * 12   # long enough for other accounts, too short for an approver
+        short = ""   # F6 (S4): the only too short password, for every account, is the empty one
         out = self.page(server, [wait("#account button[data-session=\"password\"]"), click("#account button[data-session=\"password\"]"),
                                  field("current", APPROVER_PASSWORD), field("next", short), field("repeat", short), click("button[data-pw-save]"), shot("short"),
                                  field("next", APPROVER_NEW_PASSWORD), field("repeat", APPROVER_NEW_PASSWORD), click("button[data-pw-save]"),
@@ -368,7 +377,7 @@ class AccountPageTests(PageCase):
                                  click("button[data-approve=\"spec\"]"), shot("still"), click("button[data-consent-cancel]"),
                                  click("#account button[data-session=\"logout\"]"), answered("/_api/v1/logout", 204),
                                  wait("#account button[data-session=\"login\"]"), shot("out")], cookie=browser.cookie)
-        self.assertIn("co najmniej 14", out["shots"]["short"]["dialog"]["text"])
+        self.assertIn(pw_short_text(1), out["shots"]["short"]["dialog"]["text"])   # the text of the page with the minimum of the server (F6, S4)
         self.assertEqual(len(self.writes(out, "/_api/v1/password")), 1, "the short password was never sent")
         change = self.writes(out, "/_api/v1/password")[0]
         self.assertEqual(change["body"], {"current": APPROVER_PASSWORD, "new": APPROVER_NEW_PASSWORD})
@@ -396,12 +405,13 @@ class AccountPageTests(PageCase):
         self.assertEqual(followed.status, 302, followed.text)
         linked.cookie = followed.set_cookie.split(";")[0]
         facts = lambda browser: {key: browser.get("/_api/v1/session").data["server"].get(key) for key in ("passwordMin", "passwordSignIn")}   # noqa: E731
-        self.assertEqual(facts(linked), {"passwordMin": 14, "passwordSignIn": True})
-        self.assertEqual(facts(self.signed_in(server)), {"passwordMin": 14, "passwordSignIn": False})
-        self.assertEqual(facts(self.signed_in(server, COMMENTER, COMMENTER_PASSWORD)), {"passwordMin": 10, "passwordSignIn": False})
+        # F6 (S4): one minimum for every account, 1 character (a password is never empty)
+        self.assertEqual(facts(linked), {"passwordMin": 1, "passwordSignIn": True})
+        self.assertEqual(facts(self.signed_in(server)), {"passwordMin": 1, "passwordSignIn": False})
+        self.assertEqual(facts(self.signed_in(server, COMMENTER, COMMENTER_PASSWORD)), {"passwordMin": 1, "passwordSignIn": False})
         self.assertEqual(facts(server.browser()), {"passwordMin": None, "passwordSignIn": None}, "nothing about any account without a session")
         field = lambda name, value: {"op": "type", "selector": f"input[data-pw=\"{name}\"]", "value": value}   # noqa: E731
-        short = "x" * 12
+        short = ""   # F6 (S4): the only too short password is the empty one
         out = self.page(server, [wait("#account button[data-session=\"password\"]"), wait("#sessionBar button[data-session=\"login\"]"), wait("button[data-gate]"), shot("bar"),
                                  click("#account button[data-session=\"password\"]"), field("current", APPROVER_PASSWORD), field("next", short),
                                  field("repeat", short), click("button[data-pw-save]"), shot("short")], cookie=linked.cookie)
@@ -409,7 +419,7 @@ class AccountPageTests(PageCase):
         self.assertIn("zaloguj się hasłem", bar["bar"])
         self.assertTrue(bar["gates"])
         self.assertTrue(all(gate["disabled"] for gate in bar["gates"]), bar["gates"])
-        self.assertIn("co najmniej 14", out["shots"]["short"]["dialog"]["text"])
+        self.assertIn(pw_short_text(1), out["shots"]["short"]["dialog"]["text"])   # the text of the page with the minimum of the server (F6, S4)
         self.assertEqual(self.writes(out, "/_api/v1/password"), [])
 
 

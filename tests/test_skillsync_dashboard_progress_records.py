@@ -489,7 +489,7 @@ class PlanChoice(Project):
             return real_listdir(target)
 
         with mock.patch.object(io, 'open', spy_open), mock.patch.object(builtins, 'open', spy_open), \
-                mock.patch.object(os, 'listdir', spy_listdir):
+                mock.patch.object(os, 'listdir', spy_listdir), mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0):   # files just written
             dashboard.list_plans(self.root)
             # control: the spy sees the reading of a record file
             self.assertEqual(sorted(Path(name).name for name in opened if name.endswith('.json')), ['run-a.json', 'run-b.json'])

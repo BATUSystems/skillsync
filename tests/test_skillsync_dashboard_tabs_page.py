@@ -185,7 +185,7 @@ BAR_TAIL = r"""
     const h = mk(); h.bar.update(Object.assign({}, model, { archive: { count: 3, active: true } }));
     out.runs.historyActive = describe(h.root).tabs.map((b) => [b.id, b.selected, b.tabindex]);
     h.bar.destroy();
-    // the counter of the History tab: shown with a title and an aria-label for a positive count, hidden for 0 and for no count
+    // the counter of the History tab: shown with an aria-label (no title) for a positive count, hidden for 0 and for no count
     out.runs.histCounter = {};
     for (const [name, archive] of [['three', { count: 3, active: false }], ['zero', { count: 0, active: false }], ['none', { count: null, active: false }]]) {
       const c = mk(); c.bar.update(Object.assign({}, model, { archive }));
@@ -264,7 +264,8 @@ class TabBarRenderer(unittest.TestCase):
         tabs = {t["id"]: t for t in self.pl["full"]["tabs"]}
         self.assertEqual(tabs[TAB_B]["dot"], 1)
         self.assertIn("czeka na Ciebie", tabs[TAB_B]["text"], "the dot is not the only carrier of the information")
-        self.assertEqual(tabs[TAB_B]["title"].count("`"), 0)
+        self.assertEqual(tabs[TAB_B]["text"].count("`"), 0)
+        self.assertEqual([t["title"] for t in tabs.values()], [None] * len(tabs), "nothing of a tab is only on hover")
         self.assertEqual(tabs[TAB_A]["dot"], 0)
 
     def test_a_tab_without_a_token_is_marked_read_only_with_a_hint(self):
@@ -272,7 +273,7 @@ class TabBarRenderer(unittest.TestCase):
         self.assertEqual(tabs[TAB_B]["ro"], "tylko odczyt", "the badge is on the tab that is shown")
         self.assertIsNone(tabs[TAB_C]["ro"])
         self.assertEqual(tabs[TAB_A]["ro"], None)
-        self.assertIn("tylko do odczytu", tabs[TAB_B]["title"])
+        self.assertIn("tylko do odczytu", tabs[TAB_B]["text"])  # the selected read-only tab says it to a screen reader; the badge says it on the screen
 
     def test_a_removed_tab_is_marked(self):
         tab = next(t for t in self.pl["full"]["tabs"] if t["id"] == TAB_C)
@@ -345,9 +346,9 @@ class TabBarRenderer(unittest.TestCase):
     def test_after_a_dismiss_the_focus_goes_to_the_selected_tab(self):
         self.assertEqual(self.pl["afterDismiss"], f"tab:{TAB_B}")
 
-    def test_the_history_counter_has_a_title_and_an_aria_label_and_hides_at_zero(self):
+    def test_the_history_counter_has_an_aria_label_and_no_title_and_hides_at_zero(self):
         counter = self.pl["histCounter"]
-        self.assertEqual(counter["three"], {"text": "3", "title": "Zakończone plany: 3", "aria": "Zakończone plany: 3"})
+        self.assertEqual(counter["three"], {"text": "3", "title": None, "aria": "Zakończone plany: 3"})
         self.assertIsNone(counter["zero"])
         self.assertIsNone(counter["none"])
         note = self.pl["full"]["note"]
@@ -466,7 +467,7 @@ if (!sc.noArchive) ctx.DashboardRenderer.createArchiveView = (el, deps) => { ctx
 if (!sc.noBar) ctx.DashboardRenderer.createTabBar = (el, deps) => { ctx.barDeps = deps; return { update: (m) => { log.models.push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 if (sc.milestones || sc.oldMilestones) roots.wmilestones = { ownerDocument: {}, id: 'wmilestones', hidden: true, setAttribute() {}, removeAttribute() {} };
 if (sc.milestones) {   // the project item: its own root and a fake view of the milestones (`oldMilestones`: the root of a new page, a renderer without the view)
-  ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update() {}, relabel() {} }; };
+  ctx.DashboardRenderer.createMilestoneView = (el, deps) => { ctx.msDeps = deps; return { update(m) { (log.ms = log.ms || []).push(JSON.parse(JSON.stringify(m))); }, relabel() {} }; };
 }
 vm.createContext(ctx);
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
@@ -1329,7 +1330,7 @@ SWITCH_TAIL = r"""
     storage: { get: () => null, set() {} }, mountHtml() {}, onTitle() {}, onNavigate() {}, hasApproveToken: () => true,
     scroll: { save: () => 0, restore() {}, reveal() {}, toTop: { subscribe: (cb) => { cb({ y: 0, viewport: 0 }); return () => {}; }, go() {} } } }, extra || {});
   const doc = makeDoc(); const root = doc.createElement('div'); doc.root = root;
-  const btn = () => root.querySelector('#acts button[data-approve="cp"]');
+  const btn = () => root.querySelector('#waitBanner button[data-approve="cp"]');
   const first = R.create(root, deps()); first.setDescriptions({}); first.update(base());
   const idle = { text: text(btn()), state: btn().getAttribute('data-state'), armed: first.state().armed, sprites: root.querySelectorAll('symbol').length };
   btn().click();
@@ -1339,7 +1340,7 @@ SWITCH_TAIL = r"""
   // the second renderer on the same root: skeleton in the language of the page, before any status
   const second = R.create(root, deps({ initial: { lang: 'en', texts: input.en } }));
   second.setDescriptions({});
-  const skeleton = { title: text(root.querySelector('#title')), buttons: root.querySelectorAll('#acts button[data-approve]').length };
+  const skeleton = { title: text(root.querySelector('#title')), buttons: root.querySelectorAll('button[data-approve]').length };
   second.update(Object.assign(base(), { lang: 'en', texts: input.en }));
   const again = { text: text(btn()), state: btn().getAttribute('data-state'), armed: second.state().armed, acts: root.querySelectorAll('#acts').length, sprites: root.querySelectorAll('symbol').length };
   const plain = doc.createElement('div'); doc.root = plain;

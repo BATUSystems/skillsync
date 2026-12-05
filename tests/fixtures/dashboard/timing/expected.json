@@ -567,7 +567,7 @@
   "version": 0,
   "waiting": [
     {
-      "action": "Sprawdź wynik i zatwierdź „CP” przyciskiem w Akcie III albo wpisz to w sesji.",
+      "action": "Sprawdź wynik i zatwierdź „CP” przyciskiem obok albo wpisz to w sesji.",
       "approve": "cp",
       "link": null,
       "since": "11:10",

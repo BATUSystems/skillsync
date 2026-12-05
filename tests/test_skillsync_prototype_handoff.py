@@ -309,7 +309,7 @@ class PageRoutesTests(Base):
         who = env.login('com@example.com', PW_COMMENTER)
         wrong = env.page_req('POST', '/_api/v1/password', body={'current': PW_OTHER, 'new': PW_NEW}, headers=who.auth)
         self.assertEqual((wrong.status, wrong.json()['error']), (403, 'invalid_current'))
-        weak = env.page_req('POST', '/_api/v1/password', body={'current': PW_COMMENTER, 'new': 'krotkie'}, headers=who.auth)
+        weak = env.page_req('POST', '/_api/v1/password', body={'current': PW_COMMENTER, 'new': ''}, headers=who.auth)   # F6 (S4): only empty is too short
         self.assertEqual((weak.status, weak.json()['error']), (400, 'weak_password'))
         done = env.page_req('POST', '/_api/v1/password', body={'current': PW_COMMENTER, 'new': PW_NEW}, headers=who.auth)
         self.assertEqual(done.status, 204)
@@ -1086,8 +1086,8 @@ class LinkRolesTests(Base):
         cookie = self._session_cookie(env, 'ap@example.com', 'link', 'page')
         csrf = env.page_req('GET', '/_api/v1/session', headers={'Cookie': cookie}).json()['csrf']
         auth = {'Cookie': cookie, 'X-Skillsync-CSRF': csrf}
-        weak = env.page_req('POST', '/_api/v1/password', body={'current': PW_APPROVER, 'new': 'Krotkie-' + '12'}, headers=auth)
-        self.assertEqual((weak.status, weak.json()['error']), (400, 'weak_password'), 'konto z approverem w pliku: minimum jak dla approvera')
+        weak = env.page_req('POST', '/_api/v1/password', body={'current': PW_APPROVER, 'new': ''}, headers=auth)
+        self.assertEqual((weak.status, weak.json()['error']), (400, 'weak_password'), 'F6 (S4): one minimum for every account, an empty password is refused')
         longer = 'Nowe-' + 'Haslo-' + 'Approvera-' + '2026'
         done = env.page_req('POST', '/_api/v1/password', body={'current': PW_APPROVER, 'new': longer}, headers=auth)
         self.assertEqual(done.status, 204, done.body)
@@ -1232,9 +1232,9 @@ class HardeningTests(Base):
                 with self.assertRaises(ps.UserError) as caught:
                     ps.set_password(users, 'later.approver@example.com', password='z' * 20)
                 self.assertEqual(caught.exception.code, 'approver_password_prompt_required')
-                with self.assertRaises(ps.UserError) as caught:
-                    ps.set_password(users, 'later.approver@example.com', password='z' * 10, via_prompt=True)
-                self.assertEqual(caught.exception.code, 'weak_password', 'minimum 14 liczone z roli pod blokadą')
+                with self.assertRaises(ps.UserError) as caught:   # F6 (S4): one minimum for every role (not empty), so only the prompt depends on the role
+                    ps.set_password(users, 'later.approver@example.com', password='', via_prompt=True)
+                self.assertEqual(caught.exception.code, 'weak_password')
             self.assertEqual(users.get('later.approver@example.com')['password'], before, 'hasło bez zmian')
             ps.set_password(users, 'later.approver@example.com', password='z' * 20, via_prompt=True)   # kontrola: z promptem przechodzi
 
