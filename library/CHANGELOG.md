@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Skill `workflow` (`references/test-run.md`), PL and EN:** do not commit in a test copy (a separate clone or a copy on a second machine); carry a fix found during a run over to the run's working directory, commit it there and repeat the affected tests.
 - **Skills `skillsync` and `feature` (`SKILL.md`, `references/measurement.md`, `references/worker-mode.md`), PL and EN:** the report line that goes with a checkpoint record is written with `skillsync checkpoint --note` (carried segments, `waiting: -`/`eta: -` end them; `eta:` is not carried after the `PASS` of a step of the previous `in progress:`); `skillsync` names the new `plan-fresh` codes about the run log. They need the generator of this release.
 - **Hook `check-closure.py` (`PostToolUse`):** the reminder also says when the log of a run is missing, unreadable or silent (`checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent` of `plan-fresh`), once per session, code and plan; the `Stop` hook does not use them. It needs the generator of this release and `skillsync link`.
 - **Skill `feature` (`references/plan-details.md`), PL and EN:** steps that change the same file are planned as `inline` or one `group:<id>`; a change of `Exec` during execution is written into the step row, with the reason, before its code; the independent review stays (CORE-2700-AGENTNET retro P1).

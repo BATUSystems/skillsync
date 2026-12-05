@@ -77,3 +77,4 @@ Projekt z przepływem agentowym ma w hooku PreToolUse (`.claude/hooks/guard-comm
 
 - Nie wklejaj komunikatów porażek ani nazw testów z plików `.skillsync/runs/**/tests/` do treści wychodzących poza maszynę (opis i komentarz PR, `## Wynik`, raporty w repozytorium, wiadomości między sesjami, tracker): podaj liczniki, `id` testu i ścieżkę do pliku przebiegu. Wyniki testów nie są maskowane (`tests.mask`, `docs/security.md`).
 - Ręcznie puszczone komendy testowe nie są dowodem kroku `[T]` ani nie są widoczne na stronie (hook ostrzega o szerokim biegu, zob. wyżej).
+- Nie commituj w kopii testowej (osobny klon, kopia na drugiej maszynie): jej konfiguracja gita bywa inna, więc commit może dostać tożsamość spoza repozytorium roboczego. Poprawkę znalezioną podczas biegu przenieś jako zmianę plików do katalogu roboczego przebiegu, tam ją zacommituj i powtórz dotknięte testy na nowym sha.

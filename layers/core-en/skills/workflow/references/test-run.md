@@ -74,3 +74,4 @@ A project with an agent flow has in the PreToolUse hook (`.claude/hooks/guard-co
 
 - Do not paste failure messages or test names from the files `.skillsync/runs/**/tests/` into content leaving the machine (a PR description and comment, `## Result`, reports in the repository, messages between sessions, a tracker): give the counters, the test `id` and the path to the run file. Test results are not masked (`tests.mask`, `docs/security.md`).
 - Test commands run by hand are not evidence of a `[T]` step and are not visible on the page (the hook warns about a wide run, see above).
+- Do not commit in a test copy (a separate clone, a copy on a second machine): its git configuration may differ, so the commit can get an identity from outside the working repository. Carry a fix found during a run over as file changes to the run's working directory, commit it there and repeat the affected tests on the new sha.
