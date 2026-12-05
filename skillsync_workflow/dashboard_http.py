@@ -2815,13 +2815,14 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
     def _session_server(self, session, user):
         """`server` of `/_api/v1/session` on the page: plus, for the session's OWN account, `passwordMin` (the minimum of a new password of the stored
         account, which a login-link session does not show among its roles) and `passwordSignIn` (the account may consent, this session may not: a
-        session of a login link or a handover needs a sign-in with the password for that)."""
+        session of a login link or a handover needs a sign-in with the password for that; never with `--single-origin`)."""
         info = super()._session_server(session, user)
         if session is not None and user is not None:
             record = self.app.users.get(session.login) or user
             approver = proto_engine.APPROVER in proto_engine.roles_of(record)
             info["passwordMin"] = proto_engine.MIN_PASSWORD_APPROVER if approver else proto_engine.MIN_PASSWORD
-            info["passwordSignIn"] = approver and proto_engine.APPROVER not in self.app.effective_roles(user, session)
+            # only where a password sign-in would give the consents: not with `--single-origin`, where no session has `approver`
+            info["passwordSignIn"] = approver and self._origin_kind() == "page" and proto_engine.APPROVER not in self.app.effective_roles(user, session)
         return info
 
     def _local_only_refused(self) -> bool:
@@ -3710,6 +3711,7 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
         errors, _warnings = proto_engine.startup_checks(config)
         absent = {proto_engine.tr("proto.srv.start.rootMissing", path=config.root), proto_engine.tr("proto.srv.start.usersMissing", path=config.users)}
         errors = [text for text in errors if text not in absent]
+        approver_here = proto_engine.tr("proto.srv.start.approverElsewhere") in _warnings   # only an app that is the prototype origin
     finally:
         proto_engine.set_language(config.language)
     if errors:
@@ -3724,6 +3726,8 @@ def build_proto_app(root: Path, manifest: dict, board: "Board", args):
     app.single_origin = single   # the engine then records and undoes no acceptance (`PrototypeApp.refuse_single_origin`)
     if single:
         log(i18n.t(board.lang(), "srv.serve.singleOrigin"))
+        if approver_here:
+            log("WARNING: " + proto_engine.tr("proto.srv.start.approverElsewhere", language=board.lang()))
     app.allow_remote_approvals = bool(getattr(args, "allow_remote_approvals", False))   # consents from a remote peer without TLS: off unless asked for
     if app.allow_remote_approvals:
         log("WARNING: --allow-remote-approvals: consents from a remote peer without TLS; an approver session is created only locally or through TLS, so this rarely makes sense; use it on a trusted network.")

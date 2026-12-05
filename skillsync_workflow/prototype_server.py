@@ -129,7 +129,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.cli.chatAcceptorUnset": "prototype.chat_acceptor is not set in {path}: a person puts there the login of an account with the role acceptor or developer (chmod 600); until then the acceptance by a word records nothing",
   "proto.cli.chatConfigFromEnv": "the machine config comes from SKILLSYNC_CONFIG ({path}): the acceptor is read from that file; check that the file belongs to the owner and was not chosen by an agent",
   "proto.cli.chatOfferLine": "Ask the user to type exactly this line in the chat of this session (valid for 24 h): {line}",
-  "proto.cli.dashboardHint": "The Cockpit serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (accounts with the approver role sign in only there).",
+  "proto.cli.dashboardHint": "The Cockpit serves the same prototypes, with consents and acceptances: skillsync dashboard serve in the project directory (the approver rights work only there).",
   "proto.cli.notInGit": "{path} is not inside a git working copy: restoring from the UI is disabled (source writes off)",
   "proto.cli.promptPassword": "Password: ",
   "proto.cli.promptPasswordOf": "Password for {login}: ",
@@ -267,6 +267,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.experts.unmasked": "The text is visible to others and is not masked: do not enter passwords, keys or tokens.",
   "proto.page.experts.updated": "The question has been updated.",
   "proto.page.experts.who": "Signed in as {name}",
+  "proto.page.login.approverRisk": "Accounts with the approver role: scripts of the prototypes can capture a password typed on this page, and that password gives consents on the Cockpit. Here you sign in without the approver rights.",
   "proto.page.login.badCredentials": "Wrong e-mail address or password.",
   "proto.page.login.changeFailed": "Could not change the password.",
   "proto.page.login.changeHeading": "Set your own password",
@@ -284,6 +285,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.offline": "No connection to the server.",
   "proto.page.login.password": "Password",
   "proto.page.login.passwordElsewhere": "The password of this account is changed on the Cockpit (skillsync dashboard serve), not here.",
+  "proto.page.login.passwordFirst": "This account has to change its password first: change it on the Cockpit (skillsync dashboard serve without --single-origin) or with skillsync prototype user passwd.",
   "proto.page.login.repeat": "Repeat the new password",
   "proto.page.login.same": "The new password must differ from the current one.",
   "proto.page.login.submit": "Sign in",
@@ -318,6 +320,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.link.tooManyPending": "too many pending login tokens ({count}); wait until they expire",
   "proto.srv.link.trustProxy": "--trust-proxy: login by link is disabled (the link works only without a proxy)",
   "proto.srv.log.approverAlert": "alert: {count} failed logins on the approver account {account}",
+  "proto.srv.log.approverHere": "warning: the approver account {account} signed in on the origin of the prototypes; scripts of the prototypes could have read its password",
   "proto.srv.log.auditUnavailable": "approver sign-in refused: the audit is unavailable ({reason})",
   "proto.srv.log.commentsSize": "warning: comments.json of prototype {slug} is {size} B (warning limit 10 MiB)",
   "proto.srv.log.forwardedFor": "warning: a request with X-Forwarded-For without --trust-proxy; the header is ignored and the attempt limit counts the proxy address",
@@ -339,7 +342,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.refused": "prototype {slug}: recovery of an interrupted restore refused ({code}: {message})",
   "proto.srv.recover.removed": "removed {items}",
   "proto.srv.singleOrigin.noAcceptance": "Acceptances are off in --single-origin mode: a prototype script runs on the same origin as the session. Accept on a server without --single-origin or with the CLI.",
-  "proto.srv.start.approverElsewhere": "accounts with the approver role cannot sign in on this server: they sign in on the Cockpit",
+  "proto.srv.start.approverElsewhere": "accounts with the approver role can sign in on this server (without the approver rights): scripts of the prototypes can capture a password typed here, and with it the consents on the Cockpit can be given; use a separate approver account",
   "proto.srv.start.notLoopback": "address {host} is not a loopback: HTTP without TLS sends passwords and cookies in clear text; outside a LAN use a TLS proxy and --secure-cookies",
   "proto.srv.start.originKind": "origin_kind must be one of: {kinds}",
   "proto.srv.start.proxyInvalid": "not an address or network of a proxy: {item}",
@@ -362,7 +365,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.cli.chatAcceptorUnset": "brak prototype.chat_acceptor w {path}: człowiek wpisuje tam login konta z rolą acceptor lub developer (chmod 600); do tego czasu akceptacja słowem nic nie zapisuje",
   "proto.cli.chatConfigFromEnv": "config maszyny wskazuje SKILLSYNC_CONFIG ({path}): akceptujący pochodzi z tego pliku; sprawdź, że to plik właściciela, a nie wskazany przez agenta",
   "proto.cli.chatOfferLine": "Poproś użytkownika, żeby w czacie tej sesji wpisał dokładnie tę linię (ważna 24 h): {line}",
-  "proto.cli.dashboardHint": "Te same prototypy serwuje Kokpit, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (konta z rolą approver logują się tylko tam).",
+  "proto.cli.dashboardHint": "Te same prototypy serwuje Kokpit, ze zgodami i akceptacjami: skillsync dashboard serve w katalogu projektu (uprawnienia approver działają tylko tam).",
   "proto.cli.notInGit": "{path} nie leży w kopii roboczej gita: przywracanie z UI wyłączone (source writes off)",
   "proto.cli.promptPassword": "Hasło: ",
   "proto.cli.promptPasswordOf": "Hasło {login}: ",
@@ -502,6 +505,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.experts.unmasked": "Treść jest widoczna dla innych i nie jest maskowana: nie wpisuj haseł, kluczy ani tokenów.",
   "proto.page.experts.updated": "Pytanie zostało zaktualizowane.",
   "proto.page.experts.who": "Zalogowano jako {name}",
+  "proto.page.login.approverRisk": "Konta z rolą approver: skrypty makiet mogą przechwycić hasło wpisane na tej stronie, a to hasło daje zgody na Kokpicie. Tutaj logujesz się bez uprawnień approver.",
   "proto.page.login.badCredentials": "Nieprawidłowy adres e-mail lub hasło.",
   "proto.page.login.changeFailed": "Nie udało się zmienić hasła.",
   "proto.page.login.changeHeading": "Ustaw własne hasło",
@@ -519,6 +523,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.page.login.offline": "Brak połączenia z serwerem.",
   "proto.page.login.password": "Hasło",
   "proto.page.login.passwordElsewhere": "Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.",
+  "proto.page.login.passwordFirst": "To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd.",
   "proto.page.login.repeat": "Powtórz nowe hasło",
   "proto.page.login.same": "Nowe hasło musi różnić się od obecnego.",
   "proto.page.login.submit": "Zaloguj",
@@ -553,6 +558,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.link.tooManyPending": "za dużo oczekujących tokenów logowania ({count}); poczekaj, aż wygasną",
   "proto.srv.link.trustProxy": "--trust-proxy: logowanie z linku wyłączone (link działa tylko bez proxy)",
   "proto.srv.log.approverAlert": "alert: {count} nieudanych logowań na koncie approver {account}",
+  "proto.srv.log.approverHere": "ostrzeżenie: konto approver {account} zalogowało się na originie makiet; skrypty makiet mogły odczytać jego hasło",
   "proto.srv.log.auditUnavailable": "logowanie approvera odmówione: audyt niedostępny ({reason})",
   "proto.srv.log.commentsSize": "ostrzeżenie: comments.json prototypu {slug} ma {size} B (limit ostrzeżenia 10 MiB)",
   "proto.srv.log.forwardedFor": "ostrzeżenie: żądanie z X-Forwarded-For bez --trust-proxy; nagłówek jest ignorowany, a limit prób liczy adres proxy",
@@ -574,7 +580,7 @@ _PROTO_TEXTS_JSON = r'''{
   "proto.srv.recover.refused": "prototyp {slug}: odtwarzanie przerwanego przywrócenia odmówione ({code}: {message})",
   "proto.srv.recover.removed": "usunięto {items}",
   "proto.srv.singleOrigin.noAcceptance": "Akceptacje są wyłączone w trybie --single-origin: skrypt prototypu działa na tym samym originie co sesja. Akceptację daje serwer bez --single-origin albo CLI.",
-  "proto.srv.start.approverElsewhere": "konta z rolą approver nie logują się na tym serwerze: logują się na Kokpicie",
+  "proto.srv.start.approverElsewhere": "konta z rolą approver mogą się tu logować (bez uprawnień approver): skrypty makiet mogą przechwycić wpisane tu hasło, a nim da się dać zgody na Kokpicie; używaj osobnego konta approver",
   "proto.srv.start.notLoopback": "adres {host} nie jest pętlą zwrotną: HTTP bez TLS, hasła i ciasteczka idą otwartym tekstem; poza LAN użyj proxy z TLS i --secure-cookies",
   "proto.srv.start.originKind": "origin_kind musi być jednym z: {kinds}",
   "proto.srv.start.proxyInvalid": "to nie jest adres ani sieć proxy: {item}",
@@ -8135,17 +8141,27 @@ class PrototypeApp(object):
             self._approver_failures.pop(record['login'], None)
 
     def effective_roles(self, user, session=None):
-        """Roles a session really carries: a login-link session and a handed-over one (origin of the prototypes) have neither `approver`
-        nor `acceptor` nor `developer` (a password is needed for those)."""
+        """Roles a session really carries: a login-link session and a handed-over one have neither `approver` nor `acceptor` nor
+        `developer` (a password is needed for those), and no session outside the page of the status board has `approver`: on the origin
+        of the prototypes the scripts of the prototypes can use whatever the session may do."""
         roles = list(roles_of(user))
-        if session is not None and session.via in ('link', 'handoff'):
-            roles = [role for role in roles if role not in HANDOFF_DENIED_ROLES] or ['commenter']
+        denied = self._denied_roles(session)
+        if denied:
+            roles = [role for role in roles if role not in denied] or ['commenter']
         return roles
 
+    @staticmethod
+    def _denied_roles(session):
+        if session is None:
+            return ()
+        if session.via in ('link', 'handoff'):
+            return HANDOFF_DENIED_ROLES
+        return () if session.kind == 'page' else (APPROVER,)
+
     def restrict_user(self, session, user):
-        """The account record as this session may use it: a handed-over session gets a copy with the roles of `effective_roles`, so every
-        role check of the engine (`roles_of`, `primary_role`) sees the narrowed set; other sessions get the record itself."""
-        if session is None or user is None or session.via not in ('link', 'handoff'):
+        """The account record as this session may use it: where `effective_roles` takes a role away it is a copy with the narrowed set, so
+        every role check of the engine (`roles_of`, `primary_role`) sees that set; otherwise the record itself."""
+        if user is None or not set(self._denied_roles(session)) & set(roles_of(user)):
             return user
         roles = self.effective_roles(user, session)
         narrowed = dict(user)
@@ -8832,7 +8848,7 @@ class SessionRoutesMixin(object):
                     % (self._language(), _html_text(text), _html_text(text)))
             self._pa_send(403, page.encode('utf-8'), 'text/html; charset=utf-8', None, 'no-store')
             return
-        page = render_login_page(self._language())
+        page = render_login_page(self._language(), approver_risk=self._origin_kind() != 'page')
         self._pa_send(200, page.encode('utf-8'), 'text/html; charset=utf-8', self._login_page_headers(page), 'no-store')
 
     def _language(self):
@@ -8953,18 +8969,24 @@ class SessionRoutesMixin(object):
             self._drop_old_session(old_session)   # a new token at every login (no fixation)
         session = app.sessions.create(user['login'], user['password'], limited=APPROVER in roles_of(user), kind=self._origin_kind())
         self._login = user['login']
-        app.audit_account('login', user, source=source, connection=context)
-        self._pa_json(200, {'user': app.user_payload(user, session), 'csrf': session.csrf},
+        app.audit_account('login', user, source=source, connection=context, origin=self._origin_kind())
+        if APPROVER in roles_of(user) and self._origin_kind() != 'page':
+            app.log(tr('proto.srv.log.approverHere', account=account_of(user)))
+        # `server` as in `/session`: the pages learn at once which forms this server offers this account (`passwordChange`)
+        self._pa_json(200, {'user': app.user_payload(user, session), 'csrf': session.csrf, 'server': self._session_server(session, user)},
                    {'Set-Cookie': self._cookie(session.token, session=session)})
 
     def _channel_refusal(self, account, context):
-        """`(error, reason of the audit)` when `account` may not sign in through this request, else None: an `approver` anywhere but on the
-        page of the status board, or over plain HTTP; over plain HTTP also every account that `--allow-plain-login` does not admit."""
-        if APPROVER in roles_of(account) and self._origin_kind() != 'page':
-            return PrototypeServerError(403, 'approver_login_elsewhere',
-                                        'accounts with the approver role sign in on the Cockpit, not here'), 'approver_elsewhere'
+        """`(error, reason of the audit)` when `account` may not sign in through this request, else None: an `approver` over plain HTTP,
+        and anywhere but on the page of the status board an `approver` whose password is still to change (the new password of an
+        `approver` is never typed there); over plain HTTP also every account that `--allow-plain-login` does not admit."""
         if context == 'plain' and (APPROVER in roles_of(account) or not self._login_allowed(account)[0]):
             return PrototypeServerError(403, 'secure_connection_required', tr('proto.srv.login.secureLogin', language=self._language())), 'connection'
+        if account['mustChange'] and self._password_elsewhere(account):
+            return PrototypeServerError(403, 'approver_login_elsewhere',
+                                        'this account has a password to change: change it on the Cockpit (skillsync dashboard serve without '
+                                        '--single-origin) or with skillsync prototype user passwd',
+                                        {'passwordChangeRequired': True}), 'approver_must_change'
         return None
 
     def _api_password(self, session, user):
@@ -9022,7 +9044,7 @@ class SessionRoutesMixin(object):
         self._pa_empty(204, {'Set-Cookie': self._cookie(fresh.token, session=fresh)})
 
     def _password_elsewhere(self, record):
-        """As with signing in: the password of an `approver` is typed on the page of the status board only."""
+        """A new password of an `approver` is typed on the page of the status board only."""
         return APPROVER in roles_of(record) and self._origin_kind() != 'page'
 
     def _refuse_password_elsewhere(self, record):
@@ -10344,6 +10366,8 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline
           else location.replace(next);
         } else if (response.status === 429) {
           show('login-error', @js{tooMany}.split('{seconds}').join(String(data.retryAfter || 60)));
+        } else if (data.passwordChangeRequired) {
+          show('login-error', @js{passwordFirst});
         } else if (data.error === 'approver_login_elsewhere' || data.error === 'login_on_page') {
           show('login-error', @js{loginElsewhere});
         } else {
@@ -10416,8 +10440,13 @@ class _LazyPage(object):
         return self._render(None).encode(encoding, errors)
 
 
-def render_login_page(language=None):
-    return _fill_page(_LOGIN_TEMPLATE, 'proto.page.login.', language)
+def render_login_page(language=None, approver_risk=False):
+    """`approver_risk`: the page is on the origin of the prototypes, where a script of a prototype can capture what is typed."""
+    page = _fill_page(_LOGIN_TEMPLATE, 'proto.page.login.', language)
+    if approver_risk:
+        note = '<p class="error" data-approver-risk>%s</p>\n' % _html_text(tr('proto.page.login.approverRisk', language=language))
+        page = page.replace('<label for="login">', note + '<label for="login">', 1)
+    return page
 
 
 LOGIN_PAGE = _LazyPage(render_login_page)

@@ -25,6 +25,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -463,20 +464,12 @@ class PasswordLengthTests(ApproverCase):
 # ═════════════════════════════════════════════════════════════════════════════
 
 class OriginKindTests(ApproverCase):
-    def test_default_origin_kind_is_the_prototype_origin_and_refuses_approver(self):
+    def test_default_origin_kind_is_the_prototype_origin_and_warns_about_approver_accounts(self):
         self.assertEqual(ps.ServerConfig(self.root, self.users_path).origin_kind, 'proto')
         self.start(origin_kind='proto')
         self.assertIn(ps.tr('proto.srv.start.approverElsewhere'), self.server.app.warnings)
-        for login in (APP, APP2):
-            with self.subTest(login=login):
-                response = Client(self.server).login(login, PW[login])
-                self.assertEqual((response.status, response.json['error']), (403, 'approver_login_elsewhere'))
-                self.assertEqual(response.cookies(), [])
-        self.assertEqual(self.server.app.sessions.count(), 0)
         # bez enumeracji: zła hasło approvera to to samo 401 co zła hasło komentującego
         self.assertEqual(signature(self.attempt(APP)), signature(self.attempt(COM)))
-        # kontrola: komentujący loguje się na tym samym serwerze
-        self.assertEqual(Client(self.server).login(COM, PW[COM]).status, 200)
 
     def test_page_origin_admits_approver_with_a_strict_session_cookie(self):
         self.start(origin_kind='page')
@@ -496,6 +489,129 @@ class OriginKindTests(ApproverCase):
         self.start(origin_kind='page')
         (cookie,) = Client(self.server).login(COM, PW[COM]).cookies()
         self.assertIn('Max-Age=%d' % (7 * 24 * 3600), [part.strip() for part in cookie.split(';')[1:]])
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Konto z approver na originie prototypów bez strony obok (`prototype serve`)
+# ═════════════════════════════════════════════════════════════════════════════
+
+class PrototypeOriginApproverTests(ApproverCase):
+    origin_kind = 'proto'
+
+    def must_change_approver(self):
+        """Konto z `approver` i `mustChange` (świeżo nadana rola): `(login, hasło)`."""
+        granted = ''.join(['Nadane', '-Haslo-', 'Approvera-', '27'])
+        record, _ = ps.set_roles(self.users, COM, ['commenter', 'approver'], password=granted, via_prompt=True)
+        self.assertTrue(record['mustChange'])
+        return COM, granted
+
+    def test_the_account_signs_in_with_its_prototype_roles_without_approver(self):   # K1
+        for name, starter, ip in (('lokalnie', self.start, None), ('przez TLS', self.start_proxied, '10.0.0.7')):
+            with self.subTest(name):
+                starter()
+                client = Client(self.server, ip=ip)
+                response = client.login(APP2, PW[APP2])
+                self.assertEqual(response.status, 200, response.text)
+                (cookie,) = response.cookies()
+                self.assertTrue(cookie.startswith('skillsync_proto_') or cookie.startswith('__Host-skillsync_proto_'), cookie)
+                self.assertEqual(response.json['user']['roles'], ['acceptor'])
+                self.assertEqual(self.session_user(client)['roles'], ['acceptor'])
+                self.assertNotEqual(client.post('/_api/v1/project/accept', {'cid': uid('c')}).status, 403)
+
+    def test_an_account_with_only_approver_acts_as_a_commenter(self):   # K2
+        self.start()
+        client = self.client(APP)
+        self.assertEqual(self.session_user(client)['roles'], ['commenter'])
+        self.assertEqual(client.post('/_api/v1/project/accept', {'cid': uid('c')}).status, 403)
+        self.assertEqual(self.write_op(client).status, 201)
+
+    def test_roles_of_a_session_carry_approver_on_the_page_origin_only(self):   # K4
+        self.start()
+        app, record = self.server.app, self.users.get(APP2)
+        for kind in ('proto', None):
+            with self.subTest(kind=kind):
+                fake = SimpleNamespace(via=None, kind=kind)
+                self.assertEqual(app.effective_roles(record, fake), ['acceptor'])
+                self.assertEqual(app.restrict_user(fake, record)['roles'], ['acceptor'])
+        page = SimpleNamespace(via=None, kind='page')
+        self.assertEqual(set(app.effective_roles(record, page)), {'approver', 'acceptor'})
+        self.assertIs(app.restrict_user(page, record), record)
+        self.assertIn('approver', self.users.get(APP2)['roles'], 'rekord w pliku zostaje pełny')
+
+    def test_password_change_and_plain_http_stay_refused(self):   # K5
+        self.start()
+        client = self.client(APP)
+        change = client.post('/_api/v1/password', {'current': PW[APP], 'new': PW[APP] + '-nowe'})
+        self.assertEqual((change.status, change.json['error']), (403, 'approver_login_elsewhere'))
+        self.assertIsNotNone(self.users.authenticate(APP, PW[APP]))
+        self.start_proxied(allow_plain_login=True)
+        plain = self.attempt(APP, PW[APP], ip='10.0.0.1', headers={'X-Forwarded-Proto': 'http'})
+        self.assertEqual((plain.status, plain.json['error']), (403, 'secure_connection_required'))
+
+    def test_the_session_keeps_the_short_limits_of_an_approver(self):   # K7
+        self.start()
+        idle = self.client(APP2)
+        self.clock.advance(2 * 3600 + 1)
+        self.assertIsNone(self.session_user(idle))
+        writing = self.client(APP2)
+        for _ in range(11):
+            self.clock.advance(3600)
+            self.assertEqual(self.write_op(writing).status, 201)
+        self.clock.advance(3601)
+        self.assertIsNone(self.session_user(writing), '12 h od logowania mimo zapisów')
+
+    def test_a_password_to_change_is_refused_and_the_answer_says_so(self):   # K9
+        self.start()
+        login, password = self.must_change_approver()
+        response = Client(self.server).login(login, password)
+        self.assertEqual((response.status, response.json['error']), (403, 'approver_login_elsewhere'), response.text)
+        self.assertIs(response.json.get('passwordChangeRequired'), True)
+        self.assertEqual(response.cookies(), [])
+        self.assertEqual(self.server.app.sessions.count(), 0)
+        reasons = [item.get('reason') for item in self.events() if item.get('event') == 'login_refused']
+        self.assertEqual(reasons, ['approver_must_change'])
+        wrong = Client(self.server).login(login, WRONG)
+        self.assertEqual(wrong.status, 401)
+        self.assertNotIn('passwordChangeRequired', wrong.json, 'bez dobrego hasła nic o koncie')
+        ps.change_own_password(self.users, login, password + '-nowe', approver_allowed=True)   # na Kokpicie
+        after = Client(self.server).login(login, password + '-nowe')
+        self.assertEqual(after.status, 200, after.text)
+        self.assertNotIn('passwordChangeRequired', after.json)
+
+    def test_the_refusal_of_a_password_to_change_counts_toward_the_limit_and_the_alert(self):   # K12
+        self.start()
+        login, password = self.must_change_approver()
+        seen = [Client(self.server).login(login, password).status for _ in range(ps.RATE_PAIR_LIMIT)]
+        self.assertEqual(seen, [403] * ps.RATE_PAIR_LIMIT)
+        self.assertEqual(Client(self.server).login(login, password).status, 429)
+        self.assertTrue(self.server.app.alerts)
+
+    def test_a_sign_in_here_leaves_a_trace_and_the_login_page_warns(self):   # K6
+        log = io.StringIO()
+        self.start(log=log)
+        self.assertEqual(Client(self.server).login(COM, PW[COM]).status, 200)
+        self.assertNotIn('approver', log.getvalue(), 'kontrola: inne konto nie zostawia ostrzeżenia')
+        client = self.client(APP)
+        self.assertIn(ps.tr('proto.srv.log.approverHere', account='zatwierdzajaca'), log.getvalue())
+        self.assertEqual(client.post('/_api/v1/logout').status, 204)
+        self.assertEqual([(item['event'], item.get('origin')) for item in self.events() if 'event' in item], [('login', 'proto'), ('logout', None)])
+        self.assertIn('data-approver-risk', Client(self.server).get('/_login').text)
+        log = io.StringIO()
+        self.start(origin_kind='page', log=log)
+        self.assertNotIn('data-approver-risk', Client(self.server).get('/_login').text)
+        self.client(APP)
+        self.assertNotIn(ps.tr('proto.srv.log.approverHere', account='zatwierdzajaca'), log.getvalue())
+        self.assertEqual([item.get('origin') for item in self.events() if item.get('event') == 'login'], ['proto', 'page'])
+
+    def test_the_login_answer_says_that_no_password_form_is_offered_here(self):   # K11
+        self.start()
+        approver = Client(self.server).login(APP2, PW[APP2])
+        self.assertIs(approver.json['server']['passwordChange'], False)
+        commenter = Client(self.server).login(COM, PW[COM])
+        self.assertNotIn('passwordChange', commenter.json['server'])
+        self.start(origin_kind='page')
+        page = Client(self.server).login(APP2, PW[APP2])
+        self.assertNotIn('passwordChange', page.json['server'])
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -878,10 +994,12 @@ class AuditTests(ApproverCase):
             self.attempt(COM, ip='10.0.0.9')
         self.assertEqual(self.attempt(COM, PW[COM], ip='10.0.0.9').status, 429)
         self.assertIn('login_limited', self.names())
+        granted = ''.join(['Nadane', '-Haslo-', 'Approvera-', '28'])
+        ps.set_roles(self.users, COM, ['commenter', 'approver'], password=granted, via_prompt=True)   # approver z hasłem do zmiany
         server = self.start_proxied(origin_kind='proto')           # approver na originie prototypów
-        self.assertEqual(Client(server).login(APP, PW[APP]).status, 403)
+        self.assertEqual(Client(server).login(COM, granted).status, 403)
         refused = [item for item in self.events() if item.get('event') == 'login_refused']
-        self.assertEqual(sorted(item['reason'] for item in refused), ['approver_elsewhere', 'connection'])
+        self.assertEqual(sorted(item['reason'] for item in refused), ['approver_must_change', 'connection'])
         for item in self.events():
             if 'event' in item:
                 self.assertIn('at', item)
@@ -938,7 +1056,7 @@ class AuditTests(ApproverCase):
 
 NEW_KEYS = ('proto.srv.start.originKind', 'proto.srv.start.trustProxyList', 'proto.srv.start.proxyInvalid',
             'proto.srv.start.approverElsewhere', 'proto.srv.warn.plainLogin', 'proto.srv.login.secureRequired',
-            'proto.srv.log.approverAlert')
+            'proto.srv.log.approverAlert', 'proto.srv.log.approverHere')
 CATALOG = ROOT / 'skillsync_workflow' / 'data' / 'i18n'
 
 

@@ -2967,6 +2967,7 @@
     let passwordDialogOpen = false;
     let elsewhereShownFor = null;    // konto, któremu pokazano już, że hasło zmienia się gdzie indziej (okno nie wraca samo po zamknięciu)
     const LOGIN_ELSEWHERE = 'Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.';
+    const PASSWORD_FIRST = 'To konto musi najpierw zmienić hasło: zmień je na Kokpicie (skillsync dashboard serve bez --single-origin) albo poleceniem skillsync prototype user passwd.';
     const PASSWORD_ELSEWHERE = 'Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.';
     const elsewhereCode = (code) => code === 'approver_login_elsewhere' || code === 'login_on_page';
 
@@ -3086,7 +3087,8 @@
           return;
         }
         error.textContent = result.status === 429 ? 'Za dużo prób: spróbuj za chwilę.' :
-          (isObject(result.json) && elsewhereCode(result.json.error) ? LOGIN_ELSEWHERE : 'Nieprawidłowy e-mail lub hasło.');
+          (isObject(result.json) && result.json.passwordChangeRequired ? PASSWORD_FIRST :
+            isObject(result.json) && elsewhereCode(result.json.error) ? LOGIN_ELSEWHERE : 'Nieprawidłowy e-mail lub hasło.');
         error.hidden = false;
       };
       dialog = DialogsUi.open({

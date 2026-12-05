@@ -9,7 +9,7 @@
    `canApprove`, `texts` (obiekt albo funkcja `(lang) => obiekt`), `theme`, `prototypeUrl`, `mountHtml`, `onTitle`, `onNavigate`, `scroll`, `timers`, `raf`, `cancelRaf`,
    `sprite`; `approvals.viewer` (kontrakt DASH-1) obsługiwane; `href` z JSON-a tylko http(s). Pełna tabela: SKILL.md.
    CORE-2000-UNIFIED, dodatki (host bez nich rysuje stronę jak dotąd): `deps.session()` zwraca null (host bez sesji) albo `{state: "loading"|"anonymous"|"user",
-   name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn[, alerts][, login]}` (`alerts`: serie nieudanych logowań `{at, account, failures}`, baner tylko dla `approver`); z sesją zgody wymagają roli `approver` i potwierdzenia
+   name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn[, passwordChange][, alerts][, login]}` (`passwordChange: false` = serwer nie przyjmuje nowego hasła tego konta, więc bez „Zmień hasło”) (`alerts`: serie nieudanych logowań `{at, account, failures}`, baner tylko dla `approver`); z sesją zgody wymagają roli `approver` i potwierdzenia
    w oknie (bez hasła), `actions.login/logout/changePassword({current, next})` dają nagłówek konta; `actions.approve` dostaje też `branch`, `target`, `mode` i `base`
    pokazanej wersji, a odmowa może nieść `code`. `board.sessionChanged()` po zmianie sesji, `board.closeDialogs()` gdy host chowa stronę.
    Zakładka „Prototypy” (lista z `prototypes[]`) jest dla każdego hosta; dodatki opcjonalne: `deps.prototypeFrame === true` (wolno osadzić prototyp w ramce),
@@ -2663,6 +2663,8 @@
       st.sessionBusy = false;
       if (!res || res.ok !== true) { setNoticeState({ ok: false, word: tr("ui.session.logout"), text: tr("ui.session.logoutFailed") }); render(); }
     }
+    // A server that takes no new password of this account (`passwordChange: false`) gets no button and no window of a password.
+    const offersPassword = (s) => typeof actions.changePassword === "function" && s.passwordChange !== false;
     function renderAccount(d) {
       const s = sessionInfo();
       const account = [], bar = [];
@@ -2672,7 +2674,7 @@
         const roles = roleList(s);
         account.push(h("span", { class: "account-name", "data-session-state": "user" }, fbLine(s.name)),
           roles.map((role) => h("span", { class: `chip ${role === "approver" ? "s-active" : "s-planned"}`, "data-role": role }, role)),
-          typeof actions.changePassword === "function" ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null,
+          offersPassword(s) ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null,
           typeof actions.logout === "function" ? sessionButton("ui.session.logout", () => logout(), { "data-session": "logout" }) : null);
       }
       ui.account.hidden = !account.length;
@@ -2691,7 +2693,7 @@
         if (s.state === "anonymous" && s.expired) say("is-warn", tr("ui.session.expired"), loginButton(s));
         else if (s.state === "anonymous" && pending) say("", tr(s.loginAllowed === false ? "ui.session.needsTls" : "ui.session.needLogin"), loginButton(s));
         else if (s.state === "user" && s.mustChange) say("is-warn", tr("ui.session.mustChange"),
-          typeof actions.changePassword === "function" ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null);
+          offersPassword(s) ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null);
         else if (s.state === "user" && s.passwordSignIn) say("is-warn", tr("ui.session.passwordSignIn"), loginButton(s));
         else if (s.state === "user" && !s.approver && pending) say("", tr("ui.session.needRoleBody", { roles: roleList(s).join(", ") || tr("ui.session.noRoles") }));
       }
@@ -2800,7 +2802,7 @@
     }
     function openPassword() {
       const s = sessionInfo();
-      if (st.password || st.consent || st.protoDialog || !s || s.state !== "user" || typeof actions.changePassword !== "function") return;
+      if (st.password || st.consent || st.protoDialog || !s || s.state !== "user" || !offersPassword(s)) return;
       if (st.protoFrame) { closeProtoFrame(); render(); }   // no password field beside a frame a prototype script draws in
       // The minimum is the one of the server; the same for every account.
       const min = Number.isInteger(s.passwordMin) && s.passwordMin > 0 ? s.passwordMin : PASSWORD_MIN;
