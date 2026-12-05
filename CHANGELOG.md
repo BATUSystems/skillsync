@@ -18,8 +18,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   instead of two calls per file; `doctor` asks two per host directory. `link` still asks one per file in the way, without
   `git hash-object` (the blob id is computed in process). A linked worktree asks one `git rev-parse` instead of two. Differences: when
   `git hash-object` would have failed or timed out, the answer now comes from the bytes of the file instead of being "not a link"; the
-  reports match the file name exactly in the index, not as a git pathspec, so `status` and `route` now also see links written as text
-  whose names are outside ASCII.
+  file name is matched exactly in the index, not as a git pathspec, so `status` and `route` now also see links written as text whose names
+  are outside ASCII.
+
+### Fixed
+
+- **`link` removed an own file that only matched a tracked link as a pathspec** (since 1.6.1): an own file named like `note[1]`, `note*`,
+  `note?` beside the link `note1`, or like a directory that holds a link, was removed when its bytes were exactly the target text of that
+  link. Only a file with an index entry of exactly its name counts as a link written as text. This works both ways, for rare names only:
+  an own file that matched only as a pattern now stays, and a real link written as text whose name the pattern lookup missed (`a[1]`
+  beside the file `a1` in the index) is now repaired.
 
 ## [2.7.0] - 2026-12-05
 

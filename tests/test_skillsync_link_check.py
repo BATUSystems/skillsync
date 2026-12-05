@@ -1,8 +1,7 @@
 """Is a small file a tracked link that git wrote as text (LINKAGE-GIT)? `checked_out_link` decides whether `link` may delete the file.
 
-`reference` is the frozen answer of the code that asked `git hash-object` for every file. `checked_out_link` must give the same answer in every
-case; `checked_out_links` (one directory, one `git ls-files`, exact names; never used to remove anything) must agree with it except where
-its exact names are stricter."""
+`reference` is the frozen answer of the code that asked `git hash-object` for every file. `checked_out_link` and `checked_out_links` give the
+same answer in every case, except where `reference` took the name for a pathspec: the answer is for the exact name only (LINK-PATHSPEC)."""
 import os
 import shutil
 import subprocess
@@ -17,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from skillsync_workflow import common  # noqa: E402
-from layers_helpers import needs_fifo, needs_mode_enforcement, needs_os_symlinks, needs_posix  # noqa: E402
+from layers_helpers import LayersCase, commit, git, needs_fifo, needs_mode_enforcement, needs_os_symlinks, needs_posix, write  # noqa: E402
 
 TARGET = b'../../library/skills/alpha'
 
@@ -213,11 +212,16 @@ class SameAnswer(LinkCheck):
         (nested / 'alpha').write_bytes(TARGET)
         self.check(nested / 'alpha', True)
 
+    def only_the_pathspec_matched(self, path):
+        """`reference` says yes because git matched another entry; the file itself is not in the index, so it is not a link."""
+        self.assertEqual((reference(path), common.checked_out_link(path), common.checked_out_links(path.parent, [path.name])),
+                         (True, False, set()), path.name)
+
     def test_a_name_that_is_a_directory_in_the_index(self):
-        """The pathspec `alpha` also names `alpha/inner`; the exact name of the batch does not."""
+        """The pathspec `alpha` also names `alpha/inner`; the file `alpha` is not that link."""
         self.index('skills/alpha/inner', TARGET)
         (self.host / 'alpha').write_bytes(TARGET)
-        self.check(self.host / 'alpha', True, batch=False)
+        self.only_the_pathspec_matched(self.host / 'alpha')
 
     def test_another_letter_case(self):
         self.index('skills/Alpha', TARGET)
@@ -225,7 +229,8 @@ class SameAnswer(LinkCheck):
         expected = reference(self.host / 'alpha')   # a case-insensitive file system and `core.ignorecase` decide
         if sys.platform.startswith('linux'):
             self.assertFalse(expected)
-        self.check(self.host / 'alpha', expected, batch=False)
+        self.assertFalse(common.checked_out_link(self.host / 'alpha'))
+        self.assertEqual(common.checked_out_links(self.host, ['alpha']), set())
 
     def test_git_dir_in_the_environment(self):
         path = self.link_as_text()
@@ -238,16 +243,23 @@ class SameAnswer(LinkCheck):
         self.check(self.link_as_text('zazolc-żółć'), True)
 
     @needs_posix
-    def test_pathspec_magic_keeps_the_answer_of_the_single_check(self):
-        """`ls-files -- a[1]` also matches the tracked `a1`: the single check keeps that answer, the batch asks for the exact name."""
+    def test_a_name_that_only_matches_as_a_pathspec_is_not_the_link(self):
+        """`ls-files -- a[1]` also matches the tracked `a1`: the own file `a[1]` with the same bytes is still not that link."""
         self.link_as_text('a1')
-        for name in ('a[1]', 'a*'):
+        for name in ('a[1]', 'a*', 'a?'):
             path = self.host / name
             path.write_bytes(TARGET)
-            self.check(path, True, batch=False)
+            self.only_the_pathspec_matched(path)
         path = self.host / ':x'
         path.write_bytes(TARGET)
-        self.check(path, reference(path), batch=False)
+        self.assertFalse(common.checked_out_link(path))
+
+    def test_a_link_with_pattern_characters_is_found_by_its_own_entry(self):
+        """The link `a[1]` beside the file `a1` in the index: `reference` read the entry of `a1`, which sorts first, and said no."""
+        self.index('skills/a1', b'something else', mode='100644')
+        path = self.link_as_text('a[1]')
+        self.assertEqual((reference(path), common.checked_out_link(path), common.checked_out_links(self.host, ['a[1]'])),
+                         (False, True, {'a[1]'}))
 
     def test_a_sha256_repository(self):
         try:
@@ -297,7 +309,49 @@ class Reading(LinkCheck):
             self.assertFalse(common.checked_out_link(self.host / 'over'))
             self.assertEqual(calls, [])
             self.assertTrue(common.checked_out_link(self.host / 'a'))
-            self.assertEqual([call[3:] for call in calls], [['ls-files', '-s', '--', 'a']])
+            self.assertEqual([call[3:] for call in calls], [['ls-files', '-s', '-z']])
+
+
+class LinkLeavesThem(LayersCase):
+    """`skillsync link` on a project whose index has links that the names of own files match only as pathspecs."""
+
+    def setUp(self):
+        super().setUp()
+        core = self.layer_dir('core', 'core', {'skills/foo/SKILL.md': '---\nname: foo\ndescription: d\n---\nfoo\n'})
+        self.write_config([('core', 'core', core)], [(['**'], ['core'])])
+        self.proj = self.project('clients/acme/app')
+        write(self.proj / '.github' / '.skillsync.yaml', 'skills: [foo]\n')
+        git(self.proj, 'init', '-q', '-b', 'main')
+        git(self.proj, 'config', 'user.email', 'dev@example.test')
+        git(self.proj, 'config', 'user.name', 'Dev')
+        git(self.proj, 'config', 'core.symlinks', 'false')
+        self.host = self.proj / '.github' / 'skills'
+        self.host.mkdir(parents=True)
+
+    def track_links(self, *names):
+        source = self.work / 'target'
+        source.write_bytes(TARGET)
+        sha = git(self.proj, 'hash-object', '-w', '--no-filters', str(source)).stdout.strip()
+        for name in names:
+            git(self.proj, 'update-index', '--add', '--cacheinfo', f'120000,{sha},.github/skills/{name}')
+        commit(self.proj, 'links')
+
+    def test_an_obsolete_own_file_stays(self):
+        self.track_links('note1', 'folder/inner')
+        for name in ('note[1]', 'folder'):
+            (self.host / name).write_bytes(TARGET)
+        process = self.cli('link', str(self.proj))
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        for name in ('note[1]', 'folder'):
+            self.assertTrue((self.host / name).is_file() and (self.host / name).read_bytes() == TARGET, name)
+
+    def test_an_own_file_in_the_place_of_a_skill_stays(self):
+        """The place of the skill `foo` holds an own file; the index has only `foo/inner`."""
+        self.track_links('foo/inner')
+        (self.host / 'foo').write_bytes(TARGET)
+        process = self.cli('link', str(self.proj))
+        self.assertTrue((self.host / 'foo').is_file() and (self.host / 'foo').read_bytes() == TARGET, process.stdout + process.stderr)
+        self.assertEqual(process.returncode, 1, process.stdout + process.stderr)   # reported, not taken over
 
 
 if __name__ == '__main__':

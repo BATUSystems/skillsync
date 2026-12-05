@@ -2841,7 +2841,7 @@
     "category": "no-mode-enforcement"
    },
    {
-    "id": "test_skillsync_link_check.SameAnswer.test_pathspec_magic_keeps_the_answer_of_the_single_check",
+    "id": "test_skillsync_link_check.SameAnswer.test_a_name_that_only_matches_as_a_pathspec_is_not_the_link",
     "category": "no-mode-enforcement"
    },
    {
