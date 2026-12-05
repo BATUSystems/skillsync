@@ -292,6 +292,10 @@ lessons:
     title: "Izolacja stanu w testach: XDG_* izoluje tylko Linux, a test serwera bez pełnej izolacji pisze do prawdziwego katalogu użytkownika"
     tags: [skillsync, tests, isolation, macos, windows, xdg, home]
     paths: ['tests/layers_helpers.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_tmp_path_guard.py']
+  - path: stan-globalny-kluczowany-id-przecieka-miedzy-instancjami.md
+    title: "Stan globalny procesu kluczowany id() przecieka na nową instancję pod tym samym adresem"
+    tags: [skillsync, tests, unittest, isolation, dashboard, flaky]
+    paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_dashboard_consent_session.py']
   - path: stan-globalny-miedzy-modulami-testow-rejestr-przy-imporcie.md
     title: "Stan globalny między modułami testów w jednym procesie: atrapa rejestrowana przy imporcie jest zielona punktowo, a czerwona w pełnym biegu"
     tags: [skillsync, tests, unittest, registry, isolation, test-adapters]
