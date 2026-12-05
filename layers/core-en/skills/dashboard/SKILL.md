@@ -164,10 +164,10 @@ present only in a project with milestones or with a plan with a `Milestone:` lin
 
 The session appends a progress report (a line `- HH:MM …` in `checkpoints.md`) **after every step OR every 30 minutes, whichever comes
 first** (the agent has no clock, it checks the time itself; skill `feature`, `references/measurement.md`). When the plan is
-`in_progress`, the newest checkpoint has no `waiting:`, and more than 35 minutes have passed since the last write of `checkpoints.md`
-(`SILENCE_MIN`), the page shows "No progress report: for N min" — a signal that the session may have hung. The minutes are counted by the
-browser (the field `silence {since, thresholdMin}` in `/api/status`), so the item appears without a change of files and disappears after the
-next report.
+`in_progress`, the newest checkpoint has no `waiting:`, and more than 35 minutes have passed since the last progress write (the newer of
+`checkpoints.md` and a run record of `skillsync checkpoint`; `SILENCE_MIN`), the page shows "No progress report: for N min" — a signal that
+the session may have hung. The minutes are counted by the browser (the field `silence {since, thresholdMin}` in `/api/status`), so the item
+appears without a change of files and disappears after the next line of the log or record.
 
 A persistent "Needs your attention" block at the top of the middle column, visible in all views (and `⏳ Waiting ·` in the card title), shows what the session is waiting for, what to do and a link.
 An item disappears when its reason disappears.
@@ -292,6 +292,10 @@ took place, not that the loop gave PASS.
 - The Implementation progress bar with `progress.activePercent` > 0 has two shades (dark = verified, light = reported and in progress) and the caption
   "N% verified, M% reported or in progress"; `run.parseWarnings` gives one line "N report fragments skipped" above the checkpoints (details in an expandable list; the segment name in the language of the page by `segmentCode`, without it or for an unknown code `segment`).
   The absence of each of these fields adds nothing.
+- Above the list of steps the bar "The progress may be out of date" (`#staleWarn`, `role="status"`) names only the non-empty parts:
+  `run.unloggedSteps` (ids of steps ticked in the plan with no `done:` entry), `run.unreadableLines` (lines of `checkpoints.md` that are not
+  read) and `run.staleMinutes` (by how many minutes the log is older than the newest run record). The threshold and the rules belong to the
+  server, the page computes nothing; when the parts are empty or the server does not know the fields, there is no bar.
 
 ## The "Tests" tab
 
@@ -327,8 +331,10 @@ The "Tests" tab (hidden until the first run) shows the test results of plan step
 - `div.layout` (in views without the right panel also `.no-panel`): `nav.side` (`div.tabs[role=tablist]`, `#sidePlansTitle.side-group`, `ul#sidePlans.side-plans`), `main.layout-main` and `aside#layoutPanel.layout-panel`;
 - `footer#foot.foot`.
 
-`main.layout-main` begins with the block `div#waitBanner.wait` (`h2#attentionTitle`, `div#attentionItems`, `div#fbHost`), followed by the views `view-progress` (`#msWarn`, `ol#stageBar.stagebar`, `div#consentLine.consent-line`, `#acts`, `div#phases.phases.is-list`), `view-docs`, `view-tests` (`#testsView`), `view-questions` (`p#qSummary`, question groups) and `view-prototypes`.
+`main.layout-main` begins with the block `div#waitBanner.wait` (`h2#attentionTitle`, `div#attentionItems`, `div#fbHost`), followed by the views `view-progress` (`#msWarn`, `ol#stageBar.stagebar`, `div#consentLine.consent-line`, `#acts`, `div#staleWarn.stale-warn`, `div#phases.phases.is-list`), `view-docs`, `view-tests` (`#testsView`), `view-questions` (`p#qSummary`, question groups) and `view-prototypes`.
 The right panel (only in the "Progress" view): `div#stepDetail.panel-card.step-detail`, `section.feed-box` (`h2#feedTitle`, `div.feed-about`, `#parseWarn`, `ol#feed`), `section#agentsBox.agents-box` and `details#resultFold.fold` (`h2#resultTitle`, `section#resultBox`).
+
+**Progress warning.** `div#staleWarn.stale-warn[role=status]` (with no content it has `hidden`): an icon and `div.stale-warn-body` with a `strong` heading and a list `ul > li`, one item per non-empty part.
 
 **Stages and steps.** `#stageBar` has one `button.stagebar-item[data-stage]` per stage (`aria-expanded`, `aria-controls="stage-<key>"`; on the `li` the classes `is-done`, `is-now`, `is-planned`). The stage panel is `div.act.checklist#stage-<key>[data-key]` in `#acts` (a collapsed one has `hidden`), and under the panels is the progress row `div.progress-block` with `div.progress-row`. A checklist stage tile is `span.stage[data-stage-key]`.
 A step row: `li.step` with `div.step-row` (the button `button.step-btn[data-step]` with the mark and the id, `span.tt`, `span.step-tag.is-<state>`, `span.step-time`) and an optional `div.step-extra`. The button does not contain the title (a title may have a link): `.step-btn::after` stretches the click area over the row, so `.step-row` must be `position: relative`. The selected row has `.is-selected`, and under it a copy of the details `div.step-detail.is-inline`; CSS decides by width which of the two copies is visible.

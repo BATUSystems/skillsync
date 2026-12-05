@@ -97,7 +97,7 @@
  },
  "banner_silence": {
   "title": "Banner: no progress report",
-  "text": "Plan in_progress, no `czeka:` and over 35 minutes since the last write of checkpoints.md.\nRule for the main session: a report after every substep or every 30 minutes, whichever comes first.\nIt disappears after the next report; the minutes are counted by the browser."
+  "text": "Plan in_progress, no `czeka:` and over 35 minutes since the last progress write (checkpoints.md or a run record).\nRule for the main session: a report after every substep or every 30 minutes, whichever comes first.\nIt disappears after the next line of checkpoints.md or run record; the minutes are counted by the browser."
  },
  "agents_box": {
   "title": "Sub-mind runs",
@@ -145,7 +145,7 @@
  },
  "legend_verify": {
   "title": "To verify",
-  "text": "Steps reported in a progress report as done but not yet ticked in the plan with a commit. A lighter shade of the bar = reported or in progress."
+  "text": "Steps reported as done (in checkpoints.md or by a run record) but not yet ticked in the plan with a commit. A lighter shade of the bar = reported or in progress."
  },
  "forecast": {
   "title": "Forecast of the end of implementation",

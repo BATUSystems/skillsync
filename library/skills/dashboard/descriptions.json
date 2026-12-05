@@ -97,7 +97,7 @@
  },
  "banner_silence": {
   "title": "Baner: brak raportu postępu",
-  "text": "Plan in_progress, brak `czeka:` i ponad 35 minut od ostatniego zapisu checkpoints.md.\nReguła dla sesji głównej: raport po każdym podkroku albo co 30 minut, co nastąpi pierwsze.\nZnika po następnym raporcie; minuty liczy przeglądarka."
+  "text": "Plan in_progress, brak `czeka:` i ponad 35 minut od ostatniego zapisu postępu (checkpoints.md albo rekord przebiegu).\nReguła dla sesji głównej: raport po każdym podkroku albo co 30 minut, co nastąpi pierwsze.\nZnika po następnym wpisie w checkpoints.md albo rekordzie przebiegu; minuty liczy przeglądarka."
  },
  "agents_box": {
   "title": "Biegi podumysłów",
@@ -145,7 +145,7 @@
  },
  "legend_verify": {
   "title": "Do weryfikacji",
-  "text": "Kroki zgłoszone w raporcie postępu jako zrobione, ale jeszcze niezaznaczone w planie z commitem. Jaśniejszy odcień paska = zgłoszone lub w toku."
+  "text": "Kroki zgłoszone jako zrobione (w checkpoints.md albo rekordem przebiegu), ale jeszcze niezaznaczone w planie z commitem. Jaśniejszy odcień paska = zgłoszone lub w toku."
  },
  "forecast": {
   "title": "Prognoza końca realizacji",

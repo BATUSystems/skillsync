@@ -256,6 +256,10 @@ def scenarios():
         {"steps": ["F2.1"], "operation": "a", "state": "late", "adjustedErrorSeconds": 900, "estimatedSeconds": 1200, "actualSeconds": 2100, "userWaitSeconds": 300},
         {"steps": ["F2.1"], "operation": "b", "state": "early", "adjustedErrorSeconds": -300, "estimatedSeconds": 1200, "actualSeconds": 900, "userWaitSeconds": 0}]), now_minutes=-10)
     add("silence-late", "silence", now_minutes=75)
+    # CORE-2700 W9: every part of the warning about a lagging progress log, the number of unread lines in each plural form
+    for count in (1, 2, 5):
+        add(f"progress-warn-{count}", "plan-in-progress",
+            lambda data, count=count: data["run"].update({"unloggedSteps": ["F1.1", "F1.2"], "unreadableLines": count, "staleMinutes": 47}))
 
     # N16: sub-mind runs and rounds of review from the journal (`agents`): a live round with a shifted ETA, a stale run, a finished one with a report link
     def agents_iso(data, minutes):

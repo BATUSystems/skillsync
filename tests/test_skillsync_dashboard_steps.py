@@ -198,7 +198,7 @@ class Steps(unittest.TestCase):
         self.assertEqual(shape["row"], ["button.step-btn", "span.tt", "span.step-tag", "span.step-time"])
         self.assertEqual(shape["nested"], [0], "no control and no text inside the button of a row")
         self.assertEqual((shape["tolinkRows"], shape["tolinks"]), (0, 1))
-        self.assertRegex(shape["label"], r"^F2\.1 .+ — zrobiony wg checkpointu")
+        self.assertRegex(shape["label"], r"^F2\.1 .+ — zgłoszony jako zrobiony w checkpoints\.md albo rekordzie przebiegu \(niezaznaczony w planie\)$")
 
     def test_the_card_says_what_the_page_knows_about_the_step(self):
         first, second = self.out["facts"]["F1.1"], self.out["facts"]["F2.1"]
@@ -218,7 +218,8 @@ class Steps(unittest.TestCase):
     def test_nothing_big_stands_between_the_stages_and_the_steps(self):
         shape = self.out["shape"]
         progress = shape["progress"]
-        self.assertEqual(progress.index("phases"), progress.index("acts") + 1)
+        # W9: only the warning about a lagging progress log stands between them (without its data it is hidden: `test_skillsync_dashboard_stale_warn`)
+        self.assertEqual(progress[progress.index("acts") + 1:progress.index("phases") + 1], ["staleWarn", "phases"])
         self.assertEqual(shape["panel"], ["stepDetail", "feed-box", "agentsBox", "resultFold"])
         self.assertEqual((shape["resultOpen"], shape["resultSummary"], shape["agentsOpen"]), (False, "Wynik", False))
 

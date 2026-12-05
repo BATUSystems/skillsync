@@ -149,8 +149,8 @@
     "ui.attention.title": "Wymaga Twojej uwagi",
     "ui.bar.legendReported": "{n}% zgłoszone lub w toku",
     "ui.bar.legendVerified": "{pct}% zweryfikowane, ",
-    "ui.bar.tipActive": "{pct}% zaznaczone w planie; {reported}% to kroki zgłoszone w checkpointach ({pending}% zrobione, czeka na weryfikację) lub w toku ({active}%)",
-    "ui.bar.tipPending": "{pct}% zaznaczone w planie + {pending}% zrobione wg checkpointu (czeka na weryfikację)",
+    "ui.bar.tipActive": "{pct}% zaznaczone w planie; {reported}% to kroki zgłoszone w checkpoints.md albo rekordach przebiegu ({pending}% zrobione, czeka na weryfikację) lub w toku ({active}%)",
+    "ui.bar.tipPending": "{pct}% zaznaczone w planie + {pending}% zgłoszone jako zrobione (czeka na weryfikację)",
     "ui.bar.valueTextActive": "{pct}% zweryfikowane, {reported}% zgłoszone lub w toku",
     "ui.bar.valueTextPending": "{pct}%, plus {pending}% do weryfikacji",
     "ui.brand.name": "Kokpit",
@@ -655,7 +655,7 @@
     "ui.progress.of": "{done} z {total} kroków zrobionych",
     "ui.progress.parallel": "+{n} równolegle",
     "ui.progress.pendingLabel": "(+{n}% do weryfikacji)",
-    "ui.progress.pendingTip": "Kroki zgłoszone jako zrobione w checkpointach ({ids}), jeszcze niezaznaczone [x] w planie — czekają na review",
+    "ui.progress.pendingTip": "Kroki zgłoszone jako zrobione w checkpoints.md albo rekordach przebiegu ({ids}), jeszcze niezaznaczone [x] w planie — czekają na review",
     "ui.proto.acceptProject": "Akceptacja całego projektu",
     "ui.proto.acceptedBy": "akceptacja: {who}",
     "ui.proto.acceptedByChat": "akceptacja: {who} (czat)",
@@ -797,6 +797,10 @@
     "ui.stage.quietTip": "brak aktywności od {n} min (ostatni raport), etap oznaczony jako trwający",
     "ui.stage.quietTipSince": "brak aktywności od {n} min (ostatni raport), etap oznaczony jako trwający od {since}",
     "ui.stagebar.aria": "Etapy przebiegu",
+    "ui.staleWarn.behind": "checkpoints.md jest o {n} min starszy niż najnowszy rekord przebiegu",
+    "ui.staleWarn.title": "Postęp może być nieaktualny",
+    "ui.staleWarn.unlogged": "Kroki odhaczone w planie bez wpisu „zrobione:” w checkpoints.md: {ids}",
+    "ui.staleWarn.unreadable": { "few": "{n} linie checkpoints.md są nieczytane", "many": "{n} linii checkpoints.md jest nieczytanych", "one": "{n} linia checkpoints.md jest nieczytana" },
     "ui.state.active": "w trakcie",
     "ui.state.done": "zrealizowany",
     "ui.state.planned": "zaplanowany",
@@ -819,7 +823,7 @@
     "ui.step.factTime": "Czas pracy",
     "ui.step.panelTitle": "Krok {id}",
     "ui.step.planned": "zaplanowany",
-    "ui.step.reported": "zrobiony wg checkpointu (niezaznaczony w planie)",
+    "ui.step.reported": "zgłoszony jako zrobiony w checkpoints.md albo rekordzie przebiegu (niezaznaczony w planie)",
     "ui.step.tagReported": "zgłoszony, niezaznaczony",
     "ui.substeps.title": "Podkroki i czas ({n})",
     "ui.tab.docs": "Dokumenty",
@@ -907,7 +911,7 @@
     "ui.wait.since": " od {since}",
     "ui.wait.source": "Źródło: {src}. {hint}",
     "ui.wait.vanishDefault": "Baner zniknie, gdy sesja ruszy.",
-    "ui.wait.vanishSilence": "Zniknie po następnym raporcie.",
+    "ui.wait.vanishSilence": "Zniknie po następnym wpisie w checkpoints.md albo rekordzie przebiegu.",
     "ui.wait.vanishWriting": "Zniknie, gdy agent skończy pisać albo znacznik wygaśnie.",
     "ui.wait.who": "Czeka na: {label}",
     "ui.wait.whoLogin": "Czeka na: {label} ({login})",
@@ -915,7 +919,7 @@
     "ui.waitSource.expert": "otwarte pytania blokujące do eksperta",
     "ui.waitSource.plan": "status planu",
     "ui.waitSource.prototype": "akceptacja ekranów prototypu",
-    "ui.waitSource.silence": "czas od ostatniej linii checkpoints.md (próg z serwera)",
+    "ui.waitSource.silence": "czas od ostatniego zapisu postępu: checkpoints.md albo rekordu przebiegu (próg z serwera)",
     "ui.waitSource.spec": "status speca",
     "ui.waitSource.writing": "znacznik zapisu ekranów prototypu (.writing.json)",
     "ui.workdir.main": "główny checkout",
@@ -1242,7 +1246,7 @@
     const st = {
       data: null, prev: null, view: "progress", doc: null, docData: null, desc: null,
       sideSig: null, sideFocus: null, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
-      testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
+      testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, staleSig: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
     };
     // The keyboard focus of a part that is rebuilt (an update of the status, the tick of the clock): the control that had it, known by what it does (not by its
     // classes, which follow the state), gets it back. `focusin`/`focusout` of the part say who holds it; a control that is gone or disabled takes nothing.
@@ -1445,6 +1449,8 @@
     ui.stepDetail = h("div", { class: "panel-card step-detail", id: "stepDetail", "aria-live": "polite", hidden: true, on: { click: mdClick } });
     ui.feed = h("ol", { class: "feed", id: "feed", on: { click: mdClick } });
     ui.parseWarn = h("div", { class: "parse-warn", id: "parseWarn", hidden: true });
+    // CORE-2700 W9: the progress log lags behind the run (`run.unloggedSteps`, `run.unreadableLines`, `run.staleMinutes`); stands above the list of steps.
+    ui.staleWarn = h("div", { class: "stale-warn", id: "staleWarn", role: "status", hidden: true });
     ui.msWarn = h("div", { class: "ms-unverified", id: "msWarn", hidden: true });   // CORE-2100: a plan with `Milestone:` whose readiness is not verified
     ui.docList = h("nav", { class: "doc-list", id: "docList", "aria-label": tr("ui.docs.group") });
     labelAttr(ui.docList, "aria-label", "ui.docs.group");
@@ -1453,7 +1459,7 @@
     relabelers.push(() => { if (ui.docEmpty.parentNode === ui.docView) ui.docEmpty.textContent = docEmptyText(); });
     ui.docView = h("article", { class: "doc-view", id: "docView", "aria-live": "polite", on: { click: mdClick } }, ui.docEmpty);
     ui["view-progress"] = h("section", { id: "view-progress", role: "tabpanel", "aria-labelledby": "tab-progress" },
-      ui.msWarn, ui.stagebar, ui.consentLine, ui.acts, ui.phases);
+      ui.msWarn, ui.stagebar, ui.consentLine, ui.acts, ui.staleWarn, ui.phases);
     // Prawy panel należy do widoku Postęp: w pozostałych widokach jest ukryty, a `.layout` dostaje `no-panel` (patrz setView).
     ui.panel = h("aside", { class: "layout-panel", id: "layoutPanel", "aria-label": tr("ui.panel.aria") },
       ui.stepDetail,
@@ -1676,6 +1682,7 @@
       renderSidePlans(d);
       renderActs(d);
       renderAgents(d);
+      renderStaleWarn(d);
       renderPhases(d);
       renderFeed(d);
       renderParseWarn(d);
@@ -2304,6 +2311,29 @@
         h("ul", { class: "parse-lines" }, lines.map((line) => h("li", null, line))));
       box.addEventListener("toggle", () => { st.aboutOpen.parseList = box.hasAttribute("open"); });
       fill(el, icon("i-flag"), h("div", { class: "parse-body" }, box, about("parse_warnings")));
+    }
+
+    // CORE-2700 W9 (rule Z5 of CORE-2700-PROGRESS): the server decides what is out of step, the page shows only the non-empty parts and computes nothing; a
+    // server without the fields gives no warning. Rebuilt only after a change of the content, so a screen reader is not told the same warning at every update.
+    function renderStaleWarn(d) {
+      const run = d.run || {};
+      const ids = (Array.isArray(run.unloggedSteps) ? run.unloggedSteps : []).filter((id) => typeof id === "string" && id);
+      const unread = Number.isInteger(run.unreadableLines) && run.unreadableLines > 0 ? run.unreadableLines : 0;
+      const minutes = Number.isInteger(run.staleMinutes) && run.staleMinutes > 0 ? run.staleMinutes : 0;
+      const sig = JSON.stringify([L.lang, L.texts ? 1 : 0, ids, unread, minutes]);
+      if (sig === st.staleSig) return;
+      st.staleSig = sig;
+      const parts = [
+        ids.length ? tr("ui.staleWarn.unlogged", { ids: ids.join(", ") }) : null,
+        unread ? tr("ui.staleWarn.unreadable", {}, unread) : null,
+        minutes ? tr("ui.staleWarn.behind", { n: minutes }) : null,
+      ].filter(Boolean);
+      const el = ui.staleWarn;
+      el.hidden = !parts.length;
+      if (!parts.length) { fill(el); return; }
+      fill(el, icon("i-flag"), h("div", { class: "stale-warn-body" },
+        h("strong", null, tr("ui.staleWarn.title")),
+        h("ul", null, parts.map((line) => h("li", null, line)))));
     }
 
     // ---------------------------------------------------------------- wybór planu

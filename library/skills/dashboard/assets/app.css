@@ -272,8 +272,11 @@ main { padding: .75rem 1rem; min-width: 0; }
 .progress-row > .bar { flex: 1 1 10rem; min-width: 8rem; margin: 0; }
 .progress-row > .forecast { flex: 1 1 20rem; min-width: 0; margin: 0; }
 .progress-count { font-weight: 600; font-variant-numeric: tabular-nums; }
-.stale-warn { margin: 0 0 .6rem; padding: .35rem .75rem; border-radius: 6px; background: var(--warn-soft); color: var(--text); border-left: 3px solid var(--warn); overflow-wrap: anywhere; }
+.stale-warn { display: flex; align-items: flex-start; gap: .5rem; margin: .6rem 0; padding: .35rem .75rem; border-radius: 6px; background: var(--warn-soft); color: var(--text); border-left: 3px solid var(--warn); overflow-wrap: anywhere; }
 .stale-warn[hidden] { display: none; }
+.stale-warn .ic { width: 1em; height: 1em; margin-top: .2rem; flex: none; color: var(--warn); }
+.stale-warn-body { min-width: 0; }
+.stale-warn ul { margin: .15rem 0 0; padding-left: 1.1rem; }
 
 /* ---------- lista kroków nowego układu: jedna karta, nagłówki faz i wiersze-przyciski */
 .phases.is-list { grid-template-columns: minmax(0, 1fr); gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }

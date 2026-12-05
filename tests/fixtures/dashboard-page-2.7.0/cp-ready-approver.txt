@@ -479,6 +479,7 @@ div.dashboard-root.has-to-top
                   div.fill data-w="100" {width: 100%}
               div.act-detail
                 "wszystkie kroki zaznaczone"
+          div#staleWarn.stale-warn hidden="" role="status"
           div#phases.phases.is-list
             section.phase.s-done.is-folded
               div.phase-head aria-expanded="false" data-phase-toggle="Faza 1: Wydanie" role="button" tabindex="0"

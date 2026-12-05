@@ -465,7 +465,7 @@ div.dashboard-root.has-to-top
                 span.sw.sw-light aria-hidden="true"
                 "10% reported or in progress"
               small.note.bar-note
-                "40% ticked in the plan; 10% are steps reported in the checkpoints (0% done, waiting for verification) or in progress (10%)"
+                "40% ticked in the plan; 10% are steps reported in checkpoints.md or run records (0% done, waiting for verification) or in progress (10%)"
               div.now
                 span.dot-live
                 span.txt
@@ -477,6 +477,7 @@ div.dashboard-root.has-to-top
                     "Test struktury"
                 small.note.now-note
                   "Being done now: F1.3, item 3 of 5 in the plan (from the last \"in progress\" checkpoint)"
+          div#staleWarn.stale-warn hidden="" role="status"
           div#phases.phases.is-list
             section.phase.s-active
               div.phase-head

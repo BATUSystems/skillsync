@@ -164,10 +164,10 @@ obecnych tylko w projekcie z milestone'ami albo z planem z linią `Milestone:` (
 
 Raport postępu (linia `- HH:MM …` w `checkpoints.md`) sesja dopisuje **po każdym kroku ALBO co 30 minut, co nastąpi
 pierwsze** (agent nie ma zegara, sprawdza godzinę sam; skill `feature`, `references/measurement.md`). Gdy plan jest
-`in_progress`, najnowszy checkpoint nie ma `czeka:`, a od ostatniego zapisu `checkpoints.md` minęło ponad 35 minut
-(`SILENCE_MIN`), strona pokazuje „Brak raportu postępu: od N min” — sygnał, że sesja mogła się zawiesić. Minuty liczy
-przeglądarka (pole `silence {since, thresholdMin}` w `/api/status`), więc pozycja pojawia się bez zmiany plików i znika po
-następnym raporcie.
+`in_progress`, najnowszy checkpoint nie ma `czeka:`, a od ostatniego zapisu postępu (nowszy z: `checkpoints.md`, rekord
+przebiegu `skillsync checkpoint`) minęło ponad 35 minut (`SILENCE_MIN`), strona pokazuje „Brak raportu postępu: od N min” —
+sygnał, że sesja mogła się zawiesić. Minuty liczy przeglądarka (pole `silence {since, thresholdMin}` w `/api/status`), więc
+pozycja pojawia się bez zmiany plików i znika po następnym wpisie w dzienniku albo rekordzie.
 
 Trwały blok „Wymaga Twojej uwagi” na górze środkowej kolumny, widoczny we wszystkich widokach (i `⏳ Czeka ·` w tytule karty), pokazuje, na co sesja czeka, co zrobić i odnośnik.
 Pozycja znika, gdy zniknie powód.
@@ -292,6 +292,10 @@ była, a nie, że pętla dała PASS.
 - Pasek postępu Realizacji przy `progress.activePercent` > 0 ma dwa odcienie (ciemny = zweryfikowane, jasny = zgłoszone i w toku) i podpis
   „N% zweryfikowane, M% zgłoszone lub w toku”; `run.parseWarnings` daje jedną linię „N fragmentów raportu pominięto” nad checkpointami (szczegóły w rozwijanej liście; nazwa segmentu w języku strony według `segmentCode`, bez niego albo przy nieznanym kodzie `segment`).
   Brak każdego z tych pól nie dokłada niczego.
+- Nad listą kroków pasek „Postęp może być nieaktualny” (`#staleWarn`, `role="status"`) wymienia tylko niepuste części:
+  `run.unloggedSteps` (id kroków odhaczonych w planie bez wpisu `zrobione:`), `run.unreadableLines` (nieczytane linie
+  `checkpoints.md`) i `run.staleMinutes` (o ile minut dziennik jest starszy niż najnowszy rekord przebiegu). Próg i reguły
+  należą do serwera, strona niczego nie przelicza; gdy części są puste albo serwer nie zna tych pól, paska nie ma.
 
 ## Zakładka „Testy”
 
@@ -327,8 +331,10 @@ Zakładka „Testy” (ukryta do pierwszego biegu) pokazuje wyniki testów krok�
 - `div.layout` (w widokach bez prawego panelu także `.no-panel`): `nav.side` (`div.tabs[role=tablist]`, `#sidePlansTitle.side-group`, `ul#sidePlans.side-plans`), `main.layout-main` i `aside#layoutPanel.layout-panel`;
 - `footer#foot.foot`.
 
-`main.layout-main` zaczyna się blokiem `div#waitBanner.wait` (`h2#attentionTitle`, `div#attentionItems`, `div#fbHost`), dalej widoki `view-progress` (`#msWarn`, `ol#stageBar.stagebar`, `div#consentLine.consent-line`, `#acts`, `div#phases.phases.is-list`), `view-docs`, `view-tests` (`#testsView`), `view-questions` (`p#qSummary`, grupy pytań) i `view-prototypes`.
+`main.layout-main` zaczyna się blokiem `div#waitBanner.wait` (`h2#attentionTitle`, `div#attentionItems`, `div#fbHost`), dalej widoki `view-progress` (`#msWarn`, `ol#stageBar.stagebar`, `div#consentLine.consent-line`, `#acts`, `div#staleWarn.stale-warn`, `div#phases.phases.is-list`), `view-docs`, `view-tests` (`#testsView`), `view-questions` (`p#qSummary`, grupy pytań) i `view-prototypes`.
 Prawy panel (tylko w widoku „Postęp”): `div#stepDetail.panel-card.step-detail`, `section.feed-box` (`h2#feedTitle`, `div.feed-about`, `#parseWarn`, `ol#feed`), `section#agentsBox.agents-box` i `details#resultFold.fold` (`h2#resultTitle`, `section#resultBox`).
+
+**Ostrzeżenie o postępie.** `div#staleWarn.stale-warn[role=status]` (bez treści ma `hidden`): ikona i `div.stale-warn-body` z nagłówkiem `strong` oraz listą `ul > li`, po jednej pozycji na niepustą część.
 
 **Etapy i kroki.** `#stageBar` ma po jednym `button.stagebar-item[data-stage]` na etap (`aria-expanded`, `aria-controls="stage-<klucz>"`; na `li` klasy `is-done`, `is-now`, `is-planned`). Panel etapu to `div.act.checklist#stage-<klucz>[data-key]` w `#acts` (zwinięty ma `hidden`), a pod panelami stoi wiersz postępu `div.progress-block` z `div.progress-row`. Kafelek etapu listy kontrolnej to `span.stage[data-stage-key]`.
 Wiersz kroku: `li.step` z `div.step-row` (przycisk `button.step-btn[data-step]` ze znakiem i id, `span.tt`, `span.step-tag.is-<stan>`, `span.step-time`) i opcjonalnym `div.step-extra`. Przycisk nie obejmuje tytułu (tytuł może mieć link): obszar kliknięcia rozciąga na wiersz `.step-btn::after`, więc `.step-row` musi być `position: relative`. Wybrany wiersz ma `.is-selected`, a pod nim kopię szczegółów `div.step-detail.is-inline`; którą z dwóch kopii widać, rozstrzyga CSS według szerokości.

@@ -465,7 +465,7 @@ div.dashboard-root.has-to-top
                 span.sw.sw-light aria-hidden="true"
                 "10% zgłoszone lub w toku"
               small.note.bar-note
-                "40% zaznaczone w planie; 10% to kroki zgłoszone w checkpointach (0% zrobione, czeka na weryfikację) lub w toku (10%)"
+                "40% zaznaczone w planie; 10% to kroki zgłoszone w checkpoints.md albo rekordach przebiegu (0% zrobione, czeka na weryfikację) lub w toku (10%)"
               div.now
                 span.dot-live
                 span.txt
@@ -477,6 +477,7 @@ div.dashboard-root.has-to-top
                     "Test struktury"
                 small.note.now-note
                   "Teraz wykonywane: F1.3, 3. pozycja z 5 w planie (z ostatniego checkpointu „w toku”)"
+          div#staleWarn.stale-warn hidden="" role="status"
           div#phases.phases.is-list
             section.phase.s-active
               div.phase-head

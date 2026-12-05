@@ -358,6 +358,7 @@ div.dashboard-root.has-to-top
                   div.fill data-w="0" {width: 0%}
               div.act-detail
                 "brak kroków w Progress"
+          div#staleWarn.stale-warn hidden="" role="status"
           div#phases.phases.is-list
             div.phase
               div.empty
