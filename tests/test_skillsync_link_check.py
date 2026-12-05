@@ -254,6 +254,13 @@ class SameAnswer(LinkCheck):
         path.write_bytes(TARGET)
         self.assertFalse(common.checked_out_link(path))
 
+    def test_a_link_with_pattern_characters_is_found_by_its_own_entry(self):
+        """The link `a[1]` beside the file `a1` in the index: `reference` read the entry of `a1`, which sorts first, and said no."""
+        self.index('skills/a1', b'something else', mode='100644')
+        path = self.link_as_text('a[1]')
+        self.assertEqual((reference(path), common.checked_out_link(path), common.checked_out_links(self.host, ['a[1]'])),
+                         (False, True, {'a[1]'}))
+
     def test_a_sha256_repository(self):
         try:
             repo = self.repository(self.base / 'sha256', '--object-format=sha256')
