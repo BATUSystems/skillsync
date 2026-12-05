@@ -11,7 +11,7 @@ i wiele sesji) jest w [workflow-details.md](workflow-details.md). Wersję HTML o
 w przeglądarce buduje `python3 docs/site/build.py` do `docs/site/out/` (katalog poza gitem; opis w
 [site/README.md](site/README.md)).
 
-Stan opisu: Skillsync `v2.5.0`.
+Stan opisu: Skillsync `v2.6.0`.
 
 ## Słownik
 
@@ -121,13 +121,13 @@ przyjmuje według tabeli stanów i nazywa w odpowiedzi, na co je przyjął; stan
 Spec ma trzy klasy pytań (blokujące `Q<n>`, `[ZAŁOŻENIE]`, `[EKSPERT]`). Blokujące: `- Q<n>: <pytanie>`; dopóki jest otwarte, spec jest „draft z Q” i agent staje (STOP).
 Założenia: `- Q<n> [ZAŁOŻENIE]: <pytanie> — przyjęte: <wartość>`; nie zatrzymują „draft z Q”, ale zostają widoczne do korekty.
 Wiersz jest parsowany dzieleniem po ostatnim ` — przyjęte: `. Pytań o kontrakt, dane, migrację i bezpieczeństwo nie wolno
-oznaczać `[ZAŁOŻENIE]`; to decyzja programisty, zadawana jako zwykłe `Q` w sesji, nie ekspertowi. Parser `Q` należy do strony statusu, nie do kodu rdzenia (`readiness` go nie egzekwuje).
+oznaczać `[ZAŁOŻENIE]`; to decyzja programisty, zadawana jako zwykłe `Q` w sesji, nie ekspertowi. Parser `Q` należy do Kokpitu, nie do kodu rdzenia (`readiness` go nie egzekwuje).
 
 Klasa `[EKSPERT]` to wiersz: pytanie domenowe, na które odpowiada ekspert, a nie programista
 ([prototypes](prototypes.md#pytania-do-eksperta), rekord [expert-questions](domain/expert-questions.md)). Czekające pytanie jest zwykłym
 `- Q<n>: … (ekspert: qn-<hex>)` albo `- Q<n> [ZAŁOŻENIE]: … (ekspert: qn-<hex>) — przyjęte: <wartość>`; po odpowiedzi agent zastępuje je wierszem
-`- Q<n> [EKSPERT]: … (ekspert: qn-<hex>) — odpowiedź: <wartość> — ekspert: <login>, <RRRR-MM-DDTHH:MM±GG:MM>`. Parser strony statusu pomija wiersz
-`[EKSPERT]` jak `[ROZSTRZYGNIĘTE]`. Strona statusu pokazuje otwarte pytania blokujące do eksperta jako osobną pozycję czekania („odpowiedź eksperta (N blokujących)”, z odnośnikiem do strony pytań), gdy najnowszy checkpoint nie ma `czeka:`.
+`- Q<n> [EKSPERT]: … (ekspert: qn-<hex>) — odpowiedź: <wartość> — ekspert: <login>, <RRRR-MM-DDTHH:MM±GG:MM>`. Parser Kokpitu pomija wiersz
+`[EKSPERT]` jak `[ROZSTRZYGNIĘTE]`. Kokpit pokazuje otwarte pytania blokujące do eksperta jako osobną pozycję czekania („odpowiedź eksperta (N blokujących)”, z odnośnikiem do strony pytań), gdy najnowszy checkpoint nie ma `czeka:`.
 
 ### „GO plan” i commit
 
@@ -214,7 +214,7 @@ Najważniejsze bramki:
   i ryzykiem, TESTY, zasoby, ryzyka, dokumentację i wiedzę, changelog, propozycję wersji oraz linię `Przebieg:`;
 - „GO plan” zatwierdza spec i obejmuje lokalny commit (spec, plan-szkic, prototyp; przy `specs.tracked: false` bez spec i planu, zamiast tego migawka) bez pusha; „GO implement” zatwierdza plan; żadna zgoda
   nie obejmuje pusha ani deployu;
-- zgoda na wysyłkę zgłoszenia do warstwy (`skillsync feedback`) to osobny rodzaj zgody: słowo `WYŚLIJ <sha12>` albo przycisk na stronie statusu, dla dokładnie tej treści; nie zastępuje ani nie zmienia „GO plan”, „GO implement”, „CP” i „READY”, nie obejmuje pusha, a wysyła dopiero `feedback send` (zob. [zgłoszenia zmian](domain/feedback-channel.md));
+- zgoda na wysyłkę zgłoszenia do warstwy (`skillsync feedback`) to osobny rodzaj zgody: słowo `WYŚLIJ <sha12>` albo przycisk na Kokpicie, dla dokładnie tej treści; nie zastępuje ani nie zmienia „GO plan”, „GO implement”, „CP” i „READY”, nie obejmuje pusha, a wysyła dopiero `feedback send` (zob. [zgłoszenia zmian](domain/feedback-channel.md));
 - `Spec-sha` zapisany przy „GO plan” chroni spec: różnica przed „GO implement”, review albo `implemented` to STOP i pytanie;
 - `pre-implement` czyta rzeczywistych konsumentów (przy specu w akcie I, przed pętlą `spec`); `readiness` kontroluje tylko
   strukturę planu i speca (w akcie II, przed „GO implement”); z `--run-id` zapisuje `readiness.md` w przebiegu; brak raportu
@@ -255,12 +255,12 @@ projektu albo skill organizacji, nie rdzeń.
 |---|---|---|
 | Rozpoznanie (przed aktem I/II) | `route <projekt>` (rekordy `load: bootstrap`), `route <projekt> --topic implementation --files ...` | instrukcje, lekcje i rekordy `docs/domain` do przeczytania |
 | Rozpoznanie | `map <projekt> [--check]` | `.skillsync/map.md` (moduły, entry pointy, komendy, testy, migracje), czytana przed Glob/Grep |
-| Stan pracy | `status <projekt> [--json]` | plany (`plans[].spec`), specy (`specs[]`), pliki FRD (`frds[]`), kroki, `needsHuman` (`approval` dla `draft`, `closure` dla `in_progress` ze wszystkimi `[x]` oraz dla `approved` z ukończoną pracą (komplet `[x]` i co najmniej jeden krok spoza aktów, zob. [statusy i kody](domain/statuses-and-exit-codes.md)), `pull_request` dla takiego planu z `Ticket:` bez `PR:`, `acceptance` dla planu `done` z krokiem „Odbiór”, który czeka na końcowe słowo zgody trybu dostarczania: `READY` w `pr`, `CP` w `direct`, zapisane w `approvals.jsonl` aktywnego przebiegu planu z sha commitu, w którym ten plan ma już status `done` (wcześniejsze `CP` z środka przebiegu i sha spoza repozytorium niczego nie zamykają); sygnał wymaga katalogu przebiegu `.skillsync/runs/<run-id>/` w worktree, bez niego plan to historia; po tym słowie kolejne commity tego samego przebiegu nie zapalają sygnału ponownie, bo bez powiązania plan↔commit nie da się ich odróżnić; plan otwarty ponownie po słowie (po jego commicie zmieniła się linia `Status:` w pierwszych 30 liniach planu na inne słowo niż `done`) i zamknięty drugi raz zapala sygnał od nowa i czeka na nowe słowo, a zmiana tekstu po słowie `done`, linia `Status:` w treści planu albo wzmianka o statusie niczego nie otwiera; plan przemianowany po słowie zapala sygnał ponownie, bo stary sha nie zna nowej ścieżki, i gaśnie po nowym słowie; sygnał `acceptance` w CLI (wpis zgody z sha) i etykieta „odbiór” na stronie statusu (marker `czeka:` albo plan) to dwie niezależne reguły o tej samej nazwie i mogą się rozjechać), `plans[].closure` (tylko plany `done`: [ocena zamknięcia](#dowód-zamknięcia-w-planie-linia-zamknięcie)), `plans[].abandoned` (tylko plany `approved`: [plan porzucony](#plan-porzucony)), streszczenie planu (`plans[].summary`: sekcja „Streszczenie dla człowieka”, do 40 linii i 4000 znaków, albo `null`); `plans[].reviewRounds` (`{missing: ['spec']}`, tylko przy uwadze: plan `approved`/`in_progress` z `Spec:` i `Spec-sha:`, w którego przebiegu nie ma śladu review speca: raportu `spec-review-N.md`, zakończonej rundy `spec` w `agents.jsonl` ani rekordu `spec-review`; tylko gdy katalog przebiegu istnieje albo plan jest bieżący; `doctor` zgłasza to jako `info`, bez zmiany kodu wyjścia i `needsHuman`). |
+| Stan pracy | `status <projekt> [--json]` | plany (`plans[].spec`), specy (`specs[]`), pliki FRD (`frds[]`), kroki, `needsHuman` (`approval` dla `draft`, `closure` dla `in_progress` ze wszystkimi `[x]` oraz dla `approved` z ukończoną pracą (komplet `[x]` i co najmniej jeden krok spoza aktów, zob. [statusy i kody](domain/statuses-and-exit-codes.md)), `pull_request` dla takiego planu z `Ticket:` bez `PR:`, `acceptance` dla planu `done` z krokiem „Odbiór”, który czeka na końcowe słowo zgody trybu dostarczania: `READY` w `pr`, `CP` w `direct`, zapisane w `approvals.jsonl` aktywnego przebiegu planu z sha commitu, w którym ten plan ma już status `done` (wcześniejsze `CP` z środka przebiegu i sha spoza repozytorium niczego nie zamykają); sygnał wymaga katalogu przebiegu `.skillsync/runs/<run-id>/` w worktree, bez niego plan to historia; po tym słowie kolejne commity tego samego przebiegu nie zapalają sygnału ponownie, bo bez powiązania plan↔commit nie da się ich odróżnić; plan otwarty ponownie po słowie (po jego commicie zmieniła się linia `Status:` w pierwszych 30 liniach planu na inne słowo niż `done`) i zamknięty drugi raz zapala sygnał od nowa i czeka na nowe słowo, a zmiana tekstu po słowie `done`, linia `Status:` w treści planu albo wzmianka o statusie niczego nie otwiera; plan przemianowany po słowie zapala sygnał ponownie, bo stary sha nie zna nowej ścieżki, i gaśnie po nowym słowie; sygnał `acceptance` w CLI (wpis zgody z sha) i etykieta „odbiór” na Kokpicie (marker `czeka:` albo plan) to dwie niezależne reguły o tej samej nazwie i mogą się rozjechać), `plans[].closure` (tylko plany `done`: [ocena zamknięcia](#dowód-zamknięcia-w-planie-linia-zamknięcie)), `plans[].abandoned` (tylko plany `approved`: [plan porzucony](#plan-porzucony)), streszczenie planu (`plans[].summary`: sekcja „Streszczenie dla człowieka”, do 40 linii i 4000 znaków, albo `null`); `plans[].reviewRounds` (`{missing: ['spec']}`, tylko przy uwadze: plan `approved`/`in_progress` z `Spec:` i `Spec-sha:`, w którego przebiegu nie ma śladu review speca: raportu `spec-review-N.md`, zakończonej rundy `spec` w `agents.jsonl` ani rekordu `spec-review`; tylko gdy katalog przebiegu istnieje albo plan jest bieżący; `doctor` zgłasza to jako `info`, bez zmiany kodu wyjścia i `needsHuman`). |
 | Akt II | `readiness <projekt> --plan <plik> --risk <ryzyko planu> --files ...` | struktura planu i speca z linii `Spec:` (sekcje, `TODO`/`TBD`), nie merytoryka; przy fazach `[UI]` pola `uiPhases`, `nonUiPhases`, `uiPhasesWaiting`, `warnings` ([cli](cli.md)) |
 | Start fazy `[UI]` | `prototype gate <projekt> --plan <plik> --phase <Fn>` | bramka akceptacji prototypu dla jednej fazy; PASS dla fazy bez `[UI]` ([prototypes](prototypes.md#akceptacja)) |
 | Zgoda „GO plan” | `spec approve <projekt> <plik> [--expect-sha SHA]` | słowo statusu speca `draft` → `approved` i usunięty dopisek „czeka na … GO plan” (inne dopiski zostają); sesja przy następnej turze tworzy plan-szkic i `Spec-sha` |
 | Czekanie na zgodę (Monitor) | `approvals wait <projekt> --word <GO plan\|GO implement\|CP\|READY> [--since ISO] [--run ID] [--sha SHA] [--file PLIK] [--timeout S]` | 0 = zgoda w `approvals.jsonl` (albo GO: plik `approved`), 3 = timeout; pobudka to sygnał, zgodę sesja sprawdza w pliku |
-| Zapis zgody | `approvals record <projekt> --word <GO plan\|GO implement\|CP\|READY> --run ID --source cli\|ide [--sha SHA] [--target CEL] [--branch GAŁĄŹ] [--file PLIK] [--expect-plan-state draft|approved|in_progress|done|archived]` | jedno źródło zgód: linia w `.skillsync/runs/<run-id>/approvals.jsonl` (blokada plikowa, odmowa duplikatu, dla `CP`/`READY` z flagą odmowa przy innym statusie planu), 0 = zapisano, 2 = odmowa; słowo wpisuje użytkownik (albo przycisk strony statusu), agent komendy nie wywołuje |
+| Zapis zgody | `approvals record <projekt> --word <GO plan\|GO implement\|CP\|READY> --run ID --source cli\|ide [--sha SHA] [--target CEL] [--branch GAŁĄŹ] [--file PLIK] [--expect-plan-state draft|approved|in_progress|done|archived]` | jedno źródło zgód: linia w `.skillsync/runs/<run-id>/approvals.jsonl` (blokada plikowa, odmowa duplikatu, dla `CP`/`READY` z flagą odmowa przy innym statusie planu), 0 = zapisano, 2 = odmowa; słowo wpisuje użytkownik (albo przycisk Kokpitu), agent komendy nie wywołuje |
 | Migawka speca i planu | `spec snapshot <projekt> --run-id ID [--check] [--to KATALOG]` | przy `specs.tracked: false`: kopia speca i planu w `.skillsync/runs/<run-id>/docs/`; `--check` sprawdza kopie (warunek sprzątania worktree) |
 | Szkielet planu | `plan new <projekt> <slug> [--spec PLIK]` | `docs/plans/<data>-<slug>.md` ze szkieletem (status `draft`, linia `Przebieg:`, wszystkie sekcje wzoru) w języku projektu; bez nadpisywania |
 | Format planu (przed pytaniem o „GO implement”) | `plan check <projekt> <plik>` | reguły F1–F6 (status, przebieg, tabela kroków, `## Progress`, TESTY, wersja), wszystkie naruszenia naraz; tylko odczyt |
@@ -268,7 +268,7 @@ projektu albo skill organizacji, nie rdzeń.
 | Środowisko i dostęp | `env`, `claim`, `guard`, `profiles` | receptura środowiska, dzierżawa zadania, strażnik konwencji, katalog skilli |
 | Testy | `smart-test <projekt> [--run]`, `validate <projekt> --profile quick\|final [--run]` | selekcja i uruchomienie zaufanych kontroli z logami |
 | Testy kroku | `test-run <projekt> --run ID --step S -- <komenda>` | uruchomienie komendy testów z zapisem wyniku (adaptery `--format`, `--junit`, `--import`) w `.skillsync/runs/<run-id>/tests/`; dowód dla kroków `[T]` (`checkpoint --status PASS` bez niego wymaga `--no-tests POWÓD`); opis adapterów: [test-adapters.md](test-adapters.md), kody wyjścia: [cli.md](cli.md) |
-| Pętla przeglądu i biegi podumysłów | `review-round start\|freeze --kind spec\|plan\|code`, `agent-run start\|eta\|end` | numeruje rundę, zapisuje zamrożony raport i dziennik `.skillsync/runs/<run-id>/agents.jsonl` (trwające biegi widać na stronie statusu) |
+| Pętla przeglądu i biegi podumysłów | `review-round start\|freeze --kind spec\|plan\|code`, `agent-run start\|eta\|end` | numeruje rundę, zapisuje zamrożony raport i dziennik `.skillsync/runs/<run-id>/agents.jsonl` (trwające biegi widać na Kokpicie) |
 | Zasoby i aktualność planu | `resources [--json] [--max N]`, `plan-fresh [--json]` | pojemność na kolejne podumysły (limit 1–16, domyślnie 5 i 2 piszących, z `--max`, manifestu lub configu maszyny; pomniejszony o trwające biegi i obciążenie maszyny); kontrola, czy plan nadąża za checkpointami i dziennikiem biegów |
 | Zgłoszenia do warstw | `feedback new\|targets\|trust\|draft\|approve\|send\|list\|wait` | szkic zgłoszenia, skan wycieków, podgląd i wysyłka za słowem `WYŚLIJ <sha12>` |
 | Wyciek danych | `leakcheck [<projekt>] [--worktree\|--staged\|--range A..B\|--history\|--stdin]` | skan treści i historii przed commitem lub wysyłką |
@@ -283,7 +283,7 @@ projektu albo skill organizacji, nie rdzeń.
 | Po `done` | `plan archive\|unarchive <projekt> <plik>` | `done` ↔ `archived` (poza kolejkami, bez `needsHuman`) |
 | Plan porzucony | `plan abandon\|unarchive <projekt> <plik>` | porzucony `approved` → `archived` z linią `Porzucony:`; `unarchive` takiego planu wraca do `approved` ([definicja](#plan-porzucony)) |
 | Wiedza | `knowledge init <projekt>` | brakujące `docs/domain/index.yaml`, `docs/lessons/index.yaml`, `docs/README.md`, bez nadpisywania |
-| Strona statusu | `dashboard show <projekt> [--json]`, `dashboard serve <projekt>` (domyślnie jedno gniazdo strony na 5140; zgody przez sesję konta `approver`), `--port N` albo `--read-port N --approve-port M`, `dashboard metrics <projekt> <run-id>` | stan planu, przebiegu i zgód jako JSON `schema: 1` ([dashboard-contract.md](dashboard-contract.md)), strona z przyciskami zgód, czasy podkroków `Fn.k` (podkrok bez danych jawnie); 0 = PASS, 2 = BLOCKED |
+| Kokpit | `dashboard show <projekt> [--json]`, `dashboard serve <projekt>` (domyślnie jedno gniazdo strony na 5140; zgody przez sesję konta `approver`), `--port N` albo `--read-port N --approve-port M`, `dashboard metrics <projekt> <run-id>` | stan planu, przebiegu i zgód jako JSON `schema: 1` ([dashboard-contract.md](dashboard-contract.md)), strona z przyciskami zgód, czasy podkroków `Fn.k` (podkrok bez danych jawnie); 0 = PASS, 2 = BLOCKED |
 | Makieta UI | `prototype init\|sync\|index\|list <projekt>` | prototypy w `docs/prototypes/`, galeria, lista z otwartymi wątkami komentarzy |
 | Dyspozycja | `dispatch <projekt> [--run-id ID] [--pulse] [--json]` | odczyt stanu `.skillsync/dispatch/<run-id>.yaml` (schemat 1); `--pulse` dodaje ustalenia pulsu dyspozytora (karta bezczynna, pytanie czeka, dzierżawa po limicie, przestarzały stan) |
 | Konfiguracja | `doctor <projekt>` | statyczna kontrola źródeł, instalacji, budżetów, manifestu, indeksów wiedzy i zamknięcia planów; nie zastępuje testów |
@@ -298,9 +298,9 @@ używa zestawu `READY` / `NEEDS_CHANGES` / `BLOCKED`, ocena FRD `GOTOWY` / `LUKI
 `codereview` `ZATWIERDZIĆ` / `ZATWIERDZIĆ Z UWAGAMI` / `NIE ZATWIERDZAĆ`. Nie zamieniaj tych warstw na jeden ogólny
 zielony/czerwony znacznik (pełna tabela: [workflow-details.md](workflow-details.md#22-statusy-i-ich-znaczenie)).
 
-## Strona statusu: dwa tryby
+## Kokpit: dwa tryby
 
-Strona (`dashboard serve`) ma dwa tryby. Wybór zależy od tego, kto ma dostać adres i skąd.
+Kokpit (`dashboard serve`) ma dwa tryby. Wybór zależy od tego, kto ma dostać adres i skąd.
 
 - **Domyślnie (bez flag portów) jedno gniazdo strony** na `5140` (wszystkie interfejsy, `0.0.0.0`). Każdy, kto dociera do
   gniazda, czyta stronę. Zgody (`GO plan`, `GO implement`, `CP`, `READY`) daje tylko zalogowana sesja konta z rolą `approver`,
@@ -331,7 +331,7 @@ Zalecenia:
 
 ### Jeden serwer na projekt git: zakładki worktree
 
-Projekt git (główny katalog i jego powiązane worktree) ma jeden serwer strony statusu na jednym zestawie portów. Każdy katalog roboczy to zakładka na górze strony (`/?tab=<id>`), a zakończone plany wszystkich zakładek są w osobnej zakładce „Historia” (`/?tab=history`), nie we wnętrzu zakładek.
+Projekt git (główny katalog i jego powiązane worktree) ma jeden serwer Kokpitu na jednym zestawie portów. Każdy katalog roboczy to zakładka na górze strony (`/?tab=<id>`), a zakończone plany wszystkich zakładek są w osobnej zakładce „Historia” (`/?tab=history`), nie we wnętrzu zakładek.
 
 - **Skąd karta bierze adres.** Karta pracująca w swoim worktree uruchamia tam `skillsync dashboard serve` (gdy serwer projektu już działa, komenda nie otwiera gniazd: dopisuje katalog jako zakładkę i wypisuje jej adres; gdy go nie ma, startuje serwer projektu) albo pyta o adres `skillsync dashboard url` w swoim katalogu (dla worktree niedołączonego i nieprzypiętego to `BLOCKED unknown_tab`: najpierw `skillsync dashboard attach <katalog>` albo `serve` w nim). Z wyniku bierze wyłącznie adres własnej zakładki (`/?tab=<id>`, ostatnia linia stdout; `--json` daje obiekt). Nie używa `--all-tabs` (to flaga dla człowieka) i nie przydziela sobie portów ręcznie dla worktree tego samego projektu. Zgoda wskazuje zakładkę polem `tab` w żądaniu; zgoda z jednej zakładki nie zapisze się w innej.
 - **Osobny serwer.** Osobny serwer `standalone` z jedną zakładką startuje zawsze przy `--standalone`, `--no-approvals`, `--layer` (podgląd z cudzą warstwą: `--port … --no-approvals --layer …`) i `--read-port` bez `--approve-port`, a przy pozostałych flagach ustawień tylko wtedy, gdy serwer projektu już działa (bez niego flagi startują serwer projektu). Serwer projektu z ustawieniami użytkownika (np. nasłuch w sieci) też jest celem dopisania, a komenda ostrzega, że obowiązują jego ustawienia.
@@ -549,7 +549,7 @@ Porzucenie jest ręczne: `skillsync plan abandon <projekt> <plik>` albo „Porzu
 - Milestone'y (skill `milestone`, wiedza: [milestones](domain/milestones.md)): w projekcie z `docs/milestones/` dyspozytor jest sesją
   koordynującą (jedyny nadaje `M<n>` i prowadzi pliki w checkoucie źródłowym), przydziela tylko paczki gotowe (`skillsync milestone list|show --json`),
   w `ASSIGN` podaje `M<n>/P<k>` (i ścieżkę checkoutu źródłowego dla osobnego klonu, innej maszyny albo repozytorium bare), a paczce w stanie
-  dopisuje `milestone: M<n>/P<k>`. Karta dołącza swój worktree do strony statusu (`skillsync dashboard attach <worktree>`).
+  dopisuje `milestone: M<n>/P<k>`. Karta dołącza swój worktree do Kokpitu (`skillsync dashboard attach <worktree>`).
 - Granice (zgoda na plan dyspozycji ≠ „GO plan” ani „GO implement” paczek, brak pollingu (jedyny wyjątek: opt-in tick pulsu, `dispatch.pulse`, tylko odczyt, sonda i `PushNotification`), bramka modelu, aliasy kart
   `karta-N`) i protokół są wyłącznie w skillu i `multi-session.md`; nie powielaj ich w projektach.
 - Opcjonalne imiona kart (z rodzajem gramatycznym podawanym karcie) dostarcza warstwa personal:
@@ -589,7 +589,7 @@ Zasady czytania:
 - **Ryzyko w tytule angielskim.** `Contracts`, `Migration` i `Data` są sekcją ryzyka tylko na początku tytułu (po numeracji i znacznikach), a po nich jest koniec tytułu albo separator (`:`, `-`, `–`, `—`, `/`, `,`, `+`, `&`, `(`) lub ` and ` (bez względu na wielkość liter). „Data model” i „Migration of users” nie są sekcją ryzyka; „Data and migration” jest. Polski nagłówek `## Data` (słowo „data”) liczy się jako sekcja `Data`; to świadome ograniczenie.
 - **`waiting for` / `czeka na`** po `Status:` w `approve` to tylko dopisek informacyjny, czyszczony przy zatwierdzeniu. Nie jest zgodą i nie zmienia stanów zgody (`CP`, `READY`).
 - **Tokeny bez parsera w kodzie generatora** (`Katalog:`, `Oddanie:`, `Ryzyko planu:`, decyzje wątku `Wprowadź`/`Wariant`/`Odłóż`/`Zostaw`) są tekstem skilli. Nagłówek `Retro: sygnały <s>` (`Retro: signals <s>`) czyta `checkpoint --final`, gdy brakuje `retro-signals.json`. Protokół wiadomości `TAK`/`NIE` i `POPRAW` także zostaje po polsku; alias `YES`/`NO` należy do warstwy skilli.
-- **Strona statusu i serwer prototypów** czytają te same aliasy z `protocol_tokens.py`: strona statusu m.in. `Run:`, nagłówki planu po angielsku, segment `waiting:` (wartości `acceptance of prototype`, `answer`), serwer prototypów `Prototype:`, linię obejścia bramki i `[EXPERT]`. Ostrzeżenie aktu I strony statusu o sekcjach ryzyka speca także czyta obie formy (`Kontrakty`/`Contracts`, `Migracja`/`Migration`, `Dane`/`Data`), tylko w nagłówkach `##`.
+- **Kokpit i serwer prototypów** czytają te same aliasy z `protocol_tokens.py`: Kokpit m.in. `Run:`, nagłówki planu po angielsku, segment `waiting:` (wartości `acceptance of prototype`, `answer`), serwer prototypów `Prototype:`, linię obejścia bramki i `[EXPERT]`. Ostrzeżenie aktu I na Kokpicie o sekcjach ryzyka speca także czyta obie formy (`Kontrakty`/`Contracts`, `Migracja`/`Migration`, `Dane`/`Data`), tylko w nagłówkach `##`.
 
 ## Gdzie zmieniać, co
 

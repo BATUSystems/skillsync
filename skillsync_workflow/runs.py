@@ -1104,7 +1104,7 @@ def register(subparsers):
             parser.add_argument("--evidence", nargs="+", action="extend", help="paths of evidence files inside the project (not a descriptive text)")
             parser.add_argument("--next", required=True, help="Next action to take (up to 2000 characters)")
             parser.add_argument("--note", metavar="TEXT", help="Also append the line `- HH:MM TEXT` to .skillsync/runs/<run-id>/checkpoints.md (the log of the "
-                                "status page; up to 2000 characters, secrets masked). The `in progress:`, `waiting:`, `eta:` and `running:` segments of the "
+                                "Cockpit; up to 2000 characters, secrets masked). The `in progress:`, `waiting:`, `eta:` and `running:` segments of the "
                                 "last line (in either language) are carried over unless TEXT has its own; a PASS takes --step off the in-progress list; "
                                 "a done report is never added")
             parser.add_argument("--no-tests", metavar="REASON", help="close a test step ([T]) WITHOUT a run of its tests; the reason is recorded and shown as a decision for a human")

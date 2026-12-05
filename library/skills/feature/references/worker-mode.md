@@ -20,10 +20,10 @@ Skill `dispatch` należy do profilu `workflow-extended` (jeśli zainstalowany). 
   `git -C <worktree> ls-files --error-unmatch -- .github/.skillsync.yaml` kończy się błędem i pliku brak, skopiuj go z głównego repo bez nadpisywania
   i sprawdź `git -C <worktree> check-ignore -q .github/.skillsync.yaml`; porażka = stop i zgłoszenie. Gdy jest śledzony, nic nie kopiuj;
 - dowiązania skilli: świeży worktree projektu ma dowiązania z commita (cel może nie istnieć), więc po `git worktree add` wykonaj
-  `skillsync link <worktree>`; bez tego `doctor` kończy się FAIL („Missing installed skill” albo „Installed skill symlink points to a target that does not exist”, z komendą `skillsync link …` w komunikacie). `checkpoint`, `readiness` i stronę statusu
+  `skillsync link <worktree>`; bez tego `doctor` kończy się FAIL („Missing installed skill” albo „Installed skill symlink points to a target that does not exist”, z komendą `skillsync link …` w komunikacie). `checkpoint`, `readiness` i Kokpit
   uruchamiaj w TYM SAMYM drzewie, w którym powstaje kod (przebieg i odcisk `HEAD` powstają w drzewie wywołania; plan podany ścieżką z innego drzewa jest odrzucany);
-- zakładka strony statusu: po założeniu worktree (i po `skillsync link`) wykonaj `skillsync dashboard attach <worktree>`; nieudane dołączenie zgłoś
-  w `STATUS` jako ostrzeżenie i pracuj dalej. Odłączenie według [workdir](workdir.md#zakładka-na-stronie-statusu) (w `pr` po `READY` albo zamknięciu PR-a, nie przy `CP`);
+- zakładka Kokpitu: po założeniu worktree (i po `skillsync link`) wykonaj `skillsync dashboard attach <worktree>`; nieudane dołączenie zgłoś
+  w `STATUS` jako ostrzeżenie i pracuj dalej. Odłączenie według [workdir](workdir.md#zakładka-na-kokpicie) (w `pr` po `READY` albo zamknięciu PR-a, nie przy `CP`);
 - paczka milestone'a (`ASSIGN` niesie `M<n>/P<k>`): plan dostaje linię `Milestone: M<n>/P<k>`, a przed kodem obowiązuje bramka gotowości paczki
   z [milestone-link](milestone-link.md). Ścieżka checkoutu źródłowego w `ASSIGN` (tylko przy osobnym klonie, innej maszynie z dostępem do tego katalogu albo repozytorium bare)
   idzie do komend jako `--source <ścieżka>`; bez niej w tych układach STOP i `REPORT BLOCKED`. Plików milestone'ów nie edytujesz: odbiór i dowody podajesz w `REPORT DONE`;
@@ -41,5 +41,5 @@ Skill `dispatch` należy do profilu `workflow-extended` (jeśli zainstalowany). 
 - przy `specs.tracked: false` kopia przebiegu obejmuje poddrzewo `docs/` (migawka speca i planu), a przed usunięciem worktree uruchom `skillsync spec snapshot --check --to <główne repo>`; bez `PASS` nie usuwaj ([spec-store](spec-store.md)). Wyjątek od reguły „inna treść = stop”: poddrzewo `docs/` migawki jest nadpisywane i nie jest dowodem konfliktu kopii;
 - retrospektywa w karcie według [retro-quality](retro-quality.md) (tryb worktree: propozycje `deferred`, słowa zgody w karcie nie działają; propozycje powstają także z powtórzeń, bo skan liczy też główny checkout); pliki `retro-*` idą z kopią przebiegu, a raport ma pole `retro=`;
 - ponowienie w nowym worktree: numer próby i poprzedni worktree podaje zlecenie; najpierw skopiuj przebieg poprzedniej próby. Gdy ani worktree, ani kopii już nie ma, podaj to w raporcie;
-- rundy review (`spec`, `plan`, `kod`) prowadź poleceniami `skillsync review-round start|freeze` w swoim worktree (zakładają katalog przebiegu, numerują rundę i zapisują raport); bez tych plików strona statusu nie pokaże `Review ×N`, a kopia przebiegu do głównego repo nic nie zawiera;
+- rundy review (`spec`, `plan`, `kod`) prowadź poleceniami `skillsync review-round start|freeze` w swoim worktree (zakładają katalog przebiegu, numerują rundę i zapisują raport); bez tych plików Kokpit nie pokaże `Review ×N`, a kopia przebiegu do głównego repo nic nie zawiera;
 - nie zakładaj własnego `task-claim` dla paczki — claimy prowadzi dyspozytor.

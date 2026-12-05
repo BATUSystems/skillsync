@@ -109,7 +109,7 @@ jest przywracany po każdym wywołaniu, także po wyjątku.
 ### Testy w przeglądarce (`ui-verify`, `css-scope`)
 
 `discover` nie dowodzi, że testy w Chrome pobiegły: bez zmiennych zestaw `node:test` pomija je, a skipów Node nie widać w logu `unittest`. Przed wydaniem
-i po zmianie strony statusu uruchom je osobno, jak zadanie `e2e` w `.github/workflows/ci.yml` (wynik: 0 `fail`; pominięte wolno tylko `needs-network`
+i po zmianie Kokpitu uruchom je osobno, jak zadanie `e2e` w `.github/workflows/ci.yml` (wynik: 0 `fail`; pominięte wolno tylko `needs-network`
 i `needs-windows`):
 
 ```bash
@@ -118,7 +118,7 @@ node library/skills/ui-verify/scripts/install.mjs
 node --test 'tests/ui_verify/*.test.mjs' 'tests/css_scope/*.test.mjs'
 ```
 
-Widok „Milestone'y” strony statusu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
+Widok „Milestone'y” Kokpitu ma własne testy w Chrome (`tests/test_skillsync_milestone_page_e2e.py`, 11 testów, lokalnie ok. 6–7 min na
 interpreter): bez `SKILLSYNC_E2E_CHROME` są pomijane (kategoria `e2e-chrome` w bazie skipów), a w zadaniu `e2e` pominięcie jest błędem. Lokalnie:
 `SKILLSYNC_E2E_CHROME=<ścieżka-chrome> SKILLSYNC_TEST_DASHBOARD_PORTS=<pula portów> python3 -m unittest tests.test_skillsync_milestone_page_e2e`.
 
@@ -267,7 +267,7 @@ Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph
 
 ### Jądro bez zależności w górę (`strict`)
 
-Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
+Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
 `limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
 `storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie, poza wpisem `compat`.
 
@@ -282,9 +282,7 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `co
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: dwa wpisy.
-`common` → `project_context`, dla `common.__getattr__` (nazwy `load_layer_project` i `as_layerset`), znika w 2.7.0 razem z re-eksportem.
-`testing.test_run` → `dashboard`, dla leniwych czytników `checkpoints.md` (`ids_in_progress`, `parse_checkpoints`), znika w 2.7.0 (M1-CPLINES).
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: brak wpisów (`compat: []`).
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
@@ -547,7 +545,7 @@ Workflow `release-smoke` (`.github/workflows/release-smoke.yml`) po tagu `v*` sp
 
 ## Teksty interfejsu (i18n)
 
-Teksty strony statusu, serwera prototypów i komunikatów leżą w katalogu `skillsync_workflow/data/i18n/`: `<język>.json` (np. `pl.json`, `en.json`)
+Teksty Kokpitu, serwera prototypów i komunikatów leżą w katalogu `skillsync_workflow/data/i18n/`: `<język>.json` (np. `pl.json`, `en.json`)
 oraz fragmenty `<język>.<przestrzeń>.json` (np. `pl.proto.json`); ten sam klucz w dwóch plikach jednego języka to błąd ładowania (`skillsync_workflow/i18n.py`).
 Dwa miejsca trzymają wygenerowane kopie katalogu i nie edytuje się ich ręcznie:
 
@@ -807,8 +805,8 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
 15. **Zapis `tasks.json` przez generator** przepisuje plik jako czysty JSON (usuwa komentarze i CRLF); kopia zapasowa jest nadpisywana przy kolejnym odświeżeniu.
 16. **Biegi na maszynach zdalnych** (Windows, macOS): logi kopiowane przyrostowo, sprawdzenie śmierci drzewa procesów po PID-ach przed usunięciem katalogów, jedna pula portów na proces, lista modułów bez aliasów powłoki, start w tle na macOS bez `setsid`: reguły w `library/skills/feature/references/prepush-matrix.md` (sekcja „Biegi na maszynie zdalnej”).
 17. **Podmiana starej nazwy nie działa po przeniesieniu.** Kod czyta nazwę z modułu, który ją definiuje: `project_context.load_layer_project`
-    i `project_context.as_layerset` (nie `common`, które oddaje je tylko leniwie), `locks.FileLock` i `locks.retry_transient`
-    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy przechodzi pusto, więc
+    i `project_context.as_layerset`, `locks.FileLock` i `locks.retry_transient`
+    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy potrafi przejść pusto (zwykłe przypisanie), więc
     `tests/test_skillsync_kernel_compat.py` (`StalePatches`) zamyka listę takich nazw; nowa podmiana musi celować w nazwę, którą czyta kod.
 18. **Podmiana globala modułu serwera nie dociera do blokad.** `mock.patch.object(prototype_server, 'time')` nie wpływa na `locks`; podmieniaj
     `locks.time`. Nazwy `_WINDOWS`, `TRANSIENT_RETRY_SECONDS` i `_try_lock_fd` w module `prototype_server` nie istnieją w pakiecie (zob. „Blok generowany blokad”).

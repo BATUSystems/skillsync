@@ -93,6 +93,26 @@ ${Array.from({ length: 60 }, (_, i) => `                <tr><td>${i + 1}</td><td
   </section>
 `;
 
+// Osobny prototyp V-25: ekran s6 z trzema ramkami (druga w owijce, trzecia bez podpisu, przed nią notatka); ekran przykładowy szablonu zostaje jako s1.
+export const MULTI_SLUG = 'widok-ramki';
+
+const caption = (text) => `
+    <p class="frame-caption">${text}</p>`;
+const numbered = (k, captioned = true) => `${captioned ? caption(`Stan ${k}`) : ''}${frame(`https://szkola.example/plan/stan-${k}`, `
+      <div class="page stack-4">
+        <p data-test-mobile-only>Układ telefonu, stan ${k}</p>
+        <p data-test-desktop-only>Układ komputera, stan ${k}</p>
+        <button type="button" class="btn" data-proto-id="s6-k${k}">Przycisk stanu ${k}</button>
+      </div>`)}`;
+
+export const MULTI_SCREEN = `
+  <section class="screen" id="s6" aria-labelledby="s6-h">${meta(6, 'Trzy ramki', 'Trzy stany jednego ekranu.')}${numbered(1)}
+    <div class="wk-wrap">${numbered(2)}
+    </div>
+    <ul class="notes"><li>Notatka między ramkami zostaje na stronie.</li></ul>${numbered(3, false)}
+  </section>
+`;
+
 export const NAV = `
     <a href="#s1">1 Formularz</a>
     <a href="#s2">2 Długa treść</a>

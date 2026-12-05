@@ -1,5 +1,5 @@
 ---
-title: Katalog roboczy przebiegu (worktree, główny checkout, wybór przy GO plan, rozpoznanie na stronie statusu)
+title: Katalog roboczy przebiegu (worktree, główny checkout, wybór przy GO plan, rozpoznanie na Kokpicie)
 tags: [skillsync, dashboard, workflow, worktree, git, workdir, terminology]
 paths: ['skillsync_workflow/dashboard.py', 'library/skills/feature/references/workdir.md', 'library/skills/dashboard/assets/dashboard-render.js', 'library/instructions/_base.md', 'tests/test_skillsync_dashboard_workdir.py', 'tests/test_skillsync_workdir_rule.py']
 source: "odczyt skillsync_workflow/dashboard.py (`git_locations`, `read_worktree`, `read_git`, `build_status`, pole `project`); docs/dashboard-contract.md, sekcja „project.worktree”; decyzje właściciela z 18.11 (kryteria K1, K2, K9 i pytania Q1–Q13; spec poza publicznym rdzeniem); library/skills/feature/references/workdir.md"
@@ -8,7 +8,7 @@ verified: 2026-11-18
 Reguła: każdy przebieg `feature` pracuje w katalogu roboczym, który wybiera się przy „GO plan” i zapisuje w nagłówku planu linią `Katalog:`.
 Wartość linii to `worktree <nazwa-katalogu>` (własny worktree, domyślnie) albo `główny` (główny checkout, bieżąca gałąź).
 Plan bez tej linii znaczy `worktree`, jak przed wersją 1.10.0. Warunki i ścieżki porażek: `library/skills/feature/references/workdir.md`.
-Strona statusu pokazuje, który katalog obsługuje: pole `project.worktree` (chip w nagłówku). Wybór nie jest zapisany w manifeście.
+Kokpit pokazuje, który katalog obsługuje: pole `project.worktree` (chip w nagłówku). Wybór nie jest zapisany w manifeście.
 
 Definicje:
 - **Powiązany worktree** (`kind: worktree`): `.git` jest plikiem `gitdir: <ścieżka>`, a katalog wskazany przez `gitdir:` ma plik `commondir`.
@@ -19,11 +19,11 @@ Definicje:
 - **Katalog roboczy przebiegu**: wartość linii planu `Katalog:` (`worktree <nazwa>` albo `główny`), wybierana przy „GO plan”.
   Linia niesie nazwę katalogu, nie ścieżkę bezwzględną: plan trafia do commita i PR-a. Ścieżkę worktree odnajduje się przez `git worktree list` (po nazwie i gałęzi).
   Źródło: spec, decyzja B i Q10 (18.11); `library/skills/feature/references/workdir.md`.
-- **Nie oznacza**: `project.worktree` (opis katalogu obsługiwanego przez serwer statusu) nie jest tym samym co `layers.main_worktree` i `retro_scan.linked_worktree`.
+- **Nie oznacza**: `project.worktree` (opis katalogu obsługiwanego przez serwer Kokpitu) nie jest tym samym co `layers.main_worktree` i `retro_scan.linked_worktree`.
   Tamte dwa zwracają wspólny katalog git także wtedy, gdy nie nazywa się `.git`; `project.worktree.mainPath` wtedy daje `null`.
   Źródło: spec K2 (18.11).
 
-Rozpoznanie `project.worktree` (serwer statusu, bez procesu `git`):
+Rozpoznanie `project.worktree` (serwer Kokpitu, bez procesu `git`):
 - wynik `null`: brak `.git`; katalog podrzędny repozytorium (`.git` wyżej nie jest szukany); każdy błąd odczytu, w tym uszkodzony worktree (brak katalogu z `gitdir:` albo nieczytelny `commondir`). Uszkodzony worktree nie jest `main`.
 - `commondir` liczy się tylko przy `.git` będącym plikiem `gitdir:`. `commondir` wskazujący nieistniejący katalog daje nadal `worktree`; nic poza odczytem plików nie jest sprawdzane.
 - `name` = nazwa katalogu projektu; `path` = ścieżka podana serwerowi (bez rozwiązywania dowiązań); `mainPath` = rodzic wspólnego katalogu git, gdy ten nazywa się `.git` (ścieżka rozwiązana, więc przy dowiązaniu, np. macOS `/var` → `/private/var`, prefiksy mogą się różnić).

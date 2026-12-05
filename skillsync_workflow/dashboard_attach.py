@@ -232,11 +232,11 @@ def detach_command(args) -> int:
 def register(actions) -> None:
     """Adds the actions `dashboard attach` and `dashboard detach`."""
     for name, func, summary, description in (
-            ("attach", attach_command, "Attach a worktree to the status page: its project server shows a tab for it",
-             "Attach a worktree to the project status page by writing the marker .skillsync/dashboard-attach in it, after the check of its git back "
+            ("attach", attach_command, "Attach a worktree to the Cockpit: its project server shows a tab for it",
+             "Attach a worktree to the Cockpit of the project by writing the marker .skillsync/dashboard-attach in it, after the check of its git back "
              "link and of the exclusion. Nothing else is written and no server is needed; repeating it only sets the modification time of the "
              "marker to now, which counts as activity of the worktree. The main checkout always has a tab (nothing is written)."),
-            ("detach", detach_command, "Detach a worktree from the status page: remove its marker",
+            ("detach", detach_command, "Detach a worktree from the Cockpit: remove its marker",
              "Remove the marker .skillsync/dashboard-attach of a worktree (give its root directory). Nothing else is changed and no server is needed; "
              "repeating it changes nothing. A tab pinned by `dashboard serve` in that directory stays for the life of the server.")):
         parser = actions.add_parser(name, help=summary, description=description)

@@ -24,7 +24,7 @@ from `dispatch.owned_files` (package index, registries).
 
 - **Consent to the dispatch plan is not GO for the packages.** GO, decisions, commit/push/deploy and `READY` are given by
   the user in the card (in `pr` mode without a `PUSH SLOT` on the base; dispatcher documents stay off the base). "GO plan", "GO implement",
-  `CP` and `READY` are also given by the user with the status page button (an `approvals.jsonl` entry with `source: dashboard` that the card
+  `CP` and `READY` are also given by the user with the Cockpit button (an `approvals.jsonl` entry with `source: dashboard` that the card
   reads and checks itself according to the `feature` skill; a dispatcher message does not replace it, and the dispatcher clicks no consents
   and creates no entries). The dispatcher does not approve permission prompts on behalf of the user, does not repeat an
   action rejected in a card and does not extend permissions (no "permission laundering").
@@ -102,7 +102,7 @@ Before an assignment the probe is fresh (not older than the card's last event) a
 - the isolation that the **card creates**: worktree `{worktree_root}/{package}`, branch, test database
   from `isolated_resources`, `dispatch.setup` commands, assigned fixed ports; the path of the main repo, and on a retry
   the attempt number and the previous worktree (manifest and checkpoints: [worker mode](../feature/references/worker-mode.md)); the card attaches its
-  worktree to the status page (`skillsync dashboard attach <worktree>`) and detaches it after the delivery to the base (`direct`), after
+  worktree to the Cockpit (`skillsync dashboard attach <worktree>`) and detaches it after the delivery to the base (`direct`), after
   `READY` or the closing of the PR (`pr`) and when the plan is abandoned;
 - for a milestone package: `M<n>/P<k>` (the card writes the `Milestone:` line in the plan and checks the readiness before code), and the path of the source
   checkout only for a separate clone, another machine with access to that directory or a bare repository (the card passes it as `--source`);
@@ -117,7 +117,7 @@ Before an assignment the probe is fresh (not older than the card's last event) a
   blocks the main session until someone removes it; the variable `SKILLSYNC_CARD_ALIAS` in the environment of a command does the same, but cannot be set from outside after the session starts;
 - the consent state: whether the user gave "GO plan" and "GO implement" (with a quote), or whether the card is to prepare only the spec and plan; an assignment without a consent quote means: only spec and plan, no code; the quote is evidence for the card to check, not consent (a card after `/clear` without it stops before code; signal CORE-1.1.1);
 - rules from multi-session.md: leases, PUSH SLOT, ID REQUEST, report format, signature
-  `<Alias>/<package>`; GO/decisions/commit/`READY` are given by the user **in that card** (consents also by the status page button, above).
+  `<Alias>/<package>`; GO/decisions/commit/`READY` are given by the user **in that card** (consents also by the Cockpit button, above).
 
 ## Coordination loop
 

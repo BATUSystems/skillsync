@@ -6,7 +6,7 @@
    nazwy `create`/`update` (aliasy `createDashboard`/`render`); brak `deps.transport` (transport to host przez `actions`); opisy przez
    `setDescriptions(map)`; wymagane `deps.now`; `actions.approve({kind, sha, path, word, planState})` zwraca Promise `{ok, word, text}`;
    `actions.openLink(kind, id, url)` zwraca bool (true = host obsłużył); nowe `actions.loadDoc/selectPlan`; nowe `deps`:
-   `canApprove`, `texts` (obiekt albo funkcja `(lang) => obiekt`), `theme`, `prototypeUrl`, `mountHtml`, `onTitle`, `onNavigate`, `scroll`, `timers`, `raf`, `cancelRaf`, `viewport`,
+   `canApprove`, `texts` (obiekt albo funkcja `(lang) => obiekt`), `theme`, `prototypeUrl`, `mountHtml`, `onTitle`, `onNavigate`, `scroll`, `timers`, `raf`, `cancelRaf`,
    `sprite`; `approvals.viewer` (kontrakt DASH-1) obsługiwane; `href` z JSON-a tylko http(s). Pełna tabela: SKILL.md.
    CORE-2000-UNIFIED, dodatki (host bez nich rysuje stronę jak dotąd): `deps.session()` zwraca null (host bez sesji) albo `{state: "loading"|"anonymous"|"user",
    name, roles, approver, mustChange, loginAllowed, expired, legacy, tab, passwordMin, passwordSignIn[, alerts][, login]}` (`alerts`: serie nieudanych logowań `{at, account, failures}`, baner tylko dla `approver`); z sesją zgody wymagają roli `approver` i potwierdzenia
@@ -389,8 +389,8 @@
     "ui.live.down": "Brak połączenia",
     "ui.live.live": "Na żywo",
     "ui.live.polling": "Odświeżam co 5 s",
-    "ui.liveTip.connecting": "Łączę z serwerem statusu…",
-    "ui.liveTip.down": "Serwer statusu nie odpowiada. Strona ponawia próby automatycznie.",
+    "ui.liveTip.connecting": "Łączę z serwerem Kokpitu…",
+    "ui.liveTip.down": "Serwer Kokpitu nie odpowiada. Strona ponawia próby automatycznie.",
     "ui.liveTip.live": "Zmiany w planie, specu i checkpointach pojawiają się od razu (SSE).",
     "ui.liveTip.polling": "Kanał na żywo niedostępny — strona pyta serwer co 5 s i sama wróci do trybu na żywo.",
     "ui.measure.label": "Pomiar:",
@@ -622,9 +622,9 @@
     "ui.ms.why.received": "odbiór",
     "ui.ms.why.status": "milestone: {status}",
     "ui.ms.why.worktree": "worktree",
-    "ui.noConnection": "Brak połączenia z serwerem statusu.",
+    "ui.noConnection": "Brak połączenia z serwerem Kokpitu.",
     "ui.noData": "brak danych",
-    "ui.page.title": "Status przebiegu",
+    "ui.page.title": "Kokpit",
     "ui.panel.aria": "Szczegóły i zdarzenia",
     "ui.parseReason.laterId": "id kroku nie na początku elementu",
     "ui.parseReason.noStepId": "bez id kroku na początku",
@@ -1252,7 +1252,7 @@
 
     const st = {
       data: null, prev: null, view: "progress", doc: null, docData: null, docError: null, desc: null,
-      sideSig: null, sideFocus: null, sideAll: false, menuFocus: null, metaOpen: false, metaFocus: false, metaInside: false,armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
+      sideSig: null, sideFocus: null, sideAll: false, menuFocus: null, metaOpen: false, metaFocus: false, metaInside: false, metaHeld: null, armed: null, armedTimer: null, approving: false, consent: null, password: null, sessionBusy: false, protoFrame: null, protoDetail: null, protoDialog: null, protoSeq: 0, protoFocus: null, protoRefocus: null, fb: { dialog: null, sending: false, result: "", olderOpen: false }, notice: null, noticeTimer: null, visible: true, openPhases: {},
       testsOpen: {}, testsAttempt: {}, testsLoading: {}, testsError: {}, testsLoaded: {}, testsStep: null, stepSel: null, stepPlan: null, stepRows: [], stepSig: null, resultPlan: null, staleSig: null, silenceShown: false, silenceMin: 0, agentsOpen: null, stageOpen: {}, stagePlan: null, actsFocus: null, agentsShowDone: false, agentsSig: "", aboutOpen: {}, docButtons: [], docGroupsOpen: {}, docGroupSeen: null, docFocus: null, docRebuilding: false, timers: new Set(), frames: new Set(), destroyed: false,
       drawn: null,
     };
@@ -1279,6 +1279,8 @@
         if (again && typeof again.focus === "function") again.focus({ preventScroll: true });
       };
     }
+    // A control of the header facts, known by what it is: its id, the address of a link, or the milestone package it opens.
+    const metaKey = (el) => el.getAttribute("id") || el.getAttribute("href") || el.getAttribute("data-ms-ref");
     // A held Enter repeats the click of a button: it must not arm and confirm a consent in one press (the focus now stays on the armed button).
     const noRepeat = (e) => { if (e.repeat && e.key === "Enter" && e.target && typeof e.target.closest === "function" && e.target.closest("[data-approve]")) e.preventDefault(); };
     // `deps.skipUnchanged` (opt-in): an update that says what the page already shows is not drawn again. `st.drawn` is the signature of the last drawn update;
@@ -1507,7 +1509,7 @@
       ui.qSummary, ui.qRealizeGroup, ui.qExpertGroup);
     ui.foot = h("footer", { class: "foot", id: "foot" });
     const keep = {};
-    for (const [name, node] of [["attention", ui.attnItems], ["consents", ui.consentLine], ["phases", ui.phases], ["detail", ui.stepDetail], ["agents", ui.agentsBox], ["result", ui.result], ["account", ui.account], ["sessionBar", ui.sessionBar]]) keep[name] = keepFocus(node);
+    for (const [name, node] of [["attention", ui.attnItems], ["consents", ui.consentLine], ["phases", ui.phases], ["detail", ui.stepDetail], ["agents", ui.agentsBox], ["result", ui.result], ["account", ui.account], ["sessionBar", ui.sessionBar], ["foot", ui.foot]]) keep[name] = keepFocus(node);
     ui.attnItems.addEventListener("keydown", noRepeat);
     ui.consentLine.addEventListener("keydown", noRepeat);
 
@@ -1570,9 +1572,10 @@
         st.focusKey = t && t.id === "commitsBtn" ? "btn" : t && typeof t.getAttribute === "function" && /\bcommits-close\b/.test(t.getAttribute("class") || "") ? "close" : null;
         st.metaFocus = Boolean(t && t.id === "metaMore");
         st.metaInside = Boolean(t && ui.meta.contains(t));   // Escape moves the focus to „Szczegóły” only from inside the header facts
+        st.metaHeld = st.metaInside && typeof t.getAttribute === "function" ? metaKey(t) : null;   // a link or button of the header facts (render() rebuilds them)
         st.protoFocus = protoFocusKey(t);
       },
-      focusout: () => { st.protoFocus = null; st.metaFocus = false; st.metaInside = false; },
+      focusout: () => { st.protoFocus = null; st.metaFocus = false; st.metaInside = false; st.metaHeld = null; },
       click: (e) => {
         toggleMenu(false);
         const inside = e && e.target && typeof e.target.closest === "function" && e.target.closest("#commitsPanel");
@@ -1710,6 +1713,7 @@
       const focusKept = st.commitsOpen ? st.focusKey : null;
       const listTop = st.commitsOpen && ui.meta.querySelector ? (ui.meta.querySelector("#commitsPanel") || {}).scrollTop : 0;
       const metaHad = st.metaFocus;   // read before the rebuild: removing the focused button reports a lost focus
+      const metaHeld = st.metaHeld;
       const hasMore = meta.some((el) => el.hasAttribute("data-more") || el.querySelector("[data-more]"));
       ui.metaToggle = hasMore ? h("button", { type: "button", id: "metaMore", class: "meta-toggle", "aria-expanded": String(st.metaOpen), "aria-controls": "meta",
         on: { click: () => setMeta(!st.metaOpen) } }, tr("ui.meta.more")) : null;   // the click goes on: it closes the plan menu and the commits panel
@@ -1721,6 +1725,12 @@
         if (again && typeof again.focus === "function") again.focus({ preventScroll: true });
       }
       if (listTop) { const pnl = ui.meta.querySelector("#commitsPanel"); if (pnl) pnl.scrollTop = listTop; }
+      // The other controls of the header facts (the branch and PR links, the badge of commits with its list closed) keep the keyboard focus too.
+      if (metaHeld && metaHeld !== "metaMore" && !focusKept && ui.meta.querySelectorAll) {
+        const again = Array.prototype.find.call(ui.meta.querySelectorAll("button, a"), (el) => metaKey(el) === metaHeld);
+        st.metaHeld = again ? metaHeld : null;   // a control that is gone is not waited for
+        if (again && typeof again.focus === "function") again.focus({ preventScroll: true });
+      }
 
       ui.planBtnText.textContent = plan ? baseName(plan.path).replace(/\.md$/, "")
         : specAct ? tr("ui.plan.specAct", { name: baseName(d.spec.path).replace(/\.md$/, "") }) : runAct ? tr("ui.plan.runAct") : tr("ui.plan.btn");
@@ -1743,7 +1753,7 @@
       const app = d.app || {}, project = d.project || {};
       const protos = Boolean(ui["tab-prototypes"] && !ui["tab-prototypes"].hidden);
       // The footer: the facts about the page, the run, the plan and the directory, the meaning of the live state and the keys of the page.
-      fill(ui.foot,
+      keep.foot(() => fill(ui.foot,
         h("span", null, `dashboard ${app.version ?? ""}`),
         h("span", null, trRich("ui.foot.project", { path: project.path })),
         ui.footStatus = h("span", null, footStatus(d)),
@@ -1754,7 +1764,7 @@
         workdirPaths.length ? h("span", { class: "foot-workdir" }, workdirPaths.join(" · ")) : null,
         ui.meta.querySelector && ui.meta.querySelector(".workdir") ? about("workdir_chip") : null,
         ui.liveNote,
-        h("span", null, tr(protos ? "ui.foot.keysProtos" : "ui.foot.keys")));
+        h("span", null, tr(protos ? "ui.foot.keysProtos" : "ui.foot.keys"))));
     }
 
     // ---------------------------------------------------------------- etapy (pasek, listy kontrolne) i wiersz postępu

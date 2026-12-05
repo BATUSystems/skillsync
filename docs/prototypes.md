@@ -287,8 +287,8 @@ queries makiety, jak na telefonie).
   strony każdy ekran pokazuje Desktop; wybór nie jest zapamiętywany między wizytami. Pasek i menu „⋯” nie mają
   grupy „Widok”. Ekran bez ramki nie ma przełącznika i zawsze
   pokazuje Desktop.
-- W widoku Mobile ramka ekranu zawiera iframe o szerokości 375 px (albo mniejszej, gdy okno jest węższe). Wysokość
-  ramki zależy od treści. Pasek, opis ekranu i notatki zostają szerokie.
+- W widoku Mobile każda ramka ekranu (ekran może mieć ich kilka) zawiera własny iframe o szerokości 375 px (albo mniejszej,
+  gdy okno jest węższe). Wysokość ramki zależy od treści. Pasek, opis ekranu i notatki zostają szerokie.
 - Komentarz zapisuje widok, w którym powstał, także komentarz do całego ekranu. Komentarz bez tego znacznika jest
   desktopowy. Pinezka jest widoczna tylko w swoim widoku.
 - Akceptacja ekranu jest jedna dla obu widoków; przełączanie nie zmienia jej stanu.
@@ -441,7 +441,7 @@ skillsync prototype writing . plan-zajec done             # dopiero potem „pro
 ```
 
 **Plik.** `<root>/<slug>/.writing.json` = `{"version":1,"since":<ms>,"renewedAt":<ms>,"expiresAt":<ms>,"by":"<login>"}` (UTC, milisekundy; `--ttl` w sekundach); z `--screens N` dochodzi `screensPlanned`.
-Flaga `--screens` działa tylko przy `start`: strona statusu pokazuje „N z M ekranów”, odnowienie bez flagi zachowuje liczbę, a `done` i `status` ją odrzucają. Pola `by` i `screensPlanned` nie wchodzą do hasha.
+Flaga `--screens` działa tylko przy `start`: Kokpit pokazuje „N z M ekranów”, odnowienie bez flagi zachowuje liczbę, a `done` i `status` ją odrzucają. Pola `by` i `screensPlanned` nie wchodzą do hasha.
 `since` to początek pisania, `renewedAt` ostatnie `start`: powtórzone `start` na ważnym markerze zachowuje `since` i `by` (nowe `--by` je zmienia), ustawia `renewedAt` i nowy `expiresAt`.
 Zapis jest atomowy, pod tą samą blokadą co `comments.json`. To dotfile: nie wchodzi do hasha ekranów, do `prototype_version` ani
 `assets_hash` (akceptacje sprzed zapisu nie tracą ważności przez sam marker), nie jest serwowany ani kopiowany do `iterations/`.
@@ -534,7 +534,7 @@ w tym plik zgód. Sesja koordynująca nie uruchamia `--chat` na pracy innej sesj
 `guard-commands.py` odmawia `accept --chat` niezależnie od przełączników ([security](security.md#akceptacja-prototypu-słowem)).
 
 Po zapisie akceptacja zachowuje się jak każda inna: zmiana ekranu po zapisie czyni ją nieaktualną, cofa ją tylko `unaccept` na stronie.
-Strona prototypów, strona statusu, `gate --json` i `comments` pokazują źródło (`(czat)`, `via: chat`); `comments` ma pole `acceptances`
+Strona prototypów, Kokpit, `gate --json` i `comments` pokazują źródło (`(czat)`, `via: chat`); `comments` ma pole `acceptances`
 (`[{screen, who, at, via, iteration, valid}]`, bez cytatu). Strona prototypów pokazuje bieżącą ofertę slugu (ekrany, iterację,
 `kod-znacznik`, termin i gotową linię); po zastąpieniu, zużyciu albo wygaśnięciu oferty jej nie pokazuje, a po zmianie treści pokazuje
 ją bez linii, z prośbą o nową ofertę. Źródłem jest `GET /_api/v1/prototypes/<slug>/operations`: pole `chatCode` (kod treści
@@ -783,7 +783,7 @@ reszta `/_api/*` i każda ścieżka zaczynająca się od `/_` to `404`. Serwer n
 - **Co widzi gość:** galerię w wersji pokazu (tytuł, slug, data, liczba ekranów; bez wymagań, liczników komentarzy, akceptacji i linków do pytań), ekrany, silnik, arkusze, media i `prototype.json` okrojony do `slug` i `title`.
   Pasek silnika pokazuje „Pokaz · tylko do odczytu” i nie ma narzędzi komentowania, logowania ani akceptacji.
 - **Czego gość nie dostaje (lista dodatnia, nie wykluczeń):** `comments.json`, `comments.js`, `README.md`, `iterations/`, `questions.json`, dot-plików ani pliku nieznanego rodzaju. Istniejące komentarze są ukryte.
-- **Nasłuch:** domyślnie `0.0.0.0` (każdy interfejs, także sieć lokalna), jak odczyt strony statusu; `--host 127.0.0.1` zawęża do tej maszyny. Komunikat startowy mówi wprost, że prototypy są jawne dla każdego,
+- **Nasłuch:** domyślnie `0.0.0.0` (każdy interfejs, także sieć lokalna), jak odczyt Kokpitu; `--host 127.0.0.1` zawęża do tej maszyny. Komunikat startowy mówi wprost, że prototypy są jawne dla każdego,
   kto dotrze do adresu, a ruch nie jest szyfrowany, i wypisuje adresy maszyny oraz sposób zawężenia.
 - `--demo` z `--login-to-view` to `BLOCKED` (sprzeczne); `--users`, `--secure-cookies` i `--trust-proxy` nie mają znaczenia i dają ostrzeżenie.
 - Nagłówek `Host` nie jest sprawdzany (zob. [security](security.md)): pokaz nie ma uprawnień ani danych kont, które mogłaby przejąć strona obca.

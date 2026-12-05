@@ -91,17 +91,17 @@ Worktree git dostaje własną zakładkę po `skillsync dashboard attach <worktre
 **Milestone'y.** Skill `milestone` (włączany przez `skills:` w manifeście) dzieli dużą zmianę na pliki milestone'ów
 (`docs/milestones/M<n>-<slug>.md`: paczki realizowane przez `feature`, zależności, bramki właściciela, dziennik decyzji) i prowadzi
 plan wydań w `docs/releases.md`. Czytają je komendy `skillsync milestone list|graph|show|check`, powiązane zgłoszenia odczytuje
-`skillsync milestone tracker --run`, a strona statusu pokazuje widok projektu „Milestone'y”. Zobacz [docs/cli.md](docs/cli.md).
+`skillsync milestone tracker --run`, a Kokpit pokazuje widok projektu „Milestone'y”. Zobacz [docs/cli.md](docs/cli.md).
 
 **Co jeszcze potrafi.**
 
-- **Biegi testów.** `skillsync test-run` uruchamia komendę testową, zapisuje jej zdarzenia i pokazuje je na zakładce „Testy” strony statusu; adaptery czytają wyjście popularnych narzędzi testowych ([docs/test-adapters.md](docs/test-adapters.md)).
-- **Szacunki.** Strona statusu pokazuje szacowany koniec bieżącego aktu lub kroku z żywym odliczaniem i porównuje szacunki z tym, co się stało (`dashboard metrics`); zob. [docs/dashboard-contract.md](docs/dashboard-contract.md).
-- **Biegi podumysłów i rundy review.** `skillsync agent-run` i `skillsync review-round` zapisują je dla strony statusu; `skillsync resources` mówi, ilu podumysłów jeszcze się zmieści, a `skillsync plan-fresh`, czy plan jest tak świeży jak checkpointy ([docs/cli.md](docs/cli.md)).
+- **Biegi testów.** `skillsync test-run` uruchamia komendę testową, zapisuje jej zdarzenia i pokazuje je na zakładce „Testy” Kokpitu; adaptery czytają wyjście popularnych narzędzi testowych ([docs/test-adapters.md](docs/test-adapters.md)).
+- **Szacunki.** Kokpit pokazuje szacowany koniec bieżącego aktu lub kroku z żywym odliczaniem i porównuje szacunki z tym, co się stało (`dashboard metrics`); zob. [docs/dashboard-contract.md](docs/dashboard-contract.md).
+- **Biegi podumysłów i rundy review.** `skillsync agent-run` i `skillsync review-round` zapisują je dla Kokpitu; `skillsync resources` mówi, ilu podumysłów jeszcze się zmieści, a `skillsync plan-fresh`, czy plan jest tak świeży jak checkpointy ([docs/cli.md](docs/cli.md)).
 - **Hooki Claude Code.** `link` instaluje strażnika komend (trwałe usuwanie, wrappery testów, granica commitów podumysłów), kontrolę zamknięcia, kontekst sesji i przypomnienie o planie; klucze manifestu `hooks.*` je przełączają ([docs/manifest.md](docs/manifest.md)).
-- **Język.** `skillsync language set en` (config maszyny) przełącza dla Ciebie stronę statusu, serwery i skille (`core-en`) na angielski; klucz `language` manifestu ustala język projektu i generowanych plików śledzonych w jego repozytorium ([docs/configuration.md](docs/configuration.md), [docs/manifest.md](docs/manifest.md)).
+- **Język.** `skillsync language set en` (config maszyny) przełącza dla Ciebie Kokpit, serwery i skille (`core-en`) na angielski; klucz `language` manifestu ustala język projektu i generowanych plików śledzonych w jego repozytorium ([docs/configuration.md](docs/configuration.md), [docs/manifest.md](docs/manifest.md)).
 - **Retrospektywa.** `skillsync retro`, `retro-scan` i `retro-decide` zamieniają checkpointy przebiegu w sygnały i propozycje na kolejne przebiegi ([docs/workflow.md](docs/workflow.md)).
-- **Zgłoszenia do warstwy.** `skillsync feedback` przygotowuje zgłoszenie do właściciela warstwy; strona statusu pokazuje szkic i zapisuje zgodę na wysyłkę ([docs/domain/feedback-channel.md](docs/domain/feedback-channel.md)).
+- **Zgłoszenia do warstwy.** `skillsync feedback` przygotowuje zgłoszenie do właściciela warstwy; Kokpit pokazuje szkic i zapisuje zgodę na wysyłkę ([docs/domain/feedback-channel.md](docs/domain/feedback-channel.md)).
 - **Weryfikacja UI.** Skill `ui-verify` mierzy, porównuje i przechwytuje strony w prawdziwej przeglądarce oraz audytuje ich dostępność ([docs/configuration.md](docs/configuration.md)).
 - **Wyjaśnienie funkcji.** Skill `feature-explainer` przygotowuje dla QA i biznesu stronę o działaniu ekranu: reguły potwierdzone w kodzie, zrzuty z danych przykładowych, FAQ ([docs/domain/feature-explainer-metoda-i-granice.md](docs/domain/feature-explainer-metoda-i-granice.md)).
 - **Specyfikacje poza gitem.** `workflow.specs` i `skillsync spec snapshot` trzymają spec i plan przebiegu poza repozytorium ([docs/manifest.md](docs/manifest.md)).
@@ -128,7 +128,7 @@ Tabela opiera się na wynikach CI (testy, install smoke); każde wydanie jest te
 ## Instalacja
 
 ```bash
-uv tool install git+https://github.com/BATUSystems/skillsync@v2.5.0
+uv tool install git+https://github.com/BATUSystems/skillsync@v2.6.0
 ```
 
 Sprawdź instalację:
@@ -165,7 +165,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://raw.githubusercont
 ```
 
 Z opcjami `skillsync setup`: `$s = irm <ten sam adres>`, potem `& ([scriptblock]::Create($s)) --org <id> --org-source <url>`.
-Zamiast `<tag>` podaj tag wydania (np. `v2.5.0`). WSL2 z `install.sh` też działa na Windows.
+Zamiast `<tag>` podaj tag wydania (np. `v2.6.0`). WSL2 z `install.sh` też działa na Windows.
 Poniższe kroki robią to samo ręcznie.
 
 Ta ścieżka nie wymaga warstwy organizacji: wystarczy warstwa osobista i warstwa core.
@@ -184,7 +184,7 @@ sync: {method: symlink}
 
 ```bash
 # 1. Dodaj warstwę core (skille, workflow i role); należy do każdej reguły
-skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.5.0
+skillsync layers add core --kind core --source https://github.com/BATUSystems/skillsync --subdir library --ref v2.6.0
 
 # 2. Utwórz szkielet własnej warstwy osobistej (repo git) i zacommituj go:
 #    `layers add` klonuje repo, więc szkielet musi być najpierw w commicie
@@ -226,7 +226,7 @@ Warstwy organizacji i osobiste, manifesty, zakończenie i cofnięcie: [docs/upgr
 
 ## Dokumentacja
 
-Dokumentacja (`docs/`) jest po polsku; skille i interfejs strony statusu są dostępne także po angielsku (`language: en` w configu maszyny). Spis wszystkich plików: [docs/README.md](docs/README.md).
+Dokumentacja (`docs/`) jest po polsku; skille i interfejs Kokpitu są dostępne także po angielsku (`language: en` w configu maszyny). Spis wszystkich plików: [docs/README.md](docs/README.md).
 
 | Chcę… | Czytaj |
 |---|---|
@@ -239,7 +239,7 @@ Dokumentacja (`docs/`) jest po polsku; skille i interfejs strony statusu są dos
 | założyć własną warstwę organizacji lub osobistą | [layers-authoring](docs/layers-authoring.md), [przykład](docs/examples/personal-layer/) |
 | zrozumieć izolację i `leakcheck` | [security](docs/security.md) |
 | uruchomić testy i zobaczyć wyniki | [test-adapters](docs/test-adapters.md) |
-| poznać kontrakt JSON strony statusu | [dashboard-contract](docs/dashboard-contract.md) |
+| poznać kontrakt JSON Kokpitu | [dashboard-contract](docs/dashboard-contract.md) |
 | przejść na nowszą wersję | [upgrading](docs/upgrading.md) |
 | poznać architekturę | [architecture](docs/architecture.md) |
 | znaleźć wiedzę domenową i lekcje z pracy agentów | [domain](docs/domain/), [lessons](docs/lessons/) |

@@ -2966,8 +2966,8 @@
     let rememberedPassword = null;   // tylko w pamięci: hasło właśnie użyte do logowania (potrzebne przy wymuszonej zmianie)
     let passwordDialogOpen = false;
     let elsewhereShownFor = null;    // konto, któremu pokazano już, że hasło zmienia się gdzie indziej (okno nie wraca samo po zamknięciu)
-    const LOGIN_ELSEWHERE = 'Konta z rolą approver logują się na stronie statusu (skillsync dashboard serve), nie tutaj.';
-    const PASSWORD_ELSEWHERE = 'Hasło tego konta zmienia się na stronie statusu (skillsync dashboard serve), nie tutaj.';
+    const LOGIN_ELSEWHERE = 'Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.';
+    const PASSWORD_ELSEWHERE = 'Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.';
     const elsewhereCode = (code) => code === 'approver_login_elsewhere' || code === 'login_on_page';
 
     const chipNode = () => ToolbarUi.refs.userSlot.querySelector('.anno-user');
@@ -3104,7 +3104,7 @@
       rememberedPassword = null;
       elsewhereShownFor = Remote.login();
       DialogsUi.open({
-        title: 'Hasło zmienisz na stronie statusu', nodes: [Dom.make('p', { role: 'alert', text: PASSWORD_ELSEWHERE })],
+        title: 'Hasło zmienisz na Kokpicie', nodes: [Dom.make('p', { role: 'alert', text: PASSWORD_ELSEWHERE })],
         returnFocus: () => chipNode() || ToolbarUi.refs.threads,
         actions: [{ label: 'Wyloguj', run: async (api) => { api.close(false); await logout(); } }, { label: 'Zamknij', primary: true }]
       });

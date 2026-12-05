@@ -1,6 +1,6 @@
 # Podgląd na żywo (preview): szablon zlecenia dla karty
 
-Czytaj, gdy zlecasz karcie (albo sam uruchamiasz) żywy podgląd strony statusu (`skillsync dashboard serve`) albo serwera prototypów, żeby użytkownik mógł go obejrzeć przed
+Czytaj, gdy zlecasz karcie (albo sam uruchamiasz) żywy podgląd Kokpitu (`skillsync dashboard serve`) albo serwera prototypów, żeby użytkownik mógł go obejrzeć przed
 scaleniem. Podgląd w osobnym serwerze **zapisuje plik stanu** i trzyma port; bez izolacji psuje cudze biegi testów.
 
 ## Dlaczego izolacja jest obowiązkowa
@@ -10,9 +10,9 @@ scaleniem. Podgląd w osobnym serwerze **zapisuje plik stanu** i trzyma port; be
 końcu (dziesiątki minut stacji, potem powtórka). Dlatego podgląd zawsze dostaje własny, izolowany stan w katalogu worktree karty, a przed szerokim biegiem sprawdza się, że żaden żywy podgląd
 nie pisze do prawdziwego stanu.
 
-## Strona statusu worktree karty: zakładka, nie osobny port
+## Kokpit worktree karty: zakładka, nie osobny port
 
-Gdy karta pracuje w worktree tego samego projektu git, co działający serwer strony statusu projektu, nie dostaje portu z puli: `skillsync dashboard serve` w jej worktree, bez flag ustawień serwera,
+Gdy karta pracuje w worktree tego samego projektu git, co działający serwer Kokpitu projektu, nie dostaje portu z puli: `skillsync dashboard serve` w jej worktree, bez flag ustawień serwera,
 dopisuje zakładkę tego worktree do strony projektu i wypisuje adres własnej zakładki (`/?tab=<id>`, ostatnia linia stdout). Nie startuje procesu (brak PID do zatrzymania) i nie otwiera portu.
 Najpierw karta dołącza swój worktree (`skillsync dashboard attach <worktree>`, skill `dashboard`): przypięcie przez `serve` trwa tylko do końca życia serwera, a dołączenie przetrwa jego restart; nieudane dołączenie to ostrzeżenie. Karta podaje ten adres w raporcie; `--all-tabs` (adresy wszystkich zakładek) jest dla człowieka i karty go nie używają. Bez działającego serwera to samo polecenie startuje serwer projektu
 (wtedy jest jego procesem, tak jak w szablonie niżej). Zakładka pokazuje kod strony z warstw serwera, nie z worktree karty.
@@ -40,7 +40,7 @@ Raport: adres, port, PID, katalog stanu, wynik sprawdzenia (1) i (2).
 ## Zasady
 
 - **Port z puli karty** (osobny serwer: podgląd z cudzą warstwą, serwer prototypów). Dyspozytor przydziela kartom puli portów (np. zakres kilkunastu kolejnych numerów na kartę); podgląd nie bierze portu spoza puli i nie szuka „pierwszego wolnego”.
-- **Domyślnie tylko ta maszyna** (`127.0.0.1`). Strona statusu pokazuje plany, specyfikacje i wyniki (sekrety maskowane heurystycznie, ruch bez szyfrowania). Wystawienie w sieci lokalnej (`--read-bind 0.0.0.0` albo
+- **Domyślnie tylko ta maszyna** (`127.0.0.1`). Kokpit pokazuje plany, specyfikacje i wyniki (sekrety maskowane heurystycznie, ruch bez szyfrowania). Wystawienie w sieci lokalnej (`--read-bind 0.0.0.0` albo
   odczyt z telefonu) tylko na wyraźne życzenie użytkownika i tylko dla odczytu. Zgody wymagają zalogowania konta `approver` (lokalnie albo przez TLS) i daje je tylko użytkownik: karta nie zakłada kont, nie loguje się i nie klika zgód. Szczegóły nasłuchu: `docs/cli.md` rdzenia skillsync (sekcja `dashboard serve`).
 - **Jeden podgląd na zadanie i na port.** Po obejrzeniu zatrzymaj go (po PID) i usuń katalog stanu; nie zostawiaj serwera po zakończeniu paczki.
 - **Przed szerokim biegiem testów** dyspozytor (albo karta, która go zleca) sprawdza, czy nie działa podgląd na prawdziwym stanie: w prawdziwym katalogu stanu nie ma pliku stanu żywego procesu

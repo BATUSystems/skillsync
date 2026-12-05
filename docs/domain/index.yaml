@@ -5,7 +5,7 @@ entries:
     tags: [skillsync, tools, supersedes, layers, route, doctor, retro]
     paths: ['skillsync_workflow/tools_index.py', 'skillsync_workflow/tools_route.py', 'skillsync_workflow/tools_check.py', 'skillsync_workflow/supersedes.py', 'skillsync_workflow/layers.py', 'library/skills/workflow/references/tools.md', 'library/skills/workflow/references/knowledge.md', 'tests/test_skillsync_tools*.py', 'tests/test_skillsync_supersedes*.py', 'tests/test_skillsync_route_tools.py']
   - path: feedback-channel.md
-    title: "Zgłoszenia zmian do warstwy przez tracker właściciela (skillsync feedback, feedback: w layer.yaml, feedback_targets, zgoda WYŚLIJ sha12 albo przycisk na stronie statusu)"
+    title: "Zgłoszenia zmian do warstwy przez tracker właściciela (skillsync feedback, feedback: w layer.yaml, feedback_targets, zgoda WYŚLIJ sha12 albo przycisk na Kokpicie)"
     tags: [skillsync, feedback, tracker, azure, layers, consent, retro, dashboard]
     paths: ['skillsync_workflow/feedback.py', 'skillsync_workflow/delivery.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'library/workflow/trackers/azure-feedback.yaml', 'library/hooks/guard-commands.py', 'library/skills/workflow/references/feedback.md', 'library/skills/dashboard/assets/*', 'tests/test_skillsync_feedback*.py', 'tests/test_skillsync_dashboard*.py']
   - path: artifact-ownership.md
@@ -117,9 +117,9 @@ entries:
     tags: [skillsync, test-run, detect-tool, karma, counts, hooks, exit-codes, kody-wyjscia]
     paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/testing/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
   - path: dashboard-server.md
-    title: "Serwer strony statusu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2)"
+    title: "Serwer Kokpitu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2)"
     tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history]
-    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard_tests.py', 'tests/test_skillsync_prototype_approver.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_main_worktree.py']
+    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard_tests.py', 'tests/test_skillsync_prototype_approver.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_main_worktree.py']
   - path: run-classes.md
     title: Klasy przebiegów, final, kandydaci zmian (metrics --classify, retro)
     tags: [skillsync, workflow, retro, classify, checkpoints, runs]
@@ -133,7 +133,7 @@ entries:
     tags: [skillsync, prototype, expert, questions, server, security, spec, glossary]
     paths: ['skillsync_workflow/prototype_server.py', 'skillsync_workflow/prototype.py', 'library/skills/feature/references/spec.md', 'tests/test_skillsync_prototype_questions*.py', 'tests/test_skillsync_prototype_question_cli.py', 'tests/test_skillsync_prototype_question_runs_cli.py', 'tests/test_skillsync_prototype_roles.py', 'tests/test_skillsync_prototype_experts_page.py', 'tests/test_skillsync_expert_skills.py', 'tests/test_skillsync_dashboard_questions.py']
   - path: workdir.md
-    title: "Katalog roboczy przebiegu (worktree, główny checkout, wybór przy GO plan, rozpoznanie na stronie statusu)"
+    title: "Katalog roboczy przebiegu (worktree, główny checkout, wybór przy GO plan, rozpoznanie na Kokpicie)"
     tags: [skillsync, dashboard, workflow, worktree, git, workdir, terminology]
     paths: ['skillsync_workflow/dashboard.py', 'library/skills/feature/references/workdir.md', 'library/skills/dashboard/assets/dashboard-render.js', 'library/instructions/_base.md', 'tests/test_skillsync_dashboard_workdir.py', 'tests/test_skillsync_workdir_rule.py']
   - path: spec-store.md

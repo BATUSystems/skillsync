@@ -67,7 +67,7 @@ skillsync dashboard detach <katalog> [--json]   # odłącza worktree (usuwa znac
 
 Jedna strona (jeden serwer projektu) obsługuje katalogi robocze projektu git: główny katalog ma zakładkę zawsze, a worktree tylko **dołączony**
 (`skillsync dashboard attach`) albo przypięty przez `dashboard serve` uruchomione w nim; zakładki stoją na górze strony, a na końcu paska jest zakładka „Historia”.
-Wnętrze zakładki to zwykła strona statusu tego katalogu (postęp, zgody, pytania, testy, dokumenty), z własnym planem i przebiegiem. Rejestr zakładek
+Wnętrze zakładki to zwykły Kokpit tego katalogu (postęp, zgody, pytania, testy, dokumenty), z własnym planem i przebiegiem. Rejestr zakładek
 odświeża się sam, więc dołączenie i odłączenie działa bez restartu serwera (odłączona zakładka znika po dwóch odświeżeniach).
 
 - **Dopisanie zakładki.** `skillsync dashboard serve` bez flag ustawień serwera, uruchomione w katalogu projektu git z działającym serwerem projektu, nie otwiera gniazd:

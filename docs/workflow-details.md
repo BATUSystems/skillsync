@@ -6,7 +6,7 @@ pomiaru przebiegu i pracy wielu sesji. Nie opisuje instalacji, synchronizacji an
 i komend: [workflow.md](workflow.md). Źródłem prawdy są skille warstwy core (`../library/skills/feature/SKILL.md` i jego
 `references/`); przy rozbieżności wygrywa skill, a ten dokument trzeba poprawić.
 
-Stan opisu: Skillsync `v2.5.0`.
+Stan opisu: Skillsync `v2.6.0`.
 
 ## 1. Elementy systemu
 
@@ -149,7 +149,7 @@ opisują `docs/architecture.md` i `docs/domain/`. Po wdrożeniu spec jest zamro�
    bezpieczeństwa. Odpowiedź eksperta jest ostateczna: agent wpisuje ją do speca jako wiersz `[EKSPERT]` (autor, czas UTC) i woła
    `question record`; programista dostaje informację, nie pytanie. Po „GO plan” wpis jest poprawką mechaniczną (nowy `Spec-sha`), a odpowiedź
    zmieniająca decyzję, kontrakt albo zakres to powrót do aktu I; po „GO implement” agent nie zmienia speca, tylko zapisuje odpowiedź w „Wyniku”
-   planu i pyta programistę o powrót do aktu I. Strona statusu pokazuje oczekiwanie na odpowiedź eksperta jako osobną
+   planu i pyta programistę o powrót do aktu I. Kokpit pokazuje oczekiwanie na odpowiedź eksperta jako osobną
    pozycję ([workflow.md](workflow.md)).
 
 ### 6.2. Treść speca
@@ -202,7 +202,7 @@ Plan `docs/plans/RRRR-MM-DD-<slug>.md` ze statusem `draft` zawiera:
   `Oddanie: <gałąź>` (dokąd `CP` oddaje pracę w trybie `direct`), `Ceremonia: demo` (wartość `workflow.ceremony` z `route`),
   `Prototyp: <root>/<slug>` i `Bramka prototypu: pominięta — <powód> — <osoba>, <data>` (bramka akceptacji prototypu; faza
   dotykająca ekranu ma znacznik `[UI]`); pełny opis pól: `../library/skills/feature/references/plan-details.md`;
-- sekcję `## Streszczenie dla człowieka` zaraz po liniach nagłówka (do 40 linii i 4000 znaków; czyta ją strona statusu, a jej brak w planie `draft` lub `approved` ostrzega `readiness` i `doctor`);
+- sekcję `## Streszczenie dla człowieka` zaraz po liniach nagłówka (do 40 linii i 4000 znaków; czyta ją Kokpit, a jej brak w planie `draft` lub `approved` ostrzega `readiness` i `doctor`);
 - cel (przy specu z odnośnikiem), kryteria akceptacji, a przy specu tabelę `Kryteria akceptacji (mapowanie)`:
   kryterium speca → kroki → dowód;
 - kroki w tabeli `Id | Krok | Rola | Exec | Ryzyko kroku | Pliki` i zależności; krok z testami ma znacznik `[T]` (§13.5),
@@ -213,7 +213,7 @@ Plan `docs/plans/RRRR-MM-DD-<slug>.md` ze statusem `draft` zawiera:
 - „Dokumentacja i wiedza”: dokumenty do aktualizacji, spodziewane odkrycia, miejsce zapisu i właściciel;
 - „Terminologia domenowa”: potwierdzone terminy, kandydaci z hipotezą i źródłem albo uzasadniony brak;
 - „Wersja i changelog”: aktualna wersja, propozycja, pliki wersji i pytanie do użytkownika;
-- otwarte pytania, `## Wynik` (przy zamknięciu przebiegu) i `## Progress` jako ostatnią sekcję: po `## Progress` nie stoi żaden nagłówek poziomu 2, bo strona statusu czyta kroki do następnego takiego nagłówka.
+- otwarte pytania, `## Wynik` (przy zamknięciu przebiegu) i `## Progress` jako ostatnią sekcję: po `## Progress` nie stoi żaden nagłówek poziomu 2, bo Kokpit czyta kroki do następnego takiego nagłówka.
 
 `skillsync plan new <projekt> <slug> [--spec PLIK]` zakłada plik planu z tym wzorem w języku projektu (pełny wzór: `../library/skills/feature/references/plan-details.md`, sekcja „Wzór planu i reguły formatu”).
 
@@ -230,8 +230,8 @@ z pętlą po PASS tej pętli.
 Kolejność aktu II: plan, pętla `plan` (obowiązkowa przy `plan-large`, ryzyku planu high albo prośbie użytkownika;
 inaczej jedna runda opcjonalna), `skillsync readiness <projekt> --plan <plik> --risk <ryzyko planu> --files ...`,
 propozycja wersji z pytaniem, „GO implement”. `readiness` sprawdza tylko strukturę planu i speca z linii `Spec:`.
-`--run-id <id>` zapisuje wynik do `.skillsync/runs/<id>/readiness.md` (pierwsza linia `Readiness: PASS|BLOCKED`), żeby strona
-statusu i kolejne akty czytały go z pliku, a nie ze stdout.
+`--run-id <id>` zapisuje wynik do `.skillsync/runs/<id>/readiness.md` (pierwsza linia `Readiness: PASS|BLOCKED`), żeby Kokpit
+i kolejne akty czytały go z pliku, a nie ze stdout.
 
 Statusy planu:
 
@@ -390,7 +390,7 @@ i pozostałe minory; „Wynik” planu robi to samo dla pętli kodu.
   `start` nadaje numer N z plików raportów (jak wyżej), zamyka wcześniejszą otwartą rundę tego profilu i kroku jako
   `ABORTED` i drukuje `round=N agent=<id> report=<ścieżka>`; `freeze` zapisuje raport (`--file` albo stdin; wynik z
   `--result PASS|CHANGES_REQUIRED|BLOCKED|NOT_RUN` albo z linii `Wynik: …`), nigdy nie nadpisuje istniejącego pliku i
-  zamyka bieg w `.skillsync/runs/<run-id>/agents.jsonl`. Strona statusu liczy etykietę `Review ×N` z tych raportów, a
+  zamyka bieg w `.skillsync/runs/<run-id>/agents.jsonl`. Kokpit liczy etykietę `Review ×N` z tych raportów, a
   `status --json` ma `plans[].reviewRounds` (`{missing: ["spec"]}`, gdy plan aktu I nie ma śladu przeglądu speca);
   `doctor` zgłasza to jako `info`, bez wpływu na kod wyjścia. Opis komendy: [cli.md](cli.md).
 - Checkpoint pod jednym krokiem na pętlę z rosnącym `--attempt`: runda z blocker/major = `FAIL` z `--cause`; runda
@@ -425,7 +425,7 @@ Granicę commitu podumysłu egzekwuje hook (`hooks.subagent_commit`, domyślnie 
 a sesja główna zostaje nietknięta. To guardrail przeciw pomyłce, nie granica bezpieczeństwa ([manifest.md](manifest.md)).
 
 Biegi podumysłów orkiestrator rejestruje w `.skillsync/runs/<run-id>/agents.jsonl` przez `skillsync agent-run start|eta|end`
-(rola, rodzaj `review|run`, krok, runda, termin `--eta`, wynik). Dziennik czytają strona statusu (trwające biegi, ETA)
+(rola, rodzaj `review|run`, krok, runda, termin `--eta`, wynik). Dziennik czytają Kokpit (trwające biegi, ETA)
 i `skillsync resources` (trwające biegi liczą się do limitu); opis komendy: [cli.md](cli.md).
 
 ### 10.1. Raporty
@@ -580,7 +580,7 @@ interakcji. Brak narzędzia albo środowiska to jawny `NOT_RUN`/`BLOCKED`.
 
 Testy kroku planu uruchamia się przez `skillsync test-run <projekt> --run <id> --step <krok> -- <polecenie>`: wspólny runner
 wykonuje polecenie bez zmiany jego wyjścia i zapisuje zdarzenia w `.skillsync/runs/<run>/tests/<krok>/<n>.jsonl`, które
-czyta strona statusu (zakładka „Testy”).
+czyta Kokpit (zakładka „Testy”).
 
 - Kod wyjścia: `0` przy `PASS`; przy `FAIL` kod polecenia; `124` limit czasu (`--timeout`, domyślnie 3600 s); `127` brak
   programu; `2` przy `BLOCKED` przed startem (zły argument, kilka kroków „w toku”, brak śladu przebiegu) albo gdy polecenie
@@ -809,7 +809,7 @@ Przed wznowieniem `skillsync resume` porównuje aktualny kod, instrukcje i dowod
 wcześniejszy `PASS`. Udanych kontroli na niezmienionym stanie się nie powtarza. Plan, spec i tabela wznowienia (§6.4)
 wskazują akt, do którego się wraca.
 
-### 20.1. Strona statusu (`dashboard`)
+### 20.1. Kokpit (`dashboard`)
 
 - `skillsync dashboard show <projekt> [--json] [--plan <rel>]` drukuje stan planu, przebiegu i zgód (JSON `schema: 1`, tylko
   odczyt); `dashboard serve` wystawia ten sam stan jako stronę z żywym odświeżaniem i przyciskami zgód; `dashboard metrics
@@ -823,7 +823,7 @@ wskazują akt, do którego się wraca.
 - „GO plan”, „GO implement”, „CP” i „READY” mogą pochodzić też z wpisu `approvals.jsonl` o `source: dashboard` (przycisk strony,
   zalogowana sesja konta `approver`) z sha równym bieżącemu: „CP”/„READY” `sha` = HEAD gałęzi do wypchnięcia, GO `shaAfter`
   = blob sha dokumentu z `file` (pełne warunki: skill `feature`; jedyny wpis sesji to ślad odbioru). Pola `by`, `role`, `session` są śladem audytu, nie weryfikacją.
-- Skill `dashboard` w bibliotece to strona statusu; wpis `status-board` w manifeście rozwija się do `dashboard` tylko wtedy,
+- Skill `dashboard` w bibliotece to Kokpit; wpis `status-board` w manifeście rozwija się do `dashboard` tylko wtedy,
   gdy żadna warstwa nie dostarcza skilla `status-board`.
 
 ## 21. Wiele sesji z `dispatch`
@@ -882,7 +882,7 @@ uruchamia go tylko użytkownik, nigdy model):
 - nie odpytuje kart w pętli: reaguje na wiadomości, a kartę bezczynną bez raportu sonduje raz `STATUS?`; jedyny wyjątek to opt-in puls
   (`dispatch.pulse.enabled`): cykl `/loop` tylko do odczytu (`skillsync dispatch --pulse`), który sonduje wyłącznie kartę po progu i powiadamia
   użytkownika `PushNotification`, bez żadnej nowej władzy nad kartami (`../library/skills/dispatch/references/pulse.md`);
-- stan kart w widoku (`skillsync dispatch`, strona statusu) zawiera dla każdej karty `lastMessage` i `lastProbe` (czas
+- stan kart w widoku (`skillsync dispatch`, Kokpit) zawiera dla każdej karty `lastMessage` i `lastProbe` (czas
   ostatniej wiadomości i ostatniej sondy), z których puls (`dispatch --pulse`) liczy bezczynność karty;
 - może zlecić `verifier` sprawdzenie dowodów, ale decyzje (GRANT, przydział, eskalacja) zostawia sobie;
 - jako jedyny zmienia status w indeksie paczek i edytuje pliki z `dispatch.owned_files`.

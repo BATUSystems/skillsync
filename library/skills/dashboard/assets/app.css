@@ -1,4 +1,4 @@
-/* dashboard — strona statusu do pracy przy jednej maszynie: spokojny, zwarty układ, motyw jasny/ciemny (systemowy albo wybrany przyciskiem).
+/* dashboard — Kokpit do pracy przy jednej maszynie: spokojny, zwarty układ, motyw jasny/ciemny (systemowy albo wybrany przyciskiem).
    Skala w rem od ustawień przeglądarki: interfejs 0.875rem (14 px), treść dokumentów 1rem (16 px). */
 :root {
   --bg: #f7f8fa; --panel: #ffffff; --panel-2: #f0f2f5; --line: #e2e5ea;
@@ -604,7 +604,7 @@ button.agent-link:hover, button.agent-link:focus-visible { text-decoration: unde
 .doc-hint { margin: .4rem; font-size: .75rem; line-height: 1.4; color: var(--muted); }
 .doc-item { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; width: 100%; text-align: left; border: 0; background: none; padding: .4rem .5rem; border-radius: 8px; cursor: pointer; font-size: .86rem; }
 .doc-item:hover { background: var(--panel-2); }
-.doc-item[aria-current="true"] { background: var(--accent-soft); font-weight: 650; }
+.doc-item[aria-current="true"] { background: var(--accent-soft); font-weight: 650; box-shadow: inset 3px 0 0 var(--accent); }
 .doc-item .nm { min-width: 0; overflow-wrap: anywhere; flex: 1; }
 .doc-item .note { flex: 1 0 100%; }
 .doc-item .chip { font-size: .68rem; padding: 0 .45rem; }

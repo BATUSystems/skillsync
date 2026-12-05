@@ -300,8 +300,8 @@ def cmd_agent_run(args):
 
 
 def register(subparsers):
-    parser = subparsers.add_parser("agent-run", help="Log of the runs of sub-agents (start, eta, end) for the status page; the orchestrator only",
-                                   description="Keep the log of sub-agent runs (.skillsync/runs/<run-id>) that feeds the status page: open a run (start), move its term (eta) "
+    parser = subparsers.add_parser("agent-run", help="Log of the runs of sub-agents (start, eta, end) for the Cockpit; the orchestrator only",
+                                   description="Keep the log of sub-agent runs (.skillsync/runs/<run-id>) that feeds the Cockpit: open a run (start), move its term (eta) "
                                                "or close it with a result (end). Writes the log; meant for the orchestrator only.")
     actions = parser.add_subparsers(dest="action", required=True)
     descriptions = {

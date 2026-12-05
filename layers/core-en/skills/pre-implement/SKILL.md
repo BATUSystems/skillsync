@@ -22,7 +22,7 @@ Severity of findings: `Critical` blocks the start; `Warning` requires a compatib
 
 Executor and report: a read-only subagent (`reviewer` with the pre-implement brief), commissioned by the orchestrator. The report
 is written by the orchestrator (the role has no Write) in `.skillsync/runs/<run-id>/pre-implement.md`, and with several gates in a run
-`pre-implement-<step>.md`; the first line of the report is `Verdict: READY|NEEDS_CHANGES|BLOCKED`. The status page and tools
+`pre-implement-<step>.md`; the first line of the report is `Verdict: READY|NEEDS_CHANGES|BLOCKED`. The Cockpit and tools
 recognize the report by the name `pre-implement*`.
 
 Read-only mode: do not change the plan, the spec or the code; propose changes in the report. Writing the conclusions belongs to the orchestrator: contracts, migration and risks go to the spec, if it exists, before the `spec` loop starts and the GO plan consent, because after that `Spec-sha` protects the content; otherwise — to the plan.

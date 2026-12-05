@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import prototype_server as proto_server  # noqa: E402
-from skillsync_workflow.common import as_layerset  # noqa: E402
+from skillsync_workflow.project_context import as_layerset  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 from layers_helpers import guard_real_state, needs_os_symlinks  # noqa: E402
@@ -2337,15 +2337,15 @@ class DescriptionsByLanguageTests(HttpCase):
 
     def test_page_title_is_translated_only_for_another_language(self) -> None:
         page = (ASSETS["index.html"]).read_bytes()
-        self.assertIn(b"<title>Status przebiegu</title>", page)
+        self.assertIn(b"<title>Kokpit</title>", page)
         self.assertEqual(srv.page_with_language(page, "pl"), page)
         english = srv.page_with_language(page, "en")
-        self.assertIn(b"<title>Run status</title>", english)
-        self.assertNotIn(b"Status przebiegu", english)
+        self.assertIn(b"<title>Cockpit</title>", english)
+        self.assertNotIn(b"Kokpit", english)
         self.assertEqual(english.count(b"<title>"), 1)
         self.english()
         with self.get("/") as r:
-            self.assertIn("<title>Run status</title>", r.read().decode("utf-8"))
+            self.assertIn("<title>Cockpit</title>", r.read().decode("utf-8"))
 
     def test_language_is_read_once_per_approve_request(self) -> None:
         """A manifest that changes between two reads of the language must not drop the `code` of a refused consent (contract U-2: `login_required`)."""

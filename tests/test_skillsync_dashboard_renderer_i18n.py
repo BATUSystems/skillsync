@@ -786,7 +786,7 @@ class EnglishRenderer(unittest.TestCase):
         self.assertIn("LIVE:live|Host live|Changes in the plan, spec and checkpoints appear at once (SSE).", snap)
         self.assertIn("LIVE:polling|Refreshing every 5 s|The live channel is unavailable", snap)
         self.assertIn("LIVE:down|No connection|Host down", snap)
-        self.assertIn("LIVE:connecting|Connecting…|Connecting to the status server…", snap)
+        self.assertIn("LIVE:connecting|Connecting…|Connecting to the Cockpit server…", snap)
         self.assertIn("HTTP:Error 502", snap)
 
 
@@ -932,9 +932,9 @@ class DefaultCatalogAndFallbacks(unittest.TestCase):
         self.assertEqual(out["flip"][0], "Postęp")
         self.assertEqual(out["flip"][1], "Progress")
         self.assertTrue(out["flip"][2].startswith("Documents"), out["flip"][2])
-        self.assertEqual(out["flip"][3:], ["Connecting to the status server…", "No connection to the status server.", "en"])
+        self.assertEqual(out["flip"][3:], ["Connecting to the Cockpit server…", "No connection to the Cockpit server.", "en"])
         self.assertTrue(out["flipKeys"], "the keyboard shortcuts are written on the page, in the language of the page")
-        self.assertEqual(out["flipBack"], ["Postęp", "Brak połączenia z serwerem statusu.", "pl"])
+        self.assertEqual(out["flipBack"], ["Postęp", "Brak połączenia z serwerem Kokpitu.", "pl"])
 
 
 @SKIP
@@ -1038,7 +1038,7 @@ class PageAdapterAndSource(unittest.TestCase):
         english = srv.page_with_language(page, "en")
         self.assertIn(b'<html lang="en">', english)
         self.assertEqual(english.count(b"lang="), 1)
-        self.assertEqual(english.replace(b'lang="en"', b'lang="pl"').replace(b"<title>Run status</title>", b"<title>Status przebiegu</title>"), page)   # the `<title>` is the only other difference
+        self.assertEqual(english.replace(b'lang="en"', b'lang="pl"').replace(b"<title>Cockpit</title>", b"<title>Kokpit</title>"), page)   # the `<title>` is the only other difference
         for odd in ("de", "", "pl-PL", '"><script>'):
             self.assertEqual(srv.page_with_language(page, odd), page, odd)
 

@@ -31,7 +31,7 @@ zostają na liście „Pokaż odrzucone”.
 ## Widok desktop / mobile
 
 Przełącznik „Desktop” / „Mobile” w nagłówku ekranu z ramką zmienia widok tylko tego ekranu; po wczytaniu strony każdy ekran
-jest w Desktop. Widok mobile pokazuje ramkę ekranu w iframe o szerokości 375 px, więc działają
+jest w Desktop. Widok mobile pokazuje każdą ramkę ekranu w osobnym iframe o szerokości 375 px, więc działają
 media queries makiety. Komentarz dostaje widok, w którym powstał, a jego pinezka jest widoczna tylko w tym widoku; panel
 „Wątki” ma plakietkę i filtr widoku. Akceptacja ekranu obejmuje oba widoki.
 

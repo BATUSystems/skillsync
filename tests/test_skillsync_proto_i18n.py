@@ -164,8 +164,8 @@ class GoldenPolishTest(unittest.TestCase):
     OLD_LINE = "show('login-error', 'Zbyt wiele nieudanych prób. Spróbuj ponownie za ' + (data.retryAfter || 60) + ' s.');"
     NEW_LINE = "show('login-error', 'Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.'.split('{seconds}').join(String(data.retryAfter || 60)));"
     # CORE-2000-UNIFIED U-6, added on purpose: the answers for a server that takes no password of the account; each fragment is in the page once
-    ELSEWHERE_LOGIN = 'Konta z rolą approver logują się na stronie statusu (skillsync dashboard serve), nie tutaj.'
-    ELSEWHERE_PASSWORD = 'Hasło tego konta zmienia się na stronie statusu (skillsync dashboard serve), nie tutaj.'
+    ELSEWHERE_LOGIN = 'Konta z rolą approver logują się na Kokpicie (skillsync dashboard serve), nie tutaj.'
+    ELSEWHERE_PASSWORD = 'Hasło tego konta zmienia się na Kokpicie (skillsync dashboard serve), nie tutaj.'
     ADDED = (
         ("""    if (data && data.user && data.user.mustChange) {
       if (data.server && data.server.passwordChange === false) { show('login-error', '%s'); return; }

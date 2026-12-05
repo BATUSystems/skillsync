@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import LayersCase, yaml_text  # noqa: E402
-from skillsync_workflow import common as workflow_common, layers as workflow_layers  # noqa: E402
+from skillsync_workflow import common as workflow_common, layers as workflow_layers, project_context  # noqa: E402
 from skillsync_workflow.dispatch import validate_dispatch  # noqa: E402
 from tests.test_skillsync import TempProjectMixin, skillsync  # noqa: E402
 from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
@@ -65,7 +65,7 @@ class ExpandSkillsTests(TempProjectMixin, unittest.TestCase):
     def one_layer(self):
         """The library as the one-layer `LayerSet` the script builds from its `Path` form (2.3: the package
         expander accepts only a `LayerSet`, K1)."""
-        return workflow_common.as_layerset(self.library_dir)
+        return project_context.as_layerset(self.library_dir)
 
     def test_agentflow_alias_expands_to_feature_not_agentflow(self):
         self.library_with("feature", *COMPANIONS)
