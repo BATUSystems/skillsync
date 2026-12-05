@@ -11,7 +11,8 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
   changed      the test file itself is added or modified;
   import       the test imports (statically, `import`/`from`, absolute or relative, also inside functions) a changed module
                of the product (`skillsync_workflow`), of `scripts/` or a changed helper in `tests/`, directly or through
-               other modules (reverse closure over the import graph); `importlib.import_module('.x', __package__)` written with a literal
+               other modules (reverse closure over the import graph); a bare `import x` resolves to `tests/…/x.py` and to `scripts/x.py`
+               (both when both exist); `importlib.import_module('.x', __package__)` written with a literal
                name counts as an import (the standalone prototype server loads its siblings so). This rule alone is narrowed by the map of loaded
                modules, see "Narrowing" below;
   path         a string in the test names a changed file (`skillsync_workflow/status.py`, or `status.py` next to
@@ -235,8 +236,9 @@ def imports_of(tree, own, modules, is_package=False):
         if name in modules:
             resolved.add(name)
         elif '.' not in name and name not in ('tests', 'scripts', 'skillsync_workflow'):
-            # a bare `import helper`: unittest discovery and sys.path.insert put tests/ (or a fixture directory) on the path
-            resolved.update(candidate for candidate in by_last.get(name, []) if candidate.startswith('tests.'))
+            # a bare `import helper`: unittest discovery and sys.path.insert put tests/ (or a fixture directory) or scripts/ on the path;
+            # a name that is in both depends on both (which one wins is up to the order of sys.path at run time)
+            resolved.update(candidate for candidate in by_last.get(name, []) if candidate.startswith('tests.') or candidate == 'scripts.' + name)
     return resolved, expanded
 
 
@@ -453,6 +455,7 @@ def keep_reason(name, data, repo, modules, imports, raw_imports, edges, loadable
     if not (names_list(loads) and loads and all(MAP_NAME.fullmatch(value) for value in loads)):
         return 'empty-entry'
     # the whole static reach, not the one chain named in the reason; scripts imported by a bare name (sys.path) belong to it
+    # (`imports` holds the plain `import tool`; the second line also covers a dotted bare name, a module of a package under scripts/)
     reach, queue = set(), [name]
     while queue:
         current = queue.pop()
@@ -531,7 +534,8 @@ def select(repo, base, head, use_map=True, system=None):
     changed_py = {path for path, status in changed.items() if path.endswith('.py') and status != 'D' and not (version_bump and path == VERSION_FILE)}
     changed_modules = {by_path[path] for path in changed_py if path in by_path}
     deleted_py = {path for path, status in changed.items() if path.endswith('.py') and status == 'D'}
-    deleted_modules = {dotted(path) for path in deleted_py} | {dotted(path).rsplit('.', 1)[-1] for path in deleted_py if path.startswith('tests/')}  # bare `import helper` too
+    # a bare `import helper` / `import script` counts too (tests/ and scripts/ are put on sys.path)
+    deleted_modules = {dotted(path) for path in deleted_py} | {dotted(path).rsplit('.', 1)[-1] for path in deleted_py if path.startswith(('tests/', 'scripts/'))}
     # deleted product files count too: tests that named or imported them break at the merge
     changed_product = sorted(path for path in changed_py | deleted_py if path.startswith(('skillsync_workflow/', 'scripts/')))
     changed_fixtures = sorted(path for path in changed if path.startswith('tests/') and not path.endswith('.py'))
