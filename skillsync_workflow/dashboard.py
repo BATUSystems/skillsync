@@ -38,7 +38,8 @@ from .pathfmt import posix
 from .specs import specs_info
 from . import plan_phases, dashboard_tests, dashboard_forecast, dashboard_agents, dashboard_estimates
 from .testing import test_events
-from . import feedback, i18n, oserrors
+from . import doc_open, feedback, i18n, oserrors
+from .doc_open import Doc, open_doc  # noqa: F401 (re-exported: the readers of this module and its tests use them under this name)
 from .layers import LayerError
 from . import protocol_tokens as tokens
 
@@ -146,14 +147,25 @@ def read_text(path, limit=MAX_DOC_BYTES):
         return decode_text(handle.read(limit))
 
 
-def read_masked(path, limit=MAX_DOC_BYTES):
+def read_masked(path, limit=MAX_DOC_BYTES, root=None, doc=None):
     """`read_text` with every secret masked (`common.redact`) in the WHOLE text, right after reading and before any parser cuts, splits or
     trims it: a key before a cut keeps masking its value, and a secret from the environment is replaced while it is still in one piece.
     The text of plans, specs, checkpoints and notes goes through this reader; the final `redact` of the status stays as the second layer.
     The byte limit is applied AFTER the masking: `MASK_MARGIN` more bytes are read, so a secret that lies on the limit is whole when it is masked
-    (a longer one is cut by the margin and is no longer a secret of this machine), and only then the text is cut to `limit` bytes."""
-    with open(path, 'rb') as handle:
-        data = handle.read(limit + MASK_MARGIN)
+    (a longer one is cut by the margin and is no longer a secret of this machine), and only then the text is cut to `limit` bytes.
+    `root` and `doc` (positional, after `limit`: the test doubles of this function take only positional arguments) switch the read to
+    `doc_open`: no link on the way is followed, `OSError` for what it refuses; `doc` is a handle the caller keeps (its `sha` and `info` come from it)."""
+    if root is None and doc is None:
+        with open(path, 'rb') as handle:
+            data = handle.read(limit + MASK_MARGIN)
+    else:   # through the reader that follows no link (`doc_open`): the handle `doc` of the caller, or one opened here and closed here
+        opened = doc is None
+        doc = doc_open.open_doc(root, path) if opened else doc
+        try:
+            data = doc.read(limit + MASK_MARGIN)
+        finally:
+            if opened:
+                doc.close()
     text = redact(decode_text(data))
     return text.encode('utf-8')[:limit].decode('utf-8', 'ignore') if len(data) > limit else text
 
@@ -862,38 +874,138 @@ def _kept_stamp(stamp, now, info, mark=None):
     return stamp if settled and (mark is None or _secrets_mark() == mark) else None
 
 
-def _plan_content(path, mark=None):
-    """(title, status, spec, run, complete, milestone) of a plan file, parsed once per key of `_doc_content` (path, `_doc_stamp`,
+def _lstat_key(path):
+    """`(gone, key)` of the file at `path` seen by `lstat` (a link is not followed): `gone` True when it cannot be stat'ed at all; `key` the tuple that
+    a cached answer is checked with before any open, or None when the path may not be trusted by it (not a regular file, a link, an inode of 0 that
+    some file systems give). A link or a junction put in place of the file is another type, inode or size, so it never keeps the old key."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return True, None
+    if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+        return False, None
+    return False, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, stat.S_IFMT(info.st_mode))
+
+
+def _lstat_matches(key, info):
+    """Whether the key of `_lstat_key` taken BEFORE an open describes the file that was opened (`info` of the open file): when a file was replaced in
+    between, the entry is kept without the pre-key and the next call opens again."""
+    return key is not None and key[0] == info.st_dev and key[1] == info.st_ino and key[2] == info.st_size and key[3] == info.st_mtime_ns
+
+
+def _with_pre(cache, key, hit, pre, info):
+    """The entry `hit` found by the stamp of the open file, given the key of `lstat` when it had none (the first read saw the file change between the
+    `lstat` and the open): the next call is then answered without an open."""
+    if len(hit) > 2 and hit[2] is None and _lstat_matches(pre, info):
+        _cache_put(cache, key, (*hit[:2], pre, *hit[3:]))
+    return hit
+
+
+def _prefiltered(cache, key, path, mark, *limits):
+    """`(answer, pre)` before any open of a document read with a `root`: `answer` is the entry kept for `key` (stamp, content, pre-key, mtime) when the `lstat` key of `path` is the one
+    stored with it (a settled entry read with the same secrets; the content was read through a handle that followed no link, and nothing is read
+    again here), else None; `pre` the key for storing a new entry. `answer` False: the file is gone (its entry is dropped)."""
+    gone, pre = _lstat_key(path)
+    if gone:
+        with _PLAN_CACHE_LOCK:
+            cache.pop(key, None)
+        return False, None
+    if pre is None:
+        return None, None
+    with _PLAN_CACHE_LOCK:
+        hit = cache.get(key)
+    if hit is not None and hit[0] is not None and hit[0][1:] == (mark, *limits) and len(hit) > 2 and hit[2] == pre:
+        return hit, pre
+    return None, pre
+
+
+def _open_for_read(path, target, root):
+    """`(info, doc)` of a document for one read: with a `root` through `doc_open` (no link on the way is followed; `target` is the path that
+    `resolve_doc` returned, `path` the one of the listing), the `os.stat_result` is that of the OPEN file and `doc` the handle the caller closes;
+    without a `root` as before, a `stat` and no handle. `(None, None)` when the file cannot be opened: it is not a document any more."""
+    try:
+        if root is None:
+            return os.stat(path), None
+        doc = doc_open.open_doc(root, path if target is None else target)
+    except OSError:
+        return None, None
+    return doc.info, doc
+
+
+def _open_listed(root, rel, resolve):
+    """`doc_open` handle of the listed document `rel` (the path of `resolve`, so a link inside the project to an allowed document works), or None."""
+    target = resolve(root, rel)
+    try:
+        return doc_open.open_doc(root, target) if target is not None else None
+    except OSError:
+        return None
+
+
+def open_chosen_plan(root, plans, chosen, resolve, auto=None):
+    """`(chosen, doc, plans, auto)`: the plan the status shows, opened by the reader that follows no link (Z8). `chosen` is the row asked for (None = the
+    automatic choice). A plan that cannot be opened now (gone, a link, no regular file since the list was made) is dropped from `plans`, the choice is
+    automatic again (`auto` True) and repeats on the rest, until one opens or none is left (`chosen` and `doc` None). The caller closes `doc`."""
+    auto = chosen is None if auto is None else auto
+    while True:
+        if chosen is None:
+            chosen = choose_plan(plans)
+        if chosen is None:
+            return None, None, plans, auto
+        doc = _open_listed(root, chosen['path'], resolve)
+        if doc is not None:
+            return chosen, doc, plans, auto
+        plans = [row for row in plans if row is not chosen]
+        chosen, auto = None, True
+
+
+def _header_prefix(text):
+    """The first `HEADER_BYTES` bytes of the (masked) text: what `read_masked(path, HEADER_BYTES)` gave, so a plan parsed from one whole read
+    has the same title, status and `Milestone:` line as before."""
+    return text if len(text) <= HEADER_BYTES // 4 else text[:HEADER_BYTES].encode('utf-8')[:HEADER_BYTES].decode('utf-8', 'ignore')
+
+
+def _plan_content(path, mark=None, target=None, root=None):
+    """(title, status, spec, run, complete, milestone, mtime) of a plan file, parsed once per key of `_doc_content` (path, `_doc_stamp`,
     environment secrets `mark`; a file written a moment ago is parsed at every call): `build_status` runs on every change of the project and
-    on every poll, and a plan is read whole to count its steps. None when unreadable.
-    `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header line, or None; new fields of the tuple go to its end
-    (`dashboard_http.waiting_signature` reads the spec at index 2).
+    on every poll, and a plan is read whole to count its steps. None when unreadable (also: a link, a FIFO, gone since it was checked).
+    With a `root` the file is opened by `doc_open` and read once from that handle (the header is the prefix of the same text); a hit in the
+    cache costs a stat only and closes the handle at once. `milestone`: `(value, line, "M<n>/P<k>" or None)` of its `Milestone:` header
+    line, or None; new fields of the tuple go to its end (`dashboard_http.waiting_signature` reads the spec at index 2); `mtime` is the
+    `st_mtime` of the same open file.
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
     call."""
     now = time.time_ns()
-    try:
-        info = os.stat(path)
-    except OSError:
-        return None
     mark = _secrets_mark() if mark is None else mark
-    key, stamp = str(path), (_doc_stamp(info), mark)
-    with _PLAN_CACHE_LOCK:
-        hit = _PLAN_CACHE.get(key)
-    if hit is not None and hit[0] == stamp:
-        return hit[1]
-    try:
-        text = read_masked(path, HEADER_BYTES)
-    except OSError:
+    key, pre = str(path), None
+    if root is not None:
+        answer, pre = _prefiltered(_PLAN_CACHE, key, path if target is None else target, mark)
+        if answer is False:
+            return None
+        if answer is not None:
+            return answer[1]
+    info, doc = _open_for_read(path, target, root)
+    if info is None:
         return None
-    title, fields = parse_header(text)
     try:
-        steps = [step for phase in parse_progress(read_masked(path)) for step in phase['steps']]
-    except OSError:
-        steps = []
-    content = (title, doc_status(text)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
-               bool(steps) and all(step['done'] for step in steps), _milestone_line(text))
-    _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content))
-    return content
+        stamp = (_doc_stamp(info), mark)
+        with _PLAN_CACHE_LOCK:
+            hit = _PLAN_CACHE.get(key)
+        if hit is not None and hit[0] == stamp:
+            return _with_pre(_PLAN_CACHE, key, hit, pre, info)[1]
+        try:
+            text = read_masked(path if target is None else target, MAX_DOC_BYTES, root, doc)
+        except OSError:
+            return None
+        head = _header_prefix(text)
+        title, fields = parse_header(head)
+        steps = [step for phase in parse_progress(text) for step in phase['steps']]
+        content = (title, doc_status(head)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
+                   bool(steps) and all(step['done'] for step in steps), _milestone_line(head), info.st_mtime)
+        _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content, pre if _lstat_matches(pre, info) else None))
+        return content
+    finally:
+        if doc is not None:
+            doc.close()
 
 
 def _milestone_line(text):
@@ -914,13 +1026,14 @@ def list_plans(root, resolve=None):
     mark = _secrets_mark()
     for path in sorted((root / 'docs/plans').glob('*.md')):
         rel = _posix_rel(root, path)
-        if rel is None or resolve(root, rel) is None:
+        resolved = resolve(root, rel) if rel is not None else None
+        if resolved is None:
             continue
-        content = _plan_content(path, mark)
+        content = _plan_content(path, mark, resolved, root)
         if content is None:
             continue
-        title, status, spec, run, complete, milestone = content
-        mtime = _mtime(path) or 0
+        title, status, spec, run, complete, milestone, mtime = content
+        mtime = mtime or 0
         alive, activity = False, mtime
         directory = run_dir(root, run)
         if directory is not None:
@@ -948,35 +1061,46 @@ def list_specs(root, resolve=None):
     specs, mark = [], _secrets_mark()
     for path in sorted((root / 'docs/specs').glob('*.md')):
         rel = _posix_rel(root, path)
-        if rel is None or resolve(root, rel) is None:
+        resolved = resolve(root, rel) if rel is not None else None
+        if resolved is None:
             continue
-        header = _spec_header(path, mark)
+        header = _spec_header(path, mark, resolved, root)
         if header is None:
             continue
-        specs.append({'path': rel, 'title': header[0] or path.stem, 'status': header[1], 'mtime': _mtime(path) or 0})
+        specs.append({'path': rel, 'title': header[0] or path.stem, 'status': header[1], 'mtime': header[2] or 0})
     return specs
 
 
-def _spec_header(path, mark=None):
-    """(title, status) of a spec header, parsed once per key like `_plan_content`; None when unreadable."""
+def _spec_header(path, mark=None, target=None, root=None):
+    """(title, status, mtime) of a spec header, parsed once per key like `_plan_content` (same reader, same arguments); None when unreadable."""
     now = time.time_ns()
-    try:
-        info = os.stat(path)
-    except OSError:
-        return None
     mark = _secrets_mark() if mark is None else mark
-    key, stamp = str(path), (_doc_stamp(info), mark)
-    with _PLAN_CACHE_LOCK:
-        hit = _SPEC_CACHE.get(key)
-    if hit is not None and hit[0] == stamp:
-        return hit[1]
-    try:
-        text = read_masked(path, HEADER_BYTES)
-    except OSError:
+    key, pre = str(path), None
+    if root is not None:
+        answer, pre = _prefiltered(_SPEC_CACHE, key, path if target is None else target, mark)
+        if answer is False:
+            return None
+        if answer is not None:
+            return answer[1]
+    info, doc = _open_for_read(path, target, root)
+    if info is None:
         return None
-    header = (parse_header(text)[0], doc_status(text)[0])
-    _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header))
-    return header
+    try:
+        stamp = (_doc_stamp(info), mark)
+        with _PLAN_CACHE_LOCK:
+            hit = _SPEC_CACHE.get(key)
+        if hit is not None and hit[0] == stamp:
+            return _with_pre(_SPEC_CACHE, key, hit, pre, info)[1]
+        try:
+            text = read_masked(path if target is None else target, HEADER_BYTES, root, doc)
+        except OSError:
+            return None
+        header = (parse_header(text)[0], doc_status(text)[0], info.st_mtime)
+        _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header, pre if _lstat_matches(pre, info) else None))
+        return header
+    finally:
+        if doc is not None:
+            doc.close()
 
 
 def _plan_rank(plan):
@@ -2406,7 +2530,8 @@ def read_readiness(root, run_id, run_exists):
     if path is None:
         return out
     try:
-        text = read_masked(path, 64_000)
+        with doc_open.open_doc(root, path) as doc:
+            text = read_masked(path, 64_000, root, doc)
     except OSError:
         return out
     out['source'] = rel
@@ -2572,30 +2697,42 @@ def _doc_stamp(info):
     return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
 
 
-def _doc_content(path, mark):
+def _doc_content(path, mark, root=None):
     """`(mtime, title, status)` of a document header; None when unreadable. Title and status are read, masked and parsed once per
     (path, device, inode, mtime_ns, ctime_ns, size, environment secrets, header limit). `stat` comes BEFORE the read, so a change during
     the read leaves the key of the old file and is read again; the answer is kept only for a settled file (`DOC_SETTLE_NS`) and when the
     secrets are the same after the read. The age is measured at a time taken BEFORE `stat`: a pause during the read never makes a file
-    settled. Only the immutable pair is kept; an exception keeps nothing."""
+    settled. Only the immutable pair is kept; an exception keeps nothing.
+    With a `root` the file is opened by `doc_open` (no link on the way is followed; `stat` is that of the open file, the text is read from the same
+    handle, the handle is closed also on a hit in the cache); without it as before, by the path."""
     now = time.time_ns()
-    try:
-        info = os.stat(path)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
-    except OSError:
+    key, pre = str(path), None
+    if root is not None:
+        answer, pre = _prefiltered(_DOC_CACHE, key, path, mark, HEADER_BYTES)
+        if answer is False:
+            return None
+        if answer is not None:
+            return (answer[3], *answer[1])
+    info, doc = _open_for_read(path, None, root)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
+    if info is None:
         return None
-    key, stamp = str(path), (_doc_stamp(info), mark, HEADER_BYTES)
-    with _PLAN_CACHE_LOCK:
-        hit = _DOC_CACHE.get(key)
-    if hit is not None and hit[0] == stamp:
-        return (info.st_mtime, *hit[1])
     try:
-        text = read_masked(path, HEADER_BYTES)
-    except OSError:
-        return None
-    content = (parse_header(text)[0], doc_status(text)[0])
-    if now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
-        _cache_put(_DOC_CACHE, key, (stamp, content), DOC_CACHE_MAX)
-    return (info.st_mtime, *content)
+        stamp = (_doc_stamp(info), mark, HEADER_BYTES)
+        with _PLAN_CACHE_LOCK:
+            hit = _DOC_CACHE.get(key)
+        if hit is not None and hit[0] == stamp:
+            return (info.st_mtime, *_with_pre(_DOC_CACHE, key, hit, pre, info)[1])
+        try:
+            text = read_masked(path, HEADER_BYTES, root, doc)
+        except OSError:
+            return None
+        content = (parse_header(text)[0], doc_status(text)[0])
+        if now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
+            _cache_put(_DOC_CACHE, key, (stamp, content, pre if _lstat_matches(pre, info) else None, info.st_mtime), DOC_CACHE_MAX)
+        return (info.st_mtime, *content)
+    finally:
+        if doc is not None:
+            doc.close()
 
 
 def doc_item(root, rel, resolve=None, mark=None):
@@ -2605,7 +2742,7 @@ def doc_item(root, rel, resolve=None, mark=None):
     path = (resolve or resolve_doc)(root, rel)
     if not path:
         return None
-    found = _doc_content(path, _secrets_mark() if mark is None else mark)
+    found = _doc_content(path, _secrets_mark() if mark is None else mark, root)
     if found is None:
         return None
     mtime, title, status = found
@@ -2689,18 +2826,21 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
     requested = _normal_plan_rel(plan)
     chosen = next((row for row in plans if row['path'] == requested), None) if requested else None
     auto = chosen is None
-    if chosen is None:
-        chosen = choose_plan(plans)
+    chosen, plan_doc, plans, auto = open_chosen_plan(root, plans, chosen, resolve, auto)
+    plan_read = None   # text, mtime and sha of the chosen plan from ONE handle, closed at once: the handle does not live through the lists of specs and records (on Windows it would block a replace)
+    if plan_doc is not None:
+        with plan_doc:
+            plan_read = (read_masked(root / chosen['path'], MAX_DOC_BYTES, root, plan_doc), plan_doc.info.st_mtime, plan_doc.sha())
     specs = list_specs(root, resolve) if auto else []
     spec_act = choose_spec_act(plans, specs, chosen) if auto else None
     run_act = choose_run_act(root, plans, specs, chosen) if auto and not spec_act else None
     if spec_act or run_act:
-        chosen = None
+        chosen = plan_read = None
 
-    plan_info, fields, phases, plan_text = None, {}, [], ''
+    plan_info, fields, phases, plan_text, plan_mtime = None, {}, [], '', None
     if chosen:
-        plan_path = root / chosen['path']
-        text = plan_text = read_masked(plan_path)
+        text = plan_text = plan_read[0]
+        plan_mtime = plan_read[1]
         title, fields = parse_header(text)
         phases = parse_progress(text, lang)
         pr = PLAN_PR_RE.search(text)
@@ -2708,16 +2848,18 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         plan_info = {'path': chosen['path'], 'title': title or chosen['title'],
                      'pr': {'number': int(pr.group('num')), 'url': pr.group('url')} if pr else None,
                      'status': status, 'statusText': status_text, 'date': clean_value(fields.get('data')),
-                     'mtime': _iso(_mtime(plan_path)), 'fileSha': file_sha(plan_path)}
+                     'mtime': _iso(plan_mtime), 'fileSha': plan_read[2]}
 
     spec_rel = spec_act['path'] if spec_act else first_token(fields.get('spec'))
     # the content of the spec is read next: its path is checked now, not when the lists were built
     spec_path = resolve(root, spec_rel, again=True) if spec_rel else None
-    spec_text, spec_fields = '', {}
+    spec_text, spec_fields, spec_mtime, spec_sha = '', {}, None, None
     if spec_path:
         try:
-            spec_text = read_masked(spec_path, 400_000)
-        except OSError:   # gone since the resolution: no spec, never a failed status
+            with doc_open.open_doc(root, spec_path) as spec_doc:
+                spec_text = read_masked(spec_path, 400_000, root, spec_doc)
+                spec_mtime, spec_sha = spec_doc.info.st_mtime, spec_doc.sha()
+        except OSError:   # gone (or no regular file any more) since the resolution: no spec, never a failed status
             spec_path = None
     spec = {'path': spec_rel, 'exists': spec_path is not None, 'sha': first_token(fields.get('spec-sha')),
             'prototype': first_token(fields.get('prototyp')), 'preparing': bool(run_act)}
@@ -2725,7 +2867,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
         spec_title, spec_fields = parse_header(spec_text)
         status, status_text = doc_status(spec_text)
         spec.update({'title': spec_title, 'status': status, 'statusText': status_text,
-                     'mtime': _iso(_mtime(spec_path)), 'fileSha': file_sha(spec_path)})
+                     'mtime': _iso(spec_mtime), 'fileSha': spec_sha})
         spec['prototype'] = spec['prototype'] or first_token(spec_fields.get('prototyp'))
     spec['prototype'] = spec['prototype'] or find_prototype(root, spec_rel if spec_path else None)
     proto = spec.get('prototype')
@@ -2738,7 +2880,7 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
     run = {'id': run_id, 'exists': False, 'start': None, 'checkpoints': [], 'files': [],
            'unloggedSteps': [], 'unreadableLines': 0, 'staleMinutes': None}
     in_progress, reported, chronological, log_time = None, [], [], None
-    last_change = [_mtime(root / chosen['path']) if chosen else None, _mtime(spec_path) if spec_path else None]
+    last_change = [plan_mtime, spec_mtime]
     directory = run_dir(root, run_id)
     if directory is not None:
         run['exists'] = True
@@ -2746,11 +2888,11 @@ def build_status(root, plan=None, *, manifest=None, approvals=True, session_url=
                               if resolve(root, rel))
         checkpoints = directory / 'checkpoints.md'
         log_text = None
-        if checkpoints.is_file() and not checkpoints.is_symlink():
-            try:
-                log_text, log_time = read_masked(checkpoints), _mtime(checkpoints)
-            except OSError:   # a log that cannot be read counts as no log
-                pass
+        try:   # the file that is opened is the one that is read, with its own time; a link, a gap, no regular file: no log
+            with doc_open.open_doc(root, checkpoints) as log_doc:
+                log_text, log_time = read_masked(checkpoints, MAX_DOC_BYTES, root, log_doc), log_doc.info.st_mtime
+        except OSError:   # a log that cannot be read counts as no log
+            pass
         if log_text is not None:
             start, chronological = parse_checkpoints(log_text)
             run['start'] = start

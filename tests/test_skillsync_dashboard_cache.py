@@ -396,12 +396,12 @@ class PlanSpecAndRecordCaches(CacheCase):
         with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 3_600_000_000_000):
             call = lambda: (self.plan(), self.spec())   # noqa: E731
             for _ in range(2):
-                self.assertEqual(sorted(self.reads(call)), ['p.md', 'p.md', 's.md'])
+                self.assertEqual(sorted(self.reads(call)), ['p.md', 's.md'])
                 self.assertEqual(self.record_reads(), ['demo-run.json'])
 
     def test_the_age_is_taken_before_the_read(self):
         real = dashboard.read_masked
-        for call, read in ((self.plan, ['p.md', 'p.md']), (self.spec, ['s.md'])):
+        for call, read in ((self.plan, ['p.md']), (self.spec, ['s.md'])):
             clock = [time.time_ns()]
 
             def paused(path, *args):
@@ -463,8 +463,9 @@ class HistoryRows(CacheCase):
         return title, dashboard.file_sha(self.root / self.PLAN)
 
     def plan_reads(self):
-        real, calls = Path.read_bytes, []
-        with mock.patch.object(Path, 'read_bytes', lambda path: (calls.append(path.name), real(path))[1]):
+        """CORE-2800-PLAN-READ (K12c): the history reads a plan through `doc_open`, so the read of its content is `Doc.read` (`Doc.name` is the file name)."""
+        real, calls = dashboard.doc_open.Doc.read, []
+        with mock.patch.object(dashboard.doc_open.Doc, 'read', lambda doc, limit: (calls.append(doc.name), real(doc, limit))[1]):
             self.row()
         return calls
 
@@ -900,19 +901,47 @@ class OneResolutionPerStatus(CacheCase):
         self.assertTrue(done)
         self.assertEqual((report['spec']['path'], report['spec']['exists']), ('docs/specs/s.md', False))
 
-    def test_a_spec_removed_between_its_check_and_its_read_does_not_exist(self):
-        real = dashboard.read_masked
+    def test_a_spec_removed_between_its_check_and_its_open_does_not_exist(self):
+        """CORE-2800-PLAN-READ (K12c): the removal moved from before the read to before the open, the answer stays."""
+        real = dashboard.doc_open.open_doc
         path = descend(self.root, 'docs/specs/s.md')
 
-        def reading(target, *args, **kwargs):
-            if args[:1] == (400_000,) and Path(target) == path:
-                path.unlink()
-            return real(target, *args, **kwargs)
+        opened = []
 
-        self.patch(dashboard, 'read_masked', reading)
+        def opening(root, target, *rest):
+            if Path(target) == path:
+                opened.append(1)
+                if len(opened) == 2 and path.exists():   # the first open is the one of `list_specs`; the second is the open of the content
+                    path.unlink()
+            return real(root, target, *rest)
+
+        self.patch(dashboard.doc_open, 'open_doc', opening)
         report = self.status()
-        self.assertFalse(path.exists(), 'control: removed right before the read')
+        self.assertEqual(len(opened), 2, 'control: the content of the spec was opened after the listing')
+        self.assertFalse(path.exists(), 'control: removed right before the open')
         self.assertEqual((report['spec']['exists'], report['spec'].get('title')), (False, None))
+
+    @unittest.skipIf(os.name == 'nt', 'windows-only exclusion: an open handle blocks `unlink` and `os.replace` there, so the file cannot change under it')
+    def test_a_spec_removed_after_it_was_opened_is_read_from_the_handle(self):
+        """The new behaviour: what was opened is what is read, a removal after the open changes nothing."""
+        real = dashboard.doc_open.open_doc
+        path = descend(self.root, 'docs/specs/s.md')
+
+        opened = []
+
+        def opening(root, target, *rest):
+            doc = real(root, target, *rest)
+            if Path(target) == path:
+                opened.append(1)
+                if len(opened) == 2 and path.exists():   # the first open is the one of `list_specs`, the second reads the content of the spec
+                    path.unlink()
+            return doc
+
+        self.patch(dashboard.doc_open, 'open_doc', opening)
+        report = self.status()
+        self.assertFalse(path.exists(), 'control: removed right after the open')
+        self.assertTrue(report['spec']['exists'])
+        self.assertTrue(report['spec'].get('title'))
 
     @needs_os_symlinks
     def test_a_spec_or_readiness_swapped_for_a_link_during_the_status_is_not_read(self):

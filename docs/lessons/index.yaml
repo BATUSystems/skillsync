@@ -448,6 +448,10 @@ lessons:
     title: "Zapis przez os.replace omija bit tylko do odczytu i gubi ACL oraz twarde dowiązania, a kontrola granicy musi poprzedzać rozwiązanie dowiązania"
     tags: [skillsync, atomic-write, permissions, symlink, boundary, windows]
     paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_secret_rules.py', 'tests/test_skillsync_link_boundary.py']
+  - path: sprawdzona-sciezka-nie-jest-sprawdzonym-odczytem.md
+    title: "Sprawdzona ścieżka nie jest sprawdzonym odczytem: „sprawdź ścieżką, potem otwórz po ścieżce” to okno wyścigu, odczyt idzie z uchwytu otwartego bez podążania za linkiem"
+    tags: [skillsync, dashboard, security, filesystem, race, symlink]
+    paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
   - path: time-ns-w-nazwie-pliku-na-windows.md
     title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
     tags: [skillsync, python, windows, time, files, o_excl]

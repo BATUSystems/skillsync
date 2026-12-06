@@ -85,6 +85,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   **Results of earlier runs can change:** an UNVERIFIED page can now end PASS or FAIL (exit 3 to 0 or 1); a FAIL that becomes UNVERIFIED
   (exit 1 to 3) for a Tab rule after a redraw or for a state indicator; an exception for a former FAIL that is now UNVERIFIED gives
   `exception-unused` (exit 0 to 3).
+- **The dashboard read documents after checking their path, so a document deleted or replaced by a link in between gave HTTP 500, or
+  could show a file from outside the project.** Plans, specs, `docs[]`, `checkpoints.md`, readiness, the plan state in approvals,
+  `/api/doc`, history and `light_waiting` now go through one reader that does not follow links on the way. A document that was
+  deleted or replaced during the read is skipped, and `/api/doc` answers 404 instead of 500. This holds also for a reader without a
+  login. Limitation on Windows: the window between the check and the open is narrowed, not closed.
 
 ## [2.7.0] - 2026-12-05
 

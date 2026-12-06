@@ -20,6 +20,7 @@ packages:
       - argtools
       - checkpoint_log    # imports `re` and `common`; the readers of `checkpoints.md` for `test-run` and the status page
       - common
+      - doc_open          # opens a project document without following a link; imports only the standard library, so `testing` may use it
       - filestate
       - fsutil
       - i18n
