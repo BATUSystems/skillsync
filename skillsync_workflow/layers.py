@@ -24,7 +24,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path, PurePosixPath
@@ -32,7 +31,7 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
-from .fsutil import isabs, rmtree_force
+from .fsutil import _REPARSE_POINT, _darwin_key, clean_path as _clean, is_link, isabs, path_case_key, rmtree_force  # noqa: F401 (the same objects: the old names of `layers`)
 from . import machine_config, tools_check, tools_index
 from .security import winacl
 from .common import load_yaml
@@ -790,31 +789,6 @@ def layer_argv(layerset):
 
 # --------------------------------------------------------------------------- path matching
 
-def _darwin_key(text):
-    """macOS (APFS/HFS+): case-insensitive and NFC/NFD-insensitive names."""
-    return unicodedata.normalize('NFD', unicodedata.normalize('NFD', text).casefold())
-
-
-def path_case_key(text, system=None):
-    """A local path string for comparison, case-insensitive on Windows and macOS.
-
-    One mapping: Windows = `normcase` (lower case) with `/` separators; macOS = Unicode NFD,
-    `casefold`, NFD again (`normcase` keeps the case there; separators unchanged); Linux and
-    others = unchanged (a `\\` stays part of a name). `system=None` = the host (`sys.platform`;
-    the case step on Windows goes through `os.path.normcase`); an explicit `system`
-    (`layer_rules`, `current_system()`) gives the result for that system without the host.
-    Shared by `layer_rules` matching, `_path_key` (isolation keys), the D73 link ban in
-    `leakguard_inputs` and the leakguard local-path comparisons (`remote_match`, `select_target`)."""
-    if system is None:
-        text = os.path.normcase(text)
-        if sys.platform == 'win32':
-            return text.replace('\\', '/')
-        return _darwin_key(text) if sys.platform == 'darwin' else text
-    if system == 'Windows':
-        return text.replace('\\', '/').lower()
-    return _darwin_key(text) if system == 'Darwin' else text
-
-
 def _key_within(inner, outer):
     """`inner` equals `outer` or lies below it; both are `path_case_key` strings."""
     return inner == outer or inner.startswith(outer.rstrip('/') + '/')
@@ -1173,39 +1147,6 @@ def _rel(rel):
     if '..' in PurePosixPath(text).parts:
         raise LayerError(f'Path escapes the layer: {rel}')
     return text
-
-
-_REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
-
-
-def is_link(path):
-    """True for a symlink, a junction or another reparse point (D73: not allowed in layers).
-
-    POSIX: `os.lstat` + `S_ISLNK`; Windows also `st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT`
-    and `os.path.isjunction` (Python 3.12+; absent on 3.11, where the attribute covers it)."""
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return False
-    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_POINT:
-        return True
-    isjunction = getattr(os.path, 'isjunction', None)
-    return bool(isjunction and isjunction(path))
-
-
-def _clean(path, root):
-    """True when no entry between `root` (exclusive) and `path` (inclusive) is a link."""
-    path, root = Path(path), Path(root)
-    try:
-        parts = path.relative_to(root).parts
-    except ValueError:
-        return False
-    current = root
-    for part in parts:
-        current = current / part
-        if is_link(current):
-            return False
-    return True
 
 
 def _entries(layer, directory):

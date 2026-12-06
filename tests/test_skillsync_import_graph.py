@@ -373,9 +373,10 @@ class RealRepository(unittest.TestCase):
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
         """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone."""
         self.assertEqual(self.package_map['strict'], ['kernel', 'security', 'testing'])
-        # temporary (decision of 2026-12-05): removed in 2.9.0 by M2-LAYEREDGE
-        self.assertEqual(self.package_map['compat'], [SECURITY_EXCEPTION])
-        self.assertEqual(self.report['compat'], [SECURITY_COMPAT])
+        self.assertNotIn(SECURITY_EXCEPTION, self.package_map.get('compat') or [])
+        # M2-LAYEREDGE (2.9.0) closed the last exception: the key may stay with an empty list or be gone, an entry never
+        self.assertEqual(self.package_map.get('compat') or [], [])
+        self.assertEqual(self.report['compat'], [])
         self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -480,7 +481,7 @@ class MutatedCopy(unittest.TestCase):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)',
                                      'a compat entry covers only imports that run on use')
-                self.assertEqual(report['compat'], [SECURITY_COMPAT])   # no exception for the import with `common`
+                self.assertEqual(report['compat'], [])   # no exception for the import with `common`
                 self.assertEqual(report['refused_compat'], [{'from': 'common', 'to': 'project_context'}])
 
     def test_an_upward_import_in_a_module_of_testing_fails(self):
@@ -508,11 +509,30 @@ class MutatedCopy(unittest.TestCase):
                     self.failed(f'strict package security: {message}{lazily}')
             self.module(name).write_text(original, encoding='utf-8')
 
-    def test_the_exception_of_security_covers_only_imports_that_run_on_use(self):
-        self.append('security/leakguard', '\nfrom .. import layers\n')
-        report = self.failed('strict package security: security.leakguard imports layers (generator)',
-                             'a compat entry covers only imports that run on use')
-        self.assertEqual(report['compat'], [])
+    def test_security_leakguard_has_no_exception_for_layers_in_any_form(self):
+        """K2 (a) and (c) of CORE-2900-M2-LAYEREDGE: with the list of exceptions empty, `layers` is no import for the guard on the top
+        of the module or in a function; `_clean` coming back from `layers` is the same upward edge."""
+        original = self.module('security/leakguard').read_text(encoding='utf-8')
+        cases = (('top of the module', '\nfrom .. import layers\n', ''),
+                 ('in a function', '\n\ndef _mutation():\n    from .. import layers\n', ' lazily'),
+                 ('_clean in a function', '\n\ndef _mutation():\n    from ..layers import _clean, is_link\n', ' lazily'),
+                 ('_clean on the top', '\nfrom ..layers import _clean\n', ''),
+                 ('path_case_key in a function', '\n\ndef _mutation():\n    from ..layers import path_case_key\n', ' lazily'))
+        for form, text, lazily in cases:
+            with self.subTest(form=form):
+                self.module('security/leakguard').write_text(original + text, encoding='utf-8')
+                report = self.failed(f'strict package security: security.leakguard imports layers (generator){lazily}')
+                self.assertEqual(report['compat'], [])
+                self.assertEqual(report['strict_violation_count'], 1)
+
+    def test_a_compat_entry_without_an_edge_fails(self):
+        """K2 (b): the old entry of `security.leakguard` is no longer a free pass; an entry without an edge is an error of the script."""
+        map_file = descend(self.repo, 'scripts/packages.yaml')
+        data = yaml.safe_load(map_file.read_text(encoding='utf-8'))
+        data['compat'] = list(data.get('compat') or []) + [SECURITY_EXCEPTION]
+        map_file.write_text(yaml.safe_dump(data), encoding='utf-8')
+        report = self.failed('compat entry security.leakguard -> layers matches no upward edge')
+        self.assertEqual(report['unused_compat'], [SECURITY_EXCEPTION])
 
     def add_exception(self, lazy_edge=True):
         """The copy gets one more entry next to the one of the real map and, unless the test writes its own import, a lazy upward edge."""
@@ -520,14 +540,14 @@ class MutatedCopy(unittest.TestCase):
             self.append('common', '\n\ndef _compat_edge():\n    from . import project_context\n')
         map_file = descend(self.repo, 'scripts/packages.yaml')
         data = yaml.safe_load(map_file.read_text(encoding='utf-8'))
-        data['compat'] = data['compat'] + [{'from': 'common', 'to': 'project_context'}]
+        data['compat'] = list(data.get('compat') or []) + [{'from': 'common', 'to': 'project_context'}]
         map_file.write_text(yaml.safe_dump(data), encoding='utf-8')
 
     def test_an_exception_covers_its_own_pair_only(self):
         self.add_exception()
         self.append('common', '\n\ndef _mutation():\n    from . import prototype\n')
         report = self.failed('strict package kernel: common imports prototype (prototypes) lazily')
-        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context'), ('security.leakguard', 'layers')])
+        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context')])
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         self.add_exception()

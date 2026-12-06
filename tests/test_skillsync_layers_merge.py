@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from layers_helpers import LINK_MODES, LayersCase, generator_version, git, link_mode, make_layer, write, yaml_text  # noqa: E402
-from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow import boundary, fsutil, layers  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
@@ -1007,6 +1007,76 @@ class TrustModelTest(MergeCase):
         with mock.patch.object(layers, 'is_link', lambda path: Path(path) == point or real_is_link(path)):
             self.assertEqual(layerset.skill_names(), ['feature'])
             self.assertEqual(layers.layer_links(layerset.core), ['skills/point'])
+
+    def test_the_kernel_is_link_has_the_strict_semantics_of_d73(self):
+        """CORE-2900-M2-LAYEREDGE (K5): the same cases as above through `fsutil.is_link`, which `layers.is_link` now is."""
+        self.assertIs(layers.is_link, fsutil.is_link)
+        regular = os.lstat(self.work)
+        fake = lambda attributes, tag=0: types.SimpleNamespace(st_mode=regular.st_mode, st_file_attributes=attributes, st_reparse_tag=tag)   # noqa: E731
+        with mock.patch.object(os, 'lstat', return_value=fake(0x400)):                     # a reparse point without a tag
+            self.assertTrue(fsutil.is_link(self.work / 'x'))
+        with mock.patch.object(os, 'lstat', return_value=fake(0x10)):                      # a plain directory attribute
+            self.assertFalse(fsutil.is_link(self.work / 'x'))
+        with mock.patch.object(os, 'lstat', return_value=fake(0)), \
+                mock.patch.object(os.path, 'isjunction', create=True, return_value=True):    # Python 3.12+ junction check
+            self.assertTrue(fsutil.is_link(self.work / 'x'))
+        with mock.patch.object(os, 'lstat', side_effect=OSError):
+            self.assertFalse(fsutil.is_link(self.work / 'missing'))
+        for label, tag in (('cloud', 0x9000001A), ('dedup', 0x80000013), ('symlink', 0xA000000C), ('mount point', 0xA0000003)):
+            with self.subTest(tag=label), mock.patch.object(os, 'lstat', return_value=fake(0x400, tag)):
+                self.assertTrue(fsutil.is_link(self.work / 'x'))                           # any reparse point, whatever the tag
+
+    def test_the_strict_is_link_and_the_one_of_the_project_boundary_differ_on_a_cloud_placeholder(self):
+        """The decision of CORE-2900-M2-LAYEREDGE: two implementations stay. A OneDrive placeholder (`CLOUD_*`) is a link for the layers and the
+        leak guard (D73, strict) and an ordinary file for the boundary of the project (name-surrogate tags only). Unifying them is a change of
+        behaviour outside this package: if this test needs an edit, the decision does."""
+        regular = os.lstat(self.work)
+        placeholder = types.SimpleNamespace(st_mode=regular.st_mode, st_file_attributes=0x400, st_reparse_tag=0x9000001A)
+        symlink = types.SimpleNamespace(st_mode=regular.st_mode, st_file_attributes=0x400, st_reparse_tag=0xA000000C)
+        self.assertIsNot(boundary.is_link, fsutil.is_link)
+        with mock.patch.object(os, 'lstat', return_value=placeholder):
+            self.assertTrue(fsutil.is_link(self.work / 'x'))
+            self.assertFalse(boundary.is_link(self.work / 'x'))
+        with mock.patch.object(os, 'lstat', return_value=symlink):                         # a name surrogate: both agree
+            self.assertTrue(fsutil.is_link(self.work / 'x'))
+            self.assertTrue(boundary.is_link(self.work / 'x'))
+
+    def test_clean_path_of_the_kernel_is_true_only_without_a_link_on_the_way(self):
+        root = self.work / 'tree'
+        (root / 'a' / 'b').mkdir(parents=True)
+        (root / 'a' / 'b' / 'file.txt').write_text('x\n', encoding='utf-8')
+        self.assertIs(layers._clean, fsutil.clean_path)
+        for helper in (fsutil.clean_path, layers._clean):
+            with self.subTest(helper=helper.__module__):
+                self.assertTrue(helper(root / 'a' / 'b' / 'file.txt', root))
+                self.assertTrue(helper(root, root))                                          # nothing between root and path
+                self.assertFalse(helper(self.work / 'elsewhere', root))                      # outside `root`
+                self.assertFalse(helper(self.work, root))
+        mark = root / 'a'
+        real_is_link = fsutil.is_link
+        with mock.patch.object(fsutil, 'is_link', lambda path: Path(path) == mark or real_is_link(path)):
+            self.assertFalse(fsutil.clean_path(root / 'a' / 'b' / 'file.txt', root))        # a link in the middle
+            self.assertTrue(fsutil.clean_path(root, root))                                   # `root` itself is excluded
+            self.assertFalse(fsutil.clean_path(mark, root))                                  # the path itself is included
+        self.assertTrue(fsutil.clean_path(root / 'a' / 'b' / 'file.txt', root))
+
+    def test_a_patch_of_is_link_reaches_only_the_module_that_looks_the_name_up(self):
+        """After CORE-2900-M2-LAYEREDGE `layers.is_link` is the object of the kernel, but `fsutil.clean_path` looks `is_link` up in `fsutil`:
+        a patch of `layers.is_link` reaches the code of `layers` (the walk) and not `layers._clean`; a patch of `fsutil.is_link` reaches
+        `clean_path` and not the direct calls in `layers`. A test that patches one name must patch the one its code path reads."""
+        root = self.work / 'tree2'
+        (root / 'sub').mkdir(parents=True)
+        mark = root / 'sub'
+        real_is_link = fsutil.is_link
+        only_mark = lambda path: Path(path) == mark or real_is_link(path)   # noqa: E731
+        with mock.patch.object(layers, 'is_link', only_mark):
+            self.assertTrue(layers.is_link(mark))
+            self.assertFalse(fsutil.is_link(mark))
+            self.assertTrue(layers._clean(mark, root), 'clean_path reads fsutil.is_link, not the patched layers name')
+        with mock.patch.object(fsutil, 'is_link', only_mark):
+            self.assertFalse(layers._clean(mark, root))
+            self.assertTrue(fsutil.is_link(mark))
+            self.assertFalse(layers.is_link(mark), 'layers keeps its own binding of the original object')
 
     @unittest.skipUnless(sys.platform == 'win32', 'junction tylko na Windows')
     def test_a_real_junction_is_skipped_and_reported(self):

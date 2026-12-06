@@ -12,7 +12,8 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[1] / 'skillsync_workflow'
 
 # the whole path from the root of the repository: by it `merge_modules` selects this guard for a change of the file
-LEAKGUARD = 'skillsync_workflow/security/leakguard.py'.partition('/')[2]
+# CORE-2900-M2-LAYEREDGE: the command layer of the leak guard (with `_read_text_input`) moved from `security/leakguard.py` to `leakguard_cli.py`
+LEAKGUARD = 'skillsync_workflow/leakguard_cli.py'.partition('/')[2]
 
 # (file, enclosing function) -> why this read is allowed
 ALLOWED = {

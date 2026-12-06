@@ -24,7 +24,7 @@ sys.path.insert(0, str(TESTS))
 sys.path.insert(0, str(ROOT))
 
 from layers_helpers import LayersCase, make_layer, needs_os_symlinks, write, yaml_text  # noqa: E402
-from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow import fsutil, layers  # noqa: E402
 from skillsync_workflow.security import leakguard  # noqa: E402
 
 HOSTS = ('linux', 'darwin', 'win32')
@@ -101,6 +101,54 @@ class PathCaseKeyTest(unittest.TestCase):
                 key = layers.path_case_key
                 self.assertEqual(within(key('/w/Layers/Core/skills'), key('/w/layers/core')), FOLDS[name])
                 self.assertFalse(within(key('/w/Layers/Core-extra'), key('/w/layers/core')))
+
+
+class PathCaseKeyInTheKernelTest(unittest.TestCase):
+    """CORE-2900-M2-LAYEREDGE (K5): the helpers live in `fsutil` (the kernel), `layers` keeps the same objects under the old names, so the
+    leak guard (`security`) needs no import of `layers`."""
+
+    # (text, key on Linux, key on Windows) for an explicit `system`; macOS is checked against the pairs and the Unicode forms below
+    TABLE = (('/w/Projekt/App', '/w/Projekt/App', '/w/projekt/app'),
+             ('/w/ŁÓDŹ/Żółw', '/w/ŁÓDŹ/Żółw', '/w/łódź/żółw'),
+             (r'C:\Users\User\Repo', r'C:\Users\User\Repo', 'c:/users/user/repo'),
+             ('/w/Straße', '/w/Straße', '/w/straße'))
+
+    def test_the_old_names_of_layers_are_the_objects_of_the_kernel(self):
+        self.assertIs(layers.path_case_key, fsutil.path_case_key)
+        self.assertIs(layers._darwin_key, fsutil._darwin_key)
+        self.assertIs(layers.is_link, fsutil.is_link)
+        self.assertIs(layers._clean, fsutil.clean_path)
+
+    def test_the_kernel_gives_the_same_key_as_layers_on_the_whole_table_for_every_system(self):
+        texts = [text for pair in PathCaseKeyTest.PAIRS for text in pair] + ['/w/Repo', r'C:\Users\User\Repo', '/w/e\u0301cole', '/w/\u00e9cole']
+        for system in (None, 'Linux', 'Windows', 'Darwin'):
+            for text in texts:
+                with self.subTest(system=system, text=text):
+                    self.assertEqual(fsutil.path_case_key(text, system), layers.path_case_key(text, system))
+        for name in HOSTS:                                                       # the simulated host (`system=None`)
+            with self.subTest(host=name), host(name):
+                for text in texts:
+                    self.assertEqual(fsutil.path_case_key(text), layers.path_case_key(text))
+
+    def test_the_kernel_table_for_an_explicit_system(self):
+        for text, linux, windows in self.TABLE:
+            with self.subTest(text=text):
+                self.assertEqual(fsutil.path_case_key(text, 'Linux'), linux)
+                self.assertEqual(fsutil.path_case_key(text, 'Windows'), windows)
+                self.assertEqual(fsutil.path_case_key(text, 'Darwin'), fsutil._darwin_key(text))
+        for upper, lower in PathCaseKeyTest.PAIRS:                               # macOS: casefold and NFD, not `lower`
+            with self.subTest(pair=upper):
+                self.assertEqual(fsutil.path_case_key(upper, 'Darwin'), fsutil.path_case_key(lower, 'Darwin'))
+                self.assertNotEqual(fsutil.path_case_key(upper, 'Linux'), fsutil.path_case_key(lower, 'Linux'))
+        self.assertEqual(fsutil.path_case_key('/w/\u00e9cole', 'Darwin'), fsutil.path_case_key('/w/e\u0301cole', 'Darwin'))   # NFC = NFD
+        self.assertNotEqual(fsutil.path_case_key('/w/\u00e9cole', 'Windows'), fsutil.path_case_key('/w/e\u0301cole', 'Windows'))
+
+    def test_the_host_key_of_the_kernel_folds_case_only_on_macos_and_windows(self):
+        for name in HOSTS:
+            with self.subTest(host=name), host(name):
+                self.assertEqual(fsutil.path_case_key('/w/Repo'), '/w/repo' if FOLDS[name] else '/w/Repo')
+        with host('win32'):
+            self.assertEqual(fsutil.path_case_key(r'C:\Users\User\Repo'), 'c:/users/user/repo')
 
 
 # ====================================================================== layer_rules (Projekt vs projekt)

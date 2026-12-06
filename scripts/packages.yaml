@@ -12,9 +12,7 @@
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
 strict: [kernel, security, testing]
-compat:
-  # Decided 2026-12-05, temporary: `leakcheck` reads the machine config and path helpers of `layers`; removed in 2.9.0 by M2-LAYEREDGE.
-  - {from: security.leakguard, to: layers}
+compat: []   # no exceptions: `security` imports only the kernel
 packages:
   - id: kernel
     modules:
@@ -65,6 +63,7 @@ packages:
       - hooksync
       - language_cli
       - layers
+      - leakguard_cli      # the commands `leakcheck` and `leakguard`: parsers, output and the machine config that decides the inputs of `security.leakguard`
       - linkage
       - maintenance
       - project_context

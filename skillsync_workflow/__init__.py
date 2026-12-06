@@ -81,7 +81,7 @@ COMMAND_MODULES = (
     ("retro_scan", ("retro-scan",)),
     ("dispatch_state", ("dispatch",)),
     ("prototype", ("prototype",)),
-    ("security.leakguard", ("leakcheck", "leakguard")),
+    ("leakguard_cli", ("leakcheck", "leakguard")),
     ("layers", ("layers",)),
     ("language_cli", ("language",)),
     ("setup_wizard", ("setup",)),

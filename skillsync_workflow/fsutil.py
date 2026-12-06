@@ -6,6 +6,7 @@ import shutil
 import stat
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 
@@ -127,3 +128,64 @@ def rmtree_force(path, ignore_errors: bool = False) -> None:
         shutil.rmtree(root, onexc=handler)
     else:
         shutil.rmtree(root, onerror=lambda func, failed, info: handler(func, failed, info[1]))
+
+
+# --------------------------------------------------------------------------- path matching and links (moved from `layers`, CORE-2900-M2-LAYEREDGE)
+# The leak guard (`security`) and the generator share them; `layers` keeps its old names as assignments of these objects.
+
+def _darwin_key(text):
+    """macOS (APFS/HFS+): case-insensitive and NFC/NFD-insensitive names."""
+    return unicodedata.normalize('NFD', unicodedata.normalize('NFD', text).casefold())
+
+
+def path_case_key(text, system=None):
+    """A local path string for comparison, case-insensitive on Windows and macOS.
+
+    One mapping: Windows = `normcase` (lower case) with `/` separators; macOS = Unicode NFD,
+    `casefold`, NFD again (`normcase` keeps the case there; separators unchanged); Linux and
+    others = unchanged (a `\\` stays part of a name). `system=None` = the host (`sys.platform`;
+    the case step on Windows goes through `os.path.normcase`); an explicit `system`
+    (`layer_rules`, `current_system()`) gives the result for that system without the host.
+    Shared by `layer_rules` matching, `_path_key` (isolation keys), the D73 link ban in
+    `leakguard_inputs` and the leakguard local-path comparisons (`remote_match`, `select_target`)."""
+    if system is None:
+        text = os.path.normcase(text)
+        if sys.platform == 'win32':
+            return text.replace('\\', '/')
+        return _darwin_key(text) if sys.platform == 'darwin' else text
+    if system == 'Windows':
+        return text.replace('\\', '/').lower()
+    return _darwin_key(text) if system == 'Darwin' else text
+
+
+_REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def is_link(path):
+    """True for a symlink, a junction or another reparse point (D73: not allowed in layers).
+
+    POSIX: `os.lstat` + `S_ISLNK`; Windows also `st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT`
+    and `os.path.isjunction` (Python 3.12+; absent on 3.11, where the attribute covers it)."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_POINT:
+        return True
+    isjunction = getattr(os.path, 'isjunction', None)
+    return bool(isjunction and isjunction(path))
+
+
+def clean_path(path, root):
+    """True when no entry between `root` (exclusive) and `path` (inclusive) is a link."""
+    path, root = Path(path), Path(root)
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False
+    current = root
+    for part in parts:
+        current = current / part
+        if is_link(current):
+            return False
+    return True

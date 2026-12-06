@@ -6,6 +6,7 @@ All names that the guard must catch are SYNTHETIC and composed at runtime (no re
 client names, no literal D27 trace in this file). Every test runs in a temporary,
 isolated environment (tests/layers_helpers.py); nothing is written outside it.
 """
+import contextlib
 import json
 import unittest
 import os
@@ -78,6 +79,33 @@ def surface_of(finding):
     if 'filename' in finding['location']:
         return 'filename'
     return 'content'
+
+
+class _ReparseMarked:
+    """An `lstat` answer that shows `attributes` as `st_file_attributes` (a Windows junction or reparse point seen from Linux)."""
+
+    def __init__(self, info, attributes):
+        self._info = info
+        self.st_file_attributes = attributes
+
+    def __getattr__(self, name):
+        return getattr(self._info, name)
+
+
+@contextlib.contextmanager
+def reparse_marked_lstat(shape, attributes):
+    """`os.lstat` of `.leakguard` (shape `directory`) or of `.leakguard/patterns.yaml` (shape `file`) reports `attributes`; 0x400 is a
+    reparse point (D73: a link), 0x20 an ordinary archive file (the positive control of the same mock)."""
+    real = os.lstat
+
+    def marked(path, *args, **kwargs):
+        info = real(path, *args, **kwargs)
+        parts = Path(os.fspath(path)).parts
+        hit = parts[-1:] == ('.leakguard',) if shape == 'directory' else parts[-2:] == ('.leakguard', 'patterns.yaml')
+        return _ReparseMarked(info, attributes) if hit else info
+
+    with mock.patch.object(os, 'lstat', marked):
+        yield
 
 
 class LeakTestCase(IsolatedTestCase):
@@ -927,6 +955,22 @@ class TargetAdditionsLinkTest(LeakTestCase):
                         self.assertNotIn('real-patterns', text)
                         self.assertNotIn('real-leakguard', text)
                     self.assertEqual(report['findings'], [])
+
+
+    def test_additions_are_read_as_a_regular_file_and_blocked_as_a_simulated_junction(self):
+        """K4 (CORE-2900-M2-LAYEREDGE): D73 with a positive control through the API; `lstat` shows the junction (file or directory)."""
+        repo = self.make_repo('junction')
+        write(repo / '.leakguard' / 'patterns.yaml', self.additions_text())
+        write(repo / 'doc.md', f'has {self.SECRET} inside\n')
+        self.assertEqual(leakguard.leakcheck(repo)['status'], 'FAIL')                 # the plain file is read: the additions find the leak
+        for shape in ('file', 'directory'):
+            with self.subTest(shape=shape, attributes='archive'), reparse_marked_lstat(shape, 0x20):
+                self.assertEqual(leakguard.leakcheck(repo)['status'], 'FAIL')
+            with self.subTest(shape=shape, attributes='reparse point'), reparse_marked_lstat(shape, 0x400):
+                report = leakguard.leakcheck(repo)
+                self.assertEqual(report['status'], 'BLOCKED')
+                self.assertEqual(report['findings'], [])
+                self.assertNotIn(self.SECRET, json.dumps(report))
 
 
 class PathClassTableTest(LeakTestCase):

@@ -6,6 +6,7 @@ the orchestrator in the plan ("Wynik"): `severity` has a `blocked` level, `allow
 format, glob rules. All layer, client and project names are synthetic; terms the guard must
 catch are composed at runtime. Every test runs in an isolated environment (layers_helpers).
 """
+import contextlib
 import json
 import os
 import shutil
@@ -28,9 +29,37 @@ from layers_helpers import (LINK_MODES, LayersCase, ROOT, commit, git, link_mode
 from skillsync_workflow import layers  # noqa: E402
 from skillsync_workflow.security import leakguard  # noqa: E402
 from layers_helpers import needs_os_symlinks, require_os_symlinks  # noqa: E402
+from cli_inprocess import run_cli  # noqa: E402
 
 CLIENT_BETA = 'Brenk' + 'or'          # synthetic client term (identity of layer `beta`)
 CLIENT_GAMMA = 'Zulv' + 'ek'
+
+
+class _ReparseMarked:
+    """An `lstat` answer that shows `attributes` as `st_file_attributes` (a Windows junction or reparse point seen from Linux)."""
+
+    def __init__(self, info, attributes):
+        self._info = info
+        self.st_file_attributes = attributes
+
+    def __getattr__(self, name):
+        return getattr(self._info, name)
+
+
+@contextlib.contextmanager
+def reparse_marked_lstat(shape, attributes):
+    """`os.lstat` of `.leakguard` (shape `directory`) or of `.leakguard/patterns.yaml` (shape `file`) reports `attributes`; 0x400 is a
+    reparse point (D73: a link), 0x20 an ordinary archive file (the positive control of the same mock)."""
+    real = os.lstat
+
+    def marked(path, *args, **kwargs):
+        info = real(path, *args, **kwargs)
+        parts = Path(os.fspath(path)).parts
+        hit = parts[-1:] == ('.leakguard',) if shape == 'directory' else parts[-2:] == ('.leakguard', 'patterns.yaml')
+        return _ReparseMarked(info, attributes) if hit else info
+
+    with mock.patch.object(os, 'lstat', marked):
+        yield
 
 
 def relative_symlink(target, link, **kwargs):
@@ -1237,6 +1266,31 @@ class PatternsForTargetTest(GuardSourcesCase):
         code, report = self.patterns('--target', 'acme')
         self.assertEqual((code, report['status']), (2, 'BLOCKED'), report)
         self.assertNotIn('UNIQUEPATTERN', json.dumps(report))
+
+    def test_a_regular_patterns_file_is_read_and_a_simulated_junction_blocks_it(self):
+        """K4 (CORE-2900-M2-LAYEREDGE): D73 with a positive control. The same file is read as a regular file (also with the mock of `lstat`
+        showing an ordinary archive attribute) and is BLOCKED as a reparse point on the file or on its directory."""
+        self.add_additions("schema: 1\npatterns:\n  - id: acme-extra\n    category: custom\n    regex: 'UNIQUEPATTERN'\n")
+        argv = ['leakguard', 'patterns', '--json', '--target', 'acme']
+
+        def run(shape=None, attributes=0):
+            with (reparse_marked_lstat(shape, attributes) if shape else contextlib.nullcontext()):
+                done = run_cli(argv, cwd=self.work)
+            return done.returncode, json.loads(done.stdout)
+
+        code, report = run()
+        self.assertEqual((code, report['status']), (0, 'PASS'), report)
+        self.assertIn('acme-extra', [item['id'] for item in report['patterns']])
+        for shape in ('file', 'directory'):
+            with self.subTest(shape=shape, attributes='archive'):
+                code, report = run(shape, 0x20)
+                self.assertEqual((code, report['status']), (0, 'PASS'), report)
+                self.assertIn('acme-extra', [item['id'] for item in report['patterns']])
+            with self.subTest(shape=shape, attributes='reparse point'):
+                code, report = run(shape, 0x400)
+                self.assertEqual((code, report['status']), (2, 'BLOCKED'), report)
+                self.assertNotIn('UNIQUEPATTERN', json.dumps(report))
+                self.assertNotIn('acme-extra', [item['id'] for item in report.get('patterns', [])])
 
     def test_broken_additions_are_blocked_and_unknown_target_is_a_warning(self):
         self.add_additions('schema: 7\npatterns: []\n')
