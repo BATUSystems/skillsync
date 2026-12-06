@@ -364,6 +364,10 @@ Mapę zmienia tylko krok wydania (albo osobna paczka), nigdy zwykła zmiana funk
 1. Na każdym systemie, który ma zawężać, z tym samym czystym commitem i środowiskiem jak do pełnego biegu (biblioteka testowa z checkoutu,
    Node, przeglądarka): `python3 scripts/record_loads.py run --repo . --out <katalog poza repo> [--shard i/n]`. Trwa mniej więcej tyle, co
    pełny zestaw; przerwany bieg wznawia ponowne uruchomienie z tym samym `--out`.
+   Wszystkie systemy nagrywaj tą samą wersją minor Pythona (np. 3.11). Na Windows uruchamiaj skrypt interpreterem z venv, który ma PyYAML: testy
+   z podmienionym środowiskiem nie widzą pakietów z katalogu użytkownika i padają. Gdy moduł przekroczy limit (`--timeout`),
+   wznowienie go nie powtórzy, bo ma już wynik: skopiuj katalog nagrania, w kopii usuń jego linię z `results.jsonl` i uruchom
+   `run` na kopii z dłuższym limitem; do scalenia daj kopię zamiast oryginału.
 2. Scal wszystkie nagrania (katalogi z innych maszyn skopiuj): `python3 scripts/record_loads.py merge --repo . --output tests/runtime-map.json
    <out-1> <out-2> …`. Wpis dostaje tylko moduł, który ma wynik z każdego nagranego systemu i w żadnym nagraniu nie skończył się
    timeoutem ani kodem innym niż 0, nie zgubił śladów i daje się sparsować. `merge` nie sprawdza kompletności: niepełne nagranie i tak
