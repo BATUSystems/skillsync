@@ -5,7 +5,7 @@
 - Start: `README.md` (mapa dokumentacji). Szczegóły: `docs/architecture.md`, `docs/cli.md`, `docs/manifest.md`, `docs/layers-authoring.md`, `docs/workflow.md`, `docs/development.md`; wiedza: `docs/domain/`, `docs/lessons/`.
 
 ## Krytyczne workflow
-- Testy (cwd repo): `python3 -m unittest discover -s tests -p 'test_skillsync*.py'`. Po zmianie Pythona: `python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py`; po zmianie `skillsync-ctl`: `bash -n skillsync-ctl`.
+- Testy (cwd repo): `python3 -m unittest discover -s tests -p 'test_skillsync*.py'`. Po zmianie Pythona: `python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py`; po zmianie `skillsync-ctl`: `bash -n skillsync-ctl`.
 - Reguły rozwijania skilli (alias `agentflow`→`feature`, towarzysze, tagi) istnieją w DWÓCH miejscach: `skillsync_workflow/cli.py:expand_skills` i `skillsync_workflow/common.py:expand_project_skills`. Zmieniaj obie; pilnują ich `tests/test_skillsync_dispatch.py`.
 - Nowe zachowanie `link` sprawdzaj najpierw `skillsync link <projekt-testowy> --dry-run` (receptura w `docs/development.md`). `link`/`instructions`/`push` bez ścieżki dotykają WSZYSTKICH projektów z `discover_paths`.
 - Po zmianie generatora: `skillsync-ctl restart` (usługa działa na kodzie z chwili startu). Przy wieloetapowych zmianach biblioteki: `skillsync-ctl stop`, potem `start` — watch linkuje automatycznie każdą zmianę.
