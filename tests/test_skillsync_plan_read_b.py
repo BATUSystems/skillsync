@@ -27,6 +27,7 @@ from skillsync_workflow import dashboard_agents as agents  # noqa: E402
 from skillsync_workflow import feedback  # noqa: E402
 from skillsync_workflow import runs as runs_mod  # noqa: E402
 from skillsync_workflow.testing import test_events as tev  # noqa: E402
+from skillsync_workflow.testing import test_gate  # noqa: E402
 import test_skillsync_dashboard_server as kit  # noqa: E402
 
 CANARY = 'CANARYOUTSIDE'
@@ -133,11 +134,13 @@ class Case(unittest.TestCase):
                 target.symlink_to(outside)
                 visible, error = self.seen(call, marker)
             elif name == 'L':
-                with Window(target, lambda: self.swap_for_link(target, outside)):
+                with Window(target, lambda: self.swap_for_link(target, outside)) as window:
                     visible, error = self.seen(call, marker)
+                self.assertTrue(window.fired, 'L: the swap did not happen, the case proves nothing')
             else:
-                with Window(target, lambda: target.unlink(missing_ok=True)):
+                with Window(target, lambda: target.unlink(missing_ok=True)) as window:
                     visible, error = self.seen(call, marker)
+                self.assertTrue(window.fired, 'D: the deletion did not happen, the case proves nothing')
             self.assertFalse(visible, f'{name}: the content of a file outside the tree is visible')
             if error is not None:
                 self.assertIsInstance(error, tuple(deleted or ()) if name == 'D' else tuple(allowed) or (), f'{name}: unhandled {error!r}')
@@ -183,11 +186,18 @@ class Readers(Case):
         self.triad(setup, lambda: [line.decode() for line in (agents._tail(self.run / 'agents.jsonl') or [])])
 
     def test_b5_read_attempt(self):
-        attempt = json.dumps({'v': 1, 't': NOW, 'ev': 'start', 'id': CANARY, 'name': CANARY}) + '\n'
+        attempt = json.dumps({'v': 1, 't': 'collected', 'total': 1, 'names': [CANARY]}) + '\n'
 
         def setup():
-            return self.put(f'{kit.RUN}/tests/1.jsonl', json.dumps({'v': 1, 't': NOW, 'ev': 'start'}) + '\n'), self.out('1.jsonl', attempt)
+            return self.put(f'{kit.RUN}/tests/1.jsonl', json.dumps({'v': 1, 't': 'start', 'at': NOW}) + '\n'), self.out('1.jsonl', attempt)
         self.triad(setup, lambda: {'state': repr(vars(tev.read_attempt(self.run / 'tests/1.jsonl'))), 'events': repr(tev.read_events(self.run / 'tests/1.jsonl'))})
+
+    def test_b4_metrics_rows(self):
+        event = json.dumps({'v': 1, 'ev': 'start', 'agent': 'a-77', 't': NOW, 'role': 'implementer', 'kind': 'run', 'step': CANARY}) + '\n'
+
+        def setup():
+            return self.put(f'{kit.RUN}/agents.jsonl', ''), self.out('agents.jsonl', event)
+        self.triad(setup, lambda: agents.metrics_rows(self.run) or [])
 
     def record(self, **fields):
         base = {'step': 'S1', 'status': 'PASS', 'next': 'n', 'recorded_at': NOW, 'provenance': 'x', 'attempt': 1, 'cost': None, 'duration_seconds': 60,
@@ -319,6 +329,52 @@ class Gate(Case):
         target.symlink_to(self.out('1.jsonl', attempt))
         events, offset, _ = tev.read_events(target)
         self.assertEqual((events, offset), ([], 0), 'a link to a file outside the tree is not a proof')
+
+    @needs_os_symlinks
+    def test_gate_takes_no_proof_from_a_link(self):
+        passing = [json.dumps({'v': 1, 't': 'start', 'at': NOW, 'run': self.run_id, 'step': 'S1'}),
+                   json.dumps({'v': 1, 't': 'end', 'at': NOW, 'exit': 0, 'status': 'PASS'})]
+        target = self.put(f'{kit.RUN}/tests/S1/1.jsonl', '\n'.join(passing) + '\n')
+        self.assertEqual([n for n, _ in test_gate.passing_attempts(self.root, self.run_id, 'S1')], [1], 'positive control: the regular file is a proof')
+        target.unlink()
+        target.symlink_to(self.out('1.jsonl', '\n'.join(passing) + '\n'))
+        self.assertEqual(test_gate.passing_attempts(self.root, self.run_id, 'S1'), [])
+        problem = test_gate.evidence_problem(self.root, self.run_id, 'S1', [f'.skillsync/runs/{self.run_id}/tests/S1/1.jsonl'])
+        self.assertIsNotNone(problem, 'a link to a file outside the tree must not satisfy the gate')
+
+
+@needs_os_symlinks
+class Writer(Case):
+    """The writer of the record file (`checkpoint` under the lock) does not overwrite what it could not read."""
+
+    def path(self):
+        return f'.skillsync/runs/{self.run_id}.json'
+
+    def setup(self):
+        target = self.put(self.path(), json.dumps({'schema_version': 1, 'checkpoints': []}))
+        return target, self.out('r.json', json.dumps({'schema_version': 1, 'checkpoints': []}))
+
+    def test_a_vanished_file_is_an_error_for_a_writer(self):
+        target, _ = self.setup()
+        with Window(target, target.unlink):
+            with self.assertRaises(FileNotFoundError):
+                runs_mod._read(self.root.joinpath(self.path()), writing=True)
+
+    def test_a_file_swapped_for_a_link_is_refused_for_a_writer(self):
+        target, outside = self.setup()
+        before = outside.read_bytes()
+        with Window(target, lambda: self.swap_for_link(target, outside)):
+            with self.assertRaises((ValueError, OSError)):
+                runs_mod._read(self.root.joinpath(self.path()), writing=True)
+        self.assertEqual(outside.read_bytes(), before, 'the file outside the tree is untouched')
+
+    def test_checkpoint_error_is_readable(self):
+        target, outside = self.setup()
+        target.unlink()
+        target.symlink_to(outside)
+        with self.assertRaises(ValueError) as caught:
+            runs_mod._read(self.root.joinpath(self.path()), writing=True)
+        self.assertIn('symlink', str(caught.exception))
 
 
 class Worktree(Case):

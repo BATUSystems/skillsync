@@ -402,7 +402,7 @@ nie wpuszcza treści spoza drzewa:
 Zachowanie: link do pliku biegu jest pomijany (jak brak pliku); usunięcie pliku w trakcie odczytu daje brak pliku, a w `checkpoint` pod blokadą czytelny
 błąd zamiast cichego zerowania rekordów; w `dashboard metrics` `MetricsBlocked`. Ograniczenie Windows jak wyżej (gałąź zastępcza). Nowy czytnik pliku
 projektu ma korzystać z `doc_open` i mieć test z kontrolą dodatnią (ta sama treść jako zwykły plik w drzewie jest widoczna).
-  Link na zewnątrz jest odrzucany.
+Na Windows `doc_stat` to samo `lstat` (bez przejścia po katalogach); ochrona dróg pośrednich jest tam zawężona jak w `doc_open`.
 - **Ryzyko rezydualne** (czytnik ich nie obejmuje):
   - hard link do pliku spoza projektu jest zwykłym plikiem bez dowiązania. Nie jest wykrywany (nie sprawdzamy `st_nlink`, bo git
     i narzędzia tworzą takie pliki). Ktoś z prawem zapisu w projekcie i do celu może go założyć bez wyścigu;

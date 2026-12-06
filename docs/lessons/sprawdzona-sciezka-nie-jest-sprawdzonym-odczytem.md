@@ -19,5 +19,5 @@ verified: 2026-12-06
 
 **Jak wykryć:**
 - Testy: `tests/test_skillsync_doc_open.py` (uchwyt, dowiązanie na drodze, FIFO, podmiana w oknie), `tests/test_skillsync_dashboard_safe_read.py`, `tests/test_skillsync_dashboard_safe_read_docs.py`, `tests/test_skillsync_dashboard_safe_read_http.py` (`/api/doc`: 404 zamiast 500 i zamiast treści; `/api/status` bez treści spoza drzewa).
-- Przegląd: `grep -n "read_text\|read_bytes\|open(\|file_sha(" skillsync_workflow/dashboard*.py skillsync_workflow/testing/test_gate.py` — każdy odczyt dokumentu projektu, który idzie do odpowiedzi albo do cache, ma iść przez `doc_open`. Wyniki spoza tej listy (`metrics`, pliki biegu, prototypy) to osobna pozycja, nie błąd tej reguły.
+- Przegląd: `grep -n "read_text\|read_bytes\|open(\|file_sha(" skillsync_workflow/dashboard*.py skillsync_workflow/testing/test_gate.py` — każdy odczyt dokumentu projektu, który idzie do odpowiedzi albo do cache, ma iść przez `doc_open`. Czytniki metryk, plików biegu, prototypów, git i prób testów też idą przez `doc_open` (tabela w `security.md`).
 - Pokrewne: `przenosny-odczyt-obcych-drzew.md` (`O_NOFOLLOW` i `samestat` w `retro`), `atomowa-zamiana-omija-tylko-do-odczytu.md`.

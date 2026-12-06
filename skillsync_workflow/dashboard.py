@@ -1228,7 +1228,7 @@ def _record_file(path):
         return {}   # not cached: a file that cannot be read now is read again at the next call
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
         found = {}
-    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, info), found))
+    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, doc.info), found))
     return found
 
 
@@ -3129,7 +3129,7 @@ def build_metrics(root, run_id, plan=None):
     chosen = _metrics_plan(root, run_id, plan)
     started, finished, mentioned = substep_marks(chronological)
     if chosen:
-        steps = [(step['id'], step['title']) for phase in parse_progress(read_masked(root / chosen['path']))
+        steps = [(step['id'], step['title']) for phase in parse_progress(read_masked(root / chosen['path'], MAX_DOC_BYTES, root))
                  for step in phase['steps'] if '.' in step['id']]
     else:  # no plan: the sub-steps named in the checkpoints, in the order of the first mention
         steps = [(sid, None) for sid in mentioned if '.' in sid]
@@ -3183,7 +3183,7 @@ def build_metrics(root, run_id, plan=None):
         'failures': failures,
         'interventions': None,
         'timing': build_timing(run_start, chronological, run_approvals(root, run_id),
-                               parse_progress(read_masked(root / chosen['path'])) if chosen else []),
+                               parse_progress(read_masked(root / chosen['path'], MAX_DOC_BYTES, root)) if chosen else []),
     }
     estimates = build_estimates(run_start, chronological, chosen['status'] if chosen else None, report['timing'])
     if estimates:   # additive: only when the checkpoints hold `eta:` lines (N17 reads these raw rows, the page needs none of the totals)

@@ -474,6 +474,8 @@ def read_attempt(path, previous=None):
     try:
         doc = doc_open.open_doc(Path(path).parent, path)
     except OSError:
+        if previous is not None:
+            return previous   # a file that cannot be opened now does not wipe what was read before
         doc = None
     try:
         info = doc.info if doc is not None else None   # the identity is that of the file that is read, from the same handle
