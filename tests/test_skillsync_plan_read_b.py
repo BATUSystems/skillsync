@@ -242,7 +242,9 @@ class Readers(Case):
             self.assertTrue(window.fired)
             self.assertIn('S2b', {str(k) for k in found})
             kept = engine._RECORD_CACHE[str(target)][0]
-            self.assertEqual(kept, engine._doc_stamp(os.stat(target)), 'the cache is keyed by the stamp of the file that was read')
+            now_on_disk = engine._doc_stamp(os.stat(target))
+            same = lambda stamp: (stamp[0], stamp[1], stamp[2], stamp[4])   # st_ctime of a handle and of a path differ on Windows
+            self.assertEqual(same(kept), same(now_on_disk), 'the cache is keyed by the stamp of the file that was read')
         finally:
             engine.DOC_SETTLE_NS = saved
             engine._RECORD_CACHE.clear()
