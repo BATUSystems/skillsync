@@ -195,7 +195,7 @@ def plans_for_run(root, run_id, record=None):
     if external is not None:
         path, text = external
         if not any(_same_file(path, other) for _name, _text, other in found):
-            found.append((path.name, text, path))
+            found.append((f'external:{path.name}', text, path))
     return [(name, text) for name, text, _path in found]
 
 
@@ -208,11 +208,11 @@ def _same_file(first, second):
 
 def unapplied_reason(root, run_id, record=None):
     """Why the gate of the test steps does nothing for this run (no readable plan names it), or None. A warning, never a refusal."""
+    registered = registered_plan(root, run_id, record)
+    if registered is not None and external_plan_of_run(root, run_id, record) is None:   # also when a plan of docs/plans still names the run: the registered one is not checked
+        return (f'tests-gate-not-applied: the plan registered for run {run_id} ({Path(registered).name}) is not readable or no longer names it')
     if plans_for_run(root, run_id, record):
         return None
-    registered = registered_plan(root, run_id, record)
-    if registered is not None:
-        return (f'tests-gate-not-applied: the plan registered for run {run_id} ({Path(registered).name}) is not readable or no longer names it')
     return f'tests-gate-not-applied: no readable plan in docs/plans names run {run_id}, so [T] steps are not checked'
 
 
@@ -346,7 +346,8 @@ def _run_record(root, run_id):
         path = Path(root) / '.skillsync' / 'runs' / f'{run_id}.json'
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
             return {}
-        return json.loads(path.read_text(encoding='utf-8'))
+        record = json.loads(path.read_text(encoding='utf-8'))
+        return record if isinstance(record, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -426,18 +427,26 @@ def plan_findings(root, only_run=None, record=None):
         external = external_plan_of_run(root, run, record if run == only_run else None)
         if external is not None and not any(_same_file(external[0], other) for other in seen):
             sources.append((f'external:{external[0].name}', external[1], run))
+    by_run = {}
     for label, text, run in sources:
-        found += _findings_of_plan(root, label, text, run)
+        by_run.setdefault(run, []).append((label, text))
+    for run, plans in by_run.items():   # the waivers and the test runs belong to the run, not to one of its plans: said once, against the union of the steps
+        marked = set()
+        for _label, text in plans:
+            marked |= set(parse_test_steps(text))
+        for index, (label, text) in enumerate(plans):
+            found += _findings_of_plan(root, label, text, run, marked, first=index == 0)
     return found
 
 
-def _findings_of_plan(root, label, text, run):
+def _findings_of_plan(root, label, text, run, marked, first=True):
     found = []
     steps = parse_test_steps(text)
     done = set(_CHECKED.findall(text)) | passed_steps(root, run)   # a checked row of the checklist OR a PASS checkpoint (the only mark of a table plan)
     waived = waived_steps(root, run)
-    for step, reason in waived.items():
-        found.append((label, f'step {step} was closed WITHOUT tests (tests-waived): {reason}'))
+    if first:
+        for step, reason in waived.items():
+            found.append((label, f'step {step} was closed WITHOUT tests (tests-waived): {reason}'))
     for step in steps:
         if step in waived:
             continue
@@ -456,7 +465,7 @@ def _findings_of_plan(root, label, text, run):
     except OSError:
         ran = []
     for step in ran:
-        if step not in steps:
+        if step not in marked and first:
             found.append((label, f'step {step} ran tests through `skillsync test-run` but is not marked `[T]` in the plan (tests-step-not-marked): '
                                  'mark it so that the gate covers it'))
     return found

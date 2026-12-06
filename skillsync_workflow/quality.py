@@ -1061,7 +1061,8 @@ def plan_closure_findings(root, agentflow=False):
     (`status.finished_work`) i linia zamknięcia o złym kształcie: [(ścieżka, powód)]. Tylko odczyt."""
     directory = Path(root) / 'docs' / 'plans'
     if directory.is_symlink() or not directory.is_dir():
-        return []
+        from .testing import test_gate   # no plans in the project, but a run may have one registered outside it (`checkpoint --plan`)
+        return test_gate.plan_findings(root)
     found = []
     for path in sorted(directory.glob('*.md')):
         if path.is_symlink() or not path.is_file() or path.name.lower() == 'readme.md':

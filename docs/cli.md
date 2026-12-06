@@ -502,7 +502,7 @@ Bramka kroków `[T]` czyta plan przebiegu z `<projekt>/docs/plans`. Gdy tego prz
 
 - Warunki ścieżki (granica zaufania): zwykły plik, nie dowiązanie (także `docs` i `plans`), rozszerzenie `.md`, katalog `docs/plans`, najwyżej 512 KiB, linia `Przebieg:` równa `--run-id`. Naruszenie to odmowa (kod 2) z nazwą warunku i bez zmiany rekordu.
 - Ta sama ścieżka drugi raz nic nie zmienia; inna ścieżka dla przebiegu z zarejestrowanym planem wymaga `--replace-plan` (flaga tylko razem z `--plan`).
-- Gdy przebieg nazywa więcej niż jeden plan (z `docs/plans` i zewnętrzny albo kilka w `docs/plans`), bramka sumuje kroki `[T]` wszystkich i każdy `PASS` dostaje ostrzeżenie `tests-gate-ambiguous: more than one plan names run <id> (<pliki>); the test steps of all of them are checked`. Wcześniej do bramki trafiał tylko pierwszy plan alfabetycznie.
+- Gdy przebieg nazywa więcej niż jeden plan (z `docs/plans` i zewnętrzny albo kilka w `docs/plans`), bramka sumuje kroki `[T]` wszystkich i każdy `PASS` dostaje ostrzeżenie `tests-gate-ambiguous: more than one plan names run <id> (<pliki>); the test steps of all of them are checked`.
 - Przy `--final` ustalenia (`tests-not-run`, `tests-waived`, `tests-step-not-marked`) dla planu zewnętrznego mają etykietę `external:<plik>`, a ostrzeżenie `plan-closure:` mówi `the plan of run <id> lies outside the project (<plik>); the Zamknięcie: line was not written`.
 
 #### `checkpoint --note`
