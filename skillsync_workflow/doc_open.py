@@ -13,7 +13,7 @@ module opens the file itself and answers only for the file it opened:
 Every refusal is an `OSError`: a link, a directory, a FIFO or another kind of file, a missing file, a path outside the root or with `..`, a file
 that is not the one that was checked. The handle (`Doc`) lives only for the time of the read; it is a context manager. The text is read from it
 (`read`), and so is the git blob sha of the WHOLE file (`sha`, the one `status.git_blob_sha` gives, which `set_doc_status` compares), also when
-only the beginning was read before. This module depends on nothing of the product, so `testing/test_gate.py` can import it without a cycle."""
+only the beginning was read before; `read_at` and `tail` read from an offset and from the end of the same handle, and `doc_stat` gives the stat of a regular file without reading it. The root may be any directory (the git directory, the store of drafts), not only the project root. This module depends on nothing of the product, so `testing/test_gate.py` can import it without a cycle."""
 import errno
 import hashlib
 import os
@@ -122,9 +122,12 @@ class Doc:
             raise ValueError('the document is closed')
         os.lseek(self._descriptor, 0, os.SEEK_SET)
 
-    def read(self, limit):
-        """The first `limit` bytes of the file (all of it when it is shorter), always from the beginning."""
-        self._rewind()
+    def _read_from(self, offset, limit):
+        if self._descriptor is None:
+            raise ValueError('the document is closed')
+        if offset < 0 or limit < 0:
+            raise ValueError('offset and limit must not be negative')
+        os.lseek(self._descriptor, offset, os.SEEK_SET)
         chunks, count = [], 0
         while count < limit:
             chunk = os.read(self._descriptor, min(CHUNK, limit - count))
@@ -132,10 +135,22 @@ class Doc:
                 break
             chunks.append(chunk)
             count += len(chunk)
-        data = b''.join(chunks)
-        if count < limit and count == self.info.st_size:   # the whole file, and it ended where the stat said
+        return b''.join(chunks)
+
+    def read(self, limit):
+        """The first `limit` bytes of the file (all of it when it is shorter), always from the beginning."""
+        data = self._read_from(0, limit)
+        if len(data) < limit and len(data) == self.info.st_size:   # the whole file, and it ended where the stat said
             self._whole = data
         return data
+
+    def read_at(self, offset, limit):
+        """Up to `limit` bytes from byte `offset` (`b''` at or after the end), from the same handle; does not change what `read` and `sha` answer."""
+        return self._read_from(offset, limit)
+
+    def tail(self, limit):
+        """The last `limit` bytes of the file (all of it when it is shorter), by the size the handle reported."""
+        return self._read_from(max(0, self.info.st_size - limit), limit)
 
     def sha(self):
         """The git blob sha of the whole file (SHA-1 of `blob <size>\\0` and the content), from this handle; None when the file does not have
@@ -182,3 +197,14 @@ def open_doc(root, target):
     except ValueError as error:   # a NUL in the path: still only `OSError` for the caller
         raise _refuse(errno.EINVAL, str(error), target) from None
     return Doc(descriptor, info, names[-1])
+
+
+def doc_stat(root, target):
+    """`os.stat_result` (from an open handle) of the regular file `target` below `root`, or None for everything `open_doc` refuses (a link, a
+    directory, a FIFO, a missing file, a path outside the root). The content is not read. A link is never `stat`-ed through: its target's
+    time does not count."""
+    try:
+        with open_doc(root, target) as doc:
+            return doc.info
+    except OSError:
+        return None
