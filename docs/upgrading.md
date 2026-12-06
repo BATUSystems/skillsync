@@ -32,6 +32,29 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.7.0 → 2.8.0
+
+Zmian niezgodnych nie ma: CLI, formaty, kody wyjścia i zachowanie są bez zmian. Moduły `attribution`, `leakguard` i `winacl`
+leżą w pakiecie `skillsync_workflow/security/`. Stare nazwy importu (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`,
+`skillsync_workflow.winacl`) działają do 2.9.x i dają ten sam obiekt co nowe nazwy; usunięte zostaną najwcześniej w 2.10.0. Własny kod
+w Pythonie przepnij przed 2.10.0, np.:
+
+```python
+from skillsync_workflow.security import leakguard
+```
+
+1. **Zatrzymaj procesy na starym kodzie:** na Linuksie `skillsync-ctl stop` (w checkoucie repo), a serwery
+   `skillsync dashboard serve` i `skillsync prototype serve` przez `skillsync servers stop --all`.
+2. **Zainstaluj pakiet** (tag `v2.8.0`) i, jeśli używasz warstwy `core` z tym tagiem, zaktualizuj ją:
+   ```bash
+   uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.8.0
+   skillsync layers update core --ref v2.8.0
+   skillsync pull
+   ```
+3. **Projekty:** `skillsync link` nie jest wymagany, bo wygenerowane haki i ustawienia nie zmieniają się przy tej wersji.
+4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
+   `skillsync prototype serve`, jeśli ich używasz.
+
 ## Przejście 2.6.0 → 2.7.0
 
 Zmiany niezgodne dotyczą Kokpitu (sesje, hasła, kontrakt dla hostów) i dwóch importów z rdzenia. Przeczytaj sekcję

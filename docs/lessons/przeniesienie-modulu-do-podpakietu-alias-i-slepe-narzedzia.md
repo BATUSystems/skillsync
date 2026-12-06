@@ -2,7 +2,7 @@
 title: "Przenosiny modułu do podpakietu: płaski glob ślepnie, narzędzia statyczne nie widzą aliasu, a alias ładuje cel w find_spec"
 tags: [skillsync, python, imports, packages, refactor, tests, threads]
 paths: ['skillsync_workflow/__init__.py', 'skillsync_workflow/testing/**', 'scripts/packages.yaml', 'scripts/import_graph.py', 'scripts/merge_modules.py', 'tests/package_sources.py', 'tests/test_skillsync_testing_aliases.py']
-source: '.skillsync/runs/2026-12-05-core-2600-m1 (rename-map/report.md, review kodu 5.12); tests/test_skillsync_testing_aliases.py'
+source: '.skillsync/runs/2026-12-05-core-2600-m1 (rename-map/report.md, review kodu 5.12); .skillsync/runs/2026-12-05-core-2800-m2 (f3-report.md, Odkrycia 1–2); tests/test_skillsync_testing_aliases.py'
 verified: 2026-12-05
 ---
 **Objaw:** po `git mv` modułów do podkatalogu testy dalej są zielone, choć część strażników niczego już nie sprawdza.
@@ -19,5 +19,15 @@ verified: 2026-12-05
   pakiet z pozostałego `__pycache__`), podmiana `sys.modules[stara]` w `exec_module`.
 - Cel importuj w `find_spec`, nie w `exec_module`: inaczej na 3.11 drugi wątek bierze pustą zaślepkę z `sys.modules`
   (`ImportError: cannot import name`), a `find_spec` brakującej nazwy zwraca spec zamiast `None`.
+- Reguła `path` w `scripts/merge_modules.py` (`select`) dla pliku w podpakiecie dopasowuje pełną ścieżkę albo napis równy folderowi
+  bezpośredniemu. Strażnik z kluczem `'plik.py'` albo `'podpakiet/plik.py'` wypada z doboru po cichu, a test dalej jest zielony
+  (w przenosinach `strerror_guard` tak wypadł). Reguła: w strażniku wpisuj pełną ścieżkę (`skillsync_workflow/security/leakguard.py`)
+  albo stałą z pełną ścieżką.
+- `try/except ImportError` wokół importu przeniesionego modułu zamienia literówkę w nazwie w cichy brak zabezpieczenia: wywołanie
+  przechodzi bez błędu, a ochrona (np. ACL na Windows) znika. Alias tego nie wykryje, bo dotyczy tylko starych nazw. Reguła: importuj
+  przeniesiony moduł bez `try` albo sprawdź w teście, że ochrona działa; mutacja nazwy importu ma dać FAIL. Źródło: `skillsync_workflow/prototype_server.py`
+  (`winacl`), `tests/e2e/prototype/env.py`.
 
 **Jak wykryć:** `grep -rnF "glob('*.py')" tests scripts` oraz `python3 -m unittest tests.test_skillsync_testing_aliases`.
+Dla przenoszonego pliku porównaj wybór testów `merge_modules` (`select`) przed i po zmianie, a w kodzie szukaj `except ImportError`
+obok importów przeniesionych modułów: `grep -rn -B2 "except ImportError" skillsync_workflow tests`.

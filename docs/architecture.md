@@ -30,6 +30,7 @@ i kto jest jego właścicielem.
 | `skillsync_workflow/milestone_tracker.py` | `milestone tracker`: odczyt zgłoszeń tylko wbudowanymi sterownikami (`tracker_http`, operacja `read`), `done_states` z manifestu checkoutu źródłowego, rozjazd i pamięć odczytu `.skillsync/milestone-tracker.json`; jedyna komenda milestone'ów z siecią i zapisem (`--run`) |
 | `skillsync_workflow/dashboard_history.py` | zakładka „Historia” Kokpitu: lista planów `done` i `archived` wszystkich zakładek projektu oraz archiwizacja i przywracanie (blokada pliku, audyt `plan-status.jsonl`) |
 | `skillsync_workflow/testing/` | pakiet `testing` (podkatalog, od 2.6.0): `test_run.py` (`test-run`, rejestrator zdarzeń), `test_gate.py` (bramka testów, `work_tree_id`), `test_events.py` (zdarzenia biegu), `test_reports.py` (raporty), `test_adapters/` (adaptery narzędzi testowych; opis: [test-adapters](test-adapters.md)); nazwy `skillsync_workflow.test_*` działają jako aliasy do 2.7.x włącznie, usunięcie najwcześniej w 2.8.0 |
+| `skillsync_workflow/security/` | pakiet `security` (od 2.8.0): `leakguard.py` (strażnik wycieków), `attribution.py` (stopki i trailery narzędzi AI), `winacl.py` (uprawnienia plików na Windows); pliki danych leżą w `skillsync_workflow/data/`; stare nazwy `skillsync_workflow.attribution`, `skillsync_workflow.leakguard` i `skillsync_workflow.winacl` działają jako aliasy do 2.9.x |
 | warstwy | repo z układem `skills/`, `instructions/`, `agents/`, `workflow/` i plikiem `layer.yaml`; patrz [layers-authoring](layers-authoring.md) |
 | usługa watch | ciągła synchronizacja po zmianach w warstwach; szczegóły usługi per system: [installation](installation.md) |
 | `skillsync-ctl` | sterowanie usługą watch na Linuksie (`start`, `stop`, `restart`, `enable`, `disable`, `status`, `logs`); dostępne tylko w checkoucie repo |
@@ -44,8 +45,10 @@ import niżej to krawędź łamiąca, którą raportuje `scripts/import_graph.py
 Pakiet `testing` ma fizyczny podkatalog `skillsync_workflow/testing/` i twardą granicę (`strict` w `scripts/packages.yaml`).
 Pakiet nie ma wyjątków `compat`: czytniki `checkpoints.md` (`checkpoint_log.py`) leżą w jądrze, więc `test-run` nie sięga do Kokpitu.
 
+Pakiet `security` (`skillsync_workflow/security/`: `attribution`, `leakguard`, `winacl`) ma twardą granicę (`strict`). Jedyny wyjątek `compat` to `security.leakguard` → `layers`: tymczasowy, usuwany w 2.9.0. Stare nazwy `skillsync_workflow.attribution`, `skillsync_workflow.leakguard` i `skillsync_workflow.winacl` są aliasami tych samych obiektów modułów do 2.9.x; usunięcie najwcześniej w 2.10.0. `guardhook` należy do pakietu `generator`; plik zostaje w `skillsync_workflow/guardhook.py`.
+
 - Jądro (`kernel`) nie importuje żadnego wyższego pakietu, ani na poziomie modułu, ani leniwie. Skrypt sprawdza to jako `strict`
-  (kod `1` przy krawędzi). Lista wyjątków `compat` w mapie jest pusta.
+  (kod `1` przy krawędzi). Jądro nie ma wyjątku `compat`; mapa ma jeden, dla `security.leakguard` (niżej).
 - Moduł `prototype_server.py` nie jest w jądrze: jest samodzielny (Python 3.8, sama biblioteka standardowa, działa po skopiowaniu
   jednego pliku). Blokady bierze z `locks.py` w pakiecie, a w kopii samodzielnej z bloku wygenerowanego z `locks.py`.
 - Stan łącza logowania (`link_*`) i `WRITING_MARKER` zostają w `prototype_server.py`; `layers`, `boundary`, `feedback`,
@@ -207,7 +210,7 @@ Spec i plan ignorowane przez git zmieniają wynik kilku konsumentów gita. Tryb 
 - hook zamknięcia `library/hooks/check-closure.py`: lista planów z `git status --ignored` (wpisy `!!`); bez reguły zachowanie bez zmian;
 - odbiór planu (`status.acceptance_pending`): przy `tracked: false` zamknięcie zgody zależy od `planState` wpisu, nie od `git show` ani `git log`; przy `tracked: true` odbiór rozstrzyga git; przycisk `CP`/`READY` porównuje wpis z `planState` ze statusem planu niezależnie od gita. Wpis `done` zamyka odbiór przy `tracked: false` tylko wtedy, gdy jego sha jest commitem repozytorium (`_commit_exists`);
 - bramka testów (`testing/test_gate.py`, `work_tree_id`): reguła w `.gitignore` wyłącza spec i plan z identyfikatora drzewa; `TREE_EXCLUDES` bez zmian;
-- polecenia z `--exclude-standard` (`runs.py`, `selection.py`, `common.py`, `leakguard.py`, `quality.py`): edycja speca i planu nie unieważnia odcisku wznowienia ani nie wymusza testów przy `Stop`; to zamierzone w trybie nieśledzonym;
+- polecenia z `--exclude-standard` (`runs.py`, `selection.py`, `common.py`, `security/leakguard.py`, `quality.py`): edycja speca i planu nie unieważnia odcisku wznowienia ani nie wymusza testów przy `Stop`; to zamierzone w trybie nieśledzonym;
 - `doctor`: błędy i ostrzeżenia dla `workflow.specs` i śledzonych plików w `docs/specs` lub `docs/plans`.
 
 Wykrywanie trybu i migawka: [domain/spec-store](domain/spec-store.md).

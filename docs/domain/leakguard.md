@@ -281,6 +281,6 @@ dołączony do repo.
 
 Zawartość katalogu wiedzy obcego repozytorium (`workflow.knowledge.domain: [..., ../repo-a/docs/domain]`) nie jest skanowana przy commicie w tym projekcie: skanuje ją strażnik repozytorium właściciela.
 
-Gdzie w kodzie: `skillsync_workflow/leakguard.py`: zasoby wzorców i `.leakguard/patterns.yaml`, domyślne `authors_scope`,
+Gdzie w kodzie: `skillsync_workflow/security/leakguard.py`: zasoby wzorców i `.leakguard/patterns.yaml`, domyślne `authors_scope`,
 budowa raportu (`findings`, `redact`), obsługa `--require full`, instalacja hooków (`core.hooksPath`);
 `skillsync_workflow/layers.py`: parsowanie configu `leakguard` (`parse_machine_config`), `leakguard_inputs` (`identity_dir`).
