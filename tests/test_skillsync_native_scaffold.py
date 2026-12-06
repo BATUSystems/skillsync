@@ -169,7 +169,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(cargo['package']['version'], '0.0.0')
         self.assertIs(cargo['package']['publish'], False)
         self.assertEqual(cargo['lib'], {'name': MODULE, 'crate-type': ['cdylib']})
-        self.assertEqual(cargo['dependencies'], {'pyo3': {'version': '=0.30.1', 'features': ['abi3-py311']}})
+        self.assertEqual(cargo['dependencies'], {'pyo3': {'version': '=0.30.1', 'features': ['abi3-py311']}, 'aho-corasick': '=1.1.5'})
         locked = {(package['name'], package['version']) for package in toml(RUST / 'Cargo.lock')['package']}
         self.assertIn(('pyo3', '0.30.1'), locked)
         self.assertEqual(toml(RUST / 'rust-toolchain.toml')['toolchain']['channel'], '1.97.1')
