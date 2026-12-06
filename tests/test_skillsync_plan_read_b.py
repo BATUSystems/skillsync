@@ -230,6 +230,23 @@ class Readers(Case):
         target.write_text(json.dumps({'schema_version': 1, 'checkpoints': []}), encoding='utf-8')
         self.assertEqual(engine._record_file(target), {})
 
+    def test_b6_record_file_keeps_the_stamp_of_the_file_it_read(self):
+        path = f'.skillsync/runs/{self.run_id}.json'
+        target = self.put(path, json.dumps({'schema_version': 1, 'checkpoints': []}))
+        other = self.out('other.json', self.record(step='S2b', recorded_at='2030-01-01T00:00:00+00:00'))
+        engine._RECORD_CACHE.clear()
+        saved, engine.DOC_SETTLE_NS = engine.DOC_SETTLE_NS, 0
+        try:
+            with Window(target, lambda: os.replace(other, target)) as window:   # another REGULAR file takes the place between the lstat and the open
+                found = engine._record_file(target)
+            self.assertTrue(window.fired)
+            self.assertIn('S2b', {str(k) for k in found})
+            kept = engine._RECORD_CACHE[str(target)][0]
+            self.assertEqual(kept, engine._doc_stamp(os.stat(target)), 'the cache is keyed by the stamp of the file that was read')
+        finally:
+            engine.DOC_SETTLE_NS = saved
+            engine._RECORD_CACHE.clear()
+
     def test_b7_build_metrics_records(self):
         path = f'.skillsync/runs/{self.run_id}.json'
 
