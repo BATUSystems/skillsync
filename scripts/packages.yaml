@@ -44,7 +44,6 @@ packages:
   - id: security
     modules:
       - attribution
-      - guardhook
       - leakguard
       - winacl
     knowledge:
@@ -60,6 +59,7 @@ packages:
       - claude_manifest
       - completion
       - completion_install
+      - guardhook         # builds and checks the hook entries and settings rules of the hosts, with `hooksync`
       - hooksync
       - language_cli
       - layers

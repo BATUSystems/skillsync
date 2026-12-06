@@ -381,8 +381,16 @@ class RealRepository(unittest.TestCase):
         self.assertGreater(self.report['largest_component']['modules'], 0)   # the check above is about a component that exists
 
     def test_the_upward_edges_stay_at_most_26(self):
-        # the ceiling is 25; the name keeps the id of the test comparable between runs
-        self.assertLessEqual(self.report['violation_count'], 25)
+        # the ceiling is 23; the name keeps the id of the test comparable between runs
+        self.assertLessEqual(self.report['violation_count'], 23)
+
+    def test_the_guard_of_the_hooks_belongs_to_the_generator(self):
+        """`guardhook` builds and checks the hook entries and the settings rules (generator); `security` holds the guards alone."""
+        modules = {package['id']: package['modules'] for package in self.package_map['packages']}
+        self.assertEqual(sorted(modules['security']), ['attribution', 'leakguard', 'winacl'])
+        self.assertIn('guardhook', modules['generator'])
+        security = next(item for item in self.report['packages'] if item['id'] == 'security')
+        self.assertEqual((security['modules'], security['component_modules']), (3, 0))
 
     def test_testing_is_the_subpackage_and_nothing_else(self):
         testing = next(package for package in self.package_map['packages'] if package['id'] == 'testing')
