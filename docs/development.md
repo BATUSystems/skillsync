@@ -105,8 +105,10 @@ jest przywracany po każdym wywołaniu, także po wyjątku.
   daje `ValueError` w `run_cli` i w `skillsync_cli` (także przy przełączniku; przechodzi tylko jawne `subprocess_only=True`), bo bez
   atrapy poszedłby prawdziwą siecią z poświadczeniami ze środowiska. Bez `ssl` w interpreterze
   transport nie działa w procesie, więc `skillsync_cli` wysyła każde wywołanie z transportem do podprocesu; cały moduł
-  `test_skillsync_milestone_tracker_stub.py` idzie wtedy podprocesami, a trzy testy klasy `TrackerStubModes`
-  (`test_skillsync_cli_inprocess.py`) są pomijane. CI ma `ssl`, więc tego pominięcia nie ma w bazie `check_skips`.
+  `test_skillsync_milestone_tracker_stub.py` idzie wtedy podprocesami, a testy transportu w procesie są pomijane
+  (`test_skillsync_cli_inprocess.py`: klasy `TransportInProcess` i `TrackerStubModes` oraz
+  `test_a_read_of_the_tracker_through_the_transport`; w `test_skillsync_tracker_errors.py` test HTTPS). CI ma `ssl`, więc tych
+  pominięć nie ma w bazie `check_skips`.
 - **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) zostaje test, który
   potrzebuje granicy procesu: sygnały wysyłane do polecenia, przerwania, timeouty (polecenie, które może się zawiesić: FIFO, blokada
   plikowa), kod wyjścia samego interpretera, hooki, testy wejścia `skillsync` i `python -m skillsync_workflow` (czarna skrzynka),
