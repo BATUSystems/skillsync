@@ -2633,6 +2633,8 @@ def collect_proto_ids(html):
       `invalid` [{id, screen, line, column, reason}] (pattern, length);
       `missing` [{screen, tag, line, column}] commentable elements inside `.frame` of a
       screen without `data-proto-id`;
+      `invalidScreens` [{id}] screens (not examples) whose id the server cannot serve (`SCREEN_ID_RE`);
+      not part of `ok`: `iterate` and restore read `ok` and only warn about these;
       `ok` no duplicates, invalid nor missing.
     """
     parser = _scan_ids(html)
@@ -2647,9 +2649,18 @@ def collect_proto_ids(html):
             invalid.append(dict(record, reason='length'))
     duplicates = sorted(value for value, screens in ids.items() if len(screens) > 1)
     missing = [dict((key, item[key]) for key in ('screen', 'tag', 'line', 'column')) for item in parser.missing]
+    invalid_screens = [{'id': screen['id']} for screen in parser.screens
+                       if not screen['example'] and not SCREEN_ID_RE.fullmatch(screen['id'])]
     return {'screens': parser.screens, 'byScreen': by_screen, 'ids': ids, 'duplicates': duplicates,
-            'invalid': invalid, 'missing': missing,
+            'invalid': invalid, 'missing': missing, 'invalidScreens': invalid_screens,
             'ok': not duplicates and not invalid and not missing}
+
+
+def invalid_screen_warnings(invalid_screens):
+    """One warning per screen of `collect_proto_ids(...)['invalidScreens']`: the server cannot serve such an id."""
+    return ['screen id %r does not match SCREEN_ID_RE (%s): the server takes no comments, acceptance or restore '
+            'for this screen; rename it to a matching id (recommended: sN) and fix the #... links and data-goto '
+            'that point to it' % (item['id'], SCREEN_ID_RE.pattern) for item in invalid_screens]
 
 
 def proto_ids_by_screen(html):
@@ -4877,7 +4888,7 @@ def plan_restore(directory, fold, screen, source_number):
     return {'html': html, 'screen': screen, 'from': int(source_number), 'hashBefore': before_hash,
             'hashAfter': after_hash, 'threadsBack': back, 'threadsLost': lost,
             'acceptanceLost': 1 if accepted is not None and accepted['hash'] == before_hash and not unchanged else 0,
-            'unchanged': unchanged, 'current': current}
+            'unchanged': unchanged, 'current': current, 'invalidScreens': after_ids['invalidScreens']}
 
 
 def current_screen_hash(directory, screen):
@@ -5331,6 +5342,7 @@ def _iterate_after_recovery(store, directory, by, before_freeze, recovery, warni
         raise PrototypeServerError(409, 'screen_missing', 'index.html cannot be read (%s)' % os_error_text(error, paths=True))
     if not info['ok']:
         raise IdsCheckFailed(info, 'ids --check fails: run skillsync prototype ids --fix first')
+    warnings.extend(invalid_screen_warnings(info['invalidScreens']))
     snapshot = store.snapshot()
     if snapshot.size >= store.max_bytes:
         raise FileTooLarge(snapshot.size)
@@ -5416,6 +5428,7 @@ def _restore_after_recovery(store, directory, screen, source_number, reason, by,
     snapshot = store.snapshot()
     planned_hash = current_iteration_hash(directory)   # S1-1: the version the plan is built on
     plan = plan_restore(directory, snapshot.fold, screen, source_number)
+    warnings.extend(invalid_screen_warnings(plan['invalidScreens']))
     if snapshot.size >= store.max_bytes:
         raise FileTooLarge(snapshot.size)
     frozen = snapshot.fold['currentIteration']
@@ -5491,7 +5504,7 @@ def preview_restore(store, directory, screen, source_number):
     `store.lock()` after a transient `incomplete_restore` of a parallel restore, S1-6): pending recovery is
     taken into account for the numbers (409 `incomplete_restore` when recovery would refuse).
     Returns `{threadsBack, threadsLost, acceptanceLost, unchanged, frozen, current, hashBefore,
-    hashAfter, pendingRecovery, warnings}`."""
+    hashAfter, pendingRecovery, warnings}` (plus `invalidScreens` when the prototype has screens the server cannot serve)."""
     _require_v2(store)
     try:
         snapshot, actions, plan = _preview_parts(store, directory, screen, source_number)
@@ -5507,12 +5520,16 @@ def preview_restore(store, directory, screen, source_number):
     if actions['redo'] is not None:
         warnings.append('an interrupted restore of %s will be finished first; numbers are for the current files'
                         % _payload(actions['restore']).get('screen'))
-    return {'threadsBack': plan['threadsBack'], 'threadsLost': plan['threadsLost'],
+    result = {'threadsBack': plan['threadsBack'], 'threadsLost': plan['threadsLost'],
             'acceptanceLost': plan['acceptanceLost'], 'unchanged': plan['unchanged'], 'frozen': frozen, 'current': frozen + 1,
             'hashBefore': plan['hashBefore'], 'hashAfter': plan['hashAfter'],
             'pendingRecovery': {'staging': actions['staging'], 'append': [item['number'] for item in actions['append']],
                                 'redo': actions['redo'] is not None},
             'warnings': warnings}
+    if plan['invalidScreens']:
+        result['invalidScreens'] = plan['invalidScreens']
+        result['warnings'].extend(invalid_screen_warnings(plan['invalidScreens']))
+    return result
 
 
 def resume_restore(store, directory, by='agent', allow_source=True):

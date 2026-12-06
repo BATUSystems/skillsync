@@ -2107,7 +2107,7 @@ def _write_text(path, text):
 
 
 def ids_prototype(root, manifest, slug, fix=False):
-    """`ids --check` (FAIL with `missing`, `duplicates`, `invalid`) or `--fix` (adds missing ids)."""
+    """`ids --check` (FAIL with `missing`, `duplicates`, `invalid`, `invalidScreens`) or `--fix` (adds missing ids)."""
     repo = Path(root).resolve()
     settings = _settings(repo, manifest)
     directory = _prototype_directory(repo, settings, slug)
@@ -2127,7 +2127,8 @@ def ids_prototype(root, manifest, slug, fix=False):
                     _write_text(directory / 'index.html', fixed)
         info = server.collect_proto_ids(fixed)
         report['added'] = added
-        remaining = []
+        report['invalidScreens'] = info['invalidScreens']
+        remaining = server.invalid_screen_warnings(info['invalidScreens'])
         if info['duplicates']:
             remaining.append('duplicated data-proto-id: ' + ', '.join(info['duplicates']))
         if info['invalid']:
@@ -2139,8 +2140,9 @@ def ids_prototype(root, manifest, slug, fix=False):
         return report
     html = _read_index_html(directory)
     info = server.collect_proto_ids(html)
-    report.update({'missing': info['missing'], 'duplicates': info['duplicates'], 'invalid': info['invalid']})
-    if not info['ok']:
+    report.update({'missing': info['missing'], 'duplicates': info['duplicates'], 'invalid': info['invalid'],
+                   'invalidScreens': info['invalidScreens']})
+    if not info['ok'] or info['invalidScreens']:
         report['status'] = 'FAIL'
     return report
 
@@ -3388,6 +3390,12 @@ def iterate_prototype(root, manifest, slug):
               'operation': result['operation']}
     if result['recovery']['removed']:
         report['removed'] = result['recovery']['removed']
+    try:
+        invalid_screens = server.collect_proto_ids(server.read_raw_index(str(directory)))['invalidScreens']
+    except OSError:
+        invalid_screens = []
+    if invalid_screens:
+        report['invalidScreens'] = invalid_screens
     if warnings:
         report['warnings'] = warnings
     return report
@@ -3455,6 +3463,8 @@ def restore_prototype(root, manifest, slug, screen=None, source=None, reason=Non
                 report = {'status': 'PASS', 'result': 'unchanged', 'slug': slug, 'screen': screen, 'from': source,
                           'current': result['current'], 'version': result['version'],
                           'note': f'screen {screen} in iteration {source} is the same as the current one: nothing written'}
+                if plan['invalidScreens']:
+                    report['invalidScreens'] = plan['invalidScreens']
                 if warnings:
                     report['warnings'] = warnings
                 return report
@@ -3464,6 +3474,8 @@ def restore_prototype(root, manifest, slug, screen=None, source=None, reason=Non
                       'threadsLost': plan['threadsLost'], 'acceptanceLost': plan['acceptanceLost'],
                       'operations': result['operations'],
                       'note': 'CSS and <head> stay as in the current version; only the screen section was replaced'}
+            if plan['invalidScreens']:
+                report['invalidScreens'] = plan['invalidScreens']
     except server.PrototypeServerError as error:
         return _server_blocked(error, **({'warnings': warnings} if warnings else {}))
     except PrototypeError as error:

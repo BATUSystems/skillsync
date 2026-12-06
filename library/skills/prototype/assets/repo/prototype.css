@@ -781,8 +781,15 @@ dialog select:focus,
   box-shadow: none;
 }
 .frame[data-proto-view-on] > :not(.anno-view-host) { display: none !important; }
-/* numer ramki z screens.css (::before) nie należy do makiety: w iframe widoku i nad ramką w widoku mobile go nie ma */
-.proto-embed-view .frame::before, .frame[data-proto-view-on]::before { display: none !important; }
+/* numer ramki z screens.css (::before) nie należy do makiety: w iframe widoku go nie ma. W widoku mobile ramka bez podpisu w ekranie
+   z kilkoma ramkami zachowuje numer „Ramka N” (sam tekst nad telefonem, bez belki); ramka z podpisem ma numer w podpisie. */
+.proto-embed-view .frame::before { display: none !important; }
+.screen:has(.frame ~ .frame) .frame[data-proto-view-on]:not(.frame-caption + .frame)::before {
+  padding: 0 0 0.375rem;
+  text-align: center;
+  background: transparent;
+  border-bottom: 0;
+}
 
 .anno-view-host { display: flex; justify-content: center; }
 .anno-view-host iframe {
