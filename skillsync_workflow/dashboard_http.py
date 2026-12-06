@@ -4430,7 +4430,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
     beside: dict[str, Server] = {}   # per role with the session routes: the same page on 127.0.0.1 (`open_loopback_companion`)
     proto_app = None
     proto_server = None
-    failing = None
+    failing = failing_bind = None
     serve_plan = serve_plan or dashboard_token.ServePlan()   # no plan: the server of today (one tab, standalone)
     try:
         root, manifest, layerset = load_layer_project(args.path, args.layers)
@@ -4461,13 +4461,14 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         for role, peer in ((ports.ROLE_PAGE, None), (ports.ROLE_READ, approve_port), (ports.ROLE_APPROVE, read_port)):
             spec = mode[role]
             if spec:
-                failing = spec["port"]
+                failing, failing_bind = spec["port"], spec["bind"]
                 if ports.port_taken(spec["bind"], spec["port"]):
                     raise OSError(errno.EADDRINUSE, "Address already in use")
                 servers.append((role, make_server(board, spec["bind"], spec["port"], args.verbose, role=role, peer_port=peer,
                                                   allow_proxy_headers=mode["allow_proxy"] and role == ports.ROLE_APPROVE, proto_app=proto_app),
                                 spec["port"], spec["bind"]))
                 if role != ports.ROLE_READ:   # the read socket has no sign-in
+                    failing_bind = ports.loopback_companion(spec["bind"]) or spec["bind"]   # the companion listens on the loopback
                     companion = open_loopback_companion(servers[-1][1], spec["port"], lambda address: make_server(
                         board, address, spec["port"], args.verbose, role=role, peer_port=peer,
                         allow_proxy_headers=mode["allow_proxy"] and role == ports.ROLE_APPROVE, proto_app=proto_app))
@@ -4493,8 +4494,10 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                 return code
         wanted = "/".join(str(mode[role]["port"]) for role in (ports.ROLE_PAGE, ports.ROLE_READ, ports.ROLE_APPROVE) if mode[role])
         owner = dashboard_token.port_owner(failing) if failing else None
-        who = f"; port {failing} is held by {owner}" if owner else (f"; port {failing} is taken by another process" if failing else "")
-        return emit({"status": "BLOCKED", "reason": f"cannot listen ({oserrors.describe(error)}); ports {wanted} must be free{who}. "
+        where = f" on {failing_bind}:{failing}" if failing else ""   # which bind failed: an address that is not (any more) the machine's is not a busy port
+        taken = error.errno == errno.EADDRINUSE   # only a busy port is "taken by another process"
+        who = f"; port {failing} is held by {owner}" if owner else (f"; port {failing} is taken by another process" if failing and taken else "")
+        return emit({"status": "BLOCKED", "reason": f"cannot listen{where} ({oserrors.describe(error)}); ports {wanted} must be free{who}. "
                                                     f"Choose another: --read-bind ADDR for another address or --port N (single-port mode)."})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
         for server in [*beside.values(), *(item[1] for item in servers)]:

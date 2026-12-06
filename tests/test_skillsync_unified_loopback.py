@@ -12,8 +12,10 @@ import json
 import re
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -35,6 +37,44 @@ def addresses() -> list:
     return [item for item in found if item]
 
 
+SNAPSHOT_COMMANDS = (("ifconfig", "-a"), ("ip", "-o", "addr"), ("ipconfig",))   # the first the machine has
+SNAPSHOT_HIDDEN = re.compile(r"\b(ether|lladdr|link/ether|physical address)\b", re.I)   # hardware addresses are not needed to see an address go away
+
+
+def network_snapshot(limit: int = 3000) -> str:
+    """What this machine's network looked like when a test failed: `lan_address()`, whether the stand-in is reachable and the interface list
+    (no hardware addresses; the command is cut off after 5 s). A test that depends on a LAN address fails with it, so that the next failure
+    on a machine whose address comes and goes (a fresh CI VM) shows what the machine did."""
+    lines = [f"network at {time.strftime('%H:%M:%S')}: lan_address={lan_address()!r}, stand-in reachable={self_reachable(STAND_IN)}"]
+    for command in SNAPSHOT_COMMANDS:
+        try:
+            done = subprocess.run(list(command), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
+        except FileNotFoundError:
+            continue
+        except (OSError, subprocess.SubprocessError) as error:
+            lines.append(f"{' '.join(command)}: {type(error).__name__}")
+            break
+        lines.append(f"$ {' '.join(command)} (exit {done.returncode})")
+        lines.extend(line for line in done.stdout.splitlines() if not SNAPSHOT_HIDDEN.search(line))
+        break
+    return "\n".join(lines)[:limit]
+
+
+def stable_addresses(wait: float = 5.0, pause: float = 0.3) -> list:
+    """`addresses()` for one test, taken once: the same non-empty answer twice, `pause` apart, within `wait` seconds. Only the precondition of
+    the environment is retried (an address that comes and goes on a CI VM); what the product does with the address is never."""
+    deadline = time.monotonic() + wait
+    found = addresses()
+    while True:
+        time.sleep(pause)
+        again = addresses()
+        if found and again == found:
+            return found
+        found = again
+        if time.monotonic() >= deadline:
+            return found
+
+
 def free_on_both(address: str, offsets=(0,), skip=()) -> int:
     """A port of the test pool that (with `offsets`) is free on `address` and on 127.0.0.1."""
     for port in port_pool():
@@ -52,6 +92,34 @@ class CompanionRuleTests(unittest.TestCase):
             self.assertEqual(dashboard_ports.loopback_companion(bound), "127.0.0.1", bound)
 
 
+class EnvironmentHelperTests(unittest.TestCase):
+    """The helpers that make a failure of a LAN-address test readable and a short loss of the address harmless (they run without any address)."""
+
+    def test_the_snapshot_has_no_hardware_address_and_is_cut_off(self) -> None:
+        listing = "en0: flags=8863<UP>\n\tether aa:bb:cc:dd:ee:ff\n\tinet 192.0.2.7 netmask 0xffffff00\n" + "x" * 5000
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["ifconfig"], 0, stdout=listing, stderr="")):
+            text = network_snapshot(limit=400)
+        self.assertIn("inet 192.0.2.7", text)
+        self.assertNotIn("aa:bb:cc", text)
+        self.assertLessEqual(len(text), 400)
+
+    def test_a_listing_that_hangs_ends_the_snapshot_instead_of_the_test(self) -> None:
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(["ifconfig"], 5)) as run:
+            text = network_snapshot()
+        self.assertIn("TimeoutExpired", text)
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+
+    def test_an_address_that_comes_back_within_the_wait_is_used_and_one_that_flickers_is_not(self) -> None:
+        with mock.patch.object(sys.modules[__name__], "addresses", side_effect=[[], ["192.0.2.7"], ["192.0.2.7"]]):
+            self.assertEqual(stable_addresses(wait=5.0, pause=0.0), ["192.0.2.7"])
+        with mock.patch.object(sys.modules[__name__], "addresses", side_effect=[["192.0.2.7"], [], ["192.0.2.7"], ["192.0.2.7"]]):
+            self.assertEqual(stable_addresses(wait=5.0, pause=0.0), ["192.0.2.7"])
+
+    def test_no_address_for_the_whole_wait_is_an_empty_answer_not_an_endless_wait(self) -> None:
+        with mock.patch.object(sys.modules[__name__], "addresses", return_value=[]):
+            self.assertEqual(stable_addresses(wait=0.3, pause=0.05), [])
+
+
 @unittest.skipUnless(addresses(), "no address of this machine besides 127.0.0.1 can be bound and reached (no LAN, no 127.0.0.2)")
 class LanBindTests(UnifiedCase):
     ACCOUNTS = ((APPROVER, "approver", APPROVER_PASSWORD, APPROVER_ACCOUNT),)
@@ -62,6 +130,14 @@ class LanBindTests(UnifiedCase):
         server = self.serve(*listed, *extra, mode=mode, address=address, port=port)
         self.addCleanup(server.stop)
         return server
+
+    def machine_addresses(self) -> list:
+        """The addresses of this machine for this test (`stable_addresses`); none left fails with the snapshot of the network (not a skip)."""
+        found = stable_addresses()
+        if not found:
+            self.fail("no address of this machine besides 127.0.0.1 could be bound and reached now (it could when the tests were collected)\n"
+                      + network_snapshot())
+        return found
 
     @staticmethod
     def printed(text: str) -> list:
@@ -74,7 +150,7 @@ class LanBindTests(UnifiedCase):
 
     def test_the_page_answers_and_signs_in_on_both_addresses_and_consents_work_locally(self) -> None:
         self.spec_waits_for_go_plan()
-        for address in addresses():
+        for address in self.machine_addresses():
             for mode in MODES:
                 with self.subTest(address=address, mode=mode):
                     server = self.start(address, mode)
@@ -95,7 +171,7 @@ class LanBindTests(UnifiedCase):
                     self.assertTrue(bindable(server.port) and bindable(server.port, address), "both sockets are closed")
 
     def test_a_consent_the_prototype_origin_and_the_handover_work_on_the_loopback(self) -> None:
-        address = addresses()[0]
+        address = self.machine_addresses()[0]
         for mode in MODES:
             with self.subTest(mode=mode):
                 self.project = self.tmp / f"proj-{mode}"   # a fresh project: `GO plan` waits for each mode
@@ -123,7 +199,7 @@ class LanBindTests(UnifiedCase):
                 self.assertTrue(bindable(proto_port) and bindable(proto_port, address), "both sockets of the prototypes are closed")
 
     def test_a_login_link_is_issued_and_followed_on_the_loopback(self) -> None:
-        address = addresses()[0]
+        address = self.machine_addresses()[0]
         self.assertEqual(self.cli_with_stdin("-".join(("Komentuje", "Link", "778899")), "prototype", "user", "add", str(self.project),
                                              "link@example.com", "--roles", "commenter", "--password-stdin", *LAYER).returncode, 0)
         server = self.start(address, "page")
@@ -134,14 +210,15 @@ class LanBindTests(UnifiedCase):
         self.assertEqual(http_request("127.0.0.1", server.port, "GET", url[url.index("/_login/link"):]).status, 302)
 
     def test_dashboard_url_and_a_detached_start_name_an_address_that_listens_and_stop_closes_both(self) -> None:
-        address = addresses()[0]
+        address = self.machine_addresses()[0]
         port = free_on_both(address, (0, 2))
         # the machine config of the test: an attach takes no `--layer` (a flag of settings)
         write_transitional_config(Path(self.env["SKILLSYNC_CONFIG"]), ROOT / "library", legacy_key=False)
         subprocess.run(["git", "init", "-q"], cwd=str(self.project), check=True, env=self.env, timeout=30)   # a project: a second start attaches
         self.addCleanup(self.cli, "dashboard", "stop", str(self.project), "--force")
         started = self.cli("dashboard", "serve", str(self.project), "--read-bind", address, "--page-port", str(port), "--detach")
-        self.assertEqual(started.returncode, 0, started.stdout + started.stderr)
+        if started.returncode != 0:   # the snapshot of the network only when the start failed
+            self.fail(f"exit {started.returncode}: {started.stdout}{started.stderr}\n{network_snapshot()}")
         url = started.stdout.strip().splitlines()[-1]
         self.assertTrue(url.startswith(f"http://127.0.0.1:{port}/"), url)
         self.assertIn(f"http://{address}:{port}/", started.stderr)
@@ -165,7 +242,7 @@ class LanBindTests(UnifiedCase):
             self.assertTrue(bindable(port, host) and bindable(port + 2, host), host)
 
     def test_a_loopback_port_held_by_another_program_blocks_the_start(self) -> None:
-        address = addresses()[0]
+        address = self.machine_addresses()[0]
         port = free_on_both(address, (0, 2))
         other = hold(port)
         self.addCleanup(other.close)

@@ -5,6 +5,7 @@ two-socket mode of `--read-port/--approve-port` as before), the
 No test here listens on a real port: `make_server` is replaced, the sockets of the process tests are in `test_skillsync_dashboard_ports`."""
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -175,14 +176,14 @@ class ServeCommand(unittest.TestCase):
     def write_manifest(self, extra: str) -> None:
         self.manifest.write_text("skills: [dashboard]\n" + extra, encoding="utf-8")
 
-    def run_serve(self, stop_at=1, **kwargs):
-        """`serve_command` until the `stop_at`-th socket is made (that one raises "busy", so nothing is ever served)."""
+    def run_serve(self, stop_at=1, error=None, **kwargs):
+        """`serve_command` until the `stop_at`-th socket is made (that one raises `error`, by default "busy", so nothing is ever served)."""
         calls = []
 
         def fake(board, bind, port, verbose=False, role=ports.ROLE_BOTH, **rest):
             calls.append((role, bind, port))
             if len(calls) >= stop_at:
-                raise OSError(98, "busy")
+                raise error or OSError(errno.EADDRINUSE, "busy")
             return mock.MagicMock()
 
         out = io.StringIO()
@@ -280,6 +281,18 @@ class ServeCommand(unittest.TestCase):
         self.write_manifest("dashboard:\n  bind_all: true\n")   # not even read in the single-port mode
         calls, _ = self.run_serve(port=5164)
         self.assertEqual(calls, [("both", "127.0.0.1", 5164)])
+
+    def test_the_refusal_names_the_address_and_the_port_that_failed(self) -> None:
+        _, answer = self.run_serve()
+        self.assertIn("cannot listen on 0.0.0.0:5162 (", answer["reason"])
+
+    def test_an_address_that_is_not_the_machines_is_not_called_a_busy_port(self) -> None:
+        """EADDRNOTAVAIL (the address went away between the check and the bind) is not "taken by another process": the reason names the address."""
+        _, answer = self.run_serve(error=OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"))
+        self.assertEqual(answer["status"], "BLOCKED")
+        self.assertIn("cannot listen on 0.0.0.0:5162 (", answer["reason"])
+        self.assertNotIn("taken by another process", answer["reason"])
+        self.assertIn("--read-bind", answer["reason"])
 
     def test_a_busy_port_names_the_flags_and_the_owner_from_the_state_files(self) -> None:
         other = self.tmp / "other-project"
