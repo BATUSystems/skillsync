@@ -2593,6 +2593,10 @@
     "category": "posix-only"
    },
    {
+    "id": "test_skillsync_tgate_external.Unreadable.test_a_named_pipe_is_refused_without_hanging",
+    "category": "posix-only"
+   },
+   {
     "id": "test_skillsync_winacl.OtherSystemsTests.test_off_windows_is_owner_only_reads_the_mode",
     "category": "posix-only"
    },
