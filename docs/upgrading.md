@@ -32,6 +32,10 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.8.0 → 2.9.0
+
+Wynik `ui-verify` `a11y` jest ostrzejszy, bez zmiany schematu raportu: wspólny cień wskaźnika stanu i jego odpowiednika w stanie „off” daje FAIL zamiast PASS (z `measured.offShadow`), a zmiana wyglądu (widoczność, przezroczystość, kolor, tło albo cień) między zebraniem elementów a zrzutem daje UNVERIFIED `layout-shift` (kod 3) zamiast wyniku zależnego od momentu zmiany.
+
 ## Przejście 2.7.0 → 2.8.0
 
 Pozostałe zmiany tej wersji, w tym zmiany zachowania (m.in. wyniki `ui-verify` `a11y`), opisuje [CHANGELOG](../CHANGELOG.md).
