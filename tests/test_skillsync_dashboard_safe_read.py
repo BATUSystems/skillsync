@@ -19,6 +19,7 @@ from skillsync_workflow import dashboard, doc_open, status  # noqa: E402
 from skillsync_workflow.testing import test_gate  # noqa: E402
 import test_skillsync_dashboard_server as kit  # noqa: E402
 from layers_helpers import needs_os_symlinks  # noqa: E402
+import tmp_paths  # noqa: E402
 
 CANARY = 'CANARYOUTSIDE'
 OUTSIDE = f'# {CANARY}-TITLE\n\nStatus: in_progress\n\n## Progress\n\n- [ ] S1 {CANARY}-STEP\n'
@@ -135,7 +136,7 @@ class PlansAreReadThroughTheReader(Case):
     def test_the_plans_directory_swapped_for_a_link_shows_nothing_of_the_outside(self):
         elsewhere = self.tmp / 'elsewhere'
         elsewhere.mkdir()
-        (elsewhere / self.plan.name).write_text(OUTSIDE, encoding='utf-8')
+        tmp_paths.child(elsewhere, self.plan.name).write_text(OUTSIDE, encoding='utf-8')
         plans = self.root / 'docs' / 'plans'
         parked = self.root / 'docs' / 'plans.parked'
 

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 
 from skillsync_workflow import dashboard, dashboard_history, dashboard_http as srv, doc_open, status  # noqa: E402
 import test_skillsync_dashboard_server as kit  # noqa: E402
+import tmp_paths  # noqa: E402
 from test_skillsync_dashboard_safe_read import CANARY, LINKS, Case as Base  # noqa: E402
 
 RUN_DIR = kit.RUN
@@ -21,7 +22,7 @@ RUN_DIR = kit.RUN
 
 class Case(Base):
     def run_path(self, name):
-        return self.root / RUN_DIR / name
+        return tmp_paths.child(self.root / RUN_DIR, name)
 
     def everything(self, report):
         return json.dumps(report, default=str)
