@@ -34,6 +34,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- **Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
+  the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
+  that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
+  written.
 - For developers: `scripts/merge_modules.py` selects tests for changes of files that are not Python. A data file of the package (text
   catalogs, pattern tables, templates) selects the tests that import a module reading it and the tests that name it, and its quoted
   texts take part in the `literal` rule; installers, wrappers, workflows and library files select the tests that name them strictly. Before, a change

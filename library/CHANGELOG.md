@@ -21,6 +21,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Fixed
 
+- **Skill `dashboard`: Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
+  the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
+  that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
+  written.
 - **Skill `ui-verify` (`a11y`): the audit reported defects that the page does not have, and read contrast from visible text on pages
   with a Content-Security-Policy.** Tab: a page that redraws its targets during the walk gave `tab-unreachable` FAIL for targets that
   can be reached; the walk now repeats once, and a second change gives UNVERIFIED `dom-changed`. The walk starts at the beginning of
