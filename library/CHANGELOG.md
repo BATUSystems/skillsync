@@ -15,6 +15,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Prototype: the frame number in the Mobile view and a screen id outside the server pattern.** In a screen with several frames,
+  the Mobile view on the page keeps the number "Ramka N" for a frame without a caption (plain text above the phone, no bar);
+  the iframe of the view and the Desktop view are as before. `prototype ids --check` fails with the new field `invalidScreens`
+  for a screen whose `id` does not match the server pattern (for example `~`), `ids --fix` only warns, and `iterate` and
+  `restore` of another screen succeed with a warning and the same field. Accepted screens stay valid after `prototype migrate`
+  (the engine stylesheet is outside the screen hash). New E2E scenarios V-26 to V-28 (retry in one frame, Esc and focus,
+  a thread card of the third frame).
 - **Skill `feature` (spec), PL and EN:** a claim about the current behaviour of the code behind a criterion is confirmed with a counter or a test; a criterion that removes repeated checks is compared with the security section (DASH-C2 retro P1).
 - **Skills `workflow` (release) and `feature` (resources), PL and EN:** after a merge or rebase, compare changelog sections with the source branch; do not install or update skillsync tools and layers on a machine while a test run or measurement is going there.
 - **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).

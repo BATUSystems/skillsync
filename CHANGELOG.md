@@ -23,6 +23,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Prototype: the frame number in the Mobile view and a screen id outside the server pattern.** In a screen with several frames,
+  the Mobile view on the page keeps the number "Ramka N" for a frame without a caption (plain text above the phone, no bar);
+  the iframe of the view and the Desktop view are as before. `prototype ids --check` fails with the new field `invalidScreens`
+  for a screen whose `id` does not match the server pattern (for example `~`), `ids --fix` only warns, and `iterate` and
+  `restore` of another screen succeed with a warning and the same field. Accepted screens stay valid after `prototype migrate`
+  (the engine stylesheet is outside the screen hash). New E2E scenarios V-26 to V-28 (retry in one frame, Esc and focus,
+  a thread card of the third frame).
 - **A faster status of the dashboard.** One status request resolves the path of every plan, spec and run document once instead
   of twice (allowlist and links are still checked in every request; this adds nothing that is kept for the next one).
 - **Fewer git processes for the link check.** `status`, `route` and the session start hook ask one `git ls-files` per host directory

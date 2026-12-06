@@ -66,16 +66,16 @@ files:
   skills/milestone/references/tracker.md: 181a17ab66c057027214600f0dbf46ec7693cd3d850156fb8f1107e863aa0950
   skills/observed-e2e/SKILL.md: b9e0b9edd3aa138998a9f8eb40cbbb8a5bf948885f709f467805e6fd10468e17
   skills/pre-implement/SKILL.md: b7d56f0d519c70d80435c3cc771f5fc7d285e6c65826217bc751b5e946c4df3b
-  skills/prototype/SKILL.md: ff6cc13c302ea9389b9db5a0ed032830ae76bf0074976c4ffb2f7a518f6a44dc
+  skills/prototype/SKILL.md: 1c015858b20e7abba4dd9515ee84314b8684744e623d3edc4006e3c12b44be1f
   skills/prototype/assets/icons/ICONS.md: f2915fdb119ef8bad2359155d1a9204865ea52933da5ec69dd8c29c03b76ee10
   skills/prototype/assets/repo/README.md: 945298410c214beb54107b45cd7ffb75f086aef9d811573d5441436f69857bcc
   skills/prototype/references/comments-format.md: 05c54a556a56ea282fd1eed4714df1520bb2da10c4cf544658f06423a91bdf75
   skills/prototype/references/contract.md: 50bec59a15364b7ba7993729f1895cd5fecf34802102eeaa451824d909beac92
   skills/prototype/references/decisions.md: 0ac0af4145adaefcb89156a7088d6a80e9548ba72dc92daf84407357ccc37ece
-  skills/prototype/references/screen-patterns.md: b81853e573b893c8ea51e905b3d143c7f176c8816b4ead53b725aa1a2cdcaa1a
+  skills/prototype/references/screen-patterns.md: b3dceedc074827ee0e099eccdc0e26f042f867ab790e59651a71128de7e12bf0
   skills/prototype/references/style.md: 39706f7d4447db70319f0ccf1d3007c133ba4bf7e9fbd453a6b897f9baffa423
   skills/prototype/references/theme-check.md: e760f081b868b1d5f971d764e23fa46d93d9c4d88370dd340e052990159514d6
-  skills/skillsync/SKILL.md: 770d5355920de4dc7a6971e5b0f3a615b34641ac6e430a4df0d928f29309b36c
+  skills/skillsync/SKILL.md: b2a8e3c4224ac1b4a678de38d1b744b3c045e0dcc06f9d7490f985b9b8a57cd8
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
   skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654

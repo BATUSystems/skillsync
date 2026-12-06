@@ -41,7 +41,7 @@ go into `notes`.
 
 A screen with several frames (e.g. a view and the same place with an expanded menu): each frame is preceded by a caption `<p class="frame-caption">description</p>`,
 and the engine numbers it itself („Ramka 2 — rozwinięte menu kontekstowe”, Frame 2 — expanded context menu); a frame without a caption in such a screen gets a number on the top
-edge, and there is a gap between frames. In notes and comments refer to the frame number, because that is what is visible on the page.
+edge (in the Mobile view just the text „Ramka N” above the phone), and there is a gap between frames. In notes and comments refer to the frame number, because that is what is visible on the page.
 
 ```html
 <p class="frame-caption">Grid: rooms, menu collapsed</p>
