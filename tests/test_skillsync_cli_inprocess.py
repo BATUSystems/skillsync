@@ -9,16 +9,19 @@ Two calls in one process give the same answer as two subprocesses.
 Added commands (`CAPTURED_COMMANDS`): two calls here and one subprocess give the same answer; output written to the descriptors is in the result,
 a lone surrogate on a strict stdout fails alike, caches of `dashboard` see a changed file, memories of once-per-process warnings start empty.
 Transport (`tracker_transport`): its patches are gone after every call, and both modes refuse and note a connection outside the loopback.
-Pilot modules: every name of their `SUBPROCESS_ONLY` exists, and without the switch its calls go through the wrapper, the others stay here."""
+Pilot modules: every name of their `SUBPROCESS_ONLY` exists, and without the switch its calls go through the wrapper, the others stay here.
+The tracker stub module: the same for its `SUBPROCESS_ONLY` (with the transport script in front of the wrapper) and for its `fifo` kind."""
 import faulthandler
 import http.client
 import importlib
 import inspect
+import io
 import json
 import os
 import re
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -883,6 +886,103 @@ class PilotSubprocessOnly(unittest.TestCase):
 
     def test_limits_config(self):
         self.check('test_skillsync_limits_config', 'resources', 'CommandLine.test_json_has_the_new_fields')
+
+
+@unittest.skipUnless(tracker_transport.IN_PROCESS_POSSIBLE, 'a Python without ssl runs the whole tracker stub module in subprocesses')
+class TrackerStubModes(unittest.TestCase):
+    """`SUBPROCESS_ONLY` of the tracker stub module, with the transport script and `run_cli` observed."""
+
+    MODULE = 'test_skillsync_milestone_tracker_stub'
+    IN_PROCESS_CASE = ('Requests', 'test_a_context_path_of_jira_is_kept')
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop(SUBPROCESS_SWITCH, None)
+        self.module = importlib.import_module(self.MODULE)
+
+    def observe(self, action, mark=lambda cwd: None):
+        """`[(mode, stdout of the child is strict, mark(cwd))]` of every CLI call made by `action()`."""
+        real_run, real_inside, calls = subprocess.run, cli_inprocess.run_cli, []
+        start = [sys.executable, tracker_transport.SCRIPT, str(cli_inprocess.WRAPPER)]
+
+        def spy(args, *a, **kw):
+            if list(args[:3]) == start:
+                calls.append(('child', kw['env']['PYTHONIOENCODING'] == 'utf-8:strict', mark(kw['cwd'])))
+            return real_run(args, *a, **kw)
+
+        def inside(argv, **kw):
+            calls.append(('here', kw['stdout_errors'] == 'strict', mark(kw['cwd'])))
+            return real_inside(argv, **kw)
+
+        with mock.patch.object(subprocess, 'run', spy), mock.patch.object(cli_inprocess, 'run_cli', inside):
+            action()
+        return calls
+
+    def run_case(self, class_name, method, mark=lambda cwd: None):
+        result = unittest.TestResult()
+        case = getattr(self.module, class_name)(method)
+        with mock.patch.object(sys, 'stderr', io.StringIO()):   # one case of the module prints notes
+            calls = self.observe(lambda: unittest.TestSuite([case]).run(result), mark)
+        self.assertEqual((result.testsRun, result.errors, result.failures, result.skipped), (1, [], [], []))
+        return calls
+
+    def methods(self, class_name):
+        return unittest.defaultTestLoader.getTestCaseNames(getattr(self.module, class_name))
+
+    def test_the_list_names_the_cases_that_need_a_process(self):
+        self.assertEqual(sorted(self.module.SUBPROCESS_ONLY), [
+            'Boundaries.test_planted_adapters_and_layer_descriptors_are_not_executed',
+            'Requests.test_run_sends_one_get_per_ticket_to_the_fixed_endpoint_with_its_own_credential_only',
+            'Requests.test_text_output_of_a_run_and_exit_code_two_when_one_ticket_fails',
+            'Secrets'])
+        for name in (*self.module.SUBPROCESS_ONLY, '.'.join(self.IN_PROCESS_CASE)):
+            class_name, _, method = name.partition('.')
+            self.assertTrue(issubclass(getattr(self.module, class_name), self.module.Case), name)
+            self.assertTrue(self.methods(class_name), name)
+            if method:
+                self.assertIn(method, self.methods(class_name))
+
+    def test_the_single_cases_of_the_list_run_as_subprocesses(self):
+        for name in self.module.SUBPROCESS_ONLY:
+            if '.' in name:
+                with self.subTest(name):
+                    calls = self.run_case(*name.split('.'))
+                    self.assertEqual({call[:2] for call in calls}, {('child', True)})
+
+    def test_every_case_of_a_listed_class_runs_as_a_subprocess(self):
+        # one real case of the class; for every case (they are slow) one call through the helper of the case
+        calls = self.run_case('Secrets', 'test_a_token_with_a_space_around_it_echoed_without_it_is_masked')
+        self.assertEqual({call[:2] for call in calls}, {('child', True)})
+        methods = self.methods('Secrets')
+        self.assertGreater(len(methods), 1)
+        for method in methods:
+            with self.subTest(method):
+                case = self.module.Secrets(method)
+                case.setUp()
+                try:
+                    calls = self.observe(lambda: case.skillsync('milestone', 'tracker', str(case.demo)))
+                finally:
+                    case.doCleanups()
+                self.assertEqual(calls, [('child', True, None)])
+
+    def test_a_case_outside_the_list_stays_in_this_process(self):
+        self.assertNotIn('.'.join(self.IN_PROCESS_CASE), self.module.SUBPROCESS_ONLY)
+        self.assertNotIn(self.IN_PROCESS_CASE[0], self.module.SUBPROCESS_ONLY)
+        calls = self.run_case(*self.IN_PROCESS_CASE)
+        self.assertEqual({call[:2] for call in calls}, {('here', True)})
+
+    def test_only_the_fifo_kind_of_the_hostile_cache_runs_as_a_subprocess(self):
+        def is_fifo(cwd):
+            try:
+                return stat.S_ISFIFO(os.lstat(Path(cwd) / 'demo' / '.skillsync' / 'milestone-tracker.json').st_mode)
+            except OSError:
+                return False
+
+        calls = self.run_case('HostileCache', 'test_a_cache_that_is_no_plain_readable_file_is_refused_and_left_alone', is_fifo)
+        expected = {('here', True, False)} | ({('child', True, True)} if hasattr(os, 'mkfifo') else set())
+        self.assertEqual(set(calls), expected)
 
 
 if __name__ == '__main__':
