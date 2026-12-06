@@ -57,6 +57,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   through the shared tracker transport instead of starting an interpreter for most calls. The smoke tests stay in subprocesses: the secrets class, the
   planted code, the whole request path, the exit code of the text output, and the FIFO case of the hostile cache. The variable
   `SKILLSYNC_TEST_CLI_SUBPROCESS=1` sends every call to a subprocess. The product code is unchanged.
+- For developers: `tests/runtime-map.json` is recorded again on the 2.8.0 candidate (Linux, macOS, Windows): 461 entries, none
+  stale against the checkout, including the helpers `tests/cli_inprocess.py` and `tests/tracker_transport.py`. Outside the map stay
+  `install_sh` (it skips itself on Windows) and five modules whose tests need a tool missing on a recording machine (`prototype_e2e`,
+  `milestone_page_e2e`, `install_ps1`, `completion_generate`, `packaging`); they are not narrowed. The product is unchanged.
 
 ### Fixed
 
