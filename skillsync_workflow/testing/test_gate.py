@@ -18,6 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .. import oserrors
 from ..plan_phases import parse_test_steps
 from ..protocol_tokens import RUN_LINE
 from . import test_events as events
@@ -153,7 +154,7 @@ def validate_plan_file(value, run_id):
             raise ValueError(f'--plan: {path.name} is larger than {MAX_PLAN_BYTES} bytes')
         text = path.read_text(encoding='utf-8', errors='replace')
     except OSError as error:
-        raise ValueError(f'--plan: {path.name} cannot be read: {error.strerror or error}') from None
+        raise ValueError(f'--plan: {path.name} cannot be read: {oserrors.describe(error)}') from None
     if run_of_plan(text) != run_id:
         raise ValueError(f'--plan: {path.name} does not name run {run_id} in its run line')
     return path, text
