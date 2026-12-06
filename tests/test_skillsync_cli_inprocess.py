@@ -326,6 +326,14 @@ class Modes(unittest.TestCase):
                     skillsync_cli(argv)
                 self.assertEqual((inside.call_count, child_run.call_count), (0, 0), (switch, flag))
 
+    def test_a_direct_run_cli_read_of_the_trackers_without_a_transport_is_refused(self):
+        import skillsync_workflow.cli as cli
+        for flag in ('--run', '--ru', '--r'):
+            for replace_env in (False, True):
+                with mock.patch.object(cli, 'main') as main, self.assertRaises(ValueError, msg=(flag, replace_env)):
+                    run_cli(['milestone', 'tracker', '.', flag], env={'GH_TOKEN': 'stub' + 'direct'}, replace_env=replace_env)
+                self.assertEqual(main.call_count, 0, (flag, replace_env))
+
     def test_a_read_of_the_trackers_with_a_transport_or_without_run_is_accepted(self):
         transport = tracker_transport.Transport(1, 'log')
         with mock.patch.object(tracker_transport, 'IN_PROCESS_POSSIBLE', True):
@@ -964,7 +972,8 @@ class TrackerStubModes(unittest.TestCase):
                 try:
                     calls = self.observe(lambda: case.skillsync('milestone', 'tracker', str(case.demo)))
                 finally:
-                    case.doCleanups()
+                    cleaned = case.doCleanups()   # outside `run()` an error of a cleanup is only in this answer
+                self.assertTrue(cleaned, 'a cleanup of the case failed')
                 self.assertEqual(calls, [('child', True, None)])
 
     def test_a_case_outside_the_list_stays_in_this_process(self):

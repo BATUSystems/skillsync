@@ -15,7 +15,8 @@ Two functions, both return a `subprocess.CompletedProcess` with `args == ['skill
   the real network with the credentials of the environment), also when the switch would send it to a subprocess. A new entry needs a row in the
   parity test of `tests/test_skillsync_cli_inprocess.py` and a review of the module state its modules keep between calls.
 - `run_cli(argv, cwd=, env=, input=, replace_env=False, like_child=False, stdout_errors='backslashreplace', transport=None)`: the in-process runner
-  without the list. Here `env` is added to `os.environ` (`replace_env=True`: it is the whole environment, used as given).
+  without the list. Here `env` is added to `os.environ` (`replace_env=True`: it is the whole environment, used as given). It has the one refusal
+  of its own: `milestone tracker --run` without a `transport` is a `ValueError` here too.
 
 `like_child=True` (`skillsync_cli` sets it for `CAPTURED_COMMANDS`, the commands beyond the pilot):
 - the descriptors 1 and 2 of the process go to files for the call; what was written there directly (a child process that does not capture, `os.write`,
@@ -166,10 +167,18 @@ def _new_once_per_process_memories():
             memory.update(saved.get(key, ()))
 
 
+def _refuse_a_read_without_a_transport(argv, transport):
+    """`milestone tracker` with `--run`, also abbreviated as `argparse` accepts it (`--r`, `--ru`), never runs here over the real network."""
+    reads = argv[:2] == ['milestone', 'tracker'] and any(len(item) > 2 and '--run'.startswith(item) for item in argv[2:])
+    if reads and transport is None:
+        raise ValueError('`milestone tracker --run` needs a test transport (transport=) or skillsync_cli(subprocess_only=True)')
+
+
 def run_cli(argv, cwd=None, env=None, input=None, replace_env=False, like_child=False, stdout_errors='backslashreplace', transport=None):
     """Runs `skillsync <argv...>` in this process; see the module docstring for what is isolated and what is not."""
     from skillsync_workflow import cli
     argv = [str(item) for item in argv]
+    _refuse_a_read_without_a_transport(argv, transport)
     saved_cwd, saved_env, saved_argv, saved_path = os.getcwd(), dict(os.environ), list(sys.argv), list(sys.path)
     saved_streams = (sys.stdin, sys.stdout, sys.stderr)
     stdin = _stdin((input or '').encode('utf-8'))
@@ -240,11 +249,6 @@ def _listed(argv):
     return next((entry for entry in IN_PROCESS_COMMANDS if tuple(argv[:len(entry)]) == entry), None)
 
 
-def _reads_trackers(argv):
-    """`milestone tracker` with `--run`, also abbreviated as `argparse` accepts it (`--r`, `--ru`)."""
-    return argv[:2] == ['milestone', 'tracker'] and any(len(item) > 2 and '--run'.startswith(item) for item in argv[2:])
-
-
 def skillsync_cli(argv, cwd=None, env=None, input=None, timeout=HANG_LIMIT_S, subprocess_only=False, stdout_errors='backslashreplace',
                   transport=None):
     """`skillsync <argv...>` in this process or, when asked, through the wrapper; see the module docstring."""
@@ -252,8 +256,8 @@ def skillsync_cli(argv, cwd=None, env=None, input=None, timeout=HANG_LIMIT_S, su
     full_env = {key: str(value) for key, value in (os.environ if env is None else env).items()}
     full_env.update(CHILD_SETTINGS)
     full_env['PYTHONIOENCODING'] = f'utf-8:{stdout_errors}'
-    if not subprocess_only and transport is None and _reads_trackers(argv):   # before the switch: the same refusal in both runs of a suite
-        raise ValueError('`milestone tracker --run` needs a test transport (transport=) or subprocess_only=True')
+    if not subprocess_only:   # before the switch: the same refusal in both runs of a suite
+        _refuse_a_read_without_a_transport(argv, transport)
     in_child = subprocess_only or os.environ.get(SUBPROCESS_SWITCH) == '1'
     if in_child or (transport is not None and not tracker_transport.IN_PROCESS_POSSIBLE):
         front = []

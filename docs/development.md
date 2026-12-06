@@ -102,7 +102,8 @@ jest przywracany po każdym wywołaniu, także po wyjątku.
 - **Transport testowy** (`tests/tracker_transport.py`) podmienia w `http.client` tylko otwarcie gniazda, na atrapę w pętli zwrotnej;
   zapisuje schemat, host i timeout, a inne połączenia i rozwiązywanie nazw odrzuca. Argument `transport=` działa w procesie jako
   menedżer kontekstu na czas jednego wywołania, w podprocesie przez skrypt przed `skillsync`. `milestone tracker --run` bez `transport=`
-  daje `ValueError` w każdym trybie, bo bez atrapy poszedłby prawdziwą siecią z poświadczeniami ze środowiska. Bez `ssl` w interpreterze
+  daje `ValueError` w `run_cli` i w `skillsync_cli` (także przy przełączniku; przechodzi tylko jawne `subprocess_only=True`), bo bez
+  atrapy poszedłby prawdziwą siecią z poświadczeniami ze środowiska. Bez `ssl` w interpreterze
   transport nie działa w procesie, więc `skillsync_cli` wysyła każde wywołanie z transportem do podprocesu; cały moduł
   `test_skillsync_milestone_tracker_stub.py` idzie wtedy podprocesami.
 - **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) zostaje test, który
