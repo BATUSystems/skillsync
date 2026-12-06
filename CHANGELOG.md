@@ -12,6 +12,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-07
+
+### Breaking
+
+- None.
+
 ### Added
 
 - **Skill `ui-verify` (`a11y`): new report codes.** `state-indicator-elsewhere` (UNVERIFIED, can be confirmed by hand): a state
@@ -23,6 +29,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Layers `core` and `core-en` 2.8.0 need generator 2.8.0** (`core_min: 2.8.0`).
 - **Prototype: the frame number in the Mobile view and a screen id outside the server pattern.** In a screen with several frames,
   the Mobile view on the page keeps the number "Ramka N" for a frame without a caption (plain text above the phone, no bar);
   the iframe of the view and the Desktop view are as before. `prototype ids --check` fails with the new field `invalidScreens`
