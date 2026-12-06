@@ -131,7 +131,7 @@ jobs:
           git config --global user.name "ci"
           git config --global user.email "ci@example.invalid"
       - name: Syntax (py_compile)
-        run: $PY -m py_compile skillsync skillsync_workflow/*.py
+        run: $PY -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
       - name: Syntax (skillsync-ctl)
         if: runner.os != 'Windows'
         run: for script in skillsync-ctl scripts/smoke.sh; do bash -n "$script"; done
