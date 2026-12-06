@@ -1608,7 +1608,10 @@
       redrawNext();
       const d = st.data;
       if (!d) return;
+      // what `tick()` compares with is taken before the drawing: a threshold passed while it runs is seen by the next tick
       st.clockSig = clockSig(d);
+      const agentsDrawn = skipping ? agentsSig(d) : null;
+      if (skipping) st.waitOpen = (d.waiting || []).filter((w) => !waitDone(d, w)).length;
       dropStaleDialogs(d);
       renderAccount(d);
       renderPrototypesTab(d);   // before the banner and the acts: it may close a frame, and their consent buttons depend on that
@@ -1756,6 +1759,7 @@
       renderSidePlans(d);
       renderActs(d);
       renderAgents(d);
+      if (skipping) st.agentsSig = agentsDrawn;
       renderStaleWarn(d);
       renderPhases(d);
       renderFeed(d);
@@ -3216,6 +3220,8 @@
       st.silenceShown = quiet > 0;
       const items = (d.waiting || []).filter((w) => !waitDone(d, w)).concat(quiet ? [{ what: tr("ui.silence.what", { n: quiet }), short: tr("ui.silence.short", { n: quiet }), source: "silence", since: null,
         action: tr("ui.silence.action"), link: null }] : []);
+      // only the item made here from `d.silence` follows the clock; one that came in `d.waiting` keeps its words
+      const silenceTitle = (el, w) => ((d.waiting || []).includes(w) ? el : clocked(el, () => tr("ui.silence.title", { what: tr("ui.silence.short", { n: silenceMinutes(d) }) })));
       const n = st.notice;
       const note = n ? h("div", { class: "wait-item" + (n.ok ? " is-ok" : " is-err") },
         icon(n.ok ? "i-check" : "i-bell"),
@@ -3260,8 +3266,7 @@
         return h("div", { class: "wait-item" },
           icon("i-bell"),
           h("div", { class: "wait-txt" },
-            silence ? clocked(h("strong", null, tr("ui.silence.title", { what: typeof w.short === "string" ? w.short : String(w.what).replace(/^(?:brak raportu|no report) /, "") })),
-                () => tr("ui.silence.title", { what: tr("ui.silence.short", { n: silenceMinutes(d) }) }))
+            silence ? silenceTitle(h("strong", null, tr("ui.silence.title", { what: typeof w.short === "string" ? w.short : String(w.what).replace(/^(?:brak raportu|no report) /, "") })), w)
               : h("strong", null, w.source === "writing" ? tr("ui.wait.headWorking", { since }) : tr("ui.wait.headWaiting", { who: whoText(w) || tr("ui.wait.sessionWaiting"), since }), inl("", w.what, w.whatHtml)),
             given ? h("span", null, action) : inl("", action, w.actionHtml),
             open ? consentNotes(w.approve, button) : consentDetail(button, act && act.word),
@@ -4090,9 +4095,11 @@
       if (ui.elapsed && d.run && d.run.startIso) setText(ui.elapsed, fmtDur(now() - Date.parse(d.run.startIso)));
       if (ui.ago) setText(ui.ago, fmtAgo(ui.ago.getAttribute("data-iso")));
       const open = (d.waiting || []).filter((w) => !waitDone(d, w)).length;
-      if (open !== st.waitOpen) { st.waitOpen = open; render(); return; } // zgoda „zestarzała się” bez nowych danych z serwera
-      if (agentsSig(d) !== st.agentsSig) { render(); return; }
-      if (skipping && clockSig(d) !== st.clockSig) { render(); return; }   // a host without the option draws at every update
+      // a drawing for a threshold of the clock shows the same data: the next update that says the same is still skipped
+      const redraw = () => { const drawn = st.drawn; render(); st.drawn = drawn; };
+      if (open !== st.waitOpen) { st.waitOpen = open; redraw(); return; } // zgoda „zestarzała się” bez nowych danych z serwera
+      if (agentsSig(d) !== st.agentsSig) { redraw(); return; }
+      if (skipping && clockSig(d) !== st.clockSig) { redraw(); return; }   // a host without the option draws at every update
       updateAgentBars(d);   // N16: a run went stale or overran its ETA with the clock only
       updateEtaCountdowns(d);   // ETA: odliczanie w miejscu (bez render(), fokus zostaje)
       const quiet = silenceMinutes(d);
@@ -4124,11 +4131,7 @@
         }
         if (setLanguage(json)) relabel();   // `lang`/`texts` of the status (absent = Polish): the skeleton texts follow the language
         render();
-        if (sig !== null) {
-          st.drawn = sig;
-          // what `tick()` compares with, as it is drawn now: the tick of a skipped update must find nothing to redo
-          st.waitOpen = (json.waiting || []).filter((w) => !waitDone(json, w)).length;
-        }
+        if (sig !== null) st.drawn = sig;
         if (st.view === "docs" && st.doc) loadDoc(st.doc, true);
       },
       setDescriptions(map) { st.desc = map && typeof map === "object" ? map : {}; if (st.data) render(); },

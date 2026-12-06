@@ -397,8 +397,8 @@ CLOCK = r"""
   const nodes = (root) => { const all = []; const walk = (n) => n.childNodes.forEach((c) => { all.push(c); walk(c); }); walk(root); return all; };
   const kept = (before, root) => { const now = new Set(nodes(root)); const after = nodes(root); const was = new Set(before);
     return { gone: before.filter((n) => !now.has(n)).length, added: after.filter((n) => !was.has(n)).length }; };
-  // the page as text: tags, attributes and words (`data-minute` is the memory of `tick()`, not something the page shows)
-  const ser = (n) => (n.nodeType === 3 ? n.data : '<' + n.localName + [...n.attrs].filter(([k]) => k !== 'data-minute').map(([k, v]) => ` ${k}=${v}`).sort().join('') + '>' + n.childNodes.map(ser).join('') + '</>');
+  // the page as text: tags, attributes and words (`data-minute` and `data-w` are memory of `tick()` and of the animation; the page shows the width)
+  const ser = (n) => (n.nodeType === 3 ? n.data : '<' + n.localName + [...n.attrs].filter(([k]) => k !== 'data-minute' && k !== 'data-w').map(([k, v]) => ` ${k}=${v}`).sort().join('') + (n.style && n.style.width ? ` width=${n.style.width}` : '') + '>' + n.childNodes.map(ser).join('') + '</>');
   const differs = (a, b) => { const x = ser(a), y = ser(b); if (x === y) return null; let i = 0; while (x[i] === y[i]) i++; return [x.slice(Math.max(0, i - 120), i + 80), y.slice(Math.max(0, i - 120), i + 80)]; };
   // writes inside a live region, also writes of the same text
   const live = (n) => { for (let x = n; x; x = x.parentNode) if (x.attrs && ((x.attrs.has('aria-live') && x.attrs.get('aria-live') !== 'off') || ['status', 'alert'].includes(x.attrs.get('role')))) return x; return null; };
@@ -448,14 +448,19 @@ CLOCK = r"""
     writes = [];
     m.board.update(Object.assign(again(input.working, 9), { version: 99, worktrees: wt(3) }));
     m.board.tick();
-    out.still = { nodes: kept(before.filter((n) => !q(m, '#foot').contains(n)), m.root).gone, writes };
+    const still = kept(before, m.root);
+    m.board.setLive('live');
+    writes = [];
+    m.board.setLive('live');
+    out.still = { nodes: still, writes };
     writes = null;
     m.board.destroy();
   }
   // thresholds of the clock that change how the page is built: seen at the next tick, and equal to a page drawn from nothing
   out.thresholds = {};
-  for (const [name, key, from, to, selector] of [['quietStage', 'quiet', 34 * 60, 36 * 60, '.stage.is-quiet'], ['silence', 'quiet', 34 * 60, 36 * 60, '#attentionItems .wait-item'],
-    ['staleAgent', 'working', 44 * 60, 46 * 60, '.agent-row.is-stale'], ['etaOver', 'working', 0, 5 * 60, '.eta-line.is-over']]) {
+  for (const [name, key, from, to, selector] of [['quietStage', 'quiet', 34 * 60, 36 * 60, '.stage.is-quiet'], ['silence', 'noStage', 34 * 60, 36 * 60, '#attentionItems .wait-item'],
+    ['staleAgent', 'noStageWorking', 44 * 60, 46 * 60, '.agent-row.is-stale'], ['etaOver', 'working', 0, 5 * 60, '.eta-line.is-over'],
+    ['oldConsent', 'consent', 9 * 60, 11 * 60, '#attentionItems .wait-item']]) {
     const data = input[key];
     clock = base + from * 1000;
     const m = open(data);
@@ -467,7 +472,11 @@ CLOCK = r"""
     m.board.tick();
     const fresh = open(data);
     fresh.board.tick();
-    out.thresholds[name] = { was, now: count(), expected: fresh.root.querySelectorAll(selector).length };
+    const now = count();
+    const drawn = nodes(m.root);
+    m.board.update(again(data, 2));   // the same data after the threshold: nothing is drawn a second time
+    m.board.tick();
+    out.thresholds[name] = { was, now, expected: fresh.root.querySelectorAll(selector).length, again: kept(drawn, m.root) };
     fresh.board.destroy();
     m.board.destroy();
   }
@@ -513,13 +522,27 @@ class ClockWithoutRedraw(unittest.TestCase):
         working = clock_data()
         quiet = clone(working)
         quiet["agents"] = None
-        cls.out = run_node(HEAD + CLOCK, {"working": working, "quiet": quiet, "now0": working["generatedAt"], "now": ms(working["generatedAt"]), "fixtures": {}})
+        no_stage_working = clone(working)
+        for act in no_stage_working["acts"]:
+            for stage in act.get("stages") or []:
+                if stage.get("state") == "active":
+                    stage["state"] = "done"
+        no_stage = clone(no_stage_working)
+        no_stage["agents"] = None
+        no_stage_working.pop("silence")
+        consent = clone(no_stage)
+        consent.pop("silence")
+        consent["waiting"] = [{"what": "CP", "approve": "cp"}]
+        consent["approvals"] = {"actions": [{"kind": "cp", "state": "after", "given": {"at": consent["generatedAt"]}}]}
+        working["agents"]["running"][0]["etaIso"] = datetime.fromtimestamp(ms(working["generatedAt"]) / 1000 + 3000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        thresholds = {"noStage": no_stage, "noStageWorking": no_stage_working, "consent": consent}
+        cls.out = run_node(HEAD + CLOCK, {**thresholds, "working": working, "quiet": quiet, "now0": working["generatedAt"], "now": ms(working["generatedAt"]), "fixtures": {}})
         if "fatal" in cls.out:
             raise AssertionError(cls.out["fatal"])
 
     def test_the_request_and_other_tabs_write_nothing(self):
         self.assertEqual(self.out["violations"], [])
-        self.assertEqual(self.out["still"], {"nodes": 0, "writes": []})
+        self.assertEqual(self.out["still"], {"nodes": {"gone": 0, "added": 0}, "writes": []})
 
     def test_the_minutes_keep_the_nodes_and_say_what_a_new_page_says(self):
         for name in ("working", "quiet"):
@@ -547,8 +570,9 @@ class ClockWithoutRedraw(unittest.TestCase):
     def test_a_threshold_of_the_clock_is_seen_at_the_next_tick(self):
         for name, seen in self.out["thresholds"].items():
             with self.subTest(name=name):
-                self.assertGreater(seen["now"], seen["was"], "control: the threshold adds what was not there")
+                self.assertNotEqual(seen["now"], seen["was"], "control: the threshold changes what is there")
                 self.assertEqual(seen["now"], seen["expected"])
+                self.assertEqual(seen["again"], {"gone": 0, "added": 0})
 
     def test_without_the_option_the_tick_writes_no_new_text(self):
         self.assertEqual(self.out["otherHost"], {"same": True, "there": True})
