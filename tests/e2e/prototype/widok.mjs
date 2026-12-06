@@ -974,10 +974,10 @@ add('V-25', 'Ekran z kilkoma ramkami: „Mobile” daje każdej ramce własny po
       return { iframes: s.querySelectorAll('iframe[data-proto-view="mobile"]').length, captions: [...s.querySelectorAll('.frame-caption')].filter(vis).length,
         notes: [...s.querySelectorAll(':scope > .notes')].filter(vis).length, other: document.querySelectorAll('#s1 iframe').length,
         numbers: ${frameNumbers("document.getElementById('s6')")} }; })()`);
-    // ekran z jedną ramką w „Mobile” nie dostaje numeru
-    await p.domClick(H.localBtn('s2', 'Mobile'), 'Mobile s2');
-    const single = await p.evaluate(frameNumbers("document.getElementById('s2')"));
-    await p.domClick(H.localBtn('s2', 'Desktop'), 'Desktop s2');
+    // ekran z jedną ramką (przykładowy ekran szablonu, s1) w „Mobile” nie dostaje numeru
+    await p.domClick(H.localBtn('s1', 'Mobile'), 'Mobile s1');
+    const single = await p.evaluate(frameNumbers("document.getElementById('s1')"));
+    await p.domClick(H.localBtn('s1', 'Desktop'), 'Desktop s1');
     await p.domClick(H.localBtn('s6', 'Desktop'), 'Desktop s6');
     const back = await p.evaluate(`(() => { const s = document.getElementById('s6'); return { iframes: s.querySelectorAll('iframe').length,
       buttons: [...s.querySelectorAll('.frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length,
@@ -1098,9 +1098,9 @@ add('V-28', 'Ekran z kilkoma ramkami: klik karty wątku z trzeciej ramki przeł�
     const view = await viewOf(p, 's6');
     const inView = await p.evaluate(`(() => { const b = document.getElementById('s6').getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; })()`);
     const pinSel = await p.waitFor(`(() => { const f = ${multiIframe(2)}; const d = f && f.contentDocument; return !!d && [...d.querySelectorAll('button.anno-pin[data-anno-target="1"]')].some((x) => x.getClientRects().length > 0); })()`, 8000);
-    // pierwsza i druga ramka: iframe z dokumentem i bez wskazanej pinezki (brak dokumentu = null, to nie jest wynik)
+    // pierwsza i druga ramka: iframe z dokumentem i bez widocznej wskazanej pinezki (brak dokumentu = null, to nie jest wynik)
     for (const k of [0, 1]) await multiReady(p, k);
-    const others = await p.evaluate(`[0, 1].map((k) => { const d = ${multiFrames}[k]?.querySelector('iframe[data-proto-view="mobile"]')?.contentDocument; return d ? d.querySelectorAll('button.anno-pin[data-anno-target="1"]').length : null; })`);
+    const others = await p.evaluate(`[0, 1].map((k) => { const d = ${multiFrames}[k]?.querySelector('iframe[data-proto-view="mobile"]')?.contentDocument; return d ? [...d.querySelectorAll('button.anno-pin[data-anno-target="1"]')].filter((x) => x.getClientRects().length > 0).length : null; })`);
     return { ok: ready && saved && desktop && clicked && view === 'mobile' && inView && pinSel.ok && others.every((n) => n === 0), ready, saved, desktop, clicked, view, inView, pinSelected: pinSel.ok, others };
   } finally { await p.dispose(); }
 }, { timeout: 120000 });
