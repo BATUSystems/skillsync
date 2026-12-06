@@ -44,7 +44,7 @@ Not isolated: the package keeps module state in some places, reviewed for the co
   shortened); `_TOUCHED` is cleared by every call that reads them;
 - `dashboard_history`: `_cache`, and `_changes` with a time to live, are used by the server and by a change of the status of a plan; none of the
   listed commands does either;
-- `runs._WARNED_OWNERS`, `winacl._warned`: the memories of `ONCE_PER_PROCESS`, see `like_child`;
+- `runs._WARNED_OWNERS`, `security.winacl._warned`: the memories of `ONCE_PER_PROCESS`, see `like_child`;
 - the rest are caches of pure values (`lru_cache` of `common`, `i18n`, `status`, `dashboard`), registries of locks and a context stack that unwinds
   itself. `cli.py` itself keeps state of `link`/`push` (`_WARNED_NO_SYMLINK` warns once per process, `_composed_lock`...), so check it before
   another command runs here.
@@ -76,7 +76,7 @@ PILOT_COMMANDS = (('leakcheck',), ('attribution',), ('resources',), ('leakguard'
 CAPTURED_COMMANDS = (('milestone', 'tracker'), ('milestone', 'list'), ('milestone', 'show'), ('milestone', 'graph'), ('milestone', 'check'),
                      ('status',), ('dashboard', 'show'))
 IN_PROCESS_COMMANDS = PILOT_COMMANDS + CAPTURED_COMMANDS   # closed list: see the module docstring before adding one
-ONCE_PER_PROCESS = (('skillsync_workflow.runs', '_WARNED_OWNERS'), ('skillsync_workflow.winacl', '_warned'))   # sets of the warnings already printed
+ONCE_PER_PROCESS = (('skillsync_workflow.runs', '_WARNED_OWNERS'), ('skillsync_workflow.security.winacl', '_warned'))   # sets of the warnings already printed
 SUBPROCESS_SWITCH = 'SKILLSYNC_TEST_CLI_SUBPROCESS'
 # set on top of the environment of every `skillsync_cli` call, in both modes; the second one makes the pipes of a child UTF-8 on every system
 CHILD_SETTINGS = {'COLUMNS': '80', 'PYTHONIOENCODING': 'utf-8:backslashreplace'}
