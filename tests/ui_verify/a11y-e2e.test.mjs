@@ -878,3 +878,36 @@ test('e2e K3 autofocus, focus() i tabindex dodatni: wszystkie cele od poczatku d
   assert.deepEqual(one('autofocus-modal').sequence, ['#m1', '#m2', '#m3']);
   assert.deepEqual([...one('autofocus-dialog').sequence].sort(), ['#m1', '#m2', '#m3']);
 });
+
+// CORE-2800-UI-VERIFY-A11Y K7 (Z6): box-shadow of the element and the marker on the direct parent, one page.
+test('e2e K7 box-shadow i znacznik na rodzicu: PASS, FAIL, shape-unknown i state-indicator-elsewhere jak policzone', { skip: SKIP }, () => {
+  const r = audit('state-shadow.config.json');
+  assert.equal(r.code, 1, detail(r));
+  const rows = Object.fromEntries(byRule(r.report, 'non-text-contrast').filter((f) => f.verdict !== 'EXEMPT').map((f) => [f.selector, f]));
+  const got = Object.fromEntries(Object.entries(rows).map(([s, f]) => [s, [f.verdict, f.reason ?? f.measured?.kind ?? null]]));
+  console.log(`# state-shadow findings: ${JSON.stringify(got)}`);
+  assert.deepEqual(got, {
+    '#ring-pass': ['PASS', 'state'],
+    '#ring-translucent': ['PASS', 'state'],
+    '#inset-pass': ['PASS', 'state'],
+    '#under-pass': ['PASS', 'state'],
+    '#inset-fail': ['FAIL', 'state'],
+    '#blur': ['UNVERIFIED', 'shape-unknown'],
+    '#unpainted': ['FAIL', 'state'],
+    '#li-bg': ['UNVERIFIED', 'state-indicator-elsewhere'],
+    '#li-border': ['UNVERIFIED', 'state-indicator-elsewhere'],
+    '#li-stripe': ['UNVERIFIED', 'state-indicator-elsewhere'],
+    '#li-weak': ['FAIL', 'state'],
+    '#li-none': ['FAIL', 'state'],
+    '#shared': ['FAIL', 'state'],
+  });
+  // #595959 i czarny 0.6 na bialym; #ccc na bialym
+  near(rows['#ring-pass'].measured.shadow, 7.005, 0.05, '#ring-pass shadow');
+  near(rows['#ring-pass'].measured.fill, 1, 0.01, '#ring-pass fill');
+  near(rows['#ring-translucent'].measured.shadow, 5.741, 0.1, '#ring-translucent shadow');
+  near(rows['#inset-pass'].measured.shadow, 7.005, 0.05, '#inset-pass shadow');
+  near(rows['#under-pass'].measured.shadow, 7.005, 0.05, '#under-pass shadow');
+  near(rows['#inset-fail'].measured.shadow, 1.606, 0.05, '#inset-fail shadow');
+  assert.equal(rows['#unpainted'].measured.shadow, undefined);
+  assert.deepEqual(nonTextWarnings(r.report), []);
+});

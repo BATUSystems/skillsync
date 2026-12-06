@@ -8,7 +8,7 @@ import { decodePng, ImageLimitError, makePixelmatchFlagger } from './runtime.mjs
 import { LIMITS, capSelector, cleanText, reportSelector } from './a11y-schema.mjs';
 import { measureSample } from './a11y-contrast.mjs';
 import { evaluateTargets } from './a11y-target.mjs';
-import { classifyCandidate, componentRegions, nonTextFindings, regionPoints, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
+import { classifyCandidate, componentRegions, nonTextFindings, parentMarkers, regionPoints, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
 import { classifyFocusRules, classifyKeyboard, classifyMouse, focusGeometry, focusRuleModes } from './a11y-focus.mjs';
 import { focusMetrics } from './a11y-focus-contrast.mjs';
 import { analyzeTab, sequenceEnd } from './a11y-tab.mjs';
@@ -727,6 +727,63 @@ export async function pageScript(args) {
       return;
     }
   };
+  // Split at the separator outside parentheses (a colour function has commas and spaces of its own).
+  const splitOutside = (value, separator) => {
+    const out = [''];
+    let depth = 0;
+    for (const ch of value) {
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      if (depth === 0 && separator.test(ch)) out.push('');
+      else out[out.length - 1] += ch;
+    }
+    return out.map((s) => s.trim()).filter(Boolean);
+  };
+  // Layers of a computed box-shadow; null when any of them can not be read.
+  const shadowLayers = (value) => {
+    const parts = value.length > 2000 ? [] : splitOutside(value, /,/);
+    if (parts.length === 0 || parts.length > 10) return null;
+    const layers = parts.map((part) => {
+      const words = splitOutside(part, /\s/);
+      const rest = words.filter((w) => w !== 'inset');
+      const isLength = (w) => /^-?(\d+|\d*\.\d+)(e[+-]?\d+)?px$/i.test(w);
+      const lengths = rest.filter(isLength).map(parseFloat);
+      const colours = rest.filter((w) => !isLength(w));
+      const colour = colours.length === 1 ? toRgba(colours[0]) : null;
+      if (colour === null || lengths.length < 2 || lengths.length > 4) return null;
+      const [x, y, blur = 0, spread = 0] = lengths;
+      return { inset: words.includes('inset'), x, y, blur, spread, colour };
+    });
+    return layers.includes(null) ? null : layers;
+  };
+  // Scaled, mirrored or zoomed: the lengths of a shadow are then not the lengths on the screenshot.
+  const scaledAbove = (el) => {
+    for (let n = el; n && n.nodeType === 1; n = up(n)) {
+      const s = getComputedStyle(n);
+      if ((s.scale && s.scale !== 'none') || (s.zoom && num(s.zoom, 1) !== 1)) return true;
+      const m = /^matrix(3d)?\(([^)]*)\)$/.exec(String(s.transform || 'none'));
+      if (!m) continue;
+      const v = m[2].split(',').map(Number);
+      const [a, b, c, d] = m[1] ? [v[0], v[1], v[4], v[5]] : v;
+      if ([a - 1, b, c, d - 1].some((x) => Math.abs(x) > 1e-6)) return true;
+    }
+    return false;
+  };
+  const shadowOf = (el, s) => (!s.boxShadow || s.boxShadow === 'none' ? null : { scaled: scaledAbove(el), layers: shadowLayers(String(s.boxShadow)) });
+  const bordersOf = (s, withColour) => Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].map((side) => [side.toLowerCase(), {
+    width: Math.max(0, num(s[`border${side}Width`], 0)), style: cut(s[`border${side}Style`] || 'none', 20), ...(withColour ? { colour: toRgba(s[`border${side}Color`]) } : {}),
+  }]));
+  // The direct parent: what it paints may be what shows the state of its child.
+  const holderOf = (el) => {
+    const parent = up(el);
+    if (!parent || parent.nodeType !== 1) return null;
+    const s = getComputedStyle(parent);
+    const grand = up(parent);
+    return {
+      key: keyOf(parent), grand: grand ? keyOf(grand) : '', tag: cut(parent.tagName.toLowerCase(), 200), box: boxOf(parent), borders: bordersOf(s, true),
+      background: toRgba(s.backgroundColor), image: Boolean(s.backgroundImage) && s.backgroundImage !== 'none', shadow: shadowOf(parent, s),
+    };
+  };
   const nonTextItem = (el, active) => {
     jump(0, 0); // every box in the same scroll position as the screenshot (fixed and sticky boxes depend on it)
     const cs = getComputedStyle(el);
@@ -736,6 +793,8 @@ export async function pageScript(args) {
     const walked = walkUp(el, cs);
     const rect = el.getBoundingClientRect();
     const box = boxOf(el);
+    const shadow = shadowOf(el, cs);
+    const holder = holderOf(el); // before the hit test scrolls: the same scroll position as box and the screenshot
     const hidden = walked.hidden || !(rect.width > 0 && rect.height > 0);
     const control = graphic ? controlOf(el) : null;
     let ariaHidden = false;
@@ -776,7 +835,9 @@ export async function pageScript(args) {
       focused: active !== null && (inFlatTree(active, el) || inFlatTree(el, active)),
       // zero size: the shape can not be measured (reported as shape-unknown)
       box: unshaped(el) ? { x: box.x, y: box.y, width: 0, height: 0 } : box,
-      borders: Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].map((side) => [side.toLowerCase(), { width: Math.max(0, num(cs[`border${side}Width`], 0)), style: cut(cs[`border${side}Style`] || 'none', 20) }])),
+      borders: bordersOf(cs, false),
+      shadow,
+      holder,
       borderRadius: cornerRadius(cs, rect.width, rect.height),
       flags,
     };
@@ -1431,8 +1492,13 @@ function offSibling(items, i) {
     && on.some((k) => o.states[k] === 'false' || (k === 'current' && o.states[k] === null))) || null;
 }
 
+// Components that cover parts of a box which is not a candidate itself (the parent of element `child`): everything
+// rendered except that element and what contains the box.
+const covering = (items, box, child) => items.filter((o, j) => j !== child && isRecord(o) && o.hidden === false && o.opacity > 0 && isRect(o.box) && !holds(o.box, box))
+  .map((o) => [o.box.x, o.box.y, o.box.width, o.box.height]);
+
 // Pixel samples of the regions of element i. Points of one region are gathered from every clip into one sample.
-function nonTextSamples(items, i, regions, shots, bounds) {
+function nonTextSamples(items, candidates, i, regions, shots, bounds) {
   const exclude = otherRects(items, i);
   const sample = (rects, covered = exclude) => {
     if (!rects) return null;
@@ -1450,6 +1516,18 @@ function nonTextSamples(items, i, regions, shots, bounds) {
     if (offRegions && offRegions.ok) out.component.offFill = sample(offRegions.fill, otherRects(items, items.indexOf(off)));
   }
   if (icon && icon.ok) out.icon = { icon: sample(icon.icon), ring: sample(icon.ring) };
+  if (regions.state) {
+    const { state } = regions;
+    const strips = (rects, covered) => rects?.map((r) => sample([r], covered));
+    const markers = parentMarkers(candidates, i).map(({ type, colour, partial, rects, near, beside, offs }) => {
+      const mine = covering(items, items[i].holder.box, i);
+      return {
+        type, colour, partial, region: sample(rects, mine), near: sample(near, mine), beside: strips(beside, mine),
+        offs: offs.map((o) => sample(o.rects, covering(items, items[o.index].holder.box, o.index))),
+      };
+    });
+    out.state = { ring: sample(state.ring), band: sample(state.band), near: sample(state.ring ?? regions.component.ring), beside: strips(state.beside), markers };
+  }
   return out;
 }
 
@@ -1494,7 +1572,8 @@ async function measureNonText(env, warnings) {
     warnings.push({ code: blocked, level: 'warning', message: `page ${env.spec.id}: ${NONTEXT_BLOCKED[blocked]}` });
   } else {
     // samples are read one element at a time, so only one element's pixels are held
-    const lazy = entries.map((e, i) => ({ candidate: e.candidate, get samples() { return e.plan.measure.length ? nonTextSamples(items, i, e.plan.regions, shots, env.docSize) : undefined; } }));
+    const candidates = entries.map((e) => e.candidate);
+    const lazy = entries.map((e, i) => ({ candidate: e.candidate, get samples() { return e.plan.measure.length ? nonTextSamples(items, candidates, i, e.plan.regions, shots, env.docSize) : undefined; } }));
     findings = nonTextFindings(lazy, { thresholds: env.config.thresholds, truncated });
   }
   if (truncated) warnings.push({ code: 'nontext-truncated', level: 'warning', message: `page ${env.spec.id}: only the first ${LIMITS.nonText} non-text candidates were measured` });

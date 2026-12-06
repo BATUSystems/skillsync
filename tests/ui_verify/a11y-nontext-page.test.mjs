@@ -546,7 +546,7 @@ const rawField = (id, over = {}) => ({
   hidden: false, opacity: 1, inactive: false, ariaHidden: false, interactive: true, alt: null, named: false, visibleText: false, graphicContent: false,
   control: null, userAgent: false, appearance: 'auto', pseudoControl: false, graphic: null, focused: false,
   box: { x: 10, y: 10, width: 40, height: 20 }, borders: { top: side(), right: side(), bottom: side(), left: side() }, borderRadius: 0,
-  flags: { filter: false, group: false, media: false, hit: null }, ...over,
+  flags: { filter: false, group: false, media: false, hit: null }, shadow: null, holder: null, ...over,
 });
 // A 2 px frame inside the box.
 const frame = ([x, y, w, h], v) => [[x, y, w, 2, v], [x, y + h - 2, w, 2, v], [x, y, 2, h, v], [x + w - 2, y, 2, h, v]];
