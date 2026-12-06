@@ -1237,8 +1237,18 @@ class DataFiles(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(modules(result).get('tests.test_skillsync_quote'), ['literal: "Run the link again"'])
 
-    def test_python_and_markdown_outside_the_package_start_no_data_rule(self):
-        self.assertEqual(self.selected({'skillsync_workflow/reader.py': "TABLE = 'table.json'  # same\n", 'README.md': 'x\n'}), {})
+    def test_a_change_of_python_and_markdown_only_selects_the_same_as_without_the_new_rules(self):
+        repo = Repo(self)
+        repo.write(dict(DATA_REPO, **{'README.md': 'x\n', 'scripts/tool.py': 'X = 1\n',
+                                      'tests/test_skillsync_names.py': "P = ('README.md', 'skillsync_workflow/reader.py', 'scripts/tool.py')\n"}))
+        base = repo.commit('base')
+        repo.write({'skillsync_workflow/reader.py': "TABLE = 'table.json'  # same\n", 'README.md': 'y\n', 'scripts/tool.py': 'X = 2\n'})
+        repo.commit('change')
+        now = merge_modules.select(repo.dir, base, 'HEAD')
+        with mock.patch.object(merge_modules, 'is_data', return_value=False), mock.patch.object(merge_modules, 'is_other_file', return_value=False):
+            before = merge_modules.select(repo.dir, base, 'HEAD')
+        self.assertIn('tests.test_skillsync_names', modules(now))
+        self.assertEqual(now, before)
 
 
 _TREES, _IMPORTS, _STRINGS = {}, {}, {}
@@ -1305,7 +1315,11 @@ class DataFilesOfTheCheckout(unittest.TestCase):
             with self.subTest(file):
                 self.assertTrue(merge_modules.data_readers(file, known, parsed))
         found = self.selected(*data)
-        self.assertTrue(set(found) - guards)
+        for file in data:
+            with self.subTest(file):
+                named = {name for name, reasons in found.items()
+                         if any(reason == f'data: names {file}' or reason.startswith(f'data: {file} is read by ') for reason in reasons)}
+                self.assertTrue(named - guards)
 
 
 OTHER_REPO = {
@@ -1359,6 +1373,19 @@ class FilesOutsideThePackage(unittest.TestCase):
 
     def test_a_deleted_file_selects_the_same_tests(self):
         self.assertEqual(self.selected(delete=('library/skills/board/assets/board-render.js',)), {'unique'})
+
+    def test_deleting_one_of_two_files_of_a_name_selects_nothing_by_the_name_alone(self):
+        self.assertEqual(self.selected(delete=('library/skills/other/assets/index.html',)), set())
+
+    def test_a_longer_name_is_not_the_file(self):
+        for value, file in (('library/workflow/rules.yaml.bak', 'library/workflow/rules.yaml'), ('library/workflow/rules.yamls', 'library/workflow/rules.yaml')):
+            with self.subTest(value):
+                self.assertFalse(merge_modules.names_file(file, {value}, True))
+        self.assertTrue(merge_modules.names_file('library/workflow/rules.yaml', {'see library/workflow/rules.yaml.'}, False))
+        for value in ('data/pl.json.bak', 'pl.jsonl', 'x-pl.json'):
+            with self.subTest(value):
+                self.assertFalse(merge_modules.names_data('skillsync_workflow/data/pl.json', [value]))
+        self.assertTrue(merge_modules.names_data('skillsync_workflow/data/pl.json', ['read pl.json.']))
 
     def test_generic_names_documents_and_markdown_select_nothing(self):
         for file in ('tool', '.gitignore', 'docs/table.json', 'README.md', 'library/skills/other/assets/index.html'):

@@ -19,14 +19,16 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess. For a file that is not code of the
                product, of `scripts/` or of `tests/` (installers, wrappers, `.github/`, the library; not Markdown, not `docs/`) the strings of the
                test and of its helpers must name it strictly: its whole path with a `/`, or - only for a name with an extension or a hyphen - the
-               name together with the nearest folder that is not generic (GENERIC_FOLDERS), or a name that no other file of the repository has;
+               name together with the nearest folder that is not generic (GENERIC_FOLDERS), or a name that no other file of the repository outside
+               `tests/` and `docs/` has;
   data         a file of the package that is not Python (catalogs, pattern tables, templates) is added, modified or deleted: the tests that
                import - themselves or through a helper of `tests/`, with no transitive closure - a module of the product or of `scripts/` whose
                strings name the file (its name, an f-string of its name, its data folder such as `i18n`), and the tests that name the file or
                that folder;
   literal      a string literal on an added or removed line of a changed product file (messages: at least 12 characters and
                a space, so identifiers, paths and module prefixes do not count; f-string placeholders are cut out) occurs in a string of the test (either contains the
-               other) or in a fixture the test reads; the lines of a changed data file of the package (see `data`) count like those of Python;
+               other) or in a fixture the test reads; the lines of a changed data file of the package (see `data`) count like those of Python - quoted strings only, so unquoted YAML values, plain
+               word lists and Markdown headings give nothing;
   version      `skillsync_workflow/__init__.py` changed only on `__version__` lines (a version bump): it does NOT start the `import` rule (every importer
                of the package, about 270 modules, would run); the tests that mention `__version__` are selected instead. Any other change of the file works as before;
   fixture      a changed non-Python file under `tests/` (fixtures) is named by a string in the test (basename, the last two path components
@@ -148,6 +150,8 @@ MIN_LITERAL = 12
 # directories that say nothing about which file of that name is meant
 GENERIC_FOLDERS = GENERIC_DIRS + (PACKAGE, 'repo', 'hooks', 'references', 'workflow', 'workflows', '.github')
 # the suffixes of data files that a name written as an f-string may end with
+# what may not follow a name or a path that a string names: more of a word, or a further extension (a full stop of a sentence may)
+NAME_END = r'(?![\w-]|\.\w)'
 DATA_SUFFIX = re.compile(r'\.(json|md|ya?ml|txt)$')
 STRING = re.compile(r"""(?P<q>'|")(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
 PLACEHOLDER = re.compile(r'\{[^{}]*\}')
@@ -358,7 +362,7 @@ def data_readers(path, modules, parsed):
 def names_data(path, values):
     """True when a string names the data file (as a whole name, not as the end of a longer one) or its data folder."""
     name, folder = Path(path).name, data_folder(path)
-    whole = re.compile(r'(?<![\w.-])' + re.escape(name) + r'(?![\w-])')
+    whole = re.compile(r'(?<![\w.-])' + re.escape(name) + NAME_END)
     return any(whole.search(value) or (folder and (value == folder or value.replace('\\', '/').endswith('data/' + folder))) for value in values)
 
 
@@ -369,11 +373,12 @@ def is_other_file(path):
 
 
 def names_file(path, values, unique):
-    """True when the strings of a test name the file strictly: its whole path (with a `/`), or - for a name with an extension or a hyphen -
+    """True when the strings of a test (`values`: a set, `\\` already read as `/`) name the file strictly: its whole path (with a `/`), or - for a name with an extension or a hyphen -
     its name together with the nearest ancestor directory that is not generic, or its name alone when no other file of the repository has it."""
-    values = {value.replace('\\', '/') for value in values}
-    if '/' in path and any(path in value for value in values):
-        return True
+    if '/' in path:
+        whole = re.compile(re.escape(path) + NAME_END)
+        if any(path in value and whole.search(value) for value in values):
+            return True
     *folders, name = path.split('/')
     if not ('.' in name[1:] or '-' in name):
         return False   # `skillsync`, `.gitignore`: a name that is a word of its own matches half of the suite
@@ -766,7 +771,7 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
         for helper in {helper for helpers in own.values() for helper in helpers}:
             if helper not in constants and parsed.get(helper) is not None:
                 constants[helper] = string_constants(parsed[helper])
-        said = {name: [value for helper in own[name] for value in constants.get(helper, ())] for name in tests}
+        said = {name: {value.replace('\\', '/') for helper in own[name] for value in constants.get(helper, ())} for name in tests}
     for path in data_changed:
         readers = data_readers(path, modules, parsed)
         for name in tests:
@@ -779,7 +784,8 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
         listed = [file for file in git(repo, 'ls-files', '-z').split('\0') if file and not file.startswith(('tests/', 'docs/'))]
         count = Counter(file.rsplit('/', 1)[-1] for file in listed)
         for path in other_changed:
-            unique = count[path.rsplit('/', 1)[-1]] <= 1   # 0: the file is deleted
+            # no other file of that name: the deleted file itself is not listed any more
+            unique = count[path.rsplit('/', 1)[-1]] == (0 if changed[path] == 'D' else 1)
             for name in tests:
                 if names_file(path, said[name], unique):
                     add(name, f'path: names {path}')
