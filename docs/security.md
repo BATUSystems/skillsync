@@ -375,6 +375,11 @@ Maskowanie sekretów działa jak dotąd, na bajtach przed cięciem.
   trzyma plik) ponawia do 3 prób.
   **Ograniczenie:** okno między sprawdzeniem a otwarciem jest zawężone, nie zamknięte. Podmiana wstawiona w to okno musi przejść
   3 kontrole z rzędu. Przy ciągłej podmianie dokument znika z jednego odświeżenia strony, zamiast zostać odczytany z błędnego miejsca.
+- **Odpowiedź z pamięci.** Wpis w pamięci dokumentów zawiera tylko treść odczytaną wcześniej przez uchwyt czytnika. Przy ponownym
+  odczycie `lstat` po ścieżce (bez podążania za dowiązaniem) porównuje klucz zapisany z wpisem; gdy jest ten sam, zwracana jest zapamiętana
+  treść, bez nowego odczytu po ścieżce. Podmiana na dowiązanie lub junction zmienia typ, i-węzeł albo rozmiar, więc klucz się nie zgadza
+  i plik otwiera czytnik. `st_ino` równe 0 nie jest zaufane. Na Windows `st_ctime` z `lstat` to czas utworzenia, więc przepisanie pliku w miejscu
+  z tym samym rozmiarem i przywróconym czasem modyfikacji nie zmienia klucza (znane ograniczenie klucza).
 - Link wewnątrz projektu do dozwolonego dokumentu działa tak jak wcześniej: czytany jest cel rozwiązany przez `resolve_doc`.
   Link na zewnątrz jest odrzucany.
 - **Ryzyko rezydualne** (czytnik ich nie obejmuje):

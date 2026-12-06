@@ -874,6 +874,43 @@ def _kept_stamp(stamp, now, info, mark=None):
     return stamp if settled and (mark is None or _secrets_mark() == mark) else None
 
 
+def _lstat_key(path):
+    """`(gone, key)` of the file at `path` seen by `lstat` (a link is not followed): `gone` True when it cannot be stat'ed at all; `key` the tuple that
+    a cached answer is checked with before any open, or None when the path may not be trusted by it (not a regular file, a link, an inode of 0 that
+    some file systems give). A link or a junction put in place of the file is another type, inode or size, so it never keeps the old key."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return True, None
+    if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+        return False, None
+    return False, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, stat.S_IFMT(info.st_mode))
+
+
+def _lstat_matches(key, info):
+    """Whether the key of `_lstat_key` taken BEFORE an open describes the file that was opened (`info` of the open file): when a file was replaced in
+    between, the entry is kept without the pre-key and the next call opens again."""
+    return key is not None and key[0] == info.st_dev and key[1] == info.st_ino and key[2] == info.st_size and key[3] == info.st_mtime_ns
+
+
+def _prefiltered(cache, key, path, mark, *limits):
+    """`(answer, pre)` before any open of a document read with a `root`: `answer` is the entry kept for `key` (stamp, content, pre-key, mtime) when the `lstat` key of `path` is the one
+    stored with it (a settled entry read with the same secrets; the content was read through a handle that followed no link, and nothing is read
+    again here), else None; `pre` the key for storing a new entry. `answer` False: the file is gone (its entry is dropped)."""
+    gone, pre = _lstat_key(path)
+    if gone:
+        with _PLAN_CACHE_LOCK:
+            cache.pop(key, None)
+        return False, None
+    if pre is None:
+        return None, None
+    with _PLAN_CACHE_LOCK:
+        hit = cache.get(key)
+    if hit is not None and hit[0] is not None and hit[0][1:] == (mark, *limits) and len(hit) > 2 and hit[2] == pre:
+        return hit, pre
+    return None, pre
+
+
 def _open_for_read(path, target, root):
     """`(info, doc)` of a document for one read: with a `root` through `doc_open` (no link on the way is followed; `target` is the path that
     `resolve_doc` returned, `path` the one of the listing), the `os.stat_result` is that of the OPEN file and `doc` the handle the caller closes;
@@ -930,12 +967,19 @@ def _plan_content(path, mark=None, target=None, root=None):
     Time-dependent parts (`activity`, `runAlive`) are never cached: they come from the run directory and the record files on every
     call."""
     now = time.time_ns()
+    mark = _secrets_mark() if mark is None else mark
+    key, pre = str(path), None
+    if root is not None:
+        answer, pre = _prefiltered(_PLAN_CACHE, key, path if target is None else target, mark)
+        if answer is False:
+            return None
+        if answer is not None:
+            return answer[1]
     info, doc = _open_for_read(path, target, root)
     if info is None:
         return None
     try:
-        mark = _secrets_mark() if mark is None else mark
-        key, stamp = str(path), (_doc_stamp(info), mark)
+        stamp = (_doc_stamp(info), mark)
         with _PLAN_CACHE_LOCK:
             hit = _PLAN_CACHE.get(key)
         if hit is not None and hit[0] == stamp:
@@ -949,7 +993,7 @@ def _plan_content(path, mark=None, target=None, root=None):
         steps = [step for phase in parse_progress(text) for step in phase['steps']]
         content = (title, doc_status(head)[0], first_token(fields.get('spec')), first_token(fields.get('przebieg')),
                    bool(steps) and all(step['done'] for step in steps), _milestone_line(head), info.st_mtime)
-        _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content))
+        _cache_put(_PLAN_CACHE, key, (_kept_stamp(stamp, now, info, mark), content, pre if _lstat_matches(pre, info) else None))
         return content
     finally:
         if doc is not None:
@@ -1022,12 +1066,19 @@ def list_specs(root, resolve=None):
 def _spec_header(path, mark=None, target=None, root=None):
     """(title, status, mtime) of a spec header, parsed once per key like `_plan_content` (same reader, same arguments); None when unreadable."""
     now = time.time_ns()
+    mark = _secrets_mark() if mark is None else mark
+    key, pre = str(path), None
+    if root is not None:
+        answer, pre = _prefiltered(_SPEC_CACHE, key, path if target is None else target, mark)
+        if answer is False:
+            return None
+        if answer is not None:
+            return answer[1]
     info, doc = _open_for_read(path, target, root)
     if info is None:
         return None
     try:
-        mark = _secrets_mark() if mark is None else mark
-        key, stamp = str(path), (_doc_stamp(info), mark)
+        stamp = (_doc_stamp(info), mark)
         with _PLAN_CACHE_LOCK:
             hit = _SPEC_CACHE.get(key)
         if hit is not None and hit[0] == stamp:
@@ -1037,7 +1088,7 @@ def _spec_header(path, mark=None, target=None, root=None):
         except OSError:
             return None
         header = (parse_header(text)[0], doc_status(text)[0], info.st_mtime)
-        _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header))
+        _cache_put(_SPEC_CACHE, key, (_kept_stamp(stamp, now, info, mark), header, pre if _lstat_matches(pre, info) else None))
         return header
     finally:
         if doc is not None:
@@ -2647,11 +2698,18 @@ def _doc_content(path, mark, root=None):
     With a `root` the file is opened by `doc_open` (no link on the way is followed; `stat` is that of the open file, the text is read from the same
     handle, the handle is closed also on a hit in the cache); without it as before, by the path."""
     now = time.time_ns()
+    key, pre = str(path), None
+    if root is not None:
+        answer, pre = _prefiltered(_DOC_CACHE, key, path, mark, HEADER_BYTES)
+        if answer is False:
+            return None
+        if answer is not None:
+            return (answer[3], *answer[1])
     info, doc = _open_for_read(path, None, root)   # not `DirEntry.stat`: on Windows it has no inode and may hold an old size
     if info is None:
         return None
     try:
-        key, stamp = str(path), (_doc_stamp(info), mark, HEADER_BYTES)
+        stamp = (_doc_stamp(info), mark, HEADER_BYTES)
         with _PLAN_CACHE_LOCK:
             hit = _DOC_CACHE.get(key)
         if hit is not None and hit[0] == stamp:
@@ -2662,7 +2720,7 @@ def _doc_content(path, mark, root=None):
             return None
         content = (parse_header(text)[0], doc_status(text)[0])
         if now - max(info.st_mtime_ns, info.st_ctime_ns) >= DOC_SETTLE_NS and _secrets_mark() == mark:
-            _cache_put(_DOC_CACHE, key, (stamp, content), DOC_CACHE_MAX)
+            _cache_put(_DOC_CACHE, key, (stamp, content, pre if _lstat_matches(pre, info) else None, info.st_mtime), DOC_CACHE_MAX)
         return (info.st_mtime, *content)
     finally:
         if doc is not None:
