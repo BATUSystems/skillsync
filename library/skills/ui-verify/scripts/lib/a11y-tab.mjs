@@ -70,7 +70,8 @@ function sameRowBefore(prev, cur, dir, tol) {
 
 /**
  * analyzeTab({ raw, candidates, options }) -> { sequence, end, findings, warnings }
- *   options: { maxStops, positiveTabindex: 'fail'|'warn', order: { mode: 'warn'|'fail', tolerancePx }, dir: 'ltr'|'rtl' }
+ *   options: { maxStops, positiveTabindex: 'fail'|'warn', order: { mode: 'warn'|'fail', tolerancePx }, dir: 'ltr'|'rtl',
+ *              domChanged: the DOM still changed during the repeated walk: FAIL of reachability, trap and order is not trusted }
  * Findings carry { rule, verdict, selector?, hashBasis?, basis?, message, note? }; hashBasis feeds the exception key.
  */
 export function analyzeTab({ raw, candidates = [], options = {} }) {
@@ -147,5 +148,13 @@ export function analyzeTab({ raw, candidates = [], options = {} }) {
     }
   }
 
-  return { sequence: seq.steps.map((s) => s.selector), end: seq.end, findings, warnings };
+  return { sequence: seq.steps.map((s) => s.selector), end: seq.end, findings: options.domChanged ? findings.map(unsettledByDom) : findings, warnings };
+}
+
+// Rules that compare the walk with the collected targets or with itself; a positive tabindex was seen whatever changed.
+const DEPEND_ON_STABLE_DOM = new Set(['tab-unreachable', 'tab-trap', 'tab-order-visual']);
+
+function unsettledByDom(f) {
+  if (f.verdict !== 'FAIL' || !DEPEND_ON_STABLE_DOM.has(f.rule)) return f;
+  return { ...f, verdict: 'UNVERIFIED', reason: 'dom-changed', message: `${f.message} (the page kept replacing elements during the Tab walk; not verified)` };
 }

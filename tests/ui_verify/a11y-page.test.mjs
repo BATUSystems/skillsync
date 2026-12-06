@@ -353,7 +353,8 @@ function fakeBrowser({ ops, shot, doc = { width: 10, height: 10 }, withPopup = f
       calls.push(['evaluate', args.op, fn === pageScript, args]);
       if (args.op === 'blur') state.blurred = true;
       if (args.op === 'refocus') state.blurred = false;
-      const handler = ops[args.op];
+      // the page after a Tab walk: nothing disappeared unless a test says so
+      const handler = ops[args.op] || (args.op === 'tabChanged' ? () => ({ changed: false }) : undefined);
       if (!handler) throw new Error(`no fake for ${args.op}`);
       return handler(args, state, calls);
     },

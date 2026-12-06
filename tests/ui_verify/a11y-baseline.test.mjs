@@ -308,6 +308,7 @@ function scriptedRunner(config, { texts = TEXTS, targets = TARGETS, stops = STOP
     },
     recheck: () => ({ height: 64, shifted: 0 }),
     resetFocus: () => { state.step = 0; return true; },
+    tabChanged: () => ({ changed: false }),
     active: () => {
       const s = stops[state.step++] || { kind: 'body' };
       state.focus = s.key;

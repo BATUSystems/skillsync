@@ -798,3 +798,83 @@ test('e2e non-text on a page without candidates: UNVERIFIED no-samples and exit 
   assert.deepEqual(all(r.report).map((f) => [f.rule, f.selector, f.verdict, f.reason]), [[NONTEXT_RULE, null, 'UNVERIFIED', 'no-samples']]);
   assert.deepEqual(nonTextWarnings(r.report), []);
 });
+
+// --- Tab a zmiany DOM, zamkniete details, start przejscia (CORE-2800-UI-VERIFY-A11Y, K1-K3) ---
+
+const pageOf = (report, id) => report.pages.find((p) => p.id === id);
+// Jedna strona na bieg: konfiguracja z fikstury zawezona do strony `id` (reszta kluczy bez zmian).
+function auditOnly(config, id) {
+  const dir = project();
+  const whole = JSON.parse(fs.readFileSync(path.join(dir, config), 'utf8'));
+  const pages = whole.pages.filter((p) => p.id === id);
+  assert.equal(pages.length, 1, `${config}: strona ${id}`);
+  fs.writeFileSync(path.join(dir, `only-${id}.config.json`), JSON.stringify({ ...whole, pages }));
+  return audit(`only-${id}.config.json`, { dir });
+}
+const tabRows = (page, rule) => page.findings.filter((f) => f.rule === rule).map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]);
+// ostatni czlon selektora raportu dla elementow w shadow root to sciezka, nie #id
+const named = (page, rule) => tabRows(page, rule).map((r) => r[0]);
+
+test('e2e K1 jedna podmiana wezla na focusin: po powtorce PASS, kod 0', { skip: SKIP }, () => {
+  const r = audit('tab-dom-once.config.json');
+  assert.equal(r.code, 0, detail(r));
+  const p = pageOf(r.report, 'tab-dom-once');
+  assert.deepEqual(p.sequence, ['#a', '#b', '#c']);
+  assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
+  assert.deepEqual(named(p, 'focus-keyboard-indicator').sort(), ['#a', '#b', '#c']);
+});
+
+test('e2e K1 podmiana przy kazdym przejsciu (fokus spada na body): UNVERIFIED dom-changed, nie FAIL, kod 3', { skip: SKIP }, () => {
+  const r = audit('tab-dom-always.config.json');
+  assert.equal(r.code, 3, detail(r));
+  assert.deepEqual(all(r.report).filter((f) => f.verdict === 'FAIL'), []);
+  const rows = tabRows(pageOf(r.report, 'tab-dom-always'), 'tab-unreachable');
+  assert.ok(rows.length >= 1 && rows.every((x) => x[1] === 'UNVERIFIED' && x[2] === 'dom-changed'), JSON.stringify(rows));
+});
+
+test('e2e K1 negatywny: bez zmian DOM cel pominiety, ucieta sekwencja i pulapka dalej daja FAIL', { skip: SKIP }, () => {
+  const one = (id) => {
+    const r = auditOnly('tab-defects.config.json', id);
+    assert.equal(r.code, 1, detail(r));
+    assert.ok(!all(r.report).some((f) => f.reason === 'dom-changed'), id);
+    const p = pageOf(r.report, id);
+    const measured = named(p, 'focus-keyboard-indicator');
+    assert.equal(new Set(measured).size, measured.length, `${id}: focus bez powtorzen ${measured}`);
+    return p;
+  };
+  assert.deepEqual(tabRows(one('tab-skip'), 'tab-unreachable'), [['#b', 'FAIL', null]]);
+  assert.deepEqual(tabRows(one('tab-cut'), 'tab-unreachable'), [['#b', 'FAIL', null], ['#c', 'FAIL', null], ['#d', 'FAIL', null]]);
+  assert.deepEqual(tabRows(one('tab-keep'), 'tab-trap').map((x) => x[1]), ['FAIL']);
+});
+
+test('e2e K2 zagniezdzone details i shadow root: nic ukrytego nie jest celem, tekstem ani kandydatem; summary i potomkowie sa', { skip: SKIP }, () => {
+  const r = audit('details.config.json');
+  const p = pageOf(r.report, 'details');
+  assert.ok(p, detail(r));
+  const hidden = ['#hidden-text', '#hidden-button', '#inner-summary', '#inner-button', '#open-summary', '#open-button'];
+  const judged = (rule) => p.findings.filter((f) => f.rule === rule && f.verdict !== 'EXEMPT' && f.selector).map((f) => f.selector);
+  for (const rule of ['contrast', 'target-size', 'non-text-contrast', 'focus-keyboard-indicator', 'tab-unreachable']) {
+    assert.deepEqual(judged(rule).filter((s) => hidden.includes(s)), [], rule);
+  }
+  // w shadow root selektory sa sciezkami: ukryte przyciski (in-shadow, deep-button, slotted) nie moga zwiekszyc liczby celow
+  assert.equal(p.findings.filter((f) => f.rule === 'target-size').length, 6, JSON.stringify(named(p, 'target-size')));
+  for (const s of ['#top-summary', '#summary-link', '#shown-summary', '#shown-button']) assert.ok(judged('target-size').includes(s), s);
+  assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
+  assert.equal(p.sequence.length, 6, JSON.stringify(p.sequence));
+});
+
+test('e2e K3 autofocus, focus() i tabindex dodatni: wszystkie cele od poczatku dokumentu; modale bez zmian', { skip: SKIP }, () => {
+  const one = (id) => {
+    const r = auditOnly('tab-start.config.json', id);
+    assert.equal(r.code, 0, detail(r));
+    const p = pageOf(r.report, id);
+    assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS'], id);
+    return p;
+  };
+  const five = ['#first', '#second', '#middle', '#fourth', '#last'];
+  assert.deepEqual(one('autofocus').sequence, five);
+  assert.deepEqual(one('focus-script').sequence, five);
+  assert.deepEqual(one('autofocus-tabindex').sequence, ['#p1', '#p2', '#a', '#z']);
+  assert.deepEqual(one('autofocus-modal').sequence, ['#m1', '#m2', '#m3']);
+  assert.deepEqual([...one('autofocus-dialog').sequence].sort(), ['#m1', '#m2', '#m3']);
+});

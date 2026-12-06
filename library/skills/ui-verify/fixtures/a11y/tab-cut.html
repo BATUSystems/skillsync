@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tab without DOM changes: the focus is dropped</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}button,a,input,summary{font:inherit;margin:4px;padding:6px 12px}:focus{outline:3px solid #005fcc}</style></head><body>
+<main>
+<button id="a" type="button">Button a</button>
+<button id="b" type="button">Button b</button>
+<button id="c" type="button">Button c</button>
+<button id="d" type="button">Button d</button>
+</main>
+<script>
+const b = document.getElementById('b');
+b.addEventListener('focus', () => b.blur());
+</script>
+</body></html>

@@ -40,7 +40,7 @@ export const HIDE_TEXT_CSS = '*, *::before, *::after, ::first-letter, ::first-li
 
 // ---------------------------------------------------------------------------------------------------------------
 // Part 1: the page script. Operations (args.op): validate, settle, recheck, collect, nonText, resetFocus,
-// active, blur, refocus, reveal. Everything that leaves the page is data (numbers, short strings); DOM nodes never do.
+// active, tabChanged, blur, refocus, reveal. Everything that leaves the page is data (numbers, short strings); DOM nodes never do.
 // ---------------------------------------------------------------------------------------------------------------
 // The two waits (`visible`, `assertOk`) have a script of their own and it must stay synchronous: `waitForFunction` polls it,
 // and a returned promise is truthy, so the wait would end at once whatever the page shows.
@@ -81,6 +81,16 @@ export async function pageScript(args) {
     const root = n.getRootNode ? n.getRootNode() : null;
     if (root && root.host) return root.host;
     try { return n.ownerDocument.defaultView.frameElement || null; } catch { return null; }
+  };
+  // Parent in the flat tree (what is rendered): a slotted node sits in its slot. up() stays as it is for the other checks.
+  const flatUp = (n) => n.assignedSlot || up(n);
+  // What a closed <details> hides: everything below it in the flat tree (any ancestor, through shadow roots and slots)
+  // except its first <summary> child and what is in it. Such content can still have rectangles.
+  const inClosedDetails = (node) => {
+    for (let n = node, p = flatUp(node), i = 0; p && i < 500; n = p, p = flatUp(p), i++) {
+      if (p.nodeType === 1 && upper(p) === 'DETAILS' && !p.hasAttribute('open') && n !== Array.from(p.children).find((c) => upper(c) === 'SUMMARY')) return true;
+    }
+    return false;
   };
   const isRelated = (hit, el) => {
     if (el.contains(hit)) return true;
@@ -181,7 +191,7 @@ export async function pageScript(args) {
 
   // One pass up the ancestors: not rendered, opacity product, opacity group with own paint, filter and similar, background-clip: text.
   const walkUp = (el, own) => {
-    const out = { opacity: 1, group: false, filter: false, clipText: false, hidden: own.visibility !== 'visible' };
+    const out = { opacity: 1, group: false, filter: false, clipText: false, hidden: own.visibility !== 'visible' || inClosedDetails(el) };
     const path = [];
     for (let n = el; n && n.nodeType === 1; n = up(n)) {
       const s = n === el ? own : getComputedStyle(n);
@@ -239,6 +249,10 @@ export async function pageScript(args) {
   const NO_TEXT_INPUT = new Set(['hidden', 'checkbox', 'radio', 'file', 'range', 'color', 'image']);
   const MEDIA = new Set(['VIDEO', 'CANVAS', 'IFRAME', 'SVG']);
 
+  const ownTextClosed = (el) => {
+    const texts = Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.data.trim() !== '');
+    return texts.length > 0 && texts.every(inClosedDetails);
+  };
   const contrastItem = (el, kind) => {
     const elCs = getComputedStyle(el);
     const textCs = kind === 'placeholder' ? getComputedStyle(el, '::placeholder') : elCs;
@@ -254,7 +268,7 @@ export async function pageScript(args) {
       fontWeight: num(textCs.fontWeight, 400),
       color: toRgba(fill),
       opacity: Math.round(up.opacity * (kind === 'placeholder' ? num(textCs.opacity, 1) : 1) * 10000) / 10000,
-      hidden: up.hidden,
+      hidden: up.hidden || (kind === 'text' && ownTextClosed(el)),
       inactive: inactiveOf(el),
       flags: { filter: up.filter, clipText: up.clipText, group: up.group, important, autofill: autofillOf(el), media: false, hit: null },
       rects: docRects(rects),
@@ -391,7 +405,6 @@ export async function pageScript(args) {
     const userAgent = userAgentOf(type, cs, box);
     const raw = el.getAttribute('tabindex');
     const ti = raw === null ? NaN : parseInt(raw, 10);
-    const details = el.closest('details:not([open])');
     return {
       key: keyOf(el),
       ...describe(el),
@@ -405,7 +418,6 @@ export async function pageScript(args) {
       tabindex: Number.isFinite(ti) ? ti : null,
       disabled: inactiveOf(el),
       inert: el.closest('[inert]') !== null,
-      inClosedDetails: Boolean(details) && !(tag === 'SUMMARY' && el.parentElement === details),
       inModal: el.closest('[role="dialog"][aria-modal="true"], dialog[open]') !== null,
       radioGroup: type === 'radio' && el.name ? `${el.form ? keyOf(el.form) : 'doc'}|${cut(el.name, 200)}` : null,
       radioChecked: type === 'radio' && el.checked === true,
@@ -413,6 +425,7 @@ export async function pageScript(args) {
   };
   const collectTargets = (limit) => {
     const items = [];
+    const nodes = [];
     let truncated = false;
     for (const el of deepAll(TARGET_SELECTOR)) {
       if (upper(el) === 'LABEL' && !el.control) continue;
@@ -421,9 +434,20 @@ export async function pageScript(args) {
       if (r.width === 0 || r.height === 0 || walkUp(el, cs).hidden) continue;
       if (items.length >= limit) { truncated = true; break; }
       items.push(targetItem(el, cs));
+      nodes.push(el);
     }
+    store.targets = nodes.filter(isTabNode);
     return { truncated, items };
   };
+
+  // A node whose disappearance changes what Tab can reach: not a label, not disabled, inert or taken out of the order.
+  const isTabNode = (el) => upper(el) !== 'LABEL' && !(parseInt(el.getAttribute('tabindex'), 10) < 0) && !inactiveOf(el) && el.closest('[inert]') === null;
+  // The snapshot of a walk: the targets and focusable elements rendered when it starts (also without a target collection).
+  const tabNodes = () => deepAll(`${TARGET_SELECTOR}, [tabindex], [contenteditable]`).filter((el) => {
+    if (!isTabNode(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && !walkUp(el, getComputedStyle(el)).hidden;
+  }).slice(0, 5000);
 
   // ----- non-text contrast (check "non-text"): candidates in the shape NonTextCandidate of a11y-nontext.mjs. Read only:
   // no attribute, style or value is written, and the content of form fields is never read. -----
@@ -449,8 +473,6 @@ export async function pageScript(args) {
     const role = roleOf(el);
     return NT_COMPONENT_ROLES.has(role) || role === 'button' || role === 'link' || NT_STATES.some((k) => el.getAttribute(`aria-${k}`) !== null);
   };
-  // Parent in the flat tree (what is rendered): a slotted node sits in its slot. up() stays as it is for the other checks.
-  const flatUp = (n) => n.assignedSlot || up(n);
   const inactiveFlat = (el) => {
     if (inactiveOf(el)) return true;
     for (let n = flatUp(el), i = 0; n && n.nodeType === 1 && i < 500; n = flatUp(n), i++) if (n.getAttribute('aria-disabled') === 'true') return true;
@@ -484,9 +506,7 @@ export async function pageScript(args) {
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return false;
     const w = walkUp(el, cs);
-    if (w.hidden || !(w.opacity > 0)) return false;
-    const details = el.closest('details:not([open])');
-    return !details || (tagOf(el) === 'SUMMARY' && el.parentElement === details);
+    return !w.hidden && w.opacity > 0;
   };
   const pseudoDraws = (host) => NT_PSEUDO.some((p) => {
     const s = getComputedStyle(host, p);
@@ -498,7 +518,7 @@ export async function pageScript(args) {
   const textShown = (node) => {
     if (node.data.replace(/[\s\p{Co}\p{Cf}]/gu, '') === '') return false;
     const parent = node.parentElement;
-    if (!parent) return false;
+    if (!parent || inClosedDetails(node)) return false;
     const s = getComputedStyle(parent);
     const w = walkUp(parent, s);
     if (w.hidden || !(w.opacity > 0)) return false;
@@ -613,6 +633,7 @@ export async function pageScript(args) {
   });
   const pseudoControlOf = (el, cs) => {
     if (tagOf(el) !== 'INPUT' || String(el.type || '').toLowerCase() === 'hidden') return false;
+    if (inClosedDetails(el)) return false; // not styled away: nothing draws it somewhere else
     const r = el.getBoundingClientRect();
     const [sx, sy] = scrollNow();
     const w = walkUp(el, cs);
@@ -715,7 +736,7 @@ export async function pageScript(args) {
     const walked = walkUp(el, cs);
     const rect = el.getBoundingClientRect();
     const box = boxOf(el);
-    const hidden = walked.hidden || !(rect.width > 0 && rect.height > 0) || Boolean(el.closest('details:not([open])') && tag !== 'SUMMARY');
+    const hidden = walked.hidden || !(rect.width > 0 && rect.height > 0);
     const control = graphic ? controlOf(el) : null;
     let ariaHidden = false;
     for (let n = el; n && n.nodeType === 1; n = flatUp(n)) if (n.getAttribute('aria-hidden') === 'true') ariaHidden = true;
@@ -812,6 +833,7 @@ export async function pageScript(args) {
       }
       break;
     }
+    if (store.walk) store.walk.focused.add(a);
     const r = absRect(a);
     const s = getComputedStyle(a);
     const raw = a.getAttribute('tabindex');
@@ -904,9 +926,17 @@ export async function pageScript(args) {
     case 'resetFocus':
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       jump(0, 0);
+      store.walk = { nodes: tabNodes(), focused: new Set() };
       return true;
     case 'active':
       return activeInfo();
+    case 'tabChanged': {
+      // Did a node of the collected targets, of the walk's snapshot or one that had the focus leave the document?
+      // Without a snapshot the document itself was replaced.
+      const gone = (n) => !n.isConnected || Boolean(n.ownerDocument && n.ownerDocument.defaultView === null);
+      const walk = store.walk;
+      return { changed: !walk || [...(store.targets || []), ...walk.nodes, ...walk.focused].some(gone) };
+    }
     case 'blur':
       store.last = document.activeElement;
       if (store.last && store.last.blur) store.last.blur();
@@ -1509,15 +1539,15 @@ function focusRuleFindings(env, info, { diffPx, images }) {
   return classifyFocusRules({ diffPx, minDiffPx: env.config.focus.minDiffPx, modes, geometry, metrics }).map((f) => ({ ...f, selector }));
 }
 
-async function recordTabs(env, measureFocus) {
+// One lap of Tab presses from where the focus is, until the sequence ends. `probe`: the key the previous lap started
+// with; when the first press lands on it, the previous lap started at the beginning of the document (null).
+async function tabLap(env, measureFocus, measured, focus, probe) {
   const maxStops = env.config.tab.maxStops;
   const raw = [];
-  const focus = [];
-  const measured = new Set();
-  await callPage(env.page, { op: 'resetFocus' });
   for (let i = 0; i < maxStops * 3; i++) {
     await env.page.keyboard.press('Tab');
     const info = await callPage(env.page, { op: 'active' });
+    if (probe !== undefined && raw.length === 0 && info.key === probe) return null;
     raw.push(toTabStep(info));
     if (measureFocus && info.kind === 'element' && !measured.has(info.key)) {
       measured.add(info.key);
@@ -1526,20 +1556,68 @@ async function recordTabs(env, measureFocus) {
     }
     if (tabRecordingDone(raw, maxStops)) break;
   }
-  return { raw, focus };
+  return raw;
 }
 
+// The walk starts at the beginning of the document. A blur keeps the starting point of the browser (autofocus, focus() on
+// load), so a lap that reaches the end of the document is followed by a second one, which starts at its beginning. The
+// second lap replaces the first unless it reaches the end again without the stops of the first (then the "end" was a
+// handler that dropped the focus). A lap that does not reach the end (modal, trap) is kept as it is.
+async function recordTabs(env, measureFocus) {
+  const maxStops = env.config.tab.maxStops;
+  await callPage(env.page, { op: 'resetFocus' });
+  const measured = new Set();
+  const focus = [];
+  const first = await tabLap(env, measureFocus, measured, focus);
+  const lap = sequenceEnd(first, { maxStops });
+  if (lap.end !== 'body') return { raw: first, focus };
+  const more = [];
+  const second = await tabLap(env, measureFocus, measured, more, lap.steps[0]?.key);
+  if (second === null) return { raw: first, focus };
+  const full = sequenceEnd(second, { maxStops });
+  const reached = new Set(full.steps.map((s) => s.key));
+  if ((full.end === 'body' || full.end === 'wrapped') && !lap.steps.every((s) => reached.has(s.key))) return { raw: first, focus };
+  return { raw: second, focus: [...focus, ...more] };
+}
+
+async function domChanged(env) {
+  const r = await callPage(env.page, { op: 'tabChanged' });
+  return Boolean(r && r.changed === true);
+}
+
+// Nodes of targets or of the focus that disappear during the walk (a redraw) make the targets and the whole walk be taken
+// once more; when that happens again, the rules that depend on the walk can not fail (UNVERIFIED dom-changed).
 async function phaseKeyboard(env, targets, dir, want, warnings) {
-  const { raw, focus } = await recordTabs(env, want.focus);
+  let candidates = targets;
+  let direction = dir;
+  let walk = await recordTabs(env, want.focus);
+  let changed = await domChanged(env);
+  if (changed) {
+    const again = await callPage(env.page, { op: 'collect', want: { targets: true }, limits: { targets: LIMITS.targets } });
+    candidates = again.targets.items;
+    direction = again.dir;
+    walk = await recordTabs(env, want.focus);
+    changed = await domChanged(env);
+  }
+  const { raw, focus } = walk;
   const findings = [...focus];
   const result = { findings, sequence: undefined };
-  if (want.focus && focus.length === 0) findings.push({ rule: 'focus-keyboard-indicator', verdict: 'PASS', vacuous: true, hashBasis: 'no-focusable', message: 'no focusable elements reached by Tab' });
+  const unsettled = (rule, message) => ({ rule, verdict: 'UNVERIFIED', reason: 'dom-changed', hashBasis: 'dom-changed', message });
+  if (want.focus && focus.length === 0) {
+    findings.push(changed
+      ? unsettled('focus-keyboard-indicator', 'the page kept replacing elements during the Tab walk; no focus indicator was measured')
+      : { rule: 'focus-keyboard-indicator', verdict: 'PASS', vacuous: true, hashBasis: 'no-focusable', message: 'no focusable elements reached by Tab' });
+  }
   if (want.tabOrder) {
-    const a = analyzeTab({ raw, candidates: targets.map(toCandidate), options: { maxStops: env.config.tab.maxStops, positiveTabindex: env.config.tab.positiveTabindex, order: env.config.order, dir } });
+    const a = analyzeTab({ raw, candidates: candidates.map(toCandidate), options: { maxStops: env.config.tab.maxStops, positiveTabindex: env.config.tab.positiveTabindex, order: env.config.order, dir: direction, domChanged: changed } });
     findings.push(...a.findings);
     warnings.push(...a.warnings.map((w) => ({ ...w, message: `page ${env.spec.id}: ${w.message}` })));
     warnings.push({ code: 'tab-end', level: 'info', message: `page ${env.spec.id}: Tab sequence ended by ${a.end} after ${a.sequence.length} stop(s)` });
-    if (!a.findings.some((f) => f.rule === 'tab-trap' || f.rule === 'tab-unreachable')) findings.push({ rule: 'tab-unreachable', verdict: 'PASS', vacuous: a.sequence.length === 0, hashBasis: 'tab-ok', message: `all expected targets reached by Tab (${a.sequence.length} stop(s))`, basis: 'best-practice' });
+    if (!a.findings.some((f) => f.rule === 'tab-trap' || f.rule === 'tab-unreachable')) {
+      findings.push(changed && a.sequence.length === 0
+        ? unsettled('tab-unreachable', 'the page kept replacing elements during the Tab walk; reachability not verified')
+        : { rule: 'tab-unreachable', verdict: 'PASS', vacuous: a.sequence.length === 0, hashBasis: 'tab-ok', message: `all expected targets reached by Tab (${a.sequence.length} stop(s))`, basis: 'best-practice' });
+    }
     result.sequence = a.sequence;
   }
   return result;
