@@ -14,7 +14,8 @@ from unittest.mock import patch
 from tests.test_skillsync_workflow import CLI
 from tests.test_skillsync_feedback import DRAFT
 from tests.test_skillsync_feedback_azure import AzureFeedbackCase, draft
-from skillsync_workflow import feedback, winacl
+from skillsync_workflow import feedback
+from skillsync_workflow.security import winacl
 from layers_helpers import make_layer
 
 ORG_SECTION = {'kind': 'azure-boards', 'organization': 'example-org', 'project': 'ExampleProject', 'area': 'Platform/Team', 'type': 'Task'}

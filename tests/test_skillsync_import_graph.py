@@ -40,6 +40,8 @@ def package_map(low=('__init__', 'low*'), high=('high*',), strict=(), compat=Non
 
 IN_A_FUNCTION = 'def use():\n    from . import high\n'
 UPWARD = {'from': 'low', 'to': 'high', 'from_package': 'base', 'to_package': 'top', 'lazy': True}
+SECURITY_EXCEPTION = {'from': 'security.leakguard', 'to': 'layers'}
+SECURITY_COMPAT = {**SECURITY_EXCEPTION, 'from_package': 'security', 'to_package': 'generator', 'lazy': True}
 
 
 class FakeRepo(unittest.TestCase):
@@ -370,9 +372,10 @@ class RealRepository(unittest.TestCase):
 
     def test_the_kernel_is_strict_and_the_list_of_exceptions_is_closed(self):
         """A new entry is a new upward dependency: it needs a decision, not an edit of the map alone."""
-        self.assertEqual(self.package_map['strict'], ['kernel', 'testing'])
-        self.assertEqual(self.package_map['compat'], [])
-        self.assertEqual(self.report['compat'], [])
+        self.assertEqual(self.package_map['strict'], ['kernel', 'security', 'testing'])
+        # temporary (decision of 2026-12-05): removed in 2.9.0 by M2-LAYEREDGE
+        self.assertEqual(self.package_map['compat'], [SECURITY_EXCEPTION])
+        self.assertEqual(self.report['compat'], [SECURITY_COMPAT])
         self.assertEqual((self.report['unused_compat'], self.report['strict_violation_count']), ([], 0))
 
     def test_no_kernel_module_is_in_the_largest_component(self):
@@ -381,16 +384,18 @@ class RealRepository(unittest.TestCase):
         self.assertGreater(self.report['largest_component']['modules'], 0)   # the check above is about a component that exists
 
     def test_the_upward_edges_stay_at_most_26(self):
-        # the ceiling is 23; the name keeps the id of the test comparable between runs
-        self.assertLessEqual(self.report['violation_count'], 23)
+        # the ceiling is 22; the name keeps the id of the test comparable between runs
+        self.assertLessEqual(self.report['violation_count'], 22)
 
     def test_the_guard_of_the_hooks_belongs_to_the_generator(self):
         """`guardhook` builds and checks the hook entries and the settings rules (generator); `security` holds the guards alone."""
         modules = {package['id']: package['modules'] for package in self.package_map['packages']}
-        self.assertEqual(sorted(modules['security']), ['attribution', 'leakguard', 'winacl'])
+        self.assertEqual(modules['security'], ['security', 'security.*'])
+        self.assertEqual(sorted(path.relative_to(ROOT / PACKAGE).as_posix() for path in (ROOT / PACKAGE / 'security').rglob('*.py')),
+                         ['security/__init__.py', 'security/attribution.py', 'security/leakguard.py', 'security/winacl.py'])
         self.assertIn('guardhook', modules['generator'])
         security = next(item for item in self.report['packages'] if item['id'] == 'security')
-        self.assertEqual((security['modules'], security['component_modules']), (3, 0))
+        self.assertEqual((security['modules'], security['component_modules']), (4, 0))
 
     def test_testing_is_the_subpackage_and_nothing_else(self):
         testing = next(package for package in self.package_map['packages'] if package['id'] == 'testing')
@@ -475,7 +480,7 @@ class MutatedCopy(unittest.TestCase):
                 self.module('common').write_text(original + text, encoding='utf-8')
                 report = self.failed('strict package kernel: common imports project_context (generator)',
                                      'a compat entry covers only imports that run on use')
-                self.assertEqual(report['compat'], [])   # no exception for the import with `common`
+                self.assertEqual(report['compat'], [SECURITY_COMPAT])   # no exception for the import with `common`
                 self.assertEqual(report['refused_compat'], [{'from': 'common', 'to': 'project_context'}])
 
     def test_an_upward_import_in_a_module_of_testing_fails(self):
@@ -491,20 +496,38 @@ class MutatedCopy(unittest.TestCase):
         self.failed('strict package testing: testing.test_run imports dashboard (dashboard) lazily',
                     'strict package testing: testing.test_run imports prototype (prototypes) lazily')
 
+    def test_an_upward_import_in_a_module_of_security_fails(self):
+        cases = (('security/attribution', 'from .. import layers', 'security.attribution imports layers (generator)'),
+                 ('security/winacl', 'from .. import dashboard', 'security.winacl imports dashboard (dashboard)'),
+                 ('security/leakguard', 'from .. import dashboard', 'security.leakguard imports dashboard (dashboard)'))
+        for name, line, message in cases:
+            original = self.module(name).read_text(encoding='utf-8')
+            for form, text, lazily in (('plain', f'\n{line}\n', ''), ('in a function', f'\n\ndef _mutation():\n    {line}\n', ' lazily')):
+                with self.subTest(name=name, form=form):
+                    self.module(name).write_text(original + text, encoding='utf-8')
+                    self.failed(f'strict package security: {message}{lazily}')
+            self.module(name).write_text(original, encoding='utf-8')
+
+    def test_the_exception_of_security_covers_only_imports_that_run_on_use(self):
+        self.append('security/leakguard', '\nfrom .. import layers\n')
+        report = self.failed('strict package security: security.leakguard imports layers (generator)',
+                             'a compat entry covers only imports that run on use')
+        self.assertEqual(report['compat'], [])
+
     def add_exception(self, lazy_edge=True):
-        """The real map has no exception: the copy gets the entry and, unless the test writes its own import, a lazy upward edge."""
+        """The copy gets one more entry next to the one of the real map and, unless the test writes its own import, a lazy upward edge."""
         if lazy_edge:
             self.append('common', '\n\ndef _compat_edge():\n    from . import project_context\n')
         map_file = descend(self.repo, 'scripts/packages.yaml')
         data = yaml.safe_load(map_file.read_text(encoding='utf-8'))
-        data['compat'] = [{'from': 'common', 'to': 'project_context'}]
+        data['compat'] = data['compat'] + [{'from': 'common', 'to': 'project_context'}]
         map_file.write_text(yaml.safe_dump(data), encoding='utf-8')
 
     def test_an_exception_covers_its_own_pair_only(self):
         self.add_exception()
         self.append('common', '\n\ndef _mutation():\n    from . import prototype\n')
         report = self.failed('strict package kernel: common imports prototype (prototypes) lazily')
-        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context')])
+        self.assertEqual([(item['from'], item['to']) for item in report['compat']], [('common', 'project_context'), ('security.leakguard', 'layers')])
 
     def test_an_exception_whose_edge_is_gone_fails(self):
         self.add_exception()

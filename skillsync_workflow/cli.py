@@ -2150,7 +2150,7 @@ class LayerWriter:
 
     def _guard(self, layer):
         if layer.id not in self._guards:
-            from skillsync_workflow import leakguard
+            from skillsync_workflow.security import leakguard
             layers = _layers_module()
             config = self.layerset.config
             inputs = layers.leakguard_inputs(config, path=layer.root, target=layer.id)
@@ -2172,7 +2172,7 @@ class LayerWriter:
 
     def _leaks(self):
         """[(layer id, finding)] of the planned writes, or None when the guard cannot run (BLOCKED)."""
-        from skillsync_workflow import leakguard
+        from skillsync_workflow.security import leakguard
         found = []
         groups = {}
         for (layer_id, rel), (layer, data, *_rest) in sorted(self.planned.items(), key=lambda item: item[0]):

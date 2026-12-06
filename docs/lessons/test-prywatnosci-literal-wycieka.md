@@ -1,7 +1,7 @@
 ---
 title: "Test prywatności z literałem imienia w rdzeniu sam staje się wyciekiem: składaj literał albo czytaj go z pliku tożsamości"
 tags: [skillsync, privacy, leakguard, tests, identity]
-paths: ['tests/test_skillsync_retro.py', 'tests/test_skillsync_retro_scan.py', 'skillsync_workflow/leakguard.py']
+paths: ['tests/test_skillsync_retro.py', 'tests/test_skillsync_retro_scan.py', 'skillsync_workflow/security/leakguard.py']
 source: 'raport code-review-1.5-review-1.md:22 (minor, literał w czterech asercjach negatywnych), :33 (odkrycie do wiedzy); test_skillsync_retro.py:1621, 3022, 3027, 3030 (wg recenzji)'
 verified: 2026-11-06
 ---

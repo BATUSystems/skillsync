@@ -123,7 +123,7 @@ def _restrict(path: Path):
             return False
         return True
     try:
-        from . import winacl  # type: ignore[attr-defined]
+        from .security import winacl  # type: ignore[attr-defined]
     except ImportError:
         return False
     try:

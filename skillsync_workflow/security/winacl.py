@@ -25,7 +25,7 @@ import stat
 import sys
 import threading
 
-from .oserrors import describe, own_error
+from ..oserrors import describe, own_error
 
 # Test seams: the tests switch these instead of `os.name` (pathlib breaks under a patched `os.name`).
 IS_WINDOWS = os.name == 'nt'

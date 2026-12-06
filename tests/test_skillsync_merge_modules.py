@@ -1158,6 +1158,17 @@ class WideningOldNames(WideningCase):
         old = 'skillsync_workflow/test_run.py'
         self.assert_widened(self.widened_by(PKG + '.test_run', delete=(old,), present={old: 'X = 1\n'}), PKG + '.test_run')
 
+    def test_the_old_name_of_a_changed_guard_selects(self):
+        for leaf in ('attribution', 'leakguard', 'winacl'):
+            with self.subTest(leaf):
+                file = f'skillsync_workflow/security/{leaf}.py'
+                result = self.widened_by(f'{PKG}.{leaf}', {file: 'X = 2\n'}, present={file: 'X = 1\n'})
+                self.assert_widened(result, f'{PKG}.security.{leaf}')
+
+    def test_a_name_below_a_guard_is_not_translated(self):
+        self.assertEqual(merge_modules.moved_names(f'{PKG}.leakguard.x'), [f'{PKG}.leakguard.x'])
+        self.assertEqual(merge_modules.moved_names(f'{PKG}.security.leakguard'), [f'{PKG}.security.leakguard'])
+
     def test_a_name_that_never_moved_is_not_translated(self):
         for leaf in ('status', 'test_runner', 'test_run_x'):
             with self.subTest(leaf):
@@ -1168,8 +1179,8 @@ class WideningOldNames(WideningCase):
         sys.path.insert(0, str(ROOT))
         self.addCleanup(sys.path.remove, str(ROOT))
         import skillsync_workflow
-        self.assertEqual(merge_modules.MOVED_MODULES, skillsync_workflow._MOVED_MODULES)
-        self.assertEqual(merge_modules.MOVED_PACKAGE, skillsync_workflow._MOVED_PACKAGE)
+        self.assertEqual(merge_modules.MOVED_TO, skillsync_workflow._MOVED_TO)
+        self.assertEqual(merge_modules.MOVED_PACKAGES, skillsync_workflow._MOVED_PACKAGES)
 
 
 DATA_REPO = {

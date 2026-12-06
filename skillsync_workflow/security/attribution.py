@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent / 'data' / 'attribution-patterns.json'
+DATA = Path(__file__).resolve().parent.parent / 'data' / 'attribution-patterns.json'
 SCHEMA = 1
 CLASSES = ('A', 'B')
 FLAGS = {'ignorecase': re.IGNORECASE, 'multiline': re.MULTILINE}

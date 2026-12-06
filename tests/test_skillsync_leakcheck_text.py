@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cli_module  # noqa: E402,F401  (puts the repository root on sys.path)
 from cli_inprocess import skillsync_cli  # noqa: E402
-from skillsync_workflow import leakguard  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402

@@ -203,7 +203,7 @@ lessons:
   - path: test-prywatnosci-literal-wycieka.md
     title: "Test prywatności z literałem imienia w rdzeniu sam staje się wyciekiem: składaj literał albo czytaj go z pliku tożsamości"
     tags: [skillsync, privacy, leakguard, tests, identity]
-    paths: ['tests/test_skillsync_retro.py', 'tests/test_skillsync_retro_scan.py', 'skillsync_workflow/leakguard.py']
+    paths: ['tests/test_skillsync_retro.py', 'tests/test_skillsync_retro_scan.py', 'skillsync_workflow/security/leakguard.py']
   - path: except-exception-na-granicy-obcego-zrodla.md
     title: "except Exception na granicy obcego źródła wymaga testu z wyjątkiem spoza (OSError, ValueError)"
     tags: [skillsync, python, exceptions, retro, tests]
@@ -419,7 +419,7 @@ lessons:
   - path: atrapa-tokenu-a-gitleaks-na-zakresie.md
     title: "Zielony leakcheck nie oznacza zielonego gitleaks: literał atrapy w teście blokuje gałąź dopiero po zebraniu historii"
     tags: [skillsync, tests, secrets, gitleaks, leakcheck, release]
-    paths: ['tests/**', 'skillsync_workflow/leakguard.py']
+    paths: ['tests/**', 'skillsync_workflow/security/leakguard.py']
   - path: jeden-ciezki-bieg-na-maszynie-blokada-katalogowa.md
     title: "Dwa ciężkie biegi na jednej maszynie dają fałszywe porażki testów czasowych: jeden bieg naraz pod blokadą katalogową"
     tags: [testing, remote, macos, timeouts, load, locking, evidence]

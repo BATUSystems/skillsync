@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from skillsync_workflow import prototype_server as ps  # noqa: E402
-from skillsync_workflow import winacl  # noqa: E402
+from skillsync_workflow.security import winacl  # noqa: E402
 
 USER = 'S-1-5-21-1-2-3-1001'
 OTHER = 'S-1-5-32-545'
@@ -312,6 +312,14 @@ class AtomicWriteTests(unittest.TestCase):
         names = [name for name, _size in seen]
         self.assertEqual(len([n for n in names if n.startswith('.users.json.') and not n.startswith('.users.json.bak.')]), 2, names)
         self.assertEqual(len([n for n in names if n.startswith('.users.json.bak.')]), 1, names)
+
+
+class ServerHelperTests(unittest.TestCase):
+    def test_the_server_of_the_package_gets_the_helper(self):
+        """The server imports it by a name in a string inside `try … except ImportError`: a wrong name would leave private files without
+        their access list and say nothing."""
+        self.assertIs(ps._winacl, winacl)
+        self.assertEqual(winacl.__name__, 'skillsync_workflow.security.winacl')
 
 
 class CommandNotesTests(unittest.TestCase):

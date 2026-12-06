@@ -20,7 +20,8 @@ sys.path.insert(0, str(TESTS))
 sys.path.insert(0, str(TESTS.parent))
 
 from layers_helpers import LayersCase, needs_os_symlinks  # noqa: E402
-from skillsync_workflow import feedback, layers, winacl  # noqa: E402
+from skillsync_workflow import feedback, layers  # noqa: E402
+from skillsync_workflow.security import winacl  # noqa: E402
 
 USER = 'S-1-5-21-1-2-3-1001'
 PRIVATE_ACL = [(0, 0, 0x1f01ff, USER)]

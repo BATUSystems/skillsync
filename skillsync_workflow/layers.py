@@ -33,7 +33,8 @@ import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
 from .fsutil import isabs, rmtree_force
-from . import machine_config, tools_check, tools_index, winacl
+from . import machine_config, tools_check, tools_index
+from .security import winacl
 from .common import load_yaml
 from .machine_config import LayerError, add_layer_argument  # noqa: F401 (the same objects under their old names)
 from .pathfmt import posix
@@ -669,7 +670,7 @@ def parse_machine_config(raw, path=None, exists=True):
         config.targets = targets
         if guard.get('trailer_allow') is not None:
             config.trailer_allow = _string_list(guard['trailer_allow'], 'leakguard.trailer_allow')
-        from . import leakguard
+        from .security import leakguard
         try:
             leakguard.validate_targets(config.targets_with_kind())
         except leakguard.LeakguardError as exc:
@@ -2242,7 +2243,7 @@ def _requires_cycles(layers):
 
 
 def _hook_findings(layer):
-    from . import leakguard
+    from .security import leakguard
     state = leakguard.hook_state(layer.path)
     broken = []
     if state['state'] in ('ok', 'legacy'):
@@ -2274,7 +2275,7 @@ def attribution_findings(layer):
     """`attribution-text` (error) for every text file of the layer (instructions, skills, agents, workflow) that matches a pattern of the ban on
     AI attribution: a layer that tells the agent to add such a footer contradicts the core rule. The message names the file,
     the line and the pattern id, never the matched text."""
-    from . import attribution
+    from .security import attribution
     try:
         rules = attribution.enforced()
     except attribution.AttributionError as error:
@@ -2409,7 +2410,7 @@ def leakguard_inputs(config=None, *, path=None, target=None):
     `remote_match` hit of the scanned repo, else the layer whose checkout is the scanned
     repo. A missing config gives empty inputs.
     """
-    from . import leakguard
+    from .security import leakguard
     config = config if config is not None else load_machine_config()
     identity_files = []
     for layer in config.ordered_layers():
@@ -2445,7 +2446,7 @@ def leakguard_inputs(config=None, *, path=None, target=None):
 
 def target_patterns_file(config, target):
     """`.leakguard/patterns.yaml` in the git root of the checkout of layer `target`, if any."""
-    from . import leakguard
+    from .security import leakguard
     layer = config.layers.get(target)
     if layer is None or not layer.path.is_dir():
         return None
@@ -3156,7 +3157,7 @@ def remote_patterns(source):
     """Exact `remote_match` patterns for a layer source: `[<base>, <base>.git]` (URL without
     scheme/user and `.git`), or `[<absolute path>]` for a local source. No `*`, so a stub never
     matches other repositories sharing a name prefix."""
-    from . import leakguard
+    from .security import leakguard
     if _looks_local(source):
         return [_glob_escape(Path(os.path.abspath(Path(source).expanduser())).as_posix())]
     stripped = leakguard._strip_remote(source).rstrip('/')
@@ -3247,7 +3248,7 @@ def apply_ref(path, ref, fetch=True):
 
 
 def _install_hooks(layer):
-    from . import leakguard
+    from .security import leakguard
     return leakguard.install_hook(layer.path, target=layer.id)
 
 
@@ -3316,7 +3317,7 @@ def _init_layer(directory, kind, layer_id, register_target):
     initialized = _git(directory, 'init', '--quiet')
     if initialized.returncode:
         raise LayerError(f'git init failed: {_git_tail(initialized)}', 'git-error')
-    from . import leakguard
+    from .security import leakguard
     hooks = leakguard.install_hook(directory, target=layer_id)
     report = _report('PASS', layer={'id': layer_id, 'kind': kind, 'path': posix(directory)}, created=created,
                      hooks=hooks.get('hooks', []), warnings=[])

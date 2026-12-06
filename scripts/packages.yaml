@@ -11,8 +11,10 @@
 # `route` must return for it, `max_bytes` the budget of the records ONE module file of the package routes to (report only; the first value
 # is the measurement rounded up to 8 KiB). A new module needs no entry here; a record with its path in `paths` of the index covers it.
 version: 1
-strict: [kernel, testing]
-compat: []
+strict: [kernel, security, testing]
+compat:
+  # Decided 2026-12-05, temporary: `leakcheck` reads the machine config and path helpers of `layers`; removed in 2.9.0 by M2-LAYEREDGE.
+  - {from: security.leakguard, to: layers}
 packages:
   - id: kernel
     modules:
@@ -43,11 +45,10 @@ packages:
         - docs/domain/layers.md
   - id: security
     modules:
-      - attribution
-      - leakguard
-      - winacl
+      - security
+      - security.*
     knowledge:
-      sample: leakguard
+      sample: security.leakguard
       max_bytes: 65536
       expect:
         - docs/domain/leakguard.md

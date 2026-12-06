@@ -40,7 +40,8 @@ from layers_helpers import IsolatedTestCase, LayersCase, SKILL_TEXT, generator_v
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child, descend  # noqa: E402
 import cases  # noqa: E402
-from skillsync_workflow import attribution, layers  # noqa: E402
+from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow.security import attribution  # noqa: E402
 
 CLI = REPO / 'skillsync'
 LOCAL = cases.LOCAL

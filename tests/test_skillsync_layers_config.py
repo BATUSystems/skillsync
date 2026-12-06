@@ -25,7 +25,8 @@ _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  
 from tmp_paths import descend  # noqa: E402
 from layers_helpers import (LINK_MODES, LayersCase, ROOT, commit, git, link_mode, machine_data_dir, make_layer,  # noqa: E402
                             write, yaml_text)
-from skillsync_workflow import layers, leakguard  # noqa: E402
+from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 from layers_helpers import needs_os_symlinks, require_os_symlinks  # noqa: E402
 
 CLIENT_BETA = 'Brenk' + 'or'          # synthetic client term (identity of layer `beta`)

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cli_inprocess import skillsync_cli  # noqa: E402
 from layers_helpers import commit_file  # noqa: E402
-from skillsync_workflow import attribution, leakguard  # noqa: E402
+from skillsync_workflow.security import attribution, leakguard  # noqa: E402
 from layers_helpers import SKILL_TEXT  # noqa: E402
 from test_skillsync_guard_hook import GuardBase  # noqa: E402
 from test_skillsync_layers_doctor import DoctorCase  # noqa: E402

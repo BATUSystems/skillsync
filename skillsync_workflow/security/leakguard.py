@@ -26,12 +26,12 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from . import attribution
-from .common import exit_code, load_yaml, redact
-from .selfcmd import self_argv
-from .pathfmt import posix
+from ..common import exit_code, load_yaml, redact
+from ..selfcmd import self_argv
+from ..pathfmt import posix
 
 SCHEMA = 1
-DATA_DIR = Path(__file__).resolve().parent / 'data'
+DATA_DIR = Path(__file__).resolve().parent.parent / 'data'
 PATTERNS_RESOURCE = DATA_DIR / 'leakguard-patterns.yaml'
 SUFFIXES_RESOURCE = DATA_DIR / 'leakguard-suffixes-pl.txt'
 # Exact paths (relative to the git root, or to the scanned directory without git) of the
@@ -648,7 +648,7 @@ def _match_forms(text):
     (`layers.path_case_key`: Windows and macOS); URLs and scp-like addresses only literally."""
     if not _LOCAL_PATH.match(text):
         return {text}
-    from .layers import path_case_key
+    from ..layers import path_case_key
     return {text, text.replace('\\', '/'), path_case_key(text)}  # the host: normcase (+ `/` on Windows; NFD + casefold on macOS)
 
 
@@ -683,7 +683,7 @@ def select_target(path, targets, checkouts=None):
         return matched[0], []
     if matched:
         return None, ['Several leakguard targets match the remotes; pass --target']
-    from .layers import path_case_key
+    from ..layers import path_case_key
     wanted = path_case_key(os.path.realpath(top))
     for target_id, checkout in (checkouts or {}).items():
         if path_case_key(os.path.realpath(checkout)) == wanted:
@@ -1372,7 +1372,7 @@ def leakcheck(path='.', *, mode='worktree', rev_range=None, target=None, targets
             report['warnings'].extend(chosen)
         if not target_patterns and top is not None:
             candidate = top / TARGET_PATTERNS_REL
-            from .layers import _clean, is_link
+            from ..layers import _clean, is_link
             if (candidate.exists() or is_link(candidate)) and not _clean(candidate, top):
                 # D73: never read target additions through a link (tracked or not, any repo)
                 raise LeakguardError(f'{TARGET_PATTERNS_REL} is (or lies under) a symlink/junction; not read')
@@ -1802,7 +1802,7 @@ def _explicit_inputs(args):
 
 def config_inputs(path=None, target=None):
     """Guard inputs from the machine config (`layers.leakguard_inputs`); raises LeakguardError."""
-    from .layers import LayerError, leakguard_inputs
+    from ..layers import LayerError, leakguard_inputs
     try:
         return leakguard_inputs(path=path, target=target)
     except LayerError as exc:
@@ -1877,7 +1877,7 @@ def target_patterns_report(target, target_patterns=None, patterns_file=None):
     report = {'schema': SCHEMA, 'status': 'BLOCKED', 'patterns': [], 'allow': [],
               'path_class_rules': PATH_CLASS_RULES, 'target': target, 'warnings': []}
     try:
-        from .layers import LayerError, load_machine_config, target_patterns_file
+        from ..layers import LayerError, load_machine_config, target_patterns_file
         try:
             config = load_machine_config()
         except LayerError as exc:
