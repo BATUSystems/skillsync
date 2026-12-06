@@ -41,11 +41,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Security modules in their own package:** `attribution`, `leakguard` and `winacl` now live in `skillsync_workflow/security/`; their data
   files stay in `skillsync_workflow/data/`. The old names (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`,
   `skillsync_workflow.winacl`) are deprecated: they keep working through 2.8.x and 2.9.x, give the same module objects as the new names,
-  and are removed in 2.10.0 at the earliest. The package has a strict boundary with one temporary exception (`security.leakguard` →
-  `layers`), removed in 2.9.0. Behaviour, CLI, formats and exit codes are unchanged. Before updating, stop `skillsync-ctl` and the
+  and are removed in 2.10.0 at the earliest. The package has a strict boundary and no exceptions. Behaviour, CLI, formats and exit codes are unchanged. Before updating, stop `skillsync-ctl` and the
   servers, and start them again afterwards (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.7.0 → 2.8.0").
+- **Leak guard no longer imports `layers`.** `security.leakguard` imports only the kernel. The `compat` exception for it is removed:
+  the list is empty (`compat: []` in `scripts/packages.yaml`) and a test keeps it closed. The `leakcheck` and `leakguard` commands
+  moved to `leakguard_cli` in the `generator` package. Behaviour, CLI, report format and exit codes are unchanged; no breaking change.
 - For developers: `guardhook` is assigned to the `generator` package in `scripts/packages.yaml`; the file does not move. The test
   selection and the import-graph check know the moved modules.
+- For developers: the path helpers shared by the packages (`fsutil.path_case_key`, `fsutil.is_link`, `fsutil.clean_path`) now live in the kernel; `layers` keeps the same objects under its old names.
 - For developers: the tests of the milestone tracker stub (`test_skillsync_milestone_tracker_stub.py`) run the CLI in the test process
   through the shared tracker transport instead of starting an interpreter for most calls. The smoke tests stay in subprocesses: the secrets class, the
   planted code, the whole request path, the exit code of the text output, and the FIFO case of the hostile cache. The variable

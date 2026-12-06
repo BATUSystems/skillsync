@@ -128,7 +128,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
 ## Granice kodu
 
-Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`): [pakiety](pakiety-i-mapa-wiedzy.md).
+Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`, lista pusta): [pakiety](pakiety-i-mapa-wiedzy.md).
 
 ## Instalacja
 
