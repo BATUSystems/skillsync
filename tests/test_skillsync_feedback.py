@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from skillsync_workflow import feedback, winacl  # noqa: E402
+from skillsync_workflow import feedback  # noqa: E402
+from skillsync_workflow.security import winacl  # noqa: E402
 from tmp_paths import child  # noqa: E402
 import tempfile  # noqa: E402
 

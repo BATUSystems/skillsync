@@ -1232,7 +1232,11 @@ class Wheel(unittest.TestCase):
             return subprocess.run([sys.executable, str(REPO / 'scripts' / 'check_wheel.py'), str(path)], capture_output=True, text=True, timeout=60)
 
     NAMES = ['skillsync_workflow/__init__.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/__main__.py', 'skillsync_workflow/selfcmd.py',
-             'skillsync_workflow/guardhook.py', 'skillsync_workflow/data/skills.yaml']
+             'skillsync_workflow/guardhook.py', 'skillsync_workflow/data/skills.yaml',
+             'skillsync_workflow/security/__init__.py', 'skillsync_workflow/security/attribution.py',
+             'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/security/winacl.py',
+             'skillsync_workflow/data/attribution-patterns.json', 'skillsync_workflow/data/leakguard-patterns.yaml',
+             'skillsync_workflow/data/leakguard-suffixes-pl.txt']
 
     def test_the_data_file_of_the_patterns_is_required_with_the_generator(self):
         done = self.check(self.NAMES)

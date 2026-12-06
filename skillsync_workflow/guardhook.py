@@ -497,7 +497,7 @@ INSTRUCTION_FILES = ('AGENTS.md', 'CLAUDE.md', '.github/copilot-instructions.md'
 def instruction_text_findings(root):
     """`error` for a generated instruction file of the project that contains text of the banned AI attribution (a layer or the project
     instructions tell the agent to add it): the file, the line and the pattern id, never the text."""
-    from . import attribution
+    from .security import attribution
     found = []
     try:
         rules = attribution.enforced()
@@ -664,7 +664,7 @@ def _guard_findings(root, manifest, skills):
     if not copy.is_file():
         found.append(('error', ATTRIBUTION_HOOK, 'The attribution patterns of the guard hook are missing: the ban stays silent; run `skillsync link`'))
         return found
-    from . import attribution
+    from .security import attribution
     try:
         attribution.load(copy)
     except attribution.AttributionError:

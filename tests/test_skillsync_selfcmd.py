@@ -22,7 +22,8 @@ from skillsync_workflow import environment, selfcmd  # noqa: E402
 PACKAGE = ROOT / 'skillsync_workflow'
 INSTALLED = [sys.executable, '-P', '-m', 'skillsync_workflow']
 CHILD = ('import json, sys\n'
-         'from skillsync_workflow import selfcmd, leakguard\n'
+         'from skillsync_workflow import selfcmd\n'
+         'from skillsync_workflow.security import leakguard\n'
          'print(json.dumps({"argv": selfcmd.self_argv(), "hook": leakguard.hook_block("pre-commit")}))\n')
 # The forbidden expression of the control grep (K5), whitespace-tolerant.
 FORBIDDEN = re.compile(r'''parent\s*\.\s*parent\s*/\s*['"]skillsync['"]''')

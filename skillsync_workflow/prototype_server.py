@@ -109,7 +109,7 @@ else:   # a copy without the package: no table of descriptions here, only the na
 
 try:   # private files on Windows (ACL). A dynamic import on purpose: this module stays stand-alone (no static import of the
     # package, see `CompatibilityTests`); copied alone, or run as a script, `__package__` is empty and the helper is absent
-    _winacl = importlib.import_module('.winacl', __package__) if __package__ else None
+    _winacl = importlib.import_module('.security.winacl', __package__) if __package__ else None
 except ImportError:
     _winacl = None
 

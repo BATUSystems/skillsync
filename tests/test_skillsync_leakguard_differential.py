@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import IsolatedTestCase, commit_file, git, write  # noqa: E402
 import perfpy_reference as reference  # noqa: E402
-from skillsync_workflow import leakguard  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 AT = '@'

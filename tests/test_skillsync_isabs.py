@@ -103,7 +103,7 @@ class Sites(unittest.TestCase):
         """`os.path.isabs` may stay only where the argument is a path with a drive or a self command (never `/x` on Windows):
         `fsutil.isabs` itself, the hook word helper (it adds `startswith('/')`), command lines of `self_argv` (environment, leakguard)
         and the `which` result (selfcmd),  (it adds its own `startswith(('/', '\\'))`). Anywhere else a new call would bring the Python 3.13 meaning back."""
-        allowed = {'fsutil.py': 1, 'leakguard.py': 2, 'environment.py': 1, 'selfcmd.py': 1, 'prototype.py': 1}
+        allowed = {'fsutil.py': 1, 'security/leakguard.py': 2, 'environment.py': 1, 'selfcmd.py': 1, 'prototype.py': 1}
         found = {}
         for path in package_files():
             tree = ast.parse(path.read_text(encoding='utf-8'))

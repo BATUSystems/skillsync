@@ -75,7 +75,7 @@ implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontro
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'      # pełny zestaw
 python3 -m unittest tests/test_skillsync_dispatch.py               # jeden plik
 python3 -m unittest tests.test_skillsync_dispatch.ExpandSkillsTests # jedna klasa
-python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
 bash -n skillsync-ctl                                               # składnia skryptu
 ```
 
@@ -247,7 +247,7 @@ Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` 
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, testing]`, zob. „Jądro bez zależności w górę”.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, security, testing]`, zob. „Jądro bez zależności w górę”.
 - `compat`: zamknięta lista wyjątków, po jednym na krawędź w górę; zob. „Wyjątki zgodności (`compat`)”.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
@@ -298,10 +298,11 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `ch
   generatora albo warstw, nie jest jądrem: zostaje wyżej, a potrzebną część przenieś do jądra (tak jest z `machine_config`:
   `LayerError`, `config_path` i `add_layer_argument` bez `layers`).
 - Zmiana nazwy albo przeniesienie modułu jądra: przepnij importy w tym samym commicie i sprawdź, że `import_graph.py` kończy się kodem `0`.
+- Przeniesienie modułu do podpakietu (jak `security/`): przepnij importy w tym samym commicie, dopisz stare → nowe nazwy do `_MOVED_TO` w `skillsync_workflow/__init__.py` i do `MOVED_TO` w `scripts/merge_modules.py` (test równości pilnuje obu), a test aliasów `tests/test_skillsync_testing_aliases.py` sprawdza, że stara nazwa daje ten sam obiekt. Pułapki i reguły: [lekcja o przenosinach do podpakietu](lessons/przeniesienie-modulu-do-podpakietu-alias-i-slepe-narzedzia.md).
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: brak wpisów (`compat: []`).
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis, `security.leakguard` → `layers`, tymczasowy do wydania 2.9.0 (`scripts/packages.yaml`, data decyzji w komentarzu nad wpisem).
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
@@ -364,7 +365,7 @@ nagraniu nie zawiera zmienionego modułu. Pozostałe reguły i `GUARDS` działaj
 - **Rozszerzanie (reguła `loads`):** po zawężaniu dochodzi każdy istniejący moduł testów, którego wpis w mapie (z pakietami nadrzędnymi)
   zawiera zmieniony albo usunięty moduł produktu, a nie wybrała go żadna inna reguła; tak trafiają do doboru testy uruchamiające CLI
   w podprocesie. Działa na każdym systemie, także gdy zakres zmienia mapę; liczy tylko nagrane `loads` i tylko dodaje (moduł odrzucony
-  przez zawężanie nie wraca). Nazwy sprzed przeniesienia modułów do `testing` (`MOVED_MODULES`, `MOVED_PACKAGE`) liczą się jak stare
+  przez zawężanie nie wraca). Nazwy modułów przeniesionych do podpakietu (`MOVED_TO`, `MOVED_PACKAGES`) liczą się jak stare
   i nowe. `--json` mówi w `widening`: `applied`, `off` albo powód braku mapy (`no-map`, `unreadable-map`, `version`).
 - `--no-map` daje dobór bez mapy: ani nie zawęża, ani nie rozszerza. `--json` pokazuje w `narrowed` każdy rozważany test i pierwszy powód, który go zatrzymał albo usunął; kody
   powodów i ich warunki opisuje docstring `scripts/merge_modules.py`.
@@ -700,7 +701,7 @@ python3 -m unittest discover -s tests -p test_skillsync_cli_help_guard.py
 ## Kontrola przed commitem
 
 ```bash
-python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
 bash -n skillsync-ctl
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'
 ```

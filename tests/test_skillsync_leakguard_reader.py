@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import unittest
 from pathlib import PurePosixPath
 from pathlib import Path
 
@@ -18,12 +19,12 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import IsolatedTestCase, write  # noqa: E402
-from skillsync_workflow import leakguard  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 
 HOME = '/ho' + 'me'
 AT = '@'
 USERS = 'Us' + 'ers'
-ROOT = Path(leakguard.__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
 from cli_module import SKILLSYNC_PATH  # noqa: E402
 
 SCRIPT = SKILLSYNC_PATH  # wrapper; processes run [sys.executable, SCRIPT]
@@ -156,6 +157,16 @@ ADDITIONS = {
         {'id': 'host-77-ok', 'regex': r'host-77', 'paths': ['skills/*']},
     ],
 }
+
+
+class ResourcePathTest(unittest.TestCase):
+    def test_the_root_of_the_tests_holds_the_resources_the_scanner_reads(self):
+        self.assertTrue((ROOT / 'skillsync').is_file())
+        self.assertEqual(RESOURCE, leakguard.PATTERNS_RESOURCE)
+        self.assertEqual(ROOT / leakguard.RESOURCE_REL, RESOURCE)
+        for path in (leakguard.PATTERNS_RESOURCE, leakguard.SUFFIXES_RESOURCE, leakguard.attribution.DATA):
+            self.assertTrue(path.is_file(), path)
+            self.assertEqual(path.parent, ROOT / 'skillsync_workflow' / 'data')
 
 
 class ReferenceReaderTest(IsolatedTestCase):

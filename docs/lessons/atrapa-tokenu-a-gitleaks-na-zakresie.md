@@ -1,7 +1,7 @@
 ---
 title: 'Zielony leakcheck nie oznacza zielonego gitleaks: literał atrapy w teście blokuje gałąź dopiero po zebraniu historii'
 tags: [skillsync, tests, secrets, gitleaks, leakcheck, release]
-paths: ['tests/**', 'skillsync_workflow/leakguard.py']
+paths: ['tests/**', 'skillsync_workflow/security/leakguard.py']
 source: 'wydanie 1.19.0 (paczka maskowania sekretów): atrapa w zmiennej środowiska testu przeszła leakcheck przy commicie, a gitleaks zablokował historię gałęzi wydania'
 verified: 2026-11-26
 ---

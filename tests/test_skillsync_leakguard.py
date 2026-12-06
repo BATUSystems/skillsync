@@ -21,14 +21,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import (IsolatedTestCase, LINK_MODES, REAL_HOME, assert_real_state_unchanged, commit, commit_file, git,  # noqa: E402
                             link_mode, real_state_snapshot, write)
-from skillsync_workflow import leakguard  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 from layers_helpers import needs_os_symlinks, needs_sh  # noqa: E402
 from layers_helpers import LayersCase  # noqa: E402
 
 HOME = '/ho' + 'me'
 AT = '@'
 USERS = 'Us' + 'ers'
-ROOT = Path(leakguard.__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
 from cli_module import SKILLSYNC_PATH  # noqa: E402
 import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
@@ -130,6 +130,12 @@ class LeakTestCase(IsolatedTestCase):
 
 
 # ====================================================================== K6: surfaces
+
+
+class RepositoryRootTest(unittest.TestCase):
+    def test_the_root_of_the_tests_is_the_repository(self):
+        self.assertTrue((ROOT / 'skillsync').is_file())
+        self.assertEqual(ROOT / leakguard.RESOURCE_REL, leakguard.PATTERNS_RESOURCE)
 
 
 class SurfacesTest(LeakTestCase):

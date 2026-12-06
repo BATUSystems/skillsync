@@ -38,6 +38,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `git hash-object` would have failed or timed out, the answer now comes from the bytes of the file instead of being "not a link"; the
   file name is matched exactly in the index, not as a git pathspec, so `status` and `route` now also see links written as text whose names
   are outside ASCII.
+- **Security modules in their own package:** `attribution`, `leakguard` and `winacl` now live in `skillsync_workflow/security/`; their data
+  files stay in `skillsync_workflow/data/`. The old names (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`,
+  `skillsync_workflow.winacl`) are deprecated: they keep working through 2.8.x and 2.9.x, give the same module objects as the new names,
+  and are removed in 2.10.0 at the earliest. The package has a strict boundary with one temporary exception (`security.leakguard` →
+  `layers`), removed in 2.9.0. Behaviour, CLI, formats and exit codes are unchanged. Before updating, stop `skillsync-ctl` and the
+  servers, and start them again afterwards (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.7.0 → 2.8.0").
+- For developers: `guardhook` is assigned to the `generator` package in `scripts/packages.yaml`; the file does not move. The test
+  selection and the import-graph check know the moved modules.
 - For developers: the tests of the milestone tracker stub (`test_skillsync_milestone_tracker_stub.py`) run the CLI in the test process
   through the shared tracker transport instead of starting an interpreter for most calls. The smoke tests stay in subprocesses: the secrets class, the
   planted code, the whole request path, the exit code of the text output, and the FIFO case of the hostile cache. The variable
