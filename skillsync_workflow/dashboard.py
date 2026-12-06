@@ -893,6 +893,14 @@ def _lstat_matches(key, info):
     return key is not None and key[0] == info.st_dev and key[1] == info.st_ino and key[2] == info.st_size and key[3] == info.st_mtime_ns
 
 
+def _with_pre(cache, key, hit, pre, info):
+    """The entry `hit` found by the stamp of the open file, given the key of `lstat` when it had none (the first read saw the file change between the
+    `lstat` and the open): the next call is then answered without an open."""
+    if len(hit) > 2 and hit[2] is None and _lstat_matches(pre, info):
+        _cache_put(cache, key, (*hit[:2], pre, *hit[3:]))
+    return hit
+
+
 def _prefiltered(cache, key, path, mark, *limits):
     """`(answer, pre)` before any open of a document read with a `root`: `answer` is the entry kept for `key` (stamp, content, pre-key, mtime) when the `lstat` key of `path` is the one
     stored with it (a settled entry read with the same secrets; the content was read through a handle that followed no link, and nothing is read
@@ -983,7 +991,7 @@ def _plan_content(path, mark=None, target=None, root=None):
         with _PLAN_CACHE_LOCK:
             hit = _PLAN_CACHE.get(key)
         if hit is not None and hit[0] == stamp:
-            return hit[1]
+            return _with_pre(_PLAN_CACHE, key, hit, pre, info)[1]
         try:
             text = read_masked(path if target is None else target, MAX_DOC_BYTES, root, doc)
         except OSError:
@@ -1082,7 +1090,7 @@ def _spec_header(path, mark=None, target=None, root=None):
         with _PLAN_CACHE_LOCK:
             hit = _SPEC_CACHE.get(key)
         if hit is not None and hit[0] == stamp:
-            return hit[1]
+            return _with_pre(_SPEC_CACHE, key, hit, pre, info)[1]
         try:
             text = read_masked(path if target is None else target, HEADER_BYTES, root, doc)
         except OSError:
@@ -2713,7 +2721,7 @@ def _doc_content(path, mark, root=None):
         with _PLAN_CACHE_LOCK:
             hit = _DOC_CACHE.get(key)
         if hit is not None and hit[0] == stamp:
-            return (info.st_mtime, *hit[1])
+            return (info.st_mtime, *_with_pre(_DOC_CACHE, key, hit, pre, info)[1])
         try:
             text = read_masked(path, HEADER_BYTES, root, doc)
         except OSError:

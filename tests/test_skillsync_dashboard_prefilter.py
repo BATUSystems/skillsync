@@ -52,6 +52,41 @@ class AHitOpensNothing(Warm):
         self.assertEqual(self.seen, [], 'a hit opens nothing')
         self.assertEqual(second, first)
 
+    def test_an_entry_without_a_key_gets_one_at_the_next_read(self):
+        real = dashboard._lstat_key
+        calls = []
+
+        def changing(path):   # the first key of the plan is not the file that is opened next: the entry is kept without a key
+            gone, key = real(path)
+            if Path(path) == self.plan and not calls:
+                calls.append(1)
+                key = (*key[:2], key[2] + 1, *key[3:])
+            return gone, key
+        with mock.patch.object(dashboard, '_lstat_key', changing):
+            self.listing()
+        self.assertTrue(calls, 'control: the first lstat was changed')
+        self.assertIsNone(dashboard._PLAN_CACHE[str(self.plan)][2], 'control: kept without a key')
+        self.listing()   # opened again, the entry gets its key
+        self.assertIsNotNone(dashboard._PLAN_CACHE[str(self.plan)][2])
+        with self.opens():
+            self.listing()
+        self.assertEqual(self.seen, [])
+
+    def test_a_rewrite_in_place_with_the_same_size_and_mtime_is_opened_again(self):
+        self.warm()
+        size, ns = self.plan.stat().st_size, self.plan.stat().st_mtime_ns
+        body = self.plan.read_bytes()
+        changed = body.replace(b'Demo', b'Demx', 1)
+        self.assertEqual(len(changed), size, 'control: the same size')
+        import time
+        time.sleep(0.02)
+        self.plan.write_bytes(changed)
+        os.utime(self.plan, ns=(ns, ns))
+        with self.opens():
+            rows = dashboard.list_plans(self.root)
+        self.assertIn(self.plan, self.seen, 'the change time is a part of the key')
+        self.assertIn('Demx', ''.join(row['title'] for row in rows if row['path'] == kit.PLAN))
+
     def test_a_changed_file_is_opened_and_read_again(self):
         self.warm()
         self.restore(self.plan, b'# Plan: Zmieniony\n\nStatus: in_progress\n')
@@ -96,9 +131,10 @@ class WhatTheKeyMustNotTrust(Warm):
         parked = self.root / 'docs' / 'plans.parked'
         os.replace(plans, parked)
         plans.symlink_to(elsewhere, target_is_directory=True)
-        rows = dashboard.list_plans(self.root)
+        rows = dashboard.list_plans(self.root, lambda root, rel: root / rel)   # the answer of `resolve_doc` from before the swap
         self.assertNotIn(CANARY, json.dumps(rows))
         self.assertNotIn(kit.PLAN, self.paths(rows))
+        self.assertIsNone(dashboard._plan_content(self.plan, None, self.plan, self.root))
 
     def test_a_plan_that_is_gone_drops_out_of_the_list_and_of_the_cache(self):
         self.warm()
