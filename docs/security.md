@@ -358,6 +358,31 @@ Granice zapisu reguł:
 
 Granice: kontrola stoi tuż przed każdą operacją, więc okno podmiany katalogu na dowiązanie w trakcie biegu jest zawężone, ale nie zamknięte (brak `openat`/`O_NOFOLLOW` per komponent). Czyszczenie `.cursor/rules` usuwa przy włączonych skillach każdy inny `*.mdc` w tym katalogu, także ręczny. Junction na Windows jest rozpoznawany tylko z kodu; dowód z Windows daje CI.
 
+## Odczyt dokumentów przez Kokpit
+
+Kokpit czyta dokumenty projektu (plany, specy, `docs[]`, `checkpoints.md`, readiness, stan planu w `approvals`, `/api/doc`,
+historia, `light_waiting`) jednym czytnikiem, `skillsync_workflow/doc_open.py`. Czytnik nie podąża za linkami na drodze do pliku
+i odpowiada tylko za plik, który sam otworzył. Dokument usunięty albo podmieniony w trakcie odczytu daje brak dokumentu
+(pominięcie na liście, 404 w `/api/doc`), a nie błąd 500 ani treść spoza projektu. Dotyczy to także czytelnika bez logowania.
+Maskowanie sekretów działa jak dotąd, na bajtach przed cięciem.
+
+- **Linux i macOS.** Czytnik otwiera korzeń projektu, potem schodzi po jednym składniku od deskryptora katalogu (`dir_fd`).
+  Każdy katalog jest otwierany z `O_NOFOLLOW` i `O_DIRECTORY`, plik z `O_NOFOLLOW` i `O_NONBLOCK` (FIFO nie blokuje). Potem
+  `fstat` i sprawdzenie, że to zwykły plik. Podmiana katalogu pośredniego na dowiązanie w trakcie odczytu jest więc odrzucana:
+  okno jest zamknięte.
+- **Windows.** Brak `dir_fd`, więc czytnik wykonuje `lstat`, otwiera plik, wykonuje `fstat`, sprawdza, że `realpath` równa się
+  ścieżce, i `samestat` między obiektem z `lstat` a otwartym plikiem. Przy niezgodności albo `PermissionError` (edytor lub git
+  trzyma plik) ponawia do 3 prób.
+  **Ograniczenie:** okno między sprawdzeniem a otwarciem jest zawężone, nie zamknięte. Podmiana wstawiona w to okno musi przejść
+  3 kontrole z rzędu. Przy ciągłej podmianie dokument znika z jednego odświeżenia strony, zamiast zostać odczytany z błędnego miejsca.
+- Link wewnątrz projektu do dozwolonego dokumentu działa tak jak wcześniej: czytany jest cel rozwiązany przez `resolve_doc`.
+  Link na zewnątrz jest odrzucany.
+- **Ryzyko rezydualne** (czytnik ich nie obejmuje):
+  - hard link do pliku spoza projektu jest zwykłym plikiem bez dowiązania. Nie jest wykrywany (nie sprawdzamy `st_nlink`, bo git
+    i narzędzia tworzą takie pliki). Ktoś z prawem zapisu w projekcie i do celu może go założyć bez wyścigu;
+  - montowania bind nie są wykrywane;
+  - korzeń projektu jest rozwiązywany przy każdym wywołaniu; podmiana katalogu nad korzeniem (przodka korzenia) nie jest chroniona.
+
 ## Wyniki testów na Kokpicie
 
 Wyniki testów kroków planu (nazwy testów, grupy, komunikaty porażek) są **niemaskowane**: zapisują się surowo w `.skillsync/runs/<run>/tests/<krok>/<n>.jsonl` i pokazują się bez maski w polu `tests` Kokpitu oraz w `GET /api/tests`, **na obu gniazdach, także gdy port odczytu jest widoczny w sieci lokalnej**. Komunikat porażki może nieść treść plików, które czyta test (porównania snapshotów, wydruk zmiennych), więc to w praktyce treść plików projektu.
