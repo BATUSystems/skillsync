@@ -155,7 +155,7 @@ def validate_plan_file(value, run_id):
     except OSError as error:
         raise ValueError(f'--plan: {path.name} cannot be read: {error.strerror or error}') from None
     if run_of_plan(text) != run_id:
-        raise ValueError(f'--plan: {path.name} does not name run {run_id} in its Przebieg: line')
+        raise ValueError(f'--plan: {path.name} does not name run {run_id} in its run line')
     return path, text
 
 
