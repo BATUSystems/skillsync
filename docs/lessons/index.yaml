@@ -476,3 +476,11 @@ lessons:
     title: "Argument `git ls-files -- <nazwa>` to pathspec, nie nazwa: odpowiedź może dotyczyć innego wpisu indeksu"
     tags: [skillsync, git, pathspec, link, removal]
     paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_link_check.py']
+  - path: chrome-nie-maluje-wymuszonego-fill-na-first-letter.md
+    title: "Chrome nie maluje wymuszonego -webkit-text-fill-color na ::first-letter i ::first-line: przypadek negatywny ukrycia tekstu potwierdzaj licznikiem pikseli"
+    tags: [ui-verify, a11y, css, chrome, pseudo-element, contrast, testing, evidence]
+    paths: ['library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/fixtures/a11y/csp-hide.*', 'library/skills/ui-verify/fixtures/a11y/csp-shadow.css', 'tests/ui_verify/a11y-hide-text.test.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']
+  - path: percentyl-tla-z-tekstem-psuje-pasek-inset.md
+    title: "Percentyl tła po wnętrzu z tekstem psuje pomiar paska inset: atrapa z jednolitym wnętrzem tego nie pokaże"
+    tags: [ui-verify, a11y, contrast, non-text, box-shadow, testing, fake-dom]
+    paths: ['library/skills/ui-verify/scripts/lib/a11y-nontext.mjs', 'library/skills/ui-verify/scripts/lib/a11y-contrast.mjs', 'library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/fixtures/a11y/state-shadow.*', 'tests/ui_verify/a11y-state*.test.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']

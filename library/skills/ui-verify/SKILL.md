@@ -124,6 +124,9 @@ Wyjątki i potwierdzenia z pliku nie są kontrolą (poniżej). Reguły (szczegó
    składane z warstw. Wynik to najgorszy piksel, wobec progu 4,5 (3,0 dla dużego tekstu: 24 px, albo 18,67 px
    przy wadze 700 i więcej). Nieprzekształcalny kolor, nakładka, obcięcie, `filter`, `mix-blend-mode`,
    `opacity` grupy z własnym tłem czy `background-clip: text` to UNVERIFIED z przyczyną, nigdy zgadywany wynik.
+   Ukrycie tekstu na zrzucie działa bez `bypassCSP` (arkusz konstruowany, sprawdzany po fakcie); tekst, którego
+   ukrycia nie da się potwierdzić, to UNVERIFIED `text-not-hidden`. Liczniki w `pages[].contrast` pokazują narysowany,
+   zmierzony i nierozstrzygnięty tekst; zero zmierzonych przy narysowanym tekście to ostrzeżenie `contrast-nothing-measured`.
 2. `target-size`: cele dotykowe i klawiaturowe WCAG 2.5.8 (AA), minimum 24 x 24 CSS px. Wyjątki w tej
    kolejności: równoważny cel (etykieta 24 x 24), odstęp (okrąg 24 px nie trafia w inny cel), tekst w zdaniu
    (`inline`, EXEMPT), natywna kontrolka agenta użytkownika (EXEMPT).
@@ -139,6 +142,9 @@ Wyjątki i potwierdzenia z pliku nie są kontrolą (poniżej). Reguły (szczegó
 4. `tab-order`: sekwencja Tab do końca albo do `tab.maxStops`. Reguły: `tab-positive-tabindex` (FAIL domyślnie,
    `tab.positiveTabindex: "warn"` obniża), `tab-unreachable` (widoczny, fokusowalny cel nieodwiedzony),
    `tab-trap` (pętla poza dialogiem modalnym), `tab-order-visual` (OSTRZEŻENIE; FAIL przy `order.mode: "fail"`).
+   Przejście zaczyna się od początku dokumentu także przy `autofocus`; treść zamkniętego `details` nie jest celem, o ile strona jej nie pokazuje przez `::details-content`.
+   Gdy węzły celów znikają w trakcie przejścia, przejście jest powtarzane raz; jeśli zmiana wraca, FAIL tych reguł
+   staje się UNVERIFIED `dom-changed`. Szczegóły: `references/a11y.md`, „Przejście Tab”.
 5. `console`: `console.error`, `pageerror`, nieudane żądania i odpowiedzi 4xx/5xx dla dozwolonych originów to FAIL.
    `console.warning` idzie tylko do raportu. Żądanie spoza originów jest przerywane i liczone w `warnings`
    jako `blocked-origin`. Treść jest oczyszczana i maskowana.
@@ -147,7 +153,9 @@ Wyjątki i potwierdzenia z pliku nie są kontrolą (poniżej). Reguły (szczegó
    oraz wskaźników stanu (`aria-selected`, `aria-pressed`, `aria-checked`, `aria-current`, `aria-expanded`) w bieżącym
    stanie. Stanów nie przełącza. Strona bez kandydatów (albo same EXEMPT) daje UNVERIFIED `no-samples`, nie PASS.
    Element z fokusem podczas zbierania i ukryty checkbox lub radio z widoczną etykietą albo rysującym sąsiadem są
-   UNVERIFIED. Granice, w tym okrągłe kontrolki: `references/a11y.md`, „Kontrast elementów nietekstowych”.
+   UNVERIFIED. Wskaźnik stanu przez `box-shadow` albo znacznik na rodzicu: PASS, FAIL albo UNVERIFIED
+   `state-indicator-elsewhere` (potwierdzalny). Granice, w tym okrągłe kontrolki: `references/a11y.md`,
+   „Kontrast elementów nietekstowych”.
 
 Wyjątki i potwierdzenia z pliku projektu zmieniają wynik pozostałych kontroli (poniżej).
 
