@@ -1488,6 +1488,29 @@ class NobodyLooks(Stack):
                 thread.join(10.0)
         self.assertEqual((seen, len(self.looks)), ([1] * 5, 1))
 
+    def test_a_board_made_on_another_clock_is_not_young_on_the_clock_it_is_given(self) -> None:
+        """The look of `Board.__init__` is timed on the board's own clock (here: a machine that was started 119 s ago); a registry that gives the board
+        another clock (here at 120 s) must not read that look as one second old: the first request has to look (the flake of a fresh CI machine)."""
+        with mock.patch.object(time, "monotonic", lambda: 119.0):
+            board = self.new_board(self.plain)
+        self.assertEqual(board._checked, 119.0)
+        srv.Observer(srv.TabRegistry(board), board.stop, clock=lambda: self.clock[0])
+        self.clock[0] = 120.0
+        before = len(self.looks)
+        board.catch_up()
+        self.assertEqual(len(self.looks), before + 1, "the look of the old clock must not count as young")
+
+    def test_the_same_clock_keeps_the_look_that_the_board_made(self) -> None:
+        """A server gives every board `time.monotonic`, the clock it was made with: nothing is forgotten, a request right after the start does not look again."""
+        board = self.new_board(self.plain)
+        made = board._checked
+        self.assertIsNotNone(made)
+        srv.TabRegistry(board).set_clock(time.monotonic)
+        self.assertEqual(board._checked, made)
+        before = len(self.looks)
+        board.catch_up()
+        self.assertEqual(len(self.looks), before, "a young look is trusted")
+
     def test_a_look_that_fails_does_not_fail_the_request(self) -> None:
         self.serve()
         with mock.patch.object(srv.Board, "signature", side_effect=OSError("the disk went away")):

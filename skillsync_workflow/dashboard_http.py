@@ -1716,7 +1716,7 @@ class TabRegistry:
             self._boards[entry.id] = board
             self._entries[entry.id] = entry
             self._paths[entry.id] = path
-            board.clock = self.clock
+            self._adopt_clock(board, self.clock)
             default = self._boards.get(self.default_id)
             if default is not None and default is not board:   # the limits belong to the server: one SSE counter for every tab
                 board.sse_owner = default
@@ -1914,7 +1914,16 @@ class TabRegistry:
         with self._lock:
             self.clock = clock
             for board in self._boards.values():
-                board.clock = clock
+                self._adopt_clock(board, clock)
+
+    @staticmethod
+    def _adopt_clock(board: "Board", clock) -> None:
+        """The board keeps the time of its last look on its clock (`Board._checked`). A board that changes clocks forgets it: a look measured on
+        the old clock says nothing about its age on the new one (`catch_up` would read it as young or as from the future). The same clock, as in
+        a server (`time.monotonic` everywhere), changes nothing."""
+        if board.clock is not clock:
+            board.clock = clock
+            board._checked = None
 
     def boards(self) -> list["Board"]:
         """The boards of the registered tabs (a snapshot)."""
