@@ -948,6 +948,8 @@ async function multiReady(p, k) {
   return ready.ok;
 }
 async function buildMulti(ctx) {
+  if (ctx.created.multi) return;
+  ctx.created.multi = true;
   const init = await proto(ctx.ws, 'init', MULTI_SLUG, '--requirements', REQUIREMENTS_PATH, '--title', TITLE);
   if (init.code !== 0) throw new Error('init: ' + (init.err || init.out).slice(0, 300));
   const marker = '<!-- Kolejne ekrany wstawiaj tutaj';
@@ -1012,5 +1014,91 @@ add('V-25', 'Ekran z kilkoma ramkami: „Mobile” daje każdej ramce własny po
     return { ok: views.ok && ready && saved.element && saved.screen && anchored && pinsOk, matrix: views.cells, ready, saved, anchored, pins };
   } finally { await p.dispose(); }
 }, { timeout: 180000 });
+
+// Punkt w oknie (współrzędne okna) elementu w iframe ramki k ekranu s6; strona jest przewinięta tak, by element był na środku okna.
+const multiPoint = (k, sel) => inMulti(k, `(d, f) => { const el = d.querySelector(${JSON.stringify(sel)}); if (!el) return null;
+  const at = () => { const b = el.getBoundingClientRect(); const fb = f.getBoundingClientRect(); return { x: fb.x + f.clientLeft + b.x + b.width / 2, y: fb.y + f.clientTop + b.y + b.height / 2 }; };
+  window.scrollBy(0, at().y - innerHeight / 2); return at(); }`);
+const multiErrors = `[...document.querySelectorAll('#s6 .frame')].map((f) => ({ err: f.innerText.includes('Nie udało się wczytać widoku mobile'), iframe: !!f.querySelector('iframe[data-proto-view="mobile"]') }))`;
+
+// K1 (PROTO-MOBILE-DEBT): „Spróbuj ponownie” w jednej ramce wczytuje tylko jej iframe; komunikaty w pozostałych ramkach zostają.
+add('V-26', 'Ekran z kilkoma ramkami: „Spróbuj ponownie” w trzeciej ramce wczytuje tylko jej widok; w pierwszej i drugiej komunikat zostaje', async (ctx) => {
+  await buildMulti(ctx);
+  const p = await openPage(ctx.c, ctx.base, { width: 1440, dark: false, slug: MULTI_SLUG, hash: '#s6' });
+  try {
+    let block = true;
+    await p.intercept([`*embed=view*`], async (ev, api) => { if (block) return; await api.continue(); });
+    await p.domClick(H.localBtn('s6', 'Mobile'), 'Mobile s6');
+    // odliczanie 5 s każdej ramki startuje, gdy ramka jest blisko okna: przewijamy po kolei do każdej z nich
+    const failed = [];
+    for (let k = 0; k < 3; k += 1) {
+      await p.evaluate(`${multiFrames}[${k}].scrollIntoView({ block: 'center', behavior: 'instant' }); true`);
+      failed.push((await p.waitFor(`${multiFrames}[${k}].innerText.includes('Nie udało się wczytać widoku mobile')`, 12000)).ok);
+    }
+    const before = await p.evaluate(multiErrors);
+    block = false;
+    await p.evaluate(`${multiFrames}[2].scrollIntoView({ block: 'center', behavior: 'instant' }); true`);
+    await p.domClick(`[...${multiFrames}[2].querySelectorAll('button')].find((b) => b.textContent.trim() === 'Spróbuj ponownie')`, 'Spróbuj ponownie w ramce 3').catch(() => {});
+    const ready = await multiReady(p, 2);
+    const after = await p.evaluate(multiErrors);
+    await p.interceptOff();
+    const ok = failed.every(Boolean) && before.every((x) => x.err && !x.iframe) && ready
+      && after[0].err && !after[0].iframe && after[1].err && !after[1].iframe && !after[2].err && after[2].iframe;
+    return { ok, failed, before, ready, after };
+  } finally { await p.dispose(); }
+}, { allowConsole: /\bs6\b/, timeout: 120000 });
+
+// K2: Esc po otwarciu okienka komentarza z elementu trzeciej ramki oddaje fokus do tego elementu w jej iframe.
+add('V-27', 'Ekran z kilkoma ramkami: Esc w okienku komentarza elementu z trzeciej ramki oddaje fokus do tego elementu w jej iframe', async (ctx) => {
+  await buildMulti(ctx);
+  const p = await openPage(ctx.c, ctx.base, { width: 1440, dark: false, who: 'anna', slug: MULTI_SLUG, hash: '#s6' });
+  try {
+    await p.domClick(H.localBtn('s6', 'Mobile'), 'Mobile s6');
+    const ready = await multiReady(p, 2);
+    let popup = false, focus = null;
+    if (ready) {
+      await commentMode(p, true);
+      const pt = await p.evaluate(multiPoint(2, '[data-proto-id="s6-k3"]'));
+      if (pt && !pt.noDoc) {
+        await p.click(pt.x, pt.y);
+        popup = (await p.waitFor(`!!document.querySelector('.anno-composer-pop')`, 4000)).ok;
+        await p.key('Escape'); await sleep(300);
+        focus = await p.evaluate(`(() => { const f = ${multiIframe(2)}; const a = f?.contentDocument?.activeElement;
+          return { frame: document.activeElement === f, element: !!a && a.matches('[data-proto-id="s6-k3"]'), popGone: !document.querySelector('.anno-composer-pop') }; })()`);
+      }
+      await commentMode(p, false);
+    }
+    return { ok: ready && popup && !!focus && focus.frame && focus.element && focus.popGone, ready, popup, focus };
+  } finally { await p.dispose(); }
+}, { timeout: 90000 });
+
+// K3: klik karty wątku z trzeciej ramki (ekran w „Desktop”) przełącza ekran na „Mobile”, przewija do niego i wskazuje pinezkę w trzecim iframe.
+add('V-28', 'Ekran z kilkoma ramkami: klik karty wątku z trzeciej ramki przełącza ekran na „Mobile” i wskazuje jego pinezkę w trzecim iframe', async (ctx) => {
+  await buildMulti(ctx);
+  const text = 'V-28 element trzeciej ramki';
+  const p = await openPage(ctx.c, ctx.base, { width: 1440, dark: false, who: 'anna', slug: MULTI_SLUG, hash: '#s6' });
+  try {
+    await p.domClick(H.localBtn('s6', 'Mobile'), 'Mobile s6');
+    const ready = await multiReady(p, 2);
+    let saved = false;
+    if (ready) {
+      await commentMode(p, true);
+      const pt = await p.evaluate(multiPoint(2, '[data-proto-id="s6-k3"]'));
+      if (pt && !pt.noDoc) { await p.click(pt.x, pt.y); saved = await compose(p, text); }
+      await commentMode(p, false);
+    }
+    await p.domClick(H.localBtn('s6', 'Desktop'), 'Desktop s6');
+    const desktop = (await viewOf(p, 's6')) === 'desktop';
+    await p.evaluate('window.scrollTo(0, 0); true');
+    await openPanel(p);
+    const clicked = await p.domClick(`[...document.querySelectorAll('${H.card}')].find((c) => c.getClientRects().length && c.textContent.includes(${JSON.stringify(text)}))`, 'karta wątku z ramki 3').then(() => true, () => false);
+    await sleep(800);
+    const view = await viewOf(p, 's6');
+    const inView = await p.evaluate(`(() => { const b = document.getElementById('s6').getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; })()`);
+    const pinSel = await p.waitFor(`(() => { const f = ${multiIframe(2)}; const d = f && f.contentDocument; return !!d && [...d.querySelectorAll('button.anno-pin[data-anno-target="1"]')].some((x) => x.getClientRects().length > 0); })()`, 8000);
+    const others = await p.evaluate(`[0, 1].map((k) => { const d = ${multiFrames}[k]?.querySelector('iframe[data-proto-view="mobile"]')?.contentDocument; return d ? d.querySelectorAll('button.anno-pin[data-anno-target="1"]').length : 0; })`);
+    return { ok: ready && saved && desktop && clicked && view === 'mobile' && inView && pinSel.ok && others.every((n) => n === 0), ready, saved, desktop, clicked, view, inView, pinSelected: pinSel.ok, others };
+  } finally { await p.dispose(); }
+}, { timeout: 120000 });
 
 await s.main();
