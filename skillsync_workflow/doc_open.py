@@ -199,12 +199,27 @@ def open_doc(root, target):
     return Doc(descriptor, info, names[-1])
 
 
-def doc_stat(root, target):
-    """`os.stat_result` (from an open handle) of the regular file `target` below `root`, or None for everything `open_doc` refuses (a link, a
-    directory, a FIFO, a missing file, a path outside the root). The content is not read. A link is never `stat`-ed through: its target's
-    time does not count."""
+def _stat_by_descriptor(root_real, names):
+    close_on_exec = getattr(os, 'O_CLOEXEC', 0)
+    descriptor = os.open(root_real, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | close_on_exec)
     try:
-        with open_doc(root, target) as doc:
-            return doc.info
-    except OSError:
+        for name in names[:-1]:
+            following = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | close_on_exec, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = following
+        return os.stat(names[-1], dir_fd=descriptor, follow_symlinks=False)   # the leaf itself, never what a link points to; no open (a FIFO does not matter)
+    finally:
+        os.close(descriptor)
+
+
+def doc_stat(root, target):
+    """`os.stat_result` of the regular file `target` below `root` without opening it, or None for everything `open_doc` refuses (a link, a
+    directory, a FIFO, a missing file, a path outside the root). The content is not read and no link on the way is followed (a directory
+    swapped for a link is refused where `dir_fd` exists, as in `open_doc`; on Windows the answer is `lstat` of the path, which has the narrower
+    guarantee of the fallback). A link is never `stat`-ed through: the time of its target does not count."""
+    try:
+        root_real, names = _parts(root, target)
+        info = _stat_by_descriptor(root_real, names) if _by_descriptor() else os.lstat(root_real.joinpath(*names))
+    except (OSError, ValueError):
         return None
+    return info if stat.S_ISREG(info.st_mode) else None

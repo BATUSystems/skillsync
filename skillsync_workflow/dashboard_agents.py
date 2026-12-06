@@ -17,6 +17,8 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import doc_open
+
 JOURNAL = 'agents.jsonl'
 MAX_LINES = 500
 MAX_BYTES = 256 * 1024
@@ -67,13 +69,9 @@ def _eta_iso(moment, clock):
 def _tail(path):
     """The last lines of the journal (at most MAX_LINES lines and MAX_BYTES bytes; one open), or None when there is no readable regular file."""
     try:
-        if path.is_symlink() or not path.is_file():
-            return None
-        with open(path, 'rb') as handle:
-            size = os.fstat(handle.fileno()).st_size
-            start = max(0, size - MAX_BYTES)
-            handle.seek(start)
-            data = handle.read(MAX_BYTES)
+        with doc_open.open_doc(path.parent, path) as doc:   # no link is followed: the file that was opened is the file that is read
+            start = max(0, doc.info.st_size - MAX_BYTES)
+            data = doc.tail(MAX_BYTES)
     except OSError:
         return None
     lines = data.split(b'\n')
