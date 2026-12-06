@@ -933,7 +933,12 @@ const multiInside = (k) => inMulti(k, `(d, f) => { const vis = (e) => e.getClien
     states: [1, 2, 3].filter((n) => { const e = d.querySelector('[data-proto-id="s6-k' + n + '"]'); return !!e && vis(e); }),
     pins: [...d.querySelectorAll('button.anno-pin')].filter(vis).map((x) => x.textContent.trim()).sort(),
     top: Math.round([...d.querySelectorAll('section.screen .frame')].filter(vis)[0]?.getBoundingClientRect().top ?? -1),
+    numbers: ${frameNumbers('d')}.filter((n) => n.shown).length,
     width: d.documentElement.clientWidth, overflow: d.documentElement.scrollHeight - Math.round(f.getBoundingClientRect().height) }; }`);
+// „Ramka N” z ::before ramki (screens.css): czy jest malowany, jej tekst i czy ma tło (belka) – tak, jak widzi to przeglądarka.
+const frameNumbers = (scope) => `[...${scope}.querySelectorAll('.frame')].filter((e) => e.getClientRects().length > 0).map((e) => { const s = getComputedStyle(e, '::before');
+  const shown = s.content !== 'none' && s.content !== 'normal' && s.display !== 'none';
+  return { shown, text: shown ? s.content.replace(/^"|"$/g, '') : '', bar: shown && s.backgroundColor !== 'rgba(0, 0, 0, 0)' }; })`;
 async function multiReady(p, k) {
   const exists = await p.evaluate(`!!(${multiIframe(k)})`);
   if (!exists) return false;
@@ -963,13 +968,23 @@ add('V-25', 'Ekran z kilkoma ramkami: „Mobile” daje każdej ramce własny po
     for (let k = 0; k < 3; k += 1) inside.push((await multiReady(p, k)) ? await p.evaluate(multiInside(k)) : null);
     const page = await p.evaluate(`(() => { const vis = (e) => e.getClientRects().length > 0; const s = document.getElementById('s6');
       return { iframes: s.querySelectorAll('iframe[data-proto-view="mobile"]').length, captions: [...s.querySelectorAll('.frame-caption')].filter(vis).length,
-        notes: [...s.querySelectorAll(':scope > .notes')].filter(vis).length, other: document.querySelectorAll('#s1 iframe').length }; })()`);
+        notes: [...s.querySelectorAll(':scope > .notes')].filter(vis).length, other: document.querySelectorAll('#s1 iframe').length,
+        numbers: ${frameNumbers("document.getElementById('s6')")} }; })()`);
+    // ekran z jedną ramką w „Mobile” nie dostaje numeru
+    await p.domClick(H.localBtn('s2', 'Mobile'), 'Mobile s2');
+    const single = await p.evaluate(frameNumbers("document.getElementById('s2')"));
+    await p.domClick(H.localBtn('s2', 'Desktop'), 'Desktop s2');
     await p.domClick(H.localBtn('s6', 'Desktop'), 'Desktop s6');
     const back = await p.evaluate(`(() => { const s = document.getElementById('s6'); return { iframes: s.querySelectorAll('iframe').length,
-      buttons: [...s.querySelectorAll('.frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length }; })()`);
+      buttons: [...s.querySelectorAll('.frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length,
+      numbers: ${frameNumbers("s")} }; })()`);
     const each = inside.every((x, k) => !!x && x.frames === 1 && x.states.join() === String(k + 1) && x.width <= 375 && x.overflow <= 1 && Math.abs(x.top) <= 1);
-    const ok = each && page.iframes === 3 && page.captions === 2 && page.notes === 1 && page.other === 0 && back.iframes === 0 && back.buttons === 3;
-    return { ok, inside, page, back };
+    // K4: w „Mobile” numer ma tylko ramka bez podpisu (bez belki), w iframe go nie ma, „Desktop” zostaje belką jak przed zmianą
+    const numberOk = page.numbers.map((n) => `${n.shown}:${n.text}:${n.bar}`).join() === 'false::false,false::false,true:Ramka 3:false'
+      && inside.every((x) => !!x && x.numbers === 0) && single.every((n) => !n.shown)
+      && back.numbers.map((n) => `${n.shown}:${n.text}:${n.bar}`).join() === 'false::false,false::false,true:Ramka 3:true';
+    const ok = each && page.iframes === 3 && page.captions === 2 && page.notes === 1 && page.other === 0 && back.iframes === 0 && back.buttons === 3 && numberOk;
+    return { ok, inside, page, back, single, numberOk };
   }, { themes: [false] });
   const p = await openPage(ctx.c, ctx.base, { width: 1440, dark: false, who: 'anna', slug: MULTI_SLUG, hash: '#s6' });
   try {
