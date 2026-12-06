@@ -14,6 +14,10 @@ REQUIRED = [
     'skillsync_workflow/cli.py',
     'skillsync_workflow/__main__.py',
     'skillsync_workflow/selfcmd.py',
+    'skillsync_workflow/security/__init__.py',   # the guards: a wheel without the package would run without them (the data rules below
+    'skillsync_workflow/security/attribution.py',   # only apply to a module that is present)
+    'skillsync_workflow/security/leakguard.py',
+    'skillsync_workflow/security/winacl.py',
 ]
 DATA_PREFIX = 'skillsync_workflow/data/'
 # module -> data files it cannot work without (a wheel with the module must carry them)
