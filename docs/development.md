@@ -364,7 +364,7 @@ Mapę zmienia tylko krok wydania (albo osobna paczka), nigdy zwykła zmiana funk
 1. Na każdym systemie, który ma zawężać, z tym samym czystym commitem i środowiskiem jak do pełnego biegu (biblioteka testowa z checkoutu,
    Node, przeglądarka): `python3 scripts/record_loads.py run --repo . --out <katalog poza repo> [--shard i/n]`. Trwa mniej więcej tyle, co
    pełny zestaw; przerwany bieg wznawia ponowne uruchomienie z tym samym `--out`.
-   Wszystkie systemy nagrywaj tą samą wersją Pythona. Na Windows uruchamiaj skrypt interpreterem z venv, który ma PyYAML: testy
+   Wszystkie systemy nagrywaj tą samą wersją minor Pythona (np. 3.11). Na Windows uruchamiaj skrypt interpreterem z venv, który ma PyYAML: testy
    z podmienionym środowiskiem nie widzą pakietów z katalogu użytkownika i padają. Gdy moduł przekroczy limit (`--timeout`),
    wznowienie go nie powtórzy, bo ma już wynik: skopiuj katalog nagrania, w kopii usuń jego linię z `results.jsonl` i uruchom
    `run` na kopii z dłuższym limitem; do scalenia daj kopię zamiast oryginału.
