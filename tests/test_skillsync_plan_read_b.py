@@ -235,7 +235,7 @@ class Readers(Case):
         target = self.put(path, json.dumps({'schema_version': 1, 'checkpoints': []}))
         other = self.out('other.json', self.record(step='S2b', recorded_at='2030-01-01T00:00:00+00:00'))
         engine._RECORD_CACHE.clear()
-        saved, engine.DOC_SETTLE_NS = engine.DOC_SETTLE_NS, 0
+        saved, engine.DOC_SETTLE_NS = engine.DOC_SETTLE_NS, -10 ** 12   # negative: a file stamped a tick ahead of the clock (Windows) still counts as settled
         try:
             with Window(target, lambda: os.replace(other, target)) as window:   # another REGULAR file takes the place between the lstat and the open
                 found = engine._record_file(target)
