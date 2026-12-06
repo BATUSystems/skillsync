@@ -935,10 +935,12 @@ const multiInside = (k) => inMulti(k, `(d, f) => { const vis = (e) => e.getClien
     top: Math.round([...d.querySelectorAll('section.screen .frame')].filter(vis)[0]?.getBoundingClientRect().top ?? -1),
     numbers: ${frameNumbers('d')}.filter((n) => n.shown).length,
     width: d.documentElement.clientWidth, overflow: d.documentElement.scrollHeight - Math.round(f.getBoundingClientRect().height) }; }`);
-// „Ramka N” z ::before ramki (screens.css): czy jest malowany, jej tekst i czy ma tło (belka) – tak, jak widzi to przeglądarka.
+// „Ramka N” z ::before ramki (screens.css): czy jest malowany, jaki to numer i czy ma tło (belka) – tak, jak widzi to przeglądarka.
+// Wartość `content` z licznikiem przeglądarka zwraca nierozwiniętą (`"Ramka " counter(frame)`), więc numer „N” to tu wzorzec;
+// który to numer, wynika z kolejności ramek w ekranie.
 const frameNumbers = (scope) => `[...${scope}.querySelectorAll('.frame')].filter((e) => e.getClientRects().length > 0).map((e) => { const s = getComputedStyle(e, '::before');
   const shown = s.content !== 'none' && s.content !== 'normal' && s.display !== 'none';
-  return { shown, text: shown ? s.content.replace(/^"|"$/g, '') : '', bar: shown && s.backgroundColor !== 'rgba(0, 0, 0, 0)' }; })`;
+  return { shown, text: shown ? (/^"Ramka " counter\\(frame\\)$/.test(s.content) ? 'Ramka N' : s.content) : '', bar: shown && s.backgroundColor !== 'rgba(0, 0, 0, 0)' }; })`;
 async function multiReady(p, k) {
   const exists = await p.evaluate(`!!(${multiIframe(k)})`);
   if (!exists) return false;
@@ -981,10 +983,10 @@ add('V-25', 'Ekran z kilkoma ramkami: „Mobile” daje każdej ramce własny po
       buttons: [...s.querySelectorAll('.frame [data-proto-id^="s6-k"]')].filter((e) => e.getClientRects().length > 0).length,
       numbers: ${frameNumbers("s")} }; })()`);
     const each = inside.every((x, k) => !!x && x.frames === 1 && x.states.join() === String(k + 1) && x.width <= 375 && x.overflow <= 1 && Math.abs(x.top) <= 1);
-    // K4: w „Mobile” numer ma tylko ramka bez podpisu (bez belki), w iframe go nie ma, „Desktop” zostaje belką jak przed zmianą
-    const numberOk = page.numbers.map((n) => `${n.shown}:${n.text}:${n.bar}`).join() === 'false::false,false::false,true:Ramka 3:false'
+    // K4: w „Mobile” numer ma tylko ramka bez podpisu (bez belki), w iframe go nie ma, „Desktop” zostaje belką
+    const numberOk = page.numbers.map((n) => `${n.shown}:${n.text}:${n.bar}`).join() === 'false::false,false::false,true:Ramka N:false'
       && inside.every((x) => !!x && x.numbers === 0) && single.every((n) => !n.shown)
-      && back.numbers.map((n) => `${n.shown}:${n.text}:${n.bar}`).join() === 'false::false,false::false,true:Ramka 3:true';
+      && back.numbers.map((n) => `${n.shown}:${n.text}:${n.bar}`).join() === 'false::false,false::false,true:Ramka N:true';
     const ok = each && page.iframes === 3 && page.captions === 2 && page.notes === 1 && page.other === 0 && back.iframes === 0 && back.buttons === 3 && numberOk;
     return { ok, inside, page, back, single, numberOk };
   }, { themes: [false] });
@@ -1096,7 +1098,9 @@ add('V-28', 'Ekran z kilkoma ramkami: klik karty wątku z trzeciej ramki przeł�
     const view = await viewOf(p, 's6');
     const inView = await p.evaluate(`(() => { const b = document.getElementById('s6').getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; })()`);
     const pinSel = await p.waitFor(`(() => { const f = ${multiIframe(2)}; const d = f && f.contentDocument; return !!d && [...d.querySelectorAll('button.anno-pin[data-anno-target="1"]')].some((x) => x.getClientRects().length > 0); })()`, 8000);
-    const others = await p.evaluate(`[0, 1].map((k) => { const d = ${multiFrames}[k]?.querySelector('iframe[data-proto-view="mobile"]')?.contentDocument; return d ? d.querySelectorAll('button.anno-pin[data-anno-target="1"]').length : 0; })`);
+    // pierwsza i druga ramka: iframe z dokumentem i bez wskazanej pinezki (brak dokumentu = null, to nie jest wynik)
+    for (const k of [0, 1]) await multiReady(p, k);
+    const others = await p.evaluate(`[0, 1].map((k) => { const d = ${multiFrames}[k]?.querySelector('iframe[data-proto-view="mobile"]')?.contentDocument; return d ? d.querySelectorAll('button.anno-pin[data-anno-target="1"]').length : null; })`);
     return { ok: ready && saved && desktop && clicked && view === 'mobile' && inView && pinSel.ok && others.every((n) => n === 0), ready, saved, desktop, clicked, view, inView, pinSelected: pinSel.ok, others };
   } finally { await p.dispose(); }
 }, { timeout: 120000 });

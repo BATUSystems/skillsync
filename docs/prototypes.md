@@ -833,5 +833,5 @@ Zmiany plików prototypu (HTML, CSS, `comments.json`, użytkownicy) widzi bez re
 | Nowe konto nie może komentować | konto z hasłem domyślnym musi najpierw ustawić własne | zaloguj się i użyj „Ustaw własne hasło” |
 | Strona otwarta jako plik (`file://`) nie zapisuje komentarzy | brak serwera | uruchom `serve` i otwórz adres HTTP |
 | W widoku Mobile komentowanie jest zablokowane komunikatem o serwerze | serwer nie zgłasza `"views"` w `server.features` | zaktualizuj Skillsync i uruchom ponownie `serve` |
-| `ids --check` daje FAIL z `invalidScreens` | ekran ma `id` spoza wzorca serwera (np. `~`, spacja, polska litera), więc serwer nie przyjmie dla niego komentarzy, akceptacji ani przywracania | zmień `id` na pasujące (zalecane `sN`) i popraw linki `#…` oraz `data-goto`, które na niego wskazują |
+| `ids --check` daje FAIL z `invalidScreens` | ekran ma `id` spoza wzorca serwera (np. `~`, spacja, polska litera, pusty `id`), więc serwer nie przyjmie dla niego komentarzy, akceptacji ani przywracania | zmień `id` na pasujące (zalecane `sN`) i popraw linki `#…` oraz `data-goto`, które na niego wskazują |
 | Ramka Mobile pokazuje „Nie udało się wczytać widoku mobile” | iframe widoku nie zgłosił gotowości w 5 s (wolne łącze albo błąd skryptu w makiecie) | sprawdź konsolę (błąd z id ekranu) i wybierz „Spróbuj ponownie” |

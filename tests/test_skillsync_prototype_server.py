@@ -3991,7 +3991,7 @@ class InvalidScreenIdTests(unittest.TestCase):
         return '<!doctype html><html><body>\n' + sections + '</body></html>\n'
 
     def test_screens_outside_the_pattern_are_listed_and_ok_is_unchanged(self):
-        for bad in ('a~b', '1abc', 'ekran 2', 'ą', 'a' * 65):
+        for bad in ('a~b', '1abc', 'ekran 2', 'ą', 'a' * 65, ''):
             with self.subTest(screen=bad):
                 info = ps.collect_proto_ids(self.html('s1', bad))
                 self.assertEqual([item['id'] for item in info['invalidScreens']], [bad])

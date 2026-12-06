@@ -244,6 +244,8 @@ class IterateTests(RestoreFixture):
         text = ' | '.join(report.get('warnings', []))
         self.assertIn('a~b', text)
         self.assertIn('SCREEN_ID_RE', text)
+        self.assertEqual(report['invalidScreens'], [{'id': 'a~b'}])
+        self.assertNotIn('invalidScreens', clean, 'control: valid ids add no field')
 
     def test_unknown_slug_and_v1_prototype_are_blocked(self):
         unknown = self.proto('iterate', 'nie-ma', code=2)
@@ -315,10 +317,15 @@ class RestoreTests(RestoreFixture):
         self.write_page(page(S2_V2))
         control = self.restore()
         self.assertEqual([item for item in control.get('warnings', []) if 'a~b' in item], [], 'control: valid ids, no warning')
+        self.assertNotIn('invalidScreens', control, 'control: valid ids add no field')
         self.write_page(page(S2_V2, extra=extra))
+        preview = self.restore(source=1, extra=('--dry-run',))
+        self.assertEqual(preview['invalidScreens'], [{'id': 'a~b'}])
+        self.assertIn('a~b', ' | '.join(preview.get('warnings', [])))
         report = self.restore(source=1)
         self.assertEqual(report['status'], 'PASS')
         self.assertIn('a~b', ' | '.join(report.get('warnings', [])))
+        self.assertEqual(report['invalidScreens'], [{'id': 'a~b'}])
 
     def prepare(self):
         """Iteration 1 = S2_V1/S3_V1; the current page has S2_V2 and a changed S3."""

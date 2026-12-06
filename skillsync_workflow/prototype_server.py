@@ -5504,7 +5504,7 @@ def preview_restore(store, directory, screen, source_number):
     `store.lock()` after a transient `incomplete_restore` of a parallel restore, S1-6): pending recovery is
     taken into account for the numbers (409 `incomplete_restore` when recovery would refuse).
     Returns `{threadsBack, threadsLost, acceptanceLost, unchanged, frozen, current, hashBefore,
-    hashAfter, pendingRecovery, warnings}`."""
+    hashAfter, pendingRecovery, warnings}` (plus `invalidScreens` when the prototype has screens the server cannot serve)."""
     _require_v2(store)
     try:
         snapshot, actions, plan = _preview_parts(store, directory, screen, source_number)
@@ -5520,12 +5520,16 @@ def preview_restore(store, directory, screen, source_number):
     if actions['redo'] is not None:
         warnings.append('an interrupted restore of %s will be finished first; numbers are for the current files'
                         % _payload(actions['restore']).get('screen'))
-    return {'threadsBack': plan['threadsBack'], 'threadsLost': plan['threadsLost'],
+    result = {'threadsBack': plan['threadsBack'], 'threadsLost': plan['threadsLost'],
             'acceptanceLost': plan['acceptanceLost'], 'unchanged': plan['unchanged'], 'frozen': frozen, 'current': frozen + 1,
             'hashBefore': plan['hashBefore'], 'hashAfter': plan['hashAfter'],
             'pendingRecovery': {'staging': actions['staging'], 'append': [item['number'] for item in actions['append']],
                                 'redo': actions['redo'] is not None},
             'warnings': warnings}
+    if plan['invalidScreens']:
+        result['invalidScreens'] = plan['invalidScreens']
+        result['warnings'].extend(invalid_screen_warnings(plan['invalidScreens']))
+    return result
 
 
 def resume_restore(store, directory, by='agent', allow_source=True):
