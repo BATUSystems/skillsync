@@ -17,9 +17,10 @@ Tiers (the first that applies wins):
             `merge_modules.py`, both front matter tests and the tests that name a changed document, or its directory (`docs/lessons`), in a string,
             on ubuntu 3.11 (one cell); `library/**/*.md` is NOT docs (tests read skill texts literally and `link` generates artefacts from them);
   selected  a pull request whose every path is in SELECTED_PATHS (`skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md`,
-            root `*.md`): `merge_modules.select` (the guards included; it sees only Python files and `tests/` fixtures) plus the tests that name a
-            changed Markdown file, on the reduced matrix; more than SELECTED_SPLIT modules use 2 shards. Any other path (package data, `library/`,
-            `layers/`, the launchers, shell scripts, non-Markdown files under `docs/`) is not seen by that analysis, so it forces `release`.
+            root `*.md`): `merge_modules.select` (the guards included) plus the tests that name a changed Markdown file, on the reduced matrix; more
+            than SELECTED_SPLIT modules use 2 shards. Any other path (package data, `library/`, `layers/`, the launchers, shell scripts,
+            non-Markdown files under `docs/`) forces `release`: `merge_modules` selects tests for some of them, for a merge, but CI does not
+            narrow on that selection.
 The set of the reduced tiers is a floor (see merge_modules.py); the full tier (after the merge and nightly) is the net before every release.
 The map of loaded modules narrows only for the systems in its `systems`: in the `selected` tier such a cell carries `narrow: true` and runs
 `modulesNarrowed`, every other cell runs `modules` (the selection without narrowing); the shards of a cell follow its own list.
@@ -58,7 +59,8 @@ MODES = ('symlink', 'copy')
 SELECTED_CELLS = (('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.12', 'copy'),
                   ('macos-latest', '3.13', 'symlink'), ('windows-latest', '3.12', 'copy'))
 DOCS_CELLS = (('ubuntu-latest', '3.11', 'symlink'),)
-# A path outside these is not analysed by merge_modules (it reads Python files and tests/ fixtures), so it cannot be selected for: it forces `release`.
+# A path outside these forces `release`. merge_modules selects tests for some of them too (data of the package, files that tests name), but that
+# selection is for a merge; CI does not narrow on it.
 SELECTED_PATHS = re.compile(r'^(?:skillsync_workflow/.+\.py|scripts/.+\.py|tests/.+|docs/.+\.md|[^/]+\.md)$')
 # docs tier: Markdown at the root and under docs/, except docs/examples/ (a test layer that tests walk by directory).
 DOC_FILE = re.compile(r'^(?:[^/]+\.md|docs/(?!examples/).+\.md)$')
