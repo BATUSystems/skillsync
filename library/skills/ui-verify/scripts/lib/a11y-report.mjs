@@ -35,7 +35,11 @@ function cleanFinding(f, page, masker, index) {
   return out;
 }
 
-// pages: [{ id, url, assertion: 'PASS'|'FAIL'|'NONE', checks: [..], findings: [..] }]
+// pages: [{ id, url, assertion: 'PASS'|'FAIL'|'NONE', checks: [..], findings: [..], contrast? }]
+// contrast (only where text contrast was measured): { drawn, measured, unverified: { reason: n } }, counted before
+// exceptions and confirmations; reasons are the report's own vocabulary, not page data.
+const contrastCounter = ({ drawn, measured, unverified }) => ({ drawn, measured, unverified: Object.fromEntries(Object.entries(unverified).sort(([a], [b]) => (a < b ? -1 : 1))) });
+
 export function nowOverrideWarning(now) {
   return { code: 'now-overridden', level: 'warning', message: `run date overridden with --now ${now}; expiry of exceptions is judged against it` };
 }
@@ -54,7 +58,7 @@ export function buildReport({ version = 1, mode = 'audit', configDigest = null, 
     else if (p.assertion !== 'PASS') raw.unshift({ rule: 'assertion-failed', verdict: 'UNVERIFIED', reason: 'no-assertion', message: 'page has no positive assertion', selector: undefined, hashBasis: 'no-assertion' });
     if (Array.isArray(p.checks) && p.checks.length === 0) raw.push({ rule: 'checks', verdict: 'UNVERIFIED', reason: 'no-checks', message: 'no checks ran', selector: undefined, hashBasis: 'no-checks' });
     const findings = raw.map((f, i) => cleanFinding(f, p.id, masker, i));
-    return { id: p.id, url: String(p.url || '').split(/[?#]/)[0], assertion: p.assertion || 'NONE', ...(p.sequence ? { sequence: p.sequence.map((s) => cleanText(s, LIMITS.selectorChars, masker)) } : {}), findings };
+    return { id: p.id, url: String(p.url || '').split(/[?#]/)[0], assertion: p.assertion || 'NONE', ...(p.sequence ? { sequence: p.sequence.map((s) => cleanText(s, LIMITS.selectorChars, masker)) } : {}), ...(p.contrast ? { contrast: contrastCounter(p.contrast) } : {}), findings };
   });
   const all = outPages.flatMap((p) => p.findings);
   // EXCEPTED comes only from a measured FAIL and CONFIRMED only from an UNVERIFIED that a person settled: both count as PASS,
@@ -121,6 +125,16 @@ export function renderMarkdown(report) {
     L.push(`| ${cell(rule)} | ${VERDICT_COLS.map((v) => counts[v] || 0).join(' | ')} |`);
   }
   L.push('');
+  const counted = report.pages.filter((p) => p.contrast);
+  if (counted.length) {
+    L.push('## Contrast coverage', '');
+    for (const { id, contrast } of counted) {
+      const why = Object.entries(contrast.unverified);
+      const total = why.reduce((n, [, count]) => n + count, 0);
+      L.push(`- page ${cell(id)}: drawn text elements ${contrast.drawn}, measured ${contrast.measured}, unverified ${total}${why.length ? ` (${why.map(([reason, n]) => `${cell(reason)} ${n}`).join(', ')})` : ''}`);
+    }
+    L.push('');
+  }
   const fails = report.pages.flatMap((p) => p.findings.filter((f) => f.verdict === 'FAIL').map((f) => ({ page: p.id, f })));
   L.push('## Failures', '');
   if (fails.length === 0) L.push('None.');

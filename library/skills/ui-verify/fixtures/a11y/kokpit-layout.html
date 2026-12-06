@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>layout of a status page: sticky bars, scrolling columns, closed details</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}*{box-sizing:border-box}body{font-size:14px;min-height:100vh}
+.tabs{position:sticky;top:0;z-index:30;background:#eee;padding:6px 16px;height:36px}
+.top{position:sticky;top:36px;z-index:20;background:#f6f6f6;border-bottom:1px solid #999;padding:8px 16px;height:48px}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr) 300px;gap:16px;padding:16px;align-items:start}
+.side,.feed-box{position:sticky;top:92px;max-height:calc(100vh - 108px);border:1px solid #999;padding:8px}
+.side{overflow:auto}.side button{display:flex;justify-content:space-between;width:100%;font:inherit;background:#fff;border:0;padding:6px}
+.feed-box{display:flex;flex-direction:column;overflow:hidden}.feed{overflow:auto;margin:0;min-height:0}
+.sub-list{max-height:112px;overflow:auto;border:1px solid #999}
+.card{border:1px solid #999;overflow:hidden;margin-bottom:12px}
+.ellipsis{width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.hscroll{overflow-x:auto;white-space:nowrap}
+.to-top{position:fixed;right:16px;bottom:16px}
+[hidden]{display:none!important}
+@media (max-width:640px){.layout{grid-template-columns:minmax(0,1fr)}.side,.feed-box{position:static}}</style></head><body>
+<div class="tabs">Project tabs</div>
+<header class="top">Header of the page <span class="sr-only">Screen reader text</span></header>
+<div class="layout">
+<nav class="side"><details open><summary>Documents</summary><div id="docs"></div></details><details><summary>Archive</summary><div id="archive"></div></details></nav>
+<main style="padding:0">
+<div class="card"><details><summary>Closed section</summary><p>Text inside closed details</p><details><summary>Nested summary</summary><p>Nested text</p></details></details></div>
+<div class="card"><ul class="sub-list" id="sub"></ul></div>
+<p class="ellipsis">A long label that is truncated with an ellipsis at the end</p>
+<p class="hscroll" id="wide"></p>
+<div id="steps"></div>
+<section hidden><p>Another view that is not shown</p></section>
+</main>
+<aside class="feed-box"><strong>Checkpoints</strong><ul class="feed" id="feed"></ul></aside>
+</div>
+<button class="to-top" type="button">Top</button>
+<script>
+const add = (id, n, make) => { const host = document.getElementById(id); for (let i = 1; i <= n; i += 1) host.insertAdjacentHTML('beforeend', make(i)); };
+add('docs', 40, (i) => `<button type="button"><span>Document ${i}</span><small>draft</small></button>`);
+add('archive', 20, (i) => `<button type="button"><span>Archived ${i}</span><small>done</small></button>`);
+add('sub', 20, (i) => `<li><span>Sub item ${i}</span></li>`);
+add('steps', 40, (i) => `<p>Step ${i}: description of the work</p>`);
+add('feed', 60, (i) => `<li><span>Checkpoint ${i}</span></li>`);
+add('wide', 30, (i) => `<span>column ${i} </span>`);
+</script>
+</body></html>

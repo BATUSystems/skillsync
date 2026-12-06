@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "state-shadow",
+      "url": "state-shadow.html",
+      "checks": ["non-text"],
+      "assert": { "selector": "main" }
+    }
+  ]
+}

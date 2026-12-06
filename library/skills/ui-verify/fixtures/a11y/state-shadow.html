@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>state indicators outside the border and the fill</title>
+<style>
+  body { margin: 0; padding: 0 20px; background: #fff; color: #000; font: 14px/20px sans-serif; }
+  .row { margin: 14px 0; }
+  .tab { appearance: none; display: block; width: 120px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; }
+  #ring-pass { box-shadow: 0 0 0 3px #595959; }
+  #ring-translucent { box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.6); }
+  #inset-pass { box-shadow: inset 4px 0 0 #595959; }
+  #under-pass { box-shadow: 0 3px 0 0 #595959; }
+  #inset-fail { box-shadow: inset 4px 0 0 #ccc; }
+  #blur { box-shadow: 0 0 8px #595959; }
+  .clip { width: 120px; height: 28px; overflow: hidden; }
+  #unpainted { box-shadow: 0 0 0 3px #595959; }
+  ul { display: flex; gap: 20px; margin: 14px 0; padding: 0; list-style: none; }
+  li, .flat { padding: 6px; }
+  a { display: block; width: 100px; color: #000; }
+  .bg li.on { background: #333; }
+  .bg li.on a { color: #fff; }
+  .border li.on { border-bottom: 4px solid #333; }
+  .stripe li.on { box-shadow: inset 4px 0 0 #333; }
+  .weak li.on { background: #ddd; }
+  .flat { display: flex; gap: 20px; width: 220px; margin: 14px 0; }
+  .shared { background: #333; }
+  .shared a { color: #fff; }
+</style>
+</head>
+<body>
+<main>
+<div class="row"><button class="tab" id="ring-pass" type="button" role="tab" aria-selected="true">Ring</button></div>
+<div class="row"><button class="tab" id="ring-translucent" type="button" role="tab" aria-selected="true">Translucent ring</button></div>
+<div class="row"><button class="tab" id="inset-pass" type="button" role="tab" aria-selected="true">Inset stripe</button></div>
+<div class="row"><button class="tab" id="under-pass" type="button" role="tab" aria-selected="true">Underline</button></div>
+<div class="row"><button class="tab" id="inset-fail" type="button" role="tab" aria-selected="true">Pale stripe</button></div>
+<div class="row"><button class="tab" id="blur" type="button" role="tab" aria-selected="true">Blurred</button></div>
+<div class="row clip"><button class="tab" id="unpainted" type="button" role="tab" aria-selected="true">Clipped ring</button></div>
+<ul class="bg"><li class="on"><a id="li-bg" href="#a" aria-current="page">Here</a></li><li><a href="#b">There</a></li></ul>
+<ul class="border"><li class="on"><a id="li-border" href="#c" aria-current="page">Here</a></li><li><a href="#d">There</a></li></ul>
+<ul class="stripe"><li class="on"><a id="li-stripe" href="#e" aria-current="page">Here</a></li><li><a href="#f">There</a></li></ul>
+<ul class="weak"><li class="on"><a id="li-weak" href="#g" aria-current="page">Here</a></li><li><a href="#h">There</a></li></ul>
+<ul class="none"><li class="on"><a id="li-none" href="#i" aria-current="page">Here</a></li><li><a href="#j">There</a></li></ul>
+<div class="flat shared"><a id="shared" href="#k" aria-current="page">Here</a><a href="#l">There</a></div>
+</main>
+</body>
+</html>

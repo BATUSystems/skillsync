@@ -307,7 +307,11 @@ function scriptedRunner(config, { texts = TEXTS, targets = TARGETS, stops = STOP
       return { frames: 1, closedShadowGuess: 1, openShadowRoots: 0, dir: 'ltr', targets: { truncated: false, items: targets }, contrast: { truncated: false, items: texts } };
     },
     recheck: () => ({ height: 64, shifted: 0 }),
+    hideText: () => ({ roots: 1, failed: 0 }),
+    textHidden: (a) => a.indexes,
+    showText: () => 1,
     resetFocus: () => { state.step = 0; return true; },
+    tabChanged: () => ({ changed: false }),
     active: () => {
       const s = stops[state.step++] || { kind: 'body' };
       state.focus = s.key;

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "tab-skip",
+      "url": "tab-skip.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    },
+    {
+      "id": "tab-cut",
+      "url": "tab-cut.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    },
+    {
+      "id": "tab-keep",
+      "url": "tab-keep.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

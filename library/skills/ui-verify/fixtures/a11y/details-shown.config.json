@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "details-shown",
+      "url": "details-shown.html",
+      "checks": [
+        "contrast",
+        "target-size",
+        "focus",
+        "tab-order",
+        "non-text"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

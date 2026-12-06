@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "tab-dom-once",
+      "url": "tab-dom-once.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

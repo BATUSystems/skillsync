@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "math-hide",
+      "url": "math-hide.html",
+      "checks": [
+        "contrast"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

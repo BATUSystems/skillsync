@@ -4,10 +4,37 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Added
+
+- **Skill `ui-verify` (`a11y`): new report codes.** `state-indicator-elsewhere` (UNVERIFIED, can be confirmed by hand): a state
+  indicator painted on the parent element, which the page does not show as a difference. `dom-changed` (UNVERIFIED, a limit): the
+  targets of the Tab walk were replaced again after a repeated walk. `text-not-hidden` (UNVERIFIED, a limit): the text could not be
+  verified as hidden on the screenshot. The report also has `pages[].contrast` (drawn, measured and unverified by reason), the section
+  "Contrast coverage" in the Markdown report, and the warning `contrast-nothing-measured` when text is drawn but none of it is measured.
+  Exit codes and the rules of the verdicts are unchanged.
+
 ### Changed
 
 - **Skills `workflow` (release) and `feature` (resources), PL and EN:** after a merge or rebase, compare changelog sections with the source branch; do not install or update skillsync tools and layers on a machine while a test run or measurement is going there.
 - **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).
+
+### Fixed
+
+- **Skill `ui-verify` (`a11y`): the audit reported defects that the page does not have, and read contrast from visible text on pages
+  with a Content-Security-Policy.** Tab: a page that redraws its targets during the walk gave `tab-unreachable` FAIL for targets that
+  can be reached; the walk now repeats once, and a second change gives UNVERIFIED `dom-changed`. The walk starts at the beginning of
+  the document also when `autofocus` or `focus()` set the start. Content of a closed `details` is no longer a Tab target, a
+  `target-size` item, contrast text or a `non-text` candidate, unless the page shows it through `::details-content`. A state indicator drawn by `box-shadow` is measured as a band against the
+  neighbouring background, and an indicator on the parent element is UNVERIFIED instead of FAIL. Contrast: the text was hidden with the
+  `style` option of the screenshot, which a page with `style-src` blocks, so the samples could show visible text. The text is now hidden
+  by a constructed style sheet, its effect is checked after the screenshot, and text that stays visible gets UNVERIFIED `text-not-hidden`.
+  One hidden text on a page made every contrast result of that page UNVERIFIED `layout-shift`; now only text that moves does.
+  Glyphs are hidden with the text fill, not with `color` (only list markers, `select` and MathML get `color`), so backgrounds and borders
+  built on `currentColor` stay on the screenshot. SVG text is never taken as hidden. Text drawn between the collection and the
+  screenshot is a layout shift. Focus findings of a rejected second Tab lap are kept, except rows identical to the first lap.
+  **Results of earlier runs can change:** an UNVERIFIED page can now end PASS or FAIL (exit 3 to 0 or 1); a FAIL that becomes UNVERIFIED
+  (exit 1 to 3) for a Tab rule after a redraw or for a state indicator; an exception for a former FAIL that is now UNVERIFIED gives
+  `exception-unused` (exit 0 to 3).
 
 ## [2.7.0] - 2026-12-05
 

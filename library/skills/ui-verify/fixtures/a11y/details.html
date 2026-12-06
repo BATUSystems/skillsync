@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Content hidden by a closed details</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}button,a,input,summary{font:inherit;margin:4px;padding:6px 12px}:focus{outline:3px solid #005fcc}</style></head><body>
+<main>
+<details id="outer">
+<summary id="top-summary"><span id="summary-text">Closed, its summary stays</span> <a id="summary-link" href="#s">summary link</a></summary>
+<p id="hidden-text">Hidden paragraph</p>
+<button id="hidden-button" type="button">Hidden button</button>
+<details id="inner"><summary id="inner-summary">Inner summary, hidden</summary><button id="inner-button" type="button">Inner button</button></details>
+<details id="inner-open" open><summary id="open-summary">Open inside closed</summary><button id="open-button" type="button">Open button</button></details>
+<div id="deep-host"></div>
+</details>
+<details open><summary id="shown-summary">Open</summary><button id="shown-button" type="button">Shown button</button></details>
+<div id="own-host"></div>
+<div id="slot-host"><button id="slotted" type="button">Slotted button</button></div>
+</main>
+<script>
+const shadow = (id, markup) => { document.getElementById(id).attachShadow({ mode: 'open' }).innerHTML = '<style>:focus{outline:3px solid #005fcc}</style>' + markup; };
+shadow('deep-host', '<button id="deep-button" type="button">Shadow button in closed details</button>');
+shadow('own-host', '<details><summary id="own-summary">Shadow summary</summary><button id="in-shadow" type="button">In a closed shadow details</button></details>');
+shadow('slot-host', '<details><summary id="slot-summary">Slot summary</summary><slot></slot></details>');
+</script>
+</body></html>

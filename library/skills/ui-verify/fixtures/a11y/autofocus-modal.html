@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tab start: modal with focus trap</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}button,a,input{font:inherit;margin:4px;padding:6px 12px}:focus{outline:3px solid #005fcc}.dlg{position:fixed;top:40px;left:40px;background:#fff;border:2px solid #333;padding:16px}</style></head><body>
+<main>
+<a id="behind" href="#a">Behind the dialog</a>
+<div class="dlg" role="dialog" aria-modal="true" aria-label="dialog">
+<button id="m1" type="button">One</button>
+<input id="m2" aria-label="two" autofocus>
+<button id="m3" type="button">Three</button>
+</div>
+</main>
+<script>
+const items = ['m1', 'm2', 'm3'].map((i) => document.getElementById(i));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  e.preventDefault();
+  const at = items.indexOf(document.activeElement);
+  items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+});
+</script>
+</body></html>

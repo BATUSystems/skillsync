@@ -353,7 +353,9 @@ function fakeBrowser({ ops, shot, doc = { width: 10, height: 10 }, withPopup = f
       calls.push(['evaluate', args.op, fn === pageScript, args]);
       if (args.op === 'blur') state.blurred = true;
       if (args.op === 'refocus') state.blurred = false;
-      const handler = ops[args.op];
+      // the page after a Tab walk: nothing disappeared unless a test says so; the hiding sheet works unless a test says so
+      const usual = { tabChanged: () => ({ changed: false }), hideText: () => ({ roots: 1, failed: 0 }), textHidden: (a) => a.indexes, showText: () => 1 };
+      const handler = ops[args.op] || usual[args.op];
       if (!handler) throw new Error(`no fake for ${args.op}`);
       return handler(args, state, calls);
     },
@@ -429,7 +431,10 @@ test('adapter: kolejnosc wywolan, jeden zrzut z ukrytym tekstem, fokus z blur/re
   assert.ok(calls.filter((c) => c[0] === 'evaluate').every((c) => c[2] === true), 'every evaluate uses the fixed page function');
   const full = calls.filter((c) => c[0] === 'screenshot' && c[1].fullPage);
   assert.equal(full.length, 1);
-  assert.equal(full[0][1].style, HIDE_TEXT_CSS);
+  assert.ok(!('style' in full[0][1]), 'a page CSP blocks the screenshot style option: the sheet is adopted by the page instead');
+  const shotAt = calls.indexOf(full[0]);
+  assert.ok(names.indexOf('op:hideText') < shotAt && names.indexOf('op:showText') > shotAt, 'the text is hidden only around the screenshot');
+  assert.equal(calls[names.indexOf('op:hideText')][3].css, HIDE_TEXT_CSS);
   assert.deepEqual([full[0][1].animations, full[0][1].scale, full[0][1].type, 'clip' in full[0][1]], ['disabled', 'css', 'png', false]);
   // Tab keystrokes, each step: Tab, read focus, screenshot after, blur, screenshot before, refocus
   const firstTab = at('press');
@@ -533,7 +538,9 @@ test('adapter: strona wyzsza niz 16000 px dzielona na klipy 4000 px, piksele z w
   const result = await createA11yRunner({ browser, imaging, config, configDir: CONFIG_DIR }).auditPage(config.pages[0]);
   const clips = calls.filter((c) => c[0] === 'screenshot').map((c) => c[1].clip);
   assert.deepEqual(clips.map((c) => c.y), [0, 4000, 8000, 12000, 16000]);
-  assert.ok(calls.filter((c) => c[0] === 'screenshot').every((c) => c[1].fullPage && c[1].style === HIDE_TEXT_CSS));
+  assert.ok(calls.filter((c) => c[0] === 'screenshot').every((c) => c[1].fullPage && !('style' in c[1])));
+  const order = calls.map((c) => (c[0] === 'evaluate' ? c[1] : c[0])).filter((n) => ['hideText', 'screenshot', 'showText'].includes(n));
+  assert.deepEqual(order, ['hideText', ...Array(5).fill('screenshot'), 'showText'], 'one sheet for all clips');
   const f = result.findings[0];
   assert.deepEqual(f.measured.effectiveBackground, { r: 51, g: 51, b: 51 }); // clip 1 starts at y 4000
 });
@@ -549,7 +556,7 @@ test('adapter: strona ponad limitami to UNVERIFIED page-too-tall bez zrzutu, uci
   const result = await createA11yRunner({ browser, imaging, config, configDir: CONFIG_DIR }).auditPage(config.pages[0]);
   assert.ok(!calls.some((c) => c[0] === 'screenshot'));
   assert.deepEqual(result.findings.map((f) => [f.verdict, f.reason]), [['EXEMPT', 'not-rendered'], ['UNVERIFIED', 'page-too-tall'], ['UNVERIFIED', 'truncated']]);
-  assert.deepEqual(result.warnings.map((w) => w.code), ['page-too-tall', 'contrast-truncated']);
+  assert.deepEqual(result.warnings.map((w) => w.code), ['page-too-tall', 'contrast-truncated', 'contrast-nothing-measured']);
 });
 
 test('adapter: mysz tylko wg konfiguracji, przeladowanie po kliknieciu, popup zamkniety, nawigacja to UNVERIFIED', async () => {

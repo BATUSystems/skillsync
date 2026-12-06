@@ -223,6 +223,7 @@ async function audit(focus, { stops = STOPS, exceptions = { version: 1 } } = {})
   const ops = {
     validate: (a) => a.selectors.map(() => true),
     resetFocus: () => true,
+    tabChanged: () => ({ changed: false }),
     active: () => { state.current = stops[state.step++] || { kind: 'body' }; return state.current; },
     blur: () => { state.blurred = true; return true; },
     refocus: () => { state.blurred = false; return true; },
