@@ -45,6 +45,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- **A flaky test of the observer on a freshly started machine.** `test_requests_that_come_together_wait_for_one_look` failed when the
+  machine had been up for about 118 to 120 seconds: a board takes the time of its first look from its own clock, and a registry that
+  gave it another clock (the test clock) made that look seem young, so the first request did not look at the files. A board that
+  changes clocks now forgets the time of its last look. With the same clock, as in a running server (`time.monotonic` everywhere),
+  nothing changes.
 - **Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
   the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
   that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
