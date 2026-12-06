@@ -16,10 +16,17 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                name counts as an import (the standalone prototype server loads its siblings so). This rule alone is narrowed by the map of loaded
                modules, see "Narrowing" below;
   path         a string in the test names a changed file (`skillsync_workflow/status.py`, or `status.py` next to
-               `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess;
+               `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess. For a file that is not code of the
+               product, of `scripts/` or of `tests/` (installers, wrappers, `.github/`, the library; not Markdown, not `docs/`) the strings of the
+               test and of its helpers must name it strictly: its whole path with a `/`, or - only for a name with an extension or a hyphen - the
+               name together with the nearest folder that is not generic (GENERIC_FOLDERS), or a name that no other file of the repository has;
+  data         a file of the package that is not Python (catalogs, pattern tables, templates) is added, modified or deleted: the tests that
+               import - themselves or through a helper of `tests/`, with no transitive closure - a module of the product or of `scripts/` whose
+               strings name the file (its name, an f-string of its name, its data folder such as `i18n`), and the tests that name the file or
+               that folder;
   literal      a string literal on an added or removed line of a changed product file (messages: at least 12 characters and
                a space, so identifiers, paths and module prefixes do not count; f-string placeholders are cut out) occurs in a string of the test (either contains the
-               other) or in a fixture the test reads;
+               other) or in a fixture the test reads; the lines of a changed data file of the package (see `data`) count like those of Python;
   version      `skillsync_workflow/__init__.py` changed only on `__version__` lines (a version bump): it does NOT start the `import` rule (every importer
                of the package, about 270 modules, would run); the tests that mention `__version__` are selected instead. Any other change of the file works as before;
   fixture      a changed non-Python file under `tests/` (fixtures) is named by a string in the test (basename, the last two path components
@@ -74,7 +81,9 @@ dropped is not added again, a deleted test is not selected, an entry or an item 
 `applied`, `off` (`--no-map`, or `select(widen=False)`) or why the map cannot be used: `no-map`, `unreadable-map`, `version`.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
 Deleted or renamed product modules select the tests that import or name them. Limits: other dynamic imports (a name or package from a variable, an absolute name) and commands named only by a string
-(`skillsync status`) are not seen except through the `path`, `literal`, `expected` and `loads` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
+(`skillsync status`) are not seen except through the `path`, `literal`, `expected` and `loads` rules; a data file read only through another
+module than its readers, and a file named by a word without extension or hyphen at the root (`skillsync`), select nothing by `data` and `path`;
+a deleted test is never selected. The set is a floor for the merge run, not a replacement for
 the full suite before a release.
 Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision). Standard library only."""
 import argparse

@@ -58,7 +58,8 @@ MODES = ('symlink', 'copy')
 SELECTED_CELLS = (('ubuntu-latest', '3.11', 'symlink'), ('ubuntu-latest', '3.12', 'copy'),
                   ('macos-latest', '3.13', 'symlink'), ('windows-latest', '3.12', 'copy'))
 DOCS_CELLS = (('ubuntu-latest', '3.11', 'symlink'),)
-# A path outside these is not analysed by merge_modules (it reads Python files and tests/ fixtures), so it cannot be selected for: it forces `release`.
+# A path outside these forces `release`. merge_modules selects tests for some of them too (data of the package, files that tests name), but that
+# selection is for a merge; CI does not narrow on it.
 SELECTED_PATHS = re.compile(r'^(?:skillsync_workflow/.+\.py|scripts/.+\.py|tests/.+|docs/.+\.md|[^/]+\.md)$')
 # docs tier: Markdown at the root and under docs/, except docs/examples/ (a test layer that tests walk by directory).
 DOC_FILE = re.compile(r'^(?:[^/]+\.md|docs/(?!examples/).+\.md)$')

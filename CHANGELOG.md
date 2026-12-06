@@ -23,6 +23,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
+- For developers: `scripts/merge_modules.py` selects tests for changes of files that are not Python. A data file of the package (text
+  catalogs, pattern tables, templates) selects the tests that import a module reading it and the tests that name it, and its texts take
+  part in the `literal` rule; installers, wrappers, workflows and library files select the tests that name them strictly. Before, a change
+  of such a file alone selected only the guards. The selection grows (about 30 more modules for a catalog); CI tiers and the CLI are
+  unchanged.
 - **`link` removed an own file that only matched a tracked link as a pathspec** (since 1.6.1): an own file named like `note[1]`, `note*`,
   `note?` beside the link `note1`, or like a directory that holds a link, was removed when its bytes were exactly the target text of that
   link. Only a file with an index entry of exactly its name counts as a link written as text. This works both ways, for rare names only:
