@@ -1413,11 +1413,11 @@ class Board:
         resolve = engine._resolve_for_one_call()   # one `resolve_doc` per document; the files are then opened by `doc_open`, never by the checked path
         plans = engine.list_plans(root, resolve)
         chosen, plan_doc, plans, _auto = engine.open_chosen_plan(root, plans, None, resolve)   # a plan that cannot be opened now leaves `plans` (Z8)
-        self.history_count = sum(1 for plan in plans if plan.get("status") in ("done", "archived"))   # no extra file is opened for it
         plan_text = None   # read from the handle and closed at once: it does not live through the lists of specs and records
         if plan_doc is not None:
             with plan_doc:
                 plan_text = engine.read_masked(root / chosen["path"], engine.HEADER_BYTES, root, plan_doc)
+        self.history_count = sum(1 for plan in plans if plan.get("status") in ("done", "archived"))   # no extra file is opened for it; the handle is closed by now
         specs = engine.list_specs(root, resolve)
         spec_act = engine.choose_spec_act(plans, specs, chosen)
         run_act = engine.choose_run_act(root, plans, specs, chosen) if not spec_act else None
