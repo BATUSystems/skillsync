@@ -1,7 +1,9 @@
 """CORE-2700-DASH F7.6: with `deps.skipUnchanged` an update that says what the page already shows is not drawn again.
 
 - the nodes and the keyboard focus stay; the time in the footer and what `tick()` does follow;
-- one changed field, a new minute, another answer of the session or of `canApprove`, and every change the page made itself (a view, a document, a plan, the
+- the clock alone draws nothing: the texts worded from it are written in place and equal the texts of a page drawn from nothing, the tabs of other
+  worktrees are not part of the page, and no live region is written when it says the same;
+- one changed field, another answer of the session or of `canApprove`, and every change the page made itself (a view, a document, a plan, the
   descriptions, a notice, an armed consent, a window that was closed or refused) make the next update draw in full;
 - the open document is read at every update, also a skipped one (the watcher of the server does not see every document it serves), and drawn
   again only when it changed;
@@ -9,6 +11,7 @@
 from __future__ import annotations
 
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tests.test_skillsync_dashboard_consents import action, status
@@ -90,7 +93,6 @@ TAIL = r"""
   }
   // every reason to forget the last drawing: `before` is a skipped update, `after` the update that follows the event, `next` the one after it
   const cases = {
-    minute: [(m) => { clock = base + 60000; }],
     session: [(m) => { session.value = Object.assign(approver(), { roles: [], approver: false }); }, { session: true }],
     canApprove: [(m) => { m.allowed.value = false; }],
     view: [(m) => { m.board.setView('docs', false); }],
@@ -382,6 +384,174 @@ class SkipUnchanged(unittest.TestCase):
     def test_the_page_turns_the_option_on(self):
         source = Path(ADAPTER).read_text(encoding="utf-8")
         self.assertRegex(source, r"function makeBoard\(\) \{[\s\S]{0,2500}?\bskipUnchanged: true,")
+
+
+CLOCK = r"""
+(async () => {
+  const out = {};
+  const copy = (v) => JSON.parse(JSON.stringify(v));
+  const q = (m, s) => m.root.querySelector(s);
+  const base = Date.parse(input.now0);
+  let clock = base;
+  const again = (d, n) => Object.assign(copy(d), { generatedAt: new Date(base + n * 1000).toISOString() });
+  const nodes = (root) => { const all = []; const walk = (n) => n.childNodes.forEach((c) => { all.push(c); walk(c); }); walk(root); return all; };
+  const kept = (before, root) => { const now = new Set(nodes(root)); const after = nodes(root); const was = new Set(before);
+    return { gone: before.filter((n) => !now.has(n)).length, added: after.filter((n) => !was.has(n)).length }; };
+  // the page as text: tags, attributes and words (`data-minute` is the memory of `tick()`, not something the page shows)
+  const ser = (n) => (n.nodeType === 3 ? n.data : '<' + n.localName + [...n.attrs].filter(([k]) => k !== 'data-minute').map(([k, v]) => ` ${k}=${v}`).sort().join('') + '>' + n.childNodes.map(ser).join('') + '</>');
+  const differs = (a, b) => { const x = ser(a), y = ser(b); if (x === y) return null; let i = 0; while (x[i] === y[i]) i++; return [x.slice(Math.max(0, i - 120), i + 80), y.slice(Math.max(0, i - 120), i + 80)]; };
+  // writes inside a live region, also writes of the same text
+  const live = (n) => { for (let x = n; x; x = x.parentNode) if (x.attrs && ((x.attrs.has('aria-live') && x.attrs.get('aria-live') !== 'off') || ['status', 'alert'].includes(x.attrs.get('role')))) return x; return null; };
+  let writes = null;
+  const note = (n) => { if (!writes) return; const region = live(n); if (region) writes.push((region.attrs.get('id') || region.attrs.get('class')) + ': ' + n.textContent.slice(0, 40)); };
+  const own = Object.getOwnPropertyDescriptor(T.prototype, 'textContent');
+  Object.defineProperty(T.prototype, 'textContent', { get: own.get, set(v) { note(this); own.set.call(this, v); } });
+  const append = N.prototype.appendChild, remove = N.prototype.removeChild;
+  N.prototype.appendChild = function (c) { note(this); return append.call(this, c); };
+  N.prototype.removeChild = function (c) { note(this); return remove.call(this, c); };
+  const wt = (i) => [{ id: 'a', current: true, lastActivity: 'x' }, { id: 'b', lastActivity: String(i), head: String(i), waiting: i % 2 }];
+  const open = (d, deps) => mount(copy(d), { now: () => clock, deps: Object.assign({ skipUnchanged: true, forecastView: 'range' }, deps || {}) });
+  // minutes: several boundaries, each followed by the update of the host and a tick; then the same page drawn from nothing at the same clock
+  for (const [name, start, steps] of [['working', 0, [61, 122, 200, 400]], ['quiet', 36 * 60, [61, 122, 400]]]) {
+    const data = input[name];
+    clock = base + start * 1000;
+    const m = open(data);
+    m.board.update(again(data, 1));
+    m.board.tick();
+    const before = nodes(m.root);
+    const focused = ['#metaMore', '#commitsBtn', '.phase-head', '.step-btn', '#foot summary'].map((s) => q(m, s)).filter(Boolean);
+    if (focused[0]) focused[0].focus();
+    const holder = m.doc.focused;
+    const seen = [];
+    const shownBefore = ser(m.root);
+    for (const [i, seconds] of steps.entries()) {
+      clock = base + (start + seconds) * 1000;
+      writes = [];
+      m.board.update(Object.assign(again(data, 1), { worktrees: wt(i) }));
+      m.board.tick();
+      const wrote = writes; writes = null;
+      const fresh = open(data);
+      fresh.board.update(Object.assign(again(data, 1), { worktrees: wt(i) }));
+      fresh.board.tick();
+      seen.push({ nodes: kept(before, m.root), differs: differs(m.root, fresh.root), writes: wrote });
+      fresh.board.destroy();
+    }
+    out[name] = { seen, focus: m.doc.focused === holder, focusable: focused.length, held: focused.every((el) => el.isConnected), moved: ser(m.root) !== shownBefore };
+    m.board.destroy();
+  }
+  // the same clock, only the request and the other tabs differ: nothing at all is written in a live region
+  {
+    clock = base;
+    const m = open(input.working);
+    m.board.update(again(input.working, 1));
+    const before = nodes(m.root);
+    writes = [];
+    m.board.update(Object.assign(again(input.working, 9), { version: 99, worktrees: wt(3) }));
+    m.board.tick();
+    out.still = { nodes: kept(before.filter((n) => !q(m, '#foot').contains(n)), m.root).gone, writes };
+    writes = null;
+    m.board.destroy();
+  }
+  // thresholds of the clock that change how the page is built: seen at the next tick, and equal to a page drawn from nothing
+  out.thresholds = {};
+  for (const [name, key, from, to, selector] of [['quietStage', 'quiet', 34 * 60, 36 * 60, '.stage.is-quiet'], ['silence', 'quiet', 34 * 60, 36 * 60, '#attentionItems .wait-item'],
+    ['staleAgent', 'working', 44 * 60, 46 * 60, '.agent-row.is-stale'], ['etaOver', 'working', 0, 5 * 60, '.eta-line.is-over']]) {
+    const data = input[key];
+    clock = base + from * 1000;
+    const m = open(data);
+    m.board.update(again(data, 1));
+    m.board.tick();
+    const count = () => m.root.querySelectorAll(selector).length;
+    const was = count();
+    clock = base + to * 1000;
+    m.board.tick();
+    const fresh = open(data);
+    fresh.board.tick();
+    out.thresholds[name] = { was, now: count(), expected: fresh.root.querySelectorAll(selector).length };
+    fresh.board.destroy();
+    m.board.destroy();
+  }
+  // without the option the tick writes none of these texts: the next update draws them, as before
+  {
+    clock = base + 36 * 60000;
+    const m = open(input.quiet, { skipUnchanged: undefined });
+    m.board.tick();
+    const words = () => ['.forecast', '.q-age', '.stage-note'].map((s) => text(q(m, s)));
+    const was = words();
+    clock += 120000;
+    m.board.tick();
+    out.otherHost = { same: JSON.stringify(words()) === JSON.stringify(was), there: was.every(Boolean) };
+    m.board.destroy();
+  }
+  out.violations = violations;
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { process.stdout.write(JSON.stringify({ fatal: String(e && e.stack || e) })); });
+"""
+
+
+def clock_data():
+    """A page with every text worded from the clock: forecast, deadline of an operation, age of a question, a running subagent, a stage of screens."""
+    data = page_data()
+    start = ms(data["generatedAt"])
+    iso = lambda seconds: datetime.fromtimestamp(start / 1000 + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data["forecast"] = {"scope": "plan", "remaining": 3, "samples": 5, "lowSeconds": 1200, "medianSeconds": 1800, "highSeconds": 2400}
+    data["eta"] = {"operation": "testy", "until": "12:00", "untilIso": iso(180), "steps": ["F2.1"], "shiftSeconds": 0}
+    data["expertQuestions"] = {"open": 1, "blocking": 0, "runs": [], "items": [], "current": {"open": 1, "items": [{"id": "qn-1", "state": "open", "text": "t", "at": iso(-20)}]}}
+    data["lastUpdate"] = iso(-5)
+    stages = [stage for act in data["acts"] for stage in act.get("stages") or []]
+    stages[0].update({"key": "stage_prototype", "state": "active", "since": "10:00", "done": False})
+    data["prototype"] = {"writing": {"screensDone": 1, "screensPlanned": 3}}
+    data["silence"] = {"since": data["generatedAt"], "thresholdMin": 35}
+    data["run"].pop("lastReportAt", None)
+    return data
+
+
+@SKIP
+class ClockWithoutRedraw(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        working = clock_data()
+        quiet = clone(working)
+        quiet["agents"] = None
+        cls.out = run_node(HEAD + CLOCK, {"working": working, "quiet": quiet, "now0": working["generatedAt"], "now": ms(working["generatedAt"]), "fixtures": {}})
+        if "fatal" in cls.out:
+            raise AssertionError(cls.out["fatal"])
+
+    def test_the_request_and_other_tabs_write_nothing(self):
+        self.assertEqual(self.out["violations"], [])
+        self.assertEqual(self.out["still"], {"nodes": 0, "writes": []})
+
+    def test_the_minutes_keep_the_nodes_and_say_what_a_new_page_says(self):
+        for name in ("working", "quiet"):
+            seen = self.out[name]
+            for index, step in enumerate(seen["seen"]):
+                with self.subTest(name=name, step=index):
+                    self.assertEqual(step["nodes"], {"gone": 0, "added": 0})
+                    self.assertIsNone(step["differs"])
+            self.assertTrue(seen["moved"], "control: the texts of the clock changed on the way")
+
+    def test_the_focus_stays_on_the_same_node(self):
+        for name in ("working", "quiet"):
+            with self.subTest(name=name):
+                self.assertGreaterEqual(self.out[name]["focusable"], 3, "control: there is something to focus")
+                self.assertEqual((self.out[name]["focus"], self.out[name]["held"]), (True, True))
+
+    def test_a_live_region_is_written_only_when_what_it_says_changes(self):
+        for index, step in enumerate(self.out["working"]["seen"]):
+            with self.subTest(step=index):
+                self.assertEqual(step["writes"], [])
+        for index, step in enumerate(self.out["quiet"]["seen"]):
+            with self.subTest(step=index):
+                self.assertEqual([w for w in step["writes"] if "min" not in w], [], "only the minutes of the silence")
+
+    def test_a_threshold_of_the_clock_is_seen_at_the_next_tick(self):
+        for name, seen in self.out["thresholds"].items():
+            with self.subTest(name=name):
+                self.assertGreater(seen["now"], seen["was"], "control: the threshold adds what was not there")
+                self.assertEqual(seen["now"], seen["expected"])
+
+    def test_without_the_option_the_tick_writes_no_new_text(self):
+        self.assertEqual(self.out["otherHost"], {"same": True, "there": True})
 
 
 if __name__ == "__main__":
