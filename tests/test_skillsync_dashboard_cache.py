@@ -789,5 +789,164 @@ class ResolvedPaths(CacheCase):
         self.assertTrue(0 < len(dashboard._RESOLVE_CACHE) <= 4, len(dashboard._RESOLVE_CACHE))
 
 
+class OneResolutionPerStatus(CacheCase):
+    """CORE-2800-DASH-C2: one `build_status` resolves every document path at most once, and keeps nothing for the next call.
+    Exception: the spec of the task and `readiness.md`, whose content is read, are checked again (at most twice)."""
+
+    READINESS = f'.skillsync/runs/{RUN_ID}/readiness.md'
+
+    def setUp(self):
+        super().setUp()
+        dashboard._RESOLVE_CACHE.clear()
+        self.addCleanup(dashboard._RESOLVE_CACHE.clear)
+        self.outside = Path(tempfile.mkdtemp(prefix='doc-outside-'))
+        self.addCleanup(shutil.rmtree, self.outside, True)
+        (self.outside / 'a.md').write_text(document('Outside'), encoding='utf-8')
+        self.write('docs/plans/p.md', '# Plan one\n\nStatus: in_progress\nSpec: docs/specs/s.md\n'
+                   f'Przebieg: {RUN_ID}\n\n## Progress\n\n- [ ] E1 step\n')
+        self.write('docs/design/elsewhere.md', document('Spec outside docs/specs'))
+        self.write('docs/plans/other.md', '# Plan two\n\nStatus: done\nSpec: docs/design/elsewhere.md\n')
+        self.write(f'.skillsync/runs/{RUN_ID}/readiness.md', '# Readiness\n\nStatus: READY\n')
+
+    def status(self, plan=None):
+        report = dashboard.build_status(self.root, plan, manifest={}, lang='pl')
+        report.pop('generatedAt')
+        return report
+
+    def without_memory(self, plan=None):
+        with mock.patch.object(dashboard, '_resolve_for_one_call', lambda: lambda root, rel, again=False: dashboard.resolve_doc(root, rel)):
+            return self.status(plan)
+
+    def counted(self, plan=None):
+        real, calls = dashboard.resolve_doc, []
+
+        def counting(root, rel):
+            calls.append(rel)
+            return real(root, rel)
+
+        with mock.patch.object(dashboard, 'resolve_doc', counting):
+            report = self.status(plan)
+        return calls, report
+
+    def repeated(self, calls, report):
+        """The paths resolved more often than allowed."""
+        twice = {report['spec']['path'], self.READINESS}
+        return sorted(rel for rel in set(calls) if calls.count(rel) > (2 if rel in twice else 1))
+
+    def listed(self, report):
+        return ({row['path'] for row in report['plans']}, {item['path'] for group in report['docs'] for item in group['items']})
+
+    def test_every_path_is_resolved_at_most_once(self):
+        for plan in (None, 'docs/plans/p.md', 'docs/plans/other.md'):
+            with self.subTest(plan=plan):
+                calls, report = self.counted(plan)
+                self.assertEqual(self.repeated(calls, report), [])
+                paths = self.listed(report)[1]
+                self.assertIn('docs/domain/d.md', paths, 'control: the documents are listed')
+                self.assertLessEqual(paths, set(calls), 'control: every listed document went through the resolution')
+                self.assertIn('docs/design/elsewhere.md' if plan == 'docs/plans/other.md' else 'docs/specs/s.md', calls)
+
+    def test_the_report_is_the_one_without_the_memory(self):
+        for plan in (None, 'docs/plans/p.md', 'docs/plans/other.md'):
+            with self.subTest(plan=plan):
+                self.assertEqual(self.status(plan), self.without_memory(plan))
+
+    @needs_os_symlinks
+    def test_links_out_of_the_project_are_listed_nowhere(self):
+        os.symlink(self.outside / 'a.md', self.root / 'docs/plans/out.md')
+        os.symlink(self.outside / 'a.md', self.root / 'docs/design/out.md')
+        report = self.status()
+        plans, docs = self.listed(report)
+        self.assertEqual({'docs/plans/out.md', 'docs/design/out.md'} & (plans | docs), set())
+        self.assertEqual(report, self.without_memory())
+
+    def test_a_spec_without_a_plan_is_resolved_once_too(self):
+        self.write('docs/specs/new.md', document('New spec'), ns=time.time_ns())
+        calls, report = self.counted()
+        self.assertEqual((report['mode'], report['spec']['path']), ('spec', 'docs/specs/new.md'), 'control: the act of a spec')
+        self.assertEqual(self.repeated(calls, report), [])
+
+    @needs_os_symlinks
+    def test_links_out_of_the_project_named_by_the_plan_or_the_run_are_refused(self):
+        run = f'.skillsync/runs/{RUN_ID}'
+        for rel in ('docs/specs/s.md', f'{run}/notes.md', f'{run}/readiness.md'):
+            path = descend(self.root, rel)
+            path.unlink()
+            os.symlink(self.outside / 'a.md', path)
+        report = self.status('docs/plans/p.md')
+        self.assertEqual((report['spec']['exists'], report['spec'].get('title'), report['run']['files']), (False, None, []))
+        self.assertEqual({'docs/specs/s.md', f'{run}/notes.md', f'{run}/readiness.md'} & self.listed(report)[1], set())
+        self.assertNotIn('Outside', json.dumps(report))
+        self.assertEqual(report, self.without_memory('docs/plans/p.md'))
+
+    def after(self, name, change):
+        """Run `change` right after `dashboard.<name>` returns, once: a write that lands in the middle of a status."""
+        real, done = getattr(dashboard, name), []
+
+        def wrapped(*args, **kwargs):
+            answer = real(*args, **kwargs)
+            if not done:
+                done.append(True)
+                change()
+            return answer
+
+        self.patch(dashboard, name, wrapped)
+        return done
+
+    def test_a_spec_removed_during_the_status_does_not_exist(self):
+        self.assertTrue(self.status()['spec']['exists'], 'control: the spec of the chosen plan')
+        done = self.after('list_specs', descend(self.root, 'docs/specs/s.md').unlink)
+        report = self.status()
+        self.assertTrue(done)
+        self.assertEqual((report['spec']['path'], report['spec']['exists']), ('docs/specs/s.md', False))
+
+    def test_a_spec_removed_between_its_check_and_its_read_does_not_exist(self):
+        real = dashboard.read_masked
+        path = descend(self.root, 'docs/specs/s.md')
+
+        def reading(target, *args, **kwargs):
+            if args[:1] == (400_000,) and Path(target) == path:
+                path.unlink()
+            return real(target, *args, **kwargs)
+
+        self.patch(dashboard, 'read_masked', reading)
+        report = self.status()
+        self.assertFalse(path.exists(), 'control: removed right before the read')
+        self.assertEqual((report['spec']['exists'], report['spec'].get('title')), (False, None))
+
+    @needs_os_symlinks
+    def test_a_spec_or_readiness_swapped_for_a_link_during_the_status_is_not_read(self):
+        (self.outside / 'a.md').write_text('# Outside\n\nStatus: approved\nREADY\n', encoding='utf-8')
+
+        def swap(rel):
+            path = descend(self.root, rel)
+            path.unlink()
+            os.symlink(self.outside / 'a.md', path)
+
+        for rel, name in (('docs/specs/s.md', 'list_specs'), (self.READINESS, 'parse_checkpoints')):
+            with self.subTest(rel=rel):
+                self.write(f'.skillsync/runs/{RUN_ID}/checkpoints.md', '- 10:00 zrobione: start; w toku: E1\n')
+                done = self.after(name, lambda rel=rel: swap(rel))
+                report = self.status()
+                self.assertTrue(done, 'control: swapped in the middle of the status')
+                if name == 'list_specs':
+                    self.assertEqual((report['spec']['exists'], report['spec'].get('title')), (False, None))
+                    self.assertNotIn('Outside', json.dumps(report))
+                else:
+                    self.assertEqual((report['readiness']['status'], report['readiness']['source']), (None, None))
+
+    @needs_os_symlinks
+    def test_nothing_survives_the_call(self):
+        for rel in ('docs/plans/other.md', 'docs/design/a.md'):
+            with self.subTest(rel=rel):
+                plans, docs = self.listed(self.status())
+                self.assertIn(rel, plans | docs)
+                path = descend(self.root, rel)
+                path.unlink()
+                os.symlink(self.outside / 'a.md', path)
+                plans, docs = self.listed(self.status())
+                self.assertNotIn(rel, plans | docs)
+
+
 if __name__ == '__main__':
     unittest.main()
