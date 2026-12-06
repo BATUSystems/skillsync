@@ -89,7 +89,13 @@ function dom(...children) {
   for (const n of all) n.root = document;
   const sandbox = { document, scrollX: 0, scrollY: 0, innerWidth: 400, innerHeight: 300, scrollTo() {}, NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: (n) => n.style_ };
   const fn = vm.runInNewContext(`(${PAGE_SCRIPT})`, sandbox);
-  return { call: (args) => fn(args).then(plain) };
+  const add = (node, parent = body) => {
+    node.parentElement = parent;
+    for (const n of flat(node)) n.root = document;
+    parent.childNodes.push(node);
+    all.push(...flat(node));
+  };
+  return { call: (args) => fn(args).then(plain), add };
 }
 
 const detach = (node) => { node.isConnected = false; node.box = null; };
@@ -186,6 +192,47 @@ test('Z5 skrypt strony: ponad limit 40 prostokatow liczba dalej sie liczy, poloz
   assert.equal(await shiftedLines(stack(45), moved(stack(45), 40)), 0);
 });
 
+const late = (over = {}) => h('p', { id: 'late', box: [0, 60, 40, 10], ...over }, 'late');
+
+test('Z5 skrypt strony: nowy wezel z narysowanym tekstem po zebraniu jest przesunieciem, nienarysowany nie', async () => {
+  const added = (...nodes) => shiftedAfter(({ page }) => nodes.forEach((n) => page.add(n)));
+  assert.equal(await added(late()), 1);
+  assert.equal(await added(late(), late({ id: 'more' })), 2, 'each text counts');
+  assert.equal(await added(h('input', { type: 'text', value: 'x', box: [0, 60, 80, 20] })), 1, 'a new field with a value');
+  assert.equal(await added(late({ box: null, style: { display: 'none' } })), 0, 'not rendered');
+  assert.equal(await added(late({ style: { display: 'none' } })), 0, 'display none');
+  assert.equal(await added(late({ style: { visibility: 'hidden' } })), 0, 'visibility hidden');
+  assert.equal(await added(late({ style: { opacity: '0' } })), 0, 'opacity 0');
+  assert.equal(await added(h('p', { box: [0, 60, 40, 10] }), h('script', { box: [0, 60, 40, 10] }, 'x'), h('input', { type: 'text', value: '', box: [0, 80, 80, 20] })), 0, 'no text');
+  // inserted in the place of a hidden text
+  assert.equal(await shiftedAfter(({ gone, page }) => { detach(gone); page.add(late()); }), 1);
+  // an element without text at collection gets one
+  const empty = h('p', { box: [0, 60, 40, 10] });
+  const filled = () => ({ page: dom(h('p', { box: [0, 0, 40, 10] }, 'good'), empty) });
+  assert.equal(await shiftedAfter(() => { empty.childNodes.push({ nodeType: 3, data: 'now', parentElement: empty }); }, filled), 1);
+});
+
+test('Z5 skrypt strony: elementy ponad limitem zbierania nie sa nowe; nowy wezel na ucietej liscie dalej jest przesunieciem', async () => {
+  const t = three();
+  assert.equal((await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 1 } })).contrast.truncated, true);
+  assert.equal((await t.page.call({ op: 'recheck' })).shifted, 0);
+  t.page.add(late());
+  assert.equal((await t.page.call({ op: 'recheck' })).shifted, 1);
+});
+
+test('Z5 skrypt strony: nowy tekst w otwartym shadow root jest przesunieciem', async () => {
+  const host = h('div', { box: [0, 60, 40, 10] });
+  const inside = h('div', { box: [0, 60, 40, 10] });
+  host.shadowRoot = { nodeType: 11, tagName: '', childNodes: [inside], querySelectorAll: () => [inside] };
+  const t = { page: dom(host) };
+  await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 10 } });
+  const added = late();
+  added.parentElement = inside;
+  added.root = inside.root = host.shadowRoot;
+  inside.childNodes.push(added);
+  assert.equal((await t.page.call({ op: 'recheck' })).shifted, 1);
+});
+
 // ---------- the runner ----------
 
 const FakePNG = { sync: { read: (buf) => { const { w, h: height, fill } = JSON.parse(buf.toString()); return { width: w, height, data: new Uint8Array(w * height * 4).fill(fill) }; } } };
@@ -263,6 +310,13 @@ test('K5 tekst znika, przesuwa sie albo pojawia miedzy pomiarami: layout-shift, 
     assert.deepEqual(r.codes, ['layout-shift', 'contrast-nothing-measured'], name);
     assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
   }
+});
+
+test('K5 nowy tekst narysowany miedzy pomiarami: layout-shift, zaden PASS', async () => {
+  const t = mixed();
+  const r = await run({ real: t.page, shot: () => t.page.add(h('p', { id: 'late', box: [0, 40, 40, 10] }, 'late')) });
+  assert.deepEqual(r.rows, [['#gone', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']]);
+  assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3]);
 });
 
 test('K5 przesunieta albo dopisana druga linia miedzy pomiarami: layout-shift; bez zmiany PASS', async () => {

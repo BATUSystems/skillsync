@@ -35,11 +35,15 @@ export const MAX_PAGE_WIDTH_PX = 4000;
 export const PIXEL_THRESHOLD = 0.1;
 
 // The text is hidden for the contrast screenshot by a constructed style sheet (adoptedStyleSheets of the document, open
-// shadow roots and same-origin frames): a page CSP blocks the screenshot `style` option, not this. Every kind of text paint
-// becomes transparent, so the screenshot shows the background under the text. Transitions are off, or a colour transition
-// of the page would keep the text visible. The second rule marks the pseudo-elements whose computed style the check reads.
+// shadow roots and same-origin frames): a page CSP blocks the screenshot `style` option, not this. Glyphs are hidden by
+// the text fill, not by `color`: backgrounds, borders and graphics built on currentColor are what is behind the text and
+// stay. `color` is set only where the fill does not reach: list markers, `select` (its arrow is drawn in `color` inside
+// the sampled content box) and MathML (stretched brackets, radicals and fraction bars are painted in `color`).
+// Transitions are off, or a colour transition of the page would keep the text
+// visible. The last rule marks the pseudo-elements whose computed style the check reads. Each marker selector has a rule
+// of its own: a selector the browser rejects drops the whole rule.
 const PAINTED = '*, *::before, *::after, ::first-letter, ::first-line, ::marker, ::placeholder, ::file-selector-button';
-export const HIDE_TEXT_CSS = `${PAINTED} { color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important; transition: none !important } ::first-letter, ::first-line, ::placeholder { --uv-a11y-hide: 1 }`;
+export const HIDE_TEXT_CSS = `${PAINTED} { -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important; transition: none !important } ::marker { color: transparent !important } ::before::marker, ::after::marker { color: transparent !important } select { color: transparent !important } math, math * { color: transparent !important } ::first-letter, ::first-line, ::placeholder { --uv-a11y-hide: 1 }`;
 // What the sheet holds while it is taken away: without it the page's own transitions would start from transparent text.
 export const HOLD_TRANSITIONS_CSS = `${PAINTED} { transition: none !important }`;
 
@@ -89,11 +93,45 @@ export async function pageScript(args) {
   };
   // Parent in the flat tree (what is rendered): a slotted node sits in its slot. up() stays as it is for the other checks.
   const flatUp = (n) => n.assignedSlot || up(n);
+  // A page can show the content of a closed <details> through ::details-content. Whether the browser reads the style of
+  // that pseudo-element (and not nothing, or the style of the element) is asked once, on a closed <details> in a closed
+  // shadow root: page style sheets do not reach it, so a browser that reads it answers `hidden`.
+  const readsDetailsContent = () => {
+    if (store.readsDetailsContent !== undefined) return store.readsDetailsContent;
+    let reads = false;
+    let host = null;
+    try {
+      host = document.createElement('div');
+      host.style.cssText = 'all:initial;position:absolute;left:-99999px;top:0;visibility:hidden';
+      const root = host.attachShadow({ mode: 'closed' });
+      const probe = document.createElement('details');
+      root.appendChild(probe);
+      document.body.appendChild(host);
+      reads = getComputedStyle(probe, '::details-content').contentVisibility === 'hidden';
+    } catch { reads = false; }
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+    store.readsDetailsContent = reads;
+    return reads;
+  };
+  // Is the content of this closed <details> really not drawn? Not confirmed means no.
+  const hidesContent = (details) => {
+    let known = false;
+    try { known = CSS.supports('selector(::details-content)'); } catch { known = false; }
+    if (!known) return true; // no page style can show it
+    if (readsDetailsContent()) {
+      const s = getComputedStyle(details, '::details-content');
+      return s.contentVisibility === 'hidden' || s.display === 'none';
+    }
+    // the style can not be read: ask the rendering of the elements in the content
+    const first = Array.from(details.children).find((c) => upper(c) === 'SUMMARY');
+    const boxed = Array.from(details.children).filter((c) => c !== first && !['contents', 'none'].includes(getComputedStyle(c).display));
+    return boxed.length > 0 && boxed.every((c) => typeof c.checkVisibility === 'function' && !c.checkVisibility());
+  };
   // What a closed <details> hides: everything below it in the flat tree (any ancestor, through shadow roots and slots)
   // except its first <summary> child and what is in it. Such content can still have rectangles.
   const inClosedDetails = (node) => {
     for (let n = node, p = flatUp(node), i = 0; p && i < 500; n = p, p = flatUp(p), i++) {
-      if (p.nodeType === 1 && upper(p) === 'DETAILS' && !p.hasAttribute('open') && n !== Array.from(p.children).find((c) => upper(c) === 'SUMMARY')) return true;
+      if (p.nodeType === 1 && upper(p) === 'DETAILS' && !p.hasAttribute('open') && n !== Array.from(p.children).find((c) => upper(c) === 'SUMMARY') && hidesContent(p)) return true;
     }
     return false;
   };
@@ -343,7 +381,8 @@ export async function pageScript(args) {
     jump(0, 0);
   };
 
-  const collectContrast = (limit) => {
+  // Elements that carry text: owners of a text node, and fields with a value or a placeholder.
+  const textElements = () => {
     const owners = new Set();
     for (const root of deepRoots()) {
       const walker = document.createTreeWalker(root === document ? (document.body || document.documentElement) : root, NodeFilter.SHOW_TEXT);
@@ -360,6 +399,18 @@ export async function pageScript(args) {
       if (hasValue) list.push({ el: f, kind: 'value' });
       else if (tag !== 'SELECT' && (f.getAttribute('placeholder') || '').trim() !== '') list.push({ el: f, kind: 'placeholder' });
     }
+    return list;
+  };
+  const textBoxes = (el, kind) => (kind === 'text' ? textRects(el) : contentBox(el, getComputedStyle(el)));
+  const textDrawn = (el, kind) => {
+    if (textBoxes(el, kind).length === 0) return false;
+    const w = walkUp(el, getComputedStyle(el));
+    return !w.hidden && w.opacity > 0 && !(kind === 'text' && ownTextClosed(el));
+  };
+  const collectContrast = (limit) => {
+    const list = textElements();
+    // all of them, also past the limit: only what was not there at all is new at the re-check
+    store.contrastSeen = new WeakSet(list.map((x) => x.el));
     const items = list.slice(0, limit).map((x) => contrastItem(x.el, x.kind));
     hitPass(items);
     // for the re-check: the sampled rectangles and how many there were before the cut
@@ -989,6 +1040,9 @@ export async function pageScript(args) {
     return valueOf(s, '--uv-a11y-hide') !== '1' || paintsGlyphs(s);
   };
   const isField = (el) => upper(el) === 'SELECT' || upper(el) === 'TEXTAREA' || (upper(el) === 'INPUT' && !NO_TEXT_INPUT.has((el.type || '').toLowerCase()));
+  // SVG text is painted by `fill` and `stroke`, which the sheet does not change. HTML in <foreignObject> is not SVG.
+  const isSvg = (el) => el.namespaceURI === 'http://www.w3.org/2000/svg';
+  const hasText = (el) => Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.data.trim() !== '');
   // Text of the element itself (own text, field value or placeholder, generated content) that is still painted.
   const stillPaints = (el) => {
     for (const pseudo of ['::before', '::after']) {
@@ -1002,7 +1056,7 @@ export async function pageScript(args) {
       if (!filled && (el.getAttribute('placeholder') || '').trim() === '') return false;
       return !clearPaint(s, 'caret-color') || (filled ? paintsGlyphs(s) : pseudoPaints(el, '::placeholder'));
     }
-    return Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.data.trim() !== '') && paintsGlyphs(s);
+    return hasText(el) && (isSvg(el) || paintsGlyphs(s));
   };
   // What reaches into the text from the element and its ancestors: decorations, the first line and the first letter.
   const FIRST_PSEUDO_DISPLAY = new Set(['block', 'inline-block', 'list-item', 'table-cell', 'table-caption', 'flow-root']);
@@ -1028,7 +1082,7 @@ export async function pageScript(args) {
     const boxes = Array.from(painting).flatMap((el) => [...el.getClientRects(), ...textRects(el)]);
     return indexes.filter((i) => {
       const it = (store.contrast || [])[i];
-      if (!it || !it.el.isConnected || painting.has(it.el) || paintedFromAbove(it.el)) return false;
+      if (!it || !it.el.isConnected || isSvg(it.el) || painting.has(it.el) || paintedFromAbove(it.el)) return false;
       const rects = it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
       return !rects.some((r) => boxes.some((b) => overlap(r, b)));
     });
@@ -1083,10 +1137,12 @@ export async function pageScript(args) {
       }
       for (const it of store.contrast || []) {
         // a node that left the document has no rectangle
-        const rs = !it.el.isConnected ? [] : it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
+        const rs = !it.el.isConnected ? [] : textBoxes(it.el, it.kind);
         // Their number and every sampled one (docRects cuts both lists alike). Not painted then and not now: no shift.
         if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))) shifted += 1;
       }
+      // a drawn text that was not there when the texts were collected appeared in between
+      if (store.contrastSeen) for (const { el, kind } of textElements()) if (!store.contrastSeen.has(el) && textDrawn(el, kind)) shifted += 1;
       return { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, globalThis.innerHeight), shifted };
     }
     case 'collect': {
@@ -1796,6 +1852,13 @@ async function tabLap(env, measureFocus, measured, focus, probe) {
   return raw;
 }
 
+// Focus findings of a lap whose sequence is not used still stand; a row that repeats one of the first lap is not added.
+const focusRow = (f) => JSON.stringify([f.rule, f.selector, f.verdict, f.reason]);
+const withNewRows = (kept, more) => {
+  const have = new Set(kept.map(focusRow));
+  return [...kept, ...more.filter((f) => !have.has(focusRow(f)))];
+};
+
 // The walk starts at the beginning of the document. A blur keeps the starting point of the browser (autofocus, focus() on
 // load), so a lap that reaches the end of the document is followed by a second one, which starts at its beginning. The
 // second lap replaces the first unless it reaches the end again without the stops of the first (then the "end" was a
@@ -1813,7 +1876,7 @@ async function recordTabs(env, measureFocus) {
   if (second === null) return { raw: first, focus };
   const full = sequenceEnd(second, { maxStops });
   const reached = new Set(full.steps.map((s) => s.key));
-  if ((full.end === 'body' || full.end === 'wrapped') && !lap.steps.every((s) => reached.has(s.key))) return { raw: first, focus };
+  if ((full.end === 'body' || full.end === 'wrapped') && !lap.steps.every((s) => reached.has(s.key))) return { raw: first, focus: withNewRows(focus, more) };
   return { raw: second, focus: [...focus, ...more] };
 }
 

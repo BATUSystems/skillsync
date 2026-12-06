@@ -333,6 +333,34 @@ test('Z4 sprawdzenie: wezel odlaczony, brak zapisu i element w shadow root', asy
   assert.deepEqual(await textPage([host], [forced, good])(), [1]);
 });
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const inSvg = (node) => Object.assign(node, { namespaceURI: SVG_NS });
+
+test('Z4 sprawdzenie: tekst SVG (fill i stroke poza arkuszem) nie jest nigdy uznany za ukryty i psuje probke pod soba', async () => {
+  const svg = inSvg(el('text', { rect: [0, 0, 40, 10] }, 'label'));
+  const under = el('p', { rect: [0, 0, 100, 20] }, 'under');
+  const far = el('p', { rect: [0, 200, 100, 20] }, 'far');
+  assert.deepEqual(await textPage([svg, under, far], [svg, under, far])(), [2]);
+  // also without a rectangle at the moment of the check
+  const flat = inSvg(el('text', { rect: [0, 0, 0, 0] }, 'label'));
+  assert.deepEqual(await verified(flat), []);
+  // HTML inside <foreignObject> is HTML: measured as any other text
+  const html = Object.assign(el('p', { rect: [0, 100, 40, 10] }, 'in foreignObject'), { namespaceURI: 'http://www.w3.org/1999/xhtml' });
+  const holder = inSvg(el('foreignObject', { rect: [0, 100, 40, 10] }, html));
+  assert.deepEqual(await textPage([holder], [html])(), [0]);
+});
+
+test('Z4 arkusz: glify ukrywa wypelnienie; color tylko dla markerow, select i MathML, inaczej gasna tla i obramowania currentColor', () => {
+  const rules = [...HIDE_TEXT_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2] }));
+  const withColor = rules.filter((r) => /(^|;)\s*color\s*:/.test(r.body));
+  assert.ok(withColor.length > 0 && withColor.every((r) => r.selectors.every((s) => s.endsWith('::marker') || s === 'select' || s === 'math' || s === 'math *')), JSON.stringify(withColor));
+  assert.ok(withColor.some((r) => r.selectors.includes('math *') && /color: transparent !important/.test(r.body)), 'MathML paints bars and stretched brackets in color');
+  assert.ok(withColor.some((r) => r.selectors.includes('select')), 'the arrow of a select is drawn in color');
+  assert.ok(withColor.some((r) => r.selectors.includes('::marker') && /color: transparent !important/.test(r.body)));
+  const general = rules.find((r) => r.selectors.includes('*'));
+  assert.match(general.body, /-webkit-text-fill-color: transparent !important/);
+});
+
 // hideText / showText: document, open shadow root, same-origin frame (with its own shadow root), foreign frame.
 function framedPage() {
   const pageSheet = new FakeSheet();

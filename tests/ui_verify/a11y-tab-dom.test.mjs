@@ -95,7 +95,7 @@ async function audit(passes, { checks = ['focus', 'tab-order'] } = {}) {
         state.focused = found && !(p.lost || []).includes(found.key) ? found : null;
       },
     },
-    async screenshot({ clip }) { return Buffer.from(JSON.stringify({ w: clip.width, h: clip.height, fill: state.blurred ? 255 : 0 })); },
+    async screenshot({ clip }) { return Buffer.from(JSON.stringify({ w: clip.width, h: clip.height, fill: state.blurred || state.focused?.flat ? 255 : 0 })); },
     async close() {},
   };
   const context = { setDefaultTimeout() {}, async route() {}, async newPage() { return page; }, pages: () => [page], async close() {} };
@@ -157,7 +157,7 @@ test('Z1 negatywny: bez zmian DOM sekwencja ucieta przez body dalej daje FAIL (d
   const abcd = [...abc, el('d')];
   const run = await audit([{ order: abcd, lost: ['b'], start: -1 }]);
   assert.deepEqual(run.tab, [['#b', 'FAIL', null], ['#c', 'FAIL', null], ['#d', 'FAIL', null]]);
-  assert.deepEqual(run.focus, [['#a', 'PASS', null]], 'nothing beyond the cut is added to the results');
+  assert.deepEqual(run.focus, [['#a', 'PASS', null], ['#c', 'PASS', null], ['#d', 'PASS', null]], 'what the rejected lap measured stays');
   assert.deepEqual(run.result.sequence, ['#a']);
 });
 
@@ -206,6 +206,18 @@ test('Z3 modal z pulapka fokusu: przejscie nie dochodzi do body, wiec jest dokla
   assert.deepEqual(run.result.sequence, ['#m1', '#m2', '#m3']);
   assert.deepEqual(run.tab, [[null, 'PASS', null]]);
   assert.equal(run.state.presses, 4, 'm1, m2, m3 and the wrap');
+});
+
+test('Z3 odrzucone drugie okrazenie: zmierzony FAIL fokusu nie znika', async () => {
+  const run = await audit([{ order: [...abc, el('d', { flat: true })], lost: ['b'], start: -1 }]);
+  assert.deepEqual(run.focus, [['#a', 'PASS', null], ['#c', 'PASS', null], ['#d', 'FAIL', null]]);
+  assert.deepEqual(run.result.sequence, ['#a'], 'the sequence is still the one of the first lap');
+});
+
+test('Z3 odrzucone drugie okrazenie: ten sam selektor, regula i wynik raz; inny wynik tego samego selektora zostaje', async () => {
+  const order = [el('a'), el('b'), el('c', { id: 'a' }), el('d', { id: 'a', flat: true })];
+  const run = await audit([{ order, lost: ['b'], start: -1 }]);
+  assert.deepEqual(run.focus, [['#a', 'PASS', null], ['#a', 'FAIL', null]]);
 });
 
 // ---------- the page script on a fake DOM ----------
@@ -285,7 +297,14 @@ function fakeCanvas() {
 }
 
 function page(...children) {
+  return pageIn({}, ...children);
+}
+
+// `supports`: what CSS.supports answers (undefined or null: no CSS object). `node.content_`: computed style of ::details-content.
+// `reads`: that style of the untouched <details> the script probes with.
+function pageIn({ supports, reads }, ...children) {
   const body = h('body', {}, ...children);
+  body.appendChild = () => {}; // the probe <details> of the script
   const html = h('html', {}, body);
   const elements = (root) => {
     const out = [];
@@ -296,7 +315,11 @@ function page(...children) {
   const document = {
     body, documentElement: Object.assign(html, { scrollWidth: 400, scrollHeight: 300 }), activeElement: body,
     querySelectorAll: (sel) => [html, ...elements(html)].filter((n) => matches(n, sel)),
-    createElement: (tag) => (tag === 'canvas' ? fakeCanvas() : {}),
+    createElement: (tag) => {
+      if (tag === 'canvas') return fakeCanvas();
+      if (reads && tag === 'details') return { content_: reads };
+      return reads && tag === 'div' ? { style: {}, attachShadow: () => ({ appendChild() {} }) } : {};
+    },
     createRange: () => { let node = null; return { selectNodeContents(n) { node = n; }, getClientRects: () => (node.parentElement || node.assignedSlot ? [{ left: 10, top: 10, width: 40, height: 10 }] : []) }; },
     createTreeWalker: (root) => {
       const list = [];
@@ -322,7 +345,8 @@ function page(...children) {
   };
   html.root = document;
   root(html, document);
-  const sandbox = { document, scrollX: 0, scrollY: 0, innerWidth: 400, innerHeight: 300, scrollTo() {}, NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: (n, p) => (p ? { ...STYLE } : n.style_) };
+  const sandbox = { document, scrollX: 0, scrollY: 0, innerWidth: 400, innerHeight: 300, scrollTo() {}, NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: (n, p) => (p === '::details-content' && n.content_ ? n.content_ : p ? { ...STYLE } : n.style_) };
+  if (supports !== undefined && supports !== null) sandbox.CSS = { supports: (q) => supports && q === 'selector(::details-content)' };
   const fn = vm.runInNewContext(`(${PAGE_SCRIPT})`, sandbox);
   return { document, call: (args) => fn(args).then((v) => JSON.parse(JSON.stringify(v))) };
 }
@@ -452,4 +476,65 @@ test('Z1 skrypt strony: znikajacy element, ktory nie jest przystankiem (tabindex
 
 test('Z1 skrypt strony: brak migawki (nowy dokument po nawigacji) to zmiana', async () => {
   assert.deepEqual(await page(button('a')).call({ op: 'tabChanged' }), { changed: true });
+});
+
+// ---------- Z2: closed details whose content the page shows through ::details-content ----------
+
+const SHOWS = { contentVisibility: 'visible', display: 'block' };
+const HIDES = { contentVisibility: 'hidden', display: 'block' };
+// a closed details with a direct text, a button, text in a nested closed details and the same inside a shadow root
+function shown(content, inner = content, { supports = true, reads = HIDES, drawn } = {}) {
+  const nested = h('details', {}, h('summary', {}, 'n'), button('nested-button'));
+  const shadowed = h('details', {}, h('summary', {}, 's'), button('shadow-button'));
+  const outer = h('details', id('outer'), h('summary', id('sum'), 'o'), 'direct words', button('plain-button'), nested, shadow(h('div', {}), shadowed));
+  outer.content_ = content;
+  shadowed.content_ = content;
+  nested.content_ = inner;
+  // `drawn`: what checkVisibility answers for the elements in the content
+  if (drawn !== undefined) for (const d of [outer, nested, shadowed]) for (const c of d.children.slice(1)) c.checkVisibility = () => drawn;
+  return pageIn({ supports, reads }, outer);
+}
+async function seen(dom) {
+  const out = await dom.call({ op: 'collect', want: { targets: true, contrast: true }, limits: { targets: 100, contrast: 100 } });
+  const nonText = await dom.call({ op: 'nonText', limit: 100 });
+  const buttons = ['plain-button', 'nested-button', 'shadow-button'];
+  return {
+    targets: out.targets.items.map((i) => i.id).filter((i) => buttons.includes(i)).sort(),
+    text: out.contrast.items.filter((i) => ['outer', ...buttons].includes(i.id) && !i.hidden).map((i) => i.id).sort(),
+    nonText: nonText.items.filter((i) => !i.hidden).map((i) => i.id).sort(),
+  };
+}
+const ALL = ['nested-button', 'plain-button', 'shadow-button'];
+const NOTHING = { targets: [], text: [], nonText: [] };
+
+test('Z2 ::details-content widoczne: tresc zamknietego details (zagniezdzonego, w shadow root, tekst wprost) jest mierzona i jest celem', async () => {
+  assert.deepEqual(await seen(shown(SHOWS)), { targets: ALL, text: ['nested-button', 'outer', 'plain-button', 'shadow-button'], nonText: ALL });
+  const inner = await seen(shown(SHOWS, HIDES));
+  assert.deepEqual(inner.targets, ['plain-button', 'shadow-button'], 'the nested one keeps its content hidden');
+  assert.deepEqual(inner.nonText, ['plain-button', 'shadow-button']);
+  assert.deepEqual(await seen(shown(HIDES, SHOWS)), NOTHING, 'an outer hidden content hides what the inner one shows');
+});
+
+test('Z2 ::details-content ukryte (content-visibility albo display), takze zwykly zamkniety details: tresc dalej ukryta', async () => {
+  for (const content of [HIDES, { contentVisibility: 'visible', display: 'none' }]) assert.deepEqual(await seen(shown(content)), NOTHING, JSON.stringify(content));
+});
+
+test('Z2 przegladarka obslugujaca pseudoelement, ale bez odczytu stylu: ukrycie niepotwierdzone, wiec nie EXEMPT', async () => {
+  assert.deepEqual((await seen(shown({}))).targets, ALL);
+});
+
+test('Z2 styl pseudoelementu nieczytelny (styl elementu albo pusto) w przegladarce, ktora go zna: rozstrzyga checkVisibility, bez niego nie EXEMPT', async () => {
+  for (const reads of [{ contentVisibility: 'visible' }, {}]) {
+    const options = (drawn) => ({ reads, drawn });
+    assert.deepEqual((await seen(shown(reads, reads, options(true)))).targets, ALL);
+    assert.deepEqual((await seen(shown(reads, reads, options(undefined)))).targets, ALL, 'nothing confirms that it is hidden');
+    const hidden = await seen(shown(reads, reads, options(false)));
+    assert.deepEqual([hidden.targets, hidden.nonText], [[], []]);
+  }
+});
+
+test('Z2 przegladarka bez ::details-content (zwraca styl elementu albo pusto): zamkniety details ukrywa jak dotad', async () => {
+  for (const content of [SHOWS, { contentVisibility: '', display: '' }, {}]) {
+    for (const supports of [false, null]) assert.deepEqual(await seen(shown(content, content, { supports })), NOTHING, `${JSON.stringify(content)} ${supports}`);
+  }
 });

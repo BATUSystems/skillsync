@@ -851,7 +851,12 @@ test('e2e K2 zagniezdzone details i shadow root: nic ukrytego nie jest celem, te
   const r = audit('details.config.json');
   const p = pageOf(r.report, 'details');
   assert.ok(p, detail(r));
-  const hidden = ['#hidden-text', '#hidden-button', '#inner-summary', '#inner-button', '#open-summary', '#open-button'];
+  // elementy w shadow root maja w raporcie sciezke (przez hosta), nie #id
+  const path = (...steps) => ['html', 'body', 'main:nth-of-type(1)', ...steps].join(' > ');
+  const nth = (tag, n = 1) => `${tag}:nth-of-type(${n})`;
+  const inDeepShadow = path(nth('details'), nth('div'), nth('button'));
+  const inOwnShadow = path(nth('div'), nth('details'), nth('button'));
+  const hidden = ['#hidden-text', '#hidden-button', '#inner-summary', '#inner-button', '#open-summary', '#open-button', '#slotted', inDeepShadow, inOwnShadow];
   const judged = (rule) => p.findings.filter((f) => f.rule === rule && f.verdict !== 'EXEMPT' && f.selector).map((f) => f.selector);
   for (const rule of ['contrast', 'target-size', 'non-text-contrast', 'focus-keyboard-indicator', 'tab-unreachable']) {
     assert.deepEqual(judged(rule).filter((s) => hidden.includes(s)), [], rule);
@@ -859,6 +864,9 @@ test('e2e K2 zagniezdzone details i shadow root: nic ukrytego nie jest celem, te
   // w shadow root selektory sa sciezkami: ukryte przyciski (in-shadow, deep-button, slotted) nie moga zwiekszyc liczby celow
   assert.equal(p.findings.filter((f) => f.rule === 'target-size').length, 6, JSON.stringify(named(p, 'target-size')));
   for (const s of ['#top-summary', '#summary-link', '#shown-summary', '#shown-button']) assert.ok(judged('target-size').includes(s), s);
+  // dokladna lista celow: potwierdza tez, ze sciezki shadow root maja ten ksztalt (inaczej lista `hidden` nic by nie sprawdzala)
+  const shown = ['#top-summary', '#summary-link', '#shown-summary', '#shown-button', path(nth('div'), nth('details'), nth('summary')), path(nth('div', 2), nth('details'), nth('summary'))];
+  assert.deepEqual(judged('target-size').sort(), shown.sort());
   assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
   assert.equal(p.sequence.length, 6, JSON.stringify(p.sequence));
 });
@@ -1030,6 +1038,8 @@ for (const [name, change] of [
   // the first line stays where it was
   ['z przesunieta druga linia', "document.getElementById('space').style.height = '8px';"],
   ['z dopisana linia', "a.append(document.createElement('br'), 'a third line');"],
+  ['dopisany w nowym wezle', "document.querySelector('main').insertAdjacentHTML('beforeend', '<p style=\\'top:192px\\'>new text</p>');"],
+  ['wstawiony w miejsce ukrytego', "gone.outerHTML = '<p style=\\'top:144px\\'>new text</p>';"],
 ]) {
   test(`e2e K5 tekst ${name} miedzy pomiarami: layout-shift, zaden PASS, licznik 0 i contrast-nothing-measured`, { skip: SKIP }, () => {
     const r = auditChanging(change);
@@ -1043,4 +1053,55 @@ test('e2e K5 ukryty element podmieniony miedzy pomiarami nie jest przesunieciem:
   const r = auditChanging('gone.replaceWith(gone.cloneNode(true));');
   assert.deepEqual(contrastRows(r.page), [['#a', 'PASS', null], ['#b', 'PASS', null], ['#gone', 'EXEMPT', 'not-rendered']], detail(r));
   assert.deepEqual(r.page.contrast, { drawn: 2, measured: 2, unverified: {} });
+});
+
+// Zamkniete details, ktorego tresc strona pokazuje przez ::details-content: mierzona jak zwykla; zwykle zamkniete
+// (takze z samym tekstem) dalej ukryte. Jedna strona na bieg.
+test('e2e K2 details::details-content widoczne: tresc mierzona i jest celem; zwykly zamkniety details bez zmian', { skip: SKIP }, () => {
+  const r = audit('details-shown.config.json');
+  assert.equal(r.code, 1, detail(r)); // #shown-pale
+  const p = pageOf(r.report, 'details-shown');
+  const contrast = Object.fromEntries(contrastRows(p).map(([s, verdict, reason]) => [s, [verdict, reason]]));
+  for (const s of ['#shown-text', '#shown-button', '#nested-button', '#words']) assert.deepEqual(contrast[s], ['PASS', null], `${s}: ${JSON.stringify(contrast)}`);
+  assert.deepEqual(contrast['#shown-pale'], ['FAIL', null]);
+  for (const s of ['#plain', '#hidden-text', '#hidden-button']) assert.deepEqual(contrast[s], ['EXEMPT', 'not-rendered'], `${s}: ${JSON.stringify(contrast)}`);
+  const inShadow = 'html > body > main:nth-of-type(1) > div:nth-of-type(1) > details:nth-of-type(1) > button:nth-of-type(1)';
+  assert.deepEqual(contrast[inShadow], ['PASS', null], JSON.stringify(contrast));
+  const targets = named(p, 'target-size');
+  for (const s of ['#shown-button', '#nested-button', inShadow]) {
+    assert.ok(targets.includes(s), `${s}: ${JSON.stringify(targets)}`);
+    assert.ok(p.sequence.includes(s), `${s}: ${JSON.stringify(p.sequence)}`);
+  }
+  assert.ok(!targets.includes('#hidden-button') && !p.sequence.includes('#hidden-button'), JSON.stringify([targets, p.sequence]));
+  assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
+});
+
+// Tlo i obramowania z currentColor zostaja na zrzucie, a tekst i markery dalej znikaja. Jedna strona na bieg.
+test('e2e K4 tlo z currentColor: za maly kontrast to FAIL; tekst, markery, dekoracje, pola i shadow root dalej znikaja', { skip: SKIP }, () => {
+  const r = audit('current-color.config.json');
+  assert.equal(r.code, 1, detail(r));
+  const p = pageOf(r.report, 'current-color');
+  const rows = Object.fromEntries(contrastRows(p).map(([s, verdict, reason]) => [s, [verdict, reason]]));
+  console.log(`# current-color findings: ${JSON.stringify(p.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector, f.verdict, f.reason ?? f.measured?.ratio]))}`);
+  const white = 17.404; // #1a1a1a on #fff
+  const failing = { '#tint': 3.822, '#solid': 1 };
+  const passing = {
+    '#plain': white, '#over-marker': white, '#marker-li': white, '#ordered': white, '#decorated': white, '#emphasis': white, '#first': white, '#before': white,
+    '#ph::placeholder': 7.455, '#value': white, '#area': white, '#pick': white,
+    'html > body > main:nth-of-type(1) > div:nth-of-type(1) > p:nth-of-type(1)': white,
+  };
+  assert.deepEqual(rows, Object.fromEntries([
+    ...Object.keys(failing).map((s) => [s, ['FAIL', null]]),
+    ...Object.keys(passing).map((s) => [s, ['PASS', null]]),
+  ]));
+  for (const [selector, ratio] of Object.entries({ ...failing, ...passing })) near(pageFinding(r.report, 'contrast', selector).measured.ratio, ratio, 0.05, selector);
+});
+
+// Nawiasy, pierwiastek i kreske ulamka MathML Chrome maluje przez color: bez reguly dla math zostaja na zrzucie.
+test('e2e K4 MathML: rozciagniete nawiasy i symbole nie zostaja na zrzucie, wiec nie daja falszywego FAIL', { skip: SKIP }, () => {
+  const r = audit('math-hide.config.json');
+  const rows = contrastRows(pageOf(r.report, 'math-hide'));
+  console.log(`# math-hide findings: ${JSON.stringify(rows)}`);
+  assert.deepEqual(rows.filter(([, verdict]) => verdict === 'FAIL'), [], detail(r));
+  for (const id of ['#open', '#close', '#open-sqrt']) assert.deepEqual(rows.find(([s]) => s === id)?.slice(1, 2), ['PASS'], `${id}: ${detail(r)}`);
 });
