@@ -24,7 +24,8 @@ czlowieka wycisza je juz `plan-fresh`; hak Stop ich nie czyta, wiec nigdy nie bl
 Przypomnienie o postepie (argument `--progress`, sesja bez podagentow): `PostToolUse` z matcherem `Bash` i filtrem `if: Bash(git commit *)` oraz
 `UserPromptSubmit` (timeout 5 s, termin NUDGE_BUDGET). Mowi tylko o stanach dziennika (`checkpoints-*`), raz na (sesje, kod, plan) w oknie 35 minut
 (`PROGRESS_WINDOW`), w osobnej przestrzeni znacznikow (`progress-`), nigdy exit 2. Polecenie, ktore nie jest `git commit`, konczy hak przed `git`
-i `plan-fresh` (filtr `if` dziala po stronie hosta i moze zawiesc)."""
+i `plan-fresh` (filtr `if` dziala po stronie hosta i moze zawiesc).
+Opcja `hooks.progress_nudge: strict` dodaje wpis `Stop --progress`: jedna blokada `{"decision": "block", "reason": ...}` (exit 0) na (sesje, kod, plan)."""
 import datetime
 import hashlib
 import json
@@ -533,6 +534,20 @@ def progress(payload, top, owner):
     return 0
 
 
+def strict_stop(payload, top, owner):
+    """`--progress` na `Stop` (opcja `hooks.progress_nudge: strict`): jedna blokada `decision: block` z powodem na (sesje, kod, plan); ponowne `Stop`
+    po blokadzie (`stop_hook_active`) przechodzi. Kod wyjscia zawsze 0."""
+    if payload.get('stop_hook_active') or payload.get('agent_id'):
+        return 0
+    data = plan_fresh(top, owner)
+    if data is None:
+        return 0
+    lines = nudge_checkpoint_lines(data, owner, 'strict-', unseen)
+    if lines:
+        sys.stdout.write(json.dumps({'decision': 'block', 'reason': 'skillsync plan-fresh:\n' + '\n'.join(lines)}) + '\n')
+    return 0
+
+
 def main():
     global TOTAL_BUDGET
     try:
@@ -542,12 +557,13 @@ def main():
         post = payload.get('hook_event_name') == 'PostToolUse'
         if '--progress' in sys.argv[1:]:
             event = payload.get('hook_event_name')
-            if event not in ('PostToolUse', 'UserPromptSubmit') or (post and not is_commit_command(payload)):
+            if event not in ('PostToolUse', 'UserPromptSubmit', 'Stop') or (post and not is_commit_command(payload)):
                 return 0   # przed `git` i `plan-fresh`
             TOTAL_BUDGET = NUDGE_BUDGET
             top = git(payload.get('cwd') or '.', 'rev-parse', '--show-toplevel').strip()
             session_id = payload.get('session_id')
-            return progress(payload, top, session_id if isinstance(session_id, str) and session_id else 'repo:' + top)
+            owner = session_id if isinstance(session_id, str) and session_id else 'repo:' + top
+            return (strict_stop if event == 'Stop' else progress)(payload, top, owner)
         if post:
             TOTAL_BUDGET = NUDGE_BUDGET
         if payload.get('stop_hook_active') and not post:

@@ -173,6 +173,55 @@ class ProgressHook(base.FreshnessCase):
         self.assertSilent(self.event(COMMIT))
 
 
+STOP = {'hook_event_name': 'Stop', 'stop_hook_active': False}
+
+
+@base.needs_hook
+class StrictStop(ProgressHook):
+    """`hooks.progress_nudge: strict`: the entry `Stop --progress` blocks once per (session, code, plan) with `decision: block`."""
+
+    def block(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, '')
+        data = json.loads(result.stdout)
+        self.assertEqual(data['decision'], 'block')
+        return data['reason']
+
+    def test_a_missing_log_blocks_once(self):
+        self.missing()
+        reason = self.block(self.event(STOP))
+        self.assertIn('checkpoints-missing', reason)
+        self.assertIn('checkpoints.md', reason)
+        self.assertSilent(self.event(STOP))
+        self.assertIn('checkpoints-missing', self.block(self.event(STOP, session='s2')))
+
+    def test_stop_hook_active_never_blocks_again(self):
+        self.missing()
+        self.assertSilent(self.event({**STOP, 'stop_hook_active': True}))
+
+    def test_a_silent_log_blocks(self):
+        self.silent_log()
+        self.assertIn('checkpoints-silent', self.block(self.event(STOP)))
+
+    def test_a_healthy_log_and_a_subagent_are_silent(self):
+        self.checkpoint('- 10:00 w toku: A-1, A-2')
+        self.record(age=30)
+        self.assertSilent(self.event(STOP))
+        self.missing_after_healthy = None
+        (self.root / '.skillsync' / 'runs' / base.RUN_ID / 'checkpoints.md').unlink()
+        self.assertSilent(self.event({**STOP, 'agent_id': 'a1'}))
+
+    def test_the_reminders_of_the_commit_do_not_use_up_the_block(self):
+        self.missing()
+        self.context(self.event(COMMIT), 'PostToolUse')
+        self.assertIn('checkpoints-missing', self.block(self.event(STOP)))
+
+    def test_without_the_progress_flag_the_stop_entry_of_the_closure_stays_as_before(self):
+        self.missing()
+        result = self.fire(payload=STOP)
+        self.assertNotIn('"decision"', result.stdout)
+
+
 def subprocess_run_hook(case, text):
     import subprocess
     return subprocess.run([sys.executable, str(case.hook), '--cli', case.cli_json, '--progress'], input=text, capture_output=True, text=True, timeout=30, cwd=case.root)
@@ -188,6 +237,53 @@ class ProgressLink(base.ClosureLink):
                 if '--progress' in json.dumps(hook):
                     found.append((group, hook))
         return found
+
+    def stop_progress(self):
+        return [hook for _group, hook in self.progress(event='Stop')]
+
+    def test_strict_adds_the_stop_entry_and_other_values_do_not(self):
+        self.link()
+        self.assertEqual(self.stop_progress(), [])
+        self.manifest['hooks'] = {'progress_nudge': 'strict'}
+        self.save()
+        self.link()
+        (group, hook), = self.progress(event='Stop')
+        self.assertEqual(group.get('matcher'), '')
+        self.assertEqual(hook.get('timeout'), 5)
+        self.assertEqual(len(self.progress()), 1)
+        self.assertEqual(len(self.progress(event='UserPromptSubmit')), 1)
+        self.assertEqual(len(self.closure_commands(self.local())), 2)   # the closure and the strict entry share the script
+        before = (self.root / self.LOCAL).read_bytes()
+        self.link()
+        self.assertEqual((self.root / self.LOCAL).read_bytes(), before)
+        self.manifest['hooks'] = {'progress_nudge': True}
+        self.save()
+        self.link()
+        self.assertEqual(self.stop_progress(), [])
+        self.assertEqual(len(self.progress()), 1)
+        self.assertEqual(len(self.closure_commands(self.local())), 1)
+
+    def test_strict_switched_off_removes_every_progress_entry(self):
+        self.manifest['hooks'] = {'progress_nudge': 'strict'}
+        self.save()
+        self.link()
+        self.manifest['hooks'] = {'progress_nudge': False}
+        self.save()
+        self.link()
+        for event in ('PostToolUse', 'UserPromptSubmit', 'Stop'):
+            self.assertEqual(self.progress(event=event), [], event)
+        self.assertEqual(len(self.closure_commands(self.local())), 1)
+
+    def test_strict_keeps_the_script_while_it_is_the_only_entry(self):
+        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False, 'progress_nudge': 'strict'}
+        self.save()
+        self.link()
+        self.assertTrue((self.root / self.HOOK_PATH).is_file())
+        self.assertEqual(len(self.stop_progress()), 1)
+        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False, 'progress_nudge': False}
+        self.save()
+        self.link()
+        self.assertFalse((self.root / self.HOOK_PATH).exists())
 
     def test_link_writes_both_entries(self):
         self.link()

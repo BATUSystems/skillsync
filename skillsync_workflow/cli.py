@@ -3126,6 +3126,12 @@ def progress_wanted(manifest: dict, config: dict) -> bool:
     return claude_enabled(manifest) and has_feature(manifest, config) and not disabled
 
 
+def progress_strict(manifest: dict, config: dict) -> bool:
+    """`hooks.progress_nudge: strict`: dodatkowy wpis `Stop --progress` (jednorazowa blokada); domyslnie wylaczony."""
+    hooks_config = manifest.get("hooks")
+    return progress_wanted(manifest, config) and isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") == "strict"
+
+
 def copy_closure_script(project_dir: Path, config: dict, dry_run: bool = False) -> bool:
     """Kopiuje hook z biblioteki; True, gdy skrypt jest (w dry-run: bylby) na miejscu."""
     found = config_layers(config).resolve("hooks/check-closure.py")  # hooks: core layer only
@@ -3181,11 +3187,13 @@ PROGRESS_FLAG = "--progress"
 
 
 def build_progress_hook_entries(config: dict) -> dict:
-    """Dwa wpisy przypomnienia o postepie, oznaczone argumentem `--progress`: PostToolUse (`Bash`, filtr `git commit *`) i UserPromptSubmit."""
+    """Wpisy przypomnienia o postepie, oznaczone argumentem `--progress`: PostToolUse (`Bash`, filtr `git commit *`), UserPromptSubmit
+    i (tylko `strict`) Stop."""
     command = build_closure_hook_entry(config)["hooks"][0]["command"].replace("; fi", f" {PROGRESS_FLAG}; fi")
     hook = {"type": "command", "command": command, "timeout": 5}
     return {"PostToolUse": {"matcher": "Bash", "hooks": [{**hook, "if": "Bash(git commit *)"}]},
-            "UserPromptSubmit": {"matcher": "", "hooks": [hook]}}
+            "UserPromptSubmit": {"matcher": "", "hooks": [hook]},
+            "Stop": {"matcher": "", "hooks": [hook]}}
 
 
 def closure_gitignore_entries(manifest: dict, config: dict) -> list[str]:
@@ -3264,7 +3272,8 @@ def sync_closure_hook(project_dir: Path, manifest: dict, config: dict, dry_run: 
     nudge_gone = merge_nudge_settings(project_dir, manifest, config, nudge and present, dry_run)
     post_gone = merge_progress_settings(project_dir, config, "PostToolUse", progress and present, dry_run)
     prompt_gone = merge_progress_settings(project_dir, config, "UserPromptSubmit", progress and present, dry_run)
-    if not (stop or nudge or progress) and stop_gone and nudge_gone and post_gone and prompt_gone:
+    strict_gone = merge_progress_settings(project_dir, config, "Stop", progress_strict(manifest, config) and present, dry_run)
+    if not (stop or nudge or progress) and stop_gone and nudge_gone and post_gone and prompt_gone and strict_gone:
         remove_closure_script(project_dir, dry_run)
 
 
