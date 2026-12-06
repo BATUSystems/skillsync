@@ -89,20 +89,39 @@ Oszczędza to start interpretera i import pakietu przy każdym wywołaniu; wynik
 a stan procesu (katalog, środowisko, `sys.argv`, `sys.path`, strumienie, obsługa sygnałów, filtry ostrzeżeń, moduły spoza pakietu)
 jest przywracany po każdym wywołaniu, także po wyjątku.
 
-- **W procesie** wolno tylko polecenia z zamkniętej listy `IN_PROCESS_COMMANDS` w `tests/cli_inprocess.py`
-  (dziś: `leakcheck`, `attribution`, `resources`, `leakguard`). Inne polecenie przez `skillsync_cli` daje `ValueError`.
-- **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) testuj:
-  sygnały wysyłane do polecenia, przerwania, timeouty (polecenie, które może się zawiesić: FIFO, blokada plikowa),
-  kod wyjścia samego interpretera, hooki oraz testy wejścia `skillsync` i `python -m skillsync_workflow` (czarna skrzynka).
-  Timeout w procesie jest ignorowany; działa wtedy limit `faulthandler`.
+- **W procesie** wolno tylko polecenia z zamkniętej listy `IN_PROCESS_COMMANDS` w `tests/cli_inprocess.py`. Wpis to nazwa polecenia
+  albo polecenie z podkomendą: `leakcheck`, `attribution`, `resources`, `leakguard` (polecenia pilotażu), `milestone tracker`,
+  `milestone list`, `milestone show`, `milestone graph`, `milestone check`, `status`, `dashboard show`. `dashboard serve` i `tracker`
+  (wykonuje polecenia z deskryptorów) są poza listą. Inne polecenie przez `skillsync_cli` daje `ValueError`.
+- **Deskryptory i stdout.** Polecenia pilotażu nie przekierowują deskryptorów 1 i 2: proces potomny, który pisze wprost na deskryptor,
+  pisze na deskryptor procesu testu. Pozostałe polecenia z listy (`CAPTURED_COMMANDS`) działają z `like_child=True`: deskryptory 1 i 2
+  idą na czas wywołania do plików, a zapis wprost na nie (także z kodu C) trafia do stdout i stderr wyniku. Pamięci ostrzeżeń „raz na
+  proces” (`ONCE_PER_PROCESS`) są na czas wywołania puste, jak w nowym interpreterze. Stdout w `skillsync_cli` ma domyślnie
+  `backslashreplace`; testy `milestone_tracker_stub` podają `stdout_errors='strict'`, więc samotny surogat na stdout daje kod 1
+  i traceback, jak w podprocesie.
+- **Transport testowy** (`tests/tracker_transport.py`) podmienia w `http.client` tylko otwarcie gniazda, na atrapę w pętli zwrotnej;
+  zapisuje schemat, host i timeout, a inne połączenia i rozwiązywanie nazw odrzuca. Argument `transport=` działa w procesie jako
+  menedżer kontekstu na czas jednego wywołania, w podprocesie przez skrypt przed `skillsync`. `milestone tracker --run` bez `transport=`
+  daje `ValueError` w `run_cli` i w `skillsync_cli` (także przy przełączniku; przechodzi tylko jawne `subprocess_only=True`), bo bez
+  atrapy poszedłby prawdziwą siecią z poświadczeniami ze środowiska. Bez `ssl` w interpreterze
+  transport nie działa w procesie, więc `skillsync_cli` wysyła każde wywołanie z transportem do podprocesu; cały moduł
+  `test_skillsync_milestone_tracker_stub.py` idzie wtedy podprocesami.
+- **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) zostaje test, który
+  potrzebuje granicy procesu: sygnały wysyłane do polecenia, przerwania, timeouty (polecenie, które może się zawiesić: FIFO, blokada
+  plikowa), kod wyjścia samego interpretera, hooki, testy wejścia `skillsync` i `python -m skillsync_workflow` (czarna skrzynka),
+  kod podłożony w projekcie (wykonałby się w procesie testu) oraz dym sprawdzający prawdziwe strumienie interpretera.
+  Timeout w procesie jest ignorowany; działa wtedy limit `faulthandler`, który kończy cały bieg.
+- **`SKILLSYNC_TEST_CLI_SUBPROCESS=1`** kieruje do podprocesu każde wywołanie `skillsync_cli`, także w module, który domyślnie idzie
+  w procesie.
 - **Dodanie polecenia do listy** wymaga dwóch rzeczy: wiersza w teście parzystości (`test_skillsync_cli_inprocess.py`,
   tabela przypadków dla każdego polecenia z listy) oraz przeglądu stanu, który moduły polecenia trzymają między wywołaniami.
   Moduły pakietu mogą trzymać tylko pamięć podręczną czystych wartości albo stos kontekstu, który sam się zwija.
   `cli.py` ma własny stan `link`/`push` (np. `_WARNED_NO_SYMLINK`, `_composed_lock`), więc sprawdź go przed dodaniem polecenia.
 - **`SUBPROCESS_ONLY` w modułach** wymienia przypadki testowe, które idą przez podproces; pozostałe testy modułu idą
   w procesie. Mają ją `test_skillsync_leakcheck_text.py`, `test_skillsync_attribution.py`
-  i `test_skillsync_limits_config.py` (krotka nazw) oraz `test_skillsync_retro_scan.py` (słownik z uzasadnieniem przy
-  każdym przypadku). Zmiana nazwy takiego przypadku wymaga zmiany wpisu na liście. W trzech pierwszych modułach test
+  i `test_skillsync_limits_config.py` (krotka nazw), `test_skillsync_retro_scan.py` i `test_skillsync_milestone_tracker_stub.py`
+  (słownik z uzasadnieniem przy każdym przypadku). W module `milestone_tracker_stub` nazwa klasy obejmuje wszystkie jej przypadki,
+  także nowe; osobnym miejscem jest tryb `fifo` w `HostileCache` (atrybut `in_subprocess`). Zmiana nazwy takiego przypadku wymaga zmiany wpisu na liście. W trzech pierwszych modułach test
   `PilotSubprocessOnly` w `test_skillsync_cli_inprocess.py` sprawdza, że każda nazwa istnieje i że jej wywołanie idzie
   podprocesem, a nazwany w tym teście przypadek kontrolny idzie w procesie.
 
