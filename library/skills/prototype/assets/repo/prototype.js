@@ -3791,7 +3791,7 @@
       console.error('skillsync-prototype: nie udało się wczytać widoku mobile (ekran ' + entry.sid + ')');
       entry.iframe.remove();
       const retry = Dom.make('button', { type: 'button', class: 'btn btn-outline btn-sm', text: 'Spróbuj ponownie' });
-      retry.addEventListener('click', () => { drop(entry); mount(entry.sid); });
+      retry.addEventListener('click', () => { release(entry.sid); mount(entry.sid); });
       entry.host.appendChild(Dom.make('div', { class: 'anno-view-error', role: 'alert' }, [
         Dom.make('p', { text: 'Nie udało się wczytać widoku mobile' }), retry]));
     };
@@ -3859,7 +3859,7 @@
       const scale = entry.iframe.offsetWidth > 0 ? box.width / entry.iframe.offsetWidth : 1;
       const rect = message.rect;
       // Zwrot fokusu po zamknięciu okienka: iframe i polecenie dla instancji osadzonej (element w iframe).
-      const proxy = { isConnected: true, focus: () => { entry.iframe.focus({ preventScroll: true }); post(entry, 'focus-return', { protoId: message.anchor.protoId }); } };
+      const proxy = { isConnected: true, focus: () => { (Array.from(hosts.values()).find((e) => e.sid === entry.sid) || entry).iframe.focus({ preventScroll: true }); post(entry, 'focus-return', { protoId: message.anchor.protoId }); } };
       ComposerUi.open({
         head: 'Element „' + message.label + '” · ' + message.anchor.protoId, element: proxy, screen: entry.sid,
         anchor: { kind: 'element', protoId: message.anchor.protoId, x: Math.round(message.anchor.x * 1000) / 1000,
@@ -3996,7 +3996,7 @@
         pin.className = 'anno-pin anno-st-' + thread.status;
         pin.textContent = String(thread.number);
         pin.setAttribute('aria-label', 'Wątek ' + thread.number + ': ' + (STATUS_LABELS[thread.status] || thread.status));
-        if (state.selected === thread.id) pin.setAttribute('data-anno-target', '1'); else pin.removeAttribute('data-anno-target');
+        pin.removeAttribute('data-anno-target');
       });
       layoutPins();
     };
