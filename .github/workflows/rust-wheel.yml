@@ -7,7 +7,7 @@ on:
   pull_request:
     paths: ['rust/**', '.github/workflows/rust-wheel.yml']
   push:
-    branches: [main]
+    branches: [main, feat/core-2900-r1] # TEMPORARY (R1 S0 measurement): remove or replace with the final trigger before merge
     tags: ['v*']
     paths: ['rust/**', '.github/workflows/rust-wheel.yml']
 

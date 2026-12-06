@@ -92,7 +92,8 @@ def problems_workflow(wf, text):
         errs.append(f'triggers: {sorted(map(str, on))}')
     if on.get('pull_request') != {'paths': PATHS}:
         errs.append(f'pull_request: {on.get("pull_request")}')
-    if on.get('push') != {'branches': ['main'], 'tags': ['v*'], 'paths': PATHS}:
+    # TEMPORARY (R1 S0): the measurement branch is allowed until the final trigger is decided (K7); remove before merge.
+    if on.get('push') != {'branches': ['main', 'feat/core-2900-r1'], 'tags': ['v*'], 'paths': PATHS}:
         errs.append(f'push: {on.get("push")}')
     if wf.get('permissions') != {'contents': 'read'}:
         errs.append(f'permissions: {wf.get("permissions")}')
