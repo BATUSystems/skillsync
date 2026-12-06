@@ -186,13 +186,15 @@ class CommandLayerTest(unittest.TestCase):
     def run_cli(self, *argv):
         return skillsync_cli(list(argv), env=self.env, cwd=self.home, subprocess_only=True)
 
-    def test_the_help_of_the_four_commands_is_byte_for_byte_the_one_of_the_base(self):
+    def test_the_help_of_the_four_commands_is_the_one_of_the_base(self):
+        """The words and their order are the ones of the base (a golden of Python 3.11). The wrapping of the usage line is the business of
+        `argparse` and differs between Python versions (3.14 wraps `usage:` differently), so the lines are compared with the white space collapsed."""
         for argv, expected in ((('leakcheck', '--help'), HELP_LEAKCHECK), (('leakguard', '--help'), HELP_LEAKGUARD),
                                (('leakguard', 'patterns', '--help'), HELP_PATTERNS), (('leakguard', 'install-hook', '--help'), HELP_INSTALL_HOOK)):
             with self.subTest(argv=' '.join(argv)):
                 done = self.run_cli(*argv)
                 self.assertEqual((done.returncode, done.stderr), (0, ''))
-                self.assertEqual(done.stdout, expected)
+                self.assertEqual(' '.join(done.stdout.split()), ' '.join(expected.split()))
 
     def test_leakguard_without_a_subcommand_is_refused_as_before(self):
         done = self.run_cli('leakguard')
