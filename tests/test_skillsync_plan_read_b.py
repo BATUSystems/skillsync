@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from layers_helpers import needs_os_symlinks  # noqa: E402
+from tmp_paths import child  # noqa: E402
 from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_agents as agents  # noqa: E402
 from skillsync_workflow import feedback  # noqa: E402
@@ -98,12 +99,12 @@ class Case(unittest.TestCase):
         return path
 
     def out(self, name, body):
-        path = self.outside / name
+        path = child(self.outside, name)
         path.write_text(body, encoding='utf-8')
         return path
 
     def swap_for_link(self, target, outside):
-        spare = self.tmp / f'spare-{abs(hash(str(target)))}'
+        spare = child(self.tmp, f'spare-{abs(hash(str(target)))}')
         spare.unlink(missing_ok=True)
         spare.symlink_to(outside)
         os.replace(spare, target)
@@ -198,18 +199,18 @@ class Readers(Case):
 
         def setup():
             return self.put(path, json.dumps({'schema_version': 1, 'checkpoints': []})), self.out('r.json', self.record(next=f'{CANARY} next'))
-        self.triad(setup, lambda: runs_mod._read(self.root / path), allowed=(ValueError,))
+        self.triad(setup, lambda: runs_mod._read(self.root.joinpath(path)), allowed=(ValueError,))
         self.setUp()
         target, _ = setup()
         with Window(target, target.unlink):
-            self.assertEqual(runs_mod._read(self.root / path), {'schema_version': 1, 'checkpoints': []})   # D on a read = no file, as before the file existed
+            self.assertEqual(runs_mod._read(self.root.joinpath(path)), {'schema_version': 1, 'checkpoints': []})   # D on a read = no file, as before the file existed
 
     def test_b6_record_file_and_its_cache_are_not_poisoned(self):
         path = f'.skillsync/runs/{self.run_id}.json'
 
         def setup():
             return self.put(path, json.dumps({'schema_version': 1, 'checkpoints': []})), self.out('r3.json', self.record(step='S2b', recorded_at='2030-01-01T00:00:00+00:00'))
-        self.triad(setup, lambda: {str(k): v for k, v in engine._record_file(self.root / path).items()}, marker='s2b')
+        self.triad(setup, lambda: {str(k): v for k, v in engine._record_file(self.root.joinpath(path)).items()}, marker='s2b')
         self.setUp()   # K3: the replacement is swapped back, the next read must be of the regular file, not of the cache of the link
         target, outside = setup()
         target.write_text(self.record(step='S2b', recorded_at='2030-01-01T00:00:00+00:00'), encoding='utf-8')

@@ -130,7 +130,7 @@ Pole opcjonalne `schema: 1`: lista zakładek serwera projektu (zob. „Serwer pr
 | `branch` | string lub `null` | gałąź z `HEAD` zakładki (odczyt z plików, bez `git`); `null` przy odłączonym HEAD |
 | `head` | string lub `null` | pierwsze 12 znaków HEAD zakładki, z plików gita |
 | `current` | bool | `true` dla zakładki domyślnej serwera (katalog, w którym uruchomiono `dashboard serve`; bez `?tab=` otwiera ją strona i API) |
-| `lastActivity` | string lub `null` | najnowszy czas modyfikacji pliku przebiegu, planu lub checkpointu zakładki, a w trybie `attached` także znacznika `.skillsync/dashboard-attach` worktree (tryb `auto` go pomija; główny katalog znacznika nie ma); ISO 8601 UTC z dokładnością do sekundy; `null` = brak śladu |
+| `lastActivity` | string lub `null` | najnowszy czas modyfikacji pliku przebiegu, planu lub checkpointu zakładki (plik, który nie jest zwykłym plikiem, na przykład link, jest pomijany), a w trybie `attached` także znacznika `.skillsync/dashboard-attach` worktree (tryb `auto` go pomija; główny katalog znacznika nie ma); ISO 8601 UTC z dokładnością do sekundy; `null` = brak śladu |
 | `waiting` | bool | czy sesja tej zakładki czeka na użytkownika (wskaźnik „czeka” na pasku zakładek); semantyka niżej |
 
 `branch`, `head` i `lastActivity` są odświeżane razem z listą zakładek (co 2 s, bez uruchamiania `git`).

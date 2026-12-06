@@ -28,6 +28,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Fixed
 
+- **Kokpit and `checkpoint`: run, prototype, git and draft files are read without leaving the project tree (CORE-2900-PLAN-READ-B).** The readers of
+  `prototype.json`, `questions.json`, `approvals.jsonl`, `agents.jsonl`, the attempt files of the test steps, the run records, `checkpoints.md`
+  (`dashboard metrics`), `.git/HEAD`, `.git/config` and the refs, and the drafts of `feedback` open the file through the reader of phase A, which follows no
+  link. A link put in the place of such a file, or a file swapped for a link while it is read, no longer shows content from outside the project (on the page: the
+  title of a prototype and the branch and origin of the project) and no longer decides a step of the `[T]` gate. A link to a run file is skipped like a missing file;
+  a file that disappears during a read is a missing file, in `dashboard metrics` a `MetricsBlocked`, and in `checkpoint` under the lock a clear error instead
+  of a silent reset. The modification times for `activity` and the choice of the run ignore a link. `.git` as a file with `gitdir:` (worktrees) works as before.
+
 - **Skill `dashboard`: Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
   the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
   that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
