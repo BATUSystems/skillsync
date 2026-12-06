@@ -1,6 +1,21 @@
 @layer page { #layered { color: #1a1a1a !important; -webkit-text-fill-color: #1a1a1a !important } }
 html, body { margin: 0; background: #fff; color: #1a1a1a; font: 24px/1.4 Arial, Helvetica, sans-serif }
-main { padding: 16px }
+main { padding: 100px 16px 16px }
+#ring, #clear-field, #pale-field, #box { position: absolute; top: 20px; box-sizing: border-box; margin: 0; padding: 0 }
+#ring { left: 40px; width: 100px; height: 40px; border: 0; background: #fff; appearance: none }
+#ring:focus { outline: 2px solid #005fcc; outline-offset: 2px }
+#clear-field, #pale-field { width: 120px; height: 40px; background: #fff; appearance: none; border: 2px solid #767676 }
+#clear-field { left: 200px }
+#pale-field { left: 380px; border-color: #ccc }
+#box { left: 560px }
+#low { color: #bbbbbb }
+#underlined { text-decoration: underline }
+#forced-before::before { content: "x "; -webkit-text-fill-color: #1a1a1a !important }
+#forced-letter::first-letter { text-shadow: 2px 2px #1a1a1a !important }
+#forced-line::first-line { text-shadow: 2px 2px #1a1a1a !important }
+#forced-shadow { text-shadow: 2px 2px #1a1a1a !important }
+#forced-underline { text-decoration: underline; text-decoration-color: #1a1a1a !important }
+#forced-ph::placeholder { color: #555555; -webkit-text-fill-color: #555555 !important }
 p { margin: 0 0 8px; width: max-content }
 #forced { color: #1a1a1a !important; -webkit-text-fill-color: #1a1a1a !important }
 #coloronly { color: #1a1a1a !important }

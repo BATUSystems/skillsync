@@ -879,6 +879,67 @@ test('e2e K3 autofocus, focus() i tabindex dodatni: wszystkie cele od poczatku d
   assert.deepEqual([...one('autofocus-dialog').sequence].sort(), ['#m1', '#m2', '#m3']);
 });
 
+// CORE-2800-UI-VERIFY-A11Y K4 (Z4): the page is served with `style-src 'self'`; one page per runner call.
+async function auditUnderCsp(config, html) {
+  const dir = project();
+  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+  const server = http.createServer((req, res) => {
+    const name = req.url.split('?')[0].slice(1);
+    const body = name === 'inline.html' ? html : /^csp-[a-z-]+\.(html|css|js)$/.test(name) ? fs.readFileSync(path.join(dir, name), 'utf8') : null;
+    if (body === null) { res.writeHead(204); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': `${types[path.extname(name)]}; charset=utf-8`, 'Content-Security-Policy': "style-src 'self'" });
+    res.end(body);
+  });
+  await new Promise((resolve) => server.listen(Number(process.env.UI_VERIFY_TEST_PORT || 0), '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/${html ? 'inline.html' : 'csp-hide.html'}`;
+    const { checks, ...rest } = config;
+    fs.writeFileSync(path.join(dir, 'csp.config.json'), JSON.stringify({ version: 1, ...rest, pages: [{ id: 'csp', url, assert: { selector: 'main' }, checks }] }));
+    const r = await runAsync(dir, ['--config', 'csp.config.json', 'out']);
+    const file = path.join(dir, 'out', 'a11y.json');
+    assert.ok(fs.existsSync(file), `${r.code}\n${r.stdout}${r.stderr}`);
+    return { ...r, report: JSON.parse(fs.readFileSync(file, 'utf8')) };
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('e2e K4 style-src self: kontrast, focus-contrast i non-text jak policzone, wymuszony tekst to text-not-hidden, console bez wpisow', { skip: SKIP }, async () => {
+  const r = await auditUnderCsp({ focus: { contrast: 'fail' }, checks: ['contrast', 'focus', 'non-text', 'target-size', 'console'] });
+  assert.equal(r.code, 1, detail(r)); // #low and #pale-field are real failures
+  const inShadow = (n) => `html > body > main:nth-of-type(1) > div:nth-of-type(1) > p:nth-of-type(${n})`;
+  const rows = Object.fromEntries(byRule(r.report, 'contrast').map((f) => [f.selector, [f.verdict, f.reason ?? null]]));
+  console.log(`# csp contrast findings: ${JSON.stringify(byRule(r.report, 'contrast').map((f) => [f.selector, f.verdict, f.reason ?? f.measured?.ratio]))}`);
+  const white = 17.404; // #1a1a1a on #fff
+  const measured = {
+    '#plain': ['PASS', white], '#low': ['FAIL', 1.92], '#coloronly': ['PASS', white], '#transition': ['PASS', white], '#before': ['PASS', white],
+    '#underlined': ['PASS', white], '#marked': ['PASS', white], '#ph::placeholder': ['PASS', 7.455], [inShadow(1)]: ['PASS', white], [inShadow(2)]: ['PASS', white],
+  };
+  const notHidden = ['#forced', '#layered', '#forced-before', '#forced-letter', '#forced-line', '#forced-shadow', '#forced-underline', '#forced-ph::placeholder', inShadow(3)];
+  assert.deepEqual(rows, Object.fromEntries([
+    ...Object.entries(measured).map(([s, [verdict]]) => [s, [verdict, null]]),
+    ...notHidden.map((s) => [s, ['UNVERIFIED', 'text-not-hidden']]),
+  ]));
+  for (const [selector, [, ratio]] of Object.entries(measured)) near(pageFinding(r.report, 'contrast', selector).measured.ratio, ratio, 0.05, selector);
+  const ring = pageFinding(r.report, 'focus-contrast', '#ring');
+  assert.equal(ring?.verdict, 'PASS', JSON.stringify(ring));
+  near(ring.measured.ratioMedian, 5.985, 0.05, 'ratioMedian');
+  const clear = pageFinding(r.report, 'non-text-contrast', '#clear-field');
+  const pale = pageFinding(r.report, 'non-text-contrast', '#pale-field');
+  assert.deepEqual([clear?.verdict, pale?.verdict], ['PASS', 'FAIL'], JSON.stringify([clear, pale]));
+  near(clear.measured.border, 4.542, 0.05, 'clear border');
+  near(pale.measured.border, 1.606, 0.05, 'pale border');
+  assert.deepEqual(byRule(r.report, 'console').map((f) => [f.verdict, f.message]), [['PASS', 'no console errors']]);
+  assert.deepEqual(r.report.warnings.filter((w) => /layout-shift|nontext/.test(w.code)), []);
+});
+
+test('e2e K4 kontrola: pod tym samym naglowkiem inline style strony jest blokowany i trafia do console', { skip: SKIP }, async () => {
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>c</title></head><body><main><p style="color:red">inline</p></main></body></html>';
+  const r = await auditUnderCsp({ checks: ['console'] }, html);
+  assert.equal(r.code, 1, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /style-src/.test(f.message)), JSON.stringify(all(r.report)));
+});
+
 // CORE-2800-UI-VERIFY-A11Y K7 (Z6): box-shadow of the element and the marker on the direct parent, one page.
 test('e2e K7 box-shadow i znacznik na rodzicu: PASS, FAIL, shape-unknown i state-indicator-elsewhere jak policzone', { skip: SKIP }, () => {
   const r = audit('state-shadow.config.json');

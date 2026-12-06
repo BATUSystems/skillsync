@@ -563,6 +563,9 @@ async function audit({ items = [], truncated = false, paint = [], checks = ['non
     collect: () => ({ frames: 0, dir: 'ltr', contrast: { truncated: false, items: [] } }),
     nonText: () => ({ truncated, items }),
     recheck: () => ({ ...doc, shifted: 0 }),
+    hideText: () => ({ roots: 1, failed: 0 }),
+    textHidden: (a) => a.indexes,
+    showText: () => 1,
     ...extra,
   };
   const page = {
@@ -607,9 +610,10 @@ test('P33 runner: blade zaokraglone obramowanie to UNVERIFIED shape-unknown, pro
 test('runner z kontrola contrast: dwa osobne zrzuty, najpierw z ukrytym tekstem', async () => {
   const title = { kind: 'text', id: 't', idUnique: true, chain: [], fontSizePx: 16, fontWeight: 400, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 1, hidden: false, inactive: false, flags: {}, rects: [[60, 40, 4, 2]] };
   const run = await audit({ checks: ['contrast', 'non-text'], items: [rawField('dark')], paint: frame([10, 10, 40, 20], 0), ops: { collect: () => ({ frames: 0, dir: 'ltr', contrast: { truncated: false, items: [title] } }) } });
-  assert.deepEqual(run.shots.map((s) => 'style' in s), [true, false]);
-  assert.deepEqual(run.calls.map((c) => c.op), ['validate', 'settle', 'collect', 'recheck', 'nonText', 'recheck']);
-  assert.deepEqual(run.calls[3], { op: 'recheck' });
+  // the contrast shot is taken with the hiding sheet in the page, the non-text one after it was removed
+  assert.deepEqual(run.shots.map((s) => ['style' in s, s.caret]), [[false, undefined], [false, 'hide']]);
+  assert.deepEqual(run.calls.map((c) => c.op), ['validate', 'settle', 'collect', 'hideText', 'textHidden', 'showText', 'recheck', 'nonText', 'recheck']);
+  assert.deepEqual(run.calls[6], { op: 'recheck' });
   assert.equal(run.report.exit, 0);
 });
 

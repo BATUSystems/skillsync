@@ -34,13 +34,18 @@ export const MAX_PAGE_PIXELS = 40000000;
 export const MAX_PAGE_WIDTH_PX = 4000;
 export const PIXEL_THRESHOLD = 0.1;
 
-// Applied to the screenshot only (page.screenshot style option, so a page CSP cannot block it): every kind of text paint
-// becomes transparent, so the screenshot shows the background under the text.
-export const HIDE_TEXT_CSS = '*, *::before, *::after, ::first-letter, ::first-line, ::marker, ::placeholder, ::file-selector-button { color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important }';
+// The text is hidden for the contrast screenshot by a constructed style sheet (adoptedStyleSheets of the document, open
+// shadow roots and same-origin frames): a page CSP blocks the screenshot `style` option, not this. Every kind of text paint
+// becomes transparent, so the screenshot shows the background under the text. Transitions are off, or a colour transition
+// of the page would keep the text visible. The second rule marks the pseudo-elements whose computed style the check reads.
+const PAINTED = '*, *::before, *::after, ::first-letter, ::first-line, ::marker, ::placeholder, ::file-selector-button';
+export const HIDE_TEXT_CSS = `${PAINTED} { color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important; transition: none !important } ::first-letter, ::first-line, ::placeholder { --uv-a11y-hide: 1 }`;
+// What the sheet holds while it is taken away: without it the page's own transitions would start from transparent text.
+export const HOLD_TRANSITIONS_CSS = `${PAINTED} { transition: none !important }`;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Part 1: the page script. Operations (args.op): validate, settle, recheck, collect, nonText, resetFocus,
-// active, tabChanged, blur, refocus, reveal. Everything that leaves the page is data (numbers, short strings); DOM nodes never do.
+// active, tabChanged, blur, refocus, reveal, hideText, textHidden, showText. Everything that leaves the page is data (numbers, short strings); DOM nodes never do.
 // ---------------------------------------------------------------------------------------------------------------
 // The two waits (`visible`, `assertOk`) have a script of their own and it must stay synchronous: `waitForFunction` polls it,
 // and a returned promise is truthy, so the wait would end at once whatever the page shows.
@@ -923,7 +928,117 @@ export async function pageScript(args) {
     };
   };
 
+  // ----- hiding the text paint for the contrast screenshot -----
+  // The document and every open shadow root, also of same-origin frames. Closed shadow roots and frames of another
+  // origin can not be reached.
+  const paintRoots = () => {
+    const roots = [document];
+    const seen = new Set(roots);
+    const add = (root) => { if (root && !seen.has(root)) { seen.add(root); roots.push(root); } };
+    for (let i = 0; i < roots.length && roots.length < 2000; i++) {
+      for (const e of roots[i].querySelectorAll('*')) {
+        add(e.shadowRoot);
+        if (upper(e) !== 'IFRAME' && upper(e) !== 'FRAME') continue;
+        try { add(e.contentDocument); } catch { /* frame of another origin */ }
+      }
+    }
+    return roots;
+  };
+  const docOf = (root) => root.ownerDocument || root;
+  // A constructed sheet is accepted only by the document whose window made it. The sheets of the page are not touched.
+  const hideText = (text) => {
+    store.hiding = store.hiding || [];
+    let failed = 0;
+    for (const root of paintRoots()) {
+      try {
+        const Sheet = docOf(root).defaultView.CSSStyleSheet;
+        const sheet = new Sheet();
+        sheet.replaceSync(text);
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+        store.hiding.push({ root, sheet });
+      } catch { failed += 1; }
+    }
+    return { roots: store.hiding.length, failed };
+  };
+  // First only the transitions stay off and styles are computed again, then the sheet goes: nothing fades back in.
+  const showText = (still) => {
+    const list = store.hiding || [];
+    for (const { sheet } of list) sheet.replaceSync(still);
+    for (const doc of new Set(list.map((x) => docOf(x.root)))) if (doc.documentElement) void doc.documentElement.offsetHeight;
+    for (const { root, sheet } of list) root.adoptedStyleSheets = Array.from(root.adoptedStyleSheets).filter((s) => s !== sheet);
+    store.hiding = [];
+    return list.length;
+  };
+
+  // The effect is checked in computed styles. `color` is not read: the text fill colour wins over it. A value that can
+  // not be read counts as paint.
+  const valueOf = (s, name) => String(s.getPropertyValue(name) || '').trim();
+  const clearPaint = (s, name) => { const c = toRgba(valueOf(s, name)); return c !== null && c.a === 0; };
+  const decorates = (s) => !['', 'none'].includes(valueOf(s, 'text-decoration-line')) && !clearPaint(s, 'text-decoration-color');
+  const paintsGlyphs = (s) => !clearPaint(s, '-webkit-text-fill-color')
+    || valueOf(s, 'text-shadow') !== 'none'
+    || (num(valueOf(s, '-webkit-text-stroke-width'), 1) > 0 && !clearPaint(s, '-webkit-text-stroke-color'))
+    || (!['', 'none'].includes(valueOf(s, 'text-emphasis-style')) && !clearPaint(s, 'text-emphasis-color'))
+    || decorates(s);
+  // For a pseudo-element it does not support, a browser returns nothing or the style of the element: without the marker
+  // of the hiding sheet the answer says nothing about the pseudo-element.
+  const pseudoPaints = (el, pseudo) => {
+    const s = getComputedStyle(el, pseudo);
+    return valueOf(s, '--uv-a11y-hide') !== '1' || paintsGlyphs(s);
+  };
+  const isField = (el) => upper(el) === 'SELECT' || upper(el) === 'TEXTAREA' || (upper(el) === 'INPUT' && !NO_TEXT_INPUT.has((el.type || '').toLowerCase()));
+  // Text of the element itself (own text, field value or placeholder, generated content) that is still painted.
+  const stillPaints = (el) => {
+    for (const pseudo of ['::before', '::after']) {
+      const s = getComputedStyle(el, pseudo);
+      if (!['', 'none', 'normal', '""'].includes(s.content) && s.display !== 'none' && paintsGlyphs(s)) return true;
+    }
+    const s = getComputedStyle(el);
+    if (s.visibility !== 'visible') return false;
+    if (isField(el)) {
+      const filled = upper(el) === 'SELECT' || el.value !== '';
+      if (!filled && (el.getAttribute('placeholder') || '').trim() === '') return false;
+      return !clearPaint(s, 'caret-color') || (filled ? paintsGlyphs(s) : pseudoPaints(el, '::placeholder'));
+    }
+    return Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.data.trim() !== '') && paintsGlyphs(s);
+  };
+  // What reaches into the text from the element and its ancestors: decorations, the first line and the first letter.
+  const FIRST_PSEUDO_DISPLAY = new Set(['block', 'inline-block', 'list-item', 'table-cell', 'table-caption', 'flow-root']);
+  const paintsAround = (n) => {
+    const s = getComputedStyle(n);
+    return decorates(s) || (!isField(n) && FIRST_PSEUDO_DISPLAY.has(s.display) && (pseudoPaints(n, '::first-line') || pseudoPaints(n, '::first-letter')));
+  };
+  const above = new Map(); // answered once per element: many texts share their ancestors
+  const paintedFromAbove = (n, depth = 0) => {
+    if (!n || n.nodeType !== 1 || depth >= 500) return false;
+    if (!above.has(n)) above.set(n, paintsAround(n) || paintedFromAbove(flatUp(n), depth + 1));
+    return above.get(n);
+  };
+  const NO_PAINT = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TITLE']);
+  const overlap = (a, b) => a.left < b.left + b.width - 0.5 && b.left < a.left + a.width - 0.5 && a.top < b.top + b.height - 0.5 && b.top < a.top + a.height - 0.5;
+  // Indexes (of the collected texts) whose text is verified hidden: neither the element, nor what it inherits from
+  // above, nor anything still painted over its rectangles. Everything not listed is not measured.
+  const textHidden = (indexes) => {
+    const painting = new Set();
+    for (const root of deepRoots()) {
+      for (const el of root.querySelectorAll('*')) if (!NO_PAINT.has(upper(el)) && stillPaints(el)) painting.add(el);
+    }
+    const boxes = Array.from(painting).flatMap((el) => [...el.getClientRects(), ...textRects(el)]);
+    return indexes.filter((i) => {
+      const it = (store.contrast || [])[i];
+      if (!it || !it.el.isConnected || painting.has(it.el) || paintedFromAbove(it.el)) return false;
+      const rects = it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
+      return !rects.some((r) => boxes.some((b) => overlap(r, b)));
+    });
+  };
+
   switch (args.op) {
+    case 'hideText':
+      return hideText(args.css);
+    case 'showText':
+      return showText(args.css);
+    case 'textHidden':
+      return textHidden(args.indexes);
     case 'validate':
       return args.selectors.map((s) => typeof s === 'string' && trySelector(s) !== null);
     case 'settle': {
@@ -1407,7 +1522,11 @@ async function phaseContrast(env, raw, warnings) {
   if (todo.length > 0) {
     const plan = planClips(env.docSize);
     tooTall = !plan.ok;
-    if (plan.ok) await sampleClips(env, plan, items, todo, pixels);
+    if (plan.ok) {
+      const hidden = await sampleHidden(env, plan, items, todo, pixels);
+      // pixels of a text that was not verified hidden may show the text itself: never judged
+      for (const i of todo) if (!hidden.has(i)) decisions[i] = { unverified: 'text-not-hidden' };
+    }
   }
   let blocked = tooTall ? 'page-too-tall' : null;
   if (!blocked && todo.length > 0) {
@@ -1437,10 +1556,32 @@ async function phaseContrast(env, raw, warnings) {
   return findings;
 }
 
+// The hiding sheet is in the page only for the screenshot and the check of its effect: it is removed even after an
+// error, before the layout re-check (::first-letter splits text rectangles) and before every later phase. A failed
+// removal ends the page, so nothing later is measured on hidden text. Returns the indexes verified hidden.
+async function sampleHidden(env, plan, items, todo, pixels) {
+  let failed = false;
+  try {
+    await callPage(env.page, { op: 'hideText', css: HIDE_TEXT_CSS });
+    await sampleClips(env, plan, items, todo, pixels);
+    const seen = await callPage(env.page, { op: 'textHidden', indexes: todo });
+    return new Set(Array.isArray(seen) ? seen : []);
+  } catch (e) {
+    failed = true;
+    throw e;
+  } finally {
+    try {
+      await callPage(env.page, { op: 'showText', css: HOLD_TRANSITIONS_CSS });
+    } catch (e) {
+      if (!failed) throw e; // the first error is the one to report
+    }
+  }
+}
+
 async function sampleClips(env, plan, items, todo, pixels) {
   const points = new Map(todo.map((i) => [i, gridPoints(items[i].rects)]));
   for (const clip of plan.clips) {
-    const opts = { type: 'png', fullPage: true, style: HIDE_TEXT_CSS, animations: 'disabled', scale: 'css', timeout: SHOT_TIMEOUT_MS };
+    const opts = { type: 'png', fullPage: true, animations: 'disabled', scale: 'css', timeout: SHOT_TIMEOUT_MS };
     if (plan.chunked) opts.clip = clip;
     const img = decodePng(env.imaging.PNG, await env.page.screenshot(opts));
     for (const [i, list] of points) gatherPixels(img, clip, list, pixels.get(i));
