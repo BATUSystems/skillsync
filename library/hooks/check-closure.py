@@ -451,9 +451,13 @@ def unseen_in_window(session_id, pending, window=PROGRESS_WINDOW):
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except FileExistsError:
-            if time.time() - os.stat(path).st_mtime < window:
-                continue
-            os.utime(path)
+            try:
+                age = time.time() - os.stat(path).st_mtime
+                if 0 <= age < window:   # an mtime in the future (clock change) does not silence the reminder
+                    continue
+                os.utime(path)
+            except OSError:
+                pass   # the marker vanished (a temp cleaner): the reminder is due
         fresh.append(item)
     return fresh
 
@@ -510,7 +514,10 @@ def nudge(payload, top, owner):
     return 0
 
 
-_GIT_COMMIT = re.compile(r'(?:^|[;&|(])\s*git(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*\s+commit(?:\s|$|[;&|)])')
+_VALUE = r'''(?:[^\s"']|"[^"]*"|'[^']*')+'''
+_GIT_COMMIT = re.compile(r'(?:^|[;&|(\n`"\'{]|\b(?:then|do|else|exec|env|time|sudo|command|nohup)\b|\b\w+=\S*)[ \t]*git'
+                         r'(?:[ \t]+(?:-[cC][ \t]+' + _VALUE + r'|--(?:git-dir|work-tree|namespace|exec-path)(?:=\S+|[ \t]+' + _VALUE + r')'
+                         r'|--[\w-]+(?:=\S+)?|-[pP]))*[ \t]+commit(?:\s|$|[;&|)"\'`])')
 
 
 def is_commit_command(payload):
@@ -529,7 +536,7 @@ def progress(payload, top, owner):
         return 0
     lines = nudge_checkpoint_lines(data, owner, 'progress-', unseen_in_window)
     if lines:
-        sys.stdout.write(json.dumps({'hookSpecificOutput': {'hookEventName': payload['hook_event_name'],
+        sys.stdout.write(json.dumps({'hookSpecificOutput': {'hookEventName': payload.get('hook_event_name'),
                                                             'additionalContext': 'skillsync plan-fresh:\n' + '\n'.join(lines)}}) + '\n')
     return 0
 

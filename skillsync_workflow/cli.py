@@ -3166,12 +3166,12 @@ def remove_closure_script(project_dir: Path, dry_run: bool = False) -> None:
             print(f"[warn] Could not remove {dest}: {error}")
 
 
-def build_closure_hook_entry(config: dict) -> dict:
+def build_closure_hook_entry(config: dict, extra_args: tuple = ()) -> dict:
     # Korzen z git: $CLAUDE_PROJECT_DIR to katalog startu sesji, czesto podkatalog; brak skryptu konczy sie exit 0.
     python_command = shlex.quote(config.get("python_command", "python3"))
     # `--cli`: argv tego skillsync (jak w session-context), zeby hook wolal `plan-fresh` bez zgadywania PATH.
     from .selfcmd import hook_argv_json
-    cli_args = shlex.join(["--cli", hook_argv_json()])
+    cli_args = shlex.join(["--cli", hook_argv_json(), *extra_args])
     command = (f'f="$(git -C "${{CLAUDE_PROJECT_DIR:-.}}" rev-parse --show-toplevel 2>/dev/null)/{CLOSURE_HOOK}"; '
                f'if [ -f "$f" ]; then {python_command} "$f" {cli_args}; fi')
     return {"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 10}]}
@@ -3189,7 +3189,7 @@ PROGRESS_FLAG = "--progress"
 def build_progress_hook_entries(config: dict) -> dict:
     """Wpisy przypomnienia o postepie, oznaczone argumentem `--progress`: PostToolUse (`Bash`, filtr `git commit *`), UserPromptSubmit
     i (tylko `strict`) Stop."""
-    command = build_closure_hook_entry(config)["hooks"][0]["command"].replace("; fi", f" {PROGRESS_FLAG}; fi")
+    command = build_closure_hook_entry(config, (PROGRESS_FLAG,))["hooks"][0]["command"]
     hook = {"type": "command", "command": command, "timeout": 5}
     return {"PostToolUse": {"matcher": "Bash", "hooks": [{**hook, "if": "Bash(git commit *)"}]},
             "UserPromptSubmit": {"matcher": "", "hooks": [hook]},

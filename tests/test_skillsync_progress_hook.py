@@ -32,8 +32,7 @@ def record_json(run, moment):
          'provenance': 'operator-recorded'}]})
 
 
-@base.needs_hook
-class ProgressHook(base.FreshnessCase):
+class ProgressCase(base.FreshnessCase):
     def setUp(self):
         super().setUp()
         self.marker = Path(self.tmp) / 'cli-called'
@@ -81,6 +80,9 @@ class ProgressHook(base.FreshnessCase):
     def assertSilent(self, result):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
 
+
+@base.needs_hook
+class ProgressHook(ProgressCase):
     def test_a_commit_without_a_log_reminds_the_model(self):
         self.missing()
         text = self.context(self.event(COMMIT), 'PostToolUse')
@@ -109,7 +111,7 @@ class ProgressHook(base.FreshnessCase):
 
     def test_a_command_that_is_not_a_commit_does_not_start_plan_fresh(self):
         self.missing()
-        for command in ('git status', 'ls -la', 'echo git commit', 'git commit-tree HEAD^{tree}', 'git log --grep commit', 'gitk commit', ''):
+        for command in ('git status', 'ls -la', 'echo git commit', 'git commit-tree HEAD^{tree}', 'git log --grep commit', 'gitk commit', 'git\ncommitx', 'echo gitcommit', ''):
             with self.subTest(command=command):
                 self.marker.unlink(missing_ok=True)
                 result = self.event({**COMMIT, 'tool_input': {'command': command}}, cli=self.probe, session=f's-{abs(hash(command))}')
@@ -119,7 +121,9 @@ class ProgressHook(base.FreshnessCase):
     def test_the_commit_forms_that_count(self):
         self.missing()
         for command in ('git commit -m "x"', 'git commit', 'git -C /tmp/x commit -m x', 'cd sub && git commit --amend', 'git add . && git commit -m m',
-                        'git add -A; git commit -am m', '(git commit -m m)', 'git -c user.name=a commit -m m'):
+                        'git add -A; git commit -am m', '(git commit -m m)', 'git -c user.name=a commit -m m', 'git add -A\ngit commit -m x',
+                        'git  commit -m x', 'git -C "my dir" commit -m x', 'git -c user.name="A B" commit -m x', 'git --git-dir x commit',
+                        'if true; then git commit -m x; fi', 'GIT_AUTHOR_NAME=a git commit -m x', 'bash -c "git commit -m x"', 'env X=1 git commit'):
             with self.subTest(command=command):
                 self.marker.unlink(missing_ok=True)
                 self.event({**COMMIT, 'tool_input': {'command': command}}, cli=self.probe, session=f'c-{abs(hash(command))}')
@@ -177,7 +181,7 @@ STOP = {'hook_event_name': 'Stop', 'stop_hook_active': False}
 
 
 @base.needs_hook
-class StrictStop(ProgressHook):
+class StrictStop(ProgressCase):
     """`hooks.progress_nudge: strict`: the entry `Stop --progress` blocks once per (session, code, plan) with `decision: block`."""
 
     def block(self, result):
