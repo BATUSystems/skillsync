@@ -484,3 +484,7 @@ lessons:
     title: "Percentyl tła po wnętrzu z tekstem psuje pomiar paska inset: atrapa z jednolitym wnętrzem tego nie pokaże"
     tags: [ui-verify, a11y, contrast, non-text, box-shadow, testing, fake-dom]
     paths: ['library/skills/ui-verify/scripts/lib/a11y-nontext.mjs', 'library/skills/ui-verify/scripts/lib/a11y-contrast.mjs', 'library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/fixtures/a11y/state-shadow.*', 'tests/ui_verify/a11y-state*.test.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']
+  - path: licz-rysowania-nie-wpisy-obserwatora.md
+    title: "Przebudowę strony liczy się rysowaniami i tożsamością węzłów, nie liczbą wpisów MutationObserver"
+    tags: [skillsync, dashboard, renderer, testing, performance, accessibility]
+    paths: ['library/skills/dashboard/assets/dashboard-render.js', 'tests/test_skillsync_dashboard_skip_unchanged.py']

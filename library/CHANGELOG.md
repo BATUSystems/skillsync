@@ -15,11 +15,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Skill `feature` (spec), PL and EN:** a claim about the current behaviour of the code behind a criterion is confirmed with a counter or a test; a criterion that removes repeated checks is compared with the security section (DASH-C2 retro P1).
 - **Skills `workflow` (release) and `feature` (resources), PL and EN:** after a merge or rebase, compare changelog sections with the source branch; do not install or update skillsync tools and layers on a machine while a test run or measurement is going there.
 - **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).
 
 ### Fixed
 
+- **Skill `dashboard`: Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
+  the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
+  that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
+  written.
 - **Skill `ui-verify` (`a11y`): the audit reported defects that the page does not have, and read contrast from visible text on pages
   with a Content-Security-Policy.** Tab: a page that redraws its targets during the walk gave `tab-unreachable` FAIL for targets that
   can be reached; the walk now repeats once, and a second change gives UNVERIFIED `dom-changed`. The walk starts at the beginning of

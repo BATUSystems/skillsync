@@ -97,6 +97,9 @@ Skutek zmiany dla starszych wersji i innych klientów, podawany w pytaniu `Q`, j
 
 Kryterium zgodności z konkretną starszą wersją zapisz dopiero po sprawdzeniu, że ta para jest wspierana (minima i ograniczenia wersji w wydanych artefaktach, np. `core_min` warstwy) i że oczekiwany wynik da się na niej osiągnąć; dla pary niewspieranej zapisz „nie dotyczy” z powodem. Gdy przed startem realizacji wyjdzie nowe wydanie, sprawdź to ponownie przed „GO implement”.
 
+Twierdzenie o obecnym zachowaniu kodu, na którym stoi kryterium (ile razy i na jakich ścieżkach coś się wykonuje), potwierdź licznikiem albo testem dla każdej grupy, której dotyczy, i zapisz źródło; grupę bez pomiaru nazwij niesprawdzoną i nie opisuj jej zachowania jako faktu.
+Kryterium, które ogranicza liczbę wywołań albo usuwa powtórzone sprawdzenie, porównaj przed „GO plan” z sekcją `Bezpieczeństwo`: powtórzenia chroniące odczyt (sprawdzenie tuż przed użyciem) zostają i są w kryterium wyjątkiem.
+
 Nagłówki `Kontrakty`, `Migracja` i `Ryzyka` zostaw dosłownie, każdy z treścią bezpośrednio pod sobą (bez podnagłówka zaraz pod spodem):
 `skillsync readiness` kończy sekcję na najbliższym nagłówku dowolnego poziomu i dopasowuje podciąg nagłówka bez wielkości liter.
 W treści speca nie zostawiaj słów `TODO` ani `TBD`, bo blokują `readiness`.

@@ -39,9 +39,17 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   servers, and start them again afterwards (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.7.0 → 2.8.0").
 - For developers: `guardhook` is assigned to the `generator` package in `scripts/packages.yaml`; the file does not move. The test
   selection and the import-graph check know the moved modules.
+- For developers: the tests of the milestone tracker stub (`test_skillsync_milestone_tracker_stub.py`) run the CLI in the test process
+  through the shared tracker transport instead of starting an interpreter for most calls. The smoke tests stay in subprocesses: the secrets class, the
+  planted code, the whole request path, the exit code of the text output, and the FIFO case of the hostile cache. The variable
+  `SKILLSYNC_TEST_CLI_SUBPROCESS=1` sends every call to a subprocess. The product code is unchanged.
 
 ### Fixed
 
+- **Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
+  the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
+  that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
+  written.
 - For developers: `scripts/merge_modules.py` selects tests for changes of files that are not Python. A data file of the package (text
   catalogs, pattern tables, templates) selects the tests that import a module reading it and the tests that name it, and its quoted
   texts take part in the `literal` rule; installers, wrappers, workflows and library files select the tests that name them strictly. Before, a change
