@@ -23,6 +23,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **A faster status of the dashboard.** One status request resolves the path of every plan, spec and run document once instead
+  of twice (allowlist and links are still checked in every request; this adds nothing that is kept for the next one).
 - **Fewer git processes for the link check.** `status`, `route` and the session start hook ask one `git ls-files` per host directory
   instead of two calls per file; `doctor` asks two per host directory. `link` still asks one per file in the way, without
   `git hash-object` (the blob id is computed in process). A linked worktree asks one `git rev-parse` instead of two. Differences: when
