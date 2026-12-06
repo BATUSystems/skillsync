@@ -250,6 +250,33 @@ class Isolation(unittest.TestCase):
         self.assertNotIn('hidden-in-a-child', result.stderr)
 
 
+class StreamNewlines(unittest.TestCase):
+    '''The stream of a call in this process turns LF into CRLF before it encodes on Windows, as the text stream of a child does: an encoding
+    error names a position in the text after that.'''
+
+    def written(self, linesep, text):
+        with mock.patch.object(os, 'linesep', linesep):
+            stream = cli_inprocess._Stream()
+        stream.write(text)
+        stream.flush()
+        return stream, stream.buffer.getvalue()
+
+    def test_windows_turns_every_lf_into_crlf_and_the_text_gives_it_back(self):
+        stream, raw = self.written('\r\n', 'a\nb\n')
+        self.assertEqual((raw, stream.text()), (b'a\r\nb\r\n', 'a\nb\n'))
+
+    def test_a_posix_stream_keeps_lf(self):
+        stream, raw = self.written('\n', 'a\nb\n')
+        self.assertEqual((raw, stream.text()), (b'a\nb\n', 'a\nb\n'))
+
+    def test_the_position_of_an_encoding_error_counts_the_crlf(self):
+        with mock.patch.object(os, 'linesep', '\r\n'):
+            stream = cli_inprocess._Stream(errors='strict')
+        with self.assertRaises(UnicodeEncodeError) as caught:
+            stream.write('a\nb\n\ud800')
+        self.assertEqual(caught.exception.start, 6)
+
+
 class Modes(unittest.TestCase):
     """`skillsync_cli`: which mode runs, and that both get the same arguments."""
 
