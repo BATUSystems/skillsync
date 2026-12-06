@@ -14,6 +14,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Added
 
+- **Hooks `check-closure.py --progress`: a reminder about `checkpoints.md` for a session without sub-agents (CORE-2900-PROGRESS-HOOK).** `link` writes two more entries of the closure script into `.claude/settings.local.json`: `PostToolUse` (matcher `Bash`, filter `if: Bash(git commit *)`) and `UserPromptSubmit`, switched by the new manifest key `hooks.progress_nudge` (on by default in projects with `feature`, independent of `hooks.plan_nudge`; `false` removes them). They say something only when `plan-fresh` reports `checkpoints-missing`, `checkpoints-unreadable` or `checkpoints-silent`, once per session, code and plan in a window of 35 minutes, as `additionalContext`; they never block. `hooks.progress_nudge: strict` adds a `Stop` entry with a one-time block (`decision: block`). A command that is not `git commit` leaves the script before `git` and `plan-fresh`. Exit codes, the run record and `plan-fresh` are unchanged.
+
 - **Skill `ui-verify` (`a11y`): new report codes.** `state-indicator-elsewhere` (UNVERIFIED, can be confirmed by hand): a state
   indicator painted on the parent element, which the page does not show as a difference. `dom-changed` (UNVERIFIED, a limit): the
   targets of the Tab walk were replaced again after a repeated walk. `text-not-hidden` (UNVERIFIED, a limit): the text could not be

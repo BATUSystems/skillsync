@@ -247,6 +247,8 @@ Wszystkie hooki są fail-open (błąd nie blokuje sesji), poza jawnym `deny`.
 |---|---|---|---|---|
 | `Stop` | `check-closure.py` | `--cli <argv JSON>` | `hooks.stop_closure` | `feature`: włączony; `dispatch` i pozostałe: wyłączony |
 | `PostToolUse` `Agent\|Task` (timeout 5 s) | `check-closure.py` | `--cli <argv JSON>` | `hooks.plan_nudge` | `feature`: włączony; pozostałe: wyłączony |
+| `PostToolUse` `Bash` (filtr `if: Bash(git commit *)`, timeout 5 s) i `UserPromptSubmit` (timeout 5 s) | `check-closure.py` | `--cli <argv JSON> --progress` | `hooks.progress_nudge` | `feature`: włączony; pozostałe: wyłączony |
+| `Stop` z `--progress` (timeout 5 s) | `check-closure.py` | `--cli <argv JSON> --progress` | `hooks.progress_nudge: strict` | wyłączony |
 | `PreToolUse` `Bash` | `guard-commands.py` | `--mode deny\|off`, `--tests warn\|off`, `--subagent-commit warn\|deny\|off`, `--publish-boundary deny\|off` z `--delivery pr\|direct` i `--base`, `--secrets deny` z `--secret-file` i `--secret-allow` | `hooks.guard_delete`, `hooks.guard_tests`, `hooks.subagent_commit`, `hooks.publish_boundary`, `hooks.guard_secrets` (`secret_files`, `secret_allow`) | `deny`, `warn`, `deny`, `deny`, `deny`; `off`, `off`, `off`, `deny`, `deny` |
 | `PreToolUse` `Write\|Edit\|NotebookEdit` | `guard-generated.py` | `--mode warn\|deny\|off` | `hooks.guard_generated` | `warn`; `off` |
 | `SessionStart` (`startup\|resume\|clear\|compact`, timeout 3 s) | `session-context.py` | `--cli <argv JSON>` | `hooks.session_context` | włączony; wyłączony |
