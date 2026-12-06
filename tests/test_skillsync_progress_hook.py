@@ -55,8 +55,20 @@ class ProgressHook(base.FreshnessCase):
         os.utime(self.root / '.skillsync' / 'runs' / base.RUN_ID / 'checkpoints.md', (old, old))
         self.record(age=3 * WINDOW_SECONDS)
 
-    def event(self, payload, **kwargs):
-        return self.fire(payload=payload, **kwargs)
+    def event(self, payload, session='s1', cli='default', extra=None):
+        """Starts the hook as the generated entries do: with `--progress` after `--cli`."""
+        import subprocess
+        args = [sys.executable, str(self.hook)]
+        if cli == 'default':
+            args += ['--cli', self.cli_json]
+        elif cli is not None:
+            args += ['--cli', cli]
+        args.append('--progress')
+        raw = json.dumps({'cwd': str(self.root), 'session_id': session, **payload})
+        result = subprocess.run(args, input=raw, capture_output=True, text=True, timeout=60, cwd=self.root,
+                                env={**base.hook_env(), 'TMPDIR': self.tmp, 'TMP': self.tmp, 'TEMP': self.tmp, **(extra or {})})
+        self.assertNotIn('Traceback', result.stderr, result.stderr)
+        return result
 
     def context(self, result, event):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -134,7 +146,7 @@ class ProgressHook(base.FreshnessCase):
     def test_the_markers_are_not_shared_with_the_nudge_or_stop(self):
         self.missing()
         self.context(self.event(COMMIT), 'PostToolUse')
-        nudge = self.event(base.POST)   # PostToolUse `Agent`: the nudge has its own markers
+        nudge = self.fire(payload=base.POST)   # the entry of the nudge (no `--progress`): its own markers
         self.assertIn('checkpoints-missing', self.context(nudge, 'PostToolUse'))
 
     def test_it_never_blocks_and_leaves_with_zero(self):
