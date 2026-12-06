@@ -233,6 +233,18 @@ class IterateTests(RestoreFixture):
         self.assertEqual(report['duplicates'], ['s2-btn-a'])
         self.assertEqual(self.iteration_dirs(), [])
 
+    def test_a_screen_id_outside_the_pattern_is_a_warning_not_a_refusal(self):
+        extra = '<section class="screen" id="a~b">\n  <div class="frame"><h2 data-proto-id="ab-h">Inny</h2></div>\n</section>\n'
+        clean = self.iterate()
+        self.assertEqual([item for item in clean.get('warnings', []) if 'a~b' in item or 'SCREEN_ID_RE' in item], [],
+                         'control: a prototype with valid ids has no such warning')
+        self.write_page(page(extra=extra))
+        report = self.iterate()
+        self.assertEqual((report['status'], report['iteration']), ('PASS', 2))
+        text = ' | '.join(report.get('warnings', []))
+        self.assertIn('a~b', text)
+        self.assertIn('SCREEN_ID_RE', text)
+
     def test_unknown_slug_and_v1_prototype_are_blocked(self):
         unknown = self.proto('iterate', 'nie-ma', code=2)
         self.assertTrue(unknown['reason'])
@@ -296,6 +308,18 @@ class IterateRecoveryTests(RestoreFixture):
 # K37: restore
 # ---------------------------------------------------------------------------
 class RestoreTests(RestoreFixture):
+    def test_a_screen_id_outside_the_pattern_is_a_warning_when_another_screen_is_restored(self):
+        extra = '<section class="screen" id="a~b">\n  <div class="frame"><h2 data-proto-id="ab-h">Inny</h2></div>\n</section>\n'
+        self.write_page(page())
+        self.iterate()
+        self.write_page(page(S2_V2))
+        control = self.restore()
+        self.assertEqual([item for item in control.get('warnings', []) if 'a~b' in item], [], 'control: valid ids, no warning')
+        self.write_page(page(S2_V2, extra=extra))
+        report = self.restore(source=1)
+        self.assertEqual(report['status'], 'PASS')
+        self.assertIn('a~b', ' | '.join(report.get('warnings', [])))
+
     def prepare(self):
         """Iteration 1 = S2_V1/S3_V1; the current page has S2_V2 and a changed S3."""
         self.iterate()

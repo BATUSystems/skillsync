@@ -2107,7 +2107,7 @@ def _write_text(path, text):
 
 
 def ids_prototype(root, manifest, slug, fix=False):
-    """`ids --check` (FAIL with `missing`, `duplicates`, `invalid`) or `--fix` (adds missing ids)."""
+    """`ids --check` (FAIL with `missing`, `duplicates`, `invalid`, `invalidScreens`) or `--fix` (adds missing ids)."""
     repo = Path(root).resolve()
     settings = _settings(repo, manifest)
     directory = _prototype_directory(repo, settings, slug)
@@ -2127,7 +2127,8 @@ def ids_prototype(root, manifest, slug, fix=False):
                     _write_text(directory / 'index.html', fixed)
         info = server.collect_proto_ids(fixed)
         report['added'] = added
-        remaining = []
+        report['invalidScreens'] = info['invalidScreens']
+        remaining = server.invalid_screen_warnings(info['invalidScreens'])
         if info['duplicates']:
             remaining.append('duplicated data-proto-id: ' + ', '.join(info['duplicates']))
         if info['invalid']:
@@ -2139,8 +2140,9 @@ def ids_prototype(root, manifest, slug, fix=False):
         return report
     html = _read_index_html(directory)
     info = server.collect_proto_ids(html)
-    report.update({'missing': info['missing'], 'duplicates': info['duplicates'], 'invalid': info['invalid']})
-    if not info['ok']:
+    report.update({'missing': info['missing'], 'duplicates': info['duplicates'], 'invalid': info['invalid'],
+                   'invalidScreens': info['invalidScreens']})
+    if not info['ok'] or info['invalidScreens']:
         report['status'] = 'FAIL'
     return report
 

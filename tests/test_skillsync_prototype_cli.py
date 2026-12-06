@@ -181,6 +181,23 @@ class IdsTests(PrototypeFixture):
         report = self.proto('ids', 'demo', code=1)
         self.assertIn('Zły ID', json.dumps(report['invalid'], ensure_ascii=False))
 
+    def test_screen_id_outside_the_pattern_fails_check_and_only_warns_on_fix(self):
+        clean = IDS_HTML.replace('<button type="button">Pierwszy</button>', '').replace('<button type="button">Trzeci</button>', '')
+        self.html(clean)
+        self.proto('ids', 'demo', '--fix')
+        control = self.proto('ids', 'demo', '--check')
+        self.assertEqual((control['status'], control['invalidScreens']), ('PASS', []), 'control: s2 and s3 are valid ids')
+        self.html(self.current().decode('utf-8').replace('id="s3"', 'id="a~b"'))
+        report = self.proto('ids', 'demo', '--check', code=1)
+        self.assertEqual(report['status'], 'FAIL')
+        self.assertEqual([item['id'] for item in report['invalidScreens']], ['a~b'])
+        self.assertEqual((report['missing'], report['duplicates'], report['invalid']), ([], [], []))
+        before = self.current()
+        fixed = self.proto('ids', 'demo', '--fix')
+        self.assertEqual(self.current(), before, '`--fix` changes no screen id')
+        self.assertEqual([item['id'] for item in fixed['invalidScreens']], ['a~b'])
+        self.assertIn('a~b', ' '.join(fixed['warnings']))
+
     def test_fix_assigns_screen_tag_counter_ids_in_document_order_and_keeps_existing(self):
         self.html(IDS_HTML)
         report = self.proto('ids', 'demo', '--fix')

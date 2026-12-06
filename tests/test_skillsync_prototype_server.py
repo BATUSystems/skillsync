@@ -3980,5 +3980,36 @@ class TmpdirGuardSelfTests(unittest.TestCase):
         self.assertFalse(os.path.exists(state['parent']))
 
 
+class InvalidScreenIdTests(unittest.TestCase):
+    """`collect_proto_ids` names the screens whose id the server cannot serve (`SCREEN_ID_RE`) without touching `ok`."""
+
+    @staticmethod
+    def html(*ids, example=()):
+        sections = ''.join('<section class="screen" id="%s"><div class="frame"><h1 data-proto-id="h-%d">T</h1></div></section>\n' % (i, n)
+                           for n, i in enumerate(ids))
+        sections += ''.join('<section class="screen" id="%s" data-prototype-example><div class="frame">x</div></section>\n' % i for i in example)
+        return '<!doctype html><html><body>\n' + sections + '</body></html>\n'
+
+    def test_screens_outside_the_pattern_are_listed_and_ok_is_unchanged(self):
+        for bad in ('a~b', '1abc', 'ekran 2', 'ą', 'a' * 65):
+            with self.subTest(screen=bad):
+                info = ps.collect_proto_ids(self.html('s1', bad))
+                self.assertEqual([item['id'] for item in info['invalidScreens']], [bad])
+                self.assertTrue(info['ok'], '`ok` is about data-proto-id only: iterate and restore read it')
+
+    def test_valid_ids_example_screens_and_the_limit_are_not_listed(self):
+        for ids in (('s1', 'ekran-2', 'a_b', 'A' + 'b' * 63), ()):
+            with self.subTest(ids=ids):
+                self.assertEqual(ps.collect_proto_ids(self.html(*ids))['invalidScreens'], [])
+        self.assertEqual(ps.collect_proto_ids(self.html('s1', example=('a~b',)))['invalidScreens'], [],
+                         'a screen of `data-prototype-example` is skipped as before')
+
+    def test_the_warning_names_the_screen_the_pattern_and_the_way_out(self):
+        text = ' '.join(ps.invalid_screen_warnings(ps.collect_proto_ids(self.html('s1', 'a~b'))['invalidScreens']))
+        for part in ('a~b', 'SCREEN_ID_RE', 'sN', 'data-goto'):
+            self.assertIn(part, text)
+        self.assertEqual(ps.invalid_screen_warnings([]), [])
+
+
 if __name__ == '__main__':
     unittest.main()
