@@ -563,7 +563,11 @@ class ModelInPlanDetails(PlanCase):
 class Wheel(PlanCase):
     TEMPLATE_NAMES = ['skillsync_workflow/data/plan-template.pl.md', 'skillsync_workflow/data/plan-template.en.md']
     BASE = ['skillsync_workflow/__init__.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/__main__.py',
-            'skillsync_workflow/selfcmd.py', 'skillsync_workflow/status.py', 'skillsync_workflow/data/skills.yaml']
+            'skillsync_workflow/selfcmd.py', 'skillsync_workflow/status.py', 'skillsync_workflow/data/skills.yaml',
+            'skillsync_workflow/security/__init__.py', 'skillsync_workflow/security/attribution.py',
+            'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/security/winacl.py',
+            'skillsync_workflow/data/attribution-patterns.json', 'skillsync_workflow/data/leakguard-patterns.yaml',
+            'skillsync_workflow/data/leakguard-suffixes-pl.txt']
 
     def check_wheel(self, names):
         path = self.base / 'skillsync-0.9.0-py3-none-any.whl'
