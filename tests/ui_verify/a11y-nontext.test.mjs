@@ -482,3 +482,26 @@ test('K2 wlasny cien ponizej progu zostaje FAIL bez offShadow, takze gdy odpowie
   assert.deepEqual(shadowed.map((x) => [x.verdict, x.measured.kind]), [['FAIL', 'state']]);
   assert.equal(Object.hasOwn(shadowed[0].measured, 'offShadow'), false);
 });
+
+// m1: a paint of the parent that tells the state comes before the verdict about the shared shadow
+const parentMarker = (off = 255) => ({
+  type: 'background', colour: { r: 51, g: 51, b: 51, a: 1 }, partial: true, region: flat(40, 51), near: flat(40, WHITE), offs: [flat(40, off)],
+});
+test('m1 cien wspolny z odpowiednikiem + znacznik rodzica pokazany: UNVERIFIED state-indicator-elsewhere; bez znacznika FAIL z offShadow', () => {
+  for (const [name, geometry] of Object.entries(GEOMETRIES)) {
+    const samples = (markers) => {
+      const s = shadowSamples(geometry, { off: offOf(geometry) });
+      return markers ? { ...s, state: { ...s.state, markers } } : s;
+    };
+    const shown = stateOf(geometry, samples([parentMarker()]));
+    assert.deepEqual(shown.map((f) => [f.verdict, f.reason]), [['UNVERIFIED', 'state-indicator-elsewhere']], name);
+    assert.equal(shown[0].measured, undefined, name);
+    // a marker that is the same as that of the "off" parent shows nothing: the shared shadow stays a FAIL
+    for (const markers of [undefined, [], [parentMarker(51)]]) {
+      const f = stateOf(geometry, samples(markers));
+      assert.deepEqual(f.map((x) => [x.verdict, x.measured.kind]), [['FAIL', 'state']], `${name} ${JSON.stringify(markers)}`);
+      assert.equal(f[0].measured.shadow, 21);
+      assert.ok(Math.abs(f[0].measured.offShadow - 21) <= 0.001);
+    }
+  }
+});

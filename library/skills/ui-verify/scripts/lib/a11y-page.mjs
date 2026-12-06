@@ -1755,13 +1755,14 @@ function nonTextSamples(items, candidates, i, regions, shots, bounds) {
       };
     });
     out.state = { ring: sample(state.ring), band: sample(state.band), near: sample(state.ring ?? regions.component.ring), beside: strips(state.beside), markers };
-    // the same band of the "off" counterpart, when it has a shadow of the same kind: only then can it be the same shadow
+    // the same band of the "off" counterpart, when it has a shadow of the same kind: the band of the OWN shadow laid on the box
+    // of the counterpart, so a shadow of the same colour but another geometry is not painted there and does not count as the same
     const twin = state.kind === 'band' ? offSibling(items, i) : null;
     const twinShape = twin && isRecord(twin.shadow) ? boxShadowShape(twin.shadow, twin.box, twin.borders) : null;
     if (twinShape && twinShape.kind === 'band') {
       const at = items.indexOf(twin);
       const mine = otherRects(items, at);
-      const there = shadowRegions(twinShape, twin.box);
+      const there = shadowRegions(boxShadowShape(items[i].shadow, twin.box, twin.borders), twin.box);
       const ringed = there.ring ?? componentRegions({ box: twin.box, borderWidths: visibleBorderWidths(twin.borders) }).ring;
       out.state.off = { colour: twinShape.colour, band: sample(there.band, mine), ...(there.beside ? { beside: strips(there.beside, mine) } : { near: sample(ringed, mine) }) };
     }

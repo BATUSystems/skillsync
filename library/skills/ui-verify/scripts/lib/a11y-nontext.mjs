@@ -390,6 +390,7 @@ function markerShows({ colour, partial, region, near, beside, offs }, required) 
 function beyondBox(result, { shadow, off, markers, required }) {
   const notes = result.note ? [result.note] : [];
   let open = null;
+  let shared = null;
   if (shadow?.kind === 'band') {
     const seen = seenPaint(shadow.band, shadow, shadow.colour);
     if (seen.problem) open = unverified(seen.problem, 'the box-shadow can not be sampled');
@@ -405,10 +406,10 @@ function beyondBox(result, { shadow, off, markers, required }) {
         const twin = seenPaint(off.band, off, off.colour);
         if (twin.problem || !twin.reliable || (twin.unclear && (twin.painted || off.colour.a < 1))) return unverified('media-background', 'the box-shadow of the \u201coff\u201d counterpart can not be measured');
         if (!twin.painted || twin.ratio < required) return judged(true, result.measured, required, kept);
-        return judged(false, { ...result.measured, shadow: round3(seen.ratio), offShadow: round3(twin.ratio) }, required,
+        // the shadow does not tell the state, but a paint of the parent may: that is for a human to confirm, as for a weak shadow
+        shared = judged(false, { ...result.measured, shadow: round3(seen.ratio), offShadow: round3(twin.ratio) }, required,
           [...kept, 'the box-shadow is also on the \u201coff\u201d counterpart: it does not tell the state']);
-      }
-      notes.push(`the box-shadow does not reach ${required}:1`);
+      } else notes.push(`the box-shadow does not reach ${required}:1`);
     }
   } else if (shadow?.kind === 'unsupported') {
     return unverified('shape-unknown', 'box-shadow of an unsupported geometry (blur, several layers, scaled or unreadable)');
@@ -416,6 +417,7 @@ function beyondBox(result, { shadow, off, markers, required }) {
   const shows = (Array.isArray(markers) ? markers : []).map((m) => ({ type: m.type, how: markerShows(m, required) }));
   const marker = shows.find((m) => m.how === 'shown');
   if (marker) return unverified('state-indicator-elsewhere', `the ${marker.type} of the parent element differs from that of the "off" ones; confirm it by hand`);
+  if (shared) return shared;
   if (shows.some((m) => m.how === 'unclear')) open ??= unverified('media-background', 'beside the box-shadow of the parent element there is no dominant colour');
   return open ?? { ...result, ...(notes.length ? { note: notes.join(', ') } : {}) };
 }
@@ -423,14 +425,17 @@ function beyondBox(result, { shadow, off, markers, required }) {
 // A state indicator in its current state is judged like a component. When neither its border nor its fill reaches the
 // threshold: shadow ({ kind: "band", colour, band, near or beside } with region samples, or { kind: "unsupported" }) and markers (the
 // paints of the parent, see markerShows) may change the FAIL. offFill (optional sample of the fill of a sibling in the
-// "off" state) only adds measured.offContrast: information, never part of the verdict.
+// "off" state) only adds measured.offContrast: information, never part of the verdict. off ({ colour, band, near or beside }:
+// the shadow colour of the "off" counterpart and its samples of the band of the OWN shadow laid on the counterpart): the
+// same colour painted there as computed and reaching the threshold means the shadow does not tell the state (FAIL with
+// measured.offShadow, UNVERIFIED media-background when that band can not be read, a marker of the parent still comes first).
 export function stateContrast({ offFill, shadow, off, markers, ...input } = {}) {
   const result = componentContrast({ ...input, kind: 'state' });
   if (!result.measured) return result;
   if (!sampleProblem(offFill)) {
-    const on = regionColour(input.fill.pixels);
-    const off = regionColour(offFill.pixels);
-    if (on.reliable && off.reliable) result.measured.offContrast = round3(contrastRatio(on.colour, off.colour));
+    const onFill = regionColour(input.fill.pixels);
+    const offPaint = regionColour(offFill.pixels);
+    if (onFill.reliable && offPaint.reliable) result.measured.offContrast = round3(contrastRatio(onFill.colour, offPaint.colour));
   }
   return result.verdict === 'FAIL' ? beyondBox(result, { shadow, off, markers, required: result.required }) : result;
 }

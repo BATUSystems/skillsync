@@ -277,6 +277,31 @@ for (const [name, geometry] of Object.entries(PAIR)) {
   });
 }
 
+// M1: the band of the shadow of the equivalent is read where the OWN shadow would be on its box: the same colour in another
+// geometry is not painted there, so it is not "the same shadow".
+const frame1 = (x) => [[x, 20, 40, 1, 0], [x, 39, 40, 1, 0], [x, 20, 1, 20, 0], [x + 39, 20, 1, 20, 0]];
+test('M1 ten sam kolor cienia, inna geometria odpowiednika (3 px a 1 px, pierscien a inset 1 px): PASS bez offShadow; ta sama geometria: FAIL', async () => {
+  const cases = {
+    'inset od dolu 3 px a 1 px': {
+      on: grey0({ inset: true, y: -3 }), off: grey0({ inset: true, y: -1 }),
+      paintOn: [[20, 37, 40, 3, 0]], paintOff: [[100, 39, 40, 1, 0]], paintSame: [[100, 37, 40, 3, 0]], same: { inset: true, y: -3 },
+    },
+    'pierscien zewnetrzny a inset 1 px': {
+      on: grey0({ spread: 3 }), off: grey0({ inset: true, spread: 1 }),
+      paintOn: PAIR['pierscien zewnetrzny'].paint(20, 0), paintOff: frame1(100), paintSame: PAIR['pierscien zewnetrzny'].paint(100, 0), same: { spread: 3 },
+    },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const other = await pairAudit(PAIR['pierscien zewnetrzny'], { on: c.on, offs: [offTab({ shadow: c.off })], paint: [...c.paintOn, ...c.paintOff] });
+    assert.deepEqual(view(other), ['PASS', 'state'], name);
+    assert.equal(Object.hasOwn(other.measured, 'offShadow'), false, name);
+    // positive control: the equivalent with the same geometry painted the same way
+    const same = await pairAudit(PAIR['pierscien zewnetrzny'], { on: c.on, offs: [offTab({ shadow: grey0(c.same) })], paint: [...c.paintOn, ...c.paintSame] });
+    assert.deepEqual(view(same), ['FAIL', 'state'], `${name}: the same geometry`);
+    assert.ok(Math.abs(same.measured.offShadow - same.measured.shadow) <= 0.001, name);
+  }
+});
+
 // ---------- the marker on the direct parent (ul > li > a) ----------
 
 const holderOf = (key, x, over = {}) => ({ key, grand: 'ul', tag: 'li', box: { x, y: 16, width: 52, height: 28 }, borders: Object.fromEntries(['top', 'right', 'bottom', 'left'].map((s) => [s, { width: 0, style: 'none', colour: grey(0) }])), background: CLEAR, image: false, shadow: null, ...over });
