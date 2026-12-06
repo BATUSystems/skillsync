@@ -253,6 +253,14 @@ class SameSecurityModule(Interpreter):
                       '        continue\n'
                       '    raise AssertionError(name)\n')
 
+    def test_the_alias_gives_no_new_name_below_a_moved_module(self):
+        """The import test above cannot see it: Python refuses a child of a module without `__path__` before it asks any finder."""
+        self.run_code('import skillsync_workflow as package\n'
+                      'finder = package._OldNames()\n'
+                      'assert finder.new_name("skillsync_workflow.leakguard") == "skillsync_workflow.security.leakguard"\n'
+                      'for name in ("leakguard_x", "leakguard.nosuch", "winacl.nosuch", "attribution.DATA", "security.nosuch", "test_run.nosuch"):\n'
+                      '    assert finder.new_name("skillsync_workflow." + name) is None, name\n')
+
     def test_importing_the_package_loads_nothing_of_security(self):
         self.run_code('import sys\nimport skillsync_workflow.security\n'
                       'loaded = sorted(name for name in sys.modules if name.startswith("skillsync_workflow."))\n'

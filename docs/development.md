@@ -346,7 +346,7 @@ nagraniu nie zawiera zmienionego modułu. Pozostałe reguły i `GUARDS` działaj
 - **Rozszerzanie (reguła `loads`):** po zawężaniu dochodzi każdy istniejący moduł testów, którego wpis w mapie (z pakietami nadrzędnymi)
   zawiera zmieniony albo usunięty moduł produktu, a nie wybrała go żadna inna reguła; tak trafiają do doboru testy uruchamiające CLI
   w podprocesie. Działa na każdym systemie, także gdy zakres zmienia mapę; liczy tylko nagrane `loads` i tylko dodaje (moduł odrzucony
-  przez zawężanie nie wraca). Nazwy sprzed przeniesienia modułów do `testing` (`MOVED_MODULES`, `MOVED_PACKAGE`) liczą się jak stare
+  przez zawężanie nie wraca). Nazwy modułów przeniesionych do podpakietu (`MOVED_TO`, `MOVED_PACKAGES`) liczą się jak stare
   i nowe. `--json` mówi w `widening`: `applied`, `off` albo powód braku mapy (`no-map`, `unreadable-map`, `version`).
 - `--no-map` daje dobór bez mapy: ani nie zawęża, ani nie rozszerza. `--json` pokazuje w `narrowed` każdy rozważany test i pierwszy powód, który go zatrzymał albo usunął; kody
   powodów i ich warunki opisuje docstring `scripts/merge_modules.py`.

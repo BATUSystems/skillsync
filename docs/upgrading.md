@@ -34,7 +34,8 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.7.0 → 2.8.0
 
-Zmian niezgodnych nie ma: CLI, formaty, kody wyjścia i zachowanie są bez zmian. Moduły `attribution`, `leakguard` i `winacl`
+Pozostałe zmiany tej wersji, w tym zmiany zachowania (m.in. wyniki `ui-verify` `a11y`), opisuje [CHANGELOG](../CHANGELOG.md).
+Przeniesienie modułów nie zmienia CLI, formatów, kodów wyjścia ani zachowania: moduły `attribution`, `leakguard` i `winacl`
 leżą w pakiecie `skillsync_workflow/security/`. Stare nazwy importu (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`,
 `skillsync_workflow.winacl`) działają do 2.9.x i dają ten sam obiekt co nowe nazwy; usunięte zostaną najwcześniej w 2.10.0. Własny kod
 w Pythonie przepnij przed 2.10.0, np.:
@@ -51,7 +52,7 @@ from skillsync_workflow.security import leakguard
    skillsync layers update core --ref v2.8.0
    skillsync pull
    ```
-3. **Projekty:** `skillsync link` nie jest wymagany, bo wygenerowane haki i ustawienia nie zmieniają się przy tej wersji.
+3. **Projekty:** przeniesienie modułów nie zmienia wygenerowanych haków ani ustawień, więc samo nie wymaga `skillsync link`.
 4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
    `skillsync prototype serve`, jeśli ich używasz.
 

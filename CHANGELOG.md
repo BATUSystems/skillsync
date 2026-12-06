@@ -40,7 +40,6 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - For developers: `guardhook` is assigned to the `generator` package in `scripts/packages.yaml`; the file does not move. The test
   selection and the import-graph check know the moved modules.
 
-
 ### Fixed
 
 - For developers: `scripts/merge_modules.py` selects tests for changes of files that are not Python. A data file of the package (text
