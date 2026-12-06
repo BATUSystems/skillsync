@@ -49,7 +49,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   failed bind, also when the address was not the machine's (any more, `EADDRNOTAVAIL`), and never said which address failed. It now
   names `cannot listen on <address>:<port>`, and "taken by another process" only for a busy port (`EADDRINUSE`). The test of a LAN address
   (`test_skillsync_unified_loopback`) takes the address once per test, waits up to 5 s for it to be reachable twice in a row and, when a
-  start fails, prints the network of the machine (flaky on a fresh CI VM whose address comes and goes).
+  start fails, prints the network of the machine (the test failed twice on macOS CI with an address that was there a moment before; the cause
+  is not proven).
 - **A flaky test of the observer on a freshly started machine.** `test_requests_that_come_together_wait_for_one_look` failed when the
   machine had been up for about 118 to 120 seconds: a board takes the time of its first look from its own clock, and a registry that
   gave it another clock (the test clock) made that look seem young, so the first request did not look at the files. A board that

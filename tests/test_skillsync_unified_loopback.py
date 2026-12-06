@@ -38,7 +38,7 @@ def addresses() -> list:
 
 
 SNAPSHOT_COMMANDS = (("ifconfig", "-a"), ("ip", "-o", "addr"), ("ipconfig",))   # the first the machine has
-SNAPSHOT_HIDDEN = re.compile(r"\b(ether|lladdr|link/ether|physical address)\b", re.I)   # hardware addresses are not needed to see an address go away
+SNAPSHOT_HIDDEN = re.compile(r"\b(ether|lladdr|hwaddr|link/ether|physical address)\b|fe80:", re.I)   # no hardware address, nor an IPv6 link-local one that encodes it, is needed to see an address go away
 
 
 def network_snapshot(limit: int = 3000) -> str:
@@ -120,6 +120,7 @@ class EnvironmentHelperTests(unittest.TestCase):
             self.assertEqual(stable_addresses(wait=0.3, pause=0.05), [])
 
 
+# One sample at collection: a machine without an address stays a skip (check_skips shows it); the tests take their addresses with `stable_addresses`.
 @unittest.skipUnless(addresses(), "no address of this machine besides 127.0.0.1 can be bound and reached (no LAN, no 127.0.0.2)")
 class LanBindTests(UnifiedCase):
     ACCOUNTS = ((APPROVER, "approver", APPROVER_PASSWORD, APPROVER_ACCOUNT),)

@@ -294,6 +294,20 @@ class ServeCommand(unittest.TestCase):
         self.assertNotIn("taken by another process", answer["reason"])
         self.assertIn("--read-bind", answer["reason"])
 
+    def test_the_refusal_of_the_loopback_companion_names_the_loopback_not_the_bind(self) -> None:
+        """A page on another address also listens on 127.0.0.1 (the companion): when only that socket cannot be opened, the reason says so."""
+        calls, answer = self.run_serve(stop_at=2, error=OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"), read_bind="192.0.2.10")
+        self.assertEqual([bind for _role, bind, _port in calls], ["192.0.2.10", "127.0.0.1"])
+        self.assertIn("cannot listen on 127.0.0.1:5162 (", answer["reason"])
+
+    def test_an_owner_is_named_only_for_a_busy_port(self) -> None:
+        other = self.tmp / "other-project"
+        other.mkdir()
+        dashboard_token.write_state(other, 5162, True, "127.0.0.1", role="page")
+        with mock.patch.object(dashboard_token, "_windows", return_value=False):
+            _, answer = self.run_serve(error=OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"))
+        self.assertNotIn("is held by", answer["reason"])
+
     def test_a_busy_port_names_the_flags_and_the_owner_from_the_state_files(self) -> None:
         other = self.tmp / "other-project"
         other.mkdir()

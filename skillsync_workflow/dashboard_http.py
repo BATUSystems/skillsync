@@ -4496,7 +4496,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         owner = dashboard_token.port_owner(failing) if failing else None
         where = f" on {failing_bind}:{failing}" if failing else ""   # which bind failed: an address that is not (any more) the machine's is not a busy port
         taken = error.errno == errno.EADDRINUSE   # only a busy port is "taken by another process"
-        who = f"; port {failing} is held by {owner}" if owner else (f"; port {failing} is taken by another process" if failing and taken else "")
+        who = f"; port {failing} is held by {owner}" if owner and taken else (f"; port {failing} is taken by another process" if failing and taken else "")
         return emit({"status": "BLOCKED", "reason": f"cannot listen{where} ({oserrors.describe(error)}); ports {wanted} must be free{who}. "
                                                     f"Choose another: --read-bind ADDR for another address or --port N (single-port mode)."})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
