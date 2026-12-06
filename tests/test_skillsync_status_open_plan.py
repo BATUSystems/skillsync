@@ -269,8 +269,8 @@ class OpenPlanIsCheap(Fixture):
         link.write_bytes(b'../../somewhere/alpha')
         blob = self.git('hash-object', '-w', '--no-filters', str(link)).stdout.decode().strip()
         self.git('update-index', '--add', '--cacheinfo', f'120000,{blob},.claude/skills/alpha')
-        calls = self.assert_only_the_processes_of_linkage()   # a link that git wrote as a text file: linkage asks git per file
-        self.assertTrue(any('hash-object' in argv for argv in calls), calls)
+        calls = self.assert_only_the_processes_of_linkage()   # a link that git wrote as a text file: linkage has to ask git
+        self.assertTrue(any('ls-files' in argv for argv in calls), calls)   # so the comparison above was not one of two empty lists
 
     def test_specs_frds_claims_runs_and_approvals_are_not_read(self):
         for name in ('_specs', '_frds', '_runs', '_claims', 'read_approvals', 'pre_implement_state', 'plan_record', 'project_status'):
