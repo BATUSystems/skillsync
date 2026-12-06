@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Skill `feature` (spec), PL and EN:** a claim about the current behaviour of the code behind a criterion is confirmed with a counter or a test; a criterion that removes repeated checks is compared with the security section (DASH-C2 retro P1).
 - **Skills `workflow` (release) and `feature` (resources), PL and EN:** after a merge or rebase, compare changelog sections with the source branch; do not install or update skillsync tools and layers on a machine while a test run or measurement is going there.
 - **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).
 

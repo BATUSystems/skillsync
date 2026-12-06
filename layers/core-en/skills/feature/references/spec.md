@@ -97,6 +97,9 @@ Check the effect of the change on older versions and other clients, given in a `
 
 Write a criterion of compatibility with a specific older version only after checking that this pair is supported (minimums and version constraints in the released artifacts, e.g. `core_min` of a layer) and that the expected result can be achieved on it; for an unsupported pair write "not applicable" with the reason. When a new release comes out before the start of the work, check it again before "GO implement".
 
+Confirm a claim about the current behaviour of the code on which a criterion rests (how many times and on which paths something runs) with a counter or a test for every group it concerns, and record the source; name a group without a measurement as unchecked and do not describe its behaviour as a fact.
+Before "GO plan", compare a criterion that limits the number of calls or removes a repeated check with the `Security` section: repetitions that protect a read (a check right before use) stay and are an exception in the criterion.
+
 Leave the headings `Contracts`, `Migration` and `Risks` verbatim, each with its content directly below it (no subheading right underneath):
 `skillsync readiness` ends a section at the nearest heading of any level and matches a substring of the heading, case-insensitively.
 Do not leave the words `TODO` or `TBD` in the spec text, because they block `readiness`.
