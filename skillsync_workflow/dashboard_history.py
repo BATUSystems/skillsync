@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import dashboard
+from . import dashboard, doc_open
 from . import protocol_tokens as tokens
 from . import status as status_core
 from .common import WriteRefused, append_line, cut_whole, redact
@@ -209,13 +209,20 @@ def _change_times(root: Path, paths) -> status_core.PlanChangeTimes:
     return times
 
 
-def _record(path: Path, mark: bytes | None = None):
+def _record(path: Path, mark: bytes | None = None, root: Path | None = None):
     """(sha, status, title, mtime, candidate, restore) pliku planu albo None; z pamięcią podręczną o kluczu list dokumentów strony
     (ścieżka, `dashboard._doc_stamp`, sekrety środowiska `mark`); plik zapisany przed chwilą jest czytany przy każdym wywołaniu.
-    `candidate`: wynik `status.abandon_candidate` (część definicji czytana z treści); `restore`: status po `unarchive` planu `archived`."""
+    `candidate`: wynik `status.abandon_candidate` (część definicji czytana z treści); `restore`: status po `unarchive` planu `archived`.
+    Z `root` plik jest otwierany przez `doc_open` (bez podążania za linkiem; stat i bajty z jednego otwarcia, uchwyt zamykany także przy trafieniu
+    w pamięć podręczną); bez `root` jak dawniej, po ścieżce."""
     read_at = time.time_ns()   # before `stat`: the age of the file for `_kept_stamp`
+    doc = None
     try:
-        info = os.stat(path)
+        if root is None:
+            info = os.stat(path)
+        else:
+            doc = doc_open.open_doc(root, path)
+            info = doc.info
         mark = dashboard._secrets_mark() if mark is None else mark
         key, stamp = str(path), (dashboard._doc_stamp(info), mark)
         hit = _cache.get(key)
@@ -223,9 +230,14 @@ def _record(path: Path, mark: bytes | None = None):
             return hit[1]
         if info.st_size > status_core.MAX_PLAN_BYTES:
             return None
-        raw = path.read_bytes()
+        raw = path.read_bytes() if doc is None else doc.read(status_core.MAX_PLAN_BYTES + 1)
+        if len(raw) > status_core.MAX_PLAN_BYTES:   # it grew while it was read
+            return None
     except OSError:
         return None
+    finally:
+        if doc is not None:
+            doc.close()
     text = raw.decode('utf-8', 'replace')
     state = status_core._status_fields(text, status_core.PLAN_STATUSES)[0]
     found = status_core._TITLE.search(text)
@@ -255,7 +267,7 @@ def _plans_of(tab: TabRoot, now: float, cut: list, mark: bytes):
     for path in paths:
         if path.is_symlink() or path.name.lower() == 'readme.md':
             continue
-        found = _record(path, mark)
+        found = _record(path, mark, tab.root)
         if found is None:
             continue
         sha, state, title, mtime, candidate, restore = found

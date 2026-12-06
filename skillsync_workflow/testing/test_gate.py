@@ -18,6 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .. import doc_open
 from ..plan_phases import parse_test_steps
 from ..protocol_tokens import RUN_LINE
 from . import test_events as events
@@ -117,17 +118,30 @@ def changed_paths(root, first, second, objects, limit=5):
     return names[:limit]
 
 
+def plan_text(root, path):
+    """Text of the plan file `path` of the project, or None (a link, no regular file, over `MAX_PLAN_BYTES`, gone). The file that was opened is the
+    one that is read: no link on the way, no gap after a check. Raw bytes decoded like `read_text(encoding='utf-8', errors='replace')`:
+    universal newlines (CRLF and CR become LF)."""
+    try:
+        with doc_open.open_doc(root, path) as doc:
+            if doc.info.st_size > MAX_PLAN_BYTES:
+                return None
+            data = doc.read(MAX_PLAN_BYTES + 1)
+            if len(data) > MAX_PLAN_BYTES:   # it grew after the stat
+                return None
+            return data.decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
+    except OSError:
+        return None
+
+
 def plan_for_run(root, run_id):
     """`(relative path, text)` of the plan whose `Przebieg:` line names the run, else None."""
     directory = Path(root) / 'docs' / 'plans'
     if directory.is_symlink() or not directory.is_dir():
         return None
     for path in sorted(directory.glob('*.md')):
-        try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLAN_BYTES:
-                continue
-            text = path.read_text(encoding='utf-8', errors='replace')
-        except OSError:
+        text = plan_text(root, path)
+        if text is None:
             continue
         if run_of_plan(text) == run_id:
             return f'docs/plans/{path.name}', text
@@ -304,11 +318,8 @@ def plan_findings(root, only_run=None):
     if directory.is_symlink() or not directory.is_dir():
         return found
     for path in sorted(directory.glob('*.md')):
-        try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLAN_BYTES:
-                continue
-            text = path.read_text(encoding='utf-8', errors='replace')
-        except OSError:
+        text = plan_text(root, path)
+        if text is None:
             continue
         run = run_of_plan(text)
         if not run or (only_run is not None and run != only_run):

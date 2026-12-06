@@ -47,7 +47,7 @@ def _parts(root, target):
     itself (a link on the way is the point), never with `..`."""
     root_real = Path(os.path.realpath(root))
     target = Path(target)
-    if '..' in target.parts or '..' in Path(root).parts:
+    if '..' in target.parts:   # the root is resolved (`realpath` above), so `..` in it is harmless; in the target it is a way out
         raise _refuse(errno.EACCES, 'path with `..`', target)
     for base in (Path(root), root_real):
         try:

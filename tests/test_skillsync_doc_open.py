@@ -136,6 +136,11 @@ class Basics(Tree):
             with self.subTest(target=str(target)), self.assertRaises(OSError):
                 doc_open.open_doc(self.root, target)
 
+    def test_a_root_spelled_with_dots_is_resolved_and_still_reads(self):
+        spelled = self.root / 'docs' / '..'
+        with doc_open.open_doc(spelled, self.plan) as doc:
+            self.assertEqual(doc.read(1000), BODY)
+
     def test_a_path_outside_the_root_is_refused_also_when_the_name_exists_inside_it(self):
         (self.root / 'top.md').write_bytes(b'# INSIDE\n')
         (self.tmp / 'top.md').write_bytes(b'# OUTSIDE\n')

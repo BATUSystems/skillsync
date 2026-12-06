@@ -54,6 +54,7 @@ from . import dashboard_ports as ports
 from . import dashboard_sessions
 from . import dashboard_tests
 from . import dashboard_worktrees
+from . import doc_open
 from . import feedback
 from . import dashboard_token
 from . import i18n
@@ -1409,36 +1410,51 @@ class Board:
         given at all, CP / READY given for the HEAD of the tab). The light counterpart of `status()["waiting"]` for `worktrees[]`: it leaves out the waiting that
         needs the prototype or the questions of an expert, so it may say False where the status says True, never the other way round after a consent."""
         root = self.root
-        plans = engine.list_plans(root)
+        resolve = engine._resolve_for_one_call()   # one `resolve_doc` per document; the files are then opened by `doc_open`, never by the checked path
+        plans = engine.list_plans(root, resolve)
+        chosen, plan_doc, plans, _auto = engine.open_chosen_plan(root, plans, None, resolve)   # a plan that cannot be opened now leaves `plans` (Z8)
         self.history_count = sum(1 for plan in plans if plan.get("status") in ("done", "archived"))   # no extra file is opened for it
-        chosen = engine.choose_plan(plans)
-        specs = engine.list_specs(root)
+        plan_text = None   # read from the handle and closed at once: it does not live through the lists of specs and records
+        if plan_doc is not None:
+            with plan_doc:
+                plan_text = engine.read_masked(root / chosen["path"], engine.HEADER_BYTES, root, plan_doc)
+        specs = engine.list_specs(root, resolve)
         spec_act = engine.choose_spec_act(plans, specs, chosen)
         run_act = engine.choose_run_act(root, plans, specs, chosen) if not spec_act else None
         if spec_act or run_act:
-            chosen = None
+            chosen = plan_text = None
         plan_info, fields = None, {}
         if chosen:
-            text = engine.read_masked(root / chosen["path"], engine.HEADER_BYTES)
+            text = plan_text
             _title, fields = engine.parse_header(text)
             status, status_text = engine.doc_status(text)
             plan_info = {"path": chosen["path"], "status": status, "statusText": status_text}
         spec_rel = spec_act["path"] if spec_act else engine.first_token(fields.get("spec"))
-        spec_path = engine.resolve_doc(root, spec_rel) if spec_rel else None
+        spec_path = resolve(root, spec_rel) if spec_rel else None
         spec, spec_fields = None, {}
         if spec_path:
-            spec_text = engine.read_masked(spec_path, engine.HEADER_BYTES)
-            _title, spec_fields = engine.parse_header(spec_text)
-            status, status_text = engine.doc_status(spec_text)
-            spec = {"path": spec_rel, "status": status, "statusText": status_text}
+            try:
+                with doc_open.open_doc(root, spec_path) as spec_doc:
+                    spec_text = engine.read_masked(spec_path, engine.HEADER_BYTES, root, spec_doc)
+            except OSError:   # gone or no regular file since the check: no spec
+                spec_path = None
+            else:
+                _title, spec_fields = engine.parse_header(spec_text)
+                status, status_text = engine.doc_status(spec_text)
+                spec = {"path": spec_rel, "status": status, "statusText": status_text}
         run_id = (run_act if run_act else engine.spec_run_id(root, spec_rel, spec_fields) if spec_act and spec_path
                   else engine.first_token(fields.get("przebieg")))
         run: dict = {"checkpoints": []}
         directory = engine.run_dir(root, run_id)
         if directory is not None:
             checkpoints = directory / "checkpoints.md"
-            if checkpoints.is_file() and not checkpoints.is_symlink():
-                _start, chronological = engine.parse_checkpoints(engine.read_masked(checkpoints))
+            try:   # a link, a file that is gone, no regular file: no log (the reader refuses them)
+                with doc_open.open_doc(root, checkpoints) as log_doc:
+                    log_text = engine.read_masked(checkpoints, engine.MAX_DOC_BYTES, root, log_doc)
+            except OSError:
+                pass
+            else:
+                _start, chronological = engine.parse_checkpoints(log_text)
                 run["checkpoints"] = list(reversed(chronological))
         items = engine.waiting_items(run, spec, plan_info, None)
         if not items:
@@ -1480,13 +1496,17 @@ class Board:
             path = engine.resolve_milestone_doc(self.root, rel)
         if not path:
             return None
-        size = path.stat().st_size
-        text = engine.read_masked(path)   # the whole document is masked BEFORE it is parsed or rendered: this route is served on the read socket without a login
+        try:   # the file that is opened is the one that is read (no link on the way, no gap after the check); what cannot be opened is no document: 404, never a 500
+            with doc_open.open_doc(self.root, path) as handle:
+                size, mtime = handle.info.st_size, handle.info.st_mtime
+                text = engine.read_masked(path, engine.MAX_DOC_BYTES, self.root, handle)   # the whole document is masked BEFORE it is parsed or rendered: this route is served on the read socket without a login
+        except OSError:
+            return None
         title, _fields = engine.parse_header(text)
         # second layer, like `/api/status`: the whole answer is masked once more (the file name in `path` and in the fallback title is not part of the text)
         status = None if rel == engine.RELEASES_DOC else engine.doc_status(text)[0]   # a `Status:` there belongs to one release, not to the plan
         return redact({"path": rel, "title": title or path.stem, "status": status,
-                       "mtime": engine._iso(engine._mtime(path)), "size": size, "truncated": size > MAX_DOC_BYTES,
+                       "mtime": engine._iso(mtime), "size": size, "truncated": size > MAX_DOC_BYTES,
                        "html": render_markdown(text, rel or "", lang=self.lang())})
 
     # --- consents (in-process, the shared core functions of status.py; no subprocess, no own jsonl writer)

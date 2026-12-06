@@ -1154,11 +1154,8 @@ def _plans_of_run(root, run_id):
         return []
     found = []
     for path in sorted(directory.glob('*.md')):
-        try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_PLAN_BYTES:
-                continue
-            text = path.read_text(encoding='utf-8', errors='replace')
-        except OSError:
+        text = test_gate.plan_text(root, path)   # the same reader as `plan_for_run`
+        if text is None:
             continue
         if test_gate.run_of_plan(text) == run_id:
             found.append(f'docs/plans/{path.name}')
