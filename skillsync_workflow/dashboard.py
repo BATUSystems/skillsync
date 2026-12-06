@@ -1211,7 +1211,12 @@ def _record_file(path):
     from . import runs as _runs  # lazy: the record reader is needed only for a project that has record files
     found = {}
     try:
-        data = _runs._read(path)
+        doc = doc_open.open_doc(path.parent, path)
+    except OSError:
+        return {}   # a link put in the place of the file, or the file is gone: nothing from it, nothing cached
+    stamp = _doc_stamp(doc.info)   # the stamp of the file that is read, not of the one the `lstat` above saw
+    try:
+        data = _runs._read(path, doc=doc)
         for record in [] if 'benchmark' in data else data['checkpoints']:
             moment = _runs._recorded_at(record)
             if moment is None:
@@ -3110,7 +3115,10 @@ def build_metrics(root, run_id, plan=None):
         raise MetricsBlocked(f'{RUNS_DIR}/{run_id}/{CHECKPOINTS_FILE} is a symlink')
     chronological, run_start = [], None
     if checkpoints_path.is_file():
-        run_start, chronological = parse_checkpoints(read_masked(checkpoints_path))
+        try:
+            run_start, chronological = parse_checkpoints(read_masked(checkpoints_path, MAX_DOC_BYTES, root))
+        except OSError as error:   # a file that vanished or was swapped for a link after the check: the named error, not a raw one
+            raise MetricsBlocked(f'{RUNS_DIR}/{run_id}/{CHECKPOINTS_FILE}: {oserrors.describe(error)}') from None
     try:
         store = _runs._store_path(root, run_id)
         data = _runs._read(store) if store.exists() or store.is_symlink() else None

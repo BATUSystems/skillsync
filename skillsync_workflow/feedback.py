@@ -21,7 +21,7 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import delivery, layers
+from . import delivery, doc_open, layers
 from .security import winacl
 from .common import WriteRefused, add_project_arguments, emit, redact
 from .project_context import load_layer_project
@@ -270,15 +270,22 @@ def write_json_atomic(path, data):
             os.unlink(tmp)
 
 
-def read_json_file(path, limit=256 * 1024):
+def read_json_file(path, limit=256 * 1024, base=None):
+    """The JSON of a file of the store; None for no file or a link. The file is opened by `doc_open` below `base` (default: its directory), so a
+    link that is put in its place after the check is refused and the file that was checked is the file that is read."""
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         return None
-    if path.stat().st_size > limit:
-        raise FeedbackError(f'{path.name} is too large')
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError, RecursionError):
+        with doc_open.open_doc(path.parent if base is None else base, path) as doc:
+            if doc.info.st_size > limit:
+                raise FeedbackError(f'{path.name} is too large')
+            raw = doc.read(limit + 1)
+    except OSError:
+        raise FeedbackError(f'{path.name} cannot be read') from None
+    try:
+        return json.loads(raw.decode('utf-8'))
+    except (ValueError, RecursionError):
         raise FeedbackError(f'{path.name} is not valid JSON') from None
 
 

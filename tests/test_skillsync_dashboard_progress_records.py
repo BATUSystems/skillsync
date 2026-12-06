@@ -488,7 +488,13 @@ class PlanChoice(Project):
             listed.append(str(target))
             return real_listdir(target)
 
-        with mock.patch.object(io, 'open', spy_open), mock.patch.object(builtins, 'open', spy_open), \
+        real_os_open = os.open
+
+        def spy_os_open(file, *args, **kwargs):   # the record file is opened by `doc_open` (a name below a directory descriptor, or a path)
+            opened.append(str(file))
+            return real_os_open(file, *args, **kwargs)
+
+        with mock.patch.object(io, 'open', spy_open), mock.patch.object(builtins, 'open', spy_open), mock.patch.object(os, 'open', spy_os_open), \
                 mock.patch.object(os, 'listdir', spy_listdir), mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0):   # files just written
             dashboard.list_plans(self.root)
             # control: the spy sees the reading of a record file

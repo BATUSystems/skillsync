@@ -316,8 +316,8 @@ class Gate(Case):
         target = self.put(f'{kit.RUN}/tests/1.jsonl', attempt)
         target.unlink()
         target.symlink_to(self.out('1.jsonl', attempt))
-        events = tev.read_events(target)
-        self.assertFalse(events, 'a link to a file outside the tree is not a proof')
+        events, offset, _ = tev.read_events(target)
+        self.assertEqual((events, offset), ([], 0), 'a link to a file outside the tree is not a proof')
 
 
 class Worktree(Case):

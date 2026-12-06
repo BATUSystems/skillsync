@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 
+from . import doc_open
 from .common import load_yaml, read_project
 from .boundary import is_link
 from .project_context import load_layer_project
@@ -302,20 +303,37 @@ def _unique_pairs(pairs):
     return dict(pairs)
 
 
-def _read(path):
-    if path.is_symlink():
-        raise ValueError("Run must not be a symlink")
+def _read(path, doc=None, writing=False):
+    """The record file of a run. It is opened by `doc_open` (no link is followed, the file that was checked is the file that is read): a link is
+    a `ValueError`, no file is the empty record. A file that disappears between the check and the open is the empty record for a reader and an
+    `OSError` for a writer (`writing`: `checkpoint` under the lock must not overwrite records it could not read). `doc` is an open handle of the
+    caller (its stat is the stamp of the cache of the page)."""
+    if doc is None:
+        if path.is_symlink():
+            raise ValueError("Run must not be a symlink")
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return {"schema_version": 1, "checkpoints": []}
+        # Przed otwarciem: FIFO lub urządzenie zawiesiłoby odczyt.
+        if not stat.S_ISREG(mode):
+            raise ValueError("Run is not a regular file")
+        try:
+            doc = doc_open.open_doc(path.parent, path)
+        except FileNotFoundError:
+            if writing:
+                raise
+            return {"schema_version": 1, "checkpoints": []}
+        except OSError as error:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Run must not be a symlink or another kind of file") from None
+            raise error
+    with doc:
+        if doc.info.st_size > MAX_METADATA:
+            raise ValueError("Metadata limit exceeded")
+        raw = doc.read(MAX_METADATA + 1)
     try:
-        mode = path.lstat().st_mode
-    except FileNotFoundError:
-        return {"schema_version": 1, "checkpoints": []}
-    # Przed otwarciem: FIFO lub urządzenie zawiesiłoby odczyt.
-    if not stat.S_ISREG(mode):
-        raise ValueError("Run is not a regular file")
-    if path.stat().st_size > MAX_METADATA:
-        raise ValueError("Metadata limit exceeded")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_pairs)
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
     except RecursionError:
         raise ValueError("Run is nested too deeply") from None
     if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("checkpoints"), list):
@@ -558,7 +576,7 @@ def _checkpoint_locked(args):
     root, manifest = read_project(args.path, getattr(args, "manifest", None))
     root = Path(root).resolve()
     path = _store_path(root, args.run_id)
-    data = _read(path)
+    data = _read(path, writing=True)
     if "benchmark" in data:
         raise ValueError("Benchmark file does not accept checkpoints")
     if len(data["checkpoints"]) >= MAX_RECORDS:

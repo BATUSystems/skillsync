@@ -19,6 +19,7 @@ import threading
 import time
 from pathlib import Path
 
+from .. import doc_open
 from ..common import SECRET_FLAG_WORD, cut_whole, decode_text, file_lines, redact
 from ..secret_words import is_path
 from ..fsutil import ensure_dir
@@ -322,11 +323,15 @@ def read_events(path, offset=0):
     (any error of the parser, a recursion included), has a number that is not finite or a value of a kind JSON does not have, or is not an object of this
     version is counted in `skipped`. A write in progress (no line feed yet) is left for the next call."""
     try:
-        with open(path, 'rb') as handle:
-            handle.seek(offset)
-            data = handle.read(MAX_BYTES + MAX_LINE)
+        with doc_open.open_doc(Path(path).parent, path) as doc:   # no link is followed: a file outside the tree is not a proof
+            data = doc.read_at(offset, MAX_BYTES + MAX_LINE)
     except OSError:
         return [], offset, 0
+    return _events_of(data, offset)
+
+
+def _events_of(data, offset):
+    """`read_events` of the bytes that were read from `offset`."""
     end = data.rfind(b'\n') + 1
     if end == 0:
         return [], offset, 0
@@ -467,15 +472,22 @@ def read_attempt(path, previous=None):
     """Read (the rest of) an attempt file into an `AttemptState` (a previous state continues from its offset). The state remembers which file it
     read (device and inode): a file replaced by another one, or shorter than the offset, is read from the start."""
     try:
-        info = os.stat(path)
-        ident = (info.st_dev, info.st_ino, info.st_size)
+        doc = doc_open.open_doc(Path(path).parent, path)
     except OSError:
-        ident = None
-    if previous is not None and (ident is None or previous.ident is None or ident[:2] != previous.ident[:2] or ident[2] < previous.offset):
-        previous = None
-    state = previous or AttemptState(int(Path(path).stem) if Path(path).stem.isdigit() else None)
-    state.ident = ident
-    events, state.offset, skipped = read_events(path, state.offset)
+        doc = None
+    try:
+        info = doc.info if doc is not None else None   # the identity is that of the file that is read, from the same handle
+        ident = (info.st_dev, info.st_ino, info.st_size) if info is not None else None
+        if previous is not None and (ident is None or previous.ident is None or ident[:2] != previous.ident[:2] or ident[2] < previous.offset):
+            previous = None
+        state = previous or AttemptState(int(Path(path).stem) if Path(path).stem.isdigit() else None)
+        state.ident = ident
+        offset = state.offset
+        data = doc.read_at(offset, MAX_BYTES + MAX_LINE) if doc is not None else b''
+    finally:
+        if doc is not None:
+            doc.close()
+    events, state.offset, skipped = _events_of(data, offset) if doc is not None else ([], state.offset, 0)
     state.skipped_lines += skipped
     state.feed(events)
     return state
