@@ -1,11 +1,11 @@
 """K12 and K21 (F4.3): `skillsync milestone tracker [--run]` black box, as a separate process, against an HTTP stub on the loopback.
 Dane zmyślone, żadnego prawdziwego trackera ani prawdziwych poświadczeń.
 
-The built-in drivers require HTTPS and two of them have fixed hosts. The CLI is therefore started through a small runner written to the
-temporary directory: it replaces ONLY the opening of the socket of `http.client` (plain TCP to the stub instead of TLS to the real host),
-notes the scheme, host and timeout the client asked for, and refuses every other connection and name lookup. `urllib`, the redirect
+The built-in drivers require HTTPS and two of them have fixed hosts. The CLI is therefore started through the script
+`tests/tracker_transport.py`: it replaces ONLY the opening of the socket of `http.client` (plain TCP to the stub instead of TLS to the real
+host), notes the scheme, host and timeout the client asked for, and refuses every other connection and name lookup. `urllib`, the redirect
 handling, the headers and the drivers are the production ones. Not covered here: TLS itself and the verification of certificates. A
-Python without the `ssl` module gets a stand-in of `HTTPSConnection` from the runner (it has no HTTPS otherwise).
+Python without the `ssl` module gets a stand-in of `HTTPSConnection` from the script (it has no HTTPS otherwise).
 
 Dowód zdolności do porażki (mutacje na kopii drzewa, wyniki w raporcie F4.3): bez `NoRedirect` czerwienieje `Redirects`; `done_states` z
 domyślnych warstwy albo z manifestu worktree czerwienią `Boundaries`; tekst błędu powtórzony w `_failure` albo brak maskowania poświadczeń
@@ -32,6 +32,7 @@ from skillsync_workflow.project_context import load_layer_project  # noqa: E402
 from layers_helpers import OS_CAN_SYMLINK, LayersCase, commit_file, git  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 import test_skillsync_milestone_check as base  # noqa: E402
+import tracker_transport  # noqa: E402
 
 CLI = ROOT / 'skillsync'
 TIMEOUT = 90   # of every child process
@@ -69,71 +70,6 @@ def basic(pair):
 # every form a credential could be shown in, and a piece of each
 SECRETS = tuple(piece for value in (GH, GH_SECOND, JIRA_BEARER, JIRA_API, AZ, ENV_SECRET, basic(':' + AZ), basic(f'{JIRA_USER}:{JIRA_API}'))
                 for piece in (value, value[:14])) + (JIRA_USER,)
-
-RUNNER = r'''"""Written by the test: the sockets of `http.client` go to the stub on the loopback, every other connection is refused and noted."""
-import http.client
-import json
-import os
-import runpy
-import socket
-import sys
-
-PORT = int(os.environ['STUB_PORT'])
-LOG = os.environ['STUB_CONNECTIONS']
-CAP = float(os.environ.get('STUB_TIMEOUT') or 30)
-LOOPBACK = ('127.0.0.1', '::1', 'localhost')
-_connect, _connect_ex, _lookup = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
-
-
-def note(*row):
-    with open(LOG, 'a', encoding='utf-8') as handle:
-        handle.write(json.dumps(row) + '\n')
-
-
-def check(host):
-    if host not in LOOPBACK:
-        note('refused', str(host), None, None)
-        raise OSError('refused by the test')
-
-
-def connect(sock, address):
-    check(address[0] if isinstance(address, tuple) else address)
-    return _connect(sock, address)
-
-
-def connect_ex(sock, address):
-    check(address[0] if isinstance(address, tuple) else address)
-    return _connect_ex(sock, address)
-
-
-def lookup(host, *args, **kwargs):
-    check(host.decode() if isinstance(host, bytes) else host)
-    return _lookup(host, *args, **kwargs)
-
-
-def to_stub(self):
-    wanted = self.timeout if isinstance(self.timeout, (int, float)) else None
-    note('https' if isinstance(self, http.client.HTTPSConnection) else 'http', self.host, self.port, wanted)
-    self.sock = socket.create_connection(('127.0.0.1', PORT), min(wanted or CAP, CAP))
-
-
-socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = connect, connect_ex, lookup
-if not hasattr(http.client, 'HTTPSConnection'):   # a Python without `ssl`: a stand-in, defined before `urllib.request` is imported
-    class HTTPSConnection(http.client.HTTPConnection):
-        default_port = 443
-
-        def __init__(self, *args, context=None, check_hostname=None, **kwargs):
-            super().__init__(*args, **kwargs)
-
-    http.client.HTTPSConnection = HTTPSConnection
-http.client.HTTPConnection.connect = to_stub
-http.client.HTTPSConnection.connect = to_stub
-cli = sys.argv[1]
-sys.argv = sys.argv[1:]
-sys.path[0] = os.path.dirname(cli)
-runpy.run_path(cli, run_name='__main__')
-'''
-
 
 class Stub(ThreadingHTTPServer):
     """Records every request. `states[id]` is the state of a ticket (any JSON value) or a function `request -> reply`, a reply being a dict
@@ -218,9 +154,6 @@ class Case(LayersCase):
         self.addCleanup(self.stub.server_close)
         self.addCleanup(self.stub.shutdown)
         self.addCleanup(self.stub.release.set)
-        self.runner = self.work / 'runner' / 'tracker_runner.py'
-        self.runner.parent.mkdir()
-        self.runner.write_text(RUNNER, encoding='utf-8')
         self.connections_log = self.work / 'connections.jsonl'
         self.demo = self.work / 'demo'
         self.demo.mkdir()
@@ -267,7 +200,7 @@ class Case(LayersCase):
                      'NO_PROXY': '*', 'PYTHONIOENCODING': 'utf-8', 'DEMO_TOKEN': ENV_SECRET})
         full.update(env or {})
         full = {key: value for key, value in full.items() if value is not None}
-        return subprocess.run([sys.executable, str(self.runner), str(CLI), *args], capture_output=True, text=True, encoding='utf-8',
+        return subprocess.run([sys.executable, tracker_transport.SCRIPT, str(CLI), *args], capture_output=True, text=True, encoding='utf-8',
                               errors='replace', timeout=TIMEOUT, env=full, cwd=str(cwd or self.work))
 
     def tracker(self, *args, env=None, project=None):
