@@ -1,7 +1,7 @@
 ---
 title: "Pomocnik wspólny dla pakietów schodzi do jądra; warstwa poleceń zależna od configu maszyny zostaje w pakiecie, który config zna; mock.patch na starej nazwie nie dotyka kodu z jądra"
 tags: [skillsync, python, imports, packages, refactor, tests, mock, links]
-paths: ['skillsync_workflow/fsutil.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync_kernel_compat.py']
+paths: ['skillsync_workflow/fsutil.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync_layers_merge.py']
 source: "CORE-2900-M2-LAYEREDGE: skillsync_workflow/fsutil.py:133-191 (path_case_key, is_link, clean_path), skillsync_workflow/layers.py:34 (przypisania pod starymi nazwami), skillsync_workflow/security/leakguard.py:25-29 (import z jądra), skillsync_workflow/leakguard_cli.py:58-61 (import leniwy z layers), skillsync_workflow/boundary.py:68 (inna is_link); docs/development.md, „Podmiana starej nazwy nie działa po przeniesieniu”, pozycja 17"
 verified: 2026-12-06
 ---
@@ -27,6 +27,6 @@ a kod, który go używa (np. strażnik wycieków), dalej woła oryginał. Test z
 - `grep -rnE "layers\.(is_link|path_case_key|_clean)|layers\._clean" tests` i `grep -rn "mock.patch" tests | grep "layers"`:
   każdy trafiony patch sprawdź pod kątem nazwy, którą czyta kod.
 - Mutacja: przestaw patch na starą nazwę i uruchom test; ma paść. Jeśli nie pada, patch jest pusty.
-- `python3 scripts/import_graph.py` (kod `0`) i `python3 -m unittest discover -s tests -p 'test_skillsync_kernel_compat.py'`
-  (lista nazw z podmianą, `StalePatches`).
+- `python3 scripts/import_graph.py` (kod `0`). Lista `StalePatches` w `tests/test_skillsync_kernel_compat.py` nie obejmuje nazw
+  z `fsutil`; granicę patcha pokazuje `test_a_patch_of_is_link_reaches_only_the_module_that_looks_the_name_up`.
 - Przed scaleniem dwóch `is_link`: `grep -rn "def is_link" skillsync_workflow` musi pokazywać obie, każda z własnym kontraktem.

@@ -830,8 +830,11 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
 16. **Biegi na maszynach zdalnych** (Windows, macOS): logi kopiowane przyrostowo, sprawdzenie śmierci drzewa procesów po PID-ach przed usunięciem katalogów, jedna pula portów na proces, lista modułów bez aliasów powłoki, start w tle na macOS bez `setsid`: reguły w `library/skills/feature/references/prepush-matrix.md` (sekcja „Biegi na maszynie zdalnej”).
 17. **Podmiana starej nazwy nie działa po przeniesieniu.** Kod czyta nazwę z modułu, który ją definiuje: `project_context.load_layer_project`
     i `project_context.as_layerset`, `locks.FileLock` i `locks.retry_transient`
-    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje), `fsutil.is_link`, `fsutil.path_case_key`, `fsutil.clean_path` (nie `layers`, który trzyma te same obiekty pod starymi nazwami). Podmiana starej nazwy potrafi przejść pusto (zwykłe przypisanie), więc
+    (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy potrafi przejść pusto (zwykłe przypisanie), więc
     `tests/test_skillsync_kernel_compat.py` (`StalePatches`) zamyka listę takich nazw; nowa podmiana musi celować w nazwę, którą czyta kod.
+    `fsutil.is_link`, `fsutil.path_case_key` i `fsutil.clean_path` mają te same obiekty w `layers` pod starymi nazwami: `mock.patch.object(layers, 'is_link', …)`
+    działa na kod `layers`, ale nie dociera do `fsutil.clean_path` ani do `security.leakguard`; granicę pokazuje
+    `test_a_patch_of_is_link_reaches_only_the_module_that_looks_the_name_up` (`tests/test_skillsync_layers_merge.py`), a nie lista `StalePatches`.
 18. **Podmiana globala modułu serwera nie dociera do blokad.** `mock.patch.object(prototype_server, 'time')` nie wpływa na `locks`; podmieniaj
     `locks.time`. Nazwy `_WINDOWS`, `TRANSIENT_RETRY_SECONDS` i `_try_lock_fd` w module `prototype_server` nie istnieją w pakiecie (zob. „Blok generowany blokad”).
 19. **PowerShell 5 (Windows)**: skrypt pomocniczy z polskimi znakami zapisany bez BOM bywa niepoprawnie odczytany przez parser; zapisuj z BOM albo bez polskich znaków. Wyjście natywnej komendy na stderr przy `2>&1` jest pokazywane jako błąd mimo kodu wyjścia 0: oceniaj `$LASTEXITCODE`, nie tekst.

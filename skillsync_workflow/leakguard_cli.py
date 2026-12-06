@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .common import exit_code, redact
 from .security.leakguard import (PATH_CLASS_RULES, SCHEMA, TEXT_LIMIT_BYTES, LeakguardError, _read_yaml, install_hook, leakcheck, patterns_report,
-                                 prepare)
+                                 prepare)   # `_read_yaml`: the reader of the explicit targets file, shared with the guard
+
 
 def _add_inputs(parser):
     parser.add_argument('--target', help='Target id (default: the remote matched against leakguard.targets)')

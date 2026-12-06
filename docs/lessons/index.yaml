@@ -463,7 +463,7 @@ lessons:
   - path: pomocniki-wspolne-dla-pakietow-schodza-do-jadra.md
     title: "Pomocnik wspólny dla pakietów schodzi do jądra; warstwa poleceń zależna od configu maszyny zostaje w pakiecie, który config zna; mock.patch na starej nazwie nie dotyka kodu z jądra"
     tags: [skillsync, python, imports, packages, refactor, tests, mock, links]
-    paths: ['skillsync_workflow/fsutil.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync_kernel_compat.py']
+    paths: ['skillsync_workflow/fsutil.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync_layers_merge.py']
   - path: mapa-ladowan-zysk-i-slepe-plamy.md
     title: "Mapa ładowań testów: zysk tylko dla modułów liściowych, a test pominięty przy nagraniu udaje, że nic nie ładuje"
     tags: [skillsync, tests, merge-modules, smart-test, ci, runtime-map]
