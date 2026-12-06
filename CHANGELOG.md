@@ -29,6 +29,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `git hash-object` would have failed or timed out, the answer now comes from the bytes of the file instead of being "not a link"; the
   file name is matched exactly in the index, not as a git pathspec, so `status` and `route` now also see links written as text whose names
   are outside ASCII.
+- For developers: the tests of the milestone tracker stub (`test_skillsync_milestone_tracker_stub.py`) run the CLI in the test process
+  through the shared tracker transport instead of starting an interpreter for most calls. The smoke tests stay in subprocesses: the secrets class, the
+  planted code, the whole request path, the exit code of the text output, and the FIFO case of the hostile cache. The variable
+  `SKILLSYNC_TEST_CLI_SUBPROCESS=1` sends every call to a subprocess. The product code is unchanged.
 
 ### Fixed
 
