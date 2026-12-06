@@ -210,6 +210,73 @@ test('inset z kilku bokow: bok ponizej progu to FAIL takze wtedy, gdy inny nie m
   assert.deepEqual(view(await only(ring(), [...paint, ...noisy, [22, 22, 2, 16, 0]])), ['FAIL', 'state']);
 });
 
+// ---------- CORE-2900-UIV-PAINT P1/K1/K2: the same box-shadow on the "off" equivalent ----------
+
+// The element "on" at x = 20 and its equivalent "off" (the same tag, aria-selected="false", the same parent) at x = 100; both
+// boxes are 40 x 20. Painters give the shadow of an element at x: the band of the geometry in grey v.
+const PAIR = {
+  'pierscien zewnetrzny': { layer: { spread: 3 }, paint: (x, v) => [[x - 3, 17, 46, 26, v], [x, 20, 40, 20, 255]] },
+  'inset jednostronny': { layer: { inset: true, x: 4 }, paint: (x, v) => [[x, 20, 4, 20, v]] },
+  'cien pod spodem': { layer: { y: 3 }, paint: (x, v) => [[x, 40, 40, 3, v]] },
+};
+const offStates = () => ({ ...noStates(), selected: 'false' });
+const offTab = (over = {}) => base('off', { states: offStates(), box: { x: 100, y: 20, width: 40, height: 20 }, ...over });
+const grey0 = (layerGeometry, over = {}) => shadow({ ...layerGeometry, colour: grey(0), ...over });
+const pairAudit = async (geometry, { on = grey0(geometry.layer), offs = [offTab({ shadow: grey0(geometry.layer) })], paint = [...geometry.paint(20, 0), ...geometry.paint(100, 0)], doc } = {}) => {
+  const run = await audit({ items: [base('on', { shadow: on }), ...offs], paint, ...(doc ? { doc } : {}) });
+  return run.of('on');
+};
+
+for (const [name, geometry] of Object.entries(PAIR)) {
+  test(`K1/K2 ${name}: ten sam cien u odpowiednika off to FAIL z offShadow rownym shadow; bez cienia u odpowiednika PASS`, async () => {
+    const shared = await pairAudit(geometry);
+    assert.deepEqual(view(shared), ['FAIL', 'state']);
+    assert.equal(shared.measured.shadow, 21);
+    assert.ok(Math.abs(shared.measured.offShadow - shared.measured.shadow) <= 0.001, String(shared.measured.offShadow));
+    assert.match(String(shared.note), /off|equivalent|counterpart|sibling/);
+    // kontrola dodatnia: cien tylko u elementu "on" odroznia stan
+    const distinct = await pairAudit(geometry, { offs: [offTab()], paint: geometry.paint(20, 0) });
+    assert.deepEqual(view(distinct), ['PASS', 'state']);
+    assert.equal(distinct.measured.shadow, 21);
+    assert.equal(Object.hasOwn(distinct.measured, 'offShadow'), false);
+  });
+
+  test(`K2 ${name}: odpowiednik z innym kolorem cienia, cieniem niemalowanym albo bez odpowiednika to PASS jak dzis`, async () => {
+    const other = { shadow: grey0(geometry.layer, { colour: grey(89) }) };
+    assert.deepEqual(view(await pairAudit(geometry, { offs: [offTab(other)], paint: [...geometry.paint(20, 0), ...geometry.paint(100, 89)] })), ['PASS', 'state']);
+    const unpainted = await pairAudit(geometry, { paint: geometry.paint(20, 0) });
+    assert.deepEqual(view(unpainted), ['PASS', 'state']);
+    assert.equal(Object.hasOwn(unpainted.measured, 'offShadow'), false);
+    assert.deepEqual(view(await pairAudit(geometry, { offs: [], paint: geometry.paint(20, 0) })), ['PASS', 'state']);
+  });
+
+  test(`K2 ${name}: odpowiednik to ten sam wybor co dla offFill: ukryty, inny rodzic, inny tag albo stan "on" nie liczy sie`, async () => {
+    const same = () => ({ shadow: grey0(geometry.layer) });
+    const notEquivalent = {
+      'ukryty': offTab({ ...same(), hidden: true }),
+      'przezroczysty': offTab({ ...same(), opacity: 0 }),
+      'inny rodzic': offTab({ ...same(), parent: 'p1' }),
+      'inny tag': offTab({ ...same(), tag: 'button' }),
+      'tez "on"': offTab({ ...same(), states: { ...noStates(), selected: 'true' } }),
+    };
+    for (const [label, off] of Object.entries(notEquivalent)) {
+      assert.deepEqual(view(await pairAudit(geometry, { offs: [off] })), ['PASS', 'state'], label);
+    }
+    // the first equivalent decides (as for offFill): one without the shadow comes first
+    const second = offTab({ id: 'off2', ...same(), box: { x: 160, y: 20, width: 40, height: 20 } });
+    const wide = { width: 240, height: 80 };
+    const found = await pairAudit(geometry, { offs: [offTab(), second], paint: [...geometry.paint(20, 0), ...geometry.paint(160, 0)], doc: wide });
+    assert.deepEqual(view(found), ['PASS', 'state'], 'the first equivalent has no shadow');
+  });
+
+  test(`K2 ${name}: pas odpowiednika poza strona to UNVERIFIED media-background, nie PASS`, async () => {
+    // the equivalent at x = 198: part of its band leaves the 200 px page
+    const at = (x) => offTab({ shadow: grey0(geometry.layer), box: { x, y: 20, width: 40, height: 20 } });
+    const f = await pairAudit(geometry, { offs: [at(198)], paint: [...geometry.paint(20, 0), ...geometry.paint(198, 0)] });
+    assert.deepEqual(view(f), ['UNVERIFIED', 'media-background']);
+  });
+}
+
 // ---------- the marker on the direct parent (ul > li > a) ----------
 
 const holderOf = (key, x, over = {}) => ({ key, grand: 'ul', tag: 'li', box: { x, y: 16, width: 52, height: 28 }, borders: Object.fromEntries(['top', 'right', 'bottom', 'left'].map((s) => [s, { width: 0, style: 'none', colour: grey(0) }])), background: CLEAR, image: false, shadow: null, ...over });

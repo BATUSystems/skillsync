@@ -981,6 +981,35 @@ test('e2e K7 box-shadow i znacznik na rodzicu: PASS, FAIL, shape-unknown i state
   assert.deepEqual(nonTextWarnings(r.report), []);
 });
 
+// CORE-2900-UIV-PAINT K1/K2: the same box-shadow on the equivalent in the "off" state; rows of expected-nontext.json "sharedShadow".
+let sharedShadowCache = null;
+const sharedShadowRun = () => { sharedShadowCache ??= audit(NONTEXT.sharedShadow.config); return sharedShadowCache; };
+
+test('e2e K1 cien wspolny z odpowiednikiem off: tylko wiersze sharedShadow, FAIL daje kod 1, bez ostrzezen non-text', { skip: SKIP }, () => {
+  const r = sharedShadowRun();
+  assert.equal(r.code, 1, detail(r));
+  assert.deepEqual([...new Set(all(r.report).map((f) => f.rule))], [NONTEXT_RULE]);
+  assert.deepEqual(all(r.report).map((f) => f.selector).sort(), NONTEXT.sharedShadow.elements.map((e) => `#${e.id}`).sort());
+  assert.deepEqual(nonTextWarnings(r.report), []);
+});
+
+for (const e of NONTEXT.sharedShadow.elements) {
+  test(`e2e K1/K2 #${e.id}: ${e.verdict} ${e.reason ?? e.kind} (${e.why})`, { skip: SKIP }, () => {
+    const r = sharedShadowRun();
+    assert.ok(r.report, detail(r));
+    const found = byRule(r.report, NONTEXT_RULE).filter((f) => f.selector === `#${e.id}`);
+    assert.equal(found.length, 1, `#${e.id}: ${JSON.stringify(found)}`);
+    const [f] = found;
+    assert.deepEqual({ verdict: f.verdict, reason: f.reason ?? null }, { verdict: e.verdict, reason: e.reason ?? null });
+    if (!e.kind) return;
+    assert.equal(f.measured.kind, e.kind);
+    for (const [name, value] of Object.entries(e.measured)) near(f.measured[name], value, NONTEXT.sharedShadow.ratioTolerance, `${e.id} ${name}`);
+    // offShadow only where the equivalent has the same shadow
+    assert.equal(Object.hasOwn(f.measured, 'offShadow'), e.measured.offShadow !== undefined, `${e.id}: ${JSON.stringify(f.measured)}`);
+    if (e.measured.offShadow !== undefined) assert.ok(Math.abs(f.measured.offShadow - f.measured.shadow) <= 0.001);
+  });
+}
+
 // CORE-2800-UI-VERIFY-A11Y K5 (Z5): the layout re-check and the contrast counter; one page per runner call.
 const contrastRows = (page) => page.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]);
 

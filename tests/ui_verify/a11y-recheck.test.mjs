@@ -233,6 +233,63 @@ test('Z5 skrypt strony: nowy tekst w otwartym shadow root jest przesunieciem', a
   assert.equal((await t.page.call({ op: 'recheck' })).shifted, 1);
 });
 
+// ---------- CORE-2900-UIV-PAINT P2/K3/K5: a change of the look between the collection and the re-check ----------
+
+// The look of a text (visibility, effective opacity, colour) is read when the texts are collected and again at the re-check:
+// a difference counts like a moved rectangle, one per element. The page script reads getComputedStyle on the fake nodes, so a
+// test changes `style_` between the two calls (no clock, no animation).
+const LOOKS = {
+  'visibility hidden': ({ ok }) => { ok.style_.visibility = 'hidden'; },
+  'opacity 0.5': ({ ok }) => { ok.style_.opacity = '0.5'; },
+  'opacity 0': ({ ok }) => { ok.style_.opacity = '0'; },
+  'color white': ({ ok }) => { ok.style_.color = 'rgb(255, 255, 255)'; },
+  'color a little': ({ ok }) => { ok.style_.color = 'rgb(0, 0, 2)'; },
+};
+
+test('P2 skrypt strony: zmiana visibility, opacity albo color tekstu miedzy zebraniem a recheck to przesuniecie, jedno na element', async () => {
+  for (const [name, change] of Object.entries(LOOKS)) assert.equal(await shiftedAfter(change), 1, name);
+  assert.equal(await shiftedAfter((t) => { LOOKS['visibility hidden'](t); t.low.style_.color = 'rgb(255, 255, 255)'; }), 2, 'each text counts once');
+});
+
+test('P2 skrypt strony: kontrola dodatnia, geometria dalej liczy sie tym samym licznikiem', async () => {
+  assert.equal(await shiftedAfter(({ ok }) => { ok.box = [0, 2, 40, 10]; }), 1);
+});
+
+test('P2 skrypt strony: ta sama wartosc, zapis o innej postaci i kolor w tolerancji 1 w kanale to nie przesuniecie', async () => {
+  assert.equal(await shiftedAfter(() => {}), 0);
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.opacity = '1.0'; }), 0, 'the same opacity written differently');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.visibility = 'visible'; }), 0);
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.color = 'rgb(0, 0, 1)'; }), 0, 'within one level per channel');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.color = 'rgb(1, 1, 1)'; }), 0, 'within one level per channel');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.color = 'rgb(0, 0, 0)'; }), 0);
+});
+
+test('P2 skrypt strony: przezroczystosc przodka zmienia efektywna opacity tekstu', async () => {
+  const nested = () => {
+    const text = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+    const wrap = h('div', { id: 'wrap', box: [0, 0, 40, 10] }, text);
+    return { ok: text, wrap, page: dom(wrap) };
+  };
+  assert.equal(await shiftedAfter(() => {}, nested), 0);
+  assert.equal(await shiftedAfter(({ wrap }) => { wrap.style_.opacity = '0.5'; }, nested), 1, 'the effective opacity of the text changed');
+  assert.equal(await shiftedAfter(({ wrap }) => { wrap.style_.opacity = '0'; }, nested), 1);
+});
+
+test('K5 skrypt strony: tekst EXEMPT not-rendered przy zebraniu, a narysowany przy recheck, to przesuniecie; ukryty dalej, to nie', async () => {
+  const hiddenBy = (style) => () => {
+    const ok = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+    const vh = h('p', { id: 'vh', box: [0, 20, 40, 10], style }, 'not painted at the collection');
+    return { ok, vh, page: dom(ok, vh) };
+  };
+  for (const [name, style, show] of [
+    ['visibility', { visibility: 'hidden' }, (t) => { t.vh.style_.visibility = 'visible'; }],
+    ['opacity', { opacity: '0' }, (t) => { t.vh.style_.opacity = '1'; }],
+  ]) {
+    assert.equal(await shiftedAfter(() => {}, hiddenBy(style)), 0, `${name}: still hidden`);
+    assert.equal(await shiftedAfter(show, hiddenBy(style)), 1, `${name}: drawn at the re-check`);
+  }
+});
+
 // ---------- the runner ----------
 
 const FakePNG = { sync: { read: (buf) => { const { w, h: height, fill } = JSON.parse(buf.toString()); return { width: w, height, data: new Uint8Array(w * height * 4).fill(fill) }; } } };
@@ -384,4 +441,64 @@ test('raport: licznik przepisany do pages[].contrast, nie do summary; wyjatki i 
   assert.equal(md.match(/- page /g).length, 1);
   const clean = renderMarkdown(buildReport({ pages: [{ id: 'p', url: 'x', assertion: 'PASS', checks: ['contrast'], contrast: { drawn: 1, measured: 1, unverified: {} }, findings: [] }] }));
   assert.match(clean, /- page p: drawn text elements 1, measured 1, unverified 0\n/);
+});
+
+// ---------- K3: the four variants of the measurement (geo, vis, opa, col), the change injected between the phases ----------
+
+// A text that passes on its own (#767676 on white is 4.54:1 is what the real fixture has; here the fake page gives the verdict from
+// the pixels of the fake screenshot, white), changed by `shot` at the screenshot: after the collection, before the re-check.
+const VARIANTS = {
+  geo: (t) => { t.ok.box = [0, 2, 40, 10]; },
+  vis: (t) => { t.ok.style_.visibility = 'hidden'; },
+  opa: (t) => { t.ok.style_.opacity = '0'; },
+  col: (t) => { t.ok.style_.color = 'rgb(255, 255, 255)'; },
+};
+
+test('K3 runner: bez zmiany miedzy zebraniem a recheck zwykle werdykty (kontrola)', async () => {
+  const still = await run({ real: mixed().page });
+  assert.deepEqual(still.rows, [['#ok', 'PASS', null], ['#low', 'FAIL', null], ['#gone', 'EXEMPT', 'not-rendered']]);
+  assert.deepEqual(still.codes, []);
+});
+
+for (const [name, change] of Object.entries(VARIANTS)) {
+  test(`K3 runner ${name}${name === 'geo' ? ' (kontrola dodatnia)' : ''}: zmiana miedzy zebraniem a recheck to UNVERIFIED layout-shift, nigdy PASS, FAIL ani EXEMPT tekstu`, async () => {
+    const t = mixed();
+    const r = await run({ real: t.page, shot: () => change(t) });
+    assert.deepEqual(r.rows, [['#gone', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']]);
+    assert.deepEqual(r.counter, { drawn: 2, measured: 0, unverified: { 'layout-shift': 2 } });
+    assert.deepEqual(r.codes, ['layout-shift', 'contrast-nothing-measured']);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3]);
+  });
+}
+
+test('K3 runner: zmiana przed zebraniem (obie fazy widza to samo) daje zwykly werdykt, bez layout-shift', async () => {
+  for (const [name, change] of Object.entries(VARIANTS)) {
+    const t = mixed();
+    change(t);
+    const r = await run({ real: t.page });
+    assert.ok(!r.codes.includes('layout-shift'), `${name}: ${JSON.stringify(r.rows)}`);
+    assert.ok(!r.rows.some(([, , reason]) => reason === 'layout-shift'), name);
+  }
+});
+
+test('K5 runner: tekst EXEMPT not-rendered przy zebraniu i narysowany przy zrzucie to layout-shift, nie EXEMPT', async () => {
+  const make = (style) => {
+    const ok = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+    const vh = h('p', { id: 'vh', box: [0, 20, 40, 10], style }, 'hidden at the collection');
+    return { ok, vh, page: dom(ok, vh) };
+  };
+  for (const [name, style, show] of [
+    ['visibility', { visibility: 'hidden' }, (t) => { t.vh.style_.visibility = 'visible'; }],
+    ['opacity', { opacity: '0' }, (t) => { t.vh.style_.opacity = '1'; }],
+  ]) {
+    const quiet = make(style);
+    const before = await run({ real: quiet.page });
+    assert.ok(before.rows.some(([sel, verdict, reason]) => sel === '#vh' && verdict === 'EXEMPT' && reason === 'not-rendered'), `${name}: ${JSON.stringify(before.rows)}`);
+    assert.ok(!before.codes.includes('layout-shift'), name);
+    const t = make(style);
+    const r = await run({ real: t.page, shot: () => show(t) });
+    assert.ok(r.rows.some(([sel, verdict, reason]) => sel === null && verdict === 'UNVERIFIED' && reason === 'layout-shift'), `${name}: ${JSON.stringify(r.rows)}`);
+    assert.ok(!r.rows.some(([sel, verdict]) => sel === '#ok' && verdict === 'PASS'), `${name}: no PASS from the inconsistent phases`);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
+  }
 });

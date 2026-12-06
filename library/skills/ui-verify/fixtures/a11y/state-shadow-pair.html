@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>a11y state shadow: the same box-shadow on the equivalent</title>
+<style>
+html,body{margin:0;background:#fff;color:#000;font:14px/20px sans-serif}
+body{padding:0 20px}
+/* Pairs of tabs under one tablist: "on" (aria-selected=true) and its equivalent "off". #595959 on white is 7:1. */
+.tab{appearance:none;display:block;width:120px;height:28px;margin:14px 0;padding:0;border:0;border-radius:0;background:#fff;color:#000;font:inherit}
+[role=tablist]{margin:26px 0}
+/* shared: the equivalent has the same shadow, so the shadow does not tell the state; distinct: only "on" has it */
+#ring-shared-on{box-shadow:0 0 0 3px #595959}
+#ring-shared-off{box-shadow:0 0 0 3px #595959}
+#ring-distinct-on{box-shadow:0 0 0 3px #595959}
+#inset-shared-on{box-shadow:inset 4px 0 0 #595959}
+#inset-shared-off{box-shadow:inset 4px 0 0 #595959}
+#inset-distinct-on{box-shadow:inset 4px 0 0 #595959}
+#under-shared-on{box-shadow:0 3px 0 0 #595959}
+#under-shared-off{box-shadow:0 3px 0 0 #595959}
+#under-distinct-on{box-shadow:0 3px 0 0 #595959}
+#colour-differs-on{box-shadow:0 0 0 3px #595959}
+#colour-differs-off{box-shadow:0 0 0 3px #000}
+#alone-on{box-shadow:0 0 0 3px #595959}
+</style></head><body>
+<main>
+<div role="tablist" aria-label="ring-shared">
+<button class="tab" id="ring-shared-on" type="button" role="tab" aria-selected="true">ring-shared on</button>
+<button class="tab" id="ring-shared-off" type="button" role="tab" aria-selected="false">ring-shared off</button></div>
+<div role="tablist" aria-label="ring-distinct">
+<button class="tab" id="ring-distinct-on" type="button" role="tab" aria-selected="true">ring-distinct on</button>
+<button class="tab" id="ring-distinct-off" type="button" role="tab" aria-selected="false">ring-distinct off</button></div>
+<div role="tablist" aria-label="inset-shared">
+<button class="tab" id="inset-shared-on" type="button" role="tab" aria-selected="true">inset-shared on</button>
+<button class="tab" id="inset-shared-off" type="button" role="tab" aria-selected="false">inset-shared off</button></div>
+<div role="tablist" aria-label="inset-distinct">
+<button class="tab" id="inset-distinct-on" type="button" role="tab" aria-selected="true">inset-distinct on</button>
+<button class="tab" id="inset-distinct-off" type="button" role="tab" aria-selected="false">inset-distinct off</button></div>
+<div role="tablist" aria-label="under-shared">
+<button class="tab" id="under-shared-on" type="button" role="tab" aria-selected="true">under-shared on</button>
+<button class="tab" id="under-shared-off" type="button" role="tab" aria-selected="false">under-shared off</button></div>
+<div role="tablist" aria-label="under-distinct">
+<button class="tab" id="under-distinct-on" type="button" role="tab" aria-selected="true">under-distinct on</button>
+<button class="tab" id="under-distinct-off" type="button" role="tab" aria-selected="false">under-distinct off</button></div>
+<div role="tablist" aria-label="colour-differs">
+<button class="tab" id="colour-differs-on" type="button" role="tab" aria-selected="true">colour-differs on</button>
+<button class="tab" id="colour-differs-off" type="button" role="tab" aria-selected="false">colour-differs off</button></div>
+<div role="tablist" aria-label="alone">
+<button class="tab" id="alone-on" type="button" role="tab" aria-selected="true">alone on</button></div>
+</main>
+</body></html>

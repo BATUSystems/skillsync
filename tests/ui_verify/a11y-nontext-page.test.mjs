@@ -524,6 +524,62 @@ test('P7 recheck dla non-text: przesuniety, zmieniony lub usuniety kandydat; rec
   assert.deepEqual(await call({ op: 'recheck' }), { height: 300, shifted: 0 });
 });
 
+// CORE-2900-UIV-PAINT P2/K3: the look of a candidate (visibility, effective opacity, fill colour, box-shadow) is read when the
+// candidates are collected and again at the re-check; a difference counts like a moved box, one per candidate.
+const fieldsOf = () => ['a', 'b', 'c'].map((id, i) => {
+  const f = h('input', { attrs: { id }, type: 'text', rect: [10, 10 + 30 * i, 40, 20], style: { backgroundColor: 'rgb(255, 255, 255)', boxShadow: 'rgb(89, 89, 89) 0px 0px 0px 3px' } });
+  f.isConnected = true;
+  return f;
+});
+const nonTextShiftAfter = async (change, { make = fieldsOf, children = null } = {}) => {
+  const fields = make();
+  const { call } = await runOp(children ? children(fields) : fields);
+  assert.equal((await call({ op: 'recheck', set: 'nonText' })).shifted, 0, 'nothing changed yet');
+  change(fields);
+  return (await call({ op: 'recheck', set: 'nonText' })).shifted;
+};
+
+test('P2 recheck dla non-text: zmiana visibility, opacity, koloru wypelnienia albo cienia to przesuniecie, jedno na kandydata', async () => {
+  const changes = {
+    'visibility hidden': ([a]) => { a.style_.visibility = 'hidden'; },
+    'opacity 0.5': ([a]) => { a.style_.opacity = '0.5'; },
+    'opacity 0': ([a]) => { a.style_.opacity = '0'; },
+    'fill colour': ([a]) => { a.style_.backgroundColor = 'rgb(200, 0, 0)'; },
+    'shadow colour': ([a]) => { a.style_.boxShadow = 'rgb(0, 0, 0) 0px 0px 0px 3px'; },
+    'shadow removed': ([a]) => { a.style_.boxShadow = 'none'; },
+    'shadow geometry': ([a]) => { a.style_.boxShadow = 'rgb(89, 89, 89) 0px 0px 0px 5px'; },
+  };
+  for (const [name, change] of Object.entries(changes)) assert.equal(await nonTextShiftAfter(change), 1, name);
+  assert.equal(await nonTextShiftAfter(([a, b]) => { a.style_.opacity = '0.5'; b.style_.backgroundColor = 'rgb(200, 0, 0)'; }), 2, 'each candidate counts once');
+});
+
+test('P2 recheck dla non-text: ta sama wartosc, zapis o innej postaci i kolor w tolerancji 1 w kanale to nie przesuniecie', async () => {
+  const same = {
+    'nothing': () => {},
+    'opacity 1.0': ([a]) => { a.style_.opacity = '1.0'; },
+    'fill within 1': ([a]) => { a.style_.backgroundColor = 'rgb(254, 255, 254)'; },
+  };
+  for (const [name, change] of Object.entries(same)) assert.equal(await nonTextShiftAfter(change), 0, name);
+});
+
+test('P2 recheck dla non-text: kandydat ukryty przy zebraniu i pokazany przy recheck to przesuniecie; ukryty dalej, to nie', async () => {
+  const hidden = () => {
+    const fields = fieldsOf();
+    fields[0].style_.visibility = 'hidden';
+    return fields;
+  };
+  assert.equal(await nonTextShiftAfter(() => {}, { make: hidden }), 0);
+  assert.equal(await nonTextShiftAfter(([a]) => { a.style_.visibility = 'visible'; }, { make: hidden }), 1);
+  const faded = () => { const fields = fieldsOf(); fields[0].style_.opacity = '0'; return fields; };
+  assert.equal(await nonTextShiftAfter(([a]) => { a.style_.opacity = '1'; }, { make: faded }), 1);
+});
+
+test('P2 recheck dla non-text: przezroczystosc przodka zmienia efektywna opacity kandydata', async () => {
+  const wrapped = (fields) => [h('div', { rect: [0, 0, 100, 100] }, ...fields)];
+  assert.equal(await nonTextShiftAfter(([a]) => { a.parentElement.style_.opacity = '0.5'; }, { children: wrapped }), 3, 'all three candidates are inside');
+  assert.equal(await nonTextShiftAfter(() => {}, { children: wrapped }), 0);
+});
+
 // ---------- runner ----------
 
 // The fake screenshot is white with the painted rectangles [x, y, w, h, grey] of the document; clips are honoured.

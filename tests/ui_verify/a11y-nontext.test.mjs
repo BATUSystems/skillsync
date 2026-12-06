@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  componentContrast, componentRegions, iconContrast, iconRegions, regionPoints, settleNonText, stateContrast,
+  candidateFindings, componentContrast, componentRegions, iconContrast, iconRegions, regionPoints, settleNonText, stateContrast,
   truncatedFinding, visibleBorderWidths, MIN_REGION_PIXELS,
 } from '../../library/skills/ui-verify/scripts/lib/a11y-nontext.mjs';
 import { contrastRatio, measureSample, resolveThresholds, worstRatio } from '../../library/skills/ui-verify/scripts/lib/a11y-contrast.mjs';
@@ -379,4 +379,106 @@ test('regionPoints: filtering the exclusions does not change the result (equival
     excluded += got.excluded;
   }
   assert.ok(excluded > 100, 'the exclusions were exercised');
+});
+
+// ---------- CORE-2900-UIV-PAINT P1/K1/K2: a box-shadow that the "off" equivalent has too does not tell the state ----------
+
+const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+const noSide = () => ({ width: 0, style: 'none' });
+// A tab in the "on" state: no border, white fill, one box-shadow layer; judged by candidateFindings (pure logic).
+const shadowTab = (layer) => ({
+  selector: '#on', tag: 'div', type: '', role: 'tab', states: { selected: 'true', pressed: null, checked: null, expanded: null, current: null },
+  hidden: false, opacity: 1, inactive: false, ariaHidden: false, interactive: true, alt: null, named: false, visibleText: true, graphicContent: false,
+  control: null, userAgent: false, appearance: 'auto', pseudoControl: false, graphic: null, focused: false,
+  box: { x: 20, y: 20, width: 60, height: 30 }, borders: { top: noSide(), right: noSide(), bottom: noSide(), left: noSide() }, borderRadius: 0,
+  flags: { filter: false, group: false, media: false, hit: null }, holder: null,
+  shadow: { scaled: false, layers: [{ inset: false, x: 0, y: 0, blur: 0, spread: 0, colour: BLACK, ...layer }] },
+});
+// The three geometries of K2. The inset stripe has strips beside it, the outer shadows have the surroundings beyond their reach.
+const GEOMETRIES = {
+  'pierscien zewnetrzny': { layer: { spread: 3 }, around: (v) => ({ near: flat(40, v) }) },
+  'inset jednostronny': { layer: { inset: true, x: 4 }, around: (v) => ({ beside: [flat(40, v)] }) },
+  'cien pod spodem': { layer: { y: 3 }, around: (v) => ({ near: flat(40, v) }) },
+};
+// state: the samples of the element; off: the optional samples of its "off" equivalent (undefined: none)
+const shadowSamples = (geometry, { band = 0, around = WHITE, off } = {}) => ({
+  component: { band: null, fill: flat(40, WHITE), ring: flat(40, WHITE) },
+  state: { ring: flat(40, WHITE), band: flat(40, band), ...geometry.around(around), ...(off ? { off } : {}) },
+});
+const offOf = (geometry, { colour = BLACK, band = 0, around = WHITE, ...rest } = {}) => ({ colour, band: flat(40, band), ...geometry.around(around), ...rest });
+const stateOf = (geometry, samples) => candidateFindings(shadowTab(geometry.layer), samples).filter((f) => f.measured?.kind === 'state' || f.reason);
+
+for (const [name, geometry] of Object.entries(GEOMETRIES)) {
+  test(`K1/K2 ${name}: ten sam cien u odpowiednika off to FAIL z measured.offShadow, nie PASS`, () => {
+    // kontrola dodatnia: bez odpowiednika (albo odpowiednik bez cienia, czyli brak `off`) cien odroznia stan
+    const alone = stateOf(geometry, shadowSamples(geometry));
+    assert.deepEqual(alone.map((f) => [f.verdict, f.measured.kind, f.measured.shadow]), [['PASS', 'state', 21]]);
+    assert.equal(Object.hasOwn(alone[0].measured, 'offShadow'), false);
+    const [f, ...more] = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry) }));
+    assert.equal(more.length, 0);
+    assert.deepEqual([f.rule, f.verdict, f.measured.kind, f.selector], ['non-text-contrast', 'FAIL', 'state', '#on']);
+    assert.equal(f.measured.shadow, 21);
+    assert.ok(Math.abs(f.measured.offShadow - f.measured.shadow) <= 0.001, String(f.measured.offShadow));
+    assert.equal(f.required, 3);
+    // the note says that the equivalent has the shadow too
+    assert.match(f.note, /shadow/);
+    assert.match(f.note, /off|equivalent|counterpart|sibling/);
+  });
+
+  test(`K1/K2 ${name}: offShadow to kontrast pasa odpowiednika wobec jego otoczenia, nie kopia wartosci wlasnej`, () => {
+    // the equivalent sits on a grey page: black on #808080 is 5.3:1, still above 3
+    const grey128 = contrastRatio({ r: 0, g: 0, b: 0 }, { r: 128, g: 128, b: 128 });
+    const f = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry, { around: 128 }) }))[0];
+    assert.deepEqual([f.verdict, f.measured.kind, f.measured.shadow], ['FAIL', 'state', 21]);
+    assert.ok(Math.abs(f.measured.offShadow - Math.round(grey128 * 1000) / 1000) <= 0.001, `${f.measured.offShadow} vs ${grey128}`);
+  });
+
+  test(`K2 ${name}: odpowiednik, ktorego cien nie dosiega progu, nie odbiera PASS`, () => {
+    // black band on #181818 is below 3:1: the shadow of the equivalent can not tell its state either
+    const f = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry, { around: 24 }) }));
+    assert.deepEqual(f.map((x) => [x.verdict, x.measured.kind]), [['PASS', 'state']]);
+    assert.equal(Object.hasOwn(f[0].measured, 'offShadow'), false);
+  });
+
+  test(`K2 ${name}: inny kolor cienia odpowiednika, cien niemalowany jak w stylu albo brak odpowiednika to PASS jak dzis`, () => {
+    const colours = { 'inny kolor': { r: 89, g: 89, b: 89, a: 1 }, 'inna alfa': { r: 0, g: 0, b: 0, a: 0.99 } };
+    for (const [label, colour] of Object.entries(colours)) {
+      const f = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry, { colour, band: label === 'inny kolor' ? 89 : 0 }) }));
+      assert.deepEqual(f.map((x) => [x.verdict, x.measured.kind]), [['PASS', 'state']], label);
+      assert.equal(Object.hasOwn(f[0].measured, 'offShadow'), false, label);
+    }
+    // the colour of the equivalent is as computed (black) but its band is not painted so: the style does not show
+    const unpainted = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry, { band: 255 }) }));
+    assert.deepEqual(unpainted.map((x) => [x.verdict, x.measured.kind]), [['PASS', 'state']]);
+    assert.equal(Object.hasOwn(unpainted[0].measured, 'offShadow'), false);
+    // no equivalent at all
+    for (const off of [undefined, null]) assert.deepEqual(stateOf(geometry, shadowSamples(geometry, { off })).map((x) => x.verdict), ['PASS']);
+  });
+
+  test(`K2 ${name}: nieczytelna probka odpowiednika albo pas bez koloru dominujacego to UNVERIFIED media-background`, () => {
+    const empty = { pixels: [], total: 0, excluded: 0, outside: 0 };
+    const clipped = { pixels: [], total: 40, excluded: 0, outside: 40 };
+    const noisy = { pixels: Array.from({ length: 40 }, (_, i) => grey(i * 6)), total: 40, excluded: 0, outside: 0 };
+    const unreadable = { 'brak probek': { band: empty }, 'poza strona': { band: clipped }, 'bez dominanty': { band: noisy } };
+    for (const [label, over] of Object.entries(unreadable)) {
+      const f = stateOf(geometry, shadowSamples(geometry, { off: { ...offOf(geometry), ...over } }));
+      assert.deepEqual(f.map((x) => [x.verdict, x.reason]), [['UNVERIFIED', 'media-background']], label);
+      assert.equal(f[0].measured, undefined, label);
+    }
+  });
+}
+
+test('K2 cien odpowiednika: nieczytelne otoczenie odpowiednika (pierscien bez probek) to UNVERIFIED media-background', () => {
+  const geometry = GEOMETRIES['pierscien zewnetrzny'];
+  const f = stateOf(geometry, shadowSamples(geometry, { off: { colour: BLACK, band: flat(40, 0), near: { pixels: [], total: 0, excluded: 0, outside: 0 } } }));
+  assert.deepEqual(f.map((x) => [x.verdict, x.reason]), [['UNVERIFIED', 'media-background']]);
+});
+
+test('K2 wlasny cien ponizej progu zostaje FAIL bez offShadow, takze gdy odpowiednik ma ten sam cien', () => {
+  const geometry = GEOMETRIES['pierscien zewnetrzny'];
+  const pale = { r: 221, g: 221, b: 221, a: 1 };
+  const shadowed = candidateFindings({ ...shadowTab(geometry.layer), shadow: { scaled: false, layers: [{ inset: false, x: 0, y: 0, blur: 0, spread: 3, colour: pale }] } },
+    shadowSamples(geometry, { band: 221, off: offOf(geometry, { colour: pale, band: 221 }) }));
+  assert.deepEqual(shadowed.map((x) => [x.verdict, x.measured.kind]), [['FAIL', 'state']]);
+  assert.equal(Object.hasOwn(shadowed[0].measured, 'offShadow'), false);
 });

@@ -8,7 +8,7 @@ import { decodePng, ImageLimitError, makePixelmatchFlagger } from './runtime.mjs
 import { LIMITS, capSelector, cleanText, reportSelector } from './a11y-schema.mjs';
 import { measureSample } from './a11y-contrast.mjs';
 import { evaluateTargets } from './a11y-target.mjs';
-import { classifyCandidate, componentRegions, nonTextFindings, parentMarkers, regionPoints, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
+import { boxShadowShape, classifyCandidate, componentRegions, nonTextFindings, parentMarkers, regionPoints, shadowRegions, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
 import { classifyFocusRules, classifyKeyboard, classifyMouse, focusGeometry, focusRuleModes } from './a11y-focus.mjs';
 import { focusMetrics } from './a11y-focus-contrast.mjs';
 import { analyzeTab, sequenceEnd } from './a11y-tab.mjs';
@@ -407,6 +407,19 @@ export async function pageScript(args) {
     const w = walkUp(el, getComputedStyle(el));
     return !w.hidden && w.opacity > 0 && !(kind === 'text' && ownTextClosed(el));
   };
+  // How an element looks, for the re-check: a change between collecting and re-checking means the pixels may not match.
+  // Colours differ at more than 1 per channel, opacity numerically; text keeps its fill, non-text its background and shadow.
+  const lookOf = (el, kind) => {
+    const cs = getComputedStyle(el);
+    const w = walkUp(el, cs);
+    const base = { vis: cs.visibility, hidden: w.hidden, op: w.opacity };
+    if (kind === 'nonText') return { ...base, bg: toRgba(cs.backgroundColor), shadow: String(cs.boxShadow) };
+    const textCs = kind === 'placeholder' ? getComputedStyle(el, '::placeholder') : cs;
+    return { ...base, fill: toRgba(textCs.getPropertyValue('-webkit-text-fill-color') || textCs.color) };
+  };
+  const sameColour = (a, b) => (a === null || b === null ? a === b : ['r', 'g', 'b', 'a'].every((k) => Math.abs(a[k] - b[k]) <= (k === 'a' ? 0.01 : 1)));
+  const looksAlike = (a, b) => a.vis === b.vis && a.hidden === b.hidden && Math.abs(a.op - b.op) <= 0.0001
+    && ('shadow' in a ? a.shadow === b.shadow && sameColour(a.bg, b.bg) : sameColour(a.fill, b.fill));
   const collectContrast = (limit) => {
     const list = textElements();
     // all of them, also past the limit: only what was not there at all is new at the re-check
@@ -414,7 +427,7 @@ export async function pageScript(args) {
     const items = list.slice(0, limit).map((x) => contrastItem(x.el, x.kind));
     hitPass(items);
     // for the re-check: the sampled rectangles and how many there were before the cut
-    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rects: it.rects, count: it.rectCount }));
+    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rects: it.rects, count: it.rectCount, look: lookOf(it.el, it.kind) }));
     return { truncated: list.length > limit, items: items.map(({ el, rectCount, ...rest }) => rest) };
   };
 
@@ -916,7 +929,7 @@ export async function pageScript(args) {
       return { ...item, graphicContent: item.graphicContent && judged.has(el), within, parent: parent ? keyOf(parent) : '' };
     });
     jump(0, 0);
-    store.nonText = taken.map((el) => ({ el, box: boxOf(el) }));
+    store.nonText = taken.map((el) => ({ el, box: boxOf(el), look: lookOf(el, 'nonText') }));
     return { truncated: list.length > taken.length, items };
   };
 
@@ -1129,7 +1142,7 @@ export async function pageScript(args) {
       if (args.set === 'nonText') {
         for (const it of store.nonText || []) {
           const now = it.el.isConnected ? boxOf(it.el) : null;
-          if (!now || ['x', 'y', 'width', 'height'].some((k) => Math.abs(now[k] - it.box[k]) > 0.01)) shifted += 1;
+          if (!now || ['x', 'y', 'width', 'height'].some((k) => Math.abs(now[k] - it.box[k]) > 0.01) || !looksAlike(it.look, lookOf(it.el, 'nonText'))) shifted += 1;
         }
         const el = document.documentElement;
         const body = document.body;
@@ -1139,7 +1152,8 @@ export async function pageScript(args) {
         // a node that left the document has no rectangle
         const rs = !it.el.isConnected ? [] : textBoxes(it.el, it.kind);
         // Their number and every sampled one (docRects cuts both lists alike). Not painted then and not now: no shift.
-        if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))) shifted += 1;
+        if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))
+          || (it.el.isConnected && !looksAlike(it.look, lookOf(it.el, it.kind)))) shifted += 1;
       }
       // a drawn text that was not there when the texts were collected appeared in between
       if (store.contrastSeen) for (const { el, kind } of textElements()) if (!store.contrastSeen.has(el) && textDrawn(el, kind)) shifted += 1;
@@ -1741,6 +1755,16 @@ function nonTextSamples(items, candidates, i, regions, shots, bounds) {
       };
     });
     out.state = { ring: sample(state.ring), band: sample(state.band), near: sample(state.ring ?? regions.component.ring), beside: strips(state.beside), markers };
+    // the same band of the "off" counterpart, when it has a shadow of the same kind: only then can it be the same shadow
+    const twin = state.kind === 'band' ? offSibling(items, i) : null;
+    const twinShape = twin && isRecord(twin.shadow) ? boxShadowShape(twin.shadow, twin.box, twin.borders) : null;
+    if (twinShape && twinShape.kind === 'band') {
+      const at = items.indexOf(twin);
+      const mine = otherRects(items, at);
+      const there = shadowRegions(twinShape, twin.box);
+      const ringed = there.ring ?? componentRegions({ box: twin.box, borderWidths: visibleBorderWidths(twin.borders) }).ring;
+      out.state.off = { colour: twinShape.colour, band: sample(there.band, mine), ...(there.beside ? { beside: strips(there.beside, mine) } : { near: sample(ringed, mine) }) };
+    }
   }
   return out;
 }

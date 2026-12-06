@@ -49,5 +49,38 @@
     { "id": "label-check", "verdict": "UNVERIFIED", "reason": "pseudo-element-control", "why": "hidden checkbox with a visible label" },
     { "id": "orphan-check", "verdict": "EXEMPT", "reason": "not-rendered", "why": "hidden checkbox without a visible label or a sibling that draws it" },
     { "id": "field-focus", "verdict": "UNVERIFIED", "reason": "shape-unknown", "why": "the field has the focus (autofocus), so its indicator may be in the sample" }
-  ]
+  ],
+  "sharedShadow": {
+    "about": "CORE-2900-UIV-PAINT (K1, K2): state-shadow-pair.html, config state-shadow-pair.config.json. A box-shadow of a selected tab that its equivalent in the off state (same tag, same parent, aria-selected=false) has too does not tell the state: FAIL with measured.offShadow, the contrast of the equivalent's band. Read by the tests, not by --expect.",
+    "page": "state-shadow-pair",
+    "config": "state-shadow-pair.config.json",
+    "required": 3,
+    "ratioTolerance": 0.05,
+    "formulas": { "ratio": "same WCAG relative luminance as above; #595959 on #fff is 7.005, #000 on #fff 21", "shadow": "the dominant colour of the shadow band against the surroundings beyond its reach (outer) or the strip beside it (inset)" },
+    "elements": [
+    { "id": "ring-shared-on", "verdict": "FAIL", "kind": "state", "measured": {"fill": 1, "shadow": 7.005, "offShadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff", "offShadow": "#595959"}, "why": "outer ring of 3 px #595959 (7:1 on white) on the selected tab, and the same shadow on its equivalent in the off state: it does not tell the state; white fill 1:1" },
+    { "id": "ring-shared-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "ring-distinct-on", "verdict": "PASS", "kind": "state", "measured": {"fill": 1, "shadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff"}, "why": "outer ring of 3 px #595959 (7:1) only on the selected tab: the equivalent has none, the shadow tells the state" },
+    { "id": "ring-distinct-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "inset-shared-on", "verdict": "FAIL", "kind": "state", "measured": {"fill": 1, "shadow": 7.005, "offShadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff", "offShadow": "#595959"}, "why": "inset stripe of 4 px on the left #595959 (7:1 on white) on the selected tab, and the same shadow on its equivalent in the off state: it does not tell the state; white fill 1:1" },
+    { "id": "inset-shared-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "inset-distinct-on", "verdict": "PASS", "kind": "state", "measured": {"fill": 1, "shadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff"}, "why": "inset stripe of 4 px on the left #595959 (7:1) only on the selected tab: the equivalent has none, the shadow tells the state" },
+    { "id": "inset-distinct-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "under-shared-on", "verdict": "FAIL", "kind": "state", "measured": {"fill": 1, "shadow": 7.005, "offShadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff", "offShadow": "#595959"}, "why": "shadow 3 px below #595959 (7:1 on white) on the selected tab, and the same shadow on its equivalent in the off state: it does not tell the state; white fill 1:1" },
+    { "id": "under-shared-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "under-distinct-on", "verdict": "PASS", "kind": "state", "measured": {"fill": 1, "shadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff"}, "why": "shadow 3 px below #595959 (7:1) only on the selected tab: the equivalent has none, the shadow tells the state" },
+    { "id": "under-distinct-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "colour-differs-on", "verdict": "PASS", "kind": "state", "measured": {"fill": 1, "shadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff"}, "why": "ring #595959 on the selected tab, #000 on its equivalent: a different colour, so the shadow tells the state" },
+    { "id": "colour-differs-off", "verdict": "EXEMPT", "reason": "text-identifies", "why": "not selected: no state indicator, a button with text" },
+    { "id": "alone-on", "verdict": "PASS", "kind": "state", "measured": {"fill": 1, "shadow": 7.005},
+      "colours": {"shadow": "#595959", "outside": "#fff"}, "why": "ring #595959 on a selected tab without any equivalent in the off state: as before" }
+    ]
+  }
 }
