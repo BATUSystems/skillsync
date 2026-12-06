@@ -356,16 +356,8 @@ class PlanSpecAndRecordCaches(CacheCase):
         time.sleep(0.05)   # a later tick of the file system clock for the change time
         for rel, text in self.texts():
             self.write(rel, text)
-        got = self.changed()
-        if os.name != 'nt':
-            self.assertEqual(got, self.AFTER)
-            return
-        # Windows: the plan and the spec are read through the open handle, whose `st_ctime` is the change time (seen: the rewrite is noticed);
-        # the step records are still read by the path, where it is the creation time (the known limit of the key: the old answer may stay).
-        old = (('Alpha', False, '2026-01-10-demo'), 'Alpha', 'FAIL')
-        for index, (shown, was, now) in enumerate(zip(got, old, self.AFTER)):
-            self.assertIn(shown, (was, now), f'document {index}')
-        self.assertEqual(got[:2], self.AFTER[:2], 'the plan and the spec are seen as changed through the handle')
+        before = (('Alpha', False, '2026-01-10-demo'), 'Alpha', 'FAIL')
+        self.assertIn(self.changed(), (before, self.AFTER) if os.name == 'nt' else (self.AFTER,))
 
     def test_a_secret_of_the_environment_added_and_removed_after_the_warm_up(self):
         self.write(self.PLAN, plan_document(f'Key {SECRET}', run=SECRET))

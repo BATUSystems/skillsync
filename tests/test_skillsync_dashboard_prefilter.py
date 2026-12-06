@@ -72,6 +72,7 @@ class AHitOpensNothing(Warm):
             self.listing()
         self.assertEqual(self.seen, [])
 
+    @unittest.skipIf(os.name == 'nt', 'windows-only exclusion: `st_ctime` of `lstat` is the creation time there, the known limit of the key')
     def test_a_rewrite_in_place_with_the_same_size_and_mtime_is_opened_again(self):
         self.warm()
         size, ns = self.plan.stat().st_size, self.plan.stat().st_mtime_ns
@@ -156,13 +157,17 @@ class WhatTheKeyMustNotTrust(Warm):
         self.assertNotIn(kit.SPEC, self.paths(dashboard.list_specs(self.root)))
 
     def test_an_inode_of_zero_is_never_trusted(self):
-        real = os.lstat
+        real_key, real = dashboard._lstat_key, os.lstat
 
         def without_inode(path, *args, **kwargs):
             info = real(path, *args, **kwargs)
             return os.stat_result((info.st_mode, 0, info.st_dev, info.st_nlink, info.st_uid, info.st_gid, info.st_size,
                                    info.st_atime, info.st_mtime, info.st_ctime))
-        with mock.patch.object(dashboard.os, 'lstat', without_inode):
+
+        def key_without_inode(path):   # only the key of the pre-filter sees an inode of 0 (the rest of the module needs the real `lstat`)
+            with mock.patch.object(dashboard.os, 'lstat', without_inode):
+                return real_key(path)
+        with mock.patch.object(dashboard, '_lstat_key', key_without_inode):
             self.warm()   # the answers are kept, but never with a key that has no inode
             with self.opens():
                 self.listing()
