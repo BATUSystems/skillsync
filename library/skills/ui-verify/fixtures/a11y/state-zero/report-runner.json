@@ -15,6 +15,21 @@
           "#offscreen",
           "#edge"
         ],
+        "contrast": {
+          "drawn": 15,
+          "measured": 6,
+          "unverified": {
+            "autofill": 1,
+            "background-clip-text": 1,
+            "clipped": 1,
+            "color-unconvertible": 1,
+            "filter-or-blend": 1,
+            "inline-important-color": 1,
+            "media-background": 1,
+            "occluded": 1,
+            "opacity-group-with-paint": 1
+          }
+        },
         "findings": [
           {
             "id": "contrast-1",
@@ -690,6 +705,21 @@
           "#offscreen",
           "#edge"
         ],
+        "contrast": {
+          "drawn": 15,
+          "measured": 6,
+          "unverified": {
+            "autofill": 1,
+            "background-clip-text": 1,
+            "clipped": 1,
+            "color-unconvertible": 1,
+            "filter-or-blend": 1,
+            "inline-important-color": 1,
+            "media-background": 1,
+            "occluded": 1,
+            "opacity-group-with-paint": 1
+          }
+        },
         "findings": [
           {
             "id": "contrast-1",
@@ -1420,6 +1450,11 @@
           "#ring",
           "#ring"
         ],
+        "contrast": {
+          "drawn": 1,
+          "measured": 1,
+          "unverified": {}
+        },
         "findings": [
           {
             "id": "contrast-1",
@@ -1569,6 +1604,11 @@
         "url": "<config-dir>/clean.html",
         "assertion": "PASS",
         "sequence": [],
+        "contrast": {
+          "drawn": 0,
+          "measured": 0,
+          "unverified": {}
+        },
         "findings": [
           {
             "id": "contrast-1",

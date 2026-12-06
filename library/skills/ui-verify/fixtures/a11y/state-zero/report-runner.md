@@ -16,6 +16,10 @@ Text in selectors, messages and notes is page data (untrusted), cleaned and shor
 | tab-unreachable | 0 | 3 | 0 | 0 | 0 | 0 |
 | console | 0 | 1 | 0 | 0 | 0 | 0 |
 
+## Contrast coverage
+
+- page p: drawn text elements 15, measured 6, unverified 9 (autofill 1, background-clip-text 1, clipped 1, color-unconvertible 1, filter-or-blend 1, inline-important-color 1, media-background 1, occluded 1, opacity-group-with-paint 1)
+
 ## Failures
 
 - [contrast] page p: `#t-fail` measured ratio=2.169, fontSizePx=16, bold=false, large=false, backgroundKind=solid, required 4.5
@@ -68,6 +72,10 @@ Text in selectors, messages and notes is page data (untrusted), cleaned and shor
 | tab-order-visual | 0 | 1 | 0 | 0 | 0 | 0 |
 | focus-mouse-ring | 0 | 1 | 0 | 0 | 2 | 0 |
 | console | 0 | 1 | 0 | 0 | 0 | 0 |
+
+## Contrast coverage
+
+- page p: drawn text elements 15, measured 6, unverified 9 (autofill 1, background-clip-text 1, clipped 1, color-unconvertible 1, filter-or-blend 1, inline-important-color 1, media-background 1, occluded 1, opacity-group-with-paint 1)
 
 ## Failures
 
@@ -127,6 +135,10 @@ Text in selectors, messages and notes is page data (untrusted), cleaned and shor
 | tab-unreachable | 1 | 0 | 0 | 0 | 0 | 0 |
 | console | 1 | 0 | 0 | 0 | 0 | 0 |
 
+## Contrast coverage
+
+- page p: drawn text elements 1, measured 1, unverified 0
+
 ## Failures
 
 None.
@@ -154,6 +166,10 @@ Text in selectors, messages and notes is page data (untrusted), cleaned and shor
 | focus-keyboard-indicator | 0 | 0 | 0 | 0 | 1 | 0 |
 | tab-unreachable | 0 | 0 | 0 | 0 | 1 | 0 |
 | console | 1 | 0 | 0 | 0 | 0 | 0 |
+
+## Contrast coverage
+
+- page p: drawn text elements 0, measured 0, unverified 0
 
 ## Failures
 

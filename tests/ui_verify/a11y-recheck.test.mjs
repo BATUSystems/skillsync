@@ -1,0 +1,333 @@
+// The layout re-check of the contrast phase and the contrast counter (CORE-2800-UI-VERIFY-A11Y, Z5/K5): a text that had
+// and still has no rectangle is not a shift, a text that appears, disappears or moves still is; the report says how much
+// of the painted text was measured. The page script runs on a fake DOM, the runner on fake Playwright objects; no browser.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { PAGE_SCRIPT, createA11yRunner } from '../../library/skills/ui-verify/scripts/lib/a11y-page.mjs';
+import { buildReport, renderMarkdown } from '../../library/skills/ui-verify/scripts/lib/a11y-report.mjs';
+import { validateA11yConfig } from '../../library/skills/ui-verify/scripts/lib/a11y-config.mjs';
+
+const CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'uv-a11y-recheck-'));
+after(() => fs.rmSync(CONFIG_DIR, { recursive: true, force: true }));
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+// ---------- a fake DOM whose elements have one rectangle or none ----------
+
+const STYLE = {
+  display: 'block', visibility: 'visible', opacity: '1', filter: 'none', backdropFilter: 'none', mixBlendMode: 'normal', maskImage: 'none',
+  backgroundClip: 'border-box', backgroundImage: 'none', boxShadow: 'none', backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(0, 0, 0)',
+  overflowX: 'visible', overflowY: 'visible', clip: 'auto', clipPath: 'none', pointerEvents: 'auto', fontSize: '16px', fontWeight: '400',
+  getPropertyValue: () => '',
+};
+
+// `box`: [x, y, width, height] in document pixels, or null for an element that is not rendered. `lines`: the rectangles of
+// its text when there is more than the box itself (a wrapped text).
+function h(tag, { id = '', box = [0, 0, 40, 10], lines = null, style = {}, value, type, attrs = {} } = {}, ...children) {
+  const node = {
+    nodeType: 1, tagName: tag.toUpperCase(), id, box, lines, attrs: id ? { id, ...attrs } : { ...attrs }, isConnected: true, parentElement: null, shadowRoot: null,
+    style_: { ...STYLE, ...style }, style: { getPropertyPriority: () => '' }, value, type,
+    childNodes: children.map((c) => (typeof c === 'string' ? { nodeType: 3, data: c, parentElement: null } : c)),
+    get children() { return this.childNodes.filter((c) => c.nodeType === 1); },
+    get previousElementSibling() { const s = this.parentElement ? this.parentElement.children : []; return s[s.indexOf(this) - 1] || null; },
+    getAttribute(n) { return Object.hasOwn(this.attrs, n) ? this.attrs[n] : null; },
+    hasAttribute(n) { return Object.hasOwn(this.attrs, n); },
+    matches: () => false,
+    closest: () => null,
+    contains(o) { for (let n = o; n; n = n.parentElement) if (n === this) return true; return false; },
+    getBoundingClientRect() {
+      const [x, y, width, height] = this.box || [0, 0, 0, 0];
+      return { left: x, top: y, width, height, right: x + width, bottom: y + height };
+    },
+    getRootNode() { return this.root; },
+  };
+  for (const c of node.childNodes) c.parentElement = node;
+  return node;
+}
+
+function dom(...children) {
+  const body = Object.assign(h('body', { box: [0, 0, 400, 300] }, ...children), { scrollWidth: 400, scrollHeight: 300 });
+  const html = Object.assign(h('html', { box: [0, 0, 400, 300] }, body), { scrollWidth: 400, scrollHeight: 300 });
+  const flat = (n) => [n, ...n.childNodes.filter((c) => c.nodeType === 1).flatMap(flat)];
+  const all = flat(html);
+  const canvas = () => {
+    let fill = '#000000';
+    return { getContext: () => ({
+      get fillStyle() { return fill; },
+      set fillStyle(v) {
+        const m = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(v);
+        if (m) fill = `#${m.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`;
+        else if (/^#[0-9a-f]{6}$/i.test(v)) fill = v;
+      },
+    }) };
+  };
+  const document = {
+    body, documentElement: html, activeElement: body,
+    querySelectorAll: (sel) => {
+      if (sel === '*') return all;
+      if (sel === '[id]') return all.filter((n) => n.id);
+      const tags = sel.split(',').map((s) => s.trim().toUpperCase());
+      return all.filter((n) => tags.includes(n.tagName));
+    },
+    createElement: canvas,
+    // like a browser: a text of an element that is not rendered has no rectangles
+    createRange: () => { let node = null; return { selectNodeContents(n) { node = n; }, getClientRects: () => {
+      const { box, lines } = node.parentElement;
+      return box ? (lines || [box]).map(([x, y, width, height]) => ({ left: x, top: y, width, height })) : [];
+    } }; },
+    createTreeWalker: (root) => {
+      const list = flat(root).flatMap((n) => n.childNodes.filter((c) => c.nodeType === 3));
+      let i = 0;
+      return { nextNode: () => list[i++] || null };
+    },
+    elementFromPoint: (x, y) => all.filter((n) => n.box && x >= n.box[0] && y >= n.box[1] && x < n.box[0] + n.box[2] && y < n.box[1] + n.box[3]).at(-1) || null,
+    elementsFromPoint: () => [],
+  };
+  for (const n of all) n.root = document;
+  const sandbox = { document, scrollX: 0, scrollY: 0, innerWidth: 400, innerHeight: 300, scrollTo() {}, NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: (n) => n.style_ };
+  const fn = vm.runInNewContext(`(${PAGE_SCRIPT})`, sandbox);
+  return { call: (args) => fn(args).then(plain) };
+}
+
+const detach = (node) => { node.isConnected = false; node.box = null; };
+
+// Two visible texts and one that is not rendered.
+function three() {
+  const ok = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+  const low = h('p', { id: 'low', box: [0, 20, 40, 10] }, 'pale');
+  const gone = h('p', { id: 'gone', box: null, style: { display: 'none' } }, 'never painted');
+  return { ok, low, gone, page: dom(ok, low, gone) };
+}
+async function shiftedAfter(change, make = three) {
+  const t = make();
+  await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+  change(t);
+  return (await t.page.call({ op: 'recheck' })).shifted;
+}
+
+test('Z5 skrypt strony: tekst, ktory nie mial i nie ma prostokata, nie jest przesunieciem', async () => {
+  assert.equal(await shiftedAfter(() => {}), 0);
+});
+
+test('Z5 skrypt strony: element bez prostokata, ktory zniknal z DOM, nie jest przesunieciem', async () => {
+  assert.equal(await shiftedAfter(({ gone }) => detach(gone)), 0);
+});
+
+test('Z5 skrypt strony: tekst, ktory znika, przesuwa sie, zmienia rozmiar albo sie pojawia, dalej jest przesunieciem', async () => {
+  const changes = {
+    'hidden by style': ({ ok }) => { ok.box = null; },
+    'removed from the document': ({ ok }) => detach(ok),
+    // a detached node that still answers with its old rectangle is gone all the same
+    'detached, stale rectangle': ({ ok }) => { ok.isConnected = false; },
+    'text removed': ({ ok }) => { ok.childNodes = []; },
+    'moved down': ({ ok }) => { ok.box = [0, 2, 40, 10]; },
+    'moved right': ({ ok }) => { ok.box = [2, 0, 40, 10]; },
+    'wider': ({ ok }) => { ok.box = [0, 0, 60, 10]; },
+    'taller': ({ ok }) => { ok.box = [0, 0, 40, 14]; },
+    appeared: ({ gone }) => { gone.box = [0, 40, 40, 10]; },
+  };
+  for (const [name, change] of Object.entries(changes)) assert.equal(await shiftedAfter(change), 1, name);
+  assert.equal(await shiftedAfter(({ ok, low }) => { ok.box = null; low.box = [0, 30, 40, 10]; }), 2, 'each text counts');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.box = [0.5, 0, 40, 10]; }), 0, 'within the tolerance of 1 px');
+});
+
+test('Z5 skrypt strony: pole z wartoscia i z podpowiedzia bez prostokata tak samo', async () => {
+  const fields = () => {
+    const value = h('input', { id: 'v', type: 'text', value: 'x', box: null, style: { display: 'none' } });
+    const hint = h('input', { id: 'h', type: 'text', value: '', attrs: { placeholder: 'hint' }, box: null, style: { display: 'none' } });
+    const shown = h('input', { id: 's', type: 'text', value: 'y', box: [0, 40, 80, 20] });
+    return { value, hint, shown, page: dom(value, hint, shown) };
+  };
+  assert.equal(await shiftedAfter(() => {}, fields), 0);
+  assert.equal(await shiftedAfter(({ value, hint }) => { detach(value); detach(hint); }, fields), 0);
+  assert.equal(await shiftedAfter(({ value }) => { value.box = [0, 0, 80, 20]; }, fields), 1);
+  assert.equal(await shiftedAfter(({ hint }) => { hint.box = [0, 0, 80, 20]; }, fields), 1);
+  assert.equal(await shiftedAfter(({ shown }) => { shown.box = null; }, fields), 1);
+  assert.equal(await shiftedAfter(({ shown }) => detach(shown), fields), 1);
+});
+
+// A text in two lines; the first one stays where it is in every change below.
+const TWO = [[0, 0, 40, 10], [0, 12, 30, 10]];
+function wrapped(lines = TWO) {
+  const ok = h('p', { id: 'ok', box: [0, 0, 40, 24], lines }, 'good, in two lines');
+  return { ok, page: dom(ok) };
+}
+// `count` lines of 1 px below one another.
+const stack = (count) => Array.from({ length: count }, (_, i) => [0, i * 3, 40, 2]);
+const shiftedLines = (before, after) => shiftedAfter(({ ok }) => { ok.lines = after; }, () => wrapped(before));
+
+test('Z5 skrypt strony: przesunieta, zmieniona, dopisana albo usunieta dalsza linia jest przesunieciem', async () => {
+  const [first, second] = TWO;
+  const changes = {
+    'second line moved down': [first, [0, 18, 30, 10]],
+    'second line moved right': [first, [5, 12, 30, 10]],
+    'second line wider': [first, [0, 12, 38, 10]],
+    'second line taller': [first, [0, 12, 30, 14]],
+    'line appended': [first, second, [0, 24, 20, 10]],
+    'line removed': [first],
+  };
+  for (const [name, after] of Object.entries(changes)) assert.equal(await shiftedLines(TWO, after), 1, name);
+  assert.equal(await shiftedLines(TWO, TWO), 0);
+  assert.equal(await shiftedLines(TWO, [first, [0.5, 12.5, 30, 10]]), 0, 'within the tolerance of 1 px');
+  assert.equal(await shiftedLines(TWO, [first, [0, 18, 36, 10]]), 1, 'one element counts once');
+});
+
+test('Z5 skrypt strony: ponad limit 40 prostokatow liczba dalej sie liczy, polozenie tylko do limitu', async () => {
+  const moved = (lines, i) => lines.map((r, k) => (k === i ? [r[0] + 5, r[1], r[2], r[3]] : r));
+  assert.equal(await shiftedLines(stack(45), stack(45)), 0);
+  assert.equal(await shiftedLines(stack(45), stack(46)), 1, 'appended past the limit');
+  assert.equal(await shiftedLines(stack(45), stack(40)), 1, 'cut back to the limit');
+  assert.equal(await shiftedLines(stack(40), stack(41)), 1, 'grown past the limit');
+  assert.equal(await shiftedLines(stack(45), moved(stack(45), 39)), 1, 'the last sampled rectangle');
+  // rectangles past the limit are not sampled: where they are does not change what was measured
+  assert.equal(await shiftedLines(stack(45), moved(stack(45), 40)), 0);
+});
+
+// ---------- the runner ----------
+
+const FakePNG = { sync: { read: (buf) => { const { w, h: height, fill } = JSON.parse(buf.toString()); return { width: w, height, data: new Uint8Array(w * height * 4).fill(fill) }; } } };
+const imaging = { PNG: FakePNG, pixelmatch: () => {} };
+const item = (id, over = {}) => ({ kind: 'text', id, idUnique: true, chain: [], fontSizePx: 16, fontWeight: 400, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 1, hidden: false, inactive: false, flags: {}, rects: [[0, 0, 4, 2]], ...over });
+
+// `real`: the page script of a fake DOM answers `collect` and `recheck`. `shot` runs at the screenshot, between the two.
+async function run({ real = null, items = [], ops = {}, checks = ['contrast'], size = { width: 400, height: 300 }, truncated = false, shot = null, assertion = true } = {}) {
+  const v = validateA11yConfig({ version: 1, pages: [{ id: 'p', url: 'page.html', assert: { selector: 'main' }, checks }] }, { configDir: CONFIG_DIR });
+  assert.ok(v.ok, v.errors && v.errors.join('; '));
+  const all = {
+    validate: () => [true],
+    settle: () => size,
+    collect: real ? (a) => real.call(a) : () => ({ frames: 0, dir: 'ltr', contrast: { truncated, items } }),
+    recheck: real ? (a) => real.call(a) : () => ({ height: size.height, shifted: 0 }),
+    hideText: () => ({ roots: 1, failed: 0 }),
+    textHidden: (a) => a.indexes,
+    showText: () => 1,
+    ...ops,
+  };
+  const page = {
+    on() {},
+    url: () => '',
+    async goto() {},
+    async evaluate(_fn, args) { assert.ok(all[args.op], `no fake for ${args.op}`); return all[args.op](args); },
+    async waitForFunction() { if (!assertion) throw new Error('timeout'); },
+    async screenshot() {
+      if (shot) shot();
+      return Buffer.from(JSON.stringify({ w: size.width, h: size.height, fill: 255 }));
+    },
+    async close() {},
+  };
+  const context = { setDefaultTimeout() {}, async route() {}, async newPage() { return page; }, pages: () => [page], async close() {} };
+  const result = await createA11yRunner({ browser: { newContext: async () => context }, imaging, config: v.config, configDir: CONFIG_DIR }).auditPage(v.config.pages[0]);
+  const report = buildReport({ pages: [result], warnings: result.warnings });
+  return {
+    result,
+    report,
+    counter: report.pages[0].contrast,
+    rows: result.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]),
+    nothing: result.warnings.filter((w) => w.code === 'contrast-nothing-measured'),
+    codes: result.warnings.map((w) => w.code),
+  };
+}
+
+const GREY = { color: 'rgb(187, 187, 187)' };
+function mixed() {
+  const ok = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+  const low = h('p', { id: 'low', box: [0, 20, 40, 10], style: GREY }, 'pale');
+  const gone = h('p', { id: 'gone', box: null, style: { display: 'none' } }, 'never painted');
+  return { ok, low, gone, page: dom(ok, low, gone) };
+}
+
+test('K5 ukryty i widoczny tekst: widoczny ma PASS i FAIL, bez layout-shift; licznik 2 z 2', async () => {
+  const t = mixed();
+  const r = await run({ real: t.page, shot: () => detach(t.gone) });
+  assert.deepEqual(r.rows, [['#ok', 'PASS', null], ['#low', 'FAIL', null], ['#gone', 'EXEMPT', 'not-rendered']]);
+  assert.deepEqual(r.counter, { drawn: 2, measured: 2, unverified: {} });
+  assert.deepEqual(r.codes, []);
+  assert.deepEqual([r.report.result, r.report.exit], ['FAIL', 1]);
+});
+
+test('K5 tekst znika, przesuwa sie albo pojawia miedzy pomiarami: layout-shift, licznik 0 i ostrzezenie, nigdy PASS', async () => {
+  const changes = {
+    vanishes: (t) => { t.ok.box = null; },
+    removed: (t) => detach(t.ok),
+    moves: (t) => { t.low.box = [30, 20, 40, 10]; },
+    appears: (t) => { t.gone.box = [0, 40, 40, 10]; },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const t = mixed();
+    const r = await run({ real: t.page, shot: () => change(t) });
+    assert.deepEqual(r.rows, [['#gone', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], name);
+    assert.deepEqual(r.counter, { drawn: 2, measured: 0, unverified: { 'layout-shift': 2 } }, name);
+    assert.deepEqual(r.codes, ['layout-shift', 'contrast-nothing-measured'], name);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
+  }
+});
+
+test('K5 przesunieta albo dopisana druga linia miedzy pomiarami: layout-shift; bez zmiany PASS', async () => {
+  const still = await run({ real: wrapped().page });
+  assert.deepEqual(still.rows, [['#ok', 'PASS', null]]);
+  for (const after of [[TWO[0], [0, 18, 30, 10]], [...TWO, [0, 24, 20, 10]]]) {
+    const t = wrapped();
+    const r = await run({ real: t.page, shot: () => { t.ok.lines = after; } });
+    assert.deepEqual(r.rows, [[null, 'UNVERIFIED', 'layout-shift']]);
+    assert.deepEqual(r.counter, { drawn: 1, measured: 0, unverified: { 'layout-shift': 1 } });
+  }
+});
+
+test('licznik przy layout-shift i page-too-tall: elementy z wlasna przyczyna ja zachowuja, drawn = measured + suma', async () => {
+  const items = [item('a'), item('b'), item('o', { flags: { hit: 'occluded' } }), item('h', { hidden: true }), item('d', { inactive: true })];
+  const shifted = await run({ items, ops: { recheck: () => ({ height: 300, shifted: 1 }) } });
+  assert.deepEqual(shifted.counter, { drawn: 3, measured: 0, unverified: { 'layout-shift': 2, occluded: 1 } });
+  assert.equal(shifted.nothing.length, 1);
+  assert.equal(shifted.nothing[0].level, 'warning');
+  assert.equal(shifted.nothing[0].message, 'page p: 3 drawn text element(s), contrast of none was measured (layout-shift 2, occluded 1)');
+  const tall = await run({ items, size: { width: 800, height: 70000 } });
+  assert.deepEqual(tall.counter, { drawn: 3, measured: 0, unverified: { occluded: 1, 'page-too-tall': 2 } });
+  assert.deepEqual(tall.codes, ['page-too-tall', 'contrast-nothing-measured']);
+});
+
+test('ostrzezenie contrast-nothing-measured: takze bez zrzutu, przy text-not-hidden i bez probek; nie, gdy cos zmierzono albo nic nie narysowano', async () => {
+  const occluded = await run({ items: [item('o', { flags: { hit: 'clipped' } })] });
+  assert.deepEqual([occluded.counter, occluded.nothing.length], [{ drawn: 1, measured: 0, unverified: { clipped: 1 } }, 1]);
+  const visible = await run({ items: [item('a'), item('b')], ops: { textHidden: () => [] } });
+  assert.deepEqual([visible.counter, visible.nothing.length], [{ drawn: 2, measured: 0, unverified: { 'text-not-hidden': 2 } }, 1]);
+  const outside = await run({ items: [item('far', { rects: [[900, 900, 4, 2]] })] });
+  assert.deepEqual([outside.counter, outside.nothing.length], [{ drawn: 1, measured: 0, unverified: { 'no-samples': 1 } }, 1]);
+  const one = await run({ items: [item('a'), item('o', { flags: { hit: 'occluded' } })] });
+  assert.deepEqual([one.counter, one.nothing], [{ drawn: 2, measured: 1, unverified: { occluded: 1 } }, []]);
+  for (const items of [[], [item('h', { hidden: true }), item('d', { inactive: true }), item('z', { opacity: 0 })]]) {
+    const none = await run({ items });
+    assert.deepEqual([none.counter, none.nothing], [{ drawn: 0, measured: 0, unverified: {} }, []]);
+  }
+});
+
+test('licznik przy ucietej liscie obejmuje tylko zebrane elementy', async () => {
+  const r = await run({ items: [item('a')], truncated: true });
+  assert.deepEqual(r.counter, { drawn: 1, measured: 1, unverified: {} });
+  assert.deepEqual(r.codes, ['contrast-truncated']);
+});
+
+test('licznik tylko dla strony, na ktorej kontrast byl mierzony', async () => {
+  const other = await run({ checks: ['console'] });
+  const failed = await run({ items: [item('a')], assertion: false });
+  for (const r of [other, failed]) {
+    assert.ok(!('contrast' in r.result) && !('contrast' in r.report.pages[0]));
+    assert.ok(!renderMarkdown(r.report).includes('Contrast coverage'));
+  }
+});
+
+test('raport: licznik przepisany do pages[].contrast, nie do summary; wyjatki i potwierdzenia go nie zmieniaja; linia w Markdown', () => {
+  const counter = { drawn: 5, measured: 2, unverified: { occluded: 1, 'layout-shift': 2 } };
+  const findings = [{ rule: 'contrast', verdict: 'EXCEPTED', selector: '#a' }, { rule: 'contrast', verdict: 'CONFIRMED', selector: '#b' }];
+  const report = buildReport({ pages: [{ id: 'p', url: 'x', assertion: 'PASS', checks: ['contrast'], contrast: counter, findings }, { id: 'q', url: 'y', assertion: 'PASS', checks: ['console'], findings: [] }] });
+  assert.deepEqual(report.pages[0].contrast, counter);
+  assert.ok(!('contrast' in report.pages[1]));
+  assert.ok(!('contrast' in report.summary));
+  const md = renderMarkdown(report);
+  assert.match(md, /## Contrast coverage\n\n- page p: drawn text elements 5, measured 2, unverified 3 \(layout-shift 2, occluded 1\)\n\n/);
+  assert.equal(md.match(/- page /g).length, 1);
+  const clean = renderMarkdown(buildReport({ pages: [{ id: 'p', url: 'x', assertion: 'PASS', checks: ['contrast'], contrast: { drawn: 1, measured: 1, unverified: {} }, findings: [] }] }));
+  assert.match(clean, /- page p: drawn text elements 1, measured 1, unverified 0\n/);
+});

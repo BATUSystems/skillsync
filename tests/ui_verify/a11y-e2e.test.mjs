@@ -972,3 +972,75 @@ test('e2e K7 box-shadow i znacznik na rodzicu: PASS, FAIL, shape-unknown i state
   assert.equal(rows['#unpainted'].measured.shadow, undefined);
   assert.deepEqual(nonTextWarnings(r.report), []);
 });
+
+// CORE-2800-UI-VERIFY-A11Y K5 (Z5): the layout re-check and the contrast counter; one page per runner call.
+const contrastRows = (page) => page.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]);
+
+test('e2e K5 ukryty i widoczny tekst: widoczny PASS i FAIL bez layout-shift, licznik 2 z 2', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'k5.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'k5', url: 'recheck-hidden.html', assert: { selector: 'main' }, checks: ['contrast'] }] }));
+  const r = audit('k5.config.json', { dir });
+  assert.equal(r.code, 1, detail(r));
+  const p = pageOf(r.report, 'k5');
+  assert.deepEqual(contrastRows(p), [['#ok', 'PASS', null], ['#low', 'FAIL', null], ['#gone', 'EXEMPT', 'not-rendered']]);
+  near(pageFinding(r.report, 'contrast', '#ok').measured.ratio, 17.404, 0.05, '#ok');
+  near(pageFinding(r.report, 'contrast', '#low').measured.ratio, 1.92, 0.05, '#low');
+  assert.deepEqual(p.contrast, { drawn: 2, measured: 2, unverified: {} });
+  assert.deepEqual(r.report.warnings.filter((w) => /layout-shift|contrast-nothing/.test(w.code)), []);
+});
+
+// The page changes itself when the hiding sheet is taken away, that is after the screenshot and before the re-check
+// (an own `adoptedStyleSheets` accessor of the document). Texts are positioned, so the document height stays; #a has
+// two lines, so the case without a change also shows that a wrapped text is stable between the two reads. The
+// console message proves that the change ran: without it a measured result would say nothing.
+function auditChanging(change) {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'k5.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>k5</title>
+<style>body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,sans-serif}p{position:absolute;left:16px;margin:0}</style></head><body><main>
+<p id="a" style="top:16px">Visible text that may change<br><span id="space" style="display:block"></span>and its second line</p>
+<p id="b" style="top:96px">Visible text that stays</p>
+<p id="gone" style="top:144px;display:none">Text that is not painted</p>
+</main><script>
+const own = Object.getOwnPropertyDescriptor(Document.prototype, 'adoptedStyleSheets');
+Object.defineProperty(document, 'adoptedStyleSheets', {
+  configurable: true,
+  get() { return own.get.call(this); },
+  set(sheets) {
+    own.set.call(this, sheets);
+    if (sheets.length) return;
+    const a = document.getElementById('a');
+    const gone = document.getElementById('gone');
+    ${change}
+    console.error('k5-changed');
+  },
+});
+</script></body></html>`);
+  fs.writeFileSync(path.join(dir, 'k5.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'k5', url: 'k5.html', assert: { selector: 'main' }, checks: ['contrast', 'console'] }] }));
+  const r = audit('k5.config.json', { dir });
+  assert.ok(r.report, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /k5-changed/.test(f.message)), `the page change did not run: ${detail(r)}`);
+  return { ...r, page: pageOf(r.report, 'k5') };
+}
+
+for (const [name, change] of [
+  ['znika', "a.style.display = 'none';"],
+  ['usuniety z DOM', 'a.remove();'],
+  ['przesuniety', "a.style.left = '60px';"],
+  ['pojawia sie', "gone.style.display = 'block';"],
+  // the first line stays where it was
+  ['z przesunieta druga linia', "document.getElementById('space').style.height = '8px';"],
+  ['z dopisana linia', "a.append(document.createElement('br'), 'a third line');"],
+]) {
+  test(`e2e K5 tekst ${name} miedzy pomiarami: layout-shift, zaden PASS, licznik 0 i contrast-nothing-measured`, { skip: SKIP }, () => {
+    const r = auditChanging(change);
+    assert.deepEqual(contrastRows(r.page), [['#gone', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], detail(r));
+    assert.deepEqual(r.page.contrast, { drawn: 2, measured: 0, unverified: { 'layout-shift': 2 } });
+    for (const code of ['layout-shift', 'contrast-nothing-measured']) assert.ok(r.report.warnings.some((w) => w.code === code), code);
+  });
+}
+
+test('e2e K5 ukryty element podmieniony miedzy pomiarami nie jest przesunieciem: pomiar zostaje', { skip: SKIP }, () => {
+  const r = auditChanging('gone.replaceWith(gone.cloneNode(true));');
+  assert.deepEqual(contrastRows(r.page), [['#a', 'PASS', null], ['#b', 'PASS', null], ['#gone', 'EXEMPT', 'not-rendered']], detail(r));
+  assert.deepEqual(r.page.contrast, { drawn: 2, measured: 2, unverified: {} });
+});

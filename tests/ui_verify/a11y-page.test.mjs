@@ -556,7 +556,7 @@ test('adapter: strona ponad limitami to UNVERIFIED page-too-tall bez zrzutu, uci
   const result = await createA11yRunner({ browser, imaging, config, configDir: CONFIG_DIR }).auditPage(config.pages[0]);
   assert.ok(!calls.some((c) => c[0] === 'screenshot'));
   assert.deepEqual(result.findings.map((f) => [f.verdict, f.reason]), [['EXEMPT', 'not-rendered'], ['UNVERIFIED', 'page-too-tall'], ['UNVERIFIED', 'truncated']]);
-  assert.deepEqual(result.warnings.map((w) => w.code), ['page-too-tall', 'contrast-truncated']);
+  assert.deepEqual(result.warnings.map((w) => w.code), ['page-too-tall', 'contrast-truncated', 'contrast-nothing-measured']);
 });
 
 test('adapter: mysz tylko wg konfiguracji, przeladowanie po kliknieciu, popup zamkniety, nawigacja to UNVERIFIED', async () => {

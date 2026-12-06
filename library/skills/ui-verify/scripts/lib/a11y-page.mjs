@@ -278,6 +278,7 @@ export async function pageScript(args) {
       flags: { filter: up.filter, clipText: up.clipText, group: up.group, important, autofill: autofillOf(el), media: false, hit: null },
       rects: docRects(rects),
       rectsCut: rects.length > 40,
+      rectCount: rects.length,
     };
   };
 
@@ -361,8 +362,9 @@ export async function pageScript(args) {
     }
     const items = list.slice(0, limit).map((x) => contrastItem(x.el, x.kind));
     hitPass(items);
-    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rect: it.rects[0] || null }));
-    return { truncated: list.length > limit, items: items.map(({ el, ...rest }) => rest) };
+    // for the re-check: the sampled rectangles and how many there were before the cut
+    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rects: it.rects, count: it.rectCount }));
+    return { truncated: list.length > limit, items: items.map(({ el, rectCount, ...rest }) => rest) };
   };
 
   const TARGET_SELECTOR = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, label, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="switch"], [role="option"], [role="slider"], [role="combobox"], [role="treeitem"]';
@@ -1080,10 +1082,10 @@ export async function pageScript(args) {
         return { width: Math.max(el.scrollWidth, body ? body.scrollWidth : 0, globalThis.innerWidth), height: Math.max(el.scrollHeight, body ? body.scrollHeight : 0, globalThis.innerHeight), shifted };
       }
       for (const it of store.contrast || []) {
-        if (!it.el.isConnected) { shifted += 1; continue; }
-        const rs = it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
-        const now = rs.length ? docRects(rs)[0] : null;
-        if (!it.rect || !now || now.some((v, k) => Math.abs(v - it.rect[k]) > 1)) shifted += 1;
+        // a node that left the document has no rectangle
+        const rs = !it.el.isConnected ? [] : it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
+        // Their number and every sampled one (docRects cuts both lists alike). Not painted then and not now: no shift.
+        if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))) shifted += 1;
       }
       return { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, globalThis.innerHeight), shifted };
     }
@@ -1533,11 +1535,22 @@ async function phaseContrast(env, raw, warnings) {
     const after = await callPage(env.page, { op: 'recheck' });
     if (after.height !== env.docSize.height || after.shifted > 0) blocked = 'layout-shift';
   }
+  // How much of the painted (not EXEMPT) text got a contrast value; drawn = measured + the sum of unverified.
+  const counter = { drawn: 0, measured: 0, unverified: {} };
+  const missed = (reason) => { counter.unverified[reason] = (counter.unverified[reason] || 0) + 1; };
   items.forEach((it, i) => {
-    if (blocked && todo.includes(i)) return;
+    if (blocked && todo.includes(i)) {
+      counter.drawn += 1;
+      missed(blocked);
+      return;
+    }
     const f = contrastFinding(measureSample(toContrastSample(it, decisions[i], pixels.get(i)), env.config.thresholds));
     if (it.rectsCut && (f.verdict === 'PASS' || f.verdict === 'FAIL')) f.note = [f.note, 'sampled'].filter(Boolean).join(', ');
     findings.push(f);
+    if (f.verdict === 'EXEMPT') return;
+    counter.drawn += 1;
+    if (f.verdict === 'UNVERIFIED') missed(f.reason);
+    else counter.measured += 1;
   });
   if (blocked === 'page-too-tall') {
     findings.push({ rule: 'contrast', verdict: 'UNVERIFIED', reason: 'page-too-tall', hashBasis: 'page-too-tall', message: 'page is too large to capture; contrast not measured' });
@@ -1553,7 +1566,11 @@ async function phaseContrast(env, raw, warnings) {
     // nothing measured: no text at all, or only EXEMPT text (hidden, inactive, opacity 0)
     findings.push({ rule: 'contrast', verdict: 'UNVERIFIED', reason: 'no-samples', hashBasis: 'no-text', message: items.length === 0 ? 'no text elements found' : 'every text element is exempt; nothing was measured' });
   }
-  return findings;
+  if (counter.drawn > 0 && counter.measured === 0) {
+    const why = Object.entries(counter.unverified).map(([reason, n]) => `${reason} ${n}`).join(', ');
+    warnings.push({ code: 'contrast-nothing-measured', level: 'warning', message: `page ${env.spec.id}: ${counter.drawn} drawn text element(s), contrast of none was measured (${why})` });
+  }
+  return { findings, counter };
 }
 
 // The hiding sheet is in the page only for the screenshot and the check of its effect: it is removed even after an
@@ -1926,7 +1943,11 @@ async function runPage(env) {
   const raw = measures ? await callPage(page, { op: 'collect', want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
   if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
   if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
-  if (want.contrast) result.findings.push(...await phaseContrast(env, raw.contrast, warnings));
+  if (want.contrast) {
+    const contrast = await phaseContrast(env, raw.contrast, warnings);
+    result.findings.push(...contrast.findings);
+    result.contrast = contrast.counter;
+  }
   if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
   if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
   if (has('focus') || has('tab-order')) {
