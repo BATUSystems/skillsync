@@ -41,7 +41,7 @@ idą do `notes`.
 
 Ekran z kilkoma ramkami (np. widok i to samo miejsce z rozwiniętym menu): przed każdą ramką stoi podpis `<p class="frame-caption">opis</p>`,
 a silnik numeruje go sam („Ramka 2 — rozwinięte menu kontekstowe”); ramka bez podpisu w takim ekranie dostaje numer w górnej
-krawędzi, a między ramkami jest odstęp. W notatkach i komentarzach odwołuj się do numeru ramki, bo to on jest widoczny na stronie.
+krawędzi (w widoku Mobile sam tekst „Ramka N” nad telefonem), a między ramkami jest odstęp. W notatkach i komentarzach odwołuj się do numeru ramki, bo to on jest widoczny na stronie.
 
 ```html
 <p class="frame-caption">Siatka: sale, menu zwinięte</p>

@@ -88,11 +88,14 @@ class _Stream(io.TextIOWrapper):
     """A UTF-8 text stream over bytes that `ensure_utf8_streams` may reconfigure, like the real standard streams of a child process."""
 
     def __init__(self, errors='backslashreplace'):
-        super().__init__(io.BytesIO(), encoding='utf-8', errors=errors, newline='\n', write_through=True)   # like a pipe: LF as written, no CRLF on Windows
+        # the text stream of a child on Windows turns every LF into CRLF before it encodes (even into a pipe), so an encoding error names the position
+        # after that; `text()` undoes it, as `_decode` does for a child
+        super().__init__(io.BytesIO(), encoding='utf-8', errors=errors, newline=os.linesep, write_through=True)
+        self._crlf = os.linesep == '\r\n'
 
     def text(self):
         self.flush()
-        return self.buffer.getvalue().decode('utf-8', errors='replace')
+        return _decode(self.buffer.getvalue(), windows=self._crlf)
 
 
 def _restore_modules(before, roots):
