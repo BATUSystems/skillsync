@@ -107,10 +107,14 @@
   ],
   "needs-git-2-48": [
    "git >= 2.48 is needed"
+  ],
+  "needs-native-wheel": [
+   "skillsync_native is not installed"
   ]
  },
  "environment_categories": [
-  "needs-git-2-48"
+  "needs-git-2-48",
+  "needs-native-wheel"
  ],
  "notes": {
   "linux/symlink": "Measured locally (full run 2.4 + step 3.1t): Node 22, SKILLSYNC_TEST_LIBRARY and SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE set, no Chrome.",

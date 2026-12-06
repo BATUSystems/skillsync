@@ -148,8 +148,9 @@ class NothingDependsOnTheModuleTests(unittest.TestCase):
         # the scan is not empty and reaches every kind of source
         self.assertTrue({'skillsync', 'skillsync_workflow/cli.py', 'scripts/ci_plan.py', 'tests/test_skillsync_native_scaffold.py',
                          'library/hooks/guard-commands.py'} <= names, sorted(names)[:20])
-        own = Path(__file__).resolve()
-        hits = [f'{path.relative_to(ROOT).as_posix()}:{line}' for path in files if path.resolve() != own
+        # the sieve tests import the module on purpose (skipped where no wheel is installed); the product is the only other importer, from S3
+        own = {Path(__file__).resolve(), (ROOT / 'tests' / 'test_skillsync_native_sieve.py').resolve()}
+        hits = [f'{path.relative_to(ROOT).as_posix()}:{line}' for path in files if path.resolve() not in own
                 for line in native_references(path.read_text(encoding='utf-8', errors='replace'))]
         self.assertEqual(hits, [], f'{MODULE} is optional and unused; an import needs a Python fallback and a change of this test')
 
