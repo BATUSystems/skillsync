@@ -29,6 +29,13 @@ GOOD = [
     'skillsync_workflow/__main__.py',
     'skillsync_workflow/selfcmd.py',
     'skillsync_workflow/quality.py',
+    'skillsync_workflow/security/__init__.py',
+    'skillsync_workflow/security/attribution.py',
+    'skillsync_workflow/security/leakguard.py',
+    'skillsync_workflow/security/winacl.py',
+    'skillsync_workflow/data/attribution-patterns.json',
+    'skillsync_workflow/data/leakguard-patterns.yaml',
+    'skillsync_workflow/data/leakguard-suffixes-pl.txt',
     'skillsync_workflow/data/skills.yaml',
     'skillsync-0.9.0.dist-info/METADATA',
     'skillsync-0.9.0.dist-info/WHEEL',
@@ -149,6 +156,52 @@ class CheckWheelTests(TempDirCase):
                 result = run_script(CHECK_WHEEL, *args)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertEqual(result.stdout, '')
+
+
+class CheckWheelGuardDataTests(TempDirCase):
+    """The data files of the guards, with the real list of the files of the package: a requirement keyed by a path that no longer exists
+    would be switched off without a word."""
+    DATA = ('attribution-patterns.json', 'leakguard-patterns.yaml', 'leakguard-suffixes-pl.txt')
+
+    def real_names(self):
+        package = ROOT / 'skillsync_workflow'
+        return [item for item in GOOD if '.dist-info/' in item] + sorted(path.relative_to(ROOT).as_posix() for path in package.rglob('*')
+                                  if path.is_file() and '__pycache__' not in path.parts)
+
+    def check(self, names):
+        path = child(self.tmp, 'skillsync-0.9.0-py3-none-any.whl')
+        with zipfile.ZipFile(path, 'w') as archive:
+            for entry in names:
+                archive.writestr(entry, 'x = 1\n')
+        return run_script(CHECK_WHEEL, path)
+
+    def test_the_package_as_it_is_passes_and_every_key_and_file_of_the_requirements_exists(self):
+        result = self.check(self.real_names())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        spec = importlib.util.spec_from_file_location('check_wheel_under_test', CHECK_WHEEL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for key, files in module.REQUIRED_DATA.items():
+            for name in [key, *files]:
+                self.assertTrue((ROOT / name).is_file(), name)
+
+    def test_a_wheel_without_the_security_package_fails_and_names_each_file(self):
+        """The data rules apply only to a module that is present, so the package itself is required."""
+        guards = [item for item in self.real_names() if item.startswith('skillsync_workflow/security/')]
+        self.assertEqual(len(guards), 4, guards)
+        result = self.check([item for item in self.real_names() if item not in guards])
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(sorted(result.stdout.strip().splitlines()), sorted(f'missing: {item}' for item in guards))
+
+    def test_a_wheel_without_any_of_the_data_files_of_the_guards_fails(self):
+        for name in self.DATA:
+            missing = f'skillsync_workflow/data/{name}'
+            with self.subTest(name=name):
+                names = self.real_names()
+                self.assertIn(missing, names)
+                result = self.check([item for item in names if item != missing])
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertEqual(result.stdout.strip().splitlines(), [f'missing: {missing}'])
 
 
 class CheckReleaseTests(TempDirCase):

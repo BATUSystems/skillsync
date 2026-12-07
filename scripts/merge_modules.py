@@ -16,10 +16,19 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                name counts as an import (the standalone prototype server loads its siblings so). This rule alone is narrowed by the map of loaded
                modules, see "Narrowing" below;
   path         a string in the test names a changed file (`skillsync_workflow/status.py`, or `status.py` next to
-               `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess;
+               `skillsync_workflow`, or `scripts/x.py`) - for tests that run the code through a subprocess. For a file that is not code of the
+               product, of `scripts/` or of `tests/` (installers, wrappers, `.github/`, the library; not Markdown, not `docs/`) the strings of the
+               test and of its helpers must name it strictly: its whole path with a `/`, or - only for a name with an extension or a hyphen - the
+               name together with the nearest folder that is not generic (GENERIC_FOLDERS), or a name that no other file of the repository outside
+               `tests/` and `docs/` has;
+  data         a file of the package that is not Python (catalogs, pattern tables, templates) is added, modified or deleted: the tests that
+               import - themselves or through a helper of `tests/`, with no transitive closure - a module of the product or of `scripts/` whose
+               strings name the file (its name, an f-string of its name, its data folder such as `i18n`), and the tests that name the file or
+               that folder;
   literal      a string literal on an added or removed line of a changed product file (messages: at least 12 characters and
                a space, so identifiers, paths and module prefixes do not count; f-string placeholders are cut out) occurs in a string of the test (either contains the
-               other) or in a fixture the test reads;
+               other) or in a fixture the test reads; the lines of a changed data file of the package (see `data`) count like those of Python - quoted strings only, so unquoted YAML values, plain
+               word lists and Markdown headings give nothing;
   version      `skillsync_workflow/__init__.py` changed only on `__version__` lines (a version bump): it does NOT start the `import` rule (every importer
                of the package, about 270 modules, would run); the tests that mention `__version__` are selected instead. Any other change of the file works as before;
   fixture      a changed non-Python file under `tests/` (fixtures) is named by a string in the test (basename, the last two path components
@@ -68,13 +77,15 @@ every such module in `narrowed` as `{module, dropped, why}`; the first code that
 Hashes are SHA-256 of the content with CRLF read as LF. The map sees only what the recording ran: a loaded module that now calls an import it already
 had (but did not run then) adds no edge; the full tier is the net for that.
 Widening (the `loads` rule): applied after the narrowing, only adds. It takes the recorded `loads` alone (no new edges), on every system, also when the
-map changed in the range or the test changed since the recording; a version bump of the package changes no module here. A name recorded before the
-modules moved to `testing` (MOVED_MODULES, MOVED_PACKAGE) counts as the recorded name and as the name in `testing`. A module that the narrowing
+map changed in the range or the test changed since the recording; a version bump of the package changes no module here. A name recorded before a
+module moved to a subpackage (MOVED_TO, MOVED_PACKAGES) counts as the recorded name and as the name there. A module that the narrowing
 dropped is not added again, a deleted test is not selected, an entry or an item of the wrong type is passed over. `--json` says in `widening`:
 `applied`, `off` (`--no-map`, or `select(widen=False)`) or why the map cannot be used: `no-map`, `unreadable-map`, `version`.
 The analysis reads the working tree, so the checkout must be `--head` (otherwise exit 2); the diff is `base...head` (from the merge base).
 Deleted or renamed product modules select the tests that import or name them. Limits: other dynamic imports (a name or package from a variable, an absolute name) and commands named only by a string
-(`skillsync status`) are not seen except through the `path`, `literal`, `expected` and `loads` rules; a deleted test is never selected. The set is a floor for the merge run, not a replacement for
+(`skillsync status`) are not seen except through the `path`, `literal`, `expected` and `loads` rules; a data file read only through another
+module than its readers, and a file named by a word without extension or hyphen at the root (`skillsync`), select nothing by `data` and `path`;
+a deleted test is never selected. The set is a floor for the merge run, not a replacement for
 the full suite before a release.
 Exit codes: 0 = computed, 2 = unusable input (no git, unknown revision). Standard library only."""
 import argparse
@@ -85,6 +96,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 GUARDS = ('test_skillsync_repo_hygiene', 'test_skillsync_packaging', 'test_skillsync_check_skips',
@@ -125,16 +137,22 @@ MAP_NAME = re.compile(PACKAGE + r'(\.[A-Za-z_][A-Za-z0-9_]*)*')
 SOURCE_STRING = re.compile(r'(.*/)?' + PACKAGE + r'(/[^\s]*[*][^\s]*|/)?', re.DOTALL)
 SOURCE_READERS = ('glob', 'rglob', 'iterdir', 'listdir', 'scandir', 'walk', 'iter_modules', 'walk_packages', 'getsource')
 DYNAMIC_LOADERS = ('import_module', 'lazy_module')
-# The modules that moved from the package to its `testing` subpackage, for maps recorded before the move: the last components only, equal to
-# `_MOVED_MODULES` and `_MOVED_PACKAGE` of `skillsync_workflow/__init__.py` (a test keeps them so); MOVED_PACKAGE covers everything below it.
-MOVED_MODULES = ('test_run', 'test_gate', 'test_events', 'test_reports')
-MOVED_PACKAGE = 'test_adapters'
-MOVED_TO = 'testing'
+# The modules that moved from the package to a subpackage, for maps recorded before a move: old last component -> subpackage, equal to
+# `_MOVED_TO` and `_MOVED_PACKAGES` of `skillsync_workflow/__init__.py` (a test keeps them so); a name in MOVED_PACKAGES covers everything below it.
+MOVED_TO = {'test_run': 'testing', 'test_gate': 'testing', 'test_events': 'testing', 'test_reports': 'testing', 'test_adapters': 'testing',
+            'attribution': 'security', 'leakguard': 'security', 'winacl': 'security'}
+MOVED_PACKAGES = ('test_adapters',)
 VERSION_FILE = 'skillsync_workflow/__init__.py'
 VERSION_LINE = re.compile(r'^\s*__version__\s*=')
 # Directory names so common in test strings that naming them selects half of the suite (a new `.../docs/releases.md` fixture must not select every test that says "docs").
 GENERIC_DIRS = ('tests', 'fixtures', 'fixture', 'data', 'docs', 'expected', 'library', 'scripts', 'assets')
 MIN_LITERAL = 12
+# directories that say nothing about which file of that name is meant
+GENERIC_FOLDERS = GENERIC_DIRS + (PACKAGE, 'repo', 'hooks', 'references', 'workflow', 'workflows', '.github')
+# the suffixes of data files that a name written as an f-string may end with
+# what may not follow a name or a path that a string names: more of a word, or a further extension (a full stop of a sentence may)
+NAME_END = r'(?![\w-]|\.\w)'
+DATA_SUFFIX = re.compile(r'\.(json|md|ya?ml|txt)$')
 STRING = re.compile(r"""(?P<q>'|")(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)""")
 PLACEHOLDER = re.compile(r'\{[^{}]*\}')
 
@@ -164,7 +182,7 @@ def changed_files(repo, base, head):
 
 
 def diff_literals(repo, base, head, paths):
-    """Static parts of string literals on added or removed lines of the given Python files."""
+    """Static parts of quoted strings on added or removed lines of the given Python and data files."""
     found = set()
     for path in paths:
         text = git(repo, 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', f'{base}...{head}', '--', path)
@@ -300,6 +318,77 @@ def static_reach(start, imports):
     return seen
 
 
+def is_data(path):
+    """A file of the package that is not Python: catalogs, pattern tables, templates."""
+    return path.startswith(PACKAGE + '/') and not path.endswith('.py')
+
+
+def data_folder(path):
+    """The name of the data folder of a data file (`i18n`), or None when it lies in `data/` or the package itself."""
+    parent = Path(path).parent.name
+    return None if parent in ('data', PACKAGE) else parent
+
+
+def name_patterns(tree):
+    """Regular expressions of the file names written as f-strings (`f'plan-template.{lang}.md'`)."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        fixed = [value.value for value in node.values if isinstance(value, ast.Constant)]
+        text = ''.join(fixed)
+        # a bare `{lang}.json` would match every catalog and every other JSON file
+        if len(fixed) and DATA_SUFFIX.search(text) and len(DATA_SUFFIX.sub('', text)) >= 4:
+            yield ''.join(re.escape(value.value) if isinstance(value, ast.Constant) else r'[A-Za-z0-9_-]+' for value in node.values)
+
+
+def data_readers(path, modules, parsed):
+    """Modules of the product and of `scripts/` whose strings name the data file `path`: its name, a name written as an f-string, or its data
+    folder. `parsed` holds the trees of the files. The package itself is left out: every test imports it."""
+    name, folder = Path(path).name, data_folder(path)
+    found = set()
+    for module, source in modules.items():
+        if module == PACKAGE or not source.startswith((PACKAGE + '/', 'scripts/')):
+            continue
+        tree = parsed.get(module)
+        if tree is None:
+            continue
+        values = string_constants(tree)
+        if (any(value == name or value.endswith('/' + name) for value in values) or any(re.fullmatch(pattern, name) for pattern in name_patterns(tree))
+                or (folder and any(value == folder or value.endswith('data/' + folder) for value in values))):
+            found.add(module)
+    return found
+
+
+def names_data(path, values):
+    """True when a string names the data file (as a whole name, not as the end of a longer one) or its data folder."""
+    name, folder = Path(path).name, data_folder(path)
+    whole = re.compile(r'(?<![\w.-])' + re.escape(name) + NAME_END)
+    return any(whole.search(value) or (folder and (value == folder or value.replace('\\', '/').endswith('data/' + folder))) for value in values)
+
+
+def is_other_file(path):
+    """A file that no rule reads as code or data of the package: installers, wrappers, workflows, the library. Markdown, `docs/`, `tests/` and
+    the Python of the product and of `scripts/` have rules of their own."""
+    return not (path.startswith(('tests/', 'docs/', PACKAGE + '/')) or path.endswith('.md') or (path.startswith('scripts/') and path.endswith('.py')))
+
+
+def names_file(path, values, unique):
+    """True when the strings of a test (`values`: a set, `\\` already read as `/`) name the file strictly: its whole path (with a `/`), or - for a name with an extension or a hyphen -
+    its name together with the nearest ancestor directory that is not generic, or its name alone when no other file of the repository has it."""
+    if '/' in path:
+        whole = re.compile(re.escape(path) + NAME_END)
+        if any(path in value and whole.search(value) for value in values):
+            return True
+    *folders, name = path.split('/')
+    if not ('.' in name[1:] or '-' in name):
+        return False   # `skillsync`, `.gitignore`: a name that is a word of its own matches half of the suite
+    folder = next((part for part in reversed(folders) if part not in GENERIC_FOLDERS), None)
+    if folder and ((name in values and folder in values)
+                   or any(('/' + path).endswith('/' + value) and folder in value.split('/')[:-1] and value.endswith('/' + name) for value in values)):
+        return True
+    return unique and any(value == name or value.endswith('/' + name) for value in values)
+
+
 def reached_helpers(start, imports, modules):
     """Files under tests/ (test modules themselves excluded) that `start` imports, directly or not."""
     paths = (modules[name] for name in static_reach(start, imports) if name != start)
@@ -431,10 +520,10 @@ def with_parents(name):
 
 
 def moved_names(name):
-    """The recorded name and, for a module that moved to `testing`, the name it has there."""
+    """The recorded name and, for a module that moved to a subpackage, the name it has there."""
     parts = name.split('.')
-    if len(parts) > 1 and parts[0] == PACKAGE and (parts[1] == MOVED_PACKAGE or (len(parts) == 2 and parts[1] in MOVED_MODULES)):
-        return [name, '.'.join([PACKAGE, MOVED_TO, *parts[1:]])]
+    if len(parts) > 1 and parts[0] == PACKAGE and parts[1] in MOVED_TO and (len(parts) == 2 or parts[1] in MOVED_PACKAGES):
+        return [name, '.'.join([PACKAGE, MOVED_TO[parts[1]], *parts[1:]])]
     return [name]
 
 
@@ -568,7 +657,8 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
     # deleted product files count too: tests that named or imported them break at the merge
     changed_product = sorted(path for path in changed_py | deleted_py if path.startswith(('skillsync_workflow/', 'scripts/')))
     changed_fixtures = sorted(path for path in changed if path.startswith('tests/') and not path.endswith('.py'))
-    literals = diff_literals(repo, base, head, changed_product)
+    data_changed = sorted(path for path in changed if is_data(path))
+    literals = diff_literals(repo, base, head, changed_product + data_changed)
 
     parsed, constants = {}, {}
     for name, path in tests.items():
@@ -671,6 +761,34 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
         for name in SKILL_TESTS:
             if 'tests.' + name in tests:
                 add('tests.' + name, f'skills: {skill_hits[0]} changed, this test scans every skill of the library')
+    # a data file of the package: the tests that import a module which reads it, themselves or through a helper (no transitive closure, the
+    # catalog loader is loaded by most of the suite), and the tests that name it
+    other_changed = sorted(path for path in changed if is_other_file(path))
+    if data_changed or other_changed:
+        # the test with its helpers under tests/, and the strings of all of them
+        by_file = {path: name for name, path in modules.items()}
+        own = {name: [by_file[file] for file in own_files(name, imports, modules)] for name in tests}
+        for helper in {helper for helpers in own.values() for helper in helpers}:
+            if helper not in constants and parsed.get(helper) is not None:
+                constants[helper] = string_constants(parsed[helper])
+        said = {name: {value.replace('\\', '/') for helper in own[name] for value in constants.get(helper, ())} for name in tests}
+    for path in data_changed:
+        readers = data_readers(path, modules, parsed)
+        for name in tests:
+            imported = sorted(set().union(*(imports.get(helper, set()) for helper in own[name])) & readers)
+            if imported:
+                add(name, f'data: {path} is read by {", ".join(imported)}')
+            if names_data(path, said[name]):
+                add(name, f'data: names {path}')
+    if other_changed:
+        listed = [file for file in git(repo, 'ls-files', '-z').split('\0') if file and not file.startswith(('tests/', 'docs/'))]
+        count = Counter(file.rsplit('/', 1)[-1] for file in listed)
+        for path in other_changed:
+            # no other file of that name: the deleted file itself is not listed any more
+            unique = count[path.rsplit('/', 1)[-1]] == (0 if changed[path] == 'D' else 1)
+            for name in tests:
+                if names_file(path, said[name], unique):
+                    add(name, f'path: names {path}')
     for guard in GUARDS:
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')

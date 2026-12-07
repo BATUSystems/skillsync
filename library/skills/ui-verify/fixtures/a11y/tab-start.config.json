@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "tab": {
+    "positiveTabindex": "warn"
+  },
+  "pages": [
+    {
+      "id": "autofocus",
+      "url": "autofocus.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    },
+    {
+      "id": "focus-script",
+      "url": "focus-script.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    },
+    {
+      "id": "autofocus-tabindex",
+      "url": "autofocus-tabindex.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    },
+    {
+      "id": "autofocus-modal",
+      "url": "autofocus-modal.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    },
+    {
+      "id": "autofocus-dialog",
+      "url": "autofocus-dialog.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

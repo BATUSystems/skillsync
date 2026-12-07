@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>text hiding under style-src 'self'</title>
+<link rel="stylesheet" href="csp-hide.css"></head><body>
+<main>
+<!-- no text: the focus indicator, two field boundaries and a native control, at integer positions -->
+<button id="ring" type="button" aria-label="focus ring sample"></button>
+<input id="clear-field" aria-label="clear boundary sample">
+<input id="pale-field" aria-label="pale boundary sample">
+<input id="box" type="checkbox" aria-label="native control sample">
+<p id="plain">Plain text</p>
+<p id="low">Text with low contrast</p>
+<p id="forced">Text forced by a page rule with !important</p>
+<p id="coloronly">Only the color property is forced by the page</p>
+<p id="layered">Text forced by a layered !important rule</p>
+<p id="transition">Text with a colour transition</p>
+<p id="before">after a pseudo element</p>
+<p id="underlined">Underlined by the page</p>
+<p id="forced-before">Forced generated text before this</p>
+<p id="forced-letter">Forced first letter</p>
+<p id="forced-line">Forced first line</p>
+<p id="forced-shadow">Forced text shadow</p>
+<p id="forced-underline">Forced underline colour</p>
+<ul><li id="marked">List item with a marker</li></ul>
+<p><input id="ph" placeholder="Placeholder text" aria-label="placeholder sample"></p>
+<p><input id="forced-ph" placeholder="Forced placeholder" aria-label="forced placeholder sample"></p>
+<div id="host"></div>
+<iframe id="frame" title="same origin" src="csp-frame.html"></iframe>
+</main>
+<script src="csp-hide.js"></script>
+</body></html>

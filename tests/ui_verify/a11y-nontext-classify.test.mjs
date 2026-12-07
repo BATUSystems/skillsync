@@ -17,6 +17,7 @@ const cand = (over = {}) => ({
   box: { x: 20, y: 20, width: 60, height: 30 },
   borders: { top: side(), right: side(), bottom: side(), left: side() }, borderRadius: 0,
   flags: { filter: false, group: false, media: false, hit: null },
+  shadow: null, holder: null,
   ...over,
 });
 const vector = (over = {}) => ({ raster: false, gradient: false, filter: false, fills: 1, ...over });

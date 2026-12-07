@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from layers_helpers import IsolatedTestCase  # noqa: E402
-from skillsync_workflow import leakguard  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 from cli_module import SKILLSYNC_PATH  # noqa: E402

@@ -1288,12 +1288,27 @@
     // descriptions), and so does every change of the page made without `render()` that an update would have to put right (`redrawNext`).
     const skipping = deps.skipUnchanged === true;
     const redrawNext = () => { st.drawn = null; };
-    // What a drawing depends on: the status without the two fields of the REQUEST (`generatedAt`, `version`), what the host answers beside it, and the
-    // minute of the clock (the forecast, quiet stages and ages are worded from `now()`; the seconds are `tick()`'s).
+    // What a drawing depends on: the status without the two fields of the REQUEST (`generatedAt`, `version`) and without `worktrees` (the strip of tabs of
+    // the host; this renderer does not read it), and what the host answers beside it. The clock is not part of it: `tick()` writes the texts worded from
+    // `now()` in place (`updateClockTexts`) and draws again only when a threshold of the clock changes how the page is built (`clockSig`, `agentsSig`).
     function drawnSig(json) {
-      const { generatedAt, version, ...rest } = json;
-      return JSON.stringify([Math.floor(now() / 60000), sessionInfo(), canApprove(json), rest]);
+      const { generatedAt, version, worktrees, ...rest } = json;
+      return JSON.stringify([sessionInfo(), canApprove(json), rest]);
     }
+    // A text is written only when it changes, and into its text node when it has one: no node is replaced and a live region hears nothing of an equal text.
+    function setText(node, value) {
+      const only = node.nodeType !== 3 && node.firstChild && node.childNodes.length === 1 && node.firstChild.nodeType === 3 ? node.firstChild : node;
+      if (only.textContent !== value) only.textContent = value;
+    }
+    // `el` says something worded from the clock: `make()` gives the words of `node` (default: the element itself) as the clock stands now.
+    const clocked = (el, make, node) => { if (el) el.clockText = { make, node: node || el }; return el; };
+    function updateClockTexts() {
+      root.querySelectorAll(".q-age, .note, .sr-only, .forecast, strong").forEach((el) => {
+        if (el.clockText) setText(el.clockText.node, el.clockText.make());
+      });
+    }
+    // The state of the clock that changes how the page is built and that `waitDone`, `agentsSig` and `silenceMinutes` do not cover: a quiet active stage.
+    const clockSig = (d) => ((d.acts || []).some((a) => (a.stages || []).some((s) => s.state === "active")) && quietMinutes(d) > 0 ? "quiet" : "");
     const later = (fn, ms) => { const t = timers.set(() => { st.timers.delete(t); if (!st.destroyed) fn(); }, ms); st.timers.add(t); return t; };
     const cancel = (t) => { if (t) { timers.clear(t); st.timers.delete(t); } };
     // Toast wyniku zgody gaśnie sam (ok 10 s, błąd 30 s), a odliczanie biegnie tylko przy widocznej karcie (host woła `setVisible`),
@@ -1593,6 +1608,10 @@
       redrawNext();
       const d = st.data;
       if (!d) return;
+      // what `tick()` compares with is taken before the drawing: a threshold passed while it runs is seen by the next tick
+      st.clockSig = clockSig(d);
+      const agentsDrawn = skipping ? agentsSig(d) : null;
+      if (skipping) st.waitOpen = (d.waiting || []).filter((w) => !waitDone(d, w)).length;
       dropStaleDialogs(d);
       renderAccount(d);
       renderPrototypesTab(d);   // before the banner and the acts: it may close a frame, and their consent buttons depend on that
@@ -1740,6 +1759,7 @@
       renderSidePlans(d);
       renderActs(d);
       renderAgents(d);
+      if (skipping) st.agentsSig = agentsDrawn;
       renderStaleWarn(d);
       renderPhases(d);
       renderFeed(d);
@@ -1796,16 +1816,24 @@
           meter = h("span", { class: "bar thin stage-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(planned), "aria-valuenow": String(Math.min(done, planned)),
             "aria-label": tr("ui.screens.protoTip", { label }) }, fillEl);
         }
-        screens = h("span", { class: "stage-screens", "data-screens": "" }, meter, h("span", { class: "stage-screens-txt" }, label), eta ? noteLine("stage-eta", eta) : null);
+        screens = h("span", { class: "stage-screens", "data-screens": "" }, meter, h("span", { class: "stage-screens-txt" }, label), eta ? clocked(noteLine("stage-eta", eta), () => etaText(d)) : null);
       }
       const quiet = isActive ? quietMinutes(d) : 0;
-      const detail = isActive ? (quiet ? tr(since ? "ui.stage.quietTipSince" : "ui.stage.quietTip", { n: quiet, since }) : tr("ui.stage.activeSince", { since: since || "—" })) + (s.tip ? " · " + s.tip : "") : s.tip;
+      const detailOf = (n) => (isActive ? (n ? tr(since ? "ui.stage.quietTipSince" : "ui.stage.quietTip", { n, since }) : tr("ui.stage.activeSince", { since: since || "—" })) + (s.tip ? " · " + s.tip : "") : s.tip);
+      const detail = detailOf(quiet);
+      const srOf = (n) => " " + (n ? tr("ui.stage.quietSr", { n }) : tr(since ? "ui.stage.inProgressSinceSr" : "ui.stage.inProgressSr", { since }));
+      const srNote = isActive ? h("span", { class: "sr-only" }, srOf(quiet)) : null;
+      const detailNote = detail ? noteLine("stage-note", detail) : null;
+      if (quiet) {   // the minutes grow with the clock; leaving or entering the quiet state draws the page again (`clockSig`)
+        clocked(srNote, () => srOf(quietMinutes(d)));
+        clocked(detailNote, () => detailOf(quietMinutes(d)));
+      }
       const dot = live ? h("span", { class: "stage-dot run-dot" + (live.stale ? " is-stale" : ""), "data-run-dot": "", "aria-hidden": "true" }) : isActive ? h("span", { class: "stage-dot", "aria-hidden": "true" }) : null;
       return h("span", { class: "stage" + (isDone ? " is-done" : "") + (isActive ? " is-active" : "") + (quiet ? " is-quiet" : "") + (screens ? " has-screens" : ""), "data-state": s.state ? state : null, "data-stage-key": s.key },
         isDone ? icon("i-check") : null, dot, s.label,
         roundText ? h("span", { class: "stage-round", "data-run-round": "" }, roundText) : null,
-        isActive ? h("span", { class: "sr-only" }, " " + (quiet ? tr("ui.stage.quietSr", { n: quiet }) : tr(since ? "ui.stage.inProgressSinceSr" : "ui.stage.inProgressSr", { since }))) : null, screens,
-        detail ? noteLine("stage-note", detail) : null, about(s.key));
+        srNote, screens,
+        detailNote, about(s.key));
     }
     // POMIAR i PROGNOZA wyglądają i brzmią inaczej: pomiar („Pomiar:”, ciągła ramka) to czas, który minął, z checkpointów i zgód; prognoza („Prognoza:”,
     // przerywana ramka, kursywa) to ekstrapolacja z tempa przebiegu (domyślnie przedział i orientacyjna godzina końca, widok `tempo` samo tempo), z podanym powodem, gdy brak liczby.
@@ -1851,10 +1879,13 @@
       }
       const lo = dur(f.lowSeconds, true), hi = dur(f.highSeconds, true), range = lo === hi ? lo : `${lo}–${hi}`;
       const basis = tr("ui.forecast.basis", { left: tr("ui.forecast.stepsLeft", {}, f.remaining), gaps: tr("ui.forecast.gaps", {}, f.samples) });
-      const t0 = now();
-      const end = f.paused ? tr("ui.forecast.paused") : tr("ui.forecast.end", { from: clockL(t0 + f.lowSeconds * 1000), to: clockL(t0 + f.highSeconds * 1000) });
-      text = tr("ui.forecast.range", { range, basis, end });
-      return forecastBox(f.paused ? "paused" : "range", "forecast" + (f.paused ? " is-paused" : ""), tip, text);
+      const rangeText = () => {
+        const t0 = now();
+        const end = f.paused ? tr("ui.forecast.paused") : tr("ui.forecast.end", { from: clockL(t0 + f.lowSeconds * 1000), to: clockL(t0 + f.highSeconds * 1000) });
+        return tr("ui.forecast.range", { range, basis, end });
+      };
+      const box = forecastBox(f.paused ? "paused" : "range", "forecast" + (f.paused ? " is-paused" : ""), tip, rangeText());
+      return clocked(box, () => " " + rangeText(), box.childNodes[1]);   // the words stand after the label
     }
     // Tożsamość kontrolki listy kontrolnej między przerysowaniami (bez klas: te zmieniają się ze stanem).
     function focusId(el) {
@@ -3007,7 +3038,7 @@
       [ui.acts, ui.phases].forEach((root) => {
         if (!root || !root.querySelectorAll) return;
         root.querySelectorAll("[data-eta-countdown]").forEach((el) => {
-          if (el.textContent !== text) el.textContent = text;
+          setText(el, text);
           if (el.getAttribute("data-minute") !== minute) {
             el.setAttribute("data-minute", minute);
             if (text) el.setAttribute("aria-label", (el.getAttribute("data-eta-label") || "") + ", " + text);
@@ -3094,15 +3125,16 @@
         const r = a.running.find((x) => String(x.agent || "") === bar.getAttribute("data-agent"));
         const pct = r ? agentPct(r) : null;
         if (pct == null) return;
-        bar.setAttribute("aria-valuenow", String(pct));
-        bar.setAttribute("aria-valuetext", tr("ui.agents.progressText", { pct }));
+        if (bar.getAttribute("aria-valuenow") !== String(pct)) bar.setAttribute("aria-valuenow", String(pct));
+        const said = tr("ui.agents.progressText", { pct });
+        if (bar.getAttribute("aria-valuetext") !== said) bar.setAttribute("aria-valuetext", said);
         const fillEl = bar.querySelector(".fill");
-        if (fillEl) fillEl.style.width = pct + "%";
+        if (fillEl && fillEl.style.width !== pct + "%") fillEl.style.width = pct + "%";
       });
       ui.agentsBox.querySelectorAll(".agent-note").forEach((note) => {
         const row = note.parentNode, r = row ? a.running.find((x) => String(x.agent || "") === row.getAttribute("data-agent")) : null;
         const text = r ? agentNote(r) : "";
-        if (text && note.textContent !== text) note.textContent = text;
+        if (text) setText(note, text);
       });
     }
     function workingToast(d) {
@@ -3188,6 +3220,8 @@
       st.silenceShown = quiet > 0;
       const items = (d.waiting || []).filter((w) => !waitDone(d, w)).concat(quiet ? [{ what: tr("ui.silence.what", { n: quiet }), short: tr("ui.silence.short", { n: quiet }), source: "silence", since: null,
         action: tr("ui.silence.action"), link: null }] : []);
+      // only the item made here from `d.silence` follows the clock; one that came in `d.waiting` keeps its words
+      const silenceTitle = (el, w) => ((d.waiting || []).includes(w) ? el : clocked(el, () => tr("ui.silence.title", { what: tr("ui.silence.short", { n: silenceMinutes(d) }) })));
       const n = st.notice;
       const note = n ? h("div", { class: "wait-item" + (n.ok ? " is-ok" : " is-err") },
         icon(n.ok ? "i-check" : "i-bell"),
@@ -3232,7 +3266,7 @@
         return h("div", { class: "wait-item" },
           icon("i-bell"),
           h("div", { class: "wait-txt" },
-            silence ? h("strong", null, tr("ui.silence.title", { what: typeof w.short === "string" ? w.short : String(w.what).replace(/^(?:brak raportu|no report) /, "") }))
+            silence ? silenceTitle(h("strong", null, tr("ui.silence.title", { what: typeof w.short === "string" ? w.short : String(w.what).replace(/^(?:brak raportu|no report) /, "") })), w)
               : h("strong", null, w.source === "writing" ? tr("ui.wait.headWorking", { since }) : tr("ui.wait.headWaiting", { who: whoText(w) || tr("ui.wait.sessionWaiting"), since }), inl("", w.what, w.whatHtml)),
             given ? h("span", null, action) : inl("", action, w.actionHtml),
             open ? consentNotes(w.approve, button) : consentDetail(button, act && act.word),
@@ -3503,7 +3537,7 @@
           ["messages", "ui.proto.row.messages", Number.isInteger(t.messages) ? String(t.messages) : ""]];
         return h("li", { class: "q-row", "data-thread": id },
           h("span", { class: "q-head" }, mono(String(t.screen || "—")), h("span", { class: "chip s-planned" }, String(t.status || "")),
-            h("span", { class: "q-run" }, String(t.author || "")), h("span", { class: "q-age" }, fmtAge(t.at))),
+            h("span", { class: "q-run" }, String(t.author || "")), clocked(h("span", { class: "q-age" }, fmtAge(t.at)), () => fmtAge(t.at))),
           h("span", { class: "q-text" }, String(t.text || "")),
           h("span", { class: "q-actions" },
             t.canResolve === true ? actButton("resolve", () => openProtoDialog({ action: "resolve", target: id, slug, body: { threadId: id }, rows }), { "data-proto-target": id }) : null,
@@ -3837,7 +3871,7 @@
         h("span", { class: "q-head" }, mono(q.id == null ? "—" : String(q.id)), slug ? h("span", { class: "q-run" }, slug) : null,
           q.blocking === true ? h("span", { class: "chip s-warn q-blocking" }, tr("ui.q.blocking")) : null,
           h("span", { class: "chip " + (q.state === "open" ? "s-active" : "s-planned") }, word(Q_STATE_KEY, q.state) || String(q.state ?? "—")),
-          h("span", { class: "q-age" }, fmtAge(q.at))),
+          clocked(h("span", { class: "q-age" }, fmtAge(q.at)), () => fmtAge(q.at))),
         textHtml ? inl("q-text", text, textHtml) : h("span", { class: "q-text" + (text == null ? " is-missing" : "") }, text == null ? tr("ui.q.textMissing") : text),
         to ? h("span", { class: "q-to", "data-addressees": "" }, to) : null,
         url ? h("a", { class: "q-go", href: url, target: "_blank", rel: "noopener noreferrer", "aria-label": tr("ui.q.openAria", { slug: slug || "" }).trim(),
@@ -4058,21 +4092,26 @@
     function tick() {
       const d = st.data;
       if (!d) return;
-      if (ui.elapsed && d.run && d.run.startIso) ui.elapsed.textContent = fmtDur(now() - Date.parse(d.run.startIso));
-      if (ui.ago) ui.ago.textContent = fmtAgo(ui.ago.getAttribute("data-iso"));
+      if (ui.elapsed && d.run && d.run.startIso) setText(ui.elapsed, fmtDur(now() - Date.parse(d.run.startIso)));
+      if (ui.ago) setText(ui.ago, fmtAgo(ui.ago.getAttribute("data-iso")));
       const open = (d.waiting || []).filter((w) => !waitDone(d, w)).length;
-      if (open !== st.waitOpen) { st.waitOpen = open; render(); return; } // zgoda „zestarzała się” bez nowych danych z serwera
-      if (agentsSig(d) !== st.agentsSig) { render(); return; }
+      // a drawing for a threshold of the clock shows the same data: the next update that says the same is still skipped
+      const redraw = () => { const drawn = st.drawn; render(); st.drawn = drawn; };
+      if (open !== st.waitOpen) { st.waitOpen = open; redraw(); return; } // zgoda „zestarzała się” bez nowych danych z serwera
+      if (agentsSig(d) !== st.agentsSig) { redraw(); return; }
+      if (skipping && clockSig(d) !== st.clockSig) { redraw(); return; }   // a host without the option draws at every update
       updateAgentBars(d);   // N16: a run went stale or overran its ETA with the clock only
       updateEtaCountdowns(d);   // ETA: odliczanie w miejscu (bez render(), fokus zostaje)
       const quiet = silenceMinutes(d);
-      if ((quiet > 0) !== Boolean(st.silenceShown) || (quiet && quiet !== st.silenceMin)) { st.silenceMin = quiet; renderWaiting(d); }
+      // with `skipUnchanged` the block is built again only when the silence appears or ends; its minutes are written in place
+      if ((quiet > 0) !== Boolean(st.silenceShown) || (!skipping && quiet && quiet !== st.silenceMin)) { st.silenceMin = quiet; renderWaiting(d); }
+      if (skipping) updateClockTexts();
     }
     function setLive(mode) {
       st.liveMode = mode;
       ui.live.setAttribute("class", "live is-" + mode);
-      ui.liveText.textContent = liveText(mode) ?? "";
-      ui.liveNote.textContent = liveTip(mode) ?? "";
+      setText(ui.liveText, liveText(mode) ?? "");   // a live region: an equal text is not written again
+      setText(ui.liveNote, liveTip(mode) ?? "");
     }
 
     syncTheme();
@@ -4083,7 +4122,7 @@
         st.data = json;
         const sig = skipping && json ? drawnSig(json) : null;
         if (sig !== null && sig === st.drawn) {   // nothing new to draw: the nodes and the focus stay; only what follows the request and the clock
-          if (ui.footStatus) ui.footStatus.textContent = footStatus(json);
+          if (ui.footStatus) setText(ui.footStatus, footStatus(json));
           // the open document is read at every update: the watcher of the host does not see every document it serves (a subfolder), and a
           // document that says the same keeps its nodes (`loadDoc`)
           if (st.view === "docs" && st.doc) loadDoc(st.doc, true);
@@ -4092,12 +4131,7 @@
         }
         if (setLanguage(json)) relabel();   // `lang`/`texts` of the status (absent = Polish): the skeleton texts follow the language
         render();
-        if (sig !== null) {
-          st.drawn = sig;
-          // what `tick()` compares with, as it is drawn now: the tick of a skipped update must find nothing to redo
-          st.waitOpen = (json.waiting || []).filter((w) => !waitDone(json, w)).length;
-          st.silenceMin = silenceMinutes(json);
-        }
+        if (sig !== null) st.drawn = sig;
         if (st.view === "docs" && st.doc) loadDoc(st.doc, true);
       },
       setDescriptions(map) { st.desc = map && typeof map === "object" ? map : {}; if (st.data) render(); },

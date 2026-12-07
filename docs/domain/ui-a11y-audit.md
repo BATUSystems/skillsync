@@ -2,8 +2,8 @@
 title: 'Audyt dostępności `a11y` (ui-verify): pomiar z pikseli, UNVERIFIED zamiast zgadywania, wyjątki i zależności'
 tags: [skillsync, ui-verify, a11y, wcag, verification, exit-codes, exceptions]
 paths: ['library/skills/ui-verify/scripts/a11y.mjs', 'library/skills/ui-verify/scripts/lib/a11y-*.mjs', 'library/skills/ui-verify/fixtures/a11y/**', 'library/skills/ui-verify/references/a11y.md', 'tests/ui_verify/a11y-*.test.mjs']
-source: spec zadania (poza rdzeniem), rewizja 4, i kod a11y.mjs oraz lib/a11y-*.mjs w skillu ui-verify; część A (kontrast wskaźnika fokusu, CORE-1150-T2B) wg kodu lib/a11y-focus.mjs, lib/a11y-focus-contrast.mjs i lib/a11y-page.mjs (measureFocusStep, focusRuleFindings); część B (kontrola non-text, CORE-1150-T2B) wg kodu lib/a11y-nontext.mjs, lib/a11y-page.mjs (nonTextItem, measureNonText) i lib/a11y-exceptions.mjs (findingKey z measured.kind)
-verified: 2026-11-26
+source: spec zadania (poza rdzeniem), rewizja 4, i kod a11y.mjs oraz lib/a11y-*.mjs w skillu ui-verify; część A (kontrast wskaźnika fokusu, CORE-1150-T2B) wg kodu lib/a11y-focus.mjs, lib/a11y-focus-contrast.mjs i lib/a11y-page.mjs (measureFocusStep, focusRuleFindings); część B (kontrola non-text, CORE-1150-T2B) wg kodu lib/a11y-nontext.mjs, lib/a11y-page.mjs (nonTextItem, measureNonText) i lib/a11y-exceptions.mjs (findingKey z measured.kind); CORE-2800-UI-VERIFY-A11Y wg kodu lib/a11y-page.mjs (tabLap, recordTabs, hideText, textHidden, recheck, phaseContrast), lib/a11y-tab.mjs (unsettledByDom), lib/a11y-nontext.mjs (state, boxShadowShape, parentMarkers), lib/a11y-report.mjs (contrast), lib/a11y-schema.mjs (LIMIT_REASONS, CONFIRMABLE_REASONS) i testów e2e K1–K8
+verified: 2026-12-06
 ---
 Reguła: audyt dostępności `a11y` mierzy kontrast tekstu z renderowanych pikseli, a nie ze składania kolorów warstw.
 Brak pomiaru daje UNVERIFIED (kod 3), nigdy zgadywany PASS. Wyjątki i ręczne potwierdzenia zmieniają wynik tylko
@@ -22,7 +22,9 @@ Dlaczego UNVERIFIED zamiast zgadywania: przyczyny pomiarowe (`opacity-group-with
 `media-background`) to nie wynik, tylko brak dowodu. Przyczyny limitów (`page-too-tall`, `layout-shift`,
 `truncated`, `sequence-truncated`, `tab-frame`, `mouse-capture-failed`, `no-samples`, `no-assertion`, `no-checks`)
 nie mają ścieżki wyjątku ani potwierdzenia. Kontrola `non-text` dodaje przyczyny `pseudo-element-control`,
-`raster-graphic`, `complex-graphic` i `shape-unknown` (potwierdzalne). Źródło listy: `library/skills/ui-verify/scripts/lib/a11y-schema.mjs`;
+`raster-graphic`, `complex-graphic`, `shape-unknown` i `state-indicator-elsewhere` (potwierdzalne). Limity bez
+ścieżki wyjątku i potwierdzenia dochodzą: `dom-changed` (Tab, zmiana DOM w trakcie przejścia) i `text-not-hidden`
+(kontrast: nie da się potwierdzić ukrycia tekstu na zrzucie). Źródło listy: `library/skills/ui-verify/scripts/lib/a11y-schema.mjs`;
 mapowanie na werdykt: `lib/a11y-page.mjs`.
 
 Zasada wyniku: `counted` w raporcie pomija tylko EXEMPT i INFO, a EXCEPTED i CONFIRMED liczy jako PASS
@@ -83,6 +85,14 @@ wyjścia. Strona bez kandydatów daje UNVERIFIED `no-samples`, nie PASS. Reguła
 więc kontrolka zaokrąglona (proste odcinki mniej niż połowa obwodu), która nie przechodzi, jest UNVERIFIED
 `shape-unknown`, nigdy FAIL; blade okrągłe obramowanie też. Szczegóły,
 progi i przyczyny: `library/skills/ui-verify/references/a11y.md`, „Kontrast elementów nietekstowych”.
+
+Kontrast tekstu nie zależy od tego, czy strona ma CSP: tekst na zrzucie ukrywa arkusz konstruowany, a jego skutek jest
+sprawdzany po fakcie. Brak potwierdzonego ukrycia to UNVERIFIED `text-not-hidden`, nie zgadywany kolor. Zmiana układu
+między pomiarem a zrzutem (`recheck`), także nowy narysowany tekst, daje UNVERIFIED `layout-shift` dla całej strony. Zero zmierzonych tekstów przy
+narysowanym tekście nie jest PASS: strona dostaje ostrzeżenie `contrast-nothing-measured`, a licznik `pages[].contrast`
+podaje narysowany, zmierzony i nierozstrzygnięty tekst. Przejście Tab zaczyna się od początku dokumentu, a treść
+zamkniętego `details` nie jest celem, o ile strona jej nie pokazuje przez `::details-content`; zmiana DOM w trakcie przejścia zamienia FAIL reguł zależnych od przejścia
+w UNVERIFIED `dom-changed`, nie w PASS.
 
 Limity i granice są w `library/skills/ui-verify/references/a11y.md`. Zamknięty shadow DOM i iframe z innego originu nie
 są audytowane.

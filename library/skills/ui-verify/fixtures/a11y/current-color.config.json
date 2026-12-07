@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "current-color",
+      "url": "current-color.html",
+      "checks": [
+        "contrast"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

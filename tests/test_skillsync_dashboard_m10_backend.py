@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from skillsync_workflow import dashboard as engine  # noqa: E402
+from skillsync_workflow import doc_open  # noqa: E402
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import dashboard_token as token  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
@@ -95,7 +96,14 @@ class CostOfTheWaitingRefresh(Tmp):
                 counted["docs"] += 1
             return real(file, *args, **kwargs)
 
-        with mock.patch.object(builtins, "open", spy), mock.patch.object(io, "open", spy):
+        real_read = doc_open.Doc.read
+
+        def reading(doc, limit):   # CORE-2800-PLAN-READ: a document is opened by `doc_open` (a stat of the open file); what costs is the read of its content
+            counted["all"] += 1
+            counted["docs"] += 1
+            return real_read(doc, limit)
+
+        with mock.patch.object(builtins, "open", spy), mock.patch.object(io, "open", spy), mock.patch.object(doc_open.Doc, "read", reading):
             yield counted
 
     def test_the_second_refresh_without_a_change_opens_no_plan_or_spec(self) -> None:

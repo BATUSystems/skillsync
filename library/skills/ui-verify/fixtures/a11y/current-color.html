@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Backgrounds built on currentColor</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:24px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}p{margin:0 0 8px;width:max-content}
+#tint{font-size:16px;background:color-mix(in srgb,currentColor 60%,white);padding:0 8px}#solid{background-color:currentColor;padding:0 8px}
+ul,ol{margin:0 0 8px;padding:0}li{margin-left:200px}#marker-li::marker{content:"\2588\2588\2588\2588";color:#1a1a1a}
+#marked{position:relative}#over-marker{position:absolute;left:150px;top:0}
+#decorated{text-decoration:underline line-through}#emphasis{-webkit-text-emphasis:filled dot;margin-top:16px}#first::first-letter{color:#1a1a1a;font-size:32px}#first::first-line{color:#1a1a1a}#before::before{content:"Generated ";color:#1a1a1a}
+input,textarea,select{display:block;font:inherit;color:#1a1a1a;background:#fff;border:1px solid #767676;margin:0 0 8px;width:360px}textarea{resize:none;height:80px}#ph::placeholder{color:#555}</style></head><body>
+<main>
+<p id="tint">Dark text on a tint of itself</p>
+<p id="solid">Text on its own colour</p>
+<p id="plain">Plain text</p>
+<div id="host"></div>
+<section id="marked"><ul><li id="marker-li">List item with a wide marker</li></ul><span id="over-marker">ii</span></section>
+<ol><li id="ordered">Numbered item</li></ol>
+<p id="decorated">Underlined and struck through</p>
+<p id="emphasis">Emphasis marks</p>
+<p id="first">First letter and first line</p>
+<p id="before">content</p>
+<input id="ph" placeholder="Placeholder text" aria-label="placeholder sample">
+<input id="value" value="Field value" aria-label="value sample">
+<textarea id="area" aria-label="textarea sample">Textarea value</textarea>
+<select id="pick" aria-label="select sample"><option>Selected option</option></select>
+</main>
+<script>
+document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<style>p{margin:0 0 8px;width:max-content}</style><p>Text in a shadow root</p>';
+</script>
+</body></html>

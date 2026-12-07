@@ -798,3 +798,310 @@ test('e2e non-text on a page without candidates: UNVERIFIED no-samples and exit 
   assert.deepEqual(all(r.report).map((f) => [f.rule, f.selector, f.verdict, f.reason]), [[NONTEXT_RULE, null, 'UNVERIFIED', 'no-samples']]);
   assert.deepEqual(nonTextWarnings(r.report), []);
 });
+
+// --- Tab a zmiany DOM, zamkniete details, start przejscia (CORE-2800-UI-VERIFY-A11Y, K1-K3) ---
+
+const pageOf = (report, id) => report.pages.find((p) => p.id === id);
+// Jedna strona na bieg: konfiguracja z fikstury zawezona do strony `id` (reszta kluczy bez zmian).
+function auditOnly(config, id) {
+  const dir = project();
+  const whole = JSON.parse(fs.readFileSync(path.join(dir, config), 'utf8'));
+  const pages = whole.pages.filter((p) => p.id === id);
+  assert.equal(pages.length, 1, `${config}: strona ${id}`);
+  fs.writeFileSync(path.join(dir, `only-${id}.config.json`), JSON.stringify({ ...whole, pages }));
+  return audit(`only-${id}.config.json`, { dir });
+}
+const tabRows = (page, rule) => page.findings.filter((f) => f.rule === rule).map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]);
+// ostatni czlon selektora raportu dla elementow w shadow root to sciezka, nie #id
+const named = (page, rule) => tabRows(page, rule).map((r) => r[0]);
+
+test('e2e K1 jedna podmiana wezla na focusin: po powtorce PASS, kod 0', { skip: SKIP }, () => {
+  const r = audit('tab-dom-once.config.json');
+  assert.equal(r.code, 0, detail(r));
+  const p = pageOf(r.report, 'tab-dom-once');
+  assert.deepEqual(p.sequence, ['#a', '#b', '#c']);
+  assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
+  assert.deepEqual(named(p, 'focus-keyboard-indicator').sort(), ['#a', '#b', '#c']);
+});
+
+test('e2e K1 podmiana przy kazdym przejsciu (fokus spada na body): UNVERIFIED dom-changed, nie FAIL, kod 3', { skip: SKIP }, () => {
+  const r = audit('tab-dom-always.config.json');
+  assert.equal(r.code, 3, detail(r));
+  assert.deepEqual(all(r.report).filter((f) => f.verdict === 'FAIL'), []);
+  const rows = tabRows(pageOf(r.report, 'tab-dom-always'), 'tab-unreachable');
+  assert.ok(rows.length >= 1 && rows.every((x) => x[1] === 'UNVERIFIED' && x[2] === 'dom-changed'), JSON.stringify(rows));
+});
+
+test('e2e K1 negatywny: bez zmian DOM cel pominiety, ucieta sekwencja i pulapka dalej daja FAIL', { skip: SKIP }, () => {
+  const one = (id) => {
+    const r = auditOnly('tab-defects.config.json', id);
+    assert.equal(r.code, 1, detail(r));
+    assert.ok(!all(r.report).some((f) => f.reason === 'dom-changed'), id);
+    const p = pageOf(r.report, id);
+    const measured = named(p, 'focus-keyboard-indicator');
+    assert.equal(new Set(measured).size, measured.length, `${id}: focus bez powtorzen ${measured}`);
+    return p;
+  };
+  assert.deepEqual(tabRows(one('tab-skip'), 'tab-unreachable'), [['#b', 'FAIL', null]]);
+  assert.deepEqual(tabRows(one('tab-cut'), 'tab-unreachable'), [['#b', 'FAIL', null], ['#c', 'FAIL', null], ['#d', 'FAIL', null]]);
+  assert.deepEqual(tabRows(one('tab-keep'), 'tab-trap').map((x) => x[1]), ['FAIL']);
+});
+
+test('e2e K2 zagniezdzone details i shadow root: nic ukrytego nie jest celem, tekstem ani kandydatem; summary i potomkowie sa', { skip: SKIP }, () => {
+  const r = audit('details.config.json');
+  const p = pageOf(r.report, 'details');
+  assert.ok(p, detail(r));
+  // elementy w shadow root maja w raporcie sciezke (przez hosta), nie #id
+  const path = (...steps) => ['html', 'body', 'main:nth-of-type(1)', ...steps].join(' > ');
+  const nth = (tag, n = 1) => `${tag}:nth-of-type(${n})`;
+  const inDeepShadow = path(nth('details'), nth('div'), nth('button'));
+  const inOwnShadow = path(nth('div'), nth('details'), nth('button'));
+  const hidden = ['#hidden-text', '#hidden-button', '#inner-summary', '#inner-button', '#open-summary', '#open-button', '#slotted', inDeepShadow, inOwnShadow];
+  const judged = (rule) => p.findings.filter((f) => f.rule === rule && f.verdict !== 'EXEMPT' && f.selector).map((f) => f.selector);
+  for (const rule of ['contrast', 'target-size', 'non-text-contrast', 'focus-keyboard-indicator', 'tab-unreachable']) {
+    assert.deepEqual(judged(rule).filter((s) => hidden.includes(s)), [], rule);
+  }
+  // w shadow root selektory sa sciezkami: ukryte przyciski (in-shadow, deep-button, slotted) nie moga zwiekszyc liczby celow
+  assert.equal(p.findings.filter((f) => f.rule === 'target-size').length, 6, JSON.stringify(named(p, 'target-size')));
+  for (const s of ['#top-summary', '#summary-link', '#shown-summary', '#shown-button']) assert.ok(judged('target-size').includes(s), s);
+  // dokladna lista celow: potwierdza tez, ze sciezki shadow root maja ten ksztalt (inaczej lista `hidden` nic by nie sprawdzala)
+  const shown = ['#top-summary', '#summary-link', '#shown-summary', '#shown-button', path(nth('div'), nth('details'), nth('summary')), path(nth('div', 2), nth('details'), nth('summary'))];
+  assert.deepEqual(judged('target-size').sort(), shown.sort());
+  assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
+  assert.equal(p.sequence.length, 6, JSON.stringify(p.sequence));
+});
+
+test('e2e K3 autofocus, focus() i tabindex dodatni: wszystkie cele od poczatku dokumentu; modale bez zmian', { skip: SKIP }, () => {
+  const one = (id) => {
+    const r = auditOnly('tab-start.config.json', id);
+    assert.equal(r.code, 0, detail(r));
+    const p = pageOf(r.report, id);
+    assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS'], id);
+    return p;
+  };
+  const five = ['#first', '#second', '#middle', '#fourth', '#last'];
+  assert.deepEqual(one('autofocus').sequence, five);
+  assert.deepEqual(one('focus-script').sequence, five);
+  assert.deepEqual(one('autofocus-tabindex').sequence, ['#p1', '#p2', '#a', '#z']);
+  assert.deepEqual(one('autofocus-modal').sequence, ['#m1', '#m2', '#m3']);
+  assert.deepEqual([...one('autofocus-dialog').sequence].sort(), ['#m1', '#m2', '#m3']);
+});
+
+// CORE-2800-UI-VERIFY-A11Y K4 (Z4): the page is served with `style-src 'self'`; one page per runner call.
+async function auditUnderCsp(config, html) {
+  const dir = project();
+  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+  const server = http.createServer((req, res) => {
+    const name = req.url.split('?')[0].slice(1);
+    const body = name === 'inline.html' ? html : /^csp-[a-z-]+\.(html|css|js)$/.test(name) ? fs.readFileSync(path.join(dir, name), 'utf8') : null;
+    if (body === null) { res.writeHead(204); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': `${types[path.extname(name)]}; charset=utf-8`, 'Content-Security-Policy': "style-src 'self'" });
+    res.end(body);
+  });
+  await new Promise((resolve) => server.listen(Number(process.env.UI_VERIFY_TEST_PORT || 0), '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/${html ? 'inline.html' : 'csp-hide.html'}`;
+    const { checks, ...rest } = config;
+    fs.writeFileSync(path.join(dir, 'csp.config.json'), JSON.stringify({ version: 1, ...rest, pages: [{ id: 'csp', url, assert: { selector: 'main' }, checks }] }));
+    const r = await runAsync(dir, ['--config', 'csp.config.json', 'out']);
+    const file = path.join(dir, 'out', 'a11y.json');
+    assert.ok(fs.existsSync(file), `${r.code}\n${r.stdout}${r.stderr}`);
+    return { ...r, report: JSON.parse(fs.readFileSync(file, 'utf8')) };
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('e2e K4 style-src self: kontrast, focus-contrast i non-text jak policzone, wymuszony tekst to text-not-hidden, console bez wpisow', { skip: SKIP }, async () => {
+  const r = await auditUnderCsp({ focus: { contrast: 'fail' }, checks: ['contrast', 'focus', 'non-text', 'target-size', 'console'] });
+  assert.equal(r.code, 1, detail(r)); // #low and #pale-field are real failures
+  const inShadow = (n) => `html > body > main:nth-of-type(1) > div:nth-of-type(1) > p:nth-of-type(${n})`;
+  const rows = Object.fromEntries(byRule(r.report, 'contrast').map((f) => [f.selector, [f.verdict, f.reason ?? null]]));
+  console.log(`# csp contrast findings: ${JSON.stringify(byRule(r.report, 'contrast').map((f) => [f.selector, f.verdict, f.reason ?? f.measured?.ratio]))}`);
+  const white = 17.404; // #1a1a1a on #fff
+  const measured = {
+    '#plain': ['PASS', white], '#low': ['FAIL', 1.92], '#coloronly': ['PASS', white], '#transition': ['PASS', white], '#before': ['PASS', white],
+    '#underlined': ['PASS', white], '#marked': ['PASS', white], '#ph::placeholder': ['PASS', 7.455], [inShadow(1)]: ['PASS', white], [inShadow(2)]: ['PASS', white],
+  };
+  const notHidden = ['#forced', '#layered', '#forced-before', '#forced-letter', '#forced-line', '#forced-shadow', '#forced-underline', '#forced-ph::placeholder', inShadow(3)];
+  assert.deepEqual(rows, Object.fromEntries([
+    ...Object.entries(measured).map(([s, [verdict]]) => [s, [verdict, null]]),
+    ...notHidden.map((s) => [s, ['UNVERIFIED', 'text-not-hidden']]),
+  ]));
+  for (const [selector, [, ratio]] of Object.entries(measured)) near(pageFinding(r.report, 'contrast', selector).measured.ratio, ratio, 0.05, selector);
+  const ring = pageFinding(r.report, 'focus-contrast', '#ring');
+  assert.equal(ring?.verdict, 'PASS', JSON.stringify(ring));
+  near(ring.measured.ratioMedian, 5.985, 0.05, 'ratioMedian');
+  const clear = pageFinding(r.report, 'non-text-contrast', '#clear-field');
+  const pale = pageFinding(r.report, 'non-text-contrast', '#pale-field');
+  assert.deepEqual([clear?.verdict, pale?.verdict], ['PASS', 'FAIL'], JSON.stringify([clear, pale]));
+  near(clear.measured.border, 4.542, 0.05, 'clear border');
+  near(pale.measured.border, 1.606, 0.05, 'pale border');
+  assert.deepEqual(byRule(r.report, 'console').map((f) => [f.verdict, f.message]), [['PASS', 'no console errors']]);
+  assert.deepEqual(r.report.warnings.filter((w) => /layout-shift|nontext/.test(w.code)), []);
+});
+
+test('e2e K4 kontrola: pod tym samym naglowkiem inline style strony jest blokowany i trafia do console', { skip: SKIP }, async () => {
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>c</title></head><body><main><p style="color:red">inline</p></main></body></html>';
+  const r = await auditUnderCsp({ checks: ['console'] }, html);
+  assert.equal(r.code, 1, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /style-src/.test(f.message)), JSON.stringify(all(r.report)));
+});
+
+// CORE-2800-UI-VERIFY-A11Y K7 (Z6): box-shadow of the element and the marker on the direct parent, one page.
+test('e2e K7 box-shadow i znacznik na rodzicu: PASS, FAIL, shape-unknown i state-indicator-elsewhere jak policzone', { skip: SKIP }, () => {
+  const r = audit('state-shadow.config.json');
+  assert.equal(r.code, 1, detail(r));
+  const rows = Object.fromEntries(byRule(r.report, 'non-text-contrast').filter((f) => f.verdict !== 'EXEMPT').map((f) => [f.selector, f]));
+  const got = Object.fromEntries(Object.entries(rows).map(([s, f]) => [s, [f.verdict, f.reason ?? f.measured?.kind ?? null]]));
+  console.log(`# state-shadow findings: ${JSON.stringify(got)}`);
+  assert.deepEqual(got, {
+    '#ring-pass': ['PASS', 'state'],
+    '#ring-translucent': ['PASS', 'state'],
+    '#inset-pass': ['PASS', 'state'],
+    '#under-pass': ['PASS', 'state'],
+    '#inset-fail': ['FAIL', 'state'],
+    '#blur': ['UNVERIFIED', 'shape-unknown'],
+    '#unpainted': ['FAIL', 'state'],
+    '#li-bg': ['UNVERIFIED', 'state-indicator-elsewhere'],
+    '#li-border': ['UNVERIFIED', 'state-indicator-elsewhere'],
+    '#li-stripe': ['UNVERIFIED', 'state-indicator-elsewhere'],
+    '#li-weak': ['FAIL', 'state'],
+    '#li-none': ['FAIL', 'state'],
+    '#shared': ['FAIL', 'state'],
+  });
+  // #595959 i czarny 0.6 na bialym; #ccc na bialym
+  near(rows['#ring-pass'].measured.shadow, 7.005, 0.05, '#ring-pass shadow');
+  near(rows['#ring-pass'].measured.fill, 1, 0.01, '#ring-pass fill');
+  near(rows['#ring-translucent'].measured.shadow, 5.741, 0.1, '#ring-translucent shadow');
+  near(rows['#inset-pass'].measured.shadow, 7.005, 0.05, '#inset-pass shadow');
+  near(rows['#under-pass'].measured.shadow, 7.005, 0.05, '#under-pass shadow');
+  near(rows['#inset-fail'].measured.shadow, 1.606, 0.05, '#inset-fail shadow');
+  assert.equal(rows['#unpainted'].measured.shadow, undefined);
+  assert.deepEqual(nonTextWarnings(r.report), []);
+});
+
+// CORE-2800-UI-VERIFY-A11Y K5 (Z5): the layout re-check and the contrast counter; one page per runner call.
+const contrastRows = (page) => page.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]);
+
+test('e2e K5 ukryty i widoczny tekst: widoczny PASS i FAIL bez layout-shift, licznik 2 z 2', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'k5.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'k5', url: 'recheck-hidden.html', assert: { selector: 'main' }, checks: ['contrast'] }] }));
+  const r = audit('k5.config.json', { dir });
+  assert.equal(r.code, 1, detail(r));
+  const p = pageOf(r.report, 'k5');
+  assert.deepEqual(contrastRows(p), [['#ok', 'PASS', null], ['#low', 'FAIL', null], ['#gone', 'EXEMPT', 'not-rendered']]);
+  near(pageFinding(r.report, 'contrast', '#ok').measured.ratio, 17.404, 0.05, '#ok');
+  near(pageFinding(r.report, 'contrast', '#low').measured.ratio, 1.92, 0.05, '#low');
+  assert.deepEqual(p.contrast, { drawn: 2, measured: 2, unverified: {} });
+  assert.deepEqual(r.report.warnings.filter((w) => /layout-shift|contrast-nothing/.test(w.code)), []);
+});
+
+// The page changes itself when the hiding sheet is taken away, that is after the screenshot and before the re-check
+// (an own `adoptedStyleSheets` accessor of the document). Texts are positioned, so the document height stays; #a has
+// two lines, so the case without a change also shows that a wrapped text is stable between the two reads. The
+// console message proves that the change ran: without it a measured result would say nothing.
+function auditChanging(change) {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'k5.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>k5</title>
+<style>body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,sans-serif}p{position:absolute;left:16px;margin:0}</style></head><body><main>
+<p id="a" style="top:16px">Visible text that may change<br><span id="space" style="display:block"></span>and its second line</p>
+<p id="b" style="top:96px">Visible text that stays</p>
+<p id="gone" style="top:144px;display:none">Text that is not painted</p>
+</main><script>
+const own = Object.getOwnPropertyDescriptor(Document.prototype, 'adoptedStyleSheets');
+Object.defineProperty(document, 'adoptedStyleSheets', {
+  configurable: true,
+  get() { return own.get.call(this); },
+  set(sheets) {
+    own.set.call(this, sheets);
+    if (sheets.length) return;
+    const a = document.getElementById('a');
+    const gone = document.getElementById('gone');
+    ${change}
+    console.error('k5-changed');
+  },
+});
+</script></body></html>`);
+  fs.writeFileSync(path.join(dir, 'k5.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'k5', url: 'k5.html', assert: { selector: 'main' }, checks: ['contrast', 'console'] }] }));
+  const r = audit('k5.config.json', { dir });
+  assert.ok(r.report, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /k5-changed/.test(f.message)), `the page change did not run: ${detail(r)}`);
+  return { ...r, page: pageOf(r.report, 'k5') };
+}
+
+for (const [name, change] of [
+  ['znika', "a.style.display = 'none';"],
+  ['usuniety z DOM', 'a.remove();'],
+  ['przesuniety', "a.style.left = '60px';"],
+  ['pojawia sie', "gone.style.display = 'block';"],
+  // the first line stays where it was
+  ['z przesunieta druga linia', "document.getElementById('space').style.height = '8px';"],
+  ['z dopisana linia', "a.append(document.createElement('br'), 'a third line');"],
+  ['dopisany w nowym wezle', "document.querySelector('main').insertAdjacentHTML('beforeend', '<p style=\\'top:192px\\'>new text</p>');"],
+  ['wstawiony w miejsce ukrytego', "gone.outerHTML = '<p style=\\'top:144px\\'>new text</p>';"],
+]) {
+  test(`e2e K5 tekst ${name} miedzy pomiarami: layout-shift, zaden PASS, licznik 0 i contrast-nothing-measured`, { skip: SKIP }, () => {
+    const r = auditChanging(change);
+    assert.deepEqual(contrastRows(r.page), [['#gone', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], detail(r));
+    assert.deepEqual(r.page.contrast, { drawn: 2, measured: 0, unverified: { 'layout-shift': 2 } });
+    for (const code of ['layout-shift', 'contrast-nothing-measured']) assert.ok(r.report.warnings.some((w) => w.code === code), code);
+  });
+}
+
+test('e2e K5 ukryty element podmieniony miedzy pomiarami nie jest przesunieciem: pomiar zostaje', { skip: SKIP }, () => {
+  const r = auditChanging('gone.replaceWith(gone.cloneNode(true));');
+  assert.deepEqual(contrastRows(r.page), [['#a', 'PASS', null], ['#b', 'PASS', null], ['#gone', 'EXEMPT', 'not-rendered']], detail(r));
+  assert.deepEqual(r.page.contrast, { drawn: 2, measured: 2, unverified: {} });
+});
+
+// Zamkniete details, ktorego tresc strona pokazuje przez ::details-content: mierzona jak zwykla; zwykle zamkniete
+// (takze z samym tekstem) dalej ukryte. Jedna strona na bieg.
+test('e2e K2 details::details-content widoczne: tresc mierzona i jest celem; zwykly zamkniety details bez zmian', { skip: SKIP }, () => {
+  const r = audit('details-shown.config.json');
+  assert.equal(r.code, 1, detail(r)); // #shown-pale
+  const p = pageOf(r.report, 'details-shown');
+  const contrast = Object.fromEntries(contrastRows(p).map(([s, verdict, reason]) => [s, [verdict, reason]]));
+  for (const s of ['#shown-text', '#shown-button', '#nested-button', '#words']) assert.deepEqual(contrast[s], ['PASS', null], `${s}: ${JSON.stringify(contrast)}`);
+  assert.deepEqual(contrast['#shown-pale'], ['FAIL', null]);
+  for (const s of ['#plain', '#hidden-text', '#hidden-button']) assert.deepEqual(contrast[s], ['EXEMPT', 'not-rendered'], `${s}: ${JSON.stringify(contrast)}`);
+  const inShadow = 'html > body > main:nth-of-type(1) > div:nth-of-type(1) > details:nth-of-type(1) > button:nth-of-type(1)';
+  assert.deepEqual(contrast[inShadow], ['PASS', null], JSON.stringify(contrast));
+  const targets = named(p, 'target-size');
+  for (const s of ['#shown-button', '#nested-button', inShadow]) {
+    assert.ok(targets.includes(s), `${s}: ${JSON.stringify(targets)}`);
+    assert.ok(p.sequence.includes(s), `${s}: ${JSON.stringify(p.sequence)}`);
+  }
+  assert.ok(!targets.includes('#hidden-button') && !p.sequence.includes('#hidden-button'), JSON.stringify([targets, p.sequence]));
+  assert.deepEqual(tabRows(p, 'tab-unreachable').map((x) => x[1]), ['PASS']);
+});
+
+// Tlo i obramowania z currentColor zostaja na zrzucie, a tekst i markery dalej znikaja. Jedna strona na bieg.
+test('e2e K4 tlo z currentColor: za maly kontrast to FAIL; tekst, markery, dekoracje, pola i shadow root dalej znikaja', { skip: SKIP }, () => {
+  const r = audit('current-color.config.json');
+  assert.equal(r.code, 1, detail(r));
+  const p = pageOf(r.report, 'current-color');
+  const rows = Object.fromEntries(contrastRows(p).map(([s, verdict, reason]) => [s, [verdict, reason]]));
+  console.log(`# current-color findings: ${JSON.stringify(p.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector, f.verdict, f.reason ?? f.measured?.ratio]))}`);
+  const white = 17.404; // #1a1a1a on #fff
+  const failing = { '#tint': 3.822, '#solid': 1 };
+  const passing = {
+    '#plain': white, '#over-marker': white, '#marker-li': white, '#ordered': white, '#decorated': white, '#emphasis': white, '#first': white, '#before': white,
+    '#ph::placeholder': 7.455, '#value': white, '#area': white, '#pick': white,
+    'html > body > main:nth-of-type(1) > div:nth-of-type(1) > p:nth-of-type(1)': white,
+  };
+  assert.deepEqual(rows, Object.fromEntries([
+    ...Object.keys(failing).map((s) => [s, ['FAIL', null]]),
+    ...Object.keys(passing).map((s) => [s, ['PASS', null]]),
+  ]));
+  for (const [selector, ratio] of Object.entries({ ...failing, ...passing })) near(pageFinding(r.report, 'contrast', selector).measured.ratio, ratio, 0.05, selector);
+});
+
+// Nawiasy, pierwiastek i kreske ulamka MathML Chrome maluje przez color: bez reguly dla math zostaja na zrzucie.
+test('e2e K4 MathML: rozciagniete nawiasy i symbole nie zostaja na zrzucie, wiec nie daja falszywego FAIL', { skip: SKIP }, () => {
+  const r = audit('math-hide.config.json');
+  const rows = contrastRows(pageOf(r.report, 'math-hide'));
+  console.log(`# math-hide findings: ${JSON.stringify(rows)}`);
+  assert.deepEqual(rows.filter(([, verdict]) => verdict === 'FAIL'), [], detail(r));
+  for (const id of ['#open', '#close', '#open-sqrt']) assert.deepEqual(rows.find(([s]) => s === id)?.slice(1, 2), ['PASS'], `${id}: ${detail(r)}`);
+});

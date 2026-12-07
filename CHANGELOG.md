@@ -12,6 +12,104 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-07
+
+### Breaking
+
+- None.
+
+### Added
+
+- **Skill `ui-verify` (`a11y`): new report codes.** `state-indicator-elsewhere` (UNVERIFIED, can be confirmed by hand): a state
+  indicator painted on the parent element, which the page does not show as a difference. `dom-changed` (UNVERIFIED, a limit): the
+  targets of the Tab walk were replaced again after a repeated walk. `text-not-hidden` (UNVERIFIED, a limit): the text could not be
+  verified as hidden on the screenshot. The report also has `pages[].contrast` (drawn, measured and unverified by reason), the section
+  "Contrast coverage" in the Markdown report, and the warning `contrast-nothing-measured` when text is drawn but none of it is measured.
+  Exit codes and the rules of the verdicts are unchanged.
+
+### Changed
+
+- **Layers `core` and `core-en` 2.8.0 need generator 2.8.0** (`core_min: 2.8.0`).
+- **Prototype: the frame number in the Mobile view and a screen id outside the server pattern.** In a screen with several frames,
+  the Mobile view on the page keeps the number "Ramka N" for a frame without a caption (plain text above the phone, no bar);
+  the iframe of the view and the Desktop view are as before. `prototype ids --check` fails with the new field `invalidScreens`
+  for a screen whose `id` does not match the server pattern (for example `~`), `ids --fix` only warns, and `iterate` and
+  `restore` of another screen succeed with a warning and the same field. Accepted screens stay valid after `prototype migrate`
+  (the engine stylesheet is outside the screen hash). New E2E scenarios V-26 to V-28 (retry in one frame, Esc and focus,
+  a thread card of the third frame).
+- **A faster status of the dashboard.** One status request resolves the path of every plan, spec and run document once instead
+  of twice (allowlist and links are still checked in every request; this adds nothing that is kept for the next one).
+- **Fewer git processes for the link check.** `status`, `route` and the session start hook ask one `git ls-files` per host directory
+  instead of two calls per file; `doctor` asks two per host directory. `link` still asks one per file in the way, without
+  `git hash-object` (the blob id is computed in process). A linked worktree asks one `git rev-parse` instead of two. Differences: when
+  `git hash-object` would have failed or timed out, the answer now comes from the bytes of the file instead of being "not a link"; the
+  file name is matched exactly in the index, not as a git pathspec, so `status` and `route` now also see links written as text whose names
+  are outside ASCII.
+- **Security modules in their own package:** `attribution`, `leakguard` and `winacl` now live in `skillsync_workflow/security/`; their data
+  files stay in `skillsync_workflow/data/`. The old names (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`,
+  `skillsync_workflow.winacl`) are deprecated: they keep working through 2.8.x and 2.9.x, give the same module objects as the new names,
+  and are removed in 2.10.0 at the earliest. The package has a strict boundary with one temporary exception (`security.leakguard` →
+  `layers`), removed in 2.9.0. Behaviour, CLI, formats and exit codes are unchanged. Before updating, stop `skillsync-ctl` and the
+  servers, and start them again afterwards (see [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.7.0 → 2.8.0").
+- For developers: `guardhook` is assigned to the `generator` package in `scripts/packages.yaml`; the file does not move. The test
+  selection and the import-graph check know the moved modules.
+- For developers: the tests of the milestone tracker stub (`test_skillsync_milestone_tracker_stub.py`) run the CLI in the test process
+  through the shared tracker transport instead of starting an interpreter for most calls. The smoke tests stay in subprocesses: the secrets class, the
+  planted code, the whole request path, the exit code of the text output, and the FIFO case of the hostile cache. The variable
+  `SKILLSYNC_TEST_CLI_SUBPROCESS=1` sends every call to a subprocess. The product code is unchanged.
+- For developers: `tests/runtime-map.json` is recorded again on the 2.8.0 candidate (Linux, macOS, Windows): 461 entries, none
+  stale against the checkout, including the helpers `tests/cli_inprocess.py` and `tests/tracker_transport.py`. Outside the map stay
+  `install_sh` (it skips itself on Windows) and five modules whose tests need a tool missing on a recording machine (`prototype_e2e`,
+  `milestone_page_e2e`, `install_ps1`, `completion_generate`, `packaging`); they are not narrowed. The product is unchanged.
+
+### Fixed
+
+- **`dashboard serve` named the wrong cause when a socket could not be opened.** The refusal said "taken by another process" for every
+  failed bind, also when the address was not the machine's (any more, `EADDRNOTAVAIL`), and never said which address failed. It now
+  names `cannot listen on <address>:<port>`, and "taken by another process" only for a busy port (`EADDRINUSE`). The test of a LAN address
+  (`test_skillsync_unified_loopback`) takes the address once per test, waits up to 5 s for it to be reachable twice in a row and, when a
+  start fails, prints the network of the machine (the test failed twice on macOS CI with an address that was there a moment before; the cause
+  is not proven).
+- **A flaky test of the observer on a freshly started machine.** `test_requests_that_come_together_wait_for_one_look` failed when the
+  machine had been up for about 118 to 120 seconds: a board takes the time of its first look from its own clock, and a registry that
+  gave it another clock (the test clock) made that look seem young, so the first request did not look at the files. A board that
+  changes clocks now forgets the time of its last look. With the same clock, as in a running server (`time.monotonic` everywhere),
+  nothing changes.
+- **Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
+  the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
+  that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
+  written.
+- For developers: `scripts/merge_modules.py` selects tests for changes of files that are not Python. A data file of the package (text
+  catalogs, pattern tables, templates) selects the tests that import a module reading it and the tests that name it, and its quoted
+  texts take part in the `literal` rule; installers, wrappers, workflows and library files select the tests that name them strictly. Before, a change
+  of such a file alone selected only the guards. The selection grows (about 30 more modules for a catalog); CI tiers and the CLI are
+  unchanged.
+- **`link` removed an own file that only matched a tracked link as a pathspec** (since 1.6.1): an own file named like `note[1]`, `note*`,
+  `note?` beside the link `note1`, or like a directory that holds a link, was removed when its bytes were exactly the target text of that
+  link. Only a file with an index entry of exactly its name counts as a link written as text. This works both ways, for rare names only:
+  an own file that matched only as a pattern now stays, and a real link written as text whose name the pattern lookup missed (`a[1]`
+  beside the file `a1` in the index) is now repaired.
+- **Skill `ui-verify` (`a11y`): the audit reported defects that the page does not have, and read contrast from visible text on pages
+  with a Content-Security-Policy.** Tab: a page that redraws its targets during the walk gave `tab-unreachable` FAIL for targets that
+  can be reached; the walk now repeats once, and a second change gives UNVERIFIED `dom-changed`. The walk starts at the beginning of
+  the document also when `autofocus` or `focus()` set the start. Content of a closed `details` is no longer a Tab target, a
+  `target-size` item, contrast text or a `non-text` candidate, unless the page shows it through `::details-content`. A state indicator drawn by `box-shadow` is measured as a band against the
+  neighbouring background, and an indicator on the parent element is UNVERIFIED instead of FAIL. Contrast: the text was hidden with the
+  `style` option of the screenshot, which a page with `style-src` blocks, so the samples could show visible text. The text is now hidden
+  by a constructed style sheet, its effect is checked after the screenshot, and text that stays visible gets UNVERIFIED `text-not-hidden`.
+  One hidden text on a page made every contrast result of that page UNVERIFIED `layout-shift`; now only text that moves does.
+  Glyphs are hidden with the text fill, not with `color` (only list markers, `select` and MathML get `color`), so backgrounds and borders
+  built on `currentColor` stay on the screenshot. SVG text is never taken as hidden. Text drawn between the collection and the
+  screenshot is a layout shift. Focus findings of a rejected second Tab lap are kept, except rows identical to the first lap.
+  **Results of earlier runs can change:** an UNVERIFIED page can now end PASS or FAIL (exit 3 to 0 or 1); a FAIL that becomes UNVERIFIED
+  (exit 1 to 3) for a Tab rule after a redraw or for a state indicator; an exception for a former FAIL that is now UNVERIFIED gives
+  `exception-unused` (exit 0 to 3).
+- **The dashboard read documents after checking their path, so a document deleted or replaced by a link in between gave HTTP 500, or
+  could show a file from outside the project.** Plans, specs, `docs[]`, `checkpoints.md`, readiness, the plan state in approvals,
+  `/api/doc`, history and `light_waiting` now go through one reader that does not follow links on the way. A document that was
+  deleted or replaced during the read is skipped, and `/api/doc` answers 404 instead of 500. This holds also for a reader without a
+  login. Limitation on Windows: the window between the check and the open is narrowed, not closed.
+
 ## [2.7.0] - 2026-12-05
 
 ### Breaking

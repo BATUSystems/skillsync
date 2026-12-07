@@ -22,7 +22,8 @@
   "windows-only": [
    "tylko na Windows",
    "windows-only:",
-   "exist only on Windows"
+   "exist only on Windows",
+   "windows-only exclusion"
   ],
   "e2e-chrome": [
    "SKILLSYNC_E2E_CHROME"
@@ -950,6 +951,10 @@
    {
     "id": "test_skillsync_milestone_parse.SpecialFiles.test_a_junction_is_not_followed",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
    }
   ],
   "ubuntu-latest/copy": [
@@ -1231,6 +1236,10 @@
    },
    {
     "id": "test_skillsync_milestone_parse.SpecialFiles.test_a_junction_is_not_followed",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
     "category": "windows-only"
    }
   ],
@@ -2829,6 +2838,34 @@
     "category": "no-os-symlinks"
    },
    {
+    "id": "test_skillsync_link_check.Reading.test_a_file_that_became_a_fifo_after_the_size_check_neither_blocks_nor_counts",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_link_check.SameAnswer.test_a_fifo",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_link_check.SameAnswer.test_an_unreadable_file_does_not_change_the_others",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_link_check.SameAnswer.test_a_name_that_only_matches_as_a_pathspec_is_not_the_link",
+    "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_link_check.SameAnswer.test_a_real_symlink",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_link_check.SameAnswer.test_a_host_directory_that_links_into_another_repository",
+    "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_main_worktree.MainWorktree.test_a_line_end_in_a_path_asks_for_each_directory_alone",
+    "category": "no-mode-enforcement"
+   },
+   {
     "id": "test_skillsync_dashboard_attach.LostBindNextToAProjectServer.test_a_start_without_flags_beside_no_server_may_race_and_a_start_with_flags_may_not",
     "category": "windows-no-mechanism"
    },
@@ -3595,6 +3632,90 @@
    {
     "id": "test_skillsync_role_language_f4b.UsesComposedCacheTest.test_the_lock_message_is_not_needed_for_a_machine_without_core_en",
     "category": "no-os-symlinks"
+   },
+   {
+    "id": "test_skillsync_dashboard_prefilter.AHitOpensNothing.test_a_rewrite_in_place_with_the_same_size_and_mtime_is_opened_again",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_prefilter.WhatTheKeyMustNotTrust.test_the_directory_of_the_plans_swapped_for_a_link_shows_nothing_of_the_outside",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read_docs.ReadFromTheHandle.test_a_document_swapped_before_the_read_is_served_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read_docs.ReadFromTheHandle.test_checkpoints_swapped_before_the_read_are_read_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read_docs.ReadFromTheHandle.test_light_waiting_reads_the_checkpoints_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read_docs.ReadFromTheHandle.test_light_waiting_reads_the_plan_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read_docs.ReadFromTheHandle.test_light_waiting_reads_the_spec_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read_docs.ReadFromTheHandle.test_readiness_swapped_before_the_read_is_read_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_a_fifo_is_an_oserror_and_does_not_block",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_a_plain_replacement_after_the_open_is_read_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_refusals_do_not_leak_descriptors",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_the_descriptor_walk_is_the_one_used_on_posix",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_the_fallback_does_not_leak_descriptors_when_the_file_is_not_the_one_at_the_path",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Fallback.test_what_is_not_a_regular_file_is_not_opened_at_all",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_cache.OneResolutionPerStatus.test_a_spec_removed_after_it_was_opened_is_read_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read.PlansAreReadThroughTheReader.test_a_plan_that_became_a_fifo_is_skipped_without_blocking",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read.PlansAreReadThroughTheReader.test_the_plans_directory_swapped_for_a_link_shows_nothing_of_the_outside",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read.TheStatus.test_a_plan_removed_after_it_was_opened_is_still_the_plan_with_its_own_sha",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read.TheStatus.test_a_plan_swapped_for_a_link_after_it_was_opened_is_read_from_the_handle_not_from_the_path",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read.TheStatus.test_a_spec_removed_after_it_was_opened_is_read_from_the_handle",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_dashboard_safe_read.TheStatus.test_a_spec_swapped_for_a_link_after_it_was_opened_is_read_from_the_handle",
+    "category": "windows-only"
    }
   ],
   "macos-latest/symlink": [
@@ -4029,6 +4150,18 @@
    {
     "id": "test_skillsync_milestone_check.Sources.test_cache_key_keeps_the_case_of_the_path",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_refusals_do_not_leak_descriptors",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_the_fallback_does_not_leak_descriptors_when_the_file_is_not_the_one_at_the_path",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
    }
   ],
   "macos-latest/copy": [
@@ -4463,6 +4596,18 @@
    {
     "id": "test_skillsync_milestone_check.Sources.test_cache_key_keeps_the_case_of_the_path",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_refusals_do_not_leak_descriptors",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_the_fallback_does_not_leak_descriptors_when_the_file_is_not_the_one_at_the_path",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
    }
   ],
   "macos-uv/symlink": [
@@ -4937,6 +5082,18 @@
    {
     "id": "test_skillsync_milestone_check.Sources.test_cache_key_keeps_the_case_of_the_path",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_refusals_do_not_leak_descriptors",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_the_fallback_does_not_leak_descriptors_when_the_file_is_not_the_one_at_the_path",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
    }
   ],
   "macos-uv/copy": [
@@ -5411,6 +5568,18 @@
    {
     "id": "test_skillsync_milestone_check.Sources.test_cache_key_keeps_the_case_of_the_path",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_refusals_do_not_leak_descriptors",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.Basics.test_the_fallback_does_not_leak_descriptors_when_the_file_is_not_the_one_at_the_path",
+    "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
    }
   ]
  }

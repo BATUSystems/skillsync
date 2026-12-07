@@ -3,14 +3,16 @@
 import sys
 
 # Generator version (SemVer, K12): `core_min` of layers is compared with it.
-__version__ = "2.7.0"
+__version__ = "2.8.0"
 
 
-# The modules of the `testing` package lay next to this file before 2.6.0. Their old names work in all of 2.6.x and 2.7.x (removal in 2.8.0
-# at the earliest) and give the SAME module object as the new names. `test_adapters` is a prefix: it covers every module below it, also one
-# added later. `tests/test_skillsync_testing_aliases.py` pins the lists and keeps the code of the repository off the old names.
-_MOVED_MODULES = ("test_run", "test_gate", "test_events", "test_reports")
-_MOVED_PACKAGE = "test_adapters"
+# Modules that lay next to this file and moved to a subpackage: old name -> subpackage. The old names of `testing` (moved in 2.6.0) work in all
+# of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x and 2.9.x (removal in 2.10.0 at
+# the earliest); each gives the SAME module object as the new name. A name in `_MOVED_PACKAGES` is a prefix: it covers every module below it,
+# also one added later. `tests/test_skillsync_testing_aliases.py` pins the table and keeps the code of the repository off the old names.
+_MOVED_TO = {"test_run": "testing", "test_gate": "testing", "test_events": "testing", "test_reports": "testing", "test_adapters": "testing",
+             "attribution": "security", "leakguard": "security", "winacl": "security"}
+_MOVED_PACKAGES = ("test_adapters",)
 
 
 class _OldNames:
@@ -23,9 +25,9 @@ class _OldNames:
         """The new name of an old one, else None."""
         package, _, rest = fullname.partition(".")
         top = rest.partition(".")[0]
-        if package != __name__ or not (rest in _MOVED_MODULES or top == _MOVED_PACKAGE):
+        if package != __name__ or top not in _MOVED_TO or (rest != top and top not in _MOVED_PACKAGES):
             return None
-        return f"{__name__}.testing.{rest}"
+        return f"{__name__}.{_MOVED_TO[top]}.{rest}"
 
     def find_spec(self, fullname, path=None, target=None):
         """The target loads here, before the empty module of the old name appears in `sys.modules`: a thread that imports while the
@@ -79,7 +81,7 @@ COMMAND_MODULES = (
     ("retro_scan", ("retro-scan",)),
     ("dispatch_state", ("dispatch",)),
     ("prototype", ("prototype",)),
-    ("leakguard", ("leakcheck", "leakguard")),
+    ("security.leakguard", ("leakcheck", "leakguard")),
     ("layers", ("layers",)),
     ("language_cli", ("language",)),
     ("setup_wizard", ("setup",)),

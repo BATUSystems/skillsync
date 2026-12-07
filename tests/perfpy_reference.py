@@ -12,7 +12,8 @@ import re
 import unicodedata
 from pathlib import PurePosixPath
 
-from skillsync_workflow import common, leakguard, secret_words
+from skillsync_workflow import common, secret_words
+from skillsync_workflow.security import leakguard
 
 # --------------------------------------------------------------------------- scanner (leakguard._Scanner)
 

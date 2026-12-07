@@ -11,12 +11,15 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'skillsync_workflow'
 
+# the whole path from the root of the repository: by it `merge_modules` selects this guard for a change of the file
+LEAKGUARD = 'skillsync_workflow/security/leakguard.py'.partition('/')[2]
+
 # (file, enclosing function) -> why this read is allowed
 ALLOWED = {
     ('oserrors.py', 'describe'): 'the formatter itself: only a marked own message is returned',
     ('prototype_server.py', 'os_error_text'): 'stand-alone fallback of the formatter: only a marked own message is returned',
     ('prototype_server.py', 'activate_listening'): '`ListenRefused` keeps the original fields; its text is built by `describe`',
-    ('leakguard.py', '_read_text_input'): 'outside the scope of 2.5.0 (spec Q1), listed for the roadmap',
+    (LEAKGUARD, '_read_text_input'): 'outside the scope of 2.5.0 (spec Q1), listed for the roadmap',
 }
 
 # the exact number of reads of every allowed function
@@ -24,7 +27,7 @@ READS = {
     ('oserrors.py', 'describe'): 2,
     ('prototype_server.py', 'os_error_text'): 2,
     ('prototype_server.py', 'activate_listening'): 1,
-    ('leakguard.py', '_read_text_input'): 1,
+    (LEAKGUARD, '_read_text_input'): 1,
 }
 
 

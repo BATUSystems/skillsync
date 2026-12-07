@@ -4,6 +4,57 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-07
+
+### Breaking
+
+- None.
+
+### Added
+
+- **Skill `ui-verify` (`a11y`): new report codes.** `state-indicator-elsewhere` (UNVERIFIED, can be confirmed by hand): a state
+  indicator painted on the parent element, which the page does not show as a difference. `dom-changed` (UNVERIFIED, a limit): the
+  targets of the Tab walk were replaced again after a repeated walk. `text-not-hidden` (UNVERIFIED, a limit): the text could not be
+  verified as hidden on the screenshot. The report also has `pages[].contrast` (drawn, measured and unverified by reason), the section
+  "Contrast coverage" in the Markdown report, and the warning `contrast-nothing-measured` when text is drawn but none of it is measured.
+  Exit codes and the rules of the verdicts are unchanged.
+
+### Changed
+
+- **Layers `core` and `core-en` 2.8.0 need generator 2.8.0** (`core_min: 2.8.0`).
+- **Prototype: the frame number in the Mobile view and a screen id outside the server pattern.** In a screen with several frames,
+  the Mobile view on the page keeps the number "Ramka N" for a frame without a caption (plain text above the phone, no bar);
+  the iframe of the view and the Desktop view are as before. `prototype ids --check` fails with the new field `invalidScreens`
+  for a screen whose `id` does not match the server pattern (for example `~`), `ids --fix` only warns, and `iterate` and
+  `restore` of another screen succeed with a warning and the same field. Accepted screens stay valid after `prototype migrate`
+  (the engine stylesheet is outside the screen hash). New E2E scenarios V-26 to V-28 (retry in one frame, Esc and focus,
+  a thread card of the third frame).
+- **Skill `feature` (spec), PL and EN:** a claim about the current behaviour of the code behind a criterion is confirmed with a counter or a test; a criterion that removes repeated checks is compared with the security section (DASH-C2 retro P1).
+- **Skills `workflow` (release) and `feature` (resources), PL and EN:** after a merge or rebase, compare changelog sections with the source branch; do not install or update skillsync tools and layers on a machine while a test run or measurement is going there.
+- **Skill `agent-runtime-pitfalls`, PL and EN:** `python -I` and a replaced home directory hide user packages; a background chain must not start a timing measurement on a shared machine by itself (LINKAGE-GIT retro P1).
+
+### Fixed
+
+- **Skill `dashboard`: Cockpit redrew the whole page without a change on it.** With `skipUnchanged` the page was drawn again every minute and whenever
+  the list of tabs of other worktrees changed: the nodes were replaced, the focus could be lost and live regions spoke again. Texts
+  that follow the clock (ages, the forecast, quiet minutes, countdowns) are now written in place, and a text that did not change is not
+  written.
+- **Skill `ui-verify` (`a11y`): the audit reported defects that the page does not have, and read contrast from visible text on pages
+  with a Content-Security-Policy.** Tab: a page that redraws its targets during the walk gave `tab-unreachable` FAIL for targets that
+  can be reached; the walk now repeats once, and a second change gives UNVERIFIED `dom-changed`. The walk starts at the beginning of
+  the document also when `autofocus` or `focus()` set the start. Content of a closed `details` is no longer a Tab target, a
+  `target-size` item, contrast text or a `non-text` candidate, unless the page shows it through `::details-content`. A state indicator drawn by `box-shadow` is measured as a band against the
+  neighbouring background, and an indicator on the parent element is UNVERIFIED instead of FAIL. Contrast: the text was hidden with the
+  `style` option of the screenshot, which a page with `style-src` blocks, so the samples could show visible text. The text is now hidden
+  by a constructed style sheet, its effect is checked after the screenshot, and text that stays visible gets UNVERIFIED `text-not-hidden`.
+  One hidden text on a page made every contrast result of that page UNVERIFIED `layout-shift`; now only text that moves does.
+  Glyphs are hidden with the text fill, not with `color` (only list markers, `select` and MathML get `color`), so backgrounds and borders
+  built on `currentColor` stay on the screenshot. SVG text is never taken as hidden. Text drawn between the collection and the
+  screenshot is a layout shift. Focus findings of a rejected second Tab lap are kept, except rows identical to the first lap.
+  **Results of earlier runs can change:** an UNVERIFIED page can now end PASS or FAIL (exit 3 to 0 or 1); a FAIL that becomes UNVERIFIED
+  (exit 1 to 3) for a Tab rule after a redraw or for a state indicator; an exception for a former FAIL that is now UNVERIFIED gives
+  `exception-unused` (exit 0 to 3).
+
 ## [2.7.0] - 2026-12-05
 
 ### Breaking

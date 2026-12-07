@@ -32,6 +32,50 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.7.0 → 2.8.0
+
+Wydanie nie ma zmian niezgodnych (sekcja **Breaking** w `CHANGELOG.md`: „None.”). Warstwy `core` i `core-en` mają `core_min: 2.8.0`:
+najpierw zaktualizuj generator, potem warstwy. Dwie zmiany zachowania warto znać przed aktualizacją (reszta w [CHANGELOG](../CHANGELOG.md)):
+
+- **`ui-verify` `a11y`: wyniki dawnych przebiegów mogą się zmienić.** Strona UNVERIFIED może teraz skończyć PASS lub FAIL (kod wyjścia 3
+  → 0 lub 1), FAIL może stać się UNVERIFIED (1 → 3), a wyjątek dla dawnego FAIL, który jest teraz UNVERIFIED, daje `exception-unused`
+  (0 → 3). Kody wyjścia werdyktów i ich reguły są bez zmian; doszły kody raportu `state-indicator-elsewhere`, `dom-changed`
+  i `text-not-hidden`. Projekt z `ui-verify` w CI: po aktualizacji przejrzyj wyjątki (`exception-unused`) i strony UNVERIFIED.
+  Konsument JSON, który waliduje zamknięty zbiór kodów, dopisuje te trzy.
+- **`prototype ids --check` odrzuca ekran z `id` spoza wzorca serwera** (np. `~`): nowe pole `invalidScreens`, wynik FAIL. Dotąd ten
+  przypadek przechodził, choć serwer nie przyjmował dla takiego ekranu komentarzy, akceptacji ani przywracania. Zmień `id` na pasujące
+  (zalecane `sN`) i popraw odnośniki `#...` oraz `data-goto`; `ids --fix` tylko ostrzega, `iterate` i `restore` innego ekranu kończą
+  się ostrzeżeniem.
+
+Przeniesienie modułów nie zmienia CLI, formatów, kodów wyjścia ani zachowania: moduły `attribution`, `leakguard` i `winacl`
+leżą w pakiecie `skillsync_workflow/security/`. Stare nazwy importu (`skillsync_workflow.attribution`, `skillsync_workflow.leakguard`,
+`skillsync_workflow.winacl`) działają do 2.9.x i dają ten sam obiekt co nowe nazwy; usunięte zostaną najwcześniej w 2.10.0. Własny kod
+w Pythonie przepnij przed 2.10.0, np.:
+
+```python
+from skillsync_workflow.security import leakguard
+```
+
+1. **Zatrzymaj procesy na starym kodzie:** na Linuksie `skillsync-ctl stop` (w checkoucie repo), a serwery
+   `skillsync dashboard serve` i `skillsync prototype serve` przez `skillsync servers stop --all`.
+2. **Zainstaluj pakiet** (tag `v2.8.0`) i, jeśli używasz warstwy `core` z tym tagiem, zaktualizuj ją:
+   ```bash
+   uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.8.0
+   skillsync layers update core --ref v2.8.0
+   skillsync pull
+   ```
+3. **Projekty:** przeniesienie modułów nie zmienia wygenerowanych haków ani ustawień, a manifest, klucze i ścieżki artefaktów są bez
+   zmian, więc samo nie wymaga `skillsync link`; uruchom go, jeśli chcesz dostać nowe teksty skilli z warstwy. Silnik istniejącego prototypu
+   (`prototype.css`) zostaje na starej wersji, dopóki go nie zaktualizujesz: numer „Ramka N” przy ramce bez podpisu w widoku mobilnym
+   pojawia się dopiero po `skillsync prototype migrate <projekt> <slug> --dry-run`, potem bez `--dry-run`. To zmiana opcjonalna, wyglądu
+   ramek bez podpisu; zaakceptowane ekrany zostają ważne.
+4. **Uruchom ponownie zatrzymane procesy:** na Linuksie `skillsync-ctl start`, potem `skillsync dashboard serve` i
+   `skillsync prototype serve`, jeśli ich używasz.
+
+Cofnięcie: tag `v2.7.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.7.0`, `skillsync layers update core --ref v2.7.0`).
+Wydanie nie zmienia formatów danych, więc nic poza tym nie wymaga cofnięcia; prototyp po `prototype migrate` działa także ze starszym
+generatorem (historia skrótów silnika zostaje w `prototype.json`).
+
 ## Przejście 2.6.0 → 2.7.0
 
 Zmiany niezgodne dotyczą Kokpitu (sesje, hasła, kontrakt dla hostów) i dwóch importów z rdzenia. Przeczytaj sekcję

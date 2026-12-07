@@ -73,7 +73,7 @@ class ImportBudgetTests(unittest.TestCase):
         loaded = loaded_modules(["agent-run", "--help"])
         for name in HEAVY:
             self.assertNotIn(name, loaded)
-        self.assertNotIn("skillsync_workflow.leakguard", loaded)
+        self.assertNotIn("skillsync_workflow.security.leakguard", loaded)
         self.assertNotIn("skillsync_workflow.feedback", loaded)
 
     def test_validate_does_not_import_the_prototype_engine_or_http(self):

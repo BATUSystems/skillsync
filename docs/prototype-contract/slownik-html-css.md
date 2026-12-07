@@ -155,6 +155,7 @@ Uzupełnienia (widok makiety desktop / mobile, V-01 do V-22; spec zadania (poza 
   w dokumencie iframe (`button.anno-pin`).
 - Makieta z `min-height: 100vh` dostaje w iframe widoku wysokość początkową ramki; wysokości zależnej od okna w makiecie
   mobile należy unikać.
+- Numer ramki w ekranie z kilkoma ramkami (`::before` ramki z `screens.css`): w widoku mobile na stronie ma go ramka bez podpisu (sam tekst „Ramka N”, wyśrodkowany nad ramką, bez tła i krawędzi), ramka z podpisem nie dostaje drugiego numeru, w iframe widoku (`.proto-embed-view`) numeru nie ma; widok desktop bez zmian.
 - Komunikat iframe widoku: gdy iframe nie zgłosi gotowości w 5 s od rozpoczęcia ładowania, w ramce jest tekst
   „Nie udało się wczytać widoku mobile” i przycisk „Spróbuj ponownie”; w konsoli strony jeden wpis błędu z id ekranu na każdy iframe, który się nie wczytał.
 - Panel: na karcie wątku plakietka `[data-proto-view-badge]` z tekstem „Desktop” albo „Mobile”; w panelu grupa

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Content of a closed details shown by the page</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}p{margin:8px 0}button,summary{font:inherit;color:#1a1a1a;margin:4px;padding:6px 12px}button{background:#fff;border:1px solid #1a1a1a}:focus{outline:3px solid #005fcc}details.shown::details-content{content-visibility:visible;display:block}#shown-pale{color:#bbb}</style></head><body>
+<main>
+<details class="shown"><summary id="shown-summary">Closed, content shown</summary>
+<p id="shown-pale">Pale text</p>
+<p id="shown-text">Readable text</p>
+<button id="shown-button" type="button">Shown button</button>
+<details class="shown"><summary id="nested-summary">Nested, content shown</summary><button id="nested-button" type="button">Nested button</button></details>
+</details>
+<details class="shown" id="words"><summary>Closed, direct text shown</summary>Direct words that are drawn</details>
+<div id="host"></div>
+<details id="plain"><summary>Closed, direct text hidden</summary>Direct words that are not drawn</details>
+<details><summary>Closed</summary><p id="hidden-text">Hidden paragraph</p><button id="hidden-button" type="button">Hidden button</button></details>
+</main>
+<script>
+document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<style>button{font:inherit;color:#1a1a1a;background:#fff;border:1px solid #1a1a1a;margin:4px;padding:6px 12px}:focus{outline:3px solid #005fcc}details::details-content{content-visibility:visible;display:block}</style><details><summary>Shadow, content shown</summary><button type="button">Shadow button</button></details>';
+</script>
+</body></html>

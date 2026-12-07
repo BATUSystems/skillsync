@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tab start: native modal dialog</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}button,a,input,summary{font:inherit;margin:4px;padding:6px 12px}:focus{outline:3px solid #005fcc}</style></head><body>
+<main>
+<a id="behind" href="#a">Behind the dialog</a>
+<dialog id="dlg">
+<button id="m1" type="button">One</button>
+<input id="m2" aria-label="two" autofocus>
+<button id="m3" type="button">Three</button>
+</dialog>
+</main>
+<script>document.getElementById('dlg').showModal();</script>
+</body></html>

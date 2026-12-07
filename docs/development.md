@@ -75,7 +75,7 @@ implementację w Pythonie i test różnicowy obu; wtedy zmienia się też kontro
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'      # pełny zestaw
 python3 -m unittest tests/test_skillsync_dispatch.py               # jeden plik
 python3 -m unittest tests.test_skillsync_dispatch.ExpandSkillsTests # jedna klasa
-python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py             # składnia Pythona
 bash -n skillsync-ctl                                               # składnia skryptu
 ```
 
@@ -89,20 +89,42 @@ Oszczędza to start interpretera i import pakietu przy każdym wywołaniu; wynik
 a stan procesu (katalog, środowisko, `sys.argv`, `sys.path`, strumienie, obsługa sygnałów, filtry ostrzeżeń, moduły spoza pakietu)
 jest przywracany po każdym wywołaniu, także po wyjątku.
 
-- **W procesie** wolno tylko polecenia z zamkniętej listy `IN_PROCESS_COMMANDS` w `tests/cli_inprocess.py`
-  (dziś: `leakcheck`, `attribution`, `resources`, `leakguard`). Inne polecenie przez `skillsync_cli` daje `ValueError`.
-- **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) testuj:
-  sygnały wysyłane do polecenia, przerwania, timeouty (polecenie, które może się zawiesić: FIFO, blokada plikowa),
-  kod wyjścia samego interpretera, hooki oraz testy wejścia `skillsync` i `python -m skillsync_workflow` (czarna skrzynka).
-  Timeout w procesie jest ignorowany; działa wtedy limit `faulthandler`.
+- **W procesie** wolno tylko polecenia z zamkniętej listy `IN_PROCESS_COMMANDS` w `tests/cli_inprocess.py`. Wpis to nazwa polecenia
+  albo polecenie z podkomendą: `leakcheck`, `attribution`, `resources`, `leakguard` (polecenia pilotażu), `milestone tracker`,
+  `milestone list`, `milestone show`, `milestone graph`, `milestone check`, `status`, `dashboard show`. `dashboard serve` i `tracker`
+  (wykonuje polecenia z deskryptorów) są poza listą. Inne polecenie przez `skillsync_cli` daje `ValueError`.
+- **Deskryptory i stdout.** Polecenia pilotażu nie przekierowują deskryptorów 1 i 2: proces potomny, który pisze wprost na deskryptor,
+  pisze na deskryptor procesu testu. Pozostałe polecenia z listy (`CAPTURED_COMMANDS`) działają z `like_child=True`: deskryptory 1 i 2
+  idą na czas wywołania do plików, a zapis wprost na nie (także z kodu C) trafia do stdout i stderr wyniku. Pamięci ostrzeżeń „raz na
+  proces” (`ONCE_PER_PROCESS`) są na czas wywołania puste, jak w nowym interpreterze. Stdout w `skillsync_cli` ma domyślnie
+  `backslashreplace`; testy `milestone_tracker_stub` podają `stdout_errors='strict'`, więc samotny surogat na stdout daje kod 1
+  i traceback, jak w podprocesie.
+- **Transport testowy** (`tests/tracker_transport.py`) podmienia w `http.client` tylko otwarcie gniazda, na atrapę w pętli zwrotnej;
+  zapisuje schemat, host i timeout, a inne połączenia i rozwiązywanie nazw odrzuca. Argument `transport=` działa w procesie jako
+  menedżer kontekstu na czas jednego wywołania, w podprocesie przez skrypt przed `skillsync`. `milestone tracker --run` bez `transport=`
+  daje `ValueError` w `run_cli` i w `skillsync_cli` (także przy przełączniku; przechodzi tylko jawne `subprocess_only=True`), bo bez
+  atrapy poszedłby prawdziwą siecią z poświadczeniami ze środowiska. Bez `ssl` w interpreterze
+  transport nie działa w procesie, więc `skillsync_cli` wysyła każde wywołanie z transportem do podprocesu; cały moduł
+  `test_skillsync_milestone_tracker_stub.py` idzie wtedy podprocesami, a testy transportu w procesie są pomijane
+  (`test_skillsync_cli_inprocess.py`: klasy `TransportInProcess` i `TrackerStubModes` oraz
+  `test_a_read_of_the_tracker_through_the_transport`; w `test_skillsync_tracker_errors.py` test HTTPS). CI ma `ssl`, więc tych
+  pominięć nie ma w bazie `check_skips`.
+- **W podprocesie** (`subprocess_only=True`, a w `skillsync_cli` także przy `SKILLSYNC_TEST_CLI_SUBPROCESS=1`) zostaje test, który
+  potrzebuje granicy procesu: sygnały wysyłane do polecenia, przerwania, timeouty (polecenie, które może się zawiesić: FIFO, blokada
+  plikowa), kod wyjścia samego interpretera, hooki, testy wejścia `skillsync` i `python -m skillsync_workflow` (czarna skrzynka),
+  kod podłożony w projekcie (wykonałby się w procesie testu) oraz dym sprawdzający prawdziwe strumienie interpretera.
+  Timeout w procesie jest ignorowany; działa wtedy limit `faulthandler`, który kończy cały bieg.
+- **`SKILLSYNC_TEST_CLI_SUBPROCESS=1`** kieruje do podprocesu każde wywołanie `skillsync_cli`, także w module, który domyślnie idzie
+  w procesie.
 - **Dodanie polecenia do listy** wymaga dwóch rzeczy: wiersza w teście parzystości (`test_skillsync_cli_inprocess.py`,
   tabela przypadków dla każdego polecenia z listy) oraz przeglądu stanu, który moduły polecenia trzymają między wywołaniami.
   Moduły pakietu mogą trzymać tylko pamięć podręczną czystych wartości albo stos kontekstu, który sam się zwija.
   `cli.py` ma własny stan `link`/`push` (np. `_WARNED_NO_SYMLINK`, `_composed_lock`), więc sprawdź go przed dodaniem polecenia.
 - **`SUBPROCESS_ONLY` w modułach** wymienia przypadki testowe, które idą przez podproces; pozostałe testy modułu idą
   w procesie. Mają ją `test_skillsync_leakcheck_text.py`, `test_skillsync_attribution.py`
-  i `test_skillsync_limits_config.py` (krotka nazw) oraz `test_skillsync_retro_scan.py` (słownik z uzasadnieniem przy
-  każdym przypadku). Zmiana nazwy takiego przypadku wymaga zmiany wpisu na liście. W trzech pierwszych modułach test
+  i `test_skillsync_limits_config.py` (krotka nazw), `test_skillsync_retro_scan.py` i `test_skillsync_milestone_tracker_stub.py`
+  (słownik z uzasadnieniem przy każdym przypadku). W module `milestone_tracker_stub` nazwa klasy obejmuje wszystkie jej przypadki,
+  także nowe; osobnym miejscem jest tryb `fifo` w `HostileCache` (atrybut `in_subprocess`). Zmiana nazwy takiego przypadku wymaga zmiany wpisu na liście. W trzech pierwszych modułach test
   `PilotSubprocessOnly` w `test_skillsync_cli_inprocess.py` sprawdza, że każda nazwa istnieje i że jej wywołanie idzie
   podprocesem, a nazwany w tym teście przypadek kontrolny idzie w procesie.
 
@@ -196,7 +218,7 @@ jest kompletny). Opis i reguły: `docs/domain/layers.md`, „Warstwa tłumaczeni
 `python3 scripts/merge_modules.py --base <baza> --head <sha> [--json | --names]` wylicza z diffu `<baza>..<sha>` moduły testowe do uruchomienia
 przy scalaniu, z uzasadnieniem na moduł. Reguły: zmieniony test; test importujący zmieniony moduł produktu, skryptu lub pomocnika
 `tests/` (statycznie, bezpośrednio albo przez inne moduły); test nazywający zmieniony plik w napisie (uruchamia kod podprocesem);
-literał komunikatu (min. 12 znaków i spacja, więc identyfikatory, ścieżki i przedrostki modułów się nie liczą; skutek uboczny: jednowyrazowe kody wyniku, np. `plan_not_found`, i komunikaty pocięte przez placeholdery na kawałki poniżej 12 znaków nie są wykrywane) z dodanego lub usuniętego wiersza zmienionego pliku produktu w teście albo w fiksturze `*.json` nazwanej w teście; zmieniona
+plik danych pakietu inny niż `.py` (katalogi tekstów, wzorce, szablony; reguła `data`) dobiera testy, które same albo przez pomocnika `tests/` importują moduł czytający ten plik (bez domknięcia przechodniego, bo `i18n` ładuje prawie cały zestaw), oraz testy nazywające plik albo jego katalog danych; plik inny niż kod produktu, `.py` w `scripts/` i zawartość `tests/` (instalatory, wrappery, `.github/`, biblioteka, `scripts/*.yaml|sh|ps1`; bez Markdown i `docs/`) dobiera testy nazywające go ściśle (pełna ścieżka z `/`, nazwa z wyróżniającym katalogiem albo nazwa unikalna z rozszerzeniem lub myślnikiem); literał komunikatu (min. 12 znaków i spacja, więc identyfikatory, ścieżki i przedrostki modułów się nie liczą; skutek uboczny: jednowyrazowe kody wyniku, np. `plan_not_found`, i komunikaty pocięte przez placeholdery na kawałki poniżej 12 znaków nie są wykrywane) z dodanego lub usuniętego wiersza zmienionego pliku produktu (także pliku danych pakietu; tylko teksty w cudzysłowach) w teście albo w fiksturze `*.json` nazwanej w teście; zmieniona
 fikstura i testy czytające `expected*` przy zmianie w `skillsync_workflow/`; zmiana plików, z których `link` generuje artefakty (`ARTEFACT_SOURCES`: generator `cli.py`, `layers.py`, `guardhook.py`, `common.py`, `selfcmd.py`, `fsutil.py`, `pathfmt.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks|instructions|skills|agents`) dobiera testy, które uruchamiają `link` podprocesem i porównują jego wynik (`ARTEFACT_TESTS`: baseline w `layers_equivalence`, śledzone linki w `worktree_links`), bo nie nazywają żadnego pliku produktu; zmiana silnika prototypów (`library/skills/prototype/assets/repo/prototype.js`) albo jego kopii w `tests/fixtures/prototype/engine-v2/` dobiera `test_skillsync_prototype_engine` (reguła `engine`), który porównuje kopię ze źródłem tylko przy ustawionym `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` (bez niego test świeżości się pomija), więc przy takim wyborze skrypt ostrzega na stderr; zmiana pliku skilla biblioteki albo jego przekładu (`SKILL_SOURCES`: `library/skills/`, `layers/core-en/skills/`) dobiera `test_skillsync_skill_argument_hint`, `test_skillsync_skill_frontmatter` i `test_skillsync_core_en` (`SKILL_TESTS`, reguła `skills`), bo przeglądają wszystkie skille, częściowo po zamkniętych listach, i nie nazywają zmienionego pliku; stały zestaw strażników (`GUARDS` w skrypcie). Przykład uruchomienia:
 `python3 -m unittest $(python3 scripts/merge_modules.py --base <baza> --head <sha> --names)`. Analiza czyta drzewo robocze, więc checkout musi być `--head` (inaczej kod 2); diff liczony od merge-base. Usunięty lub przemianowany moduł produktu wybiera testy, które go importują albo nazywają. Zmiany samych dokumentów (`docs/`, `CHANGELOG.md`) wybierają tylko strażników, bo nie mają odwzorowania na moduły; ich treści pilnują strażnicy dokumentacji z `GUARDS`. Zestaw to dolna granica, nie zastępuje pełnego
 biegu przed wydaniem; nie widzi importów dynamicznych ani poleceń znanych tylko z nazwy (np. `skillsync status` w napisie), o ile nie złapie ich mapa (reguła `loads`). Szeroko
@@ -228,7 +250,7 @@ Moduł nie wymaga wpisu w `knowledge`; wiedzę o nim dostarcza rekord z `paths` 
 
 Pola:
 
-- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, testing]`, zob. „Jądro bez zależności w górę”.
+- `strict`: lista id pakietów; krawędź łamiąca z modułu takiego pakietu (także leniwa) kończy skrypt kodem `1`. Dziś `[kernel, security, testing]`, zob. „Jądro bez zależności w górę”.
 - `compat`: zamknięta lista wyjątków, po jednym na krawędź w górę; zob. „Wyjątki zgodności (`compat`)”.
 - `knowledge.sample`: moduł, dla którego test sprawdza `route` (największy moduł pakietu według linii).
 - `knowledge.expect`: rekordy, które `route --files <sample>` musi zwrócić.
@@ -279,10 +301,11 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `ch
   generatora albo warstw, nie jest jądrem: zostaje wyżej, a potrzebną część przenieś do jądra (tak jest z `machine_config`:
   `LayerError`, `config_path` i `add_layer_argument` bez `layers`).
 - Zmiana nazwy albo przeniesienie modułu jądra: przepnij importy w tym samym commicie i sprawdź, że `import_graph.py` kończy się kodem `0`.
+- Przeniesienie modułu do podpakietu (jak `security/`): przepnij importy w tym samym commicie, dopisz stare → nowe nazwy do `_MOVED_TO` w `skillsync_workflow/__init__.py` i do `MOVED_TO` w `scripts/merge_modules.py` (test równości pilnuje obu), a test aliasów `tests/test_skillsync_testing_aliases.py` sprawdza, że stara nazwa daje ten sam obiekt. Pułapki i reguły: [lekcja o przenosinach do podpakietu](lessons/przeniesienie-modulu-do-podpakietu-alias-i-slepe-narzedzia.md).
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: brak wpisów (`compat: []`).
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis, `security.leakguard` → `layers`, tymczasowy do wydania 2.9.0 (`scripts/packages.yaml`, data decyzji w komentarzu nad wpisem).
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
@@ -345,7 +368,7 @@ nagraniu nie zawiera zmienionego modułu. Pozostałe reguły i `GUARDS` działaj
 - **Rozszerzanie (reguła `loads`):** po zawężaniu dochodzi każdy istniejący moduł testów, którego wpis w mapie (z pakietami nadrzędnymi)
   zawiera zmieniony albo usunięty moduł produktu, a nie wybrała go żadna inna reguła; tak trafiają do doboru testy uruchamiające CLI
   w podprocesie. Działa na każdym systemie, także gdy zakres zmienia mapę; liczy tylko nagrane `loads` i tylko dodaje (moduł odrzucony
-  przez zawężanie nie wraca). Nazwy sprzed przeniesienia modułów do `testing` (`MOVED_MODULES`, `MOVED_PACKAGE`) liczą się jak stare
+  przez zawężanie nie wraca). Nazwy modułów przeniesionych do podpakietu (`MOVED_TO`, `MOVED_PACKAGES`) liczą się jak stare
   i nowe. `--json` mówi w `widening`: `applied`, `off` albo powód braku mapy (`no-map`, `unreadable-map`, `version`).
 - `--no-map` daje dobór bez mapy: ani nie zawęża, ani nie rozszerza. `--json` pokazuje w `narrowed` każdy rozważany test i pierwszy powód, który go zatrzymał albo usunął; kody
   powodów i ich warunki opisuje docstring `scripts/merge_modules.py`.
@@ -364,6 +387,10 @@ Mapę zmienia tylko krok wydania (albo osobna paczka), nigdy zwykła zmiana funk
 1. Na każdym systemie, który ma zawężać, z tym samym czystym commitem i środowiskiem jak do pełnego biegu (biblioteka testowa z checkoutu,
    Node, przeglądarka): `python3 scripts/record_loads.py run --repo . --out <katalog poza repo> [--shard i/n]`. Trwa mniej więcej tyle, co
    pełny zestaw; przerwany bieg wznawia ponowne uruchomienie z tym samym `--out`.
+   Wszystkie systemy nagrywaj tą samą wersją minor Pythona (np. 3.11). Na Windows uruchamiaj skrypt interpreterem z venv, który ma PyYAML: testy
+   z podmienionym środowiskiem nie widzą pakietów z katalogu użytkownika i padają. Gdy moduł przekroczy limit (`--timeout`),
+   wznowienie go nie powtórzy, bo ma już wynik: skopiuj katalog nagrania, w kopii usuń jego linię z `results.jsonl` i uruchom
+   `run` na kopii z dłuższym limitem; do scalenia daj kopię zamiast oryginału.
 2. Scal wszystkie nagrania (katalogi z innych maszyn skopiuj): `python3 scripts/record_loads.py merge --repo . --output tests/runtime-map.json
    <out-1> <out-2> …`. Wpis dostaje tylko moduł, który ma wynik z każdego nagranego systemu i w żadnym nagraniu nie skończył się
    timeoutem ani kodem innym niż 0, nie zgubił śladów i daje się sparsować. `merge` nie sprawdza kompletności: niepełne nagranie i tak
@@ -523,7 +550,7 @@ Workflow `ci` (`.github/workflows/ci.yml`) ma zadania:
 |---|---|---|
 | `full` | push do `main`, harmonogram (nocny, 02:17 UTC), `workflow_dispatch` | wszystkie moduły, 17 komórek (ubuntu 4, windows 3, macos 2 shardy) |
 | `release` | PR z gałęzi `release/*`, PR z etykietą `ci:full`, PR zmieniający rdzeń generatora (`cli.py`, `layers.py`, `guardhook.py`, `machine_config.py`, `locks.py`, `project_context.py`, `library/hooks/`), `.github/workflows/`, `tests/skip-baseline.json`, `tests/ci-durations.json`, `tests/runtime-map.json`, `scripts/merge_modules.py`, `scripts/ci_*.py`, `pyproject.toml`; nieznany diff | wszystkie moduły, 10 komórek: Python 3.11 i najwyższy wspierany na systemie (ubuntu 3.14, macos i windows 3.13), oba tryby tam, gdzie istnieją; te same shardy |
-| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników; komórki systemów z mapy ładowanych modułów dostają listę zawężoną, pozostałe pełną) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 symlink, windows 3.12 copy; powyżej 120 modułów 2 shardy. Analiza widzi tylko pliki Pythona i fikstury w `tests/`, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
+| `selected` | PR, w którym każda zmieniona ścieżka to `skillsync_workflow/**/*.py`, `scripts/**/*.py`, `tests/**`, `docs/**/*.md` albo `*.md` w katalogu głównym | moduły z `scripts/merge_modules.py --base <baza PR> --head HEAD` (z zestawem strażników; komórki systemów z mapy ładowanych modułów dostają listę zawężoną, pozostałe pełną) oraz testy nazywające zmieniony plik Markdown, cztery komórki: ubuntu 3.11 symlink, ubuntu 3.12 copy (komórki blokujące; 3.14 jest informacyjne), macos 3.13 symlink, windows 3.12 copy; powyżej 120 modułów 2 shardy. CI zawęża tylko dla tych ścieżek, więc **każda inna ścieżka** (dane pakietu: `i18n`, `leakguard-patterns.yaml`, `attribution-patterns.json`, `test_tools.json`; `library/**`, `layers/**`, `skillsync`, `skillsync-ctl`, `install.sh`, `scripts/*.sh|ps1`, pliki niebędące Markdownem pod `docs/`) wymusza `release` |
 | `docs` | PR zmieniający wyłącznie pliki `*.md` w katalogu głównym i pod `docs/` (bez `docs/examples/`, bez innych typów plików) | zestaw strażników, oba testy frontmatter (`lessons_frontmatter`, `domain_frontmatter`) i testy, które w tekście nazywają zmieniony dokument (ścieżką, samą nazwą pliku w cudzysłowie) albo jego katalog (`docs/lessons`, `docs/domain`: testy iterują po katalogu); ubuntu 3.11, jedna komórka. `library/**/*.md` to NIE `docs`: testy czytają teksty skilli dosłownie, a `link` generuje z nich artefakty, więc to `release`. `docs/examples/**` (warstwa testowa przeglądana po katalogu): Markdown to `selected`, inne pliki `release` |
 
 Shardy zależą od systemu, bo darmowa organizacja ma około 20 równoległych jobów, w tym około 5 macOS: czas jobu to czas zestawu przez liczbę shardów plus ok. 8 minut przygotowania (zestaw: Ubuntu 60-80, macOS 80-90, Windows 120-150 min), a każdy dodatkowy shard macOS wydłuża kolejkę do pięciu slotów (`SHARDS_BY_OS` w `scripts/ci_plan.py`). Pełna macierz zostaje na `main`, w nocy i po ręcznym starcie.
@@ -677,7 +704,7 @@ python3 -m unittest discover -s tests -p test_skillsync_cli_help_guard.py
 ## Kontrola przed commitem
 
 ```bash
-python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
+python3 -m py_compile skillsync skillsync_workflow/*.py skillsync_workflow/security/*.py skillsync_workflow/testing/*.py skillsync_workflow/testing/test_adapters/*.py
 bash -n skillsync-ctl
 python3 -m unittest discover -s tests -p 'test_skillsync*.py'
 ```

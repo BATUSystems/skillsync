@@ -35,10 +35,10 @@ export const EXEMPT_REASONS = Object.freeze(['not-rendered', 'inactive', 'decora
 export const CONFIRMABLE_REASONS = Object.freeze([
   'opacity-group-with-paint', 'background-clip-text', 'color-unconvertible', 'occluded', 'clipped',
   'filter-or-blend', 'inline-important-color', 'autofill', 'media-background', 'shape-unknown',
-  'pseudo-element-control', 'raster-graphic', 'complex-graphic',
+  'pseudo-element-control', 'raster-graphic', 'complex-graphic', 'state-indicator-elsewhere',
 ]);
 // UNVERIFIED reasons caused by limits or missing input: never a way out through exceptions or confirmations.
-export const LIMIT_REASONS = Object.freeze(['page-too-tall', 'layout-shift', 'tab-frame', 'mouse-capture-failed', 'truncated', 'sequence-truncated', 'no-assertion', 'no-checks', 'no-samples']);
+export const LIMIT_REASONS = Object.freeze(['page-too-tall', 'layout-shift', 'tab-frame', 'mouse-capture-failed', 'truncated', 'sequence-truncated', 'no-assertion', 'no-checks', 'no-samples', 'dom-changed', 'text-not-hidden']);
 export const UNVERIFIED_REASONS = Object.freeze([...CONFIRMABLE_REASONS, ...LIMIT_REASONS]);
 
 export const LIMITS = Object.freeze({

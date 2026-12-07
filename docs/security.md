@@ -14,6 +14,8 @@ innej, a prywatne nawyki użytkownika nie mogą trafić do repo publicznego.
 | repo warstwy bez symlinków i reparse points | treścią spoza repo warstwy podpiętą linkiem i ominięciem strażnika |
 | reguły hosta i hak dla [plików z sekretami](#pliki-z-sekretami) | odczytem sekretów przez pomyłkę albo proste wstrzyknięte polecenie (siatka, nie granica) |
 
+Strażnicy `leakguard`, `attribution` i `winacl` leżą w pakiecie `skillsync_workflow/security/`; wzorce i listy danych zostają w `skillsync_workflow/data/`. Granice pakietów i wyjątek `compat`: [development](development.md#wyjątki-zgodności-compat).
+
 ## `leakcheck`
 
 ```bash
@@ -357,6 +359,36 @@ Granice zapisu reguł:
 `link`, `instructions`, `watch`, `pull`, `add`, `import` i `skills remove` piszą i usuwają w projekcie tylko pod jego korzeniem: dowiązany katalog zarządzany wychodzący poza projekt daje BLOCKED projektu (kod 2), a cel zapisu poza projektem albo w `.git` odmowę tej operacji (kod 1). W `.github/skills` usuwane są tylko nasze wpisy, a z dowiązania usuwany jest sam wpis, nigdy cel. Reguły: [architecture](architecture.md#granica-zapisu-w-projekcie).
 
 Granice: kontrola stoi tuż przed każdą operacją, więc okno podmiany katalogu na dowiązanie w trakcie biegu jest zawężone, ale nie zamknięte (brak `openat`/`O_NOFOLLOW` per komponent). Czyszczenie `.cursor/rules` usuwa przy włączonych skillach każdy inny `*.mdc` w tym katalogu, także ręczny. Junction na Windows jest rozpoznawany tylko z kodu; dowód z Windows daje CI.
+
+## Odczyt dokumentów przez Kokpit
+
+Kokpit czyta dokumenty projektu (plany, specy, `docs[]`, `checkpoints.md`, readiness, stan planu w `approvals`, `/api/doc`,
+historia, `light_waiting`) jednym czytnikiem, `skillsync_workflow/doc_open.py`. Czytnik nie podąża za linkami na drodze do pliku
+i odpowiada tylko za plik, który sam otworzył. Dokument usunięty albo podmieniony w trakcie odczytu daje brak dokumentu
+(pominięcie na liście, 404 w `/api/doc`), a nie błąd 500 ani treść spoza projektu. Dotyczy to także czytelnika bez logowania.
+Maskowanie sekretów działa jak dotąd, na bajtach przed cięciem.
+
+- **Linux i macOS.** Czytnik otwiera korzeń projektu, potem schodzi po jednym składniku od deskryptora katalogu (`dir_fd`).
+  Każdy katalog jest otwierany z `O_NOFOLLOW` i `O_DIRECTORY`, plik z `O_NOFOLLOW` i `O_NONBLOCK` (FIFO nie blokuje). Potem
+  `fstat` i sprawdzenie, że to zwykły plik. Podmiana katalogu pośredniego na dowiązanie w trakcie odczytu jest więc odrzucana:
+  okno jest zamknięte.
+- **Windows.** Brak `dir_fd`, więc czytnik wykonuje `lstat`, otwiera plik, wykonuje `fstat`, sprawdza, że `realpath` równa się
+  ścieżce, i `samestat` między obiektem z `lstat` a otwartym plikiem. Przy niezgodności albo `PermissionError` (edytor lub git
+  trzyma plik) ponawia do 3 prób.
+  **Ograniczenie:** okno między sprawdzeniem a otwarciem jest zawężone, nie zamknięte. Podmiana wstawiona w to okno musi przejść
+  3 kontrole z rzędu. Przy ciągłej podmianie dokument znika z jednego odświeżenia strony, zamiast zostać odczytany z błędnego miejsca.
+- **Odpowiedź z pamięci.** Wpis w pamięci dokumentów zawiera tylko treść odczytaną wcześniej przez uchwyt czytnika. Przy ponownym
+  odczycie `lstat` po ścieżce (bez podążania za dowiązaniem) porównuje klucz zapisany z wpisem; gdy jest ten sam, zwracana jest zapamiętana
+  treść, bez nowego odczytu po ścieżce. Podmiana na dowiązanie lub junction zmienia typ, i-węzeł albo rozmiar, więc klucz się nie zgadza
+  i plik otwiera czytnik. `st_ino` równe 0 nie jest zaufane. Na Windows `st_ctime` z `lstat` to czas utworzenia, więc przepisanie pliku w miejscu
+  z tym samym rozmiarem i przywróconym czasem modyfikacji nie zmienia klucza (znane ograniczenie klucza).
+- Link wewnątrz projektu do dozwolonego dokumentu działa tak jak wcześniej: czytany jest cel rozwiązany przez `resolve_doc`.
+  Link na zewnątrz jest odrzucany.
+- **Ryzyko rezydualne** (czytnik ich nie obejmuje):
+  - hard link do pliku spoza projektu jest zwykłym plikiem bez dowiązania. Nie jest wykrywany (nie sprawdzamy `st_nlink`, bo git
+    i narzędzia tworzą takie pliki). Ktoś z prawem zapisu w projekcie i do celu może go założyć bez wyścigu;
+  - montowania bind nie są wykrywane;
+  - korzeń projektu jest rozwiązywany przy każdym wywołaniu; podmiana katalogu nad korzeniem (przodka korzenia) nie jest chroniona.
 
 ## Wyniki testów na Kokpicie
 

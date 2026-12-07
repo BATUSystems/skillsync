@@ -391,8 +391,8 @@ class DegradedLinks(LayersCase):
 
     def test_the_check_costs_git_processes_only_for_a_file_that_is_in_the_way(self):
         # degraded: ONE plain file in the way in each host, .github/skills (CORE-2100-SEC D1.3: there too only a file that git wrote in place of
-        # a link is ours) and .claude: one ls-files and one hash-object per file
-        self.assertEqual(self.git_calls('link', str(self.proj)), (2, 2))
+        # a link is ours) and .claude: one ls-files per file, the blob is compared in process
+        self.assertEqual(self.git_calls('link', str(self.proj)), (2, 0))
         # a normal project (links or copies in place): no process at all
         self.assertEqual(self.git_calls('link', str(self.proj)), (0, 0))
         code, report, errors = self.doctor()

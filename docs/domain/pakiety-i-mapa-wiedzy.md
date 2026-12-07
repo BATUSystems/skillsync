@@ -1,8 +1,8 @@
 ---
 title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet"
 tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]
-source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-05 (po M1)"
-verified: 2026-12-05
+source: "scripts/packages.yaml, scripts/import_graph.py (`build_report`, `knowledge_report`, `violations`), tests/test_skillsync_package_knowledge.py, tests/test_skillsync_import_graph.py, stan 2026-12-06 (po M2)"
+verified: 2026-12-06
 ---
 # Pakiety rdzenia, mapa wiedzy i budżety per pakiet
 
@@ -28,16 +28,16 @@ siebie i pakiety wyżej na liście; import pakietu niżej to krawędź łamiąca
 | Pakiet | Moduły (przykład) | Rola |
 |---|---|---|
 | `kernel` | `common`, `locks`, `machine_config`, `secret_words`, `i18n`, `limits`, `storage`, `__init__` | wspólne narzędzia, blokady plików, ścieżka configu maszyny, `__version__`; nie importuje wyższych pakietów |
-| `security` | `leakguard`, `attribution`, `guardhook`, `winacl` | strażnik wycieków, atrybucje, hooki |
-| `generator` | `layers`, `linkage`, `catalog`, `setup_wizard` | warstwy, `link`, katalog skilli |
+| `security` | `security.leakguard`, `security.attribution`, `security.winacl` (fizycznie `skillsync_workflow/security/`) | strażnik wycieków, atrybucje stopek narzędzi AI, uprawnienia Windows |
+| `generator` | `layers`, `linkage`, `catalog`, `setup_wizard`, `guardhook` | warstwy, `link`, katalog skilli, wpisy haków i reguły ustawień hosta |
 | `workflow` | `quality`, `status`, `spec_*`, `plan_*`, `runs`, `dispatch` | `route`, `doctor`, statusy, przebiegi |
 | `testing` | `testing.test_run`, `testing.test_gate`, `testing.test_events`, `testing.test_reports`, `testing.test_adapters.*` (fizycznie `skillsync_workflow/testing/`) | `test-run`, bramka testów i adaptery narzędzi testowych |
 | `prototypes` | `prototype`, `prototype_server` | prototypy i serwer komentarzy |
 | `dashboard` | `dashboard_*`, `servers` | Kokpit i serwery |
 | `cli` | `cli`, `cli_help`, `__main__` | wejście poleceń |
 
-Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel` i `testing`. Jądro nie ma krawędzi w górę,
-a lista wyjątków `compat` jest pusta. Czytniki
+Lista `strict` w mapie (pakiety, których krawędzie łamiące kończą skrypt kodem 1) to dziś `kernel`, `security` i `testing`. Jądro nie ma krawędzi w górę.
+Lista wyjątków `compat` ma jeden wpis: `security.leakguard` → `layers` (tymczasowy, do wydania 2.9.0). Czytniki
 `checkpoints.md` leżą w jądrze (`checkpoint_log`). Zasady i kroki przy zmianie jądra:
 [development](../development.md#jądro-bez-zależności-w-górę-strict).
 

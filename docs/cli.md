@@ -897,11 +897,11 @@ Akcje (każda: `skillsync prototype <akcja> <projekt> …`; wszystkie przyjmują
 | `sync <projekt> [slug] [--check]` | odświeża `tokens.css`, `theme.css` i (przy `prototype.theme.app_css`) `app-theme.css` jednego lub wszystkich prototypów. `--check` zwraca FAIL (1) przy nieaktualnym pliku (`stale`), brakującym tokenie motywu (`missing`) albo prototypie bez linku `app-theme.css` (`unlinked`); bez `--check` taki prototyp nie dostaje zapisu, a wynik zostaje PASS z ostrzeżeniem `run skillsync prototype migrate`. Plik `app-theme.css` projektu (bez nagłówka generatora), dowiązanie albo nie-plik blokuje ten prototyp (BLOCKED z listą `failed`) bez zapisu |
 | `index <projekt>` | generuje galerię `<root>/index.html` |
 | `list <projekt>` | prototypy jako JSON (ekrany, otwarte wątki komentarzy, `acceptance`, `writing`) |
-| `ids <projekt> <slug> [--check \| --fix]` | sprawdza (domyślnie, FAIL 1) albo dopisuje uchwyty `data-proto-id` w `index.html` |
+| `ids <projekt> <slug> [--check \| --fix]` | sprawdza (domyślnie, FAIL 1) albo dopisuje uchwyty `data-proto-id` w `index.html`; ekran z `id` spoza wzorca serwera (litera, potem litery, cyfry, `_` i `-`, razem do 64 znaków; np. `~`) daje FAIL z polem `invalidScreens`, a `--fix` tylko o nim ostrzega (nie zmienia `id`) |
 | `migrate <projekt> <slug> [--dry-run] [--allow-skipped]` | aktualizuje silnik, tokeny i ikony prototypu oraz migruje `comments.js` v1 do `comments.json` |
 | `serve`, `user …`, `login-link --user LOGIN [--path P] [--port N] [--users PLIK]` | serwer, konta i jednorazowy link logowania (polecenie człowieka, agent go nie uruchamia) |
-| `iterate <projekt> <slug>` | zamraża bieżącą wersję do `iterations/N/` (wymaga `ids --check` PASS) |
-| `restore <projekt> <slug> [--screen sN] [--from ITERACJA] [--reason T] [--who LOGIN] [--users PLIK] [--dry-run \| --resume]` | przywraca ekran z zamrożonej iteracji (najpierw zamraża bieżącą wersję) |
+| `iterate <projekt> <slug>` | zamraża bieżącą wersję do `iterations/N/` (wymaga `ids --check` PASS); ekran z `id` spoza wzorca serwera nie blokuje, ostrzega i raportuje `invalidScreens` |
+| `restore <projekt> <slug> [--screen sN] [--from ITERACJA] [--reason T] [--who LOGIN] [--users PLIK] [--dry-run \| --resume]` | przywraca ekran z zamrożonej iteracji (najpierw zamraża bieżącą wersję); ekran z `id` spoza wzorca serwera w makiecie daje ostrzeżenie i pole `invalidScreens`, nie odmowę |
 | `accept <projekt> [slug] --by LOGIN [--screen sN \| --all \| --project] [--users PLIK]` | akceptacja ekranów bieżących plików; człowiek przy terminalu (hasło z TTY); BLOCKED `writing_in_progress`, gdy agent jeszcze pisze |
 | `accept <projekt> <slug> --offer [--screen sN …]`, `accept <projekt> --chat "LINIA"` | oferta i zapis akceptacji słowem w czacie sesji, bez terminala i hasła (niżej) |
 | `gate <projekt> [slugi…] [--plan PLIK [--phase Fn]]` | sprawdza akceptację prototypów planu (linie `Prototyp:`) albo wskazanych slugów (FAIL 1 = braki) |

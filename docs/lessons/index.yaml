@@ -203,7 +203,7 @@ lessons:
   - path: test-prywatnosci-literal-wycieka.md
     title: "Test prywatności z literałem imienia w rdzeniu sam staje się wyciekiem: składaj literał albo czytaj go z pliku tożsamości"
     tags: [skillsync, privacy, leakguard, tests, identity]
-    paths: ['tests/test_skillsync_retro.py', 'tests/test_skillsync_retro_scan.py', 'skillsync_workflow/leakguard.py']
+    paths: ['tests/test_skillsync_retro.py', 'tests/test_skillsync_retro_scan.py', 'skillsync_workflow/security/leakguard.py']
   - path: except-exception-na-granicy-obcego-zrodla.md
     title: "except Exception na granicy obcego źródła wymaga testu z wyjątkiem spoza (OSError, ValueError)"
     tags: [skillsync, python, exceptions, retro, tests]
@@ -419,7 +419,7 @@ lessons:
   - path: atrapa-tokenu-a-gitleaks-na-zakresie.md
     title: "Zielony leakcheck nie oznacza zielonego gitleaks: literał atrapy w teście blokuje gałąź dopiero po zebraniu historii"
     tags: [skillsync, tests, secrets, gitleaks, leakcheck, release]
-    paths: ['tests/**', 'skillsync_workflow/leakguard.py']
+    paths: ['tests/**', 'skillsync_workflow/security/leakguard.py']
   - path: jeden-ciezki-bieg-na-maszynie-blokada-katalogowa.md
     title: "Dwa ciężkie biegi na jednej maszynie dają fałszywe porażki testów czasowych: jeden bieg naraz pod blokadą katalogową"
     tags: [testing, remote, macos, timeouts, load, locking, evidence]
@@ -448,6 +448,10 @@ lessons:
     title: "Zapis przez os.replace omija bit tylko do odczytu i gubi ACL oraz twarde dowiązania, a kontrola granicy musi poprzedzać rozwiązanie dowiązania"
     tags: [skillsync, atomic-write, permissions, symlink, boundary, windows]
     paths: ['skillsync_workflow/boundary.py', 'skillsync_workflow/hooksync.py', 'tests/test_skillsync_secret_rules.py', 'tests/test_skillsync_link_boundary.py']
+  - path: sprawdzona-sciezka-nie-jest-sprawdzonym-odczytem.md
+    title: "Sprawdzona ścieżka nie jest sprawdzonym odczytem: „sprawdź ścieżką, potem otwórz po ścieżce” to okno wyścigu, odczyt idzie z uchwytu otwartego bez podążania za linkiem"
+    tags: [skillsync, dashboard, security, filesystem, race, symlink]
+    paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
   - path: time-ns-w-nazwie-pliku-na-windows.md
     title: "time_ns() i PID w nazwie pliku nie dają unikalności: zegar Windows stoi przez kilka wywołań"
     tags: [skillsync, python, windows, time, files, o_excl]
@@ -472,3 +476,19 @@ lessons:
     title: "libyaml nie jest zamiennikiem czystego loadera PyYAML: inne wyniki na kilku konstrukcjach, segfault przy głębokim zagnieżdżeniu; czytaj przez load_yaml z bramką"
     tags: [skillsync, yaml, pyyaml, libyaml, performance, parser, recursion]
     paths: ['skillsync_workflow/common.py', 'skillsync_workflow/dashboard_listen.py', 'tests/test_skillsync_load_yaml.py']
+  - path: nazwa-po-ls-files-to-pathspec.md
+    title: "Argument `git ls-files -- <nazwa>` to pathspec, nie nazwa: odpowiedź może dotyczyć innego wpisu indeksu"
+    tags: [skillsync, git, pathspec, link, removal]
+    paths: ['skillsync_workflow/common.py', 'tests/test_skillsync_link_check.py']
+  - path: chrome-nie-maluje-wymuszonego-fill-na-first-letter.md
+    title: "Chrome nie maluje wymuszonego -webkit-text-fill-color na ::first-letter i ::first-line: przypadek negatywny ukrycia tekstu potwierdzaj licznikiem pikseli"
+    tags: [ui-verify, a11y, css, chrome, pseudo-element, contrast, testing, evidence]
+    paths: ['library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/fixtures/a11y/csp-hide.*', 'library/skills/ui-verify/fixtures/a11y/csp-shadow.css', 'tests/ui_verify/a11y-hide-text.test.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']
+  - path: percentyl-tla-z-tekstem-psuje-pasek-inset.md
+    title: "Percentyl tła po wnętrzu z tekstem psuje pomiar paska inset: atrapa z jednolitym wnętrzem tego nie pokaże"
+    tags: [ui-verify, a11y, contrast, non-text, box-shadow, testing, fake-dom]
+    paths: ['library/skills/ui-verify/scripts/lib/a11y-nontext.mjs', 'library/skills/ui-verify/scripts/lib/a11y-contrast.mjs', 'library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/fixtures/a11y/state-shadow.*', 'tests/ui_verify/a11y-state*.test.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']
+  - path: licz-rysowania-nie-wpisy-obserwatora.md
+    title: "Przebudowę strony liczy się rysowaniami i tożsamością węzłów, nie liczbą wpisów MutationObserver"
+    tags: [skillsync, dashboard, renderer, testing, performance, accessibility]
+    paths: ['library/skills/dashboard/assets/dashboard-render.js', 'tests/test_skillsync_dashboard_skip_unchanged.py']

@@ -21,7 +21,8 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import delivery, layers, winacl
+from . import delivery, layers
+from .security import winacl
 from .common import WriteRefused, add_project_arguments, emit, redact
 from .project_context import load_layer_project
 from .secret_words import KEY_WORDS, SECRET_WORDS, harmless_assignment, has_jwt, has_short_pair, named_values
@@ -388,7 +389,7 @@ def leak_scan(config, layer_id, payload, *, directory):
     Returns `{status, coverage, findings, warnings, reason}`: `status` PASS, FAIL (a finding) or BLOCKED (bad input: also a stop); a finding carries the
     label of the text and the category, never the text. `coverage` `generic` means no identity files were found, so client names are NOT checked
     (the preview says so); `partial` and `full` follow the leak guard. `directory` is any existing directory (the scan needs no repository)."""
-    from . import leakguard
+    from .security import leakguard
     try:
         inputs = layers.leakguard_inputs(config, target=layer_id)
         plain = html.unescape(re.sub(r'<[^>]+>', ' ', payload['body']))   # the same text without the HTML escaping (`&#x27;` splits a name)

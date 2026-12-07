@@ -8,7 +8,7 @@ import { decodePng, ImageLimitError, makePixelmatchFlagger } from './runtime.mjs
 import { LIMITS, capSelector, cleanText, reportSelector } from './a11y-schema.mjs';
 import { measureSample } from './a11y-contrast.mjs';
 import { evaluateTargets } from './a11y-target.mjs';
-import { classifyCandidate, componentRegions, nonTextFindings, regionPoints, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
+import { classifyCandidate, componentRegions, nonTextFindings, parentMarkers, regionPoints, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
 import { classifyFocusRules, classifyKeyboard, classifyMouse, focusGeometry, focusRuleModes } from './a11y-focus.mjs';
 import { focusMetrics } from './a11y-focus-contrast.mjs';
 import { analyzeTab, sequenceEnd } from './a11y-tab.mjs';
@@ -34,13 +34,22 @@ export const MAX_PAGE_PIXELS = 40000000;
 export const MAX_PAGE_WIDTH_PX = 4000;
 export const PIXEL_THRESHOLD = 0.1;
 
-// Applied to the screenshot only (page.screenshot style option, so a page CSP cannot block it): every kind of text paint
-// becomes transparent, so the screenshot shows the background under the text.
-export const HIDE_TEXT_CSS = '*, *::before, *::after, ::first-letter, ::first-line, ::marker, ::placeholder, ::file-selector-button { color: transparent !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important }';
+// The text is hidden for the contrast screenshot by a constructed style sheet (adoptedStyleSheets of the document, open
+// shadow roots and same-origin frames): a page CSP blocks the screenshot `style` option, not this. Glyphs are hidden by
+// the text fill, not by `color`: backgrounds, borders and graphics built on currentColor are what is behind the text and
+// stay. `color` is set only where the fill does not reach: list markers, `select` (its arrow is drawn in `color` inside
+// the sampled content box) and MathML (stretched brackets, radicals and fraction bars are painted in `color`).
+// Transitions are off, or a colour transition of the page would keep the text
+// visible. The last rule marks the pseudo-elements whose computed style the check reads. Each marker selector has a rule
+// of its own: a selector the browser rejects drops the whole rule.
+const PAINTED = '*, *::before, *::after, ::first-letter, ::first-line, ::marker, ::placeholder, ::file-selector-button';
+export const HIDE_TEXT_CSS = `${PAINTED} { -webkit-text-fill-color: transparent !important; -webkit-text-stroke: 0 !important; text-shadow: none !important; text-decoration-color: transparent !important; text-emphasis-color: transparent !important; caret-color: transparent !important; transition: none !important } ::marker { color: transparent !important } ::before::marker, ::after::marker { color: transparent !important } select { color: transparent !important } math, math * { color: transparent !important } ::first-letter, ::first-line, ::placeholder { --uv-a11y-hide: 1 }`;
+// What the sheet holds while it is taken away: without it the page's own transitions would start from transparent text.
+export const HOLD_TRANSITIONS_CSS = `${PAINTED} { transition: none !important }`;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Part 1: the page script. Operations (args.op): validate, settle, recheck, collect, nonText, resetFocus,
-// active, blur, refocus, reveal. Everything that leaves the page is data (numbers, short strings); DOM nodes never do.
+// active, tabChanged, blur, refocus, reveal, hideText, textHidden, showText. Everything that leaves the page is data (numbers, short strings); DOM nodes never do.
 // ---------------------------------------------------------------------------------------------------------------
 // The two waits (`visible`, `assertOk`) have a script of their own and it must stay synchronous: `waitForFunction` polls it,
 // and a returned promise is truthy, so the wait would end at once whatever the page shows.
@@ -81,6 +90,50 @@ export async function pageScript(args) {
     const root = n.getRootNode ? n.getRootNode() : null;
     if (root && root.host) return root.host;
     try { return n.ownerDocument.defaultView.frameElement || null; } catch { return null; }
+  };
+  // Parent in the flat tree (what is rendered): a slotted node sits in its slot. up() stays as it is for the other checks.
+  const flatUp = (n) => n.assignedSlot || up(n);
+  // A page can show the content of a closed <details> through ::details-content. Whether the browser reads the style of
+  // that pseudo-element (and not nothing, or the style of the element) is asked once, on a closed <details> in a closed
+  // shadow root: page style sheets do not reach it, so a browser that reads it answers `hidden`.
+  const readsDetailsContent = () => {
+    if (store.readsDetailsContent !== undefined) return store.readsDetailsContent;
+    let reads = false;
+    let host = null;
+    try {
+      host = document.createElement('div');
+      host.style.cssText = 'all:initial;position:absolute;left:-99999px;top:0;visibility:hidden';
+      const root = host.attachShadow({ mode: 'closed' });
+      const probe = document.createElement('details');
+      root.appendChild(probe);
+      document.body.appendChild(host);
+      reads = getComputedStyle(probe, '::details-content').contentVisibility === 'hidden';
+    } catch { reads = false; }
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+    store.readsDetailsContent = reads;
+    return reads;
+  };
+  // Is the content of this closed <details> really not drawn? Not confirmed means no.
+  const hidesContent = (details) => {
+    let known = false;
+    try { known = CSS.supports('selector(::details-content)'); } catch { known = false; }
+    if (!known) return true; // no page style can show it
+    if (readsDetailsContent()) {
+      const s = getComputedStyle(details, '::details-content');
+      return s.contentVisibility === 'hidden' || s.display === 'none';
+    }
+    // the style can not be read: ask the rendering of the elements in the content
+    const first = Array.from(details.children).find((c) => upper(c) === 'SUMMARY');
+    const boxed = Array.from(details.children).filter((c) => c !== first && !['contents', 'none'].includes(getComputedStyle(c).display));
+    return boxed.length > 0 && boxed.every((c) => typeof c.checkVisibility === 'function' && !c.checkVisibility());
+  };
+  // What a closed <details> hides: everything below it in the flat tree (any ancestor, through shadow roots and slots)
+  // except its first <summary> child and what is in it. Such content can still have rectangles.
+  const inClosedDetails = (node) => {
+    for (let n = node, p = flatUp(node), i = 0; p && i < 500; n = p, p = flatUp(p), i++) {
+      if (p.nodeType === 1 && upper(p) === 'DETAILS' && !p.hasAttribute('open') && n !== Array.from(p.children).find((c) => upper(c) === 'SUMMARY') && hidesContent(p)) return true;
+    }
+    return false;
   };
   const isRelated = (hit, el) => {
     if (el.contains(hit)) return true;
@@ -181,7 +234,7 @@ export async function pageScript(args) {
 
   // One pass up the ancestors: not rendered, opacity product, opacity group with own paint, filter and similar, background-clip: text.
   const walkUp = (el, own) => {
-    const out = { opacity: 1, group: false, filter: false, clipText: false, hidden: own.visibility !== 'visible' };
+    const out = { opacity: 1, group: false, filter: false, clipText: false, hidden: own.visibility !== 'visible' || inClosedDetails(el) };
     const path = [];
     for (let n = el; n && n.nodeType === 1; n = up(n)) {
       const s = n === el ? own : getComputedStyle(n);
@@ -239,6 +292,10 @@ export async function pageScript(args) {
   const NO_TEXT_INPUT = new Set(['hidden', 'checkbox', 'radio', 'file', 'range', 'color', 'image']);
   const MEDIA = new Set(['VIDEO', 'CANVAS', 'IFRAME', 'SVG']);
 
+  const ownTextClosed = (el) => {
+    const texts = Array.from(el.childNodes).filter((n) => n.nodeType === 3 && n.data.trim() !== '');
+    return texts.length > 0 && texts.every(inClosedDetails);
+  };
   const contrastItem = (el, kind) => {
     const elCs = getComputedStyle(el);
     const textCs = kind === 'placeholder' ? getComputedStyle(el, '::placeholder') : elCs;
@@ -254,11 +311,12 @@ export async function pageScript(args) {
       fontWeight: num(textCs.fontWeight, 400),
       color: toRgba(fill),
       opacity: Math.round(up.opacity * (kind === 'placeholder' ? num(textCs.opacity, 1) : 1) * 10000) / 10000,
-      hidden: up.hidden,
+      hidden: up.hidden || (kind === 'text' && ownTextClosed(el)),
       inactive: inactiveOf(el),
       flags: { filter: up.filter, clipText: up.clipText, group: up.group, important, autofill: autofillOf(el), media: false, hit: null },
       rects: docRects(rects),
       rectsCut: rects.length > 40,
+      rectCount: rects.length,
     };
   };
 
@@ -323,7 +381,8 @@ export async function pageScript(args) {
     jump(0, 0);
   };
 
-  const collectContrast = (limit) => {
+  // Elements that carry text: owners of a text node, and fields with a value or a placeholder.
+  const textElements = () => {
     const owners = new Set();
     for (const root of deepRoots()) {
       const walker = document.createTreeWalker(root === document ? (document.body || document.documentElement) : root, NodeFilter.SHOW_TEXT);
@@ -340,10 +399,23 @@ export async function pageScript(args) {
       if (hasValue) list.push({ el: f, kind: 'value' });
       else if (tag !== 'SELECT' && (f.getAttribute('placeholder') || '').trim() !== '') list.push({ el: f, kind: 'placeholder' });
     }
+    return list;
+  };
+  const textBoxes = (el, kind) => (kind === 'text' ? textRects(el) : contentBox(el, getComputedStyle(el)));
+  const textDrawn = (el, kind) => {
+    if (textBoxes(el, kind).length === 0) return false;
+    const w = walkUp(el, getComputedStyle(el));
+    return !w.hidden && w.opacity > 0 && !(kind === 'text' && ownTextClosed(el));
+  };
+  const collectContrast = (limit) => {
+    const list = textElements();
+    // all of them, also past the limit: only what was not there at all is new at the re-check
+    store.contrastSeen = new WeakSet(list.map((x) => x.el));
     const items = list.slice(0, limit).map((x) => contrastItem(x.el, x.kind));
     hitPass(items);
-    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rect: it.rects[0] || null }));
-    return { truncated: list.length > limit, items: items.map(({ el, ...rest }) => rest) };
+    // for the re-check: the sampled rectangles and how many there were before the cut
+    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rects: it.rects, count: it.rectCount }));
+    return { truncated: list.length > limit, items: items.map(({ el, rectCount, ...rest }) => rest) };
   };
 
   const TARGET_SELECTOR = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, label, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="switch"], [role="option"], [role="slider"], [role="combobox"], [role="treeitem"]';
@@ -391,7 +463,6 @@ export async function pageScript(args) {
     const userAgent = userAgentOf(type, cs, box);
     const raw = el.getAttribute('tabindex');
     const ti = raw === null ? NaN : parseInt(raw, 10);
-    const details = el.closest('details:not([open])');
     return {
       key: keyOf(el),
       ...describe(el),
@@ -405,7 +476,6 @@ export async function pageScript(args) {
       tabindex: Number.isFinite(ti) ? ti : null,
       disabled: inactiveOf(el),
       inert: el.closest('[inert]') !== null,
-      inClosedDetails: Boolean(details) && !(tag === 'SUMMARY' && el.parentElement === details),
       inModal: el.closest('[role="dialog"][aria-modal="true"], dialog[open]') !== null,
       radioGroup: type === 'radio' && el.name ? `${el.form ? keyOf(el.form) : 'doc'}|${cut(el.name, 200)}` : null,
       radioChecked: type === 'radio' && el.checked === true,
@@ -413,6 +483,7 @@ export async function pageScript(args) {
   };
   const collectTargets = (limit) => {
     const items = [];
+    const nodes = [];
     let truncated = false;
     for (const el of deepAll(TARGET_SELECTOR)) {
       if (upper(el) === 'LABEL' && !el.control) continue;
@@ -421,9 +492,20 @@ export async function pageScript(args) {
       if (r.width === 0 || r.height === 0 || walkUp(el, cs).hidden) continue;
       if (items.length >= limit) { truncated = true; break; }
       items.push(targetItem(el, cs));
+      nodes.push(el);
     }
+    store.targets = nodes.filter(isTabNode);
     return { truncated, items };
   };
+
+  // A node whose disappearance changes what Tab can reach: not a label, not disabled, inert or taken out of the order.
+  const isTabNode = (el) => upper(el) !== 'LABEL' && !(parseInt(el.getAttribute('tabindex'), 10) < 0) && !inactiveOf(el) && el.closest('[inert]') === null;
+  // The snapshot of a walk: the targets and focusable elements rendered when it starts (also without a target collection).
+  const tabNodes = () => deepAll(`${TARGET_SELECTOR}, [tabindex], [contenteditable]`).filter((el) => {
+    if (!isTabNode(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && !walkUp(el, getComputedStyle(el)).hidden;
+  }).slice(0, 5000);
 
   // ----- non-text contrast (check "non-text"): candidates in the shape NonTextCandidate of a11y-nontext.mjs. Read only:
   // no attribute, style or value is written, and the content of form fields is never read. -----
@@ -449,8 +531,6 @@ export async function pageScript(args) {
     const role = roleOf(el);
     return NT_COMPONENT_ROLES.has(role) || role === 'button' || role === 'link' || NT_STATES.some((k) => el.getAttribute(`aria-${k}`) !== null);
   };
-  // Parent in the flat tree (what is rendered): a slotted node sits in its slot. up() stays as it is for the other checks.
-  const flatUp = (n) => n.assignedSlot || up(n);
   const inactiveFlat = (el) => {
     if (inactiveOf(el)) return true;
     for (let n = flatUp(el), i = 0; n && n.nodeType === 1 && i < 500; n = flatUp(n), i++) if (n.getAttribute('aria-disabled') === 'true') return true;
@@ -484,9 +564,7 @@ export async function pageScript(args) {
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return false;
     const w = walkUp(el, cs);
-    if (w.hidden || !(w.opacity > 0)) return false;
-    const details = el.closest('details:not([open])');
-    return !details || (tagOf(el) === 'SUMMARY' && el.parentElement === details);
+    return !w.hidden && w.opacity > 0;
   };
   const pseudoDraws = (host) => NT_PSEUDO.some((p) => {
     const s = getComputedStyle(host, p);
@@ -498,7 +576,7 @@ export async function pageScript(args) {
   const textShown = (node) => {
     if (node.data.replace(/[\s\p{Co}\p{Cf}]/gu, '') === '') return false;
     const parent = node.parentElement;
-    if (!parent) return false;
+    if (!parent || inClosedDetails(node)) return false;
     const s = getComputedStyle(parent);
     const w = walkUp(parent, s);
     if (w.hidden || !(w.opacity > 0)) return false;
@@ -613,6 +691,7 @@ export async function pageScript(args) {
   });
   const pseudoControlOf = (el, cs) => {
     if (tagOf(el) !== 'INPUT' || String(el.type || '').toLowerCase() === 'hidden') return false;
+    if (inClosedDetails(el)) return false; // not styled away: nothing draws it somewhere else
     const r = el.getBoundingClientRect();
     const [sx, sy] = scrollNow();
     const w = walkUp(el, cs);
@@ -706,6 +785,63 @@ export async function pageScript(args) {
       return;
     }
   };
+  // Split at the separator outside parentheses (a colour function has commas and spaces of its own).
+  const splitOutside = (value, separator) => {
+    const out = [''];
+    let depth = 0;
+    for (const ch of value) {
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      if (depth === 0 && separator.test(ch)) out.push('');
+      else out[out.length - 1] += ch;
+    }
+    return out.map((s) => s.trim()).filter(Boolean);
+  };
+  // Layers of a computed box-shadow; null when any of them can not be read.
+  const shadowLayers = (value) => {
+    const parts = value.length > 2000 ? [] : splitOutside(value, /,/);
+    if (parts.length === 0 || parts.length > 10) return null;
+    const layers = parts.map((part) => {
+      const words = splitOutside(part, /\s/);
+      const rest = words.filter((w) => w !== 'inset');
+      const isLength = (w) => /^-?(\d+|\d*\.\d+)(e[+-]?\d+)?px$/i.test(w);
+      const lengths = rest.filter(isLength).map(parseFloat);
+      const colours = rest.filter((w) => !isLength(w));
+      const colour = colours.length === 1 ? toRgba(colours[0]) : null;
+      if (colour === null || lengths.length < 2 || lengths.length > 4) return null;
+      const [x, y, blur = 0, spread = 0] = lengths;
+      return { inset: words.includes('inset'), x, y, blur, spread, colour };
+    });
+    return layers.includes(null) ? null : layers;
+  };
+  // Scaled, mirrored or zoomed: the lengths of a shadow are then not the lengths on the screenshot.
+  const scaledAbove = (el) => {
+    for (let n = el; n && n.nodeType === 1; n = up(n)) {
+      const s = getComputedStyle(n);
+      if ((s.scale && s.scale !== 'none') || (s.zoom && num(s.zoom, 1) !== 1)) return true;
+      const m = /^matrix(3d)?\(([^)]*)\)$/.exec(String(s.transform || 'none'));
+      if (!m) continue;
+      const v = m[2].split(',').map(Number);
+      const [a, b, c, d] = m[1] ? [v[0], v[1], v[4], v[5]] : v;
+      if ([a - 1, b, c, d - 1].some((x) => Math.abs(x) > 1e-6)) return true;
+    }
+    return false;
+  };
+  const shadowOf = (el, s) => (!s.boxShadow || s.boxShadow === 'none' ? null : { scaled: scaledAbove(el), layers: shadowLayers(String(s.boxShadow)) });
+  const bordersOf = (s, withColour) => Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].map((side) => [side.toLowerCase(), {
+    width: Math.max(0, num(s[`border${side}Width`], 0)), style: cut(s[`border${side}Style`] || 'none', 20), ...(withColour ? { colour: toRgba(s[`border${side}Color`]) } : {}),
+  }]));
+  // The direct parent: what it paints may be what shows the state of its child.
+  const holderOf = (el) => {
+    const parent = up(el);
+    if (!parent || parent.nodeType !== 1) return null;
+    const s = getComputedStyle(parent);
+    const grand = up(parent);
+    return {
+      key: keyOf(parent), grand: grand ? keyOf(grand) : '', tag: cut(parent.tagName.toLowerCase(), 200), box: boxOf(parent), borders: bordersOf(s, true),
+      background: toRgba(s.backgroundColor), image: Boolean(s.backgroundImage) && s.backgroundImage !== 'none', shadow: shadowOf(parent, s),
+    };
+  };
   const nonTextItem = (el, active) => {
     jump(0, 0); // every box in the same scroll position as the screenshot (fixed and sticky boxes depend on it)
     const cs = getComputedStyle(el);
@@ -715,7 +851,9 @@ export async function pageScript(args) {
     const walked = walkUp(el, cs);
     const rect = el.getBoundingClientRect();
     const box = boxOf(el);
-    const hidden = walked.hidden || !(rect.width > 0 && rect.height > 0) || Boolean(el.closest('details:not([open])') && tag !== 'SUMMARY');
+    const shadow = shadowOf(el, cs);
+    const holder = holderOf(el); // before the hit test scrolls: the same scroll position as box and the screenshot
+    const hidden = walked.hidden || !(rect.width > 0 && rect.height > 0);
     const control = graphic ? controlOf(el) : null;
     let ariaHidden = false;
     for (let n = el; n && n.nodeType === 1; n = flatUp(n)) if (n.getAttribute('aria-hidden') === 'true') ariaHidden = true;
@@ -755,7 +893,9 @@ export async function pageScript(args) {
       focused: active !== null && (inFlatTree(active, el) || inFlatTree(el, active)),
       // zero size: the shape can not be measured (reported as shape-unknown)
       box: unshaped(el) ? { x: box.x, y: box.y, width: 0, height: 0 } : box,
-      borders: Object.fromEntries(['Top', 'Right', 'Bottom', 'Left'].map((side) => [side.toLowerCase(), { width: Math.max(0, num(cs[`border${side}Width`], 0)), style: cut(cs[`border${side}Style`] || 'none', 20) }])),
+      borders: bordersOf(cs, false),
+      shadow,
+      holder,
       borderRadius: cornerRadius(cs, rect.width, rect.height),
       flags,
     };
@@ -812,6 +952,7 @@ export async function pageScript(args) {
       }
       break;
     }
+    if (store.walk) store.walk.focused.add(a);
     const r = absRect(a);
     const s = getComputedStyle(a);
     const raw = a.getAttribute('tabindex');
@@ -840,7 +981,120 @@ export async function pageScript(args) {
     };
   };
 
+  // ----- hiding the text paint for the contrast screenshot -----
+  // The document and every open shadow root, also of same-origin frames. Closed shadow roots and frames of another
+  // origin can not be reached.
+  const paintRoots = () => {
+    const roots = [document];
+    const seen = new Set(roots);
+    const add = (root) => { if (root && !seen.has(root)) { seen.add(root); roots.push(root); } };
+    for (let i = 0; i < roots.length && roots.length < 2000; i++) {
+      for (const e of roots[i].querySelectorAll('*')) {
+        add(e.shadowRoot);
+        if (upper(e) !== 'IFRAME' && upper(e) !== 'FRAME') continue;
+        try { add(e.contentDocument); } catch { /* frame of another origin */ }
+      }
+    }
+    return roots;
+  };
+  const docOf = (root) => root.ownerDocument || root;
+  // A constructed sheet is accepted only by the document whose window made it. The sheets of the page are not touched.
+  const hideText = (text) => {
+    store.hiding = store.hiding || [];
+    let failed = 0;
+    for (const root of paintRoots()) {
+      try {
+        const Sheet = docOf(root).defaultView.CSSStyleSheet;
+        const sheet = new Sheet();
+        sheet.replaceSync(text);
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+        store.hiding.push({ root, sheet });
+      } catch { failed += 1; }
+    }
+    return { roots: store.hiding.length, failed };
+  };
+  // First only the transitions stay off and styles are computed again, then the sheet goes: nothing fades back in.
+  const showText = (still) => {
+    const list = store.hiding || [];
+    for (const { sheet } of list) sheet.replaceSync(still);
+    for (const doc of new Set(list.map((x) => docOf(x.root)))) if (doc.documentElement) void doc.documentElement.offsetHeight;
+    for (const { root, sheet } of list) root.adoptedStyleSheets = Array.from(root.adoptedStyleSheets).filter((s) => s !== sheet);
+    store.hiding = [];
+    return list.length;
+  };
+
+  // The effect is checked in computed styles. `color` is not read: the text fill colour wins over it. A value that can
+  // not be read counts as paint.
+  const valueOf = (s, name) => String(s.getPropertyValue(name) || '').trim();
+  const clearPaint = (s, name) => { const c = toRgba(valueOf(s, name)); return c !== null && c.a === 0; };
+  const decorates = (s) => !['', 'none'].includes(valueOf(s, 'text-decoration-line')) && !clearPaint(s, 'text-decoration-color');
+  const paintsGlyphs = (s) => !clearPaint(s, '-webkit-text-fill-color')
+    || valueOf(s, 'text-shadow') !== 'none'
+    || (num(valueOf(s, '-webkit-text-stroke-width'), 1) > 0 && !clearPaint(s, '-webkit-text-stroke-color'))
+    || (!['', 'none'].includes(valueOf(s, 'text-emphasis-style')) && !clearPaint(s, 'text-emphasis-color'))
+    || decorates(s);
+  // For a pseudo-element it does not support, a browser returns nothing or the style of the element: without the marker
+  // of the hiding sheet the answer says nothing about the pseudo-element.
+  const pseudoPaints = (el, pseudo) => {
+    const s = getComputedStyle(el, pseudo);
+    return valueOf(s, '--uv-a11y-hide') !== '1' || paintsGlyphs(s);
+  };
+  const isField = (el) => upper(el) === 'SELECT' || upper(el) === 'TEXTAREA' || (upper(el) === 'INPUT' && !NO_TEXT_INPUT.has((el.type || '').toLowerCase()));
+  // SVG text is painted by `fill` and `stroke`, which the sheet does not change. HTML in <foreignObject> is not SVG.
+  const isSvg = (el) => el.namespaceURI === 'http://www.w3.org/2000/svg';
+  const hasText = (el) => Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.data.trim() !== '');
+  // Text of the element itself (own text, field value or placeholder, generated content) that is still painted.
+  const stillPaints = (el) => {
+    for (const pseudo of ['::before', '::after']) {
+      const s = getComputedStyle(el, pseudo);
+      if (!['', 'none', 'normal', '""'].includes(s.content) && s.display !== 'none' && paintsGlyphs(s)) return true;
+    }
+    const s = getComputedStyle(el);
+    if (s.visibility !== 'visible') return false;
+    if (isField(el)) {
+      const filled = upper(el) === 'SELECT' || el.value !== '';
+      if (!filled && (el.getAttribute('placeholder') || '').trim() === '') return false;
+      return !clearPaint(s, 'caret-color') || (filled ? paintsGlyphs(s) : pseudoPaints(el, '::placeholder'));
+    }
+    return hasText(el) && (isSvg(el) || paintsGlyphs(s));
+  };
+  // What reaches into the text from the element and its ancestors: decorations, the first line and the first letter.
+  const FIRST_PSEUDO_DISPLAY = new Set(['block', 'inline-block', 'list-item', 'table-cell', 'table-caption', 'flow-root']);
+  const paintsAround = (n) => {
+    const s = getComputedStyle(n);
+    return decorates(s) || (!isField(n) && FIRST_PSEUDO_DISPLAY.has(s.display) && (pseudoPaints(n, '::first-line') || pseudoPaints(n, '::first-letter')));
+  };
+  const above = new Map(); // answered once per element: many texts share their ancestors
+  const paintedFromAbove = (n, depth = 0) => {
+    if (!n || n.nodeType !== 1 || depth >= 500) return false;
+    if (!above.has(n)) above.set(n, paintsAround(n) || paintedFromAbove(flatUp(n), depth + 1));
+    return above.get(n);
+  };
+  const NO_PAINT = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TITLE']);
+  const overlap = (a, b) => a.left < b.left + b.width - 0.5 && b.left < a.left + a.width - 0.5 && a.top < b.top + b.height - 0.5 && b.top < a.top + a.height - 0.5;
+  // Indexes (of the collected texts) whose text is verified hidden: neither the element, nor what it inherits from
+  // above, nor anything still painted over its rectangles. Everything not listed is not measured.
+  const textHidden = (indexes) => {
+    const painting = new Set();
+    for (const root of deepRoots()) {
+      for (const el of root.querySelectorAll('*')) if (!NO_PAINT.has(upper(el)) && stillPaints(el)) painting.add(el);
+    }
+    const boxes = Array.from(painting).flatMap((el) => [...el.getClientRects(), ...textRects(el)]);
+    return indexes.filter((i) => {
+      const it = (store.contrast || [])[i];
+      if (!it || !it.el.isConnected || isSvg(it.el) || painting.has(it.el) || paintedFromAbove(it.el)) return false;
+      const rects = it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
+      return !rects.some((r) => boxes.some((b) => overlap(r, b)));
+    });
+  };
+
   switch (args.op) {
+    case 'hideText':
+      return hideText(args.css);
+    case 'showText':
+      return showText(args.css);
+    case 'textHidden':
+      return textHidden(args.indexes);
     case 'validate':
       return args.selectors.map((s) => typeof s === 'string' && trySelector(s) !== null);
     case 'settle': {
@@ -882,11 +1136,13 @@ export async function pageScript(args) {
         return { width: Math.max(el.scrollWidth, body ? body.scrollWidth : 0, globalThis.innerWidth), height: Math.max(el.scrollHeight, body ? body.scrollHeight : 0, globalThis.innerHeight), shifted };
       }
       for (const it of store.contrast || []) {
-        if (!it.el.isConnected) { shifted += 1; continue; }
-        const rs = it.kind === 'text' ? textRects(it.el) : contentBox(it.el, getComputedStyle(it.el));
-        const now = rs.length ? docRects(rs)[0] : null;
-        if (!it.rect || !now || now.some((v, k) => Math.abs(v - it.rect[k]) > 1)) shifted += 1;
+        // a node that left the document has no rectangle
+        const rs = !it.el.isConnected ? [] : textBoxes(it.el, it.kind);
+        // Their number and every sampled one (docRects cuts both lists alike). Not painted then and not now: no shift.
+        if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))) shifted += 1;
       }
+      // a drawn text that was not there when the texts were collected appeared in between
+      if (store.contrastSeen) for (const { el, kind } of textElements()) if (!store.contrastSeen.has(el) && textDrawn(el, kind)) shifted += 1;
       return { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, globalThis.innerHeight), shifted };
     }
     case 'collect': {
@@ -904,9 +1160,17 @@ export async function pageScript(args) {
     case 'resetFocus':
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       jump(0, 0);
+      store.walk = { nodes: tabNodes(), focused: new Set() };
       return true;
     case 'active':
       return activeInfo();
+    case 'tabChanged': {
+      // Did a node of the collected targets, of the walk's snapshot or one that had the focus leave the document?
+      // Without a snapshot the document itself was replaced.
+      const gone = (n) => !n.isConnected || Boolean(n.ownerDocument && n.ownerDocument.defaultView === null);
+      const walk = store.walk;
+      return { changed: !walk || [...(store.targets || []), ...walk.nodes, ...walk.focused].some(gone) };
+    }
     case 'blur':
       store.last = document.activeElement;
       if (store.last && store.last.blur) store.last.blur();
@@ -1316,18 +1580,33 @@ async function phaseContrast(env, raw, warnings) {
   if (todo.length > 0) {
     const plan = planClips(env.docSize);
     tooTall = !plan.ok;
-    if (plan.ok) await sampleClips(env, plan, items, todo, pixels);
+    if (plan.ok) {
+      const hidden = await sampleHidden(env, plan, items, todo, pixels);
+      // pixels of a text that was not verified hidden may show the text itself: never judged
+      for (const i of todo) if (!hidden.has(i)) decisions[i] = { unverified: 'text-not-hidden' };
+    }
   }
   let blocked = tooTall ? 'page-too-tall' : null;
   if (!blocked && todo.length > 0) {
     const after = await callPage(env.page, { op: 'recheck' });
     if (after.height !== env.docSize.height || after.shifted > 0) blocked = 'layout-shift';
   }
+  // How much of the painted (not EXEMPT) text got a contrast value; drawn = measured + the sum of unverified.
+  const counter = { drawn: 0, measured: 0, unverified: {} };
+  const missed = (reason) => { counter.unverified[reason] = (counter.unverified[reason] || 0) + 1; };
   items.forEach((it, i) => {
-    if (blocked && todo.includes(i)) return;
+    if (blocked && todo.includes(i)) {
+      counter.drawn += 1;
+      missed(blocked);
+      return;
+    }
     const f = contrastFinding(measureSample(toContrastSample(it, decisions[i], pixels.get(i)), env.config.thresholds));
     if (it.rectsCut && (f.verdict === 'PASS' || f.verdict === 'FAIL')) f.note = [f.note, 'sampled'].filter(Boolean).join(', ');
     findings.push(f);
+    if (f.verdict === 'EXEMPT') return;
+    counter.drawn += 1;
+    if (f.verdict === 'UNVERIFIED') missed(f.reason);
+    else counter.measured += 1;
   });
   if (blocked === 'page-too-tall') {
     findings.push({ rule: 'contrast', verdict: 'UNVERIFIED', reason: 'page-too-tall', hashBasis: 'page-too-tall', message: 'page is too large to capture; contrast not measured' });
@@ -1343,13 +1622,39 @@ async function phaseContrast(env, raw, warnings) {
     // nothing measured: no text at all, or only EXEMPT text (hidden, inactive, opacity 0)
     findings.push({ rule: 'contrast', verdict: 'UNVERIFIED', reason: 'no-samples', hashBasis: 'no-text', message: items.length === 0 ? 'no text elements found' : 'every text element is exempt; nothing was measured' });
   }
-  return findings;
+  if (counter.drawn > 0 && counter.measured === 0) {
+    const why = Object.entries(counter.unverified).map(([reason, n]) => `${reason} ${n}`).join(', ');
+    warnings.push({ code: 'contrast-nothing-measured', level: 'warning', message: `page ${env.spec.id}: ${counter.drawn} drawn text element(s), contrast of none was measured (${why})` });
+  }
+  return { findings, counter };
+}
+
+// The hiding sheet is in the page only for the screenshot and the check of its effect: it is removed even after an
+// error, before the layout re-check (::first-letter splits text rectangles) and before every later phase. A failed
+// removal ends the page, so nothing later is measured on hidden text. Returns the indexes verified hidden.
+async function sampleHidden(env, plan, items, todo, pixels) {
+  let failed = false;
+  try {
+    await callPage(env.page, { op: 'hideText', css: HIDE_TEXT_CSS });
+    await sampleClips(env, plan, items, todo, pixels);
+    const seen = await callPage(env.page, { op: 'textHidden', indexes: todo });
+    return new Set(Array.isArray(seen) ? seen : []);
+  } catch (e) {
+    failed = true;
+    throw e;
+  } finally {
+    try {
+      await callPage(env.page, { op: 'showText', css: HOLD_TRANSITIONS_CSS });
+    } catch (e) {
+      if (!failed) throw e; // the first error is the one to report
+    }
+  }
 }
 
 async function sampleClips(env, plan, items, todo, pixels) {
   const points = new Map(todo.map((i) => [i, gridPoints(items[i].rects)]));
   for (const clip of plan.clips) {
-    const opts = { type: 'png', fullPage: true, style: HIDE_TEXT_CSS, animations: 'disabled', scale: 'css', timeout: SHOT_TIMEOUT_MS };
+    const opts = { type: 'png', fullPage: true, animations: 'disabled', scale: 'css', timeout: SHOT_TIMEOUT_MS };
     if (plan.chunked) opts.clip = clip;
     const img = decodePng(env.imaging.PNG, await env.page.screenshot(opts));
     for (const [i, list] of points) gatherPixels(img, clip, list, pixels.get(i));
@@ -1401,8 +1706,13 @@ function offSibling(items, i) {
     && on.some((k) => o.states[k] === 'false' || (k === 'current' && o.states[k] === null))) || null;
 }
 
+// Components that cover parts of a box which is not a candidate itself (the parent of element `child`): everything
+// rendered except that element and what contains the box.
+const covering = (items, box, child) => items.filter((o, j) => j !== child && isRecord(o) && o.hidden === false && o.opacity > 0 && isRect(o.box) && !holds(o.box, box))
+  .map((o) => [o.box.x, o.box.y, o.box.width, o.box.height]);
+
 // Pixel samples of the regions of element i. Points of one region are gathered from every clip into one sample.
-function nonTextSamples(items, i, regions, shots, bounds) {
+function nonTextSamples(items, candidates, i, regions, shots, bounds) {
   const exclude = otherRects(items, i);
   const sample = (rects, covered = exclude) => {
     if (!rects) return null;
@@ -1420,6 +1730,18 @@ function nonTextSamples(items, i, regions, shots, bounds) {
     if (offRegions && offRegions.ok) out.component.offFill = sample(offRegions.fill, otherRects(items, items.indexOf(off)));
   }
   if (icon && icon.ok) out.icon = { icon: sample(icon.icon), ring: sample(icon.ring) };
+  if (regions.state) {
+    const { state } = regions;
+    const strips = (rects, covered) => rects?.map((r) => sample([r], covered));
+    const markers = parentMarkers(candidates, i).map(({ type, colour, partial, rects, near, beside, offs }) => {
+      const mine = covering(items, items[i].holder.box, i);
+      return {
+        type, colour, partial, region: sample(rects, mine), near: sample(near, mine), beside: strips(beside, mine),
+        offs: offs.map((o) => sample(o.rects, covering(items, items[o.index].holder.box, o.index))),
+      };
+    });
+    out.state = { ring: sample(state.ring), band: sample(state.band), near: sample(state.ring ?? regions.component.ring), beside: strips(state.beside), markers };
+  }
   return out;
 }
 
@@ -1464,7 +1786,8 @@ async function measureNonText(env, warnings) {
     warnings.push({ code: blocked, level: 'warning', message: `page ${env.spec.id}: ${NONTEXT_BLOCKED[blocked]}` });
   } else {
     // samples are read one element at a time, so only one element's pixels are held
-    const lazy = entries.map((e, i) => ({ candidate: e.candidate, get samples() { return e.plan.measure.length ? nonTextSamples(items, i, e.plan.regions, shots, env.docSize) : undefined; } }));
+    const candidates = entries.map((e) => e.candidate);
+    const lazy = entries.map((e, i) => ({ candidate: e.candidate, get samples() { return e.plan.measure.length ? nonTextSamples(items, candidates, i, e.plan.regions, shots, env.docSize) : undefined; } }));
     findings = nonTextFindings(lazy, { thresholds: env.config.thresholds, truncated });
   }
   if (truncated) warnings.push({ code: 'nontext-truncated', level: 'warning', message: `page ${env.spec.id}: only the first ${LIMITS.nonText} non-text candidates were measured` });
@@ -1509,15 +1832,15 @@ function focusRuleFindings(env, info, { diffPx, images }) {
   return classifyFocusRules({ diffPx, minDiffPx: env.config.focus.minDiffPx, modes, geometry, metrics }).map((f) => ({ ...f, selector }));
 }
 
-async function recordTabs(env, measureFocus) {
+// One lap of Tab presses from where the focus is, until the sequence ends. `probe`: the key the previous lap started
+// with; when the first press lands on it, the previous lap started at the beginning of the document (null).
+async function tabLap(env, measureFocus, measured, focus, probe) {
   const maxStops = env.config.tab.maxStops;
   const raw = [];
-  const focus = [];
-  const measured = new Set();
-  await callPage(env.page, { op: 'resetFocus' });
   for (let i = 0; i < maxStops * 3; i++) {
     await env.page.keyboard.press('Tab');
     const info = await callPage(env.page, { op: 'active' });
+    if (probe !== undefined && raw.length === 0 && info.key === probe) return null;
     raw.push(toTabStep(info));
     if (measureFocus && info.kind === 'element' && !measured.has(info.key)) {
       measured.add(info.key);
@@ -1526,20 +1849,75 @@ async function recordTabs(env, measureFocus) {
     }
     if (tabRecordingDone(raw, maxStops)) break;
   }
-  return { raw, focus };
+  return raw;
 }
 
+// Focus findings of a lap whose sequence is not used still stand; a row that repeats one of the first lap is not added.
+const focusRow = (f) => JSON.stringify([f.rule, f.selector, f.verdict, f.reason]);
+const withNewRows = (kept, more) => {
+  const have = new Set(kept.map(focusRow));
+  return [...kept, ...more.filter((f) => !have.has(focusRow(f)))];
+};
+
+// The walk starts at the beginning of the document. A blur keeps the starting point of the browser (autofocus, focus() on
+// load), so a lap that reaches the end of the document is followed by a second one, which starts at its beginning. The
+// second lap replaces the first unless it reaches the end again without the stops of the first (then the "end" was a
+// handler that dropped the focus). A lap that does not reach the end (modal, trap) is kept as it is.
+async function recordTabs(env, measureFocus) {
+  const maxStops = env.config.tab.maxStops;
+  await callPage(env.page, { op: 'resetFocus' });
+  const measured = new Set();
+  const focus = [];
+  const first = await tabLap(env, measureFocus, measured, focus);
+  const lap = sequenceEnd(first, { maxStops });
+  if (lap.end !== 'body') return { raw: first, focus };
+  const more = [];
+  const second = await tabLap(env, measureFocus, measured, more, lap.steps[0]?.key);
+  if (second === null) return { raw: first, focus };
+  const full = sequenceEnd(second, { maxStops });
+  const reached = new Set(full.steps.map((s) => s.key));
+  if ((full.end === 'body' || full.end === 'wrapped') && !lap.steps.every((s) => reached.has(s.key))) return { raw: first, focus: withNewRows(focus, more) };
+  return { raw: second, focus: [...focus, ...more] };
+}
+
+async function domChanged(env) {
+  const r = await callPage(env.page, { op: 'tabChanged' });
+  return Boolean(r && r.changed === true);
+}
+
+// Nodes of targets or of the focus that disappear during the walk (a redraw) make the targets and the whole walk be taken
+// once more; when that happens again, the rules that depend on the walk can not fail (UNVERIFIED dom-changed).
 async function phaseKeyboard(env, targets, dir, want, warnings) {
-  const { raw, focus } = await recordTabs(env, want.focus);
+  let candidates = targets;
+  let direction = dir;
+  let walk = await recordTabs(env, want.focus);
+  let changed = await domChanged(env);
+  if (changed) {
+    const again = await callPage(env.page, { op: 'collect', want: { targets: true }, limits: { targets: LIMITS.targets } });
+    candidates = again.targets.items;
+    direction = again.dir;
+    walk = await recordTabs(env, want.focus);
+    changed = await domChanged(env);
+  }
+  const { raw, focus } = walk;
   const findings = [...focus];
   const result = { findings, sequence: undefined };
-  if (want.focus && focus.length === 0) findings.push({ rule: 'focus-keyboard-indicator', verdict: 'PASS', vacuous: true, hashBasis: 'no-focusable', message: 'no focusable elements reached by Tab' });
+  const unsettled = (rule, message) => ({ rule, verdict: 'UNVERIFIED', reason: 'dom-changed', hashBasis: 'dom-changed', message });
+  if (want.focus && focus.length === 0) {
+    findings.push(changed
+      ? unsettled('focus-keyboard-indicator', 'the page kept replacing elements during the Tab walk; no focus indicator was measured')
+      : { rule: 'focus-keyboard-indicator', verdict: 'PASS', vacuous: true, hashBasis: 'no-focusable', message: 'no focusable elements reached by Tab' });
+  }
   if (want.tabOrder) {
-    const a = analyzeTab({ raw, candidates: targets.map(toCandidate), options: { maxStops: env.config.tab.maxStops, positiveTabindex: env.config.tab.positiveTabindex, order: env.config.order, dir } });
+    const a = analyzeTab({ raw, candidates: candidates.map(toCandidate), options: { maxStops: env.config.tab.maxStops, positiveTabindex: env.config.tab.positiveTabindex, order: env.config.order, dir: direction, domChanged: changed } });
     findings.push(...a.findings);
     warnings.push(...a.warnings.map((w) => ({ ...w, message: `page ${env.spec.id}: ${w.message}` })));
     warnings.push({ code: 'tab-end', level: 'info', message: `page ${env.spec.id}: Tab sequence ended by ${a.end} after ${a.sequence.length} stop(s)` });
-    if (!a.findings.some((f) => f.rule === 'tab-trap' || f.rule === 'tab-unreachable')) findings.push({ rule: 'tab-unreachable', verdict: 'PASS', vacuous: a.sequence.length === 0, hashBasis: 'tab-ok', message: `all expected targets reached by Tab (${a.sequence.length} stop(s))`, basis: 'best-practice' });
+    if (!a.findings.some((f) => f.rule === 'tab-trap' || f.rule === 'tab-unreachable')) {
+      findings.push(changed && a.sequence.length === 0
+        ? unsettled('tab-unreachable', 'the page kept replacing elements during the Tab walk; reachability not verified')
+        : { rule: 'tab-unreachable', verdict: 'PASS', vacuous: a.sequence.length === 0, hashBasis: 'tab-ok', message: `all expected targets reached by Tab (${a.sequence.length} stop(s))`, basis: 'best-practice' });
+    }
     result.sequence = a.sequence;
   }
   return result;
@@ -1628,7 +2006,11 @@ async function runPage(env) {
   const raw = measures ? await callPage(page, { op: 'collect', want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
   if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
   if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
-  if (want.contrast) result.findings.push(...await phaseContrast(env, raw.contrast, warnings));
+  if (want.contrast) {
+    const contrast = await phaseContrast(env, raw.contrast, warnings);
+    result.findings.push(...contrast.findings);
+    result.contrast = contrast.counter;
+  }
   if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
   if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
   if (has('focus') || has('tab-order')) {

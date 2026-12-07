@@ -30,7 +30,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from skillsync_workflow import common, dashboard, dashboard_attach, dashboard_detach, dashboard_http, dashboard_token  # noqa: E402
-from skillsync_workflow import project_context, prototype, status, winacl  # noqa: E402
+from skillsync_workflow import project_context, prototype, status  # noqa: E402
+from skillsync_workflow.security import winacl  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
 from tests.test_skillsync_workflow import CLI, WorkflowFixture  # noqa: E402
 from tests.test_skillsync_prototype import PrototypeFixture  # noqa: E402

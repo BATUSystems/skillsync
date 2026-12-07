@@ -56,7 +56,7 @@ class HistoryCountCase(HistoryCase):
     def test_a_refresh_lists_the_plans_of_a_tab_once(self) -> None:
         real = engine.list_plans
         calls = []
-        with mock.patch.object(engine, "list_plans", lambda root: (calls.append(str(root)), real(root))[1]):
+        with mock.patch.object(engine, "list_plans", lambda root, resolve=None: (calls.append(str(root)), real(root, resolve))[1]):   # CORE-2800-PLAN-READ: `light_waiting` hands its one-call resolver on
             self.reg.refresh_waiting()
         self.assertEqual(len(calls), len(self.reg.ids()), calls)   # the counter costs no second listing
 

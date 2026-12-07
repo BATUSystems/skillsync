@@ -28,7 +28,8 @@ _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  
 from tmp_paths import child  # noqa: E402
 from layers_helpers import (LINK_MODES, LayersCase, commit, generator_version, git, link_mode,  # noqa: E402
                             machine_cache_dir, machine_data_dir, make_layer, needs_sh, write, yaml_text)
-from skillsync_workflow import layers, leakguard  # noqa: E402
+from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 from skillsync_workflow.selfcmd import self_argv  # noqa: E402
 from skillsync_workflow.pathfmt import posix  # noqa: E402
 from skillsync_workflow.fsutil import rmtree_force  # noqa: E402  (read-only git objects on Windows)

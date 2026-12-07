@@ -1,11 +1,15 @@
-"""K12 and K21 (F4.3): `skillsync milestone tracker [--run]` black box, as a separate process, against an HTTP stub on the loopback.
+"""K12 and K21 (F4.3): `skillsync milestone tracker [--run]` black box against an HTTP stub on the loopback.
 Dane zmyślone, żadnego prawdziwego trackera ani prawdziwych poświadczeń.
 
-The built-in drivers require HTTPS and two of them have fixed hosts. The CLI is therefore started through a small runner written to the
-temporary directory: it replaces ONLY the opening of the socket of `http.client` (plain TCP to the stub instead of TLS to the real host),
-notes the scheme, host and timeout the client asked for, and refuses every other connection and name lookup. `urllib`, the redirect
-handling, the headers and the drivers are the production ones. Not covered here: TLS itself and the verification of certificates. A
-Python without the `ssl` module gets a stand-in of `HTTPSConnection` from the runner (it has no HTTPS otherwise).
+The calls run in the test process (`tests/cli_inprocess`); the cases of `SUBPROCESS_ONLY`, and all of them with
+`SKILLSYNC_TEST_CLI_SUBPROCESS=1` or on a Python without `ssl`, start a separate process.
+
+The built-in drivers require HTTPS and two of them have fixed hosts. Every call therefore goes through `tests/tracker_transport.py` (a
+context around a call in this process, a script in front of the CLI in a separate one): it replaces ONLY the opening of the socket of
+`http.client` (plain TCP to the stub instead of TLS to the real host), notes the scheme, host and timeout the client asked for, and refuses
+every other connection and name lookup. `urllib`, the redirect handling, the headers and the drivers are the production ones. Not covered
+here: TLS itself and the verification of certificates. A Python without the `ssl` module gets a stand-in of `HTTPSConnection` from the
+script (it has no HTTPS otherwise).
 
 Dowód zdolności do porażki (mutacje na kopii drzewa, wyniki w raporcie F4.3): bez `NoRedirect` czerwienieje `Redirects`; `done_states` z
 domyślnych warstwy albo z manifestu worktree czerwienią `Boundaries`; tekst błędu powtórzony w `_failure` albo brak maskowania poświadczeń
@@ -14,7 +18,6 @@ czerwienią `Secrets`; `leftFinal` bez zapisu czerwieni `Drift`; odczyt bez `--r
 import base64
 import json
 import os
-import subprocess
 import sys
 import threading
 import unicodedata
@@ -29,12 +32,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from skillsync_workflow.common import workflow_config  # noqa: E402
 from skillsync_workflow.project_context import load_layer_project  # noqa: E402
+from cli_inprocess import skillsync_cli  # noqa: E402
 from layers_helpers import OS_CAN_SYMLINK, LayersCase, commit_file, git  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 import test_skillsync_milestone_check as base  # noqa: E402
+import tracker_transport  # noqa: E402
 
-CLI = ROOT / 'skillsync'
 TIMEOUT = 90   # of every child process
+
+# the cases that start a separate process also by default; a class name stands for all its cases, new ones too. One more such place is the
+# `fifo` kind in `HostileCache` (`Case.in_subprocess`)
+SUBPROCESS_ONLY = {
+    'Secrets': 'smoke of the assertions that no secret is shown, over the real streams of an interpreter',
+    'Boundaries.test_planted_adapters_and_layer_descriptors_are_not_executed': 'planted code would run inside the test process',
+    'Requests.test_run_sends_one_get_per_ticket_to_the_fixed_endpoint_with_its_own_credential_only': 'smoke of the whole path',
+    'Requests.test_text_output_of_a_run_and_exit_code_two_when_one_ticket_fails': 'smoke of the exit code and the text output',
+}
 
 # credentials made up here, assembled at run time
 GH = 'stub' + 'gh-' + 'zq7731-abcdefgh'
@@ -69,71 +82,6 @@ def basic(pair):
 # every form a credential could be shown in, and a piece of each
 SECRETS = tuple(piece for value in (GH, GH_SECOND, JIRA_BEARER, JIRA_API, AZ, ENV_SECRET, basic(':' + AZ), basic(f'{JIRA_USER}:{JIRA_API}'))
                 for piece in (value, value[:14])) + (JIRA_USER,)
-
-RUNNER = r'''"""Written by the test: the sockets of `http.client` go to the stub on the loopback, every other connection is refused and noted."""
-import http.client
-import json
-import os
-import runpy
-import socket
-import sys
-
-PORT = int(os.environ['STUB_PORT'])
-LOG = os.environ['STUB_CONNECTIONS']
-CAP = float(os.environ.get('STUB_TIMEOUT') or 30)
-LOOPBACK = ('127.0.0.1', '::1', 'localhost')
-_connect, _connect_ex, _lookup = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
-
-
-def note(*row):
-    with open(LOG, 'a', encoding='utf-8') as handle:
-        handle.write(json.dumps(row) + '\n')
-
-
-def check(host):
-    if host not in LOOPBACK:
-        note('refused', str(host), None, None)
-        raise OSError('refused by the test')
-
-
-def connect(sock, address):
-    check(address[0] if isinstance(address, tuple) else address)
-    return _connect(sock, address)
-
-
-def connect_ex(sock, address):
-    check(address[0] if isinstance(address, tuple) else address)
-    return _connect_ex(sock, address)
-
-
-def lookup(host, *args, **kwargs):
-    check(host.decode() if isinstance(host, bytes) else host)
-    return _lookup(host, *args, **kwargs)
-
-
-def to_stub(self):
-    wanted = self.timeout if isinstance(self.timeout, (int, float)) else None
-    note('https' if isinstance(self, http.client.HTTPSConnection) else 'http', self.host, self.port, wanted)
-    self.sock = socket.create_connection(('127.0.0.1', PORT), min(wanted or CAP, CAP))
-
-
-socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo = connect, connect_ex, lookup
-if not hasattr(http.client, 'HTTPSConnection'):   # a Python without `ssl`: a stand-in, defined before `urllib.request` is imported
-    class HTTPSConnection(http.client.HTTPConnection):
-        default_port = 443
-
-        def __init__(self, *args, context=None, check_hostname=None, **kwargs):
-            super().__init__(*args, **kwargs)
-
-    http.client.HTTPSConnection = HTTPSConnection
-http.client.HTTPConnection.connect = to_stub
-http.client.HTTPSConnection.connect = to_stub
-cli = sys.argv[1]
-sys.argv = sys.argv[1:]
-sys.path[0] = os.path.dirname(cli)
-runpy.run_path(cli, run_name='__main__')
-'''
-
 
 class Stub(ThreadingHTTPServer):
     """Records every request. `states[id]` is the state of a ticket (any JSON value) or a function `request -> reply`, a reply being a dict
@@ -202,6 +150,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Case(LayersCase):
+    in_subprocess = False   # set by a case for the calls that need a process of their own
+
     def setUp(self):
         super().setUp()
         # the real credentials and proxies of this machine never reach a test
@@ -218,9 +168,6 @@ class Case(LayersCase):
         self.addCleanup(self.stub.server_close)
         self.addCleanup(self.stub.shutdown)
         self.addCleanup(self.stub.release.set)
-        self.runner = self.work / 'runner' / 'tracker_runner.py'
-        self.runner.parent.mkdir()
-        self.runner.write_text(RUNNER, encoding='utf-8')
         self.connections_log = self.work / 'connections.jsonl'
         self.demo = self.work / 'demo'
         self.demo.mkdir()
@@ -263,12 +210,18 @@ class Case(LayersCase):
     def skillsync(self, *args, env=None, cwd=None):
         full = dict(os.environ)
         full.update(self.credentials)
-        full.update({'STUB_PORT': str(self.stub.server_address[1]), 'STUB_CONNECTIONS': str(self.connections_log),
-                     'NO_PROXY': '*', 'PYTHONIOENCODING': 'utf-8', 'DEMO_TOKEN': ENV_SECRET})
+        full.update({'NO_PROXY': '*', 'DEMO_TOKEN': ENV_SECRET})
         full.update(env or {})
         full = {key: value for key, value in full.items() if value is not None}
-        return subprocess.run([sys.executable, str(self.runner), str(CLI), *args], capture_output=True, text=True, encoding='utf-8',
-                              errors='replace', timeout=TIMEOUT, env=full, cwd=str(cwd or self.work))
+        transport = tracker_transport.Transport(self.stub.server_address[1], self.connections_log,
+                                                float(full.get('STUB_TIMEOUT') or tracker_transport.DEFAULT_CAP))
+        name = type(self).__name__
+        alone = self.in_subprocess or name in SUBPROCESS_ONLY or f'{name}.{self._testMethodName}' in SUBPROCESS_ONLY
+        done = skillsync_cli(args, cwd=str(cwd or self.work), env=full, timeout=TIMEOUT, subprocess_only=alone, stdout_errors='strict',
+                             transport=transport)
+        # universal newlines, as a child read with `text=True` gives them
+        done.stdout, done.stderr = (text.replace('\r\n', '\n').replace('\r', '\n') for text in (done.stdout, done.stderr))
+        return done
 
     def tracker(self, *args, env=None, project=None):
         """`(exit code, JSON, whole output)` of `milestone tracker <project> ... --json`."""
@@ -914,6 +867,7 @@ class HostileCache(Case):
             kinds['fifo'] = lambda: os.mkfifo(self.cache)
         for label, make in kinds.items():
             with self.subTest(label):
+                self.in_subprocess = label == 'fifo'   # an open() of a FIFO blocks: only a separate process has a time limit
                 self.cache.parent.mkdir(exist_ok=True)
                 make()
                 try:

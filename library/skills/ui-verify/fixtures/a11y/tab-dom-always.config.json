@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "tab-dom-always",
+      "url": "tab-dom-always.html",
+      "checks": [
+        "focus",
+        "tab-order"
+      ],
+      "assert": {
+        "selector": "main"
+      }
+    }
+  ]
+}

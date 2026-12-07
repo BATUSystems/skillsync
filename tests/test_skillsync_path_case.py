@@ -24,7 +24,8 @@ sys.path.insert(0, str(TESTS))
 sys.path.insert(0, str(ROOT))
 
 from layers_helpers import LayersCase, make_layer, needs_os_symlinks, write, yaml_text  # noqa: E402
-from skillsync_workflow import layers, leakguard  # noqa: E402
+from skillsync_workflow import layers  # noqa: E402
+from skillsync_workflow.security import leakguard  # noqa: E402
 
 HOSTS = ('linux', 'darwin', 'win32')
 FOLDS = {'linux': False, 'darwin': True, 'win32': True}          # case-insensitive file systems
