@@ -12,6 +12,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Fixed
+
+- **`dashboard serve` gives the stop signals back when it ends.** It puts back the `SIGTERM` handler (on Windows also `SIGBREAK`) that was there
+  before it started, so a process that goes on after the server, such as the test run, stops on `SIGTERM` again as before.
+
 ## [2.8.0] - 2026-12-07
 
 ### Breaking

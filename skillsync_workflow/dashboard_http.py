@@ -3676,14 +3676,24 @@ def _stop_on_sigterm(_signum, _frame):
     raise KeyboardInterrupt
 
 
-def _install_stop_handlers(cleanup_done=None):
+def _install_stop_handlers(cleanup_done=None, previous=None):
     """The stop signals of the foreground server, main thread only: `SIGTERM` as before, and on Windows also CTRL_BREAK (`SIGBREAK`, see
     `stopsignal`) and, when `cleanup_done` (a `threading.Event`) is given, the closing of the console window; Linux and macOS register nothing else.
+    The handlers that were replaced are added to `previous` (a list of `(signal number, handler)`), for `_restore_stop_handlers`.
     Returns the registration of the console handler (or None); the server ends with `stopsignal.cleanup_finished(registration, cleanup_done)`."""
+    previous = [] if previous is None else previous
     if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, _stop_on_sigterm)
-    stopsignal.install_sigbreak()
+        previous.append((signal.SIGTERM, signal.signal(signal.SIGTERM, _stop_on_sigterm)))
+    replaced_break = stopsignal.install_sigbreak()
+    if replaced_break is not None and hasattr(signal, 'SIGBREAK'):   # only Windows has the number
+        previous.append((signal.SIGBREAK, replaced_break[0]))
     return stopsignal.install_console_close(cleanup_done) if cleanup_done is not None else None
+
+
+def _restore_stop_handlers(previous) -> None:
+    """Give the stop signals back after the server: a process that goes on must not keep the server's handlers."""
+    for number, handler in previous:
+        signal.signal(number, handler if handler is not None else signal.SIG_DFL)   # None = a handler set outside Python
 
 
 def _tab_prototype_port(path) -> int | None:
@@ -4367,13 +4377,14 @@ def serve_command(args) -> int:
     host, port = server.server_address[:2]
     url = f"http://{'[%s]' % host if ':' in host else host}:{port}/"
     cleanup_done, console_close = threading.Event(), None
+    replaced: list = []   # the stop signal handlers this server replaced
     written: list[int] = []
     observer = None
     proto_thread = None
     beside_started = False
     try:
         # Everything from the SIGTERM handler to `serve_forever` is under the `try` (SIGINT in the start window stops cleanly).
-        console_close = _install_stop_handlers(cleanup_done)
+        console_close = _install_stop_handlers(cleanup_done, replaced)
         proto_thread = _start_prototype_origin(proto_server)
         _log_prototype_origin(proto_server)
         log(f"project {board.root} → {url}  (Ctrl+C stops)")
@@ -4439,6 +4450,7 @@ def serve_command(args) -> int:
             dashboard_token.remove_pins(registry.server_id)
         finally:
             stopsignal.cleanup_finished(console_close, cleanup_done)   # last, even when a step above failed: a closed console window waits for this
+            _restore_stop_handlers(replaced)
     return emit({"status": "PASS", "url": url, "stopped": True})
 
 
@@ -4526,10 +4538,11 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
     running: list[Server] = []   # servers whose `serve_forever` thread started (only those can be `shutdown()`)
     states: list[int] = []   # the ports whose state file this server wrote
     cleanup_done, console_close = threading.Event(), None
+    replaced: list = []   # the stop signal handlers this server replaced
     observer = None
     proto_thread = None
     try:
-        console_close = _install_stop_handlers(cleanup_done)
+        console_close = _install_stop_handlers(cleanup_done, replaced)
         proto_thread = _start_prototype_origin(proto_server)
         _log_prototype_origin(proto_server)
         for role, server, port, bind in servers:
@@ -4621,4 +4634,5 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
             dashboard_token.remove_pins(registry.server_id)
         finally:
             stopsignal.cleanup_finished(console_close, cleanup_done)   # last, even when a step above failed: a closed console window waits for this
+            _restore_stop_handlers(replaced)
     return emit({"status": "PASS", "stopped": True, "ports": {role: port for role, _server, port, _bind in servers}})
