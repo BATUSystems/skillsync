@@ -198,7 +198,8 @@ def _stamp_file(path, run_id, day, sha):
                 os.fsync(handle.fileno())
             os.chmod(temporary, stat.S_IMODE(info.st_mode))
             if not path.is_symlink() and path.read_bytes() == raw:
-                os.replace(temporary, path)
+                from .locks import retry_transient   # Windows: the observer of `dashboard serve` may have the plan open for an instant
+                retry_transient(lambda: os.replace(temporary, path))
                 return action
         finally:
             Path(temporary).unlink(missing_ok=True)

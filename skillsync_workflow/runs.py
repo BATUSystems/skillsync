@@ -401,7 +401,8 @@ def _write(path, data):
             stream.write(payload + "\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        from .locks import retry_transient   # Windows: the observer of `dashboard serve` may have the record open for an instant
+        retry_transient(lambda: os.replace(temporary, path))
     finally:
         if temporary and temporary.exists():
             temporary.unlink()
