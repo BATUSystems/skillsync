@@ -181,6 +181,10 @@
     "category": "needs-shell"
    },
    {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
     "category": "windows-only"
    },
@@ -453,6 +457,10 @@
    {
     "id": "test_skillsync_completion_install.ZshRuntimeTest.test_variant_a_registers_only_and_the_compinit_below_the_block_runs_once",
     "category": "needs-shell"
+   },
+   {
+    "id": "test_skillsync_doc_open.WindowsJunction.test_a_junction_on_the_way_is_refused_without_the_right_to_make_symlinks",
+    "category": "windows-only"
    },
    {
     "id": "test_skillsync_guard_secrets.HomeDirectoriesAndSentFiles.test_a_short_name_of_a_directory_of_home_is_refused_like_the_long_one",
