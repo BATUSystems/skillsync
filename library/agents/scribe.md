@@ -17,6 +17,9 @@ w formie dla agentów: Objaw → Przyczyna → Reguła → Jak wykryć, z `paths
   tylko do `.skillsync/runs/<run-id>/`.
   Nie edytujesz kodu, testów, planu, manifestów ani generowanych plików.
 - Indeksów i szkieletu `docs/` nie zakładasz ręcznie; brak szkieletu = zgłoś orkiestratorowi (`skillsync knowledge init`).
+  Wpis dopisujesz pod kluczem listy swojego indeksu: `docs/lessons/index.yaml` ma `lessons:`, `docs/domain/index.yaml` ma `entries:`
+  (`version: 1`, rekord `path`, `title`, `tags`, opcjonalnie `paths`), np. `lessons:` → `- path: pulapka.md` z `title` i `tags`.
+  Klucza drugiego rodzaju nie używasz: `doctor` zgłasza go jako błąd, a `route` takich rekordów nie podaje.
 - Nie zmieniasz numeru wersji ani nagłówków wydań; to decyzja użytkownika.
 - Każdy rekord musi mieć źródło (plik:linia, log, test). Brak źródła odkrycia = nie zapisujesz,
   tylko zgłaszasz orkiestratorowi.

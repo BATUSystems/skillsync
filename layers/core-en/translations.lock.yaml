@@ -3,7 +3,7 @@ files:
   agents/implementer.md: 0b6afdfcd2921e1111be43bbb3b0f74da49a0587a30bb3bd1db61cda083e42ef
   agents/mechanic.md: 5579b4ce9ad6e4b9fc814bce1847814554ef355d02e996f81afe03616e90cb52
   agents/reviewer.md: df998fb8d668bb0d21b4d066a2d11a84b6d72033e1ff6e4b2e8dcef780add6f1
-  agents/scribe.md: ab98245f885bed0001a1c8f915becd322dbb6c857665c0e40634540507b57246
+  agents/scribe.md: 926e787458da7fc91a33e2e103b9ad7b8ed3572396fbdb5f5cb6dde9faf87e77
   agents/test-runner.md: bef8e9c8324568fd2c7bcc504081f59a170b4985c47d86751f77e51af32d09ec
   agents/test-writer.md: 9bdaea57576741fbc6149a736b00da66d31021f563bbb76f2a06e2599e8f742a
   agents/verifier.md: 3510b3a438f358bf810ac8cc9deec201a2d909e7f2ba28b152c2387aa4be4c54
@@ -75,7 +75,7 @@ files:
   skills/prototype/references/screen-patterns.md: b3dceedc074827ee0e099eccdc0e26f042f867ab790e59651a71128de7e12bf0
   skills/prototype/references/style.md: 39706f7d4447db70319f0ccf1d3007c133ba4bf7e9fbd453a6b897f9baffa423
   skills/prototype/references/theme-check.md: e760f081b868b1d5f971d764e23fa46d93d9c4d88370dd340e052990159514d6
-  skills/skillsync/SKILL.md: b2a8e3c4224ac1b4a678de38d1b744b3c045e0dcc06f9d7490f985b9b8a57cd8
+  skills/skillsync/SKILL.md: 07aa3e9053fc875f4e350299cad96ddccbc7b2d49d104df5e2e3afdaa600a304
   skills/skillsync/references/authoring.md: 63b81c826c53fc85635bcecb91272ce6b2b9195e84b92e848ac445f67ddf89f2
   skills/smart-test/SKILL.md: dec67db78d5663285f7c8a9718ff8a5bc8c539fafab9e8d6d013ba1d54083b68
   skills/test-env/SKILL.md: da34c956d6e0348c113b18926de42679fc2ffd2335b62057a0c0cd4da18a8654

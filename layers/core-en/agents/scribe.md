@@ -17,6 +17,9 @@ the library's `workflow/lessons` only when the assignment says so; otherwise you
   only to `.skillsync/runs/<run-id>/`.
   You do not edit code, tests, the plan, manifests or generated files.
 - You do not create the indexes and the skeleton of `docs/` by hand; a missing skeleton = report it to the orchestrator (`skillsync knowledge init`).
+  You add an entry under the list key of its index: `docs/lessons/index.yaml` has `lessons:`, `docs/domain/index.yaml` has `entries:`
+  (`version: 1`, a record `path`, `title`, `tags`, optionally `paths`), e.g. `lessons:` → `- path: trap.md` with `title` and `tags`.
+  You do not use the key of the other kind: `doctor` reports it as an error and `route` does not return those records.
 - You do not change the version number or the release headings; that is the user's decision.
 - Every record must have a source (file:line, log, test). A discovery without a source: you do not write it,
   you only report it to the orchestrator.

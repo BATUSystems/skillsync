@@ -585,6 +585,35 @@ def source_path(root, library, name):
 
 
 KNOWLEDGE_SOURCES = {'lesson': ('lessons',), 'domain': ('entries',)}
+# the list key of the other kind: in a lessons index `entries:` is never read, in a domain index `lessons:` (CORE-2810-LESSONKEY)
+KNOWLEDGE_OTHER_KEY = {'lesson': 'entries', 'domain': 'lessons'}
+_KNOWLEDGE_INDEX_NAMES = {'lesson': ('Lessons index', 'domain'), 'domain': ('Domain index', 'lessons')}
+
+
+def knowledge_index_key_problems(root, library, manifest=None):
+    """Project knowledge indexes holding the list key of the other kind (with or without their own key):
+    `{'kind', 'directory', 'index', 'expected', 'found'}` with absolute `/` paths. The records under the other key are never read,
+    so `doctor` reports an error and `route` a warning; the format does not change."""
+    problems = []
+    for kind, place in (('domain', 'domain'), ('lesson', 'lessons')):
+        for directory, _ in knowledge_locations(root, manifest, library, place):
+            index = contained(directory, 'index.yaml')
+            if index.exists() and KNOWLEDGE_OTHER_KEY[kind] in read_yaml(index):
+                problems.append({'kind': kind, 'directory': posix(directory), 'index': posix(index),
+                                 'expected': KNOWLEDGE_SOURCES[kind][0], 'found': KNOWLEDGE_OTHER_KEY[kind]})
+    return problems
+
+
+def knowledge_index_key_error(problem):
+    name, other = _KNOWLEDGE_INDEX_NAMES[problem['kind']]
+    return (f"{name} lists its records under `{problem['expected']}:`, found `{problem['found']}:` (the key of the {other} index); "
+            f"records under `{problem['found']}:` are not read, rename the key")
+
+
+def knowledge_index_key_warning(problem):
+    name, _ = _KNOWLEDGE_INDEX_NAMES[problem['kind']]
+    return (f"{name} {problem['index']}: records under `{problem['found']}:` are not routed, the key is `{problem['expected']}:` "
+            '(skillsync doctor reports it as an error)')
 
 
 def _logical_path(project, setting):
@@ -840,13 +869,16 @@ def route(root, manifest, library, files, topics, tools_all=False, tools_history
     domain = [{**record, 'bytes': knowledge_budget.record_bytes(record['path'])}
               for record, base in knowledge_records(root, library, 'domain', manifest)
               if record.get('load') == 'bootstrap' or 'domain' in topics or relevant(record, base)]
+    key_warnings = [knowledge_index_key_warning(problem) for problem in knowledge_index_key_problems(root, library, manifest)]
     return {'status': 'NOT_RUN', 'files': files, 'topics': topics, 'routes': selected, 'skipped': skipped,
             'lessons': lessons, 'domain': domain, 'size': knowledge_budget.size_summary(domain, lessons), 'lessons_omitted': omitted,
             'delivery': delivery_info(manifest),
             'ceremony': ceremony_info(manifest), 'specs': specs_info(root, manifest),
             **tools_route.tools_section(root, library, files, topics, everything=tools_all, history=tools_history),
             **linkage.report_fields(root, manifest, library),   # only when the skills of the manifest are not linked (CORE-1150-UNLINKED)
-            'note': 'Context selection only; instructions, lessons and domain records were not executed' + knowledge_budget.omitted_note(omitted)}
+            **({'warnings': key_warnings} if key_warnings else {}),   # a knowledge index with the other kind's list key (CORE-2810-LESSONKEY)
+            'note': 'Context selection only; instructions, lessons and domain records were not executed' + knowledge_budget.omitted_note(omitted)
+                    + (f'. {len(key_warnings)} knowledge index(es) use the wrong list key, see warnings' if key_warnings else '')}
 
 
 def _tree_hash(path):
@@ -1524,10 +1556,14 @@ def doctor(root, manifest, library):
                              for directory, _ in knowledge_locations(root, manifest, library, place)]
     glob_records = [(place, record, base) for place, source in (('domain', 'domain'), ('lessons', 'lesson'))
                     for record, base in knowledge_records(root, library, source, manifest, layers=False)]
+    key_problems = knowledge_index_key_problems(root, library, manifest)
+    for problem in key_problems:
+        finding('error', problem['index'], knowledge_index_key_error(problem))
     knowledge_findings, knowledge_report = knowledge_checks.check_knowledge(
         root, knowledge_directories, [(place, record) for place, record, _ in glob_records], *knowledge_budget.read_budgets(config),
         glob_records=glob_records, coordinates=knowledge_coordinates,
-        listed={place for place in ('domain', 'lessons') if knowledge_is_listed(root, manifest, library, place)})
+        listed={place for place in ('domain', 'lessons') if knowledge_is_listed(root, manifest, library, place)},
+        wrong_key=[problem['directory'] for problem in key_problems])
     for level, path, reason in knowledge_findings:
         finding(level, path, reason)
     for kind, records in [('Lesson', lesson_indexes(root, library, manifest)), ('Domain record', domain_indexes(root, library, manifest))]:
