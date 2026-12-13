@@ -1257,7 +1257,8 @@ def _set_doc_status(root, name, action, folder, expect_sha, lang, before_write=N
             raise WriteRefused()
         if path.is_symlink() or path.read_bytes() != raw:   # a writer outside the lock (an editor, another tool) is not overwritten
             raise ValueError(f'{kind} changed while it was being written (sha mismatch); nothing was written, try again')
-        os.replace(tmp, path)
+        from .locks import retry_transient   # Windows: the observer of `dashboard serve` may have the plan open for an instant
+        retry_transient(lambda: os.replace(tmp, path))
     finally:
         Path(tmp).unlink(missing_ok=True)
     report = {'schema': SCHEMA, 'status': 'PASS', 'reason': f'{kind} status {source} -> {target}', 'root': posix(root),
