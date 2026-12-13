@@ -12,6 +12,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-13
+
+### Breaking
+
+- None.
+
 ### Fixed
 
 - **A knowledge index with the list key of the other kind is no longer read as empty without a word.** The lessons index lists its

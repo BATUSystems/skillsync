@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-13
+
+### Breaking
+
+- None.
+
 ### Changed
 
 - **Role `scribe` and skill `skillsync`: the list key of the knowledge indexes.** `scribe` adds an entry under `lessons:` in

@@ -32,6 +32,17 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.8.0 → 2.8.1
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: indeks wiedzy z kluczem listy drugiego rodzaju (`entries:` w indeksie lekcji
+albo `lessons:` w indeksie domeny) nie jest już po cichu czytany jako pusty. `skillsync doctor` zgłasza błąd na tym `index.yaml`
+z oczekiwanym i znalezionym kluczem, a `skillsync route` działa dalej i zwraca opcjonalne pole `warnings` z tą samą przyczyną.
+Warstwy `core` i `core-en` mają `core_min: 2.8.1`: najpierw zaktualizuj generator, potem warstwy.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.8.1` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.8.1`.
+2. `skillsync doctor` w projektach: błąd klucza indeksu wiedzy naprawiasz, zmieniając klucz listy na `lessons:` (indeks lekcji) albo `entries:` (indeks domeny).
+3. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
+
 ## Przejście 2.7.0 → 2.8.0
 
 Wydanie nie ma zmian niezgodnych (sekcja **Breaking** w `CHANGELOG.md`: „None.”). Warstwy `core` i `core-en` mają `core_min: 2.8.0`:
