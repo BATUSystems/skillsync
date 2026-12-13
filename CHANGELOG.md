@@ -12,6 +12,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows: commands no longer fail because the status page or the prototype server is reading the file they replace.** `skillsync
+  readiness`, the writes of prototype files (theme, gallery, chat offers of `prototype accept --offer`), the feedback store (`feedback
+  draft|preview|send`, including the record set aside by `send --replace`) and `prototype question migrate` replaced their file with a
+  plain `os.replace`; Windows refused that for an instant while a server had the file open, and the command ended with "Access is denied".
+  The replace is now retried briefly, like the other writes; a refusal that lasts, and every other error, is reported as before. A test
+  now fails on any new bare `os.replace` or `os.rename` in the package that is neither retried nor listed with a reason.
+
 ## [2.8.0] - 2026-12-07
 
 ### Breaking
