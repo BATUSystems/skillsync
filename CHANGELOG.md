@@ -12,6 +12,15 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Fixed
+
+- **A knowledge index with the list key of the other kind is no longer read as empty without a word.** The lessons index lists its
+  records under `lessons:` and the domain index under `entries:`. A lessons index with `entries:` (or a domain index with `lessons:`)
+  gave no records, `skillsync doctor` passed and only reported every file of the directory as "without an entry in index.yaml".
+  Now `doctor` reports an error on that `index.yaml` with the expected and the found key (and no longer reports the files as
+  unlisted), and `skillsync route` keeps working and returns the optional field `warnings` with the same cause. The format is
+  unchanged: each index accepts only its own key.
+
 ## [2.8.0] - 2026-12-07
 
 ### Breaking
