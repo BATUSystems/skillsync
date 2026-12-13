@@ -12,6 +12,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Fixed
+
+- **A timing test of the dashboard renderer no longer fails on the garbage of earlier tests.** It collects before each measurement, so a full
+  collection of what other tests left behind cannot fall into one of the two times it compares. The limits and the product code are unchanged.
+
 ## [2.8.1] - 2026-12-13
 
 ### Breaking
