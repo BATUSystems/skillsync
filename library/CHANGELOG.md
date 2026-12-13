@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-13
+
+### Breaking
+
+- None.
+
+### Changed
+
+- **Version only.** The layer content is unchanged; `core_min` stays 2.8.1. The release fixes the generator (see the main changelog).
+
 ## [2.8.1] - 2026-12-13
 
 ### Breaking
