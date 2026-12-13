@@ -895,7 +895,7 @@ def _dead_globs(project, owners, records, listed, coordinates):
     return dead, unresolved, unknown, sorted({_shown_directory(project, item) for item in failed})
 
 
-def check_knowledge(root, directories, records, budgets, problems=(), glob_records=(), listed=(), coordinates=None):
+def check_knowledge(root, directories, records, budgets, problems=(), glob_records=(), listed=(), coordinates=None, wrong_key=()):
     """Knowledge checks of one project; returns `(findings, knowledge)`.
 
     `directories`: `(kind, directory)` of every configured knowledge directory, `kind` `domain` or `lessons`.
@@ -903,6 +903,8 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
     `budgets`, `problems`: the result of `knowledge_budget.read_budgets`.
     `glob_records`: `(kind, record, base)` of the same records for the glob check, `base` the coordinate base of their `paths`
     (None = the project); `listed`: the kinds set with the list form; `coordinates(project, base, files)`: as in `route`.
+    `wrong_key`: knowledge directories whose index holds the list key of the other kind; `doctor` reports that as an error, so their
+    files are not reported as unlisted (CORE-2810-LESSONKEY).
     `findings`: `(level, path, reason)`; `knowledge`: the full lists of the report, each item with a `path` relative to `root`."""
     project = _resolved(root) or Path(root)
     owners = [_Directory(project, kind, directory) for kind, directory in directories]
@@ -931,7 +933,8 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
                          + ', '.join(shared) + '; shorten the glossaries or drop a directory from the list'))
         oversized_entries.append({'path': BOOTSTRAP_OWNER, 'scope': 'bootstrap', 'bytes': total, 'limit': limit})
 
-    unlisted = _unlisted(owners, routed)
+    misindexed = {_resolved(directory) or Path(directory) for directory in wrong_key}
+    unlisted = [item for item in _unlisted(owners, routed) if item[0].real not in misindexed]
     findings += _per_directory(unlisted, '{count} .md file(s) without an entry in index.yaml: {items}; '
                                          'add an entry or move the file to docs/archive/')
     differing = _frontmatter_paths(routed)

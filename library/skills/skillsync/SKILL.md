@@ -410,7 +410,7 @@ Skill `milestone` nie jest towarzyszem `feature` ani częścią profilu: trafia 
 
 | Komenda | Wynik |
 |---|---|
-| `route <path> --topic testing --files <paths>` | pasujące instrukcje i indeksowane lekcje; rozmiary (`bytes`, `size`) i `lessons_omitted` |
+| `route <path> --topic testing --files <paths>` | pasujące instrukcje i indeksowane lekcje; rozmiary (`bytes`, `size`) i `lessons_omitted`; `warnings`, gdy indeks wiedzy ma klucz listy drugiego rodzaju (`doctor`: błąd) |
 | `doctor <path>` | statyczna walidacja źródeł, budżetów wiedzy (rozmiary rekordów, wyjątki), martwych globów, plików poza indeksem, `paths` we frontmatterze, lekcji wycofanych lub zastąpionych, referencji, adapterów i zamknięcia planów (także `approved` z ukończoną pracą); naruszenia F1–F6 planów `draft` jako ostrzeżenia (nigdy błąd) |
 | `readiness <path> --plan <file> --risk high --files <paths> [--run-id <id>]` | gotowość struktury planu; przy linii `Spec:` także speca z `docs/specs` (pole `spec` w wyniku); przy fazach `[UI]` pola `uiPhases`, `nonUiPhases`, `uiPhasesWaiting`, `warnings`; z `--run-id` zapisuje `.skillsync/runs/<id>/readiness.md` (pierwsza linia `Readiness: PASS\|BLOCKED`) i zwraca `reportFile`; plan `draft` z `docs/plans` łamiący F1–F6 daje `BLOCKED` z pozycjami `Plan format F<n>` |
 | `review <path> --risk high --files <paths> [--profile kod\|docs\|prototyp]` | checklista core + ryzyko + UI/project; `profile` (`docs` przy zmianie wyłącznie dokumentacji, `prototyp` przy zmianie wyłącznie w katalogu prototypu, inaczej `kod`), `docsFiles` (przy plikach docs dopisane pozycje checklisty docs) i `prototypeFiles` (przy plikach prototypu dopisana lista `workflow.review.prototype`; warstwy dopisują do niej pozycje) |

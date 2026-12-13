@@ -402,6 +402,11 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`
   albo `missing_successor`. Status i kod wyjścia bez zmian.
 - `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.
+- `doctor` i `route`, klucz listy indeksu wiedzy: indeks lekcji trzyma rekordy pod `lessons:`, indeks domeny pod `entries:`; klucz drugiego
+  rodzaju nie jest czytany. Gdy indeks ma klucz drugiego rodzaju (z właściwym kluczem albo bez niego), `doctor` zgłasza `error` na ścieżce
+  indeksu z kluczem wymaganym i znalezionym (`FAIL`, kod 1), a pliki tego katalogu nie dostają ostrzeżenia „without an entry in index.yaml”.
+  `route` kończy się kodem 0, podaje tylko rekordy spod właściwego klucza i dodaje `warnings: [tekst]` (jeden tekst na taki indeks, ze ścieżką
+  indeksu i oboma kluczami) oraz dopisek w `note`; bez problemu pola `warnings` nie ma.
 - `route` zwraca pole `ceremony {value, source: manifest|default|invalid[, error]}` (klucz manifestu `workflow.ceremony`: `full` | `demo`;
   brak klucza = `full`, `source: default`; `error` tylko przy `invalid`, wtedy `value: null`). `doctor` zgłasza błąd dla innej wartości.
 - `route`, rozmiary: każdy rekord domeny i lekcji ma `bytes` (długość treści po zamianie CRLF na LF; `null`, gdy pliku nie da się
@@ -1123,7 +1128,7 @@ Raporty mają co najmniej te pola; konsument ignoruje pola, których nie zna.
 | `resources --json` | `{schema: 1, host, running, max, writers, limitSource, warnings, allowed, limits, reason}` |
 | `plan-fresh --json` | `{schema: 1, plans, findings, blocking, idle}` |
 | `plan new --json`, `plan check --json` | `{schema: 1, status, reason, plan, …}`: [plan new i plan check](#plan-new-i-plan-check) |
-| `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
+| `route --json`, `doctor --json` | `route`: `{status, files, topics, routes, skipped, lessons, domain, delivery, ceremony, specs, tools?, warnings?, note}`; `doctor`: `{status, findings: [{level: error\|warning\|info, path, reason}], budgets}` (bez pola `schema`; konsument ignoruje nieznane pola) |
 | `language --json` (także `language set`) | `{schema: 1, status, language, source, manifestLanguage, machineLanguage, skillsLanguage, configPath, configFromEnv, warnings}`; `set` dodaje `changed, backup, rewritten, next`; `BLOCKED`: `{schema, status, reason, code, configPath, configFromEnv, warnings}`; pola opisuje [Język tekstów](#język-tekstów-language) |
 | `map --json` | `{status, path, fingerprint}`; `--check` zwraca FAIL (1), gdy mapy brak albo jest nieaktualna |
 | `dashboard show --json` | `schema: 1`, pełny kontrakt: [dashboard-contract](dashboard-contract.md) |

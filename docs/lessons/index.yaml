@@ -1,5 +1,9 @@
 version: 1
 lessons:
+  - path: klucz-listy-indeksu-wiedzy-czytany-po-cichu-jako-pusty.md
+    title: "Klucz listy indeksu wiedzy: brakujący klucz nie może dawać cichej pustej listy (lessons: w indeksie lekcji, entries: w indeksie domeny)"
+    tags: [skillsync, knowledge, lessons, domain, doctor, route, yaml]
+    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/knowledge_checks.py', 'tests/test_skillsync_knowledge_index_key.py']
   - path: limit-czasu-w-tescie-hooka-liczy-prace-nie-zegar.md
     title: "Test wydajności haka: licz pracę (wywołania realpath, lstat), nie zegar; test z zegarem zielony na Linuksie może być czerwony na Windows"
     tags: [skillsync, hooks, guard, windows, performance, tests, realpath]

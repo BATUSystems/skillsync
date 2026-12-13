@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **Role `scribe` and skill `skillsync`: the list key of the knowledge indexes.** `scribe` adds an entry under `lessons:` in
+  `docs/lessons/index.yaml` and under `entries:` in `docs/domain/index.yaml`, with a short pattern; the key of the other kind is an
+  error of `doctor`. The `skillsync` skill names the new `warnings` field of `route`.
+
 ## [2.8.0] - 2026-12-07
 
 ### Breaking
