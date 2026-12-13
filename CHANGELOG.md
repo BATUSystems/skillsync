@@ -14,10 +14,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Fixed
 
-- **Windows: a write no longer fails because the status page is reading the same file.** The plan status (the History buttons of the
-  status page and `plan archive|approve`), the closure line of a plan and the checkpoint record replaced their file with a plain
-  `os.replace`. While `dashboard serve` was reading that file, Windows refused the replace for an instant, so a click could answer
-  HTTP 500 "server error", `checkpoint --final` could skip the closure line with a warning, and `checkpoint` could fail. The
+- **Windows: a write no longer fails because the status page is reading the same file.** The status of a plan or spec (the History and GO
+  buttons of the status page, `plan archive|approve`, `spec approve`), the closure line of a plan and the checkpoint record replaced their
+  file with a plain `os.replace`. While `dashboard serve` was reading that file, Windows refused the replace for an instant, so a click
+  could answer HTTP 500 "server error", `checkpoint --final` could skip the closure line with a warning, and `checkpoint` could fail. The
   replace is now retried briefly, like the other writes. A refusal that lasts, and every other error, is reported as before.
 
 ## [2.8.0] - 2026-12-07

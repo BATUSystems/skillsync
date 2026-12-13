@@ -54,6 +54,7 @@ class ReplaceCase(unittest.TestCase):
         return path
 
     def assert_no_temporary(self, directory):
+        # both shapes of a leftover: `tempfile.mkstemp(suffix='.tmp')` (plan status, closure) and `NamedTemporaryFile` (`tmp…`, run record)
         self.assertEqual([item.name for item in directory.iterdir() if item.name.endswith('.tmp') or item.name.startswith('tmp')], [])
 
 
@@ -76,7 +77,7 @@ class PlanStatusReplace(ReplaceCase):
 
     def test_a_lasting_refusal_is_still_a_server_error_and_nothing_is_written(self):
         replace, calls = refusing(None)
-        with self.assertRaises(dashboard_history.HistoryError) as raised:
+        with mock.patch.object(locks, 'TRANSIENT_RETRY_SECONDS', 0.05), self.assertRaises(dashboard_history.HistoryError) as raised:
             self.archive(replace)
         self.assertEqual((raised.exception.http, raised.exception.code), (500, 'serverError'))
         plan = self.root.joinpath(*PLAN.split('/'))
