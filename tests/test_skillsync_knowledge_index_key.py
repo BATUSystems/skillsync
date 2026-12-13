@@ -6,8 +6,9 @@ Contract (plan `2026-12-13-core-2810-lessonkey`):
 - the other key present (`entries:` in a lessons index, `lessons:` in a domain index), with or without the right one: `doctor` reports an
   `error` on the index file naming the expected and the found key (status `FAIL`, exit 1) and no "without an entry in index.yaml"
   warning for that directory;
-- `route` stays exit 0, routes only the records under the right key and adds `warnings` (one text per such index, the index path relative
-  to the project and both keys); without a problem the report has no `warnings` field."""
+- `route` stays exit 0, routes only the records under the right key and adds `warnings` (one text per such index, with the index path
+  and both keys); without a problem the report has no `warnings` field;
+- only the directory of that index is silenced: another knowledge directory still reports its unlisted files."""
 import sys
 import unittest
 from pathlib import Path
@@ -39,6 +40,11 @@ class IndexKeyCase(KnowledgeDoctorCase):
         return [item for item in report['findings']
                 if UNLISTED in item['reason'] and Path(item['path']).as_posix().endswith(directory)]
 
+    def unlisted_paths(self, report, directory):
+        """Entries of `knowledge.unlisted` below `directory` (shown relative to the project)."""
+        inside = directory.split('/', 1)[1] + '/'
+        return [item['path'] for item in report['knowledge']['unlisted'] if Path(item['path']).as_posix().startswith(inside)]
+
     def assert_key_error(self, report, directory, expected, found):
         self.assertEqual(report['status'], 'FAIL', report['findings'])
         errors = self.key_errors(report, directory)
@@ -46,6 +52,7 @@ class IndexKeyCase(KnowledgeDoctorCase):
         self.assertIn(f'`{expected}:`', errors[0]['reason'])
         self.assertIn(f'`{found}:`', errors[0]['reason'])
         self.assertEqual(self.unlisted(report, directory), [], report['findings'])
+        self.assertEqual(self.unlisted_paths(report, directory), [], report['knowledge'])
 
     def assert_route_warning(self, route, directory, expected, found):
         warnings = route.get('warnings')
@@ -121,6 +128,37 @@ class RightKeys(IndexKeyCase):
         self.put(f'{LESSONS}/loose.md', HEAD + 'x\n')
         report = self.doctor()
         self.assertEqual(len(self.unlisted(report, LESSONS)), 1, report['findings'])
+
+
+
+class TwoLessonDirectoriesAndDomain(IndexKeyCase):
+    """Two lessons directories from the manifest, the second with `entries:`, and a domain index with `lessons:`."""
+    OTHER = 'project/more/docs/lessons'
+
+    def setUp(self):
+        super().setUp()
+        self.knowledge_setting(lessons=['docs/lessons', 'more/docs/lessons'])
+        self.lessons(('trap.md', TAGGED, {'tags': ['x']}))
+        self.put(f'{LESSONS}/loose.md', HEAD + 'x\n')
+        self.write_index(self.OTHER, {'entries': [self.record(self.OTHER, 'hidden.md')]})
+        self.write_index(DOMAIN, {'lessons': [self.record(DOMAIN, 'rule.md')]})
+
+    def test_doctor_reports_each_index_and_keeps_unlisted_files_of_the_other_directory(self):
+        report = self.report('doctor', code=1)
+        self.assert_key_error(report, self.OTHER, 'lessons', 'entries')
+        self.assert_key_error(report, DOMAIN, 'entries', 'lessons')
+        self.assertEqual(self.key_errors(report, LESSONS), [], report['findings'])
+        self.assertEqual(len(self.unlisted(report, LESSONS)), 1, report['findings'])
+        self.assertEqual(self.unlisted_paths(report, LESSONS), ['docs/lessons/loose.md'], report['knowledge'])
+
+    def test_route_warns_once_per_index_and_routes_the_right_directory(self):
+        route = self.report('route', '--topic', 'x')
+        self.assertEqual([Path(item['path']).name for item in route['lessons']], ['trap.md'])
+        self.assertEqual(route['domain'], [])
+        warnings = route.get('warnings')
+        self.assertEqual(len(warnings), 2, warnings)
+        self.assertTrue(any('more/docs/lessons/index.yaml' in text for text in warnings), warnings)
+        self.assertTrue(any('docs/domain/index.yaml' in text for text in warnings), warnings)
 
 
 if __name__ == '__main__':
