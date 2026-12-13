@@ -1,4 +1,4 @@
-"""REPLACE-RETRY-2: five more replaces of a file a running server reads are retried on Windows (`locks.retry_transient`).
+"""REPLACE-RETRY-2: six more replaces of a file a running server reads are retried on Windows (`locks.retry_transient`).
 
 python3 -m unittest discover -s tests -p test_skillsync_replace_retry_writers.py
 
@@ -17,7 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from skillsync_workflow import feedback, locks, prototype, quality  # noqa: E402
+from skillsync_workflow import cli, feedback, locks, prototype, quality  # noqa: E402
 
 REPORT = {'status': 'BLOCKED', 'reason': 'broken plan', 'risk': 'high', 'areas': ['api'], 'issues': [], 'sections': ['risks'],
           'files': [{'file': 'a.py', 'exists': True}], 'note': 'Structural readiness only'}
@@ -130,6 +130,21 @@ class FeedbackSentSetAside(WriterCase):
         self.assertRegex(moved.name, r'^F1\.sent\.[0-9]{8}T[0-9]{6}-[0-9a-f]{6}\.json$')
         self.assertEqual(moved.read_text(encoding='utf-8'), '{"id": 1}\n')
         self.assertEqual(len(calls), 2, calls)
+
+
+class LayerFileWrite(WriterCase):
+    """`skillsync push` writes layer files; the status page serves some of them (the dashboard assets of a layer)."""
+
+    def test_one_refusal_is_retried_and_the_layer_file_is_written(self):
+        target = self.root.joinpath('dashboard.css')
+        target.write_bytes(b'old')
+        replace, calls = refusing(1)
+        with mock.patch.object(cli, 'layer_file_target', return_value=target), mock.patch('os.replace', replace):
+            written = cli.write_layer_file(object(), 'skills/dashboard/assets/dashboard.css', b'new')
+        self.assertEqual(written, target)
+        self.assertEqual(target.read_bytes(), b'new')
+        self.assertEqual(len(calls), 2, calls)
+        self.assertEqual(self.leftovers(self.root), [])
 
 
 class QuestionsSetAside(WriterCase):

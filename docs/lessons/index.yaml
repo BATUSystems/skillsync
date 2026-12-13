@@ -495,4 +495,4 @@ lessons:
   - path: windows-gola-podmiana-pliku-pilnuje-straznik.md
     title: "Windows: gołe os.replace lub os.rename pliku, który czyta działający serwer, kończy komendę odmową; strażnik wymaga retry_transient albo powodu"
     tags: [skillsync, python, windows, atomic-write, concurrency, dashboard, prototype, tests]
-    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/locks.py', 'tests/test_skillsync_replace_guard.py', 'tests/test_skillsync_replace_retry_writers.py']
+    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/locks.py', 'tests/test_skillsync_replace_guard.py', 'tests/test_skillsync_replace_retry_writers.py']

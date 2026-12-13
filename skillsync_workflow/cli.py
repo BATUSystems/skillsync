@@ -2015,7 +2015,8 @@ def write_layer_file(layer, rel: str, data: bytes) -> Path:
         temporary.write_bytes(data)
         if target.exists():
             shutil.copymode(target, temporary)
-        os.replace(temporary, target)
+        from .locks import retry_transient   # Windows: the status page may be serving the file (layer assets) for an instant
+        retry_transient(lambda: os.replace(temporary, target))
     finally:
         if temporary.exists():
             temporary.unlink()
