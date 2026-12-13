@@ -21,6 +21,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **`dashboard serve` gives the stop signals back when it ends.** It puts back the `SIGTERM` handler (on Windows also `SIGBREAK`) that was there
   before it started, so a process that goes on after the server, such as the test run, stops on `SIGTERM` again as before.
 
+### Changed
+
+- **The `bugfix` skill says what to do with a plan outside a project that has a manifest:** report the refusal of `plan check` and `plan approve`
+  and ask, instead of changing the status by hand.
+
 ## [2.8.0] - 2026-12-07
 
 ### Breaking

@@ -108,6 +108,10 @@ lessons:
     title: Usługa watch uruchamia kod z chwili startu
     tags: [skillsync, watch, service, library]
     paths: ['skillsync', 'skillsync-ctl']
+  - path: serwer-w-procesie-testow-oddaje-handlery-sygnalow.md
+    title: Serwer w procesie testów oddaje handlery sygnałów
+    tags: [skillsync, python, signals, tests, dashboard]
+    paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_stop_signals.py', 'tests/test_skillsync_console_close.py']
   - path: duplicated-skill-expansion.md
     title: Rozwijanie skilli ma dwie implementacje
     tags: [skillsync, skills, expansion, tests]

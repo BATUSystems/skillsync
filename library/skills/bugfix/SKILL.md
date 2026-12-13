@@ -28,6 +28,8 @@ Procedura obejmuje sprawdzenie zgłoszenia, brief z przyczyną na dowodach, test
 
 **Przy `specs.tracked: false`** ([spec-store](../feature/references/spec-store.md)) brief/plan bugfixu leży w ignorowanym `docs/plans` i nie wchodzi do commitów; trwałość daje `skillsync spec snapshot`, a nie historia gita.
 
+**Plan poza projektem z manifestem** (np. plany publicznego repozytorium trzymane w osobnym repozytorium bez `.github/.skillsync.yaml`): `plan check` i `plan approve` kończą się wtedy `BLOCKED`, a `checkpoint --final` nie dopisuje linii `Zamknięcie:`. Nie zmieniaj statusu na `in_progress` z pominięciem bramki bez słowa użytkownika: zgłoś odmowę i zapytaj. Zgodę i brak linii zamknięcia zapisz w „Wyniku”.
+
 **Kandydat `skillsync retro`** w stanie `ready` lub `recurred`, zatwierdzony przez użytkownika, może być zgłoszeniem: jego `failing_case` staje się punktem startu dla oracle, a poprawkę prowadzi jeden właściciel. Po niej zapisz `ref` poleceniem `skillsync retro-decide --decision approved --replace --ref <commit>` ([pomiar](../feature/references/measurement.md)).
 
 ## Zasady końcowe

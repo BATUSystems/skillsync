@@ -11,7 +11,7 @@ files:
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
   skills/agent-runtime-pitfalls/SKILL.md: 79c3b2216dc60faff7275c0210ca520fe41cc1888cf8bc75a51496b48757e855
-  skills/bugfix/SKILL.md: a888663bf1e5c6ec329dceee6f0295d7510002e98aacc0844d2280ca81b1d416
+  skills/bugfix/SKILL.md: 36754f16cb784783131771cb0d901e4313a381aafc6037ed1788e7d0a968a88c
   skills/bugfix/references/oracles.md: 80b9efdd4e89a131046ded4b7fc6c0437c29f564b79b42ab51993a036d24625a
   skills/codereview/SKILL.md: 2909b91502678292e126bdcd687941e3b1571fd649168056add06b29bef1d405
   skills/codereview/references/checklist.md: cf78ca5387037d2f36a6b0ce7ec58c04b732ab9dbf5fd1bc18eaae04b5e47d37
