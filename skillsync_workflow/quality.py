@@ -1865,7 +1865,8 @@ def write_readiness_report(root, run_id, report, plan=None):
             handle.write(readiness_markdown(report, plan, _plan_sha(root, plan), language=_author_language(root)))
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, target)
+        from .locks import retry_transient   # Windows: the status page may have the report open for an instant
+        retry_transient(lambda: os.replace(tmp, target))
     finally:
         Path(tmp).unlink(missing_ok=True)
     return target.relative_to(root).as_posix()

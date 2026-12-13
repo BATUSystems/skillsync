@@ -1076,7 +1076,8 @@ def atomic_write(path, content):
         with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as handle:
             handle.write(content)
         os.chmod(temporary, mode)
-        os.replace(temporary, path)
+        from .locks import retry_transient   # Windows: the prototype server may have the file open for an instant
+        retry_transient(lambda: os.replace(temporary, path))
     except BaseException:
         try:
             os.unlink(temporary)
@@ -5696,7 +5697,8 @@ def _move_to_trash(path):
     while os.path.lexists(target):
         number += 1
         target = Path(path).with_name(f'.{Path(path).name}.migrated{number}')
-    os.replace(path, target)
+    from .locks import retry_transient   # Windows: the prototype server may have the old file open for an instant
+    retry_transient(lambda: os.replace(path, target))
     return 'renamed:' + target.name
 
 
