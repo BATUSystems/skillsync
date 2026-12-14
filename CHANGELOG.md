@@ -22,6 +22,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   port of the machine's own LAN address is refused only after about 2 seconds, so with a wait of 1–2 seconds the three checks (consent socket
   of `dashboard serve`, `--approve-bind loopback`, the default bind of the single-port golden test) passed on Windows by the timeout alone and
   proved nothing. The wait is now 5 seconds and running out of it fails the test: a dropped connection is no proof that the socket is closed.
+  On Linux and macOS the refusal comes at once, so there only a firewall that drops packets on the machine's own address now fails instead of
+  passing. Tests only; the product is unchanged.
 
 ## [2.9.0] - 2026-12-14
 
