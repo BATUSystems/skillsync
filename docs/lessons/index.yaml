@@ -499,4 +499,4 @@ lessons:
   - path: macos-ci-adres-lan-znika-w-trakcie-testu.md
     title: "Adres LAN maszyny wirtualnej CI na macOS znika w trakcie testu: ponawiaj warunek środowiska, nie zachowanie produktu"
     tags: [skillsync, tests, macos, ci, network, flaky, dashboard]
-    paths: ['tests/unified_helpers.py', 'tests/test_skillsync_unified_origins.py', 'tests/test_skillsync_unified_loopback.py', 'tests/test_skillsync_unified_lan_helpers.py']
+    paths: ['tests/unified_helpers.py', 'tests/test_skillsync_unified_origins.py', 'tests/test_skillsync_unified_loopback.py', 'tests/test_skillsync_unified_network.py', 'tests/test_skillsync_unified_prototype_actions.py', 'tests/test_skillsync_dashboard_ports.py', 'tests/test_skillsync_dashboard_single_port_golden.py', 'tests/test_skillsync_unified_lan_helpers.py']
