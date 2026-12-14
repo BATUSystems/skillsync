@@ -158,7 +158,7 @@ class SinglePortListensOnLoopbackOnly(ProjectCase):
                 except OSError:
                     time.sleep(0.2)
             self.assertTrue(up, "the server did not start")
-            on_lan(self, probe, lambda: assert_refused(self, probe, port, timeout=1))   # a lost address is no refusal (CORE-FLAKE-LAN-2)
+            on_lan(self, probe, lambda: assert_refused(self, probe, port))   # a lost address is no refusal (CORE-FLAKE-LAN-2)
         finally:
             proc.terminate()
             try:
