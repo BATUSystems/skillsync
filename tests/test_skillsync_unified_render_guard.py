@@ -4,10 +4,12 @@ python3 -m unittest tests.test_skillsync_unified_render_guard
 """
 from __future__ import annotations
 
+import gc
 import random
 import sys
 import time
 import unittest
+import weakref
 from pathlib import Path
 from unittest import mock
 
@@ -112,6 +114,15 @@ def html_fields(value) -> list:
             for item in ([one] if isinstance(one, str) and (key in ("html", "moreHtml") or key.endswith("Html")) else html_fields(one))]
 
 
+def timed(source: str, clean) -> float:
+    """Seconds the answer for `source` takes. What earlier tests left for the collector is collected before the clock starts (a full collection of a
+    large heap takes seconds and would land in one of the two measurements); the collector stays on, so the cost of this text itself is counted."""
+    gc.collect()
+    started = time.monotonic()
+    dh.public_tree(answer(source), clean)
+    return time.monotonic() - started
+
+
 class FuzzTests(unittest.TestCase):
     def test_the_renderers_stay_inside_the_allowlist_and_nothing_sensitive_leaves_without_a_session(self) -> None:
         clean = dh.public_text_filter([])
@@ -139,11 +150,31 @@ class FuzzTests(unittest.TestCase):
                 spent = []
                 for size in (40000, 80000):
                     source = (unit * (size // max(len(unit), 1) + 1))[:size]
-                    started = time.monotonic()
-                    dh.public_tree(answer(source), clean)
-                    spent.append(time.monotonic() - started)
+                    spent.append(timed(source, clean))
                 self.assertLess(spent[0], 4.0, spent)
                 self.assertLess(spent[1], 3.0 * spent[0] + 1.0, spent)
+
+    def test_the_clock_does_not_pay_for_the_garbage_of_earlier_tests(self) -> None:
+        class Junk:
+            pass
+        enabled = gc.isenabled()
+        gc.disable()   # an automatic collection must not take the cycle away before the measurement does
+        self.addCleanup(gc.enable if enabled else gc.disable)
+        junk = Junk()
+        junk.itself = junk
+        left = weakref.ref(junk)
+        del junk
+        self.assertIsNotNone(left(), "control: a cycle stays until a collection")
+        collected = []
+
+        def clock() -> float:
+            collected.append(left() is None)
+            return 0.0
+
+        with mock.patch.object(sys.modules[__name__], "answer", return_value={}), mock.patch.object(sys.modules[__name__], "time") as patched:
+            patched.monotonic.side_effect = clock
+            timed("x", dh.public_text_filter([]))
+        self.assertEqual(collected, [True, True], "collected already when the clock is read for the start")
 
 
 if __name__ == "__main__":

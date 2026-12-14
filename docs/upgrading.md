@@ -32,6 +32,16 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.8.1 → 2.8.2
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: na Windows zapis statusu planu lub specu (przyciski Historii i GO na Kokpicie,
+`plan archive|approve`, `spec approve`), linia zamknięcia planu i rekord checkpointu ponawiają chwilową odmowę systemu, gdy działający
+`dashboard serve` czyta ten sam plik (wcześniej: błąd 500 „Błąd serwera” albo błąd komendy). Test czasu renderera Kokpitu nie pada już
+na sprzątaniu pamięci po wcześniejszych testach. Warstwy `core` i `core-en` mają nadal `core_min: 2.8.1`.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.8.2` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.8.2`.
+2. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
+
 ## Przejście 2.8.0 → 2.8.1
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: indeks wiedzy z kluczem listy drugiego rodzaju (`entries:` w indeksie lekcji
