@@ -24,6 +24,7 @@ from unified_helpers import (  # noqa: E402
     lan_address, on_lan, port_pool, self_reachable, write)
 from unified_helpers import network_snapshot as shared_snapshot, stable_addresses as shared_stable  # noqa: E402
 from layers_helpers import write_transitional_config  # noqa: E402
+from tmp_paths import child  # noqa: E402
 from test_skillsync_unified_origins import bindable, hold  # noqa: E402
 
 from skillsync_workflow import dashboard_ports  # noqa: E402
@@ -154,7 +155,7 @@ class LanBindTests(UnifiedCase):
                 on_lan(self, address, lambda mode=mode, tries=tries: self.consent_on_loopback(address, mode, next(tries)))   # CORE-FLAKE-LAN
 
     def consent_on_loopback(self, address: str, mode: str, suffix: str) -> None:
-        self.project = self.tmp / f"proj-{mode}{suffix}"   # a fresh project: `GO plan` waits for each mode (and for the one retry)
+        self.project = child(self.tmp, f"proj-{mode}{suffix}")   # a fresh project: `GO plan` waits for each mode (and for the one retry)
         self.build_project(self.project, "direct")
         self.install_accounts(self.project)
         self.spec_waits_for_go_plan()
