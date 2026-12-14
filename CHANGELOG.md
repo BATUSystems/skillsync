@@ -24,6 +24,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   collected, both wait up to 5 s for an address that is away for a moment instead of skipping their LAN tests (a skip outside the
   baseline fails `check_skips`), and a test no longer skips on one sample of the address at its start; a machine without one still
   skips. Tests and their helpers only (`tests/`); the product is unchanged.
+- **`test_skillsync_unified_network` and `test_skillsync_unified_prototype_actions` no longer skip their LAN tests on one sample of the
+  address.** Like the modules above, they wait up to 5 s for an address that is away for a moment and start the server through the same
+  retry; a machine without one still skips. A guard in `test_skillsync_unified_lan_helpers` keeps the four LAN modules from deciding on
+  one sample again. Tests only; the product is unchanged.
 
 ## [2.8.1] - 2026-12-13
 
