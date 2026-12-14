@@ -2937,7 +2937,7 @@ class HashCache(object):
             cached = self._items.get(path)
             if cached is not None and cached[0] == key:
                 return cached[1]
-        with open(path, 'rb') as handle:
+        with retry_transient(lambda: open(path, 'rb')) as handle:
             data = handle.read()
         if text:
             data = normalize_newline_bytes(data)
@@ -3045,7 +3045,7 @@ def engine_digests(directory, cache=None):
         except OSError:
             pass
     try:
-        with open(os.path.join(directory, PROTOTYPE_FILE), 'rb') as handle:
+        with retry_transient(lambda: open(os.path.join(directory, PROTOTYPE_FILE), 'rb')) as handle:
             meta = json.loads(handle.read(64 * 1024).decode('utf-8'))
         history = meta.get(ENGINE_HISTORY_KEY) if isinstance(meta, dict) else None
     except (OSError, ValueError, UnicodeDecodeError):
@@ -3205,7 +3205,7 @@ def unknown_screen_message(unknown, ambiguous):
 
 def read_index_html(directory):
     """`index.html` as LF-normalized text (undecodable bytes kept via surrogateescape)."""
-    with open(os.path.join(directory, 'index.html'), 'rb') as handle:
+    with retry_transient(lambda: open(os.path.join(directory, 'index.html'), 'rb')) as handle:
         data = handle.read()
     return normalize_newlines(data.decode('utf-8', 'surrogateescape'))
 
@@ -5571,7 +5571,7 @@ class _VersionChanged(Exception):
 
 def _prototype_title(directory, slug):
     try:
-        with open(os.path.join(directory, PROTOTYPE_FILE), 'rb') as handle:
+        with retry_transient(lambda: open(os.path.join(directory, PROTOTYPE_FILE), 'rb')) as handle:
             data = strict_json_loads(handle.read(1024 * 1024).decode('utf-8'))
     except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return slug

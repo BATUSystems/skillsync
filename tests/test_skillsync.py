@@ -697,6 +697,35 @@ class CopyModeAndSymlinkFallbackTests(TempProjectMixin, unittest.TestCase):
             self.assertEqual(files[f"{kind}:feature/SKILL.md"], {"owner": "core", "base": base}, kind)
         self.assertNotIn("github-skill:feature", skillsync.load_state(self.project_dir))
 
+    def with_cursor(self):
+        self.manifest_path.write_text("skills: [feature]\ncursor:\n  skills: true\n", encoding="utf-8")
+
+    def test_a_second_link_without_symlinks_keeps_the_cursor_rule_copy(self):
+        # Windows without Developer Mode and without copy mode: the per-skill `.mdc` copy with the same bytes is left alone
+        self.with_cursor()
+        self.no_symlinks()
+        self.link()
+        rule = self.project_dir / ".cursor" / "rules" / "feature.mdc"
+        self.assertTrue(rule.is_file() and not rule.is_symlink())
+        os.utime(rule, (1_000_000_000, 1_000_000_000))   # an old date: a rewrite shows however coarse the clock is
+        self.link()
+        self.assertEqual(rule.stat().st_mtime, 1_000_000_000)
+        (self.library_dir / "skills" / "feature" / "SKILL.md").write_text("v2\n", encoding="utf-8")
+        self.link()
+        self.assertEqual(rule.read_text(encoding="utf-8"), "v2\n")   # a changed skill is still copied
+
+    @needs_os_symlinks
+    @link_mode('symlink')
+    def test_with_working_symlinks_a_plain_cursor_rule_becomes_a_link(self):
+        self.with_cursor()
+        self.link()
+        rule = self.project_dir / ".cursor" / "rules" / "feature.mdc"
+        target = rule.resolve()
+        rule.unlink()
+        rule.write_bytes(target.read_bytes())   # a copy left by an earlier run without symlinks
+        self.link()
+        self.assertTrue(rule.is_symlink())
+
     def test_state_file_is_gitignored_when_created(self):
         self.no_symlinks()
         self.link()

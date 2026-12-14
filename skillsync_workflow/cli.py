@@ -1344,6 +1344,14 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
     if include_skills:
         skills = project_skills(manifest, config)
         method = (manifest.get("sync") or {}).get("method", "symlink")
+        probe = []   # whether this process can create symlinks: asked once, only when a copy might be kept
+
+        def copies_only():
+            if method == "copy" or symlinks_disabled():
+                return True
+            if not probe:
+                probe.append(symlinks_work())
+            return not probe[0]
 
         # Remove obsolete .mdc skill symlinks
         managed_names = {f"{s}.mdc" for s in skills}
@@ -1382,8 +1390,8 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
                     if dry_run:
                         print(f"[dry-run] Would replace: {dest}")
                         continue
-                    if ((method == "copy" or symlinks_disabled()) and boundary.holds(dest, src.read_bytes())
-                            and os.lstat(dest).st_nlink == 1 and not os.path.samefile(src, dest)):   # a hard link is replaced, as before
+                    if (boundary.holds(dest, src.read_bytes()) and os.lstat(dest).st_nlink == 1
+                            and not os.path.samefile(src, dest) and copies_only()):   # a hard link is replaced, as before
                         boundary.copy_file(src, dest)   # the same bytes: no write (the time stays), only the mode is put right
                         continue
                     boundary.remove(dest)
@@ -1780,6 +1788,20 @@ def symlinks_disabled() -> bool:
         _WARNED_NO_SYMLINK.add(value)
         print("[warn] SKILLSYNC_NO_SYMLINK has an unrecognized value (use 1/true/yes/on or 0/false/no/off); "
               "treating it as set (copy mode)", file=sys.stderr)
+    return True
+
+
+def symlinks_work() -> bool:
+    """True when this process can create a symlink: one try in a fresh temporary directory. Windows without Developer Mode
+    (and without `SKILLSYNC_NO_SYMLINK`) answers False, so `link` keeps a copy with the same bytes instead of rewriting it."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="skillsync-symlink-probe-") as directory:
+        target = Path(directory) / "target"
+        target.write_bytes(b"")
+        try:
+            os.symlink(target, Path(directory) / "link")
+        except (OSError, NotImplementedError):
+            return False
     return True
 
 
