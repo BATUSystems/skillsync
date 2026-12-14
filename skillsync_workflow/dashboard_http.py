@@ -102,7 +102,9 @@ PUBLIC_APPROVAL_FIELDS = ("word", "at", "sha", "source", "target", "planState")
 SESSION_ROUTES = frozenset({"/_login", proto_engine.LINK_PATH, "/_api/v1/session", "/_api/v1/login", "/_api/v1/logout", "/_api/v1/password",
                             "/_api/v1/handoff",
                             proto_engine.HANDOFF_PATH})
-LOOPBACK_HOSTS = frozenset({'127.0.0.1', 'localhost', '::1'})
+# The `Host` names of this machine every socket accepts; `proto_engine.IDENTITY_HOST` (the name of the owner identity) is one of them, but never
+# an address to bind (`dashboard_ports.LOOPBACK_NAMES`).
+LOOPBACK_HOSTS = frozenset({'127.0.0.1', 'localhost', '::1', proto_engine.IDENTITY_HOST})
 # `--single-origin`: the routes of the page; every other path is the prototype engine's (it serves the prototypes on the origin of the page)
 PAGE_ROUTES = frozenset({"/", "/index.html", "/healthz", "/events"})
 PAGE_PREFIXES = ("/api/", "/assets/")
@@ -136,6 +138,22 @@ FRAME_NOTICE_CSS = ".ss-frame-notice{background:#fff3cd;color:#3d2f00;padding:.5
 STYLE_SRC = "style-src 'self' " + _style_hash(SINGLE_ORIGIN_CSS) + " " + _style_hash(FRAME_NOTICE_CSS)
 CSP = ("default-src 'self'; script-src 'self'; " + STYLE_SRC + "; img-src 'self' data:; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# The pairing page of the owner identity (`/_identity/pair`): its one style block and its one script are allowed by their hashes
+# (`_login_page_headers`). The token is in the fragment: read, removed from the address bar before anything else, sent once.
+IDENTITY_MAX_BODY = 512
+IDENTITY_PAGE_CSS = "body{font:16px/1.5 sans-serif;margin:2rem auto;max-width:40rem;padding:0 1rem}"
+IDENTITY_PAGE_JS = (
+    "(function(){var main=document.getElementById('pair'),state=document.getElementById('state'),open=document.getElementById('open');"
+    "var found=/^#t=([A-Za-z0-9_-]{43})$/.exec(location.hash);"
+    "history.replaceState(null,'',location.pathname);"
+    "function show(text,done){state.textContent=text;open.hidden=!done;}"
+    "if(!found){show(main.dataset.missing,false);return;}"
+    "show(main.dataset.working,false);"
+    "fetch('/_identity/pair',{method:'POST',credentials:'same-origin',cache:'no-store',"
+    "headers:{'Content-Type':'application/json','X-Status-Board':'1'},body:JSON.stringify({token:found[1]})})"
+    ".then(function(response){return response.json().then(function(data){"
+    "if(response.status===200){show(main.dataset.done,true);}else{show((data&&data.error)||main.dataset.failed,false);}});})"
+    ".catch(function(){show(main.dataset.failed,false);});})();")
 
 
 def host_refused_message(role: str, host_header: str | None, lang: str = "pl") -> str:
@@ -2178,7 +2196,7 @@ _ABSOLUTE_PATH_RE = re.compile(
     r"""|(?:(?<![\w.~/\\<})\]%*#$\u2026-])|(?<=(?<![\w-])-[A-Za-z])|(?<=<)(?=/{1,2}[^/\s<>"'`]+/))"""
     r"""(?P<posix>/{1,2}(?![/\s])[^/\s"'`<>|:;,()\[\]{}=\\]+(?:/+[^/\s"'`<>|:;,()\[\]{}=\\]+)*/?)""")
 # The routes of this server (a text that names one is not a path of the machine) and the directories whose name alone is a path of the machine.
-_ROUTE_ROOTS = frozenset({"api", "_api", "_login", "_experts", "_handoff", "assets", "events", "healthz"})
+_ROUTE_ROOTS = frozenset({"api", "_api", "_login", "_experts", "_handoff", "_identity", "assets", "events", "healthz"})
 _FILE_SYSTEM_ROOTS = frozenset({"home", "Users", "root", "tmp", "etc", "var", "opt", "usr", "srv", "mnt"})
 
 
@@ -2889,6 +2907,209 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                 self.close_connection = True
         return True
 
+    # --- the owner identity (CORE-NOPASS): `GET|POST /_identity/pair`, `POST /_identity/session`
+
+    def _identity_refuse(self, status: int, code: str, key: str, **params) -> None:
+        """The one shape of a refusal of an identity route: `{error, code}`, the connection closed (a refused body is not read)."""
+        self.close_connection = True
+        self._json(status, {"error": i18n.t(self.board.lang(), key, **params), "code": code})
+
+    def _identity_host_ok(self) -> bool:
+        """Exactly one `Host` that is `skillsync.localhost` with the port of THIS socket (no other `*.localhost`, no other port)."""
+        values = self.headers.get_all("Host") or []
+        port = self.server.server_address[1]
+        if len(values) != 1:
+            return False
+        value = values[0].strip().lower()
+        return value == f"{proto_engine.IDENTITY_HOST}:{port}" or (port == 80 and value == proto_engine.IDENTITY_HOST)
+
+    def _identity_request_ok(self) -> bool:
+        """A `POST` of the pairing page of this origin: JSON, `X-Status-Board: 1`, `Origin` equal to `Host`, `Sec-Fetch-Site: same-origin`
+        (the origin of the prototypes is same-site: `SameSite` alone would let its scripts through)."""
+        headers = self.headers
+        return (headers.get("X-Status-Board") == "1"
+                and (headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() == "application/json"
+                and ports.origin_matches(headers.get_all("Origin"), headers.get("Host"))
+                and (headers.get("Sec-Fetch-Site") or "").strip().lower() == "same-origin")
+
+    def _serve_identity(self, route: str) -> bool:
+        """Every path under `/_identity/` (never delegated to the prototype engine): True when it was answered. The routes exist only on a
+        socket of the page that carries sessions (not the read socket, not the origin of the prototypes), never with `--single-origin`, only
+        under `Host` `skillsync.localhost:<port of this socket>` and only in the context `local` (a loopback peer, no header of an
+        intermediary)."""
+        if route != "/_identity" and not route.startswith("/_identity/"):
+            return False
+        try:
+            app = self.app
+            if getattr(getattr(app, "config", None), "trust_proxy", False):   # behind a proxy the routes do not exist
+                self._identity_refuse(404, "not_found", "srv.http.noPage")
+            elif app is not None and self.role != ports.ROLE_READ and getattr(app, "single_origin", False):   # the page is the prototypes' origin
+                self._identity_refuse(403, "identity_single_origin", "identity.srv.singleOrigin")
+            elif app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page":
+                self._identity_refuse(404, "not_found", "srv.http.noPage")
+            elif not self._identity_host_ok():
+                self._identity_refuse(403, "identity_host", "identity.srv.host", url=f"http://{proto_engine.IDENTITY_HOST}:{self.server.server_address[1]}/")
+            elif self._context() != "local":
+                self._identity_refuse(403, "identity_context", "identity.srv.context")
+            elif route == "/_identity/pair":
+                if self.command in ("GET", "HEAD"):
+                    self._identity_pair_page()
+                elif self.command == "POST":
+                    self._identity_pair()
+                else:
+                    self.close_connection = True
+                    self._pa_send(405, headers={"Allow": "GET, HEAD, POST"})
+            elif route == "/_identity/session":
+                if self.command == "POST":
+                    self._identity_session()
+                else:
+                    self.close_connection = True
+                    self._pa_send(405, headers={"Allow": "POST"})
+            else:
+                self._identity_refuse(404, "not_found", "srv.http.noPage")
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception as exc:  # noqa: BLE001 - a route must not take the server down; only the type is logged (a body may hold a token)
+            log(f"error {route}: {type(exc).__name__}")
+            try:
+                self._identity_refuse(500, "internal_error", "srv.http.serverError")
+            except OSError:
+                self.close_connection = True
+        return True
+
+    def _identity_page_html(self) -> str:
+        """The pairing page: it reads the token from the fragment (never sent to the server, so never in a log), removes it from the address
+        bar, sends it with a `POST` and shows the answer. Its texts are data attributes; its one script and style are allowed by their hashes."""
+        lang = self.board.lang()
+        text = lambda key: html.escape(i18n.t(lang, key), quote=True)   # noqa: E731
+        return ('<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                '<title>{title}</title><style>{style}</style></head><body><main id="pair" data-working="{working}" data-done="{done}" '
+                'data-missing="{missing}" data-failed="{failed}"><h1>{title}</h1><p id="state" role="status"></p>'
+                '<p><a id="open" href="/" hidden>{open}</a></p></main><script>{script}</script></body></html>').format(
+            lang=html.escape(lang, quote=True), title=text("identity.page.title"), working=text("identity.page.working"),
+            done=text("identity.page.done"), missing=text("identity.page.missing"), failed=text("identity.page.failed"),
+            open=text("identity.page.open"), style=IDENTITY_PAGE_CSS, script=IDENTITY_PAGE_JS)
+
+    def _identity_pair_page(self) -> None:
+        page = self._identity_page_html()
+        self._pa_send(200, page.encode("utf-8"), "text/html; charset=utf-8", self._login_page_headers(page))
+
+    def _identity_limiter(self):
+        from . import identity
+        return vars(self.app).setdefault("identity_pair_limiter", identity.PairLimiter())
+
+    def _identity_audit(self, store, event: str, **fields) -> None:
+        """A line of the audit of the identity directory (never a token); a failure is logged, the event happened."""
+        if store is None or not store.audit(event, source=self._source(), port=self.server.server_address[1], **fields):
+            log(f"identity audit not written ({event})")
+
+    def _identity_limited(self, store, limiter) -> None:
+        """The refusal of the locked window, audited at most once per window."""
+        audit, suppressed = limiter.note_blocked()
+        if audit:
+            self._identity_audit(store, "identity_pair_refused", code="pair_limited", **({"suppressed": suppressed} if suppressed else {}))
+        return self._identity_refuse(429, "pair_limited", "identity.srv.limited")
+
+    def _identity_body(self) -> dict | None:
+        """The JSON object of a small body (at most `IDENTITY_MAX_BODY` bytes, one time limit for the whole of it), None for anything else."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if not 0 < length <= IDENTITY_MAX_BODY:
+            return None
+        raw = self._read_consent_body(length)
+        if raw is None or len(raw) < length:
+            return None
+        try:
+            body = proto_engine.strict_json_loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return None
+        return body if isinstance(body, dict) else None
+
+    def _identity_pair(self) -> None:
+        """`POST /_identity/pair` `{token}`: a token of `skillsync identity pair` for THIS server, once, before it expires, at most
+        `PAIR_MAX_FAILURES` wrong ones per window; it sets the owner credential. Every wrong token has the same answer (no oracle)."""
+        from . import identity
+        if not self._identity_request_ok():
+            return self._identity_refuse(403, "identity_request", "identity.srv.request")
+        limiter = self._identity_limiter()
+        try:
+            store = identity.default_store()
+        except RuntimeError:   # SKILLSYNC_FORBID_REAL_CONFIG without SKILLSYNC_CONFIG
+            return self._identity_refuse(503, "identity_store", "identity.srv.store")
+        if limiter.blocked():
+            return self._identity_limited(store, limiter)
+        body = self._identity_body()
+        if body is None:
+            self.close_connection = True
+            return self._json(400, {"error": i18n.t(self.board.lang(), "srv.http.badRequest"), "code": "badRequest"})
+        server_id = getattr(self.tabs, "server_id", None) if self.tabs is not None else None
+        if store.count() >= identity.MAX_PAIRINGS:   # before the token is used: a full store must not burn it
+            return self._identity_refuse(409, "too_many_pairings", "identity.srv.tooMany")
+        try:
+            taken = isinstance(server_id, str) and store.consume_pair_token(body.get("token"), server_id)
+        except identity.IdentityError as error:
+            log(f"identity store: {error.code}")
+            return self._identity_refuse(503, "identity_store", "identity.srv.store")
+        if not taken:
+            limited = limiter.fail()
+            if limited is None:   # others filled the window while this body was on its way
+                return self._identity_limited(store, limiter)
+            self._identity_audit(store, "identity_pair_refused", code="pair_limited" if limited else "pair_refused")
+            return self._identity_refuse(403, "pair_refused", "identity.srv.refused")
+        try:
+            pairing, secret = store.add_pairing()
+        except identity.IdentityError as error:
+            log(f"identity store: {error.code}")
+            self._identity_audit(store, "identity_pair_failed", code=error.code)
+            if error.code == "too-many-pairings":   # filled by another pairing between the look and the write
+                return self._identity_refuse(409, "too_many_pairings", "identity.srv.tooMany")
+            return self._identity_refuse(503, "identity_store", "identity.srv.store")
+        limiter.reset()
+        self._identity_audit(store, "identity_paired", pairing=pairing.id)
+        cookie = (f"{identity.CREDENTIAL_COOKIE}={secret}; HttpOnly; SameSite=Strict; Path={identity.CREDENTIAL_PATH}; "
+                  f"Max-Age={identity.CREDENTIAL_MAX_AGE}")
+        body = json.dumps({"paired": True, "pairing": pairing.id, "message": i18n.t(self.board.lang(), "identity.srv.paired")},
+                          ensure_ascii=False).encode("utf-8")
+        self._pa_send(200, body, "application/json; charset=utf-8", {"Set-Cookie": cookie})
+
+    def _identity_credentials(self) -> list[str]:
+        """Every value of the cookie `CREDENTIAL_COOKIE` the request carries (two of them, e.g. one another server set with another path,
+        give no credential: fail closed)."""
+        from . import identity
+        found = []
+        for line in self.headers.get_all("Cookie") or []:
+            for part in line.split(";"):
+                key, sep, value = part.strip().partition("=")
+                if sep and key == identity.CREDENTIAL_COOKIE:
+                    found.append(value.strip().strip('"'))
+        return found
+
+    def _identity_session(self) -> None:
+        """`POST /_identity/session`: the request of the page of this origin with a valid owner credential; then `_identity_session_start`."""
+        from . import identity
+        if not self._identity_request_ok():
+            return self._identity_refuse(403, "identity_request", "identity.srv.request")
+        found = self._identity_credentials()
+        if len(found) > 1:
+            return self._identity_refuse(401, "identity_cookie_duplicate", "identity.srv.duplicate")
+        secret = found[0] if found and found[0] else None
+        try:
+            pairing = identity.default_store().use(secret) if secret is not None else None
+        except RuntimeError:
+            pairing = None
+        if pairing is None:
+            return self._identity_refuse(401, "identity_unpaired", "identity.srv.unpaired")
+        status, data, headers = self._identity_session_start(pairing)
+        self.close_connection = True   # the body is not read
+        self._pa_send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", headers)
+
+    def _identity_session_start(self, pairing) -> tuple[int, dict, dict]:
+        """The seam of the identity sessions (CORE-NOPASS step A2a replaces it): `(status, body, headers)` for a request that passed every
+        check of `POST /_identity/session` with the credential of `pairing`. Until then no session is made: 501 `identity_session_unavailable`."""
+        return 501, {"error": i18n.t(self.board.lang(), "identity.srv.sessionUnavailable"), "code": "identity_session_unavailable"}, {}
+
     def _worker_refused(self) -> bool:
         """`--single-origin`: the page is the origin of the prototypes, so no request for a service worker is answered on any of its routes."""
         if not getattr(self.app, "single_origin", False) or self.headers.get("Service-Worker") is None:
@@ -2976,7 +3197,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         url = urlparse(self.path)
         query = parse_qs(url.query)
         route = url.path
-        if self._canonical_redirect(route) or self._serve_session(route) or self._delegate_prototype(route):
+        if (self._canonical_redirect(route) or self._serve_identity(route) or self._serve_session(route)
+                or self._delegate_prototype(route)):
             return None
         try:
             viewed = PROTOTYPE_VIEW_ROUTE.fullmatch(route)
@@ -3377,7 +3599,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if self._local_only_refused() or self._host_refused() or self._worker_refused():
             return None
         route = urlparse(self.path).path
-        if self._serve_session(route) or self._delegate_prototype(route):
+        if self._serve_identity(route) or self._serve_session(route) or self._delegate_prototype(route):
             return None
         gate = None
         seen = {"tab": None}   # the tab of the request, for the audit of a refusal after the gate
@@ -3812,7 +4034,7 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
         if public is not None:
             log(i18n.t(lang, "srv.serve.prototypeUrlMissing"))
         return
-    pages = [public] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]")]
+    pages = [public] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]", proto_engine.IDENTITY_HOST)]
     if ports.origin_key(effective) in {ports.origin_key(item) for item in pages if item}:
         raise ValueError(i18n.t("en", "srv.serve.sameOrigin", origin=effective))   # the BLOCKED reason of the JSON: English
     if public is not None and ports.likely_cross_site(public, effective):
@@ -4407,7 +4629,7 @@ def serve_command(args) -> int:
         if (extra or readers) and board.approvals:
             log("consents do not depend on the host name: only a signed-in session with the role approver gives them, locally or through TLS; "
                 "--no-approvals gives a page without any consents.")
-        if args.host not in LOOPBACK_HOSTS:
+        if args.host not in ports.LOOPBACK_NAMES:   # an address to bind, never the name of the identity
             if not extra and not readers:
                 log(f"WARNING: listening on {args.host}, but the page answers only under localhost (Host header); other devices "
                     f"get 403 until the address in their browser bar (name or IP) is given to --approve-host "

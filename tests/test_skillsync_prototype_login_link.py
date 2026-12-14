@@ -640,6 +640,21 @@ class LinkPeerTests(LinkCase):
         self.assertEqual(ok.status, 302)
         self.assertEqual(ok.header('Location'), '/demo/')
 
+    def test_identity_name_is_a_loopback_host_but_no_other_localhost_name_is(self):
+        # CORE-NOPASS: `skillsync.localhost` (dokładnie ta nazwa) jest `Host` loopbacku; inne `*.localhost` i warianty nazwy nie są
+        token, _, _ = self.issue('--path', '/demo/')
+        reference = self.denial()
+        port = self.server.port
+        for host in ('a.skillsync.localhost:%d' % port, 'skillsync.localhost.:%d' % port, 'xskillsync.localhost:%d' % port,
+                     'skillsync.localhost.example.org:%d' % port, '[skillsync.localhost]:%d' % port, 'skillsync.localhost:x%d' % port,
+                     'other.localhost:%d' % port):
+            with self.subTest(host=host):
+                self.assert_denied(self.link_get(token, headers={'Host': host}), reference)
+        self.assertTrue(self.token_file(token).exists(), 'odmowa nie zużywa tokenu')
+        ok = self.link_get(token, headers={'Host': 'Skillsync.Localhost:%d' % port})
+        self.assertEqual((ok.status, ok.header('Location')), (302, '/demo/'))
+        self.assertEqual(len(ok.cookies()), 1)
+
     def test_trust_proxy_server_has_no_link_endpoint_feature_or_issuing(self):
         # --trust-proxy: plik stanu (żywotność) zostaje z `link: false`, ale bez endpointu, bez feature i bez wydawania
         self.stop_server(self.server)

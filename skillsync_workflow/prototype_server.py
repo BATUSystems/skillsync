@@ -7463,8 +7463,13 @@ def link_has_proxy_header(headers):
     return False
 
 
+# The name of the owner identity (CORE-NOPASS): browsers resolve every `*.localhost` to the loopback, but only this exact name is a loopback
+# `Host` here (never another `*.localhost`, never in brackets); its cookies are not sent to the servers on `localhost` or `127.0.0.1`.
+IDENTITY_HOST = 'skillsync.localhost'
+
+
 def link_is_loopback_host_header(values):
-    """The one `Host` header names the loopback (127.0.0.1, ::1, localhost; any port)."""
+    """The one `Host` header names the loopback (127.0.0.1, ::1, localhost, `IDENTITY_HOST`; any port)."""
     if len(values) != 1:
         return False
     value = values[0].strip().lower()
@@ -7480,6 +7485,8 @@ def link_is_loopback_host_header(values):
         host, colon, port = value.partition(':')
         if colon and not re.fullmatch(r'[0-9]{1,5}', port):
             return False
+        if host == IDENTITY_HOST:
+            return True
     if host == 'localhost':
         return True
     address = _link_address(host)

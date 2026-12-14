@@ -1,4 +1,4 @@
-"""The identity of the owner of this computer (CORE-NOPASS): the machine-level store and `skillsync identity show|unpair`.
+"""The identity of the owner of this computer (CORE-NOPASS): the machine-level store and `skillsync identity show|unpair|pair`.
 
 A browser paired once in a terminal holds an owner credential (a random secret of 256 bits). The store keeps only its SHA-256 digest, the
 time of the pairing and the time of the last use; the secret is returned once, by `IdentityStore.add_pairing`, and never written. The
@@ -8,9 +8,15 @@ store is one directory per machine beside the machine config (`default_directory
 Files (the directory is private like the session directory of the status page: 0700, owned by the user, not a symlink, an inheriting
 user-only ACL on Windows; it ignores itself in git):
 
-    identity/pairings.json   0600  {"v": 1, "pairings": [{"id", "digest", "paired", "lastUsed"}]}
-    identity/.lock                 the file lock of every write (`locks.FileLock`)
-    identity/.gitignore            `*`
+    identity/pairings.json     0600  {"v": 1, "pairings": [{"id", "digest", "paired", "lastUsed"}]}
+    identity/pair-tokens.json  0600  {"v": 1, "tokens": [{"digest", "expires", "server"}]}  pending one-time tokens of `identity pair`
+    identity/audit.jsonl       0600  pairings and refused pairing tokens (`proto_engine.link_audit_append`; never a token or a digest)
+    identity/.lock                   the file lock of every write (`locks.FileLock`)
+    identity/.gitignore              `*`
+
+Pairing (`skillsync identity pair`, a terminal only): a one-time token valid `PAIR_TTL` seconds, bound to the `serverId` of one running
+status page, is printed as `http://skillsync.localhost:<port>/_identity/pair#t=<token>`; the page (`dashboard_http`) takes it once, in the
+context `local` only, and sets the owner credential (cookie `CREDENTIAL_COOKIE`, `Path=/_identity/`).
 
 Reads fail closed: a directory or file that is missing is "unpaired"; one that is a symlink (or a Windows junction), a hard link, not a
 regular file, owned by another user, open to the group or to others (on Windows: an access list not known to be private, an unknown
@@ -20,8 +26,8 @@ a damaged store or of one with wide permissions, also when the lock file cannot 
 or foreign directory. macOS extended ACLs are not examined (the mode bits are). Writes are atomic (temporary file, fsync, rename) and happen under the file lock. The last use is written at most
 once per `USE_WRITE_INTERVAL` per pairing (also across processes: the time in the file counts).
 
-Later steps keep their own files in the same directory (`directory`, `lock`, `ensure`): the one-time pairing tokens and the identity
-sessions are not part of this module yet. `unpair` removes every pairing at once; it has no per-pairing variant on purpose.
+Later steps keep their own files in the same directory (`directory`, `lock`, `ensure`): the identity sessions are not part of this module
+yet. `unpair` removes every pairing and every pending token at once; it has no per-pairing variant on purpose.
 """
 from __future__ import annotations
 
@@ -55,6 +61,16 @@ LOCK_FILE = '.lock'
 MAX_PAIRINGS = 16               # browsers (profiles) paired at once; one more is refused until `unpair`
 MAX_FILE_BYTES = 64 * 1024
 USE_WRITE_INTERVAL = 60.0       # seconds: the last use of a pairing is written at most this often
+TOKENS_FILE = 'pair-tokens.json'
+PAIR_TTL = 120.0                # seconds a pairing token of `skillsync identity pair` is valid
+MAX_PENDING_TOKENS = 8
+PAIR_MAX_FAILURES = 5           # wrong tokens a status page takes within `PAIR_FAILURE_WINDOW` before it refuses every pairing for the rest of it
+PAIR_FAILURE_WINDOW = 600.0
+PAIR_PATH = '/_identity/pair'
+SESSION_PATH = '/_identity/session'
+CREDENTIAL_COOKIE = 'skillsync_owner'
+CREDENTIAL_PATH = '/_identity/'
+CREDENTIAL_MAX_AGE = 400 * 86400   # the longest life a browser gives a cookie
 SECRET_BYTES = 32
 LOCK_TIMEOUT = 5.0
 # why the lock file cannot be opened and never will be until someone repairs the store (`unpair` then removes without the lock)
@@ -67,12 +83,16 @@ _ID_RE = re.compile(r'[0-9a-f]{12}')
 _DIGEST_RE = re.compile(r'[0-9a-f]{64}')
 _FILE_KEYS = frozenset(('v', 'pairings'))
 _PAIRING_KEYS = frozenset(('id', 'digest', 'paired', 'lastUsed'))
+_TOKENS_KEYS = frozenset(('v', 'tokens'))
+_TOKEN_KEYS = frozenset(('digest', 'expires', 'server'))
+_SERVER_RE = re.compile(r'[0-9a-f]{16}')    # `serverId` of a status page (`dashboard_token.new_server_id`)
 _POSIX = os.name != 'nt'
 _WINDOWS = os.name == 'nt'      # test seam of the access-list check (pathlib breaks under a patched `os.name`)
 _NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 
 Pairing = namedtuple('Pairing', ('id', 'paired', 'last_used'))   # what a caller may show: no digest, no secret
 _Entry = namedtuple('_Entry', ('id', 'digest', 'paired', 'last_used'))
+_Token = namedtuple('_Token', ('digest', 'expires', 'server'))
 
 
 class IdentityError(Exception):
@@ -167,6 +187,31 @@ def _parse(data):
     return entries
 
 
+def _parse_tokens(data):
+    """The `_Token`s of a tokens record of the exact shape, else None (damaged)."""
+    if not isinstance(data, dict) or set(data) != _TOKENS_KEYS or isinstance(data['v'], bool) or data['v'] != FILE_VERSION:
+        return None
+    items = data['tokens']
+    if not isinstance(items, list) or len(items) > MAX_PENDING_TOKENS:
+        return None
+    tokens, digests = [], set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) != _TOKEN_KEYS:
+            return None
+        digest, server = item['digest'], item['server']
+        if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest) or digest in digests:
+            return None
+        if not isinstance(server, str) or not _SERVER_RE.fullmatch(server) or not _time_ok(item['expires']):
+            return None
+        digests.add(digest)
+        tokens.append(_Token(digest, float(item['expires']), server))
+    return tokens
+
+
+def _token_record(tokens):
+    return {'v': FILE_VERSION, 'tokens': [{'digest': item.digest, 'expires': item.expires, 'server': item.server} for item in tokens]}
+
+
 def _record(entries):
     return {'v': FILE_VERSION, 'pairings': [{'id': entry.id, 'digest': entry.digest, 'paired': entry.paired, 'lastUsed': entry.last_used}
                                             for entry in entries]}
@@ -183,6 +228,7 @@ class IdentityStore(object):
         self.directory = os.path.abspath(os.fspath(directory))
         self.path = os.path.join(self.directory, PAIRINGS_FILE)
         self.lock_path = os.path.join(self.directory, LOCK_FILE)
+        self.tokens_path = os.path.join(self.directory, TOKENS_FILE)
         self.clock = clock or time.time
         self.use_interval = float(use_interval)
         self._written = {}               # pairing id -> the last use this object wrote or saw in the file (the throttle in memory)
@@ -219,57 +265,67 @@ class IdentityStore(object):
 
     # -- reading --
 
-    def _load(self):
-        """`(status, entries, problem)`: `entries` is a list only for `paired`/`unpaired`."""
+    def _read_private(self, path, label):
+        """`(status, value)` of one private file of the store: `('missing', None)`, `('unsafe', problem)`, `('damaged', problem)` or
+        `('ok', bytes)`. `label` names the file in a problem ("the pairings file")."""
         problem = self.problem()
         if problem == 'missing':
-            return 'unpaired', [], None
+            return 'missing', None
         if problem is not None:
-            return 'unsafe', None, 'the directory %s' % problem
+            return 'unsafe', 'the directory %s' % problem
         try:
-            info = os.lstat(self.path)   # no O_NOFOLLOW on Windows: the link is refused before the open
+            info = os.lstat(path)   # no O_NOFOLLOW on Windows: the link is refused before the open
         except FileNotFoundError:
-            return 'unpaired', [], None
+            return 'missing', None
         except OSError as error:
-            return 'unsafe', None, 'the pairings file cannot be examined (%s)' % describe(error)
+            return 'unsafe', '%s cannot be examined (%s)' % (label, describe(error))
         if stat.S_ISLNK(info.st_mode):
-            return 'unsafe', None, 'the pairings file is a symlink'
+            return 'unsafe', '%s is a symlink' % label
         if not stat.S_ISREG(info.st_mode):
-            return 'unsafe', None, 'the pairings file is not a regular file'
+            return 'unsafe', '%s is not a regular file' % label
         try:
             # O_NONBLOCK: a FIFO planted under the name must not hang the caller (it is refused as no regular file)
-            descriptor = retry_transient(lambda: os.open(self.path, os.O_RDONLY | _NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)
+            descriptor = retry_transient(lambda: os.open(path, os.O_RDONLY | _NOFOLLOW | getattr(os, 'O_NONBLOCK', 0)
                                                          | getattr(os, 'O_BINARY', 0)))
         except FileNotFoundError:
-            return 'unpaired', [], None
+            return 'missing', None
         except OSError as error:
             if error.errno == errno.ELOOP:
-                return 'unsafe', None, 'the pairings file is a symlink'
-            return 'unsafe', None, 'the pairings file cannot be opened (%s)' % describe(error)
+                return 'unsafe', '%s is a symlink' % label
+            return 'unsafe', '%s cannot be opened (%s)' % (label, describe(error))
         try:
             info = os.fstat(descriptor)
             if not stat.S_ISREG(info.st_mode):
-                return 'unsafe', None, 'the pairings file is not a regular file'
+                return 'unsafe', '%s is not a regular file' % label
             if _POSIX:
                 if info.st_uid != os.geteuid():
-                    return 'unsafe', None, 'the pairings file is owned by another user'
+                    return 'unsafe', '%s is owned by another user' % label
                 if info.st_mode & 0o077:
-                    return 'unsafe', None, 'the pairings file has mode %03o instead of 600' % stat.S_IMODE(info.st_mode)
+                    return 'unsafe', '%s has mode %03o instead of 600' % (label, stat.S_IMODE(info.st_mode))
                 if info.st_nlink != 1:
-                    return 'unsafe', None, 'the pairings file has more than one name (a hard link)'
-            if _acl_is_wide(self.path):
-                return 'unsafe', None, 'the pairings file lets other accounts in (Windows access list)'
+                    return 'unsafe', '%s has more than one name (a hard link)' % label
+            if _acl_is_wide(path):
+                return 'unsafe', '%s lets other accounts in (Windows access list)' % label
             if info.st_size > MAX_FILE_BYTES:
-                return 'damaged', None, 'the pairings file is larger than %d bytes' % MAX_FILE_BYTES
+                return 'damaged', '%s is larger than %d bytes' % (label, MAX_FILE_BYTES)
             raw = os.read(descriptor, MAX_FILE_BYTES + 1)
         except OSError as error:
-            return 'unsafe', None, 'the pairings file cannot be read (%s)' % describe(error)
+            return 'unsafe', '%s cannot be read (%s)' % (label, describe(error))
         finally:
             os.close(descriptor)
         if len(raw) > MAX_FILE_BYTES:
-            return 'damaged', None, 'the pairings file is larger than %d bytes' % MAX_FILE_BYTES
+            return 'damaged', '%s is larger than %d bytes' % (label, MAX_FILE_BYTES)
+        return 'ok', raw
+
+    def _load(self):
+        """`(status, entries, problem)`: `entries` is a list only for `paired`/`unpaired`."""
+        status, value = self._read_private(self.path, 'the pairings file')
+        if status == 'missing':
+            return 'unpaired', [], None
+        if status != 'ok':
+            return status, None, value
         try:
-            entries = _parse(proto_engine.strict_json_loads(raw.decode('utf-8')))
+            entries = _parse(proto_engine.strict_json_loads(value.decode('utf-8')))
         except (ValueError, UnicodeDecodeError, RecursionError):
             entries = None
         if entries is None:
@@ -376,6 +432,97 @@ class IdentityStore(object):
             self.record_use(pairing.id)
         return pairing
 
+    # -- the one-time pairing tokens (`skillsync identity pair`) --
+
+    def _load_tokens(self):
+        """`(status, tokens, problem)`: `tokens` is a list of `_Token` for `ok`; a missing file is `ok` with none."""
+        status, value = self._read_private(self.tokens_path, 'the pairing tokens file')
+        if status == 'missing':
+            return 'ok', [], None
+        if status != 'ok':
+            return status, None, value
+        try:
+            tokens = _parse_tokens(proto_engine.strict_json_loads(value.decode('utf-8')))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            tokens = None
+        if tokens is None:
+            return 'damaged', None, 'the pairing tokens file is damaged'
+        return 'ok', tokens, None
+
+    def _write_tokens(self, tokens):
+        data = (json.dumps(_token_record(tokens), ensure_ascii=True, sort_keys=True) + '\n').encode('ascii')
+        proto_engine._link_write_private(self.tokens_path, data)
+
+    def issue_pair_token(self, server_id, ttl=PAIR_TTL):
+        """`(token, expires)`: a one-time pairing token for the status page with the id `server_id`, valid `ttl` seconds (at most
+        `PAIR_TTL`). Only its digest is written. Raises `IdentityError` for an unsafe or damaged store, too many pending tokens or a lock
+        or write failure. A damaged tokens file (never the pairings file) is replaced: it only held tokens nobody can use any more."""
+        if not isinstance(server_id, str) or not _SERVER_RE.fullmatch(server_id):
+            raise IdentityError('server-unknown', 'the status page has no server id')
+        self.ensure()
+        now = float(self.clock())
+        token = secrets.token_urlsafe(SECRET_BYTES)
+        try:
+            with self.lock():
+                status, _entries, problem = self._load()
+                if status in ('unsafe', 'damaged'):
+                    raise IdentityError('store-' + status, self._unsafe_text(problem, damaged=status == 'damaged'))
+                status, tokens, problem = self._load_tokens()
+                if status == 'unsafe':
+                    raise IdentityError('store-unsafe', self._unsafe_text(problem))
+                tokens = [item for item in tokens or () if now <= item.expires <= now + PAIR_TTL]   # the expired ones go
+                if len(tokens) >= MAX_PENDING_TOKENS:
+                    raise IdentityError('too-many-tokens', 'there are %d unused pairing tokens already; wait %d seconds until they expire'
+                                        % (len(tokens), int(PAIR_TTL)))
+                expires = now + min(float(ttl), PAIR_TTL)   # never rounded up: a token is never valid longer than `PAIR_TTL`
+                tokens.append(_Token(_digest(token), expires, server_id))
+                self._write_tokens(tokens)
+        except (LockTimeout, LockUnavailable) as error:
+            raise IdentityError('store-locked', 'the identity store %s cannot be locked (%s)' % (self.directory, error.message)) from None
+        except OSError as error:
+            raise IdentityError('store-write', 'the identity store %s cannot be written (%s)' % (self.directory, describe(error))) from None
+        return token, expires
+
+    def consume_pair_token(self, token, server_id):
+        """True when `token` is a pending token of the server `server_id` (it is used up now, exactly once: under the file lock). A token
+        of another server stays (not used up); an expired one is removed. False for anything wrong; raises `IdentityError` only when the
+        store cannot be locked or written (the token may then still be there)."""
+        if not isinstance(token, str) or not _SECRET_RE.fullmatch(token) or not isinstance(server_id, str):
+            return False
+        if self.problem() is not None:
+            return False
+        now = float(self.clock())
+        digest = _digest(token)
+        try:
+            with self.lock():
+                status, tokens, _problem = self._load_tokens()
+                if status != 'ok' or not tokens:
+                    return False
+                found = None
+                for item in tokens:   # every digest is compared (no early exit)
+                    if hmac.compare_digest(item.digest, digest) and found is None:
+                        found = item
+                if found is None or not hmac.compare_digest(found.server, server_id):
+                    return False
+                kept = [item for item in tokens if item is not found and now <= item.expires <= now + PAIR_TTL]
+                self._write_tokens(kept)
+                return now <= found.expires <= now + PAIR_TTL
+        except (LockTimeout, LockUnavailable) as error:
+            raise IdentityError('store-locked', 'the identity store %s cannot be locked (%s)' % (self.directory, error.message)) from None
+        except OSError as error:
+            raise IdentityError('store-write', 'the identity store %s cannot be written (%s)' % (self.directory, describe(error))) from None
+
+    def audit(self, event, **fields):
+        """One line of `audit.jsonl` in the identity directory (0600, under its own lock): the time, `event` and `fields`; never a token, a
+        credential or a digest. False when it cannot be written (the caller logs it; the event itself happened)."""
+        record = {'at': proto_engine.format_at(proto_engine.clock_ms(self.clock)), 'event': event}
+        record.update(fields)
+        try:
+            proto_engine.link_audit_append(self.directory, record, LOCK_TIMEOUT)
+        except (OSError, proto_engine.PrototypeServerError):
+            return False
+        return True
+
     def unpair(self):
         """Remove every pairing; returns how many were removed (an unreadable pairings file counts as one). Never follows a symlinked
         directory and never touches a directory of another user (`IdentityError`); a damaged file or one with wide permissions in our own
@@ -410,9 +557,14 @@ class IdentityStore(object):
             return self._remove_pairings()
 
     def _remove_pairings(self):
-        """Remove the pairings file (and leftover temporary files of interrupted writes); never raises an `OSError`."""
+        """Remove the pairings file, the pending pairing tokens (a token left would pair a browser again) and leftover temporary files of
+        interrupted writes; never raises an `OSError`."""
         status, entries, _problem = self._load()
         self._remove_leftovers()
+        try:
+            retry_transient(lambda: os.unlink(self.tokens_path))
+        except OSError:
+            pass   # missing, or it cannot be removed: a token expires within `PAIR_TTL` anyway
         try:
             info = os.lstat(self.path)
         except OSError:
@@ -432,20 +584,73 @@ class IdentityStore(object):
 
     def _remove_leftovers(self):
         """Remove `.pairings.json.<random>.tmp` files left by an interrupted write (best effort; a link is removed, never its target)."""
-        prefix = '.%s.' % PAIRINGS_FILE
+        prefixes = ('.%s.' % PAIRINGS_FILE, '.%s.' % TOKENS_FILE)
         try:
             names = os.listdir(self.directory)
         except OSError:
             return
         for name in names:
-            if name.startswith(prefix) and name.endswith('.tmp'):
+            if name.startswith(prefixes) and name.endswith('.tmp'):
                 try:
                     os.unlink(os.path.join(self.directory, name))
                 except OSError:
                     pass
 
 
-# -- the CLI: `skillsync identity show|unpair` (registered by `cli.py`) --
+class PairLimiter(object):
+    """The attempt limit of the pairing route of one status page: after `limit` wrong tokens within `window` seconds every pairing is
+    refused until the window of the first of them is over (also with the right token, which is then not used up). A pairing resets it."""
+
+    def __init__(self, limit=PAIR_MAX_FAILURES, window=PAIR_FAILURE_WINDOW, clock=None):
+        self.limit, self.window = int(limit), float(window)
+        self.clock = clock or time.monotonic
+        self._failures = []
+        self._noted = None        # when the last refusal of the locked state was audited
+        self._suppressed = 0      # refusals of the locked state not audited since
+        self._lock = threading.Lock()
+
+    def _recent(self, now):
+        self._failures = [moment for moment in self._failures if 0 <= now - moment < self.window]
+        return self._failures
+
+    def blocked(self):
+        with self._lock:
+            return len(self._recent(self.clock())) >= self.limit
+
+    def fail(self):
+        """Count a wrong token; True when this one reached the limit, None when the limit was reached already (not counted: a request that
+        passed `blocked` before others filled the window is refused like a later one)."""
+        with self._lock:
+            now = self.clock()
+            recent = self._recent(now)
+            if len(recent) >= self.limit:
+                return None
+            recent.append(now)
+            return len(recent) == self.limit
+
+    def note_blocked(self):
+        """A refusal while blocked: `(audit, suppressed)`. At most one audit line per `window` (a flood of refusals must not rotate the
+        lines of the pairings out of the audit); `suppressed` counts the refusals not audited since the last line."""
+        with self._lock:
+            now = self.clock()
+            if self._noted is not None and 0 <= now - self._noted < self.window:
+                self._suppressed += 1
+                return False, 0
+            suppressed, self._noted, self._suppressed = self._suppressed, now, 0
+            return True, suppressed
+
+    def reset(self):
+        with self._lock:
+            self._failures = []
+            self._noted, self._suppressed = None, 0
+
+
+def pair_url(port):
+    """The address `skillsync identity pair` prints (without the fragment): the identity name, never `localhost` or an IP."""
+    return 'http://%s:%d%s' % (proto_engine.IDENTITY_HOST, int(port), PAIR_PATH)
+
+
+# -- the CLI: `skillsync identity show|unpair|pair` (registered by `cli.py`) --
 
 def _iso(value):
     if value is None:
@@ -499,6 +704,99 @@ def unpair_report(store=None):
             'directory': directory}
 
 
+PROBE_TIMEOUT = 1.0
+# a connection to [::1] that fails with one of these finds nothing listening there (no IPv6, no listener): the browser then uses 127.0.0.1
+_NOTHING_THERE = frozenset(filter(None, (getattr(errno, name, None) for name in
+                                         ('ECONNREFUSED', 'EADDRNOTAVAIL', 'ENETUNREACH', 'EHOSTUNREACH', 'EAFNOSUPPORT', 'EPROTONOSUPPORT'))))
+
+
+def probe_identity_host(address, port, timeout=PROBE_TIMEOUT):
+    """What answers on `address:port` (a loopback literal) for `GET /healthz` with `Host: skillsync.localhost:<port>`: `('free', None)` when
+    nothing listens there, `('answer', serverId)` for a status page of this version that accepts the name, `('other', None)` for anything
+    else (another program, an earlier version that refuses the name, no answer in time). Never a name lookup: the system resolver of
+    macOS and Windows does not know the name."""
+    import http.client   # only this command needs it
+    connection = http.client.HTTPConnection(address, int(port), timeout=timeout)
+    try:
+        connection.putrequest('GET', '/healthz', skip_host=True, skip_accept_encoding=True)
+        connection.putheader('Host', '%s:%d' % (proto_engine.IDENTITY_HOST, int(port)))
+        connection.putheader('Connection', 'close')
+        connection.endheaders()
+        response = connection.getresponse()
+        raw = response.read(4096)
+        status = response.status
+    except ConnectionRefusedError:
+        return 'free', None
+    except OSError as error:
+        return ('free', None) if error.errno in _NOTHING_THERE else ('other', None)
+    except (http.client.HTTPException, ValueError):
+        return 'other', None
+    finally:
+        connection.close()
+    try:
+        data = json.loads(raw.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return 'other', None
+    server_id = data.get('serverId') if isinstance(data, dict) else None
+    if status != 200 or data.get('ok') is not True or not isinstance(server_id, str) or not _SERVER_RE.fullmatch(server_id):
+        return 'other', None
+    return 'answer', server_id
+
+
+def _pairable_servers(port=None):
+    """The running status pages of this version on this machine that carry the session routes (never a read socket, never an earlier
+    version), by port."""
+    from . import dashboard_token   # only this command needs it
+    found = dashboard_token._collect(lambda _name, record: record.get('schema') == dashboard_token.SCHEMA_TABS, port, None)
+    return sorted((item for item in found if not item['legacy'] and item['role'] in ('page', 'both', 'approve')
+                   and isinstance(item.get('serverId'), str) and _SERVER_RE.fullmatch(item['serverId'])),
+                  key=lambda item: item['port'])
+
+
+def pair_report(port=None, stdin=None, store=None, probe=None, servers=None):
+    """The report of `skillsync identity pair`: a one-time token for a running status page and the address that redeems it. BLOCKED
+    without a terminal, without a status page, when the page does not answer under `skillsync.localhost` on 127.0.0.1, or when
+    something else listens on [::1] at its port (a browser tries [::1] first and would hand the token to it)."""
+    stream = stdin if stdin is not None else sys.stdin
+    if not getattr(stream, 'isatty', lambda: False)():
+        return _blocked('no-terminal', 'pairing needs a terminal: run `skillsync identity pair` yourself in a terminal (an agent or a '
+                                       'script cannot pair a browser)')
+    if store is None:
+        store, blocked = _store_or_report()
+        if blocked is not None:
+            return blocked
+    directory = Path(store.directory).as_posix()
+    state = store.state()
+    if not state.usable:
+        return _blocked('store-' + state.status, store._unsafe_text(state.problem, damaged=state.status == 'damaged'), directory,
+                        state.status)
+    probe = probe or probe_identity_host
+    found = (servers or _pairable_servers)(port)
+    if not found:
+        where = ' on port %d' % port if port is not None else ''
+        return _blocked('no-dashboard', 'no status page of this version runs%s; start `skillsync dashboard serve <project>` first' % where,
+                        directory)
+    from .dashboard_ports import DEFAULT_READ_PORT
+    target = next((item for item in found if item['port'] == DEFAULT_READ_PORT), found[0])
+    number, server_id = target['port'], target['serverId']
+    kind, answered = probe('127.0.0.1', number)
+    if kind != 'answer' or answered != server_id:
+        return _blocked('name-refused', 'the status page on port %d does not answer under %s on 127.0.0.1 (a server of an earlier version, '
+                                        'or another program took the port): restart it with this version' % (number, proto_engine.IDENTITY_HOST),
+                        directory)
+    kind, answered = probe('::1', number)
+    if kind == 'other' or (kind == 'answer' and answered != server_id):
+        return _blocked('ipv6-taken', 'something else listens on [::1]:%d: a browser opens %s there first and would give it the token; stop '
+                                      'that program or serve the status page on another port' % (number, proto_engine.IDENTITY_HOST),
+                        directory)
+    try:
+        token, expires = store.issue_pair_token(server_id)
+    except IdentityError as error:
+        return _blocked(error.code, error.message, directory, 'unsafe' if error.code == 'store-unsafe' else 'unavailable')
+    return {'schema': SCHEMA, 'status': 'PASS', 'port': number, 'url': '%s#t=%s' % (pair_url(number), token), 'expires': _iso(expires),
+            'seconds': int(PAIR_TTL), 'directory': directory}
+
+
 def _text_language():
     """The language of the text output: the machine key, else English (the command runs outside any project)."""
     try:
@@ -512,6 +810,8 @@ def render(report, lang):
     if report['status'] == 'BLOCKED':
         return [i18n.t(lang, 'identity.blocked', reason=report['reason'])]
     lines = []
+    if 'url' in report:
+        return [i18n.t(lang, 'identity.pair.open', seconds=report['seconds']), '  ' + report['url'], i18n.t(lang, 'identity.pair.browsers')]
     if 'removed' in report:
         lines.append(i18n.t(lang, 'identity.unpair.removed', n=report['removed']) if report['removed']
                      else i18n.t(lang, 'identity.unpair.nothing'))
@@ -543,3 +843,7 @@ def cmd_show(args):
 
 def cmd_unpair(args):
     return _emit(unpair_report(), args.json)
+
+
+def cmd_pair(args):
+    return _emit(pair_report(port=getattr(args, 'port', None)), False)
