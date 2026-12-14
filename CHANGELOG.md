@@ -12,6 +12,17 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Fixed
+
+- **A layer lessons index with `entries:` is no longer read as empty without a word.** The lessons index of a layer
+  (`workflow/lessons/index.yaml`, `index.d/*.yaml`) lists its records under `lessons:`. Now `skillsync layers check` reports
+  `lessons-index-key` and ends with `FAIL`, `doctor` reports an error, `route` returns a text in `warnings`, and `link` warns and goes
+  on. A layer with the right key sees no change.
+
 ## [2.8.2] - 2026-12-13
 
 ### Breaking

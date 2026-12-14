@@ -407,6 +407,9 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   indeksu z kluczem wymaganym i znalezionym (`FAIL`, kod 1), a pliki tego katalogu nie dostają ostrzeżenia „without an entry in index.yaml”.
   `route` kończy się kodem 0, podaje tylko rekordy spod właściwego klucza i dodaje `warnings: [tekst]` (jeden tekst na taki indeks, ze ścieżką
   indeksu i oboma kluczami) oraz dopisek w `note`; bez problemu pola `warnings` nie ma.
+- Indeks lekcji warstwy (`workflow/lessons/index.yaml` i `index.d/*.yaml`) z `entries:`: `layers check` zgłasza `lessons-index-key` z warstwą
+  i ścieżką (`FAIL`, kod 1), `doctor` zgłasza `error`, `link`/`instructions` wypisują `[warn]` i działają dalej, a `route` dodaje `warnings`.
+  Rekordy spod `lessons:` są czytane jak zwykle.
 - `route` zwraca pole `ceremony {value, source: manifest|default|invalid[, error]}` (klucz manifestu `workflow.ceremony`: `full` | `demo`;
   brak klucza = `full`, `source: default`; `error` tylko przy `invalid`, wtedy `value: null`). `doctor` zgłasza błąd dla innej wartości.
 - `route`, rozmiary: każdy rekord domeny i lekcji ma `bytes` (długość treści po zamianie CRLF na LF; `null`, gdy pliku nie da się
