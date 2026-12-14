@@ -6,6 +6,7 @@ A real `skillsync dashboard serve` process and plain HTTP. A script on the proto
 (its `Origin`, `Sec-Fetch-Site: same-site`, the cookies of the same host); no browser runs here. Every refusal has its control."""
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -29,7 +30,7 @@ from serve_start import release, state_files, state_snapshot, own_state  # noqa:
 from tmp_paths import child, descend  # noqa: E402
 from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, CLI, COMMENTER, COMMENTER_PASSWORD, LAYER, PAGE_LAUNCHER, RUN_ID, Browser, Server,
-    UnifiedCase, free_port, http_request, lan_address, port_pool, self_reachable, start_server, write)
+    AddressLost, UnifiedCase, free_port, http_request, lan_address, on_lan, port_pool, settled, start_server, write)
 
 from skillsync_workflow import dashboard_http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
@@ -42,7 +43,8 @@ VIEWER = "viewer.example.test"
 MARK = "-".join(("znacznik", "tresci", "prototypu", "81"))
 OUTSIDE = "-".join(("kanarek", "spoza", "katalogu", "prototypow", "82"))
 HIDDEN = "-".join(("kanarek", "pliku", "ukrytego", "83"))
-LAN = lan_address()
+LAN = settled(lan_address)   # an address away for a moment at collection would turn the LAN tests into skips (CORE-FLAKE-LAN)
+LOSS_BIND_ERRNOS = frozenset({*((errno.EADDRNOTAVAIL,) if hasattr(errno, "EADDRNOTAVAIL") else ()), *((10049,) if os.name == "nt" else ())})   # 10049: WSAEADDRNOTAVAIL
 NO_LAN = "brak adresu spoza loopbacku, z którym ta maszyna połączy się sama"
 WORKER = {"Service-Worker": "script"}
 
@@ -56,12 +58,16 @@ def listening(port: int, address: str = "127.0.0.1") -> bool:
 
 
 def bindable(port: int, address: str = "127.0.0.1") -> bool:
+    """True when `port` on `address` can be bound now. An address that is not this machine's any more (`EADDRNOTAVAIL`) raises `AddressLost`:
+    it proves nothing about the socket (CORE-FLAKE-LAN)."""
     with socket.socket() as probe:
         if os.name != "nt":
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind((address, port))
-        except OSError:
+        except OSError as error:
+            if error.errno in LOSS_BIND_ERRNOS:
+                raise AddressLost(f"{address}:{port}: {error}") from error
             return False
     return True
 
@@ -273,7 +279,7 @@ class SocketTests(OriginsCase):
         # kontrakt U-3b (odwrócenie M2): anonim dostaje zredagowany widok silnika, więc origin prototypów słucha tam, gdzie strona
         server, page, found = self.start()
         self.assertTrue(listening(found))
-        if not LAN or not self_reachable(LAN):
+        if not LAN:   # whether the address is there now is `on_lan`'s question: a skip on one sample was a failure of check_skips (CORE-FLAKE-LAN)
             self.skipTest(NO_LAN)
         self.assertFalse(listening(found, LAN))
         server.stop()
@@ -283,20 +289,23 @@ class SocketTests(OriginsCase):
                              ("a --prototype-url of another host", ("--prototype-url", f"http://{PROTO}:{port + 2}")),
                              ("--single-origin", ("--single-origin",))):
             with self.subTest(label):
-                single = "--single-origin" in flags
-                server = self.serve(*(() if single else ("--prototype-port", str(port + 2))), *flags, address=LAN, port=port)
-                served = port if single else port + 2
-                try:
-                    self.assertTrue(listening(served, LAN))
-                    self.assertTrue(listening(served), "an address without a local sign-in: the loopback beside it (A2)")
-                    self.assertFalse(listening(served, "127.0.0.3"), "the bind of the page and the loopback, no wider")
-                    reply = http_request(LAN, served, "GET", "/demo/index.html")
-                    if "--prototype-url" in flags:   # asked by address, a document goes to the name of the flag
-                        self.assertEqual((reply.status, reply.header("Location")), (302, flags[1] + "/demo/index.html"), reply.text)
-                    else:
-                        self.assertEqual(reply.status, 200, reply.text)
-                finally:
-                    server.stop()
+                on_lan(self, LAN, lambda flags=flags: self.listens_on_lan(port, flags))   # an address that goes away: CORE-FLAKE-LAN
+
+    def listens_on_lan(self, port: int, flags: tuple) -> None:
+        single = "--single-origin" in flags
+        server = self.serve(*(() if single else ("--prototype-port", str(port + 2))), *flags, address=LAN, port=port)
+        served = port if single else port + 2
+        try:
+            self.assertTrue(listening(served, LAN))
+            self.assertTrue(listening(served), "an address without a local sign-in: the loopback beside it (A2)")
+            self.assertFalse(listening(served, "127.0.0.3"), "the bind of the page and the loopback, no wider")
+            reply = http_request(LAN, served, "GET", "/demo/index.html")
+            if "--prototype-url" in flags:   # asked by address, a document goes to the name of the flag
+                self.assertEqual((reply.status, reply.header("Location")), (302, flags[1] + "/demo/index.html"), reply.text)
+            else:
+                self.assertEqual(reply.status, 200, reply.text)
+        finally:
+            server.stop()
 
     def test_requests_of_the_prototype_origin_are_logged_only_with_verbose_and_never_the_code(self) -> None:
         for extra, logged in (((), False), (("--verbose",), True)):
@@ -470,20 +479,23 @@ class HostTests(OriginsCase):
         self.assert_refused(server.port, f"{address}:{server.port}", "/api/status")
 
     def test_local_only_covers_both_origins(self) -> None:
-        if not LAN or not self_reachable(LAN):
+        if not LAN:   # whether the address is there now is `on_lan`'s question: a skip on one sample was a failure of check_skips (CORE-FLAKE-LAN)
             self.skipTest(NO_LAN)
         port = page_port_with_free_neighbours()
         found = port + 2
         # kontrakt U-3b: gniazdo prototypów jest otwarte tam, gdzie strona, a --local-only odmawia na nim peerowi z sieci każdą metodą
-        server = self.serve("--local-only", "--prototype-port", str(found), address=LAN, port=port)
+        server = on_lan(self, LAN, lambda: self.serve("--local-only", "--prototype-port", str(found), address=LAN, port=port))
         for to, method, path in ((server.port, "GET", "/api/status"), (found, "GET", "/demo/index.html"), (found, "GET", "/_handoff/begin"),
                                  (found, "GET", "/_api/v1/prototypes/demo/operations"), (found, "POST", "/_api/v1/login"),
                                  (found, "PUT", "/demo/index.html"), (found, "OPTIONS", "/api/approve"), (found, "DELETE", "/"),
                                  (found, "PATCH", "/")):
             with self.subTest(port=to, method=method, path=path):
-                reply = http_request(LAN, to, method, path)
-                self.assertEqual((reply.status, reply.data.get("code")), (403, "local_only"), reply.text)
-                self.assertNotIn(MARK, reply.text)
+                on_lan(self, LAN, lambda to=to, method=method, path=path: self.refused_on_lan(to, method, path))
+
+    def refused_on_lan(self, to: int, method: str, path: str) -> None:
+        reply = http_request(LAN, to, method, path)
+        self.assertEqual((reply.status, reply.data.get("code")), (403, "local_only"), reply.text)
+        self.assertNotIn(MARK, reply.text)
 
     def test_every_method_on_the_prototype_origin_passes_the_host_list_first(self) -> None:
         server, page, found = self.start()

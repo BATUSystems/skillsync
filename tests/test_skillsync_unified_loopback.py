@@ -12,7 +12,6 @@ import json
 import re
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,8 +21,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, LAYER, PAGE_LAUNCHER, ROOT, SPEC2, Browser, UnifiedCase, http_request,
-    lan_address, port_pool, self_reachable, write)
+    lan_address, on_lan, port_pool, self_reachable, settled, write)
+from unified_helpers import network_snapshot as shared_snapshot, stable_addresses as shared_stable  # noqa: E402
 from layers_helpers import write_transitional_config  # noqa: E402
+from tmp_paths import child  # noqa: E402
 from test_skillsync_unified_origins import bindable, hold  # noqa: E402
 
 from skillsync_workflow import dashboard_ports  # noqa: E402
@@ -37,42 +38,14 @@ def addresses() -> list:
     return [item for item in found if item]
 
 
-SNAPSHOT_COMMANDS = (("ifconfig", "-a"), ("ip", "-o", "addr"), ("ipconfig",))   # the first the machine has
-SNAPSHOT_HIDDEN = re.compile(r"\b(ether|lladdr|hwaddr|link/ether|physical address)\b|fe80:", re.I)   # no hardware address, nor an IPv6 link-local one that encodes it, is needed to see an address go away
-
-
 def network_snapshot(limit: int = 3000) -> str:
-    """What this machine's network looked like when a test failed: `lan_address()`, whether the stand-in is reachable and the interface list
-    (no hardware addresses; the command is cut off after 5 s). A test that depends on a LAN address fails with it, so that the next failure
-    on a machine whose address comes and goes (a fresh CI VM) shows what the machine did."""
-    lines = [f"network at {time.strftime('%H:%M:%S')}: lan_address={lan_address()!r}, stand-in reachable={self_reachable(STAND_IN)}"]
-    for command in SNAPSHOT_COMMANDS:
-        try:
-            done = subprocess.run(list(command), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
-        except FileNotFoundError:
-            continue
-        except (OSError, subprocess.SubprocessError) as error:
-            lines.append(f"{' '.join(command)}: {type(error).__name__}")
-            break
-        lines.append(f"$ {' '.join(command)} (exit {done.returncode})")
-        lines.extend(line for line in done.stdout.splitlines() if not SNAPSHOT_HIDDEN.search(line))
-        break
-    return "\n".join(lines)[:limit]
+    """`unified_helpers.network_snapshot` with the stand-in: whether 127.0.0.2 is reachable belongs to what this module's tests depend on."""
+    return shared_snapshot(limit, notes=(f"stand-in reachable={self_reachable(STAND_IN)}",))
 
 
 def stable_addresses(wait: float = 5.0, pause: float = 0.3) -> list:
-    """`addresses()` for one test, taken once: the same non-empty answer twice, `pause` apart, within `wait` seconds. Only the precondition of
-    the environment is retried (an address that comes and goes on a CI VM); what the product does with the address is never."""
-    deadline = time.monotonic() + wait
-    found = addresses()
-    while True:
-        time.sleep(pause)
-        again = addresses()
-        if found and again == found:
-            return found
-        found = again
-        if time.monotonic() >= deadline:
-            return found
+    """`addresses()` for one test, taken once (`unified_helpers.stable_addresses`)."""
+    return shared_stable(lambda: addresses(), wait, pause)
 
 
 def free_on_both(address: str, offsets=(0,), skip=()) -> int:
@@ -120,8 +93,9 @@ class EnvironmentHelperTests(unittest.TestCase):
             self.assertEqual(stable_addresses(wait=0.3, pause=0.05), [])
 
 
-# One sample at collection: a machine without an address stays a skip (check_skips shows it); the tests take their addresses with `stable_addresses`.
-@unittest.skipUnless(addresses(), "no address of this machine besides 127.0.0.1 can be bound and reached (no LAN, no 127.0.0.2)")
+# Decided at collection with `settled`: an address away for a moment is waited for, a machine without one stays a skip (check_skips shows it);
+# the tests take their addresses with `stable_addresses`.
+@unittest.skipUnless(settled(addresses), "no address of this machine besides 127.0.0.1 can be bound and reached (no LAN, no 127.0.0.2)")
 class LanBindTests(UnifiedCase):
     ACCOUNTS = ((APPROVER, "approver", APPROVER_PASSWORD, APPROVER_ACCOUNT),)
 
@@ -154,50 +128,63 @@ class LanBindTests(UnifiedCase):
         for address in self.machine_addresses():
             for mode in MODES:
                 with self.subTest(address=address, mode=mode):
-                    server = self.start(address, mode)
-                    local = Browser(server.port)
-                    self.assertEqual(self.server_id("127.0.0.1", server.port), self.server_id(address, server.port))
-                    reply = local.login(APPROVER, APPROVER_PASSWORD)
-                    self.assertEqual(reply.status, 200, reply.text)
-                    remote = Browser(server.port, address=address)
-                    refused = remote.login(APPROVER, APPROVER_PASSWORD)
-                    self.assertEqual((refused.status, refused.data.get("error")), (403, "secure_connection_required"),
-                                     "control: no password over plain HTTP on the other address")
-                    seen = self.printed(server.log())
-                    self.assertIn(("127.0.0.1", server.port), seen, server.log())
-                    self.assertIn((address, server.port), seen, server.log())
-                    for host, port in set(seen):
-                        self.assertEqual(http_request(host, port, "GET", "/healthz").status in (200, 404), True, (host, port))
-                    server.stop()
-                    self.assertTrue(bindable(server.port) and bindable(server.port, address), "both sockets are closed")
+                    on_lan(self, address, lambda address=address, mode=mode: self.answers_on_both(address, mode),   # CORE-FLAKE-LAN
+                           snapshot=network_snapshot)
+
+    def answers_on_both(self, address: str, mode: str) -> None:
+        server = self.start(address, mode)
+        try:
+            local = Browser(server.port)
+            self.assertEqual(self.server_id("127.0.0.1", server.port), self.server_id(address, server.port))
+            reply = local.login(APPROVER, APPROVER_PASSWORD)
+            self.assertEqual(reply.status, 200, reply.text)
+            remote = Browser(server.port, address=address)
+            refused = remote.login(APPROVER, APPROVER_PASSWORD)
+            self.assertEqual((refused.status, refused.data.get("error")), (403, "secure_connection_required"),
+                             "control: no password over plain HTTP on the other address")
+            seen = self.printed(server.log())
+            self.assertIn(("127.0.0.1", server.port), seen, server.log())
+            self.assertIn((address, server.port), seen, server.log())
+            for host, port in set(seen):
+                self.assertEqual(http_request(host, port, "GET", "/healthz").status in (200, 404), True, (host, port))
+        finally:
+            server.stop()
+        self.assertTrue(bindable(server.port) and bindable(server.port, address), "both sockets are closed")
 
     def test_a_consent_the_prototype_origin_and_the_handover_work_on_the_loopback(self) -> None:
         address = self.machine_addresses()[0]
         for mode in MODES:
             with self.subTest(mode=mode):
-                self.project = self.tmp / f"proj-{mode}"   # a fresh project: `GO plan` waits for each mode
-                self.build_project(self.project, "direct")
-                self.install_accounts(self.project)
-                self.spec_waits_for_go_plan()
-                write(self.project / "docs" / "prototypes" / "demo" / "prototype.json", json.dumps({"slug": "demo", "title": "Demo"}))
-                write(self.project / "docs" / "prototypes" / "demo" / "index.html", '<html data-prototype-id="demo"></html>')
-                server = self.start(address, mode)
-                local = Browser(server.port)
-                self.assertEqual(local.login(APPROVER, APPROVER_PASSWORD).status, 200)
-                found = local.status()["prototype"]
-                self.assertTrue(found["url"].startswith("http://127.0.0.1:"), found)
-                proto_port = int(found["url"].rstrip("/").rsplit(":", 1)[1])
-                for host in ("127.0.0.1", address):
-                    self.assertEqual(http_request(host, proto_port, "GET", "/demo/index.html").status, 200, host)
-                begun = http_request("127.0.0.1", proto_port, "GET", "/_handoff/begin")
-                self.assertEqual(begun.status, 303, begun.text)
-                challenge = re.search(r"challenge=([0-9a-f]{64})", begun.header("Location")).group(1)
-                self.assertEqual(local.post("/_api/v1/handoff", {"challenge": challenge}).status, 200)
-                offer = local.offer("spec")
-                done = local.post("/api/approve", {"kind": "spec", "path": SPEC2, "sha": offer["sha"]})
-                self.assertEqual(done.status, 200, done.text)
-                server.stop()
-                self.assertTrue(bindable(proto_port) and bindable(proto_port, address), "both sockets of the prototypes are closed")
+                tries = iter(("", "-again"))
+                on_lan(self, address, lambda mode=mode, tries=tries: self.consent_on_loopback(address, mode, next(tries)),   # CORE-FLAKE-LAN
+                       snapshot=network_snapshot)
+
+    def consent_on_loopback(self, address: str, mode: str, suffix: str) -> None:
+        self.project = child(self.tmp, f"proj-{mode}{suffix}")   # a fresh project: `GO plan` waits for each mode (and for the one retry)
+        self.build_project(self.project, "direct")
+        self.install_accounts(self.project)
+        self.spec_waits_for_go_plan()
+        write(self.project / "docs" / "prototypes" / "demo" / "prototype.json", json.dumps({"slug": "demo", "title": "Demo"}))
+        write(self.project / "docs" / "prototypes" / "demo" / "index.html", '<html data-prototype-id="demo"></html>')
+        server = self.start(address, mode)
+        try:
+            local = Browser(server.port)
+            self.assertEqual(local.login(APPROVER, APPROVER_PASSWORD).status, 200)
+            found = local.status()["prototype"]
+            self.assertTrue(found["url"].startswith("http://127.0.0.1:"), found)
+            proto_port = int(found["url"].rstrip("/").rsplit(":", 1)[1])
+            for host in ("127.0.0.1", address):
+                self.assertEqual(http_request(host, proto_port, "GET", "/demo/index.html").status, 200, host)
+            begun = http_request("127.0.0.1", proto_port, "GET", "/_handoff/begin")
+            self.assertEqual(begun.status, 303, begun.text)
+            challenge = re.search(r"challenge=([0-9a-f]{64})", begun.header("Location")).group(1)
+            self.assertEqual(local.post("/_api/v1/handoff", {"challenge": challenge}).status, 200)
+            offer = local.offer("spec")
+            done = local.post("/api/approve", {"kind": "spec", "path": SPEC2, "sha": offer["sha"]})
+            self.assertEqual(done.status, 200, done.text)
+        finally:
+            server.stop()
+        self.assertTrue(bindable(proto_port) and bindable(proto_port, address), "both sockets of the prototypes are closed")
 
     def test_a_login_link_is_issued_and_followed_on_the_loopback(self) -> None:
         address = self.machine_addresses()[0]

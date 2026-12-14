@@ -31,6 +31,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   (`workflow/lessons/index.yaml`, `index.d/*.yaml`) lists its records under `lessons:`. Now `skillsync layers check` reports
   `lessons-index-key` and ends with `FAIL`, `doctor` reports an error, `route` returns a text in `warnings`, and `link` warns and goes
   on. A layer with the right key sees no change.
+- **The tests that serve on the LAN address of the machine no longer fail when that address goes away for a moment.** On the macOS
+  VMs of CI the address (192.168.64.x) sometimes leaves the interface during a test: `bind` answers `EADDRNOTAVAIL`, a connection to
+  the own address `ENETUNREACH`, and a closed socket looked like one still open. The LAN subtests of `test_skillsync_unified_origins`
+  (the prototype origin listening where the page listens, `--local-only`) and of `test_skillsync_unified_loopback.LanBindTests` (both
+  addresses, consent and handover) now confirm the address first and, only when a failure shows a lost address and the address is
+  really gone, wait for it and run that subtest once more; an address that does not come back, or a second failure, fails with the
+  interface list of the machine in the message. A failure while the address is there is never retried. When the modules are
+  collected, both wait up to 5 s for an address that is away for a moment instead of skipping their LAN tests (a skip outside the
+  baseline fails `check_skips`), and a test no longer skips on one sample of the address at its start; a machine without one still
+  skips. Tests and their helpers only (`tests/`); the product is unchanged.
 
 ### Changed
 
