@@ -346,6 +346,16 @@ class IdeContract(WorkflowFixture):
         self.assertEqual({key for key, value in specs.items() if value}, {'ok', 'ticks'})
         self.assertEqual((specs['ok'], specs['ticks']), ('docs/specs/x.md', 'docs/specs/x.md'))
 
+    def test_status_plan_spec_field_reads_only_the_header(self):
+        # the header is everything before the first `## ` heading: a `Spec:` line further down (a review summary) does not count
+        plans = {'summary': '# P\nStatus: draft\nSpec: docs/specs/x.md\n\n## Wynik\n\nSpec: 0 blocker, 3 major\n',
+                 'body': '# P\nStatus: draft\n\n## Cel\n\nSpec: docs/specs/x.md\n',
+                 'two': '# P\nStatus: draft\nSpec: docs/specs/x.md\nSpec: docs/specs/y.md\n\n## Cel\n'}
+        for name, text in plans.items():
+            self.plan(f'{name}.md', text)
+        specs = {Path(row['path']).stem: row['spec'] for row in self.status()['plans']}
+        self.assertEqual(specs, {'summary': 'docs/specs/x.md', 'body': None, 'two': None})
+
     @needs_mode_enforcement
     def test_status_unreadable_document_directory_is_a_finding_and_keeps_plans(self):
         for mode in (0o400, 0o300, 0):

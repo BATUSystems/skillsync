@@ -15,7 +15,8 @@ to pytanie do użytkownika ([ceremonia demo](ceremony-demo.md)).
 Przy `specs.tracked: false` plan jest lokalny (ignorowany przez git): jego trwałość daje migawka, a odbiór zamyka wpis zgody z `planState: done` (pole zgody, nie historia gita; [spec-store](spec-store.md)).
 
 Plan dużej zmiany ma w nagłówku linię `Spec: <docs/specs/RRRR-MM-DD-slug.md>` (jak `Przebieg:`, osobny wiersz, sama ścieżka),
-a od „GO plan” `Spec-sha: <git hash-object speca>` (plan-szkic, [plan-large](plan-large.md) §5). Plan przy specu nie powtarza jego treści:
+a od „GO plan” `Spec-sha: <git hash-object speca>` (plan-szkic, [plan-large](plan-large.md) §5). Liczy się tylko linia `Spec:` z nagłówka (przed pierwszym `## `): `status`, `readiness`
+i `spec snapshot` pomijają linie `Spec:` niżej, np. podsumowanie review w „Wyniku”. Plan przy specu nie powtarza jego treści:
 ma dosłowne nagłówki `Cel` (z odnośnikiem do speca), `Kryteria akceptacji (mapowanie)` (tabela kryterium speca → kroki → dowód; kryteria
 i mapa wymagań FRD są w specu), `TESTY` (komendy), `Dokumentacja i wiedza` oraz kroki, zasoby, wersję, Wynik (nad Progress) i Progress. Przy FRD plan
 zapisuje sha pliku FRD i założenia z `LUKI` ([frd-intake](frd-intake.md)). Statusy, sha i wznowienie speca: [spec](spec.md).

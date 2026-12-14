@@ -148,9 +148,19 @@ def is_spec_path(name):
     return _doc_shape(name, 'specs')
 
 
+_SECTION_HEADING = re.compile(r'^##[ \t]', re.MULTILINE)
+
+
+def plan_header(text):
+    """The header of a plan: the text before its first `## ` heading, the whole text when it has none. Only the header binds the
+    spec, so a `Spec:` line further down (a review summary in the result) is not a second `Spec:` line."""
+    match = _SECTION_HEADING.search(text)
+    return text[:match.start()] if match else text
+
+
 def _plan_spec(text):
-    """Path from the plan's only `Spec:` line when it has the spec shape, otherwise None."""
-    lines = SPEC_LINE.findall(text)
+    """Path from the only `Spec:` line of the plan header when it has the spec shape, otherwise None."""
+    lines = SPEC_LINE.findall(plan_header(text))
     match = SPEC_FULL.match('Spec:' + lines[0]) if len(lines) == 1 else None
     return match.group(1) if match and is_spec_path(match.group(1)) else None
 

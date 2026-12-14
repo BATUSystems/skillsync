@@ -40,7 +40,7 @@ from . import knowledge_checks
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
-from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
+from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, plan_header, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
 
 def plan_validation(root, manifest, library, profile='quick', files=None, check_ids=None):
@@ -1695,8 +1695,8 @@ def plan_format_findings(root, lang='en'):
 
 
 def _read_spec(root, plan_text):
-    """Read the spec bound by the plan's `Spec:` line. Returns (relative posix path or None, text, reasons)."""
-    lines = SPEC_LINE.findall(plan_text)
+    """Read the spec bound by the `Spec:` line of the plan header. Returns (relative posix path or None, text, reasons)."""
+    lines = SPEC_LINE.findall(plan_header(plan_text))
     if not lines:
         return None, '', []
     if len(lines) > 1:
