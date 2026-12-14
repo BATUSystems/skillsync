@@ -38,7 +38,7 @@ from skillsync_workflow import dashboard_ports as ports  # noqa: E402
 from skillsync_workflow import dashboard_token  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 from layers_helpers import guard_real_state  # noqa: E402
-from unified_helpers import on_lan, settled  # noqa: E402
+from unified_helpers import assert_refused, on_lan, settled  # noqa: E402
 from tests.test_skillsync_dashboard_approve_token import home_env  # noqa: E402
 from tests.test_skillsync_dashboard_server import (ASSETS, CLI, DESCRIPTIONS, PLAN, TEST_TOKEN, ProjectCase, SessionKit, free_port,  # noqa: E402
                                                    install_fake_cli, make_project, spy_core)
@@ -1151,8 +1151,7 @@ class Process(unittest.TestCase):
         if address is None:
             self.skipTest("no non-loopback address on this machine; deliberately not in skip-baseline, so on CI runners (which have one) a skip is an error")
         on_lan(self, address, lambda: socket.create_connection((address, read_port), timeout=2).close())   # the default of the read socket: every interface
-        with self.assertRaises(OSError):   # the consent socket: this machine only
-            socket.create_connection((address, approve_port), timeout=2).close()
+        on_lan(self, address, lambda: assert_refused(self, address, approve_port))   # the consent socket: this machine only (a lost address is no refusal)
         _lines, finish = self.console_until(proc, f"WARNING: read port {read_port}")
         err = finish()
         self.assertIn(f"WARNING: read port {read_port} listens on 0.0.0.0", err)
@@ -1250,8 +1249,7 @@ class Process(unittest.TestCase):
         self.serve("--read-port", str(read_port), "--approve-port", str(approve_port), "--approve-bind", "127.0.0.1")
         self.wait_up(read_port, approve_port)
         on_lan(self, address, lambda: socket.create_connection((address, read_port), timeout=2).close())
-        with self.assertRaises(OSError):
-            socket.create_connection((address, approve_port), timeout=2).close()
+        on_lan(self, address, lambda: assert_refused(self, address, approve_port))   # a lost address is no refusal (CORE-FLAKE-LAN-2)
 
     def test_a_busy_second_port_leaves_nothing_behind(self) -> None:
         read_port, approve_port = two_ports()

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import unified_helpers  # noqa: E402
-from unified_helpers import AddressLost, address_loss_sign, network_snapshot, on_lan, settled, stable_addresses  # noqa: E402
+from unified_helpers import AddressLost, address_loss_sign, assert_refused, network_snapshot, on_lan, settled, stable_addresses  # noqa: E402
 from test_skillsync_unified_origins import bindable  # noqa: E402
 
 ADDRESS = "192.0.2.7"
@@ -227,6 +227,50 @@ class SettledTests(unittest.TestCase):
                 self.assertEqual(len(calls), 5)   # at 0, 0.3, 0.6, 0.9 and the last one past the wait, at 1.2
 
 
+
+class AssertRefusedTests(unittest.TestCase):
+    """A negative check on the LAN address (a socket that listens on this machine only): a refusal passes, a lost address is not a refusal
+    (CORE-FLAKE-LAN-2: `assertRaises(OSError)` turned a lost address green)."""
+
+    def connecting(self, outcome, present=True):
+        connect = mock.patch.object(unified_helpers.socket, "create_connection", side_effect=outcome if isinstance(outcome, BaseException) else None,
+                                    return_value=mock.MagicMock())
+        return connect, (lambda address: present)
+
+    def check(self, outcome, present=True):
+        connect, there = self.connecting(outcome, present)
+        with connect:
+            return assert_refused(self, ADDRESS, 5151, present=there)
+
+    def test_a_refusal_passes(self) -> None:
+        for refusal in (ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"), socket.timeout("timed out")):
+            with self.subTest(refusal=refusal):
+                self.assertIsNone(self.check(refusal))
+
+    def test_a_lost_address_is_no_refusal(self) -> None:
+        for error, present in ((OSError(errno.ENETUNREACH, "Network is unreachable"), True),
+                               (ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"), False)):
+            with self.subTest(error=error, present=present), self.assertRaises(AddressLost) as caught:
+                self.check(error, present)
+            self.assertIn(f"{ADDRESS}:5151", str(caught.exception))
+
+    def test_a_connection_taken_fails_and_is_no_lost_address(self) -> None:
+        with self.assertRaises(AssertionError) as caught:
+            self.check(None)
+        self.assertNotIsInstance(caught.exception, AddressLost)
+        self.assertIn("took a connection", str(caught.exception))
+
+    def test_on_lan_waits_for_a_lost_address_and_checks_again(self) -> None:
+        network = Network(back_after=1)
+        outcomes = iter((OSError(errno.ENETUNREACH, "Network is unreachable"), ConnectionRefusedError(errno.ECONNREFUSED, "refused")))
+
+        def body():
+            network.up = False if network.down_polls == 0 else network.up
+            with mock.patch.object(unified_helpers.socket, "create_connection", side_effect=next(outcomes)):
+                return assert_refused(self, ADDRESS, 5151, present=network.present)
+        self.assertIsNone(on_lan(self, ADDRESS, body, wait=1.0, pause=0.0, present=network.present, snapshot=lambda: "SNAPSHOT"))
+
+
 # The modules whose tests serve on the LAN address (CORE-FLAKE-LAN, CORE-FLAKE-LAN-2): none of them decides to skip on one sample of the address.
 # Found by what they import, so a new one is guarded without a list to keep; these five are known and must be found.
 KNOWN_LAN_MODULES = frozenset({"test_skillsync_unified_origins", "test_skillsync_unified_loopback", "test_skillsync_unified_network",
@@ -275,6 +319,43 @@ def lan_modules(directory: Path) -> set:
     return found
 
 
+def string_constants(tree) -> dict:
+    return {target.id: node.value.value for node in tree.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str) for target in node.targets if isinstance(target, ast.Name)}
+
+
+def calls_settled(node) -> bool:
+    return any(isinstance(found, ast.Call) and called_name(found) == "settled" for found in ast.walk(node))
+
+
+def unguarded_lan_checks(source: str) -> list:
+    """Two forms a module can take without a LAN helper at all (CORE-FLAKE-LAN-2):
+    - a skip whose reason names a missing non-loopback address, in a function (and module) that never waits with `settled`;
+    - `assertRaises(OSError)` around a connection to an address other than 127.0.0.1/localhost: a lost address passes it green."""
+    tree, found = ast.parse(source), []
+    constants, module_settles = string_constants(tree), any(calls_settled(node) for node in tree.body if not isinstance(node, (ast.FunctionDef, ast.ClassDef)))
+
+    def reason(call: ast.Call) -> str:
+        texts = [argument.value if isinstance(argument, ast.Constant) and isinstance(argument.value, str) else constants.get(getattr(argument, "id", None), "")
+                 for argument in (*call.args, *(keyword.value for keyword in call.keywords))]
+        return " ".join(text for text in texts if isinstance(text, str))
+
+    for function in (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)):
+        for call in (node for node in ast.walk(function) if isinstance(node, ast.Call) and called_name(node) in ("skipTest", "SkipTest")):
+            if "loopback" in reason(call).lower() and not calls_settled(function) and not module_settles:
+                found.append(f"{call.lineno}: a skip for a missing LAN address without settled")
+        for block in (node for node in ast.walk(function) if isinstance(node, ast.With)):
+            if not any(isinstance(item.context_expr, ast.Call) and called_name(item.context_expr) == "assertRaises"
+                       and any(getattr(argument, "id", None) == "OSError" for argument in item.context_expr.args) for item in block.items):
+                continue
+            for connect in (node for statement in block.body for node in ast.walk(statement) if isinstance(node, ast.Call) and called_name(node) == "create_connection"):
+                target = connect.args[0] if connect.args else None
+                host = target.elts[0] if isinstance(target, ast.Tuple) and target.elts else None
+                if not (isinstance(host, ast.Constant) and host.value in ("127.0.0.1", "localhost")):
+                    found.append(f"{connect.lineno}: assertRaises(OSError) on a connection that a lost address passes")
+    return found
+
+
 def one_sample_decisions(source: str) -> list:
     """Where a test module decides to skip on one sample of the address:
     - `lan_address()` assigned at module level, in a class body or in `setUpClass`/`setUpModule`;
@@ -312,6 +393,31 @@ class OneSampleGuardTests(unittest.TestCase):
         for name in sorted(modules):
             with self.subTest(module=name):
                 self.assertEqual(one_sample_decisions((directory / f"{name}.py").read_text(encoding="utf-8")), [])
+
+    def test_no_test_module_checks_the_lan_without_a_helper(self) -> None:
+        directory = Path(__file__).resolve().parent
+        for path in sorted(directory.glob("test_skillsync_*.py")):
+            text = path.read_text(encoding="utf-8")
+            if path.stem == Path(__file__).stem or ("loopback" not in text and "assertRaises(OSError)" not in text):
+                continue
+            with self.subTest(module=path.stem):
+                self.assertEqual(unguarded_lan_checks(text), [])
+
+    def test_the_guard_sees_a_lan_check_without_a_helper(self) -> None:
+        cases = {
+            "def t(self):\n    if not probe:\n        self.skipTest('no non-loopback address on this machine')\n": 1,
+            "NO = 'brak adresu spoza loopbacku'\ndef t(self):\n    if not probe:\n        self.skipTest(NO)\n": 1,
+            "def t(self):\n    with self.assertRaises(OSError):\n        socket.create_connection((probe, port), timeout=1).close()\n": 1,
+        }
+        for source, count in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(len(unguarded_lan_checks(source)), count, unguarded_lan_checks(source))
+        for source in ("def t(self):\n    address = settled(lan_address)\n    if not address:\n        self.skipTest('no non-loopback address')\n",
+                       "LAN = settled(lan_address)\ndef t(self):\n    if not LAN:\n        self.skipTest('no non-loopback address')\n",
+                       "def t(self):\n    with self.assertRaises(OSError):\n        socket.create_connection(('127.0.0.1', port)).close()\n",
+                       "def t(self):\n    with self.assertRaises(OSError):\n        os.replace(a, b)\n"):
+            with self.subTest(source=source):
+                self.assertEqual(unguarded_lan_checks(source), [])
 
     def test_the_guard_sees_every_form_of_one_sample(self) -> None:
         cases = {

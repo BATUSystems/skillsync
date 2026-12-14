@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from skillsync_workflow import dashboard_http as srv  # noqa: E402
+from unified_helpers import assert_refused, lan_address, on_lan, settled  # noqa: E402
 from tests.test_skillsync_dashboard_server import (ASSETS, CLI, DESCRIPTIONS, TEST_TOKEN, ProjectCase, SessionKit, free_port,  # noqa: E402
                                                    raw_post)
 
@@ -135,14 +136,8 @@ class SinglePortListensOnLoopbackOnly(ProjectCase):
     address of this machine is refused."""
 
     def test_default_bind_is_loopback(self) -> None:
-        probe = None
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-                udp.connect(("192.0.2.1", 9))
-                probe = udp.getsockname()[0]
-        except OSError:
-            pass
-        if not probe or probe.startswith("127."):
+        probe = settled(lan_address)   # an address away for a moment is waited for, not a skip (CORE-FLAKE-LAN-2)
+        if not probe:
             self.skipTest("no non-loopback address on this machine")
         manifest = self.root / srv.MANIFEST
         manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -163,8 +158,7 @@ class SinglePortListensOnLoopbackOnly(ProjectCase):
                 except OSError:
                     time.sleep(0.2)
             self.assertTrue(up, "the server did not start")
-            with self.assertRaises(OSError):
-                socket.create_connection((probe, port), timeout=1).close()
+            on_lan(self, probe, lambda: assert_refused(self, probe, port, timeout=1))   # a lost address is no refusal (CORE-FLAKE-LAN-2)
         finally:
             proc.terminate()
             try:
