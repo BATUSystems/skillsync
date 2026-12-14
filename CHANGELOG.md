@@ -12,6 +12,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Changed
+
+- **Tests only: the timing test of the dashboard renderer is much shorter in a long test run.** What exists before the measurements is
+  collected once and frozen (`gc.freeze`), so the collection before each measurement no longer walks the whole heap of the test
+  process. The limits and the product code are unchanged.
+
 ## [2.8.2] - 2026-12-13
 
 ### Breaking

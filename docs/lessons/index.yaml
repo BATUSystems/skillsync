@@ -496,3 +496,7 @@ lessons:
     title: "Przebudowę strony liczy się rysowaniami i tożsamością węzłów, nie liczbą wpisów MutationObserver"
     tags: [skillsync, dashboard, renderer, testing, performance, accessibility]
     paths: ['library/skills/dashboard/assets/dashboard-render.js', 'tests/test_skillsync_dashboard_skip_unchanged.py']
+  - path: pomiar-czasu-w-dlugim-procesie-testow-liczy-cudze-smieci.md
+    title: "Pomiar czasu w długim procesie testów liczy cudze śmieci, a gc.collect przed każdym pomiarem płaci za całą stertę"
+    tags: [skillsync, python, testing, performance, gc]
+    paths: ['tests/test_skillsync_unified_render_guard.py']
