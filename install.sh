@@ -29,7 +29,7 @@
 
 set -eu
 
-SKILLSYNC_DEFAULT_TAG="v2.8.2"
+SKILLSYNC_DEFAULT_TAG="v2.9.0"
 UV_INSTALLER_URL="https://astral.sh/uv/install.sh"
 
 say() { printf '%s\n' "install.sh: $*"; }

@@ -4,10 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-14
+
+### Breaking
+
+- None.
+
 ### Changed
 
 - **The `bugfix` skill says what to do with a plan outside a project that has a manifest:** report the refusal of `plan check` and `plan approve`
   and ask, instead of changing the status by hand.
+- **Version 2.9.0 of the layer.** `core_min` stays 2.8.1. The other fixes of this release are in the generator (see the main changelog).
 
 ## [2.8.2] - 2026-12-13
 

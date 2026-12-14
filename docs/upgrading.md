@@ -32,6 +32,20 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.8.2 → 2.9.0
+
+Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe: indeks lekcji warstwy z kluczem `entries:` zamiast `lessons:` nie jest już po cichu
+czytany jako pusty — `skillsync layers check` zgłasza `lessons-index-key` i kończy się `FAIL`, `doctor` zgłasza błąd, `route` zwraca
+ostrzeżenie w `warnings`, a `link` ostrzega i działa dalej; warstwa z poprawnym kluczem nie widzi zmiany. Poprawione: `dashboard serve`
+oddaje po zakończeniu obsługę sygnałów zatrzymania; na Windows kolejne komendy (m.in. `readiness`, zapisy plików prototypu, magazyn
+`feedback`, `prototype question migrate`, pliki warstwy z `push`) ponawiają chwilową odmowę podmiany pliku czytanego przez działający
+serwer. Zmiany tylko w testach: diagnostyka testu logowania `ui-verify a11y`, krótszy test czasu renderera, odporność testów LAN na
+znikający adres. Skill `bugfix` mówi, co zrobić z planem poza projektem z manifestem. Warstwy `core` i `core-en` mają nadal `core_min: 2.8.1`.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.9.0` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.9.0`.
+2. Sprawdź warstwy: `skillsync layers check` — `lessons-index-key` oznacza indeks lekcji z kluczem `entries:`; zmień go na `lessons:`.
+3. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
+
 ## Przejście 2.8.1 → 2.8.2
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: na Windows zapis statusu planu lub specu (przyciski Historii i GO na Kokpicie,

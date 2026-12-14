@@ -12,6 +12,8 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-14
+
 ### Breaking
 
 - None.
