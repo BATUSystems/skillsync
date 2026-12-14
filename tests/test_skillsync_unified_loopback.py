@@ -127,24 +127,27 @@ class LanBindTests(UnifiedCase):
         for address in self.machine_addresses():
             for mode in MODES:
                 with self.subTest(address=address, mode=mode):
-                    on_lan(self, address, lambda address=address, mode=mode: self.answers_on_both(address, mode))   # CORE-FLAKE-LAN
+                    on_lan(self, address, lambda address=address, mode=mode: self.answers_on_both(address, mode),   # CORE-FLAKE-LAN
+                           snapshot=network_snapshot)
 
     def answers_on_both(self, address: str, mode: str) -> None:
         server = self.start(address, mode)
-        local = Browser(server.port)
-        self.assertEqual(self.server_id("127.0.0.1", server.port), self.server_id(address, server.port))
-        reply = local.login(APPROVER, APPROVER_PASSWORD)
-        self.assertEqual(reply.status, 200, reply.text)
-        remote = Browser(server.port, address=address)
-        refused = remote.login(APPROVER, APPROVER_PASSWORD)
-        self.assertEqual((refused.status, refused.data.get("error")), (403, "secure_connection_required"),
-                         "control: no password over plain HTTP on the other address")
-        seen = self.printed(server.log())
-        self.assertIn(("127.0.0.1", server.port), seen, server.log())
-        self.assertIn((address, server.port), seen, server.log())
-        for host, port in set(seen):
-            self.assertEqual(http_request(host, port, "GET", "/healthz").status in (200, 404), True, (host, port))
-        server.stop()
+        try:
+            local = Browser(server.port)
+            self.assertEqual(self.server_id("127.0.0.1", server.port), self.server_id(address, server.port))
+            reply = local.login(APPROVER, APPROVER_PASSWORD)
+            self.assertEqual(reply.status, 200, reply.text)
+            remote = Browser(server.port, address=address)
+            refused = remote.login(APPROVER, APPROVER_PASSWORD)
+            self.assertEqual((refused.status, refused.data.get("error")), (403, "secure_connection_required"),
+                             "control: no password over plain HTTP on the other address")
+            seen = self.printed(server.log())
+            self.assertIn(("127.0.0.1", server.port), seen, server.log())
+            self.assertIn((address, server.port), seen, server.log())
+            for host, port in set(seen):
+                self.assertEqual(http_request(host, port, "GET", "/healthz").status in (200, 404), True, (host, port))
+        finally:
+            server.stop()
         self.assertTrue(bindable(server.port) and bindable(server.port, address), "both sockets are closed")
 
     def test_a_consent_the_prototype_origin_and_the_handover_work_on_the_loopback(self) -> None:
@@ -152,7 +155,8 @@ class LanBindTests(UnifiedCase):
         for mode in MODES:
             with self.subTest(mode=mode):
                 tries = iter(("", "-again"))
-                on_lan(self, address, lambda mode=mode, tries=tries: self.consent_on_loopback(address, mode, next(tries)))   # CORE-FLAKE-LAN
+                on_lan(self, address, lambda mode=mode, tries=tries: self.consent_on_loopback(address, mode, next(tries)),   # CORE-FLAKE-LAN
+                       snapshot=network_snapshot)
 
     def consent_on_loopback(self, address: str, mode: str, suffix: str) -> None:
         self.project = child(self.tmp, f"proj-{mode}{suffix}")   # a fresh project: `GO plan` waits for each mode (and for the one retry)
@@ -162,21 +166,23 @@ class LanBindTests(UnifiedCase):
         write(self.project / "docs" / "prototypes" / "demo" / "prototype.json", json.dumps({"slug": "demo", "title": "Demo"}))
         write(self.project / "docs" / "prototypes" / "demo" / "index.html", '<html data-prototype-id="demo"></html>')
         server = self.start(address, mode)
-        local = Browser(server.port)
-        self.assertEqual(local.login(APPROVER, APPROVER_PASSWORD).status, 200)
-        found = local.status()["prototype"]
-        self.assertTrue(found["url"].startswith("http://127.0.0.1:"), found)
-        proto_port = int(found["url"].rstrip("/").rsplit(":", 1)[1])
-        for host in ("127.0.0.1", address):
-            self.assertEqual(http_request(host, proto_port, "GET", "/demo/index.html").status, 200, host)
-        begun = http_request("127.0.0.1", proto_port, "GET", "/_handoff/begin")
-        self.assertEqual(begun.status, 303, begun.text)
-        challenge = re.search(r"challenge=([0-9a-f]{64})", begun.header("Location")).group(1)
-        self.assertEqual(local.post("/_api/v1/handoff", {"challenge": challenge}).status, 200)
-        offer = local.offer("spec")
-        done = local.post("/api/approve", {"kind": "spec", "path": SPEC2, "sha": offer["sha"]})
-        self.assertEqual(done.status, 200, done.text)
-        server.stop()
+        try:
+            local = Browser(server.port)
+            self.assertEqual(local.login(APPROVER, APPROVER_PASSWORD).status, 200)
+            found = local.status()["prototype"]
+            self.assertTrue(found["url"].startswith("http://127.0.0.1:"), found)
+            proto_port = int(found["url"].rstrip("/").rsplit(":", 1)[1])
+            for host in ("127.0.0.1", address):
+                self.assertEqual(http_request(host, proto_port, "GET", "/demo/index.html").status, 200, host)
+            begun = http_request("127.0.0.1", proto_port, "GET", "/_handoff/begin")
+            self.assertEqual(begun.status, 303, begun.text)
+            challenge = re.search(r"challenge=([0-9a-f]{64})", begun.header("Location")).group(1)
+            self.assertEqual(local.post("/_api/v1/handoff", {"challenge": challenge}).status, 200)
+            offer = local.offer("spec")
+            done = local.post("/api/approve", {"kind": "spec", "path": SPEC2, "sha": offer["sha"]})
+            self.assertEqual(done.status, 200, done.text)
+        finally:
+            server.stop()
         self.assertTrue(bindable(proto_port) and bindable(proto_port, address), "both sockets of the prototypes are closed")
 
     def test_a_login_link_is_issued_and_followed_on_the_loopback(self) -> None:

@@ -44,7 +44,7 @@ MARK = "-".join(("znacznik", "tresci", "prototypu", "81"))
 OUTSIDE = "-".join(("kanarek", "spoza", "katalogu", "prototypow", "82"))
 HIDDEN = "-".join(("kanarek", "pliku", "ukrytego", "83"))
 LAN = lan_address()
-LOSS_BIND_ERRNOS = frozenset(code for code in (getattr(errno, "EADDRNOTAVAIL", None),) if code is not None)   # Windows: WSAEADDRNOTAVAIL
+LOSS_BIND_ERRNOS = frozenset({*((errno.EADDRNOTAVAIL,) if hasattr(errno, "EADDRNOTAVAIL") else ()), *((10049,) if os.name == "nt" else ())})   # 10049: WSAEADDRNOTAVAIL
 NO_LAN = "brak adresu spoza loopbacku, z którym ta maszyna połączy się sama"
 WORKER = {"Service-Worker": "script"}
 

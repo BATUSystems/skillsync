@@ -61,13 +61,15 @@ def run(case: unittest.TestCase, net: Network, body: Body, wait: float = 0.3):
 class LossSignTests(unittest.TestCase):
     def test_the_signs_of_a_lost_address(self) -> None:
         for error in (AssertionError(NOT_STARTED), OSError(errno.ENETUNREACH, "Network is unreachable"),
-                      OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"), AssertionError("False is not true : both sockets are closed"),
-                      RuntimeError("no port of the test pool is free on both addresses"), AddressLost(f"{ADDRESS}:5151")):
+                      OSError(errno.EHOSTUNREACH, "No route to host"), OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"),
+                      AddressLost(f"{ADDRESS}:5151")):
             self.assertTrue(address_loss_sign(error), error)
 
     def test_other_failures_are_no_sign(self) -> None:
+        # a socket still bound (EADDRINUSE) or a pool without a free port is not a lost address: `bindable` raises `AddressLost` for that
         for error in (AssertionError("500 != 200"), OSError(errno.ECONNREFUSED, "Connection refused"), ValueError("bad"),
-                      unittest.SkipTest("no LAN")):
+                      unittest.SkipTest("no LAN"), AssertionError("False is not true : both sockets are closed"),
+                      RuntimeError("no port of the test pool is free on both addresses")):
             self.assertFalse(address_loss_sign(error), error)
 
 
@@ -113,7 +115,7 @@ class OnLanTests(unittest.TestCase):
 
     def test_at_most_one_retry_and_the_second_failure_names_both(self) -> None:
         net = Network(back_after=1)
-        body = Body(net, [AssertionError(NOT_STARTED), AssertionError("both sockets are closed"), "never"])
+        body = Body(net, [AssertionError(NOT_STARTED), AssertionError("both sockets are closed"), "never"])   # the second: any failure
         with self.assertRaises(AssertionError) as caught:
             run(self, net, body)
         text = str(caught.exception)

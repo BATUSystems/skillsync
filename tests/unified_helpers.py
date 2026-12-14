@@ -177,10 +177,11 @@ class AddressLost(AssertionError):
 
 
 # What a subtest on a LAN address shows when the address went away under it (CORE-FLAKE-LAN; seen on the macOS VMs of CI): the server refuses
-# the bind (`EADDRNOTAVAIL`), a connection to the own address has no route (`ENETUNREACH`), a closed socket or a free port cannot be proven.
-LOSS_ERRNOS = frozenset(code for code in (getattr(errno, "EADDRNOTAVAIL", None), getattr(errno, "ENETUNREACH", None)) if code is not None)
-LOSS_SIGNS = ("EADDRNOTAVAIL", "Cannot assign requested address", "Network is unreachable", "sockets are closed",
-              "sockets of the prototypes are closed", "no port of the test pool is free on both addresses")
+# the bind (`EADDRNOTAVAIL`), a connection to the own address has no route (`ENETUNREACH`, `EHOSTUNREACH`); `bindable` raises `AddressLost`.
+# Windows: `errno` holds the WSA codes under these names (10049, 10051, 10065), the literals cover an interpreter that would not.
+LOSS_ERRNOS = frozenset({*(getattr(errno, name) for name in ("EADDRNOTAVAIL", "ENETUNREACH", "EHOSTUNREACH") if hasattr(errno, name)),
+                         *((10049, 10051, 10065) if os.name == "nt" else ())})
+LOSS_SIGNS = ("EADDRNOTAVAIL", "Cannot assign requested address", "Network is unreachable", "No route to host")
 
 
 def address_loss_sign(error: BaseException) -> bool:

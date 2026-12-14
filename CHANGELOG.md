@@ -16,8 +16,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - **The tests that serve on the LAN address of the machine no longer fail when that address goes away for a moment.** On the macOS
   VMs of CI the address (192.168.64.x) sometimes leaves the interface during a test: `bind` answers `EADDRNOTAVAIL`, a connection to
-  the own address `ENETUNREACH`, and a closed socket looked like one still open. The subtests of `test_skillsync_unified_origins` and
-  `test_skillsync_unified_loopback` now confirm the address first and, only when a failure shows a lost address and the address is
+  the own address `ENETUNREACH`, and a closed socket looked like one still open. The LAN subtests of `test_skillsync_unified_origins`
+  (the prototype origin listening where the page listens, `--local-only`) and of `test_skillsync_unified_loopback.LanBindTests` (both
+  addresses, consent and handover) now confirm the address first and, only when a failure shows a lost address and the address is
   really gone, wait for it and run that subtest once more; an address that does not come back, or a second failure, fails with the
   interface list of the machine in the message. A failure while the address is there is never retried. Test helpers only
   (`tests/unified_helpers.py`); the product is unchanged.
