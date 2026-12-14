@@ -12,6 +12,41 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Changed
+
+- **Only the `Spec:` line of the plan header binds the spec** (`status`, `readiness`, `spec snapshot`). The header is everything before the
+  first `## ` heading. A line further down that starts with `Spec:` (such as a review summary "Spec: 0 blocker, 3 major" in the result) no
+  longer counts as a second `Spec:` line: before, such a plan lost its spec in `status`, `readiness` refused it, and `spec snapshot` after
+  `checkpoint --final` saved the plan alone ("plan has no valid Spec: line"). Two `Spec:` lines in the header are still refused. Side
+  effect: a plan whose only `Spec:` line is below the header (against the plan format, which puts it in the header) no longer binds a spec;
+  move the line into the header.
+
+### Added
+
+- **`doctor`: a repeated entry identifier in a `journal: true` record** (`duplicate_id` in `knowledge.journal`, one warning per knowledge
+  directory with `file:line`). Two branches that give the same number to two entries (for example a deviation `O452`) now show after the
+  merge. Identifiers are compared without letter case, also across the four entry formats, within one file.
+- **`layers update`: a warning for a release without a tag.** A layer checked out on a tag gets `warning` in its item when `layer.yaml`
+  on the default branch of origin declares a version above the newest `v<X.Y.Z>` tag (merged releases without tags left the checkouts on
+  the old tag without a word). The status does not change.
+- **`layers add <id> --kind core` on a config without `layer_rules`** adds the default rule `**: [<id>]` (listed in `rules_updated`, with
+  a warning). Before, the new machine matched no project, and `layers use core --match` refuses the core layer.
+
+### Fixed
+
+- **`doctor`: a lesson or domain record that is not UTF-8** (saved in a code page) is a warning that names the file and the byte, and the
+  other records are still checked. Before, `doctor` stopped with `BLOCKED`.
+- **Windows without symlinks (no Developer Mode, no copy mode): a second `link` no longer rewrites the per-skill `.cursor/rules/*.mdc`
+  copies** that already hold the same bytes; their modification time stays. `link` checks once whether this process can create a symlink.
+  With working symlinks a plain copy is still replaced by a link.
+- **Windows: four reads of the prototype engine retry a refused open** for the instant another thread replaces the file (`retry_transient`,
+  as the other reads): `index.html`, the digest of `prototype.css`, the history in `prototype.json` and the prototype title. Before, the
+  refusal raised an error, lost a digest or the history of compatible engine files, or showed the slug instead of the title.
+
 ## [2.9.0] - 2026-12-14
 
 ### Breaking
