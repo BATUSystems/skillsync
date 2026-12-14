@@ -43,6 +43,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   collected, both wait up to 5 s for an address that is away for a moment instead of skipping their LAN tests (a skip outside the
   baseline fails `check_skips`), and a test no longer skips on one sample of the address at its start; a machine without one still
   skips. Tests and their helpers only (`tests/`); the product is unchanged.
+- **`test_skillsync_unified_network`, `test_skillsync_unified_prototype_actions`, `test_skillsync_dashboard_ports` and
+  `test_skillsync_dashboard_single_port_golden` no longer skip their LAN tests on one sample of the address.** Like the modules above,
+  they wait up to 5 s for an address that is away for a moment and reach it through the same retry; a machine without one still skips.
+  A check that a socket refuses a connection from the LAN address no longer passes when the address is gone: a lost address is waited
+  for and checked again, or fails with the interface list. A guard in `test_skillsync_unified_lan_helpers` fails on the known forms of a
+  skip on one sample and of such a negative check without the helpers. Tests only; the product is unchanged.
 
 ### Changed
 

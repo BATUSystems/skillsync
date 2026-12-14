@@ -205,6 +205,19 @@ def address_loss_sign(error: BaseException) -> bool:
     return any(sign in str(error) for sign in LOSS_SIGNS)
 
 
+def assert_refused(case: unittest.TestCase, address: str, port: int, timeout: float = 2.0, present=self_reachable) -> None:
+    """A connection to `address:port` is refused: the negative check of a socket that listens on this machine only. `assertRaises(OSError)`
+    took a lost address for a refusal and passed green (CORE-FLAKE-LAN-2): a failure with a sign of a lost address, or while `present(address)`
+    is false, raises `AddressLost` (`on_lan` waits for the address and checks again); a connection taken is a failure."""
+    try:
+        socket.create_connection((address, port), timeout=timeout).close()
+    except OSError as error:
+        if address_loss_sign(error) or not present(address):
+            raise AddressLost(f"{address}:{port}: {error}") from error
+        return
+    case.fail(f"{address}:{port} took a connection: the socket listens beyond this machine")
+
+
 def on_lan(case: unittest.TestCase, address: str, body, wait: float = 5.0, pause: float = 0.3, present=self_reachable, snapshot=network_snapshot):
     """Runs the subtest `body()` on `address` and returns what it returns. First the address is confirmed (`stable_addresses`); gone for the
     whole `wait` = a failure with `snapshot()`. A failure of `body` with a sign of a lost address (`address_loss_sign`) while `present(address)`
