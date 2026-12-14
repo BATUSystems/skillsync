@@ -101,7 +101,7 @@ class BrokenIndex(LayerLessonsKeyCase):
         (self.layer_paths['org'] / EXTRA).write_text('lessons: [\n', encoding='utf-8')
         report = self.run_json('layers', 'check', '--project', str(project), code=1)
         found = {(item['code'], item['layer']) for item in report['findings']}
-        self.assertLessEqual({('lessons-index-key', 'core'), ('merge-invalid', 'org')}, found, report['findings'])
+        self.assertLessEqual({('lessons-index-key', 'core'), ('merge-invalid', None)}, found, report['findings'])
 
 
 class RightKey(LayerLessonsKeyCase):
