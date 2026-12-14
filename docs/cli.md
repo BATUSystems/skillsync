@@ -25,6 +25,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
+| `identity` (`show`, `unpair`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
@@ -1163,3 +1164,12 @@ skillsync dashboard serve <projekt>        # strona na 5140 (zgody: sesja konta 
 skillsync dashboard url <projekt>          # adres strony działającego serwera (bez tokenu)
 ```
 
+## Tożsamość właściciela (`identity`)
+
+Magazyn sparowanych przeglądarek leży w katalogu `identity` obok configu maszyny; trzyma tylko skróty poświadczeń i czasy. Polecenia nie
+wypisują sekretów ani skrótów i nie wymagają terminala.
+
+| Polecenie | Działanie | Kody wyjścia |
+|---|---|---|
+| `identity show [--json]` | lista sparowań (identyfikator, czas sparowania, ostatnie użycie) | 0 PASS, 2 BLOCKED (magazyn niebezpieczny albo uszkodzony) |
+| `identity unpair [--json]` | usuwa wszystkie sparowania | 0 PASS, 2 BLOCKED |

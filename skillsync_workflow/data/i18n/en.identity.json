@@ -1,0 +1,16 @@
+{
+ "identity.blocked": "BLOCKED: {reason}",
+ "identity.directory": "identity store: {path}",
+ "identity.show.never": "never",
+ "identity.show.paired": {
+  "one": "{n} browser is paired on this computer:",
+  "other": "{n} browsers are paired on this computer:"
+ },
+ "identity.show.pairing": "  {id}: paired {paired}, last used {lastUsed}",
+ "identity.show.unpaired": "No browser is paired on this computer.",
+ "identity.unpair.nothing": "Nothing to remove: no browser is paired on this computer.",
+ "identity.unpair.removed": {
+  "one": "Removed {n} pairing: every browser of this computer has to be paired again.",
+  "other": "Removed {n} pairings: every browser of this computer has to be paired again."
+ }
+}

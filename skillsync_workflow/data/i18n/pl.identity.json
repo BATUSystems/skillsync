@@ -1,0 +1,20 @@
+{
+ "identity.blocked": "BLOCKED: {reason}",
+ "identity.directory": "magazyn tożsamości: {path}",
+ "identity.show.never": "nigdy",
+ "identity.show.paired": {
+  "one": "Na tym komputerze jest sparowana {n} przeglądarka:",
+  "few": "Na tym komputerze są sparowane {n} przeglądarki:",
+  "many": "Na tym komputerze jest sparowanych {n} przeglądarek:",
+  "other": "Na tym komputerze jest sparowanych {n} przeglądarek:"
+ },
+ "identity.show.pairing": "  {id}: sparowana {paired}, ostatnio użyta {lastUsed}",
+ "identity.show.unpaired": "Na tym komputerze nie ma sparowanej przeglądarki.",
+ "identity.unpair.nothing": "Nic do usunięcia: na tym komputerze nie ma sparowanej przeglądarki.",
+ "identity.unpair.removed": {
+  "one": "Usunięto {n} parowanie: każdą przeglądarkę tego komputera trzeba sparować ponownie.",
+  "few": "Usunięto {n} parowania: każdą przeglądarkę tego komputera trzeba sparować ponownie.",
+  "many": "Usunięto {n} parowań: każdą przeglądarkę tego komputera trzeba sparować ponownie.",
+  "other": "Usunięto {n} parowań: każdą przeglądarkę tego komputera trzeba sparować ponownie."
+ }
+}
