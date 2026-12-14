@@ -375,14 +375,28 @@ test('e2e rtl.html (body dir=rtl): kolejnosc Tab od prawej do lewej nie jest cof
   assert.deepEqual(byRule(r.report, 'tab-order-visual'), []);
 });
 
-// Nieudany assert strony konczy jej audyt przed konsola, wiec stan localStorage wypisuje do raportu druga strona tego samego
-// kontekstu (bez wartosci). Sluzy tylko komunikatowi porazki.
+// Nieudany assert strony konczy jej audyt przed konsola, wiec asercja pierwszej strony po logowaniu dotyczy tylko znacznika, ktory
+// strona sama dostawia po zalogowaniu albo po rezygnacji (po 9 s, ponizej limitu akcji 10 s), a przy rezygnacji mowi w konsoli, co
+// widziala. Gdy jej skrypt nie ruszy, pada tylko ta asercja i kolejne strony biegna dalej: `app` z asercja na #who i ostatnia, ktora
+// wypisuje swoj stan localStorage. Bez wartosci.
+const WATCH_PAGE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>watch</title></head><body><main><p id="who">Not signed in</p></main>'
+  + '<script>const start = performance.now(); (function show(checks) {'
+  + 'const stored = localStorage.getItem("ui-verify-a11y-fixture");'
+  + 'if (stored) { console.error("fixture-session-check " + stored); document.getElementById("who").textContent = "Signed in"; }'
+  + 'else if (performance.now() - start < 9000) { setTimeout(show, 20, checks + 1); return; }'
+  + 'else console.error("ui-verify-diag watch gave up: readyState " + document.readyState + ", localStorage keys: " + localStorage.length'
+  + ' + ", checks: " + checks + ", #who: " + document.getElementById("who").textContent);'
+  + 'const mark = document.createElement("p"); mark.id = "settled"; mark.textContent = "settled"; document.querySelector("main").append(mark);'
+  + '})(1);</script></body></html>';
+
 function loginWithDiagnosis() {
   const dir = project();
+  fs.writeFileSync(path.join(dir, 'watch.html'), WATCH_PAGE);
   fs.writeFileSync(path.join(dir, 'diag.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>diag</title></head><body><main><p>diag</p></main>'
     + '<script>console.error("ui-verify-diag localStorage keys: " + localStorage.length + ", login: " + (localStorage.getItem("ui-verify-a11y-fixture") ? "stored" : "missing") + ", app waited: " + (localStorage.getItem("ui-verify-a11y-waiting") || "no"));</script></body></html>');
   const file = path.join(dir, 'login.config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.pages.unshift({ id: 'watch', url: 'watch.html', assert: { selector: '#settled' }, checks: ['console'] });
   config.pages.push({ id: 'storage-diag', url: 'diag.html', assert: { selector: 'main' }, checks: ['console'] });
   fs.writeFileSync(file, JSON.stringify(config));
   return dir;
@@ -393,8 +407,11 @@ test('e2e logowanie ze strony file: (pole, haslo ze zmiennej srodowiska, przycis
   const r = audit('login.config.json', { dir: loginWithDiagnosis(), env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
   // console.error strony aplikacji niesie haslo: to FAIL konsoli (kod 1), ale wartosc musi byc zamaskowana
   assert.equal(r.code, 1, detail(r));
-  assert.equal(r.report.pages[0].assertion, 'PASS', `zalogowany widok (asercja na #who)\n${detail(r)}`);
-  assert.ok(r.report.pages[0].findings.some((f) => f.rule === 'console' && f.verdict === 'FAIL'), `blad konsoli strony app\n${detail(r)}`); // strona diagnostyczna tez daje kod 1
+  const [watch, app] = r.report.pages;
+  const messages = watch.findings.map((f) => f.message).join('\n');
+  assert.ok(messages.includes('fixture-session-check') && !messages.includes('watch gave up'), `pierwsza strona po logowaniu nie jest zalogowana\n${messages}\n${detail(r)}`);
+  assert.equal(app.assertion, 'PASS', `zalogowany widok (asercja na #who)\n${messages}\n${detail(r)}`);
+  assert.ok(app.findings.some((f) => f.rule === 'console' && f.verdict === 'FAIL'), `blad konsoli strony app\n${detail(r)}`); // strony obserwujaca i diagnostyczna tez daja kod 1
   const text = outputs(r);
   assert.ok(!text.includes(password) && !text.includes(encodeURIComponent(password)), 'haslo w wyniku');
   assert.ok(text.includes('***'), 'wartosc zastapiona maska');

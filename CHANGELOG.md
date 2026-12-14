@@ -24,6 +24,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   like the other writes; a refusal that lasts, and every other error, is reported as before. A test now fails on any new bare `os.replace`
   or `os.rename` in the package that is neither retried nor listed with a reason.
 
+### Changed
+
+- **Tests only: the `file:` login test of `ui-verify a11y` says what the first page after the login saw.** When that page does not
+  find the stored login, the failure message now has its `readyState`, the number of `localStorage` keys, the number of checks and
+  the text of `#who`. When the script of that page does not run at all, its own assertion fails and the other pages are still
+  audited. The assertion on the logged view stays. The tool and its fixtures are unchanged.
+
 ## [2.8.2] - 2026-12-13
 
 ### Breaking
