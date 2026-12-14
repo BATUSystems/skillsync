@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from serve_start import state_files  # noqa: E402
 from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, COMMENTER, COMMENTER_PASSWORD, LAYER, RUN_ID, SPEC2, Browser, UnifiedCase, free_port,
-    lan_address, self_reachable)
+    lan_address, on_lan, settled)
 
 PUBLIC_HOST = "status.example.test"
 PROXY = ("--trust-proxy", "--proxy-address", "127.0.0.1", "--public-url", f"https://{PUBLIC_HOST}")
@@ -198,7 +198,7 @@ class FrameHeaderTests(NetworkCase):
                 self.assertIn("no-store", reply.header("Cache-Control"))
 
 
-LAN = lan_address()   # once: the default route can move (a VPN coming up) while the tests run
+LAN = settled(lan_address)   # once, waiting up to 5 s for an address away for a moment (CORE-FLAKE-LAN-2): the default route can move (a VPN coming up) while the tests run
 
 
 @unittest.skipUnless(LAN, NO_LAN)
@@ -206,9 +206,8 @@ class NetworkPeerTests(NetworkCase):
     """A peer that is not the loopback, over plain HTTP."""
 
     def serve_lan(self, *extra: str):
-        if not self_reachable(LAN):
-            self.skipTest(NO_LAN)
-        return self.serve(*extra, address=LAN)
+        # whether the address is there now is `on_lan`'s question: a skip on one sample was a failure of check_skips (CORE-FLAKE-LAN-2)
+        return on_lan(self, LAN, lambda: self.serve(*extra, address=LAN))
 
     def test_the_network_reads_but_neither_signs_in_nor_consents(self) -> None:
         server = self.serve_lan()

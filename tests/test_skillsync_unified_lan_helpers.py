@@ -5,6 +5,7 @@ python3 -m unittest tests.test_skillsync_unified_lan_helpers
 """
 from __future__ import annotations
 
+import ast
 import errno
 import socket
 import sys
@@ -222,6 +223,71 @@ class SettledTests(unittest.TestCase):
                 self.assertIs(type(found), type(empty))
                 self.assertEqual(found, empty)
                 self.assertEqual(len(calls), 5)   # at 0, 0.3, 0.6, 0.9 and the last one past the wait, at 1.2
+
+
+# The modules whose tests serve on the LAN address (CORE-FLAKE-LAN, CORE-FLAKE-LAN-2): none of them decides to skip on one sample of the address.
+LAN_MODULES = ("test_skillsync_unified_origins", "test_skillsync_unified_loopback", "test_skillsync_unified_network",
+               "test_skillsync_unified_prototype_actions")
+PROBES = frozenset({"lan_address", "self_reachable"})
+SKIPS = frozenset({"skipUnless", "skipIf"})
+
+
+def probe_calls(node, names=PROBES) -> list:
+    return [found for found in ast.walk(node) if isinstance(found, ast.Call) and isinstance(found.func, ast.Name) and found.func.id in names]
+
+
+def calls_skip_test(node) -> bool:
+    return any(isinstance(found, ast.Call) and isinstance(found.func, ast.Attribute) and found.func.attr == "skipTest" for found in ast.walk(node))
+
+
+def one_sample_decisions(source: str) -> list:
+    """Where a test module decides to skip on one sample of the address: `lan_address()` assigned at module level, a `skipUnless`/`skipIf` on a
+    probe called right there, an `if` that skips on a probe, a function that skips and calls `lan_address()` itself. `settled(lan_address)` passes
+    the function (no call), so it is not one sample."""
+    tree, found = ast.parse(source), []
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and probe_calls(node.value, {"lan_address"}):
+            found.append(f"{node.lineno}: lan_address() at module level")
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Call) and getattr(decorator.func, "attr", getattr(decorator.func, "id", None)) in SKIPS \
+                        and any(probe_calls(argument) for argument in decorator.args):
+                    found.append(f"{decorator.lineno}: a skip decorator on one sample")
+        if isinstance(node, ast.If) and probe_calls(node.test) and any(calls_skip_test(part) for part in node.body):
+            found.append(f"{node.lineno}: skipTest on one sample")
+        if isinstance(node, ast.FunctionDef) and calls_skip_test(node) and probe_calls(node, {"lan_address"}):
+            found.append(f"{node.lineno}: {node.name} skips and samples lan_address() itself")
+    return found
+
+
+class OneSampleGuardTests(unittest.TestCase):
+    """An address away for a moment on a CI VM turned one sample into skips, which `check_skips` fails (CORE-FLAKE-LAN-2)."""
+
+    def test_the_lan_modules_never_skip_on_one_sample(self) -> None:
+        for name in LAN_MODULES:
+            with self.subTest(module=name):
+                source = (Path(__file__).resolve().parent / f"{name}.py").read_text(encoding="utf-8")
+                self.assertEqual(one_sample_decisions(source), [])
+
+    def test_the_guard_sees_every_form_of_one_sample(self) -> None:
+        cases = {
+            "LAN = lan_address()\n": 1,
+            "@unittest.skipUnless(lan_address(), 'no')\nclass C: pass\n": 1,
+            "def t(self):\n    if not self_reachable(LAN):\n        self.skipTest('no')\n": 1,
+            "def t(self):\n    address = lan_address()\n    if not address:\n        self.skipTest('no')\n": 1,
+        }
+        for source, count in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(len(one_sample_decisions(source)), count, one_sample_decisions(source))
+
+    def test_a_settled_address_and_a_probe_outside_a_skip_pass(self) -> None:
+        for source in ("LAN = settled(lan_address)\n",
+                       "@unittest.skipUnless(settled(addresses), 'no')\nclass C: pass\n",
+                       "def t(self):\n    if not LAN:\n        self.skipTest('no')\n",
+                       "def addresses():\n    return [lan_address(), STAND_IN if self_reachable(STAND_IN) else None]\n"):
+            with self.subTest(source=source):
+                self.assertEqual(one_sample_decisions(source), [])
 
 
 if __name__ == "__main__":
