@@ -4241,6 +4241,21 @@ def _canonical(proto_app, wanted: bool) -> bool:
     return bool(wanted and getattr(proto_app, "identity_ipv6", False) and dashboard_token.owner_paired())
 
 
+def _log_identity_mode(args, proto_app, wanted: bool, binds, lang: str) -> None:
+    """The line of a start that says which identity mode is active and what weakens it (`identity.mode_notes`); nothing on a machine
+    without the owner identity. `binds`: the addresses of the sockets that carry the session routes."""
+    try:
+        from . import identity   # lazy, like `identity_wanted`
+        notes = identity.mode_notes(identity.default_store(), single_origin=bool(getattr(args, "single_origin", False)),
+                                    trust_proxy=bool(getattr(args, "trust_proxy", False)),
+                                    held=not wanted or getattr(proto_app, "identity_ipv6", False) is True,
+                                    network=any(not ports.is_loopback_bind(bind) for bind in binds))
+    except (RuntimeError, OSError, ValueError):   # `SKILLSYNC_FORBID_REAL_CONFIG` without `SKILLSYNC_CONFIG`
+        return
+    for level, key, params in notes:
+        log(("WARNING: " if level == "warning" else "") + i18n.t(lang, key, **params))
+
+
 def _start_listeners(servers, name: str) -> None:
     for server in servers:
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, name=name, daemon=True).start()
@@ -5061,6 +5076,7 @@ def serve_command(args) -> int:
                                     hosts=sorted(board.approve_hosts - LOOPBACK_HOSTS), identity_ipv6=_identity_state(proto_app, wanted),
                                     **_state_kwargs(registry, serve_plan, proto_server))
         written.append(port)
+        _log_identity_mode(args, proto_app, wanted, [args.host], board.lang())
         _announce(serve_plan, registry)
         if serve_plan.kind == "project":
             dashboard_token.sweep_pins()
@@ -5248,7 +5264,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
             else:
                 shown = proto_engine.IDENTITY_HOST if canonical else dashboard_token.address_host(bind, board.approve_hosts)
                 log(f"consents (sign in with an account that has the role approver): {_tab_url(registry, serve_plan, port, shown)}  [listening on {bind}:{port}]")
-                dashboard_token.write_state(state_root, port, board.approvals, local, warn=warn, hosts=approve_hosts, role=role, peer=peer_port,
+                dashboard_token.write_state(state_root, port, board.approvals, local, warn=warn, hosts=approve_hosts, role=role, peer=peer_port, bind=bind,
                                             identity_ipv6=identity_ipv6, **_state_kwargs(registry, serve_plan, proto_server))
             states.append(port)
             if role in beside:   # `shown` above is the loopback address then
@@ -5281,6 +5297,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                 "an approver account does not sign in over HTTP from the network")
         if all(ports.is_loopback_bind(bind) for _role, _server, _port, bind in servers):
             log("the page is on this machine only (listening on loopback)")
+        _log_identity_mode(args, proto_app, wanted, [bind for role, _server, _port, bind in servers if role != ports.ROLE_READ], serve_plan.lang)
         _announce(serve_plan, registry)
         if serve_plan.kind == "project":
             dashboard_token.sweep_pins()

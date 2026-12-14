@@ -1656,6 +1656,11 @@ def doctor(root, manifest, library):
         finding('warning', plan_path, reason)
     for plan_path, reason in plan_format_findings(root):   # CORE-2400-PLANNEW: the same function as the gate of "GO implement"; a warning, never an error
         finding('warning', plan_path, reason)
+    # the owner identity (CORE-NOPASS K7): only where its store exists beside the machine config; `identity` is a heavy import
+    if os.path.lexists(os.path.join(os.path.dirname(os.path.abspath(machine_path)), 'identity')):
+        from . import identity
+        for level, path, reason in identity.doctor_findings(language):
+            finding(level, path, reason)
     return {'status': 'FAIL' if any(f['level'] == 'error' for f in findings) else 'PASS', 'findings': findings, 'budgets': sizes, 'knowledge': knowledge_report}
 
 

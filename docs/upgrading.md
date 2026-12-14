@@ -32,6 +32,16 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.9.0 → 2.10.0
+
+Wydanie nie ma zmian niezgodnych. Bez `skillsync identity pair` Kokpit działa jak w 2.9.0, z dwoma wyjątkami: nazwa `skillsync.localhost` jest na listach `Host` zawsze, także bez parowania (liczy się jako adres tego komputera), a trasy `/_identity/*` pod tą nazwą odpowiadają także na komputerze bez parowania (`GET` strony parowania: 200, `POST` z nagłówkami strony parowania: 503 `identity_ipv6`, bez nich 403 `identity_request`).
+
+Po sparowaniu przeglądarki ([cli](cli.md#tożsamość-właściciela-identity)):
+
+1. Pierwsze `identity pair` wymaga ponownego uruchomienia działających `dashboard serve`.
+2. Adres Kokpitu zmienia się na `http://skillsync.localhost:<port>/`, także w polu `url` z `dashboard url --json`: skrypty, które porównują ten adres z `127.0.0.1`, trzeba poprawić. Zakładki i zapisane logowania pod starym adresem działają nadal (to inny host dla przeglądarki, więc pod nową nazwą logowanie hasłem wpisujesz osobno).
+3. Zgody właściciela mają w `approvals.jsonl` pole `identity`; starsze wersje je ignorują. Starsza wersja nie czyta magazynu tożsamości.
+
 ## Przejście 2.8.1 → 2.8.2
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Poprawione: na Windows zapis statusu planu lub specu (przyciski Historii i GO na Kokpicie,

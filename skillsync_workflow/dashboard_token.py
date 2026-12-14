@@ -353,11 +353,11 @@ def port_owner(port: int, healthy=None, lang: str = "en") -> str | None:
     return None
 
 
-def _collect(match, port, healthy) -> list[dict]:
+def _collect(match, port, healthy, prune=True) -> list[dict]:
     """The live servers whose state files `match(name, record)`, by file name: `[{port, pid, host, token, startedAt, hosts, peer, bind,
     approvals, role, schema, kind, serverId, commonDir, tabs, terminal, root, legacy, identityIpv6}]` (`identityIpv6`: True, False or None
     as the file says, see `write_state`). A file of schema 1 has no `kind` (it counts as
-    `standalone`). `legacy`: a server of an earlier version (its state file, or that of its other socket, holds a consent token)."""
+    `standalone`). `prune=False` leaves the state files of dead servers in place (`doctor` only reads). `legacy`: a server of an earlier version (its state file, or that of its other socket, holds a consent token)."""
     healthy = healthy or _healthy
     found = []
     try:
@@ -378,10 +378,11 @@ def _collect(match, port, healthy) -> list[dict]:
         if port is not None and record["port"] != port:
             continue
         if os.name != "nt" and not _pid_alive(record.get("pid")):   # Windows: `os.kill(pid, 0)` would terminate the process; `/healthz` decides there
-            try:
-                (state_dir() / name).unlink()   # the leftover of a killed server
-            except OSError:
-                pass
+            if prune:
+                try:
+                    (state_dir() / name).unlink()   # the leftover of a killed server
+                except OSError:
+                    pass
             continue
         if record["schema"] == SCHEMA_TABS:
             expected = record.get("serverId") if isinstance(record.get("serverId"), str) else None

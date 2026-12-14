@@ -790,6 +790,65 @@ def pair_url(port):
     return 'http://%s:%d%s' % (proto_engine.IDENTITY_HOST, int(port), PAIR_PATH)
 
 
+# -- which identity mode is active and what weakens it (K7): the start of a status page and `skillsync doctor` --
+
+def mode_notes(store, single_origin=False, trust_proxy=False, held=True, network=False):
+    """`[(level, key, params)]` (`level`: `info` or `warning`; `key`: a catalog key `identity.mode.*`) of the owner identity for one start of a
+    status page, or for this machine (the defaults, `doctor`). Empty on a machine where the identity is off (no pairing, no marker of
+    `identity pair`): nothing changes there. An unsafe or damaged store is a warning. `single_origin` / `trust_proxy` turn the identity off;
+    `held` False ([::1] not taken) adds no line here (the start has its own warning); `network`: a socket of the page listens beyond the
+    loopback (information). Never raises."""
+    state = store.state()
+    if not state.usable:
+        return [('warning', 'identity.mode.' + state.status, {'path': Path(store.directory).as_posix()})]
+    if state.status != 'paired' and not store.active():
+        return []
+    if single_origin:
+        return [('info', 'identity.mode.singleOrigin', {})]
+    if trust_proxy:
+        return [('info', 'identity.mode.proxy', {})]
+    if not held:
+        return []
+    if state.status == 'paired':
+        notes = [('info', 'identity.mode.paired', {'n': state.count})]
+    else:
+        notes = [('info', 'identity.mode.unpaired', {})]
+    if network:
+        notes.append(('info', 'identity.mode.network', {}))
+    return notes
+
+
+def _running_pages():
+    """The running status pages of this version on this machine that carry the session routes (`dashboard_token`)."""
+    return _pairable_servers(prune=False)
+
+
+def doctor_findings(lang, store=None, servers=None):
+    """`[(level, path, reason)]` of `skillsync doctor`: the lines of `mode_notes` for this machine and, where the identity is on, what each
+    running status page says in its state file: it does not hold [::1], it gives no identity, or it listens beyond the loopback. Nothing
+    on a machine without the identity (no probe of any server there)."""
+    if store is None:
+        try:
+            store = default_store()
+        except RuntimeError:   # SKILLSYNC_FORBID_REAL_CONFIG without SKILLSYNC_CONFIG
+            return []
+    path = Path(store.directory).as_posix()
+    notes = mode_notes(store)
+    findings = [(level, path, i18n.t(lang, key, **params)) for level, key, params in notes]
+    if not notes or not store.state().usable:
+        return findings
+    from .dashboard_ports import is_loopback_bind
+    for item in (servers or _running_pages)():
+        port = item['port']
+        if item.get('identityIpv6') is False:
+            findings.append(('warning', path, i18n.t(lang, 'identity.mode.serverNoIpv6', port=port)))
+        elif item.get('identityIpv6') is None:
+            findings.append(('info', path, i18n.t(lang, 'identity.mode.serverOff', port=port)))
+        elif isinstance(item.get('bind'), str) and item['bind'] and not is_loopback_bind(item['bind']):
+            findings.append(('info', path, i18n.t(lang, 'identity.mode.serverNetwork', port=port)))
+    return findings
+
+
 # -- the CLI: `skillsync identity show|unpair|pair` (registered by `cli.py`) --
 
 def _iso(value):
@@ -887,11 +946,11 @@ def probe_identity_host(address, port, timeout=PROBE_TIMEOUT):
     return 'answer', server_id
 
 
-def _pairable_servers(port=None):
+def _pairable_servers(port=None, prune=True):
     """The running status pages of this version on this machine that carry the session routes (never a read socket, never an earlier
     version), by port."""
     from . import dashboard_token   # only this command needs it
-    found = dashboard_token._collect(lambda _name, record: record.get('schema') == dashboard_token.SCHEMA_TABS, port, None)
+    found = dashboard_token._collect(lambda _name, record: record.get('schema') == dashboard_token.SCHEMA_TABS, port, None, prune)
     return sorted((item for item in found if not item['legacy'] and item['role'] in ('page', 'both', 'approve')
                    and isinstance(item.get('serverId'), str) and _SERVER_RE.fullmatch(item['serverId'])),
                   key=lambda item: item['port'])

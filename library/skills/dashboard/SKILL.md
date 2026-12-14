@@ -63,6 +63,13 @@ skillsync dashboard detach <katalog> [--json]   # odłącza worktree (usuwa znac
   Zalogowany ma „Zaloguj w prototypach” (przekazanie sesji bez ról `approver`, `acceptor`, `developer`) i widok „Akceptacje i wątki” bez ramki (akcje z oknem potwierdzenia, prawo według ról; akceptacja słowem w czacie ma przy autorze dopisek „(czat)”, bez cytatu linii).
 - Wrapper projektu (np. `scripts/status.sh`) i port w tunelu dodaje projekt, nie ten skill.
 
+### Tożsamość właściciela (bez hasła)
+
+- `skillsync identity pair` paruje przeglądarkę tego komputera (raz; tylko w terminalu), potem Kokpit pod `http://skillsync.localhost:<port>/` daje sesję z rolami `developer` i `approver` bez hasła we wszystkich projektach. `identity show` pokazuje sparowania, `identity unpair` usuwa je wszystkie. Pierwsze parowanie wymaga ponownego uruchomienia `dashboard serve`.
+- **Agent nie uruchamia `skillsync identity pair`, nie otwiera adresu parowania, nie czyta ani nie zmienia magazynu `identity` i nie korzysta ze sparowanej przeglądarki do zgód.** To zgoda użytkownika, jak hasło konta `approver`.
+- Po sparowaniu `dashboard url` podaje adres `skillsync.localhost`; użytkownikowi podawaj ten adres. Safari zostaje przy haśle. `--single-origin`, `--trust-proxy`, gniazdo odczytu i dostęp z sieci tożsamości nie dają; start serwera i `doctor` mówią, który tryb działa.
+- Przyjęte ryzyko: inny serwer na tym komputerze pod tą nazwą może przejąć ciasteczko właściciela (`docs/security.md` w repo skillsync).
+
 ## Zakładki worktree i Historia
 
 Jedna strona (jeden serwer projektu) obsługuje katalogi robocze projektu git: główny katalog ma zakładkę zawsze, a worktree tylko **dołączony**
