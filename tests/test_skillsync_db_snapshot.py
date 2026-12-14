@@ -4766,19 +4766,26 @@ class LeakInProcess(LeakChecks, Base):
         self.assertEqual(srv.data(), S4_MODIFIED)
 
 
-class ShortSecretChoice(unittest.TestCase):
+class ShortSecretChoice(Base):
     """The short secret of the leak cases avoids the host name in every masked form (CI 2.9.0: `abc` inside the name of a macOS runner)."""
 
     def test_the_first_candidate_on_a_neutral_name(self):
         self.assertEqual(short_secret('ci-xyz-runner'), 'ab' + 'c')
 
-    def test_a_name_with_the_secret_or_its_base64_moves_to_the_next_candidate(self):
-        for node in ('ci-abc-runner', 'Mac-YWJj-01'):
+    def test_the_masker_of_the_tool_leaves_the_host_name_alone(self):
+        # Judged by the tool's own Masker, not by a copy of its forms: a form added to the Masker later shows up here.
+        for node in ('ci-xyz-runner', 'ci-abc-runner', 'Mac-YWJj-01', 'h-YQBiAGMA-x', 'abc-def-YWJj'):
             with self.subTest(node=node):
                 chosen = short_secret(node)
-                self.assertNotEqual(chosen, 'ab' + 'c')
-                self.assertNotIn(chosen, node)
-                self.assertNotIn(base64.b64encode(chosen.encode()).decode().rstrip('='), node)
+                self.assertEqual(self.m.Masker([chosen]).mask(node), node)
+                if node != 'ci-xyz-runner':
+                    self.assertNotEqual(chosen, 'ab' + 'c')
+
+    def test_a_name_that_holds_every_candidate_is_reported_by_name(self):
+        node = 'abc-def-fed-cab'
+        with self.assertRaises(AssertionError) as caught:
+            short_secret(node)
+        self.assertIn(node, str(caught.exception))
 
 
 class LeakInProcessLayers(Base):
