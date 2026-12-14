@@ -11,8 +11,10 @@ Contract (spec CORE-NOPASS, "Parowanie i sesja właściciela" 3-5, "Bezpieczeńs
 - it ends 15 min after it was made or renewed (only the identity route renews it) and 12 h after it was made;
 - two status pages on one machine keep their sessions apart; a GO given with it writes the trail with `by: id:owner`; a restart keeps the
   pairing (a new session is made from the credential);
-- what the mixin does with the accounts of the project fails closed for an identity session: logout ends it in the identity store, a new
-  password, a handover and the prototype actions are refused (step A2b decides them), a password sign-in replaces it.
+- what the mixin does with the accounts of the project for an identity session: logout ends it in the identity store (and, since A2b,
+  sets the signed-out state of the browser), a new password is refused, a password sign-in replaces it; since A2b the handover and the
+  prototype views and actions answer the identity session as they answer a password session of an approver (the handover itself, its
+  roles and its end: `tests/test_skillsync_identity_browser.py`).
 
 Every refusal has a positive control in the same test (the same request without the changed condition is honoured), so removing one check
 makes its test fail. In-process servers (`make_server` with the `PrototypeApp` of `SessionKit`), an injected clock, a temporary identity
@@ -21,6 +23,7 @@ directory. Run: `PYTHONPATH=.:tests SKILLSYNC_TEST_DASHBOARD_PORTS=<pool> python
 from __future__ import annotations
 
 import email.message
+import http.client
 import json
 import os
 import subprocess
@@ -56,6 +59,24 @@ class Clock:
         return self.now
 
 
+def set_cookies(port: int, method: str, path: str, headers: dict, body: bytes = b"") -> tuple[int, list[str]]:
+    """`(status, every Set-Cookie line)` of one request (`call` folds repeated headers into the last one)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.putrequest(method, path, skip_host="Host" in headers, skip_accept_encoding=True)
+        for key, value in headers.items():
+            conn.putheader(key, value)
+        conn.putheader("Content-Length", str(len(body)))
+        conn.endheaders()
+        if body:
+            conn.send(body)
+        response = conn.getresponse()
+        response.read()
+        return response.status, response.msg.get_all("Set-Cookie") or []
+    finally:
+        conn.close()
+
+
 def cookie_pair(headers: dict, name_prefix: str) -> str:
     """`name=value` of the Set-Cookie of an answer (http.client folds repeated headers: one cookie is set by these routes)."""
     value = headers.get("Set-Cookie") or ""
@@ -82,6 +103,7 @@ class IdentityCase(PageCase):
     def install_store(self, app, server_id: str) -> ds.IdentitySessionStore:
         store = ds.IdentitySessionStore(identity.IdentityStore(self.identity_dir), server_id, clock=self.clock)
         app.identity_sessions = store
+        app.identity_ipv6 = True   # as `serve` sets it after it took [::1] on a machine with the owner identity on (step A2b)
         return store
 
     # --- requests
@@ -374,11 +396,13 @@ class Ending(IdentityCase):
         status, _data, answer = call(self.port, "POST", "/_api/v1/logout", {**headers, "X-Skillsync-CSRF": "x" * 43})
         self.assertEqual(status, 403)   # CSRF unchanged
         self.assertEqual(self.whoami(pair), ds.IDENTITY_LOGIN)
-        status, _data, answer = call(self.port, "POST", "/_api/v1/logout", headers)
+        status, cookies = set_cookies(self.port, "POST", "/_api/v1/logout", headers)
         self.assertEqual(status, 204)
-        cookie = answer["Set-Cookie"]
-        self.assertTrue(cookie.startswith(f"skillsync_id_{self.server_id}=;"), cookie)
+        cookie = next((line for line in cookies if line.startswith("skillsync_id_" + self.server_id + "=")), "")
+        self.assertTrue(cookie.startswith(f"skillsync_id_{self.server_id}=;"), cookies)
         self.assertIn("Max-Age=0", cookie)
+        marker = f"{srv.IDENTITY_LOGGED_OUT_COOKIE}={self.pairings.logged_out_marker()};"
+        self.assertTrue(any(line.startswith(marker) for line in cookies), cookies)   # A2b: signed out (the MAC of this machine)
         self.assertIsNone(self.whoami(pair))
         self.assertEqual(self.session_files(), [])
         self.assertIsNotNone(self.kit.app.sessions.lookup(self.session.pair.partition("=")[2], self.kit.app.users, "page")[0],
@@ -402,7 +426,9 @@ class Ending(IdentityCase):
 
 
 class MixinPlaces(IdentityCase):
-    """The places of the session routes that assume an account of the project fail closed for an identity session."""
+    """The places of the session routes that assume an account of the project: a new password stays refused for an identity session; the
+    handover and the prototype views and actions answer it as a password session of an approver (A2b; the handover in full:
+    `tests/test_skillsync_identity_browser.py`)."""
 
     def test_no_new_password(self):
         pair, csrf = self.open_session()
@@ -411,11 +437,13 @@ class MixinPlaces(IdentityCase):
         self.assertEqual((status, data.get("error")), (403, "password_change_unavailable"), data)
         self.assertEqual(self.whoami(pair), ds.IDENTITY_LOGIN)
 
-    def test_no_handover_to_the_origin_of_the_prototypes(self):
+    def test_the_handover_answers_as_for_a_password_session(self):
+        # this server has no origin of the prototypes: both sessions get the same answer of the mixin (not the refusal of A2a)
         pair, csrf = self.open_session()
-        status, data, _ = call(self.port, "POST", "/_api/v1/handoff", {**self.page_headers(), "Cookie": pair, "X-Skillsync-CSRF": csrf},
-                               json.dumps({"challenge": "0" * 64}).encode("utf-8"))
-        self.assertEqual((status, data.get("error")), (403, "handoff_unavailable"), data)
+        body = json.dumps({"challenge": "0" * 64}).encode("utf-8")
+        status, data, _ = call(self.port, "POST", "/_api/v1/handoff", {**self.page_headers(), "Cookie": pair, "X-Skillsync-CSRF": csrf}, body)
+        control = call(self.port, "POST", "/_api/v1/handoff", {"Host": f"127.0.0.1:{self.port}", **self.session.headers(self.port)}, body)
+        self.assertEqual((status, data.get("error")), (control[0], control[1].get("error")), (data, control[1]))
         self.assertEqual(self.kit.app.sessions.count(), 1, "only the password session of PageCase: nothing handed over")
 
     def test_the_session_api_sends_the_identity_cookie_again_never_the_cookie_of_the_project(self):
@@ -428,15 +456,17 @@ class MixinPlaces(IdentityCase):
         self.assertIn(f"Max-Age={int(ds.IDENTITY_MAX - 100)}", headers["Set-Cookie"])
         self.assertIs(data["server"]["passwordChange"], False)
 
-    def test_prototype_views_and_actions_are_refused(self):
+    def test_prototype_views_and_actions_answer_as_for_a_password_session(self):
         pair, csrf = self.open_session()
         status, data, _ = call(self.port, "GET", "/api/prototypes", {"Host": self.host(), "Cookie": pair})
-        self.assertEqual((status, data.get("code")), (403, "forbidden_role"), data)
-        status, data, _ = call(self.port, "POST", "/api/prototypes/demo/resolve", {**self.page_headers(), "Cookie": pair, "X-Skillsync-CSRF": csrf},
-                               json.dumps({"tab": self.board._tabs.default_id, "cid": "c1", "threadId": "t1"}).encode("utf-8"))
-        self.assertEqual((status, data.get("code")), (403, "forbidden_role"), data)
-        status, data, _ = call(self.port, "GET", "/api/prototypes", {"Host": f"127.0.0.1:{self.port}", "Cookie": self.session.pair})
-        self.assertNotEqual(status, 403, data)   # control: the password session of an approver is not refused there
+        control = call(self.port, "GET", "/api/prototypes", {"Host": f"127.0.0.1:{self.port}", "Cookie": self.session.pair})
+        self.assertNotEqual(control[0], 403, control[1])
+        self.assertEqual((status, data.get("code")), (control[0], control[1].get("code")), data)
+        body = json.dumps({"tab": self.board._tabs.default_id, "cid": "c1", "threadId": "t1"}).encode("utf-8")
+        status, data, _ = call(self.port, "POST", "/api/prototypes/demo/resolve", {**self.page_headers(), "Cookie": pair, "X-Skillsync-CSRF": csrf}, body)
+        control = call(self.port, "POST", "/api/prototypes/demo/resolve", {"Host": f"127.0.0.1:{self.port}", **self.session.headers(self.port)}, body)
+        self.assertNotEqual(control[1].get("code"), "forbidden_role", control[1])
+        self.assertEqual((status, data.get("code")), (control[0], control[1].get("code")), data)
 
 
 class Consent(IdentityCase):
@@ -577,6 +607,30 @@ class Store(unittest.TestCase):
         self.assertIsNone(store.lookup(made[0].token))
         self.assertTrue(all(store.lookup(item.token) is item for item in made[1:]))
         self.assertEqual(len(list((self.tmp / "identity" / ds.IDENTITY_SESSIONS_DIR).glob("*.json"))), 3)
+
+    def test_handovers_never_end_the_page_session(self):
+        """Review A2b m1: a loop of handovers (`/_handoff/begin`) must not push the page session out of the limit; a page session keeps
+        one handed-over session (a new handover ends the earlier one), and the limit counts the page sessions only."""
+        store = ds.IdentitySessionStore(self.pairings, "0123456789abcdef", clock=self.clock, limit=3)
+        page = store.create(self.pairing.id)
+        children = []
+        for _ in range(5):
+            self.clock.now += 1
+            children.append(store.create_child(page))
+        self.assertIs(store.lookup(page.token), page, "the page session outlives every handover")
+        self.assertIs(store.lookup(children[-1].token, "proto"), children[-1])
+        self.assertTrue(all(store.lookup(item.token, "proto") is None for item in children[:-1]), "one live child per page session")
+        self.assertEqual(store.count(), 2)
+        others = []
+        for _ in range(2):   # the limit still holds for page sessions, and a child does not count
+            self.clock.now += 1
+            others.append(store.create(self.pairing.id))
+        self.assertIs(store.lookup(page.token), page)
+        self.clock.now += 1
+        newest = store.create(self.pairing.id)   # the fourth page session ends the oldest one, and its child with it
+        self.assertIsNone(store.lookup(page.token))
+        self.assertIsNone(store.lookup(children[-1].token, "proto"))
+        self.assertTrue(all(store.lookup(item.token) is item for item in (*others, newest)))
 
     def test_the_sweep_keeps_live_sessions_of_other_servers(self):
         other = ds.IdentitySessionStore(self.pairings, "fedcba9876543210", clock=self.clock)

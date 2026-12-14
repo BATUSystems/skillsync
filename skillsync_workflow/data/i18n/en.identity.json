@@ -15,11 +15,17 @@
   "other": "{n} browsers are paired on this computer:"
  },
  "identity.show.pairing": "  {id}: paired {paired}, last used {lastUsed}",
+ "identity.show.sessions": {
+  "one": "    {n} identity session (last 12 hours)",
+  "other": "    {n} identity sessions (last 12 hours)"
+ },
  "identity.show.unpaired": "No browser is paired on this computer.",
  "identity.srv.context": "Pairing works only on this computer, directly (no proxy, no tunnel, no other address).",
  "identity.srv.duplicate": "The browser sends two owner credentials (one may come from another server under skillsync.localhost): clear the cookies of skillsync.localhost in this browser and run `skillsync identity pair` again.",
  "identity.srv.host": "Pairing works only under the address `skillsync identity pair` prints ({url}).",
+ "identity.srv.ipv6": "This status page (port {port}) does not hold [::1] on its ports: restart it after `skillsync identity pair`; until then sign in with the password.",
  "identity.srv.limited": "Too many wrong pairing attempts: wait a few minutes, then run `skillsync identity pair` again.",
+ "identity.srv.loggedOut": "The owner identity is signed out in this browser: sign in again with a click on the page.",
  "identity.srv.paired": "This browser is paired with this computer.",
  "identity.srv.refused": "This pairing address is not valid (used, expired or of another Cockpit): run `skillsync identity pair` again.",
  "identity.srv.request": "The request did not come from the pairing page of this Cockpit.",

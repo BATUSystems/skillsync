@@ -37,7 +37,7 @@ for _entry in (str(ROOT), str(HERE)):
         sys.path.insert(0, _entry)
 
 from serve_start import state_files  # noqa: E402
-from unified_helpers import CLI, Reply, UnifiedCase, http_request  # noqa: E402
+from unified_helpers import CLI, Reply, UnifiedCase, free_port, http_request  # noqa: E402
 
 from skillsync_workflow import dashboard_http as dh  # noqa: E402
 from skillsync_workflow import dashboard_ports as ports  # noqa: E402
@@ -261,7 +261,7 @@ class PairReport(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="skillsync-identity-report-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.store = identity.IdentityStore(self.tmp / "identity")
-        self.found = [{"port": 5160, "serverId": SERVER_ID}]
+        self.found = [{"port": 5160, "serverId": SERVER_ID, "identityIpv6": True}]   # a page that holds [::1] (A2b)
         self.answers = {"127.0.0.1": ("answer", SERVER_ID), "::1": ("free", None)}
 
     def report(self, tty=True, port=None):
@@ -302,7 +302,8 @@ class PairReport(unittest.TestCase):
                 self.assertIn(report["url"], "\n".join(lines))
 
     def test_the_default_page_port_is_preferred(self):
-        self.found = [{"port": 5139, "serverId": OTHER_ID}, {"port": ports.DEFAULT_READ_PORT, "serverId": SERVER_ID}]
+        self.found = [{"port": 5139, "serverId": OTHER_ID, "identityIpv6": True},
+                      {"port": ports.DEFAULT_READ_PORT, "serverId": SERVER_ID, "identityIpv6": True}]
         report = identity.pair_report(stdin=Terminal(), store=self.store, servers=lambda _port: list(self.found),
                                       probe=lambda address, _port: ("answer", SERVER_ID) if address == "127.0.0.1" else ("free", None))
         self.assertEqual(report["port"], ports.DEFAULT_READ_PORT)
@@ -354,10 +355,16 @@ def request(port: int, method: str, path: str, headers: dict, body=None, source:
 
 
 class PairingCase(UnifiedCase):
+    """The owner identity is turned on before the servers start (the marker of the first `identity pair`, A2b), so every server of the
+    test holds [::1] on its ports; a machine without the IPv6 loopback cannot hold it, and there the routes are refused (503)."""
+
     def setUp(self) -> None:
+        if not ipv6_loopback():
+            self.skipTest("no IPv6 loopback on this machine: the identity routes need [::1] (A2b)")
         super().setUp()
         self.identity_dir = Path(self.env["SKILLSYNC_CONFIG"]).parent / "identity"
         self.store = identity.IdentityStore(self.identity_dir)
+        self.store.enable()
 
     def start(self, *extra: str, mode: str = "page") -> tuple:
         server = self.serve(*extra, mode=mode)
@@ -626,9 +633,13 @@ class PairingRefusals(PairingCase):
 @unittest.skipUnless(ipv6_loopback(), "no IPv6 loopback on this machine")
 class PairingIpv6(PairingCase):
     def test_pair_refuses_when_another_program_listens_on_the_ipv6_loopback(self):
-        _server, port, _server_id = self.start()   # bound to 127.0.0.1 only (`--read-bind 127.0.0.1`)
+        # another program holds [::1] at the port of the page before the page starts: the page cannot hold it (A2b), says so in its state
+        # file, and `identity pair` issues no token for it
+        port = free_port()
         other = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
         try:
+            if os.name != "nt":   # as the servers bind: a connection of an earlier test in TIME_WAIT is no listener
+                other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             other.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
             other.bind(("::1", port))
         except OSError:
@@ -636,6 +647,8 @@ class PairingIpv6(PairingCase):
             self.skipTest("[::1] at the port of the page cannot be taken")
         other.listen(4)
         self.addCleanup(other.close)
+        server = self.serve(port=port)
+        self.assertEqual(server.port, port)
         code, out, shown = self.cli_on_terminal("", "identity", "pair", "--port", str(port))
         self.assertEqual(code, 2, out + shown)
         self.assertIn("[::1]", shown + out)

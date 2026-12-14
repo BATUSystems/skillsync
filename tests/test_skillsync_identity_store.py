@@ -634,7 +634,8 @@ class Cli(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual((report["state"], report["count"]), ("paired", 1))
         self.assertEqual(report["pairings"][0]["id"], pairing.id)
-        self.assertEqual(sorted(report["pairings"][0]), ["id", "lastUsed", "paired"])
+        self.assertEqual(sorted(report["pairings"][0]), ["id", "lastUsed", "paired", "sessions"])   # A2b: the number of identity sessions
+        self.assertEqual((report["pairings"][0]["sessions"], report["sessions"]), (0, 0))
         self.assert_no_secret(result, secret)
         text = self.cli("show")
         self.assertEqual(text.returncode, 0, text.stderr)

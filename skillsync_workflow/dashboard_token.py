@@ -209,14 +209,16 @@ def _write_record(directory: Path, path: Path, record: dict, root, port: int) ->
 
 
 def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, hosts=(), role=None, peer=None, bind=None, *,
-                server_id=None, kind=None, common_dir=None, tabs=None, terminal=None, prototype_port=None):
+                server_id=None, kind=None, common_dir=None, tabs=None, terminal=None, prototype_port=None, identity_ipv6=None):
     """Write the state file of the server; returns its path, or None when it could not be written (the page still works).
 
     `approvals` falsy (`--no-approvals`): the file says `approvals: false`, so `dashboard url` can tell a server without consents from no server.
     Whatever is given there, no token is ever written (a truthy value only says the consents are on). `role` / `peer` (`page`, or the two sockets
     `read` / `approve` and the port of the other one) are added only when given (no `role` = `both`). With `server_id` the file is schema 2: `kind`
     (`project` or `standalone`), `serverId`, `commonDir` (when the directory is in a git project), `tabs` (`[{id, path}]`) and `terminal`;
-    without it, schema 1 (no token either)."""
+    without it, schema 1 (no token either). `identity_ipv6` (CORE-NOPASS; only on a machine where the owner identity is on): the server holds
+    [::1] on the ports of all its sockets (`identityIpv6: true`) or tried and could not (`false`); absent = it did not try. `identity pair`
+    issues a token only for `true`."""
     path = state_path(root, port)
     try:
         directory = path.parent
@@ -238,6 +240,8 @@ def write_state(root, port: int, approvals, host: str = "127.0.0.1", warn=None, 
             record["prototypePort"] = int(prototype_port)
         if bind is not None:   # the address the socket really listens on (`host` is where this machine reaches it): `dashboard url --lan`
             record["bind"] = str(bind)
+        if identity_ipv6 is not None:
+            record["identityIpv6"] = bool(identity_ipv6)
         if server_id is not None:
             record["schema"] = SCHEMA_TABS
             record["kind"] = kind if kind in KINDS else "standalone"
@@ -351,7 +355,8 @@ def port_owner(port: int, healthy=None, lang: str = "en") -> str | None:
 
 def _collect(match, port, healthy) -> list[dict]:
     """The live servers whose state files `match(name, record)`, by file name: `[{port, pid, host, token, startedAt, hosts, peer, bind,
-    approvals, role, schema, kind, serverId, commonDir, tabs, terminal, root, legacy}]`. A file of schema 1 has no `kind` (it counts as
+    approvals, role, schema, kind, serverId, commonDir, tabs, terminal, root, legacy, identityIpv6}]` (`identityIpv6`: True, False or None
+    as the file says, see `write_state`). A file of schema 1 has no `kind` (it counts as
     `standalone`). `legacy`: a server of an earlier version (its state file, or that of its other socket, holds a consent token)."""
     healthy = healthy or _healthy
     found = []
@@ -392,7 +397,8 @@ def _collect(match, port, healthy) -> list[dict]:
                       "schema": record["schema"], "kind": record.get("kind") if record.get("kind") in KINDS else "standalone",
                       "serverId": record.get("serverId") if record["schema"] == SCHEMA_TABS else None,
                       "commonDir": record.get("commonDir") if isinstance(record.get("commonDir"), str) else None, "tabs": tabs,
-                      "terminal": record.get("terminal") if isinstance(record.get("terminal"), dict) else {}, "legacy": has_token})
+                      "terminal": record.get("terminal") if isinstance(record.get("terminal"), dict) else {}, "legacy": has_token,
+                      "identityIpv6": record.get("identityIpv6") if isinstance(record.get("identityIpv6"), bool) else None})
     old = {item["serverId"] for item in found if item["legacy"] and item["serverId"]}
     for item in found:   # the read socket of an earlier version holds no token: it is the same old server
         item["legacy"] = item["legacy"] or item["serverId"] in old
@@ -965,6 +971,25 @@ def retry_append(args, plan: ServePlan, attempts: int | None = None, delay: floa
     return None
 
 
+IDENTITY_HOST = "skillsync.localhost"   # `prototype_server.IDENTITY_HOST` (not imported: the engine is large)
+
+
+def owner_paired() -> bool:
+    """Is a browser paired with the owner identity on this machine (the identity store beside the machine config)? Never raises: an
+    isolated test run without a config, an unsafe or damaged store are False."""
+    try:
+        from . import identity   # lazy: only a paired machine needs it
+        return identity.default_store().state().status == "paired"
+    except (RuntimeError, OSError, ValueError):
+        return False
+
+
+def canonical_identity(server: dict) -> bool:
+    """The address of `server` is `http://skillsync.localhost:<port>/` (CORE-NOPASS): a browser is paired on this machine and the server
+    holds [::1] on its ports (its state file says so); never for a read socket. Otherwise the address of earlier versions."""
+    return server.get("identityIpv6") is True and server.get("role") != "read" and owner_paired()
+
+
 def url_command(args) -> int:
     """`skillsync dashboard url [path] [--port N] [--host NAME] [--all-tabs] [--json]`: the address of a running server (no token: consents go by a session).
 
@@ -1022,7 +1047,9 @@ def url_command(args) -> int:
         allowed = set(LOOPBACK) | {chosen.get("host")} | set(chosen.get("hosts") or [])
         if name.lower() not in {str(item).lower() for item in allowed if item}:
             return blocked("host_not_allowed", "srv.url.hostNotAllowed", hosts=", ".join(sorted(chosen.get("hosts") or [])))
-    shown = name or address_host(chosen.get("host") or "127.0.0.1", chosen.get("hosts") or ())
+    shown = reader = name or address_host(chosen.get("host") or "127.0.0.1", chosen.get("hosts") or ())   # `reader`: the read socket never holds the identity
+    if name is None and canonical_identity(chosen):   # a paired machine: the address of the owner identity (Python clients keep the IP)
+        shown = IDENTITY_HOST
     tabbed = chosen["schema"] == SCHEMA_TABS and chosen["kind"] == "project"
     own = None
     if chosen["schema"] == SCHEMA_TABS:
@@ -1046,7 +1073,7 @@ def url_command(args) -> int:
         if chosen.get("role") == "approve":   # two-port mode: the address of the read socket (no token) and the role of this one
             answer["role"] = "approve"
             if chosen.get("peer"):
-                answer["readUrl"] = read_address(chosen["peer"], shown)
+                answer["readUrl"] = read_address(chosen["peer"], reader)
         return emit(answer)
     if getattr(args, "all_tabs", False):
         for pair in pairs:

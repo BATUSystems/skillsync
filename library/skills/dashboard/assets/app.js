@@ -20,6 +20,7 @@
   const HIST = "history";   // the id of the tab of finished plans in the address (`?tab=history`); it is no worktree, so it never matches TAB_RE
   const MS = "milestones";  // the project item of the milestones (`?tab=milestones`); no worktree either
   const ARCHIVE_PAGE = 100, ARCHIVE_POLL_MS = 15000, SESSION_POLL_MS = 30000;
+  const OWNER_RENEW_MS = 10 * 60 * 1000;   // the owner identity session ends after 15 minutes without a renewal: the page renews it before that
   const OLD_TOKEN_KEY = /^(?:dashboard|status-board):approveToken(?::|$)/;
   const clearAddressBar = () => { try { history.replaceState(null, "", location.pathname + location.search); } catch { location.hash = ""; } };
   function dropOldTokens() {
@@ -64,7 +65,8 @@
   const tabQuery = (first) => (tabId() ? (first ? "?" : "&") + "tab=" + tabId() : "");
   dropOldTokens();
   // The session of the page. `state`: loading (not asked yet), anonymous, user, none (a server without session routes, e.g. the read socket).
-  const sess = { state: "loading", user: null, csrf: null, loginAllowed: true, passwordMin: null, passwordSignIn: false, passwordChange: true, alerts: [], expired: false, legacy: dropTokenFromHash(), seq: 0, sig: "" };
+  const sess = { state: "loading", user: null, csrf: null, loginAllowed: true, passwordMin: null, passwordSignIn: false, passwordChange: true, alerts: [], expired: false, legacy: dropTokenFromHash(), seq: 0, sig: "",
+    identity: null, identityTried: false };   // `identity`: `server.identity` of the session API (only on a machine with a paired browser)
   const rolesOf = (user) => (user && Array.isArray(user.roles) ? user.roles.filter((role) => typeof role === "string") : []);
   const canConsent = () => sess.state === "user" && !sess.user.mustChange && rolesOf(sess.user).includes("approver");
 
@@ -87,12 +89,15 @@
     const user = sess.user, tab = tabId();
     return { state: sess.state, login: user ? user.login || "" : "", name: user ? user.name || user.firstName || user.login || "" : "", roles: rolesOf(user), approver: rolesOf(user).includes("approver"),
       mustChange: Boolean(user && user.mustChange), loginAllowed: sess.loginAllowed, passwordMin: sess.passwordMin, passwordSignIn: sess.passwordSignIn, passwordChange: sess.passwordChange, expired: sess.expired, legacy: sess.legacy,
-      alerts: sess.alerts || [], tab: tab && st.names[tab] ? st.names[tab].name : "" };
+      alerts: sess.alerts || [], tab: tab && st.names[tab] ? st.names[tab].name : "",
+      owner: ownerActive(), identity: sess.identity };
   }
+  // The session is the one of the owner identity of this computer (a paired browser, no password).
+  const ownerActive = () => Boolean(sess.state === "user" && sess.identity && sess.identity.owner === true);
   // The signed-in account for the views that stand over the page of a tab (History, milestones): they show the name and „Wyloguj”.
-  const viewAccount = () => (sess.state === "user" ? { account: { name: sessionModel().name } } : {});
+  const viewAccount = () => (sess.state === "user" ? { account: { name: ownerActive() ? board.t("ui.session.owner") : sessionModel().name } } : {});
   function sessionChanged() {
-    const sig = JSON.stringify([sess.state, sess.user && sess.user.login, rolesOf(sess.user), Boolean(sess.user && sess.user.mustChange), sess.loginAllowed, sess.passwordSignIn, sess.passwordChange, sess.expired, sess.alerts]);
+    const sig = JSON.stringify([sess.state, sess.user && sess.user.login, rolesOf(sess.user), Boolean(sess.user && sess.user.mustChange), sess.loginAllowed, sess.passwordSignIn, sess.passwordChange, sess.expired, sess.alerts, sess.identity]);
     if (sig === sess.sig) return false;
     const first = sess.sig === "";
     sess.sig = sig;
@@ -122,9 +127,33 @@
         sess.passwordSignIn = Boolean(user && server.passwordSignIn === true);
         sess.passwordChange = server.passwordChange !== false;   // false: this server takes no new password of this account
         sess.alerts = user && Array.isArray(server.alerts) ? server.alerts : [];   // failed sign-ins on approver accounts: sent to approvers only
+        sess.identity = server.identity && typeof server.identity === "object" ? server.identity : null;
+        if (user) sess.identityTried = false;   // a session that ends later may be made again once from the pairing
       }
       if (sessionChanged() && st.started) { refresh(); if (inArchive()) loadArchive({ silent: true }); }   // what the server shows depends on the session
+      ownerSignIn();
     } catch { /* no connection: the live state says it */ }
+  }
+  // The owner identity (a browser paired with `skillsync identity pair`): the page makes the session by itself on the address of the identity,
+  // once per lost session, never in the signed-out state (that needs the click of `resumeOwner`), and renews it before its idle limit.
+  async function identitySession(resume) {
+    const r = await fetch("/_identity/session", { method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Status-Board": "1" }, body: JSON.stringify(resume ? { resume: true } : {}) });
+    return r.ok;
+  }
+  function ownerSignIn() {
+    const id = sess.identity;
+    if (!id || id.paired !== true || id.here !== true || id.loggedOut === true || sess.state !== "anonymous" || sess.identityTried) return;
+    sess.identityTried = true;
+    identitySession(false).then((ok) => { if (ok) loadSession(); }).catch(() => {});
+  }
+  async function resumeOwner() {
+    try {
+      const ok = await identitySession(true);
+      sess.identityTried = true;
+      await loadSession();
+      return { ok };
+    } catch { return { ok: false }; }
   }
   function writeHeaders() {
     const headers = { "Content-Type": "application/json", "X-Status-Board": "1" };
@@ -203,7 +232,8 @@
   async function logout() {
     try {
       const { r } = await postSession("/_api/v1/logout", {});
-      if (!r.ok && r.status !== 401) { loadSession(); return { ok: false }; }   // 401: the session had ended already, which is what was asked for
+      // a logout that failed never leads to a new automatic sign-in of the owner on this page
+      if (!r.ok && r.status !== 401) { sess.identityTried = true; loadSession(); return { ok: false }; }   // 401: the session had ended already, which is what was asked for
       sess.state = "anonymous"; sess.user = null; sess.csrf = null; sess.alerts = []; sess.expired = false;   // asked for: no word of an expired session
       if (sessionChanged()) { refresh(); if (inArchive()) loadArchive({ silent: true }); }
       loadSession();
@@ -284,6 +314,7 @@
       login: goToLogin,
       logout,
       changePassword,
+      resumeOwner,
     },
     storage: { get: (k) => store.get(k === "plan" ? planKey() : k), set: (k, v) => store.set(k === "plan" ? planKey() : k, v) },   // the plan is remembered per tab
     session: sessionModel,
@@ -291,6 +322,9 @@
     now: () => Date.now(),
     skipUnchanged: true,   // the poll of an unchanged status keeps the nodes and the focus
     prototypeFrame: true,   // the CSP of the page lets frames load only the origin of the prototypes; no message from it is ever listened to
+    // Safari opens no `*.localhost` name (no owner identity there): only Safari gets the note that it signs in with the password
+    safari: ((ua) => /\bSafari\//.test(ua) && !/(?:Chrome|Chromium|Edg|OPR|Android)\//.test(ua))(
+      typeof navigator === "undefined" ? "" : String(navigator.userAgent || "")),
     prototypeOrigin: (port) => `${location.protocol}//${location.hostname}:${port}`,
     prototypeUrl: (port, slug) => `${location.protocol}//${location.hostname}:${port}/${encodeURIComponent(slug)}/`,
     // Podgląd Markdown: HTML renderuje i escapuje serwer (/api/doc); strona działa pod CSP script-src 'self'.
@@ -882,6 +916,8 @@
 
   // The session ends by itself (idle, maximum) or from another tab: asked now and then, only while the page is visible.
   setInterval(() => { if (document.visibilityState !== "hidden") loadSession(); }, SESSION_POLL_MS);
+  // The session of the owner identity is renewed while the page is open (a refused renewal: the page asks for the session again).
+  setInterval(() => { if (ownerActive()) identitySession(false).then((ok) => { if (!ok) loadSession({ lost: true }); }).catch(() => {}); }, OWNER_RENEW_MS);
 
   // ------------------------------------------------------------------ opisy elementów, zdarzenia dokumentu, zegar
   fetch("/api/descriptions", { cache: "no-store" }).then((r) => r.json()).then((x) => { st.desc = x; board.setDescriptions(x); }).catch(() => { board.setDescriptions({}); });

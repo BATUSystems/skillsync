@@ -11,6 +11,9 @@ user-only ACL on Windows; it ignores itself in git):
     identity/pairings.json     0600  {"v": 1, "pairings": [{"id", "digest", "paired", "lastUsed"}]}
     identity/pair-tokens.json  0600  {"v": 1, "tokens": [{"digest", "expires", "server"}]}  pending one-time tokens of `identity pair`
     identity/audit.jsonl       0600  pairings and refused pairing tokens (`proto_engine.link_audit_append`; never a token or a digest)
+    identity/enabled           0600  {"v": 1}: the owner identity is turned on although nothing is paired yet (`identity pair` writes it
+                                     before the first pairing; a status page started afterwards holds [::1], see below)
+    identity/sessions/         0700  the identity sessions of the status pages (`dashboard_sessions.IdentitySessionStore`)
     identity/.lock                   the file lock of every write (`locks.FileLock`)
     identity/.gitignore              `*`
 
@@ -26,8 +29,14 @@ a damaged store or of one with wide permissions, also when the lock file cannot 
 or foreign directory. macOS extended ACLs are not examined (the mode bits are). Writes are atomic (temporary file, fsync, rename) and happen under the file lock. The last use is written at most
 once per `USE_WRITE_INTERVAL` per pairing (also across processes: the time in the file counts).
 
-Later steps keep their own files in the same directory (`directory`, `lock`, `ensure`): the identity sessions are not part of this module
-yet. `unpair` removes every pairing and every pending token at once; it has no per-pairing variant on purpose.
+[::1] (step A2b): a browser opens `skillsync.localhost` on [::1] first, so a status page gives an identity only while it holds [::1] on the
+ports of all its sockets itself. It takes [::1] at its start, and only on a machine where the identity is turned on (`active`: a pairing,
+or the `enabled` marker of `identity pair`); without it nothing changes. `identity pair` issues a token only for a status page whose state
+file says it holds [::1]; the very first `pair` turns the identity on and asks for a restart of the status page (the chicken and the egg:
+an unpaired page does not hold [::1]).
+
+`unpair` removes every pairing, every pending token, the `enabled` marker, the sign-out key and the identity sessions at once; it has
+no per-pairing variant on purpose. The identity sessions themselves are written by `dashboard_sessions` (`directory`, `lock`, `ensure` are shared).
 """
 from __future__ import annotations
 
@@ -62,6 +71,13 @@ MAX_PAIRINGS = 16               # browsers (profiles) paired at once; one more i
 MAX_FILE_BYTES = 64 * 1024
 USE_WRITE_INTERVAL = 60.0       # seconds: the last use of a pairing is written at most this often
 TOKENS_FILE = 'pair-tokens.json'
+ENABLED_FILE = 'enabled'        # the identity is turned on before the first pairing (`identity pair`); `unpair` removes it
+SESSIONS_DIR = 'sessions'       # `dashboard_sessions.IDENTITY_SESSIONS_DIR`
+LOGOUT_KEY_FILE = 'logout-key'  # the key of the signed-out marker of the browser (`logged_out_marker`); `unpair` removes it
+_LOGOUT_LABEL = b'skillsync identity signed out v1'
+_LOGOUT_KEY_RE = re.compile(rb'[0-9a-f]{64}')
+_MARKER_RE = re.compile(r'[0-9a-f]{64}')
+SESSION_MAX_AGE = 12 * 3600     # `dashboard_sessions.IDENTITY_MAX`: a session file older than this opens nothing (it is not counted)
 PAIR_TTL = 120.0                # seconds a pairing token of `skillsync identity pair` is valid
 MAX_PENDING_TOKENS = 8
 PAIR_MAX_FAILURES = 5           # wrong tokens a status page takes within `PAIR_FAILURE_WINDOW` before it refuses every pairing for the rest of it
@@ -229,6 +245,9 @@ class IdentityStore(object):
         self.path = os.path.join(self.directory, PAIRINGS_FILE)
         self.lock_path = os.path.join(self.directory, LOCK_FILE)
         self.tokens_path = os.path.join(self.directory, TOKENS_FILE)
+        self.enabled_path = os.path.join(self.directory, ENABLED_FILE)
+        self.sessions_path = os.path.join(self.directory, SESSIONS_DIR)
+        self.logout_key_path = os.path.join(self.directory, LOGOUT_KEY_FILE)
         self.clock = clock or time.time
         self.use_interval = float(use_interval)
         self._written = {}               # pairing id -> the last use this object wrote or saw in the file (the throttle in memory)
@@ -341,6 +360,95 @@ class IdentityStore(object):
     def count(self):
         """The number of usable pairings (0 for an unsafe or damaged store)."""
         return self.state().count
+
+    def active(self):
+        """Is the owner identity turned on on this machine: a pairing, or the `enabled` marker of `identity pair` (an unsafe or damaged store
+        is not: it gives no identity anyway)? A status page holds [::1] only then; never raises."""
+        if self.state().status == 'paired':
+            return True
+        return self._read_private(self.enabled_path, 'the enabled marker')[0] == 'ok'
+
+    def enable(self):
+        """Turn the identity on before the first pairing (`identity pair`, a terminal only): the `enabled` marker. Raises `IdentityError`
+        for an unsafe or damaged store or a write that fails."""
+        self.ensure()
+        try:
+            with self.lock():
+                status, _entries, problem = self._load()
+                if status in ('unsafe', 'damaged'):
+                    raise IdentityError('store-' + status, self._unsafe_text(problem, damaged=status == 'damaged'))
+                proto_engine._link_write_private(self.enabled_path, b'{"v": 1}\n')
+        except (LockTimeout, LockUnavailable) as error:
+            raise IdentityError('store-locked', 'the identity store %s cannot be locked (%s)' % (self.directory, error.message)) from None
+        except OSError as error:
+            raise IdentityError('store-write', 'the identity store %s cannot be written (%s)' % (self.directory, describe(error))) from None
+
+    # -- the signed-out marker of a browser (A2b) --
+
+    def _logout_key(self, create):
+        """The key of the signed-out marker (64 hex digits, a private file of the store), None when there is none (or it is unsafe or damaged
+        and `create` is False). `create`: write a new one when it is missing or damaged; raises `IdentityError`, `LockTimeout`,
+        `LockUnavailable` or `OSError` when that fails."""
+        def read():
+            status, value = self._read_private(self.logout_key_path, 'the sign-out key')
+            if status == 'ok':
+                key = value.strip()
+                return ('ok', key) if _LOGOUT_KEY_RE.fullmatch(key) else ('damaged', None)
+            return status, None
+        status, key = read()
+        if status == 'ok' or not create or status == 'unsafe':
+            return key
+        self.ensure()
+        with self.lock():
+            status, key = read()
+            if status == 'ok' or status == 'unsafe':
+                return key
+            key = secrets.token_hex(32).encode('ascii')
+            proto_engine._link_write_private(self.logout_key_path, key + b'\n')
+        return key
+
+    @staticmethod
+    def _marker_of(key):
+        return hmac.new(key, _LOGOUT_LABEL, hashlib.sha256).hexdigest()
+
+    def logged_out_marker(self):
+        """The value of the signed-out cookie of a browser (a MAC under the key of this store: a script of another origin of the same host
+        name, which can set a cookie there, cannot make one that counts), None when the key cannot be had. Never raises."""
+        try:
+            key = self._logout_key(create=True)
+        except (IdentityError, LockTimeout, LockUnavailable, OSError):
+            return None
+        return self._marker_of(key) if key is not None else None
+
+    def logged_out_marker_ok(self, value):
+        """Is `value` a signed-out marker made by this store (`logged_out_marker`)? A forged or malformed value, or no key: False. Never
+        raises."""
+        if not isinstance(value, str) or not _MARKER_RE.fullmatch(value):
+            return False
+        key = self._logout_key(create=False)
+        return key is not None and hmac.compare_digest(self._marker_of(key), value)
+
+    def session_counts(self):
+        """`{pairing id: number of identity session files}` of the pairings that exist now, sessions younger than `SESSION_MAX_AGE` only
+        (a file of a stopped status page counts until it expires: the number is an upper bound). Never raises; {} for an unusable store."""
+        state = self.state()
+        if state.status != 'paired':
+            return {}
+        from . import dashboard_sessions   # only `show` and the status page count them
+        files = dashboard_sessions.IdentitySessionFiles(self.sessions_path)
+        counts = {item.id: 0 for item in state.pairings}
+        problem = files.problem()
+        if problem is not None:
+            return counts if problem == 'missing' else {}
+        now = float(self.clock())
+        try:
+            records = files.records()
+        except (OSError, proto_engine.SessionFilesError):
+            return {}
+        for _digest, record in records:
+            if record is not None and record['pairing'] in counts and 0 <= now - record['created'] <= SESSION_MAX_AGE:
+                counts[record['pairing']] += 1
+        return counts
 
     def verify(self, secret):
         """The `Pairing` whose credential is `secret`, else None (a malformed secret, no pairing, an unsafe or damaged store)."""
@@ -557,14 +665,16 @@ class IdentityStore(object):
             return self._remove_pairings()
 
     def _remove_pairings(self):
-        """Remove the pairings file, the pending pairing tokens (a token left would pair a browser again) and leftover temporary files of
-        interrupted writes; never raises an `OSError`."""
+        """Remove the pairings file, the pending pairing tokens (a token left would pair a browser again), the `enabled` marker, the
+        sign-out key (a signed-out marker of a browser counts no more), the identity sessions and leftover temporary files of interrupted writes; never raises an `OSError`."""
         status, entries, _problem = self._load()
         self._remove_leftovers()
-        try:
-            retry_transient(lambda: os.unlink(self.tokens_path))
-        except OSError:
-            pass   # missing, or it cannot be removed: a token expires within `PAIR_TTL` anyway
+        for path in (self.tokens_path, self.enabled_path, self.logout_key_path):
+            try:
+                retry_transient(lambda path=path: os.unlink(path))
+            except OSError:
+                pass   # missing, or it cannot be removed: a token expires within `PAIR_TTL` anyway; the marker only keeps [::1] taken
+        self._remove_sessions()
         try:
             info = os.lstat(self.path)
         except OSError:
@@ -582,9 +692,39 @@ class IdentityStore(object):
             return len(entries)
         return 0 if empty else 1   # an unreadable file counts as one pairing (an empty one holds none)
 
+    def _remove_sessions(self):
+        """Remove the identity session directory and its files (best effort: every session ends anyway, its pairing is gone). Never
+        follows a link: a symlinked or junction directory is only unlinked itself, entries are unlinked, never their targets."""
+        try:
+            info = os.lstat(self.sessions_path)
+        except OSError:
+            return
+        if stat.S_ISLNK(info.st_mode) or _is_junction(self.sessions_path) or not stat.S_ISDIR(info.st_mode):
+            try:
+                os.unlink(self.sessions_path)
+            except OSError:
+                pass
+            return
+        try:
+            names = os.listdir(self.sessions_path)
+        except OSError:
+            return
+        for name in names:
+            path = os.path.join(self.sessions_path, name)
+            try:
+                if stat.S_ISDIR(os.lstat(path).st_mode):
+                    continue   # never written by the store: left for a person to look at
+                retry_transient(lambda path=path: os.unlink(path))
+            except OSError:
+                pass
+        try:
+            os.rmdir(self.sessions_path)
+        except OSError:
+            pass
+
     def _remove_leftovers(self):
         """Remove `.pairings.json.<random>.tmp` files left by an interrupted write (best effort; a link is removed, never its target)."""
-        prefixes = ('.%s.' % PAIRINGS_FILE, '.%s.' % TOKENS_FILE)
+        prefixes = ('.%s.' % PAIRINGS_FILE, '.%s.' % TOKENS_FILE, '.%s.' % ENABLED_FILE, '.%s.' % LOGOUT_KEY_FILE)
         try:
             names = os.listdir(self.directory)
         except OSError:
@@ -674,7 +814,9 @@ def _store_or_report():
 
 
 def show_report(store=None):
-    """The report of `skillsync identity show`: the pairings without secrets or digests; BLOCKED for an unsafe or damaged store."""
+    """The report of `skillsync identity show`: the pairings without secrets or digests, their last use and their identity sessions
+    (`sessions`: files of sessions younger than 12 h, also of status pages that stopped, so an upper bound); BLOCKED for an unsafe or damaged
+    store."""
     if store is None:
         store, blocked = _store_or_report()
         if blocked is not None:
@@ -684,9 +826,11 @@ def show_report(store=None):
     if not state.usable:
         return _blocked('store-' + state.status, store._unsafe_text(state.problem, damaged=state.status == 'damaged'), directory,
                         state.status)
+    counts = store.session_counts()
     return {'schema': SCHEMA, 'status': 'PASS', 'state': state.status, 'count': state.count,
-            'pairings': [{'id': item.id, 'paired': _iso(item.paired), 'lastUsed': _iso(item.last_used)} for item in state.pairings],
-            'directory': directory}
+            'pairings': [{'id': item.id, 'paired': _iso(item.paired), 'lastUsed': _iso(item.last_used), 'sessions': counts.get(item.id, 0)}
+                         for item in state.pairings],
+            'sessions': sum(counts.values()), 'directory': directory}
 
 
 def unpair_report(store=None):
@@ -755,8 +899,10 @@ def _pairable_servers(port=None):
 
 def pair_report(port=None, stdin=None, store=None, probe=None, servers=None):
     """The report of `skillsync identity pair`: a one-time token for a running status page and the address that redeems it. BLOCKED
-    without a terminal, without a status page, when the page does not answer under `skillsync.localhost` on 127.0.0.1, or when
-    something else listens on [::1] at its port (a browser tries [::1] first and would hand the token to it)."""
+    without a terminal, without a status page, when the page does not answer under `skillsync.localhost` on 127.0.0.1, when its state file
+    does not say that it holds [::1] on its ports (a browser tries [::1] first and would hand the token to whatever listens there), or when
+    something else answers on [::1] at its port. The first `pair` of a machine turns the identity on (`enable`) and asks for a restart of
+    the status page: only a page started afterwards takes [::1] (`restart-needed`)."""
     stream = stdin if stdin is not None else sys.stdin
     if not getattr(stream, 'isatty', lambda: False)():
         return _blocked('no-terminal', 'pairing needs a terminal: run `skillsync identity pair` yourself in a terminal (an agent or a '
@@ -784,6 +930,21 @@ def pair_report(port=None, stdin=None, store=None, probe=None, servers=None):
         return _blocked('name-refused', 'the status page on port %d does not answer under %s on 127.0.0.1 (a server of an earlier version, '
                                         'or another program took the port): restart it with this version' % (number, proto_engine.IDENTITY_HOST),
                         directory)
+    held = target.get('identityIpv6')
+    if held is not True:
+        if held is False:
+            return _blocked('ipv6-unavailable', 'the status page on port %d could not take [::1] on the ports of its sockets (another program '
+                                                'holds one of them, or this machine has no IPv6 loopback): a browser would open %s there; stop '
+                                                'that program and restart the status page, or serve it on other ports' % (number, proto_engine.IDENTITY_HOST),
+                            directory)
+        if not store.active():
+            try:
+                store.enable()
+            except IdentityError as error:
+                return _blocked(error.code, error.message, directory, 'unsafe' if error.code == 'store-unsafe' else 'unavailable')
+        return _blocked('restart-needed', 'the status page on port %d started before the owner identity was turned on, so it does not hold '
+                                          '[::1] on its ports: restart it (stop it and run `skillsync dashboard serve` again), then run '
+                                          '`skillsync identity pair` again' % number, directory)
     kind, answered = probe('::1', number)
     if kind == 'other' or (kind == 'answer' and answered != server_id):
         return _blocked('ipv6-taken', 'something else listens on [::1]:%d: a browser opens %s there first and would give it the token; stop '
@@ -820,6 +981,7 @@ def render(report, lang):
         never = i18n.t(lang, 'identity.show.never')
         for item in report['pairings']:
             lines.append(i18n.t(lang, 'identity.show.pairing', id=item['id'], paired=item['paired'], lastUsed=item['lastUsed'] or never))
+            lines.append(i18n.t(lang, 'identity.show.sessions', n=item.get('sessions', 0)))
     else:
         lines.append(i18n.t(lang, 'identity.show.unpaired'))
     if report.get('directory'):

@@ -17,11 +17,19 @@
   "other": "Na tym komputerze jest sparowanych {n} przeglądarek:"
  },
  "identity.show.pairing": "  {id}: sparowana {paired}, ostatnio użyta {lastUsed}",
+ "identity.show.sessions": {
+  "one": "    {n} sesja tożsamości (ostatnie 12 godzin)",
+  "few": "    {n} sesje tożsamości (ostatnie 12 godzin)",
+  "many": "    {n} sesji tożsamości (ostatnie 12 godzin)",
+  "other": "    {n} sesji tożsamości (ostatnie 12 godzin)"
+ },
  "identity.show.unpaired": "Na tym komputerze nie ma sparowanej przeglądarki.",
  "identity.srv.context": "Parowanie działa tylko na tym komputerze, bezpośrednio (bez pośrednika, tunelu i innego adresu).",
  "identity.srv.duplicate": "Przeglądarka wysyła dwa poświadczenia właściciela (jedno może pochodzić od innego serwera pod skillsync.localhost): usuń ciasteczka skillsync.localhost w tej przeglądarce i uruchom ponownie `skillsync identity pair`.",
  "identity.srv.host": "Parowanie działa tylko pod adresem, który podaje `skillsync identity pair` ({url}).",
+ "identity.srv.ipv6": "Ten Kokpit (port {port}) nie trzyma adresu [::1] na swoich portach: uruchom go ponownie po `skillsync identity pair`; do tego czasu loguj się hasłem.",
  "identity.srv.limited": "Za dużo błędnych prób parowania: odczekaj kilka minut i uruchom ponownie `skillsync identity pair`.",
+ "identity.srv.loggedOut": "Wylogowano tożsamość właściciela w tej przeglądarce: zaloguj się ponownie kliknięciem na stronie.",
  "identity.srv.paired": "Ta przeglądarka jest sparowana z tym komputerem.",
  "identity.srv.refused": "Ten adres parowania jest nieważny (użyty, przeterminowany albo innego Kokpitu): uruchom ponownie `skillsync identity pair`.",
  "identity.srv.request": "Żądanie nie przyszło ze strony parowania tego Kokpitu.",

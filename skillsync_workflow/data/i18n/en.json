@@ -1245,5 +1245,15 @@
   "ui.workdir.worktreeNamed": "worktree: {name}",
   "srv.md.image": "image: {alt}",
   "srv.md.checked": "done",
-  "srv.md.unchecked": "to do"
+  "srv.md.unchecked": "to do",
+  "srv.serve.identityIpv6": "The owner identity is off in this process: [::1] could not be taken ({where}). Sign-in with the password works as before.",
+  "ui.session.owner": "Owner of this computer",
+  "ui.session.ownerChip": "no password",
+  "ui.session.ownerElsewhere": "A browser is paired on this computer: sign in without a password at {url}.",
+  "ui.session.ownerInfo": "Owner identity: paired browsers: {pairings}, identity sessions: {sessions}, last use: {time}.",
+  "ui.session.ownerLoggedOut": "The owner identity is signed out in this browser: the page will not sign you in by itself.",
+  "ui.session.ownerNever": "never",
+  "ui.session.ownerResume": "Sign in as the owner",
+  "ui.session.ownerResumeFailed": "Signing in as the owner failed. Try again or sign in with the password.",
+  "ui.session.ownerSafari": "Safari does not open skillsync.localhost: there you sign in with the password."
 }

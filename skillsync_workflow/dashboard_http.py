@@ -145,6 +145,13 @@ IDENTITY_MAX_BODY = 512
 # (the user typed the address) and `same-origin`; never `same-site` (the origin of the prototypes is same-site) nor `cross-site`
 IDENTITY_FETCH_SITES = frozenset({"", "none", "same-origin"})
 _IDENTITY_STORE_LOCK = threading.Lock()
+# The "signed out" state of the owner identity in this browser (CORE-NOPASS A2b): a cookie without the `serverId`, so a logout under one
+# port holds on every status page of this machine (one host name); while it is there no identity session is honoured and the page does not
+# make one by itself; a deliberate click (`POST /_identity/session` `{"resume": true}`) removes it. Its value is a MAC under the key of the
+# identity store (`IdentityStore.logged_out_marker`), not a secret of a session: a script of the origin of the prototypes (the same host name)
+# can set a cookie of this name with any path, but only a value made by this machine counts, so a forged one blocks nothing.
+IDENTITY_LOGGED_OUT_COOKIE = "skillsync_id_out"
+IDENTITY_LOGGED_OUT_MAX_AGE = 400 * 86400
 IDENTITY_PAGE_CSS = "body{font:16px/1.5 sans-serif;margin:2rem auto;max-width:40rem;padding:0 1rem}"
 IDENTITY_PAGE_JS = (
     "(function(){var main=document.getElementById('pair'),state=document.getElementById('state'),open=document.getElementById('open');"
@@ -817,10 +824,11 @@ def _plan_format_refusal(lang: str, error) -> dict:
 
 
 def _who_fields(who: dict | None) -> dict:
-    """The keyword arguments of `status.record_approval` for `who` (`{by, role, session}`): nothing for a caller without a session."""
+    """The keyword arguments of `status.record_approval` for `who` (`{by, role, session[, identity]}`; `identity`: the source of an identity
+    session, `owner`): nothing for a caller without a session."""
     if not who:
         return {}
-    return {key: who[key] for key in ("by", "role", "session") if who.get(key)}
+    return {key: who[key] for key in ("by", "role", "session", "identity") if who.get(key)}
 
 
 _MS_SIG_LOCK = threading.Lock()
@@ -2873,6 +2881,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             info["passwordSignIn"] = False
             if user is not None and proto_engine.APPROVER in self.app.effective_roles(user, session):
                 info["alerts"] = list(self.app.alerts)
+            self._identity_info(info, session)
             return info
         info = super()._session_server(session, user)
         if session is not None and user is not None:
@@ -2881,7 +2890,30 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             info["passwordMin"] = proto_engine.MIN_PASSWORD_APPROVER if approver else proto_engine.MIN_PASSWORD
             # only where a password sign-in would give the consents: not with `--single-origin`, where no session has `approver`
             info["passwordSignIn"] = approver and self._origin_kind() == "page" and proto_engine.APPROVER not in self.app.effective_roles(user, session)
+        self._identity_info(info, session)
         return info
+
+    def _identity_info(self, info: dict, session) -> None:
+        """`server.identity` of `/_api/v1/session` (CORE-NOPASS A2b), only where an identity session could be honoured on this request
+        (`_identity_possible`; never without the owner identity on this machine, so a server of an unpaired machine answers as before):
+        `paired` (a browser is paired on this machine), `here` (this address is the one of the identity, so the page may make a session),
+        `url` (that address), `loggedOut` (the browser holds the signed-out state). For an identity session also `owner: true`, the number of
+        pairings, their last use and the number of identity sessions (`identity show` gives the same)."""
+        if not self._identity_possible():
+            return
+        store = self._identity_sessions()
+        if store is None:
+            return
+        state = store.pairings.state()
+        port = self.server.server_address[1]
+        block = {"paired": state.status == "paired", "here": self._identity_host_ok(), "url": f"http://{proto_engine.IDENTITY_HOST}:{port}/",
+                 "loggedOut": self._identity_logged_out()}
+        if dashboard_sessions.is_identity_session(session):
+            counts = store.pairings.session_counts()
+            used = [item.last_used for item in state.pairings if item.last_used is not None]
+            block.update(owner=True, pairings=state.count, sessions=sum(counts.values()),
+                         lastUsed=proto_engine.format_at(int(max(used) * 1000)) if used else None)
+        info["identity"] = block
 
     def _local_only_refused(self) -> bool:
         """`--local-only`: a peer outside the loopback gets 403 on every route (the socket, not a header, decides)."""
@@ -3044,6 +3076,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         from . import identity
         if not self._identity_request_ok():
             return self._identity_refuse(403, "identity_request", "identity.srv.request")
+        if not self._identity_ready():   # `identity pair` gives a token only to a server that holds [::1]; the route says it too
+            return self._identity_refuse(503, "identity_ipv6", "identity.srv.ipv6", port=self.server.server_address[1])
         limiter = self._identity_limiter()
         try:
             store = identity.default_store()
@@ -3098,12 +3132,24 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         return found
 
     def _identity_session(self) -> None:
-        """`POST /_identity/session`: the request of the page of this origin with a valid owner credential; then `_identity_session_start`."""
+        """`POST /_identity/session` `{}` (the page by itself: on load and before the idle limit) or `{"resume": true}` (a click of the person):
+        the request of the page of this origin with a valid owner credential, on a server that holds [::1]; then `_identity_session_start`.
+        In the signed-out state of the browser only a click makes a session (and ends that state); the page by itself gets 401
+        `identity_logged_out`."""
         if not self._identity_request_ok():
             return self._identity_refuse(403, "identity_request", "identity.srv.request")
+        if not self._identity_ready():
+            return self._identity_refuse(503, "identity_ipv6", "identity.srv.ipv6", port=self.server.server_address[1])
         found = self._identity_credentials()
         if len(found) > 1:
             return self._identity_refuse(401, "identity_cookie_duplicate", "identity.srv.duplicate")
+        body = self._identity_body() if (self.headers.get("Content-Length") or "0").strip() not in ("", "0") else {}
+        if body is None or not isinstance(body.get("resume", False), bool):
+            self.close_connection = True
+            return self._json(400, {"error": i18n.t(self.board.lang(), "srv.http.badRequest"), "code": "badRequest"})
+        resume = body.get("resume") is True
+        if self._identity_logged_out() and not resume:
+            return self._identity_refuse(401, "identity_logged_out", "identity.srv.loggedOut")
         secret = found[0] if found and found[0] else None
         store = self._identity_sessions()
         pairing = store.pairings.use(secret) if store is not None and secret is not None else None
@@ -3113,7 +3159,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             status, data, headers = self._identity_session_start(store, pairing)
         except PrototypeServerError:   # the session could not be stored, or the one it replaces could not be ended
             return self._identity_refuse(503, "identity_store", "identity.srv.store")
-        self.close_connection = True   # the body is not read
+        if resume and self._cookie_values(IDENTITY_LOGGED_OUT_COOKIE):   # a forged one of the same path goes too (it counted for nothing)
+            headers = {"Set-Cookie": [headers["Set-Cookie"], self._identity_logged_out_cookie(False)]}
+        self.close_connection = True
         self._pa_send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", headers)
 
     def _identity_session_start(self, store, pairing) -> tuple[int, dict, dict]:
@@ -3174,22 +3222,57 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
                     found.append(value.strip().strip('"'))
         return found
 
-    def _identity_lookup(self):
-        """`(session, synthetic account)` of the identity session of this request, else None. Checked at EVERY request, reads too: the socket
-        of the page (not the read socket, not the origin of the prototypes), no `--single-origin`, no trusted proxy, `Sec-Fetch-Site` empty,
-        `none` or `same-origin`, the context `local` (a loopback peer, no header of an intermediary, a loopback `Host`; TLS and
-        `--allow-remote-approvals` never widen it), exactly one cookie of this server, and in the store: a live session of this process whose
-        pairing still exists."""
+    def _identity_ready(self) -> bool:
+        """This process holds [::1] on the ports of all its sockets (`serve` sets `identity_ipv6` after the bind, only on a machine where the
+        owner identity is on): without it a browser that opens `skillsync.localhost` on [::1] could reach another program, so no identity
+        session is made or honoured (a server started before the pairing holds nothing until its restart)."""
+        return getattr(self.app, "identity_ipv6", False) is True
+
+    def _identity_possible(self) -> bool:
+        """Could an identity session be honoured on this request, whatever its cookies: the server holds [::1], the socket of the page (not the
+        read socket, not the origin of the prototypes), no `--single-origin`, no trusted proxy, the context `local` (a loopback peer, no header
+        of an intermediary, a loopback `Host`; TLS and `--allow-remote-approvals` never widen it)."""
         app = self.app
-        if app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page":
-            return None
+        if app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page" or not self._identity_ready():
+            return False
         if getattr(app, "single_origin", False) or getattr(app.config, "trust_proxy", False):
+            return False
+        return self._context() == "local"
+
+    def _identity_logged_out(self) -> bool:
+        """The browser holds the signed-out state of the owner identity: a cookie `IDENTITY_LOGGED_OUT_COOKIE` whose value this machine made
+        (`IdentityStore.logged_out_marker_ok`); a forged or malformed value, whatever its path, counts as none."""
+        values = self._cookie_values(IDENTITY_LOGGED_OUT_COOKIE)
+        if not values:
+            return False
+        store = self._identity_sessions()
+        return store is not None and any(store.pairings.logged_out_marker_ok(value) for value in values)
+
+    def _identity_logged_out_cookie(self, on: bool) -> str | None:
+        """The `Set-Cookie` of the signed-out state (`on`) or of its end; None when the marker cannot be made (no key: a warning, the
+        logout itself still ends the sessions)."""
+        value, age = ("", 0)
+        if on:
+            store = self._identity_sessions()
+            value = store.pairings.logged_out_marker() if store is not None else None
+            if value is None:
+                log("WARNING: the signed-out state of the owner identity could not be set (no key in the identity store)")
+                return None
+            age = IDENTITY_LOGGED_OUT_MAX_AGE
+        return f"{IDENTITY_LOGGED_OUT_COOKIE}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}"
+
+    def _identity_lookup(self):
+        """`(session, synthetic account)` of the identity session of this request, else None. Checked at EVERY request, reads too:
+        `_identity_possible` (the server holds [::1], the socket of the page, no `--single-origin`, no trusted proxy, the context `local`),
+        `Sec-Fetch-Site` empty, `none` or `same-origin`, no signed-out state in the browser, exactly one cookie of this server, and in the store:
+        a live session of this process whose pairing still exists."""
+        if not self._identity_possible():
             return None
         sites = self.headers.get_all("Sec-Fetch-Site") or []
         if len(sites) > 1 or (sites and sites[0].strip().lower() not in IDENTITY_FETCH_SITES):
             return None
-        if self._context() != "local":
-            return None
+        if self._identity_logged_out():
+            return None   # signed out in this browser (on any port): nothing until a deliberate sign-in
         server_id = getattr(self.tabs, "server_id", None) if self.tabs is not None else None
         if not isinstance(server_id, str):
             return None
@@ -3235,8 +3318,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             raise PrototypeServerError(503, "logout_failed", "the previous session could not be ended; try again") from None
 
     def _session_api(self, method, path, session, user):
-        """The session API of the mixin; for an identity session (it has no account in `users.json`): the logout ends it in the identity
-        store, a new password and a handover to the origin of the prototypes are refused (step A2b decides them)."""
+        """The session API of the mixin; for an identity session (it has no account in `users.json`): the logout ends it (and the sessions
+        handed over from it) in the identity store and sets the signed-out state of the browser, a new password is refused; the handover to
+        the origin of the prototypes is the one of the mixin (the session there has neither `approver` nor `developer`, `ProtoOriginHandler`)."""
         if not dashboard_sessions.is_identity_session(session):
             return super()._session_api(method, path, session, user)
         prefix = proto_engine._API_PREFIX
@@ -3244,6 +3328,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             self._require_method(method, ("POST",))
             self._post_checks(session, user, allow_must_change=True, read_body=False, body_seconds=proto_engine.LOGIN_BODY_SECONDS)
             store = self._identity_sessions()
+            self.app.handoffs.drop_session(session)
             try:
                 if store is not None:
                     store.drop(session)
@@ -3253,17 +3338,37 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             self._login = session.login
             if store is not None:
                 self._identity_audit(store.pairings, "identity_logout", pairing=session.pairing)
-            self._pa_empty(204, {"Set-Cookie": self._identity_cookie(store, session, expire=True)} if store is not None else None)
+            cookies = [self._identity_cookie(store, session, expire=True)] if store is not None else []
+            marker = self._identity_logged_out_cookie(True)
+            if marker is None:   # the page would sign in again by itself: the sessions are ended, but the logout is not reported as done
+                raise PrototypeServerError(503, "logout_failed", "the signed-out state could not be set; check the identity store")
+            self._pa_empty(204, {"Set-Cookie": cookies + ([marker] if marker is not None else [])})
             return True
         if path == prefix + "/password":
             self._require_method(method, ("POST",))
             self.close_connection = True
             raise PrototypeServerError(403, "password_change_unavailable", "this session has no password: it comes from the pairing of this computer")
-        if path == prefix + "/handoff" and self._origin_kind() == "page":
-            self._require_method(method, ("POST",))
-            self.close_connection = True
-            raise PrototypeServerError(403, "handoff_unavailable", "a session of this computer is not handed over to the origin of the prototypes")
         return super()._session_api(method, path, session, user)
+
+    def _logout_cookies(self, session):
+        """A logout of a session of the project (a password, a login link) on a server that holds [::1]: the browser may hold an identity
+        session too (the password one came first), so it ends as well and the browser gets the signed-out state: no silent sign-in as the
+        owner after a logout. Nothing on a server without the owner identity (the answer stays as before)."""
+        if not self._identity_possible():
+            return []
+        cookies = []
+        found = self._identity_lookup()
+        store = self._identity_sessions()
+        if found is not None and store is not None:
+            self.app.handoffs.drop_session(found[0])
+            try:
+                store.drop(found[0])
+            except proto_engine.SessionFilesError as error:   # the password session has ended; this one ends at its idle limit
+                log(f"identity session not ended at a logout ({error})")
+            self._identity_audit(store.pairings, "identity_logout", pairing=found[0].pairing)
+            cookies.append(self._identity_cookie(store, found[0], expire=True))
+        marker = self._identity_logged_out_cookie(True)
+        return cookies + ([marker] if marker is not None else [])
 
     def _worker_refused(self) -> bool:
         """`--single-origin`: the page is the origin of the prototypes, so no request for a service worker is answered on any of its routes."""
@@ -3501,8 +3606,6 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return refuse(401, "session_expired" if expired else "login_required", "srv.http.sessionExpired" if expired else "srv.http.loginRequired")
         if user["mustChange"]:
             return refuse(403, "password_change_required", "srv.http.passwordChangeRequired")
-        if dashboard_sessions.is_identity_session(session):   # the synthetic account writes nothing into the journals of the prototypes
-            return refuse(403, "forbidden_role", "srv.http.protoForbiddenRole")
         board = self._tab_board(query)
         if board is None:
             return refuse(404, "unknownTab", "srv.http.unknownTab")
@@ -3530,7 +3633,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         return here, not here
 
     def _session_summary(self) -> dict | None:
-        """`{account, roles, mode}` of the signed-in session of this request (`mode`: `password`, `link` or `handoff`: how the session began), None for an
+        """`{account, roles, mode}` of the signed-in session of this request (`mode`: `password`, `link`, `handoff` or the source of an identity
+        session, `owner`: how the session began), None for an
         anonymous one or a server without accounts. The roles are the effective ones (a session of a login link or a handover has no `approver`)."""
         app = self.app
         if app is None or self.role == ports.ROLE_READ:
@@ -3668,8 +3772,10 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return refuse(*problem, user)
         digest = hashlib.sha256(session.token.encode("utf-8")).hexdigest()[:8]
         role = proto_engine.APPROVER if roles is None else proto_engine.primary_role(user)
-        return {"session": session, "user": user, "roles": roles, "held": frozenset(app.effective_roles(user, session)),
-                "who": {"by": proto_engine.account_of(user), "role": role, "session": digest}}
+        who = {"by": proto_engine.account_of(user), "role": role, "session": digest}
+        if dashboard_sessions.is_identity_session(session):
+            who["identity"] = session.source   # how the identity was proven (`owner`): the field `identity` of `approvals.jsonl`
+        return {"session": session, "user": user, "roles": roles, "held": frozenset(app.effective_roles(user, session)), "who": who}
 
     def _role_problem(self, session, user, roles: tuple | None = None) -> tuple[int, str, str] | None:
         """`(status, code, text key)` when the account of the session may not consent now (role, password to change, consents off), else None.
@@ -3677,8 +3783,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if roles is None:
             if proto_engine.APPROVER not in self.app.effective_roles(user, session):
                 return 403, "forbidden_role", "srv.http.forbiddenRole"
-        elif dashboard_sessions.is_identity_session(session) or (roles and not set(roles) & set(self.app.effective_roles(user, session))):
-            return 403, "forbidden_role", "srv.http.protoForbiddenRole"   # the synthetic account of an identity session acts on no prototype
+        elif roles and not set(roles) & set(self.app.effective_roles(user, session)):
+            return 403, "forbidden_role", "srv.http.protoForbiddenRole"
         if user["mustChange"]:
             return 403, "password_change_required", "srv.http.passwordChangeRequired"
         if not self.board.approvals:
@@ -4016,8 +4122,10 @@ class ReadHandler(Handler):
 
 
 def make_server(board_or_registry: "Board | TabRegistry", host: str, port: int, verbose: bool = False, role: str = ports.ROLE_BOTH,
-                allow_proxy_headers: bool = False, peer_port: int | None = None, proto_app=None) -> Server:
-    """A server over one `Board` (wrapped in a registry of one tab, shared by every socket made for that board) or over a `TabRegistry`."""
+                allow_proxy_headers: bool = False, peer_port: int | None = None, proto_app=None, exclusive: bool | None = None) -> Server:
+    """A server over one `Board` (wrapped in a registry of one tab, shared by every socket made for that board) or over a `TabRegistry`.
+    `exclusive` (Windows: `SO_EXCLUSIVEADDRUSE`): by default every socket but the one of the single-port mode; True on a machine with the
+    owner identity (`identity_wanted`), also in the single-port mode."""
     validate_port(port)
     if isinstance(board_or_registry, TabRegistry):
         registry = board_or_registry
@@ -4030,7 +4138,7 @@ def make_server(board_or_registry: "Board | TabRegistry", host: str, port: int, 
     board = registry.board(registry.default_id) if registry is not None else board_or_registry
     handler = type("BoundHandler", (ReadHandler if role == ports.ROLE_READ else Handler,), {"board": board, "tabs": registry, "verbose": verbose, "role": role, "own_port": port,
                                                 "allow_proxy_headers": allow_proxy_headers, "peer_port": peer_port})
-    server = Server((host, port), handler, exclusive=role != ports.ROLE_BOTH, proto_app=proto_app)
+    server = Server((host, port), handler, exclusive=role != ports.ROLE_BOTH if exclusive is None else exclusive, proto_app=proto_app)
     server.log_requests = verbose   # the request log of the engine, when it answers on this socket (`--single-origin`)
     return server
 
@@ -4047,6 +4155,95 @@ def open_loopback_companion(server: "Server", port: int, make) -> "Server | None
         return make(local)
     except OSError as error:
         raise oserrors.own_error(error.errno, f"{oserrors.describe(error)}: {local}:{port}, loopback socket beside {server.server_address[0]}") from error
+
+
+# --------------------------------------------------------------------------- the owner identity: [::1] (CORE-NOPASS A2b)
+
+def identity_wanted(args) -> bool:
+    """Is the owner identity on for this start: on this machine (`identity.IdentityStore.active`: a pairing, or the marker of the first
+    `identity pair`) and possible for this server (never with `--single-origin` or `--trust-proxy`, where no identity route exists)? Only
+    then does the server take [::1] (and, on Windows, every socket exclusively); otherwise it starts exactly as before. Never raises."""
+    if getattr(args, "single_origin", False) or getattr(args, "trust_proxy", False):
+        return False
+    try:
+        from . import identity   # lazy: a machine without the identity never needs it
+        return identity.default_store().active()
+    except (RuntimeError, OSError, ValueError):   # `SKILLSYNC_FORBID_REAL_CONFIG` without `SKILLSYNC_CONFIG`
+        return False
+
+
+IPV6_LOOPBACK = "::1"
+
+
+def hold_ipv6_loopback(listeners) -> tuple[list, str | None]:
+    """`listeners`: `[(port, binds, make)]`, the addresses this process listens on at `port` and `make(address)`, a bound server of that
+    port (not serving yet). For every port that no own socket covers on [::1] (one bound to `::` takes both protocols, one to `::1`), a
+    socket on [::1], exclusive on Windows. `(servers, None)`, or `([], reason)` when one of them cannot be had (another program holds [::1]
+    at that port, or there is no IPv6 loopback): then none is kept, and the server gives no identity session."""
+    made = []
+    for port, binds, make in listeners:
+        if any(bind in ("::", IPV6_LOOPBACK) for bind in binds):
+            continue
+        try:
+            if ports.port_taken(IPV6_LOOPBACK, port):
+                raise oserrors.own_error(errno.EADDRINUSE, "Address already in use")
+            made.append(make(IPV6_LOOPBACK))
+        except OSError as error:
+            for server in made:
+                server.server_close()
+            return [], f"[::1]:{port} ({oserrors.describe(error)})"
+    return made, None
+
+
+def _proto_ipv6(server, address: str):
+    """The origin of the prototypes on [::1] beside `server` (the same port, `Host` list and log); `_identity_start` chains it as the last
+    companion of `server` (it then starts and stops with it)."""
+    listener = PrototypeOriginServer((address, server.port), ProtoOriginHandler, server.app, origin_kind="proto")
+    listener.host_refusal, listener.log_requests = server.host_refusal, server.log_requests
+    listener.beside = server
+    return listener
+
+
+def _proto_listener(server):
+    """`(port, binds, make)` of the origin of the prototypes for `hold_ipv6_loopback`."""
+    binds, item = [], server
+    while item is not None:
+        binds.append(item.server_address[0])
+        item = item.companion
+    return server.port, binds, lambda address: _proto_ipv6(server, address)
+
+
+def _identity_start(proto_app, wanted: bool, listeners, lang: str) -> list:
+    """After the bind of every socket: take [::1] where the owner identity is on; sets `proto_app.identity_ipv6` (True = identity sessions
+    may be made) and returns the page sockets made on [::1] (the one of the prototypes is chained to its server)."""
+    if not wanted or proto_app is None:
+        return []
+    made, problem = hold_ipv6_loopback(listeners)
+    proto_app.identity_ipv6 = problem is None
+    if problem is not None:
+        log("WARNING: " + i18n.t(lang, "srv.serve.identityIpv6", where=problem))
+    for listener in made:
+        if isinstance(listener, PrototypeOriginServer):
+            last = listener.beside
+            while last.companion is not None:
+                last = last.companion
+            last.companion = listener
+    return [server for server in made if isinstance(server, Server)]
+
+
+def _identity_state(proto_app, wanted: bool):
+    """`identity_ipv6` of the state file: None (the identity is off for this start), else whether the server holds [::1]."""
+    return bool(getattr(proto_app, "identity_ipv6", False)) if wanted and proto_app is not None else None
+
+
+def _canonical(proto_app, wanted: bool) -> bool:
+    """The start prints `http://skillsync.localhost:<port>/`: a browser is paired and this server holds [::1]."""
+    return bool(wanted and getattr(proto_app, "identity_ipv6", False) and dashboard_token.owner_paired())
+
+
+def _start_listeners(servers, name: str) -> None:
+    for server in servers:
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, name=name, daemon=True).start()
 
 
 # --------------------------------------------------------------------------- CLI
@@ -4151,6 +4348,84 @@ def refuse_single_origin_flags(args, lang: str) -> None:
         raise ValueError(i18n.t(lang, "srv.serve.singleOriginFlags", flags=", ".join(given)))
 
 
+class ProtoOriginHandler(proto_engine.PrototypeRequestHandler):
+    """The handler of the origin of the prototypes of the status page: the one of the engine, plus the sessions of the owner identity handed
+    over from the page (CORE-NOPASS A2b). Such a session (`dashboard_sessions`, a child of the identity session of the page) has the
+    narrowed roles of every handed-over session (no `approver`, no `developer`: `PrototypeApp.effective_roles`), its own cookie, and is
+    honoured only while the server holds [::1], with no `--single-origin` and no trusted proxy, in the context `local` and while its page
+    session lives (an `unpair` of any process or the end of the page session ends it). The journals of the prototypes name it `id:owner`."""
+
+    def _identity_child_store(self):
+        app = self.app
+        if (getattr(app, "identity_ipv6", False) is not True or getattr(app, "single_origin", False)
+                or getattr(app.config, "trust_proxy", False) or self._origin_kind() != "proto" or self._context() != "local"):
+            return None
+        return vars(app).get("identity_sessions")
+
+    def _identity_child(self):
+        store = self._identity_child_store()
+        if store is None:
+            return None
+        values = []
+        for line in self.headers.get_all("Cookie") or []:
+            for part in line.split(";"):
+                key, sep, value = part.strip().partition("=")
+                if sep and key == store.child_cookie_name:
+                    values.append(value.strip().strip('"'))
+        session = store.lookup(values[0], kind="proto") if len(values) == 1 else None
+        return (session, self.app.restrict_user(session, dashboard_sessions.identity_user())) if session is not None else None
+
+    def _session(self):
+        session, user = super()._session()
+        if session is not None and user is not None:
+            return session, user
+        found = self._identity_child()
+        return found if found is not None else (session, user)
+
+    def _cookie(self, token, expire=False, session=None):
+        store = vars(self.app).get("identity_sessions")
+        if dashboard_sessions.is_identity_session(session) and store is not None:
+            value, age = ("", 0) if expire else (session.token, store.max_age(session))
+            return f"{store.child_cookie_name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}"
+        return super()._cookie(token, expire, session)
+
+    def _handoff_session(self, entry):
+        parent = entry["session"]
+        if not dashboard_sessions.is_identity_session(parent):
+            return super()._handoff_session(entry)
+        store = self._identity_child_store()
+        if store is None:
+            return None
+        try:
+            child = store.create_child(parent)
+        except PrototypeServerError:
+            return None
+        return (child, dashboard_sessions.identity_user()) if child is not None else None
+
+    def _session_api(self, method, path, session, user):
+        if not dashboard_sessions.is_identity_session(session):
+            return super()._session_api(method, path, session, user)
+        prefix = proto_engine._API_PREFIX
+        if path == prefix + "/logout":
+            self._require_method(method, ("POST",))
+            self._post_checks(session, user, allow_must_change=True, read_body=False, body_seconds=proto_engine.LOGIN_BODY_SECONDS)
+            store = vars(self.app).get("identity_sessions")
+            try:
+                if store is not None:
+                    store.drop(session)
+            except proto_engine.SessionFilesError as error:
+                self.app.log(proto_engine.tr("proto.srv.log.logoutFailed", reason=str(error)))
+                raise PrototypeServerError(503, "logout_failed", "the session could not be ended; try again") from None
+            self._login = session.login
+            self._pa_empty(204, {"Set-Cookie": self._cookie("", expire=True, session=session)})
+            return True
+        if path == prefix + "/password":
+            self._require_method(method, ("POST",))
+            self.close_connection = True
+            raise PrototypeServerError(403, "password_change_unavailable", "this session has no password: it comes from the pairing of this computer")
+        return super()._session_api(method, path, session, user)
+
+
 class PrototypeOriginServer(proto_engine.PrototypeHTTPServer):
     """The socket of the prototype origin: the server of the engine, bound as exclusively as the sockets of the page (Windows)."""
 
@@ -4198,25 +4473,29 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
         log(i18n.t(lang, "srv.serve.crossSite", page=public, prototypes=effective))
 
 
-def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, page_ports, single_port: bool) -> PrototypeOriginServer:
+def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, page_ports, single_port: bool,
+                          ipv6: bool = False) -> PrototypeOriginServer:
     """The second socket of the process: the prototype origin over the SAME `PrototypeApp` as the page (bound, not serving yet). `bind` is the
     address of the page, and the prototypes listen on it too (an anonymous reader gets the redacted view of the engine). Sets
     `app.origins` and points the probe of `board` at it. `single_port` (`--port N`): the `Host` rule of that mode (loopback and the listed
-    names only). Raises ValueError (BLOCKED) when no port can be had or the origins are not two."""
+    names only). `ipv6` (the owner identity is on, `identity_wanted`): the automatic choice also skips a port whose [::1] another program
+    holds (this server could not hold [::1] there, and the whole identity would be off). Raises ValueError (BLOCKED) when no port can be had
+    or the origins are not two."""
     lang = board.lang()
     explicit = getattr(args, "prototype_port", None)
     server = None
     candidates = prototype_port_candidates(explicit, base_port + 2, set(page_ports))
+    probe_ipv6 = ipv6 and explicit is None and bind not in ("::", IPV6_LOOPBACK)   # a socket on `::` holds [::1] itself
     for port in candidates:
-        if ports.port_taken(bind, port):
+        if ports.port_taken(bind, port) or (probe_ipv6 and ports.port_taken(IPV6_LOOPBACK, port)):
             continue
         try:
-            server = PrototypeOriginServer((bind, port), proto_engine.PrototypeRequestHandler, app, origin_kind="proto")
+            server = PrototypeOriginServer((bind, port), ProtoOriginHandler, app, origin_kind="proto")
         except OSError:
             continue
         try:   # the handover from a page on the loopback needs the prototypes there too, on the same port
             server.companion = open_loopback_companion(server, server.port, lambda address: PrototypeOriginServer(
-                (address, server.port), proto_engine.PrototypeRequestHandler, app, origin_kind="proto"))
+                (address, server.port), ProtoOriginHandler, app, origin_kind="proto"))
             break
         except OSError:
             server.server_close()
@@ -4715,11 +4994,14 @@ def serve_command(args) -> int:
                       descriptions=descriptions, manifest=manifest, language=language)
         registry, state_root = _prepare_registry(board, serve_plan, manifest)
         proto_app = build_proto_app(root, manifest, board, args)
-        server = make_server(board, args.host, args.port, args.verbose, proto_app=proto_app)
+        wanted = identity_wanted(args)
+        exclusive = True if wanted else None   # the owner identity: every socket exclusive on Windows, also in the single-port mode
+        server = make_server(board, args.host, args.port, args.verbose, proto_app=proto_app, exclusive=exclusive)
         proto_server = beside = None
         try:
             beside = open_loopback_companion(server, args.port,
-                                             lambda address: make_server(board, address, args.port, args.verbose, proto_app=proto_app))
+                                             lambda address: make_server(board, address, args.port, args.verbose, proto_app=proto_app,
+                                                                         exclusive=exclusive))
         except OSError:
             server.server_close()
             raise
@@ -4728,13 +5010,17 @@ def serve_command(args) -> int:
             board.prototype_host = dashboard_token.bind_name(args.host)
         else:
             try:
-                proto_server = open_prototype_origin(proto_app, board, args, args.host, args.port, (args.port,), single_port=True)
+                proto_server = open_prototype_origin(proto_app, board, args, args.host, args.port, (args.port,), single_port=True, ipv6=wanted)
             except ValueError:
                 server.server_close()
                 if beside is not None:
                     beside.server_close()
                 raise
         registry.claim_prototype_origin(board.prototype_port)
+        listeners = [(args.port, [server.server_address[0]] + ([beside.server_address[0]] if beside is not None else []),
+                      lambda address: make_server(board, address, args.port, args.verbose, proto_app=proto_app, exclusive=True))]
+        holders = _identity_start(proto_app, wanted, listeners + ([_proto_listener(proto_server)] if proto_server is not None else []),
+                                  board.lang())
         _enable_login_link(proto_app, beside or server)   # a login link is followed on the loopback
     except OSError as error:
         owner = dashboard_token.port_owner(args.port)
@@ -4749,13 +5035,16 @@ def serve_command(args) -> int:
     written: list[int] = []
     observer = None
     proto_thread = None
-    beside_started = False
+    beside_started = holders_started = False
     try:
         # Everything from the SIGTERM handler to `serve_forever` is under the `try` (SIGINT in the start window stops cleanly).
         console_close = _install_stop_handlers(cleanup_done)
         proto_thread = _start_prototype_origin(proto_server)
         _log_prototype_origin(proto_server)
-        log(f"project {board.root} → {url}  (Ctrl+C stops)")
+        _start_listeners(holders, "serve-ipv6")
+        holders_started = True
+        canonical = _canonical(proto_app, wanted)
+        log(f"project {board.root} → {_tab_url(registry, serve_plan, port, proto_engine.IDENTITY_HOST) if canonical else url}  (Ctrl+C stops)")
         if beside is not None:
             threading.Thread(target=beside.serve_forever, kwargs={"poll_interval": 0.5}, name="serve-loopback", daemon=True).start()
             beside_started = True
@@ -4763,13 +5052,14 @@ def serve_command(args) -> int:
             log(f"  on this machine: {_tab_url(registry, serve_plan, port, ports.LOOPBACK_BIND)}")
         token_host = dashboard_token.bind_name(host)   # where the server really listens (a wildcard bind: loopback): the probe of `dashboard url`
         if board.approvals:
-            shown_host = dashboard_token.address_host(host, board.approve_hosts)   # a name the page signs in under
+            shown_host = proto_engine.IDENTITY_HOST if canonical else dashboard_token.address_host(host, board.approve_hosts)   # a name the page signs in under
             log(f"consents (buttons on the page): sign in with an account that has the role approver at {_tab_url(registry, serve_plan, port, shown_host)} "
                 f"(locally or through TLS; without signing in the page is read only; account: `{approver_account_command(board.root)}`)")
             for name in sorted(board.approve_hosts - LOOPBACK_HOSTS):
                 log(f"  remote ({name}, --approve-host): {_tab_url(registry, serve_plan, port, name)}")
         dashboard_token.write_state(state_root, port, board.approvals, token_host, warn=lambda text: log(f"WARNING: {text}"),
-                                    hosts=sorted(board.approve_hosts - LOOPBACK_HOSTS), **_state_kwargs(registry, serve_plan, proto_server))
+                                    hosts=sorted(board.approve_hosts - LOOPBACK_HOSTS), identity_ipv6=_identity_state(proto_app, wanted),
+                                    **_state_kwargs(registry, serve_plan, proto_server))
         written.append(port)
         _announce(serve_plan, registry)
         if serve_plan.kind == "project":
@@ -4812,6 +5102,10 @@ def serve_command(args) -> int:
                 if beside_started:
                     beside.shutdown()
                 beside.server_close()
+            for holder in holders:
+                if holders_started:   # `shutdown` of a server that never served would wait for ever (a stop in the start window)
+                    holder.shutdown()
+                holder.server_close()
             _stop_prototype_origin(proto_server, proto_thread)
             proto_app.close_link()
             dashboard_token.remove_state(state_root, port, os.getpid())
@@ -4855,6 +5149,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                       assets=assets, descriptions=descriptions, manifest=manifest, language=serve_plan.language)
         registry, state_root = _prepare_registry(board, serve_plan, manifest)
         proto_app = build_proto_app(root, manifest, board, args)
+        wanted = identity_wanted(args)   # the sockets of this mode are exclusive on Windows already
         read_port = mode["read"]["port"] if mode["read"] else None
         approve_port = mode["approve"]["port"] if mode["approve"] else None
         for role, peer in ((ports.ROLE_PAGE, None), (ports.ROLE_READ, approve_port), (ports.ROLE_APPROVE, read_port)):
@@ -4880,8 +5175,19 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         else:
             first = mode["page"] or mode["read"] or mode["approve"]   # the prototypes listen where the page is read, two ports above
             page_ports = tuple(mode[role]["port"] for role in (ports.ROLE_PAGE, ports.ROLE_APPROVE, ports.ROLE_READ) if mode[role])
-            proto_server = open_prototype_origin(proto_app, board, args, first["bind"], first["port"], page_ports, single_port=False)
+            proto_server = open_prototype_origin(proto_app, board, args, first["bind"], first["port"], page_ports, single_port=False,
+                                                 ipv6=wanted)
         registry.claim_prototype_origin(board.prototype_port)
+        listeners = []
+        for role, _server, port, bind in servers:
+            peer = approve_port if role == ports.ROLE_READ else read_port if role == ports.ROLE_APPROVE else None
+            listeners.append((port, [bind] + ([beside[role].server_address[0]] if role in beside else []),
+                              lambda address, role=role, port=port, peer=peer: make_server(
+                                  board, address, port, args.verbose, role=role, peer_port=peer,
+                                  allow_proxy_headers=mode["allow_proxy"] and role == ports.ROLE_APPROVE, proto_app=proto_app, exclusive=True)))
+        if proto_server is not None:
+            listeners.append(_proto_listener(proto_server))
+        holders = _identity_start(proto_app, wanted, listeners, serve_plan.lang)
         _enable_login_link(proto_app, next((beside.get(role, server) for role, server, _port, _bind in servers if role != ports.ROLE_READ),
                                            None))   # a login link is followed on the loopback
     except OSError as error:
@@ -4918,6 +5224,10 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         for role, server in beside.items():
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.5}, name=f"serve-{role}-loopback", daemon=True).start()
             running.append(server)
+        _start_listeners(holders, "serve-ipv6")
+        running.extend(holders)
+        canonical = _canonical(proto_app, wanted)
+        identity_ipv6 = _identity_state(proto_app, wanted)
         warn = lambda text: log(f"WARNING: {text}")  # noqa: E731
         log(f"project {board.root} (Ctrl+C stops)")
         approve_hosts = sorted(board.approve_hosts - LOOPBACK_HOSTS)
@@ -4926,20 +5236,20 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
             peer = None if role == ports.ROLE_PAGE else mode["approve" if role == ports.ROLE_READ else "read"]
             peer_port = peer["port"] if peer else None
             if role == ports.ROLE_PAGE:
-                shown = dashboard_token.address_host(bind, board.approve_hosts)
+                shown = proto_engine.IDENTITY_HOST if canonical else dashboard_token.address_host(bind, board.approve_hosts)
                 log(f"page (everybody reads; consents after signing in with an account that has the role approver, locally or through TLS): "
                     f"{_tab_url(registry, serve_plan, port, shown)}  [listening on {bind}:{port}]")
                 dashboard_token.write_state(state_root, port, board.approvals, local, warn=warn, hosts=approve_hosts, role=role, bind=bind,
-                                            **_state_kwargs(registry, serve_plan, proto_server))
+                                            identity_ipv6=identity_ipv6, **_state_kwargs(registry, serve_plan, proto_server))
             elif role == ports.ROLE_READ:
                 log(f"read (for tunnels and links): {dashboard_token.read_address(port, local)}  [listening on {bind}:{port}, no consents]")
                 dashboard_token.write_state(state_root, port, None, local, warn=warn, hosts=approve_hosts, role=role, peer=peer_port, bind=bind,
-                                            **_state_kwargs(registry, serve_plan, proto_server))
+                                            identity_ipv6=identity_ipv6, **_state_kwargs(registry, serve_plan, proto_server))
             else:
-                shown = dashboard_token.address_host(bind, board.approve_hosts)
+                shown = proto_engine.IDENTITY_HOST if canonical else dashboard_token.address_host(bind, board.approve_hosts)
                 log(f"consents (sign in with an account that has the role approver): {_tab_url(registry, serve_plan, port, shown)}  [listening on {bind}:{port}]")
                 dashboard_token.write_state(state_root, port, board.approvals, local, warn=warn, hosts=approve_hosts, role=role, peer=peer_port,
-                                            **_state_kwargs(registry, serve_plan, proto_server))
+                                            identity_ipv6=identity_ipv6, **_state_kwargs(registry, serve_plan, proto_server))
             states.append(port)
             if role in beside:   # `shown` above is the loopback address then
                 log(i18n.t(board.lang(), "srv.serve.loopbackBeside", local=ports.LOOPBACK_BIND, port=port,
@@ -4988,7 +5298,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                 board.cond.notify_all()
             for server in running:
                 server.shutdown()
-            for server in [*beside.values(), *(item[1] for item in servers)]:
+            for server in [*beside.values(), *(item[1] for item in servers), *holders]:
                 server.server_close()
             _stop_prototype_origin(proto_server, proto_thread)
             if proto_app is not None:

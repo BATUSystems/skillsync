@@ -9204,7 +9204,8 @@ class SessionRoutesMixin(object):
                 raise PrototypeServerError(503, 'logout_failed', 'the session could not be ended; try again')
             self._login = session.login
             app.audit_account('logout', app.users.get(session.login) or user, source=self._source())   # the record: a narrowed view has no `approver`
-            self._pa_empty(204, {'Set-Cookie': self._cookie('', expire=True)})
+            extra = self._logout_cookies(session)
+            self._pa_empty(204, {'Set-Cookie': [self._cookie('', expire=True)] + extra if extra else self._cookie('', expire=True)})
             return True
         if path == _API_PREFIX + '/password':
             self._require_method(method, ('POST',))
@@ -9215,6 +9216,10 @@ class SessionRoutesMixin(object):
             self._api_handoff(session, user)
             return True
         return False
+
+    def _logout_cookies(self, session):
+        """More `Set-Cookie` values of a logout that ended `session` (none here; the status page ends the owner identity too)."""
+        return []
 
     def _handoff_page(self, method):
         """`GET /_handoff?challenge=...` on the origin of the page: the small page that asks for the code with the session of the page."""
@@ -9811,12 +9816,11 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
             code = (fields.get('code') or [None])[0]
             app = self.app
             entry = app.handoffs.redeem(code, self._handoff_nonce(), self._request_host())
-            user = app.users.get(entry['login']) if entry is not None else None
-            if (entry is None or user is None or user['mustChange'] or not app.sessions.alive(entry['session'])
-                    or not hmac.compare_digest(user['password'], entry['password_ref'])):
+            found = self._handoff_session(entry) if entry is not None else None
+            if found is None:
                 self._pa_json(400, {'error': 'invalid_handoff'}, safe)
                 return
-            session = app.sessions.create(user['login'], user['password'], via='handoff', kind='proto', parent=entry['session'])
+            session, user = found
             self._login = user['login']
             app.audit_account('handoff_redeemed', user, source=self._source())   # never the code
             headers = dict(safe)
@@ -9825,6 +9829,16 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
             self._pa_empty(303, headers)
         finally:
             self._strict_page = False
+
+    def _handoff_session(self, entry):
+        """`(session, account)` of the origin of the prototypes for a redeemed handover `entry` whose page session is still alive, else None
+        (every reason is the same refusal).  A host with sessions of another kind (the status page: the owner identity) extends it."""
+        app = self.app
+        user = app.users.get(entry['login'])
+        if (user is None or user['mustChange'] or not app.sessions.alive(entry['session'])
+                or not hmac.compare_digest(user['password'], entry['password_ref'])):
+            return None
+        return app.sessions.create(user['login'], user['password'], via='handoff', kind='proto', parent=entry['session']), user
 
     # ── API ──
 
