@@ -9,6 +9,7 @@ import importlib.util
 import io
 import ntpath
 import os
+import platform
 import posixpath
 import random
 import re
@@ -4585,12 +4586,24 @@ class LeakServer(FakeServer):
         self.save(state)
 
 
+def short_secret(node=None):
+    """A three-character secret none of whose masked forms occurs in the host name: the faked engine reports `platform.node()` as the
+    server and machine name, the sidecar masks the secret, so `abc` inside the name of a CI runner broke the header check (CI 2.9.0)."""
+    node = platform.node() if node is None else node
+    for candidate in ('ab' + 'c', 'de' + 'f', 'fe' + 'd', 'ca' + 'b'):   # hex: the copy-name test below puts it into the hex token
+        raw = candidate.encode('utf-8')
+        forms = {candidate, base64.b64encode(raw).decode(), base64.urlsafe_b64encode(raw).decode(), base64.b64encode(candidate.encode('utf-16-le')).decode()}
+        if not any(form.rstrip('=') in node for form in forms):
+            return candidate
+    raise AssertionError('no short secret avoids the host name ' + node)
+
+
 # (label, password, variant echoed by the engine); the short secret is checked only in the marked form: it also occurs in plain text
 LEAK_CASES = (
     ('plain', fake_password('Qw', '4', '-', 'rT', '+', 'v8'), 'plain'),
     ('url', fake_password('Qw', '4', '-', 'rT', '+', 'v8'), 'url'),
     ('b64', fake_password('Qw', '4', '-', 'rT', '+', 'v8'), 'b64'),
-    ('short', 'ab' + 'c', 'plain'),
+    ('short', short_secret(), 'plain'),
 )
 
 
@@ -4742,15 +4755,30 @@ class LeakInProcess(LeakChecks, Base):
     def test_a_short_secret_inside_the_random_part_of_the_copy_name_does_not_break_the_restore_tests(self):
         # The hex token of the copy name is random: with the short secret it can read `abc...`, and the masked `path` of the backup output then holds
         # `***` (the CI flake on macOS: a restore refused the path as `server-path-charset`). Forced here, so the case is deterministic.
-        password = 'ab' + 'c'
-        with mock.patch.object(self.m.secrets, 'token_hex', return_value='abcabc'):
+        password = short_secret()
+        with mock.patch.object(self.m.secrets, 'token_hex', return_value=password * 2):
             srv = self.world(password)
             path = self.made_copy(password)
-        self.assertIn('abcabc', os.path.basename(path))
+        self.assertIn(password * 2, os.path.basename(path))
         srv.leaks('plain', verify='fail')
         code, out, err = self.go(self.restore_argv(path), password)
         self.check_failure(code, out, err, 2, password, 'verify')
         self.assertEqual(srv.data(), S4_MODIFIED)
+
+
+class ShortSecretChoice(unittest.TestCase):
+    """The short secret of the leak cases avoids the host name in every masked form (CI 2.9.0: `abc` inside the name of a macOS runner)."""
+
+    def test_the_first_candidate_on_a_neutral_name(self):
+        self.assertEqual(short_secret('ci-xyz-runner'), 'ab' + 'c')
+
+    def test_a_name_with_the_secret_or_its_base64_moves_to_the_next_candidate(self):
+        for node in ('ci-abc-runner', 'Mac-YWJj-01'):
+            with self.subTest(node=node):
+                chosen = short_secret(node)
+                self.assertNotEqual(chosen, 'ab' + 'c')
+                self.assertNotIn(chosen, node)
+                self.assertNotIn(base64.b64encode(chosen.encode()).decode().rstrip('='), node)
 
 
 class LeakInProcessLayers(Base):
