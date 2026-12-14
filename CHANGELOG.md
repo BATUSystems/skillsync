@@ -20,8 +20,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   (the prototype origin listening where the page listens, `--local-only`) and of `test_skillsync_unified_loopback.LanBindTests` (both
   addresses, consent and handover) now confirm the address first and, only when a failure shows a lost address and the address is
   really gone, wait for it and run that subtest once more; an address that does not come back, or a second failure, fails with the
-  interface list of the machine in the message. A failure while the address is there is never retried. Test helpers only
-  (`tests/unified_helpers.py`); the product is unchanged.
+  interface list of the machine in the message. A failure while the address is there is never retried. When the modules are
+  collected, both wait up to 5 s for an address that is away for a moment instead of skipping their LAN tests (a skip outside the
+  baseline fails `check_skips`); a machine without one still skips. Test helpers only (`tests/unified_helpers.py`); the product is
+  unchanged.
 
 ## [2.8.1] - 2026-12-13
 

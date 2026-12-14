@@ -30,7 +30,7 @@ from serve_start import release, state_files, state_snapshot, own_state  # noqa:
 from tmp_paths import child, descend  # noqa: E402
 from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, CLI, COMMENTER, COMMENTER_PASSWORD, LAYER, PAGE_LAUNCHER, RUN_ID, Browser, Server,
-    AddressLost, UnifiedCase, free_port, http_request, lan_address, on_lan, port_pool, self_reachable, start_server, write)
+    AddressLost, UnifiedCase, free_port, http_request, lan_address, on_lan, port_pool, self_reachable, settled, start_server, write)
 
 from skillsync_workflow import dashboard_http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
@@ -43,7 +43,7 @@ VIEWER = "viewer.example.test"
 MARK = "-".join(("znacznik", "tresci", "prototypu", "81"))
 OUTSIDE = "-".join(("kanarek", "spoza", "katalogu", "prototypow", "82"))
 HIDDEN = "-".join(("kanarek", "pliku", "ukrytego", "83"))
-LAN = lan_address()
+LAN = settled(lan_address)   # an address away for a moment at collection would turn the LAN tests into skips (CORE-FLAKE-LAN)
 LOSS_BIND_ERRNOS = frozenset({*((errno.EADDRNOTAVAIL,) if hasattr(errno, "EADDRNOTAVAIL") else ()), *((10049,) if os.name == "nt" else ())})   # 10049: WSAEADDRNOTAVAIL
 NO_LAN = "brak adresu spoza loopbacku, z którym ta maszyna połączy się sama"
 WORKER = {"Service-Worker": "script"}

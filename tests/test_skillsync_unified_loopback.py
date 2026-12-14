@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, LAYER, PAGE_LAUNCHER, ROOT, SPEC2, Browser, UnifiedCase, http_request,
-    lan_address, on_lan, port_pool, self_reachable, write)
+    lan_address, on_lan, port_pool, self_reachable, settled, write)
 from unified_helpers import network_snapshot as shared_snapshot, stable_addresses as shared_stable  # noqa: E402
 from layers_helpers import write_transitional_config  # noqa: E402
 from tmp_paths import child  # noqa: E402
@@ -93,8 +93,9 @@ class EnvironmentHelperTests(unittest.TestCase):
             self.assertEqual(stable_addresses(wait=0.3, pause=0.05), [])
 
 
-# One sample at collection: a machine without an address stays a skip (check_skips shows it); the tests take their addresses with `stable_addresses`.
-@unittest.skipUnless(addresses(), "no address of this machine besides 127.0.0.1 can be bound and reached (no LAN, no 127.0.0.2)")
+# Decided at collection with `settled`: an address away for a moment is waited for, a machine without one stays a skip (check_skips shows it);
+# the tests take their addresses with `stable_addresses`.
+@unittest.skipUnless(settled(addresses), "no address of this machine besides 127.0.0.1 can be bound and reached (no LAN, no 127.0.0.2)")
 class LanBindTests(UnifiedCase):
     ACCOUNTS = ((APPROVER, "approver", APPROVER_PASSWORD, APPROVER_ACCOUNT),)
 

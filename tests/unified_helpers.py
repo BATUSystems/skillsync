@@ -172,6 +172,18 @@ def stable_addresses(probe, wait: float = 5.0, pause: float = 0.3) -> list:
             return found
 
 
+def settled(probe, wait: float = 5.0, pause: float = 0.3):
+    """The first non-empty answer of `probe()` within `wait` seconds, else its last (empty) answer. For what a module decides once, when it is
+    collected (the LAN address, whether a class runs): an address away for a moment on a CI VM must not turn the tests into skips, which
+    `check_skips` fails; a machine without one pays `wait` once and keeps its skip. No wait when the first answer is there."""
+    deadline = time.monotonic() + wait
+    found = probe()
+    while not found and time.monotonic() < deadline:
+        time.sleep(pause)
+        found = probe()
+    return found
+
+
 class AddressLost(AssertionError):
     """The address a test listens on is not this machine's any more (`bind` answered `EADDRNOTAVAIL`): not a socket that is still open."""
 

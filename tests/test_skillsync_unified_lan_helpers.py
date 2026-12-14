@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import unified_helpers  # noqa: E402
-from unified_helpers import AddressLost, address_loss_sign, network_snapshot, on_lan, stable_addresses  # noqa: E402
+from unified_helpers import AddressLost, address_loss_sign, network_snapshot, on_lan, settled, stable_addresses  # noqa: E402
 from test_skillsync_unified_origins import bindable  # noqa: E402
 
 ADDRESS = "192.0.2.7"
@@ -175,6 +175,40 @@ class SharedHelperTests(unittest.TestCase):
         self.assertIn("stand-in reachable=True", text)
         self.assertIn("inet 192.0.2.7", text)
         self.assertNotIn("aa:bb:cc", text)
+
+
+class SettledTests(unittest.TestCase):
+    """The address a module decides on when it is collected (`LAN`, the skip of `LanBindTests`): one sample taken while the address is away
+    for a moment turned the tests into skips, which `check_skips` fails on a machine whose baseline has none."""
+
+    def counting(self, answers):
+        calls = []
+
+        def probe():
+            calls.append(1)
+            return next(answers)
+        return probe, calls
+
+    def test_an_address_away_for_a_moment_is_waited_for(self) -> None:
+        probe, calls = self.counting(iter([None, None, ADDRESS]))
+        self.assertEqual(settled(probe, wait=5.0, pause=0.0), ADDRESS)
+        self.assertEqual(len(calls), 3)
+
+    def test_a_list_of_addresses_is_waited_for_too(self) -> None:
+        probe, _ = self.counting(iter([[], [ADDRESS]]))
+        self.assertEqual(settled(probe, wait=5.0, pause=0.0), [ADDRESS])
+
+    def test_an_address_there_at_once_costs_no_wait(self) -> None:
+        probe, calls = self.counting(iter([ADDRESS]))
+        with mock.patch.object(unified_helpers.time, "sleep") as sleep:
+            self.assertEqual(settled(probe, wait=5.0, pause=0.3), ADDRESS)
+        sleep.assert_not_called()
+        self.assertEqual(len(calls), 1)
+
+    def test_a_machine_without_an_address_gets_the_empty_answer_after_the_wait(self) -> None:
+        probe, calls = self.counting(iter(lambda: None, object()))
+        self.assertIsNone(settled(probe, wait=0.05, pause=0.01))
+        self.assertGreater(len(calls), 1)
 
 
 if __name__ == "__main__":
