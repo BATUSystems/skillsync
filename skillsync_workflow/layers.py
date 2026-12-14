@@ -3387,9 +3387,10 @@ def _quote_arg(value):
     return f'"{text}"' if re.search(r'[\s&|<>()^%!";,]', text) else text
 
 
-def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writable=None, translation=False):
+def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writable=None, translation=False, default_rule=True):
     """`layers add`: clone to the default path, config entry (textual edit + backup), target
-    stub, hooks for writable layers."""
+    stub, hooks for writable layers. `default_rule=False`: a core layer on a config without rules adds no `**` rule
+    (`setup` writes its rules in its own step)."""
     try:
         if not isinstance(layer_id, str) or not _ID.fullmatch(layer_id):
             raise LayerError(f'Invalid layer id {layer_id!r}', 'bad-argument')
@@ -3427,7 +3428,7 @@ def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writ
             rmtree_force(checkout, ignore_errors=True)
             raise LayerError(f'git clone failed: {_git_message(cloned)}', 'git-error')
         try:
-            return _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation)
+            return _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation, default_rule)
         except BaseException:
             rmtree_force(checkout, ignore_errors=True)  # any failure after `clone`: no checkout left behind
             raise
@@ -3435,7 +3436,7 @@ def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writ
         return _blocked(exc)
 
 
-def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation=False):
+def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation=False, default_rule=True):
     warnings = []
     head = _git_text(checkout, 'rev-parse', '--verify', '-q', 'HEAD')
     if not ref and (head is None or head.returncode):
@@ -3489,7 +3490,7 @@ def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable,
         if hooks['status'] != 'PASS':
             warnings.append(f'hooks: {hooks.get("reason") or hooks["status"]}')
     rules_updated = []
-    if kind == 'core' and not config.rules:
+    if kind == 'core' and not config.rules and default_rule:
         # a config without rules matches no project (`no-rule`), and `layers use` refuses the core layer: the default rule
         rule = {'match': ['**'], 'use': [layer_id]}
         operations.append(_insert_rule_op(rule, 0))
@@ -3886,14 +3887,17 @@ def _rule_use(config, layer_id, base=None, warnings=None):
     """`use` of a new rule for `layer_id`: the default rule's `use`, with `layer_id` inserted before the
     personal layer (a personal `layer_id` replaces the personal layer). Without a default rule (`**`) the
     base is `[core]` plus the only configured personal layer, so the order of `layers use` commands never
-    drops it; with several personal layers none is added and `warnings` gets the instruction."""
+    drops it; with several personal layers none is added and `warnings` gets the instruction. A default rule
+    without a personal layer (`**: [core]` of `setup` or `layers add core`) gets the only one the same way."""
     if base is None:
         default = _default_rule(config)
+        personal = [layer.id for layer in config.layers.values() if layer.kind == 'personal']
         if default:
             base = list(default['use'])
+            if len(personal) == 1 and not any(item in config.layers and config.layers[item].kind == 'personal' for item in base):
+                base.append(personal[0])
         else:
             core = next((layer.id for layer in config.layers.values() if layer.kind == 'core'), None)
-            personal = [layer.id for layer in config.layers.values() if layer.kind == 'personal']
             base = ([core] if core else []) + (personal if len(personal) == 1 else [])
             if len(personal) > 1 and warnings is not None and config.layers.get(layer_id) is not None \
                     and config.layers[layer_id].kind != 'personal':
@@ -4530,6 +4534,8 @@ def _print(report, json_output, title):
             if layer.get('reason'):
                 line += f' {layer["reason"]}'
             print(line, file=stream)
+            if layer.get('warning'):
+                print(f'    [warn] {layer["warning"]}', file=stream)
     for note in report.get('notes', []):
         print(f'  [{note["severity"]}] {note["message"]}', file=stream)
     for finding in report.get('findings', []):

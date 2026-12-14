@@ -1795,13 +1795,16 @@ def symlinks_work() -> bool:
     """True when this process can create a symlink: one try in a fresh temporary directory. Windows without Developer Mode
     (and without `SKILLSYNC_NO_SYMLINK`) answers False, so `link` keeps a copy with the same bytes instead of rewriting it."""
     import tempfile
-    with tempfile.TemporaryDirectory(prefix="skillsync-symlink-probe-") as directory:
-        target = Path(directory) / "target"
-        target.write_bytes(b"")
-        try:
-            os.symlink(target, Path(directory) / "link")
-        except (OSError, NotImplementedError):
-            return False
+    try:
+        with tempfile.TemporaryDirectory(prefix="skillsync-symlink-probe-") as directory:
+            target = Path(directory) / "target"
+            target.write_bytes(b"")
+            try:
+                os.symlink(target, Path(directory) / "link")
+            except (OSError, NotImplementedError):
+                return False
+    except OSError:   # no temporary directory to try in: `link` decides as without the probe (the copy becomes a link)
+        return True
     return True
 
 

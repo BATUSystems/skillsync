@@ -220,5 +220,5 @@ Następca po `zastąpione:` (`superseded:`) musi być w tym samym pliku: identyf
 4. linia listy `- <id> — <opis> — <wartość> …` bez wcięcia; wartość to ostatni człon po ` — `, który nie jest samym odsyłaczem. Data (`2026-01-31`) nie jest identyfikatorem listy.
 
 **Identyfikator w nagłówku, tabeli i liście musi zawierać cyfrę** (`Q1`, `ADR-3`); bez niej wpis nie jest czytany. Id kotwicy jest dowolne.
-Każdy wpis ma własny identyfikator: powtórzony w tym samym pliku (bez wielkości liter, np. ten sam numer nadany na dwóch gałęziach) `doctor` zgłasza ostrzeżeniem `duplicate_id`.
+Każdy wpis ma własny identyfikator: powtórzony w tym samym pliku i tym samym formacie (bez wielkości liter, np. ten sam numer nadany na dwóch gałęziach) `doctor` zgłasza ostrzeżeniem `duplicate_id`. Tabela-indeks nad sekcjami z tymi samymi identyfikatorami nie jest duplikatem.
 Statusem jest pierwsze słowo wartości; treść przekreślona się nie liczy, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`). Bloki kodu (także wcięte 4 spacjami po pustej linii), komentarze HTML i frontmatter nie są wpisami.

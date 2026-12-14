@@ -37,6 +37,7 @@ from . import claude_manifest
 from . import linkage
 from . import knowledge_budget
 from . import knowledge_checks
+from . import oserrors
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
@@ -1578,6 +1579,9 @@ def doctor(root, manifest, library):
                 content = path.read_text(encoding='utf-8')
             except UnicodeDecodeError as error:   # a record saved in a code page: name the file, check the others
                 finding('warning', path, f'{kind} is not valid UTF-8 (byte {error.start}); save the file as UTF-8')
+                continue
+            except OSError as error:   # no access: the error names the file, the other records are still checked
+                finding('error', path, f'{kind} cannot be read ({oserrors.describe(error)})')
                 continue
             if not content.startswith('---\n'):
                 finding('error', path, f'{kind} requires YAML frontmatter')

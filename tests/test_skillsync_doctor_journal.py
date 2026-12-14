@@ -129,7 +129,8 @@ DUPLICATE = 'with an identifier already used in the file'
 
 class DuplicateIdTests(JournalCase):
     """Two branches gave the same number to two entries (O452): every later entry with an identifier already used in the file is
-    reported at its status line, any letter case, in every format and across formats; two files do not share identifiers."""
+    reported at its status line, any letter case, in every format; another format (an index table over the sections) and another
+    file do not share identifiers."""
 
     def test_every_format(self):
         for text in ('## O452 first\nStatus: active\n\n## O452 second\n»Status: active\n',
@@ -139,8 +140,12 @@ class DuplicateIdTests(JournalCase):
             with self.subTest(text=text):
                 self.assert_journal(text, (D,))
 
-    def test_across_formats_and_with_another_problem(self):
-        self.assert_journal('## O452 first\nStatus: active\n\n»- O452 — again — closed\n', (D, F))
+    def test_with_another_problem(self):
+        self.assert_journal('- O452 — first — active\n»- O452 — again — closed\n', (D, F))
+
+    def test_an_index_table_over_the_sections_is_not_a_duplicate(self):
+        self.assert_journal('| ID | Status |\n|---|---|\n| O1 | active |\n| O2 | open |\n\n## O1 first\nStatus: active\n\n'
+                            '## O2 second\nStatus: open\n\n- O1 — summary — active\n')
 
     def test_a_third_entry_is_reported_too_and_distinct_identifiers_are_not(self):
         self.assert_journal('- O1 — a — active\n- O2 — b — active\n»- O1 — c — active\n»- O1 — d — active\n', (D,), (D,))

@@ -893,6 +893,10 @@ class LayersUpdateTest(CommandsCase):
         item = report['layers'][0]
         self.assertEqual((code, report['status'], item['action'], self.head(self.checkout)), (0, 'PASS', 'checkout-tag', v1))
         self.assertIn('origin/main declares version 1.1.0, the newest tag is v1.0.0', item.get('warning', ''), item)
+        text = self.cli('layers', 'update', 'acme')                                       # people read it without --json
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn('[warn] origin/main declares version 1.1.0, the newest tag is v1.0.0: the release is not tagged',
+                      text.stdout, text.stdout)
         self.tag('v1.1.0')                                                                # the release gets its tag: no warning
         code, report = self.update('acme')
         self.assertNotIn('warning', report['layers'][0])
@@ -1124,12 +1128,47 @@ class OnboardingScenarioTest(CommandsCase):
                 code, checked = self.cli_json('layers', 'check', '--project', str(self.project(rel)))
                 self.assertEqual((code, checked['status']), (0, 'PASS'), checked)
 
-    def test_core_added_without_rules_changes_no_rule(self):
+    def test_core_added_without_rules_gets_the_default_rule(self):
+        # FIX-2A00 point 5 (decision 14.12, "A: reguła + poprawka _rule_use"): a fresh config gets `**: [core]`, and the
+        # personal layer still reaches the rules `layers use` adds later (the scenarios above)
         self.set_git_identity('new.user@example.test')
         core_bare, _ = self.source_repo('core', 'core', 'core', {'skills/base/SKILL.md': 'base\n'}, version=generator_version())
         code, report = self.add('core', 'core', core_bare)
-        self.assertEqual((code, report['rules_updated']), (0, []), report)
+        self.assertEqual((code, report['rules_updated']), (0, [{'match': ['**'], 'use': ['core']}]), report)
         self.assertFalse([w for w in report['warnings'] if 'existing layer_rules' in w])
+
+    def test_after_setup_a_new_rule_keeps_the_only_personal_layer(self):
+        # `skillsync setup` writes `**: [core]` (`layers_ensure_core_rule`); an org rule added after the personal layer has it too
+        self.set_git_identity('new.user@example.test')
+        core_bare, _ = self.source_repo('core', 'core', 'core', {'skills/base/SKILL.md': 'base\n'}, version=generator_version())
+        self.assertEqual(self.add('core', 'core', core_bare)[0], 0)
+        config = self.config()
+        del config['layer_rules']                                                         # the config as `setup` finds it
+        self.config_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding='utf-8')
+        report = layers.layers_ensure_core_rule()
+        self.assertEqual((report['status'], report['rule']), ('PASS', {'match': ['**'], 'use': ['core']}), report)
+        for layer_id, kind in (('org-one', 'org'), ('mine', 'personal')):
+            directory = self.work / 'repos' / layer_id
+            self.assertEqual(self.cli_json('layers', 'init', str(directory), '--kind', kind, '--id', layer_id)[0], 0)
+            self.commit_all(directory)
+            self.assertEqual(self.add(layer_id, kind, directory)[0], 0)
+        org_glob = f'{self.work}/clients/one/**'
+        code, report = self.cli_json('layers', 'use', 'org-one', '--match', org_glob)
+        self.assertEqual((code, report['rule']['use']), (0, ['core', 'org-one', 'mine']), report)
+        self.assertEqual(self.config()['layer_rules'], [{'match': [org_glob], 'use': ['core', 'org-one', 'mine']},
+                                                        {'match': ['**'], 'use': ['core']}])
+
+    def test_with_two_personal_layers_the_core_rule_adds_none(self):
+        self.set_git_identity('new.user@example.test')
+        core_bare, _ = self.source_repo('core', 'core', 'core', {'skills/base/SKILL.md': 'base\n'}, version=generator_version())
+        self.assertEqual(self.add('core', 'core', core_bare)[0], 0)
+        for layer_id, kind in (('org-one', 'org'), ('mine', 'personal'), ('home', 'personal')):
+            directory = self.work / 'repos' / layer_id
+            self.assertEqual(self.cli_json('layers', 'init', str(directory), '--kind', kind, '--id', layer_id)[0], 0)
+            self.commit_all(directory)
+            self.assertEqual(self.add(layer_id, kind, directory)[0], 0)
+        code, report = self.cli_json('layers', 'use', 'org-one', '--match', f'{self.work}/clients/one/**')
+        self.assertEqual((code, report['rule']['use']), (0, ['core', 'org-one']), report)
 
     def scenario(self, order):
         """K9 (review 2.4-1 major 1): only commands, no hand-written config: `layers add` core, `layers init` +

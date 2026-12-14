@@ -714,6 +714,11 @@ class CopyModeAndSymlinkFallbackTests(TempProjectMixin, unittest.TestCase):
         self.link()
         self.assertEqual(rule.read_text(encoding="utf-8"), "v2\n")   # a changed skill is still copied
 
+    def test_without_a_temporary_directory_the_probe_decides_as_before(self):
+        # the probe itself must not stop `link`: no place to try means a plain copy is replaced as without the probe
+        with mock.patch.object(tempfile, "TemporaryDirectory", side_effect=OSError(28, "No space left on device")):
+            self.assertTrue(skillsync.symlinks_work())
+
     @needs_os_symlinks
     @link_mode('symlink')
     def test_with_working_symlinks_a_plain_cursor_rule_becomes_a_link(self):

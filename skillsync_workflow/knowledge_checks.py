@@ -418,9 +418,9 @@ def _list_status(line):
 
 
 def _journal_statuses(lines):
-    """`(line number, status text, identifier)` of every entry in the four formats: a `##`/`###` heading with an identifier or an
-    `<a id>` anchor followed by a `Status:` line, a table row, a list line. The identifier is the numbered word of a heading, else
-    the anchor id; casefolded."""
+    """`(line number, status text, identifier, form)` of every entry in the four formats: a `##`/`###` heading with an identifier
+    or an `<a id>` anchor followed by a `Status:` line (form `section`), a table row (`table`), a list line (`list`). The identifier
+    is the numbered word of a heading, else the anchor id; casefolded."""
     found, number = [], 0
     waiting = anchored = False   # an entry without its `Status:` line yet; nothing but blank lines since its anchor
     identifier = ''
@@ -428,7 +428,7 @@ def _journal_statuses(lines):
         line = lines[number]
         table = _table(lines, number)
         if table:
-            found.extend(table[0])
+            found.extend(row + ('table',) for row in table[0])
             anchored, number = False, table[1]
             continue
         number += 1
@@ -455,12 +455,12 @@ def _journal_statuses(lines):
         if status:
             if waiting:
                 label = _STATUS_LABEL.search(line)   # the value as written: strikethrough decides in `_status_problems`
-                found.append((number, line[label.end():] if label else status.group(1), identifier))
+                found.append((number, line[label.end():] if label else status.group(1), identifier, 'section'))
                 waiting = False
             continue
         value = _list_status(line)
         if value is not None:
-            found.append((number, value, _plain_markdown(_dash_parts(line[2:])[0]).strip('[]').casefold()))
+            found.append((number, value, _plain_markdown(_dash_parts(line[2:])[0]).strip('[]').casefold(), 'list'))
     return found
 
 
@@ -488,7 +488,8 @@ def _status_problems(value, present, anchors):
 
 def _journal(records):
     """Problems of the entries in the domain records marked `journal: true`: their statuses, and an identifier already used by an
-    earlier entry of the same file (`duplicate_id`, e.g. two branches that gave the same number)."""
+    earlier entry of the same file in the same form (`duplicate_id`, e.g. two branches that gave the same number). Another form
+    is not compared: an index table may list the identifiers of the sections below it."""
     found, seen = [], set()
     for kind, record, directory in records:
         if kind != 'domain' or record.get('journal') is not True:
@@ -503,11 +504,11 @@ def _journal(records):
         present = anchors | set(_TOKEN.findall(_SUCCESSOR_REFERENCE.sub(' ', text)))
         path = directory.logical_path(record['path'])
         used = set()
-        for number, value, identifier in _journal_statuses(_prose(lines)):
+        for number, value, identifier, form in _journal_statuses(_prose(lines)):
             problems = _status_problems(value, present, anchors)
-            if identifier and identifier in used:
+            if identifier and (form, identifier) in used:
                 problems.append('duplicate_id')
-            used.add(identifier)
+            used.add((form, identifier))
             found.extend((directory, path, {'path': directory.shown(path), 'line': number, 'problem': problem})
                          for problem in problems)
     return found

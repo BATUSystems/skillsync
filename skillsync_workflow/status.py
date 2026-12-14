@@ -148,14 +148,9 @@ def is_spec_path(name):
     return _doc_shape(name, 'specs')
 
 
-_SECTION_HEADING = re.compile(r'^##[ \t]', re.MULTILINE)
-
-
-def plan_header(text):
-    """The header of a plan: the text before its first `## ` heading, the whole text when it has none. Only the header binds the
-    spec, so a `Spec:` line further down (a review summary in the result) is not a second `Spec:` line."""
-    match = _SECTION_HEADING.search(text)
-    return text[:match.start()] if match else text
+# Only the plan header binds the spec, so a `Spec:` line further down (a review summary in the result) is not a second
+# `Spec:` line; the header is the one every plan token reader uses.
+plan_header = tokens.plan_header
 
 
 def _plan_spec(text):
