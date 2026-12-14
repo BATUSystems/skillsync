@@ -6,8 +6,7 @@ On Windows a replace or rename of a file another thread has open (the status pag
 for an instant; `locks.retry_transient(lambda: os.replace(...))` retries it briefly (lesson
 `docs/lessons/windows-odczyt-pliku-podmienianego-atomowo.md`). A new bare call fails this test until it is wrapped or listed in `BARE` with
 the number of its bare calls and the reason why no running server reads the file (a key is `(file, innermost enclosing function)`); a key
-whose number of bare calls differs fails too (a second bare call in a listed function, or a call wrapped since), so the list stays true. `ELSEWHERE`: the writers FLAKE-UPS wraps on its own branch; they may be bare or wrapped until both branches
-are merged, then the set is removed."""
+whose number of bare calls differs fails too (a second bare call in a listed function, or a call wrapped since), so the list stays true."""
 import ast
 import unittest
 from pathlib import Path
@@ -30,11 +29,6 @@ BARE = {
     ('security/leakguard.py', '_write_atomic'): (1, 'state of the leak guard; no server reads it'),
     ('spec_snapshot.py', '_atomic_write'): (1, 'spec snapshots; no server reads them'),
     ('storage.py', 'write_json'): (1, 'claims, environments, e2e and upgrade state; the one file a server reads (milestone cache) is wrapped by its caller'),
-}
-ELSEWHERE = {   # remove once fix/core-flake-ups and this branch are both merged (then the three calls are wrapped)
-    ('status.py', '_set_doc_status'),
-    ('plan_closure.py', '_stamp_file'),
-    ('runs.py', '_write'),
 }
 
 
@@ -98,7 +92,7 @@ class PackageGuard(unittest.TestCase):
 
     def test_every_bare_replace_has_a_reason(self):
         unknown = {f'{rel}:{function} (lines {lines})' for (rel, function), lines in self.calls.items()
-                   if (rel, function) not in BARE and (rel, function) not in ELSEWHERE}
+                   if (rel, function) not in BARE}
         self.assertEqual(unknown, set(), 'wrap the call in `retry_transient(lambda: ...)` (lazy `from .locks import retry_transient`) '
                                          'or add the key to BARE with the reason why no running server reads the file')
 
@@ -109,18 +103,9 @@ class PackageGuard(unittest.TestCase):
 
     def test_every_reason_is_written(self):
         self.assertEqual([key for key, (_count, reason) in BARE.items() if len(reason.strip()) < 20], [])
-        self.assertEqual(set(BARE) & ELSEWHERE, set())
-
-    def test_every_function_of_elsewhere_exists(self):
-        missing = []
-        for rel, function in ELSEWHERE:
-            tree = ast.parse(PACKAGE.joinpath(*rel.split('/')).read_text(encoding='utf-8'))
-            if not any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function for node in ast.walk(tree)):
-                missing.append(f'{rel}:{function}')
-        self.assertEqual(missing, [], 'remove the key from ELSEWHERE')
 
     def test_every_listed_file_exists(self):
-        self.assertEqual([rel for rel, _ in set(BARE) | ELSEWHERE if not PACKAGE.joinpath(*rel.split('/')).is_file()], [])
+        self.assertEqual([rel for rel, _ in BARE if not PACKAGE.joinpath(*rel.split('/')).is_file()], [])
 
 
 if __name__ == '__main__':
