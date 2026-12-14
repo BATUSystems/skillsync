@@ -32,6 +32,15 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 4. `skillsync link <projekt>` w każdym projekcie z `discover_paths` (albo `skillsync link` bez ścieżki).
 5. Uruchom ponownie procesy działające na starym kodzie: usługę watch (`skillsync-ctl restart`, Linux) oraz serwery `skillsync dashboard serve` i `skillsync prototype serve`.
 
+## Przejście 2.9.0 → 2.9.1
+
+Wydanie PATCH (sekcja **Breaking** to „None.”). Zmieniają się tylko testy: sprawdzenie, że gniazdo nie przyjmuje połączenia z adresu LAN,
+nie liczy już przekroczenia czasu jako odmowy (na Windows odmowa przychodzi po ok. 2 s), a testy wycieku sekretów `db_snapshot` nie
+zależą od nazwy maszyny. Produkt się nie zmienia. Warstwy `core` i `core-en` mają nadal `core_min: 2.8.1`.
+
+1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.9.1` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.9.1`.
+2. Uruchom ponownie procesy działające na starym kodzie: serwery `skillsync dashboard serve` i `skillsync prototype serve` oraz usługę watch (`skillsync-ctl restart`, Linux).
+
 ## Przejście 2.8.2 → 2.9.0
 
 Wydanie MINOR (sekcja **Breaking** to „None.”). Nowe: indeks lekcji warstwy z kluczem `entries:` zamiast `lessons:` nie jest już po cichu
