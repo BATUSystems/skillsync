@@ -227,7 +227,6 @@ class SettledTests(unittest.TestCase):
                 self.assertEqual(len(calls), 5)   # at 0, 0.3, 0.6, 0.9 and the last one past the wait, at 1.2
 
 
-
 class AssertRefusedTests(unittest.TestCase):
     """A negative check on the LAN address (a socket that listens on this machine only): a refusal passes, a lost address is not a refusal
     (CORE-FLAKE-LAN-2: `assertRaises(OSError)` turned a lost address green)."""
@@ -262,13 +261,14 @@ class AssertRefusedTests(unittest.TestCase):
 
     def test_on_lan_waits_for_a_lost_address_and_checks_again(self) -> None:
         network = Network(back_after=1)
-        outcomes = iter((OSError(errno.ENETUNREACH, "Network is unreachable"), ConnectionRefusedError(errno.ECONNREFUSED, "refused")))
+        outcomes = [OSError(errno.ENETUNREACH, "Network is unreachable"), ConnectionRefusedError(errno.ECONNREFUSED, "refused")]
 
         def body():
             network.up = False if network.down_polls == 0 else network.up
-            with mock.patch.object(unified_helpers.socket, "create_connection", side_effect=next(outcomes)):
+            with mock.patch.object(unified_helpers.socket, "create_connection", side_effect=outcomes.pop(0)):
                 return assert_refused(self, ADDRESS, 5151, present=network.present)
         self.assertIsNone(on_lan(self, ADDRESS, body, wait=1.0, pause=0.0, present=network.present, snapshot=lambda: "SNAPSHOT"))
+        self.assertEqual(outcomes, [])   # the lost address was not taken for a refusal: the check ran again, and refused
 
 
 # The modules whose tests serve on the LAN address (CORE-FLAKE-LAN, CORE-FLAKE-LAN-2): none of them decides to skip on one sample of the address.
@@ -398,7 +398,7 @@ class OneSampleGuardTests(unittest.TestCase):
         directory = Path(__file__).resolve().parent
         for path in sorted(directory.glob("test_skillsync_*.py")):
             text = path.read_text(encoding="utf-8")
-            if path.stem == Path(__file__).stem or ("loopback" not in text and "assertRaises(OSError)" not in text):
+            if path.stem == Path(__file__).stem or ("loopback" not in text.lower() and "OSError" not in text):
                 continue
             with self.subTest(module=path.stem):
                 self.assertEqual(unguarded_lan_checks(text), [])
