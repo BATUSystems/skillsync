@@ -12,6 +12,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
 ### Fixed
 
 - **`dashboard serve` gives the stop signals back when it ends.** It puts back the `SIGTERM` handler (on Windows also `SIGBREAK`) that was there
@@ -23,6 +27,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   that for an instant while a server had the file open, and the command ended with "Access is denied". The replace is now retried briefly,
   like the other writes; a refusal that lasts, and every other error, is reported as before. A test now fails on any new bare `os.replace`
   or `os.rename` in the package that is neither retried nor listed with a reason.
+- **A layer lessons index with `entries:` is no longer read as empty without a word.** The lessons index of a layer
+  (`workflow/lessons/index.yaml`, `index.d/*.yaml`) lists its records under `lessons:`. Now `skillsync layers check` reports
+  `lessons-index-key` and ends with `FAIL`, `doctor` reports an error, `route` returns a text in `warnings`, and `link` warns and goes
+  on. A layer with the right key sees no change.
 
 ### Changed
 

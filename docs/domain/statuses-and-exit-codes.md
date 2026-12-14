@@ -36,7 +36,7 @@ albo dowiązanie w `.skillsync`, `.skillsync/runs` lub katalogu przebiegu → `B
 `PASS` w `retro` znaczy tylko, że raport powstał; `NOT_RUN` znaczy brak danych (`no_data`, pusty magazyn), nie sukces.
 Komendy synchronizacji kończą 0 także z `[warn]`/`[conflict]`/`[info]`; błędy jawne (`import`, `add`, `skills add`) dają 1.
 
-`doctor`: `error` → `FAIL` (exit 1); same `warning` → `PASS` (exit 0). Indeks wiedzy projektu z kluczem listy drugiego rodzaju (`entries:` w indeksie lekcji, `lessons:` w indeksie domeny) to `error`; `route` przy nim zostaje `NOT_RUN` (exit 0) z polem `warnings` (`quality.py:knowledge_index_key_problems`, 2026-12-13). Przed pierwszym `link` zwraca `FAIL` (brak zainstalowanych skilli, `CLAUDE.md`, ról, `AGENTS.md`) — oczekiwane.
+`doctor`: `error` → `FAIL` (exit 1); same `warning` → `PASS` (exit 0). Indeks wiedzy projektu z kluczem listy drugiego rodzaju (`entries:` w indeksie lekcji, `lessons:` w indeksie domeny) to `error`; `route` przy nim zostaje `NOT_RUN` (exit 0) z polem `warnings` (`quality.py:knowledge_index_key_problems`, 2026-12-13). Indeks lekcji **warstwy** z `entries:` to znalezisko `lessons-index-key` (`error`): `layers check` `FAIL`, `doctor` `error`, `link` tylko `[warn]`, `route` z `warnings` (`layers.py:lessons_index_key_problems`, 2026-12-14). Przed pierwszym `link` zwraca `FAIL` (brak zainstalowanych skilli, `CLAUDE.md`, ról, `AGENTS.md`) — oczekiwane.
 Ostrzeżenie „No checks selected; no validation was performed” pojawia się zawsze, gdy projekt nie ma żadnych kontroli (`plan_validation`).
 `doctor` jest kontrolą statyczną — nie dowodzi, że aplikacja przechodzi testy.
 

@@ -68,11 +68,11 @@ Kody `layers check`:
 | Poziom | Kody |
 |---|---|
 | BLOCKED (2) | `core-missing`, `layer-yaml-invalid`, `layer-yaml-missing`, `id-mismatch`, `kind-mismatch`, `version-missing`, `core-min-missing`, `core-min-unmet`, `requires-unmet`, `requires-cycle` |
-| FAIL (1) | `symlink-in-layer`, `hook-missing`, `identity-invalid`, `case-collision`, `override-without-consent`, `merge-invalid`, `alias-collision`, `attribution-text`, `translation-*` (warstwa tłumaczenia, zob. §4) |
+| FAIL (1) | `symlink-in-layer`, `hook-missing`, `identity-invalid`, `case-collision`, `override-without-consent`, `merge-invalid`, `alias-collision`, `attribution-text`, `lessons-index-key` (indeks lekcji z `entries:` zamiast `lessons:`), `translation-*` (warstwa tłumaczenia, zob. §4) |
 | ostrzeżenie | `feedback-invalid`, `readme-missing`, `changelog-missing`, `identity-layer-mismatch`, `core-version-mismatch`, `hook-legacy`, `instruction-collision`, `orphans`, `core-not-first`, `personal-not-last`, `project-name-mismatch`, `rule-unreachable`, `core-only-ignored`, `supersedes-invalid`, `supersedes-changelog-missing`, `tools-index-invalid`, `tool-header-incomplete` |
 | informacja | `layer-absent`, `isolation-layer-absent`, `tool-id-shadowed`, `tool-supersedes-ignored` |
 
-Pełny wykaz z efektem w `doctor` i `link`: [domain/layers](domain/layers.md), „Istotność kodów `layers check`”. `doctor` zamienia kody BLOCKED na błędy, pozostałe na ostrzeżenia. Manifest z `layers` lub `layer_rules` daje błąd `doctor`.
+Pełny wykaz z efektem w `doctor` i `link`: [domain/layers](domain/layers.md), „Istotność kodów `layers check`”. `doctor` zamienia kody BLOCKED oraz `attribution-text`, `attribution-data-invalid` i `lessons-index-key` na błędy, pozostałe na ostrzeżenia. Manifest z `layers` lub `layer_rules` daje błąd `doctor`.
 
 ### Zgłoszenia zmian do warstwy (`feedback:`)
 
