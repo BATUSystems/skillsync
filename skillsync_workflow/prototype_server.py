@@ -6746,7 +6746,10 @@ def session_record_ok(data):
 class SessionFiles(object):
     """The directory of the session files: private (0700, owned by the user, not a symlink; an inheriting user-only ACL on Windows),
     ignored by git through its own `.gitignore`.  Reads are strict and fail closed: a missing, unsafe or damaged directory or file is no
-    session (never an error of the request).  Writes are atomic (temporary file, fsync, rename) and private (0600)."""
+    session (never an error of the request).  Writes are atomic (temporary file, fsync, rename) and private (0600).  `record_ok` decides
+    the exact shape of a record (a subclass keeps records of another shape: the identity sessions of `dashboard_sessions`)."""
+
+    record_ok = staticmethod(session_record_ok)
 
     def __init__(self, directory):
         self.directory = os.path.abspath(os.fspath(directory))
@@ -6791,11 +6794,11 @@ class SessionFiles(object):
             return None
         finally:
             os.close(descriptor)
-        return dict(data) if session_record_ok(data) else None
+        return dict(data) if self.record_ok(data) else None
 
     def write(self, digest, record):
         """Store one record (atomic, 0600); raises `SessionFilesError`."""
-        if not session_record_ok(record):
+        if not self.record_ok(record):
             raise SessionFilesError('refusing to write a session record of a wrong shape')
         try:
             self.ensure()

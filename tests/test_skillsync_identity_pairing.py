@@ -3,7 +3,7 @@
 The routes exist only on a socket of the page that carries sessions (never the read socket, never the origin of the prototypes), never with
 `--single-origin`, only under `Host` `skillsync.localhost:<port of the socket>` and only in the context `local` (a loopback peer, no header of an
 intermediary). The session route also needs `Origin` equal to `Host`, `Sec-Fetch-Site: same-origin`, `X-Status-Board: 1`, JSON and the owner
-credential; this step makes NO session (`identity_session_unavailable`, the seam of step A2a). Every refusal has a control: the same token
+credential; it makes an identity session (step A2a, `test_skillsync_identity_sessions`). Every refusal has a control: the same token
 works afterwards, so the refusal came from the checked condition and the token was not used up.
 
 Real `skillsync dashboard serve` processes and plain HTTP (`unified_helpers`), plus unit tests of the store, the CLI report and the name.
@@ -435,17 +435,17 @@ class PairingSuccess(PairingCase):
         self.assertNotIn(token, log)
         self.assertNotIn(cookie.partition("=")[2], log)
 
-        # the session route: every check passed, the seam answers that no session is made yet
+        # the session route: every check passed, an identity session of this server is made (step A2a)
         reply = self.session(port, cookie)
-        self.assertEqual((reply.status, reply.data.get("code")), (501, "identity_session_unavailable"), reply.text[:300])
-        self.assertNotIn("Set-Cookie", [key for key, _value in reply.headers])
+        self.assertEqual(reply.status, 200, reply.text[:300])
+        self.assertTrue(reply.set_cookie.startswith(f"skillsync_id_{server_id}="), reply.set_cookie)
         self.assert_refused(self.session(port, None), 401, "identity_unpaired")
         self.assert_refused(self.session(port, identity.CREDENTIAL_COOKIE + "=" + "A" * 43), 401, "identity_unpaired")
         twice = self.session(port, f"{cookie}; {identity.CREDENTIAL_COOKIE}=" + "B" * 43)   # two credentials: none, with a way out
         self.assert_refused(twice, 401, "identity_cookie_duplicate")
         self.assertIn("skillsync.localhost", twice.data["error"])
         self.assert_refused(self.session(port, f"{cookie}; {cookie}"), 401, "identity_cookie_duplicate")
-        self.assertEqual(self.session(port, cookie).status, 501, "control")
+        self.assertEqual(self.session(port, cookie).status, 200, "control")
 
     def test_the_cli_needs_a_terminal_and_prints_an_address_that_pairs(self):
         _server, port, _server_id = self.start()
@@ -495,7 +495,7 @@ class PairingRefusals(PairingCase):
                 self.assert_refused(self.session(port, cookie, Host=host, Origin=f"http://{host}"), 403, code)
         self.assert_refused(self.session(port, cookie, X_Forwarded_For="203.0.113.9"), 403, "identity_context")
         self.assert_refused(request(port, "GET", identity.SESSION_PATH, self.page_headers(port, Cookie=cookie)), 405)
-        self.assertEqual(self.session(port, cookie).status, 501, "control")
+        self.assertEqual(self.session(port, cookie).status, 200, "control")
 
     def test_a_peer_outside_the_loopback_is_refused(self):
         try:

@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import os
+import re
 import secrets
 import threading
 
@@ -294,3 +296,225 @@ class PersistentSessionStore(proto_engine.SessionStore):
                 self.files.remove(digest)
             except proto_engine.SessionFilesError as error:
                 self._say(f"WARNING: a stale session file stays ({error})")
+
+
+# -- the identity sessions of the owner of this computer (CORE-NOPASS, step A2a) --
+#
+# A browser paired with `skillsync identity pair` holds the owner credential (`identity.CREDENTIAL_COOKIE`, `Path=/_identity/`); with it
+# `POST /_identity/session` makes an identity session of THIS server. The session is not a session of the project: it has no account in
+# `users.json`, no password hash and no file in the session directory of the project. Its account is synthetic (`IDENTITY_LOGIN`, a name
+# outside the logins of the projects: no e-mail address has a colon before the `@`) with the roles `developer` and `approver`.
+#
+# Files: `<identity directory>/sessions/<sha256 of the token>.json` (0600, the directory 0700 like the session directory of a project):
+# `{v, source, pairing, server, created}`, never the token, the CSRF token or the credential. The objects in memory are the source of truth
+# (the consent gate compares sessions by identity, and only this process knows the CSRF token); the file says that the session still
+# exists, so a removal by another process ends it at once. The cookie name and the token prefix carry the `serverId` of the process, so two
+# status pages on one machine (one host name, two ports: a browser sends both cookies to both) never take or overwrite each other's session,
+# and a restart makes new sessions from the credential.
+#
+# A session ends: `IDENTITY_IDLE` seconds after it was made or renewed (only `POST /_identity/session` renews it; a read or a write does
+# not), `IDENTITY_MAX` seconds after it was made, when the pairing it came from is gone (`skillsync identity unpair`, from any process),
+# when its file is gone, at a logout and when a password sign-in replaces it. The conditions of each request (context `local`, the socket of
+# the page, no `--single-origin`, `Sec-Fetch-Site`) are checked by the status page (`dashboard_http.Handler._identity_lookup`).
+
+IDENTITY_SESSIONS_DIR = "sessions"
+IDENTITY_FILE_VERSION = 1
+IDENTITY_IDLE = 15 * 60              # seconds without a renewal
+IDENTITY_MAX = 12 * 3600             # seconds after the creation, renewals or not
+IDENTITY_PER_SERVER = 32             # identity sessions of one server process; a new one beyond it ends the oldest
+IDENTITY_LOGIN = "id:owner"          # the synthetic account (its `login` and its pseudonym `account`)
+IDENTITY_ROLES = ("developer", "approver")
+IDENTITY_SOURCES = ("owner",)        # how the identity was proven (`cert` comes with the team step)
+_IDENTITY_KEYS = frozenset(("v", "source", "pairing", "server", "created"))
+_IDENTITY_PAIRING_RE = re.compile(r"[0-9a-f]{12}")
+_IDENTITY_SERVER_RE = re.compile(r"[0-9a-f]{16}")
+
+
+def identity_cookie_name(server_id: str) -> str:
+    """The cookie of the identity sessions of the server `server_id` (never `__Host-`: the sessions exist only in the context `local`)."""
+    return "skillsync_id_" + server_id
+
+
+def identity_record_ok(data) -> bool:
+    """True for an identity session record of the exact shape."""
+    if not isinstance(data, dict) or set(data) != _IDENTITY_KEYS or isinstance(data["v"], bool) or data["v"] != IDENTITY_FILE_VERSION:
+        return False
+    if data["source"] not in IDENTITY_SOURCES:
+        return False
+    if not isinstance(data["pairing"], str) or not _IDENTITY_PAIRING_RE.fullmatch(data["pairing"]):
+        return False
+    if not isinstance(data["server"], str) or not _IDENTITY_SERVER_RE.fullmatch(data["server"]):
+        return False
+    created = data["created"]
+    return not isinstance(created, bool) and isinstance(created, (int, float)) and math.isfinite(created) and created >= 0
+
+
+class IdentitySessionFiles(proto_engine.SessionFiles):
+    """The files of the identity sessions: the private directory and the atomic writes of `SessionFiles`, records of `identity_record_ok`."""
+
+    record_ok = staticmethod(identity_record_ok)
+
+
+class IdentitySession(proto_engine.Session):
+    """A session of the owner: the page origin only (`kind='page'`), `via` = its source (`owner`), so `PrototypeApp.effective_roles` keeps
+    `approver` (only a login-link or handed-over session loses it). `password_ref` is empty: it never matches a password hash."""
+
+    __slots__ = ("digest", "pairing", "source", "renewed")
+
+    def __init__(self, token, csrf, now, pairing, source="owner"):
+        super().__init__(token, IDENTITY_LOGIN, "", csrf, now, via=source, limited=False, kind="page", parent=None)
+        self.digest = proto_engine.session_digest(token)
+        self.pairing = pairing
+        self.source = source
+        self.renewed = now
+
+
+def is_identity_session(session) -> bool:
+    return isinstance(session, IdentitySession)
+
+
+def identity_user() -> dict:
+    """The synthetic account of an identity session (a fresh dict at every call: a caller may narrow it)."""
+    return {"login": IDENTITY_LOGIN, "account": IDENTITY_LOGIN, "name": None, "roles": list(IDENTITY_ROLES), "role": "developer",
+            "mustChange": False, "password": ""}
+
+
+class IdentitySessionStore:
+    """The identity sessions of ONE server process (`server_id`), kept in memory and in `<pairings.directory>/sessions/`. `pairings` is an
+    `identity.IdentityStore` (passed in: this module does not import the identity module)."""
+
+    def __init__(self, pairings, server_id: str, clock=None, log=None, idle: float = IDENTITY_IDLE, maximum: float = IDENTITY_MAX,
+                 limit: int = IDENTITY_PER_SERVER) -> None:
+        if not isinstance(server_id, str) or not _IDENTITY_SERVER_RE.fullmatch(server_id):
+            raise ValueError("an identity session store needs the id of its server")
+        self.pairings = pairings
+        self.server_id = server_id
+        self.cookie_name = identity_cookie_name(server_id)
+        self.files = IdentitySessionFiles(os.path.join(pairings.directory, IDENTITY_SESSIONS_DIR))
+        self.clock = clock or proto_engine.system_clock
+        self.idle, self.maximum, self.limit = float(idle), float(maximum), int(limit)
+        self._log = log
+        self._items = {}
+        self._lock = threading.Lock()
+        self._write_lock = threading.Lock()
+
+    def _say(self, text: str) -> None:
+        if self._log is not None:
+            self._log(text)
+
+    def _expired(self, session, now) -> bool:
+        # a clock that went back more than a renewal ago counts as expired too (fail closed)
+        return (now - session.renewed > self.idle or now - session.created > self.maximum or now < session.created
+                or now < session.renewed)
+
+    def _forget(self, session) -> None:
+        with self._lock:
+            if self._items.get(session.token) is session:
+                del self._items[session.token]
+
+    def _end(self, session) -> None:
+        """Forget `session` and remove its file (best effort: a file left names no live session of any process)."""
+        self._forget(session)
+        try:
+            self.files.remove(session.digest)
+        except proto_engine.SessionFilesError as error:
+            self._say(f"WARNING: an ended identity session file stays ({error})")
+
+    def pairing_alive(self, pairing_id: str) -> bool:
+        """The pairing still exists in the store (read from the file at every call: an `unpair` of another process counts at once)."""
+        state = self.pairings.state()
+        return state.status == "paired" and any(item.id == pairing_id for item in state.pairings)
+
+    def max_age(self, session) -> int:
+        """Seconds the cookie may live: what is left of the absolute limit."""
+        return max(1, int(self.maximum - (self.clock() - session.created)))
+
+    def create(self, pairing_id: str, source: str = "owner"):
+        """A new identity session from the pairing `pairing_id`; raises `PrototypeServerError` 503 when it cannot be stored."""
+        if source not in IDENTITY_SOURCES or not isinstance(pairing_id, str) or not _IDENTITY_PAIRING_RE.fullmatch(pairing_id):
+            raise ValueError("an identity session needs a pairing")
+        now = self.clock()
+        session = IdentitySession("%s.%s" % (self.server_id, secrets.token_urlsafe(32)), secrets.token_urlsafe(32), now, pairing_id, source)
+        record = {"v": IDENTITY_FILE_VERSION, "source": source, "pairing": pairing_id, "server": self.server_id, "created": float(now)}
+        with self._write_lock:
+            try:
+                self.files.write(session.digest, record)
+            except proto_engine.SessionFilesError as error:
+                self._say(f"WARNING: an identity session was not stored ({error})")
+                raise proto_engine.PrototypeServerError(503, "session_unavailable", "the session could not be stored; try again") from None
+            with self._lock:
+                self._items[session.token] = session
+                ordered = sorted(self._items.values(), key=lambda item: (item.created, item.token))
+                excess = ordered[:max(0, len(ordered) - self.limit)]
+            for old in excess:
+                if old is not session:
+                    self._end(old)
+        return session
+
+    def lookup(self, token):
+        """The live `IdentitySession` of `token`, else None: a token of this server, an object of this process, not expired, its file
+        present and matching, its pairing present. An ended session is forgotten and its file removed."""
+        if not isinstance(token, str) or not token or len(token) > MAX_TOKEN or not token.startswith(self.server_id + "."):
+            return None
+        with self._lock:
+            session = self._items.get(token)
+        if session is None:
+            return None
+        if self._expired(session, self.clock()):
+            self._end(session)
+            return None
+        record = self.files.read(session.digest)
+        if (record is None or record["pairing"] != session.pairing or record["server"] != self.server_id
+                or record["source"] != session.source):
+            self._forget(session)
+            return None
+        if not self.pairing_alive(session.pairing):
+            self._end(session)
+            return None
+        return session
+
+    def renew(self, session):
+        """`POST /_identity/session` with a live session: its idle time starts again (never past the absolute limit). The session, or None
+        when it is no longer live."""
+        now = self.clock()
+        with self._lock:
+            if self._items.get(session.token) is not session or self._expired(session, now):
+                return None
+            session.renewed = now
+        return session
+
+    def alive(self, session) -> bool:
+        return is_identity_session(session) and self.lookup(session.token) is session
+
+    def drop(self, session) -> None:
+        """End `session` (a logout, a password sign-in that replaces it); raises `SessionFilesError` when its file stays."""
+        self.files.remove(session.digest)
+        self._forget(session)
+
+    def count(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+    def sweep(self) -> None:
+        """At the first use in a process: remove leftover temporary files, damaged records, sessions whose pairing is gone and sessions older
+        than the absolute limit (of any server: no process can use them any more). Live sessions of other servers stay."""
+        problem = self.files.problem()
+        if problem is not None:
+            if problem != "missing":
+                self._say(f"WARNING: the identity session directory {self.files.directory} {problem}: no identity session until it is private")
+            return
+        now = self.clock()
+        self.files.sweep_temporary(now)
+        state = self.pairings.state()
+        if not state.usable:
+            return   # an unsafe or damaged pairings store: nothing is decided from it (no session is honoured either)
+        alive = {item.id for item in state.pairings}
+        for digest, record in self.files.records():
+            if record is not None and record["pairing"] in alive and 0 <= now - record["created"] <= self.maximum:
+                continue
+            if record is None and not os.path.lexists(self.files.path(digest)):
+                continue
+            try:
+                self.files.remove(digest)
+            except proto_engine.SessionFilesError as error:
+                self._say(f"WARNING: a stale identity session file stays ({error})")

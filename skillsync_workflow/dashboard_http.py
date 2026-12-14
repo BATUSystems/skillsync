@@ -141,6 +141,10 @@ CSP = ("default-src 'self'; script-src 'self'; " + STYLE_SRC + "; img-src 'self'
 # The pairing page of the owner identity (`/_identity/pair`): its one style block and its one script are allowed by their hashes
 # (`_login_page_headers`). The token is in the fragment: read, removed from the address bar before anything else, sent once.
 IDENTITY_MAX_BODY = 512
+# `Sec-Fetch-Site` values under which an identity session is honoured (also for reads): none (a client that sends no such header), `none`
+# (the user typed the address) and `same-origin`; never `same-site` (the origin of the prototypes is same-site) nor `cross-site`
+IDENTITY_FETCH_SITES = frozenset({"", "none", "same-origin"})
+_IDENTITY_STORE_LOCK = threading.Lock()
 IDENTITY_PAGE_CSS = "body{font:16px/1.5 sans-serif;margin:2rem auto;max-width:40rem;padding:0 1rem}"
 IDENTITY_PAGE_JS = (
     "(function(){var main=document.getElementById('pair'),state=document.getElementById('state'),open=document.getElementById('open');"
@@ -2863,6 +2867,13 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         """`server` of `/_api/v1/session` on the page: plus, for the session's OWN account, `passwordMin` (the minimum of a new password of the stored
         account, which a login-link session does not show among its roles) and `passwordSignIn` (the account may consent, this session may not: a
         session of a login link or a handover needs a sign-in with the password for that; never with `--single-origin`)."""
+        if dashboard_sessions.is_identity_session(session):   # no account in `users.json`, no password: nothing is read from that file
+            info = super()._session_server(None, None)
+            info["passwordChange"] = False
+            info["passwordSignIn"] = False
+            if user is not None and proto_engine.APPROVER in self.app.effective_roles(user, session):
+                info["alerts"] = list(self.app.alerts)
+            return info
         info = super()._session_server(session, user)
         if session is not None and user is not None:
             record = self.app.users.get(session.login) or user
@@ -3088,27 +3099,171 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
 
     def _identity_session(self) -> None:
         """`POST /_identity/session`: the request of the page of this origin with a valid owner credential; then `_identity_session_start`."""
-        from . import identity
         if not self._identity_request_ok():
             return self._identity_refuse(403, "identity_request", "identity.srv.request")
         found = self._identity_credentials()
         if len(found) > 1:
             return self._identity_refuse(401, "identity_cookie_duplicate", "identity.srv.duplicate")
         secret = found[0] if found and found[0] else None
-        try:
-            pairing = identity.default_store().use(secret) if secret is not None else None
-        except RuntimeError:
-            pairing = None
+        store = self._identity_sessions()
+        pairing = store.pairings.use(secret) if store is not None and secret is not None else None
         if pairing is None:
             return self._identity_refuse(401, "identity_unpaired", "identity.srv.unpaired")
-        status, data, headers = self._identity_session_start(pairing)
+        try:
+            status, data, headers = self._identity_session_start(store, pairing)
+        except PrototypeServerError:   # the session could not be stored, or the one it replaces could not be ended
+            return self._identity_refuse(503, "identity_store", "identity.srv.store")
         self.close_connection = True   # the body is not read
         self._pa_send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", headers)
 
-    def _identity_session_start(self, pairing) -> tuple[int, dict, dict]:
-        """The seam of the identity sessions (CORE-NOPASS step A2a replaces it): `(status, body, headers)` for a request that passed every
-        check of `POST /_identity/session` with the credential of `pairing`. Until then no session is made: 501 `identity_session_unavailable`."""
-        return 501, {"error": i18n.t(self.board.lang(), "identity.srv.sessionUnavailable"), "code": "identity_session_unavailable"}, {}
+    def _identity_session_start(self, store, pairing) -> tuple[int, dict, dict]:
+        """`(status, body, headers)` of `POST /_identity/session` that passed every check with the credential of `pairing`: the identity
+        session of this browser on this server, renewed when the request carries a live one of the same pairing, else a new one (a live one
+        of another pairing ends first). The body has the shape of a sign-in (`user`, `csrf`, `server`); the cookie is the one of this server."""
+        current = self._identity_lookup()
+        session = None
+        if current is not None and current[0].pairing == pairing.id:
+            session = store.renew(current[0])
+        elif current is not None:
+            try:
+                store.drop(current[0])
+            except proto_engine.SessionFilesError as error:
+                log(f"identity session not ended ({error})")
+                raise PrototypeServerError(503, "logout_failed", "the previous session could not be ended; try again") from None
+        if session is None:
+            session = store.create(pairing.id)
+            self._identity_audit(store.pairings, "identity_session", pairing=pairing.id)
+        user = dashboard_sessions.identity_user()
+        self._login = user["login"]
+        body = {"user": self.app.user_payload(user, session), "csrf": session.csrf, "server": self._session_server(session, user)}
+        return 200, body, {"Set-Cookie": self._identity_cookie(store, session)}
+
+    # --- the identity sessions at every request (CORE-NOPASS A2a)
+
+    def _identity_sessions(self):
+        """The identity session store of this server (one per app, made at its first use, with the `serverId` of this process), None without a
+        server id or without an identity directory (`SKILLSYNC_FORBID_REAL_CONFIG` without `SKILLSYNC_CONFIG`)."""
+        app = self.app
+        if app is None:
+            return None
+        store = vars(app).get("identity_sessions")
+        if store is not None:
+            return store
+        server_id = getattr(self.tabs, "server_id", None) if self.tabs is not None else None
+        if not isinstance(server_id, str):
+            return None
+        from . import identity
+        try:
+            made = dashboard_sessions.IdentitySessionStore(identity.default_store(), server_id, clock=getattr(app, "clock", None), log=log)
+        except (RuntimeError, ValueError):
+            return None
+        with _IDENTITY_STORE_LOCK:
+            store = vars(app).get("identity_sessions")
+            if store is None:
+                made.sweep()
+                store = vars(app).setdefault("identity_sessions", made)
+        return store
+
+    def _cookie_values(self, name: str) -> list[str]:
+        """Every value of the cookie `name` in the request (every `Cookie` line)."""
+        found = []
+        for line in self.headers.get_all("Cookie") or []:
+            for part in line.split(";"):
+                key, sep, value = part.strip().partition("=")
+                if sep and key == name:
+                    found.append(value.strip().strip('"'))
+        return found
+
+    def _identity_lookup(self):
+        """`(session, synthetic account)` of the identity session of this request, else None. Checked at EVERY request, reads too: the socket
+        of the page (not the read socket, not the origin of the prototypes), no `--single-origin`, no trusted proxy, `Sec-Fetch-Site` empty,
+        `none` or `same-origin`, the context `local` (a loopback peer, no header of an intermediary, a loopback `Host`; TLS and
+        `--allow-remote-approvals` never widen it), exactly one cookie of this server, and in the store: a live session of this process whose
+        pairing still exists."""
+        app = self.app
+        if app is None or self.role == ports.ROLE_READ or self._origin_kind() != "page":
+            return None
+        if getattr(app, "single_origin", False) or getattr(app.config, "trust_proxy", False):
+            return None
+        sites = self.headers.get_all("Sec-Fetch-Site") or []
+        if len(sites) > 1 or (sites and sites[0].strip().lower() not in IDENTITY_FETCH_SITES):
+            return None
+        if self._context() != "local":
+            return None
+        server_id = getattr(self.tabs, "server_id", None) if self.tabs is not None else None
+        if not isinstance(server_id, str):
+            return None
+        values = self._cookie_values(dashboard_sessions.identity_cookie_name(server_id))
+        if len(values) != 1:
+            return None   # none, or two (fail closed)
+        store = self._identity_sessions()
+        if store is None or store.server_id != server_id:
+            return None
+        session = store.lookup(values[0])
+        return (session, dashboard_sessions.identity_user()) if session is not None else None
+
+    def _identity_cookie(self, store, session, expire: bool = False) -> str:
+        """The cookie of an identity session: `Path=/`, `HttpOnly`, `SameSite=Strict`, the life that is left of its absolute limit."""
+        value, age = ("", 0) if expire else (session.token, store.max_age(session))
+        return f"{store.cookie_name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}"
+
+    def _session(self):
+        """The session of this request: a session of the project (a password, a login link, a handover) first, else the identity session."""
+        session, user = super()._session()
+        if session is not None and user is not None:
+            return session, user
+        found = self._identity_lookup()
+        return found if found is not None else (session, user)
+
+    def _cookie(self, token, expire=False, session=None):
+        if dashboard_sessions.is_identity_session(session):   # `GET /_api/v1/session` sends the cookie again: the identity one, never the project's
+            store = self._identity_sessions()
+            if store is not None:
+                return self._identity_cookie(store, session, expire)
+        return super()._cookie(token, expire, session)
+
+    def _drop_old_session(self, old_session):
+        """A sign-in (a password, a login link) replaces an identity session too: it ends first (503 when its file stays)."""
+        if not dashboard_sessions.is_identity_session(old_session):
+            return super()._drop_old_session(old_session)
+        store = self._identity_sessions()
+        try:
+            if store is not None:
+                store.drop(old_session)
+        except proto_engine.SessionFilesError as error:
+            self.app.log(proto_engine.tr("proto.srv.log.logoutFailed", reason=str(error)))
+            raise PrototypeServerError(503, "logout_failed", "the previous session could not be ended; try again") from None
+
+    def _session_api(self, method, path, session, user):
+        """The session API of the mixin; for an identity session (it has no account in `users.json`): the logout ends it in the identity
+        store, a new password and a handover to the origin of the prototypes are refused (step A2b decides them)."""
+        if not dashboard_sessions.is_identity_session(session):
+            return super()._session_api(method, path, session, user)
+        prefix = proto_engine._API_PREFIX
+        if path == prefix + "/logout":
+            self._require_method(method, ("POST",))
+            self._post_checks(session, user, allow_must_change=True, read_body=False, body_seconds=proto_engine.LOGIN_BODY_SECONDS)
+            store = self._identity_sessions()
+            try:
+                if store is not None:
+                    store.drop(session)
+            except proto_engine.SessionFilesError as error:
+                self.app.log(proto_engine.tr("proto.srv.log.logoutFailed", reason=str(error)))
+                raise PrototypeServerError(503, "logout_failed", "the session could not be ended; try again") from None
+            self._login = session.login
+            if store is not None:
+                self._identity_audit(store.pairings, "identity_logout", pairing=session.pairing)
+            self._pa_empty(204, {"Set-Cookie": self._identity_cookie(store, session, expire=True)} if store is not None else None)
+            return True
+        if path == prefix + "/password":
+            self._require_method(method, ("POST",))
+            self.close_connection = True
+            raise PrototypeServerError(403, "password_change_unavailable", "this session has no password: it comes from the pairing of this computer")
+        if path == prefix + "/handoff" and self._origin_kind() == "page":
+            self._require_method(method, ("POST",))
+            self.close_connection = True
+            raise PrototypeServerError(403, "handoff_unavailable", "a session of this computer is not handed over to the origin of the prototypes")
+        return super()._session_api(method, path, session, user)
 
     def _worker_refused(self) -> bool:
         """`--single-origin`: the page is the origin of the prototypes, so no request for a service worker is answered on any of its routes."""
@@ -3346,6 +3501,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return refuse(401, "session_expired" if expired else "login_required", "srv.http.sessionExpired" if expired else "srv.http.loginRequired")
         if user["mustChange"]:
             return refuse(403, "password_change_required", "srv.http.passwordChangeRequired")
+        if dashboard_sessions.is_identity_session(session):   # the synthetic account writes nothing into the journals of the prototypes
+            return refuse(403, "forbidden_role", "srv.http.protoForbiddenRole")
         board = self._tab_board(query)
         if board is None:
             return refuse(404, "unknownTab", "srv.http.unknownTab")
@@ -3382,7 +3539,7 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if session is None or user is None:
             return None
         return {"account": proto_engine.account_of(user), "roles": list(app.effective_roles(user, session)),
-                "mode": session.via if session.via in ("link", "handoff") else "password"}
+                "mode": session.via if session.via in ("link", "handoff") or dashboard_sessions.is_identity_session(session) else "password"}
 
     def _signed_in(self) -> bool:
         """Does this request see the full status: a session of an account that need not change its password (never on the read socket)?"""
@@ -3520,8 +3677,8 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         if roles is None:
             if proto_engine.APPROVER not in self.app.effective_roles(user, session):
                 return 403, "forbidden_role", "srv.http.forbiddenRole"
-        elif roles and not set(roles) & set(self.app.effective_roles(user, session)):
-            return 403, "forbidden_role", "srv.http.protoForbiddenRole"
+        elif dashboard_sessions.is_identity_session(session) or (roles and not set(roles) & set(self.app.effective_roles(user, session))):
+            return 403, "forbidden_role", "srv.http.protoForbiddenRole"   # the synthetic account of an identity session acts on no prototype
         if user["mustChange"]:
             return 403, "password_change_required", "srv.http.passwordChangeRequired"
         if not self.board.approvals:
