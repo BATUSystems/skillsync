@@ -130,7 +130,8 @@ skillsync layers check
 
 `layers add` klonuje warstwę, rejestruje ją w configu, instaluje hooki `pre-commit` i `pre-push` ze strażnikiem wycieków
 w checkoucie (bez nadpisywania istniejących hooków) i dopisuje wpis celu strażnika. Nowa warstwa bez tożsamości ma ostrzeżenie `coverage: generic`.
-`layers add` nie tworzy reguły `**`: tę dodaje `layers use`.
+`layers add` nie tworzy reguły `**`: tę dodaje `layers use`. Wyjątek: warstwa `core` dodana do configu bez żadnej reguły dostaje
+regułę domyślną `**: [core]` (bez niej żaden projekt nie pasuje, a `layers use` odmawia rdzenia).
 
 Dodatkowe opcje `layers add`: `--subdir` (katalog z układem biblioteki w repo), `--ref` (tag, gałąź albo commit), `--path` (własny katalog checkoutu),
 `--writable` / `--read-only` (czy `push` może zapisywać do warstwy), `--json`.

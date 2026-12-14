@@ -3265,6 +3265,31 @@ def apply_ref(path, ref, fetch=True):
     return 'PASS', 'fast-forward', None
 
 
+def _untagged_release(layer):
+    """Warning for a checkout on a tag when `layer.yaml` on the default branch of origin declares a version above the newest
+    `v<X.Y.Z>` tag (a release merged without its tag: `layers update` stays on the old tag); None when it cannot be told
+    (no `origin/HEAD`, no readable `layer.yaml` there, no version tag). Reads only refs already fetched."""
+    head = _git_text(layer.path, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
+    branch = head.stdout.strip() if head is not None and not head.returncode else ''
+    tags = _git_text(layer.path, 'tag', '--list', 'v*')
+    if not branch or tags is None or tags.returncode:
+        return None
+    versions = [name[1:] for name in tags.stdout.split() if _SEMVER.fullmatch(name[1:])]
+    shown = _git_text(layer.path, 'show', f'{branch}:{layer.subdir + "/" if layer.subdir else ""}layer.yaml')
+    if not versions or shown is None or shown.returncode:
+        return None
+    try:
+        declared = yaml.safe_load(shown.stdout)
+    except yaml.YAMLError:
+        return None
+    declared = declared.get('version') if isinstance(declared, dict) else None
+    newest = max(versions, key=parse_semver)
+    if not isinstance(declared, str) or not _SEMVER.fullmatch(declared) or compare_versions(declared, newest) <= 0:
+        return None
+    return (f'{branch} declares version {declared}, the newest tag is v{newest}: the release is not tagged; tag it in the layer '
+            f'repository, then run `skillsync layers update {layer.id}`')
+
+
 def _install_hooks(layer):
     from .security import leakguard
     return leakguard.install_hook(layer.path, target=layer.id)
@@ -3464,7 +3489,14 @@ def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable,
         if hooks['status'] != 'PASS':
             warnings.append(f'hooks: {hooks.get("reason") or hooks["status"]}')
     rules_updated = []
-    if kind == 'core':
+    if kind == 'core' and not config.rules:
+        # a config without rules matches no project (`no-rule`), and `layers use` refuses the core layer: the default rule
+        rule = {'match': ['**'], 'use': [layer_id]}
+        operations.append(_insert_rule_op(rule, 0))
+        rules_updated = [rule]
+        warnings.append(f'Added the default layer_rules entry `**: [{layer_id}]` (the config had no rules; every project uses '
+                        'the core layer)')
+    elif kind == 'core':
         # The core layer is part of every rule: rules written before it was added get it as the first layer.
         updates = {rule['index']: [layer_id] + [item for item in rule['use'] if item != layer_id]
                    for rule in config.rules if layer_id not in rule['use']}
@@ -3550,6 +3582,10 @@ def layers_update(layer_id=None, *, ref=None):
                 declared_before = _declared_supersedes(layer)   # the version BEFORE: the report has commits, the versions are read from layer.yaml
                 status, action, reason = apply_ref(layer.path, wanted)
                 item.update(status=status, action=action, to=_head(layer.path))
+                if status == 'PASS' and action == 'checkout-tag':
+                    untagged = _untagged_release(layer)
+                    if untagged:
+                        item['warning'] = untagged
                 if status == 'PASS':
                     news = newly_declared_supersedes(declared_before, _declared_supersedes(layer))
                     if news:

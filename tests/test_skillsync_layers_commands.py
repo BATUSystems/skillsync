@@ -533,6 +533,23 @@ class LayersAddTest(CommandsCase):
         self.assertEqual(Path(report['backup']).read_text(encoding='utf-8'), original)
         self.assertEqual(([item['id'] for item in self.config()['layers']], self.config()['tags']), (['acme'], ['x']))
 
+    def test_core_on_a_config_without_rules_gets_the_default_rule(self):
+        # a fresh machine: without a rule no project matches (`no-rule`) and `layers use core --match` refuses the core layer
+        core_bare, _ = self.source_repo('core', 'core', 'core', version=generator_version())
+        code, report = self.add('core', 'core', core_bare)
+        self.assertEqual((code, report['status']), (0, 'PASS'), report)
+        rule = {'match': ['**'], 'use': ['core']}
+        self.assertEqual(self.config()['layer_rules'], [rule])
+        self.assertEqual(report['rules_updated'], [rule])
+        self.assertTrue(any('default layer_rules entry' in warning for warning in report['warnings']), report['warnings'])
+        self.assertEqual([layer.id for layer in layers.resolve_layers(self.project('p')).layers], ['core'])
+
+    def test_an_org_layer_on_a_config_without_rules_creates_no_rule(self):
+        code, report = self.add('acme', 'org', self.bare)
+        self.assertEqual(code, 0, report)
+        self.assertNotIn('layer_rules', self.config())
+        self.assertEqual(report['rules_updated'], [])
+
     def test_read_only_layers_get_no_hooks(self):
         core_bare, _ = self.source_repo('core', 'core', 'core', version=generator_version())
         code, report = self.add('core', 'core', core_bare)
@@ -854,6 +871,42 @@ class LayersUpdateTest(CommandsCase):
         self.assertTrue(self.detached(self.checkout))
         self.assertEqual(self.entry()['ref'], 'v2')
         self.assertTrue(Path(report['backup']).is_file())
+
+    def bump(self, version):
+        """A commit on `main` that raises the version in `layer.yaml`, pushed without a tag."""
+        text = (self.src / 'layer.yaml').read_text(encoding='utf-8')
+        changed = text.replace('version: 1.0.0', f'version: {version}')
+        self.assertNotEqual(changed, text)
+        return self.push_commit(self.src, 'layer.yaml', changed)
+
+    def tag(self, name):
+        git(self.src, 'tag', name)
+        git(self.src, 'push', '-q', 'origin', name)
+
+    def test_a_release_without_a_tag_is_a_warning_on_a_tag_ref(self):
+        # merged releases without tags left the checkouts on the old tag without a word
+        self.tag('v1.0.0')
+        self.assertEqual(self.add('acme', 'org', self.bare, '--ref', 'v1.0.0')[0], 0)
+        v1 = self.head(self.checkout)
+        self.bump('1.1.0')
+        code, report = self.update('acme')
+        item = report['layers'][0]
+        self.assertEqual((code, report['status'], item['action'], self.head(self.checkout)), (0, 'PASS', 'checkout-tag', v1))
+        self.assertIn('origin/main declares version 1.1.0, the newest tag is v1.0.0', item.get('warning', ''), item)
+        self.tag('v1.1.0')                                                                # the release gets its tag: no warning
+        code, report = self.update('acme')
+        self.assertNotIn('warning', report['layers'][0])
+
+    def test_no_release_warning_without_semver_tags_or_on_a_branch(self):
+        self.tag('v1')
+        self.assertEqual(self.add('acme', 'org', self.bare, '--ref', 'v1')[0], 0)
+        self.bump('1.1.0')
+        code, report = self.update('acme')
+        self.assertEqual(code, 0, report)
+        self.assertNotIn('warning', report['layers'][0])                                  # `v1` is not a version tag
+        code, report = self.update('acme', '--ref', 'main')
+        self.assertEqual((code, report['layers'][0]['action']), (0, 'fast-forward'), report)
+        self.assertNotIn('warning', report['layers'][0])
 
     def test_a_commit_ref_gives_a_detached_head(self):
         self.assertEqual(self.add('acme', 'org', self.bare)[0], 0)
