@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- **The `bugfix` skill says what to do with a plan outside a project that has a manifest:** report the refusal of `plan check` and `plan approve`
+  and ask, instead of changing the status by hand.
+
 ## [2.8.2] - 2026-12-13
 
 ### Breaking

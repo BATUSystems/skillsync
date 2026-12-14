@@ -5,7 +5,9 @@ there, so no skips on other systems): the handler is installed, raises `Keyboard
 cleanup; a child in its own process group stops cleanly on `CTRL_BREAK_EVENT` (needs a console: skipped with the reason when there is none).
 Run: `python3 -m unittest discover -s tests -p test_skillsync_stop_signals.py`.
 """
+import contextlib
 import io
+import json
 import os
 import signal
 import subprocess
@@ -18,10 +20,86 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
 
 from skillsync_workflow import dashboard_http as dh  # noqa: E402
 from skillsync_workflow import prototype as pt  # noqa: E402
 from skillsync_workflow import stopsignal  # noqa: E402
+from serve_start import lost_bind  # noqa: E402
+
+
+class ServerGivesTheHandlersBackTests(unittest.TestCase):
+    """A server run inside a process that goes on (the tests, a caller of `serve_command`) leaves the stop signals as it found them."""
+
+    def setUp(self):
+        from tests import test_skillsync_dashboard_server as base  # noqa: E402
+        self.base = base
+        self.case = base.ServeCommandTests('test_help_lists_serve_and_its_flags')
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+        self.addCleanup(self.case.tearDown)
+        self.numbers = [signal.SIGTERM] + ([signal.SIGBREAK] if sys.platform == 'win32' else [])
+        for number in self.numbers:
+            self.addCleanup(signal.signal, number, signal.signal(number, self.mine))
+
+    @staticmethod
+    def mine(_signum, _frame):
+        pass
+
+    def serve(self, ports) -> list:
+        """One run of `serve_command`, interrupted at its first log line; the handlers seen at that moment."""
+        during = []
+
+        def interrupted(_message):
+            during.extend(signal.getsignal(number) for number in self.numbers)
+            raise KeyboardInterrupt
+
+        for _attempt in range(4):   # a free port is only a port that WAS free: a lost bind ends before the first log line
+            args = Namespace(path=str(self.case.root), layers=[f'core={ROOT / "library"}'], plan=None, host='127.0.0.1', approve_host=[], read_host=[],
+                             no_approvals=False, session_url=None, poll=0.2, verbose=False, prototype_port=None, read_bind=None, approve_bind=None,
+                             allow_proxy_headers=False, **ports())
+            out = io.StringIO()
+            with mock.patch.object(dh, 'log', side_effect=interrupted), contextlib.redirect_stdout(out):
+                code = dh.serve_command(args)
+            if during or not lost_bind(out.getvalue()):
+                break
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(json.loads(out.getvalue())['status'], 'PASS')
+        return during
+
+    def check(self, ports):
+        during = self.serve(ports)
+        installed = [dh._stop_on_sigterm] + ([stopsignal._stop_on_sigbreak] if sys.platform == 'win32' else [])
+        self.assertEqual(during, installed, 'control: the server had installed its handlers')
+        self.assertEqual([signal.getsignal(number) for number in self.numbers], [self.mine] * len(self.numbers))
+
+    def test_single_port_mode(self):
+        self.check(lambda: {'port': self.base.free_port()})
+
+    def test_two_port_mode(self):
+        from tests.test_skillsync_dashboard_ports import two_ports  # noqa: E402
+
+        def ports():
+            read, approve = two_ports()
+            return {'port': None, 'read_port': read, 'approve_port': approve}
+        self.check(ports)
+
+    def test_the_handlers_come_back_when_the_cleanup_fails(self):
+        with mock.patch.object(dh.dashboard_token, 'remove_pins', side_effect=OSError('cleanup failed')), self.assertRaises(OSError):
+            self.serve(lambda: {'port': self.base.free_port()})
+        self.assertEqual([signal.getsignal(number) for number in self.numbers], [self.mine] * len(self.numbers))
+
+    def test_both_replaced_handlers_are_remembered(self):
+        previous: list = []
+        with mock.patch.object(signal, 'SIGBREAK', 21, create=True), mock.patch.object(signal, 'signal', return_value='old-term'), \
+                mock.patch.object(dh.stopsignal, 'install_sigbreak', return_value=('old-break',)):
+            dh._install_stop_handlers(previous=previous)
+        self.assertEqual(previous, [(signal.SIGTERM, 'old-term'), (21, 'old-break')])
+
+    def test_a_handler_set_outside_python_is_given_back_as_the_default(self):
+        with mock.patch.object(signal, 'signal') as register:
+            dh._restore_stop_handlers([(signal.SIGTERM, None)])
+        register.assert_called_once_with(signal.SIGTERM, signal.SIG_DFL)
 
 
 class OutsideWindowsTests(unittest.TestCase):
