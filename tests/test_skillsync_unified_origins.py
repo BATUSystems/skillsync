@@ -30,7 +30,7 @@ from serve_start import release, state_files, state_snapshot, own_state  # noqa:
 from tmp_paths import child, descend  # noqa: E402
 from unified_helpers import (  # noqa: E402
     APPROVER, APPROVER_ACCOUNT, APPROVER_PASSWORD, CLI, COMMENTER, COMMENTER_PASSWORD, LAYER, PAGE_LAUNCHER, RUN_ID, Browser, Server,
-    AddressLost, UnifiedCase, free_port, http_request, lan_address, on_lan, port_pool, self_reachable, settled, start_server, write)
+    AddressLost, UnifiedCase, free_port, http_request, lan_address, on_lan, port_pool, settled, start_server, write)
 
 from skillsync_workflow import dashboard_http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
@@ -279,7 +279,7 @@ class SocketTests(OriginsCase):
         # kontrakt U-3b (odwrócenie M2): anonim dostaje zredagowany widok silnika, więc origin prototypów słucha tam, gdzie strona
         server, page, found = self.start()
         self.assertTrue(listening(found))
-        if not LAN or not self_reachable(LAN):
+        if not LAN:   # whether the address is there now is `on_lan`'s question: a skip on one sample was a failure of check_skips (CORE-FLAKE-LAN)
             self.skipTest(NO_LAN)
         self.assertFalse(listening(found, LAN))
         server.stop()
@@ -479,7 +479,7 @@ class HostTests(OriginsCase):
         self.assert_refused(server.port, f"{address}:{server.port}", "/api/status")
 
     def test_local_only_covers_both_origins(self) -> None:
-        if not LAN or not self_reachable(LAN):
+        if not LAN:   # whether the address is there now is `on_lan`'s question: a skip on one sample was a failure of check_skips (CORE-FLAKE-LAN)
             self.skipTest(NO_LAN)
         port = page_port_with_free_neighbours()
         found = port + 2

@@ -205,10 +205,23 @@ class SettledTests(unittest.TestCase):
         sleep.assert_not_called()
         self.assertEqual(len(calls), 1)
 
-    def test_a_machine_without_an_address_gets_the_empty_answer_after_the_wait(self) -> None:
-        probe, calls = self.counting(iter(lambda: None, object()))
-        self.assertIsNone(settled(probe, wait=0.05, pause=0.01))
-        self.assertGreater(len(calls), 1)
+    def test_a_machine_without_an_address_gets_the_empty_answer_when_the_wait_is_over(self) -> None:
+        for empty in (None, []):
+            with self.subTest(empty=empty):
+                clock = [0.0]
+                calls = []
+
+                def probe():
+                    calls.append(clock[0])
+                    if len(calls) > 20:
+                        raise AssertionError("settled went on probing after its wait")
+                    return empty
+                with mock.patch.object(unified_helpers.time, "monotonic", side_effect=lambda: clock[0]), \
+                        mock.patch.object(unified_helpers.time, "sleep", side_effect=lambda pause: clock.__setitem__(0, clock[0] + pause)):
+                    found = settled(probe, wait=1.0, pause=0.3)
+                self.assertIs(type(found), type(empty))
+                self.assertEqual(found, empty)
+                self.assertEqual(len(calls), 5)   # at 0, 0.3, 0.6, 0.9 and the last one past the wait, at 1.2
 
 
 if __name__ == "__main__":
