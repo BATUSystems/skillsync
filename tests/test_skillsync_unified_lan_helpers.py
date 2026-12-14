@@ -228,7 +228,7 @@ class SettledTests(unittest.TestCase):
 
 
 # The modules whose tests serve on the LAN address (CORE-FLAKE-LAN, CORE-FLAKE-LAN-2): none of them decides to skip on one sample of the address.
-# Found by what they import, so a new one is guarded without a list to keep; these four are known and must be found.
+# Found by what they import, so a new one is guarded without a list to keep; these five are known and must be found.
 KNOWN_LAN_MODULES = frozenset({"test_skillsync_unified_origins", "test_skillsync_unified_loopback", "test_skillsync_unified_network",
                                "test_skillsync_unified_prototype_actions", "test_skillsync_dashboard_ports"})
 HELPERS = frozenset({"lan_address", "self_reachable", "settled", "on_lan"})
@@ -251,6 +251,14 @@ def skips(node) -> bool:
     return any(isinstance(found, ast.Call) and called_name(found) in ("skipTest", "SkipTest") for found in ast.walk(node))
 
 
+def takes_a_lan_helper(node) -> bool:
+    """`from unified_helpers import lan_address` (also `tests.unified_helpers`, also `*`) or `unified_helpers.<helper>(...)`."""
+    if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == "unified_helpers":
+        return bool({"*", *HELPERS} & {alias.name for alias in node.names})
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in HELPERS \
+        and isinstance(node.func.value, ast.Name) and node.func.value.id == "unified_helpers"
+
+
 def lan_modules(directory: Path) -> set:
     """The test modules that take a probe or a LAN helper from `unified_helpers`, or define their own `lan_address` (this module only tests
     the helpers)."""
@@ -262,8 +270,7 @@ def lan_modules(directory: Path) -> set:
         if "unified_helpers" not in text and "def lan_address" not in text:   # most modules: no parse needed
             continue
         tree = ast.parse(text)
-        if any(isinstance(node, ast.ImportFrom) and node.module == "unified_helpers" and HELPERS & {alias.name for alias in node.names}
-               for node in ast.walk(tree)) or any(isinstance(node, ast.FunctionDef) and node.name == "lan_address" for node in tree.body):
+        if any(takes_a_lan_helper(node) for node in ast.walk(tree)) or any(isinstance(node, ast.FunctionDef) and node.name == "lan_address" for node in tree.body):
             found.add(path.stem)
     return found
 
@@ -338,7 +345,11 @@ class OneSampleGuardTests(unittest.TestCase):
         (root / "test_skillsync_b.py").write_text("from unified_helpers import UnifiedCase\n", encoding="utf-8")
         (root / "test_skillsync_c.py").write_text("def lan_address():\n    return None\n", encoding="utf-8")
         (root / "test_skillsync_d.py").write_text("from unified_helpers import settled\n", encoding="utf-8")
-        self.assertEqual(lan_modules(root), {"test_skillsync_a", "test_skillsync_c", "test_skillsync_d"})
+        (root / "test_skillsync_e.py").write_text("from tests.unified_helpers import *\n", encoding="utf-8")
+        (root / "test_skillsync_f.py").write_text("import unified_helpers\nLAN = unified_helpers.lan_address()\n", encoding="utf-8")
+        (root / "test_skillsync_g.py").write_text("import unified_helpers\nPORT = unified_helpers.free_port()\n", encoding="utf-8")
+        self.assertEqual(lan_modules(root), {"test_skillsync_a", "test_skillsync_c", "test_skillsync_d", "test_skillsync_e", "test_skillsync_f"})
+
 
 if __name__ == "__main__":
     unittest.main()
