@@ -11,10 +11,12 @@ State is isolated (`layers_helpers.isolated_paths`: HOME, XDG_*, LOCALAPPDATA, S
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import http.client
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -130,6 +132,92 @@ def lan_address() -> str | None:
         return found if self_reachable(found) else None
     except OSError:
         return None
+
+
+SNAPSHOT_COMMANDS = (("ifconfig", "-a"), ("ip", "-o", "addr"), ("ipconfig",))   # the first the machine has
+SNAPSHOT_HIDDEN = re.compile(r"\b(ether|lladdr|hwaddr|link/ether|physical address)\b|fe80:", re.I)   # no hardware address, nor an IPv6 link-local one that encodes it, is needed to see an address go away
+
+
+def network_snapshot(limit: int = 3000, notes=()) -> str:
+    """What this machine's network looked like when a test failed: `lan_address()`, the `notes` of the caller and the interface list
+    (no hardware addresses; the command is cut off after 5 s). A test that depends on a LAN address fails with it, so that the next failure
+    on a machine whose address comes and goes (a fresh CI VM) shows what the machine did."""
+    lines = [", ".join((f"network at {time.strftime('%H:%M:%S')}: lan_address={lan_address()!r}", *notes))]
+    for command in SNAPSHOT_COMMANDS:
+        try:
+            done = subprocess.run(list(command), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
+        except FileNotFoundError:
+            continue
+        except (OSError, subprocess.SubprocessError) as error:
+            lines.append(f"{' '.join(command)}: {type(error).__name__}")
+            break
+        lines.append(f"$ {' '.join(command)} (exit {done.returncode})")
+        lines.extend(line for line in done.stdout.splitlines() if not SNAPSHOT_HIDDEN.search(line))
+        break
+    return "\n".join(lines)[:limit]
+
+
+def stable_addresses(probe, wait: float = 5.0, pause: float = 0.3) -> list:
+    """`probe()` (a list of addresses) for one test, taken once: the same non-empty answer twice, `pause` apart, within `wait` seconds. Only the
+    precondition of the environment is retried (an address that comes and goes on a CI VM); what the product does with the address is never."""
+    deadline = time.monotonic() + wait
+    found = probe()
+    while True:
+        time.sleep(pause)
+        again = probe()
+        if found and again == found:
+            return found
+        found = again
+        if time.monotonic() >= deadline:
+            return found
+
+
+class AddressLost(AssertionError):
+    """The address a test listens on is not this machine's any more (`bind` answered `EADDRNOTAVAIL`): not a socket that is still open."""
+
+
+# What a subtest on a LAN address shows when the address went away under it (CORE-FLAKE-LAN; seen on the macOS VMs of CI): the server refuses
+# the bind (`EADDRNOTAVAIL`), a connection to the own address has no route (`ENETUNREACH`), a closed socket or a free port cannot be proven.
+LOSS_ERRNOS = frozenset(code for code in (getattr(errno, "EADDRNOTAVAIL", None), getattr(errno, "ENETUNREACH", None)) if code is not None)
+LOSS_SIGNS = ("EADDRNOTAVAIL", "Cannot assign requested address", "Network is unreachable", "sockets are closed",
+              "sockets of the prototypes are closed", "no port of the test pool is free on both addresses")
+
+
+def address_loss_sign(error: BaseException) -> bool:
+    """True when `error` is what a lost address looks like (the list above); a skip is never one."""
+    if isinstance(error, unittest.SkipTest):
+        return False
+    if isinstance(error, AddressLost) or (isinstance(error, OSError) and error.errno in LOSS_ERRNOS):
+        return True
+    return any(sign in str(error) for sign in LOSS_SIGNS)
+
+
+def on_lan(case: unittest.TestCase, address: str, body, wait: float = 5.0, pause: float = 0.3, present=self_reachable, snapshot=network_snapshot):
+    """Runs the subtest `body()` on `address` and returns what it returns. First the address is confirmed (`stable_addresses`); gone for the
+    whole `wait` = a failure with `snapshot()`. A failure of `body` with a sign of a lost address (`address_loss_sign`) while `present(address)`
+    is false waits for the address and runs `body` once more; no return = a failure with the first message and the snapshot, a second failure =
+    a failure that names both. Any other failure, or one while the address is there, is raised as it is: the product is never retried."""
+    def confirmed() -> list:
+        return stable_addresses(lambda: [address] if present(address) else [], wait, pause)
+
+    if not confirmed():
+        case.fail(f"the address {address} is not this machine's before the subtest (for {wait} s)\n{snapshot()}")
+    try:
+        return body()
+    except Exception as error:   # noqa: BLE001 - re-raised below unless it is a lost address
+        if not address_loss_sign(error) or present(address):
+            raise
+        first = error
+    if not confirmed():
+        case.fail(f"the address {address} went away during the subtest and did not come back within {wait} s; "
+                  f"the failure: {type(first).__name__}: {first}\n{snapshot()}")
+    try:
+        return body()
+    except unittest.SkipTest:
+        raise
+    except Exception as error:   # noqa: BLE001 - the one retry is spent: a failure that names both attempts
+        case.fail(f"the subtest failed again after the address {address} came back: {type(error).__name__}: {error}\n"
+                  f"the first failure (address gone): {type(first).__name__}: {first}\n{snapshot()}")
 
 
 class Reply:
