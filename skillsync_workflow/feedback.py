@@ -254,6 +254,14 @@ def _safe_dir(store, create=False):
     return store
 
 
+def _set_aside_sent(sent_file, draft_id):
+    """`send --replace`: the record of the earlier send moves to `<draft>.sent.<time>-<hex>.json` beside it; returns the new path."""
+    from .locks import retry_transient   # Windows: the status page may have the record open for an instant
+    target = Path(sent_file).with_name(f'{draft_id}.sent.{time.strftime("%Y%m%dT%H%M%S")}-{uuid.uuid4().hex[:6]}.json')
+    retry_transient(lambda: os.replace(sent_file, target))
+    return target
+
+
 def write_json_atomic(path, data):
     """Atomic JSON write, mode 0600 (a temporary file in the same directory, `os.replace`)."""
     path = Path(path)
@@ -264,7 +272,8 @@ def write_json_atomic(path, data):
         with os.fdopen(fd, 'w', encoding='utf-8') as handle:
             json.dump(data, handle, ensure_ascii=False, indent=1, sort_keys=True)
             handle.write('\n')
-        os.replace(tmp, path)
+        from .locks import retry_transient   # Windows: the status page may have the file open for an instant
+        retry_transient(lambda: os.replace(tmp, path))
     finally:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
@@ -1048,7 +1057,7 @@ def cmd_send(args):
         return {'status': 'BLOCKED', 'reason': 'no valid consent for this content', 'sha12': payload['sha12'],
                 'consent': f'the user types: {CONSENT_WORDS[0]} {payload["sha12"]}'}
     if args.replace and read_json_file(sent_file) is not None:
-        os.replace(sent_file, sent_file.with_name(f'{args.draft}.sent.{time.strftime("%Y%m%dT%H%M%S")}-{uuid.uuid4().hex[:6]}.json'))
+        _set_aside_sent(sent_file, args.draft)
     result = send_payload(session.context(), store, args.draft, rendered, approval_id=approval['id'], retro=draft.get('retro'))
     return result
 
