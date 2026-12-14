@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import ast
 import errno
+import shutil
 import socket
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -226,37 +228,69 @@ class SettledTests(unittest.TestCase):
 
 
 # The modules whose tests serve on the LAN address (CORE-FLAKE-LAN, CORE-FLAKE-LAN-2): none of them decides to skip on one sample of the address.
-LAN_MODULES = ("test_skillsync_unified_origins", "test_skillsync_unified_loopback", "test_skillsync_unified_network",
-               "test_skillsync_unified_prototype_actions")
+# Found by what they import, so a new one is guarded without a list to keep; these four are known and must be found.
+KNOWN_LAN_MODULES = frozenset({"test_skillsync_unified_origins", "test_skillsync_unified_loopback", "test_skillsync_unified_network",
+                               "test_skillsync_unified_prototype_actions", "test_skillsync_dashboard_ports"})
+HELPERS = frozenset({"lan_address", "self_reachable", "settled", "on_lan"})
 PROBES = frozenset({"lan_address", "self_reachable"})
 SKIPS = frozenset({"skipUnless", "skipIf"})
+SET_UP = frozenset({"setUpClass", "setUpModule"})
+
+
+def called_name(call: ast.Call) -> str | None:
+    """`lan_address()` and `unified_helpers.lan_address()` are the same probe."""
+    return call.func.id if isinstance(call.func, ast.Name) else call.func.attr if isinstance(call.func, ast.Attribute) else None
 
 
 def probe_calls(node, names=PROBES) -> list:
-    return [found for found in ast.walk(node) if isinstance(found, ast.Call) and isinstance(found.func, ast.Name) and found.func.id in names]
+    return [found for found in ast.walk(node) if isinstance(found, ast.Call) and called_name(found) in names]
 
 
-def calls_skip_test(node) -> bool:
-    return any(isinstance(found, ast.Call) and isinstance(found.func, ast.Attribute) and found.func.attr == "skipTest" for found in ast.walk(node))
+def skips(node) -> bool:
+    """`self.skipTest(...)` or `raise unittest.SkipTest(...)` anywhere in `node`."""
+    return any(isinstance(found, ast.Call) and called_name(found) in ("skipTest", "SkipTest") for found in ast.walk(node))
+
+
+def lan_modules(directory: Path) -> set:
+    """The test modules that take a probe or a LAN helper from `unified_helpers`, or define their own `lan_address` (this module only tests
+    the helpers)."""
+    found = set()
+    for path in directory.glob("test_skillsync_*.py"):
+        if path.stem == Path(__file__).stem:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "unified_helpers" not in text and "def lan_address" not in text:   # most modules: no parse needed
+            continue
+        tree = ast.parse(text)
+        if any(isinstance(node, ast.ImportFrom) and node.module == "unified_helpers" and HELPERS & {alias.name for alias in node.names}
+               for node in ast.walk(tree)) or any(isinstance(node, ast.FunctionDef) and node.name == "lan_address" for node in tree.body):
+            found.add(path.stem)
+    return found
 
 
 def one_sample_decisions(source: str) -> list:
-    """Where a test module decides to skip on one sample of the address: `lan_address()` assigned at module level, a `skipUnless`/`skipIf` on a
-    probe called right there, an `if` that skips on a probe, a function that skips and calls `lan_address()` itself. `settled(lan_address)` passes
-    the function (no call), so it is not one sample."""
+    """Where a test module decides to skip on one sample of the address:
+    - `lan_address()` assigned at module level, in a class body or in `setUpClass`/`setUpModule`;
+    - a `skipUnless`/`skipIf` on a probe called right there;
+    - an `if` on a probe that skips in either branch;
+    - a function that skips and calls `lan_address()` itself.
+    `settled(lan_address)` passes the function (no call), so it is not one sample; `settled(lan_address())` is."""
     tree, found = ast.parse(source), []
-    for node in tree.body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and probe_calls(node.value, {"lan_address"}):
-            found.append(f"{node.lineno}: lan_address() at module level")
+    holders = [tree, *(node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)),
+               *(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name in SET_UP)]
+    for holder in holders:
+        for node in holder.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and probe_calls(node.value, {"lan_address"}):
+                found.append(f"{node.lineno}: lan_address() assigned once")
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             for decorator in node.decorator_list:
-                if isinstance(decorator, ast.Call) and getattr(decorator.func, "attr", getattr(decorator.func, "id", None)) in SKIPS \
-                        and any(probe_calls(argument) for argument in decorator.args):
+                if isinstance(decorator, ast.Call) and called_name(decorator) in SKIPS \
+                        and any(probe_calls(argument) for argument in (*decorator.args, *(keyword.value for keyword in decorator.keywords))):
                     found.append(f"{decorator.lineno}: a skip decorator on one sample")
-        if isinstance(node, ast.If) and probe_calls(node.test) and any(calls_skip_test(part) for part in node.body):
-            found.append(f"{node.lineno}: skipTest on one sample")
-        if isinstance(node, ast.FunctionDef) and calls_skip_test(node) and probe_calls(node, {"lan_address"}):
+        if isinstance(node, ast.If) and probe_calls(node.test) and any(skips(part) for part in (*node.body, *node.orelse)):
+            found.append(f"{node.lineno}: a skip on one sample")
+        if isinstance(node, ast.FunctionDef) and node.name not in SET_UP and skips(node) and probe_calls(node, {"lan_address"}):
             found.append(f"{node.lineno}: {node.name} skips and samples lan_address() itself")
     return found
 
@@ -265,16 +299,24 @@ class OneSampleGuardTests(unittest.TestCase):
     """An address away for a moment on a CI VM turned one sample into skips, which `check_skips` fails (CORE-FLAKE-LAN-2)."""
 
     def test_the_lan_modules_never_skip_on_one_sample(self) -> None:
-        for name in LAN_MODULES:
+        directory = Path(__file__).resolve().parent
+        modules = lan_modules(directory)
+        self.assertLessEqual(KNOWN_LAN_MODULES, modules)   # the control: the import scan finds the modules it must guard
+        for name in sorted(modules):
             with self.subTest(module=name):
-                source = (Path(__file__).resolve().parent / f"{name}.py").read_text(encoding="utf-8")
-                self.assertEqual(one_sample_decisions(source), [])
+                self.assertEqual(one_sample_decisions((directory / f"{name}.py").read_text(encoding="utf-8")), [])
 
     def test_the_guard_sees_every_form_of_one_sample(self) -> None:
         cases = {
             "LAN = lan_address()\n": 1,
+            "LAN: str | None = unified_helpers.lan_address()\n": 1,
+            "LAN = settled(lan_address())\n": 1,
+            "class C:\n    LAN = lan_address()\n": 1,
+            "class C:\n    @classmethod\n    def setUpClass(cls):\n        cls.lan = lan_address()\n": 1,
             "@unittest.skipUnless(lan_address(), 'no')\nclass C: pass\n": 1,
+            "@unittest.skipIf(condition=not self_reachable(LAN), reason='no')\nclass C: pass\n": 1,
             "def t(self):\n    if not self_reachable(LAN):\n        self.skipTest('no')\n": 1,
+            "def t(self):\n    if self_reachable(LAN):\n        pass\n    else:\n        raise unittest.SkipTest('no')\n": 1,
             "def t(self):\n    address = lan_address()\n    if not address:\n        self.skipTest('no')\n": 1,
         }
         for source, count in cases.items():
@@ -289,6 +331,14 @@ class OneSampleGuardTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(one_sample_decisions(source), [])
 
+    def test_the_import_scan_finds_a_module_by_what_it_imports(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "test_skillsync_a.py").write_text("from unified_helpers import UnifiedCase, self_reachable\n", encoding="utf-8")
+        (root / "test_skillsync_b.py").write_text("from unified_helpers import UnifiedCase\n", encoding="utf-8")
+        (root / "test_skillsync_c.py").write_text("def lan_address():\n    return None\n", encoding="utf-8")
+        (root / "test_skillsync_d.py").write_text("from unified_helpers import settled\n", encoding="utf-8")
+        self.assertEqual(lan_modules(root), {"test_skillsync_a", "test_skillsync_c", "test_skillsync_d"})
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,7 @@ from skillsync_workflow import dashboard_ports as ports  # noqa: E402
 from skillsync_workflow import dashboard_token  # noqa: E402
 from skillsync_workflow import status as status_core  # noqa: E402
 from layers_helpers import guard_real_state  # noqa: E402
+from unified_helpers import on_lan, settled  # noqa: E402
 from tests.test_skillsync_dashboard_approve_token import home_env  # noqa: E402
 from tests.test_skillsync_dashboard_server import (ASSETS, CLI, DESCRIPTIONS, PLAN, TEST_TOKEN, ProjectCase, SessionKit, free_port,  # noqa: E402
                                                    install_fake_cli, make_project, spy_core)
@@ -657,7 +658,7 @@ class LocalIp(unittest.TestCase):
             self.assertTrue(ports.is_local_ip("127.0.0.1"))
 
     def test_an_address_of_this_machine_is_accepted(self) -> None:
-        address = lan_address()
+        address = settled(lan_address)   # an address away for a moment is waited for, not a skip (CORE-FLAKE-LAN-2)
         if address is None:
             self.skipTest("no non-loopback address on this machine; deliberately not in skip-baseline, so on CI runners (which have one) a skip is an error")
         self.assertTrue(ports.is_local_ip(address))
@@ -1146,11 +1147,10 @@ class Process(unittest.TestCase):
         read_port, approve_port = two_ports()
         proc = self.serve("--read-port", str(read_port), "--approve-port", str(approve_port))
         self.wait_up(read_port, approve_port)
-        address = lan_address()
+        address = settled(lan_address)   # an address away for a moment is waited for, not a skip (CORE-FLAKE-LAN-2)
         if address is None:
             self.skipTest("no non-loopback address on this machine; deliberately not in skip-baseline, so on CI runners (which have one) a skip is an error")
-        with socket.create_connection((address, read_port), timeout=2):   # the default of the read socket: every interface
-            pass
+        on_lan(self, address, lambda: socket.create_connection((address, read_port), timeout=2).close())   # the default of the read socket: every interface
         with self.assertRaises(OSError):   # the consent socket: this machine only
             socket.create_connection((address, approve_port), timeout=2).close()
         _lines, finish = self.console_until(proc, f"WARNING: read port {read_port}")
@@ -1196,11 +1196,10 @@ class Process(unittest.TestCase):
         read_port, approve_port = two_ports()
         proc = self.serve("--read-port", str(read_port), "--approve-port", str(approve_port), "--approve-bind", "0.0.0.0")
         self.wait_up(read_port, approve_port)
-        address = lan_address()
+        address = settled(lan_address)   # an address away for a moment is waited for, not a skip (CORE-FLAKE-LAN-2)
         if address is None:
             self.skipTest("no non-loopback address on this machine; deliberately not in skip-baseline, so on CI runners (which have one) a skip is an error")
-        with socket.create_connection((address, approve_port), timeout=2):
-            pass
+        on_lan(self, address, lambda: socket.create_connection((address, approve_port), timeout=2).close())
         _lines, finish = self.console_until(proc, f"WARNING: consent port {approve_port}")
         self.assertIn(f"WARNING: consent port {approve_port} listens on 0.0.0.0", finish())
 
@@ -1244,14 +1243,13 @@ class Process(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 5.0)
 
     def test_approve_bind_loopback_leaves_only_the_read_socket_in_the_network(self) -> None:
-        address = lan_address()
+        address = settled(lan_address)   # an address away for a moment is waited for, not a skip (CORE-FLAKE-LAN-2)
         if address is None:
             self.skipTest("no non-loopback address on this machine; deliberately not in skip-baseline, so on CI runners (which have one) a skip is an error")
         read_port, approve_port = two_ports()
         self.serve("--read-port", str(read_port), "--approve-port", str(approve_port), "--approve-bind", "127.0.0.1")
         self.wait_up(read_port, approve_port)
-        with socket.create_connection((address, read_port), timeout=2):
-            pass
+        on_lan(self, address, lambda: socket.create_connection((address, read_port), timeout=2).close())
         with self.assertRaises(OSError):
             socket.create_connection((address, approve_port), timeout=2).close()
 
