@@ -24,6 +24,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   proved nothing. The wait is now 5 seconds and running out of it fails the test: a dropped connection is no proof that the socket is closed.
   On Linux and macOS the refusal comes at once, so there only a firewall that drops packets on the machine's own address now fails instead of
   passing. Tests only; the product is unchanged.
+- **Tests: the secret-leak tests of `db_snapshot` no longer depend on the machine name.** Their short test password (`abc`) could occur in the
+  host name of a CI runner; the faked database engine reports that name as the server and machine, `backup` masks the password in the sidecar,
+  and `restore` then refused the copy, so eleven tests failed on one macOS job of 2.9.0. The short password is now chosen so that none of its
+  masked forms occurs in the host name. Tests only; the product is unchanged.
 
 ## [2.9.0] - 2026-12-14
 
