@@ -30,6 +30,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   find the stored login, the failure message now has its `readyState`, the number of `localStorage` keys, the number of checks and
   the text of `#who`. When the script of that page does not run at all, its own assertion fails and the other pages are still
   audited. The assertion on the logged view stays. The tool and its fixtures are unchanged.
+- **Tests only: the timing test of the dashboard renderer is much shorter in a long test run.** What exists before the measurements is
+  collected once and frozen (`gc.freeze`), so the collection before each measurement no longer walks the whole heap of the test
+  process. The limits and the product code are unchanged.
 
 ## [2.8.2] - 2026-12-13
 

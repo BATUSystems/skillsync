@@ -145,6 +145,11 @@ class FuzzTests(unittest.TestCase):
         clean = dh.public_text_filter([])
         units = ["".join(rng.choice([*SPECIAL, *SENSITIVE[:1]]) for _ in range(rng.randint(1, 4))) for _ in range(60)]
         units += [atom for atom in SPECIAL]
+        # The collection in `timed` walks the whole heap, and in the long test process that is most of its cost. What already exists is
+        # collected once and frozen, so the collections of the measurements walk only what was made later.
+        gc.collect()
+        gc.freeze()
+        self.addCleanup(gc.unfreeze)
         for unit in units:
             with self.subTest(unit=unit):
                 spent = []
