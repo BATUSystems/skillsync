@@ -392,7 +392,8 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   - Numerowany nagłówek w rodzaju `## 1. …` z linią `Status:` jest traktowany jak wpis dziennika.
 - `doctor`, dzienniki: tylko rekordy domeny z `journal: true` w indeksie. Ostrzeżenia (po jednym na rodzaj i katalog wiedzy, z liczbą i najwyżej
   5 pozycjami `plik:linia`): status spoza listy; status końcowy nadal w routowanym rekordzie; `zastąpione:` bez identyfikatora albo z identyfikatorem,
-  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`); następcą jest identyfikator z cyfrą albo id kotwicy. Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
+  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`); następcą jest identyfikator z cyfrą albo id kotwicy; identyfikator
+  użyty już przez wcześniejszy wpis tego pliku (bez wielkości liter, także między formatami; np. dwie gałęzie nadały ten sam numer). Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
   `active | superseded:<id> | closed | withdrawn | open`; końcowe: zastąpione, zamknięte, wycofane. Status to pierwsze słowo wartości, bez wyróżnień
   i wielkości liter; treść przekreślona jest usuwana, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`, samo `~~aktywne~~` to `aktywne`);
   pusta wartość nie jest oceniana. W nagłówku, tabeli i liście `<id>` musi zawierać cyfrę, inaczej wpis nie jest czytany (kotwica: dowolne id). Formaty wpisu: (1) `## <id> …` albo `### <id> …` (id z cyfrą) z linią
@@ -400,8 +401,11 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   (nie pierwszą), id z cyfrą w pierwszej kolumnie; (4) linia `- <id> — <opis> — <wartość> …` bez wcięcia, id z cyfrą (nie data), wartość to ostatni
   człon po ` — ` niebędący samym odsyłaczem. Tabela kończy się na pustej linii albo początku innego bloku (nagłówek, pozycja listy,
   cytat). Bloki kodu (```` ``` ````, `~~~` i wcięte co najmniej 4 spacjami lub tabem po pustej linii), komentarze HTML i frontmatter są pomijane (`<!--` w środku linii, którego ten sam akapit nie zamyka, to zwykły tekst); plik nieczytelny albo nie-UTF-8 nie jest oceniany
-  przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`
-  albo `missing_successor`. Status i kod wyjścia bez zmian.
+  przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`,
+  `missing_successor` albo `duplicate_id` (identyfikatorem wpisu jest słowo z cyfrą z nagłówka, a bez niego id kotwicy; między plikami bez
+  kontroli). Status i kod wyjścia bez zmian.
+- `doctor`, rekord lekcji albo wiedzy domenowej zapisany nie w UTF-8: ostrzeżenie z nazwą pliku i pozycją bajtu (`… is not valid UTF-8 (byte N);
+  save the file as UTF-8`); dalsze kontrole tego rekordu są pomijane, pozostałe rekordy sprawdzane dalej.
 - `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.
 - `doctor` i `route`, klucz listy indeksu wiedzy: indeks lekcji trzyma rekordy pod `lessons:`, indeks domeny pod `entries:`; klucz drugiego
   rodzaju nie jest czytany. Gdy indeks ma klucz drugiego rodzaju (z właściwym kluczem albo bez niego), `doctor` zgłasza `error` na ścieżce

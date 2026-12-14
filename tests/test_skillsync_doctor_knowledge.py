@@ -875,6 +875,21 @@ class GroupingTests(KnowledgeDoctorCase):
         self.assertEqual(sorted(self.listed(report, 'retired')), [f'docs/lessons/{n}' for n in names])
 
 
+class NotUtf8RecordTests(KnowledgeDoctorCase):
+    """A record saved in a code page (cp1250) is a warning that names the file; the other records are still checked."""
+
+    def test_a_record_that_is_not_utf8_is_a_warning_with_its_name(self):
+        self.domain(('bad.md', b'---\ntags: [x]\n---\nZa\xbf\xf3\xb3\xe6 g\xea\xb6l\xb9 ja\xbc\xf1\n', {}),
+                    ('good.md', '---\ntags: [x]\n---\nok\n', {}))
+        self.lessons(('worse.md', b'---\ntags: [x]\n---\n\xff\xfe\n', {}), ('broken.md', 'no frontmatter\n', {}))
+        report = self.doctor(code=1)   # `broken.md` is an error of the check that still runs after the two warnings
+        for name in ('bad.md', 'worse.md'):
+            found = [item for item in self.found(report, 'is not valid UTF-8') if item['path'].endswith(name)]
+            self.assertEqual([item['level'] for item in found], ['warning'], (name, report['findings']))
+        self.assertTrue(any(item['path'].endswith('broken.md') and 'frontmatter' in item['reason'] for item in report['findings']),
+                        report['findings'])
+
+
 class StatusTests(KnowledgeDoctorCase):
     def test_every_warning_together_keeps_pass_and_an_error_still_fails(self):
         records = [('a.md', body(30000, paths_head(['a/**'])), {'retired': True, 'superseded_by': 'nope.md'})]

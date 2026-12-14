@@ -222,4 +222,5 @@ The successor after `superseded:` („zastąpione:”) must be in the same file:
 4. an unindented list line `- <id> — <description> — <value> …`; the value is the last part after ` — ` that is not just a link. A date (`2026-01-31`) is not a list identifier.
 
 **The identifier in a heading, a table and a list must contain a digit** (`Q1`, `ADR-3`); without one the entry is not read. An anchor id can be anything.
+Every entry has its own identifier: one repeated in the same file (any letter case, e.g. the same number given on two branches) is a `doctor` warning `duplicate_id`.
 The status is the first word of the value; struck-through text does not count when something remains without it (`~~active~~ closed` is `closed`). Code blocks (also those indented by 4 spaces after a blank line), HTML comments and frontmatter are not entries.
