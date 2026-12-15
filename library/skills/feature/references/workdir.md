@@ -61,3 +61,10 @@ Gałąź robocza to bieżąca gałąź głównego checkoutu, jakakolwiek, także
 - W `direct` z `Katalog: główny` „TAK P<n>” działa (główny checkout); w `pr` propozycje `repo: project` zostają `deferred` jak dotąd ([retro-quality](retro-quality.md)). „TAK” po rekordzie końcowym zmienia HEAD i unieważnia `sha` zgody `CP` (istniejąca reguła: inny `sha` = pytanie).
 - Odwrócenie: `główny` nie zmienia gałęzi; commit „GO plan” jest lokalny, odwracalny `git reset` tylko za zgodą użytkownika; po oddaniu na bazę w `direct` z gałęzi roboczej sesja proponuje `git switch <baza>`, nie robi tego sama.
 - Druga sesja albo IDE w tym samym głównym katalogu (lekcja `zmiana-head-w-trakcie-biegu-uniewaznia-bieg`): commity trafiają na gałąź, którą ta sesja ma wybraną; dlatego pytanie ostrzega, a żywa dzierżawa kończy się STOP.
+
+## Sprzątanie worktree
+
+- Worktree, w którym działał `skillsync link`, ma nieśledzone pliki wygenerowane, więc `git worktree remove` bez `--force` odmawia,
+  a hak guard blokuje `--force` bez wyjątku zatwierdzonego przez właściciela. Sprzątanie zaplanuj jako krok wymagający zgody
+  (przed zamknięciem przebiegu): przed pytaniem sprawdź, że `git status --short` w worktree pokazuje wyłącznie pliki wygenerowane,
+  a commity są przeniesione albo wypchnięte. Nie obchodź haka innym poleceniem usuwającym.
