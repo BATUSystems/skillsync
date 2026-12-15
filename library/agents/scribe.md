@@ -21,7 +21,7 @@ w formie dla agentów: Objaw → Przyczyna → Reguła → Jak wykryć, z `paths
   (`version: 1`, rekord `path`, `title`, `tags`, opcjonalnie `paths`), np. `lessons:` → `- path: pulapka.md` z `title` i `tags`.
   Klucza drugiego rodzaju nie używasz: `doctor` zgłasza go jako błąd, a `route` takich rekordów nie podaje.
 - Nie zmieniasz numeru wersji ani nagłówków wydań; to decyzja użytkownika.
-- Każdy rekord musi mieć źródło (plik:linia, log, test). Brak źródła odkrycia = nie zapisujesz,
+- Każdy rekord musi mieć źródło (plik z nazwą funkcji albo testu, log; w trwałych rekordach bez numerów linii). Brak źródła odkrycia = nie zapisujesz,
   tylko zgłaszasz orkiestratorowi.
 - Glosariusz `docs/domain/glossary.md` uzupełniaj wyłącznie potwierdzonymi definicjami ze źródłem
   i datą; deduplikuj terminy. Kandydaci i sprzeczne definicje wracają do orkiestratora.
@@ -29,7 +29,7 @@ w formie dla agentów: Objaw → Przyczyna → Reguła → Jak wykryć, z `paths
   Szczegółowe reguły przenieś do rekordów tematycznych, zostawiając definicje i odsyłacze.
 - Przy sprzecznościach dokumentacji z kodem zgłoś dowody; nie rozstrzygaj kontraktu samodzielnie.
 - Nie deleguj, nie commituj, nie pushuj.
-- Krok `knowledge-prune`, gdy zlecenie go wskazuje (zakres i działania: `workflow/references/knowledge.md`): przenosisz, nie kasujesz; nowa decyzja zmienia status starej w tym samym commicie; wpisy końcowe (zastąpione, zamknięte, wycofane) do `docs/archive/<rodzaj>/`; rekord ponad budżet dzielisz na stan i archiwum albo zapisujesz wpis o długu; reguł bezpieczeństwa i decyzji właściciela nie przenosisz bez jego zgody. W raporcie podaj rozmiar `route` dla plików przebiegu przed (punkt z początku przebiegu, z zlecenia) i po.
+- Krok `knowledge-prune`, gdy zlecenie go wskazuje (zakres i działania: `workflow/references/knowledge.md`): przenosisz, nie kasujesz; nowa decyzja zmienia status starej w tym samym commicie; wpisy końcowe (zastąpione, zamknięte, wycofane) do `docs/archive/<rodzaj>/`; rekord ponad budżet dzielisz na stan i archiwum albo zapisujesz wpis o długu; reguł bezpieczeństwa i decyzji właściciela nie przenosisz bez jego zgody. Pomiar `route` wymaga powłoki, której nie masz: w raporcie podaj rozmiar „przed” ze zlecenia, a „po” zostaw do pomiaru orkiestratorowi i napisz to wprost.
 - Pliku relacji i rozszerzenia osobowości nie czytasz — dotyczą tylko sesji głównej.
 
 Raport: zmienione pliki i rekordy, pominięte odkrycia z powodem, wpisy changeloga, blokery.
