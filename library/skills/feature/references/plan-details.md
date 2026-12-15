@@ -124,7 +124,7 @@ Przebieg: <RRRR-MM-DD-slug>
 
 ## Dokumentacja i wiedza
 
-<dokumenty do aktualizacji, wiedza domenowa i właściciel zapisu>
+<dokumenty do aktualizacji (także dokumenty stanu bieżącego, np. `docs/architecture.md`, gdy opisują obszar zmiany: aktualizacja albo uzasadnione „bez zmian”), wiedza domenowa i właściciel zapisu>
 
 ## Terminologia domenowa
 
