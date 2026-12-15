@@ -18,6 +18,7 @@ Równoległość wymaga **niezależnych zależności, plików i zasobów**, nie 
   takich biegów; testy punktowe (jeden moduł albo klasa testowa) na prywatnym TMPDIR idą bez dzierżawy ([wiele sesji](multi-session.md)).
   Bieg kilku modułów (setki testów), przez `discover` albo poza `test-run` to bieg szeroki: wymaga `LEASE GRANT`,
   a zlecenie dla podumysłu wprost go zakazuje, gdy przydziału nie ma.
+- Polecenie, które odtwarza, przebudowuje albo restartuje wspólny stos (kontenery, baza, port; np. skrypt z `up --force-recreate`), też jest biegiem szerokim: podumysł dostaje wyłącznie runner testów na działającym stosie, a odtworzenie stosu zostaje przy sesji z przydziałem.
 - Nie zmieniaj plików objętych trwającą weryfikacją. Wstrzymaj zapisy na czas końcowych
   testów i review; zmiana testowanego stanu wymaga odświeżenia wyniku.
 - Instalacja też zmienia testowany stan: dopóki na maszynie trwa przydzielony albo cudzy bieg testów lub pomiar, nie przełączaj,
