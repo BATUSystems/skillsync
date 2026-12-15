@@ -162,6 +162,9 @@ po drugim `REFUTED` tej samej uwagi nie jest nadmiarem ceremonii, bo weryfikator
 
 ## Zapis
 
+- Raport recenzenta zapisz poza katalogiem przebiegu (np. w scratchpadzie) i zamroź go przez `skillsync review-round freeze --kind <spec|plan|code> --file <ścieżka raportu>`;
+  nie zapisuj go ręcznie pod ścieżką `report=` z `start`, bo `freeze` doda kopię pod następnym numerem i powstanie zduplikowana runda.
+  Po `freeze` sprawdź, że plików `<profil>-review-N.md` jest tyle, ile rund.
 - Zamrożony raport recenzenta `.skillsync/runs/<run-id>/<krok>-N.md` (`spec-review-N.md`, `plan-review-N.md`,
   `code-review-N.md`, `code-review-<krok>-N.md`; dowód rekordu, bez późniejszych zmian; N sekwencyjne w kroku przebiegu,
   także po resecie licznika) i osobno `<krok>-N-decyzje.md` z licznikiem limitu `k/4`.
