@@ -12,6 +12,7 @@ Reguły graniczne pozostają w instrukcjach; dowody i doświadczenia w indeksowa
 Rekord Markdown ma YAML title, tags (lista tematów). Wzorce `paths` (opcjonalne) są tylko w indeksie; frontmatter ich nie powtarza, a gdy je ma, musi być identyczny z indeksem (inaczej ostrzega `doctor`).
 Treść (forma wykonawcza dla agentów): Objaw → Przyczyna → Reguła → Jak wykryć; dowód (log, test, commit),
 dotknięte obszary i granice aktualności. Pierwsza lekcja repo zakłada `docs/lessons/index.yaml`.
+Dowód musi być czytelny z repozytorium: raporty i logi z `.skillsync/runs/` są poza gitem, więc nie służą za źródło lekcji; przenieś istotę dowodu (objaw, komendę, wynik) do treści rekordu albo wskaż plik śledzony przez git.
 Popraw istniejący rekord zamiast tworzyć duplikat. Reguły bezpieczeństwa muszą zostać
 również w instrukcji najbliższego obszaru. Doctor kontroluje indeks i rekordy.
 
