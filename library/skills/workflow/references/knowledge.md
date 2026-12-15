@@ -69,7 +69,7 @@ verified: 2026-10-02
 Reguła: ...
 Dlaczego: ...
 Wyjątki i przykłady: ...
-Gdzie w kodzie: billing/numbering.py:42
+Gdzie w kodzie: billing/numbering.py (funkcja `next_number`)
 ```
 
 `docs/domain/index.yaml`:
@@ -136,6 +136,8 @@ nagłówki sprawdzisz tam parserem YAML, a pełny `doctor` w katalogu głównym 
 
 - Zapisuj fakty potwierdzone (kod, dane, ticket, decyzja użytkownika) ze wskazaniem źródła.
   Hipotezę oznacz jako hipotezę albo nie zapisuj. Bez sekretów i danych osobowych.
+- W dokumentach trwałych (`docs/`, rekordy, lekcje) wskazuj kod nazwą (cel, funkcja, test, plik), nie numerem linii:
+  numery rozjeżdżają się po każdej poprawce. `plik:linia` służy jako dowód w zleceniach i raportach.
 - Najpierw aktualizuj istniejący rekord/dokument; duplikat zamiast poprawki to błąd.
   Popraw treść, którą zmiana zdezaktualizowała: stan poprawiasz w rekordzie, a historię i decyzje przenosisz do archiwum, nie kasujesz.
 - Jeden temat na rekord, krótko: reguła, uzasadnienie, wyjątki, przykład, miejsce w kodzie.
