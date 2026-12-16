@@ -14,7 +14,8 @@ verified: 2026-12-16
 
 Skille i role warstwy agent czyta w całości przy każdym użyciu. Budżet rozmiaru to limit bajtów jednego pliku, po którym
 `layers check` i `doctor` ostrzegają. Nie mylić z [budżetami wiedzy routowanej](knowledge-budgets-i-archiwum.md)
-(`workflow.knowledge.budgets`, rekordy `docs/domain` i lekcje) ani z budżetami pakietów kodu.
+(`workflow.knowledge.budgets`, rekordy `docs/domain` i lekcje), budżetem instrukcji projektu (`workflow.context.budgets`), limitem odczytu
+`retro-scan` (`ScanBudget`) ani budżetami pakietów kodu.
 
 ## Rodzaje i limity
 

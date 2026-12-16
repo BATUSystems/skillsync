@@ -367,8 +367,9 @@ def budget_findings(layer):
     """Warnings of the size budgets (CORE-LIBPRUNE): `budgets-invalid`, `file-over-budget`, `budget-exception-invalid`,
     `budget-exception-unneeded`; one finding per code and layer, the full list in the `budgets` field of `layers check`."""
     meta = layer.meta or {}
-    found = [_finding('budgets-invalid', 'warning', f'Layer {layer.id}: layer.yaml {message}', layer.id)
-             for message in meta.get('budgets_errors', [])]
+    errors = meta.get('budgets_errors') or []
+    found = [_finding('budgets-invalid', 'warning', f'Layer {layer.id}: layer.yaml {library_budget.listed(errors, "problem")}; '
+                      'the defaults apply', layer.id)] if errors else []
     _, problems = layer_budget(layer)
     if problems['over']:
         found.append(_finding('file-over-budget', 'warning', f'Layer {layer.id}: '

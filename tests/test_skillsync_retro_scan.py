@@ -302,6 +302,18 @@ class TargetOverBudget(ScanBase):
         self.assertFalse([item for item in data['warnings'] if item.startswith('target-over-budget:') and item != 'target-over-budget:S1'],
                          data['warnings'])
 
+    def test_the_limit_comes_from_the_layer_and_an_exception_does_not_exempt(self):
+        meta = yaml.safe_load((self.library / 'layer.yaml').read_text(encoding='utf-8'))
+        meta['budgets'] = {'reference_bytes': 100, 'agent_bytes': 0,
+                           'exceptions': [{'path': 'skills/s/references/r.md', 'bytes': 1000, 'reason': 'ratchet'}]}
+        (self.library / 'layer.yaml').write_text(yaml.safe_dump(meta), encoding='utf-8')
+        for rel, size in (('skills/s/references/r.md', 500), ('skills/s/references/small.md', 50), ('agents/role.md', 9000)):
+            descend(self.library, rel).parent.mkdir(parents=True, exist_ok=True)
+            descend(self.library, rel).write_bytes(b'x' * size)
+        data = self.scan([sig('S1', target='skills/s/references/r.md'), sig('S2', target='skills/s/references/small.md'),
+                          sig('S3', target='agents/role.md')])
+        self.assertEqual([item for item in data['warnings'] if item.startswith('target-over-budget:')], ['target-over-budget:S1'])
+
 
 class InputRefused(ScanBase):
     def test_location_outside_run_directory(self):

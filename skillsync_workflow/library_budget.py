@@ -98,20 +98,25 @@ def layer_budget(root, files, section):
         if 'problem' in item:
             invalid.append(f'{where} {item["problem"]}')
         elif item['path'] not in kinds:
-            invalid.append(f'{where} {item["path"]} is not a skill or role file of the layer')
+            invalid.append(f'{where} {item["path"]!s:.80} is not a skill or role file of the layer')
         elif item['path'] in granted:
-            invalid.append(f'{where} {item["path"]} has an earlier exception')
+            invalid.append(f'{where} {item["path"]!s:.80} has an earlier exception')
         else:
             granted[item['path']] = item
     entries, over = [], []
     for rel in sorted(kinds):
         limit = section.get(KIND_KEYS[kinds[rel]], DEFAULT_BUDGETS[KIND_KEYS[kinds[rel]]])
         exception = granted.get(rel)
-        size = file_bytes(Path(root) / rel, limit)
-        if exception is not None and (not limit or size is None or size <= limit):
-            unneeded.append(f'{rel} ({"no limit" if not limit else f"{size} B, limit {limit} B"})')
+        if not limit:   # the kind is off: nothing to read, an exception has nothing to raise
+            if exception is not None:
+                unneeded.append(f'{rel} (no limit)')
             continue
-        if not limit or size is None or size <= limit:
+        size = file_bytes(Path(root) / rel, limit)
+        if size is None:   # unreadable: other checks report it, the budget stays silent
+            continue
+        if size <= limit:
+            if exception is not None:
+                unneeded.append(f'{rel} ({size} B, limit {limit} B)')
             continue
         applied = max(limit, exception['bytes']) if exception else limit
         entries.append({'path': rel, 'kind': kinds[rel], 'bytes': size, 'limit': applied,

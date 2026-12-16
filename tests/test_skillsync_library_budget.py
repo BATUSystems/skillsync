@@ -142,6 +142,26 @@ class FindingsTest(LayersCase):
         found, status = self.found(layerset)
         self.assertEqual(([f['code'] for f in found], status), (['budgets-invalid'], 'PASS'))
 
+    def test_several_problems_of_the_section_are_one_warning(self):
+        layerset, _ = self.build({'skills/a/SKILL.md': 'x\n'}, {'skill_byte': 1, 'agent_bytes': -1})
+        found, status = self.found(layerset)
+        self.assertEqual(([f['code'] for f in found], status), (['budgets-invalid'], 'PASS'))
+        self.assertIn('2 problem(s)', found[0]['message'])
+
+    def test_a_long_exception_path_is_cut_in_the_message(self):
+        long_path = 'skills/' + 'n' * 300 + '/SKILL.md'
+        layerset, _ = self.build({'skills/a/SKILL.md': 'x\n'}, {'exceptions': [{'path': long_path, 'bytes': 1, 'reason': 'r'}]})
+        message = self.found(layerset)[0][0]['message']
+        self.assertIn('n' * 70, message)
+        self.assertNotIn('n' * 81, message)
+
+    def test_doctor_reports_the_budget_codes_as_warnings(self):
+        layerset, org = self.build({'skills/big/SKILL.md': 'x' * (24 * KIB + 1)}, {'skill_byte': 1})
+        from skillsync_workflow import quality
+        found = [item for item in quality.layer_findings(self.project('budget-project'), {}, layerset)
+                 if item[1] == 'layer:org' and ('size budget' in item[2] or 'skill_byte' in item[2])]
+        self.assertEqual([item[0] for item in found], ['warning', 'warning'], found)
+
     def test_more_than_five_files_are_counted(self):
         layerset, _ = self.build({f'skills/s{n}/SKILL.md': 'x' * (24 * KIB + 1) for n in range(7)})
         message = self.found(layerset)[0][0]['message']
@@ -165,6 +185,17 @@ class ReportFieldTest(LayersCase):
             {'layer': 'org', 'path': 'skills/big/SKILL.md', 'kind': 'skill', 'bytes': 30 * KIB, 'limit': 30 * KIB, 'exception': 30 * KIB},
             {'layer': 'org', 'path': 'skills/huge/SKILL.md', 'kind': 'skill', 'bytes': 40 * KIB, 'limit': 24 * KIB, 'exception': None}])
         self.assertEqual(set(budget[0]), {'code', 'layer', 'message', 'severity'})
+
+
+class FileBytesTest(LayersCase):
+    def test_the_file_is_read_only_above_the_limit(self):
+        path = child(self.work, 'sized.md')
+        path.write_bytes(b'a\r\nb\r\n')
+        from unittest import mock
+        with mock.patch.object(Path, 'read_bytes', side_effect=AssertionError('read')) as read:
+            self.assertEqual(library_budget.file_bytes(path, 100), 6)
+            read.assert_not_called()
+        self.assertEqual(library_budget.file_bytes(path, 5), 4)
 
 
 REPO = Path(__file__).resolve().parent.parent
