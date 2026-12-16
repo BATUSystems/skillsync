@@ -419,10 +419,10 @@ test('e2e logowanie ze strony file: (pole, haslo ze zmiennej srodowiska, przycis
   assert.equal(missing.code, 2, detail(missing));
 });
 
-// Strona, ktora nie widzi kluczy zostawionych przez logowanie, jest otwierana ponownie w nowej karcie (najwyzej 3 proby, ostrzezenie
-// login-storage-isolated na kazda). Deterministycznie: strona sama usuwa klucz logowania przy wczytaniu, wiec kazda proba go nie widzi,
-// a nastepna strona juz tez nie (sesja naprawde zniknela).
-test('e2e logowanie: strona bez kluczy logowania w localStorage dostaje 3 proby z ostrzezeniem, potem audyt idzie dalej', { skip: SKIP }, () => {
+// Strona, ktora sama usuwa klucz logowania (wylogowanie): pierwsza strona z brakami nie widzi go w dwoch kartach, wiec klucz wypada
+// z migawki z jednym ostrzezeniem login-storage-snapshot, a strona idzie dalej w drugiej karcie. Nastepna strona nie jest juz
+// sprawdzana (pusta migawka) i dostaje swoj werdykt: sesja naprawde zniknela.
+test('e2e logowanie: strona, ktora sama usuwa klucz logowania, daje jedno ostrzezenie migawki; kolejna strona bez ponowien', { skip: SKIP }, () => {
   const dir = project();
   fs.writeFileSync(path.join(dir, 'logout.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>logout</title></head><body><main><p id="out">out</p></main>'
     + '<script>localStorage.removeItem("ui-verify-a11y-fixture");</script></body></html>');
@@ -433,11 +433,8 @@ test('e2e logowanie: strona bez kluczy logowania w localStorage dostaje 3 proby 
   const password = ['fake', 'pw', String(process.pid), 'lg2'].join('-');
   const r = audit('login.config.json', { dir, env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
   assert.equal(r.code, 1, detail(r));
-  const isolated = (id) => r.report.warnings.filter((w) => w.code === 'login-storage-isolated' && w.message.startsWith(`page ${id}: `));
-  for (const id of ['logout', 'app']) {
-    assert.deepEqual(isolated(id).map((w) => w.message.match(/attempt (\d)/)[1]), ['1', '2', '3'], `${id}\n${detail(r)}`);
-    assert.match(isolated(id)[2].message, /still not visible; the page is used as it is/);
-  }
+  const mine = r.report.warnings.filter((w) => w.code.startsWith('login-storage-'));
+  assert.deepEqual(mine.map((w) => [w.code, w.level, w.message.split(':')[0]]), [['login-storage-snapshot', 'warning', 'page logout']], detail(r));
   const [logout, app] = r.report.pages;
   assert.equal(logout.assertion, 'PASS', detail(r));
   assert.equal(app.assertion, 'FAIL', 'the session is really gone: the assertion keeps its verdict');
@@ -445,9 +442,9 @@ test('e2e logowanie: strona bez kluczy logowania w localStorage dostaje 3 proby 
   assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
 });
 
-// waitFor na elemencie widoku zalogowanego: brak kluczy sprawdzany przed oczekiwaniem (proby bez czekania po 10 s), a gdy sesja
-// naprawde zniknela, blad strony (kod 2) mowi o probach bez kluczy; bez nazwy klucza i hasla.
-test('e2e logowanie: waitFor na widoku zalogowanego przy stronie bez kluczy daje 3 proby i blad z ich liczba', { skip: SKIP }, () => {
+// waitFor na elemencie widoku zalogowanego: brak kluczy sprawdzany przed oczekiwaniem (pierwsza karta porzucona bez czekania 10 s),
+// a gdy sesja naprawde zniknela, blad strony (kod 2) mowi o kluczach logowania; bez nazwy klucza i hasla.
+test('e2e logowanie: waitFor na widoku zalogowanego przy stronie bez kluczy daje blad strony z dopiskiem o kluczach', { skip: SKIP }, () => {
   const dir = project();
   fs.writeFileSync(path.join(dir, 'gone.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>gone</title></head><body><main><p id="out">out</p></main>'
     + '<script>localStorage.removeItem("ui-verify-a11y-fixture"); if (localStorage.getItem("ui-verify-a11y-fixture")) { const p = document.createElement("p"); p.id = "in"; p.textContent = "in"; document.body.append(p); }</script></body></html>');
@@ -458,7 +455,7 @@ test('e2e logowanie: waitFor na widoku zalogowanego przy stronie bez kluczy daje
   const password = ['fake', 'pw', String(process.pid), 'lg3'].join('-');
   const r = audit('login.config.json', { dir, env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
   assert.equal(r.code, 2, detail(r));
-  assert.match(r.stderr, /page "gone": waitFor element not visible in time \(the page did not see the keys stored by the login in 3 attempt\(s\)\)/, detail(r));
+  assert.match(r.stderr, /page "gone": waitFor element not visible in time \(the page did not see some keys stored by the login\)/, detail(r));
   const text = [r.stdout, r.stderr].join('\n');
   assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
 });

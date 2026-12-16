@@ -2094,9 +2094,9 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
           result.warnings.unshift(...notes);
           return result;
         } catch (e) {
-          // the error of the last attempt says why the page may have failed (no key names, only the count of attempts)
+          // the error says why the page may have failed (no key names: the warnings of the page are lost with the error)
           if (e instanceof A11yPageError && notes.length) {
-            throw new A11yPageError(`${e.message} (the page did not see the keys stored by the login in ${notes.length} attempt(s))`);
+            throw new A11yPageError(`${e.message} (the page did not see some keys stored by the login)`);
           }
           throw e;
         } finally {

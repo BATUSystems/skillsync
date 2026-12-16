@@ -97,7 +97,9 @@ Przykład:
 Krok: `{ "fill": { "selector": "...", "valueEnv": "NAZWA_ZMIENNEJ" } }` albo `{ "click": "selektor" }`.
 Karta logowania zostaje otwarta do końca biegu. Strona, która po wczytaniu nie widzi kluczy `localStorage` zostawionych przez logowanie
 (porównanie nazw, bez wartości, tylko ten sam origin), jest zrzucana ponownie w nowej karcie, najwyżej 3 próby; każda daje ostrzeżenie
-`login-storage-isolated` w polu `warnings` wyniku `--json` i linię `warning ...` w raporcie tekstowym. Manifest bez zmian.
+`login-storage-isolated` w polu `warnings` wyniku `--json` i linię `warning ...` w raporcie tekstowym. Klucze, których pierwsza strona
+z brakami nie widzi w dwóch kartach z rzędu, wypadają z migawki do końca biegu z jednym ostrzeżeniem `login-storage-snapshot`
+(odcięta mogła być sama karta logowania albo strona usunęła klucz). Manifest bez zmian.
 `fill.value` z literałem jest odrzucany. Wartość pochodzi tylko ze zmiennej, której nazwa jest w `valueEnv`.
 Brak tej zmiennej w środowisku to błąd 2 przed uruchomieniem przeglądarki. Nazwy `valueEnv` są maskowane
 automatycznie. Dozwolone są tylko nazwy wymienione w zmiennej środowiska `UI_VERIFY_SECRET_ENV` (lista po

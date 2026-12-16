@@ -23,7 +23,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   that keeps its session there showed the signed-out view and the assertion failed (about 1 page in 100 with six parallel runs; this was
   the unstable test "e2e logowanie ze strony file:"). After the login steps `a11y` and `capture` keep the names of the login page's
   `localStorage` keys (never their values); a page of the same origin that does not see them is opened again in a new tab, at most three
-  times, each attempt with the warning `login-storage-isolated`, and after the third the page is used as it is. `capture` now keeps the
+  times, each attempt with the warning `login-storage-isolated`, and after the third the page is used as it is. The login page itself
+  can be the cut-off one, and then it holds keys no other page sees: keys that the first page with missing keys does not see in two tabs
+  in a row leave the check for the rest of the run with one warning `login-storage-snapshot` (the same happens to a key the page removes
+  itself, such as on sign-out), so later pages are not opened again for them. `capture` now keeps the
   login page open until the end of the run, like `a11y`, and its result has a `warnings` list (in `--json` and in the text report) when a
   page needed it. Verdicts, exit codes and the manifest are unchanged.
 
