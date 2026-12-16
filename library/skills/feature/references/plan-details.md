@@ -26,6 +26,8 @@ do jednego ekranu: do 40 linii i do 4000 znaków (tyle pokazuje Kokpit; dłuższ
 `skillsync readiness --plan` i `skillsync doctor` ostrzegają (warning, bez blokady), gdy plan `draft` albo `approved` nie ma tej sekcji
 lub jest pusta; plany `in_progress`, `done` i `archived` bez niej są poprawne. `skillsync status` podaje sekcję w `plans[].summary`.
 
+**Źródło decyzji i zgód.** Decyzję albo zgodę (także na zmianę asercji testu) podjętą przez sesję działającą z delegacji właściciela zapisuj jako „z delegacji właściciela (<kto>, <zakres>)”, nie jako decyzję właściciela wprost; „właściciel” bez dopisku tylko z jego własnej linii w sesji albo z pliku zgód. Dotyczy planu, dziennika decyzji i raportów.
+
 Plan ze statusem `draft` zawiera: cel, kryteria akceptacji (przy specu: mapowanie), kroki z rolą, plikami i ryzykiem kroku, zależności,
 instrukcje/skille do odczytu, TESTY, zasoby, ryzyka, **Dokumentacja i wiedza**, **Wersja i changelog**
 (propozycja wersji; pytanie do właściciela) oraz otwarte pytania. Przy linii `Spec:` zakres, kontrakty, migracja i ryzyka są w specu, a ścieżka jest względna do katalogu projektu. Sekcja wiedzy wskazuje dokumenty
