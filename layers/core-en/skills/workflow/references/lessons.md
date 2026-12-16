@@ -12,6 +12,7 @@ Boundary rules stay in the instructions; evidence and experience in the indexed 
 A Markdown record has YAML title, tags (a list of topics). Optional `paths` patterns live only in the index; the frontmatter does not repeat them, and if it has them they must match the index (otherwise `doctor` warns).
 Content (an executable form for agents): Symptom → Cause → Rule → How to detect; evidence (log, test, commit),
 affected areas and limits of validity. The repo's first lesson creates `docs/lessons/index.yaml`.
+The evidence must be readable from the repository: reports and logs from `.skillsync/runs/` are outside git, so they do not serve as the source of a lesson; move the essence of the evidence (symptom, command, result) into the record's content or point to a file tracked by git.
 Fix an existing record instead of creating a duplicate. Security rules must also stay
 in the instruction of the nearest area. Doctor checks the index and the records.
 

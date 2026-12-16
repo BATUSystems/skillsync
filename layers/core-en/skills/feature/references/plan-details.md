@@ -26,6 +26,8 @@ at most one screen: up to 40 lines and up to 4000 characters (that is what the C
 `skillsync readiness --plan` and `skillsync doctor` warn (a warning, no block) when a `draft` or `approved` plan lacks this section
 or it is empty; `in_progress`, `done` and `archived` plans without it are valid. `skillsync status` gives the section in `plans[].summary`.
 
+**Source of decisions and consents.** Record a decision or consent (also to change a test assertion) made by a session acting on the owner's delegation as “on the owner's delegation (<who>, <scope>)”, not as the owner's decision outright; “owner” without that note only from the owner's own line in the session or from the consent file. This applies to the plan, the decision log and reports.
+
 A plan with the status `draft` contains: the goal, the acceptance criteria (with a spec: the mapping), steps with role, files and step risk, dependencies,
 instructions/skills to read, TESTS, resources, risks, **Documentation and knowledge**, **Version and changelog**
 (a version proposal; a question to the owner) and open questions. With a `Spec:` line the scope, contracts, migration and risks are in the spec, and the path is relative to the project directory. The knowledge section lists the documents
@@ -124,7 +126,7 @@ Run: <YYYY-MM-DD-slug>
 
 ## Documentation and knowledge
 
-<documents to update, domain knowledge and who writes it>
+<documents to update (also current-state documents, e.g. `docs/architecture.md`, when they describe the changed area: an update or a justified “no changes”), domain knowledge and who writes it>
 
 ## Domain terminology
 

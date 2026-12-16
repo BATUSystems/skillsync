@@ -161,6 +161,9 @@ after a second `REFUTED` of the same finding is not excess ceremony, because the
 
 ## Recording
 
+- Save the reviewer's report outside the run directory (e.g. in the scratchpad) and freeze it with `skillsync review-round freeze --kind <spec|plan|code> --file <report path>`;
+  do not write it by hand under the `report=` path from `start`, because `freeze` adds a copy under the next number and a duplicated round appears.
+  After `freeze` check that there are as many `<profile>-review-N.md` files as rounds.
 - A frozen reviewer report `.skillsync/runs/<run-id>/<step>-N.md` (`spec-review-N.md`, `plan-review-N.md`,
   `code-review-N.md`, `code-review-<step>-N.md`; the record's evidence, with no later changes; N sequential within the run step,
   also after a counter reset) and separately `<step>-N-decyzje.md` with the limit counter `k/4`.
