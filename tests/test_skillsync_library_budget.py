@@ -167,5 +167,41 @@ class ReportFieldTest(LayersCase):
         self.assertEqual(set(budget[0]), {'code', 'layer', 'message', 'severity'})
 
 
+REPO = Path(__file__).resolve().parent.parent
+REPO_LAYERS = (('core', 'core', 'library'), ('core-en', 'org', 'layers/core-en'))
+
+
+class RepositoryLayersTest(LayersCase):
+    """The ratchets of this repository: `budgets.exceptions` of `library/layer.yaml` and `layers/core-en/layer.yaml` hold the
+    size of every file above the limit of its kind (rounded up to a full KiB), so a file that grows, a ratchet that is no longer needed
+    and a new file above the limit each give a budget code here. After cutting a file, lower or remove its exception."""
+
+    def codes(self, layer_id, kind, path):
+        return [item['code'] for item in layers.budget_findings(layers.Layer(id=layer_id, kind=kind, path=path))]
+
+    def test_the_layers_of_this_repository_give_no_budget_code(self):
+        for layer_id, kind, rel in REPO_LAYERS:
+            with self.subTest(layer=layer_id):
+                self.assertEqual(self.codes(layer_id, kind, REPO / rel), [])
+
+    def test_a_ratcheted_file_that_grows_gives_a_warning(self):
+        for layer_id, kind, rel in REPO_LAYERS:
+            with self.subTest(layer=layer_id):
+                source = REPO / rel
+                copy = child(self.work, f'ratchet-{layer_id}')
+                descend(copy, 'layer.yaml').parent.mkdir(parents=True, exist_ok=True)
+                descend(copy, 'layer.yaml').write_bytes((source / 'layer.yaml').read_bytes())
+                exceptions = layers.Layer(id=layer_id, kind=kind, path=source).meta['budgets']['exceptions']
+                self.assertTrue(exceptions)
+                for item in exceptions:
+                    target = descend(copy, item['path'])
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(descend(source, item['path']).read_bytes())
+                self.assertEqual(self.codes(layer_id, kind, copy), [])
+                grown = descend(copy, exceptions[0]['path'])
+                grown.write_bytes(grown.read_bytes() + b'x' * (2 * KIB))
+                self.assertEqual(self.codes(layer_id, kind, copy), ['file-over-budget'])
+
+
 if __name__ == '__main__':
     unittest.main()

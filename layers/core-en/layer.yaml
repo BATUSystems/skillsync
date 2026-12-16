@@ -5,3 +5,14 @@ version: 2.9.1
 core_min: 2.8.1
 translation_of: core
 language: en
+
+budgets:            # size limits of skill and role files (docs/domain/library-budgets.md); defaults 24576/32768/8192
+  exceptions:        # ratchets: size on 2026-12-16 rounded up to a full KiB; lower them when a file is cut
+    - {path: agents/reviewer.md, bytes: 11264, reason: "ratchet, to be cut"}
+    - {path: skills/agent-runtime-pitfalls/SKILL.md, bytes: 39936, reason: "ratchet, to be cut"}
+    - {path: skills/dashboard/SKILL.md, bytes: 74752, reason: "ratchet, to be cut"}
+    - {path: skills/feature/SKILL.md, bytes: 45056, reason: "ratchet, to be cut"}
+    - {path: skills/feature/references/retro-quality.md, bytes: 35840, reason: "ratchet, to be cut"}
+    - {path: skills/prototype/SKILL.md, bytes: 29696, reason: "ratchet, to be cut"}
+    - {path: skills/skillsync/SKILL.md, bytes: 80896, reason: "ratchet, to be cut"}
+    - {path: skills/test-env/references/db-snapshot.md, bytes: 50176, reason: "ratchet, to be cut"}
