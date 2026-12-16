@@ -31,6 +31,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   and `restore` then refused the copy, so eleven tests failed on one macOS job of 2.9.0. The short password is now chosen so that none of its
   masked forms occurs in the host name. Tests only; the product is unchanged.
 
+### Changed
+
+- **`plan new`: the documentation slot of the plan template names current-state documents.** The placeholder now asks for current-state
+  documents of the changed area (e.g. `docs/architecture.md`: an update or a justified "no changes"), as the model plan in the `feature`
+  references does since the retrospective fixes of this release. Text of a placeholder only; the plan sections and checks are unchanged.
+
 ## [2.9.0] - 2026-12-14
 
 ### Breaking

@@ -36,7 +36,7 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Zmieniają się tylko testy: sprawdzenie, że gniazdo nie przyjmuje połączenia z adresu LAN,
 nie liczy już przekroczenia czasu jako odmowy (na Windows odmowa przychodzi po ok. 2 s), a testy wycieku sekretów `db_snapshot` nie
-zależą od nazwy maszyny. Kod generatora się nie zmienia. Warstwa `core` (i jej tłumaczenie `core-en`) dostaje poprawki tekstów ról
+zależą od nazwy maszyny. W kodzie generatora zmienia się tylko tekst jednego pola szablonu `plan new` (dokumenty do aktualizacji obejmują dokumenty stanu bieżącego). Warstwa `core` (i jej tłumaczenie `core-en`) dostaje poprawki tekstów ról
 `scribe` i `implementer`, skilla `agent-runtime-pitfalls` oraz referencji skilli `feature` i `workflow` z retrospektyw przebiegów (bez zmian kontraktu, poleceń i kluczy).
 Warstwy `core` i `core-en` mają nadal `core_min: 2.8.1`.
 
