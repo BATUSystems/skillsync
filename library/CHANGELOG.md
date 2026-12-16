@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
-## [2.9.1] - 2026-12-14
+## [2.9.1] - 2026-12-16
 
 ### Breaking
 
