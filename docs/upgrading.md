@@ -37,7 +37,7 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 Wydanie PATCH (sekcja **Breaking** to „None.”). Zmieniają się tylko testy: sprawdzenie, że gniazdo nie przyjmuje połączenia z adresu LAN,
 nie liczy już przekroczenia czasu jako odmowy (na Windows odmowa przychodzi po ok. 2 s), a testy wycieku sekretów `db_snapshot` nie
 zależą od nazwy maszyny. Kod generatora się nie zmienia. Warstwa `core` (i jej tłumaczenie `core-en`) dostaje poprawki tekstów ról
-`scribe` i `implementer` oraz referencji skilli `feature` i `workflow` z retrospektyw przebiegów (bez zmian kontraktu, poleceń i kluczy).
+`scribe` i `implementer`, skilla `agent-runtime-pitfalls` oraz referencji skilli `feature` i `workflow` z retrospektyw przebiegów (bez zmian kontraktu, poleceń i kluczy).
 Warstwy `core` i `core-en` mają nadal `core_min: 2.8.1`.
 
 1. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.9.1` (na Windows najpierw zatrzymaj działające procesy skillsync, także serwery: `skillsync servers stop --all`), potem `skillsync layers update core --ref v2.9.1`.

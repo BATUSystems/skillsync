@@ -300,6 +300,10 @@ fitting the environment, fix it here instead of working around it.
   code, a different indentation, CRLF) ends with success and changes nothing, so "the mutant
   survived" is false. An empty diff = the mutation was not applied;
   edit with the editing tool or with a script that checks the number of replacements.
+- **Mutations on a copy of the project are fail-closed.** The script starts with `cd <copy> || exit 1` (without it the mutant lands
+  in the real worktree), has a name unique to the subagent (the scratchpad may be shared by sessions, and someone else's script with the same
+  name will run), and with an editable install set `PYTHONPATH=<copy>` and check `<package>.__file__`; otherwise
+  the tests load the original and the mutant is not tested. After the series, `git diff` in the real worktree must be empty.
 - **Every mutant run must have a hard limit of memory and time.** A mutant can turn a condition
   into an endless loop that allocates memory; `node --test` without a limit took all the RAM
   and swap. The machine stopped and had to be restarted (mutant `if (view)` → `if (true)`). There was no loop in the tested code. The assertion did not pass
