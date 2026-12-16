@@ -301,6 +301,10 @@ pasować do środowiska, popraw ją tutaj zamiast obchodzić.
   wielolinijkowy, inne wcięcie, CRLF) kończy się sukcesem i nic nie zmienia, więc „mutant
   przeżył” jest fałszywy. Pusty diff = mutacja niezastosowana;
   edytuj narzędziem do edycji albo skryptem, który sprawdza liczbę zamian.
+- **Mutacje na kopii projektu robisz fail-closed.** Skrypt zaczyna od `cd <kopia> || exit 1` (bez tego mutant ląduje
+  w prawdziwym worktree), ma nazwę unikalną dla podumysłu (scratchpad bywa wspólny dla sesji, cudzy skrypt o tej samej
+  nazwie się uruchomi), a przy instalacji editable ustaw `PYTHONPATH=<kopia>` i sprawdź `<pakiet>.__file__`; inaczej
+  testy ładują oryginał i mutant nie jest testowany. Po serii `git diff` w prawdziwym worktree ma być pusty.
 - **Każdy bieg mutanta ma mieć twardy limit pamięci i czasu.** Mutant może zamienić warunek
   na pętlę bez końca, która alokuje pamięć; `node --test` bez limitu zajął całą pamięć RAM
   i swap. Maszyna stanęła i trzeba było ją zrestartować (mutant `if (view)` → `if (true)`). W testowanym kodzie nie było pętli. Asercja nie przeszła
