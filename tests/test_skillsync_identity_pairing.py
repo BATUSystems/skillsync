@@ -288,9 +288,10 @@ class PairReport(unittest.TestCase):
             try:
                 console = open("CONIN$", encoding="utf-8")
             except OSError:
-                return   # no console at all: only the refusal can be checked
-            with console:
-                self.assertTrue(identity._is_console(console))
+                console = None   # no console at all: only the refusal above can be checked
+            if console is not None:
+                with console:
+                    self.assertTrue(identity._is_console(console))
 
     def test_no_status_page(self):
         self.found = []

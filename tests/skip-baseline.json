@@ -54,7 +54,8 @@
    "no /bin/zsh",
    "shebang",
    "shell script on PATH",
-   "named pipe"
+   "named pipe",
+   "mode bits"
   ],
   "filesystem": [
    "non-UTF-8",
@@ -120,7 +121,7 @@
   "linux/symlink": "Measured locally (full run 2.4 + step 3.1t): Node 22, SKILLSYNC_TEST_LIBRARY and SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE set, no Chrome.",
   "linux/copy": "As linux/symlink with SKILLSYNC_NO_SYMLINK=1. Since step 5.1 the prototype tests that plant hostile links use the OS-level guard (`needs_os_symlinks`), so they run in copy mode and no longer appear here.",
   "ubuntu-latest/*": "Measured from the CI logs of 8 jobs (Python 3.11-3.14, symlink and copy): 15 skips each, identical (13 Chrome E2E tests of category e2e-chrome run in the `e2e` job, the Windows-only test, the zsh hook test: the runner has no zsh); plus 3 Windows-only junction tests of test_skillsync_resolve_loop (not in those logs, same behaviour as the Linux entries). Added later, not measured on these runners yet: the 11 Chrome tests of test_skillsync_milestone_page_e2e and one Windows-only junction test of the milestone modules.",
-  "windows-latest/*": "windows-latest/copy measured from the CI logs of Python 3.11, 3.12 and 3.13 (identical sets); windows-latest/symlink stays null: the matrix excludes it (no OS symlinks without Developer Mode). The three PowerShell host tests of test_skillsync_completion_generate do not skip there: they run on `pwsh` when it is on PATH (the runner image has PowerShell 7) and on Windows PowerShell 5.1 (`powershell`) only when there is no `pwsh`. The skips of the milestone and dashboard attach modules were added from two runs on a Windows 11 workstation (Python 3.11, copy mode), the second one with `os.symlink` refused to stand for a runner without the symlink privilege; not yet confirmed by a CI log. The 11 Chrome tests of the milestone view are listed here as on the other keys.",
+  "windows-latest/*": "windows-latest/copy measured from the CI logs of Python 3.11, 3.12 and 3.13 (identical sets); windows-latest/symlink stays null: the matrix excludes it (no OS symlinks without Developer Mode). The three PowerShell host tests of test_skillsync_completion_generate do not skip there: they run on `pwsh` when it is on PATH (the runner image has PowerShell 7) and on Windows PowerShell 5.1 (`powershell`) only when there is no `pwsh`. The skips of the milestone and dashboard attach modules were added from two runs on a Windows 11 workstation (Python 3.11, copy mode), the second one with `os.symlink` refused to stand for a runner without the symlink privilege; not yet confirmed by a CI log. The 11 Chrome tests of the milestone view are listed here as on the other keys. The identity store and CLI tests of POSIX modes, owners, symlinks and FIFOs skip on Windows (measured on a Windows 11 workstation, Python 3.11, copy mode, 16.12; not yet confirmed by a CI log): there the store is closed by the ACL (see WindowsAcl).",
   "macos-latest/*": "Measured from the CI runs of main (v1.3.0, 12.11): 35 skips, the same in all four jobs (3.11/3.12, symlink/copy): the Chrome E2E scenarios (job e2e), the Azure tests without the machine descriptor, the env lifecycle tests (process ownership backend on Linux only), BSD mktemp, file system limits and shellcheck (not installed on the macOS runner). The peer-outside-the-loopback test of test_skillsync_identity_pairing skips on macOS (category no-second-loopback): macOS has only 127.0.0.1 on its loopback by default, so 127.0.0.2 cannot be bound; Linux runs it.",
   "e2e-chrome": "The 13 Chrome scenario scripts (one test per tests/e2e/prototype/*.mjs, incl. test_widok, test_w and test_p) are allowed: CI runs no Chrome; the prototype E2E runs separately with Chrome and leased ports. The 11 tests of test_skillsync_milestone_page_e2e (the milestone view of the status page) skip the same way and run in the `e2e` job, where a skip is an error.",
   "macos-uv/*": "The local macOS matrix (macmatrix-driver) runs the interpreters of uv (python-build-standalone) 3.11 and 3.12, which have NO time.tzset (the system Python and the setup-python of the CI runners have it): the key of that layout is macos-uv = macos-latest plus the tests that skip on a missing time.tzset (categories no-tzset and windows-no-mechanism). The CI runners keep macos-latest."
@@ -1859,6 +1860,102 @@
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_unreadable_document_directory_is_a_finding_and_keeps_plans",
     "category": "no-mode-enforcement"
+   },
+   {
+    "id": "test_skillsync_identity_browser.StoreA2b.test_unpair_never_follows_a_linked_sessions_directory",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_identity_messages.DoctorReadsOnly.test_looking_for_pages_keeps_the_state_file_of_a_dead_server",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_messages.ModeNotes.test_an_unsafe_store_is_a_warning",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_pairing.TokenStore.test_a_tokens_file_open_to_others_takes_no_token_and_blocks_issuing",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.Cli.test_an_unsafe_store_is_blocked_and_shows_no_pairing",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.Cli.test_unpair_refuses_a_symlinked_store",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_directory_open_to_others",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_fifo_does_not_hang",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_file_readable_by_others",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_file_writable_by_the_group",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_hard_linked_file",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_store_of_another_user",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_symlinked_directory",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_a_symlinked_file",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_an_oversized_file",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_damaged_content",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_unpair_clears_a_damaged_store",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_unpair_never_works_through_a_symlinked_directory",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.FailClosed.test_unpair_removes_a_symlinked_file_not_its_target",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.ReviewFixes.test_a_pairings_file_of_another_user_alone_closes_the_store",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.ReviewFixes.test_unpair_with_an_unopenable_lock_file_still_removes",
+    "category": "symlinks-reason"
+   },
+   {
+    "id": "test_skillsync_identity_store.ReviewFixesCli.test_a_huge_time_show_exits_2_and_unpair_exits_0",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.ReviewFixesCli.test_a_symlinked_lock_file_unpair_exits_0",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_store.StoreBasics.test_directory_is_0700_and_the_file_0600",
+    "category": "posix-only"
    },
    {
     "id": "test_skillsync_layers_composite.CacheLockTests.test_a_timeout_on_an_already_linked_project_leaves_every_artefact_as_it_was",
