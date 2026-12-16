@@ -108,6 +108,9 @@
   ],
   "needs-git-2-48": [
    "git >= 2.48 is needed"
+  ],
+  "no-second-loopback": [
+   "127.0.0.2 is not an address of this machine"
   ]
  },
  "environment_categories": [
@@ -3844,6 +3847,10 @@
     "category": "filesystem"
    },
    {
+    "id": "test_skillsync_identity_pairing.PairingRefusals.test_a_peer_outside_the_loopback_is_refused",
+    "category": "no-second-loopback"
+   },
+   {
     "id": "test_skillsync_install_sh.TestStatic.test_shellcheck",
     "category": "needs-shellcheck"
    },
@@ -4288,6 +4295,10 @@
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_identity_pairing.PairingRefusals.test_a_peer_outside_the_loopback_is_refused",
+    "category": "no-second-loopback"
    },
    {
     "id": "test_skillsync_install_sh.TestStatic.test_shellcheck",
@@ -4754,6 +4765,10 @@
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_identity_pairing.PairingRefusals.test_a_peer_outside_the_loopback_is_refused",
+    "category": "no-second-loopback"
    },
    {
     "id": "test_skillsync_install_sh.TestStatic.test_shellcheck",
@@ -5240,6 +5255,10 @@
    {
     "id": "test_skillsync_ide_contract.IdeContract.test_status_bad_utf8_file_names_become_findings_and_keep_report",
     "category": "filesystem"
+   },
+   {
+    "id": "test_skillsync_identity_pairing.PairingRefusals.test_a_peer_outside_the_loopback_is_refused",
+    "category": "no-second-loopback"
    },
    {
     "id": "test_skillsync_install_sh.TestStatic.test_shellcheck",
