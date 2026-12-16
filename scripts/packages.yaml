@@ -65,6 +65,7 @@ packages:
       - hooksync
       - language_cli
       - layers
+      - library_budget    # size budgets of skill and role files (`budgets` in layer.yaml, CORE-LIBPRUNE)
       - linkage
       - maintenance
       - project_context
