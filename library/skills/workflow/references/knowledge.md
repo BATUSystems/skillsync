@@ -125,6 +125,7 @@ Celuj w maksymalnie 8 KB UTF-8; przy zbliżeniu do 12 KB przenieś szczegóły d
 rekordów domenowych, pozostawiając krótkie definicje i odsyłacze. 12 KB to limit procedury;
 `doctor` ostrzega o każdym rekordzie projektu, także glosariuszu, większym niż `record_bytes` (domyślnie 12288 B). Nie ładuj całej historii reguł do bootstrap i nie dopisuj
 glosariusza do rdzenia instrukcji. Brak nowych terminów jest poprawnym wynikiem zadania.
+Rozmiar glosariusza mierz także po rebase na bazę, nie tylko po własnej edycji: paczki rozwijane równolegle dopisują hasła, a suma po scaleniu może przekroczyć 12 KB mimo zapasu w każdej z nich; wtedy postępuj według akapitu niżej w tej samej paczce.
 
 Gdy glosariusz przekracza 8 KB, a hasła mają już po 1–2 zdania, nie skracaj dalej definicji: przenieś grupę haseł jednego obszaru do nowego rekordu tematycznego (`load` inny niż `bootstrap`), w glosariuszu zostaw jedno zdanie i odsyłacz albo zapisz dług „glosariusz ponad 8 KB” w „Wyniku”. Rozmiar (`wc -c`) mierzy orkiestrator po każdej edycji glosariusza, nie scribe.
 
