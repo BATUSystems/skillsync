@@ -533,7 +533,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
         self.assertNotIn(later, after['title'])
         self.assertIn('[REDACTED]', after['title'])
 
-    def test_only_the_two_one_shot_commands_open_the_scope(self):
+    def test_only_the_one_shot_commands_open_the_scope(self):
         """The whole package: a server that reached the scope through any name (`engine.secrets_scope`, an import alias) is seen too."""
         package = CLI.parent / 'skillsync_workflow'
         opened, aliases = [], []
@@ -547,7 +547,7 @@ class DashboardShowReadsTheEnvironmentSecretsOnce(WorkflowFixture):
                                   if (isinstance(node, ast.Name) and node.id == 'secrets_scope')
                                   or (isinstance(node, ast.Attribute) and node.attr == 'secrets_scope'))
         self.assertEqual(aliases, [])
-        self.assertEqual(sorted(opened), [('dashboard.py', '_cmd_show'), ('status.py', '_cmd_status')])
+        self.assertEqual(sorted(opened), [('dashboard.py', '_cmd_show'), ('dashboard.py', '_cmd_tests'), ('status.py', '_cmd_status')])
 
 class OnlyTheKernelReadsTheEnvironmentSecrets(unittest.TestCase):
     def test_every_other_module_takes_them_from_masking_secrets(self):

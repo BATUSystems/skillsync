@@ -3215,7 +3215,7 @@ def _cmd_tests(args):
     with secrets_scope():
         mask = False
         try:
-            root, manifest = read_project(args.path, args.manifest)
+            root, manifest = read_project(args.path, getattr(args, 'manifest', None))
             mask = test_events.mask_setting(manifest)
             attempt = args.attempt if args.attempt is not None else dashboard_tests.newest_attempt(root, args.run_id, args.step)
             body = None if attempt is None else dashboard_tests.tests_response(root, args.run_id, args.step, attempt, args.group,
@@ -3232,7 +3232,7 @@ def _cmd_tests(args):
 
 def _cmd_metrics(args):
     try:
-        root, _ = read_project(args.path, args.manifest)
+        root, _ = read_project(args.path, getattr(args, 'manifest', None))
         report, code = build_metrics(root, args.run_id, args.plan), 0
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
