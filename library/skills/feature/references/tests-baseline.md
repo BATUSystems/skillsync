@@ -24,6 +24,10 @@ na zdarzenie wymagają dowodu, że potrafią paść: celowe uszkodzenie badanego
 albo z przywróceniem pliku) lub podłożony przypadek, który je wywraca, z logiem w dowodach. Asercja, która
 przechodzi także bez badanego mechanizmu, to luka (`test-gap`), nie zaliczenie. Mutacja nie zapisuje
 niczego poza katalogiem tymczasowym; po niej `git status` bez zmian.
+Dowód mutacji jest przypisany do testu: raport podaje dla każdej takiej asercji, testu limitu zasobu i testu regresji
+poprawki nazwę testu, mutację, przy której ten test pada, i log; mutacja wywracająca inny test nie jest dowodem.
+Test regresji zamawiaj warunkiem „po przywróceniu starego kodu test pada”, nie samym opisem scenariusza; test, który
+nie pada na starym kodzie, jest luką (`test-gap`), nie pokryciem.
 
 Przy zmianie brzmienia komunikatu szukaj w testach nie tylko całych starych komunikatów, ale też ich pojedynczych słów
 i fragmentów (asercje „nie zawiera”, filtry po jednym słowie, wzorce w pomocnikach). Asercja negatywna na starym słowie

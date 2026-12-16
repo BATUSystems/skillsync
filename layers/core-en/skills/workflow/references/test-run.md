@@ -23,6 +23,7 @@ A project without `.github/.skillsync.yaml`: add `--manifest <file>` before `--`
 ## Which step and which run
 
 - The brief for a subagent **contains `--run` and `--step`**; without `--step` the command picks the only step marked `in progress:` in the checkpoints, and with several `in progress:` steps it ends `BLOCKED` (code 2): do not guess.
+- The brief also gives the run flag when the plan provides for it: `--allow-skips` for skips recorded in the plan, `--format lines` or `--allow-no-count <reason>` for a command without test counters. `BLOCKED` with command exit code 0 is a lack of evidence, not a test failure: the subagent reports it with the `test-run` stderr line and does not pick the flag itself.
 - Runs without a step go to the “No step” section.
 
 ## Gate of `[T]` steps

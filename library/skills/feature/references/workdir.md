@@ -56,8 +56,17 @@ Gałąź robocza to bieżąca gałąź głównego checkoutu, jakakolwiek, także
 - `pr-run` krok 3 przy `Katalog: główny` używa głównego checkoutu i jego bieżącej gałęzi (nie zakłada worktree ani gałęzi), pod warunkiem gałęzi innej niż `delivery.base`; krok 8 pomija `główny`.
 - W trybie `pr` przy `główny` przed użyciem bieżącej gałęzi sprawdź istniejący PR i upstream z cudzymi commitami (są = pytanie). `pr-run` krok 3 ma konwencję nazwy gałęzi (np. z kluczem ticketu); bieżąca gałąź jej nie musi spełniać, ale pytanie to pokazuje.
 - `CP` bez zmian (push bieżącej gałęzi roboczej na jej zdalny odpowiednik). Push na bazę, fast-forward `robocza:base`, działa także z głównego checkoutu; główny checkout aktualizowany `--ff-only` tylko gdy czysty i na `base` (gdy gałąź bieżąca to baza, `CP` pushuje ją wprost; przy innej gałęzi ta aktualizacja jest nieaktywna).
+- Oddanie na bazę fast-forwardem (`direct`) wymaga, by sha z linii `Zamknięcie:` był osiągalny z bazy. Gdy baza przesunęła się od odgałęzienia, a rebase jest dozwolony (osobna zgoda, zob. „CP”), wykonaj go przed „Wynikiem” i `checkpoint --final`: rebase po nich zmienia sha commitów i linia wskazuje sha spoza bazy. Po rebase sprawdź `git merge-base --is-ancestor <sha z Zamknięcie> <baza>`.
 - Kopia przebiegu poza worktree i sprzątanie worktree dotyczą tylko `Katalog: worktree`; przy `główny` przebieg zostaje w katalogu projektu.
 - Przy `specs.tracked: false` sprzątanie worktree wymaga `skillsync spec snapshot --check --to <korzeń kopii>` z `PASS` (spec i plan nie są w gicie; samo usunięcie worktree je gubi, [spec-store](spec-store.md)); „commit GO plan” obejmuje wtedy tylko pliki śledzone.
 - W `direct` z `Katalog: główny` „TAK P<n>” działa (główny checkout); w `pr` propozycje `repo: project` zostają `deferred` jak dotąd ([retro-quality](retro-quality.md)). „TAK” po rekordzie końcowym zmienia HEAD i unieważnia `sha` zgody `CP` (istniejąca reguła: inny `sha` = pytanie).
 - Odwrócenie: `główny` nie zmienia gałęzi; commit „GO plan” jest lokalny, odwracalny `git reset` tylko za zgodą użytkownika; po oddaniu na bazę w `direct` z gałęzi roboczej sesja proponuje `git switch <baza>`, nie robi tego sama.
 - Druga sesja albo IDE w tym samym głównym katalogu (lekcja `zmiana-head-w-trakcie-biegu-uniewaznia-bieg`): commity trafiają na gałąź, którą ta sesja ma wybraną; dlatego pytanie ostrzega, a żywa dzierżawa kończy się STOP.
+- Przed sprzątaniem worktree sprawdź, czy nie hostuje plików działającego stosu: katalog ignorowany przez git (np. dane i klucze lokalnego stosu kontenerów z bind-mountami) znika razem z worktree, a stos działa dalej bez nich. Sprawdź montowania działających kontenerów (`podman inspect` albo `docker inspect`, pole `Mounts`) pod ścieżką worktree; gdy któreś są, zatrzymaj stos jego poleceniem albo jawnie przekaż go właścicielowi do odtworzenia, i dopiero potem usuń worktree.
+
+## Sprzątanie worktree
+
+- Worktree, w którym działał `skillsync link`, ma nieśledzone pliki wygenerowane, więc `git worktree remove` bez `--force` odmawia,
+  a hak guard blokuje `--force` bez wyjątku zatwierdzonego przez właściciela. Sprzątanie zaplanuj jako krok wymagający zgody
+  (przed zamknięciem przebiegu): przed pytaniem sprawdź, że `git status --short` w worktree pokazuje wyłącznie pliki wygenerowane,
+  a commity są przeniesione albo wypchnięte. Nie obchodź haka innym poleceniem usuwającym.

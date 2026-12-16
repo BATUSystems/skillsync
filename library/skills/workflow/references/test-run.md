@@ -23,6 +23,7 @@ Projekt bez `.github/.skillsync.yaml`: dodaj przed `--` opcję `--manifest <plik
 ## Który krok i który przebieg
 
 - Zlecenie dla podumysła **zawiera `--run` i `--step`**; bez `--step` komenda wybiera jedyny krok „w toku” z checkpointów, a przy kilku krokach „w toku” kończy się `BLOCKED` (kod 2): nie zgaduj.
+- Zlecenie podaje też flagę biegu, gdy plan ją przewiduje: `--allow-skips` przy pominięciach zapisanych w planie, `--format lines` albo `--allow-no-count <powód>` przy poleceniu bez liczników testów. `BLOCKED` przy kodzie polecenia 0 to brak dowodu, nie porażka testów: podumysł zgłasza go z linią stderr `test-run`, a flagi nie dobiera sam.
 - Biegi bez kroku idą do sekcji „Bez kroku”.
 
 ## Bramka kroków `[T]`

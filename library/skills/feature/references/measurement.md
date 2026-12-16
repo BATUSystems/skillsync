@@ -58,6 +58,10 @@ Szacunek ma być realny w obie strony, bez zapasu „na wszelki wypadek”: term
 (progi: [retro-quality](retro-quality.md), wyzwalacz 8). Gdy `estimates[]` przebiegu ma już zakończone serie podobnych
 operacji, wyjdź od ich czasu rzeczywistego: po serii skończonej dużo przed terminem skróć następny podobny szacunek,
 po spóźnionej go wydłuż.
+Szacunek fazy, którą wykonują podumysły w tle (implementer, test-runner, reviewer), zaczynaj od ich faktycznego czasu z
+`estimates[]` poprzednich przebiegów projektu, nie od stawki planu na zdolność: stawka opisuje pracę jednej sesji i jest
+górną granicą, nie szacunkiem fazy. Bez takiej historii podaj szacunek krótszy niż stawka i po pierwszej zamkniętej
+serii skoryguj kolejne według reguły powyżej. Termin samego biegu podumysłu podawaj w `agent-run`, nie w `eta:`.
 
 ## Długie biegi podumysłów: `agent-run` i `review-round`
 

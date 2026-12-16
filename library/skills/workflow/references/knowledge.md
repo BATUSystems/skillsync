@@ -69,7 +69,7 @@ verified: 2026-10-02
 Reguła: ...
 Dlaczego: ...
 Wyjątki i przykłady: ...
-Gdzie w kodzie: billing/numbering.py:42
+Gdzie w kodzie: billing/numbering.py (funkcja `next_number`)
 ```
 
 `docs/domain/index.yaml`:
@@ -125,6 +125,9 @@ Celuj w maksymalnie 8 KB UTF-8; przy zbliżeniu do 12 KB przenieś szczegóły d
 rekordów domenowych, pozostawiając krótkie definicje i odsyłacze. 12 KB to limit procedury;
 `doctor` ostrzega o każdym rekordzie projektu, także glosariuszu, większym niż `record_bytes` (domyślnie 12288 B). Nie ładuj całej historii reguł do bootstrap i nie dopisuj
 glosariusza do rdzenia instrukcji. Brak nowych terminów jest poprawnym wynikiem zadania.
+Rozmiar glosariusza mierz także po rebase na bazę, nie tylko po własnej edycji: paczki rozwijane równolegle dopisują hasła, a suma po scaleniu może przekroczyć 12 KB mimo zapasu w każdej z nich; wtedy postępuj według akapitu niżej w tej samej paczce.
+
+Gdy glosariusz przekracza 8 KB, a hasła mają już po 1–2 zdania, nie skracaj dalej definicji: przenieś grupę haseł jednego obszaru do nowego rekordu tematycznego (`load` inny niż `bootstrap`), w glosariuszu zostaw jedno zdanie i odsyłacz albo zapisz dług „glosariusz ponad 8 KB” w „Wyniku”. Rozmiar (`wc -c`) mierzy orkiestrator po każdej edycji glosariusza, nie scribe.
 
 Wartość YAML z `: ` (dwukropek i spacja) bierz w cudzysłów (`title: 'Polityka plików: limity'`); tagi to
 stringi (`'409'`, nie `409`). Bez tego rekord jest nieczytelny dla routera, a `doctor` zgłasza błąd
@@ -136,7 +139,11 @@ nagłówki sprawdzisz tam parserem YAML, a pełny `doctor` w katalogu głównym 
 
 - Zapisuj fakty potwierdzone (kod, dane, ticket, decyzja użytkownika) ze wskazaniem źródła.
   Hipotezę oznacz jako hipotezę albo nie zapisuj. Bez sekretów i danych osobowych.
+- W dokumentach trwałych (`docs/`, rekordy, lekcje) wskazuj kod nazwą (cel, funkcja, test, plik), nie numerem linii:
+  numery rozjeżdżają się po każdej poprawce. `plik:linia` służy jako dowód w zleceniach i raportach.
 - Najpierw aktualizuj istniejący rekord/dokument; duplikat zamiast poprawki to błąd.
+- Dokument trwały (`docs/`, README, instrukcje, rekordy wiedzy) nie odwołuje się do plików przebiegu (`.skillsync/runs/`, poza repozytorium) ani do nazw sesji i kart:
+  dowód przenieś do dokumentu albo opisz źródło własnymi słowami (komenda, test lub plik w repo). `scribe` stosuje to przy zapisie, reviewer zgłasza odnośnik jako uwagę.
   Popraw treść, którą zmiana zdezaktualizowała: stan poprawiasz w rekordzie, a historię i decyzje przenosisz do archiwum, nie kasujesz.
 - Jeden temat na rekord, krótko: reguła, uzasadnienie, wyjątki, przykład, miejsce w kodzie.
 - Domena wspólna dla kilku repo trafia do skilla w bibliotece (`push`/`link`), nie do kopii
@@ -169,6 +176,8 @@ Procedura agenta przy ostrzeżeniu `superseded` (to osobne zadanie, `feature` al
 2. Zlecenie dla podumysła zawiera ścieżki pasujących lekcji i rekordów domenowych (`skillsync route <projekt> --files
    <pliki kroku>` → pola lessons/domain) oraz pasujące narzędzia (pole `tools`, [tools.md](tools.md)); podumysł czyta tylko je. Lekcje z `lessons_omitted` (ponad limit tagu) podaj w zleceniu tytułami, a podumysł otwiera te, które pasują ([lessons.md](lessons.md)). Podagent raportuje „Odkrycia” (domena,
    dokumentacja nieaktualna, pułapki) ze źródłem.
+   `scribe` nie ma powłoki: zlecenie nie żąda od niego komend. Pomiary po zapisie (rozmiar `route` i glosariusza przez `wc -c`, indeksy YAML
+   przez `skillsync doctor` i `route`) wykonuje orkiestrator i wpisuje do „Wyniku”; w zleceniu zapisz je jako kontrole orkiestratora.
 3. Orkiestrator przed review zbiera odkrycia, klasyfikuje je według tabeli wyżej i przydziela zapis (domyślnie `scribe`).
    `scribe` aktualizuje glosariusz tylko dla terminów potwierdzonych ze źródłem; kandydaci
    pozostają w planie. Wiedzę potwierdzoną podczas planowania można utrwalić już wtedy.

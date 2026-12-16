@@ -69,7 +69,7 @@ verified: 2026-10-02
 Rule: ...
 Why: ...
 Exceptions and examples: ...
-Where in code: billing/numbering.py:42
+Where in code: billing/numbering.py (function `next_number`)
 ```
 
 `docs/domain/index.yaml`:
@@ -125,6 +125,9 @@ Aim for at most 8 KB UTF-8; when approaching 12 KB move details to topical
 domain records, leaving short definitions and pointers. 12 KB is a limit of the procedure;
 `doctor` warns about every project record, the glossary included, larger than `record_bytes` (default 12288 B). Do not load the whole history of rules into bootstrap and do not append
 the glossary to the instruction core. No new terms is a valid outcome of a task.
+Measure the glossary size also after a rebase onto the base, not only after your own edit: packages developed in parallel add entries, and the sum after merging may exceed 12 KB despite the headroom in each of them; then proceed by the paragraph below in the same package.
+
+When the glossary exceeds 8 KB and the entries already have 1–2 sentences each, do not shorten the definitions further: move a group of entries of one area to a new topic record (`load` other than `bootstrap`), leave one sentence and a pointer in the glossary, or record the debt “glossary above 8 KB” in the “Result”. The size (`wc -c`) is measured by the orchestrator after each glossary edit, not by scribe.
 
 Take a YAML value with `: ` (colon and space) in quotes (`title: 'File policy: limits'`); tags are
 strings (`'409'`, not `409`). Without that the record is unreadable to the router and `doctor` reports an error
@@ -136,7 +139,11 @@ check the headers there with a YAML parser, and run the full `doctor` in the rep
 
 - Record confirmed facts (code, data, ticket, user decision) with the source indicated.
   Mark a hypothesis as a hypothesis or do not record it. No secrets and no personal data.
+- In durable documents (`docs/`, records, lessons) point to code by name (target, function, test, file), not by line number:
+  the numbers drift after every fix. `file:line` serves as evidence in assignments and reports.
 - First update an existing record/document; a duplicate instead of a correction is an error.
+- A durable document (`docs/`, README, instructions, knowledge records) does not refer to the run's files (`.skillsync/runs/`, outside the repository) or to names of sessions and cards:
+  move the evidence into the document or describe the source in your own words (a command, a test or a file in the repo). `scribe` applies this when writing, the reviewer reports such a reference as a finding.
   Correct the content that the change made outdated: the state is fixed in the record, while history and decisions are moved to the archive, not deleted.
 - One topic per record, briefly: rule, rationale, exceptions, example, place in the code.
 - Domain shared by several repos goes to a skill in the library (`push`/`link`), not to a copy
@@ -171,6 +178,8 @@ The agent procedure for a `superseded` warning (it is a separate task, `feature`
 2. A brief for a subagent contains the paths of the matching lessons and domain records (`skillsync route <project> --files
    <step files>` → fields lessons/domain) and the matching tools (field `tools`, [tools.md](tools.md)); the subagent reads only those. Lessons omitted by the limit (`lessons_omitted`) go into the brief by title, and the subagent opens the matching ones ([lessons.md](lessons.md)). The subagent reports “Discoveries” (domain,
    outdated documentation, pitfalls) with the source.
+   `scribe` has no shell: the brief does not ask it for commands. The measurements after writing (the size of `route` and of the glossary via `wc -c`, the YAML indexes
+   via `skillsync doctor` and `route`) are made by the orchestrator and entered in the “Result”; in the brief record them as the orchestrator's checks.
 3. Before review the orchestrator collects the discoveries, classifies them by the table above and assigns the write (by default `scribe`).
    `scribe` updates the glossary only for terms confirmed with a source; candidates
    stay in the plan. Knowledge confirmed during planning may be persisted already then.

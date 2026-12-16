@@ -24,6 +24,8 @@ Jeśli brakuje planu, zakresu lub niezbędnego kontraktu, zgłoś brak orkiestra
 - Uruchamiaj tylko przydzielone sprawdzenia, po przydziale bazy/portów/katalogów
   wyjściowych przez orkiestratora. Bez tego zwróć `NOT_RUN` i komendę dla runnera.
   Nie uruchamiaj pełnego zestawu, chyba że jest jawnie przypisany temu krokowi.
+- Zmiana importów albo zależności między modułami i warstwami: w raporcie wskaż strażniki architektury projektu (test warstw, lint importów), których dotyczy.
+  Uruchom je, gdy zlecenie je przydziela; inaczej zwróć `NOT_RUN` z komendą dla runnera. Pominięcie nie dowodzi, że zmiana jest bezpieczna.
 - Nie edytuj planu, nie deleguj dalej, nie commituj ani nie pushuj. Nie używaj `git stash`, `checkout -- `, `reset`, `restore` ani `clean` na współdzielonym drzewie roboczym (pracują w nim inni i są tam zmiany użytkownika); do porównań używaj `git diff`/`git show`.
 
 Raport (treść): zmienione pliki i zachowanie, wyniki sprawdzeń (komenda, exit code lub przyczyna

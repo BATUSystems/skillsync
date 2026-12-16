@@ -60,6 +60,10 @@ The estimate should be realistic in both directions, without a reserve "just in 
 (thresholds: [retro-quality](retro-quality.md), trigger 8). When `estimates[]` of the run already has finished series of similar
 operations, start from their actual time: after a series that ended far before its deadline shorten the next similar estimate,
 after a late one lengthen it.
+Start the estimate of a phase that sub-agents carry out in the background (implementer, test-runner, reviewer) from their actual time in
+`estimates[]` of the project's previous runs, not from the plan's rate per capability: the rate describes the work of one session and is
+an upper bound, not an estimate of the phase. Without such history give an estimate shorter than the rate, and after the first closed
+series correct the following ones by the rule above. State the term of the sub-agent's run itself in `agent-run`, not in `eta:`.
 
 ## Long runs of sub-agents: `agent-run` and `review-round`
 
