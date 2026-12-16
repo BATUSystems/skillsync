@@ -789,7 +789,8 @@ class ExclusiveSockets(PairingCase):
 
     def exclusive(self, server) -> set:
         lines = self.record.read_text(encoding="utf-8").splitlines() if self.record.exists() else []
-        return {(address, port) for pid, address, port in map(json.loads, lines) if pid == server.proc.pid}
+        # one server per test, so every line is its own: no pid filter (a Windows venv starts the server as a child of `server.proc`)
+        return {(address, port) for _pid, address, port in map(json.loads, lines)}
 
     def proto_port(self, asked: set, pages) -> int:
         found = {port for _address, port in asked} - set(pages)

@@ -907,7 +907,8 @@ def unpair_report(store=None):
             'directory': directory}
 
 
-PROBE_TIMEOUT = 1.0
+# Windows retries a refused loopback connection for about 2 s before it says so: a shorter wait takes a free port for another program
+PROBE_TIMEOUT = 5.0 if os.name == 'nt' else 1.0
 # a connection to [::1] that fails with one of these finds nothing listening there (no IPv6, no listener): the browser then uses 127.0.0.1
 _NOTHING_THERE = frozenset(filter(None, (getattr(errno, name, None) for name in
                                          ('ECONNREFUSED', 'EADDRNOTAVAIL', 'ENETUNREACH', 'EHOSTUNREACH', 'EAFNOSUPPORT', 'EPROTONOSUPPORT'))))
@@ -956,6 +957,23 @@ def _pairable_servers(port=None, prune=True):
                   key=lambda item: item['port'])
 
 
+def _is_console(stream):
+    """Windows calls every character device a tty, `NUL` included, so a redirected stdin passes `isatty()`: only a console has a console
+    mode. Other systems, and a stream without a file descriptor, are left to `isatty()`."""
+    if os.name != 'nt' or not hasattr(stream, 'fileno'):
+        return True
+    import ctypes   # Windows only
+    import msvcrt
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    try:
+        handle = msvcrt.get_osfhandle(stream.fileno())
+    except (OSError, ValueError):
+        return False
+    return bool(kernel32.GetConsoleMode(handle, ctypes.byref(wintypes.DWORD())))
+
+
 def pair_report(port=None, stdin=None, store=None, probe=None, servers=None):
     """The report of `skillsync identity pair`: a one-time token for a running status page and the address that redeems it. BLOCKED
     without a terminal, without a status page, when the page does not answer under `skillsync.localhost` on 127.0.0.1, when its state file
@@ -963,7 +981,7 @@ def pair_report(port=None, stdin=None, store=None, probe=None, servers=None):
     something else answers on [::1] at its port. The first `pair` of a machine turns the identity on (`enable`) and asks for a restart of
     the status page: only a page started afterwards takes [::1] (`restart-needed`)."""
     stream = stdin if stdin is not None else sys.stdin
-    if not getattr(stream, 'isatty', lambda: False)():
+    if not getattr(stream, 'isatty', lambda: False)() or not _is_console(stream):
         return _blocked('no-terminal', 'pairing needs a terminal: run `skillsync identity pair` yourself in a terminal (an agent or a '
                                        'script cannot pair a browser)')
     if store is None:

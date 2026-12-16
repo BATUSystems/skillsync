@@ -273,6 +273,25 @@ class PairReport(unittest.TestCase):
         self.assertEqual((report["status"], report["code"]), ("BLOCKED", "no-terminal"))
         self.assertFalse((self.tmp / "identity" / identity.TOKENS_FILE).exists())
 
+    def test_a_tty_that_is_not_a_console_is_no_terminal(self):
+        """Windows: `NUL` answers `isatty()` with true, so the console check decides as well."""
+        with mock.patch.object(identity, "_is_console", lambda _stream: False):
+            report = self.report()
+        self.assertEqual((report["status"], report["code"]), ("BLOCKED", "no-terminal"))
+        self.assertFalse((self.tmp / "identity" / identity.TOKENS_FILE).exists())
+
+    def test_the_console_check_tells_a_console_from_nul(self):
+        """Windows: `CONIN$` (when this process has a console) passes and `NUL` does not; elsewhere the check leaves `isatty()` alone."""
+        with open(os.devnull, encoding="utf-8") as nothing:
+            self.assertEqual(identity._is_console(nothing), os.name != "nt")
+        if os.name == "nt":
+            try:
+                console = open("CONIN$", encoding="utf-8")
+            except OSError:
+                return   # no console at all: only the refusal can be checked
+            with console:
+                self.assertTrue(identity._is_console(console))
+
     def test_no_status_page(self):
         self.found = []
         self.assertEqual(self.report()["code"], "no-dashboard")
