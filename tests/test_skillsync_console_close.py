@@ -264,7 +264,8 @@ class ServersCallTheHandlerLast(unittest.TestCase):
 
     def test_dashboard_stop_handlers_register_the_console_handler_only_when_asked(self):
         done = threading.Event()
-        with mock.patch.object(dh.stopsignal, 'install_sigbreak'), mock.patch.object(dh.stopsignal, 'install_console_close', return_value='registration') as install:
+        with mock.patch.object(dh.stopsignal, 'install_sigbreak'), mock.patch.object(dh.stopsignal, 'install_console_close', return_value='registration') as install, \
+                mock.patch.object(dh.signal, 'signal'):   # no real SIGTERM handler: it would stay in the test process
             self.assertEqual(dh._install_stop_handlers(done), 'registration')
             install.assert_called_once_with(done)
             install.reset_mock()

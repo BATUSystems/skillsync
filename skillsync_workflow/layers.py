@@ -2374,6 +2374,9 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
     for cycle in _requires_cycles(layerset.layers):
         findings.append(_finding('requires-cycle', 'blocked', 'Cycle in requires: ' + ' -> '.join(cycle), cycle[0]))
     findings.extend(merge_findings(layerset))
+    findings.extend(_finding('lessons-index-key', 'error', f"Layer {item['layer']}: {item['index']}: a lessons index lists its records "
+                             'under `lessons:`, found `entries:`; records under `entries:` are not read, rename the key', item['layer'])
+                    for item in lessons_index_key_problems(layerset))
     if trust:
         findings.extend(trust_findings(layerset))
     from . import translations   # the module imports this one at the top
@@ -2387,6 +2390,21 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
                     findings.append(_finding('orphans', 'warning', f'Unadopted files in {directory} (never removed '
                                              'automatically; move them to a layer or delete)'))
     return findings
+
+
+def lessons_index_key_problems(layerset) -> list:
+    """Layer lessons indexes (`workflow/lessons/index.yaml`, `index.d/*.yaml`) holding `entries:`, the list key of a domain index, with or
+    without `lessons:`: `{'kind', 'layer', 'index', 'expected', 'found'}`. The merge reads only `lessons:`, so those records would be dropped without a word
+    (CORE-LESSONKEY-LAYERS; the project indexes: `quality.knowledge_index_key_problems`)."""
+    problems = []
+    for layer, path in _aggregate_sources(layerset, 'lessons-index'):
+        try:
+            data = _load_mapping(path, layer.id)
+        except LayerError:
+            continue   # reported by `merge_findings`
+        if 'entries' in data:
+            problems.append({'kind': 'lesson', 'layer': layer.id, 'index': posix(path), 'expected': 'lessons', 'found': 'entries'})
+    return problems
 
 
 def findings_status(findings):

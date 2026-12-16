@@ -28,6 +28,8 @@ The procedure covers checking the report, a brief with a cause based on evidence
 
 **With `specs.tracked: false`** ([spec-store](../feature/references/spec-store.md)) the bugfix brief/plan lies in the ignored `docs/plans` and does not enter commits; durability comes from `skillsync spec snapshot`, not from git history.
 
+**A plan outside a project with a manifest** (e.g. the plans of a public repository kept in a separate repository without `.github/.skillsync.yaml`): `plan check` and `plan approve` then end with `BLOCKED`, and `checkpoint --final` does not add the `Closure:` line. Do not change the status to `in_progress` past the gate without the user's word: report the refusal and ask. Record the approval and the missing closure line in the “Result” section.
+
 **A `skillsync retro` candidate** in state `ready` or `recurred`, approved by the user, may be a report: its `failing_case` becomes the starting point for the oracle, and the fix is led by one owner. After it, record `ref` with the command `skillsync retro-decide --decision approved --replace --ref <commit>` ([measurement](../feature/references/measurement.md)).
 
 ## Final rules

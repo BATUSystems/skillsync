@@ -12,6 +12,54 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-14
+
+### Breaking
+
+- None.
+
+### Fixed
+
+- **`dashboard serve` gives the stop signals back when it ends.** It puts back the `SIGTERM` handler (on Windows also `SIGBREAK`) that was there
+  before it started, so a process that goes on after the server, such as the test run, stops on `SIGTERM` again as before.
+- **Windows: commands no longer fail because the status page or the prototype server is reading the file they replace.** `skillsync
+  readiness`, the writes of prototype files (theme, gallery, chat offers of `prototype accept --offer`), the feedback store (`feedback
+  draft|preview|send`, including the record set aside by `send --replace`), `prototype question migrate` and the layer files written by
+  `skillsync push` (the status page serves the dashboard assets of a layer) replaced their file with a plain `os.replace`; Windows refused
+  that for an instant while a server had the file open, and the command ended with "Access is denied". The replace is now retried briefly,
+  like the other writes; a refusal that lasts, and every other error, is reported as before. A test now fails on any new bare `os.replace`
+  or `os.rename` in the package that is neither retried nor listed with a reason.
+- **A layer lessons index with `entries:` is no longer read as empty without a word.** The lessons index of a layer
+  (`workflow/lessons/index.yaml`, `index.d/*.yaml`) lists its records under `lessons:`. Now `skillsync layers check` reports
+  `lessons-index-key` and ends with `FAIL`, `doctor` reports an error, `route` returns a text in `warnings`, and `link` warns and goes
+  on. A layer with the right key sees no change.
+- **The tests that serve on the LAN address of the machine no longer fail when that address goes away for a moment.** On the macOS
+  VMs of CI the address (192.168.64.x) sometimes leaves the interface during a test: `bind` answers `EADDRNOTAVAIL`, a connection to
+  the own address `ENETUNREACH`, and a closed socket looked like one still open. The LAN subtests of `test_skillsync_unified_origins`
+  (the prototype origin listening where the page listens, `--local-only`) and of `test_skillsync_unified_loopback.LanBindTests` (both
+  addresses, consent and handover) now confirm the address first and, only when a failure shows a lost address and the address is
+  really gone, wait for it and run that subtest once more; an address that does not come back, or a second failure, fails with the
+  interface list of the machine in the message. A failure while the address is there is never retried. When the modules are
+  collected, both wait up to 5 s for an address that is away for a moment instead of skipping their LAN tests (a skip outside the
+  baseline fails `check_skips`), and a test no longer skips on one sample of the address at its start; a machine without one still
+  skips. Tests and their helpers only (`tests/`); the product is unchanged.
+- **`test_skillsync_unified_network`, `test_skillsync_unified_prototype_actions`, `test_skillsync_dashboard_ports` and
+  `test_skillsync_dashboard_single_port_golden` no longer skip their LAN tests on one sample of the address.** Like the modules above,
+  they wait up to 5 s for an address that is away for a moment and reach it through the same retry; a machine without one still skips.
+  A check that a socket refuses a connection from the LAN address no longer passes when the address is gone: a lost address is waited
+  for and checked again, or fails with the interface list. A guard in `test_skillsync_unified_lan_helpers` fails on the known forms of a
+  skip on one sample and of such a negative check without the helpers. Tests only; the product is unchanged.
+
+### Changed
+
+- **Tests only: the `file:` login test of `ui-verify a11y` says what the first page after the login saw.** When that page does not
+  find the stored login, the failure message now has its `readyState`, the number of `localStorage` keys, the number of checks and
+  the text of `#who`. When the script of that page does not run at all, its own assertion fails and the other pages are still
+  audited. The assertion on the logged view stays. The tool and its fixtures are unchanged.
+- **Tests only: the timing test of the dashboard renderer is much shorter in a long test run.** What exists before the measurements is
+  collected once and frozen (`gc.freeze`), so the collection before each measurement no longer walks the whole heap of the test
+  process. The limits and the product code are unchanged.
+
 ## [2.8.2] - 2026-12-13
 
 ### Breaking

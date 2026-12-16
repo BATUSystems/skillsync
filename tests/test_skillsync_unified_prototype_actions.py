@@ -28,7 +28,7 @@ import unified_helpers  # noqa: E402
 from serve_start import kill_tree  # noqa: E402
 from path_text import flat  # noqa: E402
 from tmp_paths import descend  # noqa: E402
-from unified_helpers import CLI, LAYER, Browser, UnifiedCase, free_port, http_request, lan_address, self_reachable, write  # noqa: E402
+from unified_helpers import CLI, LAYER, Browser, UnifiedCase, free_port, http_request, lan_address, on_lan, settled, write  # noqa: E402
 
 from skillsync_workflow import dashboard_http as dh  # noqa: E402
 from skillsync_workflow import prototype_server as ps  # noqa: E402
@@ -446,10 +446,10 @@ class AnonymousViewTests(AnonymousViewCase):
             server.stop()
 
     def test_the_network_reads_the_redacted_view(self) -> None:
-        address = lan_address()
-        if not address or not self_reachable(address):
+        address = settled(lan_address)   # an address away for a moment is waited for, not a skip (CORE-FLAKE-LAN-2)
+        if not address:
             self.skipTest("brak adresu spoza loopbacku, z którym ta maszyna połączy się sama")
-        server = self.serve(address=address)
+        server = on_lan(self, address, lambda: self.serve(address=address))
         port = server.browser().status()["prototype"]["port"]
         self.assert_redacted(self.crawl(port, address=address))
 

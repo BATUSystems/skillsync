@@ -869,7 +869,9 @@ def route(root, manifest, library, files, topics, tools_all=False, tools_history
     domain = [{**record, 'bytes': knowledge_budget.record_bytes(record['path'])}
               for record, base in knowledge_records(root, library, 'domain', manifest)
               if record.get('load') == 'bootstrap' or 'domain' in topics or relevant(record, base)]
-    key_warnings = [knowledge_index_key_warning(problem) for problem in knowledge_index_key_problems(root, library, manifest)]
+    key_warnings = [knowledge_index_key_warning(problem) for problem in
+                    _layers.lessons_index_key_problems(require_layerset(library, 'route'))
+                    + knowledge_index_key_problems(root, library, manifest)]
     return {'status': 'NOT_RUN', 'files': files, 'topics': topics, 'routes': selected, 'skipped': skipped,
             'lessons': lessons, 'domain': domain, 'size': knowledge_budget.size_summary(domain, lessons), 'lessons_omitted': omitted,
             'delivery': delivery_info(manifest),
@@ -1185,7 +1187,8 @@ def layer_findings(root, manifest, layerset):
     `sync` = warning (ignored), `project.name` vs the project path = warning. Layers (`check_layers`
     without hooks and orphans): `blocked` (core_min, requires, missing version/core_min, invalid
     layer.yaml...; `link` refuses these) = error, other findings = warning (README/CHANGELOG, generator vs
-    core version...), `info` (absent layer) omitted. Details: `skillsync layers check`."""
+    core version...), `info` (absent layer) omitted. Also errors: the codes listed in the loop below (attribution, lessons
+    index key). Details: `skillsync layers check`."""
     found = []
     for key in MACHINE_ONLY_KEYS:
         if key in manifest:
@@ -1208,7 +1211,7 @@ def layer_findings(root, manifest, layerset):
             found.append(('warning', MANIFEST_PATH, item['message']))
             continue
         label = f'layer:{item["layer"]}' if item.get('layer') else 'layers'
-        found.append(('error' if severity == 'blocked' or item.get('code') in ('attribution-text', 'attribution-data-invalid') else 'warning', label,
+        found.append(('error' if severity == 'blocked' or item.get('code') in ('attribution-text', 'attribution-data-invalid', 'lessons-index-key') else 'warning', label,
                       f'{item["message"]} (details: `skillsync layers check`)'))
     return found
 
@@ -1901,7 +1904,8 @@ def write_readiness_report(root, run_id, report, plan=None):
             handle.write(readiness_markdown(report, plan, _plan_sha(root, plan), language=_author_language(root)))
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, target)
+        from .locks import retry_transient   # Windows: the status page may have the report open for an instant
+        retry_transient(lambda: os.replace(tmp, target))
     finally:
         Path(tmp).unlink(missing_ok=True)
     return target.relative_to(root).as_posix()

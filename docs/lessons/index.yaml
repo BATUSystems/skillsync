@@ -112,6 +112,10 @@ lessons:
     title: Usługa watch uruchamia kod z chwili startu
     tags: [skillsync, watch, service, library]
     paths: ['skillsync', 'skillsync-ctl']
+  - path: serwer-w-procesie-testow-oddaje-handlery-sygnalow.md
+    title: Serwer w procesie testów oddaje handlery sygnałów
+    tags: [skillsync, python, signals, tests, dashboard]
+    paths: ['skillsync_workflow/dashboard_http.py', 'tests/test_skillsync_stop_signals.py', 'tests/test_skillsync_console_close.py']
   - path: duplicated-skill-expansion.md
     title: Rozwijanie skilli ma dwie implementacje
     tags: [skillsync, skills, expansion, tests]
@@ -496,3 +500,15 @@ lessons:
     title: "Przebudowę strony liczy się rysowaniami i tożsamością węzłów, nie liczbą wpisów MutationObserver"
     tags: [skillsync, dashboard, renderer, testing, performance, accessibility]
     paths: ['library/skills/dashboard/assets/dashboard-render.js', 'tests/test_skillsync_dashboard_skip_unchanged.py']
+  - path: windows-gola-podmiana-pliku-pilnuje-straznik.md
+    title: "Windows: gołe os.replace lub os.rename pliku, który czyta działający serwer, kończy komendę odmową; strażnik wymaga retry_transient albo powodu"
+    tags: [skillsync, python, windows, atomic-write, concurrency, dashboard, prototype, tests]
+    paths: ['skillsync_workflow/quality.py', 'skillsync_workflow/feedback.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/cli.py', 'skillsync_workflow/locks.py', 'tests/test_skillsync_replace_guard.py', 'tests/test_skillsync_replace_retry_writers.py']
+  - path: pomiar-czasu-w-dlugim-procesie-testow-liczy-cudze-smieci.md
+    title: "Pomiar czasu w długim procesie testów liczy cudze śmieci, a gc.collect przed każdym pomiarem płaci za całą stertę"
+    tags: [skillsync, python, testing, performance, gc]
+    paths: ['tests/test_skillsync_unified_render_guard.py']
+  - path: macos-ci-adres-lan-znika-w-trakcie-testu.md
+    title: "Adres LAN maszyny wirtualnej CI na macOS znika w trakcie testu: ponawiaj warunek środowiska, nie zachowanie produktu"
+    tags: [skillsync, tests, macos, ci, network, flaky, dashboard]
+    paths: ['tests/unified_helpers.py', 'tests/test_skillsync_unified_origins.py', 'tests/test_skillsync_unified_loopback.py', 'tests/test_skillsync_unified_network.py', 'tests/test_skillsync_unified_prototype_actions.py', 'tests/test_skillsync_dashboard_ports.py', 'tests/test_skillsync_dashboard_single_port_golden.py', 'tests/test_skillsync_unified_lan_helpers.py']
