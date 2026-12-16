@@ -12,6 +12,18 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Added
+
+- **Cockpit data from the command line.** `skillsync dashboard tests <project> <run-id>` prints the tests of one attempt of a run step,
+  every group: the body of `GET /api/tests` (failed first, `--limit`/`--offset`, `hasMore`) with the same masking, plus `schema` and
+  `status`; without `--attempt` the newest attempt. `dashboard show --html` adds the fields the page renders (`result.html`,
+  `result.moreHtml`, `result.moreLines` and the inline `...Html` fields). `dashboard show`, `metrics` and `tests` accept
+  `--manifest FILE`, a manifest outside the repository, as `test-run` does. The output without the new flags is unchanged.
+
 ## [2.9.0] - 2026-12-14
 
 ### Breaking
