@@ -126,6 +126,8 @@ rekordów domenowych, pozostawiając krótkie definicje i odsyłacze. 12 KB to l
 `doctor` ostrzega o każdym rekordzie projektu, także glosariuszu, większym niż `record_bytes` (domyślnie 12288 B). Nie ładuj całej historii reguł do bootstrap i nie dopisuj
 glosariusza do rdzenia instrukcji. Brak nowych terminów jest poprawnym wynikiem zadania.
 
+Gdy glosariusz przekracza 8 KB, a hasła mają już po 1–2 zdania, nie skracaj dalej definicji: przenieś grupę haseł jednego obszaru do nowego rekordu tematycznego (`load` inny niż `bootstrap`), w glosariuszu zostaw jedno zdanie i odsyłacz albo zapisz dług „glosariusz ponad 8 KB” w „Wyniku”. Rozmiar (`wc -c`) mierzy orkiestrator po każdej edycji glosariusza, nie scribe.
+
 Wartość YAML z `: ` (dwukropek i spacja) bierz w cudzysłów (`title: 'Polityka plików: limity'`); tagi to
 stringi (`'409'`, nie `409`). Bez tego rekord jest nieczytelny dla routera, a `doctor` zgłasza błąd
 (rekordy bez nagłówka albo z niecytowanym dwukropkiem). W worktree bez
