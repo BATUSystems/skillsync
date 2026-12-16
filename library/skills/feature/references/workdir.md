@@ -61,6 +61,7 @@ Gałąź robocza to bieżąca gałąź głównego checkoutu, jakakolwiek, także
 - W `direct` z `Katalog: główny` „TAK P<n>” działa (główny checkout); w `pr` propozycje `repo: project` zostają `deferred` jak dotąd ([retro-quality](retro-quality.md)). „TAK” po rekordzie końcowym zmienia HEAD i unieważnia `sha` zgody `CP` (istniejąca reguła: inny `sha` = pytanie).
 - Odwrócenie: `główny` nie zmienia gałęzi; commit „GO plan” jest lokalny, odwracalny `git reset` tylko za zgodą użytkownika; po oddaniu na bazę w `direct` z gałęzi roboczej sesja proponuje `git switch <baza>`, nie robi tego sama.
 - Druga sesja albo IDE w tym samym głównym katalogu (lekcja `zmiana-head-w-trakcie-biegu-uniewaznia-bieg`): commity trafiają na gałąź, którą ta sesja ma wybraną; dlatego pytanie ostrzega, a żywa dzierżawa kończy się STOP.
+- Przed sprzątaniem worktree sprawdź, czy nie hostuje plików działającego stosu: katalog ignorowany przez git (np. dane i klucze lokalnego stosu kontenerów z bind-mountami) znika razem z worktree, a stos działa dalej bez nich. Sprawdź montowania działających kontenerów (`podman inspect` albo `docker inspect`, pole `Mounts`) pod ścieżką worktree; gdy któreś są, zatrzymaj stos jego poleceniem albo jawnie przekaż go właścicielowi do odtworzenia, i dopiero potem usuń worktree.
 
 ## Sprzątanie worktree
 
