@@ -637,14 +637,19 @@ class Cli(Base):
         self.blocked('tests', self.root, 'R1', '--step', 'F1.1')
 
     def test_manifest_outside_the_project_for_tests_show_and_metrics(self):
-        self.attempt('F1.1', [('a', 'passed', 'g')])
+        s = secret()
+        self.env['DEPLOY_TOKEN'] = s
+        self.attempt('F1.1', [('a ' + s, 'failed', 'g')], end='FAIL')
         (self.root / '.skillsync/runs/R1/checkpoints.md').write_text('- 10:00 w toku: F1.1\n', encoding='utf-8')
+        self.assertIn(s, json.dumps(self.cli('tests', self.root, 'R1', '--step', 'F1.1'), ensure_ascii=False))   # the manifest of the repo: mask off
         outside = Path(self.tmp.name) / 'ops.yaml'
         outside.write_text('schema: 1\ntests:\n  mask: true\n', encoding='utf-8')
         (self.root / '.github/.skillsync.yaml').unlink()
         self.blocked('show', self.root)
         self.blocked('metrics', self.root, 'R1')
-        self.assertEqual(self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--manifest', outside)['total'], 1)
+        masked = self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--manifest', outside)
+        self.assertEqual(masked['total'], 1)
+        self.assertNotIn(s, json.dumps(masked, ensure_ascii=False))   # `tests.mask` of the manifest given with --manifest
         self.assertEqual(self.cli('show', self.root, '--manifest', outside)['schema'], 1)   # exit 0 (`show` has no `status` key)
         self.assertEqual(self.cli('metrics', self.root, 'R1', '--manifest', outside)['status'], 'PASS')
         for command in (('tests', self.root, 'R1'), ('show', self.root), ('metrics', self.root, 'R1')):
@@ -653,15 +658,17 @@ class Cli(Base):
 
     def html_project(self):
         (self.root / 'docs/plans').mkdir(parents=True)
-        result = '\n'.join(['## Wynik', '', '### Zmiany', ''] + [f'- **punkt {i}:** `kod{i}`' for i in range(20)] + ['', '### Uwagi', '', 'koniec'])
+        result = '\n'.join(['## Wynik', '', '### Zmiany', '', f'- **sekret:** token={secret()}'] + [f'- **punkt {i}:** `kod{i}`' for i in range(20)]
+                           + ['', '### Uwagi', '', f'koniec token={secret()}'])
         (self.root / 'docs/plans/2026-12-16-d.md').write_text(
             f'# Plan\n\nStatus: in_progress\nPrzebieg: R1\n\n{result}\n\n## Progress\n\n- [ ] F1.1 Kod **gruby** i `kod`\n', encoding='utf-8')
         (self.root / '.skillsync/runs/R1').mkdir(parents=True)
-        (self.root / '.skillsync/runs/R1/checkpoints.md').write_text('- 10:00 w toku: F1.1 z `kodem`\n', encoding='utf-8')
+        (self.root / '.skillsync/runs/R1/checkpoints.md').write_text(f'- 10:00 w toku: F1.1 z `kodem` token={secret()}\n', encoding='utf-8')
 
     def test_show_html_adds_the_rendered_fields_of_the_page(self):
         from skillsync_workflow import dashboard_http as srv
         self.html_project()
+        self.env['DEPLOY_TOKEN'] = secret()
         plain = self.cli('show', self.root, '--json')
         data = self.cli('show', self.root, '--html', '--json')
         self.assertIn('html', data['result'])
@@ -683,9 +690,18 @@ class Cli(Base):
             return out
         fields = rendered(data, {})
         self.assertEqual(fields, rendered(page, {}))
-        self.assertTrue(any(key[-1] == 'titleHtml' for key in fields), fields)
+        self.assertTrue({'titleHtml', 'textHtml', 'html', 'moreHtml', 'moreLines'} <= {key[-1] for key in fields}, fields)
+        self.assertNotIn(secret(), json.dumps(data, ensure_ascii=False))   # rendered from the masked text, masked once more, guarded
+        self.assertIn('[REDACTED]', data['result']['html'] + data['result']['moreHtml'])
         self.assertEqual(rendered(plain, {}), {})
-        self.assertNotIn('html', plain['result'])
+
+        def without_rendered(value):
+            if isinstance(value, dict):
+                return {k: without_rendered(v) for k, v in value.items() if not (k.endswith('Html') or k in ('html', 'moreLines'))}
+            return [without_rendered(v) for v in value] if isinstance(value, list) else value
+        volatile = ('generatedAt', 'silence')
+        self.assertEqual({k: v for k, v in without_rendered(data).items() if k not in volatile},
+                         {k: v for k, v in plain.items() if k not in volatile})   # --html only adds fields
 
 
 if __name__ == '__main__':
