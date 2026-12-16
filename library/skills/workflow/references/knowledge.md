@@ -139,6 +139,8 @@ nagłówki sprawdzisz tam parserem YAML, a pełny `doctor` w katalogu głównym 
 - W dokumentach trwałych (`docs/`, rekordy, lekcje) wskazuj kod nazwą (cel, funkcja, test, plik), nie numerem linii:
   numery rozjeżdżają się po każdej poprawce. `plik:linia` służy jako dowód w zleceniach i raportach.
 - Najpierw aktualizuj istniejący rekord/dokument; duplikat zamiast poprawki to błąd.
+- Dokument trwały (`docs/`, README, instrukcje, rekordy wiedzy) nie odwołuje się do plików przebiegu (`.skillsync/runs/`, poza repozytorium) ani do nazw sesji i kart:
+  dowód przenieś do dokumentu albo opisz źródło własnymi słowami (komenda, test lub plik w repo). `scribe` stosuje to przy zapisie, reviewer zgłasza odnośnik jako uwagę.
   Popraw treść, którą zmiana zdezaktualizowała: stan poprawiasz w rekordzie, a historię i decyzje przenosisz do archiwum, nie kasujesz.
 - Jeden temat na rekord, krótko: reguła, uzasadnienie, wyjątki, przykład, miejsce w kodzie.
 - Domena wspólna dla kilku repo trafia do skilla w bibliotece (`push`/`link`), nie do kopii
