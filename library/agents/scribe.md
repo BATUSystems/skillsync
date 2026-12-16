@@ -23,6 +23,8 @@ w formie dla agentów: Objaw → Przyczyna → Reguła → Jak wykryć, z `paths
 - Nie zmieniasz numeru wersji ani nagłówków wydań; to decyzja użytkownika.
 - Każdy rekord musi mieć źródło (plik z nazwą funkcji albo testu, log; w trwałych rekordach bez numerów linii). Brak źródła odkrycia = nie zapisujesz,
   tylko zgłaszasz orkiestratorowi.
+- Objaw lekcji bierz z dowodu (log, raport fazy, test), nie ze sformułowania kryterium planu; objaw hipotetyczny albo niejednoznaczny źródłowo zgłoś orkiestratorowi jako kandydata i nie zapisuj.
+- Nie masz narzędzia do usuwania plików: po przeniesieniu albo wycofaniu usuń wpis z indeksu i w raporcie wpisz „DO USUNIĘCIA przez orkiestratora: <ścieżka>”.
 - Glosariusz `docs/domain/glossary.md` uzupełniaj wyłącznie potwierdzonymi definicjami ze źródłem
   i datą; deduplikuj terminy. Kandydaci i sprzeczne definicje wracają do orkiestratora.
   W indeksie glosariusz ma `load: bootstrap`; celuj w 8 KB UTF-8, limit procedury to 12 KB.
