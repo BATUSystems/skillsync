@@ -9,6 +9,7 @@ import { launchOptions } from './chrome.mjs';
 import { assertRealInside, checkOrigin, PolicyError } from './policy.mjs';
 import { applyMasks } from './pixels.mjs';
 import { assertCacheSafe, decodePng, encodePng } from './runtime.mjs';
+import { needsNewTab, takeSnapshot } from './login-storage.mjs';
 
 const NAV_TIMEOUT_MS = 30000;
 const ACTION_TIMEOUT_MS = 10000;
@@ -240,6 +241,7 @@ export function createCaptureAdapter({ browser, PNG, config, configDir, allowOri
   let context = null;
   let guard = null;
   let loggedIn = false;
+  let loginStorage = null; // key names the login left in localStorage (login-storage.mjs)
   const policy = { configDir, allowOrigins };
 
   const gate = (url) => {
@@ -269,6 +271,9 @@ export function createCaptureAdapter({ browser, PNG, config, configDir, allowOri
       assertFileInside(login.url, configDir);
       const ctx = await ensureContext();
       const page = await ctx.newPage();
+      // The login page stays open until the context closes: closing it right after the last step ends its renderer, and what the
+      // application just stored (localStorage) may never reach the pages that follow. It is closed only when the login fails.
+      let open = false;
       try {
         await gotoGuarded(page, login.url, guard);
         for (const step of login.steps) {
@@ -282,8 +287,10 @@ export function createCaptureAdapter({ browser, PNG, config, configDir, allowOri
         } catch { /* nawigacja po logowaniu mogla juz sie zakonczyc */ }
         assertPageAllowed(page, guard, policy);
         loggedIn = true;
+        loginStorage = await takeSnapshot(page);
+        open = true;
       } finally {
-        await page.close();
+        if (!open) await page.close();
       }
     },
 
@@ -291,48 +298,54 @@ export function createCaptureAdapter({ browser, PNG, config, configDir, allowOri
       gate(spec.url);
       assertFileInside(spec.url, configDir);
       const ctx = await ensureContext();
-      const page = await ctx.newPage();
-      try {
-        await page.setViewportSize({ width, height });
-        await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
-        await gotoGuarded(page, spec.url, guard);
-        assertPageAllowed(page, guard, policy);
-        if (stateMismatch(spec.url, page.url())) {
-          const png = await page.screenshot({ type: 'png', fullPage: spec.fullPage === true, animations: 'disabled' });
-          return { png, assertionFound: false, stateMismatch: true };
-        }
-        if (spec.waitFor) await page.locator(spec.waitFor).first().waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
-        let assertionFound = false;
-        if (spec.assert) {
-          assertionFound = await checkAssertion(page, spec.assert, spec.assertTimeoutMs ?? config.assertTimeoutMs ?? DEFAULT_ASSERT_TIMEOUT_MS);
-        }
-        const rects = [];
-        const scroll = spec.fullPage ? await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY]) : [0, 0];
-        for (const m of spec.masks) {
-          if (m.selector) {
-            for (const loc of await page.locator(m.selector).all()) {
-              const box = await loc.boundingBox();
-              if (box) rects.push({ x: box.x + scroll[0], y: box.y + scroll[1], width: box.width, height: box.height });
-            }
-          } else {
-            rects.push({ x: m.x, y: m.y, width: m.width, height: m.height });
+      // A page that does not see the login session is captured again in a new tab (login-storage.mjs).
+      const notes = [];
+      const done = (r) => (notes.length ? { ...r, warnings: notes } : r);
+      for (let attempt = 1; ; attempt += 1) {
+        const page = await ctx.newPage();
+        try {
+          await page.setViewportSize({ width, height });
+          await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+          await gotoGuarded(page, spec.url, guard);
+          assertPageAllowed(page, guard, policy);
+          if (await needsNewTab({ page, snapshot: loginStorage, pageId: spec.id, attempt, notes })) continue;
+          if (stateMismatch(spec.url, page.url())) {
+            const png = await page.screenshot({ type: 'png', fullPage: spec.fullPage === true, animations: 'disabled' });
+            return done({ png, assertionFound: false, stateMismatch: true });
           }
+          if (spec.waitFor) await page.locator(spec.waitFor).first().waitFor({ state: 'visible', timeout: ACTION_TIMEOUT_MS });
+          let assertionFound = false;
+          if (spec.assert) {
+            assertionFound = await checkAssertion(page, spec.assert, spec.assertTimeoutMs ?? config.assertTimeoutMs ?? DEFAULT_ASSERT_TIMEOUT_MS);
+          }
+          const rects = [];
+          const scroll = spec.fullPage ? await page.evaluate(() => [globalThis.scrollX, globalThis.scrollY]) : [0, 0];
+          for (const m of spec.masks) {
+            if (m.selector) {
+              for (const loc of await page.locator(m.selector).all()) {
+                const box = await loc.boundingBox();
+                if (box) rects.push({ x: box.x + scroll[0], y: box.y + scroll[1], width: box.width, height: box.height });
+              }
+            } else {
+              rects.push({ x: m.x, y: m.y, width: m.width, height: m.height });
+            }
+          }
+          assertPageAllowed(page, guard, policy);
+          // Ponowna kontrola tuz przed zrzutem (przekierowanie SPA po fetch, po pierwszym sprawdzeniu).
+          if (stateMismatch(spec.url, page.url())) {
+            const shot = await page.screenshot({ type: 'png', fullPage: spec.fullPage === true, animations: 'disabled' });
+            return done({ png: shot, assertionFound: false, stateMismatch: true });
+          }
+          let png = await page.screenshot({ type: 'png', fullPage: spec.fullPage === true, animations: 'disabled' });
+          if (rects.length) {
+            const k = deviceScaleFactor;
+            const img = applyMasks(decodePng(PNG, png), rects.map((r) => ({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k })));
+            png = encodePng(PNG, img);
+          }
+          return done({ png, assertionFound });
+        } finally {
+          await page.close();
         }
-        assertPageAllowed(page, guard, policy);
-        // Ponowna kontrola tuz przed zrzutem (przekierowanie SPA po fetch, po pierwszym sprawdzeniu).
-        if (stateMismatch(spec.url, page.url())) {
-          const shot = await page.screenshot({ type: 'png', fullPage: spec.fullPage === true, animations: 'disabled' });
-          return { png: shot, assertionFound: false, stateMismatch: true };
-        }
-        let png = await page.screenshot({ type: 'png', fullPage: spec.fullPage === true, animations: 'disabled' });
-        if (rects.length) {
-          const k = deviceScaleFactor;
-          const img = applyMasks(decodePng(PNG, png), rects.map((r) => ({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k })));
-          png = encodePng(PNG, img);
-        }
-        return { png, assertionFound };
-      } finally {
-        await page.close();
       }
     },
 

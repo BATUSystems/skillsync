@@ -238,6 +238,23 @@ test('e2e sekret: udane logowanie - haslo nie trafia do outDir ani stdout/stderr
   for (const v of variants(secret)) assert.ok(!all.includes(v), 'sekret w wyniku');
 });
 
+// Strona, ktora nie widzi kluczy zostawionych przez logowanie, jest zrzucana ponownie w nowej karcie (3 proby, ostrzezenie na kazda).
+// Deterministycznie: logowanie zapisuje klucz, a strona sama go usuwa przy wczytaniu.
+test('e2e logowanie: strona bez kluczy logowania w localStorage dostaje 3 proby z ostrzezeniem w JSON i w raporcie', { skip: SKIP }, () => {
+  const login = LOGIN.replace("onclick=\"document.body.dataset.done='1'\"", "onclick=\"localStorage.setItem('uv-capture-session', 'x')\"");
+  const home = page().replace('</body>', '<script>localStorage.removeItem("uv-capture-session");</script></body>');
+  const { dir, file } = project({ 'login.html': login, 'home.html': home }, {
+    login: { url: 'login.html', steps: [{ fill: { selector: '#user', valueEnv: 'UI_VERIFY_FAKE_USER' } }, { click: '#go' }] },
+    pages: [HOME],
+  });
+  const r = capture(['--json', '--config', file, 'out'], { cwd: dir, env: { UI_VERIFY_FAKE_USER: 'user-x' } });
+  assert.equal(r.code, 0, `the assertion still decides: ${r.stdout}${r.stderr}`);
+  const json = JSON.parse(r.stdout);
+  assert.deepEqual(json.warnings.map((w) => [w.code, w.message.match(/attempt (\d)/)[1]]), [['login-storage-isolated', '1'], ['login-storage-isolated', '2'], ['login-storage-isolated', '3']], r.stdout);
+  assert.ok(json.warnings.every((w) => w.message.startsWith('page home: ') && !w.message.includes('uv-capture-session')), r.stdout);
+  assert.equal(json.shots.length, 1);
+});
+
 test('e2e trace: bez --allow-trace brak trace.zip i storageState.json; z flaga sa, jest ostrzezenie i zalecenie .gitignore', { skip: SKIP }, () => {
   const secret = secretValue();
   const env = { UI_VERIFY_FAKE_USER: 'user-x', UI_VERIFY_FAKE_PASS: secret };

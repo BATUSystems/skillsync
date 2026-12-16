@@ -13,6 +13,7 @@ import { classifyFocusRules, classifyKeyboard, classifyMouse, focusGeometry, foc
 import { focusMetrics } from './a11y-focus-contrast.mjs';
 import { analyzeTab, sequenceEnd } from './a11y-tab.mjs';
 import { runLoginSteps } from './a11y-login.mjs';
+import { needsNewTab, takeSnapshot } from './login-storage.mjs';
 
 export class A11yPageError extends Error {
   constructor(message) {
@@ -1992,11 +1993,15 @@ export function settleVacuous(findings) {
   return findings.map(({ vacuous, ...f }) => (vacuous && !measured ? { ...f, verdict: 'UNVERIFIED', reason: 'no-samples' } : f));
 }
 
+// runPage result when the page does not see the login session: the caller opens it again in a new tab.
+const NEW_TAB = Symbol('new tab');
+
 async function runPage(env) {
   const { page, spec, config } = env;
   const has = (c) => spec.checks.includes(c);
   const warnings = [];
   await gotoPage(page, spec, () => validateSelectors(page, spec, config));
+  if (env.storageCheck && await env.storageCheck()) return NEW_TAB;
   const result = { id: spec.id, url: displayUrl(spec.url, env.configDir), assertion: await runAssertion(page, spec, warnings), checks: spec.checks, findings: [], warnings };
   if (result.assertion === 'FAIL') return result;
   const want = { contrast: has('contrast'), targets: has('target-size') || has('tab-order') };
@@ -2034,6 +2039,7 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
   const flaggerAA = makePixelmatchFlagger(imaging.pixelmatch, { threshold: PIXEL_THRESHOLD, includeAA: true });
   let context = null;
   let loginPage = null;
+  let loginStorage = null; // key names the login left in localStorage (login-storage.mjs)
   const gate = (url) => {
     const v = checkOrigin(url, { configDir, allow: allowOrigins });
     if (!v.ok || !fileInside(url, configDir)) throw new A11yPageError(`origin not allowed: ${v.ok ? 'file URL outside config directory' : v.reason}`);
@@ -2063,18 +2069,28 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
       // A route of a page takes precedence over the route of the context.
       await page.route(/.*/, makeRouteHandler({ configDir, allowOrigins, blocked: { add() {} } }));
       loginPage = page;
+      loginStorage = await takeSnapshot(page);
     },
     async auditPage(spec) {
       gate(spec.url);
       const ctx = await ensureContext();
-      const page = await ctx.newPage();
-      const collector = createConsoleCollector();
-      blocked.reset();
-      attachCollector(page, collector, { configDir, allowOrigins, blocked });
-      try {
-        return await runPage({ page, context: ctx, loginPage, spec, config, configDir, imaging, flagger, flaggerAA, collector, blocked });
-      } finally {
-        await page.close();
+      // A page that does not see the login session is opened again in a new tab (login-storage.mjs); its console and blocked
+      // requests are dropped with it.
+      const notes = [];
+      for (let attempt = 1; ; attempt += 1) {
+        const page = await ctx.newPage();
+        const collector = createConsoleCollector();
+        blocked.reset();
+        attachCollector(page, collector, { configDir, allowOrigins, blocked });
+        const storageCheck = loginStorage ? () => needsNewTab({ page, snapshot: loginStorage, pageId: spec.id, attempt, notes }) : null;
+        try {
+          const result = await runPage({ page, context: ctx, loginPage, spec, config, configDir, imaging, flagger, flaggerAA, collector, blocked, storageCheck });
+          if (result === NEW_TAB) continue;
+          result.warnings.unshift(...notes);
+          return result;
+        } finally {
+          await page.close();
+        }
       }
     },
     async close() {
@@ -2082,6 +2098,7 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
       const c = context;
       context = null;
       loginPage = null;
+      loginStorage = null;
       await c.close();
     },
   };

@@ -419,6 +419,32 @@ test('e2e logowanie ze strony file: (pole, haslo ze zmiennej srodowiska, przycis
   assert.equal(missing.code, 2, detail(missing));
 });
 
+// Strona, ktora nie widzi kluczy zostawionych przez logowanie, jest otwierana ponownie w nowej karcie (najwyzej 3 proby, ostrzezenie
+// login-storage-isolated na kazda). Deterministycznie: strona sama usuwa klucz logowania przy wczytaniu, wiec kazda proba go nie widzi,
+// a nastepna strona juz tez nie (sesja naprawde zniknela).
+test('e2e logowanie: strona bez kluczy logowania w localStorage dostaje 3 proby z ostrzezeniem, potem audyt idzie dalej', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'logout.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>logout</title></head><body><main><p id="out">out</p></main>'
+    + '<script>localStorage.removeItem("ui-verify-a11y-fixture");</script></body></html>');
+  const file = path.join(dir, 'login.config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.pages.unshift({ id: 'logout', url: 'logout.html', assert: { selector: '#out' }, checks: ['console'] });
+  fs.writeFileSync(file, JSON.stringify(config));
+  const password = ['fake', 'pw', String(process.pid), 'lg2'].join('-');
+  const r = audit('login.config.json', { dir, env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
+  assert.equal(r.code, 1, detail(r));
+  const isolated = (id) => r.report.warnings.filter((w) => w.code === 'login-storage-isolated' && w.message.startsWith(`page ${id}: `));
+  for (const id of ['logout', 'app']) {
+    assert.deepEqual(isolated(id).map((w) => w.message.match(/attempt (\d)/)[1]), ['1', '2', '3'], `${id}\n${detail(r)}`);
+    assert.match(isolated(id)[2].message, /still not visible; the page is used as it is/);
+  }
+  const [logout, app] = r.report.pages;
+  assert.equal(logout.assertion, 'PASS', detail(r));
+  assert.equal(app.assertion, 'FAIL', 'the session is really gone: the assertion keeps its verdict');
+  const text = outputs(r);
+  assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
+});
+
 // --- assert i waitFor czekaja na strone: niespelnione nie przechodza, spoznione przechodza ---
 
 const latePage = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body><main><p id="who">Not signed in</p></main>'

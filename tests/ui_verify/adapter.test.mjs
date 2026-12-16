@@ -91,7 +91,7 @@ function fakePage(ctx, opts) {
       page._url = opts.finalUrl ? opts.finalUrl(url) : url;
       if (opts.onGoto) await opts.onGoto({ ctx, page, url });
     },
-    async evaluate() { return [0, 0]; },
+    async evaluate(fn, args) { return opts.evaluate ? opts.evaluate(args, page) : [0, 0]; },
     async screenshot() { page.shots++; return PNG_BYTES; },
     locator(selector) {
       const loc = {
@@ -112,7 +112,7 @@ function fakePage(ctx, opts) {
       };
       return loc;
     },
-    async close() {},
+    async close() { page.closed = true; },
   };
   return page;
 }
@@ -253,6 +253,59 @@ test('B1 login: kontrola - bez przekierowania wszystkie kroki sa wykonane', asyn
   const page = c.browser.contexts[0].pages[0];
   assert.equal(page.fills.length, 1);
   assert.equal(page.clicks.length, 1);
+});
+
+// A page whose localStorage is cut off from the context does not see the keys the login left: the shot is taken again in a new
+// tab, at most three times; every attempt that misses them is a warning in the result (never the key names or values).
+function isolatedCapture(missingSeq) {
+  const snapshot = { origin: 'http://localhost:3000', protocol: 'http:', keys: ['uv-token-key'] };
+  let attempt = 0;
+  const c = captureSetup({
+    pages: [PAGE()],
+    login: { url: 'http://localhost:3000/login', steps: [{ click: '#go' }] },
+    browserOpts: {
+      evaluate: (args) => {
+        if (args && args.op === 'snapshot') return snapshot;
+        if (args && args.op === 'missing') { assert.deepEqual(args.snapshot, snapshot); return missingSeq[attempt++]; }
+        return [0, 0];
+      },
+    },
+  });
+  return { c, attempts: () => attempt };
+}
+
+test('capture login: karta logowania zostaje otwarta do konca biegu (zamkniecie od razu moze zgubic zapis aplikacji)', async () => {
+  const { c } = isolatedCapture([0]);
+  await c.adapter.login({ login: c.v.config.login, env: {} });
+  assert.equal(c.browser.contexts[0].pages[0].closed, undefined);
+});
+
+test('capture: strona bez kluczy z logowania zrzucana ponownie w nowej karcie, ostrzezenie na kazda probe', async () => {
+  const { c, attempts } = isolatedCapture([1, 1, 0]);
+  await c.adapter.login({ login: c.v.config.login, env: {} });
+  const r = await c.adapter.capture({ page: c.page, width: 1280, mode: 'light' });
+  assert.equal(attempts(), 3);
+  const tabs = c.browser.contexts[0].pages.slice(1);
+  assert.equal(tabs.length, 3);
+  assert.deepEqual(tabs.map((t) => [t.closed, t.shots]), [[true, 0], [true, 0], [true, 1]], 'only the last tab is captured');
+  assert.deepEqual(r.warnings.map((w) => [w.code, w.level, w.message.match(/attempt (\d)/)[1]]), [['login-storage-isolated', 'warning', '1'], ['login-storage-isolated', 'warning', '2']]);
+  assert.ok(r.warnings.every((w) => w.message.startsWith(`page ${c.page.id}: `) && !w.message.includes('uv-token-key')), JSON.stringify(r.warnings));
+});
+
+test('capture: po trzech probach bez kluczy zrzut idzie dalej z ostrzezeniem; widoczne klucze bez ponowien i bez ostrzezen', async () => {
+  const still = isolatedCapture([1, 1, 1]);
+  await still.c.adapter.login({ login: still.c.v.config.login, env: {} });
+  const r = await still.c.adapter.capture({ page: still.c.page, width: 1280, mode: 'light' });
+  assert.equal(r.warnings.length, 3);
+  assert.match(r.warnings[2].message, /attempt 3: 1 key\(s\) stored by the login are still not visible; the page is used as it is/);
+  const seen = isolatedCapture([0]);
+  await seen.c.adapter.login({ login: seen.c.v.config.login, env: {} });
+  const ok = await seen.c.adapter.capture({ page: seen.c.page, width: 1280, mode: 'light' });
+  assert.equal(seen.attempts(), 1);
+  assert.equal(ok.warnings, undefined);
+  const plain = captureSetup({ pages: [PAGE()] });
+  const none = await plain.adapter.capture({ page: plain.page, width: 1280, mode: 'light' });
+  assert.equal(none.warnings, undefined, 'without a login there is nothing to check');
 });
 
 test('B1 capture/measure: adres strony po nawigacji poza polityka (przekierowanie bez route) => PolicyError PRZED zrzutem', async () => {

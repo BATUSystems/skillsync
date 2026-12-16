@@ -651,6 +651,61 @@ test('adapter: logowanie raz w kontekscie, wartosci z env, blokada originu login
   await none.login(); // without a login section nothing happens
 });
 
+// A page whose localStorage is cut off from the context does not see the keys the login left: it is opened again in a new tab,
+// at most LOGIN_STORAGE_ATTEMPTS times; every attempt that misses them is a warning (key names and values never in the report).
+function isolatedRun(missingSeq, { snapshot = { origin: 'null', protocol: 'file:', keys: ['uv-token-key'] } } = {}) {
+  const login = { url: 'login.html', steps: [{ click: '#go' }] };
+  const config = makeEnv({ login, checks: ['console'] });
+  let attempt = 0;
+  const ops = { validate: (a) => a.selectors.map(() => true), missing: (a) => { assert.deepEqual(a.snapshot, snapshot); return missingSeq[attempt++]; } };
+  const fake = fakeBrowser({ ops, shot: () => WHITE });
+  const loginTab = { ...loginPage(), async goto() {}, async route() {}, async close() { throw new Error('the login page stays open'); }, async evaluate(fn, a) { return a.op === 'snapshot' ? snapshot : null; } };
+  const real = { setDefaultTimeout() {}, async route() {}, pages: () => [], async close() {} };
+  let opened = 0;
+  const context = { ...real, newPage: async () => { fake.calls.push(['newPage']); return opened++ === 0 ? loginTab : fake.page; } };
+  const runner = createA11yRunner({ browser: { newContext: async () => context }, imaging, config, configDir: CONFIG_DIR });
+  return { runner, config, fake, attempts: () => attempt };
+}
+
+test('adapter: strona bez kluczy z logowania otwierana ponownie w nowej karcie, ostrzezenie na kazda probe', async () => {
+  const { runner, config, fake, attempts } = isolatedRun([1, 1, 0]);
+  await runner.login();
+  const result = await runner.auditPage(config.pages[0]);
+  assert.equal(attempts(), 3);
+  assert.equal(fake.calls.filter((c) => c[0] === 'newPage').length, 4, 'login tab and three tabs of the page');
+  assert.equal(fake.state.closedPages, 3, 'every tab of the page is closed');
+  assert.equal(result.assertion, 'PASS');
+  const warned = result.warnings.filter((w) => w.code === 'login-storage-isolated');
+  assert.deepEqual(warned.map((w) => w.message.match(/attempt (\d)/)[1]), ['1', '2']);
+  assert.ok(warned.every((w) => w.level === 'warning' && !w.message.includes('uv-token-key')), JSON.stringify(warned));
+  // the check comes right after the navigation, before the assertion and the measurements of that tab
+  const names = fake.calls.map((c) => (c[0] === 'evaluate' ? `op:${c[1]}` : c[0]));
+  assert.deepEqual(names.slice(1, 5), ['newPage', 'goto', 'op:validate', 'op:missing']);
+  assert.equal(names.filter((n) => n === 'waitFor').length, 1, 'the assertion runs once, in the last tab');
+});
+
+test('adapter: po trzech probach bez kluczy audyt idzie dalej z ostrzezeniem; widoczne klucze i brak migawki bez ponowien', async () => {
+  const still = isolatedRun([2, 2, 2]);
+  await still.runner.login();
+  const r = await still.runner.auditPage(still.config.pages[0]);
+  assert.equal(still.attempts(), 3);
+  const warned = r.warnings.filter((w) => w.code === 'login-storage-isolated');
+  assert.equal(warned.length, 3);
+  assert.match(warned[2].message, /attempt 3: 2 key\(s\) stored by the login are still not visible; the page is used as it is/);
+  assert.equal(r.assertion, 'PASS');
+
+  const seen = isolatedRun([0]);
+  await seen.runner.login();
+  const ok = await seen.runner.auditPage(seen.config.pages[0]);
+  assert.equal(seen.attempts(), 1);
+  assert.deepEqual(ok.warnings.filter((w) => w.code === 'login-storage-isolated'), []);
+
+  const plain = fakeBrowser({ ops: { validate: (a) => a.selectors.map(() => true) }, shot: () => WHITE });
+  const config = makeEnv({ checks: ['console'] });
+  await createA11yRunner({ browser: plain.browser, imaging, config, configDir: CONFIG_DIR }).auditPage(config.pages[0]);
+  assert.ok(!plain.calls.some((c) => c[0] === 'evaluate' && c[1] === 'missing'), 'without a login there is nothing to check');
+});
+
 // ---------- assembling the report from page results ----------
 
 const finding = (selector, verdict, ratio, required = 4.5) => ({ rule: 'contrast', selector, verdict, required, measured: { ratio, fontSizePx: 16, foreground: { r: 0, g: 0, b: 0, a: 1 }, effectiveBackground: { r: 255, g: 255, b: 255 } } });
