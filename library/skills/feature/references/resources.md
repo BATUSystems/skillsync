@@ -21,6 +21,8 @@ Równoległość wymaga **niezależnych zależności, plików i zasobów**, nie 
 - Polecenie, które odtwarza, przebudowuje albo restartuje wspólny stos (kontenery, baza, port; np. skrypt z `up --force-recreate`), też jest biegiem szerokim: podumysł dostaje wyłącznie runner testów na działającym stosie, a odtworzenie stosu zostaje przy sesji z przydziałem.
 - Nie zmieniaj plików objętych trwającą weryfikacją. Wstrzymaj zapisy na czas końcowych
   testów i review; zmiana testowanego stanu wymaga odświeżenia wyniku.
+- Test-writer i implementer w jednym drzewie: mutacje kontrolne (celowe psucie plików produkcyjnych) ruszają dopiero, gdy implementer nie zmienia tych
+  plików, albo na kopii poza drzewem projektu; inaczej mutacja nadpisze poprawki. Po mutacjach potwierdź przywrócenie czystym `git diff` (poza zmianą kroku).
 - Instalacja też zmienia testowany stan: dopóki na maszynie trwa przydzielony albo cudzy bieg testów lub pomiar, nie przełączaj,
   nie instaluj ani nie aktualizuj tam narzędzi i warstw skillsync, które bieg może czytać. Przed instalacją sprawdź przydziały
   i procesy; gdy bieg trwa, poczekaj na jego koniec albo uzgodnij termin z tym, kto przydziela zasoby.
