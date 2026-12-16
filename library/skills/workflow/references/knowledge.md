@@ -173,6 +173,8 @@ Procedura agenta przy ostrzeżeniu `superseded` (to osobne zadanie, `feature` al
 2. Zlecenie dla podumysła zawiera ścieżki pasujących lekcji i rekordów domenowych (`skillsync route <projekt> --files
    <pliki kroku>` → pola lessons/domain) oraz pasujące narzędzia (pole `tools`, [tools.md](tools.md)); podumysł czyta tylko je. Lekcje z `lessons_omitted` (ponad limit tagu) podaj w zleceniu tytułami, a podumysł otwiera te, które pasują ([lessons.md](lessons.md)). Podagent raportuje „Odkrycia” (domena,
    dokumentacja nieaktualna, pułapki) ze źródłem.
+   `scribe` nie ma powłoki: zlecenie nie żąda od niego komend. Pomiary po zapisie (rozmiar `route` i glosariusza przez `wc -c`, indeksy YAML
+   przez `skillsync doctor` i `route`) wykonuje orkiestrator i wpisuje do „Wyniku”; w zleceniu zapisz je jako kontrole orkiestratora.
 3. Orkiestrator przed review zbiera odkrycia, klasyfikuje je według tabeli wyżej i przydziela zapis (domyślnie `scribe`).
    `scribe` aktualizuje glosariusz tylko dla terminów potwierdzonych ze źródłem; kandydaci
    pozostają w planie. Wiedzę potwierdzoną podczas planowania można utrwalić już wtedy.
