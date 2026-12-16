@@ -445,6 +445,24 @@ test('e2e logowanie: strona bez kluczy logowania w localStorage dostaje 3 proby 
   assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
 });
 
+// waitFor na elemencie widoku zalogowanego: brak kluczy sprawdzany przed oczekiwaniem (proby bez czekania po 10 s), a gdy sesja
+// naprawde zniknela, blad strony (kod 2) mowi o probach bez kluczy; bez nazwy klucza i hasla.
+test('e2e logowanie: waitFor na widoku zalogowanego przy stronie bez kluczy daje 3 proby i blad z ich liczba', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'gone.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>gone</title></head><body><main><p id="out">out</p></main>'
+    + '<script>localStorage.removeItem("ui-verify-a11y-fixture"); if (localStorage.getItem("ui-verify-a11y-fixture")) { const p = document.createElement("p"); p.id = "in"; p.textContent = "in"; document.body.append(p); }</script></body></html>');
+  const file = path.join(dir, 'login.config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.pages = [{ id: 'gone', url: 'gone.html', waitFor: '#in', assert: { selector: '#out' }, checks: ['console'] }];
+  fs.writeFileSync(file, JSON.stringify(config));
+  const password = ['fake', 'pw', String(process.pid), 'lg3'].join('-');
+  const r = audit('login.config.json', { dir, env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
+  assert.equal(r.code, 2, detail(r));
+  assert.match(r.stderr, /page "gone": waitFor element not visible in time \(the page did not see the keys stored by the login in 3 attempt\(s\)\)/, detail(r));
+  const text = [r.stdout, r.stderr].join('\n');
+  assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
+});
+
 // --- assert i waitFor czekaja na strone: niespelnione nie przechodza, spoznione przechodza ---
 
 const latePage = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body><main><p id="who">Not signed in</p></main>'

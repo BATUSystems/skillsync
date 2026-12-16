@@ -1968,13 +1968,14 @@ async function phaseMouse(env, warnings) {
 }
 
 // `loaded` runs after the navigation and before the wait: a syntax error of a selector is reported as such, not as a timeout.
+// When `loaded` returns true the page is left without the wait and gotoPage returns true (the caller abandons the tab).
 async function gotoPage(page, spec, loaded = null) {
   try {
     await page.goto(spec.url, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
   } catch {
     throw new A11yPageError(`page "${spec.id}": navigation failed or timed out`);
   }
-  if (loaded) await loaded();
+  if (loaded && await loaded()) return true;
   if (spec.waitFor) {
     try {
       await page.waitForFunction(waitScript, { op: 'visible', selector: spec.waitFor }, { timeout: ACTION_TIMEOUT_MS });
@@ -2000,8 +2001,12 @@ async function runPage(env) {
   const { page, spec, config } = env;
   const has = (c) => spec.checks.includes(c);
   const warnings = [];
-  await gotoPage(page, spec, () => validateSelectors(page, spec, config));
-  if (env.storageCheck && await env.storageCheck()) return NEW_TAB;
+  // the login keys are checked before the waitFor: in a tab that does not see the login the signed-in view never shows
+  const abandoned = await gotoPage(page, spec, async () => {
+    await validateSelectors(page, spec, config);
+    return Boolean(env.storageCheck && await env.storageCheck());
+  });
+  if (abandoned) return NEW_TAB;
   const result = { id: spec.id, url: displayUrl(spec.url, env.configDir), assertion: await runAssertion(page, spec, warnings), checks: spec.checks, findings: [], warnings };
   if (result.assertion === 'FAIL') return result;
   const want = { contrast: has('contrast'), targets: has('target-size') || has('tab-order') };
@@ -2088,6 +2093,12 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
           if (result === NEW_TAB) continue;
           result.warnings.unshift(...notes);
           return result;
+        } catch (e) {
+          // the error of the last attempt says why the page may have failed (no key names, only the count of attempts)
+          if (e instanceof A11yPageError && notes.length) {
+            throw new A11yPageError(`${e.message} (the page did not see the keys stored by the login in ${notes.length} attempt(s))`);
+          }
+          throw e;
         } finally {
           await page.close();
         }
