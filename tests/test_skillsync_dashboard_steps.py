@@ -77,6 +77,34 @@ TAIL = r"""
     out.noSteps = chosen(m);
     m.board.destroy();
   }
+  // the whole row chooses the step: its text and its free space too, not a link in the title and not the end of a drag that marks text
+  {
+    const m = mount(copy(input.data), { now });
+    const rowOf = () => q(m, '.step-btn[data-step="F1.1"]').parentNode;
+    const at = (el, type, init) => el.dispatchEvent(new Ev(type, init));
+    const picked = () => chosen(m).current.join(',');
+    out.row = {};
+    row(m, 'F2.1').click();
+    at(rowOf().querySelector('.tt'), 'click', { detail: 1 });
+    out.row.title = picked();
+    row(m, 'F2.1').click();
+    const link = rowOf().appendChild(m.doc.createElement('a'));
+    at(link, 'click', { detail: 1 });
+    out.row.link = picked();
+    at(rowOf(), 'mousedown', { clientX: 10, clientY: 10 });
+    at(rowOf(), 'click', { detail: 1, clientX: 90, clientY: 10 });
+    out.row.drag = picked();
+    at(rowOf(), 'click', { detail: 1, shiftKey: true });
+    out.row.shift = picked();
+    at(rowOf(), 'mousedown', { clientX: 10, clientY: 10 });
+    at(rowOf(), 'click', { detail: 1, clientX: 12, clientY: 11 });
+    out.row.press = picked();
+    row(m, 'F2.1').click();
+    at(rowOf(), 'mousedown', { clientX: 10, clientY: 10 });
+    at(rowOf().querySelector('.step-btn'), 'click', { detail: 0, clientX: 0, clientY: 0 });
+    out.row.keyboard = picked();
+    m.board.destroy();
+  }
   // the keyboard focus: kept by a rebuild (update, tick of a sub-mind run), given to the same control only; the control without it takes nothing
   {
     const targets = { row: '.step-btn[data-step="F1.1"]', tests: 'button.tolink[data-test-step="F1.1"]', phase: '[data-phase-toggle]', agents: '#agentsBox summary' };
@@ -236,6 +264,9 @@ class Steps(unittest.TestCase):
         self.assertEqual(self.out["stepGone"]["current"], current)
         self.assertEqual(self.out["noSteps"], {"current": [], "selected": [], "inline": [], "card": None})
 
+    def test_the_whole_row_chooses_the_step_but_not_a_link_or_a_drag(self):
+        self.assertEqual(self.out["row"], {"title": "F1.1", "link": "F2.1", "drag": "F2.1", "shift": "F2.1", "press": "F1.1", "keyboard": "F1.1"})
+
     def test_the_focus_survives_a_rebuild(self):
         for name, got in self.out["focus"].items():
             with self.subTest(control=name):
@@ -301,10 +332,11 @@ class StepsCss(unittest.TestCase):
     def test_the_text_of_a_step_wraps_and_the_whole_row_clicks(self):
         self.assertRegex(CSS, r"\.step \.tt \{[^}]*overflow-wrap: anywhere")
         self.assertNotRegex(CSS, r"\.step(-row)? \.tt \{[^}]*(nowrap|ellipsis)")
-        self.assertRegex(CSS, r'\.step-btn::after \{ content: ""; position: absolute; inset: 0; \}')
-        self.assertRegex(CSS, r"\.step-row \{[^}]*position: relative")
-        self.assertRegex(CSS, r"\.step-row \.tt a \{ position: relative; z-index: 1; \}")
-        self.assertRegex(CSS, r"\.step-btn:focus-visible::after \{ outline: 2px solid var\(--accent\)")
+        self.assertNotRegex(CSS, r"\.step-(btn|row)[^{,]*::(before|after)")   # nothing lies over the text of the row
+        self.assertRegex(CSS, r"\.step-row \{[^}]*cursor: pointer")
+        self.assertRegex(CSS, r"\.step-btn:focus-visible \{ outline: 2px solid var\(--accent\)")   # also without :has
+        self.assertNotRegex(re.sub(r"@supports selector\(:has\(\*\)\) \{.*?\n\}", "", CSS, flags=re.S), r"\.step-btn:focus-visible \{ outline: none")
+        self.assertRegex(CSS, r"\.step-row:has\(> \.step-btn:focus-visible\) \{ outline: 2px solid var\(--accent\)")
 
 
 if __name__ == "__main__":

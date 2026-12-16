@@ -12,6 +12,16 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Fixed
+
+- **Cockpit: nothing lies over the titles of the steps any more.** The click area of a step row was an invisible layer of the button over the
+  whole row, so accessibility checks reported the title, the tag and the time as covered and their text could not be marked. The row itself now
+  takes the click; a link in the title and the keyboard work as before.
+
 ## [2.9.0] - 2026-12-14
 
 ### Breaking

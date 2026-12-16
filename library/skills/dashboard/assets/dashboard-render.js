@@ -2114,8 +2114,22 @@
       paintSelection();
       animateBars(fills);
     }
-    // A row of a step. The button that chooses it stands BESIDE the title (which may hold a link) and the tests button, never around them: the style stretches its
-    // click area over the row.
+    // A row of a step. The button that chooses it stands BESIDE the title (which may hold a link) and the tests button, never around them.
+    // The whole row chooses the step (a click of the button bubbles to it, so the keyboard goes the same way). Not a link in the title, and not the end
+    // of marking text: Shift+click, or a mouse click (detail > 0) far from where the button was pressed.
+    function stepRowClick(id) {
+      let down = null;
+      return {
+        mousedown: (e) => { down = [e.clientX, e.clientY]; },
+        click: (e) => {
+          const from = down;
+          down = null;
+          if (e.shiftKey || (e.target && typeof e.target.closest === "function" && e.target.closest("a"))) return;
+          if (from && e.detail > 0 && Math.abs(e.clientX - from[0]) + Math.abs(e.clientY - from[1]) > 4) return;
+          selectStep(id);
+        },
+      };
+    }
     function stepItem(d, ph, s, prevStates, fills) {
       const changed = st.prev && prevStates[s.id] && prevStates[s.id] !== s.state;
       const label = stepLabel(tr, s.state) ?? "";
@@ -2128,11 +2142,10 @@
       const extras = [rounds ? h("span", { class: "step-rounds", "data-step-rounds": "" }, tr("ui.agents.stepRounds", {}, rounds)) : null,
         stepEta, dev ? h("span", { class: "step-dev", "data-step-dev": "" }, icon("i-clock"), " " + dev) : null,
         stepTests(s, fills)].filter(Boolean);
-      const button = h("button", { type: "button", class: "step-btn", "data-step": s.id, "aria-label": `${s.id} ${plain} — ${label}`,
-        on: { click: () => selectStep(s.id) } },
+      const button = h("button", { type: "button", class: "step-btn", "data-step": s.id, "aria-label": `${s.id} ${plain} — ${label}` },
         h("span", { class: "st", "aria-hidden": "true" }, mark), h("span", { class: "sid" }, s.id));
       const li = h("li", { class: `step s-${s.state}${changed ? " flash" : ""}${s.tests ? " has-tests" : ""}` },
-        h("div", { class: "step-row" }, button, inl("tt", s.title, s.titleHtml),
+        h("div", { class: "step-row", on: stepRowClick(s.id) }, button, inl("tt", s.title, s.titleHtml),
           h("span", { class: `step-tag is-${s.state}` }, s.state === "reported" ? tr("ui.step.tagReported") : label),
           h("span", { class: "step-time" }, stepTime(d, s.id))),
         extras.length ? h("div", { class: "step-extra" }, extras) : null);
