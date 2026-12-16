@@ -1,0 +1,11 @@
+---
+title: "Chrome pod obciążeniem daje czasem pojedynczej stronie localStorage odcięty od kontekstu: po logowaniu sprawdzaj, czy nowa strona widzi klucze"
+tags: [skillsync, ui-verify, chrome, playwright, localstorage, login, flaky, tests]
+paths: ['library/skills/ui-verify/scripts/lib/login-storage.mjs', 'library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/scripts/lib/playwright-adapter.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']
+source: "przebieg CORE-FLAKE-FILELOGIN (16.12): niestabilny test logowania file: (not ok 98) od 29.11; odtworzenie na stacji z Chrome 159 i playwright 1.65"
+verified: 2026-12-16
+---
+Objaw: test `e2e logowanie ze strony file:` padał w CI raz na kilkadziesiąt przebiegów (macOS i ubuntu). Pierwsza strona po logowaniu nie widziała sesji przez cały limit, a następne widziały ją od razu.
+Przyczyna: pod obciążeniem Chrome daje czasem pojedynczemu dokumentowi `localStorage` odcięty od reszty kontekstu na co najmniej 10 s. Dokument nie widzi cudzych zapisów, a jego zapisy nie docierają do stron otwartych później. Pomiar 16.12: 8 na 600 przebiegów `a11y.mjs` przy 6 równoległych torach, 0 na 150 bez obciążenia. Ślad (każdy dokument zapisuje własny klucz) pokazał odcięcie w obie strony. Przechwytywanie tras Playwright nie jest wyzwalaczem (bez tras 10 na 600). Mechanizm wewnątrz Chromium nieustalony; własna sonda Playwright bez `a11y.mjs` tego nie odtwarza.
+Reguła: narzędzie, które loguje się raz i otwiera kolejne strony w tym samym kontekście, nie może zakładać, że każda nowa strona widzi zapis logowania. `ui-verify` zapisuje nazwy kluczy z karty logowania (bez wartości) i otwiera stronę ponownie w nowej karcie, gdy ich nie widzi (najwyżej 3 próby, ostrzeżenie `login-storage-isolated`). Niestabilnego testu z prawdziwą przeglądarką nie naprawiaj ponowieniem w teście ani w fixturze, dopóki ślad nie pokaże, czy to usterka produktu.
+Jak wykryć: odtwarzaj pod kontrolowanym obciążeniem (kilka równoległych torów, tylko po dzierżawie maszyny), a nie pojedynczym przebiegiem; diagnozuj stronami, które zapisują własny klucz śladu i wypisują wszystkie klucze. Testy: `tests/ui_verify/login-storage.test.mjs`, e2e „strona bez kluczy logowania” w `a11y-e2e.test.mjs` i `capture-e2e.test.mjs`.
