@@ -380,7 +380,7 @@ class PairingCase(UnifiedCase):
 
     def setUp(self) -> None:
         if not ipv6_loopback():
-            self.skipTest("no IPv6 loopback on this machine: the identity routes need [::1] (A2b)")
+            self.skipTest("no [::1] on this machine: the identity routes need it (A2b)")
         super().setUp()
         self.identity_dir = Path(self.env["SKILLSYNC_CONFIG"]).parent / "identity"
         self.store = identity.IdentityStore(self.identity_dir)
