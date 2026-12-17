@@ -159,7 +159,7 @@ lessons:
   - path: getpass-czyta-dev-tty-mimo-stdin.md
     title: "getpass czyta /dev/tty także przy stdin z rury: wymóg hasła z terminala trzeba sprawdzić przez stdin.isatty()"
     tags: [skillsync, python, getpass, tty, security, prototype, cli]
-    paths: ['skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_accept.py']
+    paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/prototype_server.py', 'tests/test_skillsync_prototype_accept.py']
   - path: btn-inline-flex-przeslania-hidden.md
     title: "Klasa .btn z display:inline-flex przesłania atrybut hidden: ukryty przycisk zostaje widoczny"
     tags: [prototype, css, browser, hidden, engine, buttons]
@@ -516,3 +516,7 @@ lessons:
     title: "Adres LAN maszyny wirtualnej CI na macOS znika w trakcie testu: ponawiaj warunek środowiska, nie zachowanie produktu"
     tags: [skillsync, tests, macos, ci, network, flaky, dashboard]
     paths: ['tests/unified_helpers.py', 'tests/test_skillsync_unified_origins.py', 'tests/test_skillsync_unified_loopback.py', 'tests/test_skillsync_unified_network.py', 'tests/test_skillsync_unified_prototype_actions.py', 'tests/test_skillsync_dashboard_ports.py', 'tests/test_skillsync_dashboard_single_port_golden.py', 'tests/test_skillsync_unified_lan_helpers.py']
+  - path: nazwa-localhost-i-ipv6-zaleza-od-przegladarki.md
+    title: "Nazwa *.localhost: każda przeglądarka rozwiązuje ją po swojemu, a Chrome idzie najpierw na [::1]"
+    tags: [skillsync, dashboard, identity, localhost, ipv6, browser, safari, cookies]
+    paths: ['skillsync_workflow/identity.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/prototype_server.py']

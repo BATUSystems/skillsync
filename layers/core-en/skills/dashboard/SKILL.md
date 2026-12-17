@@ -63,6 +63,13 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
   A logged-in user has "Log in to prototypes" (session handoff without the roles `approver`, `acceptor`, `developer`) and the "Acceptances and threads" view without a frame (actions with a confirmation window, permission by roles; an acceptance by a word in the chat has "(chat)" next to the author, without the quote of the line).
 - The project wrapper (e.g. `scripts/status.sh`) and the port in the tunnel are added by the project, not by this skill.
 
+### Owner identity (no password)
+
+- `skillsync identity pair` pairs the browser of this computer (once; in a terminal only); the Cockpit at `http://skillsync.localhost:<port>/` then gives a session with the roles `developer` and `approver` without a password in every project. `identity show` lists the pairings, `identity unpair` removes all of them. The first pairing needs a restart of `dashboard serve`.
+- **The agent does not run `skillsync identity pair`, does not open the pairing address, does not read or change the `identity` store and does not use a paired browser for consents.** It is the consent of the user, like the password of an `approver` account.
+- After pairing `dashboard url` prints the `skillsync.localhost` address; give the user that one. Safari stays with the password. `--single-origin`, `--trust-proxy`, the read socket and access from the network give no identity; the start of the server and `doctor` say which mode is active.
+- Accepted risk: another server on this computer under that name can take the owner cookie (`docs/security.md` in the skillsync repository).
+
 ## Worktree tabs and History
 
 One page (one project server) serves the working directories of a git project: the main checkout always has a tab, and a worktree only when it is **attached**

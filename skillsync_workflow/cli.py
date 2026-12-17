@@ -4899,6 +4899,21 @@ def cmd_skills_index(args) -> int:
     return cmd_index(args)
 
 
+def cmd_identity_show(args) -> int:
+    from skillsync_workflow import identity
+    return identity.cmd_show(args)
+
+
+def cmd_identity_unpair(args) -> int:
+    from skillsync_workflow import identity
+    return identity.cmd_unpair(args)
+
+
+def cmd_identity_pair(args) -> int:
+    from skillsync_workflow import identity
+    return identity.cmd_pair(args)
+
+
 class _TopParser(argparse.ArgumentParser):
     """The root parser. When only one command was registered (parse first, import later), an error of the root parser
     (`unrecognized arguments`, an invalid command) first completes the tree, so its usage line lists every command as before."""
@@ -5075,6 +5090,35 @@ def main() -> None:
     skills_index_parser.add_argument("--check", action="store_true", help="Exit 1 when the cached index is stale")
     skills_index_parser.add_argument("--stdout", action="store_true", help="Print the index instead of writing the cache")
     skills_index_parser.set_defaults(func=cmd_skills_index)
+
+    identity_parser = subparsers.add_parser(
+        "identity", help="Pair, show or remove the browser pairings of the owner of this computer",
+        description="The owner identity of this computer: browsers paired once are recognised by the status page without a "
+                    "password. The store lies beside the machine config and keeps only digests of the credentials; secrets "
+                    "and digests are never printed. `pair` pairs a browser (terminal only), `show` reads, `unpair` removes every pairing.")
+    identity_subparsers = identity_parser.add_subparsers(dest="identity_command", required=True)
+    identity_show_parser = identity_subparsers.add_parser(
+        "show", help="Show the paired browsers of this computer and their last use (read-only)",
+        description="Show how many browsers are paired on this computer, when each one was paired and last used. Read-only, "
+                    "no terminal needed. An unsafe or damaged store is reported as BLOCKED and gives no identity.")
+    identity_show_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_show_parser.set_defaults(func=cmd_identity_show)
+    identity_unpair_parser = identity_subparsers.add_parser(
+        "unpair", help="Remove every browser pairing of this computer",
+        description="Remove every browser pairing of this computer at once: the paired browsers lose the owner identity at "
+                    "their next request. No terminal needed (it only takes rights away). A symlinked store or one of "
+                    "another user is refused.")
+    identity_unpair_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_unpair_parser.set_defaults(func=cmd_identity_unpair)
+    identity_pair_parser = identity_subparsers.add_parser(
+        "pair", help="Pair the browser of this computer with a running status page (terminal only)",
+        description="Print a one-time address http://skillsync.localhost:<port>/_identity/pair#t=<token> of a running status page, "
+                    "valid for 2 minutes; opened in the browser of this computer it pairs that browser. Needs a terminal. Refused "
+                    "when no status page of this version runs, when it does not answer under skillsync.localhost, or when another "
+                    "program listens on [::1] at its port.")
+    identity_pair_parser.add_argument("--port", type=int, default=None,
+                                      help="The port of the status page to pair with (default: the default page port, else the lowest)")
+    identity_pair_parser.set_defaults(func=cmd_identity_pair)
 
     # One command needs only its own module: parse first, import later (the full tree is built for `--help`, `completion`
     # and unknown commands, where the help and the error text list every command).

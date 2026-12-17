@@ -1,0 +1,54 @@
+{
+ "identity.blocked": "BLOCKED: {reason}",
+ "identity.directory": "identity store: {path}",
+ "identity.mode.damaged": "Owner identity off: the store {path} is damaged. Check: skillsync identity show. Sign-in with a password works.",
+ "identity.mode.network": "The page also listens on the network. The owner identity works only for requests from this computer; from the network you sign in with a password.",
+ "identity.mode.paired": {
+  "one": "Owner identity on: {n} paired browser. In Safari you sign in with a password.",
+  "other": "Owner identity on: {n} paired browsers. In Safari you sign in with a password."
+ },
+ "identity.mode.proxy": "Owner identity off: --trust-proxy (the page is behind a proxy). Sign-in with a password works.",
+ "identity.mode.serverNetwork": "The status page on port {port} also listens on the network; the owner identity works only for requests from this computer.",
+ "identity.mode.serverNoIpv6": "The status page on port {port} does not hold [::1], so it gives no owner identity: free the port and restart it.",
+ "identity.mode.serverOff": "The status page on port {port} gives no owner identity: it started before the identity was turned on (restart it) or with --single-origin or --trust-proxy.",
+ "identity.mode.singleOrigin": "Owner identity off: --single-origin (prototypes on the origin of the page). Sign-in with a password works.",
+ "identity.mode.unpaired": "Owner identity turned on, but no browser is paired: run skillsync identity pair.",
+ "identity.mode.unsafe": "Owner identity off: the store {path} is not private. Check: skillsync identity show. Sign-in with a password works.",
+ "identity.page.done": "This browser is paired with this computer. You can close this tab.",
+ "identity.page.failed": "Pairing failed.",
+ "identity.page.missing": "This address holds no pairing token: run `skillsync identity pair` in a terminal and open the address it prints.",
+ "identity.page.open": "Open the Cockpit",
+ "identity.page.title": "Pair this browser",
+ "identity.page.working": "Pairing this browser…",
+ "identity.pair.browsers": "Chromium-based browsers (Chrome; Edge untested) and Firefox (checked on Linux) open skillsync.localhost; Safari does not (it stays with the password).",
+ "identity.pair.open": "Open this address in the browser of this computer to pair it (once, within {seconds} s):",
+ "identity.show.never": "never",
+ "identity.show.paired": {
+  "one": "{n} browser is paired on this computer:",
+  "other": "{n} browsers are paired on this computer:"
+ },
+ "identity.show.pairing": "  {id}: paired {paired}, last used {lastUsed}",
+ "identity.show.sessions": {
+  "one": "    {n} identity session (last 12 hours)",
+  "other": "    {n} identity sessions (last 12 hours)"
+ },
+ "identity.show.unpaired": "No browser is paired on this computer.",
+ "identity.srv.context": "Pairing works only on this computer, directly (no proxy, no tunnel, no other address).",
+ "identity.srv.duplicate": "The browser sends two owner credentials (one may come from another server under skillsync.localhost): clear the cookies of skillsync.localhost in this browser and run `skillsync identity pair` again.",
+ "identity.srv.host": "Pairing works only under the address `skillsync identity pair` prints ({url}).",
+ "identity.srv.ipv6": "This status page (port {port}) does not hold [::1] on its ports: restart it after `skillsync identity pair`; until then sign in with the password.",
+ "identity.srv.limited": "Too many wrong pairing attempts: wait a few minutes, then run `skillsync identity pair` again.",
+ "identity.srv.loggedOut": "The owner identity is signed out in this browser: sign in again with a click on the page.",
+ "identity.srv.paired": "This browser is paired with this computer.",
+ "identity.srv.refused": "This pairing address is not valid (used, expired or of another Cockpit): run `skillsync identity pair` again.",
+ "identity.srv.request": "The request did not come from the pairing page of this Cockpit.",
+ "identity.srv.singleOrigin": "Pairing is off: this Cockpit serves the prototypes on its own origin (--single-origin).",
+ "identity.srv.store": "The identity store of this computer cannot be used now: run `skillsync identity show` in a terminal.",
+ "identity.srv.tooMany": "This computer has the most paired browsers it keeps: run `skillsync identity unpair` in a terminal, then `skillsync identity pair` again.",
+ "identity.srv.unpaired": "This browser is not paired with this computer: run `skillsync identity pair` in a terminal.",
+ "identity.unpair.nothing": "Nothing to remove: no browser is paired on this computer.",
+ "identity.unpair.removed": {
+  "one": "Removed {n} pairing: every browser of this computer has to be paired again.",
+  "other": "Removed {n} pairings: every browser of this computer has to be paired again."
+ }
+}

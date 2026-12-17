@@ -1731,7 +1731,7 @@ class PlanStateChanged(ValueError):
 
 def record_approval(root, word, run_id, sha=None, source='cli', target=None, branch=None, file=None, by=None, now=None,
                     plan=None, ahead=None, mode=None, sha_after=None, via=None, plan_state=None, expect_plan_state=None, worktree=None,
-                    role=None, session=None, before_write=None, lang='pl'):
+                    role=None, session=None, before_write=None, lang='pl', identity=None):
     """The only writer of `.skillsync/runs/<run-id>/approvals.jsonl` (CLI `approvals record`, the dashboard server, IDE).
     Appends one JSON line under an inter-process lock and fsyncs it; refuses an entry equal in (word, sha, planState) to the last entry of the same word in the run.
     `sha`: for GO the git blob sha of the approved file (default: of `file`), for CP/READY the HEAD the consent pushes
@@ -1743,6 +1743,8 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
     `worktree` (optional, audit only): the directory name of the dashboard tab that gave the consent (a string of at most 128 characters, no control characters); stored as `worktree`.
     `role` / `session` (optional, audit only; CORE-2000-UNIFIED): the role the consent was given in (`approver`) and the short digest of the session of the page (never a token),
     stored as `role` and `session`; `by` is then the pseudonym of the account. The readers ignore them: they are a trail, not a check.
+    `identity` (optional, audit only; CORE-NOPASS): how the identity of a session without a password was proven (`owner`: a browser paired
+    with this computer), stored as `identity`; absent for a session of a password or a login link.
     `before_write` (a callable, the server of the page): asked under the file lock right before the write; False = BLOCKED, `code: write_refused`.
     "GO implement" (CORE-2400-PLANNEW): under the lock the plan is read again (`file`, or without it the one plan whose `Przebieg:` is `run_id`: none or
     several = BLOCKED) and one that is not `approved`, `in_progress`, `done` or `archived` must meet F1-F6, otherwise BLOCKED (`code: plan_format`, `violations`),
@@ -1787,6 +1789,8 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
         for name, value in (('role', role), ('session', session)):
             if value is not None and not (isinstance(value, str) and 0 < len(value) <= 64 and value.isprintable()):
                 raise ValueError(f'{name} must be a printable string of 1-64 characters')
+        if identity is not None and identity not in APPROVAL_IDENTITIES:
+            raise ValueError(f'identity must be one of: {", ".join(APPROVAL_IDENTITIES)}')
         read_under_lock = False
         if word in _GO_FOLDER:
             plan_state = None
@@ -1798,7 +1802,7 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
         entry = {'schema': SCHEMA, 'at': moment.strftime('%Y-%m-%dT%H:%M:%SZ'), 'word': word, 'sha': sha,
                  'by': redact(str(by if by is not None else _approval_user()))[:80], 'source': source}
         extra = {'file': file, 'shaAfter': sha_after, 'run': run_id, 'plan': plan, 'target': target, 'branch': branch, 'ahead': ahead, 'mode': mode, 'via': via, 'planState': plan_state, 'worktree': worktree,
-                 'role': role, 'session': session}
+                 'role': role, 'session': session, 'identity': identity}
         entry.update({key: value for key, value in extra.items() if value is not None})
         entry = redact(entry)
         line = (json.dumps(entry, ensure_ascii=False) + '\n').encode('utf-8')
@@ -1864,6 +1868,7 @@ def record_approval(root, word, run_id, sha=None, source='cli', target=None, bra
             'path': path.relative_to(root).as_posix()}
 
 
+APPROVAL_IDENTITIES = ('owner',)   # `identity` of an entry: the sources of a session without a password (`cert` comes with the team)
 CLI_APPROVAL_SOURCES = ('cli', 'ide')  # `dashboard` is set only by the dashboard server, in its own process
 
 

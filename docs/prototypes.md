@@ -741,6 +741,10 @@ git config merge.skillsync-comments.driver "skillsync prototype merge-comments -
 Ręcznie: `skillsync prototype merge-comments . plan-zajec <inny-comments.json>`. Stan prototypów (ekrany, wątki,
 akceptacje) pokazuje `skillsync prototype list .`.
 
+## Właściciel komputera bez hasła (Kokpit)
+
+Przeglądarka sparowana przez `skillsync identity pair` ([cli](cli.md#tożsamość-właściciela-identity)) wykonuje na Kokpicie akcje na prototypach jak `developer`, a przekazanie sesji na origin prototypów działa bez hasła (przekazana sesja nie ma `approver`, `acceptor` ani `developer`, jak każde przekazanie). Dzienniki `comments.json` w repozytorium zapisują wtedy autora `id:owner`. Samodzielny `prototype serve` i logowanie na originie prototypów tej tożsamości nie znają.
+
 ## Serwer w sieci
 
 Domyślnie `serve` słucha na `127.0.0.1:4445` (albo na porcie z klucza manifestu `prototype.port`, zob. [manifest](manifest.md)) i odczyt jest publiczny: każdy, kto zna adres, widzi prototypy i

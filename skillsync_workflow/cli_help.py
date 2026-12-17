@@ -53,6 +53,10 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("skills", "list"): "no-fail",
     ("skills", "remove"): "no-fail",
     ("skills", "index"): "sync",
+    # owner identity of this computer
+    ("identity", "show"): "no-fail",
+    ("identity", "unpair"): "no-fail",
+    ("identity", "pair"): "no-fail",
     # checks and context
     ("route",): "no-fail",
     ("doctor",): "standard",

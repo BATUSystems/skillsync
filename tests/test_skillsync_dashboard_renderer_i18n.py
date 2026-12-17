@@ -380,11 +380,12 @@ def scenarios():
     add("viewer", "cp-ready", lambda data: data["approvals"].update(here=True, viewer=True))
 
     # CORE-2000-UNIFIED: the account in the header, the bar of the session and the windows (only the current renderer knows `deps.session`)
-    def session(name, state, act=(), **extra):
+    def session(name, state, act=(), safari=None, **extra):
         account = {"state": state, "name": "Ola", "roles": ["approver"] if state == "user" else [], "approver": state == "user", "mustChange": False, "loginAllowed": True,
                    "expired": False, "legacy": False, "tab": ""}
         account.update(extra)
-        add("session-" + name, "cp-ready", lambda data: data["approvals"].update(here=True), deps={"session": account}, act=list(act))
+        deps = {"session": account, **({"safari": safari} if safari is not None else {})}   # `safari`: the browser the host found (CORE-NOPASS A2b)
+        add("session-" + name, "cp-ready", lambda data: data["approvals"].update(here=True), deps=deps, act=list(act))
         out[-1]["currentOnly"] = True
     session("anonymous", "anonymous", legacy=True)
     session("expired", "anonymous", expired=True)
@@ -395,6 +396,16 @@ def scenarios():
     session("link", "user", roles=["commenter"], approver=False, passwordSignIn=True, passwordMin=14)
     session("approver", "user", act=["session"], tab="demo")
     session("approver-alert", "user", alerts=[{"at": "2026-01-12T11:00:00.000Z", "account": "approver-one", "failures": 3}])
+    # CORE-NOPASS A2b: the owner identity (a paired browser): the session of the owner, another address, the signed-out state and its click
+    paired = {"paired": True, "here": True, "url": "http://skillsync.localhost:5160/", "loggedOut": False}
+    session("owner", "user", login="id:owner", roles=["developer", "approver"], passwordChange=False, owner=True,
+            identity=dict(paired, owner=True, pairings=2, sessions=1, lastUsed="2026-01-12T11:00:00.000Z"))
+    session("owner-never", "user", login="id:owner", roles=["developer", "approver"], passwordChange=False, owner=True,
+            identity=dict(paired, owner=True, pairings=1, sessions=0, lastUsed=None))
+    session("owner-elsewhere", "anonymous", identity=dict(paired, here=False))
+    session("owner-out", "anonymous", act=["owner-resume"], identity=dict(paired, loggedOut=True))
+    session("owner-safari", "anonymous", safari=True, identity=dict(paired, here=False))
+    session("owner-safari-user", "user", safari=True, identity=dict(paired, here=False))
     # CORE-2000-UNIFIED: the tab of the prototypes with every note, the frame, the view of one prototype and of the project, and the window of every action
     def protos(name, act=(), url="http://127.0.0.1:5142", account=None, **pr):
         def edit(data):
@@ -448,7 +459,7 @@ JS_TAIL = r"""
     if (sc.deps.session !== undefined) { const account = sc.deps.session; if (noFeedback) delete deps.session; else deps.session = () => account; }
     const actions = {};
     if (sc.deps.session !== undefined && !noFeedback) Object.assign(actions, { login: () => {}, logout: () => Promise.resolve({ ok: false }),
-      changePassword: () => Promise.resolve({ ok: true }) });
+      changePassword: () => Promise.resolve({ ok: true }), resumeOwner: () => Promise.resolve({ ok: false }) });
     if (sc.opts.loadTests === 'ok') actions.loadTests = () => Promise.resolve({ tests: [{ name: 'more', state: 'passed' }] });
     if (sc.opts.loadTests === 'fail') actions.loadTests = () => Promise.reject(new Error('x'));
     if (sc.opts.openMilestone) actions.openMilestone = () => {};
@@ -571,6 +582,9 @@ JS_TAIL = r"""
       field('current', 'a'); for (let i = 0; i < 7; i++) await save();
       open(pw, '#account button[data-session="logout"]'); await settle(); snap += '\n' + dump(pw.root);
       pw.board.destroy();
+    }
+    if (sc.act.includes('owner-resume') && !noFeedback) {
+      m.root.querySelector('#sessionBar button[data-session="owner"]').click(); await tick(); await tick(); await tick(); snap += '\n' + dump(m.root);
     }
     if (sc.act.includes('docs')) {
       m.board.setView('docs'); await tick(); await tick(); snap += '\n' + dump(m.root);
@@ -701,6 +715,14 @@ class EnglishRenderer(unittest.TestCase):
         unused = sorted(key for key in set(self.en) - used - view - {"ui.title.loading", "ui.page.title"} - set(COMPAT_KEYS) if not key.startswith(("ui.wt.", "ui.history.")))
         self.assertEqual(unused, [], "keys not reached by any scenario (add a scenario that shows them)")
         self.assertEqual(sorted(used - set(self.en)), [], "the renderer asked for a key that the catalog does not have")
+
+    def test_the_safari_note_is_shown_in_safari_only(self):
+        """Review A2b n1: the note that Safari signs in with the password is for Safari (the host says so) and for nobody signed in."""
+        note = self.en["ui.session.ownerSafari"]
+        self.assertIn(note, self.out["runs"]["session-owner-safari"])
+        for name in ("session-owner-elsewhere", "session-owner-out", "session-owner", "session-owner-safari-user", "session-anonymous"):
+            with self.subTest(scenario=name):
+                self.assertNotIn(note, self.out["runs"][name])
 
     def test_a_compatibility_key_is_only_for_an_older_renderer(self):
         """Every key of `COMPAT_KEYS` is exempt from the rule above only while it fits: the current renderer does not ask for it, and both catalogs carry it

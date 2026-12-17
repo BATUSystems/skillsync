@@ -25,6 +25,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
+| `identity` (`pair`, `show`, `unpair`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
 | `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
@@ -1173,3 +1174,31 @@ skillsync dashboard serve <projekt>        # strona na 5140 (zgody: sesja konta 
 skillsync dashboard url <projekt>          # adres strony działającego serwera (bez tokenu)
 ```
 
+## Tożsamość właściciela (`identity`)
+
+Przeglądarkę tego komputera paruje się raz w terminalu; potem Kokpit każdego projektu daje jej sesję właściciela (role `developer` i `approver`) bez loginu i hasła. Konta i hasła działają obok. Granice i ryzyko: [security](security.md#tożsamość-właściciela-kokpitu-bez-hasła).
+
+| Polecenie | Działanie | Kody wyjścia |
+|---|---|---|
+| `identity pair [--port N]` | jednorazowy adres `http://skillsync.localhost:<port>/_identity/pair#t=…` działającego Kokpitu, ważny 2 minuty; tylko w terminalu; bez `--port` wybiera port 5140, a gdy go nie ma, najniższy | 0 PASS, 2 BLOCKED |
+| `identity show [--json]` | sparowania: identyfikator, czas sparowania, ostatnie użycie, liczba sesji tożsamości z ostatnich 12 godzin (górne ograniczenie: liczone są też pliki sesji zatrzymanych serwerów) | 0 PASS, 2 BLOCKED (magazyn niebezpieczny albo uszkodzony) |
+| `identity unpair [--json]` | usuwa wszystkie sparowania, niewykorzystane tokeny, sesje tożsamości i włączenie tożsamości; bez terminala (tylko odbiera prawa) | 0 PASS, 2 BLOCKED |
+
+**Pierwsze parowanie.**
+
+1. `skillsync dashboard serve <projekt>` (działający Kokpit).
+2. `skillsync identity pair`: za pierwszym razem włącza tożsamość na komputerze i kończy się `BLOCKED` `restart-needed`, bo tylko Kokpit uruchomiony po włączeniu zajmuje `[::1]` na swoich portach.
+3. Zatrzymaj Kokpit (`skillsync dashboard stop <projekt>`) i uruchom go ponownie.
+4. `skillsync identity pair` i otwarcie wypisanego adresu w przeglądarce tego komputera.
+
+Kolejne przeglądarki i profile: sam krok 4 (najwyżej 16 parowań). Nie ma usuwania pojedynczego parowania: `unpair` usuwa wszystkie.
+
+**Kody `BLOCKED` w `identity pair`:** `no-terminal`; `no-dashboard` (nie działa Kokpit tej wersji); `restart-needed`; `ipv6-unavailable` (Kokpit nie zajął `[::1]`: inny program trzyma któryś port albo komputer nie ma IPv6 na pętli zwrotnej; bez IPv6 tożsamość nie działa wcale); `name-refused` (port nie odpowiada pod `skillsync.localhost` na `127.0.0.1`); `ipv6-taken` (na `[::1]:<port>` słucha coś innego); `store-unsafe`, `store-damaged`, `store-locked`, `store-write`, `too-many-tokens` (8 niewykorzystanych tokenów), `config-forbidden`. Sonda chroni przed przypadkowym programem, nie przed wrogim.
+
+**Raporty `--json`.** `show`: `{schema: 1, status, state: "unpaired"|"paired", count, pairings: [{id, paired, lastUsed, sessions}], sessions, directory}`; `unpair`: `{schema, status, state: "unpaired", removed, count: 0, pairings: [], directory}`; odmowa: `{status: "BLOCKED", state, code, reason, count: 0, pairings: [], directory}`. Sekretów i skrótów nie ma w żadnym. `pair` nie ma `--json`.
+
+**Na stronie.** Kokpit pod `skillsync.localhost` loguje sparowaną przeglądarkę sam i odnawia sesję. Wylogowanie (także z sesji hasłowej) zostawia w przeglądarce stan „wylogowany” na wszystkich portach: strona nie zaloguje właściciela sama, dopiero przycisk „Zaloguj jako właściciel”.
+
+**Adres.** Po sparowaniu start serwera i `dashboard url` (także pole `url` w `--json`) podają `http://skillsync.localhost:<port>/`, gdy serwer trzyma `[::1]`; `--host NAZWA` i adres gniazda odczytu (`--read`, `readUrl`, `--lan`) się nie zmieniają. Programy używają `127.0.0.1` (resolver systemowy macOS i Windows nie zna tej nazwy).
+
+**Kiedy tożsamość nie działa.** `--single-origin`, `--trust-proxy`, gniazdo odczytu, dostęp z sieci albo przez pośrednika, Safari, komputer bez IPv6 na pętli zwrotnej. Start `dashboard serve` (na komputerze z włączoną tożsamością) wypisuje, czy jest włączona i co ją wyłącza albo ogranicza; `skillsync doctor` podaje to samo dla komputera (`info`, a magazyn niebezpieczny albo uszkodzony i Kokpit bez `[::1]` jako `warning`), w tym działające Kokpity, które nie dają tożsamości albo słuchają w sieci (nasłuch gniazda znany z pliku stanu: tryb domyślny, nie `--port`). Bez włączonej tożsamości ani start, ani `doctor` nic o niej nie mówią.

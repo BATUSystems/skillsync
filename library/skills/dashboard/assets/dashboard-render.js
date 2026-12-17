@@ -771,6 +771,15 @@
     "ui.session.needRoleBody": "Zgody wymagają roli approver. Twoje role: {roles}.",
     "ui.session.needsTls": "Logowanie wymaga HTTPS albo dostępu lokalnego.",
     "ui.session.noRoles": "brak",
+    "ui.session.owner": "Właściciel tego komputera",
+    "ui.session.ownerChip": "bez hasła",
+    "ui.session.ownerElsewhere": "Na tym komputerze jest sparowana przeglądarka: bez hasła zalogujesz się pod adresem {url}.",
+    "ui.session.ownerInfo": "Tożsamość właściciela: sparowane przeglądarki: {pairings}, sesje tożsamości: {sessions}, ostatnie użycie: {time}.",
+    "ui.session.ownerLoggedOut": "Tożsamość właściciela jest wylogowana w tej przeglądarce: strona nie zaloguje Cię sama.",
+    "ui.session.ownerNever": "nigdy",
+    "ui.session.ownerResume": "Zaloguj jako właściciel",
+    "ui.session.ownerResumeFailed": "Nie udało się zalogować jako właściciel. Spróbuj ponownie albo zaloguj się hasłem.",
+    "ui.session.ownerSafari": "Safari nie otwiera skillsync.localhost: w nim logujesz się hasłem.",
     "ui.session.passwordSignIn": "Ta sesja nie pochodzi z logowania hasłem i nie zatwierdza. Aby zatwierdzać, zaloguj się hasłem na tej stronie.",
     "ui.session.pwChanged": "Hasło zmienione. Inne sesje tego konta zostały zakończone.",
     "ui.session.pwCurrent": "Obecne hasło",
@@ -2706,6 +2715,33 @@
     }
     // A server that takes no new password of this account (`passwordChange: false`) gets no button and no window of a password.
     const offersPassword = (s) => typeof actions.changePassword === "function" && s.passwordChange !== false;
+    // The notes of the owner identity (CORE-NOPASS): only when the server sends `identity` (a machine with a paired browser, the page socket).
+    // The session of the owner: the pairings, the identity sessions and the last use. Another address: the one of the identity. The signed-out
+    // state: the page does not sign in by itself, a click does. Safari keeps the password (it opens no `*.localhost` name): that note only in
+    // Safari (`deps.safari === true`, the host knows its browser) and never for a signed-in account.
+    function ownerNotes(s, say) {
+      const id = s.identity && typeof s.identity === "object" ? s.identity : null;
+      if (!id || id.paired !== true) return;
+      if (s.owner === true) {
+        say("", tr("ui.session.ownerInfo", { pairings: Number.isInteger(id.pairings) ? id.pairings : 0, sessions: Number.isInteger(id.sessions) ? id.sessions : 0,
+          time: typeof id.lastUsed === "string" && !Number.isNaN(Date.parse(id.lastUsed)) ? fmtTimeL(id.lastUsed) : tr("ui.session.ownerNever") }));
+      } else if (s.state === "anonymous" && id.here !== true && typeof id.url === "string") {
+        say("", tr("ui.session.ownerElsewhere", { url: id.url }));
+      } else if (s.state === "anonymous" && id.loggedOut === true) {
+        say("", tr("ui.session.ownerLoggedOut"), typeof actions.resumeOwner === "function"
+          ? sessionButton("ui.session.ownerResume", () => resumeOwner(), { "data-session": "owner" }) : null);
+      }
+      if (deps.safari === true && s.state !== "user") say("", tr("ui.session.ownerSafari"));
+    }
+    async function resumeOwner() {
+      if (st.sessionBusy || typeof actions.resumeOwner !== "function") return;
+      st.sessionBusy = true;
+      let res = null;
+      try { res = await actions.resumeOwner(); } catch { res = null; }
+      if (st.destroyed) return;
+      st.sessionBusy = false;
+      if (!res || res.ok !== true) { setNoticeState({ ok: false, word: tr("ui.session.ownerResume"), text: tr("ui.session.ownerResumeFailed") }); render(); }
+    }
     function renderAccount(d) {
       const s = sessionInfo();
       const account = [], bar = [];
@@ -2713,7 +2749,8 @@
         account.push(h("span", { class: "chip s-planned", "data-session-state": "anonymous" }, tr("ui.session.anonymous")), loginButton(s));
       } else if (s && s.state === "user") {
         const roles = roleList(s);
-        account.push(h("span", { class: "account-name", "data-session-state": "user" }, fbLine(s.name)),
+        account.push(h("span", { class: "account-name", "data-session-state": "user" }, s.owner === true ? tr("ui.session.owner") : fbLine(s.name)),
+          s.owner === true ? h("span", { class: "chip s-done", "data-session-owner": "" }, tr("ui.session.ownerChip")) : null,
           roles.map((role) => h("span", { class: `chip ${role === "approver" ? "s-active" : "s-planned"}`, "data-role": role }, role)),
           offersPassword(s) ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null,
           typeof actions.logout === "function" ? sessionButton("ui.session.logout", () => logout(), { "data-session": "logout" }) : null);
@@ -2737,6 +2774,7 @@
           offersPassword(s) ? sessionButton("ui.session.changePassword", () => openPassword(), { "data-session": "password" }) : null);
         else if (s.state === "user" && s.passwordSignIn) say("is-warn", tr("ui.session.passwordSignIn"), loginButton(s));
         else if (s.state === "user" && !s.approver && pending) say("", tr("ui.session.needRoleBody", { roles: roleList(s).join(", ") || tr("ui.session.noRoles") }));
+        ownerNotes(s, say);
       }
       ui.sessionBar.hidden = !bar.length;
       keep.sessionBar(() => fill(ui.sessionBar, bar));

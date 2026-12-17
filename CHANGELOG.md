@@ -40,6 +40,18 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   layer (`**: [core]` from `setup` or `layers add core`) left org rules added later without it. Side effect: on a config with an
   explicit `**: [core]` and exactly one personal layer, new `layers use` rules now include that personal layer; an existing rule
   does not change.
+- **The Cockpit without a password on your own computer.** Pair the browser once in a terminal (`skillsync identity pair`) and the status
+  page of every project gives it all consents and actions with no login or password, also after a restart. `skillsync identity show` lists the
+  paired browsers, `skillsync identity unpair` removes them all. Accounts and passwords work as before. The first pairing needs a restart of
+  the running `dashboard serve`. Checked in Chrome and in Firefox on Linux (Edge untested); Safari stays with the password. Consents given this way carry
+  `identity: owner` in `approvals.jsonl`.
+- **The address changes after pairing.** The start line and `skillsync dashboard url` (also the `url` field of `--json`) give
+  `http://skillsync.localhost:<port>/` instead of the loopback address. The name `skillsync.localhost` is accepted by the server always,
+  also without pairing.
+- **The server start and `skillsync doctor` say whether the owner identity is on** and what turns it off or limits it (`--single-origin`,
+  `--trust-proxy`, `[::1]` taken, a store that is not private, listening on the network). Nothing is said on a computer that never paired.
+- Accepted risk, described in `docs/security.md`: another server on the same computer that gets the browser to open `skillsync.localhost`
+  can take the owner cookie until `identity unpair`.
 
 ### Changed
 
