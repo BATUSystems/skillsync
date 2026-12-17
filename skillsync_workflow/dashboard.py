@@ -3182,20 +3182,57 @@ def build_metrics(root, run_id, plan=None):
 def _cmd_show(args):
     with secrets_scope():   # one command that ends; the server calls `build_status` and `finalize_show` itself and reads the environment fresh
         manifest_for_mask = {}
+        html = False
         try:
-            root, manifest = read_project(args.path)
+            root, manifest = read_project(args.path, getattr(args, 'manifest', None))
             manifest_for_mask = manifest
             lang = i18n.effective_language(manifest, flag=getattr(args, 'language', None))[0]   # O1 A: `lang`, `texts` and the sentences follow the machine
             report, code = build_status(root, args.plan, manifest=manifest, lang=lang), 0
+            if getattr(args, 'html', False):
+                report, html = _with_html(report, lang), True
         except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
             report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
-        print(json.dumps(finalize_show(report, test_events.mask_setting(manifest_for_mask)), ensure_ascii=False, indent=2))
+        report = finalize_show(report, test_events.mask_setting(manifest_for_mask))
+        if html:
+            from .dashboard_http import guard_html
+            report = guard_html(report)   # the guard of every JSON answer of the server, after the masking like there
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return code
+
+
+def _with_html(report, lang):
+    """`show --html`: the fields `/api/status` renders over `show` (`Board.status`): `result.html`, `moreHtml`, `moreLines` and the inline
+    `...Html` fields. The server module is imported only here (http.server only for this flag and `serve`)."""
+    from .dashboard_http import add_inline_html, result_html
+    if isinstance(report.get('result'), dict) and isinstance(report['result'].get('text'), str):
+        report['result'] = result_html(report['result'], lang)
+    return add_inline_html(report, lang)
+
+
+def _cmd_tests(args):
+    """`dashboard tests`: the body of `GET /api/tests` for a signed-in session (the view of the operator, like `show`), plus `schema` and
+    `status`; the same masking (`finalize_response` with `tests.mask` of the manifest)."""
+    with secrets_scope():
+        mask = False
+        try:
+            root, manifest = read_project(args.path, getattr(args, 'manifest', None))
+            mask = test_events.mask_setting(manifest)
+            attempt = args.attempt if args.attempt is not None else dashboard_tests.newest_attempt(root, args.run_id, args.step)
+            body = None if attempt is None else dashboard_tests.tests_response(root, args.run_id, args.step, attempt, args.group,
+                                                                                 args.limit, args.offset)
+            if body is None:
+                where = f'step {args.step}' if args.step else 'no step'
+                raise ValueError(f'no test events: run {args.run_id}, {where}' + (f', attempt {attempt}' if attempt is not None else ''))
+            report, code = {'schema': SCHEMA, 'status': 'PASS', **dashboard_tests.finalize_response(body, mask)}, 0
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            report, code = redact({'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}), 2
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return code
 
 
 def _cmd_metrics(args):
     try:
-        root, _ = read_project(args.path)
+        root, _ = read_project(args.path, getattr(args, 'manifest', None))
         report, code = build_metrics(root, args.run_id, args.plan), 0
     except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
         report, code = {'schema': SCHEMA, 'status': 'BLOCKED', 'reason': _message(error, 500)}, 2
@@ -3216,6 +3253,11 @@ def _cmd_url(args):
     return url_command(args)
 
 
+def _add_manifest_argument(parser):
+    parser.add_argument('--manifest', metavar='FILE',
+                        help='project manifest outside the repository (e.g. a public core without .github/.skillsync.yaml); the project root stays <path>')
+
+
 def register(subparsers):
     parser = subparsers.add_parser('dashboard', help='Cockpit of the project (JSON contract schema 1, docs/dashboard-contract.md)',
                                    description='Cockpit of the project: print its JSON (show, metrics), serve it live (serve), print the address of a running server (url) '
@@ -3225,14 +3267,33 @@ def register(subparsers):
                               description='Print the dashboard JSON of a project (contract schema 1). Read-only.')
     add_project_arguments(show)
     show.add_argument('--plan', help='plan relative to the project, e.g. docs/plans/<file>.md (default: chosen automatically)')
+    show.add_argument('--html', action='store_true',
+                      help='add the rendered fields of the page: result.html, result.moreHtml, result.moreLines and the inline ...Html fields '
+                           '(as GET /api/status)')
+    _add_manifest_argument(show)
     i18n.add_language_argument(show)
     show.set_defaults(func=_cmd_show)
+    tests = actions.add_parser('tests', help='Print the tests of one attempt of a run step as JSON, every group (read-only)',
+                               description='Print the tests of one attempt of a run step: the body of GET /api/tests of the Cockpit (failed first, '
+                                           'paged with --limit and --offset, hasMore), masked like the page (tests.mask of the manifest), plus schema '
+                                           'and status. Read-only.')
+    add_project_arguments(tests)
+    tests.add_argument('run_id', metavar='run-id', help='run id (directory .skillsync/runs/<run-id>)')
+    tests.add_argument('--step', default=None, help='plan step id (default: the tests run without a step)')
+    tests.add_argument('--attempt', type=int, default=None, metavar='N', help='attempt number (default: the newest attempt of the step)')
+    tests.add_argument('--group', default=None, metavar='NAME', help='only the tests of this group (default: every group)')
+    tests.add_argument('--limit', type=int, default=500, metavar='N',
+                       help=f'tests per page (default 500, at most {dashboard_tests.MAX_RESPONSE_TESTS})')
+    tests.add_argument('--offset', type=int, default=0, metavar='N', help='first test of the page (default 0)')
+    _add_manifest_argument(tests)
+    tests.set_defaults(func=_cmd_tests)
     metrics = actions.add_parser('metrics', help='Print general metrics of one run: sub-step times, rounds, failures '
                                                  '(read-only; same JSON with or without --json)',
                                 description='Print general metrics of one run (sub-step times, rounds, failures) as JSON. Read-only; the output is the same with or without --json.')
     add_project_arguments(metrics)
     metrics.add_argument('run_id', metavar='run-id', help='run id (directory .skillsync/runs/<run-id>)')
     metrics.add_argument('--plan', help='plan relative to the project (default: the plan with "Przebieg: <run-id>")')
+    _add_manifest_argument(metrics)
     metrics.set_defaults(func=_cmd_metrics)
     serve = actions.add_parser('serve', help='Serve the live Cockpit of a project (foreground; Ctrl+C stops)',
                               description='Serve the live Cockpit of a project in the foreground until Ctrl+C or SIGTERM. Consents given on the page write approval files of the project.')

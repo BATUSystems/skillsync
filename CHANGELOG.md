@@ -52,6 +52,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `--trust-proxy`, `[::1]` taken, a store that is not private, listening on the network). Nothing is said on a computer that never paired.
 - Accepted risk, described in `docs/security.md`: another server on the same computer that gets the browser to open `skillsync.localhost`
   can take the owner cookie until `identity unpair`.
+- **Cockpit data from the command line.** `skillsync dashboard tests <project> <run-id>` prints the tests of one attempt of a run step,
+  every group: the body of `GET /api/tests` (failed first, `--limit`/`--offset`, `hasMore`) with the same masking, plus `schema` and
+  `status`; without `--attempt` the newest attempt. `dashboard show --html` adds the fields the page renders (`result.html`,
+  `result.moreHtml`, `result.moreLines` and the inline `...Html` fields). `dashboard show`, `metrics` and `tests` accept
+  `--manifest FILE`, a manifest outside the repository, as `test-run` does. The output without the new flags is unchanged.
 
 ### Changed
 

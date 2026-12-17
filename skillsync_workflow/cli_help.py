@@ -166,6 +166,7 @@ EXIT_CLASS: dict[tuple[str, ...], str] = {
     ("setup",): "standard",
     ("dashboard", "show"): "no-fail",
     ("dashboard", "metrics"): "no-fail",
+    ("dashboard", "tests"): "no-fail",
     ("dashboard", "serve"): "serve",
     ("dashboard", "url"): "no-fail",
     ("dashboard", "stop"): "custom",

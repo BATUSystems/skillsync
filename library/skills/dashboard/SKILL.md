@@ -20,6 +20,8 @@ skillsync dashboard serve <projekt> [--page-port N | --port N | --read-port N --
 skillsync dashboard url [<projekt>] [--port N] [--host NAZWA] [--read | --lan] [--all-tabs] [--json]   # adres działającego serwera
 skillsync dashboard stop [<projekt>] [--port N] [--timeout S] [--force] [--dry-run] [--json]   # łagodne zatrzymanie
 skillsync dashboard show <projekt> [--json] [--plan docs/plans/<plik>.md]   # jednorazowy zrzut JSON (jak /api/status, bez pól serwera)
+skillsync dashboard show <projekt> --html                                    # to samo z polami HTML strony (result.html, …Html)
+skillsync dashboard tests <projekt> <run-id> [--step ID] [--attempt N]       # wszystkie testy próby (jak GET /api/tests)
 skillsync dashboard attach <katalog> [--json]   # dołącza worktree: zakładka na stronie (znacznik .skillsync/dashboard-attach)
 skillsync dashboard detach <katalog> [--json]   # odłącza worktree (usuwa znacznik)
 ```
@@ -393,7 +395,7 @@ Kontrakt `deps` (wymagane tylko `now`):
 | `texts` | `{live?, liveTip?, noConnection?}` albo `(lang) => {live?, liveTip?, noConnection?}` | nie | funkcja jest wołana przy każdym odczycie z aktualnym językiem statusu (wyjątek lub wynik inny niż obiekt = brak nadpisania); nadpisanie tekstów wskaźnika (`live`, `polling`, `down`, `connecting`), ich objaśnienia w stopce (`#liveNote`) i komunikatu braku połączenia; tylko te klucze, pozostałe `ui.*` idą z pola `texts` statusu albo z polskiego katalogu |
 | `prototypeUrl` | `(port, slug) => string` | nie | adres prototypu, gdy status nie ma klucza `prototype.url` (`show`, starszy serwer); bez niego odnośnik bez `href` |
 | `prototypeOrigin` | `(port) => string` | nie | w tym samym przypadku origin bez ścieżki (toast pytań do eksperta: `/_experts[/<slug>]`) |
-| `mountHtml` | `(el, html) => void` | nie | wstawienie HTML podglądu Markdown i pól `…Html` z `GET /api/status` (escapowanych przez serwer); renderer sam HTML nie parsuje. Bez `mountHtml` (np. wtyczka edytora, która czyta `dashboard show` bez tych pól) strona pokazuje zwykły tekst |
+| `mountHtml` | `(el, html) => void` | nie | wstawienie HTML podglądu Markdown i pól `…Html` z `GET /api/status` (escapowanych przez serwer); renderer sam HTML nie parsuje. Bez `mountHtml` (np. wtyczka edytora, która czyta `dashboard show` bez `--html`) strona pokazuje zwykły tekst |
 | `forecastView` | `"tempo"` albo `"range"` | nie | widok prognozy końca: `range` (domyślnie, stała `FORECAST_VIEW`: przedział pracy i orientacyjna godzina końca; powtórka na prawdziwych przebiegach: rząd wielkości, nie obietnica, zob. kontrakt) albo `tempo` (samo tempo na krok i liczba pozostałych kroków) |
 | `onTitle` | `(text) => void` | nie | tytuł okna (`⏳ Czeka · 40% · … — status`) |
 | `onNavigate` | `(hash) => void` | nie | adres widoku: `progress`, `tests`, `docs`, `docs:<ścieżka>`, `questions`, `prototypes` |
