@@ -45,12 +45,12 @@ files:
   skills/feature/references/measurement.md: ddc8982cefde8d735b313d88bdc048771668058b6d7d522983c7a5ef6af0a44b
   skills/feature/references/milestone-link.md: 9cb8c78e2298718dc7988cc3cd4ae578913364a987254f9d98bc226aef297bc1
   skills/feature/references/multi-session.md: 8f21699cf22c981c703d55701d97a4b1c47a3d6633c2f4f185e3db47f0458811
-  skills/feature/references/plan-details.md: 362ddab212b26840d005822a4496b195ef5ac5bd17b3c2e6485a6a5c108dab3c
+  skills/feature/references/plan-details.md: d928f927efb5b5a6315e528459eb86dfb5d5d84088533145e2c56c7bfaf5cd40
   skills/feature/references/plan-large.md: 63d41dd61970f78c3eb703ed3a0a54ec04597dc72c2811f77a59d9795c698fc9
   skills/feature/references/pr-after-approval.md: 94836ba953533cba0932f183e8db859ea39e8ca92df8aa721e7854177cf4ab1c
   skills/feature/references/prepush-matrix.md: bdbc4821f1f1ddb8a5ef8e0a5bf0320af53f375a81c31d1c739fe7a537b8b9ea
   skills/feature/references/reports.md: 2d55b5a518f37e67bf2beb324ba27ac6499cadb2a194880ef5b82d3d255943e8
-  skills/feature/references/resources.md: 06fa84e69cb308bf9aae07f4070232aa67645ee9a159b1f1f73f0d86c8d0929a
+  skills/feature/references/resources.md: e3d60eb030cf94a19c0429eb5a0c1364b6699744ac3e07c5c76efdb3f01e45cb
   skills/feature/references/retro-quality.md: 9b9f5d4876ebd276e820f9695bf0811e30aa57a4f0ccbbe7e1a187bea28777cd
   skills/feature/references/review-loop.md: 4c25505b9003051c056e08b3851ee2fce3bdf56c9630aa0f34fa6601b12efae1
   skills/feature/references/review-material.md: 9968ec7ef71abe9317937cc4843a235a09ad72cbecdc2fd8407be670e6d496e3
@@ -86,7 +86,7 @@ files:
   skills/workflow/references/contracts.md: d5d5e59718d7ef3f4deffdc334c8c45dd4ca3be74d8e1c78d976a3af7e6d2574
   skills/workflow/references/eight.md: b78cd65822c96b210cc6b07f005c30e01f270a082ad489dc3a9c0befe545e8ee
   skills/workflow/references/feedback.md: 3e0f05bd1807ceabd5f4e1160c40194233659d7cc12311b748c1ca275650975a
-  skills/workflow/references/knowledge.md: c127299bf52b1bae7b5e9d8af3a51b58cfb03740d6d8913965b3577588cb89cc
+  skills/workflow/references/knowledge.md: 64970dd5505b762079151a69a8824425586e9ca05e7202968146bfeb4292faee
   skills/workflow/references/lessons.md: 122b3355522d6c0beb553ac4716707c0c899b441f6906964ba007ab9060bfcee
   skills/workflow/references/planning.md: bb9fefc0e8c4f5d68b0be0230bb2f8242571835636fca268c003c5c1f2c75998
   skills/workflow/references/release.md: 8546442d04b3a48f068d441d95e5d20dbc1b4d62e6b3e246c9e747be0bdedbca
