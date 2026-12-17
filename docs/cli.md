@@ -248,9 +248,9 @@ Pomoc: `skillsync layers --help`. Model warstw: [layers-authoring](layers-author
 | Komenda | Skutek |
 |---|---|
 | `layers init <katalog> --kind personal\|org [--id ID] [--json]` | tworzy szkielet warstwy (repo git z hookami strażnika) |
-| `layers add <id> --kind core\|org\|personal --source <URL\|ścieżka> [--subdir D] [--ref R] [--path P] [--writable \| --read-only] [--translation] [--json]` | klonuje warstwę, rejestruje ją w configu i instaluje hooki; `--translation` to zgoda, że warstwa `org` jest tłumaczeniem rdzenia (`translation_of: core`) |
-| `layers use <id> --match <glob>… [--position N] [--json]` | dodaje wpis `layer_rules` dla projektów pasujących do globu; gdy reguła o dokładnie tym samym `match` już istnieje, dopisuje warstwę do jej `use` (bez drugiej reguły; warstwa już obecna w `use` = bez zmian; `--position` odmowa BLOCKED); lista `use: [a, b]` jest zmieniana w tekście (komentarze poza listą zostają; komentarze wewnątrz listy rozbitej na linie giną; plik z CRLF dostaje LF), a lista blokowa, kotwica, tag i inne nietypowe układy powodują przepisanie pliku z kopią zapasową |
-| `layers update [id] [--ref R] [--json]` | aktualizuje checkouty warstw (tag, gałąź, commit albo `pull`) |
+| `layers add <id> --kind core\|org\|personal --source <URL\|ścieżka> [--subdir D] [--ref R] [--path P] [--writable \| --read-only] [--translation] [--json]` | klonuje warstwę, rejestruje ją w configu i instaluje hooki; `--translation` to zgoda, że warstwa `org` jest tłumaczeniem rdzenia (`translation_of: core`); `--kind core` na configu bez `layer_rules` wstawia regułę domyślną `**: [<id>]` (`rules_updated` i ostrzeżenie), przy istniejących regułach dopisuje rdzeń do każdej |
+| `layers use <id> --match <glob>… [--position N] [--json]` | dodaje wpis `layer_rules` dla projektów pasujących do globu (`use` z reguły `**`, a gdy ta nie ma warstwy personal, z jedyną skonfigurowaną warstwą personal; bez reguły `**`: `core` i jedyna warstwa personal); gdy reguła o dokładnie tym samym `match` już istnieje, dopisuje warstwę do jej `use` (bez drugiej reguły; warstwa już obecna w `use` = bez zmian; `--position` odmowa BLOCKED); lista `use: [a, b]` jest zmieniana w tekście (komentarze poza listą zostają; komentarze wewnątrz listy rozbitej na linie giną; plik z CRLF dostaje LF), a lista blokowa, kotwica, tag i inne nietypowe układy powodują przepisanie pliku z kopią zapasową |
+| `layers update [id] [--ref R] [--json]` | aktualizuje checkouty warstw (tag, gałąź, commit albo `pull`); warstwa na tagu dostaje w swojej pozycji `warning`, gdy `layer.yaml` na gałęzi domyślnej (`origin/HEAD`, po `fetch`) ma wersję wyższą niż najwyższy tag `v<X.Y.Z>` (wydanie bez tagu), wypisywane też w trybie tekstowym jako `[warn]` (również w `pull`); status bez zmian |
 | `layers list [--project P] [--isolation] [--layer ID=PATH] [--json]` | efektywna lista warstw dla projektu albo bieżącego katalogu |
 | `layers check [--project P] [--isolation] [--layer ID=PATH] [--json]` | wersje, `requires`, `core_min`, hooki, kolizje, `.orphans`, tekst zakazanej atrybucji narzędzi AI w instrukcjach, skillach, rolach i `workflow/` warstwy (`attribution-text`, FAIL), budżety rozmiaru plików skilli i ról (`file-over-budget` i pokrewne, ostrzeżenia; [budżety biblioteki](domain/library-budgets.md)); z `--isolation` tylko kontrolę izolacji |
 | `layers translations [--project P] [--update] [--json]` | sprawdza warstwy tłumaczeń względem rdzenia (pliki, nagłówki, `translations.lock.yaml`); `--update` najpierw zapisuje `translations.lock.yaml` każdej zapisywalnej warstwy tłumaczenia z bieżących plików rdzenia (po przeglądzie tłumaczeń); JSON: `{schema, status, translations: [{layer, language, files, changed}], findings}`, kody jak `layers check` |
@@ -331,7 +331,8 @@ Pola workflow w tej grupie:
 
 - `status` (JSON, schemat bez zmian): rekord planu z poprawną linią `Spec:` ma `preImplement`: `required` (spec ma niepustą
   sekcję `Kontrakty`/`Contracts`, `Migracja`/`Migration` lub `Dane`/`Data`), `sections`, `run`, `report` (ścieżka raportu), `verdict` (najgorszy werdykt
-  z `pre-implement*.md`), `warning` (tekst albo `null`). `null` w polu oznacza brak poprawnej linii `Spec:` albo nieczytelny spec. `warning` jest tylko
+  z `pre-implement*.md`), `warning` (tekst albo `null`). `null` w polu oznacza brak poprawnej linii `Spec:` albo nieczytelny spec. Liczy się tylko linia `Spec:` z nagłówka planu (przed
+  pierwszym `## `), także w `readiness` i `spec snapshot`; dwie takie linie w nagłówku = brak powiązania. `warning` jest tylko
   ostrzeżeniem dla planów `draft`, `approved` i `in_progress`; nie blokuje zatwierdzeń.
 - `plan approve` i `spec approve` (JSON): pole `warnings` (lista, może być pusta) z tym samym tekstem ostrzeżenia. Status
   i kod wyjścia nie zależą od ostrzeżeń.
@@ -391,7 +392,8 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   - Numerowany nagłówek w rodzaju `## 1. …` z linią `Status:` jest traktowany jak wpis dziennika.
 - `doctor`, dzienniki: tylko rekordy domeny z `journal: true` w indeksie. Ostrzeżenia (po jednym na rodzaj i katalog wiedzy, z liczbą i najwyżej
   5 pozycjami `plik:linia`): status spoza listy; status końcowy nadal w routowanym rekordzie; `zastąpione:` bez identyfikatora albo z identyfikatorem,
-  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`); następcą jest identyfikator z cyfrą albo id kotwicy. Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
+  którego nie ma w tym pliku (poza samymi odwołaniami `zastąpione:<id>`); następcą jest identyfikator z cyfrą albo id kotwicy; identyfikator
+  użyty już przez wcześniejszy wpis tego pliku (bez wielkości liter, także między formatami; np. dwie gałęzie nadały ten sam numer). Lista: `aktywne | zastąpione:<id> | zamknięte | wycofane | otwarte` albo
   `active | superseded:<id> | closed | withdrawn | open`; końcowe: zastąpione, zamknięte, wycofane. Status to pierwsze słowo wartości, bez wyróżnień
   i wielkości liter; treść przekreślona jest usuwana, gdy coś poza nią zostaje (`~~aktywne~~ zamknięte` to `zamknięte`, samo `~~aktywne~~` to `aktywne`);
   pusta wartość nie jest oceniana. W nagłówku, tabeli i liście `<id>` musi zawierać cyfrę, inaczej wpis nie jest czytany (kotwica: dowolne id). Formaty wpisu: (1) `## <id> …` albo `### <id> …` (id z cyfrą) z linią
@@ -399,8 +401,13 @@ spójność instrukcji z plikami, budżety bajtów oraz pola ról wymagające no
   (nie pierwszą), id z cyfrą w pierwszej kolumnie; (4) linia `- <id> — <opis> — <wartość> …` bez wcięcia, id z cyfrą (nie data), wartość to ostatni
   człon po ` — ` niebędący samym odsyłaczem. Tabela kończy się na pustej linii albo początku innego bloku (nagłówek, pozycja listy,
   cytat). Bloki kodu (```` ``` ````, `~~~` i wcięte co najmniej 4 spacjami lub tabem po pustej linii), komentarze HTML i frontmatter są pomijane (`<!--` w środku linii, którego ten sam akapit nie zamyka, to zwykły tekst); plik nieczytelny albo nie-UTF-8 nie jest oceniany
-  przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`
-  albo `missing_successor`. Status i kod wyjścia bez zmian.
+  przez tę kontrolę. Pełna lista w `knowledge.journal` (pole zawsze obecne): `{path, line, problem}`, `problem`: `unknown_status`, `final_status`,
+  `missing_successor` albo `duplicate_id` (identyfikatorem wpisu jest słowo z cyfrą z nagłówka, a bez niego id kotwicy; porównanie w obrębie
+  jednego formatu: sekcje z nagłówkiem lub kotwicą, wiersze tabeli, linie listy, więc tabela-indeks nad sekcjami nie jest duplikatem; między
+  plikami bez kontroli). Status i kod wyjścia bez zmian.
+- `doctor`, rekord lekcji albo wiedzy domenowej zapisany nie w UTF-8: ostrzeżenie z nazwą pliku i pozycją bajtu (`… is not valid UTF-8 (byte N);
+  save the file as UTF-8`); rekord bez dostępu do odczytu: błąd z nazwą pliku (`… cannot be read (EACCES: Permission denied)`); w obu
+  przypadkach dalsze kontrole tego rekordu są pomijane, pozostałe rekordy sprawdzane dalej.
 - `doctor`, niepoprawny rekord indeksu lekcji albo wiedzy domenowej: BLOCKED (kod 2) z komunikatem `Invalid lesson record #3 (path: foo.md) in <indeks>: field title must be a string`. Numer liczy się od 1 w liście rekordów (przy scalonych warstwach lekcji: w liście scalonej), `path` jest obcięte do 120 znaków i pojawia się tylko, gdy jest niepustym tekstem, a nazwa złego pola (`path`, `title`, `tags`, `paths`) nie ujawnia jego wartości; rekord niebędący mapą daje `record must be a mapping`.
 - `doctor` i `route`, klucz listy indeksu wiedzy: indeks lekcji trzyma rekordy pod `lessons:`, indeks domeny pod `entries:`; klucz drugiego
   rodzaju nie jest czytany. Gdy indeks ma klucz drugiego rodzaju (z właściwym kluczem albo bez niego), `doctor` zgłasza `error` na ścieżce
@@ -594,7 +601,7 @@ Plan `draft` (także plan bez linii `Status:` albo ze słowem spoza listy F1) ł
 
 Składnia: `spec snapshot <projekt> --run-id <id> [--spec PLIK] [--manifest PLIK] [--replace] [--json]`
 
-Kopiuje spec (z linii `Spec:` planu o `Przebieg: <id>`) i plan do `.skillsync/runs/<id>/docs/specs|plans/` oraz, przy `workflow.specs.archive`, do `<archiwum>/<projekt>/<id>/specs|plans/` (`<projekt>` = `project.name`, a bez niego nazwa katalogu repozytorium; znaki spoza `[A-Za-z0-9._-]` zamienione na `-`). Zapis przez plik tymczasowy i rename, z compare-and-swap osobno dla każdego celu: sha ostatniego zapisu na parę (cel, plik) jest w `.skillsync/runs/<id>/docs/.saved.json`. Cel zmieniony przez kogoś innego albo bez wpisu (z innym sha niż źródło) = `BLOCKED` dla tego celu; `--replace` nadpisuje (decyzja człowieka). Bez planu i bez `--spec` = `BLOCKED`, nic nie zapisano. Kody: 0 PASS, 1 FAIL (archiwum niedostępne; cel przebiegu zapisany), 2 BLOCKED; przy mieszanym wyniku wygrywa najwyższa waga (2 > 1 > 0). Treść plików nie trafia do komunikatów
+Kopiuje spec (z linii `Spec:` w nagłówku planu o `Przebieg: <id>`, czyli przed pierwszym `## `; linie `Spec:` niżej się nie liczą) i plan do `.skillsync/runs/<id>/docs/specs|plans/` oraz, przy `workflow.specs.archive`, do `<archiwum>/<projekt>/<id>/specs|plans/` (`<projekt>` = `project.name`, a bez niego nazwa katalogu repozytorium; znaki spoza `[A-Za-z0-9._-]` zamienione na `-`). Zapis przez plik tymczasowy i rename, z compare-and-swap osobno dla każdego celu: sha ostatniego zapisu na parę (cel, plik) jest w `.skillsync/runs/<id>/docs/.saved.json`. Cel zmieniony przez kogoś innego albo bez wpisu (z innym sha niż źródło) = `BLOCKED` dla tego celu; `--replace` nadpisuje (decyzja człowieka). Bez planu i bez `--spec` = `BLOCKED`, nic nie zapisano. Kody: 0 PASS, 1 FAIL (archiwum niedostępne; cel przebiegu zapisany), 2 BLOCKED; przy mieszanym wyniku wygrywa najwyższa waga (2 > 1 > 0). Treść plików nie trafia do komunikatów
 
 Składnia: `spec snapshot <projekt> --run-id <id> --check [--to KATALOG] [--json]`
 

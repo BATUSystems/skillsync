@@ -123,6 +123,42 @@ class FormatTests(JournalCase):
         self.assert_journal('ID | Status\n---|---\n»T1 | bogus\n»<a id="t2"></a>T2 | closed\nT3 | open\n', (U,), (F,))
 
 
+D = 'duplicate_id'
+DUPLICATE = 'with an identifier already used in the file'
+
+
+class DuplicateIdTests(JournalCase):
+    """Two branches gave the same number to two entries (O452): every later entry with an identifier already used in the file is
+    reported at its status line, any letter case, in every format; another format (an index table over the sections) and another
+    file do not share identifiers."""
+
+    def test_every_format(self):
+        for text in ('## O452 first\nStatus: active\n\n## O452 second\n»Status: active\n',
+                     '<a id="o-1"></a>\nStatus: active\n\n<a id="o-1"></a>\n»Status: open\n',
+                     '| ID | Status |\n|---|---|\n| O452 | active |\n»| o452 | open |\n',
+                     '- O452 — one — active\n»- O452 — two — open\n'):
+            with self.subTest(text=text):
+                self.assert_journal(text, (D,))
+
+    def test_with_another_problem(self):
+        self.assert_journal('- O452 — first — active\n»- O452 — again — closed\n', (D, F))
+
+    def test_an_index_table_over_the_sections_is_not_a_duplicate(self):
+        self.assert_journal('| ID | Status |\n|---|---|\n| O1 | active |\n| O2 | open |\n\n## O1 first\nStatus: active\n\n'
+                            '## O2 second\nStatus: open\n\n- O1 — summary — active\n')
+
+    def test_a_third_entry_is_reported_too_and_distinct_identifiers_are_not(self):
+        self.assert_journal('- O1 — a — active\n- O2 — b — active\n»- O1 — c — active\n»- O1 — d — active\n', (D,), (D,))
+
+    def test_two_files_do_not_share_identifiers_and_the_warning_names_the_line(self):
+        self.journals(a='## O452 one\nStatus: active\n', b='## O452 two\nStatus: active\n\n## O452 three\nStatus: open\n')
+        report = self.doctor()
+        self.assertEqual(self.problems(report, 'a'), [])
+        self.assertEqual(self.problems(report, 'b'), [(8, D)])
+        found = self.one(report, DUPLICATE)
+        self.assertIn('b.md:8', found['reason'])
+
+
 class StatusWordTests(JournalCase):
     def test_first_word_without_emphasis_strikethrough_and_letter_case(self):
         values = (

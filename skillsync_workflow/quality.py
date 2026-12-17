@@ -37,10 +37,11 @@ from . import claude_manifest
 from . import linkage
 from . import knowledge_budget
 from . import knowledge_checks
+from . import oserrors
 from .delivery_mode import delivery_info, validate_delivery_mode
 from .dashboard_listen import validate_dashboard
 from .dispatch import validate_dispatch
-from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
+from .status import MAX_PLAN_BYTES, PLAN_SUMMARY, git_blob_sha, plan_gate_violations, plan_header, SPEC_FULL, SPEC_LINE, _STATUS, is_spec_path, plan_summary, plan_text_needs_human, status_word, unknown_status_warning
 
 
 def plan_validation(root, manifest, library, profile='quick', files=None, check_ids=None):
@@ -1574,7 +1575,14 @@ def doctor(root, manifest, library):
             path = Path(record['path'])
             if kind == 'Domain record' and 'load' in record and record['load'] != 'bootstrap':
                 finding('error', record['index'], f'Domain record load must be bootstrap or omitted: {path.name}')
-            content = path.read_text(encoding='utf-8')
+            try:
+                content = path.read_text(encoding='utf-8')
+            except UnicodeDecodeError as error:   # a record saved in a code page: name the file, check the others
+                finding('warning', path, f'{kind} is not valid UTF-8 (byte {error.start}); save the file as UTF-8')
+                continue
+            except OSError as error:   # no access: the error names the file, the other records are still checked
+                finding('error', path, f'{kind} cannot be read ({oserrors.describe(error)})')
+                continue
             if not content.startswith('---\n'):
                 finding('error', path, f'{kind} requires YAML frontmatter')
                 continue
@@ -1695,8 +1703,8 @@ def plan_format_findings(root, lang='en'):
 
 
 def _read_spec(root, plan_text):
-    """Read the spec bound by the plan's `Spec:` line. Returns (relative posix path or None, text, reasons)."""
-    lines = SPEC_LINE.findall(plan_text)
+    """Read the spec bound by the `Spec:` line of the plan header. Returns (relative posix path or None, text, reasons)."""
+    lines = SPEC_LINE.findall(plan_header(plan_text))
     if not lines:
         return None, '', []
     if len(lines) > 1:

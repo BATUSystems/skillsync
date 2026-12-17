@@ -167,6 +167,9 @@ określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
    (aktywna dzierżawa `claims[]` albo świeży checkpoint przebiegu z linii `Przebieg:`) → tylko informacja; `draft`/`approved` →
    informacja; `done`/`archived` → nic. Wyjątek: plan z wejścia z klucza czekający na PR-y (`Ticket:` bez `PR:`, `needsHuman: pull_request`, [pr-after-approval](references/pr-after-approval.md)) → informacja.
 2. `explore` lokalizuje pliki i wzorce; wnioski architektoniczne wyciąga orkiestrator z kodu.
+   Gdy zmiana odwraca albo zawęża zastane zachowanie (także przy ryzyku `low` i bez bramki `pre-implement`), zlecenie `explore` obejmuje
+   zastane testy (także wspólne, spoza modułu) i konsumentów, które twierdzą coś przeciwnego, jako plik:linia; wynik trafia do speca
+   albo planu przed „GO plan”, a testy punktowe kroku obejmują te pliki i cały moduł zmienianej funkcji.
 3. Zapisz `docs/plans/RRRR-MM-DD-<slug>.md` ze statusem `draft`, przy `plan-large` w akcie II (szkic przy „GO plan”) (cel, kryteria, kroki z rolą i
    plikami, TESTY, zasoby, ryzyka, **Dokumentacja i wiedza**, **Wersja i changelog** z pytaniem do
    użytkownika); wymagana zawartość: [plan](references/plan-details.md); plan zaczyna się sekcją `## Streszczenie dla człowieka` (Co zmieniamy, Czego nie robimy, Ryzyka, Decyzje do podjęcia; do 40 linii), a „Wynik” ma wzór z blokiem „Uwagi z review” i tabelą pokrycia kryteriów ([wzór](references/plan-details.md#wynik-wzór)).

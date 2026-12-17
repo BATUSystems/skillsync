@@ -836,6 +836,14 @@ class ReadinessSpecContracts(WorkflowFixture):
             self.plan(line)
             self.assertIn(message, self.blocked()['issues'])
 
+    def test_a_spec_line_below_the_header_does_not_count(self):
+        self.spec()
+        self.plan('Spec: docs/specs/x.md', body=self.FULL + '## Wynik\nSpec: 0 blocker, 3 major\n')
+        self.passes()
+        self.plan(None, body=self.FULL + '## Cel\nSpec: docs/specs/x.md\n')
+        report = self.report(*self.ARGS)
+        self.assertIsNone(report['spec'])
+
     def test_sections_only_in_spec_pass(self):
         self.spec()
         self.plan('Spec: docs/specs/x.md', body='# Notes\nplain\n')

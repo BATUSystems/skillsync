@@ -148,9 +148,14 @@ def is_spec_path(name):
     return _doc_shape(name, 'specs')
 
 
+# Only the plan header binds the spec, so a `Spec:` line further down (a review summary in the result) is not a second
+# `Spec:` line; the header is the one every plan token reader uses.
+plan_header = tokens.plan_header
+
+
 def _plan_spec(text):
-    """Path from the plan's only `Spec:` line when it has the spec shape, otherwise None."""
-    lines = SPEC_LINE.findall(text)
+    """Path from the only `Spec:` line of the plan header when it has the spec shape, otherwise None."""
+    lines = SPEC_LINE.findall(plan_header(text))
     match = SPEC_FULL.match('Spec:' + lines[0]) if len(lines) == 1 else None
     return match.group(1) if match and is_spec_path(match.group(1)) else None
 

@@ -15,7 +15,8 @@ is a question to the user ([demo ceremony](ceremony-demo.md)).
 With `specs.tracked: false` the plan is local (ignored by git): its durability is given by the snapshot, and acceptance closes the consent entry with `planState: done` (a consent field, not git history; [spec-store](spec-store.md)).
 
 The plan of a large change has in its header a line `Spec: <docs/specs/YYYY-MM-DD-slug.md>` (like `Run:`, a separate row, the path alone),
-and from “GO plan” `Spec-sha: <git hash-object of the spec>` (the plan draft, [plan-large](plan-large.md) §5). A plan with a spec does not repeat its content:
+and from “GO plan” `Spec-sha: <git hash-object of the spec>` (the plan draft, [plan-large](plan-large.md) §5). Only the `Spec:` line of the header counts (before the first `## `): `status`,
+`readiness` and `spec snapshot` skip `Spec:` lines further down, e.g. a review summary in the “Result”. A plan with a spec does not repeat its content:
 it has the literal headings `Goal` (the goal, with a link to the spec), `Acceptance criteria (mapping)` (the acceptance criteria mapping: a table of spec criterion → steps → evidence; the criteria
 and the FRD requirements map are in the spec), `TESTS` (the tests: commands), `Documentation and knowledge` (documentation and knowledge) and the steps, resources, version, Result (above Progress) and Progress. With an FRD the plan
 records the sha of the FRD file and the assumptions from `GAPS` ([frd-intake](frd-intake.md)). Statuses, sha and resumption of the spec: [spec](spec.md).

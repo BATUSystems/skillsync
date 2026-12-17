@@ -3297,6 +3297,31 @@ def apply_ref(path, ref, fetch=True):
     return 'PASS', 'fast-forward', None
 
 
+def _untagged_release(layer):
+    """Warning for a checkout on a tag when `layer.yaml` on the default branch of origin declares a version above the newest
+    `v<X.Y.Z>` tag (a release merged without its tag: `layers update` stays on the old tag); None when it cannot be told
+    (no `origin/HEAD`, no readable `layer.yaml` there, no version tag). Reads only refs already fetched."""
+    head = _git_text(layer.path, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
+    branch = head.stdout.strip() if head is not None and not head.returncode else ''
+    tags = _git_text(layer.path, 'tag', '--list', 'v*')
+    if not branch or tags is None or tags.returncode:
+        return None
+    versions = [name[1:] for name in tags.stdout.split() if _SEMVER.fullmatch(name[1:])]
+    shown = _git_text(layer.path, 'show', f'{branch}:{layer.subdir + "/" if layer.subdir else ""}layer.yaml')
+    if not versions or shown is None or shown.returncode:
+        return None
+    try:
+        declared = yaml.safe_load(shown.stdout)
+    except yaml.YAMLError:
+        return None
+    declared = declared.get('version') if isinstance(declared, dict) else None
+    newest = max(versions, key=parse_semver)
+    if not isinstance(declared, str) or not _SEMVER.fullmatch(declared) or compare_versions(declared, newest) <= 0:
+        return None
+    return (f'{branch} declares version {declared}, the newest tag is v{newest}: the release is not tagged; tag it in the layer '
+            f'repository, then run `skillsync layers update {layer.id}`')
+
+
 def _install_hooks(layer):
     from .security import leakguard
     return leakguard.install_hook(layer.path, target=layer.id)
@@ -3394,9 +3419,10 @@ def _quote_arg(value):
     return f'"{text}"' if re.search(r'[\s&|<>()^%!";,]', text) else text
 
 
-def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writable=None, translation=False):
+def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writable=None, translation=False, default_rule=True):
     """`layers add`: clone to the default path, config entry (textual edit + backup), target
-    stub, hooks for writable layers."""
+    stub, hooks for writable layers. `default_rule=False`: a core layer on a config without rules adds no `**` rule
+    (`setup` writes its rules in its own step)."""
     try:
         if not isinstance(layer_id, str) or not _ID.fullmatch(layer_id):
             raise LayerError(f'Invalid layer id {layer_id!r}', 'bad-argument')
@@ -3434,7 +3460,7 @@ def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writ
             rmtree_force(checkout, ignore_errors=True)
             raise LayerError(f'git clone failed: {_git_message(cloned)}', 'git-error')
         try:
-            return _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation)
+            return _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation, default_rule)
         except BaseException:
             rmtree_force(checkout, ignore_errors=True)  # any failure after `clone`: no checkout left behind
             raise
@@ -3442,7 +3468,7 @@ def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writ
         return _blocked(exc)
 
 
-def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation=False):
+def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation=False, default_rule=True):
     warnings = []
     head = _git_text(checkout, 'rev-parse', '--verify', '-q', 'HEAD')
     if not ref and (head is None or head.returncode):
@@ -3496,7 +3522,14 @@ def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable,
         if hooks['status'] != 'PASS':
             warnings.append(f'hooks: {hooks.get("reason") or hooks["status"]}')
     rules_updated = []
-    if kind == 'core':
+    if kind == 'core' and not config.rules and default_rule:
+        # a config without rules matches no project (`no-rule`), and `layers use` refuses the core layer: the default rule
+        rule = {'match': ['**'], 'use': [layer_id]}
+        operations.append(_insert_rule_op(rule, 0))
+        rules_updated = [rule]
+        warnings.append(f'Added the default layer_rules entry `**: [{layer_id}]` (the config had no rules; every project uses '
+                        'the core layer)')
+    elif kind == 'core':
         # The core layer is part of every rule: rules written before it was added get it as the first layer.
         updates = {rule['index']: [layer_id] + [item for item in rule['use'] if item != layer_id]
                    for rule in config.rules if layer_id not in rule['use']}
@@ -3582,6 +3615,10 @@ def layers_update(layer_id=None, *, ref=None):
                 declared_before = _declared_supersedes(layer)   # the version BEFORE: the report has commits, the versions are read from layer.yaml
                 status, action, reason = apply_ref(layer.path, wanted)
                 item.update(status=status, action=action, to=_head(layer.path))
+                if status == 'PASS' and action == 'checkout-tag':
+                    untagged = _untagged_release(layer)
+                    if untagged:
+                        item['warning'] = untagged
                 if status == 'PASS':
                     news = newly_declared_supersedes(declared_before, _declared_supersedes(layer))
                     if news:
@@ -3884,14 +3921,17 @@ def _rule_use(config, layer_id, base=None, warnings=None):
     """`use` of a new rule for `layer_id`: the default rule's `use`, with `layer_id` inserted before the
     personal layer (a personal `layer_id` replaces the personal layer). Without a default rule (`**`) the
     base is `[core]` plus the only configured personal layer, so the order of `layers use` commands never
-    drops it; with several personal layers none is added and `warnings` gets the instruction."""
+    drops it; with several personal layers none is added and `warnings` gets the instruction. A default rule
+    without a personal layer (`**: [core]` of `setup` or `layers add core`) gets the only one the same way."""
     if base is None:
         default = _default_rule(config)
+        personal = [layer.id for layer in config.layers.values() if layer.kind == 'personal']
         if default:
             base = list(default['use'])
+            if len(personal) == 1 and not any(item in config.layers and config.layers[item].kind == 'personal' for item in base):
+                base.append(personal[0])
         else:
             core = next((layer.id for layer in config.layers.values() if layer.kind == 'core'), None)
-            personal = [layer.id for layer in config.layers.values() if layer.kind == 'personal']
             base = ([core] if core else []) + (personal if len(personal) == 1 else [])
             if len(personal) > 1 and warnings is not None and config.layers.get(layer_id) is not None \
                     and config.layers[layer_id].kind != 'personal':
@@ -4528,6 +4568,8 @@ def _print(report, json_output, title):
             if layer.get('reason'):
                 line += f' {layer["reason"]}'
             print(line, file=stream)
+            if layer.get('warning'):
+                print(f'    [warn] {layer["warning"]}', file=stream)
     for note in report.get('notes', []):
         print(f'  [{note["severity"]}] {note["message"]}', file=stream)
     for finding in report.get('findings', []):
