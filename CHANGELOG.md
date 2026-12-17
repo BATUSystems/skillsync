@@ -89,6 +89,9 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   itself, such as on sign-out), so later pages are not opened again for them. `capture` now keeps the
   login page open until the end of the run, like `a11y`, and its result has a `warnings` list (in `--json` and in the text report) when a
   page needed it. Verdicts, exit codes and the manifest are unchanged.
+- **Cockpit: nothing lies over the titles of the steps any more.** The click area of a step row was an invisible layer of the button over the
+  whole row, so accessibility checks reported the title, the tag and the time as covered and their text could not be marked. The row itself now
+  takes the click; a link in the title and the keyboard work as before.
 
 ## [2.9.1] - 2026-12-16
 

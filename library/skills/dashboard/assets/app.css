@@ -328,17 +328,18 @@ main { padding: .75rem 1rem; min-width: 0; }
 .phases.is-list .step { display: block; line-height: 1.35; padding: 0; border-radius: 0; border-bottom: 1px solid var(--line); }
 .phases.is-list .phase > .bar { height: 2px; margin: 0; border-radius: 0; }
 .phases.is-list > details.about { margin: 0; padding: .35rem .75rem; }
-/* wiersz kroku: przycisk wyboru (znacznik i id) rozciąga swój obszar kliknięcia na cały wiersz; odnośniki w tytule leżą nad nim, testy są pod wierszem */
+/* wiersz kroku: klik w dowolne miejsce wiersza wybiera krok (skrypt), przycisk (znacznik i id) jest dla klawiatury; nic nie leży nad tekstem; testy są pod wierszem */
 .step-row {
-  position: relative; display: grid; grid-template-columns: 1.1rem 3.2rem minmax(0, 1fr) auto auto; gap: .6rem; align-items: baseline;
+  cursor: pointer; display: grid; grid-template-columns: 1.1rem 3.2rem minmax(0, 1fr) auto auto; gap: .6rem; align-items: baseline;
   padding: .1rem .75rem;
 }
 .step-btn { grid-column: span 2; display: grid; grid-template-columns: 1.1rem 3.2rem; gap: .6rem; align-items: baseline; text-align: left; cursor: pointer; padding: 0; border: 0; background: none; }
-.step-btn::after { content: ""; position: absolute; inset: 0; }
-.step-btn:focus-visible { outline: none; }
-.step-btn:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.step-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@supports selector(:has(*)) {
+  .step-btn:focus-visible { outline: none; }
+  .step-row:has(> .step-btn:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+}
 .step-row:hover { background: var(--panel-2); }
-.step-row .tt a { position: relative; z-index: 1; }
 .step.is-selected > .step-row { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .step.is-selected > .step-row :is(.sid, .step-time, .tt) { color: var(--text); }
 .step-btn .st { align-self: center; }
