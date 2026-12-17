@@ -21,6 +21,7 @@ import yaml
 from .common import add_project_arguments, emit
 from .project_context import load_layer_project
 from . import layers as _layers
+from . import library_budget
 from . import retro as _retro
 from .retro import (FULL_SHA, REPOS, _ATTEMPT_SUFFIX, _CAUSE_KEY, _cause_keys, _discover, _git_env, _identity, _json_error,
                     _machine_config, _mask, _open_regular, safe_cause_key, _opaque, _project_identities, _registry_full, _store,
@@ -428,6 +429,25 @@ def _target_root(pair, project, layerset):
     return found[0][0].root if len(found) == 1 else None
 
 
+def _over_budget(target, layerset):
+    """Czy plik biblioteki `target` (skill, referencja albo rola) przekracza limit swojego rodzaju w którejś warstwie, która go ma
+    (CORE-LIBPRUNE). Limit rodzaju, nie wyjątek: wyjątek-zapadka nie zwalnia propozycji z cięcia."""
+    kind = library_budget.classify(target)
+    if kind is None:
+        return False
+    try:
+        found = layerset.providers(target)
+    except (_layers.LayerError, ValueError, OSError):
+        return False
+    for layer, path in found:
+        section = (layer.meta or {}).get("budgets") or library_budget.DEFAULT_BUDGETS
+        limit = section.get(library_budget.KIND_KEYS[kind], library_budget.DEFAULT_BUDGETS[library_budget.KIND_KEYS[kind]])
+        size = library_budget.file_bytes(path, limit) if limit else None
+        if size is not None and size > limit:
+            return True
+    return False
+
+
 # ------------------------------------------------------------------------------ źródła spoza bieżącego drzewa
 
 def _main_source(root, git, identity, budget, manifest_file=None):
@@ -565,6 +585,9 @@ def _scan(args):
         by_pair.setdefault((item["repo"], item["target"]), []).append(item)
 
     results, groups, group_of = [], [], {}
+    # CORE-LIBPRUNE: cel ponad budżet rozmiaru = propozycja ma łączyć albo wycinać (retro-quality.md); tylko ostrzeżenie
+    warnings += ["target-over-budget:" + item["id"] for item in signals
+                 if item["repo"] == "library" and item["target"] is not None and _over_budget(item["target"], layerset)]
     for signal in signals:
         canonical = aliases.get(signal["key"], signal["key"])
         pair = (signal["repo"], signal["target"])

@@ -36,7 +36,7 @@ Content lives in **layers** (`layer.yaml` at the root of the layout): `core` (th
     ├── _base.md             ← shared preamble (persona, workflow)
     └── <template>.md        ← project-specific instructions
 
-layer.yaml                  ← id, kind, version, core_min, requires
+layer.yaml                  ← id, kind, version, core_min, requires, budgets
 
 <project>/.github/
 ├── skills/
@@ -151,12 +151,8 @@ Consequences:
 
 General content → `core` (write only with `--to-layer <core>`); an organization → its `org` layer; own → `personal`.
 
-```bash
-mkdir -p <layer-root>/skills/<skill-name>
-# then create the SKILL.md file (see the format below)
-```
-
-Rules for writing a skill (description, references, freedom, cold read): [authoring.md](references/authoring.md).
+File: `<layer-root>/skills/<skill-name>/SKILL.md` (format below). Rules for writing a skill (description, references, freedom, cold read): [authoring.md](references/authoring.md).
+Size limits: `budgets` in `layer.yaml` (SKILL.md 24 KiB, reference 32 KiB, role 8 KiB); warning `file-over-budget`. A file above its limit does not grow net.
 
 **NEVER** create a skill directly in the project's `.github/skills/`; it does not reach a layer, and `skillsync link` keeps it with `[warn] Keeping …` or (named like a listed skill and different from the source) ends the project with an error.
 
@@ -183,7 +179,7 @@ Do not add the skill to the "Skills Reference" section in the project instructio
 Project instructions have only entry points (3–5 lines). Instead:
 
 1. add the skill to `workflow/skill-catalog.yaml` (or `skill-catalog.d/<id>.yaml`) of your layer (`scope`: org|client|project|tech|workflow|tool|personal, `org`, `tech`);
-2. `description` ≤ 200 bytes (`doctor` warns above it); `doctor` also warns about an unknown frontmatter key, a wrong type and a wrong value (`skill_frontmatter.py`; Claude Code silently ignores unknown keys, and Copilot's spelling `user-invokable` is known and gets no remark): the description of keys is in the `copilot-skills-yaml` skill;
+2. `description` ≤ 200 bytes (`doctor` warns above it); `doctor` also warns about an unknown frontmatter key, a wrong type and a wrong value (`skill_frontmatter.py`): the description of keys is in the `copilot-skills-yaml` skill;
 3. `skillsync skills index` refreshes the index (`--check` verifies freshness);
 4. `skillsync suggest <project>` shows missing/excess project skills (read only), `skillsync doctor` warns about a skill of a foreign organization, a missing organization skill and an undetected technology;
 5. `skillsync map <project>` builds `.skillsync/map.md` (a repo map for `explore`/the orchestrator).
@@ -224,8 +220,6 @@ Skill content...
 - `description`: **one line**, without quotes, without a keywords: prefix; Copilot uses it for autodiscovery
 - `user-invokable: true` — lets the user point to the skill manually in a conversation
 - No additional fields (`tags:`, `keywords:`); they cause validation errors
-
-A detailed YAML guide: see the `copilot-skills-yaml` skill.
 
 ## Rules for working with instructions
 

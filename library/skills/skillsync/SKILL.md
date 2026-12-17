@@ -36,7 +36,7 @@ Treść żyje w **warstwach** (`layer.yaml` w korzeniu układu): `core` (rdzeń:
     ├── _base.md             ← wspólna preambuła (persona, workflow)
     └── <template>.md        ← instrukcje specyficzne dla projektu
 
-layer.yaml                  ← id, kind, version, core_min, requires
+layer.yaml                  ← id, kind, version, core_min, requires, budgets
 
 <projekt>/.github/
 ├── skills/
@@ -151,12 +151,8 @@ Skutki:
 
 Treść ogólna → `core` (zapis tylko z `--to-layer <core>`); organizacja → jej warstwa `org`; własne → `personal`.
 
-```bash
-mkdir -p <korzeń-warstwy>/skills/<nazwa-skilla>
-# następnie utwórz plik SKILL.md (patrz format poniżej)
-```
-
-Zasady pisania skilla (opis, referencje, swoboda, zimny odczyt): [authoring.md](references/authoring.md).
+Plik: `<korzeń-warstwy>/skills/<nazwa-skilla>/SKILL.md` (format niżej). Zasady pisania skilla (opis, referencje, swoboda, zimny odczyt): [authoring.md](references/authoring.md).
+Limity rozmiaru: `budgets` w `layer.yaml` (SKILL.md 24 KiB, referencja 32 KiB, rola 8 KiB); ostrzeżenie `file-over-budget`. Plik ponad limitem nie rośnie netto.
 
 **NIGDY** nie twórz skilla bezpośrednio w `.github/skills/` projektu — nie trafi do warstwy, a `skillsync link` zostawi go z `[warn] Keeping …` albo (pod nazwą skilla z listy, różny od źródła) zakończy projekt błędem.
 
@@ -183,7 +179,7 @@ Nie dopisuj skilla do sekcji "Skills Reference" w instrukcjach projektu: host ł
 Instrukcje projektu mają tylko punkty wejścia (3–5 linii). Zamiast tego:
 
 1. dopisz skill do `workflow/skill-catalog.yaml` (albo `skill-catalog.d/<id>.yaml`) swojej warstwy (`scope`: org|client|project|tech|workflow|tool|personal, `org`, `tech`);
-2. `description` ≤ 200 bajtów (`doctor` ostrzega powyżej); `doctor` ostrzega też o nieznanym kluczu frontmattera, złym typie i złej wartości (`skill_frontmatter.py`; Claude Code cicho ignoruje nieznane klucze, a pisownia `user-invokable` Copilota jest znana i bez uwagi): opis kluczy w skillu `copilot-skills-yaml`;
+2. `description` ≤ 200 bajtów (`doctor` ostrzega powyżej); `doctor` ostrzega też o nieznanym kluczu frontmattera, złym typie i złej wartości (`skill_frontmatter.py`): opis kluczy w skillu `copilot-skills-yaml`;
 3. `skillsync skills index` odświeża indeks (`--check` sprawdza aktualność);
 4. `skillsync suggest <projekt>` pokazuje braki/nadmiary skilli projektu (tylko odczyt), `skillsync doctor` ostrzega o skillu cudzej organizacji, braku skilla organizacji i niewykrytej technologii;
 5. `skillsync map <projekt>` buduje `.skillsync/map.md` (mapa repo dla `explore`/orkiestratora).
@@ -224,8 +220,6 @@ Treść skilla...
 - `description`: **jedna linia**, bez cudzysłowów, bez keywords: prefix — Copilot używa tego do autodiscovery
 - `user-invokable: true` — pozwala użytkownikowi ręcznie wskazać skill w rozmowie
 - Bez dodatkowych pól (`tags:`, `keywords:`) — powodują błędy walidacji
-
-Szczegółowy przewodnik YAML: patrz skill `copilot-skills-yaml`.
 
 ## Zasady pracy z instrukcjami
 

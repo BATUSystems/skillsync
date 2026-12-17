@@ -12,6 +12,18 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Added
+
+- **Size budgets of skill and role files in layers (`budgets` in `layer.yaml`).** `skillsync layers check` and `skillsync doctor` now measure
+  every `skills/<name>/SKILL.md`, every other `.md` under `skills/<name>/` and every `agents/<name>.md` of a layer (bytes after CRLF→LF) and
+  warn `file-over-budget` above the limit of its kind: 24576 (skill), 32768 (reference), 8192 (role) by default. A layer sets its own limits
+  and per-file `exceptions` (`{path, bytes, reason}`) in `layer.yaml`; 0 turns a kind off. Further warnings: `budgets-invalid`,
+  `budget-exception-invalid`, `budget-exception-unneeded`. All are warnings: no exit code changes, `link` does not print them. The JSON of
+  `layers check` has a new field `budgets` with the files above the limit of their kind. Layer authors: run
+  `skillsync layers check --json` and read `budgets` to see which files to cut or to cover with an exception.
+- **`retro-scan` warns `target-over-budget:S<n>`** when a signal of `repo: library` targets a file above the size limit of its layer, so the
+  proposal must not grow it net. Docs: [docs/domain/library-budgets.md](docs/domain/library-budgets.md).
+
 ## [2.9.1] - 2026-12-16
 
 ### Breaking

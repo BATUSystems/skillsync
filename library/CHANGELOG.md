@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Changed
+
+- `skills/feature/references/retro-quality.md`: a proposal for a file above the size budget of its layer (scan warning
+  `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
+- `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:
+  `skillsync layers check --json`, field `budgets`.
+
 ## [2.9.1] - 2026-12-16
 
 ### Breaking

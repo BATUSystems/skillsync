@@ -33,7 +33,7 @@ import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
 from .fsutil import isabs, rmtree_force
-from . import machine_config, tools_check, tools_index
+from . import library_budget, machine_config, tools_check, tools_index
 from .security import winacl
 from .common import load_yaml
 from .machine_config import LayerError, add_layer_argument  # noqa: F401 (the same objects under their old names)
@@ -184,7 +184,8 @@ def parse_layer_yaml(data, source=LAYER_FILE):
         raise LayerError(f'{source}: `kind` must be one of: {", ".join(LAYER_KINDS)}')
     result = {'schema': schema, 'id': layer_id, 'kind': kind, 'version': None, 'core_min': None,
               'requires': [], 'identity': None, 'translation_of': None, 'language': None,
-              'supersedes': [], 'supersedes_errors': [], 'feedback': None, 'feedback_errors': []}
+              'supersedes': [], 'supersedes_errors': [], 'feedback': None, 'feedback_errors': [], 'budgets': None,
+              'budgets_errors': []}
     for key in ('version', 'core_min'):
         if data.get(key) is not None:
             parse_semver(data[key], f'{source}: `{key}`')
@@ -210,6 +211,7 @@ def parse_layer_yaml(data, source=LAYER_FILE):
         result['language'] = language
     result['supersedes'], result['supersedes_errors'] = parse_supersedes(data.get('supersedes'))
     result['feedback'], result['feedback_errors'] = parse_feedback(data.get('feedback'))
+    result['budgets'], result['budgets_errors'] = library_budget.parse_budgets(data.get('budgets'))
     return result
 
 
@@ -353,6 +355,35 @@ def feedback_findings(layer):
     meta = layer.meta or {}
     return [_finding('feedback-invalid', 'warning', f'Layer {layer.id}: {message}; the section is ignored', layer.id)
             for message in meta.get('feedback_errors', [])]
+
+
+def layer_budget(layer):
+    """`(entries, problems)` of the size budgets of the skill and role files of a layer (`library_budget.layer_budget`)."""
+    files = [f'{rel_dir}/{rel}' for rel_dir in ('skills', 'agents') for rel in layer_files(layer, rel_dir)]
+    return library_budget.layer_budget(layer.root, files, (layer.meta or {}).get('budgets'))
+
+
+def budget_findings(layer):
+    """Warnings of the size budgets (CORE-LIBPRUNE): `budgets-invalid`, `file-over-budget`, `budget-exception-invalid`,
+    `budget-exception-unneeded`; one finding per code and layer, the full list in the `budgets` field of `layers check`."""
+    meta = layer.meta or {}
+    errors = meta.get('budgets_errors') or []
+    found = [_finding('budgets-invalid', 'warning', f'Layer {layer.id}: layer.yaml {library_budget.listed(errors, "problem")}; '
+                      'the defaults apply', layer.id)] if errors else []
+    _, problems = layer_budget(layer)
+    if problems['over']:
+        found.append(_finding('file-over-budget', 'warning', f'Layer {layer.id}: '
+                              f'{library_budget.listed(problems["over"], "file")} over the size budget; cut or merge them, or '
+                              'add an exception with a reason in layer.yaml `budgets.exceptions`', layer.id))
+    if problems['invalid']:
+        found.append(_finding('budget-exception-invalid', 'warning', f'Layer {layer.id}: '
+                              f'{library_budget.listed(problems["invalid"], "exception")} of layer.yaml `budgets.exceptions` '
+                              'ignored', layer.id))
+    if problems['unneeded']:
+        found.append(_finding('budget-exception-unneeded', 'warning', f'Layer {layer.id}: '
+                              f'{library_budget.listed(problems["unneeded"], "exception")} not needed (the file fits the limit of '
+                              'its kind); remove them from layer.yaml `budgets.exceptions`', layer.id))
+    return found
 
 
 def _changelog_text(layer):
@@ -2355,6 +2386,7 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
             findings.extend(attribution_findings(layer))
             findings.extend(supersedes_findings(layer))
             findings.extend(feedback_findings(layer))
+            findings.extend(budget_findings(layer))
             findings.extend(_finding(code, 'warning', message, layer.id) for code, message in tools_check.layer_findings(layer))
         for rel in layer_links(layer):
             findings.append(_finding('symlink-in-layer', 'error', f'Layer {layer.id}: {rel} is a symlink/junction; '
@@ -3802,9 +3834,11 @@ def layers_check(project=None, *, layers=None, isolation=False, system=None):
             known = layerset.config.layers.get(note.get('layer') or '')
             if note['code'] == 'layer-absent' and known is not None:
                 per_layer.append({**known.as_json(), 'status': 'NOT_RUN'})
+        budgets = [{'layer': layer.id, **entry} for layer in layerset.layers if layer.meta is not None
+                   for entry in layer_budget(layer)[0]]
         return _report(findings_status(findings), project=posix(layerset.project) if layerset.project else None,
                        rule=layerset.rule['index'] if layerset.rule else None, layers=per_layer,
-                       findings=[_public_finding(item) for item in findings])
+                       findings=[_public_finding(item) for item in findings], budgets=budgets)
     except (LayerError, OSError) as exc:
         code = getattr(exc, 'code', 'layer-error')
         return _blocked(exc, findings=[{'code': code, 'layer': None, 'message': str(exc), 'severity': 'blocked'}])

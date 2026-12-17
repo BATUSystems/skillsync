@@ -60,7 +60,7 @@ Pola `layer.yaml`: `schema` (wymagane, `1`), `id` (`[a-z0-9][a-z0-9-]*`), `kind`
 `core_min` (SemVer), `requires` (lista `id`), `identity` (ścieżka względna, domyślnie `leakguard/identity.yaml`). Opcjonalne:
 `translation_of: core` (tylko `kind: org`; warstwa jest tłumaczeniem rdzenia, zob. „Warstwa tłumaczenia” w §4), `language` (kod małymi literami, np. `en`),
 `supersedes` (lista wpisów `{id, since, replacement, matches, reported_by, parity, migration}`: narzędzie warstwy zastępuje lokalne pliki projektu;
-zły wpis jest pomijany z ostrzeżeniem `supersedes-invalid`, a `id` wpisu powinno być w `CHANGELOG.md` warstwy) i `feedback` (niżej). Nieznane
+zły wpis jest pomijany z ostrzeżeniem `supersedes-invalid`, a `id` wpisu powinno być w `CHANGELOG.md` warstwy), `feedback` (niżej) i `budgets` (niżej). Nieznane
 klucze są ignorowane. Brak `layer.yaml` daje BLOCKED. Zasady `supersedes` i indeksu narzędzi: [domain/tools-and-superseding](domain/tools-and-superseding.md).
 
 Kody `layers check`:
@@ -69,7 +69,7 @@ Kody `layers check`:
 |---|---|
 | BLOCKED (2) | `core-missing`, `layer-yaml-invalid`, `layer-yaml-missing`, `id-mismatch`, `kind-mismatch`, `version-missing`, `core-min-missing`, `core-min-unmet`, `requires-unmet`, `requires-cycle` |
 | FAIL (1) | `symlink-in-layer`, `hook-missing`, `identity-invalid`, `case-collision`, `override-without-consent`, `merge-invalid`, `alias-collision`, `attribution-text`, `lessons-index-key` (indeks lekcji z `entries:` zamiast `lessons:`), `translation-*` (warstwa tłumaczenia, zob. §4) |
-| ostrzeżenie | `feedback-invalid`, `readme-missing`, `changelog-missing`, `identity-layer-mismatch`, `core-version-mismatch`, `hook-legacy`, `instruction-collision`, `orphans`, `core-not-first`, `personal-not-last`, `project-name-mismatch`, `rule-unreachable`, `core-only-ignored`, `supersedes-invalid`, `supersedes-changelog-missing`, `tools-index-invalid`, `tool-header-incomplete` |
+| ostrzeżenie | `feedback-invalid`, `readme-missing`, `changelog-missing`, `identity-layer-mismatch`, `core-version-mismatch`, `hook-legacy`, `instruction-collision`, `orphans`, `core-not-first`, `personal-not-last`, `project-name-mismatch`, `rule-unreachable`, `core-only-ignored`, `supersedes-invalid`, `supersedes-changelog-missing`, `tools-index-invalid`, `tool-header-incomplete`, `budgets-invalid`, `file-over-budget`, `budget-exception-invalid`, `budget-exception-unneeded` |
 | informacja | `layer-absent`, `isolation-layer-absent`, `tool-id-shadowed`, `tool-supersedes-ignored` |
 
 Pełny wykaz z efektem w `doctor` i `link`: [domain/layers](domain/layers.md), „Istotność kodów `layers check`”. `doctor` zamienia kody BLOCKED oraz `attribution-text`, `attribution-data-invalid` i `lessons-index-key` na błędy, pozostałe na ostrzeżenia. Manifest z `layers` lub `layer_rules` daje błąd `doctor`.
@@ -80,6 +80,24 @@ Warstwa może wskazać, dokąd zespoły spoza jej repozytorium zgłaszają potrz
 (organizacja i projekt wzorcami, `area` jako ścieżka pod projektem z `/`, `type` domyślnie `Task`, do 5 etykiet bez zarezerwowanych `fb-`, `fbk-`, `layer:`, `feedback`,
 `core-candidate`). To tylko propozycja: cel zatwierdza człowiek w konfiguracji maszyny (`feedback_targets`), a zła sekcja daje ostrzeżenie `feedback-invalid` i jest pomijana.
 Szczegóły: [zgłoszenia zmian](domain/feedback-channel.md).
+
+### Budżety rozmiaru plików (`budgets:`)
+
+`layers check` mierzy pliki skilli i ról warstwy (bajty po zamianie CRLF na LF) i ostrzega `file-over-budget`, gdy plik przekracza limit:
+
+```yaml
+budgets:
+  skill_bytes: 24576       # skills/<nazwa>/SKILL.md
+  reference_bytes: 32768   # inne pliki .md pod skills/<nazwa>/
+  agent_bytes: 8192        # agents/<nazwa>.md
+  exceptions:
+    - {path: skills/feature/SKILL.md, bytes: 30720, reason: "do przycięcia, zob. roadmap"}
+```
+
+Brak sekcji = te wartości domyślne; 0 wyłącza limit rodzaju. Wyjątek podnosi limit jednego pliku i wymaga powodu. Zła sekcja daje
+`budgets-invalid` (wartość domyślna), zły wyjątek `budget-exception-invalid`, a wyjątek dla pliku mieszczącego się w limicie
+`budget-exception-unneeded`. Wszystkie są ostrzeżeniami. Pliki ponad limit rodzaju (także objęte wyjątkiem) są w polu `budgets`
+raportu `skillsync layers check --json`. Szczegóły: [domain/library-budgets](domain/library-budgets.md).
 
 ### Tożsamość (tylko warstwy prywatne)
 
