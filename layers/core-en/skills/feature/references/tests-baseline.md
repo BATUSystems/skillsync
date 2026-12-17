@@ -25,6 +25,10 @@ to an event require evidence that they can fail: a deliberate breaking of the me
 or with the file restored) or a planted case that overturns them, with the log in the evidence. An assertion that
 passes even without the mechanism under test is a gap (`test-gap`), not a pass. A mutation writes
 nothing outside the temporary directory; afterwards `git status` shows no changes.
+The mutation evidence is bound to a test: for each such assertion, resource limit test and fix regression test, the report gives
+the test name, the mutation under which this test fails, and the log; a mutation that overturns a different test is not evidence.
+Order a regression test with the condition "with the old code restored, the test fails", not with a scenario description alone; a test that
+does not fail on the old code is a gap (`test-gap`), not coverage.
 
 When the wording of a message changes, search the tests not only for the whole old messages but also for their single words
 and fragments ("does not contain" assertions, filters by one word, patterns in helpers). A negative assertion on an old word

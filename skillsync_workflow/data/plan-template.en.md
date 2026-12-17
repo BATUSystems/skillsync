@@ -56,7 +56,7 @@ Run: <YYYY-MM-DD-slug>
 
 ## Documentation and knowledge
 
-<documents to update, domain knowledge and who writes it>
+<documents to update (also current-state documents, e.g. `docs/architecture.md`, when they describe the changed area: an update or a justified “no changes”), domain knowledge and who writes it>
 
 ## Domain terminology
 

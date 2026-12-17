@@ -79,6 +79,7 @@ The idea challenger and `pre-implement` are outside the round counter. Order in 
 
 - Every blocker and major: apply or reject with a justification. Minor: apply or reject with a justification. Nit: may be skipped.
 - A resolution that cites evidence (a file, a log, a test report, a run record) is written only after checking on disk (`Read` or `Glob`) that the file exists and contains the cited result. Do not write paths taken from memory or from an implementer's report without that check.
+- Do not dismiss a race or concurrency finding as "unreachable" by reasoning alone: dismissing it requires a test that tries to trigger it (two threads, a hook in the race window) or pointing to a lock in the code.
 - Finding ids are assigned by the orchestrator: `R<file number>-<n>`. Resolutions in the table `Id | Severity | Description | Resolution | Returns`.
 - `code` profile: fixes are made by the owner of the code or test (the step's resumed agent), then tests of the affected areas
   (broader when a shared contract changed), and in the final loop the final suite, before the next round starts.
@@ -161,6 +162,9 @@ after a second `REFUTED` of the same finding is not excess ceremony, because the
 
 ## Recording
 
+- Save the reviewer's report outside the run directory (e.g. in the scratchpad) and freeze it with `skillsync review-round freeze --kind <spec|plan|code> --file <report path>`;
+  do not write it by hand under the `report=` path from `start`, because `freeze` adds a copy under the next number and a duplicated round appears.
+  After `freeze` check that there are as many `<profile>-review-N.md` files as rounds.
 - A frozen reviewer report `.skillsync/runs/<run-id>/<step>-N.md` (`spec-review-N.md`, `plan-review-N.md`,
   `code-review-N.md`, `code-review-<step>-N.md`; the record's evidence, with no later changes; N sequential within the run step,
   also after a counter reset) and separately `<step>-N-decyzje.md` with the limit counter `k/4`.

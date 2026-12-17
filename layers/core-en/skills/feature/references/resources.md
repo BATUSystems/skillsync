@@ -18,8 +18,11 @@ Parallelism needs **independent dependencies, files and resources**, not just di
   such runs; targeted tests (one module or one test class) on a private TMPDIR need no lease ([multiple sessions](multi-session.md)).
   A run of several modules (hundreds of tests), through `discover` or outside `test-run`, is a wide run: it needs a `LEASE GRANT`,
   and the assignment for a subagent forbids it outright when there is no grant.
+- A command that recreates, rebuilds or restarts a shared stack (containers, database, port; e.g. a script with `up --force-recreate`) is also a wide run: the subagent gets only the test runner on the running stack, and recreating the stack stays with the session that holds the grant.
 - Do not change files covered by a verification in progress. Pause writes during the final
   tests and review; a change of the tested state requires a refreshed result.
+- Test-writer and implementer in one tree: control mutations (deliberately breaking production files) start only when the implementer is not changing those
+  files, or on a copy outside the project tree; otherwise a mutation overwrites the fixes. After the mutations confirm the restore with a clean `git diff` (apart from the step's change).
 - An installation also changes the tested state: while an assigned or someone else's test run or measurement is going on a machine, do
   not switch, install or update there the skillsync tools and layers the run may read. Before installing, check the leases and the
   processes; when a run is going, wait for its end or agree the time with whoever assigns the resources.

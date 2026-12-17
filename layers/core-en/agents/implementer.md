@@ -24,6 +24,8 @@ If the plan, the scope or a necessary contract is missing, report the gap to the
 - Run only the assigned checks, after the orchestrator has assigned the database/ports/output
   directories. Without that, return `NOT_RUN` and the command for the runner.
   Do not run the full suite unless it is explicitly assigned to this step.
+- A change of imports or of dependencies between modules and layers: in the report, name the project's architecture guards (layer test, import lint) it concerns.
+  Run them when the assignment assigns them; otherwise return `NOT_RUN` with the command for the runner. Skipping them does not prove the change is safe.
 - Do not edit the plan, do not delegate further, do not commit or push. Do not use `git stash`, `checkout -- `, `reset`, `restore` or `clean` on a shared working tree (others work in it and the user's changes are there); for comparisons use `git diff`/`git show`.
 
 Report (content): changed files and behaviour, check results (command, exit code or the reason

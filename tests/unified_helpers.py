@@ -205,15 +205,19 @@ def address_loss_sign(error: BaseException) -> bool:
     return any(sign in str(error) for sign in LOSS_SIGNS)
 
 
-def assert_refused(case: unittest.TestCase, address: str, port: int, timeout: float = 2.0, present=self_reachable) -> None:
+def assert_refused(case: unittest.TestCase, address: str, port: int, timeout: float = 5.0, present=self_reachable) -> None:
     """A connection to `address:port` is refused: the negative check of a socket that listens on this machine only. `assertRaises(OSError)`
     took a lost address for a refusal and passed green (CORE-FLAKE-LAN-2): a failure with a sign of a lost address, or while `present(address)`
-    is false, raises `AddressLost` (`on_lan` waits for the address and checks again); a connection taken is a failure."""
+    is false, raises `AddressLost` (`on_lan` waits for the address and checks again); a connection taken is a failure. A timeout is no refusal
+    (CORE-LANGUARD-2): a firewall that drops packets proves nothing, and Windows refuses a closed port of its own LAN address only after about
+    2 s (SYN retries), so the wait is 5 s and running out of it fails."""
     try:
         socket.create_connection((address, port), timeout=timeout).close()
     except OSError as error:
         if address_loss_sign(error) or not present(address):
             raise AddressLost(f"{address}:{port}: {error}") from error
+        if isinstance(error, TimeoutError):
+            case.fail(f"{address}:{port} gave no refusal within {timeout} s: a dropped connection proves nothing about the socket")
         return
     case.fail(f"{address}:{port} took a connection: the socket listens beyond this machine")
 

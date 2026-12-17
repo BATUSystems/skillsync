@@ -4,6 +4,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-16
+
+### Breaking
+
+- None.
+
+### Changed
+
+- **Retrospective fixes (22 proposals from implementation runs).** Text-only changes to roles and references; no contract,
+  command or schema changes.
+  - `agents/scribe.md`: sources without line numbers in durable records; the lesson symptom comes from evidence, not from the
+    plan criterion; files to delete are reported to the orchestrator; `scribe` has no shell, so the orchestrator measures sizes
+    after `knowledge-prune`.
+  - `agents/implementer.md`: a change of imports between modules or layers names the architecture guards it touches.
+  - `skills/feature/references/measurement.md`: a phase estimate starts from the actual time of subagents, the plan rate is an upper bound.
+  - `skills/feature/references/plan-details.md`: decisions taken under the owner's delegation are marked as such; the
+    documentation section of a plan covers current-state documents of the changed area.
+  - `skills/feature/references/resources.md`: recreating a shared stack is a wide run; test-writer mutations only without
+    parallel implementer writes or on a copy.
+  - `skills/agent-runtime-pitfalls/SKILL.md`: mutations on a project copy are fail-closed (`cd <copy> || exit 1`, a script
+    name unique to the subagent, `PYTHONPATH=<copy>` for editable installs; the real worktree diff stays empty).
+  - `skills/feature/references/review-loop.md`: a review report is frozen with `review-round freeze`, not written by hand under
+    `report=`; a race or concurrency finding is dismissed only with a test that tries to trigger it or a lock shown in the code.
+  - `skills/feature/references/tests-baseline.md`: mutation evidence is tied to a test; a regression test must fail on the old code.
+  - `skills/feature/references/workdir.md`: rebase before the result and `--final` when handing over by fast-forward; check
+    container mounts before removing a worktree; worktree cleanup after `link` is a step that needs consent.
+  - `skills/workflow/references/knowledge.md`: code in durable documents is named, not pointed to by line; durable documents do
+    not refer to run files or session names; above 8 KB the glossary moves entries to topical records; the glossary size is
+    measured again after rebase onto the base.
+  - `skills/workflow/references/lessons.md`: lesson evidence must be readable from the repository.
+  - `skills/workflow/references/test-run.md`: the assignment passes the run flags from the plan; `BLOCKED` with exit code 0 is missing evidence.
+
 ## [2.9.0] - 2026-12-14
 
 ### Breaking

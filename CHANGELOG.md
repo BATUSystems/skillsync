@@ -12,6 +12,31 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-16
+
+### Breaking
+
+- None.
+
+### Fixed
+
+- **Tests: the check that a socket takes no connection from the LAN address no longer counts a timeout as a refusal.** On Windows a closed
+  port of the machine's own LAN address is refused only after about 2 seconds, so with a wait of 1–2 seconds the three checks (consent socket
+  of `dashboard serve`, `--approve-bind loopback`, the default bind of the single-port golden test) passed on Windows by the timeout alone and
+  proved nothing. The wait is now 5 seconds and running out of it fails the test: a dropped connection is no proof that the socket is closed.
+  On Linux and macOS the refusal comes at once, so there only a firewall that drops packets on the machine's own address now fails instead of
+  passing. Tests only; the product is unchanged.
+- **Tests: the secret-leak tests of `db_snapshot` no longer depend on the machine name.** Their short test password (`abc`) could occur in the
+  host name of a CI runner; the faked database engine reports that name as the server and machine, `backup` masks the password in the sidecar,
+  and `restore` then refused the copy, so eleven tests failed on one macOS job of 2.9.0. The short password is now chosen so that none of its
+  masked forms occurs in the host name. Tests only; the product is unchanged.
+
+### Changed
+
+- **`plan new`: the documentation slot of the plan template names current-state documents.** The placeholder now asks for current-state
+  documents of the changed area (e.g. `docs/architecture.md`: an update or a justified "no changes"), as the model plan in the `feature`
+  references does since the retrospective fixes of this release. Text of a placeholder only; the plan sections and checks are unchanged.
+
 ## [2.9.0] - 2026-12-14
 
 ### Breaking

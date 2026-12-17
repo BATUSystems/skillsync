@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import errno
+import inspect
 import shutil
 import socket
 import sys
@@ -242,9 +243,23 @@ class AssertRefusedTests(unittest.TestCase):
             return assert_refused(self, ADDRESS, 5151, present=there)
 
     def test_a_refusal_passes(self) -> None:
-        for refusal in (ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused"), socket.timeout("timed out")):
-            with self.subTest(refusal=refusal):
-                self.assertIsNone(self.check(refusal))
+        self.assertIsNone(self.check(ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")))
+
+    def test_a_timeout_with_the_address_present_fails_and_is_no_lost_address(self) -> None:
+        # No answer in time is no refusal: a firewall that drops packets (or a socket that does not answer) proves nothing (CORE-LANGUARD-2).
+        with self.assertRaises(AssertionError) as caught:
+            self.check(socket.timeout("timed out"))   # the same class as TimeoutError since Python 3.10
+        self.assertNotIsInstance(caught.exception, AddressLost)
+        self.assertIn("no refusal", str(caught.exception))
+
+    def test_a_timeout_without_the_address_is_a_lost_address(self) -> None:
+        with self.assertRaises(AddressLost):
+            self.check(TimeoutError("timed out"), present=False)
+
+    def test_the_default_wait_outlasts_the_refusal_on_windows(self) -> None:
+        # Windows refuses a closed port of its own LAN address only after about 2 s (SYN retries; measured 2.03-2.07 s on 14.12): a shorter wait
+        # times out every time, and the check then never sees a refusal (CORE-LANGUARD-2).
+        self.assertGreaterEqual(inspect.signature(assert_refused).parameters["timeout"].default, 5.0)
 
     def test_a_lost_address_is_no_refusal(self) -> None:
         for error, present in ((OSError(errno.ENETUNREACH, "Network is unreachable"), True),
