@@ -278,11 +278,13 @@ export async function runCapture({ config, adapter, env = {} }) {
     await viaAdapter(() => adapter.login({ login: config.login, env }));
   }
   const shots = [];
+  const warnings = []; // from the adapter, e.g. login-storage-isolated (a page captured again in a new tab)
   for (const page of config.pages) {
     for (const width of config.widths) {
       for (const mode of config.modes) {
         const r = await viaAdapter(() => adapter.capture({ page, width, mode }));
         if (!r || !(r.png instanceof Uint8Array)) throw new CaptureError('adapter: capture returned no PNG bytes', 'adapter');
+        if (Array.isArray(r.warnings)) warnings.push(...r.warnings);
         const mismatch = r.stateMismatch === true;
         const assertion = mismatch ? 'NONE' : page.assert ? (r.assertionFound === true ? 'PASS' : 'FAIL') : 'NONE';
         const name = shotName(page.id, width, mode);
@@ -295,7 +297,7 @@ export async function runCapture({ config, adapter, env = {} }) {
     }
   }
   const verdict = combine(shots.map((s) => SHOT_VERDICT[s.assertion]));
-  return { verdict, shots, exit: exitFor(verdict) };
+  return { verdict, shots, warnings, exit: exitFor(verdict) };
 }
 
 export function manifest(result) {
@@ -329,6 +331,7 @@ export function formatCaptureReport(result, masker) {
   for (const s of result.shots) {
     lines.push(`${SHOT_VERDICT[s.assertion]} ${s.name}${s.reason ? ` ${s.reason}` : ''} (assertion ${s.assertion})`);
   }
+  for (const w of result.warnings || []) lines.push(`warning ${w.code}: ${w.message}`);
   lines.push(`result ${result.verdict} (exit ${result.exit})`);
   return masker.mask(`${lines.join('\n')}\n`);
 }
@@ -338,6 +341,7 @@ export function toJson(result, masker) {
     verdict: result.verdict,
     exit: result.exit,
     shots: result.shots.map((s) => ({ name: s.name, pageId: s.pageId, width: s.width, mode: s.mode, assertion: s.assertion, ...(s.reason ? { reason: s.reason } : {}) })),
+    ...(result.warnings && result.warnings.length ? { warnings: result.warnings.map((w) => ({ code: w.code, level: w.level, message: w.message })) } : {}),
   };
   return masker.maskValue(JSON.parse(JSON.stringify(plain)));
 }

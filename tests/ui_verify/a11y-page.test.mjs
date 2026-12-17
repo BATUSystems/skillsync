@@ -341,7 +341,7 @@ test('waitScript: visible i assertOk zwracaja wartosc, nie obietnice (waitForFun
 });
 
 // A scripted fake page. `ops` maps a page operation to a function (args, state) => value; `shot(opts, state)` gives the fill of a screenshot.
-function fakeBrowser({ ops, shot, doc = { width: 10, height: 10 }, withPopup = false, assertPasses = true, assertError = null }) {
+function fakeBrowser({ ops, shot, doc = { width: 10, height: 10 }, withPopup = false, assertPasses = true, assertError = null, waitVisible = () => true }) {
   const calls = [];
   const state = { url: '', blurred: false, clicked: false, handlers: {}, routeHandler: null, popupClosed: false, closedPages: 0, closedContext: false, contextOptions: null, routePattern: null };
   const popup = { async close() { state.popupClosed = true; } };
@@ -362,6 +362,7 @@ function fakeBrowser({ ops, shot, doc = { width: 10, height: 10 }, withPopup = f
     async waitForFunction(fn, args, opts) {
       calls.push(['waitFor', args.op, fn === waitScript, opts.timeout]);
       if (args.op === 'assertOk' && !assertPasses) throw assertError || new Error('timeout');
+      if (args.op === 'visible' && !waitVisible()) throw new Error('timeout');
     },
     keyboard: { async press(key) { calls.push(['press', key]); } },
     mouse: {
@@ -649,6 +650,109 @@ test('adapter: logowanie raz w kontekscie, wartosci z env, blokada originu login
   assert.deepEqual(calls.map((c) => c[0]), ['goto', 'page-route', 'context-close']);
   const none = createA11yRunner({ browser: { newContext: async () => { throw new Error('no context needed'); } }, imaging, config: makeEnv({}), configDir: CONFIG_DIR });
   await none.login(); // without a login section nothing happens
+});
+
+// A page whose localStorage is cut off from the context does not see the keys the login left: it is opened again in a new tab,
+// at most LOGIN_STORAGE_ATTEMPTS times; every attempt that misses them is a warning (key names and values never in the report).
+function isolatedRun(missingSeq, { snapshot = { origin: 'null', protocol: 'file:', keys: ['uv-token-key'] }, waitFor = null } = {}) {
+  const login = { url: 'login.html', steps: [{ click: '#go' }] };
+  const config = makeEnv({ login, checks: ['console'] });
+  if (waitFor) config.pages[0].waitFor = waitFor;
+  let attempt = 0;
+  let opened = 0;
+  const ops = { validate: (a) => a.selectors.map(() => true), missing: (a) => { assert.deepEqual(a.snapshot.origin, snapshot.origin); return missingSeq[attempt++]; } };
+  // the element of the signed-in view never shows in a tab that does not see the login (tab n of the page = check n)
+  const fake = fakeBrowser({ ops, shot: () => WHITE, waitVisible: () => !(missingSeq[opened - 2] || []).length });
+  const loginTab = { ...loginPage(), async goto() {}, async route() {}, async close() { throw new Error('the login page stays open'); }, async evaluate(fn, a) { return a.op === 'snapshot' ? snapshot : null; } };
+  const real = { setDefaultTimeout() {}, async route() {}, pages: () => [], async close() {} };
+  const context = { ...real, newPage: async () => { fake.calls.push(['newPage']); return opened++ === 0 ? loginTab : fake.page; } };
+  const runner = createA11yRunner({ browser: { newContext: async () => context }, imaging, config, configDir: CONFIG_DIR });
+  return { runner, config, fake, attempts: () => attempt };
+}
+
+const KEY = 'uv-token-key';
+const codesOf = (r) => r.warnings.filter((w) => w.code.startsWith('login-storage-')).map((w) => `${w.code === 'login-storage-isolated' ? 'iso' : 'snap'}:${w.message.match(/attempt (\d)/)?.[1] ?? ''}`);
+
+test('adapter: strona bez kluczy z logowania otwierana ponownie w nowej karcie, ostrzezenie na probe bez kluczy', async () => {
+  const { runner, config, fake, attempts } = isolatedRun([[KEY], []]);
+  await runner.login();
+  const result = await runner.auditPage(config.pages[0]);
+  assert.equal(attempts(), 2);
+  assert.equal(fake.calls.filter((c) => c[0] === 'newPage').length, 3, 'login tab and two tabs of the page');
+  assert.equal(fake.state.closedPages, 2, 'every tab of the page is closed');
+  assert.equal(result.assertion, 'PASS');
+  assert.deepEqual(codesOf(result), ['iso:1']);
+  const warned = result.warnings.filter((w) => w.code === 'login-storage-isolated');
+  assert.ok(warned.every((w) => w.level === 'warning' && !w.message.includes(KEY)), JSON.stringify(warned));
+  // the check comes right after the navigation, before the assertion and the measurements of that tab
+  const names = fake.calls.map((c) => (c[0] === 'evaluate' ? `op:${c[1]}` : c[0]));
+  assert.deepEqual(names.slice(1, 5), ['newPage', 'goto', 'op:validate', 'op:missing']);
+  assert.equal(names.filter((n) => n === 'waitFor').length, 1, 'the assertion runs once, in the last tab');
+});
+
+test('adapter: po pierwszej stronie z brakami kolejna ma pelne 3 proby, potem audyt idzie dalej; widoczne klucze i brak migawki bez ponowien', async () => {
+  const still = isolatedRun([[KEY], [], [KEY], [KEY], [KEY]]);
+  await still.runner.login();
+  await still.runner.auditPage(still.config.pages[0]);
+  const r = await still.runner.auditPage({ ...still.config.pages[0], id: 'second' });
+  assert.equal(still.attempts(), 5);
+  assert.deepEqual(codesOf(r), ['iso:1', 'iso:2', 'iso:3']);
+  assert.match(r.warnings.find((w) => /attempt 3/.test(w.message)).message, /attempt 3: 1 key\(s\) stored by the login are still not visible; the page is used as it is/);
+  assert.equal(r.assertion, 'PASS');
+
+  const seen = isolatedRun([[]]);
+  await seen.runner.login();
+  const ok = await seen.runner.auditPage(seen.config.pages[0]);
+  assert.equal(seen.attempts(), 1);
+  assert.deepEqual(codesOf(ok), []);
+
+  const plain = fakeBrowser({ ops: { validate: (a) => a.selectors.map(() => true) }, shot: () => WHITE });
+  const config = makeEnv({ checks: ['console'] });
+  await createA11yRunner({ browser: plain.browser, imaging, config, configDir: CONFIG_DIR }).auditPage(config.pages[0]);
+  assert.ok(!plain.calls.some((c) => c[0] === 'evaluate' && c[1] === 'missing'), 'without a login there is nothing to check');
+});
+
+// The login page itself can be the cut-off one: its snapshot then holds a key no other page sees. The first page with missing keys
+// sees the same keys missing in two tabs: they leave the snapshot with one warning, and later pages are not opened again for them.
+test('adapter: te same klucze niewidoczne w dwoch kartach wypadaja z migawki z jednym ostrzezeniem, kolejne strony bez ponowien', async () => {
+  const { runner, config, fake, attempts } = isolatedRun([[KEY], [KEY]]);
+  await runner.login();
+  const first = await runner.auditPage(config.pages[0]);
+  assert.equal(attempts(), 2);
+  assert.equal(first.assertion, 'PASS');
+  assert.deepEqual(codesOf(first), ['snap:']);
+  assert.ok(!JSON.stringify(first.warnings).includes(KEY));
+  assert.equal(fake.state.closedPages, 2);
+  const next = await runner.auditPage({ ...config.pages[0], id: 'second' });
+  assert.equal(attempts(), 2, 'the emptied snapshot is not checked any more');
+  assert.deepEqual(codesOf(next), []);
+  assert.equal(fake.calls.filter((c) => c[0] === 'newPage').length, 4, 'login tab, two tabs of the first page, one of the second');
+});
+
+test('adapter: brak kluczy wykryty przed waitFor; element widoku zalogowanego w odcietej karcie nie konczy audytu bledem', async () => {
+  const { runner, config, fake, attempts } = isolatedRun([[KEY], []], { waitFor: '#signed-in' });
+  await runner.login();
+  const result = await runner.auditPage(config.pages[0]);
+  assert.equal(attempts(), 2);
+  assert.equal(result.assertion, 'PASS');
+  assert.deepEqual(codesOf(result), ['iso:1']);
+  const names = fake.calls.map((c) => (c[0] === 'evaluate' ? `op:${c[1]}` : c[0] === 'waitFor' ? `wait:${c[1]}` : c[0]));
+  // first tab: checked and abandoned without waiting; second tab: checked, then the wait
+  assert.deepEqual(names.slice(1, 9), ['newPage', 'goto', 'op:validate', 'op:missing', 'newPage', 'goto', 'op:validate', 'op:missing']);
+  assert.equal(names[9], 'wait:visible');
+  assert.equal(names.filter((n) => n === 'wait:visible').length, 1);
+});
+
+test('adapter: waitFor nieudany na stronie bez kluczy: blad strony mowi o kluczach logowania, bez nazwy klucza', async () => {
+  const { runner, config, fake } = isolatedRun([[KEY], [KEY]], { waitFor: '#signed-in' });
+  await runner.login();
+  const err = await runner.auditPage(config.pages[0]).catch((e) => e);
+  assert.ok(err instanceof A11yPageError, String(err));
+  assert.equal(err.message, 'page "home": waitFor element not visible in time (the page did not see some keys stored by the login)');
+  assert.equal(fake.state.closedPages, 2, 'every tab of the page is closed');
+  const plain = isolatedRun([[]], { waitFor: '#signed-in' });
+  await plain.runner.login();
+  assert.equal((await plain.runner.auditPage(plain.config.pages[0])).assertion, 'PASS');
 });
 
 // ---------- assembling the report from page results ----------

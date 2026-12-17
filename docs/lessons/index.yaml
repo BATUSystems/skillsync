@@ -1,5 +1,9 @@
 version: 1
 lessons:
+  - path: odciety-localstorage-strony-w-chrome-pod-obciazeniem.md
+    title: "Chrome pod obciążeniem daje czasem pojedynczej stronie localStorage odcięty od kontekstu: po logowaniu sprawdzaj, czy nowa strona widzi klucze"
+    tags: [skillsync, ui-verify, chrome, playwright, localstorage, login, flaky, tests]
+    paths: ['library/skills/ui-verify/scripts/lib/login-storage.mjs', 'library/skills/ui-verify/scripts/lib/a11y-page.mjs', 'library/skills/ui-verify/scripts/lib/playwright-adapter.mjs', 'tests/ui_verify/a11y-e2e.test.mjs']
   - path: klucz-listy-indeksu-wiedzy-czytany-po-cichu-jako-pusty.md
     title: "Klucz listy indeksu wiedzy: brakujący klucz nie może dawać cichej pustej listy (lessons: w indeksie lekcji, entries: w indeksie domeny)"
     tags: [skillsync, knowledge, lessons, domain, doctor, route, yaml]

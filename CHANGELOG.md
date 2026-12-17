@@ -61,6 +61,17 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Windows: four reads of the prototype engine retry a refused open** for the instant another thread replaces the file (`retry_transient`,
   as the other reads): `index.html`, the digest of `prototype.css`, the history in `prototype.json` and the prototype title. Before, the
   refusal raised an error, lost a digest or the history of compatible engine files, or showed the slug instead of the title.
+- **`ui-verify`: a page that does not see the login session is opened again in a new tab.** Under load Chrome sometimes gives a single
+  new page a `localStorage` cut off from the rest of the browser context: the page does not see what the login stored, so an application
+  that keeps its session there showed the signed-out view and the assertion failed (about 1 page in 100 with six parallel runs; this was
+  the unstable test "e2e logowanie ze strony file:"). After the login steps `a11y` and `capture` keep the names of the login page's
+  `localStorage` keys (never their values); a page of the same origin that does not see them is opened again in a new tab, at most three
+  times, each attempt with the warning `login-storage-isolated`, and after the third the page is used as it is. The login page itself
+  can be the cut-off one, and then it holds keys no other page sees: keys that the first page with missing keys does not see in two tabs
+  in a row leave the check for the rest of the run with one warning `login-storage-snapshot` (the same happens to a key the page removes
+  itself, such as on sign-out), so later pages are not opened again for them. `capture` now keeps the
+  login page open until the end of the run, like `a11y`, and its result has a `warnings` list (in `--json` and in the text report) when a
+  page needed it. Verdicts, exit codes and the manifest are unchanged.
 
 ## [2.9.1] - 2026-12-16
 

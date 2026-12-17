@@ -91,7 +91,7 @@ function fakePage(ctx, opts) {
       page._url = opts.finalUrl ? opts.finalUrl(url) : url;
       if (opts.onGoto) await opts.onGoto({ ctx, page, url });
     },
-    async evaluate() { return [0, 0]; },
+    async evaluate(fn, args) { return opts.evaluate ? opts.evaluate(args, page) : [0, 0]; },
     async screenshot() { page.shots++; return PNG_BYTES; },
     locator(selector) {
       const loc = {
@@ -112,7 +112,7 @@ function fakePage(ctx, opts) {
       };
       return loc;
     },
-    async close() {},
+    async close() { page.closed = true; },
   };
   return page;
 }
@@ -253,6 +253,76 @@ test('B1 login: kontrola - bez przekierowania wszystkie kroki sa wykonane', asyn
   const page = c.browser.contexts[0].pages[0];
   assert.equal(page.fills.length, 1);
   assert.equal(page.clicks.length, 1);
+});
+
+// A page whose localStorage is cut off from the context does not see the keys the login left: the shot is taken again in a new
+// tab, at most three times; every attempt that misses them is a warning in the result (never the key names or values).
+function isolatedCapture(missingSeq) {
+  const snapshot = { origin: 'http://localhost:3000', protocol: 'http:', keys: ['uv-token-key'] };
+  let attempt = 0;
+  const c = captureSetup({
+    pages: [PAGE()],
+    login: { url: 'http://localhost:3000/login', steps: [{ click: '#go' }] },
+    browserOpts: {
+      evaluate: (args) => {
+        if (args && args.op === 'snapshot') return snapshot;
+        if (args && args.op === 'missing') { assert.deepEqual(args.snapshot, snapshot); return missingSeq[attempt++]; }
+        return [0, 0];
+      },
+    },
+  });
+  return { c, attempts: () => attempt };
+}
+
+const KEY = 'uv-token-key';
+const captureCodes = (r) => (r.warnings || []).map((w) => `${w.code === 'login-storage-isolated' ? 'iso' : 'snap'}:${w.message.match(/attempt (\d)/)?.[1] ?? ''}`);
+
+test('capture login: karta logowania zostaje otwarta do konca biegu (zamkniecie od razu moze zgubic zapis aplikacji)', async () => {
+  const { c } = isolatedCapture([[]]);
+  await c.adapter.login({ login: c.v.config.login, env: {} });
+  assert.equal(c.browser.contexts[0].pages[0].closed, undefined);
+});
+
+test('capture: strona bez kluczy z logowania zrzucana ponownie w nowej karcie, ostrzezenie na probe bez kluczy', async () => {
+  const { c, attempts } = isolatedCapture([[KEY], []]);
+  await c.adapter.login({ login: c.v.config.login, env: {} });
+  const r = await c.adapter.capture({ page: c.page, width: 1280, mode: 'light' });
+  assert.equal(attempts(), 2);
+  const tabs = c.browser.contexts[0].pages.slice(1);
+  assert.deepEqual(tabs.map((t) => [t.closed, t.shots]), [[true, 0], [true, 1]], 'only the last tab is captured');
+  assert.deepEqual(r.warnings.map((w) => [w.code, w.level, w.message.match(/attempt (\d)/)[1]]), [['login-storage-isolated', 'warning', '1']]);
+  assert.ok(r.warnings.every((w) => w.message.startsWith(`page ${c.page.id}: `) && !w.message.includes(KEY)), JSON.stringify(r.warnings));
+});
+
+test('capture: po pierwszej stronie z brakami kolejna ma 3 proby, potem zrzut idzie dalej; widoczne klucze bez ponowien i bez ostrzezen', async () => {
+  const still = isolatedCapture([[KEY], [], [KEY], [KEY], [KEY]]);
+  await still.c.adapter.login({ login: still.c.v.config.login, env: {} });
+  await still.c.adapter.capture({ page: still.c.page, width: 1280, mode: 'light' });
+  const r = await still.c.adapter.capture({ page: { ...still.c.page, id: 'second' }, width: 1280, mode: 'light' });
+  assert.equal(still.attempts(), 5);
+  assert.deepEqual(captureCodes(r), ['iso:1', 'iso:2', 'iso:3']);
+  assert.match(r.warnings[2].message, /attempt 3: 1 key\(s\) stored by the login are still not visible; the page is used as it is/);
+  const seen = isolatedCapture([[]]);
+  await seen.c.adapter.login({ login: seen.c.v.config.login, env: {} });
+  const ok = await seen.c.adapter.capture({ page: seen.c.page, width: 1280, mode: 'light' });
+  assert.equal(seen.attempts(), 1);
+  assert.equal(ok.warnings, undefined);
+  const plain = captureSetup({ pages: [PAGE()] });
+  const none = await plain.adapter.capture({ page: plain.page, width: 1280, mode: 'light' });
+  assert.equal(none.warnings, undefined, 'without a login there is nothing to check');
+});
+
+test('capture: te same klucze niewidoczne w dwoch kartach wypadaja z migawki z jednym ostrzezeniem, kolejne strony bez ponowien', async () => {
+  const { c, attempts } = isolatedCapture([[KEY], [KEY]]);
+  await c.adapter.login({ login: c.v.config.login, env: {} });
+  const r = await c.adapter.capture({ page: c.page, width: 1280, mode: 'light' });
+  assert.deepEqual(captureCodes(r), ['snap:']);
+  assert.equal(r.warnings[0].code, 'login-storage-snapshot');
+  assert.ok(!r.warnings[0].message.includes(KEY));
+  assert.deepEqual(c.browser.contexts[0].pages.slice(1).map((t) => t.shots), [0, 1], 'the shot is taken in the second tab');
+  const next = await c.adapter.capture({ page: { ...c.page, id: 'second' }, width: 1280, mode: 'light' });
+  assert.equal(attempts(), 2, 'the emptied snapshot is not checked any more');
+  assert.equal(next.warnings, undefined);
 });
 
 test('B1 capture/measure: adres strony po nawigacji poza polityka (przekierowanie bez route) => PolicyError PRZED zrzutem', async () => {
