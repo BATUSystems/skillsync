@@ -63,6 +63,13 @@ the actual consumers and write the sections Contracts, Migration, Risks: in the 
 the substantive correctness is judged by the orchestrator/reviewer; with a spec `readiness` runs in act II, before “GO implement”. A `direct` plan
 with plan risk high or at the owner's request goes through the [review loop](review-loop.md) in the `plan` profile; other plans may get one round.
 
+## Opposite tests
+
+When the change reverses or narrows an existing behavior (also at risk `low` and without the `pre-implement` gate), the `explore`
+assignment covers the existing tests (shared ones outside the module too) and consumers that assert the opposite, as file:line; the
+result goes into the spec or the plan before “GO plan”, and the point tests of the step cover those files and the whole module of the
+changed function.
+
 ## Plan template and format rules
 
 `skillsync plan new <project> <slug> [--spec <file>]` creates `docs/plans/YYYY-MM-DD-<slug>.md` from this template in the language of the project (with `--spec`, with the headings of a plan next to a spec, as above).

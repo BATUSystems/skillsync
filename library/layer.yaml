@@ -17,4 +17,4 @@ budgets:            # size limits of skill and role files (docs/domain/library-b
     - {path: skills/skillsync/SKILL.md, bytes: 78848, reason: "ratchet, to be cut"}
     - {path: skills/test-env/references/db-snapshot.md, bytes: 47104, reason: "ratchet, to be cut"}
     - {path: skills/ui-verify/SKILL.md, bytes: 30720, reason: "ratchet, to be cut"}
-    - {path: skills/ui-verify/references/a11y.md, bytes: 60416, reason: "ratchet, to be cut"}
+    - {path: skills/ui-verify/references/a11y.md, bytes: 53248, reason: "ratchet, to be cut"}

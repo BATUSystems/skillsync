@@ -19,8 +19,7 @@ session: consents (below: "Consent and word buttons"), plan statuses in History 
 skillsync dashboard serve <project> [--page-port N | --port N | --read-port N --approve-port M] [--read-bind ADDR] [--approve-bind ADDR] [--host H] [--read-host NAME ...] [--approve-host NAME ...] [--local-only] [--allow-remote-approvals] [--allow-plain-login] [--trust-proxy --proxy-address ADDR] [--secure-cookies] [--public-url URL] [--prototype-url URL] [--prototype-port N | --single-origin] [--no-approvals] [--plan docs/plans/<file>.md] [--session-url https://…] [--layer id=path ...] [--standalone] [--all-tabs] [--detach] [--json]
 skillsync dashboard url [<project>] [--port N] [--host NAME] [--read | --lan] [--all-tabs] [--json]   # the address of a running server
 skillsync dashboard stop [<project>] [--port N] [--timeout S] [--force] [--dry-run] [--json]   # graceful stop
-skillsync dashboard show <project> [--json] [--plan docs/plans/<file>.md]   # one-off JSON snapshot (like /api/status, without the server fields)
-skillsync dashboard show <project> --html                                   # the same with the HTML fields of the page (result.html, …Html)
+skillsync dashboard show <project> [--json] [--html] [--plan docs/plans/<file>.md]   # a JSON dump (like /api/status, without the server fields); --html adds the …Html fields
 skillsync dashboard tests <project> <run-id> [--step ID] [--attempt N]      # every test of an attempt (like GET /api/tests)
 skillsync dashboard attach <directory> [--json]   # attaches a worktree: a tab on the page (the marker .skillsync/dashboard-attach)
 skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes the marker)
@@ -67,10 +66,9 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
 
 ### Owner identity (no password)
 
-- `skillsync identity pair` pairs the browser of this computer (once; in a terminal only); the Cockpit at `http://skillsync.localhost:<port>/` then gives a session with the roles `developer` and `approver` without a password in every project. `identity show` lists the pairings, `identity unpair` removes all of them. The first pairing needs a restart of `dashboard serve`.
+- `skillsync identity pair` pairs the browser of this computer (once; in a terminal only); the Cockpit at `http://skillsync.localhost:<port>/` then gives it the roles `developer` and `approver` without a password. First pairing, `show`, `unpair`, limits and risk: `docs/cli.md` and `docs/security.md` in the skillsync repository.
 - **The agent does not run `skillsync identity pair`, does not open the pairing address, does not read or change the `identity` store and does not use a paired browser for consents.** It is the consent of the user, like the password of an `approver` account.
-- After pairing `dashboard url` prints the `skillsync.localhost` address; give the user that one. Safari stays with the password. `--single-origin`, `--trust-proxy`, the read socket and access from the network give no identity; the start of the server and `doctor` say which mode is active.
-- Accepted risk: another server on this computer under that name can take the owner cookie (`docs/security.md` in the skillsync repository).
+- After pairing give the user the address from `dashboard url` (`skillsync.localhost`). Safari stays with the password.
 
 ## Worktree tabs and History
 
@@ -479,12 +477,8 @@ Generic run metrics (step times, numbers of reviews and tests from `checkpoints.
 cd <skillsync repo> && python3 -m unittest tests.test_skillsync_dashboard_server tests.test_skillsync_dashboard tests.test_skillsync_dashboard_renderer
 ```
 
-`test_skillsync_dashboard_renderer` checks the renderer statically (the rules above, with a negative control) and in Node ≥ 18
-(`SKILLSYNC_TEST_NODE` or `node` from PATH; otherwise skipped): it draws every `tests/fixtures/dashboard/*/expected*.json` on a
-DOM shadow that throws on injecting HTML and style. It does not check the appearance (CSS, layout): that is the job of a browser.
-
-The HTTP tests choose a free port from the range 5100–5199 (other than 5140) and close the server after the test. The fixtures in `tests/fixtures/`
-are anonymized copies of the formats.
+`test_skillsync_dashboard_renderer` checks the renderer statically and in Node ≥ 18 (`SKILLSYNC_TEST_NODE` or `node` from PATH;
+otherwise skipped) on the fixtures in `tests/fixtures/dashboard/`. It does not check the appearance (CSS, layout): that is the job of a browser.
 
 ## Limitations
 

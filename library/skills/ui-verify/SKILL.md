@@ -389,7 +389,7 @@ Katalogi cache dla każdego systemu opisuje dokumentacja konfiguracji maszyny.
   `near-identical` (PASS, zakres 0,02–0,05 %). Selftest `pixel-diff` sprawdza je, gdy zależności są w cache.
 - Ta dokumentacja nie podaje wyników przebiegów z przeglądarką. Dowód z Chrome to osobny krok.
 - Fikstury audytu `a11y`: `fixtures/a11y/` (konfiguracje `*.config.json`, strony HTML, `exceptions.json`,
-  `contrast/expected.json`). Opis i sposób uruchomienia: `references/a11y.md`.
+  `contrast/expected.json`). Opis i sposób uruchomienia: `references/a11y-fixtures.md`.
 
 ## Pliki pomocnicze
 

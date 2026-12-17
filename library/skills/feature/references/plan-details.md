@@ -63,6 +63,12 @@ rzeczywistych konsumentów i zapisz sekcje Kontrakty, Migracja, Ryzyka: w specu,
 poprawność merytoryczną ocenia orkiestrator/reviewer; przy specu `readiness` idzie w akcie II, przed „GO implement”. Plan `direct`
 przy ryzyku planu high albo na prośbę właściciela przechodzi [pętlę przeglądu](review-loop.md) w profilu `plan`; pozostałe plany mogą dostać jedną rundę.
 
+## Testy przeciwne
+
+Gdy zmiana odwraca albo zawęża zastane zachowanie (także przy ryzyku `low` i bez bramki `pre-implement`), zlecenie `explore` obejmuje
+zastane testy (także wspólne, spoza modułu) i konsumentów, które twierdzą coś przeciwnego, jako plik:linia; wynik trafia do speca
+albo planu przed „GO plan”, a testy punktowe kroku obejmują te pliki i cały moduł zmienianej funkcji.
+
 ## Wzór planu i reguły formatu
 
 `skillsync plan new <projekt> <slug> [--spec <plik>]` zakłada `docs/plans/RRRR-MM-DD-<slug>.md` z tego wzoru w języku projektu (przy `--spec` z nagłówkami planu przy specu, jak wyżej).
