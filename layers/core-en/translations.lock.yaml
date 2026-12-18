@@ -11,7 +11,7 @@ files:
   instructions/BATUSystems-Skippster.md: 369ba104c153693438fe92cf648ff46f74f5190ed00d77e6142a28f5ba339c01
   instructions/_base.md: cfe696be59d1254df1a36b767991e55c9d7b1b00354e297ecd2ab9a6633ebfdf
   skills/agent-runtime-pitfalls/SKILL.md: 724cf1d94312f707a28f8acdd292790ef00eed72933b7851cca4ecc103c74a9f
-  skills/bugfix/SKILL.md: 36754f16cb784783131771cb0d901e4313a381aafc6037ed1788e7d0a968a88c
+  skills/bugfix/SKILL.md: 917e9add972aed86eeabc9dd8ce4a37798a8d50d93feef5405c70576e356e26d
   skills/bugfix/references/oracles.md: 80b9efdd4e89a131046ded4b7fc6c0437c29f564b79b42ab51993a036d24625a
   skills/codereview/SKILL.md: 2909b91502678292e126bdcd687941e3b1571fd649168056add06b29bef1d405
   skills/codereview/references/checklist.md: cf78ca5387037d2f36a6b0ce7ec58c04b732ab9dbf5fd1bc18eaae04b5e47d37
@@ -49,7 +49,7 @@ files:
   skills/feature/references/plan-large.md: 63d41dd61970f78c3eb703ed3a0a54ec04597dc72c2811f77a59d9795c698fc9
   skills/feature/references/pr-after-approval.md: 94836ba953533cba0932f183e8db859ea39e8ca92df8aa721e7854177cf4ab1c
   skills/feature/references/prepush-matrix.md: bdbc4821f1f1ddb8a5ef8e0a5bf0320af53f375a81c31d1c739fe7a537b8b9ea
-  skills/feature/references/reports.md: 2d55b5a518f37e67bf2beb324ba27ac6499cadb2a194880ef5b82d3d255943e8
+  skills/feature/references/reports.md: f0046b4c51b8ac9da48bf1b1f3c71a37c39128f51cd473f4b80ea02c9d15d3a2
   skills/feature/references/resources.md: 06fa84e69cb308bf9aae07f4070232aa67645ee9a159b1f1f73f0d86c8d0929a
   skills/feature/references/retro-quality.md: 8f694aa9d92ea9c5650183554235367e4050443c6d446317b209b6d160983a9d
   skills/feature/references/review-loop.md: 4c25505b9003051c056e08b3851ee2fce3bdf56c9630aa0f34fa6601b12efae1
