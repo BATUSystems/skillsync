@@ -5,7 +5,7 @@ Czytaj przy pisaniu zlecenia podumysłowi i przy odbiorze raportu.
 ## Ścieżka
 
 Pełny raport: `.skillsync/runs/<run-id>/<krok>-<rola>.md` (`.skillsync/` jest ignorowany przez git).
-`<run-id>` to slug planu/zadania, `<krok>` numer kroku planu. Ścieżkę podaje zlecenie.
+`<run-id>` to slug planu/zadania, `<krok>` numer kroku planu. Ścieżkę podaje zlecenie jako bezwzględną: podumysł zapisuje względem własnego cwd, więc względna wyląduje poza worktree (`agent-runtime-pitfalls`).
 
 ## Skrót do orkiestratora (≤ 15 linii)
 
