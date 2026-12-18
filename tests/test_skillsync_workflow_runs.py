@@ -540,11 +540,12 @@ class PlanClosureStamp(WorkflowFixture):
         self.assertEqual(len(head), 40)
         return head
 
-    def assert_skipped(self, report, path=None, gate=False):
-        """`gate`: no readable plan names the run, so the gate of the test steps says so as well."""
+    def assert_skipped(self, report, path=None, gate=False, ambiguous=False):
+        """`gate`: no readable plan names the run, so the gate of the test steps says so as well; `ambiguous`: two plans name the run, so the gate warns about that."""
         self.assertEqual(report['status'], 'PASS')
         found = report.get('warnings', [])
-        self.assertEqual(sorted(item.split(':', 1)[0] for item in found), ['plan-closure'] + (['tests-gate-not-applied'] if gate else []), found)
+        expected = ['plan-closure'] + (['tests-gate-not-applied'] if gate else []) + (['tests-gate-ambiguous'] if ambiguous else [])
+        self.assertEqual(sorted(item.split(':', 1)[0] for item in found), sorted(expected), found)
         self.assertEqual(report['planClosure'], {'path': path, 'action': 'none'})
         self.assertIs(self.records()[-1]['final'], True, 'rekord final ma być zapisany mimo problemu z planem')
 
@@ -771,9 +772,10 @@ class PlanClosureStamp(WorkflowFixture):
         first = self.put(self.text())
         second = self.put(self.text(), 'docs/plans/2026-11-26-second.md')
         report, _ = self.final()
-        self.assert_skipped(report)
+        self.assert_skipped(report, ambiguous=True)
+        closure = next(item for item in report['warnings'] if item.startswith('plan-closure:'))
         for name in (self.PLAN, 'docs/plans/2026-11-26-second.md'):
-            self.assertIn(name, report['warnings'][0])
+            self.assertIn(name, closure)
         self.assertEqual((first.read_bytes(), second.read_bytes()), (self.text().encode('utf-8'),) * 2)
 
     def test_a_run_line_only_in_the_body_does_not_bind_the_plan(self):

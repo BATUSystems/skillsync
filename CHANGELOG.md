@@ -73,6 +73,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `checkpoint --final` saved the plan alone ("plan has no valid Spec: line"). Two `Spec:` lines in the header are still refused. Side
   effect: a plan whose only `Spec:` line is below the header (against the plan format, which puts it in the header) no longer binds a spec;
   move the line into the header.
+- **`checkpoint --plan` and the gate of the `[T]` steps for a plan outside the project and for two plans of one run.** `--plan PATH` (with `--replace-plan` to change it) registers, in the local run record, the plan of the run that lies outside the project (a file `.../docs/plans/*.md` whose `Przebieg:` line is the run, up to 512 KiB, not a link); the gate of the test steps, `doctor` and `--final` read it like a plan from `docs/plans` (findings labelled `external:<file>`, `plan-closure:` says the plan lies outside the project). The core only reads that plan. When a run is named by more than one plan, the gate now sums their `[T]` steps and warns `tests-gate-ambiguous`; before, only the first plan in alphabetical order counted and the gate stayed silent. A run with a single plan in `docs/plans` and no `--plan` behaves as before. No new exit codes.
 
 ### Fixed
 

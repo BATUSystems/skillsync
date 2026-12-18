@@ -9,6 +9,7 @@ for plans whose test steps are done without any passing attempt.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -18,7 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import doc_open
+from .. import doc_open, oserrors
 from ..plan_phases import parse_test_steps
 from ..protocol_tokens import RUN_LINE
 from . import test_events as events
@@ -129,13 +130,18 @@ def plan_text(root, path):
             data = doc.read(MAX_PLAN_BYTES + 1)
             if len(data) > MAX_PLAN_BYTES:   # it grew after the stat
                 return None
-            return data.decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
+            return _decoded(data)
     except OSError:
         return None
 
 
+def _decoded(data):
+    return data.decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
+
+
 def plan_for_run(root, run_id):
-    """`(relative path, text)` of the plan whose `Przebieg:` line names the run, else None."""
+    """`(relative path, text)` of the plan in `docs/plans` whose `Przebieg:` line names the run, else None (the first one; the readers other than the gate
+    of the test steps use it, so it does not know a plan registered outside the project: see `plans_for_run`)."""
     directory = Path(root) / 'docs' / 'plans'
     if directory.is_symlink() or not directory.is_dir():
         return None
@@ -148,16 +154,102 @@ def plan_for_run(root, run_id):
     return None
 
 
-def unapplied_reason(root, run_id):
+def validate_plan_file(value, run_id):
+    """`(absolute path, text)` of a plan registered with `checkpoint --plan`, or ValueError naming the violated condition. Reading a file outside the
+    project is a boundary of trust: a regular file (no link in the last three elements), `.md`, in a directory `docs/plans`, at most `MAX_PLAN_BYTES`,
+    whose `Przebieg:` line is the run. The core only reads it."""
+    path = Path(os.path.abspath(os.fspath(value)))
+    if path.suffix != '.md':
+        raise ValueError(f'--plan: {path.name} is not a .md file')
+    if path.parent.name != 'plans' or path.parent.parent.name != 'docs':
+        raise ValueError(f'--plan: {path.name} must lie in a docs/plans directory')
+    if any(part.is_symlink() for part in (path, path.parent, path.parent.parent)):
+        raise ValueError(f'--plan: {path.name} goes through a symbolic link')
+    too_large = f'--plan: {path.name} is larger than {MAX_PLAN_BYTES} bytes'
+    try:   # the file that was opened is the one that is read: no link below the parent of `docs`, no gap after a check (`doc_open`)
+        with doc_open.open_doc(path.parent.parent.parent, path) as doc:
+            if doc.info.st_size > MAX_PLAN_BYTES:
+                raise ValueError(too_large)
+            data = doc.read(MAX_PLAN_BYTES + 1)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.EINVAL):
+            raise ValueError(f'--plan: {path.name} is not a regular file (or does not exist)') from None
+        raise ValueError(f'--plan: {path.name} cannot be read: {oserrors.describe(error)}') from None
+    if len(data) > MAX_PLAN_BYTES:   # it grew after the stat
+        raise ValueError(too_large)
+    text = _decoded(data)
+    if run_of_plan(text) != run_id:
+        raise ValueError(f'--plan: {path.name} does not name run {run_id} in its run line')
+    return path, text
+
+
+def registered_plan(root, run_id, record=None):
+    """The path (a string) registered for the run with `checkpoint --plan`, or None. `record` is the run record when the caller already holds it."""
+    plan = (record if record is not None else _run_record(root, run_id)).get('plan')
+    path = plan.get('path') if isinstance(plan, dict) else None
+    return path if isinstance(path, str) and path else None
+
+
+def external_plan_of_run(root, run_id, record=None):
+    """`(absolute path, text)` of the plan registered outside the project that is still readable and still names the run, else None."""
+    registered = registered_plan(root, run_id, record)
+    if registered is None:
+        return None
+    try:
+        return validate_plan_file(registered, run_id)
+    except ValueError:
+        return None
+
+
+def plans_for_run(root, run_id, record=None):
+    """`[(name, text)]` of every readable plan that names the run: those of `docs/plans` (sorted) and the one registered outside the project."""
+    found = []
+    directory = Path(root) / 'docs' / 'plans'
+    if not directory.is_symlink() and directory.is_dir():
+        for path in sorted(directory.glob('*.md')):
+            text = plan_text(root, path)
+            if text is None:
+                continue
+            if run_of_plan(text) == run_id:
+                found.append((path.name, text, path))
+    external = external_plan_of_run(root, run_id, record)
+    if external is not None:
+        path, text = external
+        if not any(_same_file(path, other) for _name, _text, other in found):
+            found.append((f'external:{path.name}', text, path))
+    return [(name, text) for name, text, _path in found]
+
+
+def _same_file(first, second):
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def unapplied_reason(root, run_id, record=None):
     """Why the gate of the test steps does nothing for this run (no readable plan names it), or None. A warning, never a refusal."""
-    if plan_for_run(root, run_id):
+    registered = registered_plan(root, run_id, record)
+    if registered is not None and external_plan_of_run(root, run_id, record) is None:   # also when a plan of docs/plans still names the run: the registered one is not checked
+        return (f'tests-gate-not-applied: the plan registered for run {run_id} ({Path(registered).name}) is not readable or no longer names it')
+    if plans_for_run(root, run_id, record):
         return None
     return f'tests-gate-not-applied: no readable plan in docs/plans names run {run_id}, so [T] steps are not checked'
 
 
-def test_steps_of_run(root, run_id):
-    found = plan_for_run(root, run_id)
-    return parse_test_steps(found[1]) if found else []
+def ambiguity_reason(root, run_id, record=None):
+    """The warning of a run named by more than one plan (the test steps of all of them are checked), or None."""
+    names = [name for name, _text in plans_for_run(root, run_id, record)]
+    if len(names) < 2:
+        return None
+    return f'tests-gate-ambiguous: more than one plan names run {run_id} ({", ".join(names)}); the test steps of all of them are checked'
+
+
+def test_steps_of_run(root, run_id, record=None):
+    steps = []
+    for _name, text in plans_for_run(root, run_id, record):
+        steps += [step for step in parse_test_steps(text) if step not in steps]
+    return steps
 
 
 def passing_attempts(root, run_id, step):
@@ -275,7 +367,8 @@ def _run_record(root, run_id):
         path = Path(root) / '.skillsync' / 'runs' / f'{run_id}.json'
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 4 * 1024 * 1024:
             return {}
-        return json.loads(path.read_text(encoding='utf-8'))
+        record = json.loads(path.read_text(encoding='utf-8'))
+        return record if isinstance(record, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -310,47 +403,89 @@ def run_of_plan(text):
         return None
 
 
-def plan_findings(root, only_run=None):
-    """`[(plan path, reason)]`: a test step (`[T]`) checked without a proof (`tests-not-run`), closed with a waiver (`tests-waived`), and a step that ran
-    tests through skillsync without the `[T]` marker (`tests-step-not-marked`)."""
+def _registered_runs(root, only_run=None, record=None):
+    """`[run id]` of the runs with a plan registered outside the project (`only_run`: just that one; `record` is its record when held by the caller)."""
+    if only_run is not None:
+        return [only_run] if registered_plan(root, only_run, record) else []
+    directory = Path(root) / '.skillsync' / 'runs'
+    try:
+        names = sorted(p.stem for p in directory.glob('*.json') if p.is_file() and not p.is_symlink()) if directory.is_dir() and not directory.is_symlink() else []
+    except OSError:
+        return []
+    out = []
+    for name in names:
+        try:
+            events._safe_name(name, 'run')
+        except ValueError:
+            continue
+        if registered_plan(root, name):
+            out.append(name)
+    return out
+
+
+def plan_findings(root, only_run=None, record=None):
+    """`[(plan label, reason)]`: a test step (`[T]`) checked without a proof (`tests-not-run`), closed with a waiver (`tests-waived`), and a step that ran
+    tests through skillsync without the `[T]` marker (`tests-step-not-marked`). The plans of `docs/plans` and the ones registered outside the project
+    (`checkpoint --plan`; label `external:<file>`) are read."""
     found = []
+    sources = []   # (label, text, run id)
     directory = Path(root) / 'docs' / 'plans'
-    if directory.is_symlink() or not directory.is_dir():
-        return found
-    for path in sorted(directory.glob('*.md')):
-        text = plan_text(root, path)
-        if text is None:
-            continue
-        run = run_of_plan(text)
-        if not run or (only_run is not None and run != only_run):
-            continue
-        label = f'docs/plans/{path.name}'
-        steps = parse_test_steps(text)
-        done = set(_CHECKED.findall(text)) | passed_steps(root, run)   # a checked row of the checklist OR a PASS checkpoint (the only mark of a table plan)
-        waived = waived_steps(root, run)
+    seen = []
+    if not directory.is_symlink() and directory.is_dir():
+        for path in sorted(directory.glob('*.md')):
+            text = plan_text(root, path)
+            if text is None:
+                continue
+            run = run_of_plan(text)
+            if not run or (only_run is not None and run != only_run):
+                continue
+            seen.append(path)
+            sources.append((f'docs/plans/{path.name}', text, run))
+    for run in _registered_runs(root, only_run, record):
+        external = external_plan_of_run(root, run, record if run == only_run else None)
+        if external is not None and not any(_same_file(external[0], other) for other in seen):
+            sources.append((f'external:{external[0].name}', external[1], run))
+    by_run = {}
+    for label, text, run in sources:
+        by_run.setdefault(run, []).append((label, text))
+    for run, plans in by_run.items():   # the waivers and the test runs belong to the run, not to one of its plans: said once, against the union of the steps
+        marked = set()
+        for _label, text in plans:
+            marked |= set(parse_test_steps(text))
+        for index, (label, text) in enumerate(plans):
+            found += _findings_of_plan(root, label, text, run, marked, first=index == 0)
+    return found
+
+
+def _findings_of_plan(root, label, text, run, marked, first=True):
+    found = []
+    steps = parse_test_steps(text)
+    done = set(_CHECKED.findall(text)) | passed_steps(root, run)   # a checked row of the checklist OR a PASS checkpoint (the only mark of a table plan)
+    waived = waived_steps(root, run)
+    if first:
         for step, reason in waived.items():
             found.append((label, f'step {step} was closed WITHOUT tests (tests-waived): {reason}'))
-        for step in steps:
-            if step in waived:
-                continue
-            if step not in done:
-                continue
-            try:
-                ok = any(_proof_problem(state, run, step) is None for _, state in passing_attempts(root, run, step))
-            except (OSError, ValueError):
-                ok = False
-            if not ok:
-                found.append((label, f'test step {step} ([T]) is checked but run `{run}` has no passing `skillsync test-run` '
-                                     f'of it (tests-not-run); run the tests with `skillsync test-run <project> --run {run} --step {step} -- <command>`'))
-        base = Path(root) / '.skillsync' / 'runs' / run / events.EVENTS_DIR
+    for step in steps:
+        if step in waived:
+            continue
+        if step not in done:
+            continue
         try:
-            ran = sorted(p.name for p in base.iterdir() if p.is_dir() and not p.is_symlink() and p.name != events.NO_STEP) if base.is_dir() and not base.is_symlink() else []
-        except OSError:
-            ran = []
-        for step in ran:
-            if step not in steps:
-                found.append((label, f'step {step} ran tests through `skillsync test-run` but is not marked `[T]` in the plan (tests-step-not-marked): '
-                                     'mark it so that the gate covers it'))
+            ok = any(_proof_problem(state, run, step) is None for _, state in passing_attempts(root, run, step))
+        except (OSError, ValueError):
+            ok = False
+        if not ok:
+            found.append((label, f'test step {step} ([T]) is checked but run `{run}` has no passing `skillsync test-run` '
+                                 f'of it (tests-not-run); run the tests with `skillsync test-run <project> --run {run} --step {step} -- <command>`'))
+    base = Path(root) / '.skillsync' / 'runs' / run / events.EVENTS_DIR
+    try:
+        ran = sorted(p.name for p in base.iterdir() if p.is_dir() and not p.is_symlink() and p.name != events.NO_STEP) if base.is_dir() and not base.is_symlink() else []
+    except OSError:
+        ran = []
+    for step in ran:
+        if step not in marked and first:
+            found.append((label, f'step {step} ran tests through `skillsync test-run` but is not marked `[T]` in the plan (tests-step-not-marked): '
+                                 'mark it so that the gate covers it'))
     return found
 
 
