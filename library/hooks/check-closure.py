@@ -19,7 +19,13 @@ liniami o nieaktualnosci planu. Raz na (sesje, odcisk) w osobnej przestrzeni zna
 
 Do tego samego JSON trafiaja stany dziennika przebiegu (`checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent`; w `plan-fresh`
 `blocking: false`): jedna linia na znalezisko, raz na (sesje, kod, plan), bez tresci linii dziennika (co najwyzej ich liczba). Czekanie na
-czlowieka wycisza je juz `plan-fresh`; hak Stop ich nie czyta, wiec nigdy nie blokuja."""
+czlowieka wycisza je juz `plan-fresh`; hak Stop ich nie czyta, wiec nigdy nie blokuja.
+
+Przypomnienie o postepie (argument `--progress`, sesja bez podagentow): `PostToolUse` z matcherem `Bash` i filtrem `if: Bash(git commit *)` oraz
+`UserPromptSubmit` (timeout 5 s, termin NUDGE_BUDGET). Mowi tylko o stanach dziennika (`checkpoints-*`), raz na (sesje, kod, plan) w oknie 35 minut
+(`PROGRESS_WINDOW`), w osobnej przestrzeni znacznikow (`progress-`), nigdy exit 2. Polecenie, ktore nie jest `git commit`, konczy hak przed `git`
+i `plan-fresh` (filtr `if` dziala po stronie hosta i moze zawiesc).
+Opcja `hooks.progress_nudge: strict` dodaje wpis `Stop --progress`: jedna blokada `{"decision": "block", "reason": ...}` (exit 0) na (sesje, kod, plan)."""
 import datetime
 import hashlib
 import json
@@ -431,12 +437,37 @@ CHECKPOINT_HINTS = {
 }
 
 
-def nudge_checkpoint_lines(data, owner):
+PROGRESS_WINDOW = 35 * 60   # jak `dashboard.SILENCE_MIN`
+
+
+def unseen_in_window(session_id, pending, window=PROGRESS_WINDOW):
+    """Jak `unseen`, ale znacznik wygasa po `window` sekundach (mtime pliku): pozycja wraca po oknie, dalej raz na okno."""
+    directory = os.path.join(tempfile.gettempdir(), 'skillsync-closure-' + str(getattr(os, 'getuid', lambda: 'user')()))
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fresh = []
+    for item in pending:
+        key = hashlib.sha256('\0'.join((session_id, *item)).encode('utf-8', 'replace')).hexdigest()
+        path = os.path.join(directory, key)
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        except FileExistsError:
+            try:
+                age = time.time() - os.stat(path).st_mtime
+                if 0 <= age < window:   # an mtime in the future (clock change) does not silence the reminder
+                    continue
+                os.utime(path)
+            except OSError:
+                pass   # the marker vanished (a temp cleaner): the reminder is due
+        fresh.append(item)
+    return fresh
+
+
+def nudge_checkpoint_lines(data, owner, space='nudge-', once=unseen):
     """Linie o stanie dziennika przebiegu (nieblokujace): raz na (sesje, kod, plan); z danych tylko kod, plan i liczba linii."""
     lines = []
     for item in data['findings']:
         code, plan, count = item.get('code'), str(item.get('plan', '')), item.get('count')
-        if len(lines) >= 8 or not isinstance(code, str) or code not in CHECKPOINT_HINTS or not unseen(owner, [('nudge-checkpoints', code, plan)]):
+        if len(lines) >= 8 or not isinstance(code, str) or code not in CHECKPOINT_HINTS or not once(owner, [(space + 'checkpoints', code, plan)]):
             continue
         counted = f' [{count} unread line(s)]' if isinstance(count, int) and not isinstance(count, bool) else ''
         lines.append(f'run log: {code} ({clean_text(plan, 80)}){counted}: {CHECKPOINT_HINTS[code]}')
@@ -483,6 +514,47 @@ def nudge(payload, top, owner):
     return 0
 
 
+_VALUE = r'''(?:[^\s"']|"[^"]*"|'[^']*')+'''
+_GIT_COMMIT = re.compile(r'(?:^|[;&|(\n`"\'{]|\b(?:then|do|else|exec|env|time|sudo|command|nohup)\b|\b\w+=\S*)[ \t]*git'
+                         r'(?:[ \t]+(?:-[cC][ \t]+' + _VALUE + r'|--(?:git-dir|work-tree|namespace|exec-path)(?:=\S+|[ \t]+' + _VALUE + r')'
+                         r'|--[\w-]+(?:=\S+)?|-[pP]))*[ \t]+commit(?:\s|$|[;&|)"\'`])')
+
+
+def is_commit_command(payload):
+    tool_input = payload.get('tool_input')
+    command = tool_input.get('command') if isinstance(tool_input, dict) else None
+    return isinstance(command, str) and _GIT_COMMIT.search(command) is not None
+
+
+def progress(payload, top, owner):
+    """`--progress`: przypomnienie o dzienniku przebiegu po `git commit` (PostToolUse) i na starcie tury (UserPromptSubmit); cisza w podagencie,
+    bez planu, bez `--cli`, po terminie i przy bledzie; nigdy blokada."""
+    if payload.get('agent_id'):
+        return 0
+    data = plan_fresh(top, owner)
+    if data is None:
+        return 0
+    lines = nudge_checkpoint_lines(data, owner, 'progress-', unseen_in_window)
+    if lines:
+        sys.stdout.write(json.dumps({'hookSpecificOutput': {'hookEventName': payload.get('hook_event_name'),
+                                                            'additionalContext': 'skillsync plan-fresh:\n' + '\n'.join(lines)}}) + '\n')
+    return 0
+
+
+def strict_stop(payload, top, owner):
+    """`--progress` na `Stop` (opcja `hooks.progress_nudge: strict`): jedna blokada `decision: block` z powodem na (sesje, kod, plan); ponowne `Stop`
+    po blokadzie (`stop_hook_active`) przechodzi. Kod wyjscia zawsze 0."""
+    if payload.get('stop_hook_active') or payload.get('agent_id'):
+        return 0
+    data = plan_fresh(top, owner)
+    if data is None:
+        return 0
+    lines = nudge_checkpoint_lines(data, owner, 'strict-', unseen)
+    if lines:
+        sys.stdout.write(json.dumps({'decision': 'block', 'reason': 'skillsync plan-fresh:\n' + '\n'.join(lines)}) + '\n')
+    return 0
+
+
 def main():
     global TOTAL_BUDGET
     try:
@@ -490,6 +562,15 @@ def main():
         if not isinstance(payload, dict):
             return 0
         post = payload.get('hook_event_name') == 'PostToolUse'
+        if '--progress' in sys.argv[1:]:
+            event = payload.get('hook_event_name')
+            if event not in ('PostToolUse', 'UserPromptSubmit', 'Stop') or (post and not is_commit_command(payload)):
+                return 0   # przed `git` i `plan-fresh`
+            TOTAL_BUDGET = NUDGE_BUDGET
+            top = git(payload.get('cwd') or '.', 'rev-parse', '--show-toplevel').strip()
+            session_id = payload.get('session_id')
+            owner = session_id if isinstance(session_id, str) and session_id else 'repo:' + top
+            return (strict_stop if event == 'Stop' else progress)(payload, top, owner)
         if post:
             TOTAL_BUDGET = NUDGE_BUDGET
         if payload.get('stop_hook_active') and not post:

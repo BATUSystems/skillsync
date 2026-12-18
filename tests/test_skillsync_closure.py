@@ -738,7 +738,7 @@ class ClosureLink(WorkflowFixture):
 
     def test_disable_removes_entry_then_script(self):
         self.link()
-        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False}
+        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False, 'progress_nudge': False}
         self.save()
         self.link()
         self.assertEqual(self.closure_commands(self.local()), [])
@@ -746,7 +746,7 @@ class ClosureLink(WorkflowFixture):
 
     def test_disable_keeps_the_script_when_the_entry_cannot_be_removed(self):
         self.link()
-        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False}
+        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False, 'progress_nudge': False}
         self.save()
         path = self.root / self.LOCAL
         os.chmod(path, 0o444)
@@ -888,7 +888,7 @@ class ClosureLink(WorkflowFixture):
 
     def test_disabling_the_hook_removes_the_entry_with_the_cli(self):
         self.link()
-        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False}
+        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False, 'progress_nudge': False}
         self.save()
         self.link()
         self.assertEqual(self.closure_commands(self.local()) if (self.root / self.LOCAL).exists() else [], [])
@@ -899,7 +899,7 @@ class ClosureLink(WorkflowFixture):
         found = []
         for group in ((data or self.local()).get('hooks') or {}).get('PostToolUse', []):
             for hook in group.get('hooks', []):
-                if 'check-closure.py' in json.dumps(hook):
+                if 'check-closure.py' in json.dumps(hook) and '--progress' not in json.dumps(hook):   # the progress reminder has its own helper
                     found.append((group.get('matcher'), hook))
         return found
 
@@ -930,7 +930,7 @@ class ClosureLink(WorkflowFixture):
         self.link()
         self.assertIn(foreign, self.local()['hooks']['PostToolUse'])
         self.assertEqual(len(self.post_hooks()), 1)
-        self.manifest['hooks'] = {'plan_nudge': False}
+        self.manifest['hooks'] = {'plan_nudge': False, 'progress_nudge': False}
         self.save()
         self.link()
         self.assertEqual(self.local()['hooks']['PostToolUse'], [foreign])
@@ -953,7 +953,7 @@ class ClosureLink(WorkflowFixture):
         self.assertEqual(self.stop_hooks(), [])
         self.assertEqual(len(self.post_hooks()), 1)
         self.assertTrue((self.root / self.HOOK_PATH).is_file())
-        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False}
+        self.manifest['hooks'] = {'stop_closure': False, 'plan_nudge': False, 'progress_nudge': False}
         self.save()
         self.link()
         self.assertFalse((self.root / self.HOOK_PATH).exists())

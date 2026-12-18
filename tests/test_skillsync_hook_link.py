@@ -48,7 +48,7 @@ NEW_SCRIPTS = ('session-context.py', 'guard-generated.py', 'check-subagent-repor
 OUR_SCRIPTS = ('check-closure.py', 'guard-commands.py', 'guard-tests.py') + NEW_SCRIPTS
 GENERATED_MATCHER = 'Write|Edit|NotebookEdit'
 SESSION_MATCHER = 'startup|resume|clear|compact'
-EVENT_ORDER = ['Stop', 'PostToolUse', 'PreToolUse', 'SessionStart', 'SubagentStop']
+EVENT_ORDER = ['Stop', 'PostToolUse', 'UserPromptSubmit', 'PreToolUse', 'SessionStart', 'SubagentStop']   # UserPromptSubmit: the progress reminder
 FEATURE_DEFAULTS = {'session_context': True, 'guard_generated': 'warn', 'subagent_report': 'warn', 'subagent_commit': 'deny'}
 ALL_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off',
            'guard_secrets': 'off'}
@@ -312,7 +312,7 @@ class DefaultsFeature(HookLinkBase):
     def test_dispatch_skill_alone_gets_the_flow_defaults(self):
         project = self.project(skills=('dispatch',))
         self.link(project)
-        self.assertEqual(self.events(project), EVENT_ORDER[2:], 'dispatch has no closure: PreToolUse, SessionStart, SubagentStop')
+        self.assertEqual(self.events(project), EVENT_ORDER[3:], 'dispatch has no closure and no progress reminder: PreToolUse, SessionStart, SubagentStop')
         _, args = parse_command(self.guard_command(project))
         self.assertEqual(args[args.index('--subagent-commit') + 1], 'deny')
 
@@ -323,7 +323,7 @@ class DefaultsFeature(HookLinkBase):
         self.assertIn(cases.FOREIGN_PRE, data['hooks']['PreToolUse'])
         self.assertEqual(data['hooks']['Notification'], cases.FOREIGN_SETTINGS['hooks']['Notification'])
         self.assertEqual(list(data['hooks'])[:3], ['Stop', 'PreToolUse', 'Notification'], 'existing events keep their place')
-        self.assertEqual(list(data['hooks'])[3:], ['PostToolUse', 'SessionStart', 'SubagentStop'])
+        self.assertEqual(list(data['hooks'])[3:], ['PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SubagentStop'])
         self.assertEqual(without_block(data, cases.FOREIGN_SETTINGS['permissions']['deny'])['permissions'], cases.FOREIGN_SETTINGS['permissions'])
 
 
@@ -676,7 +676,7 @@ class BackupPolicy(HookLinkBase):
         self.set_hooks(project, **FEATURE_DEFAULTS)
         self.link(project)
         self.assertEqual([event for event in self.events(project) if event != 'Notification'],
-                         ['Stop', 'PreToolUse', 'PostToolUse', 'SessionStart', 'SubagentStop'], 'the foreign PreToolUse keeps its place, ours come after it')
+                         ['Stop', 'PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SubagentStop'], 'the foreign PreToolUse keeps its place, ours come after it')
         self.assertEqual(self.state(project)['backup'], original, 'earliest: the state before the first write stays')
 
     def test_the_backup_of_a_file_that_did_not_exist_is_as_the_golden_tree(self):
