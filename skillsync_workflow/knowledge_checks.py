@@ -361,8 +361,14 @@ def _numbered_id(text):
     return bool(_ENTRY_ID.fullmatch(word)) and any(char.isdigit() for char in word)
 
 
+def _entry_id(text):
+    """The identifier of an entry as `_numbered_id` reads it (the first word without formatting), any letter case."""
+    words = _plain_markdown(text).split()
+    return words[0].strip('[]().,:;').casefold() if words else ''
+
+
 def _table(lines, start):
-    """`(rows, end)` of the table whose header is at `start`, `rows` as `(line number, status)`; None when there is no table.
+    """`(rows, end)` of the table whose header is at `start`, `rows` as `(line number, status, identifier)`; None when there is no table.
     Rows count only with a status column that is not the first one and an identifier in the first column."""
     header = _cells(lines[start])
     delimiter = _cells(lines[start + 1]) if header and start + 1 < len(lines) else None
@@ -376,7 +382,7 @@ def _table(lines, start):
         if cells is None:
             break
         if column and column < len(cells) and _numbered_id(cells[0]):
-            rows.append((end + 1, cells[column]))
+            rows.append((end + 1, cells[column], _entry_id(cells[0])))
         end += 1
     return rows, end
 
@@ -412,15 +418,17 @@ def _list_status(line):
 
 
 def _journal_statuses(lines):
-    """`(line number, status text)` of every entry in the four formats: a `##`/`###` heading with an identifier or an
-    `<a id>` anchor followed by a `Status:` line, a table row, a list line."""
+    """`(line number, status text, identifier, form)` of every entry in the four formats: a `##`/`###` heading with an identifier
+    or an `<a id>` anchor followed by a `Status:` line (form `section`), a table row (`table`), a list line (`list`). The identifier
+    is the numbered word of a heading, else the anchor id; casefolded."""
     found, number = [], 0
     waiting = anchored = False   # an entry without its `Status:` line yet; nothing but blank lines since its anchor
+    identifier = ''
     while number < len(lines):
         line = lines[number]
         table = _table(lines, number)
         if table:
-            found.extend(table[0])
+            found.extend(row + ('table',) for row in table[0])
             anchored, number = False, table[1]
             continue
         number += 1
@@ -431,6 +439,7 @@ def _journal_statuses(lines):
             level, title = len(heading.group(1)), heading.group(2) or ''
             if level in (2, 3) and (_ANCHOR_ID.search(title) or _numbered_id(title)):
                 waiting = True
+                identifier = _entry_id(title) if _numbered_id(title) else _ANCHOR_ID.search(title).group(1).casefold()
             elif not anchored:
                 waiting = False
             anchored = False
@@ -438,6 +447,7 @@ def _journal_statuses(lines):
         anchor = _ANCHOR_LINE.match(line)
         if anchor:
             waiting = anchored = True
+            identifier = anchor.group(1).casefold()
             line = line[anchor.end():]
         else:
             anchored = False
@@ -445,12 +455,12 @@ def _journal_statuses(lines):
         if status:
             if waiting:
                 label = _STATUS_LABEL.search(line)   # the value as written: strikethrough decides in `_status_problems`
-                found.append((number, line[label.end():] if label else status.group(1)))
+                found.append((number, line[label.end():] if label else status.group(1), identifier, 'section'))
                 waiting = False
             continue
         value = _list_status(line)
         if value is not None:
-            found.append((number, value))
+            found.append((number, value, _plain_markdown(_dash_parts(line[2:])[0]).strip('[]').casefold(), 'list'))
     return found
 
 
@@ -477,7 +487,9 @@ def _status_problems(value, present, anchors):
 
 
 def _journal(records):
-    """Problems of the entry statuses in the domain records marked `journal: true`."""
+    """Problems of the entries in the domain records marked `journal: true`: their statuses, and an identifier already used by an
+    earlier entry of the same file in the same form (`duplicate_id`, e.g. two branches that gave the same number). Another form
+    is not compared: an index table may list the identifiers of the sections below it."""
     found, seen = [], set()
     for kind, record, directory in records:
         if kind != 'domain' or record.get('journal') is not True:
@@ -491,9 +503,14 @@ def _journal(records):
         text = '\n'.join(_plain_markdown(line) for line in lines).casefold()
         present = anchors | set(_TOKEN.findall(_SUCCESSOR_REFERENCE.sub(' ', text)))
         path = directory.logical_path(record['path'])
-        for number, value in _journal_statuses(_prose(lines)):
+        used = set()
+        for number, value, identifier, form in _journal_statuses(_prose(lines)):
+            problems = _status_problems(value, present, anchors)
+            if identifier and (form, identifier) in used:
+                problems.append('duplicate_id')
+            used.add((form, identifier))
             found.extend((directory, path, {'path': directory.shown(path), 'line': number, 'problem': problem})
-                         for problem in _status_problems(value, present, anchors))
+                         for problem in problems)
     return found
 
 
@@ -953,7 +970,9 @@ def check_knowledge(root, directories, records, budgets, problems=(), glob_recor
             ('final_status', '{count} journal entry(ies) with a final status still in a routed record: {items}; '
                              'move them to docs/archive/'),
             ('missing_successor', '{count} superseded journal entry(ies) without an identifier or with one that is not in the '
-                                  'file: {items}')):
+                                  'file: {items}'),
+            ('duplicate_id', '{count} journal entry(ies) with an identifier already used in the file: {items}; give each entry its '
+                             'own identifier')):
         findings += _per_directory([item for item in journal if item[2]['problem'] == problem], message,
                                    lambda directory, path, entry: f"{directory.short(path)}:{entry['line']}")
 

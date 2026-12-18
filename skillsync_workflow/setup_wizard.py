@@ -240,7 +240,8 @@ def _core_step(run, layers, config):
     if run.dry:
         run.step('core', 'planned', f'would add core from {run.args.core_source} at {ref}')
         return
-    report = layers.layers_add('core', 'core', run.args.core_source, subdir=CORE_SUBDIR, ref=ref, writable=False)
+    report = layers.layers_add('core', 'core', run.args.core_source, subdir=CORE_SUBDIR, ref=ref, writable=False,
+                               default_rule=False)   # the rule is the `rule` step: `**: [core]` without an org, the org glob with one
     if report['status'] != 'PASS':
         reason = report.get('reason', 'layers add failed')
         hint = (f' The ref {ref} does not exist in {run.args.core_source}. If this skillsync is not a release build, '

@@ -352,7 +352,7 @@ commit = checkout (odłączony HEAD); brak `ref` = `pull --ff-only`; brudne drze
 | blocked | `core-missing`, `layer-yaml-invalid`, `layer-yaml-missing`, `id-mismatch`, `kind-mismatch`, `version-missing`, `core-min-missing`, `core-min-unmet`, `requires-unmet`, `requires-cycle` | `layers check` BLOCKED (2); `doctor` FAIL (1); `link` BLOCKED (2) |
 | error | `symlink-in-layer`, `identity-invalid`, `case-collision`, `override-without-consent`, `merge-invalid`, `alias-collision` | `layers check` FAIL (1); `doctor` ostrzeżenie; `link` pokazuje `[warn]` |
 | error, błąd `doctor` | `lessons-index-key` (indeks lekcji warstwy z `entries:`; `layers.py:lessons_index_key_problems`, 2026-12-14) | `layers check` FAIL (1); `doctor` FAIL (1); `link` pokazuje `[warn]` |
-| warning | `readme-missing`, `changelog-missing`, `identity-layer-mismatch`, `core-version-mismatch`, `hook-legacy`, `instruction-collision`, `core-not-first`, `personal-not-last`, `project-name-mismatch`, `core-only-ignored` | ostrzeżenie |
+| warning | `readme-missing`, `changelog-missing`, `identity-layer-mismatch`, `core-version-mismatch`, `hook-legacy`, `instruction-collision`, `core-not-first`, `personal-not-last`, `project-name-mismatch`, `core-only-ignored`, `budgets-invalid`, `file-over-budget`, `budget-exception-invalid`, `budget-exception-unneeded` | ostrzeżenie (budżety rozmiaru: [budżety biblioteki](library-budgets.md)) |
 | info | `layer-absent`, `isolation-layer-absent` | informacja; `doctor` pomija |
 | FAIL izolacji | `isolation-layer-not-allowed`, `isolation-legacy-bridge`, `isolation-layer-yaml-invalid`, `isolation-no-layer-yaml`, `isolation-foreign-library`, `isolation-unknown-checkout`, `isolation-legacy-library`, `isolation-foreign-identity` | tylko `layers check --isolation`: FAIL (1) |
 
@@ -364,6 +364,8 @@ dotyczy też elementu `tools:<id>` (warstwa `org`, która zacienia albo ukrywa r
 innych elementach). Katalog `tools/` warstwy podlega skanowi atrybucji. Kody `isolation-*` pochodzą z `isolation_findings`. Lista kodów jest wykazem z kodu na dzień opisu; nie jest kontraktem zamkniętym.
 
 Poziom `error` w `doctor` = ostrzeżenie (nie FAIL). `doctor` mapuje na błąd `blocked` oraz `attribution-text`, `attribution-data-invalid` i `lessons-index-key`.
+
+Ostrzeżenia budżetów rozmiaru (`file-over-budget` i pokrewne) `doctor` pokazuje jako ostrzeżenia, `link` ich nie drukuje.
 
 Kody `hook-missing` (error) i `orphans` (warning) są zgłaszane tylko przez `layers check`; `doctor` i `link` ich nie pokazują.
 `hook-missing` daje FAIL (1) w `layers check`, a `orphans` jest ostrzeżeniem.

@@ -118,8 +118,8 @@ entries:
     paths: ['skillsync_workflow/testing/test_run.py', 'skillsync_workflow/data/test_tools.json', 'skillsync_workflow/testing/test_adapters/karma_line.py', 'skillsync_workflow/quality.py', 'library/hooks/guard-tests.py', 'tests/test_skillsync_test_run*.py', 'skillsync_workflow/testing/test_adapters/dotnet.py', 'tests/test_skillsync_vstest_console.py', 'tests/test_skillsync_guard_tests.py']
   - path: dashboard-server.md
     title: "Serwer Kokpitu (dashboard serve): Host, Origin, X-Status-Board, CSP, allowlista, limity, zgody tylko z sesji konta approver; serwer projektu z zakładkami worktree (rejestr R1-R3, przypięcie, stan schema 2)"
-    tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history]
-    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard_tests.py', 'tests/test_skillsync_prototype_approver.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_main_worktree.py']
+    tags: [skillsync, dashboard, server, security, approvals, workflow, worktree, tabs, multiwt, history, sessions]
+    paths: ['skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/checkpoint_log.py', 'skillsync_workflow/dashboard_ports.py', 'skillsync_workflow/dashboard_token.py', 'skillsync_workflow/dashboard_worktrees.py', 'skillsync_workflow/dashboard_attach.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/identity.py', 'skillsync_workflow/dashboard_sessions.py', 'tests/test_skillsync_identity*.py', 'skillsync_workflow/status.py', 'library/skills/dashboard/assets/**', 'tests/test_skillsync_dashboard*.py', 'skillsync_workflow/prototype_server.py', 'skillsync_workflow/dashboard_listen.py', 'skillsync_workflow/dashboard_tests.py', 'tests/test_skillsync_prototype_approver.py', 'skillsync_workflow/layers.py', 'tests/test_skillsync_main_worktree.py']
   - path: run-classes.md
     title: Klasy przebiegów, final, kandydaci zmian (metrics --classify, retro)
     tags: [skillsync, workflow, retro, classify, checkpoints, runs]
@@ -188,6 +188,10 @@ entries:
     title: "Budżety wiedzy routowanej (workflow.knowledge.budgets, rozmiary route, limity lekcji z tagu) i stan/archiwum (docs/archive, krok knowledge-prune)"
     tags: [skillsync, knowledge, budgets, archive, route, doctor, docs]
     paths: ['skillsync_workflow/knowledge_budget.py', 'skillsync_workflow/knowledge_checks.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/knowledge.py', 'library/skills/workflow/references/knowledge.md', 'tests/test_skillsync_route_budgets.py', 'tests/test_skillsync_doctor_knowledge.py']
+  - path: library-budgets.md
+    title: "Budżety rozmiaru plików skilli i ról warstwy (budgets w layer.yaml, file-over-budget, zapadki, target-over-budget)"
+    tags: [skillsync, layers, budgets, skills, agents, retro, doctor]
+    paths: ['skillsync_workflow/library_budget.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/retro_scan.py', 'library/layer.yaml', 'layers/core-en/layer.yaml', 'tests/test_skillsync_library_budget.py']
   - path: pakiety-i-mapa-wiedzy.md
     title: "Pakiety rdzenia, mapa wiedzy i budżety per pakiet (scripts/packages.yaml, import_graph.py)"
     tags: [skillsync, packages, boundaries, knowledge, route, budgets, import-graph]

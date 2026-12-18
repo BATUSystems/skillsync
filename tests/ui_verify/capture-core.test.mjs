@@ -12,7 +12,7 @@ const lib = (name) => import(pathToFileURL(path.join(LIB, name)).href);
 
 const core = await lib('capture-core.mjs');
 const { createMasker } = await lib('out.mjs');
-const { validateCaptureConfig, runCapture, shotName, manifest, formatCaptureReport, DEFAULTS, CaptureError } = core;
+const { validateCaptureConfig, runCapture, shotName, manifest, formatCaptureReport, toJson, DEFAULTS, CaptureError } = core;
 
 const CONFIG_DIR = path.resolve(os.tmpdir(), 'uv-capture-core-cfg');
 const URL_HOME = 'http://localhost/home';
@@ -149,6 +149,24 @@ test('runCapture: strona bez assert => assertion NONE, UNVERIFIED, exit 3 (nigdy
   assert.equal(r.shots[0].assertion, 'NONE');
   assert.equal(r.verdict, 'UNVERIFIED');
   assert.equal(r.exit, 3);
+});
+
+test('runCapture: ostrzezenia adaptera (login-storage-isolated) w wyniku, w raporcie tekstowym i w JSON; bez nich pola nie ma', async () => {
+  const warn = { code: 'login-storage-isolated', level: 'warning', message: 'page home: attempt 1: 1 key(s) stored by the login are not visible in this page; opening it again in a new tab' };
+  const base = mkAdapter();
+  const adapter = { ...base, async capture(arg) { return { ...(await base.capture(arg)), warnings: [warn] }; } };
+  const r = await runCapture({ config: mkConfig({ widths: [375, 1280] }), adapter, env: {} });
+  assert.equal(r.verdict, 'PASS', 'a warning does not change the verdict');
+  assert.deepEqual(r.warnings, [warn, warn]);
+  const text = formatCaptureReport(r, createMasker());
+  assert.match(text, /^warning login-storage-isolated: page home: attempt 1: /m);
+  assert.ok(text.indexOf('warning ') < text.indexOf('result PASS'), text);
+  assert.deepEqual(toJson(r, createMasker()).warnings, [warn, warn]);
+  assert.deepEqual(manifest(r), { version: 1, shots: manifest(r).shots }, 'the manifest stays the same');
+  const plain = await runCapture({ config: mkConfig(), adapter: mkAdapter(), env: {} });
+  assert.deepEqual(plain.warnings, []);
+  assert.equal('warnings' in toJson(plain, createMasker()), false);
+  assert.ok(!formatCaptureReport(plain, createMasker()).includes('warning'));
 });
 
 test('runCapture: assert podany, a element nie znaleziony => FAIL assertion-failed, exit 1', async () => {

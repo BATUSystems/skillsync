@@ -36,7 +36,7 @@ Content lives in **layers** (`layer.yaml` at the root of the layout): `core` (th
     ├── _base.md             ← shared preamble (persona, workflow)
     └── <template>.md        ← project-specific instructions
 
-layer.yaml                  ← id, kind, version, core_min, requires
+layer.yaml                  ← id, kind, version, core_min, requires, budgets
 
 <project>/.github/
 ├── skills/
@@ -151,12 +151,8 @@ Consequences:
 
 General content → `core` (write only with `--to-layer <core>`); an organization → its `org` layer; own → `personal`.
 
-```bash
-mkdir -p <layer-root>/skills/<skill-name>
-# then create the SKILL.md file (see the format below)
-```
-
-Rules for writing a skill (description, references, freedom, cold read): [authoring.md](references/authoring.md).
+File: `<layer-root>/skills/<skill-name>/SKILL.md` (format below). Rules for writing a skill (description, references, freedom, cold read): [authoring.md](references/authoring.md).
+Size limits: `budgets` in `layer.yaml` (SKILL.md 24 KiB, reference 32 KiB, role 8 KiB); warning `file-over-budget`. A file above its limit does not grow net.
 
 **NEVER** create a skill directly in the project's `.github/skills/`; it does not reach a layer, and `skillsync link` keeps it with `[warn] Keeping …` or (named like a listed skill and different from the source) ends the project with an error.
 
@@ -183,7 +179,7 @@ Do not add the skill to the "Skills Reference" section in the project instructio
 Project instructions have only entry points (3–5 lines). Instead:
 
 1. add the skill to `workflow/skill-catalog.yaml` (or `skill-catalog.d/<id>.yaml`) of your layer (`scope`: org|client|project|tech|workflow|tool|personal, `org`, `tech`);
-2. `description` ≤ 200 bytes (`doctor` warns above it); `doctor` also warns about an unknown frontmatter key, a wrong type and a wrong value (`skill_frontmatter.py`; Claude Code silently ignores unknown keys, and Copilot's spelling `user-invokable` is known and gets no remark): the description of keys is in the `copilot-skills-yaml` skill;
+2. `description` ≤ 200 bytes (`doctor` warns above it); `doctor` also warns about an unknown frontmatter key, a wrong type and a wrong value (`skill_frontmatter.py`): the description of keys is in the `copilot-skills-yaml` skill;
 3. `skillsync skills index` refreshes the index (`--check` verifies freshness);
 4. `skillsync suggest <project>` shows missing/excess project skills (read only), `skillsync doctor` warns about a skill of a foreign organization, a missing organization skill and an undetected technology;
 5. `skillsync map <project>` builds `.skillsync/map.md` (a repo map for `explore`/the orchestrator).
@@ -224,8 +220,6 @@ Skill content...
 - `description`: **one line**, without quotes, without a keywords: prefix; Copilot uses it for autodiscovery
 - `user-invokable: true` — lets the user point to the skill manually in a conversation
 - No additional fields (`tags:`, `keywords:`); they cause validation errors
-
-A detailed YAML guide: see the `copilot-skills-yaml` skill.
 
 ## Rules for working with instructions
 
@@ -433,12 +427,14 @@ The `milestone` skill is neither a companion of `feature` nor part of a profile:
 | `retro-decide <path> --proposal <run-id>/P<n> --decision rejected\|applied [--ref <sha>] [--replace]` | the final decision on a qualitative retrospective proposal: an entry in the run's `retro-decisions.json` and in the `proposals:` section of the registry `docs/retro/decisions.yaml` (optional; contains the id, `repo`, `target`, the decision, the date and `ref`); `applied` requires a full sha in `--ref`; excludes `--cause-key`, `--owner`, `--case`; in a worktree `BLOCKED`; a registry with `proposals:` requires a generator with this support |
 | `dispatch <path> [--run-id <id>] [--pulse] [--json]` | read-only state of the dispatch: cards, packages, leases, the merge queue, the milestone package (`milestone`), cost known or `unknown`; no free text |
 | `milestone list\|graph\|check [<path>] [--source <directory>] [--json]`, `milestone show <path> M<n> [--plan <rel>] [--source <directory>] [--json]`, `milestone tracker <path> [M<n>] [--run] [--source <directory>] [--json]` | milestones of `docs/milestones/` and the release plan `docs/releases.md` of the source checkout (in a worktree: the main checkout; `--source` for a separate clone, another machine and bare): a list with progress and readiness, the layers of the graph, one milestone, errors (exit 1: `check`, and in `graph` a cycle, a repeated id and a skipped file) and warnings; read only, no network, except `tracker --run` (reads the tickets, writes `.skillsync/milestone-tracker.json`); an input error = `BLOCKED` (exit 2); the `milestone` skill |
-| `dashboard show <path> [--json] [--plan <rel>]` | read only: the state of the plan, run and consents as JSON `schema: 1` (contract: `docs/dashboard-contract.md` in the Skillsync repo) |
+| `dashboard show <path> [--json] [--plan <rel>] [--html] [--manifest FILE]` | read only: the state of the plan, run and consents as JSON `schema: 1` (contract: `docs/dashboard-contract.md` in the Skillsync repo); `--html` adds the HTML fields of the page |
 | `dashboard serve <path> [--page-port N \| --port N \| --read-port N --approve-port M] [--read-bind ADR] [--approve-bind ADR] [--host H] [--read-host H] [--approve-host H] [--local-only] [--allow-remote-approvals] [--allow-plain-login] [--trust-proxy --proxy-address ADR] [--secure-cookies] [--public-url URL] [--prototype-url URL] [--prototype-port N \| --single-origin] [--no-approvals] [--standalone] [--all-tabs] [--detach] [--json]` | the Cockpit; consents only from a session of an account with the `approver` role, locally or through TLS (exception: `--allow-remote-approvals`). Without port flags one socket on 5140 (all interfaces, read for everyone), prototypes on a second origin (the page port plus 2). One project server per git project: without settings flags, when a server runs, it only adds a tab for the directory and prints its address (last line of stdout); `--standalone` or a settings flag = a separate server. `--detach`: in the background. `--host`, `--approve-host` and `--approve-bind` without ports, `--allow-proxy-headers` and a busy port = BLOCKED. Listening, sessions, trust boundaries: the `dashboard` skill |
 | `dashboard stop <path> [--port N] [--timeout S] [--force] [--dry-run] [--json]` | graceful stop of the project's Cockpit servers (shared server: all tabs); codes 0, 1 still running, 2 refusal, 3 dry run. Windows: CTRL_BREAK reaches the whole console of a server started in the foreground, so other processes of that console may end with it (a server started with `--detach` has its own) |
 | `dashboard url <path> [--port N] [--host H] [--read] [--lan] [--all-tabs] [--json]` | the address of a running `dashboard serve` (the state file in the machine's data directory), without secrets: in a git project the address of the own directory's tab (`/?tab=<id>`, `--all-tabs` = all of them), and a standalone server with `--port N`, or without it when it is the only server of the directory; `--read`: the address of the read socket; `--lan`: read addresses for other devices (`lanUrls` in JSON); `BLOCKED` (exit 2): `server_not_running`, `approvals_disabled`, `ambiguous_server`, `unknown_tab`, `host_not_allowed`, `invalid_project`, `read_not_exposed` |
 | `dashboard attach <directory> [--json]`, `dashboard detach <directory> [--json]` | attaches a worktree to the Cockpit (the marker `.skillsync/dashboard-attach` after checking the back link and the exclusion) or detaches it; repeatable, no server; the main directory = `PASS` without a write; `BLOCKED` (exit 2): `invalid_project`, `worktree_rejected`, `worktree_excluded`, `marker_unsafe`, `marker_failed`; the `dashboard` skill |
-| `dashboard metrics <path> <run-id> [--json] [--plan <rel>]` | read only: times of the substeps `Fn.k`, numbers of rounds and failures; a substep without data is marked explicitly |
+| `dashboard metrics <path> <run-id> [--json] [--plan <rel>] [--manifest FILE]` | read only: times of the substeps `Fn.k`, numbers of rounds and failures; a substep without data is marked explicitly |
+| `dashboard tests <path> <run-id> [--step ID] [--attempt N] [--group NAME] [--limit N] [--offset N] [--manifest FILE]` | read only: the tests of one attempt (like `GET /api/tests`, masked); without `--attempt` the newest one |
+| `identity pair [--port N]`, `identity show [--json]`, `identity unpair [--json]` | owner identity of the Cockpit without a password: `pair` pairs a browser (writes; terminal only, only the user, never an agent), `unpair` removes every pairing; skill `dashboard`; codes 0 PASS, 2 BLOCKED |
 | `approvals record <path> --word "GO plan\|GO implement\|CP\|READY" --run <run-id> --source cli\|ide [--sha SHA] [--file FILE] [--expect-plan-state draft|approved|in_progress|done|archived]` | writing a consent in `.skillsync/runs/<run-id>/approvals.jsonl` (file lock, a refused duplicate = exit 2; for `CP`/`READY` the flag refuses when the plan status differs from the given one, exit 2, `code: plan_state_changed`); the user runs it, the agent does not record or simulate consents (the only exception: the acceptance trace in the `feature` skill); `by` is a trace, not verification; “GO implement” for a `draft` plan that breaks F1–F6 gives `BLOCKED` (`code: plan_format`) without an entry; without `--file` the plan is the one whose `Run:` line equals `--run` |
 | `benchmark <path> --suite <yaml>` | a repeatable offline case plan |
 

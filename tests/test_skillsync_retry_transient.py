@@ -326,5 +326,45 @@ class StaticServingRetriesTheOpen(server_tests.ServerCase):
         self.assertGreater(flaky.calls, 1)
 
 
+
+class FourEngineReadsRetryTheOpen(unittest.TestCase):
+    """`read_index_html`, `HashCache.digest`, `engine_digests` (`prototype.json`) and `_prototype_title` read through an open
+    refused for the instant of a replace instead of failing, losing a digest or the history, or showing the slug as the title."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='skillsync-retry-')
+        self.addCleanup(tmp.cleanup)
+        self.directory = tmp.name
+
+    def put(self, name, data):
+        Path(self.directory, name).write_bytes(data)
+        return os.path.join(self.directory, name)
+
+    def refused_twice(self, name, call):
+        flaky = FlakyFile(open, name)
+        with mock.patch.object(locks, '_WINDOWS', True), mock.patch.object(ps, 'open', flaky, create=True):
+            result = call()
+        self.assertEqual(flaky.calls, 3, name)
+        return result
+
+    def test_read_index_html(self):
+        self.put('index.html', b'<p>x</p>\r\n')
+        self.assertEqual(self.refused_twice('index.html', lambda: ps.read_index_html(self.directory)), '<p>x</p>\n')
+
+    def test_hash_cache_digest(self):
+        path = self.put('prototype.css', b'a {}\n')
+        expected = ps.HashCache().digest(path, True)
+        self.assertEqual(self.refused_twice('prototype.css', lambda: ps.HashCache().digest(path, True)), expected)
+
+    def test_engine_digests_keep_the_history(self):
+        old = 'a' * 64
+        self.put(ps.PROTOTYPE_FILE, ('{"%s": ["%s"]}' % (ps.ENGINE_HISTORY_KEY, old)).encode('utf-8'))
+        self.assertEqual(self.refused_twice(ps.PROTOTYPE_FILE, lambda: ps.engine_digests(self.directory)), [old])
+
+    def test_prototype_title(self):
+        self.put(ps.PROTOTYPE_FILE, '{"title": "Tytuł"}'.encode('utf-8'))
+        self.assertEqual(self.refused_twice(ps.PROTOTYPE_FILE, lambda: ps._prototype_title(self.directory, 'slug')), 'Tytuł')
+
+
 if __name__ == '__main__':
     unittest.main()

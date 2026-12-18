@@ -287,6 +287,34 @@ class InputAccepted(ScanBase):
         self.assertEqual(tree_state(self.base), before)
 
 
+class TargetOverBudget(ScanBase):
+    """CORE-LIBPRUNE: a library target above the size budget of its kind is a warning `target-over-budget:S<n>` (the proposal must
+    merge or cut); the result keys do not change."""
+
+    def test_a_target_over_the_budget_is_a_warning_and_a_small_one_is_not(self):
+        descend(self.library, 'skills/big/SKILL.md').parent.mkdir(parents=True, exist_ok=True)
+        descend(self.library, 'skills/big/SKILL.md').write_bytes(b'x' * (24 * 1024 + 1))
+        descend(self.library, 'skills/small/SKILL.md').parent.mkdir(parents=True, exist_ok=True)
+        descend(self.library, 'skills/small/SKILL.md').write_bytes(b'x\n')
+        data = self.scan([sig('S1', target='skills/big/SKILL.md'), sig('S2', target='skills/small/SKILL.md'),
+                          sig('S3', repo='project', target='skills/big/SKILL.md')])
+        self.assertIn('target-over-budget:S1', data['warnings'])
+        self.assertFalse([item for item in data['warnings'] if item.startswith('target-over-budget:') and item != 'target-over-budget:S1'],
+                         data['warnings'])
+
+    def test_the_limit_comes_from_the_layer_and_an_exception_does_not_exempt(self):
+        meta = yaml.safe_load((self.library / 'layer.yaml').read_text(encoding='utf-8'))
+        meta['budgets'] = {'reference_bytes': 100, 'agent_bytes': 0,
+                           'exceptions': [{'path': 'skills/s/references/r.md', 'bytes': 1000, 'reason': 'ratchet'}]}
+        (self.library / 'layer.yaml').write_text(yaml.safe_dump(meta), encoding='utf-8')
+        for rel, size in (('skills/s/references/r.md', 500), ('skills/s/references/small.md', 50), ('agents/role.md', 9000)):
+            descend(self.library, rel).parent.mkdir(parents=True, exist_ok=True)
+            descend(self.library, rel).write_bytes(b'x' * size)
+        data = self.scan([sig('S1', target='skills/s/references/r.md'), sig('S2', target='skills/s/references/small.md'),
+                          sig('S3', target='agents/role.md')])
+        self.assertEqual([item for item in data['warnings'] if item.startswith('target-over-budget:')], ['target-over-budget:S1'])
+
+
 class InputRefused(ScanBase):
     def test_location_outside_run_directory(self):
         other = self.put_input([sig('S1')], run_id='other')  # poprawna treść, ale inny run-id w ścieżce

@@ -3,3 +3,18 @@ id: core
 kind: core
 version: 2.9.1
 core_min: 2.8.1
+
+budgets:            # size limits of skill and role files (docs/domain/library-budgets.md); defaults 24576/32768/8192
+  exceptions:        # ratchets: size on 2026-12-16 rounded up to a full KiB; lower them when a file is cut
+    - {path: agents/reviewer.md, bytes: 11264, reason: "ratchet, to be cut"}
+    - {path: skills/agent-runtime-pitfalls/SKILL.md, bytes: 38912, reason: "ratchet, to be cut"}
+    - {path: skills/angular-21-patterns/SKILL.md, bytes: 47104, reason: "ratchet, to be cut"}
+    - {path: skills/dashboard/SKILL.md, bytes: 71680, reason: "ratchet, to be cut"}
+    - {path: skills/django-5-patterns/SKILL.md, bytes: 48128, reason: "ratchet, to be cut"}
+    - {path: skills/feature/SKILL.md, bytes: 43008, reason: "ratchet, to be cut"}
+    - {path: skills/feature/references/retro-quality.md, bytes: 34816, reason: "ratchet, to be cut"}
+    - {path: skills/prototype/SKILL.md, bytes: 28672, reason: "ratchet, to be cut"}
+    - {path: skills/skillsync/SKILL.md, bytes: 78848, reason: "ratchet, to be cut"}
+    - {path: skills/test-env/references/db-snapshot.md, bytes: 47104, reason: "ratchet, to be cut"}
+    - {path: skills/ui-verify/SKILL.md, bytes: 30720, reason: "ratchet, to be cut"}
+    - {path: skills/ui-verify/references/a11y.md, bytes: 53248, reason: "ratchet, to be cut"}

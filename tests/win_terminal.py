@@ -1,7 +1,8 @@
 """Test launcher for Windows only: runs the real CLI with a stand-in for the keyboard of `getpass`.
 
 `getpass` on Windows reads the console with `msvcrt.getwch`, so a test cannot type a password through a pipe. This script replaces
-`getwch` and `putwch` in ITS OWN process and then runs the CLI as `__main__`; the product code is not changed. Linux and macOS use a real
+`getwch` and `putwch` (for `identity` commands also the console check) in ITS OWN process and then runs the CLI as `__main__`; the product
+code on disk is not changed. Linux and macOS use a real
 pseudoterminal (`unified_helpers.cli_on_terminal`) and never run this file.
 
     python win_terminal.py <password file> <cli script> [arguments of the CLI]
@@ -42,6 +43,9 @@ def main() -> None:
     install(password)
     sys.argv = sys.argv[2:]
     sys.path[0] = os.path.dirname(os.path.abspath(script))
+    if "identity" in sys.argv[1:]:   # `identity pair` also asks Windows for a console mode: stdin here is NUL, not a console
+        from skillsync_workflow import identity
+        identity._is_console = lambda _stream: True
     runpy.run_path(script, run_name="__main__")
 
 

@@ -240,6 +240,14 @@ def _tests_response(root, run_id, step, attempt, group=None, limit=500, offset=0
             'hasMore': offset + limit < len(tests), 'tests': [_public(t) for t in page]}
 
 
+def newest_attempt(root, run_id, step):
+    """The number of the newest attempt of a step (`None`/`''` = the run without a step), None without any; names validated (`ValueError`).
+    The default of `dashboard tests` without `--attempt`."""
+    step = None if step in (None, '', events.NO_STEP) else step
+    attempts = events.list_attempts(root, run_id, step)
+    return int(attempts[-1].stem) if attempts else None
+
+
 RAW_LEAVES = ('id', 'name', 'group', 'msg')   # the fields of a test that are its RESULT (decision 6, review A1)
 
 

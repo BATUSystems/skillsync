@@ -19,7 +19,8 @@ session: consents (below: "Consent and word buttons"), plan statuses in History 
 skillsync dashboard serve <project> [--page-port N | --port N | --read-port N --approve-port M] [--read-bind ADDR] [--approve-bind ADDR] [--host H] [--read-host NAME ...] [--approve-host NAME ...] [--local-only] [--allow-remote-approvals] [--allow-plain-login] [--trust-proxy --proxy-address ADDR] [--secure-cookies] [--public-url URL] [--prototype-url URL] [--prototype-port N | --single-origin] [--no-approvals] [--plan docs/plans/<file>.md] [--session-url https://…] [--layer id=path ...] [--standalone] [--all-tabs] [--detach] [--json]
 skillsync dashboard url [<project>] [--port N] [--host NAME] [--read | --lan] [--all-tabs] [--json]   # the address of a running server
 skillsync dashboard stop [<project>] [--port N] [--timeout S] [--force] [--dry-run] [--json]   # graceful stop
-skillsync dashboard show <project> [--json] [--plan docs/plans/<file>.md]   # one-off JSON snapshot (like /api/status, without the server fields)
+skillsync dashboard show <project> [--json] [--html] [--plan docs/plans/<file>.md]   # a JSON dump (like /api/status, without the server fields); --html adds the …Html fields
+skillsync dashboard tests <project> <run-id> [--step ID] [--attempt N]      # every test of an attempt (like GET /api/tests)
 skillsync dashboard attach <directory> [--json]   # attaches a worktree: a tab on the page (the marker .skillsync/dashboard-attach)
 skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes the marker)
 ```
@@ -62,6 +63,12 @@ skillsync dashboard detach <directory> [--json]   # detaches a worktree (removes
 - The **Prototypes** tab (when there are prototypes; without login): title, iteration, accepted and stale screens, the write marker, threads, comments after acceptance, the plan gate and "Open" (a new browser tab). With `prototype.frame` also "Show in tab" (a sandboxed frame; while it is on screen there are no consent buttons).
   A logged-in user has "Log in to prototypes" (session handoff without the roles `approver`, `acceptor`, `developer`) and the "Acceptances and threads" view without a frame (actions with a confirmation window, permission by roles; an acceptance by a word in the chat has "(chat)" next to the author, without the quote of the line).
 - The project wrapper (e.g. `scripts/status.sh`) and the port in the tunnel are added by the project, not by this skill.
+
+### Owner identity (no password)
+
+- `skillsync identity pair` pairs the browser of this computer (once; in a terminal only); the Cockpit at `http://skillsync.localhost:<port>/` then gives it the roles `developer` and `approver` without a password. First pairing, `show`, `unpair`, limits and risk: `docs/cli.md` and `docs/security.md` in the skillsync repository.
+- **The agent does not run `skillsync identity pair`, does not open the pairing address, does not read or change the `identity` store and does not use a paired browser for consents.** It is the consent of the user, like the password of an `approver` account.
+- After pairing give the user the address from `dashboard url` (`skillsync.localhost`). Safari stays with the password.
 
 ## Worktree tabs and History
 
@@ -338,7 +345,7 @@ The right panel (only in the "Progress" view): `div#stepDetail.panel-card.step-d
 **Progress warning.** `div#staleWarn.stale-warn[role=status]` (with no content it has `hidden`): an icon and `div.stale-warn-body` with a `strong` heading and a list `ul > li`, one item per non-empty part.
 
 **Stages and steps.** `#stageBar` has one `button.stagebar-item[data-stage]` per stage (`aria-expanded`, `aria-controls="stage-<key>"`; on the `li` the classes `is-done`, `is-now`, `is-planned`). The stage panel is `div.act.checklist#stage-<key>[data-key]` in `#acts` (a collapsed one has `hidden`), and under the panels is the progress row `div.progress-block` with `div.progress-row`. A checklist stage tile is `span.stage[data-stage-key]`.
-A step row: `li.step` with `div.step-row` (the button `button.step-btn[data-step]` with the mark and the id, `span.tt`, `span.step-tag.is-<state>`, `span.step-time`) and an optional `div.step-extra`. The button does not contain the title (a title may have a link): `.step-btn::after` stretches the click area over the row, so `.step-row` must be `position: relative`. The selected row has `.is-selected`, and under it a copy of the details `div.step-detail.is-inline`; CSS decides by width which of the two copies is visible.
+A step row: `li.step` with `div.step-row` (the button `button.step-btn[data-step]` with the mark and the id, `span.tt`, `span.step-tag.is-<state>`, `span.step-time`) and an optional `div.step-extra`. The button does not contain the title (a title may have a link). A click anywhere on `.step-row` chooses the step (except on a link and when text is being selected), so nothing lies over the title; the button serves the keyboard and screen readers, and the row draws its focus outline (`:has`, without it the button itself). The selected row has `.is-selected`, and under it a copy of the details `div.step-detail.is-inline`; CSS decides by width which of the two copies is visible.
 Consents: `div.consent-offer[data-consent-offer]` and `div.wait-item` items in the attention block (buttons `.wait-go.wait-approve`), `span.consent-state[data-consent-state]` in the line (buttons `.act-approve`); the sentence about the effect `.consent-effect[data-consent-effect]`, the reason or version `small.consent-detail`.
 
 **Folding, keyboard and landmarks.** The first child of `.dash-wrap` is `button.skip-link` (moves focus to `main.layout-main[tabindex=-1]`; a button, not an anchor, because the address is the state of the views). In `#meta` the secondary facts carry the attribute `data-more` and stay hidden until `#meta` has the class `is-open`; `button#metaMore.meta-toggle` switches it (Escape closes, and the focus returns to the button only when it was inside `#meta`; a click of the button also closes the plan menu and the commits panel). The plan menu is a listbox: options `li[role=option][tabindex=-1][data-plan]`, arrows, Home, End, Enter or Space, Escape and Tab, with focus returning to `#planBtn`; page keys do nothing while focus is inside a listbox. "Open plans" (`h2.side-group`) show up to 6 items and the selected one, the rest are `hidden`; `button#sideMore.side-more` adds `is-all` to the list (`is-narrow-only`: the button is needed only by a narrow host, which without `is-all` shows just `li.is-first`). With a list of steps on the page the checklist of the "Implementation" stage starts folded; the explanations of progress are in `details.fold-more.progress-more[data-fold]`, and the source of a wait with the gate descriptions in `details.fold-more.wait-more[data-fold]` next to the attention item (every item has its own `data-fold` value, so it unfolds and takes the focus on its own; `data-fold` is a folded part of the page, `data-about` stays for descriptions; a host with its own CSS takes the `details.fold-more` rules). A phase head is wrapped in `div.phase-h[role=heading][aria-level=2]`; `.wh-body` of History has `role="main"`.
@@ -386,7 +393,7 @@ The `deps` contract (only `now` is required):
 | `texts` | `{live?, liveTip?, noConnection?}` or `(lang) => {live?, liveTip?, noConnection?}` | no | the function is called at every read with the current language of the status (an exception or a result that is not an object = no override); overriding the texts of the indicator (`live`, `polling`, `down`, `connecting`), their explanation in the footer (`#liveNote`) and the no-connection message; only these keys, the other `ui.*` come from the `texts` field of the status or from the Polish catalog |
 | `prototypeUrl` | `(port, slug) => string` | no | the prototype address when the status has no `prototype.url` key (`show`, an older server); without it the link has no `href` |
 | `prototypeOrigin` | `(port) => string` | no | in the same case the origin without a path (the questions-to-the-expert toast: `/_experts[/<slug>]`) |
-| `mountHtml` | `(el, html) => void` | no | inserting the HTML of the Markdown preview and the `…Html` fields from `GET /api/status` (escaped by the server); the renderer itself does not parse HTML. Without `mountHtml` (e.g. an editor plugin that reads `dashboard show` without these fields) the page shows plain text |
+| `mountHtml` | `(el, html) => void` | no | inserting the HTML of the Markdown preview and the `…Html` fields from `GET /api/status` (escaped by the server); the renderer itself does not parse HTML. Without `mountHtml` (e.g. an editor plugin that reads `dashboard show` without `--html`) the page shows plain text |
 | `forecastView` | `"tempo"` or `"range"` | no | the end-forecast view: `range` (default, constant `FORECAST_VIEW`: a range of work and an indicative end time; replay on real runs: an order of magnitude, not a promise, see the contract) or `tempo` (just the pace per step and the number of remaining steps) |
 | `onTitle` | `(text) => void` | no | the window title (`⏳ Waiting · 40% · … — status`) |
 | `onNavigate` | `(hash) => void` | no | the view address: `progress`, `tests`, `docs`, `docs:<path>`, `questions`, `prototypes` |
@@ -461,8 +468,7 @@ a change of the contract with Skippster (report before writing).
 
 ## Run metrics
 
-Generic run metrics (step times, numbers of reviews and tests from `checkpoints.md` and reports) are computed by the command
-`skillsync dashboard metrics`, not by the page; the server has no `--metrics` option.
+Step times and the numbers of reviews and tests are computed by `skillsync dashboard metrics`, not by the page.
 
 ## Tests
 
@@ -470,12 +476,8 @@ Generic run metrics (step times, numbers of reviews and tests from `checkpoints.
 cd <skillsync repo> && python3 -m unittest tests.test_skillsync_dashboard_server tests.test_skillsync_dashboard tests.test_skillsync_dashboard_renderer
 ```
 
-`test_skillsync_dashboard_renderer` checks the renderer statically (the rules above, with a negative control) and in Node ≥ 18
-(`SKILLSYNC_TEST_NODE` or `node` from PATH; otherwise skipped): it draws every `tests/fixtures/dashboard/*/expected*.json` on a
-DOM shadow that throws on injecting HTML and style. It does not check the appearance (CSS, layout): that is the job of a browser.
-
-The HTTP tests choose a free port from the range 5100–5199 (other than 5140) and close the server after the test. The fixtures in `tests/fixtures/`
-are anonymized copies of the formats.
+`test_skillsync_dashboard_renderer` checks the renderer statically and in Node ≥ 18 (`SKILLSYNC_TEST_NODE` or `node` from PATH;
+otherwise skipped) on the fixtures in `tests/fixtures/dashboard/`. It does not check the appearance (CSS, layout): that is the job of a browser.
 
 ## Limitations
 

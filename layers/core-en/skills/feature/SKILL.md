@@ -167,6 +167,7 @@ defines the format; `pre-implement` checks contract changes and high risk.
    (an active lease in `claims[]` or a fresh run checkpoint from the `Run:` line) → information only; `draft`/`approved` →
    information; `done`/`archived` → nothing. Exception: a plan from ticket-key entry waiting for PRs (`Ticket:` without `PR:`, `needsHuman: pull_request`, [pr-after-approval](references/pr-after-approval.md)) → information.
 2. `explore` locates files and patterns; the orchestrator draws architectural conclusions from the code.
+   Reverses or narrows an existing behavior → [opposite tests](references/plan-details.md#opposite-tests).
 3. Write `docs/plans/YYYY-MM-DD-<slug>.md` with the status `draft`, with `plan-large` in act II (a draft at “GO plan”) (goal, criteria, steps with role and
    files, TESTS, resources, risks, **Documentation and knowledge**, **Version and changelog** with a question to the
    user); required content: [plan](references/plan-details.md); the plan starts with the section `## Summary for humans` (What we change, What we do not do, Risks, Decisions to make; up to 40 lines), and the “Result” has a template with a “Review findings” block and a criteria coverage table ([template](references/plan-details.md#result-template)).

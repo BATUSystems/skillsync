@@ -12,6 +12,87 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Added
+
+- **Size budgets of skill and role files in layers (`budgets` in `layer.yaml`).** `skillsync layers check` and `skillsync doctor` now measure
+  every `skills/<name>/SKILL.md`, every other `.md` under `skills/<name>/` and every `agents/<name>.md` of a layer (bytes after CRLF→LF) and
+  warn `file-over-budget` above the limit of its kind: 24576 (skill), 32768 (reference), 8192 (role) by default. A layer sets its own limits
+  and per-file `exceptions` (`{path, bytes, reason}`) in `layer.yaml`; 0 turns a kind off. Further warnings: `budgets-invalid`,
+  `budget-exception-invalid`, `budget-exception-unneeded`. All are warnings: no exit code changes, `link` does not print them. The JSON of
+  `layers check` has a new field `budgets` with the files above the limit of their kind. Layer authors: run
+  `skillsync layers check --json` and read `budgets` to see which files to cut or to cover with an exception.
+- **`retro-scan` warns `target-over-budget:S<n>`** when a signal of `repo: library` targets a file above the size limit of its layer, so the
+  proposal must not grow it net. Docs: [docs/domain/library-budgets.md](docs/domain/library-budgets.md).
+- **`doctor`: a repeated entry identifier in a `journal: true` record** (`duplicate_id` in `knowledge.journal`, one warning per knowledge
+  directory with `file:line`). Two branches that give the same number to two entries (for example a deviation `O452`) now show after the
+  merge. Identifiers are compared without letter case within one file and one form (sections, table rows, list lines), so an index table
+  over the sections is not a duplicate.
+- **`layers update`: a warning for a release without a tag.** A layer checked out on a tag gets `warning` in its item when `layer.yaml`
+  on the default branch of origin declares a version above the newest `v<X.Y.Z>` tag (merged releases without tags left the checkouts on
+  the old tag without a word); the text output of `layers update` and `pull` prints it as a `[warn]` line. The status does not change.
+- **`layers add <id> --kind core` on a config without `layer_rules`** adds the default rule `**: [<id>]` (listed in `rules_updated`, with
+  a warning). Before, the new machine matched no project, and `layers use core --match` refuses the core layer.
+- **`layers use`: a new rule keeps the only personal layer when the default rule has none.** A default rule without a personal
+  layer (`**: [core]` from `setup` or `layers add core`) left org rules added later without it. Side effect: on a config with an
+  explicit `**: [core]` and exactly one personal layer, new `layers use` rules now include that personal layer; an existing rule
+  does not change.
+- **The Cockpit without a password on your own computer.** Pair the browser once in a terminal (`skillsync identity pair`) and the status
+  page of every project gives it all consents and actions with no login or password, also after a restart. `skillsync identity show` lists the
+  paired browsers, `skillsync identity unpair` removes them all. Accounts and passwords work as before. The first pairing needs a restart of
+  the running `dashboard serve`. Checked in Chrome and in Firefox on Linux (Edge untested); Safari stays with the password. Consents given this way carry
+  `identity: owner` in `approvals.jsonl`.
+- **The address changes after pairing.** The start line and `skillsync dashboard url` (also the `url` field of `--json`) give
+  `http://skillsync.localhost:<port>/` instead of the loopback address. The name `skillsync.localhost` is accepted by the server always,
+  also without pairing.
+- **The server start and `skillsync doctor` say whether the owner identity is on** and what turns it off or limits it (`--single-origin`,
+  `--trust-proxy`, `[::1]` taken, a store that is not private, listening on the network). Nothing is said on a computer that never paired.
+- Accepted risk, described in `docs/security.md`: another server on the same computer that gets the browser to open `skillsync.localhost`
+  can take the owner cookie until `identity unpair`.
+- **Cockpit data from the command line.** `skillsync dashboard tests <project> <run-id>` prints the tests of one attempt of a run step,
+  every group: the body of `GET /api/tests` (failed first, `--limit`/`--offset`, `hasMore`) with the same masking, plus `schema` and
+  `status`; without `--attempt` the newest attempt. `dashboard show --html` adds the fields the page renders (`result.html`,
+  `result.moreHtml`, `result.moreLines` and the inline `...Html` fields). `dashboard show`, `metrics` and `tests` accept
+  `--manifest FILE`, a manifest outside the repository, as `test-run` does. The output without the new flags is unchanged.
+
+### Changed
+
+- **Only the `Spec:` line of the plan header binds the spec** (`status`, `readiness`, `spec snapshot`). The header is everything before the
+  first `## ` heading. A line further down that starts with `Spec:` (such as a review summary "Spec: 0 blocker, 3 major" in the result) no
+  longer counts as a second `Spec:` line: before, such a plan lost its spec in `status`, `readiness` refused it, and `spec snapshot` after
+  `checkpoint --final` saved the plan alone ("plan has no valid Spec: line"). Two `Spec:` lines in the header are still refused. Side
+  effect: a plan whose only `Spec:` line is below the header (against the plan format, which puts it in the header) no longer binds a spec;
+  move the line into the header.
+
+### Fixed
+
+- **`doctor`: a lesson or domain record that is not UTF-8** (saved in a code page) is a warning that names the file and the byte, and the
+  other records are still checked; a record without read access is an error that names the file. Before, `doctor` stopped with
+  `BLOCKED`.
+- **Windows without symlinks (no Developer Mode, no copy mode): a second `link` no longer rewrites the per-skill `.cursor/rules/*.mdc`
+  copies** that already hold the same bytes; their modification time stays. `link` checks at most once per project whether this process can create a symlink.
+  With working symlinks a plain copy is still replaced by a link.
+- **Windows: four reads of the prototype engine retry a refused open** for the instant another thread replaces the file (`retry_transient`,
+  as the other reads): `index.html`, the digest of `prototype.css`, the history in `prototype.json` and the prototype title. Before, the
+  refusal raised an error, lost a digest or the history of compatible engine files, or showed the slug instead of the title.
+- **`ui-verify`: a page that does not see the login session is opened again in a new tab.** Under load Chrome sometimes gives a single
+  new page a `localStorage` cut off from the rest of the browser context: the page does not see what the login stored, so an application
+  that keeps its session there showed the signed-out view and the assertion failed (about 1 page in 100 with six parallel runs; this was
+  the unstable test "e2e logowanie ze strony file:"). After the login steps `a11y` and `capture` keep the names of the login page's
+  `localStorage` keys (never their values); a page of the same origin that does not see them is opened again in a new tab, at most three
+  times, each attempt with the warning `login-storage-isolated`, and after the third the page is used as it is. The login page itself
+  can be the cut-off one, and then it holds keys no other page sees: keys that the first page with missing keys does not see in two tabs
+  in a row leave the check for the rest of the run with one warning `login-storage-snapshot` (the same happens to a key the page removes
+  itself, such as on sign-out), so later pages are not opened again for them. `capture` now keeps the
+  login page open until the end of the run, like `a11y`, and its result has a `warnings` list (in `--json` and in the text report) when a
+  page needed it. Verdicts, exit codes and the manifest are unchanged.
+- **Cockpit: nothing lies over the titles of the steps any more.** The click area of a step row was an invisible layer of the button over the
+  whole row, so accessibility checks reported the title, the tag and the time as covered and their text could not be marked. The row itself now
+  takes the click; a link in the title and the keyboard work as before.
+
 ## [2.9.1] - 2026-12-16
 
 ### Breaking

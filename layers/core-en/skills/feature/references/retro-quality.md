@@ -213,6 +213,8 @@ The state of a proposal is the last entry in the `retro-decisions.json` of its r
 - The target may differ from the target in the fact only with a justification in `rationale` according to the rule of one smallest owner
   ([lessons](../../workflow/references/lessons.md)): a rule local to a repository → project, common to several repositories → library. The `target` of a proposal's
   signals equals its target.
+- A target over its layer size budget (scan: `target-over-budget:S<n>`; `budgets` in `layer.yaml`): the diff merges or
+  cuts so the file does not grow net; the proposal has `target_bytes: {before, after, budget}`.
 - Run git commands on the target repository as `git -C <root> …`, and give the diff file as an absolute path
   (do not write it in the retro files).
 - Materialize the diff from the report (`diff_by: reviewer`) and check: `git apply --numstat` shows exactly one path
@@ -356,10 +358,7 @@ evidence), `retro-signals.json` (once, unchanged),
   "signals": [
     {"id": "S1", "key": "user-correction", "group": "correction",
      "summary": "paraphrase ≤ 300 characters", "repo": "library", "target": "skills/feature/references/x.md",
-     "source": "plan step 2.1", "repeat_of": null, "attached_to": null, "from_failure": false},
-    {"id": "S2", "key": "unneeded-question", "group": "question",
-     "summary": "paraphrase", "repo": null, "target": null,
-     "source": "plan step 3", "repeat_of": null, "attached_to": null, "from_failure": false}
+     "source": "plan step 2.1", "repeat_of": null, "attached_to": null, "from_failure": false}
   ],
   "proposals": [
     {"id": "P1", "signals": ["S1"], "owner": "skill", "repo": "library",
