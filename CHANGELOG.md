@@ -99,6 +99,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 - **Cockpit: nothing lies over the titles of the steps any more.** The click area of a step row was an invisible layer of the button over the
   whole row, so accessibility checks reported the title, the tag and the time as covered and their text could not be marked. The row itself now
   takes the click; a link in the title and the keyboard work as before.
+- **Kokpit and `checkpoint`: run, prototype, git and draft files are read without leaving the project tree (CORE-2900-PLAN-READ-B).** The readers of
+  `prototype.json`, `questions.json`, `approvals.jsonl`, `agents.jsonl`, the attempt files of the test steps, the run records, `checkpoints.md`
+  (`dashboard metrics`), `.git/HEAD`, `.git/config` and the refs, and the drafts of `feedback` open the file through the reader of phase A, which follows no
+  link. A link put in the place of such a file, or a file swapped for a link while it is read, no longer shows content from outside the project (on the page: the
+  title of a prototype and the branch and origin of the project) and no longer decides a step of the `[T]` gate. A link to a run file is skipped like a missing file;
+  a file that disappears during a read is a missing file, in `dashboard metrics` a `MetricsBlocked`, and in `checkpoint` under the lock a clear error instead
+  of a silent reset. The modification times for `activity` and the choice of the run ignore a link. `.git` as a file with `gitdir:` (worktrees) works as before.
 
 ## [2.9.1] - 2026-12-16
 

@@ -147,6 +147,14 @@ def read_text(path, limit=MAX_DOC_BYTES):
         return decode_text(handle.read(limit))
 
 
+def read_inside(base, path, limit=MAX_DOC_BYTES):
+    """The first `limit` bytes of the regular file `path` below `base`, read through `doc_open` (no link on the way is followed, the file that was
+    opened is the file that is read); `OSError` for everything it refuses. `base` is the project root, or the directory the file belongs to
+    (the git directory, the prototype directory) where the caller has no root."""
+    with doc_open.open_doc(base, path) as doc:
+        return doc.read(limit)
+
+
 def read_masked(path, limit=MAX_DOC_BYTES, root=None, doc=None):
     """`read_text` with every secret masked (`common.redact`) in the WHOLE text, right after reading and before any parser cuts, splits or
     trims it: a key before a cut keeps masking its value, and a secret from the environment is replaced while it is still in one piece.
@@ -831,10 +839,12 @@ def _resolve_for_one_call():
 
 
 def _mtime(path):
+    """`st_mtime` of a regular file, from an open handle; a link or anything but a regular file is None (its target's time does not count)."""
     try:
-        return path.stat().st_mtime
-    except (OSError, TypeError, AttributeError):
+        info = doc_open.doc_stat(path.parent, path)
+    except (TypeError, AttributeError):
         return None
+    return info.st_mtime if info is not None else None
 
 
 def _iso(timestamp):
@@ -1201,7 +1211,12 @@ def _record_file(path):
     from . import runs as _runs  # lazy: the record reader is needed only for a project that has record files
     found = {}
     try:
-        data = _runs._read(path)
+        doc = doc_open.open_doc(path.parent, path)
+    except OSError:
+        return {}   # a link put in the place of the file, or the file is gone: nothing from it, nothing cached
+    stamp = _doc_stamp(doc.info)   # the stamp of the file that is read, not of the one the `lstat` above saw
+    try:
+        data = _runs._read(path, doc=doc)
         for record in [] if 'benchmark' in data else data['checkpoints']:
             moment = _runs._recorded_at(record)
             if moment is None:
@@ -1213,7 +1228,7 @@ def _record_file(path):
         return {}   # not cached: a file that cannot be read now is read again at the next call
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
         found = {}
-    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, info), found))
+    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, doc.info), found))
     return found
 
 
@@ -1322,10 +1337,8 @@ def find_prototype(root, spec_rel):
     if not spec_rel or base is None:
         return None
     for meta in sorted(base.glob('*/prototype.json')):
-        if meta.parent.is_symlink() or meta.is_symlink() or not meta.is_file():
-            continue
         try:
-            data = json.loads(read_text(meta, 64_000))
+            data = json.loads(decode_text(read_inside(root, meta, 64_000)))
         except (OSError, ValueError):
             continue
         if isinstance(data, dict) and data.get('requirements') == spec_rel:
@@ -1339,13 +1352,12 @@ EXPERT_QUESTION_SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 EXPERT_QUESTION_TYPES = ('ask', 'answer', 'comment', 'recorded', 'withdraw')
 
 
-def _read_questions(path):
+def _read_questions(path, root=None):
     """`(asked, closed)` of one `questions.json` (`expert-questions/1`), read like the prototype server folds it: `asked` = `{questionId: its
     first `ask` operation}` in order of asking; `closed` = `{questionId: 'answered'|'withdrawn'}` from the first `answer` or `withdraw`
     of it. Operations without id/at/questionId/known type are skipped. None for an unreadable or malformed file."""
     try:
-        with open(path, 'rb') as handle:
-            raw = handle.read(EXPERT_QUESTIONS_MAX_BYTES + 1)
+        raw = read_inside(root if root is not None else Path(path).parent, path, EXPERT_QUESTIONS_MAX_BYTES + 1)
     except OSError:
         return None
     if len(raw) > EXPERT_QUESTIONS_MAX_BYTES:
@@ -1429,7 +1441,7 @@ def _expert_questions_pass(root):
                 continue
             if questions.is_symlink() or not questions.is_file():
                 continue
-            folded = _read_questions(questions)
+            folded = _read_questions(questions, root)
             if folded is None:
                 continue
             folded_by_slug[name] = folded
@@ -1548,11 +1560,11 @@ def shown_title(title, clean=None):
     return cut_whole(clean(title) if clean is not None else title, PROTOTYPE_TITLE_LIMIT)
 
 
-def prototype_title(directory):
+def prototype_title(directory, root=None):
     """`title` of `prototype.json` (secrets masked, one line; whole: `shown_title` cuts it), or None.  The text is written by an agent: shown
     as text only."""
     try:
-        data = json.loads(read_text(Path(directory) / 'prototype.json', 64_000))
+        data = json.loads(decode_text(read_inside(root if root is not None else directory, Path(directory) / 'prototype.json', 64_000)))
     except (OSError, ValueError, RecursionError):
         return None
     title = data.get('title') if isinstance(data, dict) else None
@@ -1586,7 +1598,7 @@ def prototype_overview(root, slug):
         acceptance = fields.get('acceptance') if isinstance(fields.get('acceptance'), dict) else {}
         threads = fields.get('threads') if isinstance(fields.get('threads'), dict) else {}
         screens, accepted, stale = (int(acceptance.get(key) or 0) for key in ('screens', 'accepted', 'stale'))
-        title = prototype_title(directory)
+        title = prototype_title(directory, root)
         return {'iteration': fields.get('iteration'), 'screens': screens, 'accepted': accepted, 'stale': stale,
                 'threads': {key: value for key, value in threads.items() if isinstance(value, int) and not isinstance(value, bool)},
                 'commentsAfterAcceptance': _safe_after_acceptance(directory, slug),
@@ -1686,7 +1698,7 @@ def remote_web(url):
 def _origin_url(common):
     """`url` of the `[remote "origin"]` section of the repository config (without running git)."""
     try:
-        text = read_text(common / 'config', 64_000)
+        text = decode_text(read_inside(common, common / 'config', 64_000))
     except OSError:
         return None
     section = None
@@ -1703,11 +1715,11 @@ def _origin_url(common):
 
 
 def _has_ref(common, ref):
-    if (common / ref).is_file():
+    if doc_open.doc_stat(common, common / ref) is not None:
         return True
     packed = common / 'packed-refs'
     try:
-        return packed.is_file() and any(line.endswith(' ' + ref) for line in file_lines(read_text(packed)))
+        return any(line.endswith(' ' + ref) for line in file_lines(decode_text(read_inside(common, packed))))
     except OSError:
         return False
 
@@ -1721,12 +1733,12 @@ def git_locations(root):
     git = root / '.git'
     common, linked = git, False
     if git.is_file():
-        match = re.match(r'gitdir:\s*(.+)', read_text(git, 4096).strip())
+        match = re.match(r'gitdir:\s*(.+)', decode_text(read_inside(root, git, 4096)).strip())
         if not match:
             return None
         git = common = (root / match.group(1).strip()).resolve()
-        if (git / 'commondir').is_file():
-            common, linked = (git / read_text(git / 'commondir', 4096).strip()).resolve(), True
+        if doc_open.doc_stat(git, git / 'commondir') is not None:
+            common, linked = (git / decode_text(read_inside(git, git / 'commondir', 4096)).strip()).resolve(), True
     return git, common, linked
 
 
@@ -1761,22 +1773,24 @@ def read_git(root):
         if locations is None:
             return info
         git, common, _ = locations
-        head = read_text(git / 'HEAD', 4096).strip()
+        head = decode_text(read_inside(git, git / 'HEAD', 4096)).strip()
         if head.startswith('ref:'):
             ref = head[4:].strip()
             info['branch'] = ref.removeprefix('refs/heads/')
             for base in (git, common):
-                if (base / ref).is_file():
-                    info['headFull'] = read_text(base / ref, 128).strip()
+                if doc_open.doc_stat(base, base / ref) is not None:
+                    info['headFull'] = decode_text(read_inside(base, base / ref, 128)).strip()
                     info['head'] = info['headFull'][:12]
                     break
             else:
-                packed = common / 'packed-refs'
-                if packed.is_file():
-                    for line in file_lines(read_text(packed)):
-                        if line.endswith(' ' + ref):
-                            info['headFull'] = line.split()[0]
-                            info['head'] = info['headFull'][:12]
+                try:
+                    packed_lines = file_lines(decode_text(read_inside(common, common / 'packed-refs')))
+                except OSError:
+                    packed_lines = []
+                for line in packed_lines:
+                    if line.endswith(' ' + ref):
+                        info['headFull'] = line.split()[0]
+                        info['head'] = info['headFull'][:12]
         elif SHA_RE.match(head):
             info['headFull'], info['head'] = head, head[:12]
         web = remote_web(_origin_url(common))
@@ -1932,11 +1946,12 @@ def run_approvals(root, run_id):
         return []
     path = directory / APPROVALS_FILE
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_APPROVALS_BYTES:
-            return []
-        lines = file_lines(path.read_text(encoding='utf-8', errors='replace'))
+        raw = read_inside(root, path, MAX_APPROVALS_BYTES + 1)
     except OSError:
         return []
+    if len(raw) > MAX_APPROVALS_BYTES:
+        return []
+    lines = file_lines(raw.decode('utf-8', errors='replace'))
     out = []
     for line in lines:
         try:
@@ -3100,7 +3115,10 @@ def build_metrics(root, run_id, plan=None):
         raise MetricsBlocked(f'{RUNS_DIR}/{run_id}/{CHECKPOINTS_FILE} is a symlink')
     chronological, run_start = [], None
     if checkpoints_path.is_file():
-        run_start, chronological = parse_checkpoints(read_masked(checkpoints_path))
+        try:
+            run_start, chronological = parse_checkpoints(read_masked(checkpoints_path, MAX_DOC_BYTES, root))
+        except OSError as error:   # a file that vanished or was swapped for a link after the check: the named error, not a raw one
+            raise MetricsBlocked(f'{RUNS_DIR}/{run_id}/{CHECKPOINTS_FILE}: {oserrors.describe(error)}') from None
     try:
         store = _runs._store_path(root, run_id)
         data = _runs._read(store) if store.exists() or store.is_symlink() else None
@@ -3111,7 +3129,7 @@ def build_metrics(root, run_id, plan=None):
     chosen = _metrics_plan(root, run_id, plan)
     started, finished, mentioned = substep_marks(chronological)
     if chosen:
-        steps = [(step['id'], step['title']) for phase in parse_progress(read_masked(root / chosen['path']))
+        steps = [(step['id'], step['title']) for phase in parse_progress(read_masked(root / chosen['path'], MAX_DOC_BYTES, root))
                  for step in phase['steps'] if '.' in step['id']]
     else:  # no plan: the sub-steps named in the checkpoints, in the order of the first mention
         steps = [(sid, None) for sid in mentioned if '.' in sid]
@@ -3165,7 +3183,7 @@ def build_metrics(root, run_id, plan=None):
         'failures': failures,
         'interventions': None,
         'timing': build_timing(run_start, chronological, run_approvals(root, run_id),
-                               parse_progress(read_masked(root / chosen['path'])) if chosen else []),
+                               parse_progress(read_masked(root / chosen['path'], MAX_DOC_BYTES, root)) if chosen else []),
     }
     estimates = build_estimates(run_start, chronological, chosen['status'] if chosen else None, report['timing'])
     if estimates:   # additive: only when the checkpoints hold `eta:` lines (N17 reads these raw rows, the page needs none of the totals)

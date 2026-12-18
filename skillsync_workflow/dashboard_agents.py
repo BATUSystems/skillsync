@@ -12,10 +12,11 @@ is outside the tail) is ignored.
 from __future__ import annotations
 
 import json
-import os
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from . import doc_open
 
 JOURNAL = 'agents.jsonl'
 MAX_LINES = 500
@@ -67,13 +68,9 @@ def _eta_iso(moment, clock):
 def _tail(path):
     """The last lines of the journal (at most MAX_LINES lines and MAX_BYTES bytes; one open), or None when there is no readable regular file."""
     try:
-        if path.is_symlink() or not path.is_file():
-            return None
-        with open(path, 'rb') as handle:
-            size = os.fstat(handle.fileno()).st_size
-            start = max(0, size - MAX_BYTES)
-            handle.seek(start)
-            data = handle.read(MAX_BYTES)
+        with doc_open.open_doc(path.parent, path) as doc:   # no link is followed: the file that was opened is the file that is read
+            start = max(0, doc.info.st_size - MAX_BYTES)
+            data = doc.tail(MAX_BYTES)
     except OSError:
         return None
     lines = data.split(b'\n')
@@ -199,12 +196,9 @@ def metrics_rows(run_dir, start_iso=None):
     the `start`, or None when the run has no journal. No statistics: the first deadline (`etaFirst`), every move of it (`etaMoves`), the end and the seconds."""
     path = Path(run_dir) / JOURNAL
     try:
-        if path.is_symlink() or not path.is_file():
-            return None
-        with open(path, 'rb') as handle:
-            size = os.fstat(handle.fileno()).st_size
-            handle.seek(max(0, size - MAX_METRICS_BYTES))
-            data = handle.read(MAX_METRICS_BYTES)
+        with doc_open.open_doc(path.parent, path) as doc:
+            size = doc.info.st_size
+            data = doc.tail(MAX_METRICS_BYTES)
     except OSError:
         return None
     lines = data.split(b'\n')
