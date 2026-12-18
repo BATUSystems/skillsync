@@ -291,12 +291,12 @@ Nowe wpisy w `GUARDS` (`scripts/merge_modules.py`): `test_skillsync_import_graph
 
 Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `checkpoint_log`, `common`, `filestate`, `fsutil`, `i18n`, `lazymod`,
 `limits`, `locks`, `machine_config`, `oserrors`, `pathfmt`, `protocol_tokens`, `secret_words`, `selfcmd`, `skill_frontmatter`,
-`storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie, poza wpisem `compat`.
+`storage`. Moduł jądra nie importuje modułu z wyższego pakietu, ani na poziomie modułu, ani leniwie. Jądro nie ma wyjątków `compat`.
 
 - Kontrola: `python3 scripts/import_graph.py` kończy się kodem `1`, gdy jądro ma krawędź w górę (także leniwą). Testy
   `tests/test_skillsync_import_graph.py` mutują kopię repo: import wyższego pakietu w module jądra oraz import
   `project_context` na poziomie modułu `common` muszą dać kod `1`. Importu z nazwą zapisaną w zmiennej graf nie widzi.
-- Raport JSON (`schema: 1`) pokazuje jądro poza silnie spójną składową: wyjątki `compat` nie wchodzą do składowej.
+- Raport JSON (`schema: 1`) pokazuje jądro poza silnie spójną składową; wyjątki `compat`, jeśli są, nie wchodzą do składowej.
 - Nowy moduł jądra: dopisz go do `kernel` w mapie i importuj tylko z jądra i ze standardowej biblioteki. Jeśli moduł potrzebuje
   generatora albo warstw, nie jest jądrem: zostaje wyżej, a potrzebną część przenieś do jądra (tak jest z `machine_config`:
   `LayerError`, `config_path` i `add_layer_argument` bez `layers`).
@@ -305,7 +305,7 @@ Jądro to pakiet `kernel` w `scripts/packages.yaml`: `__init__`, `argtools`, `ch
 
 ### Wyjątki zgodności (`compat`)
 
-`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: jeden wpis, `security.leakguard` → `layers`, tymczasowy do wydania 2.9.0 (`scripts/packages.yaml`, data decyzji w komentarzu nad wpisem).
+`compat` w `scripts/packages.yaml` to zamknięta lista wyjątków, po jednym na krawędź w górę (`from` → `to`). Stan: lista pusta (`compat: []`); pakiet `security` importuje tylko jądro. Test `tests/test_skillsync_import_graph.py` pilnuje, że lista jest zamknięta: wpis bez krawędzi to błąd, a nowy wpis wymaga zmiany w teście.
 
 - **Honorowany**, gdy każdy import tej krawędzi wykonuje się dopiero przy użyciu: w ciele funkcji albo lambdy, albo przez `lazy_module`.
   Krawędź nie jest naruszeniem, nie wchodzi do składowej i raport wypisuje ją w `compat`.
@@ -835,6 +835,9 @@ Nie blokuje wydania. Do czasu próby wynik wyświetlania w UI to `NOT_RUN` z pow
     i `project_context.as_layerset`, `locks.FileLock` i `locks.retry_transient`
     (nie `prototype_server`), `machine_config.config_path` (nie `layers`, które deleguje). Podmiana starej nazwy potrafi przejść pusto (zwykłe przypisanie), więc
     `tests/test_skillsync_kernel_compat.py` (`StalePatches`) zamyka listę takich nazw; nowa podmiana musi celować w nazwę, którą czyta kod.
+    `fsutil.is_link`, `fsutil.path_case_key` i `fsutil.clean_path` mają te same obiekty w `layers` pod starymi nazwami: `mock.patch.object(layers, 'is_link', …)`
+    działa na kod `layers`, ale nie dociera do `fsutil.clean_path` ani do `security.leakguard`; granicę pokazuje
+    `test_a_patch_of_is_link_reaches_only_the_module_that_looks_the_name_up` (`tests/test_skillsync_layers_merge.py`), a nie lista `StalePatches`.
 18. **Podmiana globala modułu serwera nie dociera do blokad.** `mock.patch.object(prototype_server, 'time')` nie wpływa na `locks`; podmieniaj
     `locks.time`. Nazwy `_WINDOWS`, `TRANSIENT_RETRY_SECONDS` i `_try_lock_fd` w module `prototype_server` nie istnieją w pakiecie (zob. „Blok generowany blokad”).
 19. **PowerShell 5 (Windows)**: skrypt pomocniczy z polskimi znakami zapisany bez BOM bywa niepoprawnie odczytany przez parser; zapisuj z BOM albo bez polskich znaków. Wyjście natywnej komendy na stderr przy `2>&1` jest pokazywane jako błąd mimo kodu wyjścia 0: oceniaj `$LASTEXITCODE`, nie tekst.

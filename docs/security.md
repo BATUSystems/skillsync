@@ -14,7 +14,7 @@ innej, a prywatne nawyki użytkownika nie mogą trafić do repo publicznego.
 | repo warstwy bez symlinków i reparse points | treścią spoza repo warstwy podpiętą linkiem i ominięciem strażnika |
 | reguły hosta i hak dla [plików z sekretami](#pliki-z-sekretami) | odczytem sekretów przez pomyłkę albo proste wstrzyknięte polecenie (siatka, nie granica) |
 
-Strażnicy `leakguard`, `attribution` i `winacl` leżą w pakiecie `skillsync_workflow/security/`; wzorce i listy danych zostają w `skillsync_workflow/data/`. Granice pakietów i wyjątek `compat`: [development](development.md#wyjątki-zgodności-compat).
+Strażnicy `leakguard`, `attribution` i `winacl` leżą w pakiecie `skillsync_workflow/security/`; wzorce i listy danych zostają w `skillsync_workflow/data/`. Granice pakietów i mechanizm `compat` (lista pusta): [development](development.md#wyjątki-zgodności-compat).
 
 ## `leakcheck`
 

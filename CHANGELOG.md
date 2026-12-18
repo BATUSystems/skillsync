@@ -60,6 +60,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Leak guard no longer imports `layers`.** `security.leakguard` imports only the kernel. The `compat` exception for it, announced in
+  2.8.0 for removal in 2.9.0, is removed now: the list is empty (`compat: []` in `scripts/packages.yaml`) and a test keeps it closed. The
+  `leakcheck` and `leakguard` commands moved to `leakguard_cli` in the `generator` package. Behaviour, CLI, report format and exit codes
+  are unchanged; no breaking change.
+- For developers: the path helpers shared by the packages (`fsutil.path_case_key`, `fsutil.is_link`, `fsutil.clean_path`) now live in the
+  kernel; `layers` keeps the same objects under its old names. `config_inputs`, `target_patterns_report`, `register` and the `_cmd_*`
+  functions of the leak guard moved from `security.leakguard` to `leakguard_cli` (no importer outside the repository tests).
 - **Only the `Spec:` line of the plan header binds the spec** (`status`, `readiness`, `spec snapshot`). The header is everything before the
   first `## ` heading. A line further down that starts with `Spec:` (such as a review summary "Spec: 0 blocker, 3 major" in the result) no
   longer counts as a second `Spec:` line: before, such a plan lost its spec in `status`, `readiness` refused it, and `spec snapshot` after
