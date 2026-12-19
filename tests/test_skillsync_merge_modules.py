@@ -550,6 +550,13 @@ class NarrowingCase(unittest.TestCase):
         self.assertEqual(items, [{'module': test, 'dropped': True, 'why': 'not-loaded'}])
         self.assertNotIn(test, modules(result))
 
+    def assert_kept_by_sources(self, result, test=CLI_USER):
+        """The map would drop the test (it loads nothing that changed), but it reads the sources: the `sources` rule keeps it besides `import`."""
+        found = modules(result)
+        self.assertIn(test, found)
+        self.assertTrue(any(reason.startswith('sources:') for reason in found[test]), found[test])
+        self.assertEqual([item for item in result['narrowed'] if item['module'] == test], [])   # a test with another reason is not narrowed
+
     def assert_kept(self, result, why, test=CLI_USER):
         found = modules(result)
         self.assertIn(test, found)
@@ -866,11 +873,11 @@ class NarrowingKeepsWhatTheLoadsCannotShow(NarrowingCase):
             with self.subTest(name):
                 self.setUp()
                 self.setup_test(source)
-                self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'reads-sources')
+                self.assert_kept_by_sources(self.selection(self.change(STATUS_CHANGED)))
 
     def test_a_helper_that_reads_the_sources_keeps_the_test(self):
         self.setup_test('import grep\n', ('tests/grep.py',), {'tests/grep.py': "def scan(root):\n    return (root / 'skillsync_workflow').glob('*.py')\n"})
-        self.assert_kept(self.selection(self.change(STATUS_CHANGED)), 'reads-sources')
+        self.assert_kept_by_sources(self.selection(self.change(STATUS_CHANGED)))
 
     def test_naming_the_package_or_listing_files_alone_does_not_keep(self):
         for source in ("N = 'skillsync_workflow'\n", "F = ROOT.glob('*.md')\n", "N = 'skillsync_workflow/other.py'\nF = ROOT.glob('*.md')\n"):
@@ -1440,6 +1447,57 @@ class FilesOutsideThePackageOfTheCheckout(unittest.TestCase):
             with self.subTest(file):
                 found = real_selection((file,))
                 self.assertIn(f'path: names {file}', found.get('tests.test_skillsync_' + test, []))
+
+
+SCAN = 'tests.test_skillsync_scan_sources'
+SCAN_SOURCE = "from pathlib import Path\nFILES = sorted((Path(__file__).parents[1] / 'skillsync_workflow').rglob('*.py'))\n"
+
+
+class SourcesRule(NarrowingCase):
+    """A test that lists or parses the sources of the package scans the new text of every changed module (`load_yaml`, `report_paths`
+    failed at the merge of 2.10.0 because nothing selected them: they import no module that changed)."""
+
+    def with_scan(self, source=SCAN_SOURCE, files=None):
+        self.repo.write(dict(files or {}, **{'tests/test_skillsync_scan_sources.py': source}))
+
+    def reasons(self, result, test=SCAN):
+        return modules(result).get(test, [])
+
+    def assert_selected_by_sources(self, result, test=SCAN):
+        self.assertTrue(any(reason.startswith('sources:') for reason in self.reasons(result, test)), self.reasons(result, test))
+
+    def test_a_change_of_a_module_selects_the_test_that_scans_the_sources(self):
+        for mapped in (False, True):
+            with self.subTest(mapped=mapped):
+                self.setUp()
+                self.with_scan()
+                if mapped:
+                    self.record({CLI_USER: self.entry(), SCAN: self.entry(SCAN, loads=[PKG])})   # recorded as loading nothing that changed
+                self.assert_selected_by_sources(self.selection(self.change(STATUS_CHANGED)))
+
+    def test_a_helper_that_scans_the_sources_selects_the_test(self):
+        self.with_scan('import grep\n', {'tests/grep.py': "def scan(root):\n    return (root / 'skillsync_workflow').glob('*.py')\n"})
+        self.assert_selected_by_sources(self.selection(self.change(STATUS_CHANGED)))
+
+    def test_a_deleted_module_selects_it_too(self):
+        self.with_scan()
+        self.assert_selected_by_sources(self.selection(self.change(delete=('skillsync_workflow/other.py',))))
+
+    def test_what_is_not_a_change_of_the_product_selects_nothing(self):
+        changes = {'a script': {'scripts/tool.py': 'X = 1\n'}, 'a document': {'docs/note.md': 'text\n'},
+                   'a version bump': {'skillsync_workflow/__init__.py': '__version__ = "1.0.1"\n'}}
+        for what, files in changes.items():
+            with self.subTest(what):
+                self.setUp()
+                self.with_scan()
+                self.assertEqual(self.reasons(self.selection(self.change(files))), [])
+
+    def test_naming_the_package_or_listing_files_alone_selects_nothing(self):
+        for source in ("N = 'skillsync_workflow'\n", "F = ROOT.glob('*.md')\n", "N = 'skillsync_workflow/other.py'\nF = ROOT.glob('*.md')\n"):
+            with self.subTest(source):
+                self.setUp()
+                self.with_scan(source)
+                self.assertEqual(self.reasons(self.selection(self.change(STATUS_CHANGED))), [])
 
 
 if __name__ == '__main__':
