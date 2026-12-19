@@ -3782,6 +3782,10 @@
     "category": "windows-only"
    },
    {
+    "id": "test_skillsync_doc_open_b.Stat.test_a_fifo_is_none_without_blocking",
+    "category": "windows-only"
+   },
+   {
     "id": "test_skillsync_doc_open.Basics.test_a_plain_replacement_after_the_open_is_read_from_the_handle",
     "category": "windows-only"
    },
