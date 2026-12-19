@@ -73,6 +73,7 @@ function dom(...children) {
       return all.filter((n) => tags.includes(n.tagName));
     },
     createElement: canvas,
+    getAnimations: () => fakeAnimations,
     // like a browser: a text of an element that is not rendered has no rectangles
     createRange: () => { let node = null; return { selectNodeContents(n) { node = n; }, getClientRects: () => {
       const { box, lines } = node.parentElement;
@@ -97,6 +98,9 @@ function dom(...children) {
   };
   return { call: (args) => fn(args).then(plain), add };
 }
+
+// The animations that `document.getAnimations()` of the fake page returns (set by a test before it makes the page).
+let fakeAnimations = [];
 
 const detach = (node) => { node.isConnected = false; node.box = null; };
 
@@ -501,4 +505,102 @@ test('K5 runner: tekst EXEMPT not-rendered przy zebraniu i narysowany przy zrzuc
     assert.ok(!r.rows.some(([sel, verdict]) => sel === '#ok' && verdict === 'PASS'), `${name}: no PASS from the inconsistent phases`);
     assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
   }
+});
+
+// ---------- CORE-2900-MERGE-2900 D2, K3(a): the re-check also on a page without a screenshot ----------
+
+test('K3(a) runner: caly tekst EXEMPT przy zebraniu, narysowany przy recheck, bez zrzutu: layout-shift, nie EXEMPT ani no-samples', async () => {
+  const make = (style) => { const vh = h('p', { id: 'vh', box: [0, 20, 40, 10], style }, 'hidden at the collection'); return { vh, page: dom(vh) }; };
+  for (const [name, style, show] of [
+    ['visibility', { visibility: 'hidden' }, (t) => { t.vh.style_.visibility = 'visible'; }],
+    ['opacity', { opacity: '0' }, (t) => { t.vh.style_.opacity = '1'; }],
+  ]) {
+    // positive control: nothing changes, the re-check runs (once) and the page stays "nothing measured"
+    const still = make(style);
+    let rechecks = 0;
+    const quiet = await run({ real: still.page, ops: { recheck: (a) => { rechecks += 1; return still.page.call(a); } } });
+    assert.equal(rechecks, 1, `${name}: the re-check runs without a screenshot`);
+    assert.deepEqual(quiet.rows, [['#vh', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'no-samples']], name);
+    assert.ok(!quiet.codes.includes('layout-shift'), name);
+    // the text shows between the collection and the re-check
+    const t = make(style);
+    const r = await run({ real: t.page, ops: { recheck: (a) => { show(t); return t.page.call(a); } } });
+    assert.deepEqual(r.rows, [['#vh', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], name);
+    assert.ok(r.codes.includes('layout-shift'), name);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
+  }
+});
+
+// ---------- CORE-2900-MERGE-2900 D2, m2: infinite animations are cancelled from the collection to the last re-check ----------
+
+// A fake Animation: the calls it got are in `log`.
+const anim = (endTime, over = {}) => {
+  const a = {
+    effect: { getComputedTiming: () => ({ endTime }) }, playState: 'running', currentTime: 120, log: [],
+    cancel() { this.log.push('cancel'); this.playState = 'idle'; this.currentTime = null; },
+    play() { this.log.push('play'); this.playState = 'running'; this.currentTime = 0; },
+    pause() { this.log.push('pause'); this.playState = 'paused'; this.currentTime = 0; },
+    ...over,
+  };
+  return a;
+};
+
+test('m2 skrypt strony: collect anuluje tylko animacje nieskonczone i podaje ich liczbe; finished i skonczone zostaja', async () => {
+  const running = anim(Infinity);
+  const paused = anim(Infinity, { playState: 'paused', currentTime: 345 });
+  const finite = anim(700);
+  const noEffect = anim(Infinity, { effect: null });
+  fakeAnimations = [running, paused, finite, noEffect];
+  try {
+    const t = three();
+    const out = await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+    assert.equal(out.held, 2);
+    assert.deepEqual([running.log, paused.log, finite.log, noEffect.log], [['cancel'], ['cancel'], [], []]);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 skrypt strony: releaseAnimations wznawia te, ktore biegly, a wstrzymane przez strone wstrzymuje w dawnym czasie; drugi raz nic', async () => {
+  const running = anim(Infinity);
+  const paused = anim(Infinity, { playState: 'paused', currentTime: 345 });
+  const finite = anim(700);
+  fakeAnimations = [running, paused, finite];
+  try {
+    const t = three();
+    await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+    assert.equal(await t.page.call({ op: 'releaseAnimations' }), 2);
+    assert.deepEqual(running.log, ['cancel', 'play']);
+    assert.deepEqual(paused.log, ['cancel', 'pause']);
+    assert.equal(paused.currentTime, 345);
+    assert.equal(paused.playState, 'paused');
+    assert.deepEqual(finite.log, []);
+    assert.equal(await t.page.call({ op: 'releaseAnimations' }), 0);
+    assert.deepEqual(running.log, ['cancel', 'play']);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 skrypt strony: wyjatek w collect po anulowaniu przywraca animacje; animacja, ktorej nie da sie ruszyc, nie przerywa reszty', async () => {
+  const running = anim(Infinity);
+  const broken = anim(Infinity, { cancel() { throw new Error('gone'); } });
+  fakeAnimations = [broken, running];
+  try {
+    const t = three();
+    await assert.rejects(t.page.call({ op: 'collect', want: null, limits: {} }));
+    assert.deepEqual(running.log, ['cancel', 'play']);
+    assert.equal(await t.page.call({ op: 'releaseAnimations' }), 0);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 runner: animacje sa przywracane po fazach takze po wyjatku; bez animacji nieskonczonych nie ma operacji przywracania', async () => {
+  const items = [item('a')];
+  const collect = (held) => () => ({ held, frames: 0, dir: 'ltr', contrast: { truncated: false, items } });
+  let released = 0;
+  const ops = { releaseAnimations: () => { released += 1; return 2; } };
+  const ok = await run({ ops: { ...ops, collect: collect(2) } });
+  assert.deepEqual([released, ok.rows], [1, [['#a', 'PASS', null]]]);
+  released = 0;
+  await assert.rejects(run({ ops: { ...ops, collect: collect(2), recheck: () => { throw new Error('boom'); } } }));
+  assert.equal(released, 1, 'restored after the error');
+  released = 0;
+  await run({ ops: { collect: collect(0) } }); // no `releaseAnimations` fake: calling it would fail the run
+  assert.equal(released, 0);
 });

@@ -73,6 +73,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `layout-shift` (exit 3), where the result used to depend on the timing (PASS, FAIL or EXEMPT). The report schema stays at 1,
   no new report codes, the exit codes and the verdict rules are unchanged; configurations that relied on the shared shadow
   may now exit 1 or 3. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.9.1 → 2.10.0".
+- **Skill `ui-verify` (`a11y`): the equivalent of a state indicator, the re-check and infinite animations.** A current link of a
+  list `ul > li > a` (`aria-current`) now finds its "off" counterpart also under another `li` of the same list, so a shadow they
+  share gives FAIL there too; shadow colours of the two are the same within the tolerance of the text re-check (1 per channel,
+  alpha 0.01) instead of exactly. The re-check also runs for a page without a screenshot (all text EXEMPT, nothing to
+  measure), so a text that shows up meanwhile gives UNVERIFIED `layout-shift`, for the contrast and the non-text phase alike.
+  Infinite animations (CSS and Web Animations, open shadow roots included, frames not) are cancelled from the collection to the
+  last re-check and restored after it, so they no longer cause a false `layout-shift`; an element visible only thanks to such an
+  animation is judged by its base style. Finite animations, the report schema, the report codes and the exit codes are unchanged.
 - **Leak guard no longer imports `layers`.** `security.leakguard` imports only the kernel. The `compat` exception for it, announced in
   2.8.0 for removal in 2.9.0, is removed now: the list is empty (`compat: []` in `scripts/packages.yaml`) and a test keeps it closed. The
   `leakcheck` and `leakguard` commands moved to `leakguard_cli` in the `generator` package. Behaviour, CLI, report format and exit codes

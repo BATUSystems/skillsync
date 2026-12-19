@@ -455,6 +455,20 @@ for (const [name, geometry] of Object.entries(GEOMETRIES)) {
     for (const off of [undefined, null]) assert.deepEqual(stateOf(geometry, shadowSamples(geometry, { off })).map((x) => x.verdict), ['PASS']);
   });
 
+  test(`m5 ${name}: kolor cienia odpowiednika w tolerancji recheck (1 na kanal, alfa 0,01) to ten sam cien: FAIL z offShadow; poza nia PASS`, () => {
+    const close = { r: 1, g: 1, b: 0, a: 0.995 };
+    const [f, ...more] = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry, { colour: close }) }));
+    assert.equal(more.length, 0);
+    assert.deepEqual([f.verdict, f.measured.kind, f.measured.shadow], ['FAIL', 'state', 21]);
+    assert.ok(Math.abs(f.measured.offShadow - f.measured.shadow) <= 0.001, String(f.measured.offShadow));
+    const far = { 'kanal o 2': { r: 2, g: 0, b: 0, a: 1 }, 'alfa o 0,02': { r: 0, g: 0, b: 0, a: 0.98 } };
+    for (const [label, colour] of Object.entries(far)) {
+      const g = stateOf(geometry, shadowSamples(geometry, { off: offOf(geometry, { colour }) }));
+      assert.deepEqual(g.map((x) => [x.verdict, x.measured.kind]), [['PASS', 'state']], label);
+      assert.equal(Object.hasOwn(g[0].measured, 'offShadow'), false, label);
+    }
+  });
+
   test(`K2 ${name}: nieczytelna probka odpowiednika albo pas bez koloru dominujacego to UNVERIFIED media-background`, () => {
     const empty = { pixels: [], total: 0, excluded: 0, outside: 0 };
     const clipped = { pixels: [], total: 40, excluded: 0, outside: 40 };

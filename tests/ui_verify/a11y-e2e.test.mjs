@@ -1192,3 +1192,68 @@ test('e2e K4 MathML: rozciagniete nawiasy i symbole nie zostaja na zrzucie, wiec
   assert.deepEqual(rows.filter(([, verdict]) => verdict === 'FAIL'), [], detail(r));
   for (const id of ['#open', '#close', '#open-sqrt']) assert.deepEqual(rows.find(([s]) => s === id)?.slice(1, 2), ['PASS'], `${id}: ${detail(r)}`);
 });
+
+// CORE-2900-MERGE-2900 D2 (M2, m5): state-shadow-near.html, rows of expected-nontext.json "nearShadow" (the "on" elements only).
+let nearShadowCache = null;
+const nearShadowRun = () => { nearShadowCache ??= audit(NONTEXT.nearShadow.config); return nearShadowCache; };
+
+for (const e of NONTEXT.nearShadow.elements) {
+  test(`e2e M2/m5 #${e.id}: ${e.verdict} (${e.why})`, { skip: SKIP }, () => {
+    const r = nearShadowRun();
+    assert.ok(r.report, detail(r));
+    const found = byRule(r.report, NONTEXT_RULE).filter((f) => f.selector === `#${e.id}`);
+    assert.equal(found.length, 1, `#${e.id}: ${JSON.stringify(found)}`);
+    const [f] = found;
+    assert.deepEqual({ verdict: f.verdict, reason: f.reason ?? null }, { verdict: e.verdict, reason: null });
+    assert.equal(f.measured.kind, e.kind);
+    for (const [name, value] of Object.entries(e.measured)) near(f.measured[name], value, NONTEXT.nearShadow.ratioTolerance, `${e.id} ${name}`);
+    assert.equal(Object.hasOwn(f.measured, 'offShadow'), e.measured.offShadow !== undefined, `${e.id}: ${JSON.stringify(f.measured)}`);
+  });
+}
+
+// K3(a): the only text is hidden at the collection and shows at the re-check; there is no screenshot on this page.
+test('e2e K3(a) caly tekst EXEMPT bez zrzutu, ktory sie pokazuje przy recheck: layout-shift, nie EXEMPT ani no-samples', { skip: SKIP }, () => {
+  const r = audit('recheck-late.config.json');
+  assert.ok(r.report, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /late-shown/.test(f.message)), `the page change did not run: ${detail(r)}`);
+  const p = pageOf(r.report, 'recheck-late');
+  assert.deepEqual(contrastRows(p), [['#late', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], detail(r));
+  assert.ok(r.report.warnings.some((w) => w.code === 'layout-shift'));
+});
+
+// m2: infinite animations of five kinds (colour, opacity, box-shadow, transform, Web Animations) and an animated border of a field are
+// cancelled from the collection to the last re-check: no false layout-shift. The negative control moves a text for real.
+test('e2e m2 animacje nieskonczone pieciu rodzajow: bez layout-shift, teksty PASS', { skip: SKIP }, () => {
+  const r = audit('animations.config.json');
+  assert.ok(r.report, detail(r));
+  const p = pageOf(r.report, 'animations');
+  assert.deepEqual(contrastRows(p), ['#c', '#o', '#s', '#t', '#w'].map((s) => [s, 'PASS', null]), detail(r));
+  assert.ok(!all(r.report).some((f) => f.reason === 'layout-shift'), detail(r));
+  assert.deepEqual(nonTextWarnings(r.report), [], detail(r));
+  assert.ok(!r.report.warnings.some((w) => w.code === 'layout-shift'));
+});
+
+test('e2e m2 kontrola ujemna: tekst naprawde przesuniety miedzy pomiarami to dalej layout-shift mimo animacji', { skip: SKIP }, () => {
+  const dir = project();
+  const html = fs.readFileSync(path.join(dir, 'animations.html'), 'utf8').replace('</body>', `<script>
+const own = Object.getOwnPropertyDescriptor(Document.prototype, 'adoptedStyleSheets');
+Object.defineProperty(document, 'adoptedStyleSheets', {
+  configurable: true,
+  get() { return own.get.call(this); },
+  set(sheets) {
+    own.set.call(this, sheets);
+    if (sheets.length) return;
+    document.getElementById('c').style.top = '300px';
+    console.error('m2-moved');
+  },
+});
+</script></body>`);
+  fs.writeFileSync(path.join(dir, 'animations-shift.html'), html);
+  fs.writeFileSync(path.join(dir, 'animations-shift.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'animations-shift', url: 'animations-shift.html', assert: { selector: 'main' }, checks: ['contrast', 'console'] }] }));
+  const r = audit('animations-shift.config.json', { dir });
+  assert.ok(r.report, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /m2-moved/.test(f.message)), `the page change did not run: ${detail(r)}`);
+  const rows = contrastRows(pageOf(r.report, 'animations-shift'));
+  assert.ok(rows.some(([s, verdict, reason]) => s === null && verdict === 'UNVERIFIED' && reason === 'layout-shift'), JSON.stringify(rows));
+  assert.ok(!rows.some(([, verdict]) => verdict === 'PASS'), JSON.stringify(rows));
+});

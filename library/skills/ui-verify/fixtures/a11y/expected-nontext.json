@@ -82,5 +82,70 @@
     { "id": "alone-on", "verdict": "PASS", "kind": "state", "measured": {"fill": 1, "shadow": 7.005},
       "colours": {"shadow": "#595959", "outside": "#fff"}, "why": "ring #595959 on a selected tab without any equivalent in the off state: as before" }
     ]
+  },
+  "nearShadow": {
+    "about": "CORE-2900-MERGE-2900 D2 (M2, m5): state-shadow-near.html, config state-shadow-near.config.json. M2: the equivalent of the current link of a list ul > li > a (aria-current) is the link without it in another li of the same list. m5: shadow colours that differ by 1 per channel (alpha 0.01) are the same shadow, by 3 are not. Read by the tests, not by --expect; only the rows of the elements in the state \"on\" (the \"off\" ones are not asserted).",
+    "page": "state-shadow-near",
+    "config": "state-shadow-near.config.json",
+    "required": 3,
+    "ratioTolerance": 0.05,
+    "elements": [
+      {
+        "id": "nav-shared-on",
+        "verdict": "FAIL",
+        "kind": "state",
+        "measured": {
+          "fill": 1,
+          "shadow": 7.005,
+          "offShadow": 7.005
+        },
+        "colours": {
+          "shadow": "#595959",
+          "offShadow": "#595959"
+        },
+        "why": "the current link and the link in the next li have the same 3 px ring: it does not tell the state"
+      },
+      {
+        "id": "nav-distinct-on",
+        "verdict": "PASS",
+        "kind": "state",
+        "measured": {
+          "fill": 1,
+          "shadow": 7.005
+        },
+        "colours": {
+          "shadow": "#595959"
+        },
+        "why": "only the current link has the ring"
+      },
+      {
+        "id": "near-on",
+        "verdict": "FAIL",
+        "kind": "state",
+        "measured": {
+          "fill": 1,
+          "shadow": 7.005,
+          "offShadow": 7.005
+        },
+        "colours": {
+          "shadow": "#595959",
+          "offShadow": "#5a595a"
+        },
+        "why": "the ring of the equivalent differs by 1 per channel: the same shadow"
+      },
+      {
+        "id": "far-on",
+        "verdict": "PASS",
+        "kind": "state",
+        "measured": {
+          "fill": 1,
+          "shadow": 7.005
+        },
+        "colours": {
+          "shadow": "#595959"
+        },
+        "why": "the ring of the equivalent (#5c5959) differs by 3 in one channel: another shadow"
+      }
+    ]
   }
 }

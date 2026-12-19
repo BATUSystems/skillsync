@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "recheck-late",
+      "url": "recheck-late.html",
+      "checks": ["contrast", "console"],
+      "assert": { "selector": "main" }
+    }
+  ]
+}

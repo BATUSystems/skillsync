@@ -22,6 +22,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
   `layout-shift` (exit 3), where the result used to depend on the timing (PASS, FAIL or EXEMPT). The report schema stays at 1,
   no new report codes, the exit codes and the verdict rules are unchanged; configurations that relied on the shared shadow
   may now exit 1 or 3. See docs/upgrading.md, section "Przejście 2.9.1 → 2.10.0".
+- **Skill `ui-verify` (`a11y`): the equivalent of a state indicator, the re-check and infinite animations.** A current link of a
+  list `ul > li > a` (`aria-current`) now finds its "off" counterpart also under another `li` of the same list, so a shadow they
+  share gives FAIL there too; shadow colours of the two are the same within the tolerance of the text re-check (1 per channel,
+  alpha 0.01) instead of exactly. The re-check also runs for a page without a screenshot (all text EXEMPT, nothing to
+  measure), so a text that shows up meanwhile gives UNVERIFIED `layout-shift`, for the contrast and the non-text phase alike.
+  Infinite animations (CSS and Web Animations, open shadow roots included, frames not) are cancelled from the collection to the
+  last re-check and restored after it, so they no longer cause a false `layout-shift`; an element visible only thanks to such an
+  animation is judged by its base style. Finite animations, the report schema, the report codes and the exit codes are unchanged.
 - `skills/feature/references/retro-quality.md`: a proposal for a file above the size budget of its layer (scan warning
   `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
 - `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:

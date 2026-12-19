@@ -675,7 +675,8 @@ test('runner z kontrola contrast: dwa osobne zrzuty, najpierw z ukrytym tekstem'
 
 test('K1: bez non-text nie ma operacji nonText ani drugiego zrzutu', async () => {
   const run = await audit({ checks: ['contrast'], items: [rawField('dark')] });
-  assert.deepEqual(run.calls.map((c) => c.op), ['validate', 'settle', 'collect']);
+  // the text re-check runs also without a screenshot (D2/K3(a)), so `recheck` follows the collection
+  assert.deepEqual(run.calls.map((c) => c.op), ['validate', 'settle', 'collect', 'recheck']);
   assert.equal(run.shots.length, 0);
 });
 

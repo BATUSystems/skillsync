@@ -79,10 +79,10 @@ Wskaźnik stanu narysowany przez `box-shadow` (`measured.shadow`) albo przez rod
   Pas wewnętrzny (`inset`) mierzy się na dwóch pikselach po wewnętrznej
   stronie każdego boku, na którym biegnie cień; kolor dominujący każdego boku liczy się osobno i rozstrzyga najsłabszy
   bok. Bok bez dominującego koloru: UNVERIFIED `media-background`.
-- Cień wspólny z odpowiednikiem: gdy odpowiednik w stanie „off” ma cień dokładnie tego samego koloru (r, g, b i alfa), a pas własnego cienia elementu,
+- Cień wspólny z odpowiednikiem: gdy odpowiednik w stanie „off” ma cień tego samego koloru (w tolerancji `recheck` tekstu: 1 na kanał, alfa 0,01), a pas własnego cienia elementu,
   ułożony na odpowiedniku i mierzony tak samo (wobec sąsiedniego tła), jest tam namalowany jak obliczony i ma co najmniej 3:1, cień nie odróżnia stanu. Wynik to FAIL z `measured.shadow` i `measured.offShadow`
   (kontrast pasa odpowiednika) oraz notą „the box-shadow is also on the “off” counterpart: it does not tell the state”.
-  Odpowiednik to pierwszy element w tym samym rodzicu, o tym samym tagu, widoczny (`hidden` = false), z `opacity` powyżej 0,
+  Odpowiednik to pierwszy element w tym samym rodzicu (dla bieżącego `a[aria-current]` listy `ul > li > a` także w innym `li` tej listy, bez `aria-current`), o tym samym tagu, widoczny (`hidden` = false), z `opacity` powyżej 0,
   bez flagi trafienia, filtra, grupy z malowaniem i multimediów, z atrybutem stanu w wartości przeciwnej („off”). Pierwszy
   taki element decyduje, także gdy nie ma cienia. Odpowiednik z cieniem innego koloru, innej grubości lub położenia, bez cienia, z cieniem o geometrii
   nieobsługiwanej, z pasem poniżej 3:1 albo brak odpowiednika daje PASS. Znacznik rodzica pokazany jak w „state-indicator-elsewhere”
@@ -181,9 +181,11 @@ Granice kontroli `non-text`:
 - Element `fixed` albo `sticky` na stronie wyższej niż okno przeglądarki: UNVERIFIED `clipped`. Na stronie tylko
   szerszej niż okno takiej reguły nie ma, a położenie tych elementów w zrzucie całej strony nie zostało w tym układzie
   sprawdzone w przeglądarce.
-- Animacja kandydata, która zmienia jego pudełko (np. obracający się spinner; zrzut wyłącza animacje CSS, a pudełka są
-  porównywane przed i po), może dać `layout-shift` dla całej strony; ta przyczyna nie ma wyjątku ani potwierdzenia.
-  Tak samo animacja koloru, przezroczystości albo cienia kandydata, której stan zmienia się między zebraniem a zrzutem.
+- Animacje nieskończone (kolor, przezroczystość, cień, `transform`, Web Animations; także w otwartych shadow root, nie w ramkach)
+  są anulowane od zebrania do ostatniego `recheck` i przywracane po nim: obracający się spinner albo pulsujący cień nie dają
+  `layout-shift`, a kandydat jest oceniany w stylu bazowym. Animacja skończona (przejście, `animation` z liczbą powtórzeń)
+  zmieniająca pudełko, kolor, przezroczystość albo cień kandydata między zebraniem a zrzutem może dać `layout-shift` dla całej
+  strony; ta przyczyna nie ma wyjątku ani potwierdzenia.
 - Nakładające się rodzeństwo zasłania region: choć jeden zakryty punkt pasma, wypełnienia albo ikony daje `occluded`;
   pierścień toleruje do połowy zakrytych punktów.
 - Zmiana koloru ikony (np. `fill` w SVG) bez zmiany tła, cienia, widoczności i przezroczystości kandydata nie jest

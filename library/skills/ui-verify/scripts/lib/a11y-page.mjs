@@ -157,6 +157,44 @@ export async function pageScript(args) {
     rootsInfo.roots = roots;
     return roots;
   };
+  // Infinite animations (an end time that is not finite) have no state that a screenshot and a later read could share: the screenshot
+  // cancels them and plays them again from the start. They are cancelled from the collection to the last re-check (open shadow roots
+  // included, frames not) and restored after it: those that ran run again, those that the page had paused are paused at their time.
+  const holdAnimations = () => {
+    if (store.held) return store.held.length;
+    const found = new Set();
+    for (const root of deepRoots()) {
+      try { for (const a of root.getAnimations()) found.add(a); } catch { /* unreadable root */ }
+    }
+    const held = [];
+    for (const a of found) {
+      try {
+        if (!a.effect || Number.isFinite(a.effect.getComputedTiming().endTime)) continue;
+        const running = a.playState === 'running';
+        held.push({ a, running, time: running ? null : a.currentTime });
+        a.cancel();
+      } catch { /* left as it is */ }
+    }
+    store.held = held;
+    return held.length;
+  };
+  const releaseAnimations = () => {
+    let back = 0;
+    for (const h of store.held || []) {
+      try {
+        if (h.running) h.a.play();
+        else { h.a.pause(); h.a.currentTime = h.time; }
+        back += 1;
+      } catch { /* gone with its element */ }
+    }
+    store.held = null;
+    return back;
+  };
+  const documentSize = () => {
+    const el = document.documentElement;
+    const body = document.body;
+    return { width: Math.max(el.scrollWidth, body ? body.scrollWidth : 0, globalThis.innerWidth), height: Math.max(el.scrollHeight, body ? body.scrollHeight : 0, globalThis.innerHeight) };
+  };
   const deepAll = (sel) => deepRoots().flatMap((r) => Array.from(r.querySelectorAll(sel)));
   // Rectangle of an element in the viewport of the top window (frames add the offset of their frame element).
   const absRect = (el) => {
@@ -1135,7 +1173,7 @@ export async function pageScript(args) {
       await within(Promise.all(loaded), 5000);
       // an image that is still not loaded after the wait would only make decode() wait again (up to 5 s more), so it is not decoded
       await within(Promise.all(images.filter((i) => i.complete).map((i) => (i.decode ? i.decode().catch(() => undefined) : undefined))), 5000);
-      return { width: Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0, vw), height: docH() };
+      return documentSize();
     }
     case 'recheck': {
       // After the screenshot: did the document or a sampled rectangle move (late content, scripts)?
@@ -1145,9 +1183,7 @@ export async function pageScript(args) {
           const now = it.el.isConnected ? boxOf(it.el) : null;
           if (!now || ['x', 'y', 'width', 'height'].some((k) => Math.abs(now[k] - it.box[k]) > 0.01) || !looksAlike(it.look, lookOf(it.el, 'nonText'))) shifted += 1;
         }
-        const el = document.documentElement;
-        const body = document.body;
-        return { width: Math.max(el.scrollWidth, body ? body.scrollWidth : 0, globalThis.innerWidth), height: Math.max(el.scrollHeight, body ? body.scrollHeight : 0, globalThis.innerHeight), shifted };
+        return { ...documentSize(), shifted };
       }
       for (const it of store.contrast || []) {
         // a node that left the document has no rectangle
@@ -1158,18 +1194,28 @@ export async function pageScript(args) {
       }
       // a drawn text that was not there when the texts were collected appeared in between
       if (store.contrastSeen) for (const { el, kind } of textElements()) if (!store.contrastSeen.has(el) && textDrawn(el, kind)) shifted += 1;
-      return { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, globalThis.innerHeight), shifted };
+      return { height: documentSize().height, shifted };
     }
     case 'collect': {
       jump(0, 0);
-      const out = { frames: document.querySelectorAll('iframe, frame').length, dir: getComputedStyle(document.body || document.documentElement).direction };
-      if (args.want.targets) out.targets = collectTargets(args.limits.targets);
-      if (args.want.contrast) out.contrast = collectContrast(args.limits.contrast);
-      deepRoots();
-      out.closedShadowGuess = rootsInfo.closedGuess;
-      out.openShadowRoots = rootsInfo.roots.length - 1;
-      return out;
+      const held = holdAnimations();
+      try {
+        const out = { held, frames: document.querySelectorAll('iframe, frame').length, dir: getComputedStyle(document.body || document.documentElement).direction };
+        if (args.want.targets) out.targets = collectTargets(args.limits.targets);
+        if (args.want.contrast) out.contrast = collectContrast(args.limits.contrast);
+        deepRoots();
+        out.closedShadowGuess = rootsInfo.closedGuess;
+        out.openShadowRoots = rootsInfo.roots.length - 1;
+        // a cancelled animation may have stretched the document: the size that `settle` read is not the size that will be compared
+        if (held > 0) out.docSize = documentSize();
+        return out;
+      } catch (e) {
+        releaseAnimations();
+        throw e;
+      }
     }
+    case 'releaseAnimations':
+      return releaseAnimations();
     case 'nonText':
       return collectNonText(args.limit);
     case 'resetFocus':
@@ -1602,7 +1648,8 @@ async function phaseContrast(env, raw, warnings) {
     }
   }
   let blocked = tooTall ? 'page-too-tall' : null;
-  if (!blocked && todo.length > 0) {
+  if (!blocked) {
+    // also without a screenshot (all texts EXEMPT, none at all): a text that was not there to measure may appear
     const after = await callPage(env.page, { op: 'recheck' });
     if (after.height !== env.docSize.height || after.shifted > 0) blocked = 'layout-shift';
   }
@@ -1711,14 +1758,19 @@ function otherRects(items, i) {
   return out;
 }
 
-// A sibling of a state element that is in the "off" state of the same attribute: its fill is information only.
-function offSibling(items, i) {
+// A sibling of a state element that is in the "off" state of the same attribute: its fill is information only. With `across`, a
+// link of a list `ul > li > a` that is the current one (`aria-current` other than "false") also has its equivalent, without
+// `aria-current`, under another `li` of the same list (a grandparent of its own).
+function offSibling(items, i, { across = false } = {}) {
   const me = items[i];
   if (!me.parent || !isRecord(me.states)) return null;
   const on = Object.keys(me.states).filter((k) => ['true', 'mixed'].includes(me.states[k]));
-  return items.find((o) => isRecord(o) && o !== me && o.parent === me.parent && o.tag === me.tag && o.hidden === false && o.opacity > 0
+  const current = across && typeof me.states.current === 'string' && !['', 'false'].includes(me.states.current) && isRecord(me.holder) && me.holder.tag === 'li';
+  const sameList = (o) => isRecord(o.holder) && o.holder.tag === 'li' && o.holder.grand !== '' && o.holder.grand === me.holder.grand && o.holder.key !== me.holder.key;
+  return items.find((o) => isRecord(o) && o !== me && o.tag === me.tag && o.hidden === false && o.opacity > 0
     && isRecord(o.flags) && !o.flags.hit && !o.flags.filter && !o.flags.media && isRecord(o.states)
-    && on.some((k) => o.states[k] === 'false' || (k === 'current' && o.states[k] === null))) || null;
+    && ((o.parent === me.parent && on.some((k) => o.states[k] === 'false' || (k === 'current' && o.states[k] === null)))
+      || (current && sameList(o) && (o.states.current === null || o.states.current === 'false')))) || null;
 }
 
 // Components that cover parts of a box which is not a candidate itself (the parent of element `child`): everything
@@ -1758,7 +1810,7 @@ function nonTextSamples(items, candidates, i, regions, shots, bounds) {
     out.state = { ring: sample(state.ring), band: sample(state.band), near: sample(state.ring ?? regions.component.ring), beside: strips(state.beside), markers };
     // the same band of the "off" counterpart, when it has a shadow of the same kind: the band of the OWN shadow laid on the box
     // of the counterpart, so a shadow of the same colour but another geometry is not painted there and does not count as the same
-    const twin = state.kind === 'band' ? offSibling(items, i) : null;
+    const twin = state.kind === 'band' ? offSibling(items, i, { across: true }) : null;
     const twinShape = twin && isRecord(twin.shadow) ? boxShadowShape(twin.shadow, twin.box, twin.borders) : null;
     if (twinShape && twinShape.kind === 'band') {
       const at = items.indexOf(twin);
@@ -1799,9 +1851,12 @@ async function measureNonText(env, warnings) {
         if (plan.chunked) opts.clip = clip;
         shots.push({ clip, img: decodePng(env.imaging.PNG, await env.page.screenshot(opts)) });
       }
-      const after = await callPage(env.page, { op: 'recheck', set: 'nonText' });
-      if (!isRecord(after) || after.width !== env.docSize.width || after.height !== env.docSize.height || after.shifted !== 0) blocked = 'layout-shift';
     }
+  }
+  // also without a screenshot (everything was decided without pixels): what was not there to measure may appear
+  if (!blocked) {
+    const after = await callPage(env.page, { op: 'recheck', set: 'nonText' });
+    if (!isRecord(after) || after.width !== env.docSize.width || after.height !== env.docSize.height || after.shifted !== 0) blocked = 'layout-shift';
   }
   let findings;
   if (blocked) {
@@ -2038,16 +2093,25 @@ async function runPage(env) {
   const nonText = has('non-text');
   const measures = want.contrast || want.targets || nonText;
   if (measures) env.docSize = await callPage(page, { op: 'settle' });
-  const raw = measures ? await callPage(page, { op: 'collect', want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
-  if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
-  if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
-  if (want.contrast) {
-    const contrast = await phaseContrast(env, raw.contrast, warnings);
-    result.findings.push(...contrast.findings);
-    result.contrast = contrast.counter;
+  // From the collection to the last re-check the infinite animations of the page are cancelled (the screenshot cancels them anyway,
+  // so this is the state it shows): `collect` does it and reports how many (`held`). They are restored at the end, also after an
+  // error; the Tab and focus phases see the page running.
+  let raw = {};
+  try {
+    raw = measures ? await callPage(page, { op: 'collect', want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
+    if (raw.docSize) env.docSize = raw.docSize;
+    if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
+    if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
+    if (want.contrast) {
+      const contrast = await phaseContrast(env, raw.contrast, warnings);
+      result.findings.push(...contrast.findings);
+      result.contrast = contrast.counter;
+    }
+    if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
+    if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
+  } finally {
+    if (raw.held > 0) await callPage(page, { op: 'releaseAnimations' }).catch(() => undefined);
   }
-  if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
-  if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
   if (has('focus') || has('tab-order')) {
     const k = await phaseKeyboard(env, raw.targets ? raw.targets.items : [], raw.dir, { focus: has('focus'), tabOrder: has('tab-order') }, warnings);
     result.findings.push(...k.findings);

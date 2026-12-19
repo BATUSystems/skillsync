@@ -376,3 +376,71 @@ test('state-shadow-pair.html: the on and off tab of a pair share one tablist, th
   assert.match(pairHtml, /^\.tab\{[^}]*margin:14px 0[^}]*\}$/m);
   assert.match(pairHtml, /^\[role=tablist\]\{margin:26px 0\}$/m);
 });
+
+// ---------- CORE-2900-MERGE-2900 D2: state-shadow-near.html, recheck-late.html, animations.html (no browser) ----------
+
+const readFixture = (name) => fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
+const configOf = (name) => JSON.parse(readFixture(name));
+
+test('D2 fixtury: konfiguracje sa poprawne, strona mierzy to, co opisuje', () => {
+  for (const [file, id, checks] of [
+    ['state-shadow-near.config.json', 'state-shadow-near', ['non-text']],
+    ['recheck-late.config.json', 'recheck-late', ['contrast', 'console']],
+    ['animations.config.json', 'animations', ['contrast', 'non-text']],
+  ]) {
+    const config = configOf(file);
+    assert.deepEqual(config.pages.map((p) => [p.id, p.url, p.checks]), [[id, `${id}.html`, checks]], file);
+    assert.ok(validateA11yConfig(config, { configDir: FIXTURE_DIR, env: {} }).ok, file);
+  }
+});
+
+test('state-shadow-near.html: wiersze nearShadow zgadzaja sie ze strona (cien elementu i odpowiednika, kolory o 1 i o 3 w kanale)', () => {
+  const near = nonText.nearShadow;
+  const html = readFixture('state-shadow-near.html');
+  assert.ok(!/<(script|link|iframe|img)\b|https?:|url\(/.test(html));
+  assert.equal(near.page, 'state-shadow-near');
+  const shadowOf = (id) => new RegExp(`^#${id}\\{box-shadow:([^}]*)\\}$`, 'm').exec(html)?.[1] ?? null;
+  const channels = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const spread = (a, b) => Math.max(...channels(a).map((v, i) => Math.abs(v - channels(b)[i])));
+  assert.deepEqual(near.elements.map((e) => e.id), ['nav-shared-on', 'nav-distinct-on', 'near-on', 'far-on']);
+  for (const e of near.elements) {
+    const name = e.id.replace(/-on$/, '');
+    const mine = shadowOf(e.id);
+    const theirs = shadowOf(`${name}-off`);
+    assert.ok(mine, e.id);
+    assert.equal(lastColour(mine), e.colours.shadow, e.id);
+    assert.ok(Math.abs(wcag(hex(e.colours.shadow), hex('#fff')) - e.measured.shadow) <= 0.001, e.id);
+    const same = e.verdict === 'FAIL';
+    assert.equal(e.measured.offShadow !== undefined, same, e.id);
+    if (name === 'nav-distinct') assert.equal(theirs, null, e.id);
+    else {
+      assert.ok(theirs, e.id);
+      assert.equal(spread(lastColour(mine), lastColour(theirs)) <= 1, same, `${e.id}: ${mine} / ${theirs}`);
+      if (same) assert.equal(lastColour(theirs), e.colours.offShadow, e.id);
+    }
+  }
+  // the links are in different li of one list; the tabs share one tablist
+  const lists = [...html.matchAll(/<ul class="nav"[^>]*>([\s\S]*?)<\/ul>/g)].map((m) => [...m[1].matchAll(/<li>[\s\S]*?\bid="([^"]+)"[\s\S]*?<\/li>/g)].map((x) => x[1]));
+  assert.deepEqual(lists, [['nav-shared-on', 'nav-shared-off'], ['nav-distinct-on', 'nav-distinct-off']]);
+  assert.match(html, /id="nav-shared-on" href="#a" aria-current="page"/);
+  assert.ok(!/id="nav-shared-off"[^>]*aria-current/.test(html));
+});
+
+test('recheck-late.html: jedyny tekst jest ukryty, pokazuje sie przy pierwszym odczycie isConnected (recheck), strona nic nie laduje z sieci', () => {
+  const html = readFixture('recheck-late.html');
+  assert.match(html, /<p id="late" style="visibility:hidden">/);
+  assert.equal((html.match(/<p\b/g) || []).length, 1);
+  assert.match(html, /defineProperty\(late, 'isConnected'/);
+  assert.match(html, /style\.visibility = 'visible'/);
+  assert.ok(!/<(link|iframe|img)\b|https?:|url\(/.test(html));
+});
+
+test('animations.html: piec rodzajow animacji nieskonczonych (kolor, opacity, cien, transform, Web Animations) pole z animowanym obramowaniem i rozmiar dokumentu', () => {
+  const html = readFixture('animations.html');
+  for (const k of ['color', 'opacity', 'shadow', 'move', 'border', 'grow']) assert.match(html, new RegExp(`@keyframes ${k}\\{`), k);
+  assert.equal((html.match(/animation:[^;}]*infinite/g) || []).length, 6);
+  assert.match(html, /\.animate\(\[[^\]]*\], \{ duration: 700, iterations: Infinity/);
+  assert.ok(!/<(link|iframe|img)\b|https?:|url\(/.test(html));
+  // no animation of the page ends: nothing in the page is finite
+  assert.ok(!/animation:[^;}]*\b\d+(\.\d+)?s\s+\d+\b/.test(html));
+});

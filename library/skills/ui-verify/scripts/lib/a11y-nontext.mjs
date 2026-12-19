@@ -5,6 +5,7 @@
 // Anything that can not be measured reliably is UNVERIFIED, never PASS.
 import { NON_TEXT_MIN_RATIO, SOLID_SPREAD, backgroundKindOf, contrastRatio, dominantColor, worstRatio } from './a11y-contrast.mjs';
 import { LIMITS, NONTEXT_RULE, SchemaError } from './a11y-schema.mjs';
+import { sameColor } from './color.mjs';
 
 export const RING_PX = 2;
 export const FILL_MARGIN_PX = 2;
@@ -151,6 +152,8 @@ export function shadowRegions(shape, box) {
 // ---------- the marker on the direct parent ----------
 
 const sameColourValue = (a, b) => ['r', 'g', 'b', 'a'].every((k) => a[k] === b[k]);
+// The tolerance of the text re-check (a11y-page.mjs, `sameColour` of the page script): 1 per channel, alpha 0.01.
+const sameShadowColour = (a, b) => sameColor(a, b, 1) && Math.abs(a.a - b.a) <= 0.01;
 const drawnSide = (s) => s.width >= 1 && s.style !== 'none' && s.style !== 'hidden' && (s.colour === null || s.colour.a > 0);
 // An unreadable paint of the other parent counts as the same: nothing is claimed to differ from it.
 const sameSide = (mine, other) => drawnSide(other) && (other.colour === null || (other.width === mine.width && other.style === mine.style && sameColourValue(mine.colour, other.colour)));
@@ -402,7 +405,7 @@ function beyondBox(result, { shadow, off, markers, required }) {
       if (seen.ratio >= required) {
         const kept = result.note?.startsWith('sampled') ? ['sampled'] : [];
         // the very same shadow on the "off" counterpart does not tell the state
-        if (!off || !sameColourValue(off.colour, shadow.colour)) return judged(true, result.measured, required, kept);
+        if (!off || !sameShadowColour(off.colour, shadow.colour)) return judged(true, result.measured, required, kept);
         const twin = seenPaint(off.band, off, off.colour);
         if (twin.problem || !twin.reliable || (twin.unclear && (twin.painted || off.colour.a < 1))) return unverified('media-background', 'the box-shadow of the \u201coff\u201d counterpart can not be measured');
         if (!twin.painted || twin.ratio < required) return judged(true, result.measured, required, kept);

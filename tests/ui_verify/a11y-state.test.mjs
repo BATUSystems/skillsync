@@ -45,13 +45,13 @@ const base = (id, over = {}) => ({
   flags: { filter: false, group: false, media: false, hit: null }, shadow: null, holder: null, ...over,
 });
 
-async function audit({ items, paint = [], doc = { width: 200, height: 80 }, confirmations = [] }) {
+async function audit({ items, paint = [], doc = { width: 200, height: 80 }, confirmations = [], shifted = 0 }) {
   const cfg = { version: 1, pages: [{ id: 'p', url: 'a.html', checks: ['non-text'], assert: { selector: 'main' } }] };
   const v = validateA11yConfig(cfg, { configDir: CONFIG_DIR });
   assert.ok(v.ok, v.errors.join('; '));
   const ops = {
     validate: (a) => a.selectors.map(() => true), settle: () => doc, collect: () => ({ frames: 0, dir: 'ltr' }),
-    nonText: () => ({ truncated: false, items }), recheck: () => ({ ...doc, shifted: 0 }),
+    nonText: () => ({ truncated: false, items }), recheck: () => ({ ...doc, shifted }),
   };
   const page = {
     on() {}, url: () => 'x', async goto() {}, async waitForFunction() {},
@@ -75,6 +75,17 @@ async function audit({ items, paint = [], doc = { width: 200, height: 80 }, conf
 }
 const view = (f) => [f.verdict, f.reason ?? f.measured?.kind ?? null];
 const only = async (item, paint) => (await audit({ items: [item], paint })).of(item.id);
+
+// UIV-PAINT K3(a): the re-check of the non-text phase also runs when nothing was measured and there is no screenshot.
+test('K3(a) non-text: kandydat EXEMPT (ukryty) bez zrzutu, ktory sie pokazuje, to UNVERIFIED layout-shift; bez zmiany zwykly wynik', async () => {
+  const items = [base('h', { hidden: true })];
+  const quiet = await audit({ items });
+  assert.deepEqual(view(quiet.of('h')), ['EXEMPT', 'not-rendered']);
+  assert.equal(quiet.findings.some((f) => f.reason === 'layout-shift'), false);
+  const shifted = await audit({ items, shifted: 1 });
+  assert.deepEqual(shifted.findings.map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]), [['#h', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']]);
+  assert.equal(shifted.report.exit, 3);
+});
 
 // ---------- the element's own box-shadow ----------
 
@@ -316,6 +327,42 @@ const MARKERS = {
   'cien wewnetrzny': { over: (v) => ({ shadow: shadow({ inset: true, x: 4, colour: grey(v) }) }), paint: (v) => [[14, 16, 4, 28, v]] },
   'cien zewnetrzny': { over: (v) => ({ shadow: shadow({ spread: 3, colour: grey(v) }) }), paint: (v) => [[11, 13, 58, 34, v], [14, 16, 52, 28, 255]] },
 };
+
+// UIV-PAINT M2: the equivalent is also found in a list `ul > li > a` with `aria-current`, where the element and its equivalent have
+// different parents (`li`) under the same list. The links are at x = 20 and 100, their `li` at 14 and 94.
+const NAV_STATES = { on: { ...noStates(), current: 'page' }, off: noStates() };
+const navItem = (id, x, key, over = {}) => base(id, {
+  tag: 'a', role: '', states: NAV_STATES[id], parent: key, box: { x, y: 20, width: 40, height: 20 }, holder: holderOf(key, x - 6), ...over,
+});
+const navAudit = async (geometry, { on = {}, off = {}, shadowOff = grey0(geometry.layer), paint = [...geometry.paint(20, 0), ...geometry.paint(100, 0)] } = {}) => {
+  const items = [navItem('on', 20, 'li1', { shadow: grey0(geometry.layer), ...on }), navItem('off', 100, 'li2', { shadow: shadowOff, ...off })];
+  return (await audit({ items, paint })).of('on');
+};
+
+for (const [name, geometry] of Object.entries(PAIR)) {
+  test(`M2 ${name}: ten sam cien u odpowiednika w innym li tej samej listy (aria-current) to FAIL z offShadow; bez cienia u odpowiednika PASS`, async () => {
+    const shared = await navAudit(geometry);
+    assert.deepEqual(view(shared), ['FAIL', 'state']);
+    assert.equal(shared.measured.shadow, 21);
+    assert.ok(Math.abs(shared.measured.offShadow - shared.measured.shadow) <= 0.001, String(shared.measured.offShadow));
+    // positive control: an equivalent without the shadow leaves the shadow telling the state
+    const distinct = await navAudit(geometry, { shadowOff: null, paint: geometry.paint(20, 0) });
+    assert.deepEqual(view(distinct), ['PASS', 'state']);
+    assert.equal(Object.hasOwn(distinct.measured, 'offShadow'), false);
+  });
+
+  test(`M2 ${name}: poza ul > li > a z aria-current odpowiednik z innego rodzica nadal nie jest znajdowany`, async () => {
+    const cases = {
+      'inna lista (inny dziadek)': { off: { holder: { ...holderOf('li2', 94), grand: 'other' } } },
+      'rodzic nie jest li': { off: { holder: { ...holderOf('li2', 94), tag: 'div' } } },
+      'odpowiednik ukryty': { off: { hidden: true } },
+      'odpowiednik tez aktualny': { off: { states: NAV_STATES.on } },
+      'inny tag': { off: { tag: 'button' } },
+      'stan inny niz aria-current': { on: { states: { ...noStates(), selected: 'true' } }, off: { states: { ...noStates(), selected: 'false' } } },
+    };
+    for (const [label, over] of Object.entries(cases)) assert.deepEqual(view(await navAudit(geometry, over)), ['PASS', 'state'], label);
+  });
+}
 
 for (const [name, m] of Object.entries(MARKERS)) {
   test(`K7 znacznik na rodzicu, ${name}: >= 3:1 to UNVERIFIED state-indicator-elsewhere; slaby i niemalowany to FAIL`, async () => {
