@@ -26,6 +26,7 @@ import subprocess
 import sys
 import sys as _sys_tmp_paths
 import unittest
+from unittest import mock
 from pathlib import Path
 from pathlib import Path as _Path_tmp_paths
 
@@ -946,6 +947,16 @@ class DoctorProgressEntries(HookLinkBase):
         self.write_manifest(project)   # no `link` after the change
         found = self.progress_findings(project)
         self.assertEqual([f['level'] for f in found], ['warning', 'warning'], found)
+
+    def test_an_unreadable_machine_config_skips_only_the_comparison(self):
+        from skillsync_workflow import cli, hooksync
+        project = self.project()
+        self.link(project)
+        with mock.patch.object(cli, 'load_config', side_effect=ValueError('broken')) as load:
+            found = hooksync.doctor_findings(project, self.manifest, ['feature'], python_command='python3')
+        self.assertTrue(load.called)
+        self.assertTrue(any(path.endswith('session-context.py') for _, path, _ in found), found)   # the other findings are still there
+        self.assertFalse(any('progress' in reason for _, _, reason in found), found)
 
     def test_claude_false_and_a_foreign_entry_give_nothing(self):
         project = self.project(claude=False)

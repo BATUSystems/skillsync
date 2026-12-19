@@ -358,6 +358,7 @@ for (const [name, geometry] of Object.entries(PAIR)) {
       'odpowiednik ukryty': { off: { hidden: true } },
       'odpowiednik tez aktualny': { off: { states: NAV_STATES.on } },
       'inny tag': { off: { tag: 'button' } },
+      'oba to button, nie a': { on: { tag: 'button' }, off: { tag: 'button' } },
       'stan inny niz aria-current': { on: { states: { ...noStates(), selected: 'true' } }, off: { states: { ...noStates(), selected: 'false' } } },
     };
     for (const [label, over] of Object.entries(cases)) assert.deepEqual(view(await navAudit(geometry, over)), ['PASS', 'state'], label);
