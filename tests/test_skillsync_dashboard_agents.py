@@ -2,6 +2,7 @@
 `GET /api/status` (`dashboard_tests.add_to_status`), the watcher and `signature()`. The journal fixtures are written by hand (no code of the
 `agent-run` command)."""
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -181,7 +182,7 @@ class BuildAgents(Journal):
         body = (pad + '\n') * 30 + start('a-99', '2026-11-23T14:00:00+01:00') + '\n'
         with mock.patch.object(agents, 'MAX_BYTES', 700):
             self.write(raw=body.encode('utf-8'))
-            with mock.patch('builtins.open', wraps=open) as opened:
+            with mock.patch('os.open', wraps=os.open) as opened:   # the journal is opened by `doc_open` (a descriptor walk or a path), once
                 got = self.build()
         self.assertEqual(sum(1 for call in opened.call_args_list if str(call.args[0]).endswith('agents.jsonl')), 1)
         self.assertEqual(got['running'][-1]['agent'], 'a-99')

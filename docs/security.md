@@ -14,7 +14,7 @@ innej, a prywatne nawyki użytkownika nie mogą trafić do repo publicznego.
 | repo warstwy bez symlinków i reparse points | treścią spoza repo warstwy podpiętą linkiem i ominięciem strażnika |
 | reguły hosta i hak dla [plików z sekretami](#pliki-z-sekretami) | odczytem sekretów przez pomyłkę albo proste wstrzyknięte polecenie (siatka, nie granica) |
 
-Strażnicy `leakguard`, `attribution` i `winacl` leżą w pakiecie `skillsync_workflow/security/`; wzorce i listy danych zostają w `skillsync_workflow/data/`. Granice pakietów i wyjątek `compat`: [development](development.md#wyjątki-zgodności-compat).
+Strażnicy `leakguard`, `attribution` i `winacl` leżą w pakiecie `skillsync_workflow/security/`; wzorce i listy danych zostają w `skillsync_workflow/data/`. Granice pakietów i mechanizm `compat` (lista pusta): [development](development.md#wyjątki-zgodności-compat).
 
 ## `leakcheck`
 
@@ -383,7 +383,26 @@ Maskowanie sekretów działa jak dotąd, na bajtach przed cięciem.
   i plik otwiera czytnik. `st_ino` równe 0 nie jest zaufane. Na Windows `st_ctime` z `lstat` to czas utworzenia, więc przepisanie pliku w miejscu
   z tym samym rozmiarem i przywróconym czasem modyfikacji nie zmienia klucza (znane ograniczenie klucza).
 - Link wewnątrz projektu do dozwolonego dokumentu działa tak jak wcześniej: czytany jest cel rozwiązany przez `resolve_doc`.
-  Link na zewnątrz jest odrzucany.
+
+### Pozostałe czytniki Kokpitu i `checkpoint` (CORE-2900-PLAN-READ-B)
+
+Tym samym czytnikiem czytane są też pliki biegu, prototypów, gita i szkiców, więc link w ich miejscu albo podmiana na link w trakcie odczytu
+nie wpuszcza treści spoza drzewa:
+
+| Czytnik | Plik | Granica drzewa |
+|---|---|---|
+| `prototype_title`, `find_prototype`, `_read_questions` | `prototype.json`, `questions.json` | korzeń projektu (albo katalog prototypu) |
+| `run_approvals`, `dashboard_agents._tail` | `approvals.jsonl`, `agents.jsonl` | korzeń projektu, katalog biegu |
+| `test_events.read_attempt`, `read_events` | `tests/<n>.jsonl` | katalog prób; link do pliku spoza drzewa nie jest dowodem bramki `[T]` |
+| `runs._read`, `_record_file`, `build_metrics` | `<run>.json`, `checkpoints.md` | katalog magazynu biegów; stempel pamięci z tego samego uchwytu |
+| `read_git`, `_origin_url`, `_has_ref`, `git_locations` | `.git/HEAD`, `config`, `refs/…`, `packed-refs`, `commondir` | katalog git; samo przekierowanie `gitdir:` pozostaje konfiguracją (worktree działa) |
+| `feedback.read_json_file` | szkice i podgląd | katalog magazynu |
+| `plans[].activity`, `choose_run_act` | czas modyfikacji `checkpoints.md`, `approvals.jsonl` | `doc_stat` bez otwarcia pliku; link jest pomijany |
+
+Zachowanie: link do pliku biegu jest pomijany (jak brak pliku); usunięcie pliku w trakcie odczytu daje brak pliku, a w `checkpoint` pod blokadą czytelny
+błąd zamiast cichego zerowania rekordów; w `dashboard metrics` `MetricsBlocked`. Ograniczenie Windows jak wyżej (gałąź zastępcza). Nowy czytnik pliku
+projektu ma korzystać z `doc_open` i mieć test z kontrolą dodatnią (ta sama treść jako zwykły plik w drzewie jest widoczna).
+Na Windows `doc_stat` to samo `lstat` (bez przejścia po katalogach); ochrona dróg pośrednich jest tam zawężona jak w `doc_open`.
 - **Ryzyko rezydualne** (czytnik ich nie obejmuje):
   - hard link do pliku spoza projektu jest zwykłym plikiem bez dowiązania. Nie jest wykrywany (nie sprawdzamy `st_nlink`, bo git
     i narzędzia tworzą takie pliki). Ktoś z prawem zapisu w projekcie i do celu może go założyć bez wyścigu;

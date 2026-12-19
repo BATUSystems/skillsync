@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 
+from . import doc_open
 from .common import load_yaml, read_project
 from .boundary import is_link
 from .project_context import load_layer_project
@@ -302,20 +303,37 @@ def _unique_pairs(pairs):
     return dict(pairs)
 
 
-def _read(path):
-    if path.is_symlink():
-        raise ValueError("Run must not be a symlink")
+def _read(path, doc=None, writing=False):
+    """The record file of a run. It is opened by `doc_open` (no link is followed, the file that was checked is the file that is read): a link is
+    a `ValueError`, no file is the empty record. A file that disappears between the check and the open is the empty record for a reader and an
+    `OSError` for a writer (`writing`: `checkpoint` under the lock must not overwrite records it could not read). `doc` is an open handle of the
+    caller (its stat is the stamp of the cache of the page)."""
+    if doc is None:
+        if path.is_symlink():
+            raise ValueError("Run must not be a symlink")
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            return {"schema_version": 1, "checkpoints": []}
+        # Przed otwarciem: FIFO lub urządzenie zawiesiłoby odczyt.
+        if not stat.S_ISREG(mode):
+            raise ValueError("Run is not a regular file")
+        try:
+            doc = doc_open.open_doc(path.parent, path)
+        except FileNotFoundError:
+            if writing:
+                raise
+            return {"schema_version": 1, "checkpoints": []}
+        except OSError as error:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Run must not be a symlink or another kind of file") from None
+            raise error
+    with doc:
+        if doc.info.st_size > MAX_METADATA:
+            raise ValueError("Metadata limit exceeded")
+        raw = doc.read(MAX_METADATA + 1)
     try:
-        mode = path.lstat().st_mode
-    except FileNotFoundError:
-        return {"schema_version": 1, "checkpoints": []}
-    # Przed otwarciem: FIFO lub urządzenie zawiesiłoby odczyt.
-    if not stat.S_ISREG(mode):
-        raise ValueError("Run is not a regular file")
-    if path.stat().st_size > MAX_METADATA:
-        raise ValueError("Metadata limit exceeded")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_pairs)
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs)
     except RecursionError:
         raise ValueError("Run is nested too deeply") from None
     if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("checkpoints"), list):
@@ -555,15 +573,46 @@ def _stamp_plan_under_lock(root, run_id, head, day):
     return {"path": None, "action": "none"}, [f"plan-closure: {reason}; the `{tokens.names('closure')[0]}` line was not written"]
 
 
+def _register_plan(root, args, data):
+    """`checkpoint --plan PATH` (`--replace-plan`): puts the key `plan` into the run record held by the caller (written once, under the same lock).
+    The file is only read (`test_gate.validate_plan_file`); a bad path or another path without `--replace-plan` is a refusal and nothing is written."""
+    replace = getattr(args, "replace_plan", False)
+    value = getattr(args, "plan", None)
+    if value is None:
+        if replace:
+            raise ValueError("--replace-plan needs --plan")
+        return
+    from .testing import test_gate
+    path, _text = test_gate.validate_plan_file(value, args.run_id)
+    registered = test_gate.registered_plan(root, args.run_id, data)
+    if registered == path.as_posix():
+        return
+    if registered is not None and not replace:
+        raise ValueError(f"--plan: run {args.run_id} already has the plan {registered}; --replace-plan changes it")
+    data["plan"] = {"path": path.as_posix(), "registered_at": datetime.now(timezone.utc).isoformat()}
+
+
+def _external_closure_warnings(root, run_id, data, closure, warnings):
+    """With a plan registered outside the project the closing says so instead of `no plan for run`; the file outside is never written."""
+    from .testing import test_gate
+    registered = test_gate.registered_plan(root, run_id, data)
+    if registered is None or closure.get("path"):
+        return warnings
+    text = (f"plan-closure: the plan of run {run_id} lies outside the project ({Path(registered).name}); "
+            f"the {tokens.names('closure')[0]} line was not written")
+    return [text if warning.startswith("plan-closure: no plan for run") else warning for warning in warnings]
+
+
 def _checkpoint_locked(args):
     root, manifest = read_project(args.path, getattr(args, "manifest", None))
     root = Path(root).resolve()
     path = _store_path(root, args.run_id)
-    data = _read(path)
+    data = _read(path, writing=True)
     if "benchmark" in data:
         raise ValueError("Benchmark file does not accept checkpoints")
     if len(data["checkpoints"]) >= MAX_RECORDS:
         raise ValueError("Checkpoint limit exceeded")
+    _register_plan(root, args, data)
     evidence = []
     for name in args.evidence or []:
         try:
@@ -577,7 +626,7 @@ def _checkpoint_locked(args):
     if args.status == "PASS":   # the gate of the test steps (180-A): a `[T]` step needs the events file of a passing `skillsync test-run`
         from .testing import test_gate
         step_id = _slug(args.step, "--step")
-        if step_id in test_gate.test_steps_of_run(root, args.run_id) and not getattr(args, "no_tests", None):
+        if step_id in test_gate.test_steps_of_run(root, args.run_id, data) and not getattr(args, "no_tests", None):
             problem = test_gate.evidence_problem(root, args.run_id, step_id, [item["path"] for item in evidence])
             if problem:
                 raise ValueError(problem)
@@ -633,13 +682,15 @@ def _checkpoint_locked(args):
         warnings = _write_warnings(data["checkpoints"], record["step"], record.get("final") is True)
         if args.status == "PASS":   # said at every PASS (the closing included): without a plan the gate above checked nothing
             from .testing import test_gate
-            reason = test_gate.unapplied_reason(root, args.run_id)
+            reason = test_gate.unapplied_reason(root, args.run_id, data)
             warnings += [reason] if reason else []
+            ambiguous = test_gate.ambiguity_reason(root, args.run_id, data)
+            warnings += [ambiguous] if ambiguous else []
         if record.get("final") is True:
             warnings += _retro_warnings(path, args.run_id, data["checkpoints"], _recorded_at(record) or datetime.now(timezone.utc))
             warnings += _retro_file_warnings(path, args.run_id)
             from .testing import test_gate   # a test step closed without a run: not blocking, but said at the closing of the run
-            warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id)]
+            warnings += [reason for _plan, reason in test_gate.plan_findings(root, only_run=args.run_id, record=data)]
         _write(path, data)
     except Exception:
         if written:
@@ -650,7 +701,7 @@ def _checkpoint_locked(args):
     if record.get("final") is True:   # po zapisie rekordu: `fingerprint` opisuje stan sprzed zmiany planu, a błąd planu niczego nie cofa
         closure, closure_warnings = _stamp_plan_under_lock(root, args.run_id, record["fingerprint"]["head"], record["recorded_at"][:10])
         result["planClosure"] = closure
-        warnings += closure_warnings
+        warnings += _external_closure_warnings(root, args.run_id, data, closure, closure_warnings)
         _announce_plan_closure(root, manifest, closure)
     if warnings:
         result["warnings"] = warnings
@@ -1109,6 +1160,10 @@ def register(subparsers):
                                 "last line (in either language) are carried over unless TEXT has its own; a PASS takes --step off the in-progress list; "
                                 "a done report is never added")
             parser.add_argument("--no-tests", metavar="REASON", help="close a test step ([T]) WITHOUT a run of its tests; the reason is recorded and shown as a decision for a human")
+            parser.add_argument("--plan", metavar="PATH", help="register the plan of this run that lies outside the project (a file `.../docs/plans/*.md` whose "
+                                "`Przebieg:` line is --run-id, up to 512 KiB, not a link): the gate of the test steps ([T]) and the closing findings read it too. "
+                                "The core only reads it; the same path again changes nothing")
+            parser.add_argument("--replace-plan", action="store_true", help="with --plan: replace the plan registered earlier for this run")
             parser.add_argument("--duration", type=float, help="Duration of the step in seconds (default: not recorded)")
             parser.add_argument("--cost", type=float, help="Cost of the step in the --cost-unit currency (default: not recorded)")
             parser.add_argument("--cost-unit", default="USD", help="Three-letter cost currency (default USD)")

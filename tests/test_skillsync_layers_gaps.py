@@ -18,12 +18,14 @@
 
 The probe of gap 1 is a script that appends its argv and environment to a JSON-lines file. All names are synthetic;
 machine state is isolated (layers_helpers)."""
+import contextlib
 import json
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
@@ -32,6 +34,34 @@ sys.path.insert(0, str(ROOT))
 
 from layers_helpers import (SKILL_TEXT, ComposeCase, LayersCase, commit, each_mode, git, link_mode,  # noqa: E402
                             make_layer, needs_os_symlinks, tree_snapshot, write, yaml_text)
+from cli_inprocess import run_cli  # noqa: E402
+
+
+class _ReparseMarked:
+    """An `lstat` answer that shows `attributes` as `st_file_attributes` (a Windows junction or reparse point seen from Linux)."""
+
+    def __init__(self, info, attributes):
+        self._info = info
+        self.st_file_attributes = attributes
+
+    def __getattr__(self, name):
+        return getattr(self._info, name)
+
+
+@contextlib.contextmanager
+def reparse_marked_lstat(shape, attributes):
+    """`os.lstat` of `.leakguard` (shape `directory`) or of `.leakguard/patterns.yaml` (shape `file`) reports `attributes`; 0x400 is a
+    reparse point (D73: a link), 0x20 an ordinary archive file (the positive control of the same mock)."""
+    real = os.lstat
+
+    def marked(path, *args, **kwargs):
+        info = real(path, *args, **kwargs)
+        parts = Path(os.fspath(path)).parts
+        hit = parts[-1:] == ('.leakguard',) if shape == 'directory' else parts[-2:] == ('.leakguard', 'patterns.yaml')
+        return _ReparseMarked(info, attributes) if hit else info
+
+    with mock.patch.object(os, 'lstat', marked):
+        yield
 
 PROBE = '''import json, os, sys
 with open(sys.argv[1], 'a', encoding='utf-8') as handle:
@@ -276,6 +306,24 @@ class LeakcheckLinkBlockedTest(LayersCase):
                 report = self.assert_blocked(self.org, args, '.leakguard/patterns.yaml')
                 self.assertNotIn(self.SECRET, json.dumps(report))
                 self.assertNotIn('real-patterns', json.dumps(report))
+
+    def test_the_additions_of_a_target_repository_are_read_as_a_regular_file_and_blocked_as_a_simulated_junction(self):
+        """K4 (CORE-2900-M2-LAYEREDGE): the positive control of the D73 ban; a junction is shown by the attribute of `lstat` (file or directory)."""
+        repo = self.make_repo('junction-target')
+        write(repo / 'doc.md', f'has {self.SECRET} inside\n')
+        git(repo, 'add', 'doc.md')
+        write(repo / '.leakguard' / 'patterns.yaml', self.additions())
+        for args in (('--worktree',), ('--staged',)):
+            for shape in ('file', 'directory'):
+                with self.subTest(mode=args[0], shape=shape, attributes='archive'), reparse_marked_lstat(shape, 0x20):
+                    done = run_cli(['leakcheck', str(repo), *args, '--no-config', '--json'], cwd=self.work)
+                    self.assertEqual((done.returncode, json.loads(done.stdout)['status']), (1, 'FAIL'), done.stdout)   # additions read: a leak
+                with self.subTest(mode=args[0], shape=shape, attributes='reparse point'), reparse_marked_lstat(shape, 0x400):
+                    done = run_cli(['leakcheck', str(repo), *args, '--no-config', '--json'], cwd=self.work)
+                    report = json.loads(done.stdout)
+                    self.assertEqual((done.returncode, report['status']), (2, 'BLOCKED'), done.stdout)
+                    self.assertEqual(report['findings'], [])
+                    self.assertNotIn(self.SECRET, done.stdout)
 
     def test_a_linked_patterns_file_of_a_target_repository_is_blocked_in_both_modes(self):
         real = self.work / 'real-patterns.yaml'

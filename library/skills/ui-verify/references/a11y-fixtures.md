@@ -36,6 +36,9 @@ pliki `file:`, bez serwera, z wyjątkiem K4: test e2e podaje `csp-hide.html` z s
 | `details.html` + `details.config.json` | zagnieżdżone zamknięte `details`: treść ukryta nie jest celem Tab ani tekstem do kontrastu; `summary` zamkniętego `details` jest celem |
 | `autofocus.html`, `autofocus-tabindex.html`, `autofocus-dialog.html`, `focus-script.html`, `autofocus-modal.html` | `autofocus` i `focus()` przy starcie strony: przejście zaczyna się od początku dokumentu; `autofocus-modal` (okno z pułapką) zachowuje sekwencję `#m1`, `#m2`, `#m3` |
 | `state-shadow.html` + `state-shadow.config.json` | wskaźniki stanu przez `box-shadow` elementu i na rodzicu (kontrola `non-text`) |
+| `state-shadow-near.html` + `state-shadow-near.config.json` + `expected-nontext.json` (`nearShadow`) | wspólny cień w innym `li` listy `ul > li > a` (`aria-current`) i kolor cienia odpowiednika o 1 albo 3 na kanał |
+| `recheck-late.html` + `recheck-late.config.json` | jedyny tekst ukryty przy zebraniu i pokazany przy `recheck`, bez zrzutu: `layout-shift` |
+| `animations.html` + `animations.config.json` | pięć rodzajów animacji nieskończonych (kolor, `opacity`, cień, `transform`, Web Animations) pole z animowanym obramowaniem i blok zmieniający rozmiar dokumentu: bez `layout-shift` |
 | `details-shown.html` + `details-shown.config.json` | zamknięte `details`, którego treść strona pokazuje przez `::details-content`: treść jest mierzona; `#plain` dostaje EXEMPT tylko wtedy, gdy przeglądarka czyta styl pseudoelementu |
 | `current-color.html` + `current-color.config.json` | tło i obramowanie na `currentColor` pod tekstem zostają na zrzucie; `select` i markery list mają `color` ustawiony (K4) |
 | `math-hide.html` + `math-hide.config.json` | rozciągnięte nawiasy i pierwiastek MathML nie zostają na zrzucie, więc nie dają fałszywego FAIL (K4) |

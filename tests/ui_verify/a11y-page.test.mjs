@@ -834,6 +834,7 @@ test('adapter: ostrzezenia o ramkach i zamknietym shadow DOM, plik z symlinku po
   const ops = {
     validate: () => [true], settle: () => ({ width: 10, height: 10 }),
     collect: () => ({ frames: 2, dir: 'ltr', closedShadowGuess: 3, openShadowRoots: 1, contrast: { truncated: false, items: [] } }),
+    recheck: () => ({ height: 10, shifted: 0 }), // the re-check runs also without a screenshot (D2/K3(a))
   };
   const { browser } = fakeBrowser({ ops, shot: () => WHITE });
   const r = await createA11yRunner({ browser, imaging, config, configDir: CONFIG_DIR }).auditPage(config.pages[0]);

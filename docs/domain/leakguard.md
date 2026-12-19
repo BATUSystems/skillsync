@@ -1,7 +1,7 @@
 ---
 title: "Strażnik wycieków (leakguard): identity.yaml, patterns.yaml, coverage, klasy ścieżek, hooki, pełne ścieżki w raporcie (D71)"
 tags: [skillsync, leakguard, leakcheck, security, identity, coverage, hooks, privacy]
-paths: ['skillsync_workflow/security/leakguard.py', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/leakguard-suffixes-pl.txt', 'skillsync_workflow/layers.py', 'tests/test_skillsync_leakguard*.py', 'skillsync_workflow/security/attribution.py', 'skillsync_workflow/data/attribution-patterns.json', 'library/hooks/guard-commands.py', 'tests/test_skillsync_attribution.py']
+paths: ['skillsync_workflow/security/leakguard.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/fsutil.py', 'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/leakguard-suffixes-pl.txt', 'skillsync_workflow/layers.py', 'tests/test_skillsync_leakguard*.py', 'skillsync_workflow/security/attribution.py', 'skillsync_workflow/data/attribution-patterns.json', 'library/hooks/guard-commands.py', 'tests/test_skillsync_attribution.py']
 source: "spec zadania (poza rdzeniem) (K6–K8, D86, Format patterns.yaml, Klasy ścieżek, Hooki); skillsync_workflow/security/leakguard.py (zasoby i .leakguard/patterns.yaml, authors_scope, pole path w raporcie, --require full, core.hooksPath); skillsync_workflow/layers.py (parse_machine_config, leakguard_inputs); plan zadania (poza rdzeniem), sekcja Wynik (D71, D86, krok 1.1, 2.1); skillsync_workflow/security/attribution.py i data/attribution-patterns.json (kategoria attribution: zakaz stopek i podpisów narzędzi AI, decyzje właściciela 2026-11-17)"
 verified: 2026-11-17
 ---
@@ -281,6 +281,15 @@ dołączony do repo.
 
 Zawartość katalogu wiedzy obcego repozytorium (`workflow.knowledge.domain: [..., ../repo-a/docs/domain]`) nie jest skanowana przy commicie w tym projekcie: skanuje ją strażnik repozytorium właściciela.
 
-Gdzie w kodzie: `skillsync_workflow/security/leakguard.py`: zasoby wzorców i `.leakguard/patterns.yaml`, domyślne `authors_scope`,
-budowa raportu (`findings`, `redact`), obsługa `--require full`, instalacja hooków (`core.hooksPath`);
-`skillsync_workflow/layers.py`: parsowanie configu `leakguard` (`parse_machine_config`), `leakguard_inputs` (`identity_dir`).
+Gdzie w kodzie:
+
+- `skillsync_workflow/security/leakguard.py` (API strażnika: `prepare`, `scan_texts`, `leakcheck`, `install_hook`, `select_target`,
+  `patterns_report`): zasoby wzorców i `.leakguard/patterns.yaml`, domyślne `authors_scope`, budowa raportu (`findings`, `redact`),
+  obsługa `--require full`, instalacja hooków (`core.hooksPath`). Pakiet `security` importuje tylko jądro i nie zna warstw.
+- `skillsync_workflow/leakguard_cli.py` (pakiet `generator`): polecenia `leakcheck` i `leakguard` (parsery, wyjście, kody), odczyt
+  inputów z configu maszyny (`config_inputs`, przez `layers.leakguard_inputs`).
+- `skillsync_workflow/layers.py`: parsowanie configu `leakguard` (`parse_machine_config`), `leakguard_inputs` (`identity_dir`).
+- `skillsync_workflow/fsutil.py` (jądro): pomocniki ścieżek, których używa strażnik: `path_case_key` (porównanie lokalnych ścieżek),
+  `is_link` (ścisła wersja D73: symlink, junction albo dowolny punkt reparse) i `clean_path` (żaden wpis między korzeniem a ścieżką
+  nie jest linkiem). `layers` ma te same obiekty pod starymi nazwami. Uwaga: `boundary.is_link` (granica projektu, tylko punkty
+  reparse z tagiem „name surrogate”) to inna funkcja o innej semantyce; nie są scalone i nie wolno ich ujednolicać przy przenosinach.

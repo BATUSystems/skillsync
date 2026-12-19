@@ -4,12 +4,47 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+### Added
+
+- **Hooks `check-closure.py --progress`: a reminder about `checkpoints.md` for a session without sub-agents (CORE-2900-PROGRESS-HOOK).** `link` writes two more entries of the closure script into `.claude/settings.local.json`: `PostToolUse` (matcher `Bash`, filter `if: Bash(git commit *)`) and `UserPromptSubmit`, switched by the new manifest key `hooks.progress_nudge` (on by default in projects with `feature`, independent of `hooks.plan_nudge`; `false` removes them). They say something only when `plan-fresh` reports `checkpoints-missing`, `checkpoints-unreadable` or `checkpoints-silent`, once per session, code and plan in a window of 35 minutes, as `additionalContext`; they never block. `hooks.progress_nudge: strict` adds a `Stop` entry with a one-time block (`decision: block`). A command that is not `git commit` leaves the script before `git` and `plan-fresh`. Exit codes, the run record and `plan-fresh` are unchanged. After upgrading, restart the watch service (`skillsync-ctl restart`): an older generator would rewrite the script without the `--progress` mode.
+- **`checkpoint --plan` and the gate of the `[T]` steps for a plan outside the project and for two plans of one run.** `--plan PATH` (with `--replace-plan` to change it) registers, in the local run record, the plan of the run that lies outside the project (a file `.../docs/plans/*.md` whose `Przebieg:` line is the run, up to 512 KiB, not a link); the gate of the test steps, `doctor` and `--final` read it like a plan from `docs/plans` (findings labelled `external:<file>`, `plan-closure:` says the plan lies outside the project). The core only reads that plan. When a run is named by more than one plan, the gate now sums their `[T]` steps and warns `tests-gate-ambiguous`; before, only the first plan in alphabetical order counted and the gate stayed silent. A run with a single plan in `docs/plans` and no `--plan` behaves as before. No new exit codes.
+
 ### Changed
 
+- **Skill `ui-verify` (`a11y`): stricter results for a shared state shadow and for a look that changes during a run.** A
+  `box-shadow` that a state indicator has in common with its "off" counterpart now gives FAIL (exit 1) with the new field
+  `measured.offShadow`, where it gave PASS before. When the look of text or of a component (visibility, effective opacity,
+  text colour, background or shadow) changes between collecting the elements and the screenshot, the page gets UNVERIFIED
+  `layout-shift` (exit 3), where the result used to depend on the timing (PASS, FAIL or EXEMPT). The report schema stays at 1,
+  no new report codes, the exit codes and the verdict rules are unchanged; configurations that relied on the shared shadow
+  may now exit 1 or 3. See docs/upgrading.md, section "Przejście 2.9.1 → 2.10.0".
+- **Skill `ui-verify` (`a11y`): the equivalent of a state indicator, the re-check and infinite animations.** A current link of a
+  list `ul > li > a` (`aria-current`) now finds its "off" counterpart also under another `li` of the same list, so a shadow they
+  share gives FAIL there too; shadow colours of the two are the same within the tolerance of the text re-check (1 per channel,
+  alpha 0.01) instead of exactly. The re-check also runs for a page without a screenshot (all text EXEMPT, nothing to
+  measure), so a text that shows up meanwhile gives UNVERIFIED `layout-shift`, for the contrast and the non-text phase alike.
+  Infinite animations (CSS and Web Animations, open shadow roots included, frames not) are cancelled from the collection to the
+  last re-check and restored after it, so they no longer cause a false `layout-shift`; an element visible only thanks to such an
+  animation is judged by its base style. Finite animations, the report schema, the report codes and the exit codes are unchanged.
+  See docs/upgrading.md, section "Przejście 2.9.1 → 2.10.0".
 - `skills/feature/references/retro-quality.md`: a proposal for a file above the size budget of its layer (scan warning
   `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
 - `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:
   `skillsync layers check --json`, field `budgets`.
+
+### Fixed
+
+- **Kokpit and `checkpoint`: run, prototype, git and draft files are read without leaving the project tree (CORE-2900-PLAN-READ-B).** The readers of
+  `prototype.json`, `questions.json`, `approvals.jsonl`, `agents.jsonl`, the attempt files of the test steps, the run records, `checkpoints.md`
+  (`dashboard metrics`), `.git/HEAD`, `.git/config` and the refs, and the drafts of `feedback` open the file through the reader of phase A, which follows no
+  link. A link put in the place of such a file, or a file swapped for a link while it is read, no longer shows content from outside the project (on the page: the
+  title of a prototype and the branch and origin of the project) and no longer decides a step of the `[T]` gate. A link to a run file is skipped like a missing file;
+  a file that disappears during a read is a missing file, in `dashboard metrics` a `MetricsBlocked`, and in `checkpoint` under the lock a clear error instead
+  of a silent reset. The modification times for `activity` and the choice of the run ignore a link. `.git` as a file with `gitdir:` (worktrees) works as before.
 
 ## [2.9.1] - 2026-12-16
 

@@ -135,7 +135,7 @@ class EquivalenceCase(LayersCase):
 
     def normalize_closure_hooks(self, project, result):
         """CORE-1150-AUTOKEEP: the baseline predates two things in the closure hook entries of `.claude/settings.local.json`: the `--cli <argv>` argument of the Stop entry
-        (the interpreter and the checkout of THIS machine) and the `PostToolUse` entry for sub-agents (`hooks.plan_nudge`). Each is required exactly once and removed
+        (the interpreter and the checkout of THIS machine), the `PostToolUse` entry for sub-agents (`hooks.plan_nudge`) and the progress reminder entries (`hooks.progress_nudge`: `PostToolUse` for `git commit`, `UserPromptSubmit`). Each is required exactly once and removed
         before hashing, so the rest of the file stays compared with the baseline (the same pattern as the `.claude/.gitignore` lines above)."""
         path = project / '.claude' / 'settings.local.json'
         if not path.is_file():
@@ -144,8 +144,12 @@ class EquivalenceCase(LayersCase):
         hooks = data.get('hooks') or {}
         post = hooks.pop('PostToolUse', None)
         self.assertIsNotNone(post, 'the PostToolUse entry of the plan nudge is present (the fixture project has the agent flow)')
-        self.assertEqual(len(post), 1)
-        self.assertEqual(post[0].get('matcher'), 'Agent|Task')
+        self.assertEqual([group.get('matcher') for group in post], ['Agent|Task', 'Bash'], 'the plan nudge and the progress reminder of `git commit` (CORE-2900-PROGRESS-HOOK)')
+        self.assertIn(' --progress', post[1]['hooks'][0]['command'])
+        prompt = hooks.pop('UserPromptSubmit', None)
+        self.assertIsNotNone(prompt, 'the UserPromptSubmit entry of the progress reminder is present')
+        self.assertEqual(len(prompt), 1)
+        self.assertIn(' --progress', prompt[0]['hooks'][0]['command'])
         stripped = 0
         for group in hooks.get('Stop', []):
             for hook in group.get('hooks', []):

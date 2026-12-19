@@ -154,8 +154,7 @@ Wyjątki i potwierdzenia z pliku nie są kontrolą (poniżej). Reguły (szczegó
    stanie. Stanów nie przełącza. Strona bez kandydatów (albo same EXEMPT) daje UNVERIFIED `no-samples`, nie PASS.
    Element z fokusem podczas zbierania i ukryty checkbox lub radio z widoczną etykietą albo rysującym sąsiadem są
    UNVERIFIED. Wskaźnik stanu przez `box-shadow` albo znacznik na rodzicu: PASS, FAIL albo UNVERIFIED
-   `state-indicator-elsewhere` (potwierdzalny). Granice, w tym okrągłe kontrolki: `references/a11y.md`,
-   „Kontrast elementów nietekstowych”.
+   `state-indicator-elsewhere` (potwierdzalny). Granice, w tym okrągłe kontrolki: `references/a11y-nontext.md`.
 
 Wyjątki i potwierdzenia z pliku projektu zmieniają wynik pozostałych kontroli (poniżej).
 
@@ -194,7 +193,7 @@ Procedura agenta:
 Granice w skrócie: mierzony jest tekst i cele w otwartym shadow DOM (do 10 poziomów). Closed shadow DOM i iframe
 z innego originu nie są audytowane (ostrzeżenia `shadow-not-audited`, `frames-not-audited`). Elementy `fixed`
 i `sticky` są mierzone w początkowym przewinięciu. Kontrast wskaźnika fokusu (1.4.11, 2.4.13) jest mierzony tylko
-w regułach opt-in; kontrast komponentów i ikon (1.4.11) tylko w kontroli opt-in `non-text`. Granice obu: `references/a11y.md`. Nie mierzy się
+w regułach opt-in; kontrast komponentów i ikon (1.4.11) tylko w kontroli opt-in `non-text`. Granice: `references/a11y.md` i `references/a11y-nontext.md`. Nie mierzy się
 czytników ekranu, zoomu, reflow, reduced motion ani forced colors; to zostaje ręcznie (`web-a11y-testing`). Kliknięcia myszą (`focus.mouse`) wykonują akcje strony, więc tylko z jawną listą selektorów.
 Skrypt działa w głównym świecie strony: audytuje własną aplikację, nie nieufną stronę. Pełna lista: `references/a11y.md`.
 
@@ -398,4 +397,5 @@ Katalogi cache dla każdego systemu opisuje dokumentacja konfiguracji maszyny.
 - `references/boundaries.md`: granice narzędzi i znane luki.
 - `references/a11y.md`: audyt `a11y`: schemat konfiguracji, limity, plik wyjątków i potwierdzeń, `expected.json`,
   schemat `a11y.json`, kody przyczyn EXEMPT i UNVERIFIED, granice pomiaru, fikstury.
+- `references/a11y-nontext.md`: kontrola `non-text`.
 - `references/css-scope.md`: schemat konfiguracji `css-scope`, wyjątki, parser, format wyniku, ścieżki, granice.

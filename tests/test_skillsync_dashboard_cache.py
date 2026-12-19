@@ -387,7 +387,7 @@ class PlanSpecAndRecordCaches(CacheCase):
     def record_reads(self):
         from skillsync_workflow import runs
         real, calls = runs._read, []
-        with mock.patch.object(runs, '_read', lambda path: (calls.append(path.name), real(path))[1]):
+        with mock.patch.object(runs, '_read', lambda path, **kw: (calls.append(path.name), real(path, **kw))[1]):   # the page passes its open handle (`doc=`)
             self.step()
         return calls
 

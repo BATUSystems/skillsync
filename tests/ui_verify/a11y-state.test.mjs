@@ -45,13 +45,13 @@ const base = (id, over = {}) => ({
   flags: { filter: false, group: false, media: false, hit: null }, shadow: null, holder: null, ...over,
 });
 
-async function audit({ items, paint = [], doc = { width: 200, height: 80 }, confirmations = [] }) {
+async function audit({ items, paint = [], doc = { width: 200, height: 80 }, confirmations = [], shifted = 0 }) {
   const cfg = { version: 1, pages: [{ id: 'p', url: 'a.html', checks: ['non-text'], assert: { selector: 'main' } }] };
   const v = validateA11yConfig(cfg, { configDir: CONFIG_DIR });
   assert.ok(v.ok, v.errors.join('; '));
   const ops = {
     validate: (a) => a.selectors.map(() => true), settle: () => doc, collect: () => ({ frames: 0, dir: 'ltr' }),
-    nonText: () => ({ truncated: false, items }), recheck: () => ({ ...doc, shifted: 0 }),
+    nonText: () => ({ truncated: false, items }), recheck: () => ({ ...doc, shifted }),
   };
   const page = {
     on() {}, url: () => 'x', async goto() {}, async waitForFunction() {},
@@ -75,6 +75,17 @@ async function audit({ items, paint = [], doc = { width: 200, height: 80 }, conf
 }
 const view = (f) => [f.verdict, f.reason ?? f.measured?.kind ?? null];
 const only = async (item, paint) => (await audit({ items: [item], paint })).of(item.id);
+
+// UIV-PAINT K3(a): the re-check of the non-text phase also runs when nothing was measured and there is no screenshot.
+test('K3(a) non-text: kandydat EXEMPT (ukryty) bez zrzutu, ktory sie pokazuje, to UNVERIFIED layout-shift; bez zmiany zwykly wynik', async () => {
+  const items = [base('h', { hidden: true })];
+  const quiet = await audit({ items });
+  assert.deepEqual(view(quiet.of('h')), ['EXEMPT', 'not-rendered']);
+  assert.equal(quiet.findings.some((f) => f.reason === 'layout-shift'), false);
+  const shifted = await audit({ items, shifted: 1 });
+  assert.deepEqual(shifted.findings.map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]), [['#h', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']]);
+  assert.equal(shifted.report.exit, 3);
+});
 
 // ---------- the element's own box-shadow ----------
 
@@ -210,6 +221,98 @@ test('inset z kilku bokow: bok ponizej progu to FAIL takze wtedy, gdy inny nie m
   assert.deepEqual(view(await only(ring(), [...paint, ...noisy, [22, 22, 2, 16, 0]])), ['FAIL', 'state']);
 });
 
+// ---------- CORE-2900-UIV-PAINT P1/K1/K2: the same box-shadow on the "off" equivalent ----------
+
+// The element "on" at x = 20 and its equivalent "off" (the same tag, aria-selected="false", the same parent) at x = 100; both
+// boxes are 40 x 20. Painters give the shadow of an element at x: the band of the geometry in grey v.
+const PAIR = {
+  'pierscien zewnetrzny': { layer: { spread: 3 }, paint: (x, v) => [[x - 3, 17, 46, 26, v], [x, 20, 40, 20, 255]] },
+  'inset jednostronny': { layer: { inset: true, x: 4 }, paint: (x, v) => [[x, 20, 4, 20, v]] },
+  'cien pod spodem': { layer: { y: 3 }, paint: (x, v) => [[x, 40, 40, 3, v]] },
+};
+const offStates = () => ({ ...noStates(), selected: 'false' });
+const offTab = (over = {}) => base('off', { states: offStates(), box: { x: 100, y: 20, width: 40, height: 20 }, ...over });
+const grey0 = (layerGeometry, over = {}) => shadow({ ...layerGeometry, colour: grey(0), ...over });
+const pairAudit = async (geometry, { on = grey0(geometry.layer), offs = [offTab({ shadow: grey0(geometry.layer) })], paint = [...geometry.paint(20, 0), ...geometry.paint(100, 0)], doc } = {}) => {
+  const run = await audit({ items: [base('on', { shadow: on }), ...offs], paint, ...(doc ? { doc } : {}) });
+  return run.of('on');
+};
+
+for (const [name, geometry] of Object.entries(PAIR)) {
+  test(`K1/K2 ${name}: ten sam cien u odpowiednika off to FAIL z offShadow rownym shadow; bez cienia u odpowiednika PASS`, async () => {
+    const shared = await pairAudit(geometry);
+    assert.deepEqual(view(shared), ['FAIL', 'state']);
+    assert.equal(shared.measured.shadow, 21);
+    assert.ok(Math.abs(shared.measured.offShadow - shared.measured.shadow) <= 0.001, String(shared.measured.offShadow));
+    assert.match(String(shared.note), /off|equivalent|counterpart|sibling/);
+    // kontrola dodatnia: cien tylko u elementu "on" odroznia stan
+    const distinct = await pairAudit(geometry, { offs: [offTab()], paint: geometry.paint(20, 0) });
+    assert.deepEqual(view(distinct), ['PASS', 'state']);
+    assert.equal(distinct.measured.shadow, 21);
+    assert.equal(Object.hasOwn(distinct.measured, 'offShadow'), false);
+  });
+
+  test(`K2 ${name}: odpowiednik z innym kolorem cienia, cieniem niemalowanym albo bez odpowiednika to PASS jak dzis`, async () => {
+    const other = { shadow: grey0(geometry.layer, { colour: grey(89) }) };
+    assert.deepEqual(view(await pairAudit(geometry, { offs: [offTab(other)], paint: [...geometry.paint(20, 0), ...geometry.paint(100, 89)] })), ['PASS', 'state']);
+    const unpainted = await pairAudit(geometry, { paint: geometry.paint(20, 0) });
+    assert.deepEqual(view(unpainted), ['PASS', 'state']);
+    assert.equal(Object.hasOwn(unpainted.measured, 'offShadow'), false);
+    assert.deepEqual(view(await pairAudit(geometry, { offs: [], paint: geometry.paint(20, 0) })), ['PASS', 'state']);
+  });
+
+  test(`K2 ${name}: odpowiednik to ten sam wybor co dla offFill: ukryty, inny rodzic, inny tag albo stan "on" nie liczy sie`, async () => {
+    const same = () => ({ shadow: grey0(geometry.layer) });
+    const notEquivalent = {
+      'ukryty': offTab({ ...same(), hidden: true }),
+      'przezroczysty': offTab({ ...same(), opacity: 0 }),
+      'inny rodzic': offTab({ ...same(), parent: 'p1' }),
+      'inny tag': offTab({ ...same(), tag: 'button' }),
+      'tez "on"': offTab({ ...same(), states: { ...noStates(), selected: 'true' } }),
+    };
+    for (const [label, off] of Object.entries(notEquivalent)) {
+      assert.deepEqual(view(await pairAudit(geometry, { offs: [off] })), ['PASS', 'state'], label);
+    }
+    // the first equivalent decides (as for offFill): one without the shadow comes first
+    const second = offTab({ id: 'off2', ...same(), box: { x: 160, y: 20, width: 40, height: 20 } });
+    const wide = { width: 240, height: 80 };
+    const found = await pairAudit(geometry, { offs: [offTab(), second], paint: [...geometry.paint(20, 0), ...geometry.paint(160, 0)], doc: wide });
+    assert.deepEqual(view(found), ['PASS', 'state'], 'the first equivalent has no shadow');
+  });
+
+  test(`K2 ${name}: pas odpowiednika poza strona to UNVERIFIED media-background, nie PASS`, async () => {
+    // the equivalent at x = 198: part of its band leaves the 200 px page
+    const at = (x) => offTab({ shadow: grey0(geometry.layer), box: { x, y: 20, width: 40, height: 20 } });
+    const f = await pairAudit(geometry, { offs: [at(198)], paint: [...geometry.paint(20, 0), ...geometry.paint(198, 0)] });
+    assert.deepEqual(view(f), ['UNVERIFIED', 'media-background']);
+  });
+}
+
+// M1: the band of the shadow of the equivalent is read where the OWN shadow would be on its box: the same colour in another
+// geometry is not painted there, so it is not "the same shadow".
+const frame1 = (x) => [[x, 20, 40, 1, 0], [x, 39, 40, 1, 0], [x, 20, 1, 20, 0], [x + 39, 20, 1, 20, 0]];
+test('M1 ten sam kolor cienia, inna geometria odpowiednika (3 px a 1 px, pierscien a inset 1 px): PASS bez offShadow; ta sama geometria: FAIL', async () => {
+  const cases = {
+    'inset od dolu 3 px a 1 px': {
+      on: grey0({ inset: true, y: -3 }), off: grey0({ inset: true, y: -1 }),
+      paintOn: [[20, 37, 40, 3, 0]], paintOff: [[100, 39, 40, 1, 0]], paintSame: [[100, 37, 40, 3, 0]], same: { inset: true, y: -3 },
+    },
+    'pierscien zewnetrzny a inset 1 px': {
+      on: grey0({ spread: 3 }), off: grey0({ inset: true, spread: 1 }),
+      paintOn: PAIR['pierscien zewnetrzny'].paint(20, 0), paintOff: frame1(100), paintSame: PAIR['pierscien zewnetrzny'].paint(100, 0), same: { spread: 3 },
+    },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const other = await pairAudit(PAIR['pierscien zewnetrzny'], { on: c.on, offs: [offTab({ shadow: c.off })], paint: [...c.paintOn, ...c.paintOff] });
+    assert.deepEqual(view(other), ['PASS', 'state'], name);
+    assert.equal(Object.hasOwn(other.measured, 'offShadow'), false, name);
+    // positive control: the equivalent with the same geometry painted the same way
+    const same = await pairAudit(PAIR['pierscien zewnetrzny'], { on: c.on, offs: [offTab({ shadow: grey0(c.same) })], paint: [...c.paintOn, ...c.paintSame] });
+    assert.deepEqual(view(same), ['FAIL', 'state'], `${name}: the same geometry`);
+    assert.ok(Math.abs(same.measured.offShadow - same.measured.shadow) <= 0.001, name);
+  }
+});
+
 // ---------- the marker on the direct parent (ul > li > a) ----------
 
 const holderOf = (key, x, over = {}) => ({ key, grand: 'ul', tag: 'li', box: { x, y: 16, width: 52, height: 28 }, borders: Object.fromEntries(['top', 'right', 'bottom', 'left'].map((s) => [s, { width: 0, style: 'none', colour: grey(0) }])), background: CLEAR, image: false, shadow: null, ...over });
@@ -224,6 +327,43 @@ const MARKERS = {
   'cien wewnetrzny': { over: (v) => ({ shadow: shadow({ inset: true, x: 4, colour: grey(v) }) }), paint: (v) => [[14, 16, 4, 28, v]] },
   'cien zewnetrzny': { over: (v) => ({ shadow: shadow({ spread: 3, colour: grey(v) }) }), paint: (v) => [[11, 13, 58, 34, v], [14, 16, 52, 28, 255]] },
 };
+
+// UIV-PAINT M2: the equivalent is also found in a list `ul > li > a` with `aria-current`, where the element and its equivalent have
+// different parents (`li`) under the same list. The links are at x = 20 and 100, their `li` at 14 and 94.
+const NAV_STATES = { on: { ...noStates(), current: 'page' }, off: noStates() };
+const navItem = (id, x, key, over = {}) => base(id, {
+  tag: 'a', role: '', states: NAV_STATES[id], parent: key, box: { x, y: 20, width: 40, height: 20 }, holder: holderOf(key, x - 6), ...over,
+});
+const navAudit = async (geometry, { on = {}, off = {}, shadowOff = grey0(geometry.layer), paint = [...geometry.paint(20, 0), ...geometry.paint(100, 0)] } = {}) => {
+  const items = [navItem('on', 20, 'li1', { shadow: grey0(geometry.layer), ...on }), navItem('off', 100, 'li2', { shadow: shadowOff, ...off })];
+  return (await audit({ items, paint })).of('on');
+};
+
+for (const [name, geometry] of Object.entries(PAIR)) {
+  test(`M2 ${name}: ten sam cien u odpowiednika w innym li tej samej listy (aria-current) to FAIL z offShadow; bez cienia u odpowiednika PASS`, async () => {
+    const shared = await navAudit(geometry);
+    assert.deepEqual(view(shared), ['FAIL', 'state']);
+    assert.equal(shared.measured.shadow, 21);
+    assert.ok(Math.abs(shared.measured.offShadow - shared.measured.shadow) <= 0.001, String(shared.measured.offShadow));
+    // positive control: an equivalent without the shadow leaves the shadow telling the state
+    const distinct = await navAudit(geometry, { shadowOff: null, paint: geometry.paint(20, 0) });
+    assert.deepEqual(view(distinct), ['PASS', 'state']);
+    assert.equal(Object.hasOwn(distinct.measured, 'offShadow'), false);
+  });
+
+  test(`M2 ${name}: poza ul > li > a z aria-current odpowiednik z innego rodzica nadal nie jest znajdowany`, async () => {
+    const cases = {
+      'inna lista (inny dziadek)': { off: { holder: { ...holderOf('li2', 94), grand: 'other' } } },
+      'rodzic nie jest li': { off: { holder: { ...holderOf('li2', 94), tag: 'div' } } },
+      'odpowiednik ukryty': { off: { hidden: true } },
+      'odpowiednik tez aktualny': { off: { states: NAV_STATES.on } },
+      'inny tag': { off: { tag: 'button' } },
+      'oba to button, nie a': { on: { tag: 'button' }, off: { tag: 'button' } },
+      'stan inny niz aria-current': { on: { states: { ...noStates(), selected: 'true' } }, off: { states: { ...noStates(), selected: 'false' } } },
+    };
+    for (const [label, over] of Object.entries(cases)) assert.deepEqual(view(await navAudit(geometry, over)), ['PASS', 'state'], label);
+  });
+}
 
 for (const [name, m] of Object.entries(MARKERS)) {
   test(`K7 znacznik na rodzicu, ${name}: >= 3:1 to UNVERIFIED state-indicator-elsewhere; slaby i niemalowany to FAIL`, async () => {

@@ -1,7 +1,7 @@
 ---
 title: 'Audyt dostępności `a11y` (ui-verify): pomiar z pikseli, UNVERIFIED zamiast zgadywania, wyjątki i zależności'
 tags: [skillsync, ui-verify, a11y, wcag, verification, exit-codes, exceptions]
-paths: ['library/skills/ui-verify/scripts/a11y.mjs', 'library/skills/ui-verify/scripts/lib/a11y-*.mjs', 'library/skills/ui-verify/fixtures/a11y/**', 'library/skills/ui-verify/references/a11y.md', 'tests/ui_verify/a11y-*.test.mjs']
+paths: ['library/skills/ui-verify/scripts/a11y.mjs', 'library/skills/ui-verify/scripts/lib/a11y-*.mjs', 'library/skills/ui-verify/fixtures/a11y/**', 'library/skills/ui-verify/references/a11y.md', 'library/skills/ui-verify/references/a11y-nontext.md', 'tests/ui_verify/a11y-*.test.mjs']
 source: spec zadania (poza rdzeniem), rewizja 4, i kod a11y.mjs oraz lib/a11y-*.mjs w skillu ui-verify; część A (kontrast wskaźnika fokusu, CORE-1150-T2B) wg kodu lib/a11y-focus.mjs, lib/a11y-focus-contrast.mjs i lib/a11y-page.mjs (measureFocusStep, focusRuleFindings); część B (kontrola non-text, CORE-1150-T2B) wg kodu lib/a11y-nontext.mjs, lib/a11y-page.mjs (nonTextItem, measureNonText) i lib/a11y-exceptions.mjs (findingKey z measured.kind); CORE-2800-UI-VERIFY-A11Y wg kodu lib/a11y-page.mjs (tabLap, recordTabs, hideText, textHidden, recheck, phaseContrast), lib/a11y-tab.mjs (unsettledByDom), lib/a11y-nontext.mjs (state, boxShadowShape, parentMarkers), lib/a11y-report.mjs (contrast), lib/a11y-schema.mjs (LIMIT_REASONS, CONFIRMABLE_REASONS) i testów e2e K1–K8
 verified: 2026-12-06
 ---
@@ -84,7 +84,7 @@ skrypt nie zdejmuje. Ukryty checkbox lub radio z widoczną etykietą albo rysuj�
 wyjścia. Strona bez kandydatów daje UNVERIFIED `no-samples`, nie PASS. Reguła: pasmo i pierścień są prostokątne,
 więc kontrolka zaokrąglona (proste odcinki mniej niż połowa obwodu), która nie przechodzi, jest UNVERIFIED
 `shape-unknown`, nigdy FAIL; blade okrągłe obramowanie też. Szczegóły,
-progi i przyczyny: `library/skills/ui-verify/references/a11y.md`, „Kontrast elementów nietekstowych”.
+progi i przyczyny: `library/skills/ui-verify/references/a11y-nontext.md`.
 
 Kontrast tekstu nie zależy od tego, czy strona ma CSP: tekst na zrzucie ukrywa arkusz konstruowany, a jego skutek jest
 sprawdzany po fakcie. Brak potwierdzonego ukrycia to UNVERIFIED `text-not-hidden`, nie zgadywany kolor. Zmiana układu
@@ -94,5 +94,5 @@ podaje narysowany, zmierzony i nierozstrzygnięty tekst. Przejście Tab zaczyna 
 zamkniętego `details` nie jest celem, o ile strona jej nie pokazuje przez `::details-content`; zmiana DOM w trakcie przejścia zamienia FAIL reguł zależnych od przejścia
 w UNVERIFIED `dom-changed`, nie w PASS.
 
-Limity i granice są w `library/skills/ui-verify/references/a11y.md`. Zamknięty shadow DOM i iframe z innego originu nie
+Limity i granice są w `library/skills/ui-verify/references/a11y.md`, a granice `non-text` w `a11y-nontext.md` obok. Zamknięty shadow DOM i iframe z innego originu nie
 są audytowane.

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>recheck: the only text shows late</title>
+<style>html,body{margin:0;background:#fff;color:#1a1a1a;font:16px/1.4 Arial,Helvetica,sans-serif}main{padding:16px}</style></head><body>
+<main>
+<p id="late" style="visibility:hidden">Text that is hidden when the page is collected</p>
+</main>
+<script>
+/* The text shows at the first read of `isConnected` of its element, which is the re-check (the collection never reads it): there is
+   no screenshot on this page, nothing was measured, and still the page changed between the two reads. */
+const late = document.getElementById('late');
+Object.defineProperty(late, 'isConnected', {
+  configurable: true,
+  get() {
+    delete this.isConnected;
+    this.style.visibility = 'visible';
+    console.error('late-shown');
+    return true;
+  },
+});
+</script>
+</body></html>

@@ -73,6 +73,7 @@ function dom(...children) {
       return all.filter((n) => tags.includes(n.tagName));
     },
     createElement: canvas,
+    getAnimations: () => fakeAnimations,
     // like a browser: a text of an element that is not rendered has no rectangles
     createRange: () => { let node = null; return { selectNodeContents(n) { node = n; }, getClientRects: () => {
       const { box, lines } = node.parentElement;
@@ -97,6 +98,9 @@ function dom(...children) {
   };
   return { call: (args) => fn(args).then(plain), add };
 }
+
+// The animations that `document.getAnimations()` of the fake page returns (set by a test before it makes the page).
+let fakeAnimations = [];
 
 const detach = (node) => { node.isConnected = false; node.box = null; };
 
@@ -233,6 +237,63 @@ test('Z5 skrypt strony: nowy tekst w otwartym shadow root jest przesunieciem', a
   assert.equal((await t.page.call({ op: 'recheck' })).shifted, 1);
 });
 
+// ---------- CORE-2900-UIV-PAINT P2/K3/K5: a change of the look between the collection and the re-check ----------
+
+// The look of a text (visibility, effective opacity, colour) is read when the texts are collected and again at the re-check:
+// a difference counts like a moved rectangle, one per element. The page script reads getComputedStyle on the fake nodes, so a
+// test changes `style_` between the two calls (no clock, no animation).
+const LOOKS = {
+  'visibility hidden': ({ ok }) => { ok.style_.visibility = 'hidden'; },
+  'opacity 0.5': ({ ok }) => { ok.style_.opacity = '0.5'; },
+  'opacity 0': ({ ok }) => { ok.style_.opacity = '0'; },
+  'color white': ({ ok }) => { ok.style_.color = 'rgb(255, 255, 255)'; },
+  'color a little': ({ ok }) => { ok.style_.color = 'rgb(0, 0, 2)'; },
+};
+
+test('P2 skrypt strony: zmiana visibility, opacity albo color tekstu miedzy zebraniem a recheck to przesuniecie, jedno na element', async () => {
+  for (const [name, change] of Object.entries(LOOKS)) assert.equal(await shiftedAfter(change), 1, name);
+  assert.equal(await shiftedAfter((t) => { LOOKS['visibility hidden'](t); t.low.style_.color = 'rgb(255, 255, 255)'; }), 2, 'each text counts once');
+});
+
+test('P2 skrypt strony: kontrola dodatnia, geometria dalej liczy sie tym samym licznikiem', async () => {
+  assert.equal(await shiftedAfter(({ ok }) => { ok.box = [0, 2, 40, 10]; }), 1);
+});
+
+test('P2 skrypt strony: ta sama wartosc, zapis o innej postaci i kolor w tolerancji 1 w kanale to nie przesuniecie', async () => {
+  assert.equal(await shiftedAfter(() => {}), 0);
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.opacity = '1.0'; }), 0, 'the same opacity written differently');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.visibility = 'visible'; }), 0);
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.color = 'rgb(0, 0, 1)'; }), 0, 'within one level per channel');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.color = 'rgb(1, 1, 1)'; }), 0, 'within one level per channel');
+  assert.equal(await shiftedAfter(({ ok }) => { ok.style_.color = 'rgb(0, 0, 0)'; }), 0);
+});
+
+test('P2 skrypt strony: przezroczystosc przodka zmienia efektywna opacity tekstu', async () => {
+  const nested = () => {
+    const text = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+    const wrap = h('div', { id: 'wrap', box: [0, 0, 40, 10] }, text);
+    return { ok: text, wrap, page: dom(wrap) };
+  };
+  assert.equal(await shiftedAfter(() => {}, nested), 0);
+  assert.equal(await shiftedAfter(({ wrap }) => { wrap.style_.opacity = '0.5'; }, nested), 1, 'the effective opacity of the text changed');
+  assert.equal(await shiftedAfter(({ wrap }) => { wrap.style_.opacity = '0'; }, nested), 1);
+});
+
+test('K5 skrypt strony: tekst EXEMPT not-rendered przy zebraniu, a narysowany przy recheck, to przesuniecie; ukryty dalej, to nie', async () => {
+  const hiddenBy = (style) => () => {
+    const ok = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+    const vh = h('p', { id: 'vh', box: [0, 20, 40, 10], style }, 'not painted at the collection');
+    return { ok, vh, page: dom(ok, vh) };
+  };
+  for (const [name, style, show] of [
+    ['visibility', { visibility: 'hidden' }, (t) => { t.vh.style_.visibility = 'visible'; }],
+    ['opacity', { opacity: '0' }, (t) => { t.vh.style_.opacity = '1'; }],
+  ]) {
+    assert.equal(await shiftedAfter(() => {}, hiddenBy(style)), 0, `${name}: still hidden`);
+    assert.equal(await shiftedAfter(show, hiddenBy(style)), 1, `${name}: drawn at the re-check`);
+  }
+});
+
 // ---------- the runner ----------
 
 const FakePNG = { sync: { read: (buf) => { const { w, h: height, fill } = JSON.parse(buf.toString()); return { width: w, height, data: new Uint8Array(w * height * 4).fill(fill) }; } } };
@@ -263,6 +324,7 @@ async function run({ real = null, items = [], ops = {}, checks = ['contrast'], s
       if (shot) shot();
       return Buffer.from(JSON.stringify({ w: size.width, h: size.height, fill: 255 }));
     },
+    keyboard: { async press() {} },
     async close() {},
   };
   const context = { setDefaultTimeout() {}, async route() {}, async newPage() { return page; }, pages: () => [page], async close() {} };
@@ -384,4 +446,206 @@ test('raport: licznik przepisany do pages[].contrast, nie do summary; wyjatki i 
   assert.equal(md.match(/- page /g).length, 1);
   const clean = renderMarkdown(buildReport({ pages: [{ id: 'p', url: 'x', assertion: 'PASS', checks: ['contrast'], contrast: { drawn: 1, measured: 1, unverified: {} }, findings: [] }] }));
   assert.match(clean, /- page p: drawn text elements 1, measured 1, unverified 0\n/);
+});
+
+// ---------- K3: the four variants of the measurement (geo, vis, opa, col), the change injected between the phases ----------
+
+// A text that passes on its own (#767676 on white is 4.54:1 is what the real fixture has; here the fake page gives the verdict from
+// the pixels of the fake screenshot, white), changed by `shot` at the screenshot: after the collection, before the re-check.
+const VARIANTS = {
+  geo: (t) => { t.ok.box = [0, 2, 40, 10]; },
+  vis: (t) => { t.ok.style_.visibility = 'hidden'; },
+  opa: (t) => { t.ok.style_.opacity = '0'; },
+  col: (t) => { t.ok.style_.color = 'rgb(255, 255, 255)'; },
+};
+
+test('K3 runner: bez zmiany miedzy zebraniem a recheck zwykle werdykty (kontrola)', async () => {
+  const still = await run({ real: mixed().page });
+  assert.deepEqual(still.rows, [['#ok', 'PASS', null], ['#low', 'FAIL', null], ['#gone', 'EXEMPT', 'not-rendered']]);
+  assert.deepEqual(still.codes, []);
+});
+
+for (const [name, change] of Object.entries(VARIANTS)) {
+  test(`K3 runner ${name}${name === 'geo' ? ' (kontrola dodatnia)' : ''}: zmiana miedzy zebraniem a recheck to UNVERIFIED layout-shift, nigdy PASS, FAIL ani EXEMPT tekstu`, async () => {
+    const t = mixed();
+    const r = await run({ real: t.page, shot: () => change(t) });
+    assert.deepEqual(r.rows, [['#gone', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']]);
+    assert.deepEqual(r.counter, { drawn: 2, measured: 0, unverified: { 'layout-shift': 2 } });
+    assert.deepEqual(r.codes, ['layout-shift', 'contrast-nothing-measured']);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3]);
+  });
+}
+
+test('K3 runner: zmiana przed zebraniem (obie fazy widza to samo) daje zwykly werdykt, bez layout-shift', async () => {
+  for (const [name, change] of Object.entries(VARIANTS)) {
+    const t = mixed();
+    change(t);
+    const r = await run({ real: t.page });
+    assert.ok(!r.codes.includes('layout-shift'), `${name}: ${JSON.stringify(r.rows)}`);
+    assert.ok(!r.rows.some(([, , reason]) => reason === 'layout-shift'), name);
+  }
+});
+
+test('K5 runner: tekst EXEMPT not-rendered przy zebraniu i narysowany przy zrzucie to layout-shift, nie EXEMPT', async () => {
+  const make = (style) => {
+    const ok = h('p', { id: 'ok', box: [0, 0, 40, 10] }, 'good');
+    const vh = h('p', { id: 'vh', box: [0, 20, 40, 10], style }, 'hidden at the collection');
+    return { ok, vh, page: dom(ok, vh) };
+  };
+  for (const [name, style, show] of [
+    ['visibility', { visibility: 'hidden' }, (t) => { t.vh.style_.visibility = 'visible'; }],
+    ['opacity', { opacity: '0' }, (t) => { t.vh.style_.opacity = '1'; }],
+  ]) {
+    const quiet = make(style);
+    const before = await run({ real: quiet.page });
+    assert.ok(before.rows.some(([sel, verdict, reason]) => sel === '#vh' && verdict === 'EXEMPT' && reason === 'not-rendered'), `${name}: ${JSON.stringify(before.rows)}`);
+    assert.ok(!before.codes.includes('layout-shift'), name);
+    const t = make(style);
+    const r = await run({ real: t.page, shot: () => show(t) });
+    assert.ok(r.rows.some(([sel, verdict, reason]) => sel === null && verdict === 'UNVERIFIED' && reason === 'layout-shift'), `${name}: ${JSON.stringify(r.rows)}`);
+    assert.ok(!r.rows.some(([sel, verdict]) => sel === '#ok' && verdict === 'PASS'), `${name}: no PASS from the inconsistent phases`);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
+  }
+});
+
+// ---------- CORE-2900-MERGE-2900 D2, K3(a): the re-check also on a page without a screenshot ----------
+
+test('K3(a) runner: caly tekst EXEMPT przy zebraniu, narysowany przy recheck, bez zrzutu: layout-shift, nie EXEMPT ani no-samples', async () => {
+  const make = (style) => { const vh = h('p', { id: 'vh', box: [0, 20, 40, 10], style }, 'hidden at the collection'); return { vh, page: dom(vh) }; };
+  for (const [name, style, show] of [
+    ['visibility', { visibility: 'hidden' }, (t) => { t.vh.style_.visibility = 'visible'; }],
+    ['opacity', { opacity: '0' }, (t) => { t.vh.style_.opacity = '1'; }],
+  ]) {
+    // positive control: nothing changes, the re-check runs (once) and the page stays "nothing measured"
+    const still = make(style);
+    let rechecks = 0;
+    const quiet = await run({ real: still.page, ops: { recheck: (a) => { rechecks += 1; return still.page.call(a); } } });
+    assert.equal(rechecks, 1, `${name}: the re-check runs without a screenshot`);
+    assert.deepEqual(quiet.rows, [['#vh', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'no-samples']], name);
+    assert.ok(!quiet.codes.includes('layout-shift'), name);
+    // the text shows between the collection and the re-check
+    const t = make(style);
+    const r = await run({ real: t.page, ops: { recheck: (a) => { show(t); return t.page.call(a); } } });
+    assert.deepEqual(r.rows, [['#vh', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], name);
+    assert.ok(r.codes.includes('layout-shift'), name);
+    assert.deepEqual([r.report.result, r.report.exit], ['UNVERIFIED', 3], name);
+  }
+});
+
+// ---------- CORE-2900-MERGE-2900 D2, m2: infinite animations are cancelled from the collection to the last re-check ----------
+
+// A fake Animation: the calls it got are in `log`.
+const anim = (endTime, over = {}) => {
+  const a = {
+    effect: { getComputedTiming: () => ({ endTime }) }, playState: 'running', currentTime: 120, log: [],
+    cancel() { this.log.push('cancel'); this.playState = 'idle'; this.currentTime = null; },
+    play() { this.log.push('play'); this.playState = 'running'; this.currentTime = 0; },
+    pause() { this.log.push('pause'); this.playState = 'paused'; this.currentTime = 0; },
+    ...over,
+  };
+  return a;
+};
+
+test('m2 skrypt strony: collect anuluje tylko animacje nieskonczone i podaje ich liczbe; finished i skonczone zostaja', async () => {
+  const running = anim(Infinity);
+  const paused = anim(Infinity, { playState: 'paused', currentTime: 345 });
+  const finite = anim(700);
+  const noEffect = anim(Infinity, { effect: null });
+  fakeAnimations = [running, paused, finite, noEffect];
+  try {
+    const t = three();
+    const out = await t.page.call({ op: 'collect', hold: true, want: { contrast: true }, limits: { contrast: 100 } });
+    assert.equal(out.held, 2);
+    assert.deepEqual([running.log, paused.log, finite.log, noEffect.log], [['cancel'], ['cancel'], [], []]);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 skrypt strony: releaseAnimations wznawia te, ktore biegly, a wstrzymane przez strone wstrzymuje w dawnym czasie; drugi raz nic', async () => {
+  const running = anim(Infinity);
+  const paused = anim(Infinity, { playState: 'paused', currentTime: 345 });
+  const finite = anim(700);
+  fakeAnimations = [running, paused, finite];
+  try {
+    const t = three();
+    await t.page.call({ op: 'collect', hold: true, want: { contrast: true }, limits: { contrast: 100 } });
+    assert.equal(await t.page.call({ op: 'releaseAnimations' }), 2);
+    assert.deepEqual(running.log, ['cancel', 'play']);
+    assert.deepEqual(paused.log, ['cancel', 'pause']);
+    assert.equal(paused.currentTime, 345);
+    assert.equal(paused.playState, 'paused');
+    assert.deepEqual(finite.log, []);
+    assert.equal(await t.page.call({ op: 'releaseAnimations' }), 0);
+    assert.deepEqual(running.log, ['cancel', 'play']);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 skrypt strony: wyjatek w collect po anulowaniu przywraca animacje; animacja, ktorej nie da sie ruszyc, nie przerywa reszty', async () => {
+  const running = anim(Infinity);
+  const broken = anim(Infinity, { cancel() { throw new Error('gone'); } });
+  fakeAnimations = [broken, running];
+  try {
+    const t = three();
+    await assert.rejects(t.page.call({ op: 'collect', hold: true, want: null, limits: {} }));
+    assert.deepEqual(running.log, ['cancel', 'play']);
+    assert.equal(await t.page.call({ op: 'releaseAnimations' }), 0);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 runner: animacje sa przywracane po fazach takze po wyjatku; bez animacji nieskonczonych nie ma operacji przywracania', async () => {
+  const items = [item('a')];
+  const collect = (held) => () => ({ held, frames: 0, dir: 'ltr', contrast: { truncated: false, items } });
+  let released = 0;
+  const ops = { releaseAnimations: () => { released += 1; return 2; } };
+  const ok = await run({ ops: { ...ops, collect: collect(2) } });
+  assert.deepEqual([released, ok.rows], [1, [['#a', 'PASS', null]]]);
+  released = 0;
+  await assert.rejects(run({ ops: { ...ops, collect: collect(2), recheck: () => { throw new Error('boom'); } } }));
+  assert.equal(released, 1, 'restored after the error');
+  released = 0;
+  await run({ ops: { collect: collect(0) } }); // no `releaseAnimations` fake: calling it would fail the run
+  assert.equal(released, 0);
+});
+
+test('m2 skrypt strony: animacja bez skonczonego konca, ktory nie jest Infinity (NaN, obiekt osi przewijania), zostaje', async () => {
+  const odd = [anim(NaN), anim({ value: 100, unit: 'percent' }), anim(undefined)];
+  fakeAnimations = odd;
+  try {
+    const out = await three().page.call({ op: 'collect', hold: true, want: { contrast: true }, limits: { contrast: 100 } });
+    assert.equal(out.held, 0);
+    assert.deepEqual(odd.map((a) => a.log), [[], [], []]);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 skrypt strony: collect bez hold (drugie zebranie w fazie Tab) nie rusza animacji', async () => {
+  const running = anim(Infinity);
+  fakeAnimations = [running];
+  try {
+    await three().page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+    assert.deepEqual(running.log, []);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 runner: tylko pierwsze collect wstrzymuje animacje; strona przerysowana w fazie Tab jest zbierana bez wstrzymania', async () => {
+  const log = [];
+  const walk = {
+    collect: (a) => { log.push(`collect hold=${a.hold === true}`); return { held: a.hold ? 1 : 0, frames: 0, dir: 'ltr', contrast: { truncated: false, items: [item('a')] }, targets: { truncated: false, items: [] } }; },
+    releaseAnimations: () => { log.push('release'); return 1; },
+    resetFocus: () => { log.push('tab'); return true; },
+    active: () => ({ kind: 'body' }),
+    tabChanged: () => ({ changed: log.filter((x) => x === 'tab').length === 1 }),
+  };
+  await run({ ops: walk, checks: ['contrast', 'tab-order'] });
+  assert.deepEqual(log, ['collect hold=true', 'release', 'tab', 'collect hold=false', 'tab']);
+});
+
+test('m2 runner: bez kontroli porownujacych zrzut (contrast, non-text) animacje nie sa wstrzymywane', async () => {
+  const holds = [];
+  await run({ ops: { collect: (a) => { holds.push(a.hold === true); return { held: 0, frames: 0, dir: 'ltr', targets: { truncated: false, items: [] } }; } }, checks: ['target-size'] });
+  assert.deepEqual(holds, [false]);
+});
+
+test('m2 runner: collect odrzucone po stronie narzedzia (wynik nie dotarl) tez przywraca animacje', async () => {
+  let released = 0;
+  await assert.rejects(run({ ops: { collect: () => { throw new Error('lost'); }, releaseAnimations: () => { released += 1; return 1; } } }));
+  assert.equal(released, 1);
 });
