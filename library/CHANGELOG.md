@@ -4,9 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
 ### Added
 
 - **Hooks `check-closure.py --progress`: a reminder about `checkpoints.md` for a session without sub-agents (CORE-2900-PROGRESS-HOOK).** `link` writes two more entries of the closure script into `.claude/settings.local.json`: `PostToolUse` (matcher `Bash`, filter `if: Bash(git commit *)`) and `UserPromptSubmit`, switched by the new manifest key `hooks.progress_nudge` (on by default in projects with `feature`, independent of `hooks.plan_nudge`; `false` removes them). They say something only when `plan-fresh` reports `checkpoints-missing`, `checkpoints-unreadable` or `checkpoints-silent`, once per session, code and plan in a window of 35 minutes, as `additionalContext`; they never block. `hooks.progress_nudge: strict` adds a `Stop` entry with a one-time block (`decision: block`). A command that is not `git commit` leaves the script before `git` and `plan-fresh`. Exit codes, the run record and `plan-fresh` are unchanged. After upgrading, restart the watch service (`skillsync-ctl restart`): an older generator would rewrite the script without the `--progress` mode.
+- **`checkpoint --plan` and the gate of the `[T]` steps for a plan outside the project and for two plans of one run.** `--plan PATH` (with `--replace-plan` to change it) registers, in the local run record, the plan of the run that lies outside the project (a file `.../docs/plans/*.md` whose `Przebieg:` line is the run, up to 512 KiB, not a link); the gate of the test steps, `doctor` and `--final` read it like a plan from `docs/plans` (findings labelled `external:<file>`, `plan-closure:` says the plan lies outside the project). The core only reads that plan. When a run is named by more than one plan, the gate now sums their `[T]` steps and warns `tests-gate-ambiguous`; before, only the first plan in alphabetical order counted and the gate stayed silent. A run with a single plan in `docs/plans` and no `--plan` behaves as before. No new exit codes.
 
 ### Changed
 
@@ -21,7 +26,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
   `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
 - `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:
   `skillsync layers check --json`, field `budgets`.
-- **`checkpoint --plan` and the gate of the `[T]` steps for a plan outside the project and for two plans of one run.** `--plan PATH` (with `--replace-plan` to change it) registers, in the local run record, the plan of the run that lies outside the project (a file `.../docs/plans/*.md` whose `Przebieg:` line is the run, up to 512 KiB, not a link); the gate of the test steps, `doctor` and `--final` read it like a plan from `docs/plans` (findings labelled `external:<file>`, `plan-closure:` says the plan lies outside the project). The core only reads that plan. When a run is named by more than one plan, the gate now sums their `[T]` steps and warns `tests-gate-ambiguous`; before, only the first plan in alphabetical order counted and the gate stayed silent. A run with a single plan in `docs/plans` and no `--plan` behaves as before. No new exit codes.
 
 ### Fixed
 

@@ -193,7 +193,7 @@ Procedura agenta:
 Granice w skrócie: mierzony jest tekst i cele w otwartym shadow DOM (do 10 poziomów). Closed shadow DOM i iframe
 z innego originu nie są audytowane (ostrzeżenia `shadow-not-audited`, `frames-not-audited`). Elementy `fixed`
 i `sticky` są mierzone w początkowym przewinięciu. Kontrast wskaźnika fokusu (1.4.11, 2.4.13) jest mierzony tylko
-w regułach opt-in; kontrast komponentów i ikon (1.4.11) tylko w kontroli opt-in `non-text`. Granice obu: `references/a11y.md`. Nie mierzy się
+w regułach opt-in; kontrast komponentów i ikon (1.4.11) tylko w kontroli opt-in `non-text`. Granice: `references/a11y.md` i `references/a11y-nontext.md`. Nie mierzy się
 czytników ekranu, zoomu, reflow, reduced motion ani forced colors; to zostaje ręcznie (`web-a11y-testing`). Kliknięcia myszą (`focus.mouse`) wykonują akcje strony, więc tylko z jawną listą selektorów.
 Skrypt działa w głównym świecie strony: audytuje własną aplikację, nie nieufną stronę. Pełna lista: `references/a11y.md`.
 

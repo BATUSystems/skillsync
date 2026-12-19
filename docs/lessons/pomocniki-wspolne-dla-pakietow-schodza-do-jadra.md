@@ -2,7 +2,7 @@
 title: "Pomocnik wspólny dla pakietów schodzi do jądra; warstwa poleceń zależna od configu maszyny zostaje w pakiecie, który config zna; mock.patch na starej nazwie nie dotyka kodu z jądra"
 tags: [skillsync, python, imports, packages, refactor, tests, mock, links]
 paths: ['skillsync_workflow/fsutil.py', 'skillsync_workflow/layers.py', 'skillsync_workflow/leakguard_cli.py', 'skillsync_workflow/security/leakguard.py', 'skillsync_workflow/boundary.py', 'tests/test_skillsync_layers_merge.py']
-source: "CORE-2900-M2-LAYEREDGE: skillsync_workflow/fsutil.py:133-191 (path_case_key, is_link, clean_path), skillsync_workflow/layers.py:34 (przypisania pod starymi nazwami), skillsync_workflow/security/leakguard.py:25-29 (import z jądra), skillsync_workflow/leakguard_cli.py:58-61 (import leniwy z layers), skillsync_workflow/boundary.py:68 (inna is_link); docs/development.md, „Podmiana starej nazwy nie działa po przeniesieniu”, pozycja 17"
+source: "CORE-2900-M2-LAYEREDGE: skillsync_workflow/fsutil.py (path_case_key, is_link, clean_path), skillsync_workflow/layers.py (przypisania pod starymi nazwami), skillsync_workflow/security/leakguard.py (import z jądra), skillsync_workflow/leakguard_cli.py (import leniwy z layers), skillsync_workflow/boundary.py (inna is_link); docs/development.md, „Podmiana starej nazwy nie działa po przeniesieniu”, pozycja 17"
 verified: 2026-12-06
 ---
 **Objaw:** po przeniesieniu pomocnika z `layers` do jądra `mock.patch('skillsync_workflow.layers.is_link', ...)` przechodzi bez błędu,

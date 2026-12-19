@@ -94,5 +94,5 @@ podaje narysowany, zmierzony i nierozstrzygnięty tekst. Przejście Tab zaczyna 
 zamkniętego `details` nie jest celem, o ile strona jej nie pokazuje przez `::details-content`; zmiana DOM w trakcie przejścia zamienia FAIL reguł zależnych od przejścia
 w UNVERIFIED `dom-changed`, nie w PASS.
 
-Limity i granice są w `library/skills/ui-verify/references/a11y.md`. Zamknięty shadow DOM i iframe z innego originu nie
+Limity i granice są w `library/skills/ui-verify/references/a11y.md`, a granice `non-text` w `a11y-nontext.md` obok. Zamknięty shadow DOM i iframe z innego originu nie
 są audytowane.

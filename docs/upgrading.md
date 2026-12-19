@@ -44,6 +44,8 @@ Po sparowaniu przeglądarki ([cli](cli.md#tożsamość-właściciela-identity)):
 
 Wynik `ui-verify` `a11y` jest ostrzejszy, bez zmiany schematu raportu: wspólny cień wskaźnika stanu i jego odpowiednika w stanie „off” daje FAIL zamiast PASS (z `measured.offShadow`), a zmiana wyglądu (widoczność, przezroczystość, kolor, tło albo cień) między zebraniem elementów a zrzutem daje UNVERIFIED `layout-shift` (kod 3) zamiast wyniku zależnego od momentu zmiany.
 
+`skillsync link` dopisuje w projektach ze skillem `feature` wpisy hooka `check-closure.py --progress` (po `git commit` i przy wiadomości użytkownika): przypominają o `checkpoints.md`, nie blokują. Wyłącza je `hooks.progress_nudge: false`, a `strict` dodaje jednorazową blokadę przy końcu tury. Usługę watch uruchom ponownie po aktualizacji (`skillsync-ctl restart`), żeby zapisywała nowe wpisy.
+
 ## Przejście 2.9.0 → 2.9.1
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Zmieniają się tylko testy: sprawdzenie, że gniazdo nie przyjmuje połączenia z adresu LAN,
