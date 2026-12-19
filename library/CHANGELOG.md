@@ -30,6 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
   Infinite animations (CSS and Web Animations, open shadow roots included, frames not) are cancelled from the collection to the
   last re-check and restored after it, so they no longer cause a false `layout-shift`; an element visible only thanks to such an
   animation is judged by its base style. Finite animations, the report schema, the report codes and the exit codes are unchanged.
+  See docs/upgrading.md, section "Przejście 2.9.1 → 2.10.0".
 - `skills/feature/references/retro-quality.md`: a proposal for a file above the size budget of its layer (scan warning
   `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
 - `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:

@@ -157,7 +157,7 @@ export async function pageScript(args) {
     rootsInfo.roots = roots;
     return roots;
   };
-  // Infinite animations (an end time that is not finite) have no state that a screenshot and a later read could share: the screenshot
+  // Infinite animations (the end time is Infinity; an animation driven by scrolling has another kind of time) have no state that a screenshot and a later read could share: the screenshot
   // cancels them and plays them again from the start. They are cancelled from the collection to the last re-check (open shadow roots
   // included, frames not) and restored after it: those that ran run again, those that the page had paused are paused at their time.
   const holdAnimations = () => {
@@ -169,7 +169,7 @@ export async function pageScript(args) {
     const held = [];
     for (const a of found) {
       try {
-        if (!a.effect || Number.isFinite(a.effect.getComputedTiming().endTime)) continue;
+        if (!a.effect || a.effect.getComputedTiming().endTime !== Infinity) continue;
         const running = a.playState === 'running';
         held.push({ a, running, time: running ? null : a.currentTime });
         a.cancel();
@@ -1198,7 +1198,7 @@ export async function pageScript(args) {
     }
     case 'collect': {
       jump(0, 0);
-      const held = holdAnimations();
+      const held = args.hold === true ? holdAnimations() : 0;
       try {
         const out = { held, frames: document.querySelectorAll('iframe, frame').length, dir: getComputedStyle(document.body || document.documentElement).direction };
         if (args.want.targets) out.targets = collectTargets(args.limits.targets);
@@ -1765,7 +1765,7 @@ function offSibling(items, i, { across = false } = {}) {
   const me = items[i];
   if (!me.parent || !isRecord(me.states)) return null;
   const on = Object.keys(me.states).filter((k) => ['true', 'mixed'].includes(me.states[k]));
-  const current = across && typeof me.states.current === 'string' && !['', 'false'].includes(me.states.current) && isRecord(me.holder) && me.holder.tag === 'li';
+  const current = across && me.tag === 'a' && typeof me.states.current === 'string' && !['', 'false'].includes(me.states.current) && isRecord(me.holder) && me.holder.tag === 'li';
   const sameList = (o) => isRecord(o.holder) && o.holder.tag === 'li' && o.holder.grand !== '' && o.holder.grand === me.holder.grand && o.holder.key !== me.holder.key;
   return items.find((o) => isRecord(o) && o !== me && o.tag === me.tag && o.hidden === false && o.opacity > 0
     && isRecord(o.flags) && !o.flags.hit && !o.flags.filter && !o.flags.media && isRecord(o.states)
@@ -2094,11 +2094,13 @@ async function runPage(env) {
   const measures = want.contrast || want.targets || nonText;
   if (measures) env.docSize = await callPage(page, { op: 'settle' });
   // From the collection to the last re-check the infinite animations of the page are cancelled (the screenshot cancels them anyway,
-  // so this is the state it shows): `collect` does it and reports how many (`held`). They are restored at the end, also after an
-  // error; the Tab and focus phases see the page running.
-  let raw = {};
+  // so this is the state it shows): `collect` does it when a phase compares a screenshot (`hold`) and reports how many (`held`).
+  // They are restored at the end, also after an error or when the answer of `collect` was lost; the Tab and focus phases see the
+  // page running, so the `collect` of a redrawn page there does not hold them again.
+  const hold = want.contrast || nonText;
+  let raw = null; // stays null when the answer of `collect` was lost
   try {
-    raw = measures ? await callPage(page, { op: 'collect', want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
+    raw = measures ? await callPage(page, { op: 'collect', hold, want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
     if (raw.docSize) env.docSize = raw.docSize;
     if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
     if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
@@ -2110,7 +2112,7 @@ async function runPage(env) {
     if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
     if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
   } finally {
-    if (raw.held > 0) await callPage(page, { op: 'releaseAnimations' }).catch(() => undefined);
+    if (hold && (raw === null || raw.held > 0)) await callPage(page, { op: 'releaseAnimations' }).catch(() => undefined);
   }
   if (has('focus') || has('tab-order')) {
     const k = await phaseKeyboard(env, raw.targets ? raw.targets.items : [], raw.dir, { focus: has('focus'), tabOrder: has('tab-order') }, warnings);

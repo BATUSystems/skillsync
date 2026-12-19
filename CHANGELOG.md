@@ -81,6 +81,7 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   Infinite animations (CSS and Web Animations, open shadow roots included, frames not) are cancelled from the collection to the
   last re-check and restored after it, so they no longer cause a false `layout-shift`; an element visible only thanks to such an
   animation is judged by its base style. Finite animations, the report schema, the report codes and the exit codes are unchanged.
+  See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.9.1 → 2.10.0".
 - **Leak guard no longer imports `layers`.** `security.leakguard` imports only the kernel. The `compat` exception for it, announced in
   2.8.0 for removal in 2.9.0, is removed now: the list is empty (`compat: []` in `scripts/packages.yaml`) and a test keeps it closed. The
   `leakcheck` and `leakguard` commands moved to `leakguard_cli` in the `generator` package. Behaviour, CLI, report format and exit codes

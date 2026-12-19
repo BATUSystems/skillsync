@@ -324,6 +324,7 @@ async function run({ real = null, items = [], ops = {}, checks = ['contrast'], s
       if (shot) shot();
       return Buffer.from(JSON.stringify({ w: size.width, h: size.height, fill: 255 }));
     },
+    keyboard: { async press() {} },
     async close() {},
   };
   const context = { setDefaultTimeout() {}, async route() {}, async newPage() { return page; }, pages: () => [page], async close() {} };
@@ -553,7 +554,7 @@ test('m2 skrypt strony: collect anuluje tylko animacje nieskonczone i podaje ich
   fakeAnimations = [running, paused, finite, noEffect];
   try {
     const t = three();
-    const out = await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+    const out = await t.page.call({ op: 'collect', hold: true, want: { contrast: true }, limits: { contrast: 100 } });
     assert.equal(out.held, 2);
     assert.deepEqual([running.log, paused.log, finite.log, noEffect.log], [['cancel'], ['cancel'], [], []]);
   } finally { fakeAnimations = []; }
@@ -566,7 +567,7 @@ test('m2 skrypt strony: releaseAnimations wznawia te, ktore biegly, a wstrzymane
   fakeAnimations = [running, paused, finite];
   try {
     const t = three();
-    await t.page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+    await t.page.call({ op: 'collect', hold: true, want: { contrast: true }, limits: { contrast: 100 } });
     assert.equal(await t.page.call({ op: 'releaseAnimations' }), 2);
     assert.deepEqual(running.log, ['cancel', 'play']);
     assert.deepEqual(paused.log, ['cancel', 'pause']);
@@ -584,7 +585,7 @@ test('m2 skrypt strony: wyjatek w collect po anulowaniu przywraca animacje; anim
   fakeAnimations = [broken, running];
   try {
     const t = three();
-    await assert.rejects(t.page.call({ op: 'collect', want: null, limits: {} }));
+    await assert.rejects(t.page.call({ op: 'collect', hold: true, want: null, limits: {} }));
     assert.deepEqual(running.log, ['cancel', 'play']);
     assert.equal(await t.page.call({ op: 'releaseAnimations' }), 0);
   } finally { fakeAnimations = []; }
@@ -603,4 +604,48 @@ test('m2 runner: animacje sa przywracane po fazach takze po wyjatku; bez animacj
   released = 0;
   await run({ ops: { collect: collect(0) } }); // no `releaseAnimations` fake: calling it would fail the run
   assert.equal(released, 0);
+});
+
+test('m2 skrypt strony: animacja bez skonczonego konca, ktory nie jest Infinity (NaN, obiekt osi przewijania), zostaje', async () => {
+  const odd = [anim(NaN), anim({ value: 100, unit: 'percent' }), anim(undefined)];
+  fakeAnimations = odd;
+  try {
+    const out = await three().page.call({ op: 'collect', hold: true, want: { contrast: true }, limits: { contrast: 100 } });
+    assert.equal(out.held, 0);
+    assert.deepEqual(odd.map((a) => a.log), [[], [], []]);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 skrypt strony: collect bez hold (drugie zebranie w fazie Tab) nie rusza animacji', async () => {
+  const running = anim(Infinity);
+  fakeAnimations = [running];
+  try {
+    await three().page.call({ op: 'collect', want: { contrast: true }, limits: { contrast: 100 } });
+    assert.deepEqual(running.log, []);
+  } finally { fakeAnimations = []; }
+});
+
+test('m2 runner: tylko pierwsze collect wstrzymuje animacje; strona przerysowana w fazie Tab jest zbierana bez wstrzymania', async () => {
+  const log = [];
+  const walk = {
+    collect: (a) => { log.push(`collect hold=${a.hold === true}`); return { held: a.hold ? 1 : 0, frames: 0, dir: 'ltr', contrast: { truncated: false, items: [item('a')] }, targets: { truncated: false, items: [] } }; },
+    releaseAnimations: () => { log.push('release'); return 1; },
+    resetFocus: () => { log.push('tab'); return true; },
+    active: () => ({ kind: 'body' }),
+    tabChanged: () => ({ changed: log.filter((x) => x === 'tab').length === 1 }),
+  };
+  await run({ ops: walk, checks: ['contrast', 'tab-order'] });
+  assert.deepEqual(log, ['collect hold=true', 'release', 'tab', 'collect hold=false', 'tab']);
+});
+
+test('m2 runner: bez kontroli porownujacych zrzut (contrast, non-text) animacje nie sa wstrzymywane', async () => {
+  const holds = [];
+  await run({ ops: { collect: (a) => { holds.push(a.hold === true); return { held: 0, frames: 0, dir: 'ltr', targets: { truncated: false, items: [] } }; } }, checks: ['target-size'] });
+  assert.deepEqual(holds, [false]);
+});
+
+test('m2 runner: collect odrzucone po stronie narzedzia (wynik nie dotarl) tez przywraca animacje', async () => {
+  let released = 0;
+  await assert.rejects(run({ ops: { collect: () => { throw new Error('lost'); }, releaseAnimations: () => { released += 1; return 1; } } }));
+  assert.equal(released, 1);
 });
