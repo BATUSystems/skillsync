@@ -5,7 +5,7 @@ Read when writing an assignment for a subagent and when receiving a report.
 ## Path
 
 Full report: `.skillsync/runs/<run-id>/<step>-<role>.md` (`.skillsync/` is ignored by git).
-`<run-id>` is the plan/task slug, `<step>` the plan step number. The path is given by the assignment.
+`<run-id>` is the plan/task slug, `<step>` the plan step number. The assignment gives the path as an absolute one: the subagent writes relative to its own cwd, so a relative path lands outside the worktree (`agent-runtime-pitfalls`).
 
 ## Summary for the orchestrator (≤ 15 lines)
 
