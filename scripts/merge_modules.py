@@ -43,6 +43,9 @@ Rules (a module is selected when at least one holds; every hit is listed as its 
                (ENGINE_TESTS); it only compares when `SKILLSYNC_PROTOTYPE_ENGINE_V2_SOURCE` is set, so selecting it without the variable prints a warning on stderr;
   skills       a file of a library skill or of its translation changed (SKILL_SOURCES): the tests that scan every skill, some with closed lists of names
                (SKILL_TESTS), name no changed file, so no other rule sees them;
+  sources      a module of the product (`skillsync_workflow`) is changed or deleted (not just its `__version__`) and the test, or a helper of it in `tests/`
+               (not one reached through another test module), names the package directory and lists or parses files (the same test as the
+               `reads-sources` keep reason below): such a test scans the text of every module, so no change of the product is out of its reach;
   guard        the fixed guard set (GUARDS below), always;
   loads        a test that no other rule selected, whose entry in `tests/runtime-map.json` (`loads`, with the parent packages) holds a changed or deleted
                module of `skillsync_workflow`: it may run the product only through a subprocess, see "Widening" below.
@@ -792,6 +795,15 @@ def select(repo, base, head, use_map=True, system=None, widen=True):
     for guard in GUARDS:
         if 'tests.' + guard in tests:
             add('tests.' + guard, 'guard: fixed guard set')
+    # a test that lists or parses the sources of the package (itself or through a helper in `tests/`) scans the new text of any changed module,
+    # without importing it: no other rule selects it (the `import` rule reaches it only through a module it happens to import)
+    if any(path.startswith(PACKAGE + '/') for path in changed_py | deleted_py):
+        for name in tests:
+            for file in own_files(name, imports, modules):
+                tree = parse_tree(repo, file)
+                if tree is not None and reads_sources(tree, (repo / file).read_text(encoding='utf-8-sig', errors='replace')):
+                    add(name, f'sources: reads the sources of the package ({file})')
+                    break
 
     # the map of loaded modules, after every other rule has had its say: first it narrows the `import` rule, then it widens (`loads`)
     recorded_map, map_problem = load_map(repo)
