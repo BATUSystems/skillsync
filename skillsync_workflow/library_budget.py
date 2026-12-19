@@ -58,7 +58,7 @@ def _exception(item, position):
     pure = PurePosixPath(path)
     if pure.is_absolute() or (len(path) > 1 and path[1] == ':') or '..' in pure.parts:
         return {'position': position, 'problem': 'path must be relative to the layer, without ..'}
-    return {'position': position, 'path': str(pure), 'bytes': item['bytes'], 'reason': reason}
+    return {'position': position, 'path': pure.as_posix(), 'bytes': item['bytes'], 'reason': reason}
 
 
 def classify(rel):
