@@ -319,3 +319,60 @@ test('non-text fixtures load nothing, and non-text-empty.html has no candidate',
     assert.ok(validateA11yConfig(config, { configDir: FIXTURE_DIR, env: {} }).ok, name);
   }
 });
+
+// ---------- state-shadow-pair.html: expected-nontext.json "sharedShadow" is consistent with the page (no browser) ----------
+
+const pair = nonText.sharedShadow;
+const pairHtml = fs.readFileSync(path.join(FIXTURE_DIR, 'state-shadow-pair.html'), 'utf8');
+const pairShadowOf = (id) => new RegExp(`^#${id}\\{box-shadow:([^}]*)\\}$`, 'm').exec(pairHtml)?.[1] ?? null;
+const pairTabs = () => [...pairHtml.matchAll(/<button\b[^>]*\bid="([^"]+)"[^>]*\baria-selected="(true|false)"/g)].map((m) => [m[1], m[2]]);
+
+test('state-shadow-pair.html: the config is valid, the page loads nothing, every tab is listed once, "on" with a verdict and "off" exempt', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, pair.config), 'utf8'));
+  assert.deepEqual(config.pages.map((p) => [p.id, p.url, p.checks]), [[pair.page, `${pair.page}.html`, ['non-text']]]);
+  assert.ok(validateA11yConfig(config, { configDir: FIXTURE_DIR, env: {} }).ok);
+  assert.ok(!/<(script|link|iframe|img)\b|https?:|url\(/.test(pairHtml));
+  assert.deepEqual(pair.elements.map((e) => e.id).sort(), pairTabs().map(([id]) => id).sort());
+  for (const e of pair.elements) {
+    const selected = pairTabs().find(([id]) => id === e.id)[1];
+    if (selected === 'false') assert.deepEqual([e.verdict, e.reason], ['EXEMPT', 'text-identifies'], e.id);
+    else assert.ok(['PASS', 'FAIL'].includes(e.verdict) && e.kind === 'state' && e.measured && e.colours, e.id);
+  }
+});
+
+test('state-shadow-pair.html: shared pairs have the same shadow on both tabs and FAIL with offShadow, the others PASS without it', () => {
+  const white = hex('#fff');
+  const rows = pair.elements.filter((e) => e.verdict !== 'EXEMPT');
+  assert.deepEqual(rows.map((e) => e.id), ['ring-shared-on', 'ring-distinct-on', 'inset-shared-on', 'inset-distinct-on', 'under-shared-on', 'under-distinct-on', 'colour-differs-on', 'alone-on']);
+  for (const e of rows) {
+    const name = e.id.replace(/-on$/, '');
+    const mine = pairShadowOf(e.id);
+    const theirs = pairShadowOf(`${name}-off`);
+    assert.ok(mine, `${e.id} has a shadow`);
+    // the numbers follow from the colours
+    assert.equal(lastColour(mine), e.colours.shadow, `${e.id} shadow colour`);
+    assert.ok(Math.abs(wcag(hex(e.colours.shadow), white) - e.measured.shadow) <= 0.001, `${e.id} shadow ${wcag(hex(e.colours.shadow), white)}`);
+    assert.equal(e.measured.fill, 1, `${e.id}: the white fill on the white page`);
+    const shared = name.endsWith('-shared');
+    assert.equal(theirs === mine, shared, `${e.id}: the equivalent has ${theirs}`);
+    assert.equal(e.verdict, shared ? 'FAIL' : 'PASS', e.id);
+    assert.equal(e.measured.offShadow !== undefined, shared, `${e.id} offShadow`);
+    if (shared) assert.ok(Math.abs(wcag(hex(e.colours.offShadow), white) - e.measured.offShadow) <= 0.001 && lastColour(theirs) === e.colours.offShadow, `${e.id} offShadow colour`);
+    // distinct: the equivalent has no shadow at all; differs: another colour; alone: no equivalent
+    if (name.endsWith('-distinct')) assert.equal(theirs, null, e.id);
+    if (name === 'colour-differs') assert.ok(theirs && lastColour(theirs) !== lastColour(mine), e.id);
+    if (name === 'alone') assert.ok(!pairTabs().some(([id]) => id === 'alone-off'), e.id);
+  }
+  // the three geometries of the shadow
+  assert.match(pairShadowOf('ring-shared-on'), /^0 0 0 3px /);
+  assert.match(pairShadowOf('inset-shared-on'), /^inset 4px 0 0 /);
+  assert.match(pairShadowOf('under-shared-on'), /^0 3px 0 0 /);
+});
+
+test('state-shadow-pair.html: the on and off tab of a pair share one tablist, the pairs are 20 px or more apart', () => {
+  const lists = [...pairHtml.matchAll(/<div role="tablist"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => [...m[1].matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
+  assert.equal(lists.length, 8);
+  for (const ids of lists) assert.ok(ids.length === 2 || ids[0] === 'alone-on', ids.join());
+  assert.match(pairHtml, /^\.tab\{[^}]*margin:14px 0[^}]*\}$/m);
+  assert.match(pairHtml, /^\[role=tablist\]\{margin:26px 0\}$/m);
+});

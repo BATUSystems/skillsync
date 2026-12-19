@@ -42,6 +42,8 @@ Po sparowaniu przeglądarki ([cli](cli.md#tożsamość-właściciela-identity)):
 2. Adres Kokpitu zmienia się na `http://skillsync.localhost:<port>/`, także w polu `url` z `dashboard url --json`: skrypty, które porównują ten adres z `127.0.0.1`, trzeba poprawić. Zakładki i zapisane logowania pod starym adresem działają nadal (to inny host dla przeglądarki, więc pod nową nazwą logowanie hasłem wpisujesz osobno).
 3. Zgody właściciela mają w `approvals.jsonl` pole `identity`; starsze wersje je ignorują. Starsza wersja nie czyta magazynu tożsamości.
 
+Wynik `ui-verify` `a11y` jest ostrzejszy, bez zmiany schematu raportu: wspólny cień wskaźnika stanu i jego odpowiednika w stanie „off” daje FAIL zamiast PASS (z `measured.offShadow`), a zmiana wyglądu (widoczność, przezroczystość, kolor, tło albo cień) między zebraniem elementów a zrzutem daje UNVERIFIED `layout-shift` (kod 3) zamiast wyniku zależnego od momentu zmiany.
+
 ## Przejście 2.9.0 → 2.9.1
 
 Wydanie PATCH (sekcja **Breaking** to „None.”). Zmieniają się tylko testy: sprawdzenie, że gniazdo nie przyjmuje połączenia z adresu LAN,

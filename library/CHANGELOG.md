@@ -10,6 +10,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 ### Changed
 
+- **Skill `ui-verify` (`a11y`): stricter results for a shared state shadow and for a look that changes during a run.** A
+  `box-shadow` that a state indicator has in common with its "off" counterpart now gives FAIL (exit 1) with the new field
+  `measured.offShadow`, where it gave PASS before. When the look of text or of a component (visibility, effective opacity,
+  text colour, background or shadow) changes between collecting the elements and the screenshot, the page gets UNVERIFIED
+  `layout-shift` (exit 3), where the result used to depend on the timing (PASS, FAIL or EXEMPT). The report schema stays at 1,
+  no new report codes, the exit codes and the verdict rules are unchanged; configurations that relied on the shared shadow
+  may now exit 1 or 3. See docs/upgrading.md, section "Przejście 2.9.1 → 2.10.0".
 - `skills/feature/references/retro-quality.md`: a proposal for a file above the size budget of its layer (scan warning
   `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
 - `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:

@@ -154,8 +154,7 @@ Wyjątki i potwierdzenia z pliku nie są kontrolą (poniżej). Reguły (szczegó
    stanie. Stanów nie przełącza. Strona bez kandydatów (albo same EXEMPT) daje UNVERIFIED `no-samples`, nie PASS.
    Element z fokusem podczas zbierania i ukryty checkbox lub radio z widoczną etykietą albo rysującym sąsiadem są
    UNVERIFIED. Wskaźnik stanu przez `box-shadow` albo znacznik na rodzicu: PASS, FAIL albo UNVERIFIED
-   `state-indicator-elsewhere` (potwierdzalny). Granice, w tym okrągłe kontrolki: `references/a11y.md`,
-   „Kontrast elementów nietekstowych”.
+   `state-indicator-elsewhere` (potwierdzalny). Granice, w tym okrągłe kontrolki: `references/a11y-nontext.md`.
 
 Wyjątki i potwierdzenia z pliku projektu zmieniają wynik pozostałych kontroli (poniżej).
 
@@ -398,4 +397,5 @@ Katalogi cache dla każdego systemu opisuje dokumentacja konfiguracji maszyny.
 - `references/boundaries.md`: granice narzędzi i znane luki.
 - `references/a11y.md`: audyt `a11y`: schemat konfiguracji, limity, plik wyjątków i potwierdzeń, `expected.json`,
   schemat `a11y.json`, kody przyczyn EXEMPT i UNVERIFIED, granice pomiaru, fikstury.
+- `references/a11y-nontext.md`: kontrola `non-text`.
 - `references/css-scope.md`: schemat konfiguracji `css-scope`, wyjątki, parser, format wyniku, ścieżki, granice.

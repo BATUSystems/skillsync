@@ -61,6 +61,13 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **Skill `ui-verify` (`a11y`): stricter results for a shared state shadow and for a look that changes during a run.** A
+  `box-shadow` that a state indicator has in common with its "off" counterpart now gives FAIL (exit 1) with the new field
+  `measured.offShadow`, where it gave PASS before. When the look of text or of a component (visibility, effective opacity,
+  text colour, background or shadow) changes between collecting the elements and the screenshot, the page gets UNVERIFIED
+  `layout-shift` (exit 3), where the result used to depend on the timing (PASS, FAIL or EXEMPT). The report schema stays at 1,
+  no new report codes, the exit codes and the verdict rules are unchanged; configurations that relied on the shared shadow
+  may now exit 1 or 3. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.9.1 → 2.10.0".
 - **Leak guard no longer imports `layers`.** `security.leakguard` imports only the kernel. The `compat` exception for it, announced in
   2.8.0 for removal in 2.9.0, is removed now: the list is empty (`compat: []` in `scripts/packages.yaml`) and a test keeps it closed. The
   `leakcheck` and `leakguard` commands moved to `leakguard_cli` in the `generator` package. Behaviour, CLI, report format and exit codes
