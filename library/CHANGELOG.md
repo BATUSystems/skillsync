@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
 
 - None.
 
+## [2.10.0] - 2026-12-19
+
+### Breaking
+
+- None.
+
 ### Added
 
 - **Hooks `check-closure.py --progress`: a reminder about `checkpoints.md` for a session without sub-agents (CORE-2900-PROGRESS-HOOK).** `link` writes two more entries of the closure script into `.claude/settings.local.json`: `PostToolUse` (matcher `Bash`, filter `if: Bash(git commit *)`) and `UserPromptSubmit`, switched by the new manifest key `hooks.progress_nudge` (on by default in projects with `feature`, independent of `hooks.plan_nudge`; `false` removes them). They say something only when `plan-fresh` reports `checkpoints-missing`, `checkpoints-unreadable` or `checkpoints-silent`, once per session, code and plan in a window of 35 minutes, as `additionalContext`; they never block. `hooks.progress_nudge: strict` adds a `Stop` entry with a one-time block (`decision: block`). A command that is not `git commit` leaves the script before `git` and `plan-fresh`. Exit codes, the run record and `plan-fresh` are unchanged. After upgrading, restart the watch service (`skillsync-ctl restart`): an older generator would rewrite the script without the `--progress` mode.
@@ -35,6 +41,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), wersje: [SemVe
   `target-over-budget:S<n>`) merges or cuts text so the file does not grow net and records `target_bytes: {before, after, budget}`.
 - `skills/skillsync/SKILL.md`: size limits of skill and role files (`budgets` in `layer.yaml`, warning `file-over-budget`). Layer authors:
   `skillsync layers check --json`, field `budgets`.
+- `skills/bugfix/SKILL.md` (step 2): when the fix changes an element that is used elsewhere too (a function, a setting, a configuration
+  entry, a list), the brief lists its other consumers with the evidence of the search (`file:line`); "nothing else uses it" without a
+  search is a claim without evidence.
+- `skills/feature/references/reports.md`: the assignment gives the path of the sub-agent's report as an absolute one, because a
+  sub-agent writes relative to its own cwd and a relative path lands outside the worktree.
+- `skills/feature/SKILL.md`: when a change reverses or narrows existing behaviour (also at risk `low` and without the `pre-implement`
+  gate), the `explore` assignment covers the existing tests (shared ones outside the module too) and consumers that assert the opposite,
+  as `file:line`; the result goes into the spec or plan before "GO plan", and the focused tests of the step cover those files and the
+  whole module of the changed function.
+- `skills/feature/references/resources.md`: a focused test or a reproduction loop run in many parallel lanes at once or hundreds of
+  times (artificial load) is a wide run and needs `LEASE GRANT`, like a run of several modules.
+- **Layers `core` and `core-en` 2.10.0 need generator 2.10.0** (`core_min: 2.10.0`).
 
 ### Fixed
 

@@ -16,6 +16,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+## [2.10.0] - 2026-12-19
+
+### Breaking
+
+- None.
+
 ### Added
 
 - **Size budgets of skill and role files in layers (`budgets` in `layer.yaml`).** `skillsync layers check` and `skillsync doctor` now measure

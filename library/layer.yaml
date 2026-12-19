@@ -1,8 +1,8 @@
 schema: 1
 id: core
 kind: core
-version: 2.9.1
-core_min: 2.8.1
+version: 2.10.0
+core_min: 2.10.0
 
 budgets:            # size limits of skill and role files (docs/domain/library-budgets.md); defaults 24576/32768/8192
   exceptions:        # ratchets: size on 2026-12-16 rounded up to a full KiB; lower them when a file is cut
