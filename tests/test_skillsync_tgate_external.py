@@ -313,7 +313,7 @@ class PlanReadsThroughDocOpen(ExternalPlanFixture):
     def setUp(self):
         super().setUp()
         self.base = self.base.resolve()   # `Window` compares spelled paths and `doc_open` opens the real one (macOS /private, Windows 8.3 names)
-        self.root, self.external = self.base / 'project', self.base / self.external.relative_to(self.external.parents[3])
+        self.root, self.external = self.root.resolve(), self.external.resolve()
         self.outside = self.base / 'outside.md'
         self.outside.write_text(self.CHECKED, encoding='utf-8')
 

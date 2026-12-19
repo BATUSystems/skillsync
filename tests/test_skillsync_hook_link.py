@@ -845,6 +845,79 @@ class Doctor(HookLinkBase):
         self.assertEqual(self.about(findings, *NEW_SCRIPTS), [])
 
 
+class DoctorProgressEntries(HookLinkBase):
+    """`doctor` compares the `check-closure.py --progress` entries (PostToolUse `git commit`, UserPromptSubmit, Stop in `strict`) with what `link` writes."""
+    EVENTS = {True: ('PostToolUse', 'UserPromptSubmit'), 'strict': ('PostToolUse', 'UserPromptSubmit', 'Stop'), False: ()}
+
+    def progress_findings(self, project):
+        return [f for f in self.about(self.doctor(project), 'check-closure.py') if 'progress' in f['reason']]
+
+    def progress_hooks(self, project):
+        return [(event, group, hook) for event, group, hook in our_hooks(self.settings(project), 'check-closure.py') if '--progress' in hook['command']]
+
+    def test_zero_warnings_right_after_link_in_every_mode(self):
+        for mode, events in self.EVENTS.items():
+            with self.subTest(mode=mode):
+                project = self.project(hooks={'progress_nudge': mode})
+                self.link(project)
+                self.assertEqual(sorted(event for event, _, _ in self.progress_hooks(project)), sorted(events))
+                self.assertEqual([f for f in self.progress_findings(project) if f['level'] != 'info'], [])
+
+    def test_a_missing_entry_is_a_warning(self):
+        for event, mode in (('PostToolUse', True), ('UserPromptSubmit', True), ('Stop', 'strict')):
+            with self.subTest(event=event):
+                project = self.project(hooks={'progress_nudge': mode})
+                self.link(project)
+                data = self.settings(project)
+                for group in data['hooks'][event]:
+                    group['hooks'] = [h for h in group['hooks'] if '--progress' not in h['command']]
+                data['hooks'][event] = [g for g in data['hooks'][event] if g['hooks']]
+                self.write_settings(project, data)
+                found = self.progress_findings(project)
+                self.assertEqual({f['level'] for f in found}, {'warning'}, found)
+                self.assertTrue(any(event in f['reason'] for f in found), found)
+
+    def test_a_drifted_entry_is_a_warning(self):
+        for event, field in (('PostToolUse', 'if'), ('UserPromptSubmit', 'timeout'), ('PostToolUse', 'matcher')):
+            with self.subTest(event=event, field=field):
+                project = self.project()
+                self.link(project)
+                data = self.settings(project)
+                for group in data['hooks'][event]:
+                    for hook in group['hooks']:
+                        if '--progress' in hook['command']:
+                            if field == 'matcher':
+                                group['matcher'] = 'Edit'
+                            else:
+                                hook[field] = 99 if field == 'timeout' else 'Bash(git push *)'
+                self.write_settings(project, data)
+                found = self.progress_findings(project)
+                self.assertEqual({f['level'] for f in found}, {'warning'}, found)
+                self.assertTrue(any(event in f['reason'] for f in found), found)
+
+    def test_an_entry_left_after_switching_off_is_a_warning(self):
+        for mode, left in ((False, ('PostToolUse', 'UserPromptSubmit', 'Stop')), (True, ('Stop',))):
+            with self.subTest(mode=mode):
+                project = self.project(hooks={'progress_nudge': 'strict'})
+                self.link(project)
+                self.set_hooks(project, progress_nudge=mode)   # no `link` after the change
+                found = [f for f in self.progress_findings(project) if f['level'] == 'warning']
+                self.assertEqual(len(found), len(left), found)
+                for event in left:
+                    self.assertTrue(any(event in f['reason'] for f in found), found)
+
+    def test_the_cli_argument_is_not_compared(self):
+        project = self.project()
+        self.link(project)
+        data = self.settings(project)
+        for _, _, hook in our_hooks(data, 'check-closure.py'):
+            if '--progress' in hook['command']:
+                _, args = parse_command(hook['command'])
+                hook['command'] = hook['command'].replace(shlex.quote(args[args.index('--cli') + 1]), shlex.quote(json.dumps(['python3', 'inny-checkout/skillsync'])))
+        self.write_settings(project, data)
+        self.assertEqual([f for f in self.progress_findings(project) if f['level'] != 'info'], [])
+
+
 # --------------------------------------------------------------------------------------------------------------
 # review F6: stale argv of the CLI, tracked files, symlinks, interpreter, remaining gaps
 # --------------------------------------------------------------------------------------------------------------

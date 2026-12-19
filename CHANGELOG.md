@@ -62,6 +62,10 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ### Changed
 
+- **`skillsync doctor` checks the progress reminder entries.** It compares the `check-closure.py --progress` entries (PostToolUse after
+  `git commit`, UserPromptSubmit and, with `hooks.progress_nudge: strict`, Stop) with what `link` writes. A missing entry, a drift (matcher,
+  `if` filter, timeout, interpreter, a CLI path that no longer exists) and an entry left after the manifest switched it off are warnings,
+  never errors; right after `link` there are none.
 - **Skill `ui-verify` (`a11y`): stricter results for a shared state shadow and for a look that changes during a run.** A
   `box-shadow` that a state indicator has in common with its "off" counterpart now gives FAIL (exit 1) with the new field
   `measured.offShadow`, where it gave PASS before. When the look of text or of a component (visibility, effective opacity,
