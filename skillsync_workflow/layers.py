@@ -3311,7 +3311,7 @@ def _untagged_release(layer):
     if not versions or shown is None or shown.returncode:
         return None
     try:
-        declared = yaml.safe_load(shown.stdout)
+        declared = load_yaml(shown.stdout)
     except yaml.YAMLError:
         return None
     declared = declared.get('version') if isinstance(declared, dict) else None
