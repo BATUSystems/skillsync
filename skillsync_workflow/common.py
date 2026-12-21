@@ -24,7 +24,7 @@ import yaml
 
 from . import oserrors
 from .machine_config import LayerError, add_layer_argument
-from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, secret_key_name, short_pairs  # noqa: F401 (re-exported)
+from .secret_words import FLAG_WORD as SECRET_FLAG_WORD, VALUE_PATTERN, WORKDIR_NAMES, environment_name, is_path, mask_token_shapes, secret_key_name, short_pairs  # noqa: F401 (re-exported)
 
 
 def config_file():
@@ -805,6 +805,7 @@ def _mask_text(text, secrets):
         text = text.replace(secret, '[REDACTED]')
     if '://' in text and '@' in text:
         text = _URL_CREDENTIALS.sub(r'\1[REDACTED]@', text)
+    text = mask_token_shapes(text)
     folded = text.casefold()   # needed by the `Bearer` sieve also without a delimiter
     delimited = ':' in text or '=' in text
     if delimited and 'author' in folded:

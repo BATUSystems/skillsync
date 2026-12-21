@@ -16,13 +16,13 @@ SIZE = 100_000
 # twice the size, so that a quadratic search shows up even with a small constant.
 LIMIT_S = 3.0
 PREFIXED = (("-----BEGIN ", "PRIVATE " "KEY"), ("-----BEGIN ", "A "), ("https://", "a:"), ("http://", ":"), ("ssh://", "a:"), ("a://", "a:@"),
-            ("://", "a"), ("token", "a."), ("secret_key", "-a"), ("_pat", "."), ("pwd", "-pwd"), ("eyJ", "-eyJ"), ("eyJ", "."), ("https://h/?", "a?"),
+            ("://", "a"), ("token", "a."), ("secret_key", "-a"), ("_pat", "."), ("pwd", "-pwd"), ("eyJ", "-eyJ"), ("eyJ", "."), ("eyJ", "eyJ"), ("gh" "p_", "gh" "p_"), ("sk-", "sk-"), ("AK" "IA", "AK" "IA"), ("github" "_pat_", "a."), ("https://h/?", "a?"),
             ("Authorization: ", "a "), ("bearer ", " "), ("password=", chr(92)), ('token="', chr(92) * 2))
 
 # a text without `@` never reaches the URL pattern of `redact` (a sieve), so these shapes also get one after a space
 URL_TAIL = " @"
 
-HOSTILE = ("a", "a.", "a-", "a+", "_pat", "-eyJ", "a:", "x-pwd", "-sk-", " ", "bearer ", "-xoxb-", ".ghp_", "-npm_", "-----BEGIN ", "a2",
+HOSTILE = ("a", "a.", "a-", "a+", "_pat", "-eyJ", "a:", "x-pwd", "-sk-", " ", "bearer ", "-xoxb-", ".ghp_", "-npm_", "eyJeyJ", "ghp_ghp_", "sk-sk-", "AKIA", "github_pat_", "-----BEGIN PRIVATE KEY-----", "-----BEGIN ", "a2",
            "authorization ", "https://a:", "sig=", "token", "secret.", "_pat.", "a://", "?a", "pwd", "-token-", ".eyJabcdefghij.", "eyJ-",
            "password ", "_pat ", "x=pat_pat=", "secret_", "key-")
 
