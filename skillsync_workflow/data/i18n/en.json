@@ -1152,6 +1152,7 @@
     "other": "{passed} of {total} tests passed"
   },
   "ui.tests.barRunning": "{n} running",
+  "ui.tests.blocked": "blocked",
   "ui.tests.cmdFailed": "exit code {exit}, no test reported a failure",
   "ui.tests.cmdFailedTip": "exit code {exit}, no test reported a failure (an exception outside the reported tests); the ok results cover only the tests that managed to run",
   "ui.tests.countGreen": {

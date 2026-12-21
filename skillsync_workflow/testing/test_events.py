@@ -462,8 +462,9 @@ class AttemptState:
             total = self.collected_total
         self.counts = {'total': total, **by}
         if self.end:
+            # BLOCKED = the command could not run or gave no counts (its reason is in `end.reason`); `interrupted` stays for a run without a known end
             status = self.end.get('status')
-            self.state = {'PASS': 'passed', 'FAIL': 'failed', 'BLOCKED': 'interrupted'}.get(status if isinstance(status, str) else None, 'failed' if by['failed'] else 'interrupted')
+            self.state = {'PASS': 'passed', 'FAIL': 'failed', 'BLOCKED': 'blocked'}.get(status if isinstance(status, str) else None, 'failed' if by['failed'] else 'interrupted')
         else:
             self.state = 'running'
 

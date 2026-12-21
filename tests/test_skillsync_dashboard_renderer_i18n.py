@@ -302,6 +302,7 @@ def scenarios():
                                  {"n": 2, "state": "running", "levels": "counts", "live": "completion", "counts": {"total": 3, "passed": 1}, "groups": []},
                                  {"n": 3, "state": "passed", "levels": "command", "counts": {}, "groups": []}, {"n": 4, "state": "interrupted", "counts": {}, "groups": []}]},
                              {"step": {"id": "F1.2", "title": "Cmd"}, "state": "interrupted", "attempts": [{"n": 1, "state": "passed", "levels": "tests", "exit": 3, "counts": {"total": 1, "passed": 1}, "command": "run x", "groups": []}]},
+                             {"step": {"id": "F1.3", "title": "Blocked"}, "state": "blocked", "attempts": [{"n": 1, "state": "blocked", "levels": "command", "exit": 0, "reason": "no counts", "counts": {}, "groups": []}]},
                              {"step": {"id": "F2.1", "title": "Run"}, "state": "running", "attempts": [{"n": 1, "state": "running", "levels": "tests", "counts": {"total": 2, "running": 2}, "groups": [group]}]},
                              {"step": None, "state": "passed", "attempts": [{"n": 1, "state": "passed", "levels": "tests", "counts": {"total": 1, "passed": 1}, "groups": []}]}]}
         data["progress"]["phases"][0]["steps"][0]["tests"] = {"state": "failed", "attempt": 1, "counts": counts}

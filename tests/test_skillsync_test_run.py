@@ -187,7 +187,9 @@ class Command(Base):
     def test_timeout_is_124_and_the_attempt_is_closed(self):
         done = self.run_cli('--step', 'F1.1', '--timeout', '1', '--', sys.executable, '-c', 'import time; time.sleep(30)')
         self.assertEqual(done.returncode, 124)
-        self.assertEqual(self.attempt().state, 'interrupted')
+        attempt = self.attempt()
+        self.assertEqual(attempt.state, 'blocked')   # TESTLOG: the end is recorded (BLOCKED, with its reason), so it is not "interrupted"
+        self.assertTrue(attempt.end['reason'].startswith('Timeout'), attempt.end)
 
     def test_the_command_line_is_masked_in_the_events(self):
         secret = '-'.join(['zq9x', 'wv8y', 'ut7s', 'rp6q'])

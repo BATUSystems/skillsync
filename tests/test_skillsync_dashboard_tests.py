@@ -96,6 +96,25 @@ class Sections(Base):
         dt._CACHE.clear()
         self.assertEqual({s['step']['id']: s['state'] for s in dt.build_tests(self.root, 'R1')[0]['sections']}['F1.3'], 'interrupted')
 
+    def test_a_blocked_run_is_blocked_with_its_reason_and_not_running(self):
+        # TESTLOG K1, K2: an attempt that ended BLOCKED is "blocked" (whatever its process or silence), one without an end whose process is gone stays "interrupted"
+        path, _ = ev.new_attempt(self.root, 'R1', 'F1.1')
+        w = ev.EventWriter(path)
+        w._write({'t': 'start', 'at': '2026-11-16T10:00:00Z', 'step': 'F1.1', 'command': 'run tests', 'tool': 'unittest', 'pid': 2 ** 22 + 12345, 'attempt': 1})
+        w.end('BLOCKED', 0, reason='no positive number of executed tests')
+        w.close()
+        old = time.time() - dt.STALE_RUNNING_S - 60
+        os.utime(path, (old, old))
+        self.attempt('F1.2', [('a', 'running', 'g')], end=None, pid=2 ** 22 + 12345)
+        tests, steps = dt.build_tests(self.root, 'R1')
+        sections = {s['step']['id']: s for s in tests['sections']}
+        self.assertEqual(sections['F1.1']['state'], 'blocked')
+        self.assertEqual(sections['F1.1']['attempts'][0]['state'], 'blocked')
+        self.assertEqual(sections['F1.1']['attempts'][0]['reason'], 'no positive number of executed tests')
+        self.assertEqual(steps['F1.1']['state'], 'blocked')
+        self.assertEqual(sections['F1.2']['state'], 'interrupted')
+        self.assertEqual(tests['runningTotal'], 0)
+
     def test_an_interrupted_attempt_and_a_finished_one_show_no_running_test(self):
         self.attempt('F1.2', [('a', 'running', 'g'), ('b', 'passed', 'g')], end=None, pid=2 ** 22 + 12345)   # the process is gone, no `end`
         self.attempt('F1.3', [('a', 'running', 'g'), ('b', 'passed', 'g')], end='BLOCKED')                       # ended, `a` has no result

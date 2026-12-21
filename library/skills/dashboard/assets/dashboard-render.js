@@ -865,6 +865,7 @@
     "ui.tests.attempts": "Biegi kroku",
     "ui.tests.barPassed": { "few": "{passed} z {total} testów przeszło", "many": "{passed} z {total} testów przeszło", "one": "{passed} z {total} testu przeszło" },
     "ui.tests.barRunning": "{n} trwa",
+    "ui.tests.blocked": "zablokowany",
     "ui.tests.cmdFailed": "kod {exit}, żaden test nie zgłosił porażki",
     "ui.tests.cmdFailedTip": "kod {exit}, żaden test nie zgłosił porażki (wyjątek poza raportowanymi testami); wyniki ok dotyczą tylko testów, które zdążyły się wykonać",
     "ui.tests.countGreen": { "few": "{n} zielone", "many": "{n} zielonych", "one": "{n} zielony" },
@@ -2251,7 +2252,7 @@
       const open = key in st.testsOpen ? st.testsOpen[key] : running;   // rozwinięta tylko trwająca; zakończone zwinięte (także z porażkami)
       const id = CSS_ID(key), c = att.counts || {};
       const total = num(c.total) || num(c.passed) + num(c.failed) + num(c.skipped) + num(c.running) + num(c.waiting);
-      const state = sec.state === "passed" ? tr("ui.testState.passed") : sec.state === "failed" ? tr("ui.testState.failed") : sec.state === "running" ? tr("ui.tests.running") : sec.state === "interrupted" ? tr("ui.tests.interrupted") : "";
+      const state = sec.state === "passed" ? tr("ui.testState.passed") : sec.state === "failed" ? tr("ui.testState.failed") : sec.state === "running" ? tr("ui.tests.running") : sec.state === "interrupted" ? tr("ui.tests.interrupted") : sec.state === "blocked" ? tr("ui.tests.blocked") : "";
       // polecenie zawiodło poza raportowanymi testami: kod ≠ 0 przy zerze porażek (poziomy tests/counts), pokazana próba zakończona
       const cmdFailed = att.state !== "running" && (att.levels === "tests" || att.levels === "counts") && typeof att.exit === "number" && Number.isFinite(att.exit) && att.exit !== 0 && !num(c.failed);
       const head = h("button", { type: "button", id: `tsec-btn-${id}`, class: "tsec-head", "aria-expanded": String(open), "aria-controls": open ? `tsec-body-${id}` : null,
