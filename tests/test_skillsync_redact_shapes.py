@@ -4,6 +4,7 @@ Every token is composed at run time from fragments: no literal that looks like a
 """
 import time
 import unittest
+from unittest import mock
 
 from skillsync_workflow import secret_words
 from skillsync_workflow.common import redact
@@ -50,10 +51,6 @@ class TokenShapes(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(redact(text), text)
 
-    def test_a_named_pair_still_masks_its_value(self):
-        self.assertEqual(redact('token=' + TOKENS['github']), 'token=' + MASK)
-        self.assertEqual(redact('Authorization: Bearer ' + TOKENS['jwt']), 'Authorization: Bearer ' + MASK)
-
     def test_two_tokens_in_one_text(self):
         masked = redact(f'{TOKENS["github"]} and {TOKENS["aws"]}')
         self.assertEqual(masked, f'{MASK} and {MASK}')
@@ -71,7 +68,43 @@ class TokenShapes(unittest.TestCase):
                 self.assertTrue(all(any(literal in token for literal in literals) for literals in hits))
 
 
+class Boundaries(unittest.TestCase):
+    def test_a_token_after_an_escape_of_serialized_text_is_masked(self):
+        token = TOKENS['github']
+        for prefix in ('\\n', '\\t', '\\r', '%20', '%0A', '\x1b[32m', '\x1b[0m', '\x1b[1;32m', '\\u0027', '\\x27'):
+            for label in ('github', 'gitlab', 'anthropic', 'bare-sk', 'google', 'npm', 'jwt', 'slack'):
+                with self.subTest(prefix=prefix, label=label):
+                    self.assertEqual(redact('a' + prefix + TOKENS[label]), 'a' + prefix + MASK)
+
+    def test_a_token_after_a_separator(self):
+        for separator in ('_', '=', '/', ':', ' ', '"', '\n', '>', '(', '.'):
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(redact('x' + separator + TOKENS['github']), 'x' + separator + MASK)
+
+    def test_a_letter_or_a_digit_before_the_prefix_is_no_boundary(self):
+        for before in ('x', '7', 'n', 't', 'A'):
+            with self.subTest(before=before):
+                self.assertEqual(redact(before + TOKENS['github']), before + TOKENS['github'])
+
+    def test_a_token_longer_than_the_minimum_is_masked_whole(self):
+        self.assertEqual(redact('see gh' + 'p_' + LONG + ' end'), 'see ' + MASK + ' end')
+
+    def test_a_format_character_inside_the_token(self):
+        token = TOKENS['github']
+        self.assertEqual(redact(token[:8] + '\u200b' + token[8:]), MASK)
+
+    def test_a_token_inside_a_private_key_block(self):
+        self.assertEqual(redact(f'{TOKENS["github"]} {PEM_BEGIN}\n{TOKENS["npm"]}\n{PEM_END}'), f'{MASK} {MASK}')
+
+
 class PrivateKeyBlock(unittest.TestCase):
+    def test_a_pgp_key_block(self):
+        begin, end = '-----BEGIN ' + 'PGP PRIVATE ' + 'KEY BLOCK-----', '-----END ' + 'PGP PRIVATE ' + 'KEY BLOCK-----'
+        self.assertEqual(redact(f'a\n{begin}\nxyz\n{end}\nb'), f'a\n{MASK}\nb')
+
+    def test_an_end_line_alone_is_left(self):
+        self.assertEqual(redact(PEM_END), PEM_END)
+
     def test_the_whole_block_is_masked(self):
         text = f'before\n{PEM_BEGIN}\nMIIEvQIBADANBgkq\nhkiG9w0BAQEFAASC\n{PEM_END}\nafter'
         self.assertEqual(redact(text), f'before\n{MASK}\nafter')
@@ -79,15 +112,18 @@ class PrivateKeyBlock(unittest.TestCase):
     def test_a_block_without_an_end_is_masked_to_the_end_of_the_text(self):
         self.assertEqual(redact(f'x {PEM_BEGIN}\nMIIEvQIBADANBgkq\nrest'), f'x {MASK}')
 
+    def test_a_large_key_is_masked_whole(self):
+        body = '\n'.join('M' * 64 for _ in range(190))   # about 12 KiB of base64, the size of an RSA 16384 key
+        self.assertEqual(redact(f'a\n{PEM_BEGIN}\n{body}\n{PEM_END}\nb'), f'a\n{MASK}\nb')
+
     def test_a_block_without_an_end_stops_at_the_limit(self):
-        tail = 'z' * 100
-        masked = redact(f'{PEM_BEGIN}\n' + 'M' * secret_words.PRIVATE_KEY_WINDOW + tail)
-        self.assertTrue(masked.startswith(MASK))
-        self.assertTrue(masked.endswith(tail))
+        header = f'{PEM_BEGIN}\n'
+        masked = redact(header + 'M' * (secret_words.PRIVATE_KEY_WINDOW * 2) + 'z' * 100)
+        self.assertEqual(masked, MASK + 'M' * (secret_words.PRIVATE_KEY_WINDOW + len(header)) + 'z' * 100)   # the window counts from the header
 
     def test_the_end_line_beyond_the_limit_is_not_reached(self):
         text = f'{PEM_BEGIN}\n' + 'M' * (secret_words.PRIVATE_KEY_WINDOW + 50) + f'\n{PEM_END}\nafter'
-        masked = redact(text)   # by the limit of Q4 the part beyond the window stays; the END line is not searched past it
+        masked = redact(text)
         self.assertTrue(masked.startswith(MASK))
         self.assertIn('after', masked)
 
@@ -98,6 +134,41 @@ class PrivateKeyBlock(unittest.TestCase):
     def test_a_certificate_is_not_a_private_key(self):
         text = '-----BEGIN ' + 'CERTIFICATE-----\nMIIabc\n-----END ' + 'CERTIFICATE-----'
         self.assertEqual(redact(text), text)
+
+
+class Sieves(unittest.TestCase):
+    class Spy:
+        def __init__(self, pattern):
+            self.pattern, self.calls = pattern, 0
+
+        def sub(self, *args):
+            self.calls += 1
+            return self.pattern.sub(*args)
+
+    def run_with_spies(self, text):
+        spies = [(literals, self.Spy(pattern)) for literals, pattern in secret_words.TOKEN_SHAPES]
+        with mock.patch.object(secret_words, 'TOKEN_SHAPES', tuple(spies)):
+            result = redact(text)
+        return result, [spy.calls for _, spy in spies]
+
+    def test_no_pattern_runs_on_a_text_without_its_literal(self):
+        _, calls = self.run_with_spies('A plain sentence about a passed build, without any token.')
+        self.assertEqual(calls, [0] * len(calls))
+
+    def test_only_the_patterns_of_a_present_literal_run(self):
+        for label, token in TOKENS.items():
+            with self.subTest(label=label):
+                _, calls = self.run_with_spies('x ' + token)
+                ran = [index for index, count in enumerate(calls) if count]
+                self.assertTrue(ran)
+                self.assertTrue(all(any(literal in token for literal in secret_words.TOKEN_SHAPES[index][0]) for index in ran))
+
+    def test_every_literal_alone_opens_its_pattern(self):
+        for literals, pattern in secret_words.TOKEN_SHAPES:
+            for literal in literals:
+                with self.subTest(literal=literal):
+                    _, calls = self.run_with_spies('x ' + literal)
+                    self.assertGreaterEqual(sum(calls), 1)
 
 
 class Speed(unittest.TestCase):

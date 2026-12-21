@@ -178,7 +178,7 @@ def has_private_key(text):
     return any('PRIVATE KEY' in found.group(1) for found in _PRIVATE_KEY.finditer(text))
 
 
-PRIVATE_KEY_WINDOW = 8192   # a private key block is masked up to its END line, or at most this far from its header (a block that is cut off)
+PRIVATE_KEY_WINDOW = 65536   # a private key block is masked up to its END line, or at most this far from its header (a block that is cut off)
 
 
 def mask_private_key_blocks(text, mask='[REDACTED]'):
@@ -207,7 +207,11 @@ def mask_private_key_blocks(text, mask='[REDACTED]'):
 # of the pattern, so that a prefix inside a longer run (`xghp_...`, `ghp_ghp_...`) is neither a start nor a quadratic retry. Minimum lengths follow
 # the measurement of MASK-5 (no false hit on the docs and the runs of all repositories); the bare `sk-` takes alphanumerics only (a language code
 # such as `sk-SK-ViktoriaNeural` is not a token).
-_LEFT = r'(?<![A-Za-z0-9])'
+# A token may follow an escape of serialized text (`\\n`, `\\u0027`, `%20`, an ANSI colour), whose last character is a letter or a digit: the plain boundary
+# would not let it start there. Every branch of a lookbehind has a fixed width.
+_ESCAPES = (r'(?<=\\[nrtfv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
+            r'|(?<=\x1b\[[0-9]m)|(?<=\x1b\[[0-9]{2}m)|(?<=\x1b\[[0-9];[0-9]{2}m)')
+_LEFT = r'(?:(?<![A-Za-z0-9])|' + _ESCAPES + ')'
 TOKEN_SHAPES = (
     (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
     (('github_pat_',), re.compile(_LEFT + r'github_pat_[A-Za-z0-9_-]{8,}')),
@@ -219,7 +223,7 @@ TOKEN_SHAPES = (
     (('AKIA', 'ASIA'), re.compile(r'(?:AKIA|ASIA)[0-9A-Z]{16}')),
     (('AIza',), re.compile(_LEFT + r'AIza[0-9A-Za-z_-]{30,}')),
     (('npm_',), re.compile(_LEFT + r'npm_[A-Za-z0-9]{30,}')),
-    (('eyJ',), re.compile(r'(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}')),
+    (('eyJ',), re.compile(r'(?:(?<![A-Za-z0-9_-])|' + _ESCAPES + r')eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}')),
     (('hooks.slack.com/services/',), re.compile(r'hooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]+')),
 )
 
