@@ -85,6 +85,26 @@ def native_references(source):
     return sorted(hits)
 
 
+PRODUCT_IMPORTER = 'skillsync_workflow/linesieve.py'
+
+
+def importer_problems(source):
+    """What is wrong with the one product importer (K8): exactly one import of the module, written as `import` (not by name in a string), inside a function,
+    in the body of a `try` that has an `except` handler."""
+    tree = ast.parse(source)
+    imports = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) and (
+        any(alias.name.split('.')[0] == MODULE for alias in getattr(node, 'names', [])) or (getattr(node, 'module', None) or '').split('.')[0] == MODULE)]
+    if len(imports) != 1 or len(native_references(source)) != 1:
+        return [f'expected exactly one import of {MODULE}, found {len(imports)} (references: {native_references(source)})']
+    problems, target = [], imports[0]
+    for function in (node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))):
+        for node in ast.walk(function):
+            if isinstance(node, ast.Try) and node.handlers and any(target is inner for item in node.body for inner in ast.walk(item)):
+                return []
+    problems.append('the import is not in the body of a try with a handler inside a function')
+    return problems
+
+
 def problems_workflow(wf, text):
     errs = []
     on = triggers(wf) or {}
@@ -147,11 +167,28 @@ class NothingDependsOnTheModuleTests(unittest.TestCase):
         # the scan is not empty and reaches every kind of source
         self.assertTrue({'skillsync', 'skillsync_workflow/cli.py', 'scripts/ci_plan.py', 'tests/test_skillsync_native_scaffold.py',
                          'library/hooks/guard-commands.py'} <= names, sorted(names)[:20])
-        # the sieve tests import the module on purpose (skipped where no wheel is installed); the product is the only other importer, from S3
-        own = {Path(__file__).resolve(), (ROOT / 'tests' / 'test_skillsync_native_sieve.py').resolve()}
+        # the sieve tests import the module on purpose (skipped where no wheel is installed); the product has exactly one importer (K8)
+        own = {Path(__file__).resolve(), (ROOT / 'tests' / 'test_skillsync_native_sieve.py').resolve(), (ROOT / PRODUCT_IMPORTER).resolve()}
         hits = [f'{path.relative_to(ROOT).as_posix()}:{line}' for path in files if path.resolve() not in own
                 for line in native_references(path.read_text(encoding='utf-8', errors='replace'))]
-        self.assertEqual(hits, [], f'{MODULE} is optional and unused; an import needs a Python fallback and a change of this test')
+        self.assertEqual(hits, [], f'{MODULE} is optional; only {PRODUCT_IMPORTER} may import it, lazily and with a Python fallback')
+
+    def test_the_one_product_importer_imports_lazily_in_a_try(self):
+        source = (ROOT / PRODUCT_IMPORTER).read_text(encoding='utf-8')
+        self.assertEqual(importer_problems(source), [])
+
+    def test_the_importer_check_can_fail(self):
+        good = f'def load():\n    try:\n        import {MODULE}\n    except ImportError:\n        return None\n    return {MODULE}\n'
+        self.assertEqual(importer_problems(good), [])
+        for name, source in (('a second importer', good + good.replace('load', 'again')),
+                             ('a module level import', f'import {MODULE}\n' + good),
+                             ('an import with no try', f'def load():\n    import {MODULE}\n    return {MODULE}\n'),
+                             ('a try with no handler', f'def load():\n    try:\n        import {MODULE}\n    finally:\n        pass\n'),
+                             ('an import in the handler', f'def load():\n    try:\n        pass\n    except ImportError:\n        import {MODULE}\n'),
+                             ('no import at all', 'def load():\n    return None\n'),
+                             ('a dynamic import', f'import importlib\ndef load():\n    try:\n        return importlib.import_module("{MODULE}")\n    except ImportError:\n        return None\n')):
+            with self.subTest(case=name):
+                self.assertTrue(importer_problems(source), name)
 
     def test_the_import_check_can_fail(self):
         for source in (f'import {MODULE}', f'from {MODULE} import x', f'import os, {MODULE} as n',

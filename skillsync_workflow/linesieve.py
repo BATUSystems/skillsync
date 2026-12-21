@@ -1,0 +1,129 @@
+"""The optional native line sieve of the leak scanner (CORE-2900-R1, step S3).
+
+`skillsync_native.sieve(text, spec)` returns the 0-based numbers of the lines (as `str.splitlines()` numbers them) that MAY hold a match: a line
+passes when it contains one of the literals (ASCII, case-insensitive). The sieve is an optimisation and never decides: `re` still decides on
+every line that passes, so a literal must be a substring of EVERY match of the rule it stands for (the caller proves it). This module adds the
+two things the native side leaves to Python: every line with a non-ASCII character passes (so no folding of Unicode letters can slip a hit
+through the sieve), and the answer of the native module is validated before it is trusted.
+
+`SKILLSYNC_NATIVE`: not set or empty (auto): the sieve is used when the module is installed and fits, and any failure falls back silently to the
+full scan (the same result). `0`: never used. `1`: the module is required: a missing module, a wrong `ABI_VERSION`, an exception of `sieve()`
+or an answer that fails the validation is a `SieveError` (the caller reports it as BLOCKED), never a silent fall back. Any other value is a
+`SieveError` too. The module is imported only here, lazily, in `_load`; it
+imports nothing of the package (kernel module).
+"""
+import os
+
+ENV = 'SKILLSYNC_NATIVE'
+ABI_VERSION = 1
+_RETHROWN = (KeyboardInterrupt, SystemExit, GeneratorExit)
+_SEPARATORS = '\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029'
+
+
+class SieveError(ValueError):
+    """The native sieve cannot be used as `SKILLSYNC_NATIVE` demands. The message is one fixed line and never holds the scanned text."""
+
+
+def mode(environ=None):
+    """`'auto'` (empty or not set), `'off'` (`0`) or `'on'` (`1`, required); `SieveError` for any other value."""
+    value = (os.environ if environ is None else environ).get(ENV, '')
+    if value == '':
+        return 'auto'
+    if value == '0':
+        return 'off'
+    if value == '1':
+        return 'on'
+    raise SieveError(f'{ENV} must be empty, 0 or 1')
+
+
+def check_literals(literals, empty=False):
+    """The literals as a tuple, or `ValueError`: each one a non-empty lowercase ASCII text with no line separator; the list is not empty
+    unless `empty`."""
+    if not isinstance(literals, (list, tuple)) or (not literals and not empty):
+        raise ValueError('a prefilter must be a non-empty list of literals')
+    for literal in literals:
+        if (not isinstance(literal, str) or not literal or not literal.isascii() or literal != literal.lower()
+                or any(char in literal for char in _SEPARATORS)):
+            raise ValueError('a prefilter literal must be a non-empty lowercase ASCII text without line separators')
+    return tuple(literals)
+
+
+def _load():
+    """The native module, or None when it is not installed. The only import of `skillsync_native` in the product."""
+    try:
+        import skillsync_native
+    except ImportError:
+        return None
+    return skillsync_native
+
+
+class LineSieve:
+    """A compiled sieve for one set of literals."""
+
+    def __init__(self, native, spec, strict):
+        self._native, self._spec, self._strict = native, spec, strict
+
+    @classmethod
+    def create(cls, literals, environ=None):
+        """The sieve for `literals` (lowercase ASCII literals), or None when the sieve is not used: `SKILLSYNC_NATIVE=0`, `literals` is None (some
+        rule cannot be sieved), or (auto) the native module is missing or does not fit. With `SKILLSYNC_NATIVE=1` a module that is missing or does
+        not fit is a `SieveError`."""
+        chosen = mode(environ)
+        if chosen == 'off' or literals is None:
+            return None
+        strict = chosen == 'on'
+        native = _load()
+        if native is None:
+            if strict:
+                raise SieveError(f'{ENV}=1 but the module skillsync_native is not installed')
+            return None
+        try:
+            if getattr(native, 'ABI_VERSION', None) != ABI_VERSION:
+                raise SieveError(f'{ENV}=1 but skillsync_native has another ABI version than this generator ({ABI_VERSION})')
+            spec = native.Sieve(sorted(set(check_literals(list(literals), empty=True))))
+        except BaseException as error:
+            if isinstance(error, _RETHROWN):
+                raise
+            if not strict:
+                return None
+            if isinstance(error, SieveError):
+                raise
+            raise SieveError(f'{ENV}=1 but the native sieve could not be built ({type(error).__name__})') from None
+        return cls(native, spec, strict)
+
+    def _failed(self, message):
+        """A strict sieve (`SKILLSYNC_NATIVE=1`) turns a failure into a `SieveError`; an automatic one is switched off and the scan goes on in full."""
+        if self._strict:
+            raise SieveError(f'{ENV}=1 but {message}')
+        self._native = None
+        return None
+
+    def candidates(self, text, lines):
+        """The sorted numbers of the lines of `text` (= `lines`, `text.splitlines()`) that must be scanned, or None for "scan every line"
+        (a text the native side cannot take, as one with a lone surrogate)."""
+        if not lines:
+            return []
+        if self._native is None:
+            return None
+        if not text.isascii():
+            try:
+                text.encode('utf-8')
+            except UnicodeEncodeError:
+                return None   # a lone surrogate: the data, not the module; the full scan decides
+        try:
+            found = self._native.sieve(text, self._spec)
+        except BaseException as error:
+            if isinstance(error, _RETHROWN):
+                raise
+            return self._failed(f'the native sieve failed ({type(error).__name__})')
+        count, previous = len(lines), -1
+        if not isinstance(found, list):
+            return self._failed('the native sieve returned an invalid answer')
+        for number in found:
+            if type(number) is not int or not previous < number < count:
+                return self._failed('the native sieve returned an invalid answer')
+            previous = number
+        if text.isascii():
+            return found
+        extra = [number for number, line in enumerate(lines) if not line.isascii()]
+        return sorted(set(found).union(extra)) if extra else found

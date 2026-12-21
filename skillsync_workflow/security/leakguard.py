@@ -24,6 +24,7 @@ import yaml
 
 from . import attribution
 from ..common import load_yaml
+from .. import linesieve
 from ..fsutil import clean_path, is_link, path_case_key
 from ..selfcmd import self_argv
 from ..pathfmt import posix
@@ -133,6 +134,7 @@ class Rule:
     paths: tuple
     source: str
     category: str = ''
+    prefilter: tuple = None   # builtin rules only: lowercase ASCII literals, one of which is in EVERY match (the sieve, `_Scanner.text`)
 
     def applies(self, surface, path_class, rel):
         if surface not in self.applies_to or path_class not in self.path_classes:
@@ -178,7 +180,7 @@ def _choice_list(entry, key, default, allowed, label):
     return tuple(value)
 
 
-def _rule(entry, label, source, kind):
+def _rule(entry, label, source, kind, prefilter=False):
     if not isinstance(entry, dict):
         raise LeakguardError(f'{label} must be a mapping')
     rule_id = entry.get('id')
@@ -206,14 +208,21 @@ def _rule(entry, label, source, kind):
         category = entry.get('category')
         if category not in CATEGORIES:
             raise LeakguardError(f'{label}.category must be one of: {", ".join(CATEGORIES)}')
+    literals = None
+    if prefilter and 'prefilter' in entry:   # read only from the builtin files (`load_patterns` without a path), never from a patterns file of a project or target
+        try:
+            literals = linesieve.check_literals(entry['prefilter'])
+        except ValueError as exc:
+            raise LeakguardError(f'{label}.prefilter: {exc}') from None
     return Rule(rule_id, regex, compiled, list(flags),
                 _choice_list(entry, 'applies_to', list(SURFACES), SURFACES, label),
                 _choice_list(entry, 'path_classes', list(PATH_CLASSES), PATH_CLASSES, label),
-                tuple(paths), source, category)
+                tuple(paths), source, category, literals)
 
 
-def parse_patterns(data, source='builtin'):
-    """Validate a parsed `patterns.yaml` document (schema 1) and return a PatternSet."""
+def parse_patterns(data, source='builtin', prefilter=False):
+    """Validate a parsed `patterns.yaml` document (schema 1) and return a PatternSet. `prefilter=True` (the generator's own files only) also reads
+    the `prefilter` literals of the rules; in any other file the field is ignored like every unknown key."""
     if not isinstance(data, dict):
         raise LeakguardError(f'Patterns file ({source}) must be a mapping')
     schema = data.get('schema')
@@ -232,7 +241,7 @@ def parse_patterns(data, source='builtin'):
         if not isinstance(entries, list):
             raise LeakguardError(f'Patterns file ({source}): `{key}` must be a list')
         for index, entry in enumerate(entries):
-            rule = _rule(entry, f'{key}[{index}]', source, kind)
+            rule = _rule(entry, f'{key}[{index}]', source, kind, prefilter)
             if rule.id in seen:
                 raise LeakguardError(f'Patterns file ({source}): duplicate id {rule.id}')
             seen.add(rule.id)
@@ -253,13 +262,13 @@ def _read_yaml(path, what):
 def load_patterns(path=None, source='builtin'):
     """Load the generator resource (default) or another patterns file. The builtin set also carries the enforced
     attribution patterns (`attribution-patterns.json`), for every target and path class."""
-    patterns = parse_patterns(_read_yaml(path or PATTERNS_RESOURCE, 'Patterns file'), source)
+    patterns = parse_patterns(_read_yaml(path or PATTERNS_RESOURCE, 'Patterns file'), source, prefilter=path is None)
     if path is None:
         try:
             entries = attribution.leakguard_entries()
         except attribution.AttributionError as exc:
             raise LeakguardError(str(exc)) from None
-        patterns = patterns.merged(parse_patterns({'schema': SCHEMA, 'patterns': entries}, source))
+        patterns = patterns.merged(parse_patterns({'schema': SCHEMA, 'patterns': entries}, source, prefilter=True))
     return patterns
 
 
@@ -550,6 +559,26 @@ class TermMatcher:
                         break
         return hits
 
+    def sieve_literals(self):
+        """Lowercase ASCII literals, one of which is a substring of every ASCII line this matcher hits (the sieve for identities), or None when
+        there is no safe literal. A line with a non-ASCII character is never sieved, so only ASCII lines count: there `_fold` and `tokens` leave the
+        characters alone, a token is a contiguous piece of the line and `parts[0]` (or the glued text) is a prefix of it. A term whose literal has a
+        non-ASCII character cannot hit an ASCII line and is left out."""
+        found = set()
+        for term in self.terms:
+            if term.glued:
+                literal = ''.join(term.parts_case if term.exact else term.parts)   # adjacent tokens: the glued text is one run of the line
+            elif term.exact:
+                literal = term.parts_case[0]
+            else:
+                literal = term.parts[0]   # the sequence needs it; the glued form of a longer term starts with it too
+            literal = literal.lower()
+            if not literal:
+                return None   # an empty literal would pass every line
+            if literal.isascii() and not any(char in literal for char in '\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029'):
+                found.add(literal)
+        return sorted(found)
+
     def find(self, line):
         """Return `[(start, end, term)]`; never exposes anything but spans to callers."""
         if not self.terms:
@@ -775,6 +804,7 @@ class _Scanner:
         self.findings = set()
         self.skip_categories = frozenset()
         self._selected = (None, ())
+        self._sieve_cache = (None, None)   # (key of the rules and the matcher, `LineSieve` or None)
 
     def _rules(self, surface, cls, rel):
         """The patterns for the lines of one file (or one commit field set), chosen once: the choice is kept for the last
@@ -836,9 +866,44 @@ class _Scanner:
                 return True
         return False
 
+    def _sieve(self):
+        """The line sieve for the rules and the identities of this scanner, or None (no sieve: every line is scanned). One automaton for the union of
+        the literals of ALL patterns (a superset of what any single file needs): a pattern with no `prefilter` (a pattern of a project or of a
+        target) switches the sieve off. `patterns`, `matcher` and `skip_categories` may be replaced after the scanner was made, so the cache is keyed on them."""
+        matcher = self.matcher
+        key = (tuple(id(rule) for rule in self.patterns.patterns), id(matcher), len(getattr(matcher, 'terms', ())))
+        if self._sieve_cache[0] != key:
+            literals = set()
+            for rule in self.patterns.patterns:
+                if rule.prefilter is None:
+                    literals = None
+                    break
+                literals.update(rule.prefilter)
+            if literals is not None:
+                derive = getattr(matcher, 'sieve_literals', None)
+                extra = derive() if derive is not None else None
+                literals = None if extra is None else literals.union(extra)
+            try:
+                sieve = linesieve.LineSieve.create(literals)
+            except linesieve.SieveError as exc:
+                raise LeakguardError(str(exc)) from None
+            self._sieve_cache = (key, sieve)
+        return self._sieve_cache[1]
+
     def text(self, content, rel, path, prefix, exempt):
         cls = path_class(rel)
-        for number, line in enumerate(content.splitlines(), 1):
+        lines = content.splitlines()
+        sieve = self._sieve()
+        if sieve is not None:
+            try:
+                numbers = sieve.candidates(content, lines)
+            except linesieve.SieveError as exc:
+                raise LeakguardError(str(exc)) from None
+            if numbers is not None:
+                for index in numbers:
+                    self.line(lines[index], 'content', cls, rel, path, f'{prefix}{index + 1}', exempt)
+                return
+        for number, line in enumerate(lines, 1):
             self.line(line, 'content', cls, rel, path, f'{prefix}{number}', exempt)
 
     def filename(self, rel, path, prefix=''):
