@@ -123,9 +123,8 @@ class PrivateKeyBlock(unittest.TestCase):
 
     def test_the_end_line_beyond_the_limit_is_not_reached(self):
         text = f'{PEM_BEGIN}\n' + 'M' * (secret_words.PRIVATE_KEY_WINDOW + 50) + f'\n{PEM_END}\nafter'
-        masked = redact(text)
-        self.assertTrue(masked.startswith(MASK))
-        self.assertIn('after', masked)
+        left = 50 + len(f'{PEM_BEGIN}\n')   # the window counts from the header, so that many characters of the body are past it
+        self.assertEqual(redact(text), MASK + 'M' * left + f'\n{PEM_END}\nafter')
 
     def test_two_blocks(self):
         block = f'{PEM_BEGIN}\nabc\n{PEM_END}'
