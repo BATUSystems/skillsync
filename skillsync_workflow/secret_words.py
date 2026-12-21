@@ -227,8 +227,9 @@ TOKEN_SHAPES = (
 )
 
 
-_CSI = re.compile(r'(?:\x1b|\\x1b|\\u001[bB])\[[0-9;:?]*[@-~]')   # a terminal control sequence, also as it stands in serialized text
-_CSI_MARKS = ('\x1b[', '\\x1b[', '\\u001b[', '\\u001B[')
+_CSI = re.compile(r'(?:\x1b|\\(?:x1[bB]|u001[bB]|033|e))\[[0-9;:<=>?]*[ -/]*[@-~]')   # a terminal control sequence, also as it stands in serialized text
+_CSI_MARKS = ('\x1b[', '\\x1b[', '\\x1B[', '\\u001b[', '\\u001B[', '\\033[', '\\e[')
+_SEPARATOR_RANGES = (range(0xE000, 0xF900), range(0xF0000, 0xFFFFE))   # private use characters
 
 
 def _mask_shapes(text, mask):
@@ -242,14 +243,16 @@ def mask_token_shapes(text, mask='[REDACTED]'):
     """`text` with every token of a known shape (`TOKEN_SHAPES`) and every private key block masked, whatever name stands before it.
 
     A colour sequence (`ESC[01;31m`, `ESC[38;5;208m`, `ESC[K`) ends in a letter, so a token right behind it would fail the left boundary, and the
-    sequence has no fixed width for a lookbehind. In a text that holds one, a separator that is no part of the text is put behind each sequence for
-    the masking and taken out again afterwards."""
+    sequence has no fixed width for a lookbehind. The plain masking runs first (it also catches a token that a sequence of its own letters would
+    swallow, `ESC[` + `ghp_...`). Then, in a text that holds a sequence, a character that is no part of the text is put behind each sequence for a
+    second masking and taken out again afterwards. Not covered: `ESC(B` and the sequences of other kinds than CSI."""
+    text = _mask_shapes(text, mask)
     if any(mark in text for mark in _CSI_MARKS):
         used = set(text)
-        separator = next((char for char in map(chr, range(0xE000, 0xF900)) if char not in used), None)   # a private use character the text does not hold
+        separator = next((char for chars in _SEPARATOR_RANGES for char in map(chr, chars) if char not in used), None)
         if separator is not None:
             return _mask_shapes(_CSI.sub(lambda found: found.group() + separator, text), mask).replace(separator, '')
-    return _mask_shapes(text, mask)
+    return text
 
 
 def has_jwt(text):

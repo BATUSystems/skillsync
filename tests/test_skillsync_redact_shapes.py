@@ -122,11 +122,36 @@ class ColourSequences(unittest.TestCase):
         text = '\ue000\ue001\ue002\x1b[32m' + TOKENS['github']
         self.assertEqual(redact(text), '\ue000\ue001\ue002\x1b[32m' + MASK)
 
+    def test_an_incomplete_sequence_does_not_hide_the_token(self):
+        for opener in ('\x1b[', '\x1b[1;', '\x1b[?', '\x1b[01;31:', '\\u001b['):
+            for label in ('github', 'aws', 'npm', 'anthropic', 'jwt', 'google'):
+                with self.subTest(opener=opener, label=label):
+                    self.assertEqual(redact(opener + TOKENS[label]), opener + MASK)
+
+    def test_the_wider_grammar_of_a_sequence(self):
+        for sequence in ('\x1b[>4;2m', '\x1b[=1u', '\x1b[<u', '\x1b[2 q', '\\033[01;31m', '\\e[0m', '\\x1B[K'):
+            with self.subTest(sequence=sequence):
+                self.assertEqual(redact(sequence + TOKENS['github']), sequence + MASK)
+
+    def test_a_token_a_sequence_and_a_token(self):
+        text = TOKENS['github'] + '\x1b[0m' + TOKENS['npm']
+        self.assertEqual(redact(text), MASK + '\x1b[0m' + MASK)
+
+    def test_a_final_letter_makes_no_token_of_the_text_behind_it(self):
+        text = '\x1b[1ms' + 'k-' + 'a' * 5
+        self.assertEqual(redact(text), text)
+
+    def test_every_separator_of_the_first_range_taken(self):
+        text = ''.join(map(chr, range(0xE000, 0xF900))) + '\x1b[32m' + TOKENS['github']
+        self.assertTrue(redact(text).endswith('\x1b[32m' + MASK))
+
     def test_many_sequences_stay_linear(self):
         started = time.perf_counter()
         redact('\x1b[1;31m' * 40_000 + 'gh' + 'p_' + 'a' * 50_000)
-        redact('\x1b[' * 80_000)
-        self.assertLess(time.perf_counter() - started, 3.0)
+        redact('\x1b[1m' * 80_000)
+        redact('\x1b[' + '1;' * 80_000)
+        redact('\x1b[' + '1;' * 40_000 + 'gh' + 'p_' + 'a' * 50_000)
+        self.assertLess(time.perf_counter() - started, 4.0)
 
 
 class PrivateKeyBlock(unittest.TestCase):
