@@ -45,12 +45,13 @@ REQUIRED = {
     # the differential job: the wheel installed, the tests of the sieve run, and a skipped test fails the job
     'differential': ('pip install "${wheels[0]}"', 'unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve ',
                      'tests.test_skillsync_linesieve_native', 'skipped|\\(skipped=', 'exit 1'),
-    'checksums': ('hashlib.sha256', '[ -s "$RUNNER_TEMP/sums.txt" ]'),
+    'checksums': ('hashlib.sha256', "newline='\\n'", "assert lines, 'no wheel'"),
 }
 UPLOAD = {'name': 'rust-wheel-${{ matrix.os }}', 'path': 'rust/dist/*.whl', 'if-no-files-found': 'error', 'retention-days': 7}
 UPLOAD_SUMS = {'name': 'rust-wheel-sha256-${{ matrix.os }}', 'path': 'wheel/SHA256SUMS-${{ matrix.os }}.txt', 'if-no-files-found': 'error', 'retention-days': 7}
 MATRIX = {'wheel': {'os': SYSTEMS}, 'differential': {'os': SYSTEMS, 'python': ['3.11', '3.13']}, 'checksums': {'os': SYSTEMS}}
 UPLOADS = {'wheel': [UPLOAD], 'differential': [], 'checksums': [UPLOAD_SUMS]}
+SKIP_CHECK = r'(?m)^if grep -Eq \'[^\']*skipped[^\']*\' "\$RUNNER_TEMP/sieve\.log"; then echo "::error::[^"]*"; exit 1; fi$'
 DOWNLOAD = {'name': 'rust-wheel-${{ matrix.os }}', 'path': 'wheel'}
 
 
@@ -156,6 +157,12 @@ def problems_workflow(wf, text):
             tests = [step for step in job.get('steps', []) if 'unittest' in step.get('run', '')]
             if len(tests) != 1 or tests[0].get('env', {}).get('SKILLSYNC_NATIVE') != '1':
                 errs.append('differential: the tests of the sieve must run once, with SKILLSYNC_NATIVE=1')
+            script = tests[0].get('run', '') if tests else ''
+            # whole, uncommented lines: a comment or a dead branch must not pass for the check
+            if not re.search(r'(?m)^set -o pipefail$', script):
+                errs.append('differential: the pipe into tee must run with pipefail')
+            if not re.search(SKIP_CHECK, script):
+                errs.append('differential: a skipped test must fail the job')
         if job.get('timeout-minutes') != 20:
             errs.append(f'{name}: timeout {job.get("timeout-minutes")}')
         for step in job.get('steps', []):
@@ -275,6 +282,9 @@ class WorkflowTests(unittest.TestCase):
             'download of another artifact': lambda w: w['jobs']['differential']['steps'][2]['with'].update(name='x'),
             'extra upload': lambda w: w['jobs']['checksums']['steps'].append({'uses': 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', 'with': {'name': 'y'}}),
             'no sums': lambda w: w['jobs']['checksums']['steps'][-2].update(run='true'),
+            'no pipefail': lambda w: w['jobs']['differential']['steps'][-1].update(run=w['jobs']['differential']['steps'][-1]['run'].replace('set -o pipefail', 'true')),
+            'failure hidden after the check': lambda w: w['jobs']['differential']['steps'][-1].update(
+                run=w['jobs']['differential']['steps'][-1]['run'].replace('if grep -Eq ', 'if false; then :; fi # if grep -Eq ')),
             'fewer systems': lambda w: w['jobs']['wheel']['strategy'].update(matrix={'os': SYSTEMS[:1]}),
             'new action': lambda w: steps(w).append({'uses': 'pypa/gh-action-pypi-publish@v1'}),
             'credentials kept': lambda w: steps(w)[0]['with'].pop('persist-credentials'),

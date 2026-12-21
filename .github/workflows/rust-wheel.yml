@@ -138,13 +138,15 @@ jobs:
           "$PY" -m unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve tests.test_skillsync_linesieve_native 2>&1 | tee "$RUNNER_TEMP/sieve.log"
           if grep -Eq '\.\.\. skipped|\(skipped=' "$RUNNER_TEMP/sieve.log"; then echo "::error::a test of the sieve was skipped"; exit 1; fi
 
-  # The SHA256 sums of the three wheels, as one artifact. Nothing is attached to a release here: that is a separate step by the owner.
+  # The SHA256 sum of the wheel of each system, as one artifact per system (rust-wheel-sha256-<os>). Nothing is attached to a release here: that is
+  # a separate step by the owner. A failed wheel job skips this job and the differential one on every system (they need the whole matrix).
   checksums:
-    name: checksums
+    name: checksums (${{ matrix.os }})
     needs: wheel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
@@ -160,15 +162,18 @@ jobs:
           path: wheel
       - name: SHA256 of the wheel
         working-directory: wheel
+        env:
+          SYSTEM: ${{ matrix.os }}
         run: |
-          python - <<'PY' > "$RUNNER_TEMP/sums.txt"
-          import hashlib, pathlib
-          for path in sorted(pathlib.Path('.').glob('*.whl')):
-              print(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')
+          python - <<'PY'
+          import hashlib, os, pathlib
+          lines = [f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in sorted(pathlib.Path('.').glob('*.whl'))]
+          assert lines, 'no wheel'
+          # LF on every system: `sha256sum -c` reads a name with a trailing CR as another file
+          with open(f"SHA256SUMS-{os.environ['SYSTEM']}.txt", 'w', encoding='utf-8', newline='\n') as out:
+              out.writelines(lines)
+          print(''.join(lines), end='')
           PY
-          cat "$RUNNER_TEMP/sums.txt"
-          [ -s "$RUNNER_TEMP/sums.txt" ]
-          cp "$RUNNER_TEMP/sums.txt" SHA256SUMS-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-wheel-sha256-${{ matrix.os }}
