@@ -3,6 +3,7 @@ from _thread import get_ident
 from bisect import bisect_left
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import datetime
 import copy
 import errno
 import fnmatch
@@ -978,3 +979,13 @@ def is_excluded(path, excludes):
     except (OSError, RuntimeError):
         return True
     return any(resolved == excluded or excluded in resolved.parents for excluded in excludes)
+
+
+def parse_iso(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.astimezone()

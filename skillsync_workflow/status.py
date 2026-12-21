@@ -1683,7 +1683,7 @@ def plan_state_for_run(root, run_id):
 
 def _head_sha(root):
     """HEAD of the project repository read from `.git` (no git process); ValueError without a readable HEAD."""
-    from .dashboard import read_git  # lazy: dashboard imports this module
+    from .gitread import read_git   # on use: only `approve` without --sha reads HEAD
     head = read_git(root).get('headFull')
     if not head or not _APPROVAL_SHA.match(head):
         raise ValueError('No --sha and no readable HEAD of a git repository in the project')

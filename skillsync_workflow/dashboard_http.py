@@ -51,6 +51,7 @@ from . import dashboard as engine
 from . import dashboard_history
 from . import dashboard_listen
 from . import dashboard_ports as ports
+from .netaddr import lan_addresses  # noqa: F401 (moved in M3; `dashboard_token` and the tests use this name)
 from . import dashboard_sessions
 from . import dashboard_tests
 from . import dashboard_worktrees
@@ -205,7 +206,6 @@ _HTML_FIELD_GROUP = ("html", "moreHtml", "moreLines")
 
 def _html_source(key: str) -> str:
     return "text" if key in _HTML_FIELD_GROUP else key[:-len("Html")]
-
 
 
 class _Allowlist(HTMLParser):
@@ -2327,7 +2327,6 @@ def _mask_addresses(text: str) -> str:
     return "".join(pieces) + text[done:] if pieces else text
 
 
-
 def _shows_html(rendered: str, source: object, clean) -> bool:
     """May a reader without a session get this rendered HTML? Only as it is, and only when `clean` changes nothing: neither the whole source
     it was rendered from (so no address or path in a link target, a title or an id) nor the text the HTML shows. Nothing is ever substituted
@@ -2757,7 +2756,6 @@ def plan_status_request(board: "Board", tab_id: str, body: dict, guard, via: dic
     _bump_history()   # a read within the TTL must see the new status and sha (after the audit failure too: the change was made)
     board.check_once()   # the tab's page sees the change (SSE `change`)
     return 200, {"ok": True, **result}
-
 
 
 class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
@@ -4075,21 +4073,6 @@ class Server(ThreadingHTTPServer):
         host, port = self.server_address[:2]
         self.server_name = host
         self.server_port = port
-
-
-def lan_addresses() -> list[str]:
-    """IPv4 addresses of this machine to print (no packet is sent: connect() on UDP only picks a route)."""
-    found: list[str] = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.connect(("192.0.2.1", 9))  # TEST-NET-1, nothing is sent
-            found.append(probe.getsockname()[0])
-    except OSError:
-        pass
-    for ip in sorted(ports.host_addresses()):   # bounded: a resolver that blocks must not delay the start or the stop (SIGTERM)
-        if ":" not in ip and not ip.startswith("127.") and ip not in found:
-            found.append(ip)
-    return found or ["<this-machine-address>"]
 
 
 def port_problem(port: int) -> str | None:

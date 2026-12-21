@@ -818,7 +818,7 @@ def demo_lines(instance, host, language='pl'):
     addresses of this machine (when listening on every interface) and how to narrow the listening."""
     lines = [_text(language, 'proto.gen.demo.readonly')]
     if host in ('0.0.0.0', '::', ''):
-        from .dashboard_http import lan_addresses   # a function of the status page; imported here, the modules must not import each other at load
+        from .netaddr import lan_addresses   # on use: only a demo listening on every interface prints the addresses
         port = instance.server_address[1]
         lines.append(_text(language, 'proto.gen.demo.lan', addresses=', '.join(f'http://{address}:{port}/' for address in lan_addresses())))
         lines.append(_text(language, 'proto.gen.demo.localOnly'))
@@ -3883,12 +3883,12 @@ def chat_doctor_findings(root, manifest):
 def _chat_users_path(repo):
     """`(users file path, None)` from the default place of the MAIN checkout (worktrees have no accounts), else `(None, BLOCKED
     users_unreadable)`. The repository root is the nearest directory with `.git` above the project (the project keeps its path relative to
-    it); a linked worktree reads `mainPath` of `dashboard.read_worktree`; a damaged link or a worktree of a bare repository (no main
+    it); a linked worktree reads `mainPath` of `gitread.read_worktree`; a damaged link or a worktree of a bare repository (no main
     checkout) is refused; outside git the project's own file is used."""
     top = next((candidate for candidate in (repo, *repo.parents) if os.path.lexists(candidate / '.git')), None)
     if top is None:
         return repo / USERS_DEFAULT, None
-    from .dashboard import read_worktree   # imported here: the modules must not import each other at load
+    from .gitread import read_worktree   # on use: only a project inside a git repository gets here
     info = read_worktree(top)
     if info is None:
         return None, _blocked('users_unreadable', f'the git link of {top} is damaged: the main checkout with the accounts cannot be found '

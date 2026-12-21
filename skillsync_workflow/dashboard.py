@@ -29,7 +29,9 @@ from .checkpoint_log import (CHECKPOINT_RE, DONE_EN_RE, DONE_RE, ID_FIND_RE, ID_
                              _LOG_FENCE_RE, _checkpoint_lines, _comment_end, _fence_closing, _fence_open, _first_segment_match,
                              _keyword_match, _lead_ids, _quoted_lines, ids_in_progress, ids_reported_done, parse_checkpoints,
                              split_segments, split_top_level, unread_checkpoint_lines)
-from .common import add_project_arguments, cut_whole, decode_text, file_lines, masking_secrets, plan_section, read_project, redact, secrets_scope
+from .common import add_project_arguments, cut_whole, decode_text, file_lines, masking_secrets, parse_iso, plan_section, read_project, redact, secrets_scope
+from .doctext import MASK_MARGIN, MAX_DOC_BYTES, read_inside, read_masked, read_text  # noqa: F401 (moved in M3; readers and tests of this module use these names)
+from .gitread import REMOTE_PATTERNS, SAFE_SEG, SHA_RE, _has_ref, _origin_url, git_locations, read_git, read_worktree, remote_web  # noqa: F401 (moved in M3)
 from .layers import add_layer_argument
 from .delivery_mode import delivery_info
 from .status import (APPROVAL_WORDS, APPROVALS_FILE, MAX_APPROVALS_BYTES, _APPROVAL_SHA, _approval_at, _message, _status_fields,
@@ -58,7 +60,6 @@ RELEASES_DOC = 'docs/releases.md'
 PROTOTYPES_DIR = 'docs/prototypes'
 RUNS_DIR = '.skillsync/runs'
 READINESS_FILE = 'readiness.md'
-MAX_DOC_BYTES = 2_000_000
 HEADER_BYTES = 16_000
 SILENCE_MIN = 35  # progress report after every step or every 30 min; 35 min of silence on an in_progress plan = signal
 
@@ -87,7 +88,6 @@ WHO_ALIASES = {'akceptujący': 'acceptor', 'akceptujacy': 'acceptor', 'programis
 STATUS_WAIT_RE = re.compile(r'(?:czeka\s+na|waiting\s+for)\s+(?P<what>[^);,]+)', re.IGNORECASE)
 # a retro proposal: YES/NO (TAK/NIE) or P<n>. Linear: the text after a YES is searched only up to the next one
 RETRO_ANSWER_RE = re.compile(rf'\b{tokens.token_alternation("yes")}\b(?:(?!\b{tokens.token_alternation("yes")}\b).)*\b{tokens.token_alternation("no")}\b|\bP\d+\b')
-SHA_RE = re.compile(r'^[0-9a-f]{7,40}$')
 # Like the run pattern of quality.py: the first character is alphanumeric (no leading dot, so neither `.` nor `..` as a
 # whole id) and `/` is not allowed; `..` inside an id (`a..b`) is not excluded. Use `fullmatch`/`run_dir`: `$` of `match`
 # also accepts a trailing newline.
@@ -112,20 +112,6 @@ TABLE_QUESTION_RE = re.compile(r'^\s*\|\s*(?:\*\*)?(?P<id>Q\d+)(?:\*\*)?\s*\|(?P
 ACCEPTED_RE = re.compile(r'(?<!\s)\s+(?:—|–|--|-)\s+(?:przyj[eę]te|assumed|accepted)\s*:\s*', re.IGNORECASE)   # linear: starts only at the head of a run
 ASSUMPTION_TAGS = {'założenie', 'zalozenie'} | {name.strip('[]').lower() for name in tokens.names('assumption')}
 
-REMOTE_PATTERNS = (
-    # Azure DevOps: git@ssh.dev.azure.com:v3/org/project/repo, https://[user@]dev.azure.com/org/project/_git/repo
-    (re.compile(r'^(?:ssh://)?git@ssh\.dev\.azure\.com[:/]v3/(?P<org>[^/]+)/(?P<project>[^/]+)/(?P<repo>[^/]+?)/?$'), 'azure'),
-    (re.compile(r'^https://(?:[^@/]+@)?dev\.azure\.com/(?P<org>[^/]+)/(?P<project>[^/]+)/_git/(?P<repo>[^/?#]+?)/?$'), 'azure'),
-    # GitHub: git@github.com:org/repo(.git), https://github.com/org/repo(.git)
-    (re.compile(r'^(?:ssh://)?git@github\.com[:/](?P<org>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$'), 'github'),
-    (re.compile(r'^https://(?:[^@/]+@)?github\.com/(?P<org>[^/]+)/(?P<repo>[^/?#]+?)(?:\.git)?/?$'), 'github'),
-    # GitLab (gitlab.com only; the host in any case, only the default port): `path` = group, subgroups and repository, at least two segments.
-    # The scp form `git@gitlab.com:…` has no port: what follows the colon is the path.
-    (re.compile(r'^(?:ssh://git@(?ai:gitlab\.com)(?::22)?/|git@(?ai:gitlab\.com):)(?P<path>[^?#]+?)(?:\.git)?/?$'), 'gitlab'),
-    (re.compile(r'^https://(?:[^@/]+@)?(?ai:gitlab\.com)(?::443)?/(?P<path>[^?#]+?)(?:\.git)?/?$'), 'gitlab'),
-)
-SAFE_SEG = re.compile(r'^[\w.~%-]+$')
-
 
 class _AnyStatus:
     """`allowed` for `status._status_fields` that keeps every status word (the dashboard shows the word as written)."""
@@ -138,44 +124,6 @@ ANY_STATUS = _AnyStatus()
 
 
 # --------------------------------------------------------------------------- parsing
-
-MASK_MARGIN = 4096   # bytes read beyond a limit so that a secret on the limit is masked whole (see `read_masked`)
-
-
-def read_text(path, limit=MAX_DOC_BYTES):
-    with open(path, 'rb') as handle:
-        return decode_text(handle.read(limit))
-
-
-def read_inside(base, path, limit=MAX_DOC_BYTES):
-    """The first `limit` bytes of the regular file `path` below `base`, read through `doc_open` (no link on the way is followed, the file that was
-    opened is the file that is read); `OSError` for everything it refuses. `base` is the project root, or the directory the file belongs to
-    (the git directory, the prototype directory) where the caller has no root."""
-    with doc_open.open_doc(base, path) as doc:
-        return doc.read(limit)
-
-
-def read_masked(path, limit=MAX_DOC_BYTES, root=None, doc=None):
-    """`read_text` with every secret masked (`common.redact`) in the WHOLE text, right after reading and before any parser cuts, splits or
-    trims it: a key before a cut keeps masking its value, and a secret from the environment is replaced while it is still in one piece.
-    The text of plans, specs, checkpoints and notes goes through this reader; the final `redact` of the status stays as the second layer.
-    The byte limit is applied AFTER the masking: `MASK_MARGIN` more bytes are read, so a secret that lies on the limit is whole when it is masked
-    (a longer one is cut by the margin and is no longer a secret of this machine), and only then the text is cut to `limit` bytes.
-    `root` and `doc` (positional, after `limit`: the test doubles of this function take only positional arguments) switch the read to
-    `doc_open`: no link on the way is followed, `OSError` for what it refuses; `doc` is a handle the caller keeps (its `sha` and `info` come from it)."""
-    if root is None and doc is None:
-        with open(path, 'rb') as handle:
-            data = handle.read(limit + MASK_MARGIN)
-    else:   # through the reader that follows no link (`doc_open`): the handle `doc` of the caller, or one opened here and closed here
-        opened = doc is None
-        doc = doc_open.open_doc(root, path) if opened else doc
-        try:
-            data = doc.read(limit + MASK_MARGIN)
-        finally:
-            if opened:
-                doc.close()
-    text = redact(decode_text(data))
-    return text.encode('utf-8')[:limit].decode('utf-8', 'ignore') if len(data) > limit else text
 
 
 def clean_value(value):
@@ -652,16 +600,6 @@ def carried_segments(previous, note, passed_step=None):
             continue
         carried.append(f'{head}: {value}')
     return carried
-
-
-def parse_iso(value):
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.astimezone()
 
 
 def parse_questions(text):
@@ -1671,141 +1609,6 @@ def risky_sections(text):
 
 
 # --------------------------------------------------------------------------- git and delivery
-
-def remote_web(url):
-    """Web address of the repository from the `origin` URL (Azure DevOps, GitHub or gitlab.com); another host = None (no link)."""
-    url = (url or '').strip()
-    for regex, host in REMOTE_PATTERNS:
-        match = regex.match(url)
-        if not match:
-            continue
-        parts = match.groupdict()
-        if host == 'gitlab':
-            segments = parts['path'].split('/')   # `-` starts the own routes of GitLab, `.` and `..` would change the address
-            # no `%`: a browser reads `%2e%2e` as `..`, and GitLab names have no character that needs encoding
-            if len(segments) < 2 or not all(SAFE_SEG.match(value) and '%' not in value and value not in ('.', '..', '-') for value in segments):
-                return None
-            base = 'https://gitlab.com/' + '/'.join(segments)
-            return {'host': 'gitlab', 'repo': base, 'branchUrl': base + '/-/tree/{branch}'}
-        if not all(SAFE_SEG.match(value) for value in parts.values()):
-            return None
-        if host == 'azure':
-            base = f"https://dev.azure.com/{parts['org']}/{parts['project']}/_git/{parts['repo']}"
-            return {'host': 'azure', 'repo': base, 'branchUrl': base + '?version=GB{branch}'}
-        base = f"https://github.com/{parts['org']}/{parts['repo']}"
-        return {'host': 'github', 'repo': base, 'branchUrl': base + '/tree/{branch}'}
-    return None
-
-
-def _origin_url(common):
-    """`url` of the `[remote "origin"]` section of the repository config (without running git)."""
-    try:
-        text = decode_text(read_inside(common, common / 'config', 64_000))
-    except OSError:
-        return None
-    section = None
-    for line in file_lines(text):
-        stripped = line.strip()
-        if stripped.startswith('['):
-            section = stripped
-            continue
-        if section == '[remote "origin"]' and stripped.lower().startswith('url'):
-            key, _, value = stripped.partition('=')
-            if key.strip().lower() == 'url':
-                return value.strip()
-    return None
-
-
-def _has_ref(common, ref):
-    if doc_open.doc_stat(common, common / ref) is not None:
-        return True
-    packed = common / 'packed-refs'
-    try:
-        return any(line.endswith(' ' + ref) for line in file_lines(decode_text(read_inside(common, packed))))
-    except OSError:
-        return False
-
-
-def git_locations(root):
-    """`(git_dir, common_dir, linked)` of the project from `.git` only (git is not run): `.git` is a directory, or a file
-    `gitdir: <path>` (relative to `root`) naming the git directory; only there a `commondir` file marks a linked worktree and
-    names the common directory (relative to the git directory; `linked` is true). A `.git` directory is always the main
-    checkout, even with a `commondir` file inside. `None` when the `.git` file has no `gitdir:` line. File errors
-    (`OSError`, `ValueError` for a NUL byte) are the caller's: both `read_git` and `read_worktree` catch them."""
-    git = root / '.git'
-    common, linked = git, False
-    if git.is_file():
-        match = re.match(r'gitdir:\s*(.+)', decode_text(read_inside(root, git, 4096)).strip())
-        if not match:
-            return None
-        git = common = (root / match.group(1).strip()).resolve()
-        if doc_open.doc_stat(git, git / 'commondir') is not None:
-            common, linked = (git / decode_text(read_inside(git, git / 'commondir', 4096)).strip()).resolve(), True
-    return git, common, linked
-
-
-def read_worktree(root):
-    """`project.worktree`: `{kind: main|worktree, name, path, mainPath}`, or None (no `.git`, a subdirectory of a repository,
-    a damaged linked worktree, any read error). `mainPath` is the parent of the common git directory of a linked worktree
-    when that directory is named `.git`, else None; it is resolved, `path` is `root` as given."""
-    try:
-        if not (root / '.git').exists():
-            return None
-        locations = git_locations(root)
-        if locations is None:
-            return None
-        git, common, linked = locations
-        if not git.is_dir():
-            return None
-        info = {'kind': 'main', 'name': root.name, 'path': posix(root), 'mainPath': None}
-        if linked:
-            info['kind'] = 'worktree'
-            if common.name == '.git':
-                info['mainPath'] = posix(common.parent)
-        return info
-    except (OSError, ValueError):
-        return None
-
-
-def read_git(root):
-    """Branch, HEAD and origin of the project repository read from `.git` files (git is not run)."""
-    info = {'branch': None, 'head': None, 'headFull': None, 'remote': None, 'branchUrl': None, 'branchPushed': None}
-    try:
-        locations = git_locations(root)
-        if locations is None:
-            return info
-        git, common, _ = locations
-        head = decode_text(read_inside(git, git / 'HEAD', 4096)).strip()
-        if head.startswith('ref:'):
-            ref = head[4:].strip()
-            info['branch'] = ref.removeprefix('refs/heads/')
-            for base in (git, common):
-                if doc_open.doc_stat(base, base / ref) is not None:
-                    info['headFull'] = decode_text(read_inside(base, base / ref, 128)).strip()
-                    info['head'] = info['headFull'][:12]
-                    break
-            else:
-                try:
-                    packed_lines = file_lines(decode_text(read_inside(common, common / 'packed-refs')))
-                except OSError:
-                    packed_lines = []
-                for line in packed_lines:
-                    if line.endswith(' ' + ref):
-                        info['headFull'] = line.split()[0]
-                        info['head'] = info['headFull'][:12]
-        elif SHA_RE.match(head):
-            info['headFull'], info['head'] = head, head[:12]
-        web = remote_web(_origin_url(common))
-        if web:
-            from urllib.parse import quote
-            info['remote'] = {'host': web['host'], 'repo': web['repo']}
-            if info['branch']:
-                info['branchPushed'] = _has_ref(common, f"refs/remotes/origin/{info['branch']}")
-                safe = '' if web['host'] == 'azure' else '/'  # Azure encodes "/" in version=GB…
-                info['branchUrl'] = web['branchUrl'].replace('{branch}', quote(info['branch'], safe=safe))
-    except (OSError, ValueError):
-        pass
-    return info
 
 
 def read_delivery(manifest):

@@ -17,7 +17,7 @@ import sys as _sys_tmp_paths  # noqa: E402
 from pathlib import Path as _Path_tmp_paths  # noqa: E402
 _sys_tmp_paths.path.insert(0, str(_Path_tmp_paths(__file__).resolve().parent))  # noqa: E402
 from tmp_paths import child  # noqa: E402
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow import dashboard, gitread  # noqa: E402
 from skillsync_workflow.pathfmt import posix  # noqa: E402
 from layers_helpers import needs_mode_enforcement, needs_os_symlinks  # noqa: E402
 from test_skillsync_dashboard import DashboardFixture, git_env, normalized  # noqa: E402
@@ -201,7 +201,7 @@ class ReadGitUnchanged(Workdir):
 
     def test_both_use_the_one_shared_reader(self):
         root, _ = self.fake_worktree()
-        with mock.patch.object(dashboard, 'git_locations', wraps=dashboard.git_locations) as spy:
+        with mock.patch.object(gitread, 'git_locations', wraps=gitread.git_locations) as spy:
             dashboard.read_git(root)
             dashboard.read_worktree(root)
         self.assertEqual(spy.call_count, 2)

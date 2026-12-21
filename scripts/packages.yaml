@@ -21,13 +21,16 @@ packages:
       - checkpoint_log    # imports `re` and `common`; the readers of `checkpoints.md` for `test-run` and the status page
       - common
       - doc_open          # opens a project document without following a link; imports only the standard library, so `testing` may use it
+      - doctext           # reading project documents (plain, secrets masked, below a base); moved from `dashboard` in M3
       - filestate
       - fsutil
+      - gitread           # the project repository from its `.git` files; moved from `dashboard` in M3
       - i18n
       - lazymod
       - limits
       - locks             # file locks and `retry_transient`; `prototype_server` carries a generated copy for its standalone form
       - machine_config
+      - netaddr           # addresses of this machine (bounded name lookup); moved from `dashboard_ports` and `dashboard_http` in M3
       - oserrors
       - pathfmt
       - protocol_tokens
