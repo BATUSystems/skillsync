@@ -408,9 +408,9 @@ class CurrentQuestions(unittest.TestCase):
         real = dashboard._read_questions
         seen = []
 
-        def spy(path):
+        def spy(path, *rest):
             seen.append(Path(path).parent.name)
-            return real(path)
+            return real(path, *rest)
 
         with mock.patch.object(dashboard, '_read_questions', spy):
             current = self.status()['expertQuestions']['current']

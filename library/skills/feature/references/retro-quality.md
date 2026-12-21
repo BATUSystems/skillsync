@@ -213,6 +213,8 @@ Stan propozycji to ostatni wpis w `retro-decisions.json` jej przebiegu. W worktr
 - Cel może różnić się od celu z faktu tylko z uzasadnieniem w `rationale` według zasady jednego najmniejszego właściciela
   ([lessons](../../workflow/references/lessons.md)): reguła lokalna repozytorium → projekt, wspólna kilku repozytoriów → biblioteka. `target` sygnałów
   propozycji jest równy jej celowi.
+- Cel ponad budżet rozmiaru warstwy (skan: `target-over-budget:S<n>`; `budgets` w `layer.yaml`): diff łączy albo wycina, więc plik
+  nie rośnie netto; propozycja ma `target_bytes: {before, after, budget}`.
 - Polecenia git na repozytorium celu wykonuj jako `git -C <korzeń> …`, a plik diffu podawaj ścieżką bezwzględną
   (nie zapisuj jej w plikach retro).
 - Zmaterializuj diff z raportu (`diff_by: reviewer`) i sprawdź: `git apply --numstat` wykazuje dokładnie jedną ścieżkę
@@ -355,10 +357,7 @@ dowodem), `retro-signals.json` (raz, bez zmian),
   "signals": [
     {"id": "S1", "key": "user-correction", "group": "correction",
      "summary": "parafraza ≤ 300 znaków", "repo": "library", "target": "skills/feature/references/x.md",
-     "source": "plan krok 2.1", "repeat_of": null, "attached_to": null, "from_failure": false},
-    {"id": "S2", "key": "unneeded-question", "group": "question",
-     "summary": "parafraza", "repo": null, "target": null,
-     "source": "plan krok 3", "repeat_of": null, "attached_to": null, "from_failure": false}
+     "source": "plan krok 2.1", "repeat_of": null, "attached_to": null, "from_failure": false}
   ],
   "proposals": [
     {"id": "P1", "signals": ["S1"], "owner": "skill", "repo": "library",

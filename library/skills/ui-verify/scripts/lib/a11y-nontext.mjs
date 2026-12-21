@@ -5,6 +5,7 @@
 // Anything that can not be measured reliably is UNVERIFIED, never PASS.
 import { NON_TEXT_MIN_RATIO, SOLID_SPREAD, backgroundKindOf, contrastRatio, dominantColor, worstRatio } from './a11y-contrast.mjs';
 import { LIMITS, NONTEXT_RULE, SchemaError } from './a11y-schema.mjs';
+import { sameColor } from './color.mjs';
 
 export const RING_PX = 2;
 export const FILL_MARGIN_PX = 2;
@@ -143,9 +144,16 @@ export function boxShadowShape(shadow, box, borders) {
   return { kind: 'band', reach, inset: layers[0].inset, colour: layers[0].colour, ...layerArea(layers[0], box, borders) };
 }
 
+// The regions of a box-shadow shape: with an outer shadow the surroundings are read beyond its reach, not under it.
+export function shadowRegions(shape, box) {
+  return { ...shape, ring: shape.reach ? ringBeyond(box, shape.reach) : null };
+}
+
 // ---------- the marker on the direct parent ----------
 
 const sameColourValue = (a, b) => ['r', 'g', 'b', 'a'].every((k) => a[k] === b[k]);
+// The tolerance of the text re-check (a11y-page.mjs, `sameColour` of the page script): 1 per channel, alpha 0.01.
+const sameShadowColour = (a, b) => sameColor(a, b, 1) && Math.abs(a.a - b.a) <= 0.01;
 const drawnSide = (s) => s.width >= 1 && s.style !== 'none' && s.style !== 'hidden' && (s.colour === null || s.colour.a > 0);
 // An unreadable paint of the other parent counts as the same: nothing is claimed to differ from it.
 const sameSide = (mine, other) => drawnSide(other) && (other.colour === null || (other.width === mine.width && other.style === mine.style && sameColourValue(mine.colour, other.colour)));
@@ -382,9 +390,10 @@ function markerShows({ colour, partial, region, near, beside, offs }, required) 
 }
 
 // What can still tell the state when neither the border nor the fill does: the own box-shadow, then the parent.
-function beyondBox(result, { shadow, markers, required }) {
+function beyondBox(result, { shadow, off, markers, required }) {
   const notes = result.note ? [result.note] : [];
   let open = null;
+  let shared = null;
   if (shadow?.kind === 'band') {
     const seen = seenPaint(shadow.band, shadow, shadow.colour);
     if (seen.problem) open = unverified(seen.problem, 'the box-shadow can not be sampled');
@@ -393,8 +402,17 @@ function beyondBox(result, { shadow, markers, required }) {
     else if (!seen.painted) notes.push('the box-shadow is not painted as computed');
     else {
       result.measured.shadow = round3(seen.ratio);
-      if (seen.ratio >= required) return judged(true, result.measured, required, result.note?.startsWith('sampled') ? ['sampled'] : []);
-      notes.push(`the box-shadow does not reach ${required}:1`);
+      if (seen.ratio >= required) {
+        const kept = result.note?.startsWith('sampled') ? ['sampled'] : [];
+        // the very same shadow on the "off" counterpart does not tell the state
+        if (!off || !sameShadowColour(off.colour, shadow.colour)) return judged(true, result.measured, required, kept);
+        const twin = seenPaint(off.band, off, off.colour);
+        if (twin.problem || !twin.reliable || (twin.unclear && (twin.painted || off.colour.a < 1))) return unverified('media-background', 'the box-shadow of the \u201coff\u201d counterpart can not be measured');
+        if (!twin.painted || twin.ratio < required) return judged(true, result.measured, required, kept);
+        // the shadow does not tell the state, but a paint of the parent may: that is for a human to confirm, as for a weak shadow
+        shared = judged(false, { ...result.measured, shadow: round3(seen.ratio), offShadow: round3(twin.ratio) }, required,
+          [...kept, 'the box-shadow is also on the \u201coff\u201d counterpart: it does not tell the state']);
+      } else notes.push(`the box-shadow does not reach ${required}:1`);
     }
   } else if (shadow?.kind === 'unsupported') {
     return unverified('shape-unknown', 'box-shadow of an unsupported geometry (blur, several layers, scaled or unreadable)');
@@ -402,6 +420,7 @@ function beyondBox(result, { shadow, markers, required }) {
   const shows = (Array.isArray(markers) ? markers : []).map((m) => ({ type: m.type, how: markerShows(m, required) }));
   const marker = shows.find((m) => m.how === 'shown');
   if (marker) return unverified('state-indicator-elsewhere', `the ${marker.type} of the parent element differs from that of the "off" ones; confirm it by hand`);
+  if (shared) return shared;
   if (shows.some((m) => m.how === 'unclear')) open ??= unverified('media-background', 'beside the box-shadow of the parent element there is no dominant colour');
   return open ?? { ...result, ...(notes.length ? { note: notes.join(', ') } : {}) };
 }
@@ -409,16 +428,19 @@ function beyondBox(result, { shadow, markers, required }) {
 // A state indicator in its current state is judged like a component. When neither its border nor its fill reaches the
 // threshold: shadow ({ kind: "band", colour, band, near or beside } with region samples, or { kind: "unsupported" }) and markers (the
 // paints of the parent, see markerShows) may change the FAIL. offFill (optional sample of the fill of a sibling in the
-// "off" state) only adds measured.offContrast: information, never part of the verdict.
-export function stateContrast({ offFill, shadow, markers, ...input } = {}) {
+// "off" state) only adds measured.offContrast: information, never part of the verdict. off ({ colour, band, near or beside }:
+// the shadow colour of the "off" counterpart and its samples of the band of the OWN shadow laid on the counterpart): the
+// same colour painted there as computed and reaching the threshold means the shadow does not tell the state (FAIL with
+// measured.offShadow, UNVERIFIED media-background when that band can not be read, a marker of the parent still comes first).
+export function stateContrast({ offFill, shadow, off, markers, ...input } = {}) {
   const result = componentContrast({ ...input, kind: 'state' });
   if (!result.measured) return result;
   if (!sampleProblem(offFill)) {
-    const on = regionColour(input.fill.pixels);
-    const off = regionColour(offFill.pixels);
-    if (on.reliable && off.reliable) result.measured.offContrast = round3(contrastRatio(on.colour, off.colour));
+    const onFill = regionColour(input.fill.pixels);
+    const offPaint = regionColour(offFill.pixels);
+    if (onFill.reliable && offPaint.reliable) result.measured.offContrast = round3(contrastRatio(onFill.colour, offPaint.colour));
   }
-  return result.verdict === 'FAIL' ? beyondBox(result, { shadow, markers, required: result.required }) : result;
+  return result.verdict === 'FAIL' ? beyondBox(result, { shadow, off, markers, required: result.required }) : result;
 }
 
 // An icon or graphical object: the dominant colour of the pixels inside its box that differ from the local background
@@ -618,9 +640,7 @@ function decide(c) {
     const regions = kind === 'icon' ? plan.regions.icon : plan.regions.component;
     if (!problem && !regions.ok) problem = unverified(regions.reason);
     if (!problem && kind === 'state') {
-      const shadow = boxShadowShape(c.shadow, c.box, c.borders);
-      // with an outer shadow the surroundings are read beyond its reach, not under it
-      plan.regions.state = { ...shadow, ring: shadow.reach ? ringBeyond(c.box, shadow.reach) : null };
+      plan.regions.state = shadowRegions(boxShadowShape(c.shadow, c.box, c.borders), c.box);
     }
     if (!problem) plan.measure.push(kind);
     else plan.findings.push(problem);
@@ -658,7 +678,7 @@ export function candidateFindings(candidate, samples, { thresholds } = {}) {
     // strips beside an inset stripe are never replaced by other surroundings
     const next = shape.beside ? { beside: state?.beside ?? [] } : { near: state?.near };
     const shadow = shape.kind === 'band' ? { kind: 'band', colour: shape.colour, band: state?.band, ...next } : { kind: shape.kind };
-    return stateContrast({ ...input, ring: shape.ring ? state?.ring : s?.ring, offFill: s?.offFill, shadow, markers: state?.markers });
+    return stateContrast({ ...input, ring: shape.ring ? state?.ring : s?.ring, offFill: s?.offFill, shadow, off: state?.off, markers: state?.markers });
   };
   const measured = measure.map((kind) => {
     const result = measureKind(kind);

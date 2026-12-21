@@ -24,7 +24,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path, PurePosixPath
@@ -32,8 +31,8 @@ from pathlib import Path, PurePosixPath
 import yaml
 
 from .secret_words import mask_url_userinfo, secret_query_name
-from .fsutil import isabs, rmtree_force
-from . import machine_config, tools_check, tools_index
+from .fsutil import _REPARSE_POINT, _darwin_key, clean_path as _clean, is_link, isabs, path_case_key, rmtree_force  # noqa: F401 (the same objects: the old names of `layers`)
+from . import library_budget, machine_config, tools_check, tools_index
 from .security import winacl
 from .common import load_yaml
 from .machine_config import LayerError, add_layer_argument  # noqa: F401 (the same objects under their old names)
@@ -184,7 +183,8 @@ def parse_layer_yaml(data, source=LAYER_FILE):
         raise LayerError(f'{source}: `kind` must be one of: {", ".join(LAYER_KINDS)}')
     result = {'schema': schema, 'id': layer_id, 'kind': kind, 'version': None, 'core_min': None,
               'requires': [], 'identity': None, 'translation_of': None, 'language': None,
-              'supersedes': [], 'supersedes_errors': [], 'feedback': None, 'feedback_errors': []}
+              'supersedes': [], 'supersedes_errors': [], 'feedback': None, 'feedback_errors': [], 'budgets': None,
+              'budgets_errors': []}
     for key in ('version', 'core_min'):
         if data.get(key) is not None:
             parse_semver(data[key], f'{source}: `{key}`')
@@ -210,6 +210,7 @@ def parse_layer_yaml(data, source=LAYER_FILE):
         result['language'] = language
     result['supersedes'], result['supersedes_errors'] = parse_supersedes(data.get('supersedes'))
     result['feedback'], result['feedback_errors'] = parse_feedback(data.get('feedback'))
+    result['budgets'], result['budgets_errors'] = library_budget.parse_budgets(data.get('budgets'))
     return result
 
 
@@ -353,6 +354,35 @@ def feedback_findings(layer):
     meta = layer.meta or {}
     return [_finding('feedback-invalid', 'warning', f'Layer {layer.id}: {message}; the section is ignored', layer.id)
             for message in meta.get('feedback_errors', [])]
+
+
+def layer_budget(layer):
+    """`(entries, problems)` of the size budgets of the skill and role files of a layer (`library_budget.layer_budget`)."""
+    files = [f'{rel_dir}/{rel}' for rel_dir in ('skills', 'agents') for rel in layer_files(layer, rel_dir)]
+    return library_budget.layer_budget(layer.root, files, (layer.meta or {}).get('budgets'))
+
+
+def budget_findings(layer):
+    """Warnings of the size budgets (CORE-LIBPRUNE): `budgets-invalid`, `file-over-budget`, `budget-exception-invalid`,
+    `budget-exception-unneeded`; one finding per code and layer, the full list in the `budgets` field of `layers check`."""
+    meta = layer.meta or {}
+    errors = meta.get('budgets_errors') or []
+    found = [_finding('budgets-invalid', 'warning', f'Layer {layer.id}: layer.yaml {library_budget.listed(errors, "problem")}; '
+                      'the defaults apply', layer.id)] if errors else []
+    _, problems = layer_budget(layer)
+    if problems['over']:
+        found.append(_finding('file-over-budget', 'warning', f'Layer {layer.id}: '
+                              f'{library_budget.listed(problems["over"], "file")} over the size budget; cut or merge them, or '
+                              'add an exception with a reason in layer.yaml `budgets.exceptions`', layer.id))
+    if problems['invalid']:
+        found.append(_finding('budget-exception-invalid', 'warning', f'Layer {layer.id}: '
+                              f'{library_budget.listed(problems["invalid"], "exception")} of layer.yaml `budgets.exceptions` '
+                              'ignored', layer.id))
+    if problems['unneeded']:
+        found.append(_finding('budget-exception-unneeded', 'warning', f'Layer {layer.id}: '
+                              f'{library_budget.listed(problems["unneeded"], "exception")} not needed (the file fits the limit of '
+                              'its kind); remove them from layer.yaml `budgets.exceptions`', layer.id))
+    return found
 
 
 def _changelog_text(layer):
@@ -790,31 +820,6 @@ def layer_argv(layerset):
 
 # --------------------------------------------------------------------------- path matching
 
-def _darwin_key(text):
-    """macOS (APFS/HFS+): case-insensitive and NFC/NFD-insensitive names."""
-    return unicodedata.normalize('NFD', unicodedata.normalize('NFD', text).casefold())
-
-
-def path_case_key(text, system=None):
-    """A local path string for comparison, case-insensitive on Windows and macOS.
-
-    One mapping: Windows = `normcase` (lower case) with `/` separators; macOS = Unicode NFD,
-    `casefold`, NFD again (`normcase` keeps the case there; separators unchanged); Linux and
-    others = unchanged (a `\\` stays part of a name). `system=None` = the host (`sys.platform`;
-    the case step on Windows goes through `os.path.normcase`); an explicit `system`
-    (`layer_rules`, `current_system()`) gives the result for that system without the host.
-    Shared by `layer_rules` matching, `_path_key` (isolation keys), the D73 link ban in
-    `leakguard_inputs` and the leakguard local-path comparisons (`remote_match`, `select_target`)."""
-    if system is None:
-        text = os.path.normcase(text)
-        if sys.platform == 'win32':
-            return text.replace('\\', '/')
-        return _darwin_key(text) if sys.platform == 'darwin' else text
-    if system == 'Windows':
-        return text.replace('\\', '/').lower()
-    return _darwin_key(text) if system == 'Darwin' else text
-
-
 def _key_within(inner, outer):
     """`inner` equals `outer` or lies below it; both are `path_case_key` strings."""
     return inner == outer or inner.startswith(outer.rstrip('/') + '/')
@@ -1173,39 +1178,6 @@ def _rel(rel):
     if '..' in PurePosixPath(text).parts:
         raise LayerError(f'Path escapes the layer: {rel}')
     return text
-
-
-_REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
-
-
-def is_link(path):
-    """True for a symlink, a junction or another reparse point (D73: not allowed in layers).
-
-    POSIX: `os.lstat` + `S_ISLNK`; Windows also `st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT`
-    and `os.path.isjunction` (Python 3.12+; absent on 3.11, where the attribute covers it)."""
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return False
-    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & _REPARSE_POINT:
-        return True
-    isjunction = getattr(os.path, 'isjunction', None)
-    return bool(isjunction and isjunction(path))
-
-
-def _clean(path, root):
-    """True when no entry between `root` (exclusive) and `path` (inclusive) is a link."""
-    path, root = Path(path), Path(root)
-    try:
-        parts = path.relative_to(root).parts
-    except ValueError:
-        return False
-    current = root
-    for part in parts:
-        current = current / part
-        if is_link(current):
-            return False
-    return True
 
 
 def _entries(layer, directory):
@@ -2355,6 +2327,7 @@ def check_layers(layerset, *, version=None, hooks=True, trust=True, orphans=True
             findings.extend(attribution_findings(layer))
             findings.extend(supersedes_findings(layer))
             findings.extend(feedback_findings(layer))
+            findings.extend(budget_findings(layer))
             findings.extend(_finding(code, 'warning', message, layer.id) for code, message in tools_check.layer_findings(layer))
         for rel in layer_links(layer):
             findings.append(_finding('symlink-in-layer', 'error', f'Layer {layer.id}: {rel} is a symlink/junction; '
@@ -3265,6 +3238,31 @@ def apply_ref(path, ref, fetch=True):
     return 'PASS', 'fast-forward', None
 
 
+def _untagged_release(layer):
+    """Warning for a checkout on a tag when `layer.yaml` on the default branch of origin declares a version above the newest
+    `v<X.Y.Z>` tag (a release merged without its tag: `layers update` stays on the old tag); None when it cannot be told
+    (no `origin/HEAD`, no readable `layer.yaml` there, no version tag). Reads only refs already fetched."""
+    head = _git_text(layer.path, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
+    branch = head.stdout.strip() if head is not None and not head.returncode else ''
+    tags = _git_text(layer.path, 'tag', '--list', 'v*')
+    if not branch or tags is None or tags.returncode:
+        return None
+    versions = [name[1:] for name in tags.stdout.split() if _SEMVER.fullmatch(name[1:])]
+    shown = _git_text(layer.path, 'show', f'{branch}:{layer.subdir + "/" if layer.subdir else ""}layer.yaml')
+    if not versions or shown is None or shown.returncode:
+        return None
+    try:
+        declared = load_yaml(shown.stdout)
+    except yaml.YAMLError:
+        return None
+    declared = declared.get('version') if isinstance(declared, dict) else None
+    newest = max(versions, key=parse_semver)
+    if not isinstance(declared, str) or not _SEMVER.fullmatch(declared) or compare_versions(declared, newest) <= 0:
+        return None
+    return (f'{branch} declares version {declared}, the newest tag is v{newest}: the release is not tagged; tag it in the layer '
+            f'repository, then run `skillsync layers update {layer.id}`')
+
+
 def _install_hooks(layer):
     from .security import leakguard
     return leakguard.install_hook(layer.path, target=layer.id)
@@ -3362,9 +3360,10 @@ def _quote_arg(value):
     return f'"{text}"' if re.search(r'[\s&|<>()^%!";,]', text) else text
 
 
-def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writable=None, translation=False):
+def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writable=None, translation=False, default_rule=True):
     """`layers add`: clone to the default path, config entry (textual edit + backup), target
-    stub, hooks for writable layers."""
+    stub, hooks for writable layers. `default_rule=False`: a core layer on a config without rules adds no `**` rule
+    (`setup` writes its rules in its own step)."""
     try:
         if not isinstance(layer_id, str) or not _ID.fullmatch(layer_id):
             raise LayerError(f'Invalid layer id {layer_id!r}', 'bad-argument')
@@ -3402,7 +3401,7 @@ def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writ
             rmtree_force(checkout, ignore_errors=True)
             raise LayerError(f'git clone failed: {_git_message(cloned)}', 'git-error')
         try:
-            return _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation)
+            return _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation, default_rule)
         except BaseException:
             rmtree_force(checkout, ignore_errors=True)  # any failure after `clone`: no checkout left behind
             raise
@@ -3410,7 +3409,7 @@ def layers_add(layer_id, kind, source, *, subdir=None, ref=None, path=None, writ
         return _blocked(exc)
 
 
-def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation=False):
+def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable, checkout, translation=False, default_rule=True):
     warnings = []
     head = _git_text(checkout, 'rev-parse', '--verify', '-q', 'HEAD')
     if not ref and (head is None or head.returncode):
@@ -3464,7 +3463,14 @@ def _register_clone(config, layer_id, kind, source, subdir, ref, path, writable,
         if hooks['status'] != 'PASS':
             warnings.append(f'hooks: {hooks.get("reason") or hooks["status"]}')
     rules_updated = []
-    if kind == 'core':
+    if kind == 'core' and not config.rules and default_rule:
+        # a config without rules matches no project (`no-rule`), and `layers use` refuses the core layer: the default rule
+        rule = {'match': ['**'], 'use': [layer_id]}
+        operations.append(_insert_rule_op(rule, 0))
+        rules_updated = [rule]
+        warnings.append(f'Added the default layer_rules entry `**: [{layer_id}]` (the config had no rules; every project uses '
+                        'the core layer)')
+    elif kind == 'core':
         # The core layer is part of every rule: rules written before it was added get it as the first layer.
         updates = {rule['index']: [layer_id] + [item for item in rule['use'] if item != layer_id]
                    for rule in config.rules if layer_id not in rule['use']}
@@ -3550,6 +3556,10 @@ def layers_update(layer_id=None, *, ref=None):
                 declared_before = _declared_supersedes(layer)   # the version BEFORE: the report has commits, the versions are read from layer.yaml
                 status, action, reason = apply_ref(layer.path, wanted)
                 item.update(status=status, action=action, to=_head(layer.path))
+                if status == 'PASS' and action == 'checkout-tag':
+                    untagged = _untagged_release(layer)
+                    if untagged:
+                        item['warning'] = untagged
                 if status == 'PASS':
                     news = newly_declared_supersedes(declared_before, _declared_supersedes(layer))
                     if news:
@@ -3802,9 +3812,11 @@ def layers_check(project=None, *, layers=None, isolation=False, system=None):
             known = layerset.config.layers.get(note.get('layer') or '')
             if note['code'] == 'layer-absent' and known is not None:
                 per_layer.append({**known.as_json(), 'status': 'NOT_RUN'})
+        budgets = [{'layer': layer.id, **entry} for layer in layerset.layers if layer.meta is not None
+                   for entry in layer_budget(layer)[0]]
         return _report(findings_status(findings), project=posix(layerset.project) if layerset.project else None,
                        rule=layerset.rule['index'] if layerset.rule else None, layers=per_layer,
-                       findings=[_public_finding(item) for item in findings])
+                       findings=[_public_finding(item) for item in findings], budgets=budgets)
     except (LayerError, OSError) as exc:
         code = getattr(exc, 'code', 'layer-error')
         return _blocked(exc, findings=[{'code': code, 'layer': None, 'message': str(exc), 'severity': 'blocked'}])
@@ -3850,14 +3862,17 @@ def _rule_use(config, layer_id, base=None, warnings=None):
     """`use` of a new rule for `layer_id`: the default rule's `use`, with `layer_id` inserted before the
     personal layer (a personal `layer_id` replaces the personal layer). Without a default rule (`**`) the
     base is `[core]` plus the only configured personal layer, so the order of `layers use` commands never
-    drops it; with several personal layers none is added and `warnings` gets the instruction."""
+    drops it; with several personal layers none is added and `warnings` gets the instruction. A default rule
+    without a personal layer (`**: [core]` of `setup` or `layers add core`) gets the only one the same way."""
     if base is None:
         default = _default_rule(config)
+        personal = [layer.id for layer in config.layers.values() if layer.kind == 'personal']
         if default:
             base = list(default['use'])
+            if len(personal) == 1 and not any(item in config.layers and config.layers[item].kind == 'personal' for item in base):
+                base.append(personal[0])
         else:
             core = next((layer.id for layer in config.layers.values() if layer.kind == 'core'), None)
-            personal = [layer.id for layer in config.layers.values() if layer.kind == 'personal']
             base = ([core] if core else []) + (personal if len(personal) == 1 else [])
             if len(personal) > 1 and warnings is not None and config.layers.get(layer_id) is not None \
                     and config.layers[layer_id].kind != 'personal':
@@ -4494,6 +4509,8 @@ def _print(report, json_output, title):
             if layer.get('reason'):
                 line += f' {layer["reason"]}'
             print(line, file=stream)
+            if layer.get('warning'):
+                print(f'    [warn] {layer["warning"]}', file=stream)
     for note in report.get('notes', []):
         print(f'  [{note["severity"]}] {note["message"]}', file=stream)
     for finding in report.get('findings', []):

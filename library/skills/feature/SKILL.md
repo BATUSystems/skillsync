@@ -154,19 +154,19 @@ Przed interpretacją ticketu i wyborem plików uruchom `skillsync route <projekt
 rekordy `domain` z `load: bootstrap`, w tym `docs/domain/glossary.md`, jeśli jest zindeksowany.
 Bez CLI odczytaj indeks ze wspólnej lokalizacji domeny i wskazane rekordy bootstrap.
 Potem dobierz kontekst przez `skillsync route <projekt> --topic implementation --files <ścieżki>`.
-Czytaj tylko wskazane instrukcje i lekcje; z `route` czytaj też tytuły z `lessons_omitted` i otwórz te, które pasują ([lessons](../workflow/references/lessons.md)). [Planowanie](../workflow/references/planning.md)
+Czytaj tylko wskazane instrukcje i lekcje; z `route` także tytuły z `lessons_omitted`, pasujące otwórz ([lessons](../workflow/references/lessons.md)). [Planowanie](../workflow/references/planning.md)
 określa format; `pre-implement` sprawdza zmiany kontraktów i wysokie ryzyko.
-`skillsync doctor` jest kontrolą konfiguracji, nie testem aplikacji.
+`skillsync doctor` sprawdza konfigurację, nie aplikację.
 
 1. Sprawdź instrukcje projektu, manifest `.github/.skillsync.yaml`, stan git i zmiany użytkownika.
-   Zapisz bazowy commit, stan początkowy (także staged/untracked) i `size` z `skillsync route <projekt> --files <pliki przebiegu>` (punkt „przed” dla `knowledge-prune`); nie przypisuj całego diffu
-   zadaniu. Plan i duże logi trzymaj w plikach.
+   Zapisz bazowy commit, stan początkowy (i staged/untracked) i `size` z `skillsync route <projekt> --files <pliki przebiegu>` („przed” dla `knowledge-prune`); nie przypisuj całego diffu
+   zadaniu. Duże logi trzymaj w plikach.
    Bramka otwartych planów: przed nowym zadaniem przejrzyj `skillsync status <projekt> --json` (`plans[]`, `runs[]`, `claims[]`).
    `needsHuman: closure` (`in_progress` ze wszystkimi krokami `[x]`, albo `approved` z kompletem `[x]` i krokiem spoza aktów `akt I`/`akt II`) → najpierw zaproponuj zamknięcie tego planu (niżej); inny
    `in_progress` (także `(blocked — …)`) bez żywego właściciela → pytanie, czy zaczynamy mimo to; prowadzony przez żywą sesję
-   (aktywna dzierżawa `claims[]` albo świeży checkpoint przebiegu z linii `Przebieg:`) → tylko informacja; `draft`/`approved` →
+   (aktywna dzierżawa `claims[]` albo świeży checkpoint przebiegu z linii `Przebieg:`) → informacja; `draft`/`approved` →
    informacja; `done`/`archived` → nic. Wyjątek: plan z wejścia z klucza czekający na PR-y (`Ticket:` bez `PR:`, `needsHuman: pull_request`, [pr-after-approval](references/pr-after-approval.md)) → informacja.
-2. `explore` lokalizuje pliki i wzorce; wnioski architektoniczne wyciąga orkiestrator z kodu.
+2. `explore` szuka plików i wzorców; wnioski: orkiestrator. Zmiana odwraca zastane zachowanie: [testy](references/plan-details.md#testy-przeciwne).
 3. Zapisz `docs/plans/RRRR-MM-DD-<slug>.md` ze statusem `draft`, przy `plan-large` w akcie II (szkic przy „GO plan”) (cel, kryteria, kroki z rolą i
    plikami, TESTY, zasoby, ryzyka, **Dokumentacja i wiedza**, **Wersja i changelog** z pytaniem do
    użytkownika); wymagana zawartość: [plan](references/plan-details.md); plan zaczyna się sekcją `## Streszczenie dla człowieka` (Co zmieniamy, Czego nie robimy, Ryzyka, Decyzje do podjęcia; do 40 linii), a „Wynik” ma wzór z blokiem „Uwagi z review” i tabelą pokrycia kryteriów ([wzór](references/plan-details.md#wynik-wzór)).

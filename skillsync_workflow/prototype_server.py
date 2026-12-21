@@ -2937,7 +2937,7 @@ class HashCache(object):
             cached = self._items.get(path)
             if cached is not None and cached[0] == key:
                 return cached[1]
-        with open(path, 'rb') as handle:
+        with retry_transient(lambda: open(path, 'rb')) as handle:
             data = handle.read()
         if text:
             data = normalize_newline_bytes(data)
@@ -3045,7 +3045,7 @@ def engine_digests(directory, cache=None):
         except OSError:
             pass
     try:
-        with open(os.path.join(directory, PROTOTYPE_FILE), 'rb') as handle:
+        with retry_transient(lambda: open(os.path.join(directory, PROTOTYPE_FILE), 'rb')) as handle:
             meta = json.loads(handle.read(64 * 1024).decode('utf-8'))
         history = meta.get(ENGINE_HISTORY_KEY) if isinstance(meta, dict) else None
     except (OSError, ValueError, UnicodeDecodeError):
@@ -3205,7 +3205,7 @@ def unknown_screen_message(unknown, ambiguous):
 
 def read_index_html(directory):
     """`index.html` as LF-normalized text (undecodable bytes kept via surrogateescape)."""
-    with open(os.path.join(directory, 'index.html'), 'rb') as handle:
+    with retry_transient(lambda: open(os.path.join(directory, 'index.html'), 'rb')) as handle:
         data = handle.read()
     return normalize_newlines(data.decode('utf-8', 'surrogateescape'))
 
@@ -5571,7 +5571,7 @@ class _VersionChanged(Exception):
 
 def _prototype_title(directory, slug):
     try:
-        with open(os.path.join(directory, PROTOTYPE_FILE), 'rb') as handle:
+        with retry_transient(lambda: open(os.path.join(directory, PROTOTYPE_FILE), 'rb')) as handle:
             data = strict_json_loads(handle.read(1024 * 1024).decode('utf-8'))
     except (OSError, ValueError, UnicodeDecodeError, RecursionError):
         return slug
@@ -6746,7 +6746,10 @@ def session_record_ok(data):
 class SessionFiles(object):
     """The directory of the session files: private (0700, owned by the user, not a symlink; an inheriting user-only ACL on Windows),
     ignored by git through its own `.gitignore`.  Reads are strict and fail closed: a missing, unsafe or damaged directory or file is no
-    session (never an error of the request).  Writes are atomic (temporary file, fsync, rename) and private (0600)."""
+    session (never an error of the request).  Writes are atomic (temporary file, fsync, rename) and private (0600).  `record_ok` decides
+    the exact shape of a record (a subclass keeps records of another shape: the identity sessions of `dashboard_sessions`)."""
+
+    record_ok = staticmethod(session_record_ok)
 
     def __init__(self, directory):
         self.directory = os.path.abspath(os.fspath(directory))
@@ -6791,11 +6794,11 @@ class SessionFiles(object):
             return None
         finally:
             os.close(descriptor)
-        return dict(data) if session_record_ok(data) else None
+        return dict(data) if self.record_ok(data) else None
 
     def write(self, digest, record):
         """Store one record (atomic, 0600); raises `SessionFilesError`."""
-        if not session_record_ok(record):
+        if not self.record_ok(record):
             raise SessionFilesError('refusing to write a session record of a wrong shape')
         try:
             self.ensure()
@@ -7463,8 +7466,13 @@ def link_has_proxy_header(headers):
     return False
 
 
+# The name of the owner identity (CORE-NOPASS): browsers resolve every `*.localhost` to the loopback, but only this exact name is a loopback
+# `Host` here (never another `*.localhost`, never in brackets); its cookies are not sent to the servers on `localhost` or `127.0.0.1`.
+IDENTITY_HOST = 'skillsync.localhost'
+
+
 def link_is_loopback_host_header(values):
-    """The one `Host` header names the loopback (127.0.0.1, ::1, localhost; any port)."""
+    """The one `Host` header names the loopback (127.0.0.1, ::1, localhost, `IDENTITY_HOST`; any port)."""
     if len(values) != 1:
         return False
     value = values[0].strip().lower()
@@ -7480,6 +7488,8 @@ def link_is_loopback_host_header(values):
         host, colon, port = value.partition(':')
         if colon and not re.fullmatch(r'[0-9]{1,5}', port):
             return False
+        if host == IDENTITY_HOST:
+            return True
     if host == 'localhost':
         return True
     address = _link_address(host)
@@ -9194,7 +9204,8 @@ class SessionRoutesMixin(object):
                 raise PrototypeServerError(503, 'logout_failed', 'the session could not be ended; try again')
             self._login = session.login
             app.audit_account('logout', app.users.get(session.login) or user, source=self._source())   # the record: a narrowed view has no `approver`
-            self._pa_empty(204, {'Set-Cookie': self._cookie('', expire=True)})
+            extra = self._logout_cookies(session)
+            self._pa_empty(204, {'Set-Cookie': [self._cookie('', expire=True)] + extra if extra else self._cookie('', expire=True)})
             return True
         if path == _API_PREFIX + '/password':
             self._require_method(method, ('POST',))
@@ -9205,6 +9216,10 @@ class SessionRoutesMixin(object):
             self._api_handoff(session, user)
             return True
         return False
+
+    def _logout_cookies(self, session):
+        """More `Set-Cookie` values of a logout that ended `session` (none here; the status page ends the owner identity too)."""
+        return []
 
     def _handoff_page(self, method):
         """`GET /_handoff?challenge=...` on the origin of the page: the small page that asks for the code with the session of the page."""
@@ -9801,12 +9816,11 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
             code = (fields.get('code') or [None])[0]
             app = self.app
             entry = app.handoffs.redeem(code, self._handoff_nonce(), self._request_host())
-            user = app.users.get(entry['login']) if entry is not None else None
-            if (entry is None or user is None or user['mustChange'] or not app.sessions.alive(entry['session'])
-                    or not hmac.compare_digest(user['password'], entry['password_ref'])):
+            found = self._handoff_session(entry) if entry is not None else None
+            if found is None:
                 self._pa_json(400, {'error': 'invalid_handoff'}, safe)
                 return
-            session = app.sessions.create(user['login'], user['password'], via='handoff', kind='proto', parent=entry['session'])
+            session, user = found
             self._login = user['login']
             app.audit_account('handoff_redeemed', user, source=self._source())   # never the code
             headers = dict(safe)
@@ -9815,6 +9829,16 @@ class PrototypeRequestHandler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPR
             self._pa_empty(303, headers)
         finally:
             self._strict_page = False
+
+    def _handoff_session(self, entry):
+        """`(session, account)` of the origin of the prototypes for a redeemed handover `entry` whose page session is still alive, else None
+        (every reason is the same refusal).  A host with sessions of another kind (the status page: the owner identity) extends it."""
+        app = self.app
+        user = app.users.get(entry['login'])
+        if (user is None or user['mustChange'] or not app.sessions.alive(entry['session'])
+                or not hmac.compare_digest(user['password'], entry['password_ref'])):
+            return None
+        return app.sessions.create(user['login'], user['password'], via='handoff', kind='proto', parent=entry['session']), user
 
     # ── API ──
 

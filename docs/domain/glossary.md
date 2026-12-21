@@ -128,7 +128,7 @@ znaczenia pojęcia. Termin, którego nie ma tutaj, nie jest zdefiniowany.
 
 ## Granice kodu
 
-Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`): [pakiety](pakiety-i-mapa-wiedzy.md).
+Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodności (`compat`): [pakiety](pakiety-i-mapa-wiedzy.md); [budżet rozmiaru pliku warstwy](library-budgets.md).
 
 ## Instalacja
 
@@ -206,6 +206,6 @@ Pakiet (logiczny), budżet wiedzy pakietu, krawędź łamiąca, wyjątek zgodno�
 - **Źródło:** [dashboard-server](dashboard-server.md), `docs/dashboard-contract.md`, 2026-11-11.
 
 ### approvals.jsonl
-- **Znaczenie:** dziennik zgód przebiegu `.skillsync/runs/<run-id>/approvals.jsonl`: linia JSON na zgodę (słowo, sha, kto, źródło, czas); pisze `skillsync approvals record`, czyta `approvals wait` i dashboard. Zgodę wyraża tylko użytkownik; technicznie niewymuszone.
+- **Znaczenie:** dziennik zgód przebiegu `.skillsync/runs/<run-id>/approvals.jsonl`: linia JSON na zgodę (słowo, sha, kto, źródło, czas); pisze `approvals record`, czyta `approvals wait` i Kokpit. Zgodę wyraża tylko użytkownik.
 - **Nie oznacza:** dowodu tożsamości ani niepodrabialnego śladu.
 - **Źródło:** [dashboard-server](dashboard-server.md), `skillsync_workflow/status.py` (`record_approval`), 2026-11-11.

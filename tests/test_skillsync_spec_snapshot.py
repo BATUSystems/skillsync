@@ -214,6 +214,22 @@ class WriteTests(Base):
         self.assertEqual([entry['file'] for entry in report['files']], ['plans/p.md'])
         self.assertTrue(report['notes'])
 
+    def test_a_spec_line_in_the_result_does_not_hide_the_header_line(self):
+        # the review summary in `## Wynik` starts with `Spec:` too; only the header line (before the first `## `) binds the spec
+        (self.root / 'docs/plans/p.md').write_bytes((PLAN_TEXT + '\n## Wynik\n\nSpec: 0 blocker, 3 major\n').encode('utf-8'))
+        report, code = self.snap()
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(entry['file'] for entry in report['files']), ['plans/p.md', 'specs/s.md'])
+        self.assertFalse(report['notes'])
+
+    def test_a_spec_line_only_below_the_header_saves_the_plan_with_a_note(self):
+        (self.root / 'docs/plans/p.md').write_bytes(
+            (f'Status: draft\nPrzebieg: {RUN}\n\n## Cel\n\nSpec: docs/specs/s.md\n').encode('utf-8'))
+        report, code = self.snap()
+        self.assertEqual(code, 0)
+        self.assertEqual([entry['file'] for entry in report['files']], ['plans/p.md'])
+        self.assertTrue(report['notes'])
+
     def test_run_directory_is_created_with_docs(self):
         self.assertFalse((self.root / '.skillsync').exists())
         self.snap({'project': {'name': 'proj'}})

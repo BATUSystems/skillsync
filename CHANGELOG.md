@@ -12,6 +12,134 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 ## [Unreleased]
 
+### Breaking
+
+- None.
+
+## [2.10.0] - 2026-12-19
+
+### Breaking
+
+- None.
+
+### Added
+
+- **Size budgets of skill and role files in layers (`budgets` in `layer.yaml`).** `skillsync layers check` and `skillsync doctor` now measure
+  every `skills/<name>/SKILL.md`, every other `.md` under `skills/<name>/` and every `agents/<name>.md` of a layer (bytes after CRLF→LF) and
+  warn `file-over-budget` above the limit of its kind: 24576 (skill), 32768 (reference), 8192 (role) by default. A layer sets its own limits
+  and per-file `exceptions` (`{path, bytes, reason}`) in `layer.yaml`; 0 turns a kind off. Further warnings: `budgets-invalid`,
+  `budget-exception-invalid`, `budget-exception-unneeded`. All are warnings: no exit code changes, `link` does not print them. The JSON of
+  `layers check` has a new field `budgets` with the files above the limit of their kind. Layer authors: run
+  `skillsync layers check --json` and read `budgets` to see which files to cut or to cover with an exception.
+- **`retro-scan` warns `target-over-budget:S<n>`** when a signal of `repo: library` targets a file above the size limit of its layer, so the
+  proposal must not grow it net. Docs: [docs/domain/library-budgets.md](docs/domain/library-budgets.md).
+- **`doctor`: a repeated entry identifier in a `journal: true` record** (`duplicate_id` in `knowledge.journal`, one warning per knowledge
+  directory with `file:line`). Two branches that give the same number to two entries (for example a deviation `O452`) now show after the
+  merge. Identifiers are compared without letter case within one file and one form (sections, table rows, list lines), so an index table
+  over the sections is not a duplicate.
+- **`layers update`: a warning for a release without a tag.** A layer checked out on a tag gets `warning` in its item when `layer.yaml`
+  on the default branch of origin declares a version above the newest `v<X.Y.Z>` tag (merged releases without tags left the checkouts on
+  the old tag without a word); the text output of `layers update` and `pull` prints it as a `[warn]` line. The status does not change.
+- **`layers add <id> --kind core` on a config without `layer_rules`** adds the default rule `**: [<id>]` (listed in `rules_updated`, with
+  a warning). Before, the new machine matched no project, and `layers use core --match` refuses the core layer.
+- **`layers use`: a new rule keeps the only personal layer when the default rule has none.** A default rule without a personal
+  layer (`**: [core]` from `setup` or `layers add core`) left org rules added later without it. Side effect: on a config with an
+  explicit `**: [core]` and exactly one personal layer, new `layers use` rules now include that personal layer; an existing rule
+  does not change.
+- **The Cockpit without a password on your own computer.** Pair the browser once in a terminal (`skillsync identity pair`) and the status
+  page of every project gives it all consents and actions with no login or password, also after a restart. `skillsync identity show` lists the
+  paired browsers, `skillsync identity unpair` removes them all. Accounts and passwords work as before. The first pairing needs a restart of
+  the running `dashboard serve`. Checked in Chrome and in Firefox on Linux (Edge untested); Safari stays with the password. Consents given this way carry
+  `identity: owner` in `approvals.jsonl`.
+- **The address changes after pairing.** The start line and `skillsync dashboard url` (also the `url` field of `--json`) give
+  `http://skillsync.localhost:<port>/` instead of the loopback address. The name `skillsync.localhost` is accepted by the server always,
+  also without pairing.
+- **The server start and `skillsync doctor` say whether the owner identity is on** and what turns it off or limits it (`--single-origin`,
+  `--trust-proxy`, `[::1]` taken, a store that is not private, listening on the network). Nothing is said on a computer that never paired.
+- Accepted risk, described in `docs/security.md`: another server on the same computer that gets the browser to open `skillsync.localhost`
+  can take the owner cookie until `identity unpair`.
+- **Cockpit data from the command line.** `skillsync dashboard tests <project> <run-id>` prints the tests of one attempt of a run step,
+  every group: the body of `GET /api/tests` (failed first, `--limit`/`--offset`, `hasMore`) with the same masking, plus `schema` and
+  `status`; without `--attempt` the newest attempt. `dashboard show --html` adds the fields the page renders (`result.html`,
+  `result.moreHtml`, `result.moreLines` and the inline `...Html` fields). `dashboard show`, `metrics` and `tests` accept
+  `--manifest FILE`, a manifest outside the repository, as `test-run` does. The output without the new flags is unchanged.
+- **Hooks `check-closure.py --progress`: a reminder about `checkpoints.md` for a session without sub-agents (CORE-2900-PROGRESS-HOOK).** `link` writes two more entries of the closure script into `.claude/settings.local.json`: `PostToolUse` (matcher `Bash`, filter `if: Bash(git commit *)`) and `UserPromptSubmit`, switched by the new manifest key `hooks.progress_nudge` (on by default in projects with `feature`, independent of `hooks.plan_nudge`; `false` removes them). They say something only when `plan-fresh` reports `checkpoints-missing`, `checkpoints-unreadable` or `checkpoints-silent`, once per session, code and plan in a window of 35 minutes, as `additionalContext`; they never block. `hooks.progress_nudge: strict` adds a `Stop` entry with a one-time block (`decision: block`). A command that is not `git commit` leaves the script before `git` and `plan-fresh`. Exit codes, the run record and `plan-fresh` are unchanged. After upgrading, restart the watch service (`skillsync-ctl restart`): an older generator would rewrite the script without the `--progress` mode.
+- **`checkpoint --plan` and the gate of the `[T]` steps for a plan outside the project and for two plans of one run.** `--plan PATH` (with `--replace-plan` to change it) registers, in the local run record, the plan of the run that lies outside the project (a file `.../docs/plans/*.md` whose `Przebieg:` line is the run, up to 512 KiB, not a link); the gate of the test steps, `doctor` and `--final` read it like a plan from `docs/plans` (findings labelled `external:<file>`, `plan-closure:` says the plan lies outside the project). The core only reads that plan. When a run is named by more than one plan, the gate now sums their `[T]` steps and warns `tests-gate-ambiguous`; before, only the first plan in alphabetical order counted and the gate stayed silent. A run with a single plan in `docs/plans` and no `--plan` behaves as before. No new exit codes.
+
+### Changed
+
+- **`skillsync doctor` checks the progress reminder entries.** It compares the `check-closure.py --progress` entries (PostToolUse after
+  `git commit`, UserPromptSubmit and, with `hooks.progress_nudge: strict`, Stop) with what `link` writes. A missing entry, a drift (matcher,
+  `if` filter, timeout, interpreter, a CLI path that no longer exists) and an entry left after the manifest switched it off are warnings,
+  never errors; right after `link` there are none.
+- **Skill `ui-verify` (`a11y`): stricter results for a shared state shadow and for a look that changes during a run.** A
+  `box-shadow` that a state indicator has in common with its "off" counterpart now gives FAIL (exit 1) with the new field
+  `measured.offShadow`, where it gave PASS before. When the look of text or of a component (visibility, effective opacity,
+  text colour, background or shadow) changes between collecting the elements and the screenshot, the page gets UNVERIFIED
+  `layout-shift` (exit 3), where the result used to depend on the timing (PASS, FAIL or EXEMPT). The report schema stays at 1,
+  no new report codes, the exit codes and the verdict rules are unchanged; configurations that relied on the shared shadow
+  may now exit 1 or 3. See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.9.1 → 2.10.0".
+- **Skill `ui-verify` (`a11y`): the equivalent of a state indicator, the re-check and infinite animations.** A current link of a
+  list `ul > li > a` (`aria-current`) now finds its "off" counterpart also under another `li` of the same list, so a shadow they
+  share gives FAIL there too; shadow colours of the two are the same within the tolerance of the text re-check (1 per channel,
+  alpha 0.01) instead of exactly. The re-check also runs for a page without a screenshot (all text EXEMPT, nothing to
+  measure), so a text that shows up meanwhile gives UNVERIFIED `layout-shift`, for the contrast and the non-text phase alike.
+  Infinite animations (CSS and Web Animations, open shadow roots included, frames not) are cancelled from the collection to the
+  last re-check and restored after it, so they no longer cause a false `layout-shift`; an element visible only thanks to such an
+  animation is judged by its base style. Finite animations, the report schema, the report codes and the exit codes are unchanged.
+  See [docs/upgrading.md](docs/upgrading.md), section "Przejście 2.9.1 → 2.10.0".
+- **Leak guard no longer imports `layers`.** `security.leakguard` imports only the kernel. The `compat` exception for it, announced in
+  2.8.0 for removal in 2.9.0, is removed now: the list is empty (`compat: []` in `scripts/packages.yaml`) and a test keeps it closed. The
+  `leakcheck` and `leakguard` commands moved to `leakguard_cli` in the `generator` package. Behaviour, CLI, report format and exit codes
+  are unchanged; no breaking change.
+- For developers: the path helpers shared by the packages (`fsutil.path_case_key`, `fsutil.is_link`, `fsutil.clean_path`) now live in the
+  kernel; `layers` keeps the same objects under its old names. `config_inputs`, `target_patterns_report`, `register` and the `_cmd_*`
+  functions of the leak guard moved from `security.leakguard` to `leakguard_cli` (no importer outside the repository tests).
+- **Only the `Spec:` line of the plan header binds the spec** (`status`, `readiness`, `spec snapshot`). The header is everything before the
+  first `## ` heading. A line further down that starts with `Spec:` (such as a review summary "Spec: 0 blocker, 3 major" in the result) no
+  longer counts as a second `Spec:` line: before, such a plan lost its spec in `status`, `readiness` refused it, and `spec snapshot` after
+  `checkpoint --final` saved the plan alone ("plan has no valid Spec: line"). Two `Spec:` lines in the header are still refused. Side
+  effect: a plan whose only `Spec:` line is below the header (against the plan format, which puts it in the header) no longer binds a spec;
+  move the line into the header.
+
+### Fixed
+
+- **`doctor`: a lesson or domain record that is not UTF-8** (saved in a code page) is a warning that names the file and the byte, and the
+  other records are still checked; a record without read access is an error that names the file. Before, `doctor` stopped with
+  `BLOCKED`.
+- **Windows without symlinks (no Developer Mode, no copy mode): a second `link` no longer rewrites the per-skill `.cursor/rules/*.mdc`
+  copies** that already hold the same bytes; their modification time stays. `link` checks at most once per project whether this process can create a symlink.
+  With working symlinks a plain copy is still replaced by a link.
+- **Windows: four reads of the prototype engine retry a refused open** for the instant another thread replaces the file (`retry_transient`,
+  as the other reads): `index.html`, the digest of `prototype.css`, the history in `prototype.json` and the prototype title. Before, the
+  refusal raised an error, lost a digest or the history of compatible engine files, or showed the slug instead of the title.
+- **`ui-verify`: a page that does not see the login session is opened again in a new tab.** Under load Chrome sometimes gives a single
+  new page a `localStorage` cut off from the rest of the browser context: the page does not see what the login stored, so an application
+  that keeps its session there showed the signed-out view and the assertion failed (about 1 page in 100 with six parallel runs; this was
+  the unstable test "e2e logowanie ze strony file:"). After the login steps `a11y` and `capture` keep the names of the login page's
+  `localStorage` keys (never their values); a page of the same origin that does not see them is opened again in a new tab, at most three
+  times, each attempt with the warning `login-storage-isolated`, and after the third the page is used as it is. The login page itself
+  can be the cut-off one, and then it holds keys no other page sees: keys that the first page with missing keys does not see in two tabs
+  in a row leave the check for the rest of the run with one warning `login-storage-snapshot` (the same happens to a key the page removes
+  itself, such as on sign-out), so later pages are not opened again for them. `capture` now keeps the
+  login page open until the end of the run, like `a11y`, and its result has a `warnings` list (in `--json` and in the text report) when a
+  page needed it. Verdicts, exit codes and the manifest are unchanged.
+- **Cockpit: nothing lies over the titles of the steps any more.** The click area of a step row was an invisible layer of the button over the
+  whole row, so accessibility checks reported the title, the tag and the time as covered and their text could not be marked. The row itself now
+  takes the click; a link in the title and the keyboard work as before.
+- **Kokpit and `checkpoint`: run, prototype, git and draft files are read without leaving the project tree (CORE-2900-PLAN-READ-B).** The readers of
+  `prototype.json`, `questions.json`, `approvals.jsonl`, `agents.jsonl`, the attempt files of the test steps, the run records, `checkpoints.md`
+  (`dashboard metrics`), `.git/HEAD`, `.git/config` and the refs, and the drafts of `feedback` open the file through the reader of phase A, which follows no
+  link. A link put in the place of such a file, or a file swapped for a link while it is read, no longer shows content from outside the project (on the page: the
+  title of a prototype and the branch and origin of the project) and no longer decides a step of the `[T]` gate. A link to a run file is skipped like a missing file;
+  a file that disappears during a read is a missing file, in `dashboard metrics` a `MetricsBlocked`, and in `checkpoint` under the lock a clear error instead
+  of a silent reset. The modification times for `activity` and the choice of the run ignore a link. `.git` as a file with `gitdir:` (worktrees) works as before.
+- **Kokpit on Windows: a run record that has not changed is read once, not at every refresh.** The cache of the run records was looked
+  up with the stamp of `lstat` by the path but stored with the stamp of the open handle; on Windows `st_ctime` by the name differs from the one
+  of the handle by a few milliseconds, so the lookup missed and the file was read again. The entry is now stored with the stamp of `lstat`,
+  and only when dev, inode, size and modification time of that `lstat` agree with the open handle; a file replaced between the two is kept
+  without a stamp and read again at the next call. Before, three cache tests failed on Windows in about 1 run in 3.
+
 ## [2.9.1] - 2026-12-16
 
 ### Breaking

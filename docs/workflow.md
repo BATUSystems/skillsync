@@ -11,7 +11,7 @@ i wiele sesji) jest w [workflow-details.md](workflow-details.md). Wersję HTML o
 w przeglądarce buduje `python3 docs/site/build.py` do `docs/site/out/` (katalog poza gitem; opis w
 [site/README.md](site/README.md)).
 
-Stan opisu: Skillsync `v2.9.1`.
+Stan opisu: Skillsync `v2.10.0`.
 
 ## Słownik
 
@@ -458,6 +458,8 @@ nie ma poprawnej [linii zamknięcia](#dowód-zamknięcia-w-planie-linia-zamknię
 będących korzeniem repo git; w Codexie, w projekcie zagnieżdżonym i bez gita pilnuje tylko `doctor`. Błąd zapisu znacznika
 sesji przepuszcza turę. Ten sam hook woła `skillsync plan-fresh --json` (wpis Stop ma `--cli <argv>` jak `session-context`; wspólny termin 7 s z gitem; brak `--cli`, błąd albo nieczytelny wynik pomija sprawdzenie) i raz na (sesję, odcisk listy) zatrzymuje turę, gdy plan jest nieaktualny: krok z `zrobione:` i sha ma `[ ]`, albo trwa bieg podumysła bez `w toku:`; przy wolnej pojemności (`resources`) i co najmniej dwóch krokach pierwszej otwartej fazy poza `w toku:` wypisuje jedno nieblokujące zdanie przypomnienia (stderr, exit 0: Claude Code pokazuje je tylko człowiekowi; model widzi stderr haka Stop wyłącznie przy blokadzie). Do modelu trafia to samo przypomnienie drugim kanałem: ten sam skrypt obsługuje `PostToolUse` (wpis z matcherem `Agent|Task`, timeout 5 s, termin 3 s, `--cli`; dla podumysłu w tle hak odpala się przy starcie) i zwraca jeden JSON `hookSpecificOutput.additionalContext`: zdanie o wolnej pojemności i krokach `[ ]` bez `w toku:` oraz po jednej krótkiej linii na znalezisko blokujące, raz na (sesję, odcisk) w osobnej przestrzeni znaczników niż Stop, nigdy nie blokuje; dokłada też po jednej linii o stanie dziennika przebiegu (`checkpoints-missing`, `checkpoints-unreadable`, `checkpoints-silent`), raz na (sesję, kod, plan), bez treści linii dziennika, a hak Stop tych kodów nie czyta; cisza bez planu, wewnątrz podumysłu (`agent_id` w stdin), przy błędzie i bez `--cli`. Wyłączenie tego kanału: `hooks.plan_nudge: false`. Blokada dotyczy każdej sesji w tym samym checkoucie (np. drugiej sesji z pytaniem): raz na odcisk, w oknie 6 h, wyłączalna. Gdy `--cli` wskazuje usunięty checkout, hak po cichu nic nie robi do następnego `skillsync link` (`doctor` wpisu Stop nie sprawdza); checkpoint starszy niż plik planu się nie liczy. Limit 5 podumysłów i obciążenie pozostają zaleceniem (woła je agent: `skillsync resources --json`). Wyłączenie: `hooks.stop_closure: false` i `link`. Wskaźnik ponad projektami: `skillsync retro --all`
 (`totals`). Rozszerzenie VS Code Skippster pokazuje kandydatów do decyzji w widoku „Wymaga Ciebie”.
+
+Dziennik przebiegu (`checkpoints.md`) przypominają hooki `check-closure.py --progress` (`hooks.progress_nudge`): po `git commit` (`PostToolUse`, filtr `if: Bash(git commit *)`) i na początku tury (`UserPromptSubmit`), gdy `plan-fresh` zgłasza `checkpoints-missing`, `checkpoints-unreadable` albo `checkpoints-silent`; raz na sesję, kod i plan w oknie 35 minut, jako `additionalContext`, bez blokady. Wartość `strict` dodaje wpis `Stop` z jednorazową blokadą (`decision: block`); w podagencie hooki milczą.
 
 Ścieżka po przebiegu `feature` albo `bugfix` (klasy i pola: [domain/run-classes.md](domain/run-classes.md)):
 

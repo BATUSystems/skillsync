@@ -8,11 +8,12 @@ import { decodePng, ImageLimitError, makePixelmatchFlagger } from './runtime.mjs
 import { LIMITS, capSelector, cleanText, reportSelector } from './a11y-schema.mjs';
 import { measureSample } from './a11y-contrast.mjs';
 import { evaluateTargets } from './a11y-target.mjs';
-import { classifyCandidate, componentRegions, nonTextFindings, parentMarkers, regionPoints, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
+import { boxShadowShape, classifyCandidate, componentRegions, nonTextFindings, parentMarkers, regionPoints, shadowRegions, truncatedFinding, visibleBorderWidths } from './a11y-nontext.mjs';
 import { classifyFocusRules, classifyKeyboard, classifyMouse, focusGeometry, focusRuleModes } from './a11y-focus.mjs';
 import { focusMetrics } from './a11y-focus-contrast.mjs';
 import { analyzeTab, sequenceEnd } from './a11y-tab.mjs';
 import { runLoginSteps } from './a11y-login.mjs';
+import { needsNewTab, takeSnapshot } from './login-storage.mjs';
 
 export class A11yPageError extends Error {
   constructor(message) {
@@ -155,6 +156,44 @@ export async function pageScript(args) {
     }
     rootsInfo.roots = roots;
     return roots;
+  };
+  // Infinite animations (the end time is Infinity; an animation driven by scrolling has another kind of time) have no state that a screenshot and a later read could share: the screenshot
+  // cancels them and plays them again from the start. They are cancelled from the collection to the last re-check (open shadow roots
+  // included, frames not) and restored after it: those that ran run again, those that the page had paused are paused at their time.
+  const holdAnimations = () => {
+    if (store.held) return store.held.length;
+    const found = new Set();
+    for (const root of deepRoots()) {
+      try { for (const a of root.getAnimations()) found.add(a); } catch { /* unreadable root */ }
+    }
+    const held = [];
+    for (const a of found) {
+      try {
+        if (!a.effect || a.effect.getComputedTiming().endTime !== Infinity) continue;
+        const running = a.playState === 'running';
+        held.push({ a, running, time: running ? null : a.currentTime });
+        a.cancel();
+      } catch { /* left as it is */ }
+    }
+    store.held = held;
+    return held.length;
+  };
+  const releaseAnimations = () => {
+    let back = 0;
+    for (const h of store.held || []) {
+      try {
+        if (h.running) h.a.play();
+        else { h.a.pause(); h.a.currentTime = h.time; }
+        back += 1;
+      } catch { /* gone with its element */ }
+    }
+    store.held = null;
+    return back;
+  };
+  const documentSize = () => {
+    const el = document.documentElement;
+    const body = document.body;
+    return { width: Math.max(el.scrollWidth, body ? body.scrollWidth : 0, globalThis.innerWidth), height: Math.max(el.scrollHeight, body ? body.scrollHeight : 0, globalThis.innerHeight) };
   };
   const deepAll = (sel) => deepRoots().flatMap((r) => Array.from(r.querySelectorAll(sel)));
   // Rectangle of an element in the viewport of the top window (frames add the offset of their frame element).
@@ -407,6 +446,19 @@ export async function pageScript(args) {
     const w = walkUp(el, getComputedStyle(el));
     return !w.hidden && w.opacity > 0 && !(kind === 'text' && ownTextClosed(el));
   };
+  // How an element looks, for the re-check: a change between collecting and re-checking means the pixels may not match.
+  // Colours differ at more than 1 per channel, opacity numerically; text keeps its fill, non-text its background and shadow.
+  const lookOf = (el, kind) => {
+    const cs = getComputedStyle(el);
+    const w = walkUp(el, cs);
+    const base = { vis: cs.visibility, hidden: w.hidden, op: w.opacity };
+    if (kind === 'nonText') return { ...base, bg: toRgba(cs.backgroundColor), shadow: String(cs.boxShadow) };
+    const textCs = kind === 'placeholder' ? getComputedStyle(el, '::placeholder') : cs;
+    return { ...base, fill: toRgba(textCs.getPropertyValue('-webkit-text-fill-color') || textCs.color) };
+  };
+  const sameColour = (a, b) => (a === null || b === null ? a === b : ['r', 'g', 'b', 'a'].every((k) => Math.abs(a[k] - b[k]) <= (k === 'a' ? 0.01 : 1)));
+  const looksAlike = (a, b) => a.vis === b.vis && a.hidden === b.hidden && Math.abs(a.op - b.op) <= 0.0001
+    && ('shadow' in a ? a.shadow === b.shadow && sameColour(a.bg, b.bg) : sameColour(a.fill, b.fill));
   const collectContrast = (limit) => {
     const list = textElements();
     // all of them, also past the limit: only what was not there at all is new at the re-check
@@ -414,7 +466,7 @@ export async function pageScript(args) {
     const items = list.slice(0, limit).map((x) => contrastItem(x.el, x.kind));
     hitPass(items);
     // for the re-check: the sampled rectangles and how many there were before the cut
-    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rects: it.rects, count: it.rectCount }));
+    store.contrast = items.map((it) => ({ el: it.el, kind: it.kind, rects: it.rects, count: it.rectCount, look: lookOf(it.el, it.kind) }));
     return { truncated: list.length > limit, items: items.map(({ el, rectCount, ...rest }) => rest) };
   };
 
@@ -916,7 +968,7 @@ export async function pageScript(args) {
       return { ...item, graphicContent: item.graphicContent && judged.has(el), within, parent: parent ? keyOf(parent) : '' };
     });
     jump(0, 0);
-    store.nonText = taken.map((el) => ({ el, box: boxOf(el) }));
+    store.nonText = taken.map((el) => ({ el, box: boxOf(el), look: lookOf(el, 'nonText') }));
     return { truncated: list.length > taken.length, items };
   };
 
@@ -1121,7 +1173,7 @@ export async function pageScript(args) {
       await within(Promise.all(loaded), 5000);
       // an image that is still not loaded after the wait would only make decode() wait again (up to 5 s more), so it is not decoded
       await within(Promise.all(images.filter((i) => i.complete).map((i) => (i.decode ? i.decode().catch(() => undefined) : undefined))), 5000);
-      return { width: Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0, vw), height: docH() };
+      return documentSize();
     }
     case 'recheck': {
       // After the screenshot: did the document or a sampled rectangle move (late content, scripts)?
@@ -1129,32 +1181,41 @@ export async function pageScript(args) {
       if (args.set === 'nonText') {
         for (const it of store.nonText || []) {
           const now = it.el.isConnected ? boxOf(it.el) : null;
-          if (!now || ['x', 'y', 'width', 'height'].some((k) => Math.abs(now[k] - it.box[k]) > 0.01)) shifted += 1;
+          if (!now || ['x', 'y', 'width', 'height'].some((k) => Math.abs(now[k] - it.box[k]) > 0.01) || !looksAlike(it.look, lookOf(it.el, 'nonText'))) shifted += 1;
         }
-        const el = document.documentElement;
-        const body = document.body;
-        return { width: Math.max(el.scrollWidth, body ? body.scrollWidth : 0, globalThis.innerWidth), height: Math.max(el.scrollHeight, body ? body.scrollHeight : 0, globalThis.innerHeight), shifted };
+        return { ...documentSize(), shifted };
       }
       for (const it of store.contrast || []) {
         // a node that left the document has no rectangle
         const rs = !it.el.isConnected ? [] : textBoxes(it.el, it.kind);
         // Their number and every sampled one (docRects cuts both lists alike). Not painted then and not now: no shift.
-        if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))) shifted += 1;
+        if (rs.length !== it.count || docRects(rs).some((r, i) => r.some((v, k) => Math.abs(v - it.rects[i][k]) > 1))
+          || (it.el.isConnected && !looksAlike(it.look, lookOf(it.el, it.kind)))) shifted += 1;
       }
       // a drawn text that was not there when the texts were collected appeared in between
       if (store.contrastSeen) for (const { el, kind } of textElements()) if (!store.contrastSeen.has(el) && textDrawn(el, kind)) shifted += 1;
-      return { height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, globalThis.innerHeight), shifted };
+      return { height: documentSize().height, shifted };
     }
     case 'collect': {
       jump(0, 0);
-      const out = { frames: document.querySelectorAll('iframe, frame').length, dir: getComputedStyle(document.body || document.documentElement).direction };
-      if (args.want.targets) out.targets = collectTargets(args.limits.targets);
-      if (args.want.contrast) out.contrast = collectContrast(args.limits.contrast);
-      deepRoots();
-      out.closedShadowGuess = rootsInfo.closedGuess;
-      out.openShadowRoots = rootsInfo.roots.length - 1;
-      return out;
+      const held = args.hold === true ? holdAnimations() : 0;
+      try {
+        const out = { held, frames: document.querySelectorAll('iframe, frame').length, dir: getComputedStyle(document.body || document.documentElement).direction };
+        if (args.want.targets) out.targets = collectTargets(args.limits.targets);
+        if (args.want.contrast) out.contrast = collectContrast(args.limits.contrast);
+        deepRoots();
+        out.closedShadowGuess = rootsInfo.closedGuess;
+        out.openShadowRoots = rootsInfo.roots.length - 1;
+        // a cancelled animation may have stretched the document: the size that `settle` read is not the size that will be compared
+        if (held > 0) out.docSize = documentSize();
+        return out;
+      } catch (e) {
+        releaseAnimations();
+        throw e;
+      }
     }
+    case 'releaseAnimations':
+      return releaseAnimations();
     case 'nonText':
       return collectNonText(args.limit);
     case 'resetFocus':
@@ -1587,7 +1648,8 @@ async function phaseContrast(env, raw, warnings) {
     }
   }
   let blocked = tooTall ? 'page-too-tall' : null;
-  if (!blocked && todo.length > 0) {
+  if (!blocked) {
+    // also without a screenshot (all texts EXEMPT, none at all): a text that was not there to measure may appear
     const after = await callPage(env.page, { op: 'recheck' });
     if (after.height !== env.docSize.height || after.shifted > 0) blocked = 'layout-shift';
   }
@@ -1696,14 +1758,19 @@ function otherRects(items, i) {
   return out;
 }
 
-// A sibling of a state element that is in the "off" state of the same attribute: its fill is information only.
-function offSibling(items, i) {
+// A sibling of a state element that is in the "off" state of the same attribute: its fill is information only. With `across`, a
+// link of a list `ul > li > a` that is the current one (`aria-current` other than "false") also has its equivalent, without
+// `aria-current`, under another `li` of the same list (a grandparent of its own).
+function offSibling(items, i, { across = false } = {}) {
   const me = items[i];
   if (!me.parent || !isRecord(me.states)) return null;
   const on = Object.keys(me.states).filter((k) => ['true', 'mixed'].includes(me.states[k]));
-  return items.find((o) => isRecord(o) && o !== me && o.parent === me.parent && o.tag === me.tag && o.hidden === false && o.opacity > 0
+  const current = across && me.tag === 'a' && typeof me.states.current === 'string' && !['', 'false'].includes(me.states.current) && isRecord(me.holder) && me.holder.tag === 'li';
+  const sameList = (o) => isRecord(o.holder) && o.holder.tag === 'li' && o.holder.grand !== '' && o.holder.grand === me.holder.grand && o.holder.key !== me.holder.key;
+  return items.find((o) => isRecord(o) && o !== me && o.tag === me.tag && o.hidden === false && o.opacity > 0
     && isRecord(o.flags) && !o.flags.hit && !o.flags.filter && !o.flags.media && isRecord(o.states)
-    && on.some((k) => o.states[k] === 'false' || (k === 'current' && o.states[k] === null))) || null;
+    && ((o.parent === me.parent && on.some((k) => o.states[k] === 'false' || (k === 'current' && o.states[k] === null)))
+      || (current && sameList(o) && (o.states.current === null || o.states.current === 'false')))) || null;
 }
 
 // Components that cover parts of a box which is not a candidate itself (the parent of element `child`): everything
@@ -1741,6 +1808,17 @@ function nonTextSamples(items, candidates, i, regions, shots, bounds) {
       };
     });
     out.state = { ring: sample(state.ring), band: sample(state.band), near: sample(state.ring ?? regions.component.ring), beside: strips(state.beside), markers };
+    // the same band of the "off" counterpart, when it has a shadow of the same kind: the band of the OWN shadow laid on the box
+    // of the counterpart, so a shadow of the same colour but another geometry is not painted there and does not count as the same
+    const twin = state.kind === 'band' ? offSibling(items, i, { across: true }) : null;
+    const twinShape = twin && isRecord(twin.shadow) ? boxShadowShape(twin.shadow, twin.box, twin.borders) : null;
+    if (twinShape && twinShape.kind === 'band') {
+      const at = items.indexOf(twin);
+      const mine = otherRects(items, at);
+      const there = shadowRegions(boxShadowShape(items[i].shadow, twin.box, twin.borders), twin.box);
+      const ringed = there.ring ?? componentRegions({ box: twin.box, borderWidths: visibleBorderWidths(twin.borders) }).ring;
+      out.state.off = { colour: twinShape.colour, band: sample(there.band, mine), ...(there.beside ? { beside: strips(there.beside, mine) } : { near: sample(ringed, mine) }) };
+    }
   }
   return out;
 }
@@ -1773,9 +1851,12 @@ async function measureNonText(env, warnings) {
         if (plan.chunked) opts.clip = clip;
         shots.push({ clip, img: decodePng(env.imaging.PNG, await env.page.screenshot(opts)) });
       }
-      const after = await callPage(env.page, { op: 'recheck', set: 'nonText' });
-      if (!isRecord(after) || after.width !== env.docSize.width || after.height !== env.docSize.height || after.shifted !== 0) blocked = 'layout-shift';
     }
+  }
+  // also without a screenshot (everything was decided without pixels): what was not there to measure may appear
+  if (!blocked) {
+    const after = await callPage(env.page, { op: 'recheck', set: 'nonText' });
+    if (!isRecord(after) || after.width !== env.docSize.width || after.height !== env.docSize.height || after.shifted !== 0) blocked = 'layout-shift';
   }
   let findings;
   if (blocked) {
@@ -1967,13 +2048,14 @@ async function phaseMouse(env, warnings) {
 }
 
 // `loaded` runs after the navigation and before the wait: a syntax error of a selector is reported as such, not as a timeout.
+// When `loaded` returns true the page is left without the wait and gotoPage returns true (the caller abandons the tab).
 async function gotoPage(page, spec, loaded = null) {
   try {
     await page.goto(spec.url, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
   } catch {
     throw new A11yPageError(`page "${spec.id}": navigation failed or timed out`);
   }
-  if (loaded) await loaded();
+  if (loaded && await loaded()) return true;
   if (spec.waitFor) {
     try {
       await page.waitForFunction(waitScript, { op: 'visible', selector: spec.waitFor }, { timeout: ACTION_TIMEOUT_MS });
@@ -1992,27 +2074,46 @@ export function settleVacuous(findings) {
   return findings.map(({ vacuous, ...f }) => (vacuous && !measured ? { ...f, verdict: 'UNVERIFIED', reason: 'no-samples' } : f));
 }
 
+// runPage result when the page does not see the login session: the caller opens it again in a new tab.
+const NEW_TAB = Symbol('new tab');
+
 async function runPage(env) {
   const { page, spec, config } = env;
   const has = (c) => spec.checks.includes(c);
   const warnings = [];
-  await gotoPage(page, spec, () => validateSelectors(page, spec, config));
+  // the login keys are checked before the waitFor: in a tab that does not see the login the signed-in view never shows
+  const abandoned = await gotoPage(page, spec, async () => {
+    await validateSelectors(page, spec, config);
+    return Boolean(env.storageCheck && await env.storageCheck());
+  });
+  if (abandoned) return NEW_TAB;
   const result = { id: spec.id, url: displayUrl(spec.url, env.configDir), assertion: await runAssertion(page, spec, warnings), checks: spec.checks, findings: [], warnings };
   if (result.assertion === 'FAIL') return result;
   const want = { contrast: has('contrast'), targets: has('target-size') || has('tab-order') };
   const nonText = has('non-text');
   const measures = want.contrast || want.targets || nonText;
   if (measures) env.docSize = await callPage(page, { op: 'settle' });
-  const raw = measures ? await callPage(page, { op: 'collect', want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
-  if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
-  if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
-  if (want.contrast) {
-    const contrast = await phaseContrast(env, raw.contrast, warnings);
-    result.findings.push(...contrast.findings);
-    result.contrast = contrast.counter;
+  // From the collection to the last re-check the infinite animations of the page are cancelled (the screenshot cancels them anyway,
+  // so this is the state it shows): `collect` does it when a phase compares a screenshot (`hold`) and reports how many (`held`).
+  // They are restored at the end, also after an error or when the answer of `collect` was lost; the Tab and focus phases see the
+  // page running, so the `collect` of a redrawn page there does not hold them again.
+  const hold = want.contrast || nonText;
+  let raw = null; // stays null when the answer of `collect` was lost
+  try {
+    raw = measures ? await callPage(page, { op: 'collect', hold, want, limits: { contrast: LIMITS.contrastElements, targets: LIMITS.targets } }) : {};
+    if (raw.docSize) env.docSize = raw.docSize;
+    if (raw.frames > 0) warnings.push({ code: 'frames-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.frames} frame(s): their content is not measured for contrast and target size (Tab does go through same-origin frames)` });
+    if (raw.closedShadowGuess > 0) warnings.push({ code: 'shadow-not-audited', level: 'warning', message: `page ${spec.id}: ${raw.closedShadowGuess} custom element(s) without readable content (closed shadow DOM is not audited; ${raw.openShadowRoots || 0} open shadow root(s) were)` });
+    if (want.contrast) {
+      const contrast = await phaseContrast(env, raw.contrast, warnings);
+      result.findings.push(...contrast.findings);
+      result.contrast = contrast.counter;
+    }
+    if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
+    if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
+  } finally {
+    if (hold && (raw === null || raw.held > 0)) await callPage(page, { op: 'releaseAnimations' }).catch(() => undefined);
   }
-  if (has('target-size')) result.findings.push(...phaseTargets(env, raw.targets, warnings));
-  if (nonText) result.findings.push(...await phaseNonText(env, warnings)); // before the keyboard phase moves the focus
   if (has('focus') || has('tab-order')) {
     const k = await phaseKeyboard(env, raw.targets ? raw.targets.items : [], raw.dir, { focus: has('focus'), tabOrder: has('tab-order') }, warnings);
     result.findings.push(...k.findings);
@@ -2034,6 +2135,7 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
   const flaggerAA = makePixelmatchFlagger(imaging.pixelmatch, { threshold: PIXEL_THRESHOLD, includeAA: true });
   let context = null;
   let loginPage = null;
+  let loginStorage = null; // key names the login left in localStorage (login-storage.mjs)
   const gate = (url) => {
     const v = checkOrigin(url, { configDir, allow: allowOrigins });
     if (!v.ok || !fileInside(url, configDir)) throw new A11yPageError(`origin not allowed: ${v.ok ? 'file URL outside config directory' : v.reason}`);
@@ -2063,18 +2165,34 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
       // A route of a page takes precedence over the route of the context.
       await page.route(/.*/, makeRouteHandler({ configDir, allowOrigins, blocked: { add() {} } }));
       loginPage = page;
+      loginStorage = await takeSnapshot(page);
     },
     async auditPage(spec) {
       gate(spec.url);
       const ctx = await ensureContext();
-      const page = await ctx.newPage();
-      const collector = createConsoleCollector();
-      blocked.reset();
-      attachCollector(page, collector, { configDir, allowOrigins, blocked });
-      try {
-        return await runPage({ page, context: ctx, loginPage, spec, config, configDir, imaging, flagger, flaggerAA, collector, blocked });
-      } finally {
-        await page.close();
+      // A page that does not see the login session is opened again in a new tab (login-storage.mjs); its console and blocked
+      // requests are dropped with it.
+      const notes = [];
+      for (let attempt = 1; ; attempt += 1) {
+        const page = await ctx.newPage();
+        const collector = createConsoleCollector();
+        blocked.reset();
+        attachCollector(page, collector, { configDir, allowOrigins, blocked });
+        const storageCheck = loginStorage ? () => needsNewTab({ page, snapshot: loginStorage, pageId: spec.id, attempt, notes }) : null;
+        try {
+          const result = await runPage({ page, context: ctx, loginPage, spec, config, configDir, imaging, flagger, flaggerAA, collector, blocked, storageCheck });
+          if (result === NEW_TAB) continue;
+          result.warnings.unshift(...notes);
+          return result;
+        } catch (e) {
+          // the error says why the page may have failed (no key names: the warnings of the page are lost with the error)
+          if (e instanceof A11yPageError && notes.length) {
+            throw new A11yPageError(`${e.message} (the page did not see some keys stored by the login)`);
+          }
+          throw e;
+        } finally {
+          await page.close();
+        }
       }
     },
     async close() {
@@ -2082,6 +2200,7 @@ export function createA11yRunner({ browser, imaging, config, configDir, allowOri
       const c = context;
       context = null;
       loginPage = null;
+      loginStorage = null;
       await c.close();
     },
   };

@@ -419,6 +419,47 @@ test('e2e logowanie ze strony file: (pole, haslo ze zmiennej srodowiska, przycis
   assert.equal(missing.code, 2, detail(missing));
 });
 
+// Strona, ktora sama usuwa klucz logowania (wylogowanie): pierwsza strona z brakami nie widzi go w dwoch kartach, wiec klucz wypada
+// z migawki z jednym ostrzezeniem login-storage-snapshot, a strona idzie dalej w drugiej karcie. Nastepna strona nie jest juz
+// sprawdzana (pusta migawka) i dostaje swoj werdykt: sesja naprawde zniknela.
+test('e2e logowanie: strona, ktora sama usuwa klucz logowania, daje jedno ostrzezenie migawki; kolejna strona bez ponowien', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'logout.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>logout</title></head><body><main><p id="out">out</p></main>'
+    + '<script>localStorage.removeItem("ui-verify-a11y-fixture");</script></body></html>');
+  const file = path.join(dir, 'login.config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.pages.unshift({ id: 'logout', url: 'logout.html', assert: { selector: '#out' }, checks: ['console'] });
+  fs.writeFileSync(file, JSON.stringify(config));
+  const password = ['fake', 'pw', String(process.pid), 'lg2'].join('-');
+  const r = audit('login.config.json', { dir, env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
+  assert.equal(r.code, 1, detail(r));
+  const mine = r.report.warnings.filter((w) => w.code.startsWith('login-storage-'));
+  assert.deepEqual(mine.map((w) => [w.code, w.level, w.message.split(':')[0]]), [['login-storage-snapshot', 'warning', 'page logout']], detail(r));
+  const [logout, app] = r.report.pages;
+  assert.equal(logout.assertion, 'PASS', detail(r));
+  assert.equal(app.assertion, 'FAIL', 'the session is really gone: the assertion keeps its verdict');
+  const text = outputs(r);
+  assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
+});
+
+// waitFor na elemencie widoku zalogowanego: brak kluczy sprawdzany przed oczekiwaniem (pierwsza karta porzucona bez czekania 10 s),
+// a gdy sesja naprawde zniknela, blad strony (kod 2) mowi o kluczach logowania; bez nazwy klucza i hasla.
+test('e2e logowanie: waitFor na widoku zalogowanego przy stronie bez kluczy daje blad strony z dopiskiem o kluczach', { skip: SKIP }, () => {
+  const dir = project();
+  fs.writeFileSync(path.join(dir, 'gone.html'), '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>gone</title></head><body><main><p id="out">out</p></main>'
+    + '<script>localStorage.removeItem("ui-verify-a11y-fixture"); if (localStorage.getItem("ui-verify-a11y-fixture")) { const p = document.createElement("p"); p.id = "in"; p.textContent = "in"; document.body.append(p); }</script></body></html>');
+  const file = path.join(dir, 'login.config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.pages = [{ id: 'gone', url: 'gone.html', waitFor: '#in', assert: { selector: '#out' }, checks: ['console'] }];
+  fs.writeFileSync(file, JSON.stringify(config));
+  const password = ['fake', 'pw', String(process.pid), 'lg3'].join('-');
+  const r = audit('login.config.json', { dir, env: { UI_VERIFY_A11Y_FIXTURE_USER: 'fixture-user', UI_VERIFY_A11Y_FIXTURE_PASSWORD: password } });
+  assert.equal(r.code, 2, detail(r));
+  assert.match(r.stderr, /page "gone": waitFor element not visible in time \(the page did not see some keys stored by the login\)/, detail(r));
+  const text = [r.stdout, r.stderr].join('\n');
+  assert.ok(!text.includes('ui-verify-a11y-fixture') && !text.includes(password), 'no key name and no value in the output');
+});
+
 // --- assert i waitFor czekaja na strone: niespelnione nie przechodza, spoznione przechodza ---
 
 const latePage = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body><main><p id="who">Not signed in</p></main>'
@@ -998,6 +1039,35 @@ test('e2e K7 box-shadow i znacznik na rodzicu: PASS, FAIL, shape-unknown i state
   assert.deepEqual(nonTextWarnings(r.report), []);
 });
 
+// CORE-2900-UIV-PAINT K1/K2: the same box-shadow on the equivalent in the "off" state; rows of expected-nontext.json "sharedShadow".
+let sharedShadowCache = null;
+const sharedShadowRun = () => { sharedShadowCache ??= audit(NONTEXT.sharedShadow.config); return sharedShadowCache; };
+
+test('e2e K1 cien wspolny z odpowiednikiem off: tylko wiersze sharedShadow, FAIL daje kod 1, bez ostrzezen non-text', { skip: SKIP }, () => {
+  const r = sharedShadowRun();
+  assert.equal(r.code, 1, detail(r));
+  assert.deepEqual([...new Set(all(r.report).map((f) => f.rule))], [NONTEXT_RULE]);
+  assert.deepEqual(all(r.report).map((f) => f.selector).sort(), NONTEXT.sharedShadow.elements.map((e) => `#${e.id}`).sort());
+  assert.deepEqual(nonTextWarnings(r.report), []);
+});
+
+for (const e of NONTEXT.sharedShadow.elements) {
+  test(`e2e K1/K2 #${e.id}: ${e.verdict} ${e.reason ?? e.kind} (${e.why})`, { skip: SKIP }, () => {
+    const r = sharedShadowRun();
+    assert.ok(r.report, detail(r));
+    const found = byRule(r.report, NONTEXT_RULE).filter((f) => f.selector === `#${e.id}`);
+    assert.equal(found.length, 1, `#${e.id}: ${JSON.stringify(found)}`);
+    const [f] = found;
+    assert.deepEqual({ verdict: f.verdict, reason: f.reason ?? null }, { verdict: e.verdict, reason: e.reason ?? null });
+    if (!e.kind) return;
+    assert.equal(f.measured.kind, e.kind);
+    for (const [name, value] of Object.entries(e.measured)) near(f.measured[name], value, NONTEXT.sharedShadow.ratioTolerance, `${e.id} ${name}`);
+    // offShadow only where the equivalent has the same shadow
+    assert.equal(Object.hasOwn(f.measured, 'offShadow'), e.measured.offShadow !== undefined, `${e.id}: ${JSON.stringify(f.measured)}`);
+    if (e.measured.offShadow !== undefined) assert.ok(Math.abs(f.measured.offShadow - f.measured.shadow) <= 0.001);
+  });
+}
+
 // CORE-2800-UI-VERIFY-A11Y K5 (Z5): the layout re-check and the contrast counter; one page per runner call.
 const contrastRows = (page) => page.findings.filter((f) => f.rule === 'contrast').map((f) => [f.selector ?? null, f.verdict, f.reason ?? null]);
 
@@ -1121,4 +1191,69 @@ test('e2e K4 MathML: rozciagniete nawiasy i symbole nie zostaja na zrzucie, wiec
   console.log(`# math-hide findings: ${JSON.stringify(rows)}`);
   assert.deepEqual(rows.filter(([, verdict]) => verdict === 'FAIL'), [], detail(r));
   for (const id of ['#open', '#close', '#open-sqrt']) assert.deepEqual(rows.find(([s]) => s === id)?.slice(1, 2), ['PASS'], `${id}: ${detail(r)}`);
+});
+
+// CORE-2900-MERGE-2900 D2 (M2, m5): state-shadow-near.html, rows of expected-nontext.json "nearShadow" (the "on" elements only).
+let nearShadowCache = null;
+const nearShadowRun = () => { nearShadowCache ??= audit(NONTEXT.nearShadow.config); return nearShadowCache; };
+
+for (const e of NONTEXT.nearShadow.elements) {
+  test(`e2e M2/m5 #${e.id}: ${e.verdict} (${e.why})`, { skip: SKIP }, () => {
+    const r = nearShadowRun();
+    assert.ok(r.report, detail(r));
+    const found = byRule(r.report, NONTEXT_RULE).filter((f) => f.selector === `#${e.id}`);
+    assert.equal(found.length, 1, `#${e.id}: ${JSON.stringify(found)}`);
+    const [f] = found;
+    assert.deepEqual({ verdict: f.verdict, reason: f.reason ?? null }, { verdict: e.verdict, reason: null });
+    assert.equal(f.measured.kind, e.kind);
+    for (const [name, value] of Object.entries(e.measured)) near(f.measured[name], value, NONTEXT.nearShadow.ratioTolerance, `${e.id} ${name}`);
+    assert.equal(Object.hasOwn(f.measured, 'offShadow'), e.measured.offShadow !== undefined, `${e.id}: ${JSON.stringify(f.measured)}`);
+  });
+}
+
+// K3(a): the only text is hidden at the collection and shows at the re-check; there is no screenshot on this page.
+test('e2e K3(a) caly tekst EXEMPT bez zrzutu, ktory sie pokazuje przy recheck: layout-shift, nie EXEMPT ani no-samples', { skip: SKIP }, () => {
+  const r = audit('recheck-late.config.json');
+  assert.ok(r.report, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /late-shown/.test(f.message)), `the page change did not run: ${detail(r)}`);
+  const p = pageOf(r.report, 'recheck-late');
+  assert.deepEqual(contrastRows(p), [['#late', 'EXEMPT', 'not-rendered'], [null, 'UNVERIFIED', 'layout-shift']], detail(r));
+  assert.ok(r.report.warnings.some((w) => w.code === 'layout-shift'));
+});
+
+// m2: infinite animations of five kinds (colour, opacity, box-shadow, transform, Web Animations) and an animated border of a field are
+// cancelled from the collection to the last re-check: no false layout-shift. The negative control moves a text for real.
+test('e2e m2 animacje nieskonczone pieciu rodzajow: bez layout-shift, teksty PASS', { skip: SKIP }, () => {
+  const r = audit('animations.config.json');
+  assert.ok(r.report, detail(r));
+  const p = pageOf(r.report, 'animations');
+  assert.deepEqual(contrastRows(p), ['#c', '#o', '#s', '#t', '#w'].map((s) => [s, 'PASS', null]), detail(r));
+  assert.ok(!all(r.report).some((f) => f.reason === 'layout-shift'), detail(r));
+  assert.deepEqual(nonTextWarnings(r.report), [], detail(r));
+  assert.ok(!r.report.warnings.some((w) => w.code === 'layout-shift'));
+});
+
+test('e2e m2 kontrola ujemna: tekst naprawde przesuniety miedzy pomiarami to dalej layout-shift mimo animacji', { skip: SKIP }, () => {
+  const dir = project();
+  const html = fs.readFileSync(path.join(dir, 'animations.html'), 'utf8').replace('</body>', `<script>
+const own = Object.getOwnPropertyDescriptor(Document.prototype, 'adoptedStyleSheets');
+Object.defineProperty(document, 'adoptedStyleSheets', {
+  configurable: true,
+  get() { return own.get.call(this); },
+  set(sheets) {
+    own.set.call(this, sheets);
+    if (sheets.length) return;
+    document.getElementById('c').style.top = '300px';
+    console.error('m2-moved');
+  },
+});
+</script></body>`);
+  fs.writeFileSync(path.join(dir, 'animations-shift.html'), html);
+  fs.writeFileSync(path.join(dir, 'animations-shift.config.json'), JSON.stringify({ version: 1, pages: [{ id: 'animations-shift', url: 'animations-shift.html', assert: { selector: 'main' }, checks: ['contrast', 'console'] }] }));
+  const r = audit('animations-shift.config.json', { dir });
+  assert.ok(r.report, detail(r));
+  assert.ok(byRule(r.report, 'console', 'FAIL').some((f) => /m2-moved/.test(f.message)), `the page change did not run: ${detail(r)}`);
+  const rows = contrastRows(pageOf(r.report, 'animations-shift'));
+  assert.ok(rows.some(([s, verdict, reason]) => s === null && verdict === 'UNVERIFIED' && reason === 'layout-shift'), JSON.stringify(rows));
+  assert.ok(!rows.some(([, verdict]) => verdict === 'PASS'), JSON.stringify(rows));
 });

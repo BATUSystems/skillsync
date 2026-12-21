@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "animations",
+      "url": "animations.html",
+      "checks": ["contrast", "non-text"],
+      "assert": { "selector": "main" }
+    }
+  ]
+}

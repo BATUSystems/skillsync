@@ -562,5 +562,147 @@ class OverHttp(HttpCase):
         self.assertIn(f'{newest}.jsonl', names)
 
 
+
+class Cli(Base):
+    """KOKPIT-CLI: `dashboard tests` (the body of `GET /api/tests` for a signed-in session, plus `schema` and `status`), `show --html` (the
+    rendered fields of `/api/status`) and `--manifest FILE` (a manifest outside the project) from the command line."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / '.github').mkdir()
+        (self.root / '.github/.skillsync.yaml').write_text('schema: 1\n', encoding='utf-8')
+        self.env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', **home_env(self.tmp.name), 'SKILLSYNC_CONFIG': f'{self.tmp.name}/cfg.yaml'}
+
+    def cli(self, *args, code=0):
+        import subprocess
+        out = subprocess.run([sys.executable, str(ROOT / 'skillsync'), 'dashboard', *map(str, args)], capture_output=True, text=True,
+                             env=self.env, timeout=60)
+        self.assertEqual(out.returncode, code, out.stdout + out.stderr)
+        return json.loads(out.stdout)
+
+    def blocked(self, *args):
+        data = self.cli(*args, code=2)
+        self.assertEqual((data['schema'], data['status']), (1, 'BLOCKED'))
+        self.assertTrue(data['reason'])
+        return data
+
+    def many_groups(self, count=205):
+        return self.attempt('F1.1', [(f't{i}', 'failed' if i == 7 else 'passed', f'g{i:03d}') for i in range(count)], end='FAIL')
+
+    def test_tests_is_the_body_of_the_route_with_schema_and_status(self):
+        self.many_groups()
+        data = self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--attempt', '1', '--json')
+        want = dt.finalize_response(dt.tests_response(self.root, 'R1', 'F1.1', '1'), False)
+        self.assertEqual(data, {'schema': 1, 'status': 'PASS', **want})
+        self.assertEqual((data['total'], data['limit'], data['offset'], data['hasMore']), (205, 500, 0, False))
+        self.assertEqual(data['tests'][0]['name'], 't7')   # failed first, also beyond the 200 groups of `show`
+
+    def test_tests_without_attempt_takes_the_newest_and_pages_like_the_route(self):
+        self.attempt('F1.1', [('a', 'passed', 'g')])
+        self.attempt('F1.1', [(f'b{i}', 'passed', 'g') for i in range(5)])
+        data = self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--limit', '2', '--offset', '1')
+        self.assertEqual((data['attempt'], data['total'], data['offset'], data['limit'], data['hasMore']), (2, 5, 1, 2, True))
+        self.assertEqual(data['tests'], dt.finalize_response(dt.tests_response(self.root, 'R1', 'F1.1', '2', None, 2, 1), False)['tests'])
+        self.assertEqual(self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--limit', '999999')['limit'], dt.MAX_RESPONSE_TESTS)
+        group = self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--group', 'g', '--attempt', '1')
+        self.assertEqual((group['group'], group['total']), ('g', 1))
+
+    def test_tests_without_step_reads_the_run_without_a_step(self):
+        self.attempt(None, [('a', 'passed', 'g')])
+        data = self.cli('tests', self.root, 'R1')
+        self.assertEqual((data['step'], data['attempt'], data['total']), (None, 1, 1))
+
+    def test_tests_masks_like_the_route(self):
+        s = secret()
+        path, _ = ev.new_attempt(self.root, 'R1', 'F1.1')
+        w = ev.EventWriter(path)
+        w.start(command=f'tool --token={s}', tool='unittest', pid=os.getpid())
+        w.test('t', 't', 'failed', group='g', msg='boom ' + s)
+        w.end('FAIL', 1)
+        w.close()
+        self.env['DEPLOY_TOKEN'] = s
+        self.assertIn(s, self.cli('tests', self.root, 'R1', '--step', 'F1.1')['tests'][0]['msg'])
+        (self.root / '.github/.skillsync.yaml').write_text('schema: 1\ntests:\n  mask: true\n', encoding='utf-8')
+        self.assertNotIn(s, json.dumps(self.cli('tests', self.root, 'R1', '--step', 'F1.1'), ensure_ascii=False))
+
+    def test_tests_refusals_are_blocked(self):
+        self.attempt('F1.1', [('a', 'passed', 'g')])
+        self.assertIn('R1', self.blocked('tests', self.root, 'R1', '--step', 'F1.1', '--attempt', '9')['reason'])
+        self.blocked('tests', self.root, 'R1', '--step', 'F2')
+        self.blocked('tests', self.root, 'R2')
+        for bad in (('../x',), ('R1', '--step', '../x'), ('R1', '--attempt', '0'), ('R1', '--group', 'x' * 1000)):
+            with self.subTest(bad=bad):
+                self.blocked('tests', self.root, *bad)
+        (self.root / '.github/.skillsync.yaml').unlink()
+        self.blocked('tests', self.root, 'R1', '--step', 'F1.1')
+
+    def test_manifest_outside_the_project_for_tests_show_and_metrics(self):
+        s = secret()
+        self.env['DEPLOY_TOKEN'] = s
+        self.attempt('F1.1', [('a ' + s, 'failed', 'g')], end='FAIL')
+        (self.root / '.skillsync/runs/R1/checkpoints.md').write_text('- 10:00 w toku: F1.1\n', encoding='utf-8')
+        self.assertIn(s, json.dumps(self.cli('tests', self.root, 'R1', '--step', 'F1.1'), ensure_ascii=False))   # the manifest of the repo: mask off
+        outside = Path(self.tmp.name) / 'ops.yaml'
+        outside.write_text('schema: 1\ntests:\n  mask: true\n', encoding='utf-8')
+        (self.root / '.github/.skillsync.yaml').unlink()
+        self.blocked('show', self.root)
+        self.blocked('metrics', self.root, 'R1')
+        masked = self.cli('tests', self.root, 'R1', '--step', 'F1.1', '--manifest', outside)
+        self.assertEqual(masked['total'], 1)
+        self.assertNotIn(s, json.dumps(masked, ensure_ascii=False))   # `tests.mask` of the manifest given with --manifest
+        self.assertEqual(self.cli('show', self.root, '--manifest', outside)['schema'], 1)   # exit 0 (`show` has no `status` key)
+        self.assertEqual(self.cli('metrics', self.root, 'R1', '--manifest', outside)['status'], 'PASS')
+        for command in (('tests', self.root, 'R1'), ('show', self.root), ('metrics', self.root, 'R1')):
+            with self.subTest(command=command[0]):
+                self.assertIn('--manifest', self.blocked(*command, '--manifest', Path(self.tmp.name) / 'none.yaml')['reason'])
+
+    def html_project(self):
+        (self.root / 'docs/plans').mkdir(parents=True)
+        result = '\n'.join(['## Wynik', '', '### Zmiany', '', f'- **sekret:** token={secret()}'] + [f'- **punkt {i}:** `kod{i}`' for i in range(20)]
+                           + ['', '### Uwagi', '', f'koniec token={secret()}'])
+        (self.root / 'docs/plans/2026-12-16-d.md').write_text(
+            f'# Plan\n\nStatus: in_progress\nPrzebieg: R1\n\n{result}\n\n## Progress\n\n- [ ] F1.1 Kod **gruby** i `kod`\n', encoding='utf-8')
+        (self.root / '.skillsync/runs/R1').mkdir(parents=True)
+        (self.root / '.skillsync/runs/R1/checkpoints.md').write_text(f'- 10:00 w toku: F1.1 z `kodem` token={secret()}\n', encoding='utf-8')
+
+    def test_show_html_adds_the_rendered_fields_of_the_page(self):
+        from skillsync_workflow import dashboard_http as srv
+        self.html_project()
+        self.env['DEPLOY_TOKEN'] = secret()
+        plain = self.cli('show', self.root, '--json')
+        data = self.cli('show', self.root, '--html', '--json')
+        self.assertIn('html', data['result'])
+        self.assertIn('moreHtml', data['result'])
+        self.assertGreater(data['result']['moreLines'], 0)
+        with mock.patch.dict(os.environ, self.env):
+            page = srv.guard_html(engine.finalize_show(srv.Board(self.root, prototype_port=1).status(), False))
+
+        def rendered(value, out, where=()):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key.endswith('Html') or key in ('html', 'moreLines'):
+                        out[where + (key,)] = item
+                    else:
+                        rendered(item, out, where + (key,))
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    rendered(item, out, where + (index,))
+            return out
+        fields = rendered(data, {})
+        self.assertEqual(fields, rendered(page, {}))
+        self.assertTrue({'titleHtml', 'textHtml', 'html', 'moreHtml', 'moreLines'} <= {key[-1] for key in fields}, fields)
+        self.assertNotIn(secret(), json.dumps(data, ensure_ascii=False))   # rendered from the masked text, masked once more, guarded
+        self.assertIn('[REDACTED]', data['result']['html'] + data['result']['moreHtml'])
+        self.assertEqual(rendered(plain, {}), {})
+
+        def without_rendered(value):
+            if isinstance(value, dict):
+                return {k: without_rendered(v) for k, v in value.items() if not (k.endswith('Html') or k in ('html', 'moreLines'))}
+            return [without_rendered(v) for v in value] if isinstance(value, list) else value
+        volatile = ('generatedAt', 'silence')
+        self.assertEqual({k: v for k, v in without_rendered(data).items() if k not in volatile},
+                         {k: v for k, v in plain.items() if k not in volatile})   # --html only adds fields
+
+
 if __name__ == '__main__':
     unittest.main()

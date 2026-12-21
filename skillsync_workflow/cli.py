@@ -1344,6 +1344,14 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
     if include_skills:
         skills = project_skills(manifest, config)
         method = (manifest.get("sync") or {}).get("method", "symlink")
+        probe = []   # whether this process can create symlinks: asked once, only when a copy might be kept
+
+        def copies_only():
+            if method == "copy" or symlinks_disabled():
+                return True
+            if not probe:
+                probe.append(symlinks_work())
+            return not probe[0]
 
         # Remove obsolete .mdc skill symlinks
         managed_names = {f"{s}.mdc" for s in skills}
@@ -1382,8 +1390,8 @@ def build_cursor_rules(project_dir: Path, manifest: dict, config: dict, dry_run:
                     if dry_run:
                         print(f"[dry-run] Would replace: {dest}")
                         continue
-                    if ((method == "copy" or symlinks_disabled()) and boundary.holds(dest, src.read_bytes())
-                            and os.lstat(dest).st_nlink == 1 and not os.path.samefile(src, dest)):   # a hard link is replaced, as before
+                    if (boundary.holds(dest, src.read_bytes()) and os.lstat(dest).st_nlink == 1
+                            and not os.path.samefile(src, dest) and copies_only()):   # a hard link is replaced, as before
                         boundary.copy_file(src, dest)   # the same bytes: no write (the time stays), only the mode is put right
                         continue
                     boundary.remove(dest)
@@ -1780,6 +1788,23 @@ def symlinks_disabled() -> bool:
         _WARNED_NO_SYMLINK.add(value)
         print("[warn] SKILLSYNC_NO_SYMLINK has an unrecognized value (use 1/true/yes/on or 0/false/no/off); "
               "treating it as set (copy mode)", file=sys.stderr)
+    return True
+
+
+def symlinks_work() -> bool:
+    """True when this process can create a symlink: one try in a fresh temporary directory. Windows without Developer Mode
+    (and without `SKILLSYNC_NO_SYMLINK`) answers False, so `link` keeps a copy with the same bytes instead of rewriting it."""
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory(prefix="skillsync-symlink-probe-") as directory:
+            target = Path(directory) / "target"
+            target.write_bytes(b"")
+            try:
+                os.symlink(target, Path(directory) / "link")
+            except (OSError, NotImplementedError):
+                return False
+    except OSError:   # no temporary directory to try in: `link` decides as without the probe (the copy becomes a link)
+        return True
     return True
 
 
@@ -3119,6 +3144,20 @@ def nudge_wanted(manifest: dict, config: dict) -> bool:
     return claude_enabled(manifest) and has_feature(manifest, config) and not disabled
 
 
+def progress_wanted(manifest: dict, config: dict) -> bool:
+    """Przypomnienie o `checkpoints.md` (PostToolUse `git commit` i UserPromptSubmit): projekty z `feature`, wylaczane przez `hooks.progress_nudge: false`.
+    Niezalezne od `hooks.plan_nudge`."""
+    hooks_config = manifest.get("hooks")
+    disabled = isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") is False
+    return claude_enabled(manifest) and has_feature(manifest, config) and not disabled
+
+
+def progress_strict(manifest: dict, config: dict) -> bool:
+    """`hooks.progress_nudge: strict`: dodatkowy wpis `Stop --progress` (jednorazowa blokada); domyslnie wylaczony."""
+    hooks_config = manifest.get("hooks")
+    return progress_wanted(manifest, config) and isinstance(hooks_config, dict) and hooks_config.get("progress_nudge") == "strict"
+
+
 def copy_closure_script(project_dir: Path, config: dict, dry_run: bool = False) -> bool:
     """Kopiuje hook z biblioteki; True, gdy skrypt jest (w dry-run: bylby) na miejscu."""
     found = config_layers(config).resolve("hooks/check-closure.py")  # hooks: core layer only
@@ -3153,12 +3192,12 @@ def remove_closure_script(project_dir: Path, dry_run: bool = False) -> None:
             print(f"[warn] Could not remove {dest}: {error}")
 
 
-def build_closure_hook_entry(config: dict) -> dict:
+def build_closure_hook_entry(config: dict, extra_args: tuple = ()) -> dict:
     # Korzen z git: $CLAUDE_PROJECT_DIR to katalog startu sesji, czesto podkatalog; brak skryptu konczy sie exit 0.
     python_command = shlex.quote(config.get("python_command", "python3"))
     # `--cli`: argv tego skillsync (jak w session-context), zeby hook wolal `plan-fresh` bez zgadywania PATH.
     from .selfcmd import hook_argv_json
-    cli_args = shlex.join(["--cli", hook_argv_json()])
+    cli_args = shlex.join(["--cli", hook_argv_json(), *extra_args])
     command = (f'f="$(git -C "${{CLAUDE_PROJECT_DIR:-.}}" rev-parse --show-toplevel 2>/dev/null)/{CLOSURE_HOOK}"; '
                f'if [ -f "$f" ]; then {python_command} "$f" {cli_args}; fi')
     return {"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 10}]}
@@ -3170,15 +3209,38 @@ def build_nudge_hook_entry(config: dict) -> dict:
     return {"matcher": "Agent|Task", "hooks": [{**entry["hooks"][0], "timeout": 5}]}
 
 
+PROGRESS_FLAG = "--progress"
+
+
+def build_progress_hook_entries(config: dict) -> dict:
+    """Wpisy przypomnienia o postepie, oznaczone argumentem `--progress`: PostToolUse (`Bash`, filtr `git commit *`), UserPromptSubmit
+    i (tylko `strict`) Stop."""
+    command = build_closure_hook_entry(config, (PROGRESS_FLAG,))["hooks"][0]["command"]
+    hook = {"type": "command", "command": command, "timeout": 5}
+    return {"PostToolUse": {"matcher": "Bash", "hooks": [{**hook, "if": "Bash(git commit *)"}]},
+            "UserPromptSubmit": {"matcher": "", "hooks": [hook]},
+            "Stop": {"matcher": "", "hooks": [hook]}}
+
+
 def closure_gitignore_entries(manifest: dict, config: dict) -> list[str]:
-    if not (closure_wanted(manifest, config) or nudge_wanted(manifest, config)):
+    if not (closure_wanted(manifest, config) or nudge_wanted(manifest, config) or progress_wanted(manifest, config)):
         return []
     return ["hooks/check-closure.py", "settings.local.json", "settings.local.json.skillsync-backup"]
 
 
-def is_closure_hook(hook: dict) -> bool:
+def _closure_script_hook(hook: dict) -> bool:
     return (isinstance(hook, dict) and hook.get("type") == "command"
             and CLOSURE_HOOK in str(hook.get("command", "")))
+
+
+def is_progress_hook(hook: dict) -> bool:
+    """Wpis przypomnienia o postepie: ten sam skrypt z argumentem `--progress`."""
+    return _closure_script_hook(hook) and re.search(rf"\s{PROGRESS_FLAG}(?:;|\s|$)", str(hook.get("command", ""))) is not None
+
+
+def is_closure_hook(hook: dict) -> bool:
+    """Wpis Stop albo PostToolUse `Agent|Task` tego skryptu; wpisy `--progress` maja osobny rozpoznawacz."""
+    return _closure_script_hook(hook) and not is_progress_hook(hook)
 
 
 def is_tracked(path: Path) -> bool:
@@ -3214,15 +3276,30 @@ def merge_nudge_settings(project_dir: Path, manifest: dict, config: dict, want: 
                                 backup="earliest", same=same)
 
 
+def merge_progress_settings(project_dir: Path, config: dict, event: str, want: bool, dry_run: bool = False) -> bool:
+    """Jak `merge_nudge_settings`, dla wpisow `--progress` (`event`: PostToolUse albo UserPromptSubmit); porownuje tez matcher i filtr `if`."""
+    entry = build_progress_hook_entries(config)[event] if want else None
+    same = hooksync.closure_same(entry, is_progress_hook) if want else None
+    if same is not None:
+        base = same
+        same = lambda groups: base(groups) and all(group.get("matcher") == entry["matcher"] for group in groups
+                                                   if any(is_progress_hook(hook) for hook in group.get("hooks", [])))
+    return hooksync.merge_entry(project_dir / ".claude" / "settings.local.json", event, entry, is_progress_hook, want, dry_run,
+                                backup="earliest", same=same)
+
+
 def sync_closure_hook(project_dir: Path, manifest: dict, config: dict, dry_run: bool = False) -> None:
-    """Skrypt i wpisy (Stop, PostToolUse) sa spojne: wpis tylko przy skrypcie, a skrypt znika dopiero po usunieciu obu wpisow."""
+    """Skrypt i wpisy (Stop, PostToolUse, UserPromptSubmit) sa spojne: wpis tylko przy skrypcie, a skrypt znika dopiero po usunieciu wszystkich wpisow."""
     if not claude_enabled(manifest):
         return
-    stop, nudge = closure_wanted(manifest, config), nudge_wanted(manifest, config)
-    present = copy_closure_script(project_dir, config, dry_run) if stop or nudge else False
+    stop, nudge, progress = closure_wanted(manifest, config), nudge_wanted(manifest, config), progress_wanted(manifest, config)
+    present = copy_closure_script(project_dir, config, dry_run) if stop or nudge or progress else False
     stop_gone = merge_closure_settings(project_dir, manifest, config, stop and present, dry_run)
     nudge_gone = merge_nudge_settings(project_dir, manifest, config, nudge and present, dry_run)
-    if not (stop or nudge) and stop_gone and nudge_gone:
+    post_gone = merge_progress_settings(project_dir, config, "PostToolUse", progress and present, dry_run)
+    prompt_gone = merge_progress_settings(project_dir, config, "UserPromptSubmit", progress and present, dry_run)
+    strict_gone = merge_progress_settings(project_dir, config, "Stop", progress_strict(manifest, config) and present, dry_run)
+    if not (stop or nudge or progress) and stop_gone and nudge_gone and post_gone and prompt_gone and strict_gone:
         remove_closure_script(project_dir, dry_run)
 
 
@@ -4874,6 +4951,21 @@ def cmd_skills_index(args) -> int:
     return cmd_index(args)
 
 
+def cmd_identity_show(args) -> int:
+    from skillsync_workflow import identity
+    return identity.cmd_show(args)
+
+
+def cmd_identity_unpair(args) -> int:
+    from skillsync_workflow import identity
+    return identity.cmd_unpair(args)
+
+
+def cmd_identity_pair(args) -> int:
+    from skillsync_workflow import identity
+    return identity.cmd_pair(args)
+
+
 class _TopParser(argparse.ArgumentParser):
     """The root parser. When only one command was registered (parse first, import later), an error of the root parser
     (`unrecognized arguments`, an invalid command) first completes the tree, so its usage line lists every command as before."""
@@ -5050,6 +5142,35 @@ def main() -> None:
     skills_index_parser.add_argument("--check", action="store_true", help="Exit 1 when the cached index is stale")
     skills_index_parser.add_argument("--stdout", action="store_true", help="Print the index instead of writing the cache")
     skills_index_parser.set_defaults(func=cmd_skills_index)
+
+    identity_parser = subparsers.add_parser(
+        "identity", help="Pair, show or remove the browser pairings of the owner of this computer",
+        description="The owner identity of this computer: browsers paired once are recognised by the status page without a "
+                    "password. The store lies beside the machine config and keeps only digests of the credentials; secrets "
+                    "and digests are never printed. `pair` pairs a browser (terminal only), `show` reads, `unpair` removes every pairing.")
+    identity_subparsers = identity_parser.add_subparsers(dest="identity_command", required=True)
+    identity_show_parser = identity_subparsers.add_parser(
+        "show", help="Show the paired browsers of this computer and their last use (read-only)",
+        description="Show how many browsers are paired on this computer, when each one was paired and last used. Read-only, "
+                    "no terminal needed. An unsafe or damaged store is reported as BLOCKED and gives no identity.")
+    identity_show_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_show_parser.set_defaults(func=cmd_identity_show)
+    identity_unpair_parser = identity_subparsers.add_parser(
+        "unpair", help="Remove every browser pairing of this computer",
+        description="Remove every browser pairing of this computer at once: the paired browsers lose the owner identity at "
+                    "their next request. No terminal needed (it only takes rights away). A symlinked store or one of "
+                    "another user is refused.")
+    identity_unpair_parser.add_argument("--json", action="store_true", help="Print the report as JSON instead of text")
+    identity_unpair_parser.set_defaults(func=cmd_identity_unpair)
+    identity_pair_parser = identity_subparsers.add_parser(
+        "pair", help="Pair the browser of this computer with a running status page (terminal only)",
+        description="Print a one-time address http://skillsync.localhost:<port>/_identity/pair#t=<token> of a running status page, "
+                    "valid for 2 minutes; opened in the browser of this computer it pairs that browser. Needs a terminal. Refused "
+                    "when no status page of this version runs, when it does not answer under skillsync.localhost, or when another "
+                    "program listens on [::1] at its port.")
+    identity_pair_parser.add_argument("--port", type=int, default=None,
+                                      help="The port of the status page to pair with (default: the default page port, else the lowest)")
+    identity_pair_parser.set_defaults(func=cmd_identity_pair)
 
     # One command needs only its own module: parse first, import later (the full tree is built for `--help`, `completion`
     # and unknown commands, where the help and the error text list every command).

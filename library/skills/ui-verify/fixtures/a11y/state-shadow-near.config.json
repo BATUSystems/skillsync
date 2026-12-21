@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "state-shadow-near",
+      "url": "state-shadow-near.html",
+      "checks": ["non-text"],
+      "assert": { "selector": "main" }
+    }
+  ]
+}

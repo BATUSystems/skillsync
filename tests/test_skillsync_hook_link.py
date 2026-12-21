@@ -26,6 +26,7 @@ import subprocess
 import sys
 import sys as _sys_tmp_paths
 import unittest
+from unittest import mock
 from pathlib import Path
 from pathlib import Path as _Path_tmp_paths
 
@@ -48,7 +49,7 @@ NEW_SCRIPTS = ('session-context.py', 'guard-generated.py', 'check-subagent-repor
 OUR_SCRIPTS = ('check-closure.py', 'guard-commands.py', 'guard-tests.py') + NEW_SCRIPTS
 GENERATED_MATCHER = 'Write|Edit|NotebookEdit'
 SESSION_MATCHER = 'startup|resume|clear|compact'
-EVENT_ORDER = ['Stop', 'PostToolUse', 'PreToolUse', 'SessionStart', 'SubagentStop']
+EVENT_ORDER = ['Stop', 'PostToolUse', 'UserPromptSubmit', 'PreToolUse', 'SessionStart', 'SubagentStop']   # UserPromptSubmit: the progress reminder
 FEATURE_DEFAULTS = {'session_context': True, 'guard_generated': 'warn', 'subagent_report': 'warn', 'subagent_commit': 'deny'}
 ALL_OFF = {'session_context': False, 'guard_generated': 'off', 'subagent_report': 'off', 'subagent_commit': 'off', 'publish_boundary': 'off',
            'guard_secrets': 'off'}
@@ -312,7 +313,7 @@ class DefaultsFeature(HookLinkBase):
     def test_dispatch_skill_alone_gets_the_flow_defaults(self):
         project = self.project(skills=('dispatch',))
         self.link(project)
-        self.assertEqual(self.events(project), EVENT_ORDER[2:], 'dispatch has no closure: PreToolUse, SessionStart, SubagentStop')
+        self.assertEqual(self.events(project), EVENT_ORDER[3:], 'dispatch has no closure and no progress reminder: PreToolUse, SessionStart, SubagentStop')
         _, args = parse_command(self.guard_command(project))
         self.assertEqual(args[args.index('--subagent-commit') + 1], 'deny')
 
@@ -323,7 +324,7 @@ class DefaultsFeature(HookLinkBase):
         self.assertIn(cases.FOREIGN_PRE, data['hooks']['PreToolUse'])
         self.assertEqual(data['hooks']['Notification'], cases.FOREIGN_SETTINGS['hooks']['Notification'])
         self.assertEqual(list(data['hooks'])[:3], ['Stop', 'PreToolUse', 'Notification'], 'existing events keep their place')
-        self.assertEqual(list(data['hooks'])[3:], ['PostToolUse', 'SessionStart', 'SubagentStop'])
+        self.assertEqual(list(data['hooks'])[3:], ['PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SubagentStop'])
         self.assertEqual(without_block(data, cases.FOREIGN_SETTINGS['permissions']['deny'])['permissions'], cases.FOREIGN_SETTINGS['permissions'])
 
 
@@ -676,7 +677,7 @@ class BackupPolicy(HookLinkBase):
         self.set_hooks(project, **FEATURE_DEFAULTS)
         self.link(project)
         self.assertEqual([event for event in self.events(project) if event != 'Notification'],
-                         ['Stop', 'PreToolUse', 'PostToolUse', 'SessionStart', 'SubagentStop'], 'the foreign PreToolUse keeps its place, ours come after it')
+                         ['Stop', 'PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart', 'SubagentStop'], 'the foreign PreToolUse keeps its place, ours come after it')
         self.assertEqual(self.state(project)['backup'], original, 'earliest: the state before the first write stays')
 
     def test_the_backup_of_a_file_that_did_not_exist_is_as_the_golden_tree(self):
@@ -843,6 +844,129 @@ class Doctor(HookLinkBase):
         self.link(project)
         findings = self.doctor(project)
         self.assertEqual(self.about(findings, *NEW_SCRIPTS), [])
+
+
+class DoctorProgressEntries(HookLinkBase):
+    """`doctor` compares the `check-closure.py --progress` entries (PostToolUse `git commit`, UserPromptSubmit, Stop in `strict`) with what `link` writes."""
+    EVENTS = {True: ('PostToolUse', 'UserPromptSubmit'), 'strict': ('PostToolUse', 'UserPromptSubmit', 'Stop'), False: ()}
+
+    def progress_findings(self, project):
+        return [f for f in self.about(self.doctor(project), 'check-closure.py') if 'progress' in f['reason']]
+
+    def progress_hooks(self, project):
+        return [(event, group, hook) for event, group, hook in our_hooks(self.settings(project), 'check-closure.py') if '--progress' in hook['command']]
+
+    def test_zero_warnings_right_after_link_in_every_mode(self):
+        for mode, events in self.EVENTS.items():
+            with self.subTest(mode=mode):
+                project = self.project(hooks={'progress_nudge': mode})
+                self.link(project)
+                self.assertEqual(sorted(event for event, _, _ in self.progress_hooks(project)), sorted(events))
+                self.assertEqual([f for f in self.progress_findings(project) if f['level'] != 'info'], [])
+
+    def test_a_missing_entry_is_a_warning(self):
+        for event, mode in (('PostToolUse', True), ('UserPromptSubmit', True), ('Stop', 'strict')):
+            with self.subTest(event=event):
+                project = self.project(hooks={'progress_nudge': mode})
+                self.link(project)
+                data = self.settings(project)
+                for group in data['hooks'][event]:
+                    group['hooks'] = [h for h in group['hooks'] if '--progress' not in h['command']]
+                data['hooks'][event] = [g for g in data['hooks'][event] if g['hooks']]
+                self.write_settings(project, data)
+                found = self.progress_findings(project)
+                self.assertEqual({f['level'] for f in found}, {'warning'}, found)
+                self.assertTrue(any(event in f['reason'] for f in found), found)
+
+    def test_a_drifted_entry_is_a_warning(self):
+        for event, field in (('PostToolUse', 'if'), ('UserPromptSubmit', 'timeout'), ('PostToolUse', 'matcher')):
+            with self.subTest(event=event, field=field):
+                project = self.project()
+                self.link(project)
+                data = self.settings(project)
+                for group in data['hooks'][event]:
+                    for hook in group['hooks']:
+                        if '--progress' in hook['command']:
+                            if field == 'matcher':
+                                group['matcher'] = 'Edit'
+                            else:
+                                hook[field] = 99 if field == 'timeout' else 'Bash(git push *)'
+                self.write_settings(project, data)
+                found = self.progress_findings(project)
+                self.assertEqual({f['level'] for f in found}, {'warning'}, found)
+                self.assertTrue(any(event in f['reason'] for f in found), found)
+
+    def test_an_entry_left_after_switching_off_is_a_warning(self):
+        for mode, left in ((False, ('PostToolUse', 'UserPromptSubmit', 'Stop')), (True, ('Stop',))):
+            with self.subTest(mode=mode):
+                project = self.project(hooks={'progress_nudge': 'strict'})
+                self.link(project)
+                self.set_hooks(project, progress_nudge=mode)   # no `link` after the change
+                found = [f for f in self.progress_findings(project) if f['level'] == 'warning']
+                self.assertEqual(len(found), len(left), found)
+                for event in left:
+                    self.assertTrue(any(event in f['reason'] for f in found), found)
+
+    def test_the_cli_argument_is_not_compared(self):
+        project = self.project()
+        self.link(project)
+        data = self.settings(project)
+        for _, _, hook in our_hooks(data, 'check-closure.py'):
+            if '--progress' in hook['command']:
+                _, args = parse_command(hook['command'])
+                hook['command'] = hook['command'].replace(shlex.quote(args[args.index('--cli') + 1]), shlex.quote(json.dumps(['python3', 'inny-checkout/skillsync'])))
+        self.write_settings(project, data)
+        self.assertEqual([f for f in self.progress_findings(project) if f['level'] != 'info'], [])
+
+    def edit_commands(self, project, change):
+        data = self.settings(project)
+        for _, _, hook in our_hooks(data, 'check-closure.py'):
+            if '--progress' in hook['command']:
+                hook['command'] = change(hook['command'])
+        self.write_settings(project, data)
+
+    def test_a_cli_path_that_no_longer_exists_and_another_interpreter_are_drift(self):
+        gone = shlex.quote(json.dumps(['python3', child(self.work, 'usuniety-worktree').as_posix()]))
+
+        def other_cli(command):
+            _, args = parse_command(command)
+            return command.replace(shlex.quote(args[args.index('--cli') + 1]), gone)
+
+        for name, change in (('cli', other_cli), ('interpreter', lambda command: 'inny-' + command)):
+            with self.subTest(name):
+                project = self.project()
+                self.link(project)
+                self.edit_commands(project, change)
+                found = self.progress_findings(project)
+                self.assertEqual([f['level'] for f in found], ['warning', 'warning'], found)
+
+    def test_an_entry_left_without_the_feature_skill_is_a_warning(self):
+        project = self.project()
+        self.link(project)
+        self.manifest['skills'] = []
+        self.write_manifest(project)   # no `link` after the change
+        found = self.progress_findings(project)
+        self.assertEqual([f['level'] for f in found], ['warning', 'warning'], found)
+
+    def test_an_unreadable_machine_config_skips_only_the_comparison(self):
+        from skillsync_workflow import cli, hooksync
+        project = self.project()
+        self.link(project)
+        with mock.patch.object(cli, 'load_config', side_effect=ValueError('broken')) as load:
+            found = hooksync.doctor_findings(project, self.manifest, ['feature'], python_command='python3')
+        self.assertTrue(load.called)
+        self.assertTrue(any(path.endswith('session-context.py') for _, path, _ in found), found)   # the other findings are still there
+        self.assertFalse(any('progress' in reason for _, _, reason in found), found)
+
+    def test_claude_false_and_a_foreign_entry_give_nothing(self):
+        project = self.project(claude=False)
+        self.assertEqual(self.progress_findings(project), [])
+        project = self.project(hooks={'progress_nudge': False})
+        self.link(project)
+        data = self.settings(project)
+        data.setdefault('hooks', {}).setdefault('UserPromptSubmit', []).append({'matcher': '', 'hooks': [{'type': 'command', 'command': 'python3 tools/mine.py --progress'}]})
+        self.write_settings(project, data)
+        self.assertEqual(self.progress_findings(project), [])
 
 
 # --------------------------------------------------------------------------------------------------------------

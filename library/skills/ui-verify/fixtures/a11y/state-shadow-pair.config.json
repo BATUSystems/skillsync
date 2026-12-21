@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "pages": [
+    {
+      "id": "state-shadow-pair",
+      "url": "state-shadow-pair.html",
+      "checks": ["non-text"],
+      "assert": { "selector": "main" }
+    }
+  ]
+}

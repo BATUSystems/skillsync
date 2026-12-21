@@ -387,7 +387,7 @@ class PlanSpecAndRecordCaches(CacheCase):
     def record_reads(self):
         from skillsync_workflow import runs
         real, calls = runs._read, []
-        with mock.patch.object(runs, '_read', lambda path: (calls.append(path.name), real(path))[1]):
+        with mock.patch.object(runs, '_read', lambda path, **kw: (calls.append(path.name), real(path, **kw))[1]):   # the page passes its open handle (`doc=`)
             self.step()
         return calls
 
@@ -416,6 +416,23 @@ class PlanSpecAndRecordCaches(CacheCase):
 
     def test_a_settled_file_is_read_once(self):
         with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000):
+            now = time.time_ns() + 10_000_000_000
+            with mock.patch.object(dashboard.time, 'time_ns', lambda: now):
+                self.warm()
+                self.assertEqual(self.record_reads(), [])
+
+    def test_a_settled_record_is_read_once_when_the_name_and_the_handle_disagree_on_the_change_time(self):
+        """On Windows `st_ctime` of `lstat` by the name is the creation time and differs from the one of the open handle (a few ms seen
+        on Python 3.13). The entry is looked up with the stamp of `lstat`, so it is stored with that stamp, not with the one of the handle."""
+        real = Path.lstat
+
+        def lstat(path, *args, **kwargs):
+            info = real(path, *args, **kwargs)
+            if path.name != 'demo-run.json':
+                return info
+            fields = {name: getattr(info, name) for name in dir(info) if name.startswith('st_')}
+            return SimpleNamespace(**{**fields, 'st_ctime_ns': info.st_ctime_ns + 7_000_000})
+        with mock.patch.object(dashboard, 'DOC_SETTLE_NS', 2_000_000_000), mock.patch.object(Path, 'lstat', lstat):
             now = time.time_ns() + 10_000_000_000
             with mock.patch.object(dashboard.time, 'time_ns', lambda: now):
                 self.warm()

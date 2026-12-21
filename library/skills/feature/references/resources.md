@@ -16,7 +16,8 @@ Równoległość wymaga **niezależnych zależności, plików i zasobów**, nie 
 - W sesji z dyspozytorem pełne biegi testów i mutacje, także zlecane podumysłom, ruszają dopiero po
   `LEASE GRANT` na zajmowany zasób (zestaw, build, port, baza). Zlecenie podaje przydział albo zakaz
   takich biegów; testy punktowe (jeden moduł albo klasa testowa) na prywatnym TMPDIR idą bez dzierżawy ([wiele sesji](multi-session.md)).
-  Bieg kilku modułów (setki testów), przez `discover` albo poza `test-run` to bieg szeroki: wymaga `LEASE GRANT`,
+  Bieg kilku modułów (setki testów), przez `discover` albo poza `test-run` to bieg szeroki: wymaga `LEASE GRANT`;
+  tak samo test punktowy albo pętla odtworzenia puszczone wieloma torami naraz albo setki razy (sztuczne obciążenie),
   a zlecenie dla podumysłu wprost go zakazuje, gdy przydziału nie ma.
 - Polecenie, które odtwarza, przebudowuje albo restartuje wspólny stos (kontenery, baza, port; np. skrypt z `up --force-recreate`), też jest biegiem szerokim: podumysł dostaje wyłącznie runner testów na działającym stosie, a odtworzenie stosu zostaje przy sesji z przydziałem.
 - Nie zmieniaj plików objętych trwającą weryfikacją. Wstrzymaj zapisy na czas końcowych

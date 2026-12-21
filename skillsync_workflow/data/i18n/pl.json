@@ -1283,5 +1283,15 @@
   "ui.workdir.worktreeNamed": "worktree: {name}",
   "srv.md.image": "obraz: {alt}",
   "srv.md.checked": "zrobione",
-  "srv.md.unchecked": "do zrobienia"
+  "srv.md.unchecked": "do zrobienia",
+  "srv.serve.identityIpv6": "Tożsamość właściciela wyłączona w tym procesie: nie udało się zająć [::1] ({where}). Logowanie hasłem działa jak dotąd.",
+  "ui.session.owner": "Właściciel tego komputera",
+  "ui.session.ownerChip": "bez hasła",
+  "ui.session.ownerElsewhere": "Na tym komputerze jest sparowana przeglądarka: bez hasła zalogujesz się pod adresem {url}.",
+  "ui.session.ownerInfo": "Tożsamość właściciela: sparowane przeglądarki: {pairings}, sesje tożsamości: {sessions}, ostatnie użycie: {time}.",
+  "ui.session.ownerLoggedOut": "Tożsamość właściciela jest wylogowana w tej przeglądarce: strona nie zaloguje Cię sama.",
+  "ui.session.ownerNever": "nigdy",
+  "ui.session.ownerResume": "Zaloguj jako właściciel",
+  "ui.session.ownerResumeFailed": "Nie udało się zalogować jako właściciel. Spróbuj ponownie albo zaloguj się hasłem.",
+  "ui.session.ownerSafari": "Safari nie otwiera skillsync.localhost: w nim logujesz się hasłem."
 }

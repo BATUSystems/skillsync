@@ -16,7 +16,8 @@ Parallelism needs **independent dependencies, files and resources**, not just di
 - In a session with a dispatcher, full test runs and mutations, also those delegated to subagents, start only after
   a `LEASE GRANT` for the resource they occupy (suite, build, port, database). The assignment gives the grant or forbids
   such runs; targeted tests (one module or one test class) on a private TMPDIR need no lease ([multiple sessions](multi-session.md)).
-  A run of several modules (hundreds of tests), through `discover` or outside `test-run`, is a wide run: it needs a `LEASE GRANT`,
+  A run of several modules (hundreds of tests), through `discover` or outside `test-run`, is a wide run: it needs a `LEASE GRANT`;
+  so does a focused test or a reproduction loop run in many parallel lanes or hundreds of times (artificial load),
   and the assignment for a subagent forbids it outright when there is no grant.
 - A command that recreates, rebuilds or restarts a shared stack (containers, database, port; e.g. a script with `up --force-recreate`) is also a wide run: the subagent gets only the test runner on the running stack, and recreating the stack stays with the session that holds the grant.
 - Do not change files covered by a verification in progress. Pause writes during the final

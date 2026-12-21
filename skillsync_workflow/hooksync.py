@@ -11,7 +11,7 @@
  * `SPECS`, `resolve`, `build_entry`, `spec_same`: nowe hooki (kontekst sesji, straznik plikow generowanych, raport podagentow) i granica
    commitow podagentow (`subagent_commit` to argument straznika polecen); porownanie wpisu pomija argv CLI, chyba ze wskazuje nieistniejaca sciezke;
  * `sync_hooks`, `remove_ours`: instalacja i usuniecie (`claude: false`) wpisow i skryptow; pliki sledzone przez git zostaja;
- * `doctor_findings`: stan hookow wzgledem tego, co zapisalby `link` (info/warning, nigdy `error`, bez ech wartosci z manifestu)."""
+ * `doctor_findings`: stan hookow wzgledem tego, co zapisalby `link` (info/warning, nigdy `error`, bez ech wartosci z manifestu), w tym wpisy `--progress` skryptu check-closure."""
 import datetime
 import json
 import os
@@ -690,7 +690,8 @@ def remove_ours(project_dir, dry_run=False, config=None) -> None:
     project_dir = Path(project_dir)
     settings_path = project_dir / SETTINGS
     attribution = {"attribution": dict(guardhook.ATTRIBUTION_SETTING)}
-    targets = [("Stop", cli.is_closure_hook, None), ("PostToolUse", cli.is_closure_hook, None), ("PreToolUse", guardhook.is_guard_hook, attribution)] + [(spec.event, is_ours(spec), None) for spec in SPECS]
+    targets = [("Stop", cli.is_closure_hook, None), ("PostToolUse", cli.is_closure_hook, None), ("PostToolUse", cli.is_progress_hook, None),
+               ("UserPromptSubmit", cli.is_progress_hook, None), ("Stop", cli.is_progress_hook, None), ("PreToolUse", guardhook.is_guard_hook, attribution)] + [(spec.event, is_ours(spec), None) for spec in SPECS]
     if settings_path.exists():
         for event, ours, drop in targets:
             if not merge_entry(settings_path, event, None, ours, False, dry_run, backup="earliest", drop=drop):
@@ -986,6 +987,33 @@ def _python_command(python_command):
         return "python3"
 
 
+def progress_findings(data, manifest, config, python_command):
+    """Warnings about the progress reminder entries (`check-closure.py --progress`: PostToolUse `git commit`, UserPromptSubmit and, in `strict`, Stop):
+    a missing entry, a drift from what `link` writes (the generator's own function; the argv of the CLI is not compared) and an entry left after
+    the manifest switched it off. The generator is imported on use (hooksync stays below `cli`)."""
+    from . import cli
+    entries = cli.build_progress_hook_entries({**config, "python_command": python_command})
+    wanted = cli.progress_wanted(manifest, config)
+    wanted_events = {"PostToolUse", "UserPromptSubmit"} | ({"Stop"} if cli.progress_strict(manifest, config) else set())
+    found = []
+    for event in ("PostToolUse", "UserPromptSubmit", "Stop"):
+        installed = _our_hooks(data, event, cli.is_progress_hook)
+        if not (wanted and event in wanted_events):
+            if installed:
+                found.append(("warning", f"{HOOKS_DIR}/check-closure.py", f"The {event} progress entry (check-closure.py --progress) is off in the manifest (hooks.progress_nudge or no feature skill) but still installed; run `skillsync link`"))
+            continue
+        if not installed:
+            found.append(("warning", f"{HOOKS_DIR}/check-closure.py", f"The {event} progress entry (check-closure.py --progress) is on (hooks.progress_nudge) but not installed in {SETTINGS}; run `skillsync link`"))
+            continue
+        entry = entries[event]
+        groups = data["hooks"][event]
+        same = closure_same(entry, cli.is_progress_hook)(groups) and all(
+            group.get("matcher") == entry["matcher"] for group in groups if any(cli.is_progress_hook(hook) for hook in group.get("hooks", [])))
+        if not same or len(installed) != 1:
+            found.append(("warning", f"{HOOKS_DIR}/check-closure.py", f"The {event} progress entry (check-closure.py --progress) differs from what `skillsync link` writes (matcher, filter, timeout, interpreter or a path that no longer exists); run `skillsync link`"))
+    return found
+
+
 def doctor_findings(root, manifest, skills, layerset=None, python_command=None):
     """`[(level, path, reason)]` of the new hooks: info with the mode of an installed hook, warning for an outdated copy of a script, a missing script,
     a drift of the fixed part of the entry (matcher, modes, timeout, the interpreter; the argv of the CLI only when it names a path that no longer exists), an unusable manifest value and an installed hook that is off;
@@ -1031,6 +1059,13 @@ def doctor_findings(root, manifest, skills, layerset=None, python_command=None):
             continue
         shown = "on" if spec.key == "session_context" else f"mode {value}"
         found.append(("info", rel, f"Hook {spec.event} active ({spec.key}): {shown}"))
+    from . import cli
+    try:
+        config = cli.load_config(optional=True)
+    except Exception:   # no readable machine config: what `link` would write is not known, and other findings report the config
+        config = None
+    if config is not None:
+        found.extend(progress_findings(data, manifest, config, python_command))
     command = guardhook.installed(root / SETTINGS)
     if isinstance(command, str):
         parts = split_command(command)

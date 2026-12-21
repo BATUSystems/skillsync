@@ -3,11 +3,11 @@
 import sys
 
 # Generator version (SemVer, K12): `core_min` of layers is compared with it.
-__version__ = "2.9.1"
+__version__ = "2.10.0"
 
 
 # Modules that lay next to this file and moved to a subpackage: old name -> subpackage. The old names of `testing` (moved in 2.6.0) work in all
-# of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x and 2.9.x (removal in 2.10.0 at
+# of 2.6.x and 2.7.x (removal in 2.8.0 at the earliest), those of `security` (moved in 2.8.0) in all of 2.8.x, 2.9.x and 2.10.x (removal in 2.11.0 at
 # the earliest); each gives the SAME module object as the new name. A name in `_MOVED_PACKAGES` is a prefix: it covers every module below it,
 # also one added later. `tests/test_skillsync_testing_aliases.py` pins the table and keeps the code of the repository off the old names.
 _MOVED_TO = {"test_run": "testing", "test_gate": "testing", "test_events": "testing", "test_reports": "testing", "test_adapters": "testing",
@@ -81,7 +81,7 @@ COMMAND_MODULES = (
     ("retro_scan", ("retro-scan",)),
     ("dispatch_state", ("dispatch",)),
     ("prototype", ("prototype",)),
-    ("security.leakguard", ("leakcheck", "leakguard")),
+    ("leakguard_cli", ("leakcheck", "leakguard")),
     ("layers", ("layers",)),
     ("language_cli", ("language",)),
     ("setup_wizard", ("setup",)),

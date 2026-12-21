@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>a11y state shadow: the equivalent in another li, and a colour that is almost the same</title>
+<style>
+html,body{margin:0;background:#fff;color:#000;font:14px/20px sans-serif}
+body{padding:0 20px}
+/* #595959 on white is 7:1. Links and tabs have no border, a white fill and a 3 px ring. */
+.nav{list-style:none;margin:26px 0;padding:0}
+.nav li{margin:14px 0}
+.nav a,.tab{appearance:none;display:block;width:120px;height:28px;margin:0;padding:0;border:0;border-radius:0;background:#fff;color:#000;font:inherit;line-height:28px;text-decoration:none}
+.tab{margin:14px 0}
+[role=tablist]{margin:26px 0}
+/* nav: the current link and its equivalent are in different li of one list */
+#nav-shared-on{box-shadow:0 0 0 3px #595959}
+#nav-shared-off{box-shadow:0 0 0 3px #595959}
+#nav-distinct-on{box-shadow:0 0 0 3px #595959}
+/* near: the shadow colour of the equivalent differs by 1 per channel; far: by 3 */
+#near-on{box-shadow:0 0 0 3px #595959}
+#near-off{box-shadow:0 0 0 3px #5a595a}
+#far-on{box-shadow:0 0 0 3px #595959}
+#far-off{box-shadow:0 0 0 3px #5c5959}
+</style></head><body>
+<main>
+<ul class="nav" aria-label="nav-shared">
+<li><a id="nav-shared-on" href="#a" aria-current="page">nav-shared on</a></li>
+<li><a id="nav-shared-off" href="#b">nav-shared off</a></li></ul>
+<ul class="nav" aria-label="nav-distinct">
+<li><a id="nav-distinct-on" href="#c" aria-current="page">nav-distinct on</a></li>
+<li><a id="nav-distinct-off" href="#d">nav-distinct off</a></li></ul>
+<div role="tablist" aria-label="near">
+<button class="tab" id="near-on" type="button" role="tab" aria-selected="true">near on</button>
+<button class="tab" id="near-off" type="button" role="tab" aria-selected="false">near off</button></div>
+<div role="tablist" aria-label="far">
+<button class="tab" id="far-on" type="button" role="tab" aria-selected="true">far on</button>
+<button class="tab" id="far-off" type="button" role="tab" aria-selected="false">far off</button></div>
+</main>
+</body></html>

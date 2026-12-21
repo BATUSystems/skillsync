@@ -35,7 +35,7 @@ for _entry in (str(ROOT), str(HERE)):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from layers_helpers import GIT_IDENTITY_VARS, guard_real_state, isolated_paths  # noqa: E402
+from layers_helpers import GIT_IDENTITY_VARS, REAL_HOME, guard_real_state, isolated_paths  # noqa: E402
 from serve_start import ATTEMPTS, kill_tree, lost_bind, own_state, release, require_isolated_state, state_files, state_snapshot  # noqa: E402
 from tmp_paths import descend  # noqa: E402
 from plan_gate_fixture import fit  # noqa: E402
@@ -75,6 +75,37 @@ dashboard_ports.DEFAULT_READ_PORT = int(sys.argv.pop(1))
 from skillsync_workflow.cli import run
 run()
 '''
+
+# The owner identity of the real machine (`identity.default_directory()` beside the real machine config): a test never reads or writes it.
+REAL_IDENTITY_DIR = REAL_HOME / ".config" / "skillsync" / "identity"
+
+
+def real_identity_snapshot(directory: Path = REAL_IDENTITY_DIR) -> tuple | None:
+    """What a test could change in the real identity directory, and nothing a running dashboard of the developer changes on its own
+    (`lastUsed`, the lock, its sessions): whether the directory and the pairings file exist and a SHA-256 over the sorted
+    `(id, digest)` pairs of the pairings. None when the directory is absent. Only the fingerprint is kept, never a digest."""
+    if not os.path.lexists(directory):
+        return None
+    path = directory / "pairings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        pairs = sorted((item["id"], item["digest"]) for item in data["pairings"])
+    except FileNotFoundError:
+        return ("dir", None)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return ("dir", "unreadable:" + type(error).__name__)
+    return ("dir", hashlib.sha256(json.dumps(pairs).encode("utf-8")).hexdigest())
+
+
+def guard_real_identity(case: unittest.TestCase, env: dict) -> None:
+    """The identity store of a test lies under its isolated machine (its `SKILLSYNC_CONFIG`), the real config may not be read
+    (`SKILLSYNC_FORBID_REAL_CONFIG` for every process of the test), and the real identity directory is unchanged at the end."""
+    config = Path(env["SKILLSYNC_CONFIG"]).resolve()
+    real_config_dir = (REAL_HOME / ".config" / "skillsync").resolve()
+    case.assertNotIn(real_config_dir, config.parents, "the machine config of a test must not lie in the real config directory")
+    env["SKILLSYNC_FORBID_REAL_CONFIG"] = "1"
+    before = real_identity_snapshot()
+    case.addCleanup(lambda: case.assertEqual(real_identity_snapshot(), before, "a test changed the real identity directory"))
 
 
 def write(path: Path, text: str) -> Path:
@@ -415,6 +446,7 @@ class UnifiedCase(unittest.TestCase):
         self.env = {key: value for key, value in os.environ.items() if key not in GIT_IDENTITY_VARS}
         self.env.update(isolated_paths(machine))
         self.env.update({"PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"})
+        guard_real_identity(self, self.env)
         self.project = self.tmp / "proj"
         self.build_project(self.project, "direct")
         self.servers = 0
