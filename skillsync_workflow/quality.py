@@ -1836,8 +1836,8 @@ def readiness(root, manifest, library, files, plan=None, risk=None):
         status_warning = unknown_status_warning(text)
         if status_warning:
             gate_warnings.append(status_warning)
-        from . import dashboard as dashboard_module   # lazy, like prototype above
-        step_gaps = dashboard_module.plan_step_gaps(text)
+        from . import plan_text   # lazy, like prototype above
+        step_gaps = plan_text.plan_step_gaps(text)
         if step_gaps:
             shown = '; '.join(item['fragment'] for item in step_gaps[:3]) + (f'; and {len(step_gaps) - 3} more' if len(step_gaps) > 3 else '')
             gate_warnings.append(f'{len(step_gaps)} step line(s) have no recognised step id: {shown}; {" / ".join(list(dict.fromkeys(item["hint"] for item in step_gaps))[:2])}')

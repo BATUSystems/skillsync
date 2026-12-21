@@ -444,7 +444,8 @@ class StatusKeywordsAndTexts(ProjectCase):
 
 
 class CatalogUse(unittest.TestCase):
-    SOURCES = ('dashboard.py', 'dashboard_attach.py', 'dashboard_detach.py', 'dashboard_http.py', 'dashboard_ports.py', 'dashboard_token.py', 'language_cli.py', 'status.py')   # kontrakt U-3a: dashboard_ports czyta katalog
+    SOURCES = ('dashboard.py', 'dashboard_attach.py', 'dashboard_detach.py', 'dashboard_http.py', 'dashboard_ports.py', 'dashboard_token.py', 'language_cli.py', 'status.py',
+               'plan_text.py', 'waiting.py')   # kontrakt U-3a: dashboard_ports czyta katalog; plan_text i waiting: kod przeniesiony z dashboard w M3
 
     @staticmethod
     def used():

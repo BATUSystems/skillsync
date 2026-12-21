@@ -9,7 +9,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from skillsync_workflow import dashboard  # noqa: E402
+from skillsync_workflow import dashboard, doctext, plan_docs  # noqa: E402
 
 PLAN = 'docs/plans/2026-11-15-demo.md'
 
@@ -25,9 +25,10 @@ class PlanCache(unittest.TestCase):
         dashboard._PLAN_CACHE.clear()
         self.addCleanup(dashboard._PLAN_CACHE.clear)
         # the plans of a test are written just now: without this nothing would be kept (`test_skillsync_dashboard_cache` has the window)
-        settled = mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0)
-        settled.start()
-        self.addCleanup(settled.stop)
+        for module in (dashboard, plan_docs):   # M3: `plan_docs` reads its own name
+            settled = mock.patch.object(module, 'DOC_SETTLE_NS', 0)
+            settled.start()
+            self.addCleanup(settled.stop)
         self.root = Path(tempfile.mkdtemp(prefix='plan-cache-'))
         self.addCleanup(shutil.rmtree, self.root, True)
         (self.root / 'docs/plans').mkdir(parents=True)
@@ -46,7 +47,7 @@ class PlanCache(unittest.TestCase):
             calls.append(Path(path).name)
             return real(path, *args, **kwargs)
 
-        with mock.patch.object(dashboard, 'read_masked', counting):
+        with mock.patch.object(dashboard, 'read_masked', counting), mock.patch.object(doctext, 'read_masked', counting), mock.patch.object(plan_docs, 'read_masked', counting):
             dashboard.list_plans(self.root)
         return len(calls)
 
@@ -91,7 +92,7 @@ class PlanCache(unittest.TestCase):
         self.assertEqual(len(dashboard.list_plans(self.root)), 1)
         self.path.unlink()
         self.assertEqual(dashboard.list_plans(self.root), [])
-        with mock.patch.object(dashboard, 'PLAN_CACHE_MAX', 3):
+        with mock.patch.object(dashboard, 'PLAN_CACHE_MAX', 3), mock.patch.object(plan_docs, 'PLAN_CACHE_MAX', 3):
             for index in range(8):
                 (self.root / f'docs/plans/p{index}.md').write_text(plan_text(title=f'p{index}'), encoding='utf-8')
             self.assertEqual(len(dashboard.list_plans(self.root)), 8)

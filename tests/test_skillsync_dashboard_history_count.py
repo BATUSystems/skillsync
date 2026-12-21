@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from skillsync_workflow import dashboard as engine  # noqa: E402
 from skillsync_workflow import dashboard_history as history  # noqa: E402
+from skillsync_workflow import plan_docs  # noqa: E402
 from tests.test_skillsync_dashboard_history import DONE, HistoryCase, ROUTE, status_of  # noqa: E402
 
 
@@ -48,22 +49,22 @@ class HistoryCountCase(HistoryCase):
 
     def test_reading_the_tabs_opens_no_plan_file(self) -> None:
         self.reg.refresh_waiting()
-        with mock.patch.object(engine, "list_plans", side_effect=AssertionError("list_plans in a read")), \
-                mock.patch.object(engine, "_plan_content", side_effect=AssertionError("plan opened in a read")):
+        with mock.patch.object(engine, "list_plans", side_effect=AssertionError("list_plans in a read")), mock.patch.object(plan_docs, "list_plans", side_effect=AssertionError("list_plans in a read")), \
+                mock.patch.object(engine, "_plan_content", side_effect=AssertionError("plan opened in a read")), mock.patch.object(plan_docs, "_plan_content", side_effect=AssertionError("plan opened in a read")):
             self.counts()
             self.get_json("/api/tabs")
 
     def test_a_refresh_lists_the_plans_of_a_tab_once(self) -> None:
         real = engine.list_plans
         calls = []
-        with mock.patch.object(engine, "list_plans", lambda root, resolve=None: (calls.append(str(root)), real(root, resolve))[1]):   # CORE-2800-PLAN-READ: `light_waiting` hands its one-call resolver on
+        with mock.patch.object(engine, "list_plans", lambda root, resolve=None: (calls.append(str(root)), real(root, resolve))[1]), mock.patch.object(plan_docs, "list_plans", lambda root, resolve=None: (calls.append(str(root)), real(root, resolve))[1]):   # CORE-2800-PLAN-READ: `light_waiting` hands its one-call resolver on
             self.reg.refresh_waiting()
         self.assertEqual(len(calls), len(self.reg.ids()), calls)   # the counter costs no second listing
 
     def test_a_refresh_opens_each_plan_once_for_the_waiting_flag_and_the_count_together(self) -> None:
         real = engine._plan_content
         opened = []
-        with mock.patch.object(engine, "_plan_content", lambda path, *mark: (opened.append(str(path)), real(path, *mark))[1]):
+        with mock.patch.object(engine, "_plan_content", lambda path, *mark: (opened.append(str(path)), real(path, *mark))[1]), mock.patch.object(plan_docs, "_plan_content", lambda path, *mark: (opened.append(str(path)), real(path, *mark))[1]):
             self.reg.refresh_waiting()
         plans = sum(len(list((root / "docs" / "plans").glob("*.md"))) for root in (self.root_a, self.root_b))
         self.assertEqual(len(opened), plans, opened)   # one open per plan file, as before the counter

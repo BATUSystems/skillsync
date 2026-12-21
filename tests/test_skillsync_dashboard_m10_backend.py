@@ -29,6 +29,7 @@ from skillsync_workflow import dashboard_http as srv  # noqa: E402
 from skillsync_workflow import dashboard_token as token  # noqa: E402
 from skillsync_workflow import dashboard_worktrees as dw  # noqa: E402
 from skillsync_workflow import locks  # noqa: E402
+from skillsync_workflow import plan_docs  # noqa: E402
 from layers_helpers import home_env  # noqa: E402
 from tmp_paths import child  # noqa: E402
 
@@ -137,7 +138,7 @@ class CostOfTheWaitingRefresh(Tmp):
 
     def test_the_cache_drops_the_oldest_quarter_not_everything(self) -> None:
         cache: dict = {}
-        with mock.patch.object(engine, "PLAN_CACHE_MAX", 8):
+        with mock.patch.object(engine, "PLAN_CACHE_MAX", 8), mock.patch.object(plan_docs, "PLAN_CACHE_MAX", 8):
             for number in range(8):
                 engine._cache_put(cache, f"k{number}", number)
             engine._cache_put(cache, "k8", 8)

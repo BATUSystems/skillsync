@@ -117,6 +117,7 @@ packages:
       - stopsignal
       - supersedes
       - tracker_http
+      - waiting           # what a session waits for and the expert questions; moved from `dashboard` in M3
     knowledge:
       sample: quality
       max_bytes: 196608

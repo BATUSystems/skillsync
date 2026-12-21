@@ -156,7 +156,7 @@ def _page_difference(steps, page, heading_line):
 def _read_by_the_known_limit(lines, sections, exact_start, page):
     """The limit of F4: an earlier heading that the page takes for the Progress section (it starts with `progress`) holds the steps the page
     shows. The rule of F4 names no such heading, so it is not reported."""
-    from .dashboard import STEP_RE
+    from .plan_text import STEP_RE
     for start, body in sections:
         if start >= exact_start:
             return False
@@ -168,7 +168,7 @@ def _read_by_the_known_limit(lines, sections, exact_start, page):
 
 
 def _progress_rule(text, lines, sections):
-    from .dashboard import STEP_RE, parse_progress
+    from .plan_text import STEP_RE, parse_progress
     from .status import _ITEM_BOX
     exact = [section for section in sections if lines[section[0]].rstrip() == PROGRESS_HEADING]
     if not exact:

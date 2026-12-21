@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-from skillsync_workflow import dashboard, doc_open  # noqa: E402
+from skillsync_workflow import dashboard, doc_open, doctext, plan_docs  # noqa: E402
 import test_skillsync_dashboard_server as kit  # noqa: E402
 import tmp_paths  # noqa: E402
 from test_skillsync_dashboard_safe_read import CANARY, LINKS, Case as Base  # noqa: E402
@@ -20,9 +20,10 @@ from test_skillsync_dashboard_safe_read import CANARY, LINKS, Case as Base  # no
 class Warm(Base):
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.object(dashboard, 'DOC_SETTLE_NS', 0)   # every file is settled: the answers are kept
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for module in (dashboard, plan_docs):   # M3: `plan_docs` reads its own name
+            patcher = mock.patch.object(module, 'DOC_SETTLE_NS', 0)   # every file is settled: the answers are kept
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def opens(self):
         """Context manager: the paths that `doc_open.open_doc` was asked for."""
@@ -47,7 +48,7 @@ class Warm(Base):
 class AHitOpensNothing(Warm):
     def test_a_second_call_opens_no_file_and_reads_no_text(self):
         first = self.warm()
-        with self.opens(), mock.patch.object(dashboard, 'read_masked', side_effect=AssertionError('a hit reads nothing')):
+        with self.opens(), mock.patch.object(dashboard, 'read_masked', side_effect=AssertionError('a hit reads nothing')), mock.patch.object(doctext, 'read_masked', side_effect=AssertionError('a hit reads nothing')), mock.patch.object(plan_docs, 'read_masked', side_effect=AssertionError('a hit reads nothing')):
             second = self.listing()
         self.assertEqual(self.seen, [], 'a hit opens nothing')
         self.assertEqual(second, first)
@@ -62,7 +63,7 @@ class AHitOpensNothing(Warm):
                 calls.append(1)
                 key = (*key[:2], key[2] + 1, *key[3:])
             return gone, key
-        with mock.patch.object(dashboard, '_lstat_key', changing):
+        with mock.patch.object(dashboard, '_lstat_key', changing), mock.patch.object(plan_docs, '_lstat_key', changing):
             self.listing()
         self.assertTrue(calls, 'control: the first lstat was changed')
         self.assertIsNone(dashboard._PLAN_CACHE[str(self.plan)][2], 'control: kept without a key')
@@ -167,7 +168,7 @@ class WhatTheKeyMustNotTrust(Warm):
         def key_without_inode(path):   # only the key of the pre-filter sees an inode of 0 (the rest of the module needs the real `lstat`)
             with mock.patch.object(dashboard.os, 'lstat', without_inode):
                 return real_key(path)
-        with mock.patch.object(dashboard, '_lstat_key', key_without_inode):
+        with mock.patch.object(dashboard, '_lstat_key', key_without_inode), mock.patch.object(plan_docs, '_lstat_key', key_without_inode):
             self.warm()   # the answers are kept, but never with a key that has no inode
             with self.opens():
                 self.listing()
