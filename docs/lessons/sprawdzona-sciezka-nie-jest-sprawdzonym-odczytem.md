@@ -2,8 +2,8 @@
 title: "Sprawdzona ścieżka nie jest sprawdzonym odczytem: „sprawdź ścieżką, potem otwórz po ścieżce” to okno wyścigu, odczyt idzie z uchwytu otwartego bez podążania za linkiem"
 tags: [skillsync, dashboard, security, filesystem, race, symlink]
 paths: ['skillsync_workflow/doc_open.py', 'skillsync_workflow/dashboard.py', 'skillsync_workflow/dashboard_http.py', 'skillsync_workflow/dashboard_history.py', 'skillsync_workflow/testing/test_gate.py', 'tests/test_skillsync_doc_open.py', 'tests/test_skillsync_dashboard_safe_read.py', 'tests/test_skillsync_dashboard_safe_read_docs.py', 'tests/test_skillsync_dashboard_safe_read_http.py']
-source: "spec przebiegu CORE-2800-PLAN-READ, sekcja Pomiar (e65858f6): wyścig 2056 wywołań build_status, 135 wyjątków przy usuwaniu planu, 240 z 1785 raportów z treścią spoza drzewa przy podmianie planu na link, HTTP 500 dla GET /api/status; plan tego przebiegu, kroki F1-F3 (commity 0bb1c549, c134f830, 47c639cf); skillsync_workflow/doc_open.py (open_doc, Doc)"
-verified: 2026-12-06
+source: "spec przebiegu CORE-2800-PLAN-READ, sekcja Pomiar (e65858f6): wyścig 2056 wywołań build_status, 135 wyjątków przy usuwaniu planu, 240 z 1785 raportów z treścią spoza drzewa przy podmianie planu na link, HTTP 500 dla GET /api/status; plan tego przebiegu, kroki F1-F3 (commity 0bb1c549, c134f830, 47c639cf); skillsync_workflow/doc_open.py (open_doc, Doc); wyjątek dla `_record_file`: porażki testów pamięci w CI Windows 2.10.0, testy regresji w tests/test_skillsync_dashboard_cache.py i tests/test_skillsync_plan_read_b.py (CHANGELOG 2.10.0, Fixed)"
+verified: 2026-12-21
 ---
 **Objaw:** strona Kokpitu dostaje HTTP 500 (`FileNotFoundError`), gdy plan zostanie usunięty między sprawdzeniem ścieżki a odczytem. Gdy plan zostanie podmieniony na dowiązanie do pliku spoza projektu, treść tego pliku wraca w `plan`, `docs`, `progress` albo `acts` odpowiedzi `/api/status`, także dla czytelnika bez logowania. Zmierzone w specu: przy podmianie 240 z 1785 raportów miało treść spoza drzewa.
 
@@ -15,6 +15,9 @@ verified: 2026-12-06
 - Nie dodawaj drugiego `resolve` ani `stat` po ścieżce „dla pewności” po otwarciu: sprawdzają nazwę, nie obiekt, który właśnie czytasz.
 - Brak dokumentu (`OSError` z czytnika) zamieniaj na „brak” (pominięcie w liście, `None` w `build_status`, 404 w `/api/doc`). Nie zamieniaj go na drugi odczyt po ścieżce i nie pozwalaj mu wyjść jako 500.
 - Pamięć podręczna działa na `stat` otwartego pliku (`st_dev`, `st_ino`, `st_mtime_ns`, `st_ctime_ns`, rozmiar), nie na `stat` ścieżki wykonanym osobno.
+  Wyjątek: gdy wpis jest wyszukiwany stemplem z `lstat` ścieżki (`_record_file`), zapisuj go tym samym stemplem z `lstat`, i tylko wtedy, gdy
+  dev, i-węzeł, rozmiar i mtime zgadzają się z uchwytem. Na Windows `st_ctime` z nazwy różni się od tego z uchwytu o kilka ms: stempel
+  z innego źródła niż wyszukiwanie daje chybienie przy każdym odczycie (porażki testów pamięci w CI Windows, 2.10.0).
 - Na Windows nie ma `dir_fd`, więc ochrona jest zawężona, nie zamknięta (`doc_open`: `lstat`, `fstat`, `realpath`, `samestat`, do 3 prób). Nie opisuj tego jako pełnej ochrony.
 
 **Jak wykryć:**

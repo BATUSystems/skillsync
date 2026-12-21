@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -230,7 +231,9 @@ class Readers(Case):
         target.write_text(json.dumps({'schema_version': 1, 'checkpoints': []}), encoding='utf-8')
         self.assertEqual(engine._record_file(target), {})
 
-    def test_b6_record_file_keeps_the_stamp_of_the_file_it_read(self):
+    def test_b6_record_file_keeps_no_stamp_of_a_file_replaced_between_the_lstat_and_the_open(self):
+        """The entry is looked up with the stamp of `lstat`; when the file read is not the one `lstat` saw, the entry has no stamp (never a hit)
+        and the next call reads again and keeps the stamp of `lstat` of the file it read."""
         path = f'.skillsync/runs/{self.run_id}.json'
         target = self.put(path, json.dumps({'schema_version': 1, 'checkpoints': []}))
         other = self.out('other.json', self.record(step='S2b', recorded_at='2030-01-01T00:00:00+00:00'))
@@ -241,10 +244,13 @@ class Readers(Case):
                 found = engine._record_file(target)
             self.assertTrue(window.fired)
             self.assertIn('S2b', {str(k) for k in found})
-            kept = engine._RECORD_CACHE[str(target)][0]
-            now_on_disk = engine._doc_stamp(os.stat(target))
-            same = lambda stamp: (stamp[0], stamp[1], stamp[2], stamp[4])   # st_ctime of a handle and of a path differ on Windows
-            self.assertEqual(same(kept), same(now_on_disk), 'the cache is keyed by the stamp of the file that was read')
+            self.assertIsNone(engine._RECORD_CACHE[str(target)][0], 'no stamp: the lstat saw another file than the one that was read')
+            real, reads = runs_mod._read, []
+            with mock.patch.object(runs_mod, '_read', lambda p, **kw: (reads.append(p.name), real(p, **kw))[1]):
+                self.assertIn('S2b', {str(k) for k in engine._record_file(target)})
+                self.assertEqual(engine._RECORD_CACHE[str(target)][0], engine._doc_stamp(target.lstat()), 'the stamp of lstat of the file read')
+                self.assertIn('S2b', {str(k) for k in engine._record_file(target)})
+            self.assertEqual(reads, [target.name], 'read again once, then answered from the cache')
         finally:
             engine.DOC_SETTLE_NS = saved
             engine._RECORD_CACHE.clear()

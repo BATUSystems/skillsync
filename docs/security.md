@@ -394,7 +394,7 @@ nie wpuszcza treści spoza drzewa:
 | `prototype_title`, `find_prototype`, `_read_questions` | `prototype.json`, `questions.json` | korzeń projektu (albo katalog prototypu) |
 | `run_approvals`, `dashboard_agents._tail` | `approvals.jsonl`, `agents.jsonl` | korzeń projektu, katalog biegu |
 | `test_events.read_attempt`, `read_events` | `tests/<n>.jsonl` | katalog prób; link do pliku spoza drzewa nie jest dowodem bramki `[T]` |
-| `runs._read`, `_record_file`, `build_metrics` | `<run>.json`, `checkpoints.md` | katalog magazynu biegów; stempel pamięci z tego samego uchwytu |
+| `runs._read`, `_record_file`, `build_metrics` | `<run>.json`, `checkpoints.md` | katalog magazynu biegów; pamięć rekordów: stempel z `lstat` ścieżki, zapisany tylko, gdy dev, i-węzeł, rozmiar i mtime zgadzają się z uchwytem |
 | `read_git`, `_origin_url`, `_has_ref`, `git_locations` | `.git/HEAD`, `config`, `refs/…`, `packed-refs`, `commondir` | katalog git; samo przekierowanie `gitdir:` pozostaje konfiguracją (worktree działa) |
 | `feedback.read_json_file` | szkice i podgląd | katalog magazynu |
 | `plans[].activity`, `choose_run_act` | czas modyfikacji `checkpoints.md`, `approvals.jsonl` | `doc_stat` bez otwarcia pliku; link jest pomijany |

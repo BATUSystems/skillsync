@@ -1195,7 +1195,8 @@ def _record_file(path):
     """`{step: (time, status)}`: the newest record of every step of one record file, read once per (path, `_doc_stamp`; a file written a
     moment ago at every call) and closed at once (on Windows an open file would block the `os.replace` of `checkpoint`). A symlink,
     anything but a regular file, a file over the limit, a damaged file and a benchmark file give {}; a record without a usable
-    `recorded_at` is left out."""
+    `recorded_at` is left out. The entry is looked up and stored with the stamp of `lstat` by the path, kept only when dev, inode, size and
+    mtime of that `lstat` agree with the open handle: on Windows `st_ctime` by the name differs from the one of the handle."""
     now = time.time_ns()
     try:
         info = path.lstat()
@@ -1214,7 +1215,8 @@ def _record_file(path):
         doc = doc_open.open_doc(path.parent, path)
     except OSError:
         return {}   # a link put in the place of the file, or the file is gone: nothing from it, nothing cached
-    stamp = _doc_stamp(doc.info)   # the stamp of the file that is read, not of the one the `lstat` above saw
+    # the stamp of `lstat`, the one the next call looks up with, when it saw the file that is read; else no stamp and the next call reads again
+    same = info.st_ino != 0 and _lstat_matches((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns), doc.info)   # an inode of 0 is not trusted (`_lstat_key`)
     try:
         data = _runs._read(path, doc=doc)
         for record in [] if 'benchmark' in data else data['checkpoints']:
@@ -1228,7 +1230,7 @@ def _record_file(path):
         return {}   # not cached: a file that cannot be read now is read again at the next call
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, AttributeError):
         found = {}
-    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, doc.info), found))
+    _cache_put(_RECORD_CACHE, key, (_kept_stamp(stamp, now, doc.info) if same else None, found))
     return found
 
 

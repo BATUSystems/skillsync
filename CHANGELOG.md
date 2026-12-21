@@ -134,6 +134,11 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   title of a prototype and the branch and origin of the project) and no longer decides a step of the `[T]` gate. A link to a run file is skipped like a missing file;
   a file that disappears during a read is a missing file, in `dashboard metrics` a `MetricsBlocked`, and in `checkpoint` under the lock a clear error instead
   of a silent reset. The modification times for `activity` and the choice of the run ignore a link. `.git` as a file with `gitdir:` (worktrees) works as before.
+- **Kokpit on Windows: a run record that has not changed is read once, not at every refresh.** The cache of the run records was looked
+  up with the stamp of `lstat` by the path but stored with the stamp of the open handle; on Windows `st_ctime` by the name differs from the one
+  of the handle by a few milliseconds, so the lookup missed and the file was read again. The entry is now stored with the stamp of `lstat`,
+  and only when dev, inode, size and modification time of that `lstat` agree with the open handle; a file replaced between the two is kept
+  without a stamp and read again at the next call. Before, three cache tests failed on Windows in about 1 run in 3.
 
 ## [2.9.1] - 2026-12-16
 
