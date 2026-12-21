@@ -477,7 +477,7 @@ Port z `free_port()` był wolny tylko w chwili próby. Serwer w wątku binduje p
 
 | Zmienna | Skutek |
 |---|---|
-| `SKILLSYNC_TEST_LIBRARY` | katalog warstwy `core` z szablonami i skillami (`library/` w repo); część testów pomija się bez niej |
+| `SKILLSYNC_TEST_LIBRARY` | katalog warstwy `core` z szablonami i skillami (`library/` w repo albo w testowanej kopii, nigdy zainstalowana warstwa: Python zapisze tam `__pycache__`); część testów pomija się bez niej |
 | `SKILLSYNC_TEST_NODE` | ścieżka do Node ≥ 18 (testy silnika prototypów) |
 | `SKILLSYNC_E2E_CHROME` | binarka Chrome/Chromium dla testów E2E; bez niej przypadki z przeglądarką się pomijają |
 | `SKILLSYNC_TEST_DASHBOARD_PORTS` | zakres portów testów dashboardu, `<od>-<do>` w granicach 5100-5199 (domyślnie 5101-5199 poza 5140): osobny wycinek na bieg pozwala puścić kilka biegów testów naraz na jednym hoście (inaczej `free_port` zgłasza „brak wolnego portu”) |

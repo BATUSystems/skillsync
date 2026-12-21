@@ -1,5 +1,13 @@
 version: 1
 lessons:
+  - path: biblioteka-testow-z-kopii-nie-z-zainstalowanej-warstwy.md
+    title: "SKILLSYNC_TEST_LIBRARY wskazuje kopię biblioteki, nigdy zainstalowaną warstwę: Python zapisuje tam __pycache__ i strażnik stanu w cudzym biegu pada"
+    tags: [skillsync, tests, isolation, hooks, pycache, guard, process]
+    paths: ['tests/layers_helpers.py', 'docs/development.md', 'tests/test_skillsync_closure.py', 'tests/test_skillsync_plan_fresh.py']
+  - path: changelog-wpisy-starej-galezi-w-wydanej-sekcji.md
+    title: "Przeniesienie starszej gałęzi: wpisy [Unreleased] wchodzą bez konfliktu do wydanej sekcji changeloga; porównaj wydane sekcje z bazą"
+    tags: [skillsync, changelog, git, merge, cherry-pick, release]
+    paths: ['CHANGELOG.md', 'library/CHANGELOG.md', 'docs/upgrading.md', 'tests/test_skillsync_changelog_breaking.py']
   - path: odciety-localstorage-strony-w-chrome-pod-obciazeniem.md
     title: "Chrome pod obciążeniem daje czasem pojedynczej stronie localStorage odcięty od kontekstu: po logowaniu sprawdzaj, czy nowa strona widzi klucze"
     tags: [skillsync, ui-verify, chrome, playwright, localstorage, login, flaky, tests]
