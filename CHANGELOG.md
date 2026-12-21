@@ -16,6 +16,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Changed
+
+- **Status page, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
+  give the new state `blocked` (PL "zablokowany", EN "blocked") when the recorded end is `BLOCKED`: the command could not run or gave no counts,
+  with its reason from `end.reason` in the body of the section. "Interrupted" stays for a run without a recorded end whose process is gone or has
+  been silent past the threshold, and for an end with a missing or unknown status. Same chip style as "interrupted"; the event file format (`v: 1`)
+  is unchanged, so older files read by the new rule. The test gate is unchanged: only `passed` is a proof. An older page shows no label for the new state.
+
 ## [2.10.0] - 2026-12-19
 
 ### Breaking
