@@ -28,18 +28,30 @@ SOURCE_IMPORT = re.compile(rf'\b(?:import|from)\s+{MODULE}\b')
 
 WORKFLOW = ROOT / '.github' / 'workflows' / 'rust-wheel.yml'
 RUST = ROOT / 'rust'
-PATHS = ['rust/**', '.github/workflows/rust-wheel.yml']
+PATHS = ['rust/**', '.github/workflows/rust-wheel.yml', 'skillsync_workflow/linesieve.py', 'skillsync_workflow/security/**',
+         'skillsync_workflow/data/leakguard-patterns.yaml', 'skillsync_workflow/data/attribution-patterns.json', 'tests/test_skillsync_native_sieve.py',
+         'tests/test_skillsync_linesieve*.py']
 SYSTEMS = ['ubuntu-latest', 'windows-latest', 'macos-latest']
 ALLOWED_USES = {'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
-                'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'}
+                'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', 'actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131'}
 FORBIDDEN_TEXT = ('secrets.', 'pull_request_target', 'workflow_dispatch', 'maturin publish', 'maturin upload', 'cargo publish', 'uv publish', 'twine',
                   'gh release', 'id-token', 'rulesets')
 RUST_COMMAND = re.compile(r'\b(?:rustup|rustc|cargo|maturin)\b')
 # what the job has to do; without these a green job would prove nothing
-REQUIRED_COMMANDS = ('rustup toolchain install', 'cargo fmt --check', 'cargo clippy --locked -- -D warnings',
-                     'maturin build --release --locked', 'import sys, skillsync_native', 'assert sys.version_info[:2] == (3, 11)',
-                     'assert sys.version_info[:2] == (3, 13)')
+REQUIRED = {
+    'wheel': ('rustup toolchain install', 'cargo fmt --check', 'cargo clippy --locked -- -D warnings',
+               'maturin build --release --locked', 'import sys, skillsync_native', 'assert sys.version_info[:2] == (3, 11)',
+               'assert sys.version_info[:2] == (3, 13)'),
+    # the differential job: the wheel installed, the tests of the sieve run, and a skipped test fails the job
+    'differential': ('pip install "${wheels[0]}"', 'unittest -v tests.test_skillsync_native_sieve tests.test_skillsync_linesieve ',
+                     'tests.test_skillsync_linesieve_native', 'skipped|\\(skipped=', 'exit 1'),
+    'checksums': ('hashlib.sha256', '[ -s "$RUNNER_TEMP/sums.txt" ]'),
+}
 UPLOAD = {'name': 'rust-wheel-${{ matrix.os }}', 'path': 'rust/dist/*.whl', 'if-no-files-found': 'error', 'retention-days': 7}
+UPLOAD_SUMS = {'name': 'rust-wheel-sha256-${{ matrix.os }}', 'path': 'wheel/SHA256SUMS-${{ matrix.os }}.txt', 'if-no-files-found': 'error', 'retention-days': 7}
+MATRIX = {'wheel': {'os': SYSTEMS}, 'differential': {'os': SYSTEMS, 'python': ['3.11', '3.13']}, 'checksums': {'os': SYSTEMS}}
+UPLOADS = {'wheel': [UPLOAD], 'differential': [], 'checksums': [UPLOAD_SUMS]}
+DOWNLOAD = {'name': 'rust-wheel-${{ matrix.os }}', 'path': 'wheel'}
 
 
 def python_sources(root=ROOT):
@@ -121,22 +133,29 @@ def problems_workflow(wf, text):
     if re.search(r'\bsecrets\b', yaml.safe_dump(wf)):
         errs.append('secrets are referenced')
     jobs = wf.get('jobs', {})
-    if list(jobs) != ['wheel']:
+    if list(jobs) != list(REQUIRED):
         errs.append(f'jobs: {list(jobs)}')
     for name, job in jobs.items():
         if 'permissions' in job or 'environment' in job:
             errs.append(f'{name}: job permissions or environment')
-        if job.get('strategy', {}).get('matrix') != {'os': SYSTEMS}:
+        if job.get('strategy', {}).get('matrix') != MATRIX.get(name):
             errs.append(f'{name}: matrix {job.get("strategy", {}).get("matrix")}')
         if job.get('runs-on') != '${{ matrix.os }}':
             errs.append(f'{name}: runs-on {job.get("runs-on")}')
         if any({'if', 'continue-on-error'} & set(part) for part in [job, *job.get('steps', [])]):
             errs.append(f'{name}: a condition or continue-on-error can hide a failure')
         runs = '\n'.join(step.get('run', '') for step in job.get('steps', []))
-        errs.extend(f'{name}: missing command: {command}' for command in REQUIRED_COMMANDS if command not in runs)
+        errs.extend(f'{name}: missing command: {command}' for command in REQUIRED.get(name, ()) if command not in runs)
         uploads = [step.get('with') for step in job.get('steps', []) if step.get('uses', '').startswith('actions/upload-artifact@')]
-        if uploads != [UPLOAD]:
+        if uploads != UPLOADS.get(name):
             errs.append(f'{name}: upload {uploads}')
+        downloads = [step.get('with') for step in job.get('steps', []) if step.get('uses', '').startswith('actions/download-artifact@')]
+        if downloads != ([] if name == 'wheel' else [DOWNLOAD]):
+            errs.append(f'{name}: download {downloads}')
+        if name == 'differential':
+            tests = [step for step in job.get('steps', []) if 'unittest' in step.get('run', '')]
+            if len(tests) != 1 or tests[0].get('env', {}).get('SKILLSYNC_NATIVE') != '1':
+                errs.append('differential: the tests of the sieve must run once, with SKILLSYNC_NATIVE=1')
         if job.get('timeout-minutes') != 20:
             errs.append(f'{name}: timeout {job.get("timeout-minutes")}')
         for step in job.get('steps', []):
@@ -248,6 +267,14 @@ class WorkflowTests(unittest.TestCase):
             'write permission': lambda w: w.update(permissions={'contents': 'write'}),
             'job permission': lambda w: w['jobs']['wheel'].update(permissions={'contents': 'write'}),
             'second job': lambda w: w['jobs'].update(publish={'runs-on': 'ubuntu-latest', 'steps': []}),
+            'no differential job': lambda w: w['jobs'].pop('differential'),
+            'one Python only': lambda w: w['jobs']['differential']['strategy']['matrix'].update(python=['3.11']),
+            'skips allowed': lambda w: w['jobs']['differential']['steps'].pop(),
+            'sieve not required': lambda w: w['jobs']['differential']['steps'][-1]['env'].update(SKILLSYNC_NATIVE='0'),
+            'condition on the tests': lambda w: w['jobs']['differential']['steps'][-1].update({'if': "github.ref == 'x'"}),
+            'download of another artifact': lambda w: w['jobs']['differential']['steps'][2]['with'].update(name='x'),
+            'extra upload': lambda w: w['jobs']['checksums']['steps'].append({'uses': 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9', 'with': {'name': 'y'}}),
+            'no sums': lambda w: w['jobs']['checksums']['steps'][-2].update(run='true'),
             'fewer systems': lambda w: w['jobs']['wheel']['strategy'].update(matrix={'os': SYSTEMS[:1]}),
             'new action': lambda w: steps(w).append({'uses': 'pypa/gh-action-pypi-publish@v1'}),
             'credentials kept': lambda w: steps(w)[0]['with'].pop('persist-credentials'),
