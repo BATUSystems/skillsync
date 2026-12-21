@@ -207,10 +207,9 @@ def mask_private_key_blocks(text, mask='[REDACTED]'):
 # of the pattern, so that a prefix inside a longer run (`xghp_...`, `ghp_ghp_...`) is neither a start nor a quadratic retry. Minimum lengths follow
 # the measurement of MASK-5 (no false hit on the docs and the runs of all repositories); the bare `sk-` takes alphanumerics only (a language code
 # such as `sk-SK-ViktoriaNeural` is not a token).
-# A token may follow an escape of serialized text (`\\n`, `\\u0027`, `%20`, an ANSI colour), whose last character is a letter or a digit: the plain boundary
-# would not let it start there. Every branch of a lookbehind has a fixed width.
-_ESCAPES = (r'(?<=\\[nrtfv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
-            r'|(?<=\x1b\[[0-9]m)|(?<=\x1b\[[0-9]{2}m)|(?<=\x1b\[[0-9];[0-9]{2}m)')
+# A token may follow an escape of serialized text (`\\n`, `\\u0027`, `%20`), whose last character is a letter or a digit: the plain boundary
+# would not let it start there. Every branch of a lookbehind has a fixed width. A terminal colour sequence (CSI) has no fixed width: see `mask_token_shapes`.
+_ESCAPES = r'(?<=\\[nrtfv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})'
 _LEFT = r'(?:(?<![A-Za-z0-9])|' + _ESCAPES + ')'
 TOKEN_SHAPES = (
     (('ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_'), re.compile(_LEFT + r'gh[pousr]_[A-Za-z0-9_-]{8,}')),
@@ -228,12 +227,29 @@ TOKEN_SHAPES = (
 )
 
 
-def mask_token_shapes(text, mask='[REDACTED]'):
-    """`text` with every token of a known shape (`TOKEN_SHAPES`) and every private key block masked, whatever name stands before it."""
+_CSI = re.compile(r'(?:\x1b|\\x1b|\\u001[bB])\[[0-9;:?]*[@-~]')   # a terminal control sequence, also as it stands in serialized text
+_CSI_MARKS = ('\x1b[', '\\x1b[', '\\u001b[', '\\u001B[')
+
+
+def _mask_shapes(text, mask):
     for literals, pattern in TOKEN_SHAPES:
         if any(literal in text for literal in literals):
             text = pattern.sub(mask, text)
     return mask_private_key_blocks(text, mask)
+
+
+def mask_token_shapes(text, mask='[REDACTED]'):
+    """`text` with every token of a known shape (`TOKEN_SHAPES`) and every private key block masked, whatever name stands before it.
+
+    A colour sequence (`ESC[01;31m`, `ESC[38;5;208m`, `ESC[K`) ends in a letter, so a token right behind it would fail the left boundary, and the
+    sequence has no fixed width for a lookbehind. In a text that holds one, a separator that is no part of the text is put behind each sequence for
+    the masking and taken out again afterwards."""
+    if any(mark in text for mark in _CSI_MARKS):
+        used = set(text)
+        separator = next((char for char in map(chr, range(0xE000, 0xF900)) if char not in used), None)   # a private use character the text does not hold
+        if separator is not None:
+            return _mask_shapes(_CSI.sub(lambda found: found.group() + separator, text), mask).replace(separator, '')
+    return _mask_shapes(text, mask)
 
 
 def has_jwt(text):

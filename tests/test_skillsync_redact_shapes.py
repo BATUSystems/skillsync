@@ -97,6 +97,38 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(redact(f'{TOKENS["github"]} {PEM_BEGIN}\n{TOKENS["npm"]}\n{PEM_END}'), f'{MASK} {MASK}')
 
 
+class ColourSequences(unittest.TestCase):
+    def test_a_token_after_a_colour_sequence_is_masked(self):
+        token = TOKENS['github']
+        for sequence in ('\x1b[01;31m\x1b[K', '\x1b[38;5;208m', '\x1b[K', '\x1b[1;4;32m', '\x1b[0m', '\x1b[?25h', '\x1b[2J',
+                         '\\u001b[38;5;208m', '\\x1b[01;31m', '\\u001B[K'):
+            for label in ('github', 'anthropic', 'jwt', 'npm', 'bare-sk'):
+                with self.subTest(sequence=sequence, label=label):
+                    self.assertEqual(redact('match: ' + sequence + TOKENS[label] + sequence + ' end'), 'match: ' + sequence + MASK + sequence + ' end')
+
+    def test_the_text_without_a_token_comes_back_unchanged(self):
+        text = '\x1b[01;31m\x1b[Kerror\x1b[m\x1b[K: plain \x1b[38;5;208m text'
+        self.assertEqual(redact(text), text)
+
+    def test_a_letter_before_the_sequence_does_not_open_a_boundary_for_a_token_in_a_word(self):
+        self.assertEqual(redact('x' + TOKENS['github']), 'x' + TOKENS['github'])
+        self.assertEqual(redact('\x1b[1mx' + TOKENS['github']), '\x1b[1mx' + TOKENS['github'])
+
+    def test_a_separator_character_already_in_the_text_is_kept(self):
+        text = '\ue000 \x1b[32m' + TOKENS['github'] + ' \ue001 \ue002'
+        self.assertEqual(redact(text), '\ue000 \x1b[32m' + MASK + ' \ue001 \ue002')
+
+    def test_a_text_that_uses_the_first_separators_is_masked_too(self):
+        text = '\ue000\ue001\ue002\x1b[32m' + TOKENS['github']
+        self.assertEqual(redact(text), '\ue000\ue001\ue002\x1b[32m' + MASK)
+
+    def test_many_sequences_stay_linear(self):
+        started = time.perf_counter()
+        redact('\x1b[1;31m' * 40_000 + 'gh' + 'p_' + 'a' * 50_000)
+        redact('\x1b[' * 80_000)
+        self.assertLess(time.perf_counter() - started, 3.0)
+
+
 class PrivateKeyBlock(unittest.TestCase):
     def test_a_pgp_key_block(self):
         begin, end = '-----BEGIN ' + 'PGP PRIVATE ' + 'KEY BLOCK-----', '-----END ' + 'PGP PRIVATE ' + 'KEY BLOCK-----'
