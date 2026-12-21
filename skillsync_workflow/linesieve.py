@@ -9,8 +9,9 @@ through the sieve), and the answer of the native module is validated before it i
 `SKILLSYNC_NATIVE`: not set or empty (auto): the sieve is used when the module is installed and fits, and any failure falls back silently to the
 full scan (the same result). `0`: never used. `1`: the module is required: a missing module, a wrong `ABI_VERSION`, an exception of `sieve()`
 or an answer that fails the validation is a `SieveError` (the caller reports it as BLOCKED), never a silent fall back. Any other value is a
-`SieveError` too. The module is imported only here, lazily, in `_load`; it
-imports nothing of the package (kernel module).
+`SieveError` too. `1` binds a sieve that is built: a scan that cannot be sieved at all (a pattern of a project or of a target has no
+`prefilter`, so there are no literals) runs in full whatever the value, and a scan of commits only never builds one. The module is imported only
+here, lazily, in `_load`; it imports nothing of the package (kernel module).
 """
 import os
 
@@ -72,7 +73,14 @@ class LineSieve:
         if chosen == 'off' or literals is None:
             return None
         strict = chosen == 'on'
-        native = _load()
+        try:
+            native = _load()
+        except BaseException as error:   # a broken wheel can fail in more ways than a missing one
+            if isinstance(error, _RETHROWN):
+                raise
+            if not strict:
+                return None
+            raise SieveError(f'{ENV}=1 but the module skillsync_native cannot be imported ({type(error).__name__})') from None
         if native is None:
             if strict:
                 raise SieveError(f'{ENV}=1 but the module skillsync_native is not installed')
@@ -110,12 +118,15 @@ class LineSieve:
                 text.encode('utf-8')
             except UnicodeEncodeError:
                 return None   # a lone surrogate: the data, not the module; the full scan decides
+        failure = None
         try:
             found = self._native.sieve(text, self._spec)
         except BaseException as error:
             if isinstance(error, _RETHROWN):
                 raise
-            return self._failed(f'the native sieve failed ({type(error).__name__})')
+            failure = type(error).__name__
+        if failure is not None:   # outside the handler: the error carries no chain that could hold the scanned text
+            return self._failed(f'the native sieve failed ({failure})')
         count, previous = len(lines), -1
         if not isinstance(found, list):
             return self._failed('the native sieve returned an invalid answer')

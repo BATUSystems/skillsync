@@ -105,6 +105,30 @@ class CreateTests(unittest.TestCase):
             linesieve.LineSieve.create(['a'], {linesieve.ENV: 'maybe'})
 
 
+class LoadTests(unittest.TestCase):
+    def test_a_broken_wheel_is_not_a_traceback(self):
+        with mock.patch.object(linesieve, '_load', side_effect=AttributeError('broken')):
+            self.assertIsNone(linesieve.LineSieve.create(['a'], {}))
+            with self.assertRaises(linesieve.SieveError):
+                linesieve.LineSieve.create(['a'], {linesieve.ENV: '1'})
+
+    def test_an_interrupt_while_importing_is_not_swallowed(self):
+        with mock.patch.object(linesieve, '_load', side_effect=KeyboardInterrupt()), self.assertRaises(KeyboardInterrupt):
+            linesieve.LineSieve.create(['a'], {})
+
+    def test_an_interrupt_while_building_is_not_swallowed(self):
+        native = FakeNative()
+        native.Sieve = mock.Mock(side_effect=KeyboardInterrupt())
+        with patched(native), self.assertRaises(KeyboardInterrupt):
+            linesieve.LineSieve.create(['a'], {})
+
+    def test_bad_literals_are_refused_in_both_modes(self):
+        with patched(FakeNative()):
+            self.assertIsNone(linesieve.LineSieve.create(['Bad'], {}))
+            with self.assertRaises(linesieve.SieveError):
+                linesieve.LineSieve.create(['Bad'], {linesieve.ENV: '1'})
+
+
 class CandidatesTests(unittest.TestCase):
     def sieve(self, native, env=None):
         with patched(native):
@@ -147,6 +171,18 @@ class CandidatesTests(unittest.TestCase):
                 sieve = self.sieve(FakeNative(answer=bad), {linesieve.ENV: '1'})
                 with self.assertRaises(linesieve.SieveError):
                     self.candidates(sieve, 'a\nb')
+
+    def test_the_number_of_the_last_line_is_the_limit(self):
+        sieve = self.sieve(FakeNative(answer=[3]))
+        self.assertIsNone(self.candidates(sieve, 'a\nb\nc'))   # three lines: 0, 1, 2
+        self.assertEqual(self.candidates(self.sieve(FakeNative(answer=[2])), 'a\nb\nc'), [2])
+
+    def test_the_error_carries_no_chain_with_the_text(self):
+        sieve = self.sieve(FakeNative(raises=RuntimeError(HOME + '/secret-line')), {linesieve.ENV: '1'})
+        with self.assertRaises(linesieve.SieveError) as caught:
+            self.candidates(sieve, 'abc')
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertIsNone(caught.exception.__context__)
 
     def test_exceptions_of_the_module(self):
         class Panic(BaseException):
@@ -204,12 +240,14 @@ class PrefilterDataTests(unittest.TestCase):
                 with self.subTest(rule=rule_id, sample=sample):
                     match = rules[rule_id].compiled.search(sample)
                     self.assertIsNotNone(match, 'the sample must match its rule')
-                    self.assertTrue(any(literal in ascii_lower(sample) for literal in rules[rule_id].prefilter))
+                    self.assertTrue(any(literal in ascii_lower(match.group(0)) for literal in rules[rule_id].prefilter))
 
     def test_the_check_can_fail(self):
-        rule = {rule.id: rule for rule in self.rules()}['home-linux']
-        self.assertFalse(any(literal in ascii_lower(HOME + '/alice') for literal in ('zzz',)))
-        self.assertTrue(any(literal in ascii_lower(HOME + '/alice') for literal in rule.prefilter))
+        """A wrong prefilter is caught by the same assertion: the literal of another rule is not in the sample."""
+        rules = {rule.id: rule for rule in self.rules()}
+        self.assertFalse(any(literal in ascii_lower(self.SAMPLES['home-linux'][0]) for literal in rules['email'].prefilter))
+        match = rules['d27-icons-a'].compiled.search(self.SAMPLES['d27-icons-a'][0])
+        self.assertTrue(any(literal in ascii_lower(match.group(0)) for literal in rules['d27-icons-a'].prefilter))
 
     def test_attribution_rules_carry_theirs(self):
         rules = attribution.load()['patterns']
@@ -280,6 +318,30 @@ class ScanEquivalenceTests(unittest.TestCase):
         self.assertEqual(report['status'], 'FAIL')
         self.assertGreater(native.calls, 0)
 
+    def test_only_the_candidate_lines_are_scanned(self):
+        scanned = []
+        with mock.patch.dict('os.environ', {linesieve.ENV: ''}), patched(FakeNative()):
+            scanner = leakguard.prepare(target=None).scanner()
+            scanner.line = lambda line, *args, **kwargs: scanned.append(line)
+            scanner.text('plain one\nsee ' + HOME + '/x\nplain two\n', 'docs/a.md', 'docs/a.md', '', False)
+        self.assertEqual(scanned, ['see ' + HOME + '/x'])
+
+    def test_replacing_patterns_or_matcher_after_the_first_scan_rebuilds_the_sieve(self):
+        import dataclasses
+        with patched(FakeNative()):
+            scanner = leakguard.prepare(target=None).scanner()
+            first = scanner._sieve()
+            self.assertIsNotNone(first)
+            self.assertIs(scanner._sieve(), first, 'unchanged: the same sieve')
+            rules = scanner.patterns.patterns
+            scanner.patterns = leakguard.PatternSet([dataclasses.replace(rules[0], prefilter=None)] + rules[1:], scanner.patterns.allow)
+            self.assertIsNone(scanner._sieve())
+            scanner.patterns = leakguard.PatternSet(rules, scanner.patterns.allow)
+            self.assertIsNotNone(scanner._sieve())
+            scanner.matcher.terms = list(scanner.matcher.terms) + leakguard.parse_identity(
+                {'schema': 1, 'layer': 'x', 'terms': [{'term': 'Qwertyuiop', 'kind': 'org'}]}).terms
+            self.assertIn('qwertyuiop', scanner._sieve()._spec.literals)
+
     def test_a_sieve_that_loses_a_line_is_caught_by_this_test(self):
         """Mutation: a native answer with no candidates hides the finding; the equivalence test above would fail on it."""
         text = f'x\nsee {HOME}/alice/x\n'
@@ -298,6 +360,60 @@ class ScanEquivalenceTests(unittest.TestCase):
         with mock.patch.dict('os.environ', {linesieve.ENV: '1'}), patched(None):
             with self.assertRaises(leakguard.LeakguardError):
                 leakguard.scan_texts([('a.md', 'x')], leakguard.prepare(target=None))
+
+
+
+class IdentityLiteralsTests(unittest.TestCase):
+    """`TermMatcher.sieve_literals`: on every ASCII line the matcher hits, one of the literals is a substring of the lowercase line."""
+
+    VALUES = ['Aleksander Zielinski', 'xQwerty', 'Qwerty Asdfgh Zxcvb', 'kowalski', 'AB', 'Ab Cd', 'Lukasz', 'mixedCaseName', 'a-b-c-delta', 'Foo_Bar']
+    SEPARATORS = [' ', '_', '-', '.', '/', '', '  ', ', ']
+    SUFFIXES = ('a', 'u', 'em', 'ie')
+
+    def matcher(self, values=None, cases=('insensitive', 'sensitive'), matches=('part', 'whole')):
+        entries = [{'term': value, 'kind': 'org', 'case': case, 'match': match} for value in (values or self.VALUES) for case in cases for match in matches]
+        return leakguard.TermMatcher(leakguard.parse_identity({'schema': 1, 'layer': 'x', 'terms': entries}).terms, self.SUFFIXES)
+
+    def lines(self):
+        import random
+        rng = random.Random(7)
+        pieces = [word for value in self.VALUES for word in leakguard.tokens(value) and [t[2] for t in leakguard.tokens(value)]]
+        pieces += ['x', 'Foo', 'BAR', 'qwerty', 'QWERTY', 'asdfgh', 'delta', 'zielinski', 'the', '42']
+        out = []
+        for _ in range(4000):
+            words = [rng.choice(pieces) for _ in range(rng.randint(1, 4))]
+            words = [w.upper() if rng.random() < 0.2 else w.lower() if rng.random() < 0.3 else w for w in words]
+            if rng.random() < 0.3:
+                words = [w + rng.choice(self.SUFFIXES) for w in words]
+            line = ''.join(w + rng.choice(self.SEPARATORS) for w in words)
+            out.append(line)
+        return out
+
+    def hits_without_literal(self, matcher, literals):
+        return [line for line in self.lines() if matcher.find(line) and not any(lit in line.lower() for lit in literals)]
+
+    def test_every_hit_holds_a_literal(self):
+        matcher = self.matcher()
+        literals = matcher.sieve_literals()
+        self.assertTrue(literals)
+        hit = [line for line in self.lines() if matcher.find(line)]
+        self.assertGreater(len(hit), 50, 'the generated lines must hit the matcher often enough to prove anything')
+        self.assertEqual(self.hits_without_literal(matcher, literals), [])
+
+    def test_the_check_can_fail(self):
+        matcher = self.matcher()
+        self.assertTrue(self.hits_without_literal(matcher, ['zzzzzz']))
+
+    def test_a_term_without_ascii_literal_is_left_out_and_does_not_disable_the_sieve(self):
+        matcher = self.matcher(['\u0416\u0443\u043a', 'kowalski'], ('insensitive',), ('part',))
+        self.assertEqual(matcher.sieve_literals(), ['kowalski'])
+
+    def test_a_folded_diacritic_term_keeps_its_ascii_literal(self):
+        matcher = self.matcher(['\u0141ukasz'], ('insensitive',), ('part',))
+        self.assertEqual(matcher.sieve_literals(), ['lukasz'])
+
+    def test_no_terms_no_literals(self):
+        self.assertEqual(leakguard.TermMatcher([]).sieve_literals(), [])
 
 
 if __name__ == '__main__':

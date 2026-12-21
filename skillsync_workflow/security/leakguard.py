@@ -794,6 +794,13 @@ def _class_preserving_filler(text):
     return ''.join(out)
 
 
+def _same_objects(a, b):
+    """The same objects (by identity) in the same order; a single object compares by identity too."""
+    if isinstance(a, tuple) and isinstance(b, tuple):
+        return len(a) == len(b) and all(x is y for x, y in zip(a, b))
+    return a is b
+
+
 class _Scanner:
     def __init__(self, patterns, matcher, target, target_kind, trailer_allow):
         self.patterns = patterns
@@ -869,10 +876,11 @@ class _Scanner:
     def _sieve(self):
         """The line sieve for the rules and the identities of this scanner, or None (no sieve: every line is scanned). One automaton for the union of
         the literals of ALL patterns (a superset of what any single file needs): a pattern with no `prefilter` (a pattern of a project or of a
-        target) switches the sieve off. `patterns`, `matcher` and `skip_categories` may be replaced after the scanner was made, so the cache is keyed on them."""
+        target) switches the sieve off. `patterns` and `matcher` may be replaced after the scanner was made, so the cache holds them (by identity) and is rebuilt when any of them changed."""
         matcher = self.matcher
-        key = (tuple(id(rule) for rule in self.patterns.patterns), id(matcher), len(getattr(matcher, 'terms', ())))
-        if self._sieve_cache[0] != key:
+        key = (tuple(self.patterns.patterns), matcher, tuple(getattr(matcher, 'terms', ())))   # the objects themselves: a freed id cannot be reused
+        old = self._sieve_cache[0]
+        if old is None or not all(_same_objects(a, b) for a, b in zip(old, key)):
             literals = set()
             for rule in self.patterns.patterns:
                 if rule.prefilter is None:
