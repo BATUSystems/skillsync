@@ -5,8 +5,8 @@ and the parser of the items of the file. Nothing here writes a file, runs a comm
 `.md`) and `progress` (optional, the same rules; default `<file without .md>.progress.md`). A missing key means "off".
 
 The file is a Markdown checklist, one line per task: `- [ ] APP-12 Title` or `- [x] APP-11 Title`, the key as a ticket key
-(`^[A-Z][A-Z0-9]+-[0-9]+$`), then the title. Lines indented by two spaces under the task are its description. Everything else (headings,
-lines with no key) is ignored; a task-like line with no key is only counted (`skipped`). A repeated key is a problem with the line numbers.
+(`^[A-Z][A-Z0-9]+-[0-9]+$`; at most 32 characters of prefix and 12 digits, a longer key is counted in `skipped`), then the title. Lines indented by two spaces under the task are its description. Everything else (headings,
+lines with no key, fenced code blocks that start at the left margin) is ignored; a task-like line with no key is only counted (`skipped`). A repeated key is a problem with the line numbers.
 
 The text of the file is untrusted data: it is read through `doc_open` (a link on the way, a directory or another kind of file is a refusal),
 limited to `FILE_LIMIT` bytes, and every title and description is cleaned (control, format and bidirectional characters dropped, secrets
@@ -21,7 +21,7 @@ import stat
 import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .common import cut_whole, redact
+from .common import cut_whole, file_lines, redact, secrets_scope
 from .doc_open import open_doc
 
 KEY = 'workflow.backlog'
@@ -58,8 +58,8 @@ def _path_problem(value):
         return 'must be a non-empty string'
     if value != value.strip() or len(value) > PATH_LIMIT:
         return f'must have no surrounding spaces and at most {PATH_LIMIT} characters'
-    if any(unicodedata.category(char) in ('Cc', 'Cf', 'Cs') for char in value) or '\\' in value:
-        return 'must not hold control characters or backslashes (use /)'
+    if any(unicodedata.category(char) in ('Cc', 'Cf', 'Cs') for char in value) or '\\' in value or ':' in value or '//' in value:
+        return 'must not hold control characters, backslashes, colons or double slashes (use single /)'
     if PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute() or PureWindowsPath(value).drive or value.startswith('~'):
         return 'must be a path relative to the project'
     parts = PurePosixPath(value).parts
@@ -68,6 +68,11 @@ def _path_problem(value):
     if not value.endswith(SUFFIX) or value == SUFFIX or value.endswith('/' + SUFFIX):
         return f'must name a {SUFFIX} file'
     return None
+
+
+def _same_path(first, second):
+    """Whether two valid paths name the same file on a system that ignores case (so also on the others)."""
+    return [part.casefold() for part in PurePosixPath(first).parts] == [part.casefold() for part in PurePosixPath(second).parts]
 
 
 def default_progress(file):
@@ -94,7 +99,7 @@ def validate_backlog(manifest):
             errors.append(f'{KEY}.{name}: {problem}')
     if not errors:
         progress = value.get('progress', default_progress(value['file']))
-        if progress == value['file']:
+        if _same_path(progress, value['file']):
             errors.append(f'{KEY}.progress: must not be the backlog file itself')
     return errors, []
 
@@ -142,7 +147,7 @@ def link_problems(root, manifest):
 def clean_text(value, limit, keep_lines=False):
     """`(text, truncated)`: no control, format or bidirectional characters, the WHOLE text masked before it is cut, white space folded to
     single spaces (`keep_lines`: a line end stays one line end), at most `limit` characters."""
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not value.strip():
         return '', False
     text = ''.join(char for char in value if char in '\n\t' or unicodedata.category(char) not in ('Cc', 'Cf', 'Cs'))
     text = ''.join(' ' if unicodedata.category(char) in ('Zl', 'Zp') else char for char in redact(text))
@@ -164,8 +169,12 @@ def parse_backlog(text):
     """
     if text.startswith('\ufeff'):
         text = text[1:]
-    lines = [line[:-1] if line.endswith('\r') else line for line in text.split('\n')]
-    items, skipped, current = [], 0, None
+    with secrets_scope():   # `redact` reads the environment once, not once per title (a file of 1 MiB holds ~95 000 tasks)
+        return _parse(file_lines(text))
+
+
+def _parse(lines):
+    items, skipped, current, fenced = [], 0, None, False
 
     def close():
         nonlocal current
@@ -178,6 +187,13 @@ def parse_backlog(text):
 
     pending_blank = 0
     for number, line in enumerate(lines, 1):
+        if line.startswith(('```', '~~~')):   # a fence at the left margin: an example of the syntax is not a task
+            close()
+            fenced = not fenced
+            pending_blank = 0
+            continue
+        if fenced:
+            continue
         match = ITEM_RE.fullmatch(line)
         if match:
             close()

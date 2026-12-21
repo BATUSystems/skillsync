@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -51,7 +52,7 @@ class ManifestKeyTests(unittest.TestCase):
 
     def test_bad_paths(self):
         bad = ('', ' ', None, 3, ['a.md'], '/etc/x.md', 'C:/x.md', 'C:x.md', '\\\\srv\\s\\x.md', '~/x.md', '../x.md', 'a/../x.md', './x.md',
-               'a/./x.md', 'a\\b.md', 'x.txt', 'x', '.md', 'a/.md', 'x.MD', ' x.md', 'x.md ', 'a\nb.md', 'a\x00b.md', 'a\u202eb.md', 'x' * 300 + '.md')
+               'a/./x.md', 'a\\b.md', 'x.txt', 'x', '.md', 'a/.md', 'x.MD', ' x.md', 'x.md ', 'a\nb.md', 'a\x00b.md', 'a:s.md', 'a//b.md', 'a\u202eb.md', 'x' * 300 + '.md')
         for value in bad:
             for name in ('file', 'progress'):
                 rule = {'file': 'ok.md', name: value}
@@ -64,6 +65,7 @@ class ManifestKeyTests(unittest.TestCase):
 
     def test_progress_must_differ_from_file(self):
         self.assertTrue(any('progress' in e for e in errors_of({'file': 'b.md', 'progress': 'b.md'})))
+        self.assertTrue(any('progress' in e for e in errors_of({'file': 'docs/B.md', 'progress': 'docs/b.md'})))
 
     def test_messages_never_contain_the_value(self):
         secret = 'sekretna-wartosc'
@@ -122,6 +124,7 @@ class ParserTests(unittest.TestCase):
     def test_other_line_separators_do_not_split_lines(self):
         parsed = parse_backlog('- [ ] AB-1 a\u2028- [ ] AB-2 b\x0b- [ ] AB-3 c\n')
         self.assertEqual([i['key'] for i in parsed['items']], ['AB-1'])
+        self.assertEqual((parsed['items'][0]['title'], parsed['skipped']), ('a - [ ] AB-2 b- [ ] AB-3 c', 0))
 
     def test_duplicates_keep_every_item_and_list_line_numbers(self):
         parsed = parse_backlog('- [ ] AB-1 a\n- [ ] AB-2 b\n- [x] AB-1 c\n')
@@ -165,6 +168,42 @@ class ParserTests(unittest.TestCase):
         started = time.monotonic()
         parse_backlog('- [ ] AB-1' + ' ' * 200000 + 'x\n' + '- [ ] ' + 'A' * 200000 + '\n' + ('  ' * 50000 + '\n') * 10 + '- [' * 100000)
         self.assertLess(time.monotonic() - started, 5)
+
+    def test_lone_cr_is_a_line_end(self):
+        parsed = parse_backlog('- [ ] AB-1 a\r- [x] AB-2 b\r')
+        self.assertEqual([(i['key'], i['title']) for i in parsed['items']], [('AB-1', 'a'), ('AB-2', 'b')])
+
+    def test_adjacent_items_without_blank_line(self):
+        parsed = parse_backlog('- [ ] AB-1 a\n- [ ] AB-2 b\n  d\n- [ ] AB-3 c\n')
+        self.assertEqual([(i['key'], i['description']) for i in parsed['items']], [('AB-1', ''), ('AB-2', 'd'), ('AB-3', '')])
+
+    def test_tab_indent_is_not_a_description(self):
+        parsed = parse_backlog('- [ ] AB-1 a\n\topis\n')
+        self.assertEqual(parsed['items'][0]['description'], '')
+
+    def test_fenced_block_is_not_parsed(self):
+        text = 'Składnia:\n```\n- [ ] AB-1 przykład\n- [ ] AB-1 przykład\n```\n- [ ] AB-1 prawdziwe\n~~~\n- [ ] AB-2 x\n~~~\n'
+        parsed = parse_backlog(text)
+        self.assertEqual([(i['key'], i['title'], i['line']) for i in parsed['items']], [('AB-1', 'prawdziwe', 6)])
+        self.assertEqual((parsed['duplicates'], parsed['skipped']), ({}, 0))
+
+    def test_secret_split_over_description_lines_is_masked(self):
+        item = parse_backlog(f'- [ ] AB-1 t\n  token:\n  {TOKEN}\n')['items'][0]
+        self.assertNotIn(TOKEN, item['description'])
+
+    def test_secret_from_the_environment_is_masked(self):
+        secret = 'zmienna' + '-sekret-' + '12345678'
+        with mock.patch.dict(os.environ, {'MY_API_TOKEN': secret}):
+            item = parse_backlog(f'- [ ] AB-1 {secret}\n  opis {secret}\n')['items'][0]
+        self.assertNotIn(secret, item['title'] + item['description'])
+
+    def test_a_file_full_of_bare_keys_is_fast(self):
+        text = '- [ ] AA-1\n' * 90000
+        started = time.monotonic()
+        parsed = parse_backlog(text)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(len(parsed['items']), 90000)
+        self.assertEqual(len(parsed['duplicates']['AA-1']), 90000)
 
     def test_empty_and_noise(self):
         for text in ('', '\n\n', '# x\n', '\ufeff'):
@@ -239,7 +278,7 @@ class ReaderTests(unittest.TestCase):
             read_backlog(self.root, 'docs/bad.md')
         self.assertIn('UTF-8', str(caught.exception))
 
-    def test_bad_paths_are_refused_without_touching_the_disk(self):
+    def test_bad_paths_are_refused(self):
         outside = Path(self._tmp.name) / 'outside.md'
         outside.write_text('- [ ] AB-1 t\n', encoding='utf-8')
         for rel in ('../outside.md', str(outside), '', 'docs/../../outside.md', 'docs/backlog.txt'):
@@ -273,6 +312,7 @@ class ReaderTests(unittest.TestCase):
         self.assertTrue(problems[0].startswith('workflow.backlog.file'))
         self.assertTrue(problems[1].startswith('workflow.backlog.progress'))
         self.assertEqual(link_problems(self.root, manifest_with({'file': 'docs/new.md'})), [])
+        self.assertEqual(len(link_problems(self.root, manifest_with({'file': 'backlog.md', 'progress': 'docs/backlog.md'}))), 1)
         self.assertEqual(link_problems(self.root, {}), [])
 
     def test_read_does_not_modify_the_file(self):
