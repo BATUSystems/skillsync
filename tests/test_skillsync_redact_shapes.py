@@ -137,9 +137,8 @@ class ColourSequences(unittest.TestCase):
         text = TOKENS['github'] + '\x1b[0m' + TOKENS['npm']
         self.assertEqual(redact(text), MASK + '\x1b[0m' + MASK)
 
-    def test_a_final_letter_makes_no_token_of_the_text_behind_it(self):
-        text = '\x1b[1ms' + 'k-' + 'a' * 5
-        self.assertEqual(redact(text), text)
+    def test_the_final_letter_of_a_sequence_may_be_the_first_letter_of_the_token(self):
+        self.assertEqual(redact('\x1b[1m' + 'sk-' + 'a' * 22), '\x1b[1m' + MASK)
 
     def test_every_separator_of_the_first_range_taken(self):
         text = ''.join(map(chr, range(0xE000, 0xF900))) + '\x1b[32m' + TOKENS['github']

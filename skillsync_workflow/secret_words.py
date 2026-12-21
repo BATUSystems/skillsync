@@ -245,7 +245,8 @@ def mask_token_shapes(text, mask='[REDACTED]'):
     A colour sequence (`ESC[01;31m`, `ESC[38;5;208m`, `ESC[K`) ends in a letter, so a token right behind it would fail the left boundary, and the
     sequence has no fixed width for a lookbehind. The plain masking runs first (it also catches a token that a sequence of its own letters would
     swallow, `ESC[` + `ghp_...`). Then, in a text that holds a sequence, a character that is no part of the text is put behind each sequence for a
-    second masking and taken out again afterwards. Not covered: `ESC(B` and the sequences of other kinds than CSI."""
+    second masking and taken out again afterwards. Not covered: `ESC(B`, the sequences of other kinds than CSI, the one-byte CSI (`\\x9b`), a sequence without its final letter,
+    and a text that holds every private use character (the second pass is skipped, only the plain one runs)."""
     text = _mask_shapes(text, mask)
     if any(mark in text for mark in _CSI_MARKS):
         used = set(text)
