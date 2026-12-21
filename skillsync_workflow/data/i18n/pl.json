@@ -1185,6 +1185,7 @@
     "one": "{passed} z {total} testu przeszło"
   },
   "ui.tests.barRunning": "{n} trwa",
+  "ui.tests.blocked": "zablokowany",
   "ui.tests.cmdFailed": "kod {exit}, żaden test nie zgłosił porażki",
   "ui.tests.cmdFailedTip": "kod {exit}, żaden test nie zgłosił porażki (wyjątek poza raportowanymi testami); wyniki ok dotyczą tylko testów, które zdążyły się wykonać",
   "ui.tests.countGreen": {
