@@ -26,7 +26,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `test-run` | [Testy](#testy-test-run) |
 | `dashboard`, `approvals` | [Dashboard i zgody](#dashboard-i-zgody) |
 | `identity` (`pair`, `show`, `unpair`) | [Tożsamość właściciela](#tożsamość-właściciela-identity) |
-| `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark` | [Rozszerzenia workflow](#rozszerzenia-workflow) |
+| `env`, `e2e`, `tracker`, `ci`, `claim`, `guard`, `profiles`, `upgrade`, `benchmark`, `backlog` (`show`) | [Rozszerzenia workflow](#rozszerzenia-workflow) |
 | `prototype` | [Prototypy](#prototypy) |
 | `leakcheck`, `leakguard` | [Bezpieczeństwo](#bezpieczeństwo) |
 
