@@ -113,6 +113,12 @@ Every release has a **Breaking** section that lists incompatible changes. When a
   `--format lines` without `PASS`/`FAIL` lines, `cargo-test` with `-q`), `cargo test || true` or a wrapper that hides the exit code ended PASS and counted the failed tests as
   passed. The `F failed` of the `test result:` lines now counts as failures the exit code hides: the run ends `BLOCKED` ("the exit code is 0 but
   the output reports N failed tests"), like the summaries of unittest, pytest, Playwright, Vitest and Jest.
+- **`test-run`: several `unittest` modules in one command are counted whole.** Modules run one after another in one command (a loop of `python -m unittest <module>`, the logs glued)
+  print one block each (`Ran N tests` and one `OK (...)` or `FAILED (...)` line), and the counters read the first block only, so a run of 1203 tests was recorded as 22
+  and a run of 418 as 2 (status and exit code were right; the counters had `source: regex`). The counters now sum every `Ran N tests` line and every `skipped=N` of a closing
+  `OK (...)` / `FAILED (...)` line, both read from the start of a line, so a `-v` line that names `skipped=` in its text does not count; the failures of the blocks are summed too
+  (`FAILED (failures=…, errors=…)`, also the failures that a clean exit code hides, and the pytest summaries). A run of one block reads as before. The defect is older
+  than 2.11.0 (2.10.0 reads the same way).
 
 
 ## [2.10.0] - 2026-12-19

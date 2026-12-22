@@ -47,9 +47,9 @@ def _failure_count(output, tool=None):
     block = _vstest_summary(output) if tool == 'vstest' else None
     if block:
         total = block['failed']
-    unittest_summary = re.search(r'FAILED \(([^)]*)\)', output)
-    if unittest_summary:
-        total = sum(int(n) for kind, n in re.findall(r'(failures|errors)=(\d+)', unittest_summary.group(1)))
+    unittest_blocks = _UNITTEST_FAILED.findall(output)   # one `FAILED (...)` line per module run: several modules in one command are summed
+    if unittest_blocks:
+        total = sum(int(n) for block in unittest_blocks for kind, n in re.findall(r'(failures|errors)=(\d+)', block))
     found = re.search(r'(\d+) failed', output)
     total = max(total, int(found.group(1))) if found else total
     karma = karma_line.read_output(output)
@@ -74,10 +74,9 @@ def _hidden_failures(output, source='regex'):
     the adapters and of `quality._cargo_totals`; for `junit` and `adapter` those lines are the business of the report or of the adapter. 0 when the output names none."""
     output = events._ANSI.sub('', output)   # a coloured summary (`--color=yes`) starts with an escape, not with the text
     total = 0
-    for found in _UNITTEST_FAILED.finditer(output):
-        total = max(total, sum(int(n) for kind, n in re.findall(r'(failures|errors)=(\d+)', found.group(1))))
-    for found in _PYTEST_SUMMARY.finditer(output):
-        total = max(total, int(found.group(1)))
+    total = sum(int(n) for found in _UNITTEST_FAILED.finditer(output) for kind, n in re.findall(r'(failures|errors)=(\d+)', found.group(1)))   # one line per module run: summed
+    pytest_total = sum(int(found.group(1)) for found in _PYTEST_SUMMARY.finditer(output))
+    total = max(total, pytest_total)
     if source == 'regex':
         for line in output.splitlines():   # splitlines drops a trailing `\r` of a Windows console
             if len(line) > _MAX_SUMMARY_LINE:
