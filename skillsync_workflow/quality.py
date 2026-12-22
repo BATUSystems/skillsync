@@ -1375,6 +1375,12 @@ def doctor(root, manifest, library):
         finding('warning', '.github/.skillsync.yaml', message)
     for level, path, reason in specs_findings(root, manifest):
         finding(level, path, reason)
+    from .backlog import link_problems as backlog_link_problems, validate_backlog   # lazy: only `doctor` reads it
+    backlog_errors, backlog_warnings = validate_backlog(manifest)   # `workflow.backlog` (CORE-2110-BACKLOG-INTAKE): a present key is a mapping with a relative `.md` path
+    for message in backlog_errors + backlog_link_problems(root, manifest):   # a link on the way to the file or to the progress file is refused as the reader refuses it
+        finding('error', '.github/.skillsync.yaml', message)
+    for message in backlog_warnings:
+        finding('warning', '.github/.skillsync.yaml', message)
     for severity, message in claude_manifest.findings(manifest):
         finding(severity, '.github/.skillsync.yaml', message)
     prototype_errors, prototype_warnings = [], []

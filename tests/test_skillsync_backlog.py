@@ -13,6 +13,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from skillsync_workflow import backlog  # noqa: E402
+from tests.layers_helpers import needs_os_symlinks  # noqa: E402
+from tests.test_skillsync_workflow import WorkflowFixture  # noqa: E402
 from skillsync_workflow.backlog import (  # noqa: E402
     BacklogError, backlog_info, backlog_paths, clean_text, find_item, link_problems, parse_backlog, read_backlog, validate_backlog)
 
@@ -320,6 +322,50 @@ class ReaderTests(unittest.TestCase):
         before = (path.read_bytes(), path.stat().st_mtime_ns)
         read_backlog(self.root, 'docs/backlog.md')
         self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+
+class DoctorTests(WorkflowFixture):
+    """B1b (K7): `doctor` reports an invalid `workflow.backlog` and a link on the way to the file as errors, stays silent for a valid or a missing key."""
+
+    BAD = ('', None, 'docs/backlog.md', [], {'file': 'docs/backlog.txt'}, {'file': '/abs/backlog.md'}, {'file': '../x.md'}, {'file': 'a.md', 'extra': 1},
+           {'progress': 'p.md'}, {'file': 'a.md', 'progress': 'a.md'}, {'file': 5})
+
+    def findings(self, report):
+        return [(f['level'], f['reason']) for f in report['findings'] if 'workflow.backlog' in f['reason']]
+
+    def test_a_bad_key_is_an_error_of_doctor(self):
+        for value in self.BAD:
+            with self.subTest(value=value):
+                self.manifest['workflow']['backlog'] = value
+                self.save()
+                report = self.report('doctor', code=1)
+                self.assertEqual(report['status'], 'FAIL')
+                self.assertEqual([level for level, _ in self.findings(report)][:1], ['error'])
+
+    def test_a_valid_or_missing_key_is_silent(self):
+        self.assertEqual(self.findings(self.report('doctor')), [])
+        for value in ({'file': 'docs/backlog.md'}, {'file': 'docs/backlog.md', 'progress': 'docs/backlog-progress.md'}):
+            self.manifest['workflow']['backlog'] = value
+            self.save()
+            report = self.report('doctor')
+            self.assertEqual((report['status'], self.findings(report)), ('PASS', []), value)
+
+    @needs_os_symlinks
+    def test_a_link_on_the_way_to_the_file_is_an_error(self):
+        outside = self.base / 'outside'
+        outside.mkdir()
+        (self.root / 'docs').mkdir(exist_ok=True)
+        os.symlink(outside, self.root / 'docs' / 'linked')
+        self.manifest['workflow']['backlog'] = {'file': 'docs/linked/backlog.md'}
+        self.save()
+        report = self.report('doctor', code=1)
+        self.assertEqual(report['status'], 'FAIL')
+        self.assertTrue(any('a link on the way is not allowed' in reason for _, reason in self.findings(report)), self.findings(report))
+
+    def test_the_message_never_quotes_the_value(self):
+        self.manifest['workflow']['backlog'] = {'file': 'sekretna-wartosc.txt'}
+        self.save()
+        self.assertNotIn('sekretna-wartosc', repr(self.findings(self.report('doctor', code=1))))
 
 
 if __name__ == '__main__':
