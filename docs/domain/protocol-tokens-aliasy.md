@@ -3,7 +3,7 @@ title: "Aliasy angielskie tokenów protokołu: czytamy oba języki, zapisujemy p
 tags: [skillsync, protocol, tokens, i18n, aliases, parser, plan, spec]
 paths: ['skillsync_workflow/protocol_tokens.py', 'skillsync_workflow/plan_closure.py', 'skillsync_workflow/quality.py', 'skillsync_workflow/status.py', 'skillsync_workflow/prototype.py', 'skillsync_workflow/testing/test_gate.py', 'skillsync_workflow/plan_phases.py', 'skillsync_workflow/common.py', 'skillsync_workflow/retro.py', 'library/hooks/check-closure.py', 'tests/test_skillsync_run_alias.py', 'skillsync_workflow/milestones.py', 'tests/test_skillsync_milestone_parse.py', 'skillsync_workflow/milestone_check.py']
 source: "spec paczki CORE-1130-I18N-ALIASES (22.11, zatwierdzony) (status approved; decyzja Barcisia 22.11 „(b) Angielskie aliasy”); skillsync_workflow/protocol_tokens.py:30 (TOKENS), :79 (READINESS_PAIRS), :85 (PL_TO_EN), :112-120 (bare_names, bare_alternation), :131-155 (RunLine, RUN_LINE), :158-169 (risk_section_title), :172-180 (ACCEPTANCE_PATTERN, acceptance_title); skillsync_workflow/prototype.py:3180-3186, :3217-3225, :3296-3298; review 22.11 (runda 1); skillsync_workflow/protocol_tokens.py (MILESTONE_TOKENS, MILESTONE_SECTIONS, milestone_names, milestone_bare, unclosed_fence_start) i skillsync_workflow/milestones.py, odczyt 29.11; skillsync_workflow/milestone_check.py:60-61, :105, :109-120 i milestone_cli.py:40, odczyt 1.12; skillsync_workflow/protocol_tokens.py `phase`, `version_changelog` (CORE-2400-PLANNEW, 2026-12-01)"
-verified: 2026-12-01
+verified: 2026-12-22
 ---
 Reguła: parsery generatora czytają polskie **i** angielskie tokeny protokołu planu, speca i raportów. Rdzeń zapisuje własne wiersze po polsku, także w dokumencie angielskim. Jedyna lista tokenów to `skillsync_workflow/protocol_tokens.py` (`TOKENS`, `PL_TO_EN`, `READINESS_PAIRS`, `RUN_LINE`, `risk_section_title`, `acceptance_title`, `bare_names`, `bare_alternation`); moduły importują ją, nie kopiują reguł. Linie zamknięcia i porzucenia: `closure_line`, `closure_line_present`, `abandoned_line`, `fenced_lines`, `mask_fenced`. Jedyny wyjątek to hook `check-closure.py` (zob. niżej).
 
@@ -14,6 +14,7 @@ Pary (polski / angielski):
 - `Zamknięcie:` / `Closure:` — `final <YYYY-MM-DD> <sha40>`; tylko nagłówek (przed pierwszym `## `, pierwsze 4000 znaków bez linii przeciętej limitem), poza blokami kodu; pierwsza poprawna linia wygrywa; linia z tokenem o innym kształcie to ostrzeżenie, nie zamknięcie.
 - `Porzucony:` / `Abandoned:` — `<YYYY-MM-DD>`; czytana jak linia zamknięcia (nagłówek, poza blokami kodu); inny kształt = brak linii.
 - `Werdykt:` / `Verdict:` — raport pre-implement i raport retro.
+- `Zastępuje:` / `Supersedes:` — raport pre-implement: nazwa starszego raportu `pre-implement*.md` tego przebiegu (jedna na linię, w pierwszych 20 niepustych liniach, po `Werdykt:`; kropka na końcu albo lista po przecinku to nie nazwa); zastąpiony raport nie liczy się do najgorszego werdyktu; cykl jest ignorowany.
 - `Odbiór` / `Acceptance` — tytuł kroku planu: cały tytuł albo przed `:`, `–`, `—`, `(`, albo przed `-` poprzedzonym spacją.
 - `Streszczenie dla człowieka` / `Summary for humans`; `Wynik` / `Result`.
 - `Kontrakty` / `Contracts`, `Migracja` / `Migration`, `Dane` / `Data` — sekcje ryzyka speca.

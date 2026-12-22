@@ -44,6 +44,14 @@ class TheRules(unittest.TestCase):
     def test_an_edge_into_a_cycle_still_counts(self):
         self.assertEqual(counted(('a', 'READY', ['b']), ('b', 'READY', ['a']), ('c', 'READY', ['a'])), ['b', 'c'])
 
+    def test_the_list_is_never_empty_for_graphs_of_several_nodes(self):
+        import itertools
+        names = ['a', 'b', 'c', 'd']
+        pairs = [(x, y) for x in names for y in names]
+        for mask in range(0, 1 << len(pairs), 997):   # a spread of graphs, cycles and self-loops among them
+            edges = {name: [y for (x, y), bit in zip(pairs, itertools.count()) if x == name and mask >> bit & 1] for name in names}
+            self.assertTrue(unsuperseded_reports(rows(*[(name, 'READY', edges[name]) for name in names])), edges)
+
     def test_a_report_that_supersedes_stays_in(self):
         self.assertEqual(counted(('a', 'BLOCKED', []), ('b', 'NEEDS_CHANGES', ['a'])), ['b'])
 
@@ -88,6 +96,19 @@ class OnDisk(base.PreImplementFixture):
             with self.subTest(target=target):
                 self.report_file('R-1', 'pre-implement-2.md', f'Werdykt: READY\nZastępuje: {target}\n')
                 self.assertEqual(self.pre()['verdict'], 'NEEDS_CHANGES')
+
+    def test_a_real_report_with_an_odd_name_is_not_a_target(self):
+        self.report_file('R-1', 'pre-implement..md', 'Werdykt: NEEDS_CHANGES\n')
+        self.report_file('R-1', 'pre-implement-2.md', 'Werdykt: READY\nZastępuje: pre-implement..md\n')
+        self.assertEqual(self.pre()['verdict'], 'NEEDS_CHANGES')
+
+    def test_the_twentieth_non_empty_line_is_read_and_the_twenty_first_is_not(self):
+        for place, expected in ((20, 'READY'), (21, 'NEEDS_CHANGES')):
+            with self.subTest(place=place):
+                self.report_file('R-1', 'pre-implement.md', 'Werdykt: NEEDS_CHANGES\n')
+                lines = ['Werdykt: READY'] + [f'linia {i}\n\n' for i in range(place - 2)] + ['Zastępuje: pre-implement.md']
+                self.report_file('R-1', 'pre-implement-2.md', '\n'.join(lines) + '\n')
+                self.assertEqual(self.pre()['verdict'], expected)
 
     def test_a_target_without_a_valid_verdict_is_ignored(self):
         self.report_file('R-1', 'pre-implement.md', 'bez werdyktu\n')

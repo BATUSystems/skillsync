@@ -226,7 +226,7 @@ def _pre_implement_rows(root, run_id):
 
 
 def _pre_implement_reports(root, run_id):
-    """[(name, verdict)] of the valid reports (see `_pre_implement_rows`), superseded ones included."""
+    """[(name, verdict)] of the valid reports (see `_pre_implement_rows`), superseded ones included. The state reads `_pre_implement_rows`; this form is kept for the tests of the verdict line."""
     return [(name, verdict) for name, verdict, _ in _pre_implement_rows(root, run_id)]
 
 
@@ -237,18 +237,16 @@ def unsuperseded_reports(rows):
     names = {name for name, _, _ in rows}
     edges = {name: [target for target in targets if target in names and target != name] for name, _, targets in rows}
 
-    def reaches(start, goal):
-        seen, stack = set(), [start]
+    reach = {}   # the reports a report leads to, one walk per report (not one per edge)
+    for start in edges:
+        seen, stack = set(), list(edges[start])
         while stack:
             node = stack.pop()
-            if node == goal:
-                return True
             if node not in seen:
                 seen.add(node)
                 stack.extend(edges[node])
-        return False
-
-    replaced = {target for name, targets in edges.items() for target in targets if not reaches(target, name)}   # an edge in a cycle: the target leads back
+        reach[start] = seen
+    replaced = {target for name, targets in edges.items() for target in targets if name not in reach[target]}   # an edge in a cycle: the target leads back
     return [row for row in rows if row[0] not in replaced]
 
 

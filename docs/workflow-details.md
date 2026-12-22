@@ -287,7 +287,7 @@ Ostrzeżenie (nie blokada): `skillsync status` ustawia `preImplement.warning`, g
 `Migracja`/`Migration` lub `Dane`/`Data` z treścią, a w katalogu przebiegu nie ma raportu z poprawnym werdyktem; tę samą treść zwracają `plan approve`
 i `spec approve` w polu `warnings`. Werdykt `NEEDS_CHANGES` albo `BLOCKED` także ostrzega: liczy się najgorszy werdykt ze wszystkich raportów w przebiegu,
 więc bez dalszych kroków ostrzeżenie zostaje do końca przebiegu. Droga zamknięcia: po poprawce speca i ponownej bramce zapisz nowy raport z linią
-`Zastępuje: <nazwa starego raportu>` (EN `Supersedes:`; w pierwszych 20 niepustych liniach, po `Werdykt:`, jedna nazwa na linię, kilka linii dozwolonych, znaczniki
+`Zastępuje: <nazwa starego raportu>` (EN `Supersedes:`; w pierwszych 20 niepustych liniach, po `Werdykt:`, jedna nazwa na linię (kropka na końcu ani lista po przecinku nie są nazwą), kilka linii dozwolonych, znaczniki
 markdown jak `**Zastępuje:**` są dopuszczone). Zastąpiony raport nie liczy się do najgorszego werdyktu; stary plik zostaje (historia). Ignorowane są: nazwa spoza
 `pre-implement*.md` lub z `/`, `\`, `..`, cel bez poprawnego werdyktu i dowiązanie, samozastąpienie oraz **cykl** (A zastępuje B, B zastępuje A, także dłuższy: raporty cyklu liczą się jak bez linii).
 Łańcuch (A → B → C) zostawia tylko A. Nowy raport z `NEEDS_CHANGES` albo `BLOCKED` nadal ostrzega. Pola `preImplement` w `status --json` bez zmian; tekst ostrzeżenia podpowiada tę linię.

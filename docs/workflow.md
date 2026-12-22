@@ -568,6 +568,7 @@ Dokumenty planu, speca i raportów (pre-implement, retro) można pisać po polsk
 | `Zamknięcie:` | `Closure:` | [linia zamknięcia](#dowód-zamknięcia-w-planie-linia-zamknięcie), tylko w nagłówku, poza blokami kodu |
 | `Porzucony:` | `Abandoned:` | linia porzucenia ([plan porzucony](#plan-porzucony)), tylko w nagłówku, poza blokami kodu |
 | `Werdykt:` | `Verdict:` | raport pre-implement i raport retro |
+| `Zastępuje:` | `Supersedes:` | raport pre-implement: linia z nazwą starszego raportu tego przebiegu (jedna nazwa na linię, w pierwszych 20 niepustych liniach, po `Werdykt:`); zastąpiony raport nie liczy się do najgorszego werdyktu |
 | `Odbiór` (krok planu) | `Acceptance` | tytuł kroku: cały tytuł albo tytuł przed `:`, `–`, `—`, `(` lub przed `-` poprzedzonym spacją; `Acceptance tests`, `Acceptance criteria` i `Acceptance-tests` nie są krokiem odbioru |
 | `Streszczenie dla człowieka` | `Summary for humans` | sekcja planu czytana przez status |
 | `Kontrakty`, `Migracja`, `Dane` | `Contracts`, `Migration`, `Data` | sekcja ryzyka speca; polskie słowo działa w dowolnym miejscu tytułu, angielskie tylko na jego początku (zob. niżej) |

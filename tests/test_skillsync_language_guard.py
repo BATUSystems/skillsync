@@ -164,7 +164,7 @@ _WRITTEN = 'token the core writes into documents; it stays Polish (protocol)'
 EXCEPTIONS = [
     # protocol_tokens.py: the single source of the Polish and English protocol words; every value is justified by its use
     *_entries(_W + 'protocol_tokens.py', '<module>', 'exact', 'protocol-token', _PARSED,
-              'Przebieg:', 'Zamknięcie:', 'Werdykt:', 'Odbiór', 'Streszczenie dla człowieka', 'Kontrakty', 'Dane', 'nie dotyczy', 'Wynik', 'Krok',
+              'Przebieg:', 'Zamknięcie:', 'Werdykt:', 'Zastępuje:', 'Odbiór', 'Streszczenie dla człowieka', 'Kontrakty', 'Dane', 'nie dotyczy', 'Wynik', 'Krok',
               'Bramka prototypu: pominięta', 'Kryteria', 'TESTY', 'czeka na', 'kod', 'AKCEPTUJĘ', 'wszystkie', 'Porzucony:', 'Migracja',
               '[EKSPERT]', 'Prototyp:', 'Cel', 'Wiedza', 'Ryzyka', 'prototyp', 'szkic', 'Wersja i changelog'),
     *_entries(_W + 'protocol_tokens.py', '<module>', 'exact', 'protocol-token', _SKILLS,
