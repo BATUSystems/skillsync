@@ -40,6 +40,15 @@ skillsync leakguard patterns --json
 
 Z tej samej listy korzysta generator strony dokumentacji (`docs/site/build.py`), więc strona i `leakcheck` blokują to samo.
 
+#### Sito linii
+
+Skan dużych drzew przyspiesza opcjonalne sito linii (moduł natywny `skillsync_native`, opis w [development](development.md#sito-linii-skanera-wycieków)):
+pomija linie, w których nie ma żadnego z literałów wzorców i tożsamości. To tylko optymalizacja: o trafieniu decyduje `re` na każdej linii, która
+przeszła, więc wynik skanu jest ten sam z modułem i bez niego. Granice bezpieczeństwa: pole `prefilter` jest czytane wyłącznie z plików
+generatora (wzorzec projektu albo celu go nie ma i wyłącza sito dla całego skanu); linia ze znakiem spoza ASCII zawsze przechodzi dalej;
+odpowiedź modułu jest sprawdzana, a błąd w trybie wymaganym (`SKILLSYNC_NATIVE=1`) daje `BLOCKED`, nie ciche wycofanie; w trybie
+domyślnym awaria wraca do pełnego skanu. `SKILLSYNC_NATIVE=0` wyłącza sito.
+
 Format pliku (`schema: 1`, ten sam dla zasobu generatora i `.leakguard/patterns.yaml`):
 
 | Pole | Znaczenie |

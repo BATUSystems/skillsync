@@ -16,8 +16,14 @@ Every release has a **Breaking** section that lists incompatible changes. When a
 
 - None.
 
+### Added
+
+- **Optional native line sieve of the leak scanner (CORE-2900-R1).** `skillsync_native.sieve` (Rust, in `rust/`, a separate package that `skillsync` does not install) lets the scanner of `leakcheck`, the git hooks and `leakguard` skip lines that hold none of the literals of the patterns and identities; `re` still decides on every line that passes, so the result is the same with and without the module. Built-in patterns carry a `prefilter` literal (read only from the generator's own files; a pattern of a project or target switches the sieve off for the scan), a line with a non-ASCII character always passes, and the answer of the module is validated. `SKILLSYNC_NATIVE`: empty = used when installed and fitting (any failure falls back to the full scan), `0` = off, `1` = required (a missing or failing module is BLOCKED). Measured on the repository tree: 11.4 s → 2.5 s on Windows (same findings).
+- Repository and CI (no change to the product code): the workflow `rust-wheel` also runs the job `differential` (the wheel next to the product, the sieve tests with `SKILLSYNC_NATIVE=1`, three systems, Python 3.11 and 3.13, zero skipped tests) and the job `checksums` (SHA256 sums of the wheels); its `paths` include the sieve, the scanner and the pattern files. Nothing is published.
+
 ### Changed
 
+- **`doctor` after the attribution patterns changed:** the copy of the hook script that holds the attribution patterns differs from the generator data until `skillsync link` runs; `doctor` reports it with the existing warning "differ from the generator data (outdated copy)" and the step `skillsync link` (the new `prefilter` fields change that data). The copy stays at least as strict as before.
 - **Status page, the tab "Testy": a run that ended `BLOCKED` is "blocked", no longer "interrupted".** The attempt reader and the `tests` data of the page
   give the new state `blocked` (PL "zablokowany", EN "blocked") when the recorded end is `BLOCKED`: the run ended without a trustworthy result
   (the command did not run, hit its timeout or was stopped by a signal, or exited 0 without a positive test count or with failures in its output),
