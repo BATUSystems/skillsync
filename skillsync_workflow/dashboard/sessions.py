@@ -329,17 +329,20 @@ IDENTITY_MAX = 12 * 3600             # seconds after the creation, renewals or n
 IDENTITY_PER_SERVER = 32             # page identity sessions of one server process; a new one beyond it ends the oldest (each has at most one child)
 IDENTITY_LOGIN = "id:owner"          # the synthetic account (its `login` and its pseudonym `account`)
 IDENTITY_ROLES = ("developer", "approver")
-IDENTITY_SOURCES = ("owner",)        # how the identity was proven (`cert` comes with the team step)
+IDENTITY_SOURCES = ("owner", "cert")  # how the identity was proven: the pairing of this computer, or a client certificate of the team (TLS)
 _IDENTITY_KEYS = frozenset(("v", "source", "pairing", "server", "created"))
-_IDENTITY_CHILD_KEYS = _IDENTITY_KEYS | {"parent"}   # a session handed over to the origin of the prototypes
+_IDENTITY_CHILD_KEYS = _IDENTITY_KEYS | {"parent"}   # a session handed over to the origin of the prototypes (owner sessions only)
+_IDENTITY_CERT_KEYS = _IDENTITY_KEYS | {"fingerprint"}   # a session of a certificate: the SHA-256 of its DER (64 hex), checked again at every request
+_IDENTITY_FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}")
 _IDENTITY_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
 _IDENTITY_PAIRING_RE = re.compile(r"[0-9a-f]{12}")
 _IDENTITY_SERVER_RE = re.compile(r"[0-9a-f]{16}")
 
 
-def identity_cookie_name(server_id: str) -> str:
-    """The cookie of the identity sessions of the server `server_id` (never `__Host-`: the sessions exist only in the context `local`)."""
-    return "skillsync_id_" + server_id
+def identity_cookie_name(server_id: str, secure: bool = False) -> str:
+    """The cookie of the identity sessions of the server `server_id`. `secure` (the context `cert`, the TLS listener): `__Host-` in front, so
+    the browser takes it only with `Secure`, `Path=/` and no `Domain`; the owner sessions (the context `local`) have no prefix."""
+    return ("__Host-" if secure else "") + "skillsync_id_" + server_id
 
 
 def identity_child_cookie_name(server_id: str) -> str:
@@ -349,9 +352,15 @@ def identity_child_cookie_name(server_id: str) -> str:
 
 def identity_record_ok(data) -> bool:
     """True for an identity session record of the exact shape (a session of the page, or a handed-over one with the digest of its parent)."""
-    if not isinstance(data, dict) or set(data) not in (_IDENTITY_KEYS, _IDENTITY_CHILD_KEYS) or isinstance(data["v"], bool):
+    if not isinstance(data, dict) or set(data) not in (_IDENTITY_KEYS, _IDENTITY_CHILD_KEYS, _IDENTITY_CERT_KEYS) or isinstance(data["v"], bool):
         return False
     if data["v"] != IDENTITY_FILE_VERSION:
+        return False
+    if ("fingerprint" in data) != (data["source"] == "cert"):   # a certificate session has its fingerprint, no other source has one
+        return False
+    if "fingerprint" in data and not (isinstance(data["fingerprint"], str) and _IDENTITY_FINGERPRINT_RE.fullmatch(data["fingerprint"])):
+        return False
+    if "parent" in data and data["source"] != "owner":   # no handover from a certificate session (the TLS listener has no prototypes)
         return False
     if "parent" in data and not (isinstance(data["parent"], str) and _IDENTITY_DIGEST_RE.fullmatch(data["parent"])):
         return False
@@ -376,9 +385,9 @@ class IdentitySession(proto_engine.Session):
     `approver`), or handed over to the origin of the prototypes (`kind='proto'`, `via='handoff'`, `parent` = the page session: no `approver`,
     no `developer`). `password_ref` is empty: it never matches a password hash."""
 
-    __slots__ = ("digest", "pairing", "source", "renewed")
+    __slots__ = ("digest", "pairing", "source", "renewed", "fingerprint")
 
-    def __init__(self, token, csrf, now, pairing, source="owner", parent=None):
+    def __init__(self, token, csrf, now, pairing, source="owner", parent=None, fingerprint=None):
         child = parent is not None
         super().__init__(token, IDENTITY_LOGIN, "", csrf, now, via="handoff" if child else source, limited=False,
                          kind="proto" if child else "page", parent=parent)
@@ -386,6 +395,7 @@ class IdentitySession(proto_engine.Session):
         self.pairing = pairing
         self.source = source
         self.renewed = now
+        self.fingerprint = fingerprint
 
     @property
     def parent_digest(self):
@@ -413,6 +423,7 @@ class IdentitySessionStore:
         self.pairings = pairings
         self.server_id = server_id
         self.cookie_name = identity_cookie_name(server_id)
+        self.cert_cookie_name = identity_cookie_name(server_id, secure=True)
         self.child_cookie_name = identity_child_cookie_name(server_id)
         self.files = IdentitySessionFiles(os.path.join(pairings.directory, IDENTITY_SESSIONS_DIR))
         self.clock = clock or proto_engine.system_clock
@@ -459,15 +470,20 @@ class IdentitySessionStore:
         """Seconds the cookie may live: what is left of the absolute limit."""
         return max(1, int(self.maximum - (self.clock() - session.created)))
 
-    def create(self, pairing_id: str, source: str = "owner", parent=None):
+    def create(self, pairing_id: str, source: str = "owner", parent=None, fingerprint=None):
         """A new identity session from the pairing `pairing_id` (with `parent`: handed over from that page session); raises
-        `PrototypeServerError` 503 when it cannot be stored."""
+        `PrototypeServerError` 503 when it cannot be stored. A `cert` session needs the `fingerprint` of the certificate (64 hex) and has no parent."""
         if source not in IDENTITY_SOURCES or not isinstance(pairing_id, str) or not _IDENTITY_PAIRING_RE.fullmatch(pairing_id):
             raise ValueError("an identity session needs a pairing")
+        if (source == "cert") != (fingerprint is not None) or (fingerprint is not None and not (
+                isinstance(fingerprint, str) and _IDENTITY_FINGERPRINT_RE.fullmatch(fingerprint) and parent is None)):
+            raise ValueError("a certificate session needs the fingerprint of the certificate, and no other session has one")
         now = self.clock()
         session = IdentitySession("%s.%s" % (self.server_id, secrets.token_urlsafe(32)), secrets.token_urlsafe(32), now, pairing_id, source,
-                                  parent=parent)
+                                  parent=parent, fingerprint=fingerprint)
         record = {"v": IDENTITY_FILE_VERSION, "source": source, "pairing": pairing_id, "server": self.server_id, "created": float(now)}
+        if fingerprint is not None:
+            record["fingerprint"] = fingerprint
         if parent is not None:
             record["parent"] = parent.digest
         with self._write_lock:
@@ -511,7 +527,8 @@ class IdentitySessionStore:
             return None
         record = self.files.read(session.digest)
         if (record is None or record["pairing"] != session.pairing or record["server"] != self.server_id
-                or record["source"] != session.source or record.get("parent") != session.parent_digest):
+                or record["source"] != session.source or record.get("parent") != session.parent_digest
+                or record.get("fingerprint") != session.fingerprint):
             self._forget(session)
             return None
         if session.parent is not None and self.lookup(session.parent.token) is not session.parent:

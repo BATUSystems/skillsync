@@ -82,6 +82,8 @@
  "identity.team.sign.done": "Certificate for {name} written to {file}.",
  "identity.team.sign.fingerprint": "Certificate SHA-256 (the registry entry): {fingerprint}",
  "identity.team.sign.until": "Valid until {notAfter}. Give the member this file and the CA certificate.",
+ "identity.tls.listening": "TLS listener of the team: https://{host}:{port}/ (listening on {bind}; a client certificate of the team is asked for, the password of the owner is not accepted here)",
+ "identity.tls.pathOff": "This path is not available on the TLS listener of the team: only the paths of the certificate sign-in are answered here.",
  "identity.unpair.nothing": "Nothing to remove: no browser is paired on this computer.",
  "identity.unpair.removed": {
   "one": "Removed {n} pairing: every browser of this computer has to be paired again.",

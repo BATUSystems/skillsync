@@ -3836,6 +3836,22 @@
    {
     "id": "test_skillsync_dashboard_safe_read.TheStatus.test_a_spec_swapped_for_a_link_after_it_was_opened_is_read_from_the_handle",
     "category": "windows-only"
+   },
+   {
+    "id": "test_skillsync_identity_tls.ServeCommand.test_the_listener_starts_with_the_team_identity_and_good_credentials_and_speaks_tls_only",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_tls.ServeCommand.test_without_the_machine_consent_serve_is_blocked_and_nothing_listens",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_tls.ServeCommand.test_a_project_without_the_team_identity_starts_without_the_listener",
+    "category": "posix-only"
+   },
+   {
+    "id": "test_skillsync_identity_tls.ServeCommand.test_credentials_that_do_not_pass_block_serve_and_nothing_listens",
+    "category": "posix-only"
    }
   ],
   "macos-latest/symlink": [
@@ -4298,6 +4314,10 @@
    {
     "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
     "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
+    "category": "no-x509-validity-dates"
    }
   ],
   "macos-latest/copy": [
@@ -4759,6 +4779,10 @@
    },
    {
     "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
     "category": "no-x509-validity-dates"
    }
   ],
@@ -5262,6 +5286,10 @@
    {
     "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
     "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
+    "category": "no-x509-validity-dates"
    }
   ],
   "macos-uv/copy": [
@@ -5763,6 +5791,10 @@
    },
    {
     "id": "test_skillsync_identity_server_cert.CredentialsTests.test_a_certificate_not_yet_valid_is_refused",
+    "category": "no-x509-validity-dates"
+   },
+   {
+    "id": "test_skillsync_identity_tls.HandshakeAndFingerprint.test_an_expired_certificate_ends_the_handshake",
     "category": "no-x509-validity-dates"
    }
   ]

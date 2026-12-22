@@ -803,6 +803,17 @@ Kokpit z żywym odświeżaniem (SSE), przyciskami zgód i logowaniem kontem. Bez
 - Ustawienie `dashboard:` (klucze `local_only: true|false`, `read_bind`, `approve_bind`) jest w configu maszyny
   i w manifeście projektu, zob. [configuration](configuration.md) i [manifest](manifest.md#sekcja-dashboard).
   Nieznany klucz: `doctor` ostrzega, `serve` BLOCKED z nazwą klucza; zła wartość: BLOCKED z nazwą klucza (nigdy z wartością).
+- <a id="dashboard-serve-nasłuch-tls-zespołu"></a>**Nasłuch TLS zespołu** (część B, 2.11.0; klucze `dashboard.identity.tls` w configu maszyny, zob. [manifest](manifest.md#sekcja-dashboard)).
+  Dodatkowe gniazdo na własnym porcie (`tls.port`), w trybie dwóch gniazd i domyślnym (nie przy `--port N`). Startuje tylko, gdy tożsamość zespołu jest włączona
+  (`dashboard.identity.team: true` w manifeście projektu i w configu maszyny) oraz certyfikat serwera przechodzi sprawdzenie z `identity server-cert`
+  (klucz prywatny bez hasła, certyfikat liść z `serverAuth`, ważny, klucz do niego pasuje) i plik `ca` jest certyfikatem. Gdy `tls` jest ustawione, a config maszyny
+  nie ma `team: true`, albo poświadczenia nie przechodzą: `serve` BLOCKED z konkretnym powodem i żadne gniazdo się nie otwiera (nigdy powrotu do HTTP na tym porcie).
+  Projekt bez `team: true` w manifeście startuje bez gniazda TLS. Serwer prosi o certyfikat klienta, ale go nie wymaga (`CERT_OPTIONAL`, TLS 1.2 i nowszy):
+  certyfikat innej CA, wygasły, bez `clientAuth` albo spoza `nameConstraints` kończy handshake alertem; brak certyfikatu daje połączenie, na którym odpowiada tylko
+  `GET /healthz` (`{"ok":true,"version":…,"serverId":…,"scheme":"https"}`). Handshake idzie w wątku połączenia z limitem 3 s (cichy albo kapiący bajty klient jest zamykany,
+  nie blokuje innych). Nazwa `Host` musi być nazwą lub adresem z SAN certyfikatu serwera. Na tym gnieździe nie ma prototypów, linku logowania, przekazania sesji ani zgód
+  (404 `tls_path_off`; lista dozwolonych ścieżek to jedna stała `TLS_ALLOWED_PATHS` w `dashboard/tls.py`), a hasło właściciela zostaje na gniazdach HTTP. Ciasteczka
+  na tym gnieździe są `Secure` z prefiksem `__Host-`. Sesja z certyfikatu i rejestr: następny krok (B3c). Wymaga Pythona z modułem `ssl`.
 - Komunikaty startowe (konsola): przy odczycie poza loopbackiem jedno ostrzeżenie o dostępności dla każdego urządzenia w
   sieci lokalnej (plany, specyfikacje, wyniki, sekrety zredagowane heurystycznie, ale wyniki testów jawne, bez maski; ruch nieszyfrowany) z podpowiedzią
   `--read-bind 127.0.0.1` albo `dashboard.local_only: true`; adresy IPv4 maszyny po jednym w linii (sieć

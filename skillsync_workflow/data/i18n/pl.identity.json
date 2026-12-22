@@ -88,6 +88,8 @@
  "identity.team.sign.done": "Certyfikat dla {name} zapisany w {file}.",
  "identity.team.sign.fingerprint": "SHA-256 certyfikatu (wpis rejestru): {fingerprint}",
  "identity.team.sign.until": "Ważny do {notAfter}. Przekaż członkowi ten plik i certyfikat CA.",
+ "identity.tls.listening": "Nasłuch TLS zespołu: https://{host}:{port}/ (adres {bind}; serwer prosi o certyfikat klienta zespołu, hasło właściciela nie jest tu przyjmowane)",
+ "identity.tls.pathOff": "Ta ścieżka nie jest dostępna na nasłuchu TLS zespołu: odpowiadają tu tylko ścieżki logowania certyfikatem.",
  "identity.unpair.nothing": "Nic do usunięcia: na tym komputerze nie ma sparowanej przeglądarki.",
  "identity.unpair.removed": {
   "one": "Usunięto {n} parowanie: każdą przeglądarkę tego komputera trzeba sparować ponownie.",

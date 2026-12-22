@@ -4105,10 +4105,11 @@ class ReadHandler(Handler):
 
 
 def make_server(board_or_registry: "Board | TabRegistry", host: str, port: int, verbose: bool = False, role: str = ports.ROLE_BOTH,
-                allow_proxy_headers: bool = False, peer_port: int | None = None, proto_app=None, exclusive: bool | None = None) -> Server:
+                allow_proxy_headers: bool = False, peer_port: int | None = None, proto_app=None, exclusive: bool | None = None,
+                handler_base: type | None = None, server_class: type | None = None) -> Server:
     """A server over one `Board` (wrapped in a registry of one tab, shared by every socket made for that board) or over a `TabRegistry`.
     `exclusive` (Windows: `SO_EXCLUSIVEADDRUSE`): by default every socket but the one of the single-port mode; True on a machine with the
-    owner identity (`identity_wanted`), also in the single-port mode."""
+    owner identity (`identity_wanted`), also in the single-port mode. `handler_base` / `server_class`: the classes of the TLS listener (`tls.py`)."""
     validate_port(port)
     if isinstance(board_or_registry, TabRegistry):
         registry = board_or_registry
@@ -4119,9 +4120,9 @@ def make_server(board_or_registry: "Board | TabRegistry", host: str, port: int, 
     else:   # a stand-in that only has to be bound to a socket (no request is served from it)
         registry = None
     board = registry.board(registry.default_id) if registry is not None else board_or_registry
-    handler = type("BoundHandler", (ReadHandler if role == ports.ROLE_READ else Handler,), {"board": board, "tabs": registry, "verbose": verbose, "role": role, "own_port": port,
+    handler = type("BoundHandler", (handler_base or (ReadHandler if role == ports.ROLE_READ else Handler),), {"board": board, "tabs": registry, "verbose": verbose, "role": role, "own_port": port,
                                                 "allow_proxy_headers": allow_proxy_headers, "peer_port": peer_port})
-    server = Server((host, port), handler, exclusive=role != ports.ROLE_BOTH if exclusive is None else exclusive, proto_app=proto_app)
+    server = (server_class or Server)((host, port), handler, exclusive=role != ports.ROLE_BOTH if exclusive is None else exclusive, proto_app=proto_app)
     server.log_requests = verbose   # the request log of the engine, when it answers on this socket (`--single-origin`)
     return server
 
@@ -4464,7 +4465,7 @@ def prototype_port_candidates(explicit: int | None, base: int, taken) -> list[in
             if port not in taken and port not in FORBIDDEN_PORTS and port not in (dashboard_token.LEGACY_CONSENT_PORT, ports.DEFAULT_READ_PORT)]
 
 
-def _check_distinct_origins(public: str | None, flag: str | None, page_ports, port: int, lang: str) -> None:
+def _check_distinct_origins(public: str | None, flag: str | None, page_ports, port: int, lang: str, extra_pages=()) -> None:
     """The two origins must differ (one origin only with `--single-origin`); a likely cross-site pair is a warning."""
     effective = flag
     if effective is None and public is not None and public.startswith("http://"):
@@ -4474,7 +4475,7 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
         if public is not None:
             log(i18n.t(lang, "srv.serve.prototypeUrlMissing"))
         return
-    pages = [public] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]", proto_engine.IDENTITY_HOST)]
+    pages = [public, *extra_pages] + [f"http://{name}:{page}" for page in page_ports for name in ("127.0.0.1", "localhost", "[::1]", proto_engine.IDENTITY_HOST)]
     if ports.origin_key(effective) in {ports.origin_key(item) for item in pages if item}:
         raise ValueError(i18n.t("en", "srv.serve.sameOrigin", origin=effective))   # the BLOCKED reason of the JSON: English
     if public is not None and ports.likely_cross_site(public, effective):
@@ -4482,7 +4483,7 @@ def _check_distinct_origins(public: str | None, flag: str | None, page_ports, po
 
 
 def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, page_ports, single_port: bool,
-                          ipv6: bool = False) -> PrototypeOriginServer:
+                          ipv6: bool = False, extra_pages=()) -> PrototypeOriginServer:
     """The second socket of the process: the prototype origin over the SAME `PrototypeApp` as the page (bound, not serving yet). `bind` is the
     address of the page, and the prototypes listen on it too (an anonymous reader gets the redacted view of the engine). Sets
     `app.origins` and points the probe of `board` at it. `single_port` (`--port N`): the `Host` rule of that mode (loopback and the listed
@@ -4515,7 +4516,7 @@ def open_prototype_origin(app, board: "Board", args, bind: str, base_port: int, 
         raise ValueError(i18n.t("en", key, port=wanted, bind=bind) + (" " + i18n.t("en", "srv.serve.portOwner", port=wanted, owner=owner) if owner else ""))   # the BLOCKED reason of the JSON: English
     public, flag = app.public_url, app.config.prototype_url
     try:
-        _check_distinct_origins(public, flag, page_ports, server.port, lang)
+        _check_distinct_origins(public, flag, page_ports, server.port, lang, extra_pages)   # `extra_pages`: the https origins of the TLS listener
     except ValueError:
         server.server_close()
         raise
@@ -5134,6 +5135,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
     beside: dict[str, Server] = {}   # per role with the session routes: the same page on 127.0.0.1 (`open_loopback_companion`)
     proto_app = None
     proto_server = None
+    tls_server = None   # the TLS listener of the team (`tls.py`), only with the team identity on and a `dashboard.identity.tls` of the machine
     failing = failing_bind = None
     serve_plan = serve_plan or dashboard_token.ServePlan()   # no plan: the server of today (one tab, standalone)
     try:
@@ -5160,6 +5162,9 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                       assets=assets, descriptions=descriptions, manifest=manifest, language=serve_plan.language)
         registry, state_root = _prepare_registry(board, serve_plan, manifest)
         proto_app = build_proto_app(root, manifest, board, args)
+        tls_settings, tls_problem = dashboard_listen.tls_decision(manifest)   # BLOCKED reason, or settings of a listener that may start
+        if tls_problem:
+            raise ValueError(tls_problem)
         wanted = identity_wanted(args)   # the sockets of this mode are exclusive on Windows already
         read_port = mode["read"]["port"] if mode["read"] else None
         approve_port = mode["approve"]["port"] if mode["approve"] else None
@@ -5180,14 +5185,20 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                     if companion is not None:
                         beside[role] = companion
                 failing = None
+        if tls_settings is not None:
+            from . import tls as dashboard_tls   # lazy: only a machine with the team listener needs it (and `ssl`)
+            tls_server = dashboard_tls.start_plan(board, tls_settings, proto_app, args.verbose, {item[2] for item in servers})
         if single:   # `refuse_single_origin_flags` leaves only the one page socket of the default mode
             board.prototype_port, board.probe_prototype = servers[0][2], True
             board.prototype_host = dashboard_token.bind_name(servers[0][3])
         else:
             first = mode["page"] or mode["read"] or mode["approve"]   # the prototypes listen where the page is read, two ports above
             page_ports = tuple(mode[role]["port"] for role in (ports.ROLE_PAGE, ports.ROLE_APPROVE, ports.ROLE_READ) if mode[role])
+            tls_pages = dashboard_tls.origins_of(tls_server) if tls_server is not None else ()
             proto_server = open_prototype_origin(proto_app, board, args, first["bind"], first["port"], page_ports, single_port=False,
-                                                 ipv6=wanted)
+                                                 ipv6=wanted, extra_pages=tls_pages)
+            if tls_server is not None and proto_server.port == tls_server.server_address[1]:   # the bind of the origin would have failed first; a belt
+                raise ValueError("the prototype origin and the TLS listener cannot share a port")
         registry.claim_prototype_origin(board.prototype_port)
         listeners = []
         for role, _server, port, bind in servers:
@@ -5202,7 +5213,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         _enable_login_link(proto_app, next((beside.get(role, server) for role, server, _port, _bind in servers if role != ports.ROLE_READ),
                                            None))   # a login link is followed on the loopback
     except OSError as error:
-        for server in [*beside.values(), *(item[1] for item in servers)]:
+        for server in [*beside.values(), *(item[1] for item in servers), *([tls_server] if tls_server is not None else [])]:
             server.server_close()
         if serve_plan.race and serve_plan.project is not None:   # the port may be held by a project server that started a moment ago: join it
             code = dashboard_token.retry_append(args, serve_plan)
@@ -5216,7 +5227,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
         return emit({"status": "BLOCKED", "reason": f"cannot listen{where} ({oserrors.describe(error)}); ports {wanted} must be free{who}. "
                                                     f"Choose another: --read-bind ADDR for another address or --port N (single-port mode)."})
     except (LayerError, ValueError, TypeError, yaml.YAMLError) as error:
-        for server in [*beside.values(), *(item[1] for item in servers)]:
+        for server in [*beside.values(), *(item[1] for item in servers), *([tls_server] if tls_server is not None else [])]:
             server.server_close()
         return emit({"status": "BLOCKED", "reason": " ".join(str(error).split())[:500]})
     running: list[Server] = []   # servers whose `serve_forever` thread started (only those can be `shutdown()`)
@@ -5238,6 +5249,11 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
             running.append(server)
         _start_listeners(holders, "serve-ipv6")
         running.extend(holders)
+        if tls_server is not None:
+            threading.Thread(target=tls_server.serve_forever, kwargs={"poll_interval": 0.5}, name="serve-tls", daemon=True).start()
+            running.append(tls_server)
+            log(i18n.t(serve_plan.lang, "identity.tls.listening", host=sorted(tls_server.tls_names)[0], port=tls_server.server_address[1],
+                       bind=tls_settings["bind"]))
         canonical = _canonical(proto_app, wanted)
         identity_ipv6 = _identity_state(proto_app, wanted)
         warn = lambda text: log(f"WARNING: {text}")  # noqa: E731
@@ -5311,7 +5327,7 @@ def _serve_ports(args, mode: dict, serve_plan=None) -> int:
                 board.cond.notify_all()
             for server in running:
                 server.shutdown()
-            for server in [*beside.values(), *(item[1] for item in servers), *holders]:
+            for server in [*beside.values(), *(item[1] for item in servers), *holders, *([tls_server] if tls_server is not None else [])]:
                 server.server_close()
             _stop_prototype_origin(proto_server, proto_thread)
             if proto_app is not None:
