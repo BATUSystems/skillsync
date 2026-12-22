@@ -270,18 +270,18 @@ class RaceTests(Fixture):
         self.target().write_bytes(b'# P\n')
         calls = []
         base = self.target().stat().st_mtime_ns
+        step = 5_000_000_000   # the change the hook makes; NTFS keeps 100 ns, FAT 2 s: 5 s is kept by every file system the tests run on
 
         def hook():
             calls.append(1)
-            stamp = base + len(calls) * 5_000_000_000
+            stamp = base + len(calls) * step
             os.utime(self.target(), ns=(stamp, stamp))   # same size, same inode, other mtime
 
         before_size = self.target().stat().st_size
-        try:
-            hook_probe = self.target().stat()
-            os.utime(self.target(), ns=(base + 1, base + 1))
-            if self.target().stat().st_mtime_ns == hook_probe.st_mtime_ns:
-                self.skipTest('the file system ignores os.utime nanoseconds')
+        try:   # the probe asks for the change the hook makes, not a finer one (a 1 ns probe skipped this test on NTFS)
+            os.utime(self.target(), ns=(base + step, base + step))
+            if self.target().stat().st_mtime_ns == base:
+                self.skipTest('the file system does not keep a 5 s change of mtime')
             os.utime(self.target(), ns=(base, base))
         except OSError:
             self.skipTest('os.utime not possible')
