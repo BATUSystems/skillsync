@@ -62,6 +62,7 @@ COMMAND_MODULES = (
     ("testing.test_run", ("test-run",)),
     ("selection", ("smart-test",)),
     ("runs", ("checkpoint", "resume", "metrics", "benchmark")),
+    ("escalation", ("escalate",)),
     ("agent_runs", ("agent-run",)),
     ("review_rounds", ("review-round",)),
     ("resources", ("resources",)),

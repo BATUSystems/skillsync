@@ -19,7 +19,7 @@ z checkoutu `python <checkout>/skillsync`, a z zainstalowanego pakietu `python -
 | `layers` (`init`, `add`, `use`, `update`, `list`, `check`, `translations`, `migrate`) | [Warstwy](#warstwy-layers) |
 | `init`, `import`, `link`, `instructions`, `pull`, `push`, `watch`, `memory-sync`, `attribution`, `list`, `add`, `skills` | [Synchronizacja](#synchronizacja) |
 | `doctor`, `route`, `readiness`, `review`, `validate`, `smart-test`, `map`, `suggest`, `knowledge`, `status`, `dispatch`, `feedback` | [Kontrola konfiguracji i kontekstu](#kontrola-konfiguracji-i-kontekstu) (profile `review`: [Profile review](#profile-review)) |
-| `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
+| `checkpoint`, `resume`, `metrics`, `agent-run`, `review-round`, `escalate`, `resources`, `plan-fresh`, `servers` | [Przebieg i pomiar](#przebieg-i-pomiar) |
 | `retro`, `retro-scan`, `retro-decide` | [Retrospektywa](#retrospektywa) |
 | `plan`, `spec` (`new`, `check`, `approve`, `archive`, `unarchive`, `snapshot`) | [Plany i specyfikacje](#plany-i-specyfikacje) |
 | `milestone` (`list`, `graph`, `show`, `check`, `tracker`) | [Milestone'y](#milestoney-milestone) |
