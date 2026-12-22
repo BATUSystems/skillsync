@@ -135,6 +135,22 @@ class Validation(unittest.TestCase):
         self.assertNotIn('SECRET_NAME_IN_CONFIG', str(caught.exception))
 
 
+class AtTheEntryOfTheSyncCommands(unittest.TestCase):
+    def test_a_wrong_redact_env_stops_discover_manifests_with_the_fixed_message(self):
+        from skillsync_workflow import cli
+        secret = 'secret' + '-name'
+        for value in (secret, {'a': secret}, [secret, 5], [''], ['a=b']):
+            with self.subTest(value=value), self.assertRaises(ValueError) as caught:
+                cli.discover_manifests({'redact': {'env': value}})
+            self.assertEqual(str(caught.exception), MESSAGE)
+            self.assertNotIn('secret-name', str(caught.exception))
+
+    def test_a_good_or_missing_key_changes_nothing(self):
+        from skillsync_workflow import cli
+        self.assertEqual(cli.discover_manifests({'redact': {'env': ['DEPLOY_CODE']}}), [])
+        self.assertEqual(cli.discover_manifests({}), [])
+
+
 class AtTheEntryOfARetroCommand(Config):
     def run_all(self):
         out = io.StringIO()
