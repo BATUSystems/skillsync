@@ -587,7 +587,7 @@ class TlsSettings(unittest.TestCase):
         self.assertIsNone(dashboard_listen.tls_settings({}))
 
     def test_an_unknown_key_a_missing_key_or_a_bad_value_is_an_error_naming_the_key_only(self):
-        for tls, key in (({"extra": 1}, "extra"), ({"port": "5165"}, "port"), ({"port": 80}, "port"), ({"port": True}, "port"),
+        for tls, key in (({"extra": 1}, "extra"), ({"port": "5165"}, "port"), ({"port": 80}, "port"), ({"port": 1024}, "port"), ({"port": 5200}, "port"), ({"port": True}, "port"),
                          ({"cert": ""}, "cert"), ({"key": 3}, "key"), ({"ca": None}, "ca"), ({"bind": "not an address"}, "bind")):
             with self.subTest(tls), self.assertRaises(ValueError) as caught:
                 dashboard_listen.tls_settings(self.machine(**tls))

@@ -179,8 +179,6 @@
   }
   // Start on a TLS page: the session first (the data answers only to it), by itself once per load; the page that has none says why and stops.
   async function certStart() {
-    await loadSession();
-    if (sess.state === "none") await loadSession();   // the first answer did not come (a reset, a timeout): once more before the page gives up
     if (certMode() && sess.state === "anonymous") {
       try { const res = await certSession(); st.certText = res.ok ? "" : res.text; if (res.ok) await loadSession(); } catch { /* no connection: the message below */ }
     }
@@ -192,6 +190,14 @@
     st.certStop = { text: info.text || "", out: info.out === true };
     st.data = null;
     st.halted = true;
+    // The History and the milestones are data of the project too: they go, and the stop screen (the root of the tab) is shown even if the page stood on one of them.
+    st.archive = false;
+    st.ms = false;
+    st.hist.data = null; st.hist.sel = null; st.hist.preview = null; st.hist.confirm = null; st.hist.notice = null;
+    if (arch) arch.destroy();   // the views clear their own roots: no data of the project stays in a hidden panel
+    if (msView) msView.destroy();
+    showPanels();
+    if (st.baseTitle) document.title = st.baseTitle;
     if (bar) bar.update({ tabs: [] });   // the row of the tabs names worktrees of the project: it goes too
     sessionChanged();
     board.sessionChanged();
@@ -911,8 +917,8 @@
         }
         if (!r.ok) throw new Error("HTTP " + r.status);
         const data = await r.json();
-        if (asked !== tabId()) { st.again = true; return; }
-        st.certTried = false;   // a read that was answered: the next loss of the session may be tried once again   // the answer of a tab the user has left: fetch the current one
+        if (asked !== tabId()) { st.again = true; return; }   // the answer of a tab the user has left: fetch the current one
+        st.certTried = false;   // a read that was answered: the next loss of the session may be tried once again
         st.lastFetchOk = Date.now();
         // `lang` of the status (project language; absent in an older server = pl) is the language of the page for assistive technology and hyphenation
         document.documentElement.lang = typeof data.lang === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(data.lang) ? data.lang : "pl";
@@ -1026,8 +1032,10 @@
   // ------------------------------------------------------------------ start
   (async () => {
     // never rejects; a server that does not answer the list in time is a one-tab server for now (the poll corrects it): which tabs the server has decides what every request carries
-    if (location.protocol === "https:") { if (!(await certStart())) return; }   // the listener of the team certificate: the session before any data
-    else loadSession();
+    // The server decides what the page is (`identity.cert` of the session), not the protocol: a plain server behind a proxy that speaks https starts as any other.
+    await loadSession();
+    if (sess.state === "none") await loadSession();   // the first answer did not come (a reset, a timeout): once more before the page decides
+    if (certMode() && !(await certStart())) return;   // the listener of the team certificate: the session before any data
     let patience = null;
     await Promise.race([loadTabs(), new Promise((resolve) => { patience = setTimeout(resolve, 3000); })]);
     if (typeof clearTimeout === "function") clearTimeout(patience);

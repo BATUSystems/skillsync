@@ -13,6 +13,7 @@ innej, a prywatne nawyki użytkownika nie mogą trafić do repo publicznego.
 | `leakcheck` + hooki git + CI | wyciekiem nazw, ścieżek, tożsamości i metadanych commitów do repo docelowego |
 | repo warstwy bez symlinków i reparse points | treścią spoza repo warstwy podpiętą linkiem i ominięciem strażnika |
 | reguły hosta i hak dla [plików z sekretami](#pliki-z-sekretami) | odczytem sekretów przez pomyłkę albo proste wstrzyknięte polecenie (siatka, nie granica) |
+| [nasłuch TLS zespołu](#tożsamość-zespołu-certyfikat-klienta-kokpit-przez-tls): CA z krytycznymi `nameConstraints`, rejestr z zatwierdzonej rewizji, odcisk sprawdzany przy każdym żądaniu | wejściem na Kokpit osoby spoza zespołu, certyfikatem spoza rejestru albo odwołanym, zgodą bez roli `approver` |
 
 Strażnicy `leakguard`, `attribution` i `winacl` leżą w pakiecie `skillsync_workflow/security/`; wzorce i listy danych zostają w `skillsync_workflow/data/`. Granice pakietów i mechanizm `compat` (lista pusta): [development](development.md#wyjątki-zgodności-compat).
 
@@ -495,6 +496,22 @@ Przeglądarka tego komputera sparowana raz w terminalu (`skillsync identity pair
 **Blokada parowania i odzyskanie.** Po 5 błędnych tokenach w ciągu 10 minut Kokpit odmawia każdego parowania (429 `pair_limited`, poprawny token nie jest wtedy zużywany) do końca okna. Licznik jest w pamięci procesu, więc pomaga restart Kokpitu; potem `skillsync identity pair`. Gdy magazyn jest uszkodzony albo niebezpieczny: `skillsync identity show` mówi dlaczego, `skillsync identity unpair` usuwa parowania, potem parujesz ponownie. Gdy podejrzewasz przejęcie ciasteczka: `skillsync identity unpair` i przegląd zgód z `identity: owner` w `approvals.jsonl`.
 
 **Przeglądarki.** Sprawdzone w próbie: Chrome na Linux, macOS i Windows oraz Firefox na Linux otwierają `skillsync.localhost` i trzymają ciasteczko po restarcie. Edge (oparty na Chromium) oraz Firefox na macOS i Windows nie były sprawdzone w przeglądarce. Safari nie otwiera tej nazwy i zostaje przy haśle. Zalecenie: chroń konto systemowe i profil przeglądarki hasłem albo PIN-em; skillsync tego nie wymusza.
+
+## Tożsamość zespołu (certyfikat klienta, Kokpit przez TLS)
+
+Wdrożenie i procedury: [team-identity](team-identity.md). Tu granice zaufania.
+
+| Granica | Zachowanie |
+|---|---|
+| gniazdo | osobny port (`dashboard.identity.tls`) z TLS 1.2 i nowszym, `CERT_OPTIONAL`; certyfikat obcej CA, wygasły, bez `clientAuth` albo spoza `nameConstraints` przerywa handshake. Startuje tylko, gdy `team: true` jest w manifeście i w configu maszyny, a poświadczenia serwera przechodzą kontrolę (inaczej `serve` BLOCKED, nigdy powrotu do HTTP na tym porcie) |
+| tożsamość | wyłącznie SHA-256 certyfikatu w DER, obecny w rejestrze `identity/team.yaml` zatwierdzonej rewizji warstwy organizacji (dokładnie jedna warstwa `org`); CN, SAN i e-mail nie są tożsamością |
+| bramka sesji | każdy odczyt danych (także `GET`) wymaga w TYM żądaniu żywej sesji `cert` z odciskiem połączenia równym odciskowi sesji i obecnym w rejestrze; rejestr nieczytelny albo niezatwierdzony odmawia wszystkim |
+| zgody | GO, CP i READY tylko z rolą `approver` z rejestru, z tokenem CSRF i ścisłym `Origin`; `developer` albo brak roli to 403 |
+| ciasteczko | `__Host-skillsync_id_<serverId>`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, bez atrybutu `Domain` |
+| wyłączone na gnieździe | link logowania, ramka, przekazanie sesji, prototypy, hasło i strumień `/events` (404 `tls_path_off`) |
+| hasło właściciela | zostaje na portach HTTP pętli zwrotnej; gniazdo TLS go nie niesie |
+
+**Ryzyko rezydualne** (opisane w [team-identity](team-identity.md#znane-zachowania-i-ryzyka-rezydualne)): wylogowanie nie blokuje ponownego wystawienia sesji tym samym certyfikatem (przeglądarka przedstawia go od razu); limit 32 równoległych handshake'ów bez limitu na adres (zajęcie slotów w sieci lokalnej na czas limitu handshake'u, 3 s); CA bez listy e-mail nie ogranicza adresów (tożsamość i tak z odcisku); brak HSTS; klucz serwera bez hasła na dysku Kokpitu (0600); Windows i macOS (ACL, LibreSSL, Keychain) niesprawdzone. Okno wyboru certyfikatu w przeglądarce pokazuje wszystkie certyfikaty użytkownika, bo serwer nie wysyła nazw CA.
 
 ## Błędy trackera (`skillsync tracker`)
 

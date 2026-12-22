@@ -34,7 +34,15 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 ## Przejście 2.10.0 → 2.11.0
 
-Wydanie MINOR (sekcja **Breaking** to „None.”). Sekcja opisuje na razie paczkę M3; pozostałe paczki 2.11.0 dopisują się tutaj.
+Wydanie MINOR (sekcja **Breaking** to „None.”).
+
+- **Tożsamość zespołu certyfikatem klienta (NOPASS B).** Nowe i opcjonalne; bez nowych kluczy nic się nie zmienia. Polecenia `skillsync identity ca-init`,
+  `init`, `sign`, `export`, `server-cert` i `team list|check` (wymagają `openssl`), rejestr `identity/team.yaml` w warstwie organizacji i nasłuch TLS
+  Kokpitu. Nowe klucze: `dashboard.identity.team` (manifest i config maszyny; działa tylko, gdy `true` jest w obu) oraz `dashboard.identity.tls`
+  (`cert`, `key`, `ca`, `port`, opcjonalnie `bind`; tylko config maszyny, w manifeście błąd). Rdzeń starszy niż 2.11.0 nie zna klucza `identity` w sekcji
+  `dashboard`: `doctor` ostrzega o nieznanym kluczu, a `dashboard serve` kończy się BLOCKED z jego nazwą (jak dla każdego nieznanego klucza), więc dopisz
+  go dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Nic się nie zmienia w istniejących formatach ani w kodach wyjścia. Opis i wdrożenie:
+  [team-identity](team-identity.md).
 
 - **Moduły Kokpitu w pakiecie `skillsync_workflow/dashboard/` (M3).** CLI, JSON, formaty, kody wyjścia i zachowanie są bez zmian.
   `skillsync_workflow/dashboard.py` to teraz `skillsync_workflow/dashboard/core.py`, a `dashboard_agents`, `dashboard_attach`, `dashboard_detach`,
@@ -56,7 +64,7 @@ Wydanie MINOR (sekcja **Breaking** to „None.”). Sekcja opisuje na razie pacz
 3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, więc samo nie wymaga `skillsync link`.
 4. Uruchom ponownie zatrzymane procesy: `skillsync-ctl start` (Linux), `skillsync dashboard serve` i `skillsync prototype serve`, jeśli ich używasz.
 
-Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 nie zmienia formatów danych.
+Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych (przed cofnięciem usuń z configu maszyny i manifestu klucze `dashboard.identity.team` i `tls`, których 2.10.0 nie zna).
 
 ## Przejście 2.9.1 → 2.10.0
 

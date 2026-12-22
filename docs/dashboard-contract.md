@@ -1260,6 +1260,36 @@ Kontrakt renderera (dodatki; wszystkie opcjonalne, host bez nich, np. webview, z
 
 **Renderer** (dodatki opcjonalne): `deps.session()` dostaje `owner` (sesja właściciela) i `identity` (`server.identity`), `actions.resumeOwner()` → `{ok}` to przycisk „Zaloguj jako właściciel”, `deps.safari: true` pokazuje niezalogowanemu notę, że Safari zostaje przy haśle (renderer sam nie czyta `navigator`).
 
+### Tożsamość zespołu (certyfikat klienta)
+
+Gniazdo TLS `dashboard serve` (klucze `dashboard.identity.tls`, [cli](cli.md#dashboard-serve-nasłuch-tls-zespołu), wdrożenie: [team-identity](team-identity.md)). Kontekst żądania to `cert`; `session.mode` w `/api/status` i `GET /_api/v1/session` przyjmuje na nim wartość `cert`, konto ma postać `id:<konto albo nazwa z rejestru>`, role pochodzą z rejestru (brak ról = czytelnik bez prawa zgody).
+
+**Ścieżki na gnieździe TLS** (stała `TLS_ALLOWED_PATHS`; inne to 404 `tls_path_off`, także z ważną sesją):
+
+| Grupa | Ścieżki | Bramka |
+|---|---|---|
+| otwarte (`TLS_OPEN_PATHS`) | `/healthz`, `/`, `/index.html`, `/assets/*`, `/api/descriptions`, `POST /_identity/cert-session`, `/_api/v1/session`, `/_api/v1/logout` | bez sesji; powłoka i opisy nie niosą danych projektu |
+| zgody | `/api/approve`, `/api/feedback-approve`, `/api/plan-status` | bramka zgód: sesja `cert`, rola `approver`, CSRF, `Origin` = `Host` |
+| odczyty (`TLS_DATA_PATHS`) | `/api/status`, `/api/tabs`, `/api/history`, `/api/doc`, `/api/tests` | żywa sesja `cert` w TYM żądaniu; odcisk połączenia = odcisk sesji = wpis zatwierdzonego rejestru |
+
+`GET /healthz` zwraca `{"ok": true, "scheme": "https"}`: bez wersji (licznik zmian projektu) i bez id serwera. Odpowiedzi mają `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cross-Origin-Resource-Policy: same-origin` i `Vary: Cookie`; `/api/status` nie podaje na tym gnieździe adresu prototypów ani ramki.
+
+**`POST /_identity/cert-session`** (ciało `{}` albo puste, nagłówki jak `POST /_identity/session`: `Origin` = `Host`, `Sec-Fetch-Site: same-origin`, `X-Status-Board: 1`): odcisk SHA-256 certyfikatu połączenia musi być w zatwierdzonym rejestrze. Odpowiedź 200 `{user, csrf, server}` (jak logowanie) i ciasteczko `__Host-skillsync_id_<serverId>` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`); żywa sesja tego samego certyfikatu jest odnawiana, inna sesja tej przeglądarki jest zastępowana. Odmowy mają postać `{error, code}`:
+
+| Status | `code` | Znaczenie |
+|---|---|---|
+| 401 | `cert_required` | połączenie bez certyfikatu klienta (także odczyt danych bez certyfikatu) |
+| 401 | `not_a_member` | odczyt z certyfikatem spoza zatwierdzonego rejestru (sesja takiego odcisku kończy się) |
+| 403 | `not_a_member` | `cert-session` z certyfikatem spoza rejestru (liczy się do limitu prób) |
+| 401 | `cert_session_required` | członek bez sesji `cert` (strona woła `cert-session` i ponawia raz) |
+| 403 | `registry_unavailable` | rejestr nieczytelny, niezatwierdzony (brudny, bez gita, brak albo dwie warstwy `org`) albo tożsamość zespołu wyłączona; nie kasuje sesji |
+| 403 | `identity_request` | złe nagłówki żądania |
+| 429 | `cert_limited` | zbyt wiele nieudanych prób: 5 na odcisk w oknie, 30 na adres (liczone tylko dla certyfikatów spoza rejestru) |
+| 404 | `not_found` | gniazdo bez sesji, `--single-origin`, `--trust-proxy` albo inna trasa `/_identity/*` |
+| 503 | `identity_store` | magazyn sesji niedostępny |
+
+Zdarzenia audytu (`identity/audit.jsonl`): `identity_cert_session` (imię i 12 znaków odcisku) i `identity_cert_refused`; `approvals.jsonl` ma `by` = `id:<konto>` bez odcisku. Jeden certyfikat trzyma najwyżej 4 sesje, wspólny sufit sesji `cert` to 256.
+
 ### Zakładka „Prototypy”
 
 Zakładka (`tab-prototypes`, `view-prototypes`, licznik `pCount`) powstaje, gdy `prototypes[]` nie jest puste, dla każdego hosta i bez logowania; klawisz `P` ją otwiera (bez prototypów `P` otwiera „Postęp”). Zastępuje odnośnik „Prototyp · N/M” obok zakładek. Wiersz: slug, tytuł, iteracja, ekrany zaakceptowane i nieaktualne, znacznik zapisu, otwarte wątki, komentarze po akceptacji, bramka planu (`gate`; przy `writing` „czeka na koniec zapisu”) i „Otwórz” (nowa karta z `rel="noopener noreferrer"`).

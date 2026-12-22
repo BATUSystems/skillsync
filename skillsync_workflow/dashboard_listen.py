@@ -19,6 +19,7 @@ IDENTITY_KEYS = ('team', 'tls')
 TLS_KEYS = ('cert', 'key', 'ca', 'port', 'bind')
 TLS_REQUIRED = ('cert', 'key', 'ca', 'port')
 TLS_DEFAULT_BIND = '0.0.0.0'
+TLS_PORT_RANGE = (5100, 5199)   # the range of the ports of the Dashboard (`dashboard.core.PORT_MIN/PORT_MAX`): `serve` refuses a port outside it
 WORKTREE_KEYS = ('exclude', 'inactive_days', 'mode')
 DEFAULT_INACTIVE_DAYS = 7
 LOOPBACK_BIND = '127.0.0.1'
@@ -66,8 +67,8 @@ def _tls_errors(value, where):
             errors.append(f'{where}.{key}: must be a nonempty path')
     if 'port' in value:
         port = value['port']
-        if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
-            errors.append(f'{where}.port: must be an integer from 1024 to 65535')
+        if isinstance(port, bool) or not isinstance(port, int) or not TLS_PORT_RANGE[0] <= port <= TLS_PORT_RANGE[1]:
+            errors.append(f'{where}.port: must be an integer from %d to %d' % TLS_PORT_RANGE)
     if 'bind' in value:
         problem = _bind_problem(value['bind'])
         if problem:
@@ -198,6 +199,14 @@ def team_enabled(manifest, machine=None):
     if project_on and machine_on:
         return True, None
     return False, 'both-off' if not project_on and not machine_on else ('manifest-off' if not project_on else 'machine-off')
+
+
+def team_requested(manifest):
+    """True when the project asks for the team identity (`dashboard.identity.team: true` in its manifest; the machine config does not count: a
+    project without the key gets no notes); cheap and never raises (`doctor` imports the heavy modules only then)."""
+    section = manifest.get('dashboard') if isinstance(manifest, dict) else None
+    found = section.get('identity') if isinstance(section, dict) else None
+    return isinstance(found, dict) and found.get('team') is True
 
 
 def tls_settings(machine=None):

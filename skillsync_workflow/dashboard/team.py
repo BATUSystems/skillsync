@@ -63,7 +63,6 @@ _EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,25
 _NAME_ALLOWED = frozenset(' .-')
 _SUBJECT_RE = re.compile(r'CN=((?:[^\\,+="<>#;\r\n]|\\[0-9A-Fa-f]{2})+)')
 _ESCAPE_RE = re.compile(r'((?:\\[0-9A-Fa-f]{2})+)')
-_PEM_RE = r'-----BEGIN %s-----\s*([A-Za-z0-9+/=\s]+?)\s*-----END %s-----'
 
 
 class TeamError(Exception):
@@ -293,11 +292,16 @@ def _constraints(dns, ips, emails):
 
 
 def _pem_der(data, label):
-    match = re.search((_PEM_RE % (label, label)).encode('ascii'), data)
-    if not match:
+    """The DER of the first `label` block of `data`: the markers are found with `find` (no pattern that could backtrack on a hostile file), the body
+    is the text between them without white space, decoded strictly."""
+    begin = ('-----BEGIN %s-----' % label).encode('ascii')
+    end = ('-----END %s-----' % label).encode('ascii')
+    start = data.find(begin)
+    stop = data.find(end, start + len(begin)) if start >= 0 else -1
+    if start < 0 or stop < 0:
         raise TeamError('bad-file', 'no %s in the file' % label.lower())
     try:
-        return base64.b64decode(b''.join(match.group(1).split()), validate=True)
+        return base64.b64decode(b''.join(data[start + len(begin):stop].split()), validate=True)
     except ValueError:
         raise TeamError('bad-file', 'the %s is damaged' % label.lower()) from None
 
@@ -305,6 +309,51 @@ def _pem_der(data, label):
 def certificate_fingerprint(pem):
     """SHA-256 of the DER certificate, 64 hex characters: the entry of the registry."""
     return hashlib.sha256(_pem_der(pem if isinstance(pem, bytes) else pem.encode('ascii'), 'CERTIFICATE')).hexdigest()
+
+
+def _der_item(data, position):
+    """`(tag, start, end)` of the DER element at `position` (definite lengths up to 4 bytes); IndexError or ValueError for damaged bytes."""
+    tag, length = data[position], data[position + 1]
+    position += 2
+    if length & 0x80:
+        count = length & 0x7f
+        if count == 0 or count > 4:
+            raise ValueError('length')
+        length = int.from_bytes(data[position:position + count], 'big')
+        position += count
+    if position + length > len(data):
+        raise ValueError('length')
+    return tag, position, position + length
+
+
+def _der_time(tag, raw):
+    text = raw.decode('ascii')
+    if tag == 0x17 and re.fullmatch(r'\d{12}Z', text):   # UTCTime
+        year = int(text[:2])
+        return datetime.strptime(('19' if year >= 50 else '20') + text[:-1], '%Y%m%d%H%M%S').replace(tzinfo=timezone.utc).timestamp()
+    if tag == 0x18 and re.fullmatch(r'\d{14}Z', text):   # GeneralizedTime
+        return datetime.strptime(text[:-1], '%Y%m%d%H%M%S').replace(tzinfo=timezone.utc).timestamp()
+    raise ValueError('time')
+
+
+def certificate_validity(pem):
+    """`(notBefore, notAfter)` as timestamps, read from the DER of the first certificate in `pem` in pure Python: no openssl and no `ssl` module,
+    so `skillsync doctor` can warn about an expiry cheaply. Raises TeamError('bad-file') for a damaged certificate."""
+    der = _pem_der(pem if isinstance(pem, bytes) else pem.encode('ascii'), 'CERTIFICATE')
+    try:
+        _tag, start, _end = _der_item(der, 0)         # Certificate
+        _tag, start, _end = _der_item(der, start)     # TBSCertificate
+        tag, _a, end = _der_item(der, start)
+        position = end if tag == 0xA0 else start      # the optional [0] version
+        for _ in range(3):                            # serial number, signature algorithm, issuer
+            _tag, _a, end = _der_item(der, position)
+            position = end
+        _tag, start, _end = _der_item(der, position)  # Validity
+        tag_from, a_from, b_from = _der_item(der, start)
+        tag_to, a_to, b_to = _der_item(der, b_from)
+        return _der_time(tag_from, der[a_from:b_from]), _der_time(tag_to, der[a_to:b_to])
+    except (IndexError, ValueError, UnicodeError):
+        raise TeamError('bad-file', 'the validity dates of the certificate cannot be read') from None
 
 
 def _public_key_fingerprint(public_pem):

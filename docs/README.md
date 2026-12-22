@@ -36,7 +36,8 @@ Potem: [installation](installation.md) (instalacja i weryfikacja) → [configura
 | [dashboard-contract.md](dashboard-contract.md) | kontrakt JSON `schema: 1` Kokpitu: `dashboard show\|serve\|metrics`, `approvals record`, endpointy serwera, szacunki końca (`eta`, `estimates`), biegi podumysłów (`agents`), zgłoszenia do warstw |
 | [layers-authoring.md](layers-authoring.md) | jak założyć i utrzymywać warstwę organizacji lub osobistą |
 | [examples/personal-layer/](examples/personal-layer/) | kompletny przykład warstwy personal |
-| [security.md](security.md) | model izolacji, `leakcheck`, hooki git, CI |
+| [security.md](security.md) | model izolacji, `leakcheck`, hooki git, CI, granice tożsamości właściciela i zespołu |
+| [team-identity.md](team-identity.md) | tożsamość zespołu certyfikatem klienta: model, wdrożenie krok po kroku, odwołanie i rotacja, ryzyka rezydualne, kontrola ręczna przed wydaniem |
 | [upgrading.md](upgrading.md) | SemVer, `core_min`, zmiany niezgodne, migracja maszyn |
 | [architecture.md](architecture.md) | budowa generatora, składanie warstw, artefakty dla hostów agentów |
 | [development.md](development.md) | środowisko deweloperskie, testy, dry-run, pułapki |

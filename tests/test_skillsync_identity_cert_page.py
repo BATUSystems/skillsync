@@ -437,7 +437,8 @@ class ThePageHasTheCertificateMode(unittest.TestCase):
         app = (PAGE_ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertIn('"/_identity/cert-session"', app)
         self.assertIn("certMode() || !(\"EventSource\" in window)", app, "the stream is off on the listener: the page polls")
-        self.assertIn('location.protocol === "https:"', app)
+        self.assertNotIn("location.protocol", app[app.rindex("---- start"):], "the start does not depend on the protocol")
+        self.assertIn("if (certMode() && !(await certStart())) return;", app, "the start on the certificate is decided by the session of the server")
         for code in ("cert_required", "not_a_member", "cert_session_required", "registry_unavailable"):
             self.assertIn(f'"{code}"', app, "the stop screen answers every refusal of the gate")
         self.assertIn("onLogin: () => (certMode() ? certSignIn() : goToLogin())", app)

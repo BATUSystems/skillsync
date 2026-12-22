@@ -3227,10 +3227,6 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001 - asked on the request path: unreadable counts as off
             return False
 
-    def _cert_member(self):
-        """The registry member of the certificate of THIS connection, else None (no certificate, team off, registry not approved, not a member)."""
-        return self._cert_member_state()[0]
-
     def _cert_member_state(self):
         """`(member, decided)`: `decided` is True when the approved registry was read and answered (a member, or a certificate that is NOT in it);
         False when nothing could be decided (no certificate, team off, a registry that is not `approved`: dirty, no git, a timeout). An undecided
@@ -3262,8 +3258,6 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
     def _identity_cert_session(self) -> None:
         """`POST /_identity/cert-session` `{}`: the certificate of this connection (the SHA-256 of its DER, from the handshake) is in the approved
         registry of the team -> an identity session `cert` of that member (renewed when the request carries a live one of the same certificate)."""
-        from . import identity as identity_module
-        from . import registry
         if not self._identity_request_ok():
             return self._identity_refuse(403, "identity_request", "identity.srv.request")
         fingerprint = getattr(self, "client_fingerprint", None)
@@ -3277,12 +3271,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
             return self._identity_limited(store.pairings, limiters[0], cert=True)
         if (self.headers.get("Content-Length") or "0").strip() not in ("", "0") and self._identity_body() is None:
             return self._identity_refuse(400, "identity_request", "identity.srv.request")
-        if not self._team_on():
+        member, decided = self._cert_member_state()   # one read of the registry per request (the memo of the TLS handler)
+        if not decided:
             return self._identity_refuse(403, "registry_unavailable", "identity.srv.registryUnavailable")
-        found = self._team_registry()
-        if not isinstance(found, dict) or found.get("state") != "approved":
-            return self._identity_refuse(403, "registry_unavailable", "identity.srv.registryUnavailable")
-        member = registry.find_member(found, fingerprint)
         if member is None:
             if limiters[1].blocked():   # the limit of the address applies to certificates that are NOT in the registry only: a member behind the same NAT is never locked out
                 return self._identity_limited(store.pairings, limiters[1], cert=True)
