@@ -39,7 +39,8 @@ SECURITY_MODULES = ('attribution', 'leakguard', 'winacl')
 DASHBOARD_MODULES = {**{f'dashboard_{name}': name for name in ('agents', 'attach', 'detach', 'estimates', 'forecast', 'http', 'ports',
                                                                 'sessions', 'tests', 'token')},
                      'identity': 'identity', 'servers': 'servers'}
-DASHBOARD_PARTS = ('core',) + tuple(DASHBOARD_MODULES.values())   # every module of the package
+DASHBOARD_NEW = ('registry', 'team', 'team_doctor', 'tls')   # born in the package (the team identity): they have no old name and no entry in `_MOVED_TO`
+DASHBOARD_PARTS = ('core',) + tuple(DASHBOARD_MODULES.values()) + DASHBOARD_NEW   # every module of the package
 OLD_TOPS = MOVED_MODULES + (MOVED_PACKAGE,) + SECURITY_MODULES + tuple(DASHBOARD_MODULES)
 MOVED_TO = {**{name: f'testing.{name}' for name in MOVED_MODULES + (MOVED_PACKAGE,)}, **{name: f'security.{name}' for name in SECURITY_MODULES},
             **{old: f'dashboard.{new}' for old, new in DASHBOARD_MODULES.items()}}
