@@ -1256,5 +1256,11 @@
   "ui.session.ownerNever": "never",
   "ui.session.ownerResume": "Sign in as the owner",
   "ui.session.ownerResumeFailed": "Signing in as the owner failed. Try again or sign in with the password.",
-  "ui.session.ownerSafari": "Safari does not open skillsync.localhost: there you sign in with the password."
+  "ui.session.ownerSafari": "Safari does not open skillsync.localhost: there you sign in with the password.",
+  "ui.session.certChip": "certificate",
+  "ui.session.certLoggedOut": "Session ended. The browser may still present the team certificate, so opening the page again or the button beside this note signs you in anew; to prevent that, clear the certificate choice in the browser.",
+  "ui.session.certNote": "This is a connection with a team certificate: link, frame, session handover and prototype actions are off on it. Consents (GO, CP, READY) come only from a certificate session with the approver role.",
+  "ui.session.certOff": "Prototypes are off on this connection: link, frame, session handover and prototype actions.",
+  "ui.session.certSignIn": "Sign in with the certificate",
+  "ui.session.certSignInFailed": "Signing in with the certificate failed. Reload the page and try again."
 }

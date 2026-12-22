@@ -12,8 +12,11 @@ plain HTTP sockets (the loopback), as today: this socket never carries a passwor
 * The SHA-256 of the DER of the client certificate is kept on the handler (`client_fingerprint`, None without a certificate). Whether the
   fingerprint is in the registry of the team, and the session made from it, are the next step (B3c); this step only delivers the fingerprint and the context.
 * The context of every request on this socket is `cert` (`SessionRoutesMixin._context`: the socket says it, no header or peer does), so the cookie
-  is `Secure` and `__Host-` (`sessions.identity_cookie_name(..., secure=True)`). Only the paths of `TLS_ALLOWED_PATHS` are answered; the prototypes,
-  the login link, the handover and the consents are off here (404).
+  is `Secure` and `__Host-` (`sessions.identity_cookie_name(..., secure=True)`). Only the paths of `TLS_ALLOWED_PATHS` (and the files of the page under
+  `TLS_ASSET_PREFIX`) are answered; the prototypes, the login link, the frame, the handover and the stream `/events` are off here (404).
+* Every read of project data (`TLS_DATA_PATHS`) needs a live `cert` session at THAT request (B3d): the fingerprint of the connection is the one of the session, and
+  it is in the approved registry now; a request without a certificate, with a certificate the registry does not list, or from a member without a session is
+  refused (401), also a `GET`. The stream `/events` is off: it would hold a session open past the removal of a member; the page polls instead.
 
 Standard library only; `ssl` is imported when the listener starts, so a machine without it starts the dashboard as before.
 """
@@ -33,9 +36,17 @@ from . import team
 
 HANDSHAKE_SECONDS = 3.0
 MAX_HANDSHAKES = 32   # handshakes running at once; a connection beyond it is closed at once (a flood of half-open connections holds no more threads)
-# The paths this listener answers (one place; the next step adds the certificate sign-in here). Everything else is 404 with a message.
-TLS_ALLOWED_PATHS = frozenset({"/healthz", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout", "/api/approve", "/api/feedback-approve",
-                               "/api/plan-status"})
+# The paths this listener answers (one place). Everything else is 404 with a message (the prototypes, the login link, the handover, the stream `/events`).
+# `TLS_OPEN_PATHS` need no session at this gate: the health check, the static shell of the page (the HTML, scripts and styles carry no data of the
+# project, `/api/descriptions` is the static help text), the sign-in and session routes (they decide by themselves) and the consents (the consent
+# gate checks the session, the role and the CSRF token). `TLS_DATA_PATHS` are the reads of the page: each request needs a live `cert` session of a
+# certificate that is in the approved registry NOW (see `TlsHandler._session_gate`). A path that is added to `TLS_ALLOWED_PATHS` only is therefore
+# answered behind the session, never open.
+TLS_OPEN_PATHS = frozenset({"/healthz", "/", "/index.html", "/api/descriptions", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout",
+                            "/api/approve", "/api/feedback-approve", "/api/plan-status"})
+TLS_DATA_PATHS = frozenset({"/api/status", "/api/tabs", "/api/history", "/api/doc", "/api/tests"})
+TLS_ALLOWED_PATHS = TLS_OPEN_PATHS | TLS_DATA_PATHS
+TLS_ASSET_PREFIX = "/assets/"   # the static files of the page (`dashboard.http.ASSET_NAME_RE` decides which names exist)
 _SAN_RE = re.compile(r"X509v3 Subject Alternative Name:[^\n]*\n\s*([^\n]+)")
 
 
@@ -147,29 +158,104 @@ class TlsHandler(dashboard_http.Handler):
     def _prototype_url(self):
         return None   # no prototypes on this socket
 
+    def _prototype_facts(self, board) -> dict:
+        return {**super()._prototype_facts(board), "url": None, "frame": False}   # no link, no frame and no handover whatever the flags say
+
+    def _canonical_redirect(self, route: str) -> bool:
+        return False   # a document of this socket is never sent to the (plain) origin that `--public-url` names
+
+    def _with_frame_notice(self, body: bytes) -> bytes:
+        return body   # the notice names the plain address of the page: there is no frame here
+
+    def _html_policy(self) -> str:
+        return dashboard_http.CSP + "; frame-src 'none'"   # the CSP of the page, and no frame at all
+
+    def _common_headers(self) -> None:
+        super()._common_headers()   # no-store, nosniff, no-referrer, DENY, same-origin opener
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Vary", "Cookie")   # the answer depends on the cookie (and the certificate): no shared cache may reuse it
+
+    def _session_gate(self) -> bool:
+        """True when this request holds a live `cert` session of a certificate that is in the approved registry now (`_cert_lookup`: the session of
+        THIS connection's certificate, the registry read at this request, the team on). Otherwise the answer is sent here, with no data of the project:
+        401 `cert_required` (no certificate), 401 `not_a_member` (a certificate the registry does not list), 401 `cert_session_required` (a member
+        without a session: sign in at `/_identity/cert-session`), 403 `registry_unavailable` (the registry cannot be read: nobody is let in)."""
+        if self._cert_lookup() is not None:
+            return True
+        member, decided = self._cert_member_state()
+        if not getattr(self, "client_fingerprint", None):
+            status, code, key = 401, "cert_required", "identity.srv.certRequired"
+        elif not decided:
+            status, code, key = 403, "registry_unavailable", "identity.srv.registryUnavailable"
+        elif member is None:
+            status, code, key = 401, "not_a_member", "identity.srv.notMember"
+        else:
+            status, code, key = 401, "cert_session_required", "identity.srv.certSessionRequired"
+        self._json(status, {"error": i18n.t(self.board.lang(), key), "code": code})
+        return False
+
     def _tls_gate(self) -> bool:
-        """True when the request may go on to the handler of the page (a path of `TLS_ALLOWED_PATHS`); otherwise it is answered here."""
+        """True when the request may go on to the handler of the page (a path of `TLS_ALLOWED_PATHS` or a file under `TLS_ASSET_PREFIX`, and for a
+        path outside `TLS_OPEN_PATHS` a live session); otherwise it is answered here."""
         if self._host_refused():
             return False
         route = urlparse(self.path).path
-        if route not in TLS_ALLOWED_PATHS:
+        shell = route.startswith(TLS_ASSET_PREFIX)
+        if route not in TLS_ALLOWED_PATHS and not shell:
             self._json(404, {"error": i18n.t(self.board.lang(), "identity.tls.pathOff"), "code": "tls_path_off"})
             return False
         if route == "/healthz" and self.command in ("GET", "HEAD"):
-            answer = {"ok": True, "version": self.board.version, "scheme": "https"}
-            if self.tabs is not None:
-                answer["serverId"] = self.tabs.server_id
-            self._json(200, answer)
+            self._json(200, {"ok": True, "scheme": "https"})   # no version (a counter of the changes of the project) and no id of the server: this answer is open to everybody
             return False
+        if not shell and route not in TLS_OPEN_PATHS:
+            return self._session_gate()
         return True
 
+    def _cert_member_state(self):
+        """One request = one read of the registry: the answer is kept on the handler until the next request (`_new_request`), so the gate, the session
+        lookup and the route read it once together. It is still read at EVERY request (a keep-alive connection starts the next one with no memo)."""
+        memo = self.__dict__.get("_member_memo")
+        if memo is None:
+            memo = self._member_memo = super()._cert_member_state()
+        return memo
+
+    def _new_request(self) -> None:
+        self.__dict__.pop("_member_memo", None)
+
+    # The answers of the server's own errors (a method that is not served, a bad request line): JSON as everywhere here, no HTML page and no version.
+    server_version = "dashboard"
+    sys_version = ""
+
+    def version_string(self) -> str:
+        return "dashboard"   # no Python version, no version of the program in the `Server` header
+
+    def send_error(self, code, message=None, explain=None):
+        if code == 501:   # any other method (PUT, TRACE, OPTIONS, ...): the same plain 404 as for a write route
+            code = 404
+        if code == 404 or code == 405:
+            self._json(code, {"error": i18n.t(self.board.lang(), "srv.http.noPage")})
+            return
+        self.close_connection = True
+        self._json(code, {"error": self.responses.get(code, ("error",))[0]})
+
     def do_GET(self):  # noqa: N802
+        self._new_request()
         if self._tls_gate():
             super().do_GET()
 
+    def do_HEAD(self):  # noqa: N802
+        self._new_request()
+        self.do_GET()
+
     def do_POST(self):  # noqa: N802
+        self._new_request()
         if self._tls_gate():
             super().do_POST()
+
+    def _no_route(self) -> None:
+        self._json(404, {"error": i18n.t(self.board.lang(), "srv.http.noPage")})
+
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _no_route  # noqa: N815
 
 
 class TlsServer(dashboard_http.Server):

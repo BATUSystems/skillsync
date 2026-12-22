@@ -1294,5 +1294,11 @@
   "ui.session.ownerNever": "nigdy",
   "ui.session.ownerResume": "Zaloguj jako właściciel",
   "ui.session.ownerResumeFailed": "Nie udało się zalogować jako właściciel. Spróbuj ponownie albo zaloguj się hasłem.",
-  "ui.session.ownerSafari": "Safari nie otwiera skillsync.localhost: w nim logujesz się hasłem."
+  "ui.session.ownerSafari": "Safari nie otwiera skillsync.localhost: w nim logujesz się hasłem.",
+  "ui.session.certChip": "certyfikat",
+  "ui.session.certLoggedOut": "Sesja zakończona. Przeglądarka nadal może przedstawić certyfikat zespołu, więc ponowne wejście na stronę albo przycisk obok zaloguje Cię od nowa; aby temu zapobiec, wyczyść wybór certyfikatu w przeglądarce.",
+  "ui.session.certNote": "To połączenie z certyfikatem zespołu: na nim wyłączone są link, ramka, przekazanie sesji i akcje na prototypach. Zgody (GO, CP, READY) daje tylko sesja z certyfikatu z rolą approver.",
+  "ui.session.certOff": "Na tym połączeniu prototypy są wyłączone: link, ramka, przekazanie sesji i akcje na prototypach.",
+  "ui.session.certSignIn": "Zaloguj certyfikatem",
+  "ui.session.certSignInFailed": "Nie udało się zalogować certyfikatem. Odśwież stronę i spróbuj ponownie."
 }

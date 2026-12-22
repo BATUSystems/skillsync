@@ -2900,6 +2900,9 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         pairings, their last use and the number of identity sessions (`identity show` gives the same)."""
         if not self._identity_possible():
             return
+        if self._context() == "cert":   # the listener of the team: the page learns that it is on it (no owner, no pairing, no address of an identity)
+            info["identity"] = {"cert": True}
+            return
         store = self._identity_sessions()
         if store is None:
             return
@@ -3481,7 +3484,11 @@ class Handler(SessionRoutesMixin, LingeringCloseMixin, BaseHTTPRequestHandler):
         return f"{store.cookie_name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}"
 
     def _session(self):
-        """The session of this request: a session of the project (a password, a login link, a handover) first, else the identity session."""
+        """The session of this request: a session of the project (a password, a login link, a handover) first, else the identity session. On the
+        listener of the team (context `cert`) only the session of the certificate counts: a cookie of a password session of the project gives nothing there."""
+        if self._context() == "cert":
+            found = self._identity_lookup()
+            return found if found is not None else (None, None)
         session, user = super()._session()
         if session is not None and user is not None:
             return session, user

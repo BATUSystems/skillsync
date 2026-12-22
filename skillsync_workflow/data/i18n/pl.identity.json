@@ -89,7 +89,7 @@
  "identity.team.sign.fingerprint": "SHA-256 certyfikatu (wpis rejestru): {fingerprint}",
  "identity.team.sign.until": "Ważny do {notAfter}. Przekaż członkowi ten plik i certyfikat CA.",
  "identity.tls.listening": "Nasłuch TLS zespołu: https://{host}:{port}/ (adres {bind}; serwer prosi o certyfikat klienta zespołu, hasło właściciela nie jest tu przyjmowane)",
- "identity.tls.pathOff": "Ta ścieżka nie jest dostępna na nasłuchu TLS zespołu: odpowiadają tu tylko ścieżki logowania certyfikatem.",
+ "identity.tls.pathOff": "Ta ścieżka nie jest dostępna na nasłuchu TLS zespołu: odpowiadają tu tylko strona, odczyty po zalogowaniu certyfikatem i zgody (prototypy, link, ramka i przekazanie sesji są tu wyłączone).",
  "identity.tls.singleOrigin": "Nasłuch TLS zespołu nie działa z --single-origin (strona jest wtedy źródłem prototypów): uruchom Kokpit bez tej flagi albo usuń dashboard.identity.tls z konfiguracji maszyny.",
  "identity.unpair.nothing": "Nic do usunięcia: na tym komputerze nie ma sparowanej przeglądarki.",
  "identity.unpair.removed": {
@@ -101,5 +101,6 @@
  "identity.srv.certRequired": "Przeglądarka nie przedstawiła certyfikatu zespołu.",
  "identity.srv.registryUnavailable": "Rejestr zespołu jest niedostępny albo niezatwierdzony; tożsamość zespołu nie działa.",
  "identity.srv.notMember": "Ten certyfikat nie należy do członka zespołu.",
- "identity.srv.certLimited": "Zbyt wiele nieudanych logowań certyfikatem: poczekaj kilka minut i spróbuj ponownie."
+ "identity.srv.certLimited": "Zbyt wiele nieudanych logowań certyfikatem: poczekaj kilka minut i spróbuj ponownie.",
+ "identity.srv.certSessionRequired": "Brak sesji: zaloguj się certyfikatem zespołu na tej stronie (przeładuj ją) i spróbuj ponownie."
 }

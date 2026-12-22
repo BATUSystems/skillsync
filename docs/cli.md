@@ -809,12 +809,27 @@ Kokpit z żywym odświeżaniem (SSE), przyciskami zgód i logowaniem kontem. Bez
   (klucz prywatny bez hasła, certyfikat liść z `serverAuth`, ważny, klucz do niego pasuje) i plik `ca` zawiera dokładnie jeden certyfikat (`ca: one certificate expected` przy pakiecie; brak czytelnego pliku `ca` przy `ca_fingerprint` rejestru też jest BLOCKED, nie wyjątkiem). Gdy `tls` jest ustawione, a config maszyny
   nie ma `team: true`, albo poświadczenia nie przechodzą: `serve` BLOCKED z konkretnym powodem i żadne gniazdo się nie otwiera (nigdy powrotu do HTTP na tym porcie).
   Projekt bez `team: true` w manifeście startuje bez gniazda TLS. Serwer prosi o certyfikat klienta, ale go nie wymaga (`CERT_OPTIONAL`, TLS 1.2 i nowszy):
-  certyfikat innej CA, wygasły, bez `clientAuth` albo spoza `nameConstraints` kończy handshake alertem; brak certyfikatu daje połączenie, na którym odpowiada tylko
-  `GET /healthz` (`{"ok":true,"version":…,"serverId":…,"scheme":"https"}`) i `POST /_identity/cert-session`. Handshake idzie w wątku połączenia z limitem 3 s (cichy albo kapiący bajty klient jest zamykany,
+  certyfikat innej CA, wygasły, bez `clientAuth` albo spoza `nameConstraints` kończy handshake alertem; brak certyfikatu daje połączenie, na którym odpowiadają tylko
+  `GET /healthz` (`{"ok":true,"scheme":"https"}`: bez wersji, która jest licznikiem zmian projektu, i bez id serwera), powłoka strony i `POST /_identity/cert-session` (reszta za sesją, niżej). Handshake idzie w wątku połączenia z limitem 3 s (cichy albo kapiący bajty klient jest zamykany,
   nie blokuje innych); równolegle trwa najwyżej 32 handshake'ów (nadmiarowe połączenie jest zamykane od razu; slot semafora wraca po każdym handshake'u, także nieudanym, przeterminowanym i przy błędzie startu timera), renegocjacja jest wyłączona (`OP_NO_RENEGOTIATION`).
-  Nazwa `Host` musi być nazwą lub adresem z SAN certyfikatu serwera. Odpowiadają tu tylko ścieżki stałej `TLS_ALLOWED_PATHS` w `dashboard/tls.py` (siedem:
-  `/healthz`, `/_identity/cert-session`, `/_api/v1/session`, `/_api/v1/logout`, `/api/approve`, `/api/feedback-approve`, `/api/plan-status`); reszta (strona, prototypy, link logowania,
-  przekazanie sesji, hasło) to 404 `tls_path_off`, a hasło właściciela zostaje na gniazdach HTTP. Ciasteczka na tym gnieździe są `Secure` z prefiksem `__Host-`.
+  Nazwa `Host` musi być nazwą lub adresem z SAN certyfikatu serwera. **Na gnieździe TLS dostępne ścieżki** (stała `TLS_ALLOWED_PATHS` w `dashboard/tls.py`, jedno miejsce):
+  otwarte bez sesji `TLS_OPEN_PATHS` (`/healthz`; powłoka strony `/`, `/index.html`, `/assets/*` i statyczne `/api/descriptions`, bez żadnych danych projektu; `/_identity/cert-session`,
+  `/_api/v1/session`, `/_api/v1/logout`; zgody `/api/approve`, `/api/feedback-approve`, `/api/plan-status`, które sprawdza bramka zgód: sesja, rola `approver`, CSRF)
+  oraz odczyty danych `TLS_DATA_PATHS` (`/api/status`, `/api/tabs`, `/api/history`, `/api/doc`, `/api/tests`). Każdy odczyt danych, także `GET` i `HEAD`, wymaga w TYM żądaniu
+  żywej sesji `cert`: odcisk połączenia równy odciskowi sesji, odcisk w zatwierdzonym rejestrze zespołu, zespół włączony. Bez tego odpowiedź to 401 (`cert_required`: brak certyfikatu,
+  `not_a_member`: certyfikat spoza rejestru, `cert_session_required`: członek bez sesji) albo 403 `registry_unavailable` (rejestru nie da się odczytać: nikt nie wchodzi), bez danych projektu.
+  Ścieżka dopisana do `TLS_ALLOWED_PATHS`, a nie do `TLS_OPEN_PATHS`, jest za sesją. Wyłączone (404 `tls_path_off`, także z ważną sesją): prototypy, link logowania, ramka, przekazanie sesji,
+  hasło i strumień `/events` (trzymałby sesję otwartą po usunięciu członka: strona na tym gnieździe odpytuje co 5 s, a sesja jest sprawdzana przy każdym żądaniu). `/api/status` na tym gnieździe nie
+  podaje adresu prototypów ani ramki. Odpowiedzi mają `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Cross-Origin-Resource-Policy: same-origin`, `Vary: Cookie` i CSP strony bez zewnętrznych hostów (`frame-src 'none'`). Strona (https) po wejściu woła `POST /_identity/cert-session`,
+  pokazuje konto `id:<nazwa>` i role z rejestru, komunikat, że link, ramka, przekazanie sesji i akcje na prototypach są tu wyłączone (`ui.session.certNote`), a zgody tylko roli `approver`.
+  Wylogowanie kończy sesję `cert`; przeglądarka może przedstawić ten sam certyfikat od razu, więc strona mówi, że ponowne wejście albo przycisk zaloguje od nowa
+  (aby temu zapobiec, wyczyść wybór certyfikatu w przeglądarce). Gdy bramka odmówi odczytu (`cert_required`, `not_a_member`, `cert_session_required`, `registry_unavailable`),
+  strona porzuca dane i raz próbuje nowej sesji z certyfikatu (nie po własnym wylogowaniu), a potem pokazuje **ekran zatrzymania**: cały ekran rysuje renderer (komunikat serwera jako
+  tekst i przycisk „Zaloguj certyfikatem”), adapter tylko ustawia stan; pasek zakładek znika, zapytania o dane ustają, a udane logowanie przeładowuje stronę. Jedno żądanie czyta rejestr
+  zespołu jeden raz (wynik jest trzymany na obsłudze żądania i zerowany na początku `GET`/`HEAD`/`POST`), więc bramka, sesja i trasa widzą ten sam stan, a następne żądanie czyta rejestr od nowa.
+  W kontekście `cert` liczy się wyłącznie sesja z certyfikatu: ciasteczko sesji hasłowej projektu nic tu nie daje. Błędy samego serwera (metoda spoza listy, zła linia żądania) to JSON bez HTML,
+  z nagłówkami bezpieczeństwa i `Server: dashboard` (bez wersji Pythona). Ciasteczka na tym gnieździe są `Secure` z prefiksem `__Host-`; hasło właściciela zostaje na gniazdach HTTP.
   Sesja z certyfikatu (`POST /_identity/cert-session`): odcisk SHA-256 certyfikatu połączenia musi być w rejestrze zespołu, czytanym przy KAŻDYM żądaniu z zatwierdzonej rewizji
   warstwy organizacji **obsługiwanego projektu** (warstwy rozwiązane przy starcie serwera, nie katalogu roboczego procesu; musi być dokładnie jedna warstwa `org`: zero lub dwie
   to brak rejestru, `no-org-layer` albo `ambiguous-org`). Rejestr w stanie innym niż `approved` (brudny, bez gita, przekroczony limit 5 s wywołań gita) odmawia żądania, ale

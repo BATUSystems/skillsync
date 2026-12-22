@@ -221,7 +221,7 @@ class HandshakeAndFingerprint(TlsCase):
         self.assertEqual(answer.status, 200, answer.json)
         self.assertIs(answer.json["ok"], True)
         self.assertEqual(answer.json["scheme"], "https")
-        self.assertEqual(answer.json["serverId"], self.board._tabs.server_id)
+        self.assertEqual(sorted(answer.json), ["ok", "scheme"], "the open answer names neither the version (a counter of the changes) nor the id of the server")
         self.assertEqual(self.wait_for(1), [(None, "ok")], "no certificate sent: connection accepted, no fingerprint")
 
     def test_the_fingerprint_of_a_member_certificate_is_its_sha256_of_the_der(self):
@@ -348,30 +348,33 @@ class SlowClients(TlsCase):
 class PathsAndContext(TlsCase):
     def test_only_the_listed_paths_are_answered_the_rest_is_off_with_a_message(self):
         self.assertEqual(request(self.port, "/healthz").status, 200)   # control
-        for method, path in (("GET", "/"), ("GET", "/index.html"), ("GET", "/api/status"), ("GET", "/events"), ("GET", "/_login"),
-                             ("GET", "/_login/link"), ("GET", "/assets/app.js"), ("GET", "/prototypes/demo/"),
-                             ("POST", "/_api/v1/login"), ("POST", "/_api/v1/handoff"), ("POST", "/_identity/session"),
-                             ("GET", "/_identity/session"), ("GET", "/healthz/../api/status")):
+        for method, path in (("GET", "/events"), ("GET", "/_login"), ("GET", "/_login/link"), ("GET", "/prototypes/demo/"),
+                             ("GET", "/api/prototypes"), ("POST", "/_api/v1/login"), ("POST", "/_api/v1/handoff"), ("POST", "/_identity/session"),
+                             ("GET", "/_identity/session"), ("GET", "/healthz/../api/status"), ("POST", "/api/project/accept")):
             with self.subTest(f"{method} {path}"):
                 answer = request(self.port, path, method=method, cert=PKI.member, body=b"{}" if method == "POST" else b"")
                 self.assertEqual(answer.status, 404, answer.json)
                 self.assertEqual(answer.json["code"], "tls_path_off")
                 self.assertIn("TLS", answer.json["error"])
 
-    def test_the_seven_listed_paths_are_not_answered_with_the_tls_path_off_message(self):
+    def test_the_listed_paths_are_not_answered_with_the_tls_path_off_message(self):
         self.assertEqual(sorted(dashboard_tls.TLS_ALLOWED_PATHS), sorted(
-            ["/healthz", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout", "/api/approve", "/api/feedback-approve", "/api/plan-status"]))
+            ["/healthz", "/", "/index.html", "/api/descriptions", "/_identity/cert-session", "/_api/v1/session", "/_api/v1/logout", "/api/approve",
+             "/api/feedback-approve", "/api/plan-status", "/api/status", "/api/tabs", "/api/history", "/api/doc", "/api/tests"]))
         for path in sorted(dashboard_tls.TLS_ALLOWED_PATHS):   # control: each reaches the handler of the page (whatever it answers, it is not the gate message)
             with self.subTest(path):
-                answer = request(self.port, path, method="POST" if path != "/healthz" else "GET", cert=PKI.member, body=b"{}" if path != "/healthz" else b"")
+                post = path in ("/_identity/cert-session", "/_api/v1/logout", "/api/approve", "/api/feedback-approve", "/api/plan-status")
+                answer = request(self.port, path, method="POST" if post else "GET", cert=PKI.member, body=b"{}" if post else b"")
                 self.assertNotEqual((answer.json or {}).get("code"), "tls_path_off", answer.json)
+        self.assertNotEqual((request(self.port, "/assets/app.js", cert=PKI.member).json or {}).get("code"), "tls_path_off")   # the files of the page
 
     def test_the_list_of_paths_is_one_constant(self):
         original = dashboard_tls.TLS_ALLOWED_PATHS
-        self.assertEqual(request(self.port, "/api/tabs").json["code"], "tls_path_off")   # control: not listed, off
-        dashboard_tls.TLS_ALLOWED_PATHS = original | {"/api/tabs"}
+        self.assertEqual(request(self.port, "/api/prototypes").json["code"], "tls_path_off")   # control: not listed, off
+        dashboard_tls.TLS_ALLOWED_PATHS = original | {"/api/prototypes"}
         self.addCleanup(setattr, dashboard_tls, "TLS_ALLOWED_PATHS", original)
-        self.assertEqual(request(self.port, "/api/tabs").status, 200, "a path added to the one list is answered by the handler of the page")
+        answer = request(self.port, "/api/prototypes")
+        self.assertEqual((answer.status, answer.json["code"]), (401, "cert_required"), "a path added to the one list is answered, and behind the session")
 
     def test_the_host_must_be_a_name_of_the_server_certificate(self):
         for host in (NAME, SECOND_NAME, "a.wild.team.test", "10.20.1.5"):
