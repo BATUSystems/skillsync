@@ -28,4 +28,4 @@ Wyjątki i pułapki:
 - `released-incomplete` wydania jest uwagą w pliku milestone'a (wiersz komórki `Wydania:`), nie w `docs/releases.md`; `releases[].issues[]` nie ma `path`.
 - Publiczny rdzeń ignoruje `/docs/milestones/` i `/docs/releases.md` w `.gitignore`; inne projekty je śledzą (także przy `specs.tracked: false`).
 
-Gdzie w kodzie: `milestones.parse_project`, `milestone_check` (graf, gotowość, `done`), `milestone_source.detect_source`, `milestone_cli.dashboard_fields`, `milestone_tracker.command`, `dashboard_attach`; skill `milestone` (PL i EN) i `feature/references/milestone-link.md`; kontrakt pól: `docs/dashboard-contract.md`, komendy: `docs/cli.md`.
+Gdzie w kodzie: `milestones.parse_project`, `milestone_check` (graf, gotowość, `done`), `milestone_source.detect_source`, `milestone_cli.dashboard_fields`, `milestone_tracker.command`, `dashboard.attach`; skill `milestone` (PL i EN) i `feature/references/milestone-link.md`; kontrakt pól: `docs/dashboard-contract.md`, komendy: `docs/cli.md`.
