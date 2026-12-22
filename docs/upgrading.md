@@ -36,6 +36,39 @@ Pakiet aktualizujesz ponownym zainstalowaniem z tagu (`uv tool install --force g
 
 Wydanie MINOR (sekcja **Breaking** to „None.”).
 
+Zmiany, po których operator musi coś zrobić, są na górze listy i oznaczone **Krok**; reszta jest opcjonalna albo niewidoczna.
+
+- **Krok: `cargo test` z testami `#[ignore]` kończy `test-run`, `validate --run` i `smart-test --run` jako `BLOCKED` (CARGO).** `skillsync test-run` liczy `I ignored`
+  z każdej linii `test result:` jako testy pominięte, na każdej ścieżce (adapter, brak adaptera, `--format lines`). Przebieg z testami `#[ignore]` i kodem wyjścia 0
+  kończy się teraz `BLOCKED` („Skipped tests require explicit disposition”), chyba że podasz `--allow-skips` (w `validate` i `smart-test` klucz `allow_skips: true` sprawdzenia).
+  Przejrzyj sprawdzenia z `cargo test` w manifestach projektów z Rustem: odblokuj ignorowane testy albo świadomie ustaw `allow_skips`. Zliczanie obejmuje też wszystkie binaria testowe
+  (biblioteka, `tests/*.rs`, doc-testy) i niepowodzenia ukryte za kodem 0 (`cargo test || true` kończy `BLOCKED`, nie PASS). Format plików i JSON bez zmian.
+- **Krok: po aktualizacji uruchom `skillsync link` w projektach (MASK-5, R1).** Wzorce zakazu atrybucji dostały pole `prefilter`, więc kopia skryptu haka różni się od danych
+  generatora, dopóki `link` nie przepisze jej; do tego czasu `doctor` ostrzega „differ from the generator data (outdated copy)” i podaje krok `skillsync link`. Kopia pozostaje
+  co najmniej tak surowa jak dotąd, więc nic nie jest odsłonięte w międzyczasie. Zob. też maska sekretów niżej.
+- **Maska sekretów `common.redact` (MASK-5).** Tokeny znanych kształtów (`ghp_`, `github_pat_`, `glpat-`, `xox…-`, `sk-ant-`, Stripe, `AKIA`, JWT i inne) i cały blok klucza prywatnego są maskowane
+  bez nazwy zmiennej przed nimi; znaki ukrywające klucz (Cf, U+034F i podobne) są pomijane przy czytaniu. Nowy, opcjonalny klucz `redact.env` configu maszyny wymienia zmienne, których wartości (8+ znaków)
+  są zawsze maskowane; zła wartość zatrzymuje `link`, `instructions`, `pull`, `push` i `watch` bez ścieżki oraz `retro --all` komunikatem i kodem 2 (sama `redact` nie rzuca). Skan `feedback` i `prototype question`
+  czyta tę samą listę kształtów, więc `feedback send` odrzuca też krótsze tokeny i takie z `_` lub `-` w środku niż dotąd; goły `sk-` po którym idzie `-` lub `_` (np. kod języka) nie jest już kształtem. Bez klucza `redact.env` nic więcej się nie zmienia.
+- **Odczyty plików bez podążania za dowiązaniem (PLAN-READ C).** Sześć kolejnych odczytów (zapis przebiegu w bramce testów, `angular.json` i `package.json` w `doctor`, gałąź z `.git/HEAD` i `gitdir` worktree w Kokpicie,
+  stempel listy historii, plan czytany przez `archive`, `abandon` i `unarchive`) czyta przez `doc_open`: dowiązanie podstawione po sprawdzeniu ścieżki nie wprowadzi pliku spoza projektu. Zapis przebiegu spoza projektu nie może już
+  zwolnić ani zaliczyć kroku `[T]`; brakujący plik jest czytany jak nieobecny. Brak zmian w schematach i polach; nie obejmuje plików warstw skilli, czytników milestone'ów ani list nazw katalogów bramki testów.
+  `package.json` będący dowiązaniem jest teraz pomijany (dawniej czytany), więc ostrzeżenie `tests-reporter-missing` w projekcie Angulara bez reportera pozostaje.
+- **Raport `pre-implement` może zastąpić starszy (PREIMPL-SUPERSEDE).** Linia `Zastępuje: pre-implement.md` (po angielsku `Supersedes:`; wśród pierwszych 20 niepustych linii, po `Werdykt:`) sprawia, że zastąpiony raport nie liczy się do najgorszego
+  werdyktu, więc ostrzeżenie po `NEEDS_CHANGES` lub `BLOCKED` znika po ponownej bramce i nowym raporcie, bez kasowania historii. Bez tej linii nic się nie zmienia; pola `status --json` `preImplement` są te same.
+- **Karta „Testy” Kokpitu: przebieg zakończony `BLOCKED` to „zablokowany”, nie „przerwany”.** Czytnik prób i dane `tests` strony dają nowy stan `blocked` (PL „zablokowany”, EN „blocked”) z powodem z `end.reason`;
+  „przerwany” zostaje dla przebiegu bez zapisanego końca, którego proces zniknął. Format pliku zdarzeń (`v: 1`) bez zmian, bramka testów bez zmian (dowodem jest tylko `passed`). Starsza strona nie pokazuje etykiety nowego stanu.
+- **Opcjonalne sito linii skanera wycieków (R1).** Pakiet `skillsync_native.sieve` (Rust, katalog `rust/`, osobny pakiet, którego `skillsync` nie instaluje) pozwala skanerowi `leakcheck`, haków gita i `leakguard` pomijać linie bez literałów wzorców;
+  wynik jest taki sam z modułem i bez niego. `SKILLSYNC_NATIVE`: pusty = użyty, gdy zainstalowany i pasujący (każda awaria wraca do pełnego skanu), `0` = wyłączony, `1` = wymagany (brak lub awaria modułu to BLOCKED).
+  Nic nie trzeba instalować; budowa i test różnicowy: [development](development.md).
+- **Reguły eskalacji modelu po porażce kroku (ESCALATE).** Opcjonalny klucz manifestu `workflow.escalation` i polecenie tylko do odczytu `skillsync escalate <projekt> --run <run-id> --step <krok>` podają model, effort i decyzję o zatrzymaniu następnego
+  wywołania podumysłu; `--note` dopisuje jedną linię do `checkpoints.md`. Polecenie nie uruchamia podumysłu. Bez klucza nic się nie zmienia; zły klucz to `error` w `doctor`, a `escalate` kończy się BLOCKED (2). Rdzeń starszy niż 2.11.0 nie zna klucza (nieznany klucz manifestu to w nim co najwyżej ostrzeżenie `doctor`),
+  więc dopisz go dopiero, gdy wszystkie maszyny projektu mają 2.11.0. Zob. [manifest](manifest.md#klucz-workflowescalation) i [cli](cli.md#escalate).
+- **Backlog z pliku dla projektu bez trackera (BACKLOG).** Opcjonalny klucz `workflow.backlog` (plik Markdown z listą `- [ ] KLUCZ tytuł` i plik postępu obok) oraz `skillsync backlog show` i `skillsync backlog progress`. Tytuł i opis są danymi nieufnymi; `backlog progress` dopisuje wiersze
+  z kotwicą `run-id#n` na końcu pliku postępu (powtórne wywołanie nic nie dodaje, wcześniejsze bajty obu plików nie są zmieniane). Bez klucza nic się nie zmienia; rdzeń starszy niż 2.11.0 nie zna klucza, więc dopisz go po aktualizacji wszystkich maszyn projektu. Zob. [manifest](manifest.md#klucz-workflowbacklog), [cli](cli.md#backlog-z-pliku-backlog-show-backlog-progress).
+- **CI repozytorium rdzenia: jedna blokująca komórka macOS i jedna Windows (CI-MAC).** Dotyczy tylko CI tego repozytorium i wydań: `release` ma 6 komórek zamiast 10, a pełne biegi macOS (oba tryby) i Windows biegną lokalnie na sha kandydata przed READY.
+  Wymagany check `tests`, `rust-wheel.yml` i `release-smoke.yml` bez zmian. Nie wpływa na projekty użytkowników.
+
 - **Tożsamość zespołu certyfikatem klienta (NOPASS B).** Nowe i opcjonalne; bez nowych kluczy nic się nie zmienia. Polecenia `skillsync identity ca-init`,
   `init`, `sign`, `export`, `server-cert` i `team list|check` (wymagają `openssl`), rejestr `identity/team.yaml` w warstwie organizacji i nasłuch TLS
   Kokpitu. Nowe klucze: `dashboard.identity.team` (manifest i config maszyny; działa tylko, gdy `true` jest w obu) oraz `dashboard.identity.tls`
@@ -61,10 +94,10 @@ Wydanie MINOR (sekcja **Breaking** to „None.”).
 1. **Zatrzymaj procesy na starym kodzie przed instalacją:** usługę watch (`skillsync-ctl stop`, Linux) i serwery (`skillsync servers stop --all`).
    Proces na starym kodzie, który już po instalacji ładuje moduł przy pierwszym użyciu, dostałby pakiet `dashboard` zamiast dawnego modułu.
 2. Rdzeń: `uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.11.0`, potem warstwy (`skillsync layers update core --ref v2.11.0`).
-3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, więc samo nie wymaga `skillsync link`.
+3. Projekty: przeniesienie modułów nie zmienia wygenerowanych plików, haków ani manifestu, ale nowe pola wzorców zakazu atrybucji tak (kopia skryptu haka), więc uruchom `skillsync link` w każdym projekcie (bez ścieżki: we wszystkich) i sprawdź `skillsync doctor`.
 4. Uruchom ponownie zatrzymane procesy: `skillsync-ctl start` (Linux), `skillsync dashboard serve` i `skillsync prototype serve`, jeśli ich używasz.
 
-Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych (przed cofnięciem usuń z configu maszyny i manifestu klucze `dashboard.identity.team` i `tls`, których 2.10.0 nie zna).
+Cofnięcie: tag `v2.10.0` (`uv tool install --force git+https://github.com/BATUSystems/skillsync@v2.10.0`); M3 i tożsamość zespołu nie zmieniają formatów danych (przed cofnięciem usuń z configu maszyny i manifestu klucze, których 2.10.0 nie zna: `dashboard.identity.team` i `tls`, `workflow.escalation`, `workflow.backlog` oraz `redact.env`).
 
 ## Przejście 2.9.1 → 2.10.0
 
