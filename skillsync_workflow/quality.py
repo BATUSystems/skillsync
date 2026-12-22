@@ -167,7 +167,7 @@ def _cargo_totals(output):
     return tuple(sum(int(row[i]) for row in found) for i in range(3))
 
 
-_UNITTEST_RAN = re.compile(r'(?m)^Ran (\d+) tests?\b')
+_UNITTEST_RAN = re.compile(r'(?m)^Ran (\d+) tests?(?: in [\d.]+s)?[ \t]*\r?$')   # the whole line: a text of a `-v` line that starts with `Ran N tests` is no summary
 _UNITTEST_END = re.compile(r'(?m)^(?:OK|FAILED) \(([^)\n]*)\)')
 
 
